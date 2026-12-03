@@ -1,0 +1,373 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Download, Moon, RefreshCw, RotateCcw, Sun, Upload, Wifi, WifiOff } from 'lucide-react';
+import { useOnlineStatus, usePwaStatus } from '../../hooks/useOnlineStatus';
+import { resolveOfflineReadinessText } from '../../pwa/offlineState';
+import { applyPwaUpdate, retryOfflinePreparation } from '../../pwa/pwaRegistration';
+import type { StudyRepository } from '../../persistence/repository';
+import { downloadLibraryBackupJson,exportLibraryBackupJson,readLibraryBackupFile,restoreReviewedLibraryBackup,type PreparedLibraryBackup } from '../../services/libraryBackupService';
+import type { UserPreferences } from '../../types/study';
+import { PWAInstallButton } from '../pwa/PWAInstallButton';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
+
+interface SettingsViewProps {
+  prefs: UserPreferences;
+  repo: StudyRepository;
+  onSavePrefs: (next: UserPreferences) => Promise<void>;
+  onLibraryChanged: () => void;
+}
+
+export function SettingsView({
+  prefs,
+  repo,
+  onSavePrefs,
+  onLibraryChanged,
+}: SettingsViewProps) {
+  const stats = repo.getStorageStats();
+  const isOnline = useOnlineStatus();
+  const pwa = usePwaStatus();
+  const [statusMessage, setStatusMessage] = useState<{ kind: 'ok' | 'err'; text: string } | null>(
+    null
+  );
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+
+  const [backupBusy,setBackupBusy]=useState(false);
+  const [pendingBackup,setPendingBackup]=useState<PreparedLibraryBackup|null>(null);
+  const busyRef=useRef(false);
+  const mounted=useRef(false);
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+  const beginBackup=()=>{
+    if(busyRef.current)return false;
+    busyRef.current=true;setBackupBusy(true);setStatusMessage(null);return true;
+  };
+  const finishBackup=()=>{busyRef.current=false;if(mounted.current)setBackupBusy(false);};
+  const reportError=(error:unknown)=>{if(mounted.current)setStatusMessage({kind:'err',text:error instanceof Error?error.message:'Backup operation failed.'});};
+
+  const handleExportBackup=async()=>{
+    if(pendingBackup||!beginBackup())return;
+    try{
+      const raw=await exportLibraryBackupJson(repo);
+      if(!mounted.current)return;
+      const stamp=new Date().toISOString().slice(0,10);
+      downloadLibraryBackupJson(raw,'studyverse-offline-backup-'+stamp+'.json');
+      setStatusMessage({kind:'ok',text:'Full library backup exported successfully.'});
+    }catch(error){reportError(error);}finally{finishBackup();}
+  };
+  const handleRestoreFile=async(e:React.ChangeEvent<HTMLInputElement>)=>{
+    const file=e.target.files?.[0];e.target.value='';
+    if(!file||pendingBackup||!beginBackup())return;
+    try{
+      const prepared=await readLibraryBackupFile(file);
+      if(!mounted.current)return;
+      if(repo.listAssetBearingModuleIds().length&&prepared.review.version===1&&prepared.review.gameModules===null)throw Error('This older backup does not contain game modules. It cannot replace a library with binary assets.');
+      setPendingBackup(prepared);
+    }catch(error){reportError(error);}finally{finishBackup();}
+  };
+  const handleConfirmRestore=async()=>{
+    if(!pendingBackup||!beginBackup())return;
+    const selected=pendingBackup;
+    try{
+      const review=await restoreReviewedLibraryBackup(repo,selected);
+      if(!mounted.current)return;
+      setPendingBackup(null);onLibraryChanged();
+      setStatusMessage({kind:'ok',text:'Restored '+review.studySets+' Study Set(s), preferences and backup records'+(review.assetProjects?' including '+review.assetProjects+' protected asset project(s).':'.')});
+    }catch(error){reportError(error);if(mounted.current)setPendingBackup(null);}finally{finishBackup();}
+  };
+  const review=pendingBackup?.review;
+  const assetCount=repo.listAssetBearingModuleIds().length;
+  const restoreDescription=review
+    ? 'Replace this account’s library with version '+review.version+' backup: '+review.studySets+' Study Set(s), '+(review.gameModules===null?'existing game modules retained':review.gameModules+' game module(s)')+', '+review.assetFiles+' binary asset(s). '+(assetCount&&review.gameModules!==null?'Current asset projects will be replaced. ':'')+(review.assetProjects?'Restored asset projects require local reinstallation; compatible PNG projects can be edited. ':'')+'Export a current backup first if needed. This cannot be undone without a backup.'
+    :'';
+  const controlsLocked=backupBusy||pendingBackup!==null;
+
+  const handleResetProgress = async () => {
+    if(controlsLocked)return;
+    await repo.resetProgress();
+    setConfirmResetOpen(false);
+    onLibraryChanged();
+    setStatusMessage({
+      kind: 'ok',
+      text: 'All learning progress and game scores have been reset. Study Sets were preserved.',
+    });
+  };
+
+  return (
+    <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Settings</h1>
+        <p className="text-sm text-slate-600 dark:text-slate-400">
+          Customize appearance, accessibility, local SQLite backups, and progress controls.
+        </p>
+      </div>
+
+      {statusMessage && (
+        <div
+          role="status"
+          className={`holo-card rounded-2xl px-4 py-3 text-sm ${
+            statusMessage.kind === 'ok'
+              ? 'border-emerald-400/50 text-emerald-900 dark:text-emerald-100'
+              : 'border-rose-400/50 text-rose-900 dark:text-rose-100'
+          }`}
+        >
+          {statusMessage.text}
+        </div>
+      )}
+
+      {/* Appearance & Accessibility */}
+      <section className="holo-card rounded-2xl p-6 space-y-5">
+        <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+          Appearance & Accessibility
+        </h2>
+
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <div className="text-sm font-medium text-slate-900 dark:text-slate-100">Theme</div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">
+              Dark Twilight glass default or Crisp Pearlescent Light mode.
+            </div>
+          </div>
+          <div className="flex items-center gap-1 rounded-xl bg-slate-200/70 dark:bg-slate-900/70 p-1 border border-slate-300/60 dark:border-slate-700/60">
+            {(['dark', 'light'] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                aria-pressed={prefs.theme === t}
+                disabled={controlsLocked}
+                onClick={() => void onSavePrefs({ ...prefs, theme: t })}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold capitalize transition-colors ${
+                  prefs.theme === t
+                    ? 'holo-btn-primary text-white'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                {t === 'dark' ? (
+                  <Moon className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <Sun className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>{t}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <label className="flex items-center justify-between gap-4 pt-4 border-t border-slate-200/70 dark:border-slate-700/50 cursor-pointer">
+          <div>
+            <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
+              Sound Feedback
+            </div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">
+              Subtle offline Web Audio chimes for correct answers and card flips.
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={prefs.sound_enabled}
+            disabled={controlsLocked}
+            onChange={(e) => void onSavePrefs({ ...prefs, sound_enabled: e.target.checked })}
+            className="h-4 w-4 rounded accent-indigo-600"
+          />
+        </label>
+
+        <label className="flex items-center justify-between gap-4 pt-4 border-t border-slate-200/70 dark:border-slate-700/50 cursor-pointer">
+          <div>
+            <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
+              Reduced Motion
+            </div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">
+              Minimize transitions and animations throughout study and game screens.
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={prefs.reduced_motion}
+            disabled={controlsLocked}
+            onChange={(e) => void onSavePrefs({ ...prefs, reduced_motion: e.target.checked })}
+            className="h-4 w-4 rounded accent-indigo-600"
+          />
+        </label>
+
+        <label className="flex items-center justify-between gap-4 pt-4 border-t border-slate-200/70 dark:border-slate-700/50 cursor-pointer">
+          <div>
+            <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
+              Enable Optional Game Timers by Default
+            </div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">
+              Untimed study is the default; turn this on if you prefer timed games.
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={prefs.default_timer_enabled}
+            disabled={controlsLocked}
+            onChange={(e) =>
+              void onSavePrefs({ ...prefs, default_timer_enabled: e.target.checked })
+            }
+            className="h-4 w-4 rounded accent-indigo-600"
+          />
+        </label>
+      </section>
+
+      {/* Offline App & Device Installation */}
+      <section className="holo-card rounded-2xl p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+              Offline App & Device Installation
+            </h2>
+            <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
+              {resolveOfflineReadinessText({
+                isOnline,
+                swReady: pwa.offlineReady,
+                needRefresh: pwa.needRefresh,
+              })}
+            </p>
+          </div>
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold ${
+              isOnline
+                ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-400/30'
+                : 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-400/30'
+            }`}
+          >
+            {isOnline ? (
+              <Wifi className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            <span>{isOnline ? 'Online' : 'Offline Mode'}</span>
+          </span>
+        </div>
+
+        {pwa.registrationError && (
+          <p className="text-xs text-rose-500">{pwa.registrationError}</p>
+        )}
+
+        <div className="flex flex-wrap items-center gap-3">
+          <PWAInstallButton variant="card" showInstalledBadge />
+          {pwa.swSupported && isOnline && !pwa.offlineReady && (
+            <button type="button" onClick={() => void retryOfflinePreparation()} className="holo-btn-secondary rounded-xl px-4 py-2 text-sm font-semibold">Retry Offline Preparation</button>
+          )}
+          {pwa.needRefresh && (
+            <button
+              type="button"
+              onClick={() => void applyPwaUpdate()}
+              className="holo-btn-secondary inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200"
+            >
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              <span>Update Offline App</span>
+            </button>
+          )}
+        </div>
+      </section>
+
+      {/* Local Storage & Backups */}
+      <section className="holo-card rounded-2xl p-6 space-y-5">
+        <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+          Local SQLite Storage & Backups
+        </h2>
+        <p className="text-xs text-slate-600 dark:text-slate-400">Version 1 for libraries without binary assets; version 2 preserves saved binary projects. Restore accepts compatible backups up to 20 MiB. Version 2 limits: 16 asset projects, 64 assets, 8 MiB binary total; up to four assets, 256 KiB each and 512 KiB per project. Binary project installation is device-local: backups retain assets but restore them uninstalled. Compatible PNG projects can be edited and reinstalled. Unsaved draft textures are not included.</p>
+        {backupBusy&&<p role="status" className="text-xs">Checking or saving library backup…</p>}
+
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-center py-3 border-y border-slate-200/70 dark:border-slate-700/50">
+          <div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">Study Sets</div>
+            <div className="mt-0.5 text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+              {stats.studySets}
+            </div>
+          </div>
+          <div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">Items</div>
+            <div className="mt-0.5 text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+              {stats.studyItems}
+            </div>
+          </div>
+          <div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">Revisions</div>
+            <div className="mt-0.5 text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+              {stats.revisions}
+            </div>
+          </div>
+          <div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">Study Sessions</div>
+            <div className="mt-0.5 text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+              {stats.studySessions}
+            </div>
+          </div>
+          <div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">Game Modules</div>
+            <div className="mt-0.5 text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+              {stats.gameModules}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            disabled={controlsLocked}
+            onClick={()=>void handleExportBackup()}
+            className="holo-btn-primary inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold"
+          >
+            <Download className="h-4 w-4" aria-hidden="true" />
+            <span>Export Full Library Backup</span>
+          </button>
+
+          <label className="holo-btn-secondary inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
+            <Upload className="h-4 w-4" aria-hidden="true" />
+            <span>Restore from Backup JSON</span>
+            <input
+              type="file"
+              accept=".json,application/json"
+              aria-label="Restore from Backup JSON"
+              disabled={controlsLocked}
+              onChange={e=>void handleRestoreFile(e)}
+              className="sr-only"
+            />
+          </label>
+        </div>
+      </section>
+
+      {/* Reset Progress */}
+      <section className="holo-card rounded-2xl border-rose-300/60 dark:border-rose-500/30 p-6 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            Reset Learning Progress
+          </h2>
+          <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
+            Clears study session history, missed-item flags, and game high scores. Study Sets and
+            items are never deleted.
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={controlsLocked}
+          onClick={() => setConfirmResetOpen(true)}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/60 dark:border-rose-500/50 px-4 py-2 text-sm font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors"
+        >
+          <RotateCcw className="h-4 w-4" aria-hidden="true" />
+          <span>Reset Progress</span>
+        </button>
+      </section>
+
+      <ConfirmDialog
+        open={pendingBackup!==null}
+        title="Replace local library?"
+        description={restoreDescription}
+        confirmLabel={backupBusy?'Restoring…':'Restore library'}
+        confirmDisabled={backupBusy}
+        destructive
+        onConfirm={()=>void handleConfirmRestore()}
+        onCancel={()=>{if(!busyRef.current)setPendingBackup(null);}}
+      />
+      <ConfirmDialog
+        open={confirmResetOpen}
+        title="Reset All Learning Progress?"
+        description="This deletes all study session history, review flags, and game high scores from local SQLite. Your Study Sets and items will remain intact."
+        confirmLabel="Reset Progress"
+        destructive
+        onConfirm={() => void handleResetProgress()}
+        onCancel={() => setConfirmResetOpen(false)}
+      />
+    </div>
+  );
+}

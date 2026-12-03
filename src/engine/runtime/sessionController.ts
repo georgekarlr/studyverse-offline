@@ -1,0 +1,141 @@
+import type {AnswerCheckMode,EvaluationResult,LearnerAnswer,StudyItemType,StudyQueueItem} from '../../types/study';
+import {normalizeGameAnswer,projectPublicGameItem} from '../localHtmlModuleSdk';
+import {evaluateStudyItem} from '../evaluator';
+import {evaluateSessionResponses,type EvaluatedSessionAttempt} from '../studySessionHelpers';
+
+export const SESSION_PROTOCOL_VERSION=1 as const;
+export type SessionFinishReason='completed'|'timeout';
+export interface PublicSessionState{
+  readonly version:typeof SESSION_PROTOCOL_VERSION;
+  readonly revision:number;
+  readonly index:number;
+  readonly total:number;
+  readonly answeredCount:number;
+  readonly remainingSeconds:number|null;
+  readonly checkMode:AnswerCheckMode;
+  readonly item:ReturnType<typeof projectPublicGameItem>;
+  readonly answer:LearnerAnswer|null;
+  readonly feedback:Pick<EvaluationResult,'isCorrect'|'isCompletionOnly'|'score'|'feedback'|'correctAnswerDisplay'|'explanation'>|null;
+}
+export type SessionRequestDecision=
+  | {accepted:true;kind:'state'|'finish_requested'|'exit_requested';state:PublicSessionState}
+  | {accepted:false;reason:'invalid_source'|'inactive'|'invalid_envelope'|'invalid_token'|'stale_revision'|'invalid_answer'|'already_answered'|'out_of_bounds'|'unknown_type'};
+export interface SessionCompletion{
+  readonly reason:SessionFinishReason;
+  readonly attempts:EvaluatedSessionAttempt[];
+  readonly recordable:EvaluatedSessionAttempt[];
+}
+export interface SessionController{
+  getState():PublicSessionState;
+  handleMessage(input:{source:unknown;expectedSource:unknown;data:unknown}):SessionRequestDecision;
+  navigate(index:number):boolean;
+  finish(reason:SessionFinishReason):SessionCompletion|null;
+  expireIfDue():SessionCompletion|null;
+  dispose():void;
+}
+interface Options{
+  queue:readonly StudyQueueItem[];
+  supportedTypes:readonly StudyItemType[];
+  moduleName:string;
+  token:string;
+  checkMode:AnswerCheckMode;
+  timerSeconds?:number;
+  /** Trusted monotonic milliseconds; browser integration supplies performance.now. */
+  now:()=>number;
+}
+const activeTypes=new Set<StudyItemType>(['flashcard','multiple_choice','multiple_select','fill_blank','short_answer','matching','ordering']);
+function plain(value:unknown):value is Record<string,unknown>{
+  if(value===null||typeof value!=='object'||Array.isArray(value))return false;
+  const proto=Object.getPrototypeOf(value);
+  return proto===Object.prototype||proto===null;
+}
+function exactKeys(record:Record<string,unknown>,keys:readonly string[]){
+  return Object.keys(record).length===keys.length&&keys.every(k=>Object.hasOwn(record,k));
+}
+/** Host-only foundation. No frame, persistence or registry readiness changes. */
+export function createSessionController(options:Options):SessionController{
+  const queue=structuredClone(options.queue.filter(q=>q.included));
+  if(!queue.length||new Set(queue.map(q=>q.queueKey)).size!==queue.length||queue.some(q=>!q.queueKey))throw Error('Choose a nonempty study queue with unique entries.');
+  const supported=new Set(options.supportedTypes);
+  if(!supported.size||[...supported].some(t=>!activeTypes.has(t))||queue.some(q=>q.item.item_type!==q.item.data.item_type||!supported.has(q.item.item_type)))throw Error('Session game must support every included study item type.');
+  const {token,moduleName,checkMode,now}=options;
+  if(!token||!moduleName.trim()||(checkMode!=='after_answering'&&checkMode!=='review_at_end'))throw Error('Invalid session configuration.');
+  if(options.timerSeconds!==undefined&&(!Number.isSafeInteger(options.timerSeconds)||options.timerSeconds<=0||options.timerSeconds>Number.MAX_SAFE_INTEGER/1000))throw Error('Invalid session timer.');
+  let lastClock=now();
+  if(!Number.isFinite(lastClock))throw Error('Invalid session clock.');
+  const deadline=options.timerSeconds===undefined?null:lastClock+options.timerSeconds*1000;
+  const answers:Record<string,LearnerAnswer>=Object.create(null);
+  const results:Record<string,EvaluationResult>=Object.create(null);
+  let index=0,revision=0,phase:'active'|'finished'|'disposed'='active';
+  function remaining(){
+    if(deadline===null)return null;
+    const time=now();
+    if(Number.isFinite(time))lastClock=Math.max(lastClock,time);
+    return Math.max(0,Math.ceil((deadline-lastClock)/1000));
+  }
+  const active=()=>phase==='active'&&remaining()!==0;
+  function getState():PublicSessionState{
+    const entry=queue[index],result=checkMode==='after_answering'?results[entry.queueKey]:undefined;
+    // No future items, queue/database IDs, grading keys or aggregate correctness.
+    return structuredClone({
+      version:SESSION_PROTOCOL_VERSION,revision,index,total:queue.length,
+      answeredCount:Object.keys(answers).length,remainingSeconds:remaining(),checkMode,
+      item:projectPublicGameItem(entry.item.data),answer:answers[entry.queueKey]??null,
+      feedback:result?{isCorrect:result.isCorrect,isCompletionOnly:result.isCompletionOnly,score:result.score,feedback:result.feedback,correctAnswerDisplay:result.correctAnswerDisplay,explanation:result.explanation}:null,
+    });
+  }
+  function navigate(next:number){
+    if(!active()||!Number.isSafeInteger(next)||next<0||next>=queue.length)return false;
+    if(next!==index){index=next;revision++;}
+    return true;
+  }
+  function finish(reason:SessionFinishReason):SessionCompletion|null{
+    if(phase!=='active')return null;
+    const expired=remaining()===0;
+    if(reason==='timeout'&&!expired)return null;
+    const sessionQueue=queue.map(q=>({...q,moduleId:'session'}));
+    const attempts=evaluateSessionResponses(sessionQueue,answers,new Map([['session',moduleName]]),false,checkMode==='after_answering'?results:undefined);
+    const recordable=checkMode==='review_at_end'?attempts:attempts.filter(a=>a.answer!==null);
+    const completion=structuredClone({reason:expired?'timeout' as const:reason,attempts,recordable});
+    phase='finished';revision++;
+    return completion;
+  }
+  function handleMessage({source,expectedSource,data}:Parameters<SessionController['handleMessage']>[0]):SessionRequestDecision{
+    if(!expectedSource||source!==expectedSource)return {accepted:false,reason:'invalid_source'};
+    if(!active())return {accepted:false,reason:'inactive'};
+    if(!plain(data)||data.version!==SESSION_PROTOCOL_VERSION||typeof data.type!=='string')return {accepted:false,reason:'invalid_envelope'};
+    if(data.token!==token)return {accepted:false,reason:'invalid_token'};
+    if(data.revision!==revision)return {accepted:false,reason:'stale_revision'};
+    const common=['version','type','token','revision'];
+    const state=():SessionRequestDecision=>({accepted:true,kind:'state',state:getState()});
+    switch(data.type){
+      case 'STUDYVERSE_SESSION_SUBMIT':{
+        if(!exactKeys(data,[...common,'answer']))return {accepted:false,reason:'invalid_envelope'};
+        const entry=queue[index],key=entry.queueKey;
+        if(Object.hasOwn(answers,key))return {accepted:false,reason:'already_answered'};
+        let answer:LearnerAnswer;
+        try{answer=normalizeGameAnswer(projectPublicGameItem(entry.item.data),data.answer);}
+        catch{return {accepted:false,reason:'invalid_answer'};}
+        // Review at End never runs the evaluator on the submission path.
+        if(checkMode==='after_answering'){
+          const result=evaluateStudyItem(entry.item.data,answer);
+          if(!result.valid)return {accepted:false,reason:'invalid_answer'};
+          results[key]=result;
+        }
+        answers[key]=answer;revision++;
+        return state();
+      }
+      case 'STUDYVERSE_SESSION_PREVIOUS':
+      case 'STUDYVERSE_SESSION_NEXT':
+        if(!exactKeys(data,common))return {accepted:false,reason:'invalid_envelope'};
+        return navigate(index+(data.type==='STUDYVERSE_SESSION_NEXT'?1:-1))?state():{accepted:false,reason:'out_of_bounds'};
+      case 'STUDYVERSE_SESSION_REQUEST_FINISH':
+      case 'STUDYVERSE_SESSION_REQUEST_EXIT':
+        if(!exactKeys(data,common))return {accepted:false,reason:'invalid_envelope'};
+        revision++;
+        return {accepted:true,kind:data.type==='STUDYVERSE_SESSION_REQUEST_FINISH'?'finish_requested':'exit_requested',state:getState()};
+      default:return {accepted:false,reason:'unknown_type'};
+    }
+  }
+  return {getState,handleMessage,navigate,finish,expireIfDue:()=>remaining()===0?finish('timeout'):null,dispose(){phase='disposed';revision++;}};
+}

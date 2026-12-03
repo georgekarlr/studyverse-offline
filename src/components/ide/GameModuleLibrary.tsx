@@ -1,0 +1,226 @@
+import React from 'react';
+import { Code2, Download, FolderGit2, Gamepad2, Plus, Trash2, Upload } from 'lucide-react';
+import {localEngineForModule,LOCAL_ENGINE_LABELS} from '../../engine/runtime/localEngineProject';
+import { getFrameworkInfo } from '../../engine/frameworkCompiler';
+import type { GameIdePolicy } from '../../engine/gameIdePolicy';
+import { PORTABLE_GAME_SUFFIX } from '../../engine/portableGamePackage';
+import type { GameModuleRecord } from '../../types/study';
+import { getItemTypeLabel } from '../ui/ItemTypeIcon';
+
+interface GameModuleLibraryProps {
+  policy: GameIdePolicy;
+  modules: GameModuleRecord[];
+  customModulesCount: number;
+  protectedAssetIds?: ReadonlySet<string>;
+  installationBusy?:boolean;
+  onOpenGithubImport: () => void;
+  onImportRunnableApp: (event: React.ChangeEvent<HTMLInputElement>) => void;
+  onToggleInstall: (mod: GameModuleRecord) => void;
+  onDownloadApp: (mod: GameModuleRecord) => void;
+  onEditInIde: (mod: GameModuleRecord) => void;
+  onRequestDelete: (mod: GameModuleRecord) => void;
+  onRequestDeleteCode: (mod: GameModuleRecord) => void;
+  onStartNewGame: () => void;
+}
+
+export function GameModuleLibrary({
+  policy,
+  modules,
+  customModulesCount,
+  protectedAssetIds,
+  installationBusy,
+  onOpenGithubImport,
+  onImportRunnableApp,
+  onToggleInstall,
+  onDownloadApp,
+  onEditInIde,
+  onRequestDelete,
+  onRequestDeleteCode,
+  onStartNewGame,
+}: GameModuleLibraryProps) {
+  return (
+    <div className="space-y-4">
+      <div className="holo-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3.5">
+        <div className="text-xs text-slate-600 dark:text-slate-300">
+          Import a GitHub folder or install a downloaded Game.
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenGithubImport}
+            className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-indigo-700 dark:text-sky-300 whitespace-nowrap shrink-0"
+          >
+            <FolderGit2 className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Import from GitHub</span>
+          </button>
+          <label className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-indigo-700 dark:text-sky-300 cursor-pointer whitespace-nowrap shrink-0">
+            <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Import Runnable App</span>
+            <input
+              type="file"
+              accept={`.html,.htm,text/html,${PORTABLE_GAME_SUFFIX},application/json`}
+              onChange={onImportRunnableApp}
+              className="sr-only"
+            />
+          </label>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        {modules.map((mod) => {
+          const protectedAsset=protectedAssetIds?.has(mod.id)??false;
+          const fileCount = mod.files?.length ?? 1;
+          const compatibility = !mod.is_builtin && !mod.is_compiled_app
+            ? policy.inspectStoredModuleForEditing(mod)
+            : null;
+          return (
+            <article
+              key={mod.id}
+              className="holo-card-interactive rounded-2xl p-5 flex flex-col justify-between gap-4"
+            >
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                  <span className="truncate tabular-nums">
+                    {mod.is_builtin ? 'Built-in' : getFrameworkInfo(mod.framework).name}{localEngineForModule(mod)?' · '+LOCAL_ENGINE_LABELS[localEngineForModule(mod)!]:''}
+                    {!mod.is_builtin &&
+                      (mod.is_compiled_app
+                        ? mod.portable_package
+                          ? ' · Online Game package'
+                          : ' · Compiled App (Runnable)'
+                        : ` · ${fileCount} ${fileCount === 1 ? 'file' : 'files'}`)}
+                    {mod.bundle_name ? ` · ${mod.bundle_name}` : ''}
+                  </span>
+                  <span
+                    className={`font-semibold shrink-0 ${
+                      mod.installed
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-slate-400'
+                    }`}
+                  >
+                    {mod.installed ? 'Installed' : 'Not Installed'}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2.5">
+                  <span className="holo-emblem flex h-7 w-7 items-center justify-center rounded-lg text-white shrink-0">
+                    <Gamepad2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  </span>
+                  <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                    {mod.name}
+                  </h2>
+                </div>
+
+                <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                  {mod.description}
+                </p>
+
+                <div className="text-xs text-slate-500 dark:text-slate-400 pt-1 space-y-1">
+                  <div>
+                    <span className="font-semibold text-slate-700 dark:text-slate-300">
+                      Supports:{' '}
+                    </span>
+                    {policy.formatSupportedTypesSummary(mod.supported_types, getItemTypeLabel)}
+                  </div>
+                  {protectedAsset&&<p className="text-xs text-amber-700 dark:text-amber-300">Saved binary assets. Compatible PNG projects can be edited, previewed and installed into Practice after validation. Saving a new revision requires reinstalling. Download App includes compatible PNG textures; use Settings for an editable library backup.</p>}
+                  {!protectedAsset && compatibility && !compatibility.compatible && (
+                    <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                      Legacy multi-type metadata stored intact; single-type IDE editing will prompt before changing.
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200/70 dark:border-slate-800/80">
+                {mod.id === 'standard' ? (
+                  <span className="text-xs font-medium text-indigo-600 dark:text-sky-400">
+                    Core {policy.installTargetLabel} (Default)
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={installationBusy}
+                    onClick={() => onToggleInstall(mod)}
+                    className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                      mod.installed
+                        ? 'holo-btn-secondary text-slate-700 dark:text-slate-200'
+                        : 'holo-btn-primary'
+                    }`}
+                  >
+                    {mod.installed ? 'Uninstall Module' : `Install into ${policy.installTargetLabel}`}
+                  </button>
+                )}
+
+                {!mod.is_builtin && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {<button
+                      type="button"
+                      disabled={installationBusy}
+                      onClick={() => onDownloadApp(mod)}
+                      title={
+                        mod.portable_package
+                          ? 'Download Game package'
+                          : 'Download compiled runnable application (.studyverse-app.html)'
+                      }
+                      className="holo-btn-secondary inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200"
+                    >
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Download App</span>
+                    </button>}
+                    {!mod.is_compiled_app && (
+                      <button
+                        type="button"
+                        onClick={() => onEditInIde(mod)}
+                        className="holo-btn-secondary rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200"
+                      >
+                        Edit in IDE
+                      </button>
+                    )}
+                    {!mod.is_compiled_app && mod.supported_types.length===1 && (
+                      <button type="button" disabled={installationBusy} onClick={()=>onRequestDeleteCode(mod)} className="holo-btn-secondary rounded-xl px-2.5 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-300" title="Remove editable project and retain compiled runnable application">Delete Code</button>
+                    )}
+                    <button
+                      type="button"
+                      aria-label={`Delete ${mod.name}`}
+                      onClick={() => onRequestDelete(mod)}
+                      className="rounded-xl p-1.5 text-rose-500 hover:bg-rose-500/10 transition-colors"
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            </article>
+          );
+        })}
+
+        {customModulesCount === 0 && (
+          <article className="holo-card-subtle rounded-2xl border border-dashed border-slate-300/80 dark:border-slate-700/80 p-5 flex flex-col justify-between gap-4">
+            <div className="space-y-2">
+              <div className="flex items-center gap-2.5">
+                <span className="holo-emblem flex h-7 w-7 items-center justify-center rounded-lg text-white shrink-0">
+                  <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+                <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                  Build Your Own Game Module
+                </h2>
+              </div>
+              <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                {policy.emptyStateDescription}
+              </p>
+            </div>
+            <div>
+              <button
+                type="button"
+                onClick={onStartNewGame}
+                className="holo-btn-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Create Game in IDE</span>
+              </button>
+            </div>
+          </article>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,93 @@
+name: P05 browser verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/p05-browser-verification.yml'
+      - 'scripts/verify-p05-browser.mjs'
+      - 'scripts/verify-p05-offline-restart.mjs'
+      - 'src/pwa/**'
+      - 'src/auth/**'
+      - 'src/security/encryptedStorage.ts'
+      - 'src/services/supabase.ts'
+      - 'src/services/billingService.ts'
+      - 'src/App.tsx'
+      - 'scripts/build-three-bundle.mjs'
+      - 'scripts/prepare-p05-babylon-probe.mjs'
+      - 'scripts/build-babylon-bundle.mjs'
+      - 'scripts/verify-pwa-build.mjs'
+      - 'vite.config.ts'
+      - 'package.json'
+      - 'bun.lock'
+      - 'src/engine/multiFileBundler.ts'
+      - 'tests/browser/**'
+      - 'src/engine/runtime/**'
+      - 'src/engine/runnableTextureApp.ts'
+      - 'src/engine/runnableAppBuilder.ts'
+      - 'src/components/games/**'
+      - 'src/components/player/**'
+      - 'src/services/savedPracticeAssets.ts'
+      - 'src/components/ide/**'
+      - 'src/components/views/GameModulesIdeView.tsx'
+      - 'src/components/views/SettingsView.tsx'
+      - 'src/components/billing/MembershipView.tsx'
+      - 'src/services/libraryBackupService.ts'
+      - 'src/persistence/atomicAssetWorkspace.ts'
+      - 'src/persistence/assetRevisionStore.ts'
+      - 'src/persistence/sqliteDatabase.ts'
+      - 'src/persistence/accountWorkspace.ts'
+      - 'src/engine/gameProjectDraft.ts'
+      - 'src/persistence/migrations.ts'
+      - 'src/persistence/repository.ts'
+      - 'src/persistence/projectAssetRecords.ts'
+permissions:
+  contents: read
+concurrency:
+  group: p05-browser-verification
+  cancel-in-progress: true
+jobs:
+  disposable-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4.4'
+      - name: Install locked project dependencies
+        run: bun install --frozen-lockfile
+      - name: Verify production typecheck, tests and PWA build
+        run: |
+          bun run typecheck
+          bun run test
+          bun run build
+      - name: Run disposable browser verification
+        run: |
+          node --version
+          google-chrome --version
+          chromedriver --version
+          node scripts/verify-p05-browser.mjs
+
+  offline-restart:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4.4'
+      - name: Install locked project dependencies
+        run: bun install --frozen-lockfile
+      - name: Build isolated production fixture for offline restart
+        env:
+          VITE_SUPABASE_URL: http://127.0.0.1:4175
+          VITE_SUPABASE_PUBLISHABLE_KEY: p05-disposable-public-fixture-key
+          VITE_STUDYVERSE_API_URL: http://127.0.0.1:4175
+        run: bun run build
+      - name: Verify built PWA restart with local synthetic account
+        run: node scripts/verify-p05-offline-restart.mjs

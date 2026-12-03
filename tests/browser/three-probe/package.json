@@ -1,0 +1,8 @@
+{
+  "name": "studyverse-three-probe",
+  "version": "0.0.0",
+  "private": true,
+  "dependencies": {
+    "three": "0.183.2"
+  }
+}

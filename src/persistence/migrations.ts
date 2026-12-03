@@ -1,0 +1,233 @@
+import type { Database } from 'sql.js';
+
+export interface Migration {
+  id: string;
+  sql: string;
+}
+
+export const MIGRATIONS: Migration[] = [
+  {
+    id: '001_initial_schema',
+    sql: `
+      PRAGMA foreign_keys = ON;
+
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        id TEXT PRIMARY KEY,
+        applied_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS study_sets (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        subject TEXT NOT NULL DEFAULT 'General',
+        tags_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        last_studied_at TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS study_items (
+        id TEXT PRIMARY KEY,
+        study_set_id TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        item_type TEXT NOT NULL,
+        data_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (study_set_id) REFERENCES study_sets(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_study_items_set_pos
+        ON study_items(study_set_id, position);
+
+      CREATE TABLE IF NOT EXISTS item_revisions (
+        id TEXT PRIMARY KEY,
+        study_item_id TEXT NOT NULL,
+        study_set_id TEXT NOT NULL,
+        snapshot_json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_item_revisions_item
+        ON item_revisions(study_item_id, created_at);
+
+      CREATE TABLE IF NOT EXISTS study_sessions (
+        id TEXT PRIMARY KEY,
+        study_set_id TEXT NOT NULL,
+        mode TEXT NOT NULL,
+        total_items INTEGER NOT NULL,
+        completed_items INTEGER NOT NULL DEFAULT 0,
+        correct_items INTEGER NOT NULL DEFAULT 0,
+        average_score REAL NOT NULL DEFAULT 0,
+        started_at TEXT NOT NULL,
+        completed_at TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS study_attempts (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        study_set_id TEXT NOT NULL,
+        study_item_id TEXT NOT NULL,
+        item_type TEXT NOT NULL,
+        strategy TEXT NOT NULL,
+        user_response_json TEXT NOT NULL,
+        is_correct INTEGER NOT NULL,
+        is_completion_only INTEGER NOT NULL,
+        score REAL NOT NULL,
+        needs_review INTEGER NOT NULL,
+        attempted_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_study_attempts_set_item
+        ON study_attempts(study_set_id, study_item_id, attempted_at);
+
+      CREATE TABLE IF NOT EXISTS game_sessions (
+        id TEXT PRIMARY KEY,
+        study_set_id TEXT NOT NULL,
+        game_id TEXT NOT NULL,
+        difficulty TEXT NOT NULL,
+        timed INTEGER NOT NULL,
+        duration_seconds REAL NOT NULL,
+        score REAL NOT NULL,
+        max_score REAL NOT NULL,
+        accuracy REAL NOT NULL,
+        started_at TEXT NOT NULL,
+        completed_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS game_results (
+        id TEXT PRIMARY KEY,
+        game_session_id TEXT NOT NULL,
+        study_set_id TEXT NOT NULL,
+        game_id TEXT NOT NULL,
+        high_score REAL NOT NULL,
+        best_accuracy REAL NOT NULL,
+        plays_count INTEGER NOT NULL DEFAULT 1,
+        last_played_at TEXT NOT NULL
+      );
+
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_game_results_set_game
+        ON game_results(study_set_id, game_id);
+
+      CREATE TABLE IF NOT EXISTS user_preferences (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        theme TEXT NOT NULL DEFAULT 'dark',
+        sound_enabled INTEGER NOT NULL DEFAULT 1,
+        reduced_motion INTEGER NOT NULL DEFAULT 0,
+        default_timer_enabled INTEGER NOT NULL DEFAULT 0,
+        default_timer_seconds INTEGER NOT NULL DEFAULT 120
+      );
+    `,
+  },
+  {
+    id: '002_seed_default_preferences',
+    sql: `
+      INSERT OR IGNORE INTO user_preferences (
+        id, theme, sound_enabled, reduced_motion, default_timer_enabled, default_timer_seconds
+      ) VALUES (1, 'dark', 1, 0, 0, 120);
+    `,
+  },
+  {
+    id: '003_game_modules_registry',
+    sql: `
+      CREATE TABLE IF NOT EXISTS game_modules (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        bundle_name TEXT,
+        description TEXT NOT NULL DEFAULT '',
+        supported_types_json TEXT NOT NULL,
+        installed INTEGER NOT NULL DEFAULT 1,
+        is_builtin INTEGER NOT NULL DEFAULT 0,
+        source_code TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+    `,
+  },
+  {
+    id: '004_game_module_framework',
+    sql: `
+      ALTER TABLE game_modules ADD COLUMN framework TEXT NOT NULL DEFAULT 'vanilla';
+    `,
+  },
+  {
+    id: '005_game_module_files',
+    sql: `
+      ALTER TABLE game_modules ADD COLUMN files_json TEXT;
+      ALTER TABLE game_modules ADD COLUMN entry_file TEXT;
+    `,
+  },
+  {
+    id: '006_game_module_compiled_app',
+    sql: `
+      ALTER TABLE game_modules ADD COLUMN is_compiled_app INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE game_modules ADD COLUMN compiled_html TEXT;
+    `,
+  },
+  {
+    id: '007_game_module_github_source',
+    sql: `
+      ALTER TABLE game_modules ADD COLUMN github_repo TEXT;
+      ALTER TABLE game_modules ADD COLUMN github_branch TEXT;
+      ALTER TABLE game_modules ADD COLUMN github_path TEXT;
+      ALTER TABLE game_modules ADD COLUMN github_synced_at TEXT;
+    `,
+  },
+  {
+    id: '008_remove_github_source_associations',
+    sql: `UPDATE game_modules SET github_repo = NULL, github_branch = NULL, github_path = NULL, github_synced_at = NULL;`,
+  },
+  {
+    id: '009_portable_game_packages',
+    sql: `ALTER TABLE game_modules ADD COLUMN portable_package TEXT;`,
+  },
+  {
+    id: '010_game_integration_type',
+    sql: `ALTER TABLE game_modules ADD COLUMN game_type TEXT NOT NULL DEFAULT 'standard_study';`,
+  },
+  {
+    id: '011_game_asset_references',
+    sql: `CREATE TABLE IF NOT EXISTS game_asset_refs (
+      module_id TEXT PRIMARY KEY REFERENCES game_modules(id) ON DELETE RESTRICT,
+      revision TEXT NOT NULL
+    );`,
+  },
+];
+
+export function runMigrations(db: Database): string[] {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      id TEXT PRIMARY KEY,
+      applied_at TEXT NOT NULL
+    );
+  `);
+
+  const applied = new Set<string>();
+  const stmt = db.prepare('SELECT id FROM schema_migrations');
+  while (stmt.step()) {
+    const row = stmt.getAsObject() as { id?: string };
+    if (row.id) applied.add(row.id);
+  }
+  stmt.free();
+
+  const newlyApplied: string[] = [];
+  for (const migration of MIGRATIONS) {
+    if (applied.has(migration.id)) continue;
+    db.exec('BEGIN TRANSACTION;');
+    try {
+      db.exec(migration.sql);
+      const insertStmt = db.prepare(
+        'INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)'
+      );
+      insertStmt.run([migration.id, new Date().toISOString()]);
+      insertStmt.free();
+      db.exec('COMMIT;');
+      newlyApplied.push(migration.id);
+    } catch (err) {
+      db.exec('ROLLBACK;');
+      throw err;
+    }
+  }
+  return newlyApplied;
+}

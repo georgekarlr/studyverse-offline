@@ -1,0 +1,141 @@
+import React,{useEffect,useRef,useState} from 'react';
+import {ArrowLeft,ArrowRight,CheckCircle2,Clock,HelpCircle,Maximize2,Menu,RotateCcw,XCircle} from 'lucide-react';
+import {normalizeGameAnswer} from '../../engine/localHtmlModuleSdk';
+import {evaluateStudyItem} from '../../engine/evaluator';
+import {formatRemainingTime} from '../../engine/studySessionHelpers';
+import type {AnswerCheckMode,CanonicalStudyItem,EvaluationResult,GameModuleRecord,LearnerAnswer} from '../../types/study';
+import {CustomIdeGameRunner} from './GeneralModuleGames';
+
+interface Props {
+  item:CanonicalStudyItem; module:GameModuleRecord; checkMode:AnswerCheckMode;
+  nativeWebGlPreview?: import('../../engine/runtime/nativeWebGlPreview').NativeWebGlPreviewAssets;
+  initialAnswer?:LearnerAnswer; savedResult:EvaluationResult|null;
+  index:number; total:number; answeredCount:number; remainingSeconds?:number;
+  onEvaluated:(result:EvaluationResult,answer:LearnerAnswer)=>void;
+  onRetry:()=>void; onPrevious:()=>void; onNext:()=>void; onFinish:()=>void;
+  onFallback:()=>void; onExit:()=>void;
+}
+type Overlay='answer'|'menu'|'error'|null;
+
+export function ImmersiveGameHost(p:Props){
+  const deferred=p.checkMode==='review_at_end';
+  const last=p.index===p.total-1;
+  const [result,setResult]=useState<EvaluationResult|null>(p.savedResult);
+  const [overlay,setOverlay]=useState<Overlay>(()=>p.savedResult||(deferred&&p.initialAnswer)?'answer':null);
+  const [error,setError]=useState('');
+  const [attempt,setAttempt]=useState(0);
+  const accepted=useRef(Boolean(p.savedResult||(deferred&&p.initialAnswer)));
+  const host=useRef<HTMLDivElement>(null);
+  const dialog=useRef<HTMLDivElement>(null);
+  const previousFocus=useRef<HTMLElement|null>(null);
+  const [nativeFullscreen,setNativeFullscreen]=useState(false);
+  const hint='hint' in p.item.content?p.item.content.hint:undefined;
+  const [showHint,setShowHint]=useState(false);
+  const blocked=accepted.current||overlay==='error';
+
+  useEffect(()=>{
+    // Avoid page scroll and keep the full stage inside the authenticated workspace.
+    document.documentElement.classList.add('immersive-game-active');
+    window.scrollTo(0,0);
+    const element=host.current;
+    return()=>{document.documentElement.classList.remove('immersive-game-active');if(document.fullscreenElement===element)void document.exitFullscreen().catch(()=>{});};
+  },[]);
+  useEffect(()=>{
+    const change=()=>setNativeFullscreen(document.fullscreenElement===host.current);
+    document.addEventListener('fullscreenchange',change);
+    return()=>document.removeEventListener('fullscreenchange',change);
+  },[]);
+  useEffect(()=>{
+    if(!overlay)return;
+    previousFocus.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
+    dialog.current?.focus({preventScroll:true});
+    const key=(event:KeyboardEvent)=>{
+      if(event.key==='Tab'){
+        const nodes=Array.from(dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled), [href], [tabindex="0"]')||[]);
+        if(!nodes.length){event.preventDefault();return;}
+        const first=nodes[0],lastNode=nodes[nodes.length-1],active=document.activeElement;
+        if(event.shiftKey&&(active===first||active===dialog.current)){event.preventDefault();lastNode.focus();}
+        else if(!event.shiftKey&&(active===lastNode||active===dialog.current)){event.preventDefault();first.focus();}
+      }
+      if(event.key==='Escape'&&overlay==='menu'){event.preventDefault();setOverlay(accepted.current?'answer':null);}
+    };
+    window.addEventListener('keydown',key);
+    return()=>{window.removeEventListener('keydown',key);if(previousFocus.current?.isConnected)previousFocus.current.focus({preventScroll:true});};
+  },[overlay]);
+  function submit(answer:LearnerAnswer){
+    if(accepted.current||overlay==='error')return;
+    let evaluated:EvaluationResult;
+    try{
+      // Validate the offered choice, not only a truthy identifier from untrusted code.
+      const item=p.item;
+      answer=normalizeGameAnswer(item,answer);
+      evaluated=evaluateStudyItem(item,answer);
+      if(!evaluated.valid)throw new Error(deferred?'Complete your answer before continuing.':evaluated.feedback);
+    }catch(e){setError(deferred?'The game returned an incomplete or invalid response. Restart or use Study Standard.':e instanceof Error?e.message:'The game returned an invalid answer.');setOverlay('error');return;}
+    accepted.current=true; // Synchronous gate against repeated sandbox messages.
+    p.onEvaluated(evaluated,answer);
+    if(!deferred)setResult(evaluated);
+    setOverlay('answer');
+  }
+  function restart(){
+    // A fresh sandbox instance is necessary for games whose SDK only submits once.
+    accepted.current=false;setResult(null);setError('');setShowHint(false);setOverlay(null);setAttempt(a=>a+1);
+    if(!deferred)p.onRetry();
+  }
+  function advance(){last?p.onFinish():p.onNext();}
+  async function toggleFullscreen(){
+    try{if(document.fullscreenElement===host.current)await document.exitFullscreen();else await host.current?.requestFullscreen?.();}
+    catch{/* CSS immersive mode remains available. */}
+  }
+  const button='min-h-11 w-full rounded-xl px-4 py-2.5 text-sm font-semibold flex items-center justify-center gap-2';
+  const secondary=button+' border border-white/20 bg-white/10 text-white';
+  const primary=button+' bg-indigo-600 text-white';
+  return <div ref={host} className="immersive-game-host" aria-label={p.module.name+' immersive game'}>
+    <div className="immersive-game-stage" inert={overlay!==null} aria-hidden={overlay!==null||undefined}>
+      <CustomIdeGameRunner key={attempt} item={p.item} module={p.module} nativeWebGlPreview={p.nativeWebGlPreview} purpose="practice" checkMode={p.checkMode} immersive disabled={blocked}
+        onSubmit={submit} onExitToStandard={p.onFallback} onRuntimeError={message=>{setError(message);setOverlay(current=>current==='answer'?current:'error');}}/>
+    </div>
+    {overlay===null&&<button className="immersive-game-menu" type="button" onClick={()=>setOverlay('menu')} aria-label="Study session menu">
+      <Menu size={19}/><span>{p.index+1}/{p.total}</span>
+      {p.remainingSeconds!==undefined&&<span className="tabular-nums flex items-center gap-1"><Clock size={12}/>{formatRemainingTime(p.remainingSeconds)}</span>}
+    </button>}
+    {overlay!==null&&<div className="immersive-game-scrim">
+      <div ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label={overlay==='answer'?(deferred?'Continue studying':'Answer feedback'):overlay==='menu'?'Study session menu':'Game problem'} className="immersive-game-panel">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300"><span className="min-w-0 break-words">{p.module.name}</span><span className="tabular-nums">Item {p.index+1}/{p.total} · {p.answeredCount} answered{p.remainingSeconds!==undefined?' · '+formatRemainingTime(p.remainingSeconds):''}</span></div>
+        {overlay==='answer'&&<>
+          {deferred?<h2 className="text-xl font-bold">Continue studying</h2>:result&&<>
+            <div className="flex items-center gap-3">
+              {result.isCorrect?<CheckCircle2 className="h-8 w-8 shrink-0 text-emerald-400"/>:<XCircle className="h-8 w-8 shrink-0 text-rose-400"/>}
+              <h2 className="text-xl font-bold">{result.isCompletionOnly?'Reviewed':result.isCorrect?'Correct!':result.score>0?'Partial credit ('+Math.round(result.score*100)+'%)':'Incorrect'}</h2>
+            </div>
+            <p className="text-sm break-words">{result.feedback}</p>
+            {!result.isCorrect&&!result.isCompletionOnly&&<p className="text-sm break-words"><strong>Expected answer: </strong>{result.correctAnswerDisplay}</p>}
+            {result.explanation&&<p className="text-sm break-words"><strong>Explanation: </strong>{result.explanation}</p>}
+          </>}
+          <button type="button" className={primary} onClick={advance}>{last?(deferred?'Finish & Review':'View Results'):'Next Item'}<ArrowRight size={17}/></button>
+          {(deferred||Boolean(result&&!result.isCorrect&&!result.isCompletionOnly))&&<button type="button" className={secondary} onClick={restart}><RotateCcw size={17}/>{deferred?'Change Answer':'Retry Question'}</button>}
+          <button type="button" className={secondary} onClick={()=>setOverlay('menu')}><Menu size={17}/>Session Menu</button>
+        </>}
+        {overlay==='menu'&&<>
+          <h2 className="text-xl font-bold">Session Menu</h2>
+          <button type="button" className={primary} onClick={()=>setOverlay(accepted.current?'answer':null)}>{accepted.current?'Return to response':'Resume Game'}</button>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" className={secondary+' disabled:opacity-40'} disabled={p.index===0} onClick={p.onPrevious}><ArrowLeft size={17}/>Previous</button>
+            <button type="button" className={secondary+' disabled:opacity-40'} disabled={last} onClick={p.onNext}>Next Item<ArrowRight size={17}/></button>
+          </div>
+          {hint&&<><button type="button" className={secondary} onClick={()=>setShowHint(v=>!v)}><HelpCircle size={17}/>{showHint?'Hide Hint':'Reveal Hint'}</button>{showHint&&<p className="break-words text-sm">{hint}</p>}</>}
+          {typeof document!=='undefined'&&document.fullscreenEnabled&&<button type="button" className={secondary} onClick={()=>void toggleFullscreen()}><Maximize2 size={17}/>{nativeFullscreen?'Exit device fullscreen':'Device fullscreen'}</button>}
+          <button type="button" className={secondary} onClick={p.onFallback}>Switch to Study Standard</button>
+          <button type="button" className={secondary} onClick={p.onFinish}>{deferred?'Finish & Review':'View Results'}</button>
+          <button type="button" className={secondary} onClick={()=>{if(window.confirm('End the session without finishing the review?'))p.onExit();}}>End Session</button>
+        </>}
+        {overlay==='error'&&<>
+          <h2 className="text-xl font-bold">Game could not continue</h2><p role="alert" className="text-sm break-words">{error}</p>
+          <button type="button" className={primary} onClick={restart}><RotateCcw size={17}/>Restart Game</button>
+          <button type="button" className={secondary} onClick={p.onFallback}>Switch to Study Standard</button>
+          <button type="button" className={secondary} onClick={()=>setOverlay('menu')}>Session Menu</button>
+        </>}
+      </div>
+    </div>}
+  </div>;
+}

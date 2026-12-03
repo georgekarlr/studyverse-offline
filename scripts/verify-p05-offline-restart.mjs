@@ -1,0 +1,213 @@
+// CI-only production build with loopback synthetic auth. No real account,
+// secrets, deployed origin, or production authentication bypass is used.
+import {createServer} from 'node:http';
+import {spawn} from 'node:child_process';
+import {mkdtemp,mkdir,readFile,rm} from 'node:fs/promises';
+import {pathToFileURL} from 'node:url';
+import {tmpdir} from 'node:os';
+import {resolve,extname,sep} from 'node:path';
+import {createHash} from 'node:crypto';
+import {setTimeout as delay} from 'node:timers/promises';
+const origin='http://127.0.0.1:4175',driver='http://127.0.0.1:9516';
+const dist=resolve('dist'),profile=await mkdtemp(resolve(tmpdir(),'studyverse-p05-restart-'));
+const downloads=resolve(profile,'p05-downloads');
+await mkdir(downloads);
+const user={id:'00000000-0000-4000-8000-000000000005',aud:'authenticated',role:'authenticated',email:'p05@example.invalid',app_metadata:{provider:'email',providers:['email']},user_metadata:{},created_at:'2026-01-01T00:00:00Z'};
+const now=Math.floor(Date.now()/1000),exp=now+3600;
+const b64=v=>Buffer.from(JSON.stringify(v)).toString('base64url');
+const token=b64({alg:'HS256',typ:'JWT'})+'.'+b64({sub:user.id,aud:'authenticated',role:'authenticated',iat:now,exp})+'.'+Buffer.from('fixture-only').toString('base64url');
+const types={'.html':'text/html','.js':'application/javascript','.mjs':'application/javascript','.css':'text/css','.wasm':'application/wasm','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.svg':'image/svg+xml','.woff2':'font/woff2','.woff':'font/woff','.ico':'image/x-icon','.jpg':'image/jpeg','.webp':'image/webp','.ttf':'font/ttf'};
+const check=(condition,message)=>{if(!condition)throw Error(message);};
+let authCalls=0,billingCalls=0,session=null,chromeDriver;
+const index=await readFile(resolve(dist,'index.html'),'utf8');
+const jsPaths=[...index.matchAll(/src="\/?(assets\/[^"]+\.js)"/g)].map(m=>m[1]);
+check(jsPaths.length,'Missing built app entry.');
+const entry=await readFile(resolve(dist,jsPaths[0]),'utf8');
+// Refuse to run against the ordinary deployment build.
+check(entry.includes('p05-disposable-public-fixture-key')||entry.includes(origin),'Build with the explicit loopback fixture environment first.');
+const server=createServer(async(req,res)=>{
+  try{
+    const url=new URL(req.url,origin);
+    const json=(value,status=200)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(value));};
+    if(url.pathname==='/auth/v1/token'&&req.method==='POST'){
+      let body='';for await(const chunk of req){body+=chunk;if(body.length>4096)throw Error('Fixture body too large.');}
+      const data=JSON.parse(body);
+      if(data.email!==user.email||data.password!=='fixture-only-password')return json({message:'Invalid fixture login'},400);
+      authCalls++;return json({access_token:token,token_type:'bearer',expires_in:3600,expires_at:exp,refresh_token:'fixture-refresh',user});
+    }
+    if(url.pathname==='/v1/me'||url.pathname==='/v1/billing/status'||url.pathname==='/auth/v1/user'){
+      if(req.headers.authorization!=='Bearer '+token)return json({message:'Fixture authorization required'},401);
+      if(url.pathname==='/auth/v1/user')return json(user);
+      if(url.pathname==='/v1/me')return json({profile:{id:user.id,handle:'p05-fixture',display_name:'P05 fixture',account_status:'active'}});
+      billingCalls++;return json({active:true,subscription:null,effective_expires_at:new Date(Date.now()+86400000).toISOString()});
+    }
+    if(req.method!=='GET')return json({message:'Unsupported fixture request'},404);
+    if(/^\/(?:api|auth|v1)(?:\/|$)/.test(url.pathname))return json({message:'Unknown fixture route'},404);
+    const path=resolve(dist,'.'+decodeURIComponent(url.pathname==='/'?'/index.html':url.pathname));
+    if(!path.startsWith(dist+sep))return json({message:'Invalid path'},400);
+    const data=await readFile(path);
+    res.writeHead(200,{'Content-Type':types[extname(path)]||'application/octet-stream','Cache-Control':'no-store'});res.end(data);
+  }catch{res.writeHead(404,{'Content-Type':'text/plain'});res.end('Missing fixture asset');}
+});
+async function wait(action,label,ms=45000){
+  const end=Date.now()+ms;let last;
+  while(Date.now()<end){try{const result=await action();if(result)return result;}catch(e){last=e;}await delay(200);}
+  throw Error(label+' timed out'+(last?': '+last.message:'.'));
+}
+async function command(method,path,payload){
+  const response=await fetch(driver+path,{method,headers:{'Content-Type':'application/json'},...(payload===undefined?{}:{body:JSON.stringify(payload)}),signal:AbortSignal.timeout(path==='/session'?60000:25000)});
+  const data=await response.json();if(!response.ok||data.value?.error)throw Error(data.value?.message||path);return data.value;
+}
+const route=()=>'/session/'+encodeURIComponent(session);
+const execute=(script,args=[])=>command('POST',route()+'/execute/sync',{script,args});
+const asyncExecute=(script,args=[])=>command('POST',route()+'/execute/async',{script,args});
+const cdp=(cmd,params={})=>command('POST',route()+'/goog/cdp/execute',{cmd,params});
+async function open(){
+  const value=await command('POST','/session',{capabilities:{alwaysMatch:{browserName:'chrome','goog:chromeOptions':{prefs:{'download.default_directory':downloads,'download.prompt_for_download':false,'download.directory_upgrade':true},args:['--headless','--window-size=1440,1000','--user-data-dir='+profile,'--use-angle=swiftshader','--enable-unsafe-swiftshader']}}}});
+  session=value.sessionId;check(session,'Browser session unavailable.');
+}
+async function close(){if(session){await command('DELETE',route());session=null;}}
+const navigate=()=>command('POST',route()+'/url',{url:origin+'/'});
+const contains=(value)=>execute('return document.body?.innerText.includes(arguments[0])',[value]);
+const visible=(value)=>wait(()=>contains(value),value);
+async function click(label){
+  await wait(()=>execute("const b=[...document.querySelectorAll('button')].find(b=>!b.disabled&&b.getClientRects().length&&(b.getAttribute('aria-label')===arguments[0]||b.textContent.trim().startsWith(arguments[0])));if(!b)return false;b.click();return true;",[label]),label);
+}
+async function fill(type,value){
+  const el=await wait(()=>command('POST',route()+'/element',{using:'css selector',value:'input[type='+type+']'}),type);
+  await command('POST',route()+'/element/'+encodeURIComponent(el['element-6066-11e4-a52e-4f735466cecf'])+'/value',{text:value});
+}
+async function cacheReady(){
+  return asyncExecute("const done=arguments[arguments.length-1],w=navigator.serviceWorker.controller;if(!w){done(false);return;}const c=new MessageChannel();const t=setTimeout(()=>done(false),3000);c.port1.onmessage=e=>{clearTimeout(t);done(e.data?.ready===true);};w.postMessage({type:'STUDYVERSE_OFFLINE_STATUS'},[c.port2]);");
+}
+// Use the real built application's editor and persisted account workspace.
+// WebDriver frame switching is test inspection only; no guest/host bridge is added.
+const projects=[
+  {name:'P05 restart Three',label:'Three.js',marker:'StudyVerseThreeModule',color:'#149460'},
+  {name:'P05 restart Babylon',label:'Babylon.js',marker:'StudyVerseBabylonModule',color:'#3050b0'},
+];
+async function cardAction(project,label){
+  await wait(()=>execute("const card=[...document.querySelectorAll('article')].find(a=>[...a.querySelectorAll('h2')].some(h=>h.textContent.trim()===arguments[0]));const b=card&&[...card.querySelectorAll('button')].find(b=>!b.disabled&&b.textContent.trim().startsWith(arguments[1]));if(!b)return false;b.click();return true;",[project.name,label]),project.name+' '+label);
+}
+async function cardInstalled(project){
+  await wait(()=>execute("return [...document.querySelectorAll('article')].some(a=>[...a.querySelectorAll('h2')].some(h=>h.textContent.trim()===arguments[0])&&[...a.querySelectorAll('button')].some(b=>b.textContent.trim()==='Uninstall Module'));",[project.name]),project.name+' installed');
+}
+async function addTexture(project){
+  // The upload is generated locally in the disposable browser, not from a user file.
+  const result=await asyncExecute("const done=arguments[arguments.length-1],color=arguments[0];(async()=>{const input=document.querySelector('input[aria-label=\"Choose PNG texture\"]');if(!input||input.disabled)throw Error('PNG selector unavailable');const canvas=document.createElement('canvas');canvas.width=canvas.height=2;const context=canvas.getContext('2d');context.fillStyle=color;context.fillRect(0,0,2,2);const blob=await new Promise((res,rej)=>canvas.toBlob(b=>b?res(b):rej(Error('PNG encode failed')),'image/png'));const bytes=new Uint8Array(await blob.arrayBuffer());const transfer=new DataTransfer();transfer.items.add(new File([blob],'fixture.png',{type:'image/png'}));input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));done({base64:btoa(String.fromCharCode(...bytes))});})().catch(e=>done({error:String(e)}));",[project.color]);
+  check(result?.base64,'Texture import setup failed: '+JSON.stringify(result));
+  project.textureBase64=result.base64;
+  await visible('Local PNG textures (1/4)');
+}
+async function inspectStage(project){
+  const frame=await wait(()=>execute("return [...document.querySelectorAll('iframe')].find(f=>f.srcdoc.includes(arguments[0])&&f.getClientRects().length)||null;",[project.marker]),project.name+' engine stage');
+  await command('POST',route()+'/frame',{id:frame});
+  try{
+    const state=await wait(()=>execute("const canvas=document.querySelector('canvas');if(!canvas||!canvas.width||!canvas.height||!window.StudyVerseAssets)return null;const gl=canvas.getContext('webgl2');if(!gl||gl.isContextLost()||!document.querySelector('button'))return null;return {texture:window.StudyVerseAssets.getImageUrl('assets/texture.png'),width:canvas.width,height:canvas.height,controls:document.querySelectorAll('button').length};"),project.name+' canvas, texture and study controls');
+    check(state.texture==='data:image/png;base64,'+project.textureBase64&&state.width>0&&state.height>0&&state.controls>0,project.name+' recovered wrong PNG or stage state');
+  }finally{await command('POST',route()+'/frame',{id:null});}
+}
+async function saveStarter(project){
+  console.log('Creating saved restart fixture: '+project.label);
+  // The empty-state Create Game in IDE card disappears after the first save.
+  // The toolbar action is available for both empty and populated libraries.
+  await click('New Game Module');
+  await click('Next: Select Study Item Support');
+  await click('Next: Code & Live Test');
+  await click('Use '+project.label+' Starter');
+  await wait(()=>execute("const input=document.querySelector('#ide-mod-name');if(!input)return false;Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,arguments[0]);input.dispatchEvent(new Event('input',{bubbles:true}));return true;",[project.name]),'module name');
+  await addTexture(project);
+  await inspectStage(project);
+  await click('Save Module');
+  await wait(()=>execute("return [...document.querySelectorAll('[role=\"status\"]')].some(s=>s.textContent.includes(arguments[0])&&s.textContent.includes('saved'));",[project.name]),project.name+' durable save');
+  await click('Installed Modules');
+  await cardAction(project,'Install into');
+  await cardInstalled(project);
+  console.log('Prepared installed restart fixture: '+project.label);
+}
+async function downloadStandalone(project){
+  await cdp('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:downloads});
+  const slug=project.name.toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,40);
+  const path=resolve(downloads,slug+'.studyverse-app.html');
+  await cardAction(project,'Download App');
+  const bytes=await wait(async()=>{
+    const file=await readFile(path);
+    const html=file.toString('utf8');
+    return html.endsWith('</html>')&&html.includes(project.marker)&&html.includes(project.textureBase64)?file:null;
+  },project.name+' downloaded HTML file');
+  check(bytes.byteLength<=2*1024*1024,'Runnable HTML exceeds document limit.');
+  return path;
+}
+async function verifyStandalone(project,path){
+  await command('POST',route()+'/url',{url:pathToFileURL(path).href});
+  const getStage=()=>execute("const root=document.getElementById('game-root'),canvas=root?.querySelector('canvas'),button=root?.querySelector('.sv-grid button'),banner=document.getElementById('sv-standalone-banner'),text=document.getElementById('sv-standalone-text');if(banner?.classList.contains('visible')&&text?.textContent.startsWith('Error:'))throw Error(text.textContent);const gl=canvas?.getContext('webgl2');if(!canvas||!canvas.width||!canvas.height||!gl||gl.isContextLost()||!button||!window.StudyVerseAssets)return null;return {texture:window.StudyVerseAssets.getImageUrl('assets/texture.png'),buttonCount:root.querySelectorAll('.sv-grid button').length,offline:!navigator.onLine,file:location.protocol==='file:'};");
+  const state=await wait(getStage,project.name+' standalone game stage');
+  check(state.file&&state.offline&&state.buttonCount>0&&state.texture==='data:image/png;base64,'+project.textureBase64,'Standalone file recovery mismatch.');
+  const submit=async()=>{
+    await wait(()=>execute("const b=document.querySelector('#game-root .sv-grid button');if(!b||b.disabled)return false;b.click();return true;"),'standalone answer');
+    await wait(()=>execute("return document.getElementById('sv-standalone-banner')?.classList.contains('visible')&&document.getElementById('sv-standalone-text')?.textContent.startsWith('Response submitted:');"),'standalone submission');
+  };
+  await submit();
+  await execute("window.__p05PreviousCanvas=document.querySelector('#game-root canvas');document.getElementById('sv-standalone-reset').click();");
+  await wait(()=>execute("return !document.getElementById('sv-standalone-banner')?.classList.contains('visible')&&Boolean(document.querySelector('#game-root canvas'))&&document.querySelector('#game-root canvas')!==window.__p05PreviousCanvas&&!window.__p05PreviousCanvas?.isConnected;"),'standalone Play Again remount');
+  await wait(getStage,'standalone reset stage');
+  await submit();
+  console.log('PASS: '+project.label+' actual downloaded HTML file opens offline with exact embedded PNG, submits and Play Again remounts and submits again.');
+}
+const engines=['/assets/studyverse-three-0.183.2.js','/assets/studyverse-babylon-9.32.0.js','/sql-wasm.wasm','/sql-wasm-browser.wasm'];
+try{
+  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(4175,'127.0.0.1',resolve);});
+  chromeDriver=spawn('chromedriver',['--port=9516','--allowed-ips=127.0.0.1'],{stdio:['ignore','inherit','inherit']});
+  await wait(async()=>{const r=await fetch(driver+'/status',{signal:AbortSignal.timeout(2000)});return r.ok&&(await r.json()).value.ready;},'ChromeDriver');
+  await open();await navigate();await visible('Sign in to StudyVerse');
+  await fill('email',user.email);await fill('password','fixture-only-password');await click('Sign in');
+  await visible('Welcome to Your Offline Study Studio');
+  check(authCalls===1&&billingCalls>0,'Synthetic online login/membership not verified.');
+  await wait(cacheReady,'Production service worker complete cache',120000);
+  const keys=await asyncExecute("const done=arguments[arguments.length-1];(async()=>{const keys=[];for(const name of await caches.keys())for(const r of await (await caches.open(name)).keys())keys.push(new URL(r.url).pathname);done(keys);})().catch(e=>done({error:String(e)}));");
+  check(Array.isArray(keys)&&engines.every(p=>keys.includes(p))&&!keys.some(p=>/^\/(?:api|auth|v1)(?:\/|$)/.test(p)),'Production cache missing engine/WASM or contains account API.');
+  await click('Create Study Set');await visible('Untitled Study Set');
+  await click('Dashboard');await visible('Untitled Study Set');
+  await click('Games & IDE');
+  for(const project of projects)await saveStarter(project);
+  await close();
+  // Stop every HTTP response at this origin, not just a mocked fetch function.
+  await new Promise(resolve=>{server.close(resolve);server.closeAllConnections();});
+  await open();await cdp('Network.enable');await cdp('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
+  await navigate();await visible('Local Offline Workspace');await visible('Untitled Study Set');await visible('Offline Mode — Running from cached app & local SQLite');
+  check(await execute('return !navigator.onLine&&Boolean(navigator.serviceWorker.controller)'), 'Restart is not offline and worker-controlled.');
+  check(await cacheReady(),'Restarted worker did not verify cache.');
+  const actual=await asyncExecute("const done=arguments[arguments.length-1],paths=arguments[0];Promise.all(paths.map(async p=>{const r=await fetch(p);if(!r.ok)throw Error(p);const bytes=await r.arrayBuffer();return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join('');})).then(done,e=>done({error:String(e)}));",[engines]);
+  const expected=await Promise.all(engines.map(async p=>createHash('sha256').update(await readFile(resolve(dist,'.'+p))).digest('hex')));
+  check(JSON.stringify(actual)===JSON.stringify(expected),'Offline cached engine or WASM byte mismatch: '+JSON.stringify(actual));
+  console.log('PASS: built production PWA, synthetic online membership login, complete precache, saved SQLite study set, full Chrome restart with same profile and HTTP server stopped, offline account gate and exact engine/WASM cache bytes.');
+  await click('Games & IDE');
+  for(const project of projects){
+    console.log('Reopening offline restart fixture: '+project.label);
+    await cardInstalled(project);
+    await cardAction(project,'Edit in IDE');
+    await visible('Local PNG textures (1/4)');
+    await inspectStage(project);
+    await click('Installed Modules');
+    console.log('PASS: built PWA offline restart reopens '+project.label+' saved installed source, exact local PNG and actual WebGL 2 Live Test canvas/study controls.');
+    project.downloadPath=await downloadStandalone(project);
+  }
+  for(const project of projects)await verifyStandalone(project,project.downloadPath);
+  console.log('Scope: loopback synthetic account and software browser only, not real server entitlement or physical device; stage/canvas checks are not GPU performance or pixel benchmarks.');
+}catch(error){
+  console.error('P05 offline restart verification failed:',error);
+  if(session){
+    try{
+      await command('POST',route()+'/frame',{id:null});
+      // Only disposable synthetic app content; never dump storage or auth values.
+      const state=await execute("return {headings:[...document.querySelectorAll('h1,h2,h3')].filter(e=>e.getClientRects().length).map(e=>e.textContent.trim()).slice(0,20),buttons:[...document.querySelectorAll('button')].filter(e=>e.getClientRects().length).map(e=>({label:e.getAttribute('aria-label')||e.textContent.trim(),disabled:e.disabled})).slice(0,45),alerts:[...document.querySelectorAll('[role=alert]')].map(e=>e.textContent.trim()).slice(0,5)};");
+      console.error('Synthetic fixture UI state:',JSON.stringify(state));
+    }catch(diagnostic){console.error('Could not inspect fixture UI:',diagnostic.message);}
+  }
+  process.exitCode=1;
+}
+finally{
+  try{await close();}catch(error){console.error(error);process.exitCode=1;}
+  if(server.listening){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+  chromeDriver?.kill();await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+}

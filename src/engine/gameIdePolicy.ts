@@ -1,0 +1,222 @@
+import { CANONICAL_SEED_FIXTURE } from '../data/seedStudySet';
+import { GAME_FRAMEWORKS, type GameFrameworkInfo } from './frameworkCompiler';
+import {
+  getGameIntegrationDescriptor,
+  isGameIntegrationType,
+  isIntegrationTypeEnabled,
+  type GameIntegrationDescriptor,
+  type GameIntegrationType,
+} from './gameIntegrationTypes';
+import { generateModuleStarterFiles } from './multiFileBundler';
+import {
+  ACTIVE_STUDY_ITEM_TYPES,
+  isActiveStudyItemType,
+  type CanonicalStudyItem,
+  type GameFrameworkId,
+  type GameModuleFile,
+  type GameModuleRecord,
+  type StudyItemType,
+} from '../types/study';
+
+export interface StandardStudyIdePolicy {
+  readonly id: 'standard_study';
+  readonly descriptor: GameIntegrationDescriptor;
+  readonly headerSubtitle: string;
+  readonly wizardMode: 'single_item_type';
+  readonly frameworks: readonly GameFrameworkInfo[];
+  readonly defaultFramework: GameFrameworkId;
+  readonly defaultSupportedType: StudyItemType;
+  readonly defaultModuleName: string;
+  readonly defaultBundleName: string;
+  readonly defaultDescription: string;
+  readonly step2Subtitle: string;
+  readonly emptyStateDescription: string;
+  readonly installTargetLabel: string;
+  buildStarterProject(framework: GameFrameworkId, supportedType: StudyItemType): {
+    entryFile: string;
+    files: GameModuleFile[];
+  };
+  getSampleItem(supportedType: StudyItemType): CanonicalStudyItem;
+  formatSupportedTypesSummary(
+    types: readonly StudyItemType[],
+    formatTypeLabel: (type: StudyItemType) => string
+  ): string;
+  inspectStoredModuleForEditing(
+    mod: Pick<GameModuleRecord, 'name' | 'supported_types'>
+  ): {
+    compatible: boolean;
+    primaryType: StudyItemType;
+    warningMessage: string | null;
+  };
+}
+
+export type GameIdePolicy = StandardStudyIdePolicy;
+
+const CANONICAL_SAMPLE_MAP = new Map<StudyItemType, CanonicalStudyItem>(
+  CANONICAL_SEED_FIXTURE.items.map((item) => [item.item_type, item])
+);
+
+const FALLBACK_SAMPLE_ITEM: CanonicalStudyItem =
+  CANONICAL_SAMPLE_MAP.get('multiple_choice') ?? CANONICAL_SEED_FIXTURE.items[0];
+
+export function validateModuleAuthoringSupportedTypes(
+  integrationType: GameIntegrationType,
+  supportedTypes: unknown
+): { ok: true; supportedTypes: StudyItemType[] } | { ok: false; error: string } {
+  if (!isIntegrationTypeEnabled(integrationType)) {
+    return {
+      ok: false,
+      error: `Unsupported game integration type "${String(integrationType)}". Only Standard Study Games are enabled in this version of StudyVerse.`,
+    };
+  }
+
+  if (!Array.isArray(supportedTypes)) {
+    return {
+      ok: false,
+      error: 'Choose a valid list of supported study item types.',
+    };
+  }
+
+  for (const entry of supportedTypes) {
+    if (!isActiveStudyItemType(entry)) {
+      return {
+        ok: false,
+        error: `Unsupported or retired study item type "${String(entry ?? '')}". Only the ${ACTIVE_STUDY_ITEM_TYPES.length} active StudyVerse item types can be authored.`,
+      };
+    }
+  }
+
+  const descriptor = getGameIntegrationDescriptor(integrationType);
+  if (supportedTypes.length < descriptor.minSupportedTypes) {
+    return {
+      ok: false,
+      error: `${descriptor.label} require at least ${descriptor.minSupportedTypes} active study item type.`,
+    };
+  }
+
+  if (descriptor.maxSupportedTypes !== null && supportedTypes.length > descriptor.maxSupportedTypes) {
+    return {
+      ok: false,
+      error: `${descriptor.label} custom modules support at most ${descriptor.maxSupportedTypes} active study item type (received ${supportedTypes.length}).`,
+    };
+  }
+
+  return {
+    ok: true,
+    supportedTypes: [...supportedTypes],
+  };
+}
+
+export function assertValidModuleAuthoringSupportedTypes(
+  integrationType: GameIntegrationType,
+  supportedTypes: unknown
+): StudyItemType[] {
+  const result = validateModuleAuthoringSupportedTypes(integrationType, supportedTypes);
+  if (!result.ok) {
+    throw new Error(result.error);
+  }
+  return result.supportedTypes;
+}
+
+export function formatActiveSupportedTypesSummary(
+  types: readonly StudyItemType[],
+  formatTypeLabel: (type: StudyItemType) => string
+): string {
+  const activeCount = ACTIVE_STUDY_ITEM_TYPES.length;
+  if (
+    types.length === activeCount &&
+    ACTIVE_STUDY_ITEM_TYPES.every((activeType) => types.includes(activeType))
+  ) {
+    return `All ${activeCount} Active Study Item Types`;
+  }
+  if (types.length === 0) {
+    return 'None';
+  }
+  return types.map(formatTypeLabel).join(', ');
+}
+
+export const STANDARD_STUDY_IDE_POLICY: StandardStudyIdePolicy = {
+  id: 'standard_study',
+  descriptor: getGameIntegrationDescriptor('standard_study'),
+  headerSubtitle:
+    'Build multi-file single-item custom game modules offline for a chosen web framework and StudyVerse item type.',
+  wizardMode: 'single_item_type',
+  frameworks: GAME_FRAMEWORKS,
+  defaultFramework: 'vanilla',
+  defaultSupportedType: 'multiple_choice',
+  defaultModuleName: 'Custom Study Game',
+  defaultBundleName: 'Custom Bundle',
+  defaultDescription: 'Custom interactive game module built in the StudyVerse IDE.',
+  step2Subtitle: 'Choose the 1 active StudyVerse item format this game module is built for.',
+  emptyStateDescription:
+    'Choose a web framework, pick one active study item type, and write multi-file scripts, styles, and JSON configs in the offline IDE.',
+  installTargetLabel: 'Study Standard',
+
+  buildStarterProject(framework, supportedType) {
+    return generateModuleStarterFiles(framework, supportedType);
+  },
+
+  getSampleItem(supportedType) {
+    return CANONICAL_SAMPLE_MAP.get(supportedType) ?? FALLBACK_SAMPLE_ITEM;
+  },
+
+  formatSupportedTypesSummary(types, formatTypeLabel) {
+    return formatActiveSupportedTypesSummary(types, formatTypeLabel);
+  },
+
+  inspectStoredModuleForEditing(mod) {
+    const activeTypes = mod.supported_types.filter(isActiveStudyItemType);
+    const primaryType = activeTypes[0] ?? 'multiple_choice';
+    if (activeTypes.length === 1) {
+      return {
+        compatible: true,
+        primaryType,
+        warningMessage: null,
+      };
+    }
+    if (activeTypes.length > 1) {
+      return {
+        compatible: false,
+        primaryType,
+        warningMessage: `"${mod.name}" currently supports ${activeTypes.length} Study Item types. The Standard Game Module IDE edits one item type at a time; saving from the IDE will update it to a single type (${primaryType}), while Cancel preserves the stored module unchanged.`,
+      };
+    }
+    return {
+      compatible: false,
+      primaryType,
+      warningMessage: `"${mod.name}" has no active Study Item type metadata. Opening it in the IDE defaults the editor draft to ${primaryType}, while the stored module remains unchanged until you save.`,
+    };
+  },
+};
+
+export function tryGetGameIdePolicy(
+  integrationType: unknown
+): { ok: true; policy: GameIdePolicy } | { ok: false; error: string } {
+  if (!isGameIntegrationType(integrationType)) {
+    return {
+      ok: false,
+      error: `Unsupported game integration type "${String(integrationType ?? '')}". Use an enabled category such as Standard Study Games.`,
+    };
+  }
+
+  if (!isIntegrationTypeEnabled(integrationType) || integrationType !== 'standard_study') {
+    const descriptor = getGameIntegrationDescriptor(integrationType);
+    return {
+      ok: false,
+      error: `${descriptor.label} (${descriptor.id}) are not implemented in this version of StudyVerse. Only Standard Study Games are currently enabled.`,
+    };
+  }
+
+  return {
+    ok: true,
+    policy: STANDARD_STUDY_IDE_POLICY,
+  };
+}
+
+export function getGameIdePolicy(integrationType: unknown): GameIdePolicy {
+  const result = tryGetGameIdePolicy(integrationType);
+  if (!result.ok) {
+    throw new Error(result.error);
+  }
+  return result.policy;
+}

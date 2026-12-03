@@ -1,0 +1,111 @@
+import { FullLibraryBackupSchema } from '../schemas';
+import type { FullLibraryBackup } from '../../types/study';
+import { assertAssetBudget, type AssetBudget, type PreparedCandidateAsset } from './assetPreflight';
+import { decodeAssetBackupEntries, type AssetBackupEntry } from './assetBackupEntries';
+
+export interface AssetLibraryBackupLimits {
+  readonly maxJsonBytes: number;
+  readonly maxProjects: number;
+  readonly maxAssets: number;
+  readonly maxAssetBytes: number;
+  readonly project: AssetBudget;
+}
+export interface AssetBackupProject {
+  readonly moduleId: string;
+  readonly entries: readonly AssetBackupEntry[];
+}
+export interface AssetLibraryBackup {
+  readonly backup_version: 2;
+  readonly app: 'StudyVerse Offline';
+  readonly library: FullLibraryBackup;
+  readonly game_assets: readonly AssetBackupProject[];
+}
+export interface RestoredAssetProject {
+  readonly moduleId: string;
+  readonly assets: readonly PreparedCandidateAsset[];
+}
+
+export function assertAssetLibraryLimits(limits: AssetLibraryBackupLimits): void {
+  assertAssetBudget(limits.project);
+  if (![limits.maxJsonBytes,limits.maxProjects,limits.maxAssets,limits.maxAssetBytes].every(n=>Number.isSafeInteger(n)&&n>0)) {
+    throw new Error('Invalid library backup limits.');
+  }
+}
+
+export function assertBackupJsonSize(raw: string, limits: AssetLibraryBackupLimits): void {
+  assertAssetLibraryLimits(limits);
+  if (raw.length>limits.maxJsonBytes || new TextEncoder().encode(raw).byteLength>limits.maxJsonBytes) {
+    throw new Error('Library backup exceeds the UTF-8 byte limit.');
+  }
+}
+
+function exactKeys(value: unknown, keys: readonly string[]): value is Record<string,unknown> {
+  return Boolean(value && typeof value==='object' && !Array.isArray(value) &&
+    Object.keys(value).length===keys.length && keys.every(k=>Object.hasOwn(value as object,k)));
+}
+
+export function assertLibraryAssetTotals(projects: readonly {entries: readonly {byteLength:number}[]}[], limits: AssetLibraryBackupLimits): void {
+  assertAssetLibraryLimits(limits);
+  if (projects.length>limits.maxProjects) throw new Error('Library asset project limit exceeded.');
+  let count=0,bytes=0;
+  for (const project of projects) {
+    if (!Array.isArray(project.entries)||!project.entries.length||project.entries.length>limits.project.maxFiles) throw new Error('Invalid asset project entries.');
+    if (project.entries.length>limits.maxAssets-count) throw new Error('Library asset count exceeded.');
+    count+=project.entries.length;
+    let projectBytes=0;
+    for(const entry of project.entries) {
+      const n=entry?.byteLength;
+      if (!Number.isSafeInteger(n)||n<=0||n>limits.project.maxFileBytes||
+        n>limits.project.maxTotalBytes-projectBytes||n>limits.maxAssetBytes-bytes) throw new Error('Library asset byte budget exceeded.');
+      bytes+=n;projectBytes+=n;
+    }
+  }
+}
+
+/** Explicit version 2 wrapper. Old version 1 readers reject this envelope. */
+export async function decodeAssetLibraryBackup(raw:string,limits:AssetLibraryBackupLimits):Promise<{library:FullLibraryBackup;projects:RestoredAssetProject[]}> {
+  assertBackupJsonSize(raw,limits);
+  const parsed:unknown=JSON.parse(raw);
+  if (!exactKeys(parsed,['backup_version','app','library','game_assets']) ||
+      parsed.backup_version!==2||parsed.app!=='StudyVerse Offline'||!Array.isArray(parsed.game_assets)) throw new Error('Invalid version 2 library backup.');
+  const source=parsed.library;
+  if (!exactKeys(source,['backup_version','app','exported_at','preferences','study_sets','study_items','item_revisions','study_sessions','study_attempts','game_sessions','game_results','game_modules']) ||
+      !Array.isArray(source.game_modules)||!source.game_modules.length) throw new Error('Version 2 backup requires complete library records.');
+  const validated=FullLibraryBackupSchema.safeParse(source);
+  if(!validated.success) throw new Error('Invalid version 2 library records.');
+  const library=validated.data as FullLibraryBackup;
+  const modules=new Map(library.game_modules!.map(module=>[module.id,module]));
+  if(modules.size!==library.game_modules!.length) throw new Error('Duplicate game module in backup.');
+  const seen=new Set<string>();
+  const projects:AssetBackupProject[]=[];
+  for(const entry of parsed.game_assets) {
+    if(!exactKeys(entry,['moduleId','entries'])||typeof entry.moduleId!=='string'||!Array.isArray(entry.entries)||
+       seen.has(entry.moduleId)) throw new Error('Invalid or duplicate asset project in backup.');
+    const module=modules.get(entry.moduleId);
+    if(!module||module.is_builtin||module.is_compiled_app||module.compiled_html!==undefined||module.portable_package!==undefined||
+       (module.game_type??'standard_study')!=='standard_study') throw new Error('Assets require an editable Standard project in the backup.');
+    seen.add(entry.moduleId);
+    projects.push({moduleId:entry.moduleId,entries:entry.entries as AssetBackupEntry[]});
+  }
+  assertLibraryAssetTotals(projects,limits);
+  const restored:RestoredAssetProject[]=[];
+  for(const project of projects) {
+    const module=modules.get(project.moduleId)!;
+    const paths=[...(module.files??[]).map(file=>file.path),...(module.entry_file?[module.entry_file]:[])];
+    restored.push({moduleId:project.moduleId,assets:await decodeAssetBackupEntries(project.entries,paths,limits.project)});
+  }
+  return {library,projects:restored};
+}
+
+/** Installation is device-local for binary projects. Keep v2 backups readable by earlier v2 clients. */
+export function uninstalledAssetBackupLibrary(library:FullLibraryBackup,projects:readonly {moduleId:string}[]):FullLibraryBackup {
+  const ids=new Set(projects.map(project=>project.moduleId));
+  return {...library,game_modules:library.game_modules?.map(module=>ids.has(module.id)?{...module,installed:false}:module)};
+}
+
+export function serializeAssetLibraryBackup(backup:AssetLibraryBackup,limits:AssetLibraryBackupLimits):string {
+  assertLibraryAssetTotals(backup.game_assets,limits);
+  const raw=JSON.stringify({...backup,library:uninstalledAssetBackupLibrary(backup.library,backup.game_assets)});
+  assertBackupJsonSize(raw,limits);
+  return raw;
+}

@@ -1,0 +1,364 @@
+import {
+  getGameIntegrationDescriptor,
+  isIntegrationTypeEnabled,
+  type GameIntegrationType,
+} from '../gameIntegrationTypes';
+import { projectPublicGameItem } from '../localHtmlModuleSdk';
+import { buildMultiFileSandboxSrcDoc } from '../multiFileBundler';
+import {
+  MAX_PORTABLE_GAME_BYTES,
+  parsePortableGamePackage,
+  type PortableGamePackage,
+} from '../portableGamePackage';
+import {
+  CONFIG_END_MARKER,
+  CONFIG_START_MARKER,
+  injectItemIntoCompiledAppHtml,
+  parseRunnableAppHtml,
+} from '../runnableAppBuilder';
+import {
+  isActiveStudyItemType,
+  type AnswerCheckMode,
+  type CanonicalStudyItem,
+  type GameModuleRecord,
+} from '../../types/study';
+import type {LocalThreeBundle} from './localThreeBundle';
+import type {LocalBabylonBundle} from './localBabylonBundle';
+import { nativeWebGlAssetScript, assertPreviewDocumentSize, type NativeWebGlPreviewAssets } from './nativeWebGlPreview';
+import type {
+  PreparedRuntime,
+  RuntimeCapability,
+  RuntimeContext,
+  RuntimePreparationResult,
+  RuntimePurpose,
+} from './runtimeTypes';
+
+import { SANDBOX_CSP_POLICY } from './sandboxPolicy';
+export { SANDBOX_CSP_POLICY } from './sandboxPolicy';
+
+const SANDBOX_CSP_META_TAG = `<meta http-equiv="Content-Security-Policy" content="${SANDBOX_CSP_POLICY}" />`;
+
+// Both existing compilers emit a complete document with this prologue. Never
+// search arbitrary HTML for a head tag: a match inside a comment, script or
+// attribute would not establish an effective policy before guest code runs.
+const GENERATED_DOCUMENT_HEAD_RE = /^\s*<!doctype html>\s*<html(?:\s+lang=["'][a-zA-Z0-9-]+["'])?\s*>\s*<head\s*>/i;
+
+function insertAtDocumentHead(html: string, content: string): string {
+  const head = GENERATED_DOCUMENT_HEAD_RE.exec(html);
+  if (!head) {
+    throw new Error('Runnable application must have a valid StudyVerse document header. Export it again from the Game Module IDE.');
+  }
+  return html.slice(0, head[0].length) + content + html.slice(head[0].length);
+}
+
+export function injectViewportBridgeIntoHtml(html: string, token: string): string {
+  const bridge =
+    '<script>(function(){var token=' +
+    JSON.stringify(token).replace(/</g, '\\u003c') +
+    ';window.addEventListener("message",function(event){var d=event.data;if(event.source!==window.parent||!d||d.type!=="STUDYVERSE_VIEWPORT"||d.token!==token)return;for(var edge of ["top","right","bottom","left"]){var v=Number(d.safeArea&&d.safeArea[edge]);if(Number.isFinite(v)&&v>=0&&v<=160)document.documentElement.style.setProperty("--studyverse-safe-"+edge,v+"px");}});})();</script>';
+  return insertAtDocumentHead(html, bridge);
+}
+
+export function applySandboxCsp(html: string): string {
+  return insertAtDocumentHead(html, SANDBOX_CSP_META_TAG);
+}
+
+function finalizeSandboxedHtmlDocument(html: string, token: string): string {
+  // Inject viewport bridge first so CSP meta inserted right after <head> precedes all scripts.
+  return applySandboxCsp(injectViewportBridgeIntoHtml(html, token));
+}
+
+export function createRuntimeToken(): string {
+  const randomPart =
+    typeof globalThis.crypto?.randomUUID === 'function'
+      ? globalThis.crypto.randomUUID().replace(/-/g, '').slice(0, 12)
+      : Math.random().toString(36).slice(2, 12);
+  return `tok_${Date.now().toString(36)}_${randomPart}`;
+}
+
+export function createRuntimeInstanceId(): string {
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID();
+  }
+  return `inst_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export interface CreateRuntimeContextOptions {
+  integrationType: GameIntegrationType;
+  purpose: RuntimePurpose;
+  moduleId: string;
+  moduleName: string;
+  item: CanonicalStudyItem;
+  checkMode?: AnswerCheckMode;
+  allowExitToStandard?: boolean;
+  instanceId?: string;
+  token?: string;
+}
+
+export function createRuntimeContext(options: CreateRuntimeContextOptions): RuntimeContext {
+  if (!isIntegrationTypeEnabled(options.integrationType) || options.integrationType !== 'standard_study') {
+    const label = getGameIntegrationDescriptor(options.integrationType).label;
+    throw new Error(`${label} is not active yet in this version of StudyVerse.`);
+  }
+
+  const capabilities = new Set<RuntimeCapability>([
+    'submit_answer',
+    'console_log',
+    'report_error',
+    'viewport_sync',
+  ]);
+  // Only live practice sessions with an explicit host fallback handler may exit back to Study Standard.
+  if (options.purpose === 'practice' && options.allowExitToStandard) {
+    capabilities.add('exit_to_standard');
+  }
+
+  return Object.freeze({
+    integrationType: 'standard_study',
+    purpose: options.purpose,
+    moduleId: options.moduleId,
+    moduleName: options.moduleName,
+    instanceId: options.instanceId ?? createRuntimeInstanceId(),
+    token: options.token ?? createRuntimeToken(),
+    publicItem: projectPublicGameItem(options.item),
+    checkMode: options.checkMode,
+    allowPersistence: options.purpose === 'practice',
+    allowedCapabilities: capabilities,
+  });
+}
+
+export interface PrepareStandardStudyRuntimeOptions {
+  module: GameModuleRecord;
+  item: CanonicalStudyItem;
+  purpose: RuntimePurpose;
+  checkMode?: AnswerCheckMode;
+  allowExitToStandard?: boolean;
+  immersive?: boolean;
+  instanceId?: string;
+  token?: string;
+  portableItemId?: string;
+  nativeWebGlPreview?: NativeWebGlPreviewAssets;
+  threeBundle?:LocalThreeBundle;
+  babylonBundle?:LocalBabylonBundle;
+}
+
+export function prepareStandardStudyRuntime(
+  options: PrepareStandardStudyRuntimeOptions
+): RuntimePreparationResult {
+  const { module, item, purpose, checkMode, allowExitToStandard, immersive = false } = options;
+
+  if (!isIntegrationTypeEnabled(module.game_type) || module.game_type !== 'standard_study') {
+    return {
+      ok: false,
+      code: 'unsupported_integration_type',
+      error: `"${module.name}" targets an inactive or unsupported game category.`,
+    };
+  }
+
+  if (module.id === 'standard' || module.is_builtin) {
+    return {
+      ok: false,
+      code: 'builtin_not_custom_runtime',
+      error: 'Built-in Study Standard uses the native item player.',
+    };
+  }
+
+  if (!isActiveStudyItemType(item.item_type) || !module.supported_types.includes(item.item_type)) {
+    return {
+      ok: false,
+      code: 'unsupported_item_type',
+      error: `"${module.name}" does not support "${item.item_type}" items.`,
+    };
+  }
+
+  const assetPreview=options.nativeWebGlPreview;
+  let assetScript='';
+  if(assetPreview!==undefined) {
+    try {
+      assetScript=nativeWebGlAssetScript(module,assetPreview,purpose);
+    } catch(error) {
+      return {ok:false,code:'invalid_runtime_assets',error:error instanceof Error?error.message:'Invalid native WebGL assets.'};
+    }
+  }
+
+  const hasPortable = module.portable_package !== undefined;
+  const hasCompiledHtml = module.compiled_html !== undefined;
+  const hasCompiledFlag = Boolean(module.is_compiled_app);
+
+  if (hasPortable && hasCompiledHtml) {
+    return {
+      ok: false,
+      code: 'ambiguous_transport',
+      error: `"${module.name}" contains conflicting runtime packages and cannot be launched.`,
+    };
+  }
+
+  const context = createRuntimeContext({
+    integrationType: module.game_type,
+    purpose,
+    moduleId: module.id,
+    moduleName: module.name,
+    item,
+    checkMode,
+    allowExitToStandard,
+    instanceId: options.instanceId,
+    token: options.token,
+  });
+
+  if (hasPortable) {
+    const rawPackage = module.portable_package;
+    if (
+      typeof rawPackage !== 'string' ||
+      rawPackage.trim().length === 0 ||
+      rawPackage.length > MAX_PORTABLE_GAME_BYTES ||
+      new TextEncoder().encode(rawPackage).byteLength > MAX_PORTABLE_GAME_BYTES
+    ) {
+      return {
+        ok: false,
+        code: 'invalid_portable_package',
+        error: 'The installed Game could not be opened. Reinstall it to try again.',
+      };
+    }
+
+    const portableItemId = options.portableItemId ?? context.instanceId;
+    return {
+      ok: true,
+      prepared: {
+        transport: 'portable_package',
+        context,
+        rawPackage,
+        portablePublicItem: {
+          id: portableItemId,
+          ...context.publicItem,
+        },
+      },
+    };
+  }
+
+  if (hasCompiledFlag || hasCompiledHtml) {
+    const compiledHtml = module.compiled_html;
+    if (typeof compiledHtml !== 'string' || compiledHtml.trim().length === 0) {
+      return {
+        ok: false,
+        code: 'invalid_compiled_app',
+        error: 'Runnable application HTML is missing.',
+      };
+    }
+
+    const parsed = parseRunnableAppHtml(compiledHtml);
+    if (!parsed.ok) {
+      return {
+        ok: false,
+        code: 'invalid_compiled_app',
+        error: parsed.error,
+      };
+    }
+
+    if (!parsed.manifest.supported_types.includes(item.item_type)) {
+      return {
+        ok: false,
+        code: 'unsupported_item_type',
+        error: `"${parsed.manifest.name}" does not support "${item.item_type}" items.`,
+      };
+    }
+
+    if (
+      !parsed.compiled_html.includes(CONFIG_START_MARKER) ||
+      !parsed.compiled_html.includes(CONFIG_END_MARKER)
+    ) {
+      return {
+        ok: false,
+        code: 'invalid_compiled_app',
+        error: 'Runnable application is missing its StudyVerse runtime configuration slot.',
+      };
+    }
+
+    const injected = injectItemIntoCompiledAppHtml(
+      parsed.compiled_html,
+      context.publicItem,
+      context.token
+    );
+
+    try {
+      return {
+        ok: true,
+        prepared: {
+          transport: 'compiled_html',
+          context,
+          framework: parsed.manifest.framework,
+          srcDoc: finalizeSandboxedHtmlDocument(injected, context.token),
+        },
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        code: 'invalid_compiled_app',
+        error: error instanceof Error ? error.message : 'Invalid runnable document.',
+      };
+    }
+  }
+
+  const isEmptyProject =
+    (!module.files || module.files.length === 0) && module.source_code.trim().length === 0;
+  if (isEmptyProject) {
+    return {
+      ok: false,
+      code: 'empty_project',
+      error: 'Project is Empty (0 files)',
+    };
+  }
+
+  try {
+    const framework = module.framework ?? 'vanilla';
+    const rawHtml = buildMultiFileSandboxSrcDoc({
+      framework,
+      files: module.files,
+      entryFile: module.entry_file,
+      sourceCode: module.source_code,
+      publicItemPayload: context.publicItem,
+      token: context.token,
+      immersive,
+      threeBundle:options.threeBundle,babylonBundle:options.babylonBundle,
+    });
+
+    let srcDoc=finalizeSandboxedHtmlDocument(rawHtml, context.token);
+    if(assetPreview) {
+      // Keep the restrictive CSP as the first head child, before every
+      // guest script. The texture resolver itself needs no network or bridge.
+      try {
+        srcDoc=finalizeSandboxedHtmlDocument(insertAtDocumentHead(rawHtml,assetScript),context.token);
+        assertPreviewDocumentSize(srcDoc,assetPreview);
+      } catch(error) {
+        return {ok:false,code:'invalid_runtime_assets',error:error instanceof Error?error.message:'Invalid native WebGL preview.'};
+      }
+    }
+    if((options.threeBundle||options.babylonBundle)&&new TextEncoder().encode(srcDoc).byteLength>2*1024*1024)throw Error('Local 3D runtime document exceeds the 2 MiB limit.');
+    return {
+      ok: true,
+      prepared: {
+        transport: 'source_html',
+        context,
+        framework,
+        srcDoc,
+      },
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      code: 'compile_error',
+      error: error instanceof Error ? error.message : 'Unable to compile the game entry.',
+    };
+  }
+}
+
+export async function verifyPortableRuntimePackage(
+  prepared: Extract<PreparedRuntime, { transport: 'portable_package' }>
+): Promise<PortableGamePackage> {
+  const game = await parsePortableGamePackage(prepared.rawPackage);
+  if (prepared.context.moduleId !== `online_${game.gameId}_v${game.version}`) {
+    throw new Error('Installed Game version did not match.');
+  }
+  if (game.itemType !== prepared.portablePublicItem.item_type) {
+    throw new Error('This Game does not support this Study Item.');
+  }
+  return game;
+}

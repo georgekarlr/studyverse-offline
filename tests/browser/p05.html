@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Phase 5 browser verification</title>
+  <style>
+    body { font: 16px system-ui, sans-serif; max-width: 760px; padding: 24px; margin: auto; color-scheme: light dark; }
+    button { font: inherit; padding: 10px 16px; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid #777; padding: 16px; }
+    iframe { border: 1px solid #777; max-width: 100%; display: block; margin: 12px 0; }
+  </style>
+</head>
+<body>
+  <h1>Phase 5 browser verification</h1>
+  <p>Developer-only checks. Uses a random disposable asset database and a synthetic study item. Does not sign in, access a real library, or enable any engine in the application.</p>
+  <button id="run" type="button">Run verification</button>
+  <div id="stage"></div>
+  <pre id="report" role="status" aria-live="polite">Not run.</pre>
+  <script type="module" src="./p05BrowserVerification.ts"></script>
+</body>
+</html>

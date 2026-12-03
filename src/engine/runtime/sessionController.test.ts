@@ -1,0 +1,101 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {CANONICAL_SEED_FIXTURE} from '../../data/seedStudySet';
+import type {CanonicalStudyItem,LearnerAnswer,StudyQueueItem} from '../../types/study';
+import {createSessionController,SESSION_PROTOCOL_VERSION} from './sessionController';
+const fixture=CANONICAL_SEED_FIXTURE.items;
+const mc=fixture.find(i=>i.item_type==='multiple_choice')!;
+const queueFor=(items:CanonicalStudyItem[]):StudyQueueItem[]=>items.map((data,i)=>({
+  queueKey:'private-queue-'+i,studySetId:'private-set',studySetTitle:'Private title',included:true,moduleId:'standard',
+  item:{id:'private-item-'+i,study_set_id:'private-set',position:i,item_type:data.item_type,data,created_at:'',updated_at:''},
+}));
+const frame={};
+function make(queue=queueFor([mc]),checkMode:'review_at_end'|'after_answering'='review_at_end',extra:Partial<Parameters<typeof createSessionController>[0]>={}){
+  return createSessionController({queue,supportedTypes:fixture.map(i=>i.item_type),moduleName:'Session fixture',token:'test-token',checkMode,now:()=>0,...extra});
+}
+function send(c:ReturnType<typeof make>,type:string,extra:Record<string,unknown>={},source:unknown=frame){
+  return c.handleMessage({source,expectedSource:frame,data:{version:SESSION_PROTOCOL_VERSION,type,token:'test-token',revision:c.getState().revision,...extra}});
+}
+function answerFor(item:CanonicalStudyItem):LearnerAnswer{
+  switch(item.item_type){
+    case 'flashcard':return {kind:'flashcard',reviewed:true};
+    case 'multiple_choice':return {kind:'single_choice',choiceId:item.content.options[0].id};
+    case 'multiple_select':return {kind:'multiple_select',choiceIds:[item.content.options[0].id]};
+    case 'short_answer':return {kind:'exact_text',answers:['sample']};
+    case 'fill_blank':return {kind:'exact_text',answers:item.content.blanks.map(()=> 'sample')};
+    case 'matching':return {kind:'matching_pairs',pairs:item.content.left.map((l,i)=>({left:l.id,right:item.content.right[i].id}))};
+    case 'ordering':return {kind:'sequence_order',order:item.content.choices.map(c=>c.id)};
+  }
+}
+test('session controller snapshots included queue and projects only the current learner-visible item',()=>{
+  const queue=queueFor([mc,fixture[0],fixture[1]]);queue[1].included=false;
+  const c=make(queue);queue[0].item.data=fixture[0];
+  const state=c.getState();
+  assert.equal(state.total,2);assert.equal(state.item.item_type,'multiple_choice');
+  assert.doesNotMatch(JSON.stringify(state),/answer_key|private-queue|private-set|private-item|Private title/);
+  assert.throws(()=>make(queueFor([mc]),'review_at_end',{supportedTypes:['flashcard']}),/support every/);
+  assert.throws(()=>make([]),/nonempty/);
+  const duplicate=queueFor([mc,mc]);duplicate[1].queueKey=duplicate[0].queueKey;
+  assert.throws(()=>make(duplicate),/unique/);
+});
+test('review-at-end responses are identical despite different private answer keys; host completion grades differently',()=>{
+  if(mc.item_type!=='multiple_choice')throw Error('Missing sample');
+  const a=structuredClone(mc),b=structuredClone(mc);
+  const chosen=mc.content.options[0].id;
+  a.answer_key.evaluator.correct_choice_id=chosen;
+  b.answer_key.evaluator.correct_choice_id=mc.content.options[1].id;
+  const ca=make(queueFor([a,mc])),cb=make(queueFor([b,mc]));
+  const answer={kind:'single_choice',choiceId:chosen};
+  assert.deepEqual(send(ca,'STUDYVERSE_SESSION_SUBMIT',{answer}),send(cb,'STUDYVERSE_SESSION_SUBMIT',{answer}));
+  assert.deepEqual(send(ca,'STUDYVERSE_SESSION_NEXT'),send(cb,'STUDYVERSE_SESSION_NEXT'));
+  assert.equal(ca.getState().feedback,null);assert.equal(cb.getState().feedback,null);
+  assert.equal(ca.finish('completed')?.attempts[0].result.score,1);
+  assert.equal(cb.finish('completed')?.attempts[0].result.score,0);
+});
+test('session gate rejects wrong source, token, version, forged score, stale revision and duplicate proposals',()=>{
+  const c=make(queueFor([mc,mc])),answer=answerFor(mc);
+  assert.deepEqual(send(c,'STUDYVERSE_SESSION_SUBMIT',{answer},{}),{accepted:false,reason:'invalid_source'});
+  assert.deepEqual(send(c,'STUDYVERSE_SESSION_SUBMIT',{answer,token:'wrong'}),{accepted:false,reason:'invalid_token'});
+  assert.deepEqual(send(c,'STUDYVERSE_SESSION_SUBMIT',{answer,version:2}),{accepted:false,reason:'invalid_envelope'});
+  assert.deepEqual(send(c,'STUDYVERSE_SESSION_SUBMIT',{answer,score:1}),{accepted:false,reason:'invalid_envelope'});
+  assert.deepEqual(send(c,'STUDYVERSE_SESSION_SUBMIT',{answer:{kind:'single_choice',choiceId:'missing'}}),{accepted:false,reason:'invalid_answer'});
+  assert.equal(send(c,'STUDYVERSE_SESSION_SUBMIT',{answer}).accepted,true);
+  assert.deepEqual(send(c,'STUDYVERSE_SESSION_SUBMIT',{answer}),{accepted:false,reason:'already_answered'});
+  assert.equal(send(c,'STUDYVERSE_SESSION_NEXT').accepted,true);
+  assert.deepEqual(send(c,'STUDYVERSE_SESSION_SUBMIT',{answer,revision:0}),{accepted:false,reason:'stale_revision'});
+  assert.deepEqual(send(c,'STUDYVERSE_SESSION_NEXT'),{accepted:false,reason:'out_of_bounds'});
+  assert.equal(send(c,'STUDYVERSE_SESSION_PREVIOUS').accepted,true);
+  assert.deepEqual(c.getState().answer,answer);
+  c.dispose();assert.deepEqual(send(c,'STUDYVERSE_SESSION_NEXT'),{accepted:false,reason:'inactive'});
+});
+test('all seven active types share a controller with immediate host feedback and one completion',()=>{
+  const items=[...new Map(fixture.map(i=>[i.item_type,i])).values()];
+  assert.equal(items.length,7);
+  const c=make(queueFor(items),'after_answering');
+  items.forEach((item,i)=>{
+    assert.equal(c.getState().index,i);
+    assert.equal(send(c,'STUDYVERSE_SESSION_SUBMIT',{answer:answerFor(item)}).accepted,true);
+    assert.ok(c.getState().feedback);
+    if(i<items.length-1)assert.equal(send(c,'STUDYVERSE_SESSION_NEXT').accepted,true);
+  });
+  const done=c.finish('completed');
+  assert.equal(done?.attempts.length,7);assert.equal(done?.recordable.length,7);
+  assert.ok(done?.attempts.every(a=>a.usedModuleName==='Session fixture'));
+  assert.equal(c.finish('completed'),null);
+});
+test('guest completion is a request; host timer expires once and respects unanswered recording policy',()=>{
+  let clock=0;
+  const c=make(queueFor([mc,mc]),'review_at_end',{timerSeconds:2,now:()=>clock});
+  assert.equal(c.finish('timeout'),null);
+  assert.equal(send(c,'STUDYVERSE_SESSION_REQUEST_FINISH').accepted,true);
+  assert.equal(send(c,'STUDYVERSE_SESSION_SUBMIT',{answer:answerFor(mc)}).accepted,true);
+  clock=1501;assert.equal(c.getState().remainingSeconds,1);
+  clock=0;assert.equal(c.getState().remainingSeconds,1);
+  clock=2001;assert.deepEqual(send(c,'STUDYVERSE_SESSION_NEXT'),{accepted:false,reason:'inactive'});
+  const done=c.expireIfDue();
+  assert.equal(done?.reason,'timeout');assert.equal(done?.recordable.length,2);assert.equal(done?.attempts[1].result.score,0);
+  assert.equal(c.expireIfDue(),null);
+  const immediate=make(queueFor([mc,mc]),'after_answering');
+  assert.equal(send(immediate,'STUDYVERSE_SESSION_SUBMIT',{answer:answerFor(mc)}).accepted,true);
+  assert.equal(immediate.finish('completed')?.recordable.length,1);
+});

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Car Parking</title>
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./focus-layout.css">
+</head>
+<body>
+  <main class="game-shell" aria-labelledby="game-title">
+    <div class="lot-viewport" id="lot-viewport" tabindex="0" aria-label="Driving game. Arrow keys steer and move the car. Use the information button to read the question and answer choices.">
+      <div class="lot" id="lot">
+        <div class="lot-title" aria-hidden="true"><span>ANSWER PARKING</span><span>DRIVE · ALIGN · PARK</span></div>
+        <div class="bays" id="bays" role="group" aria-label="Numbered answer parking bays"></div>
+        <div class="lot-divider" aria-hidden="true"></div>
+        <div class="lane-markings" aria-hidden="true"><span>DRIVING LANE</span></div>
+        <div class="lane-markings lane-markings--2" aria-hidden="true"></div>
+        <div class="lane-markings lane-markings--3" aria-hidden="true"></div>
+        <div class="lane-markings lane-markings--4" aria-hidden="true"></div>
+        <div class="lane-markings lane-markings--5" aria-hidden="true"></div>
+        <div class="start-marker" aria-hidden="true">START</div>
+        <div class="traffic-layer" id="traffic" aria-hidden="true"></div>
+        <div class="car" id="car" role="img" aria-label="Your moving car">
+          <span class="car-wheel wheel-tl"></span><span class="car-wheel wheel-tr"></span>
+          <span class="car-wheel wheel-bl"></span><span class="car-wheel wheel-br"></span>
+          <span class="car-body"><span class="car-hood"></span><span class="car-windshield"></span><span class="car-roof">★</span><span class="car-rear"></span></span>
+        </div>
+      </div>
+    </div>
+
+    <header class="hud" aria-label="Game controls and information">
+      <div class="game-mark"><span class="mark" aria-hidden="true">P</span><div><h1 id="game-title">CAR PARKING</h1><span id="mode-tag" class="mode-tag">PRIVATE PREVIEW</span></div></div>
+      <div class="hud-instruments" aria-label="Driving dashboard">
+        <div class="instrument"><span>GEAR</span><strong id="gear">N</strong></div>
+        <div class="instrument"><span>SPEED</span><strong id="speed">0</strong></div>
+        <div class="instrument"><span>STATUS</span><strong id="driving-state">READY</strong></div>
+      </div>
+      <div class="hud-actions" role="group" aria-label="Game menu">
+        <button id="info" class="info-button" type="button" aria-label="View full question and answer choices" aria-haspopup="dialog" aria-controls="question-modal" title="Question and choices">i</button>
+        <button id="exit" class="exit-button is-hidden" type="button" aria-label="Exit game to Study Standard">×</button>
+      </div>
+    </header>
+
+    <div class="guide" id="parking-guide" role="status" aria-live="polite">Driving guidance is available in the information menu.</div>
+
+    <div class="game-controls" role="group" aria-label="Driving and parking controls">
+      <div class="touch-pad" role="group" aria-label="Hold the direction arrows or brake to drive the car">
+        <button type="button" class="direction up" id="drive-forward" aria-label="Hold to accelerate forward" disabled>↑</button>
+        <button type="button" class="direction left" id="drive-left" aria-label="Hold to steer left" disabled>←</button>
+        <button type="button" class="direction brake" id="drive-brake" aria-label="Hold to brake" disabled>■</button>
+        <button type="button" class="direction right" id="drive-right" aria-label="Hold to steer right" disabled>→</button>
+        <button type="button" class="direction down" id="drive-reverse" aria-label="Hold to reverse" disabled>↓</button>
+      </div>
+      <div class="parking-actions">
+        <button id="park" class="park-button" type="button" disabled><span class="park-symbol" aria-hidden="true">P</span><span>PARK</span></button>
+        <button id="reset-car" class="reset-button" type="button" aria-label="Reset car to starting position" disabled>↺<span class="action-label"> Reset</span></button>
+      </div>
+    </div>
+
+    <div class="status-toast is-quiet" id="status-panel"><span class="status-light" aria-hidden="true"></span><p id="status" role="status" aria-live="polite">Connecting to StudyVerse…</p></div>
+
+    <div id="question-modal" class="modal-backdrop is-hidden">
+      <section id="question-dialog-panel" class="question-dialog" role="dialog" aria-modal="true" aria-labelledby="modal-title" aria-describedby="modal-description" tabindex="-1">
+        <header class="modal-header"><div><p class="modal-eyebrow">STUDYVERSE · MULTIPLE CHOICE</p><h2 id="modal-title">Question &amp; choices</h2></div><button id="close-info" class="close-info" type="button" aria-label="Close question and return to driving">×</button></header>
+        <div class="modal-scroll">
+          <p class="modal-label">FULL QUESTION</p>
+          <p id="modal-question" class="modal-question">Loading question…</p>
+          <p class="modal-label">PARKING BAYS · ANSWER CHOICES</p>
+          <ul id="modal-options" class="option-list" aria-label="Complete answer choices, numbered by parking bay"></ul>
+          <p id="modal-description" class="modal-note">The number next to each choice matches a numbered bay in the driving game. Choosing a bay is not an answer submission: you must park inside it. Correct choices are never revealed here.</p>
+          <div class="how-to"><h3>How to drive</h3><p>Keyboard: <strong>↑</strong> accelerate, <strong>↓</strong> reverse, <strong>← / →</strong> steer, <strong>Space</strong> brake, <strong>P</strong> park and <strong>R</strong> reset. Touchscreen: hold the matching on-screen arrows. Tap a numbered bay for optional assisted driving, then park yourself.</p></div>
+          <div class="modal-session-actions" aria-label="Sample driving options">
+            <button id="demo" class="session-button is-hidden" type="button">Try a sample drive</button>
+            <button id="again" class="session-button is-hidden" type="button">Play sample again</button>
+          </div>
+        </div>
+        <button id="resume-drive" class="resume-button" type="button">Back to driving</button>
+      </section>
+    </div>
+  </main>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

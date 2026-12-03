@@ -1,0 +1,53 @@
+# P06 — Study Session Games
+
+**Active implementation target:** gated continuous study-session adapter. **Status:** first host-only foundation on main, verification pending. P05 automated acceptance passed; physical-device and live-account checks deferred, not passed. See [P05 checkpoint](docs/P05_IMPLEMENTATION_CHECKPOINT.md) and [device checklist](docs/P05_DEVICE_ACCEPTANCE.md).
+
+## Goals and decisions
+
+- One persistent session game across the configured queue, selected at session level. Host owns item progression, timing, answer normalization, grading, finish confirmation and official study records.
+- Preserve Standard per-item assignments, Paper Mode, grading, SQLite/IndexedDB, source/runnable compatibility and account gate. No database migration or external dependency in the foundation.
+- Reuse HoloSpace and shared editor; no new design system. Initially keep study_session readiness false. Only enable after actual sandbox transport, IDE, installation and Practice all pass.
+- Initial protocol v1 uses current-item-only public payload, per-instance token and revision, bounded known request types. One accepted answer per queue entry in the foundation; subsequent retry/edit policy must be explicitly designed to preserve grading-mode parity before activation. Host decides finish/exit. Review at End defers evaluator until completion; immediate feedback is host-generated.
+- Host monotonic deadline; no guest time or score authority. Future browser bridge handles readiness, error, diagnostics, resize and cleanup without remounting the game for item changes.
+
+## Before and after / cause and solution
+
+| Specific cause | Before | Planned solution |
+|---|---|---|
+| Legacy runtime bound to one item | Frame remount on item change | Persistent session stage receives versioned current-item updates |
+| Single-item submission lock | One answer then runtime submitted | Host controller tracks accepted answers per queue entry and rejects stale revision |
+| Per-item module policy | Practice chooses games per item | Session-level choice requires all included item types supported; incompatible selection rejected |
+| Existing timer / finish and grading tied to PracticePlayerView | Local React state + host persistence | Reuse host evaluator and existing recording service with one completion snapshot and durable recording guard |
+| Untrusted guest can propose results | Legacy gate only accepts item proposals | Strict session protocol, current-item projection, source/token/revision checks; no private key, database or score channel |
+
+## Architecture
+
+```mermaid
+flowchart TD
+  A[Existing Practice Setup / shared IDE] --> B[Host queue snapshot and session controller]
+  B --> C[Versioned current-item projection]
+  C --> D[Persistent sandbox stage]
+  D --> E[Validated answer and navigation requests]
+  E --> B
+  B --> F[Host evaluator]
+  B --> G[Host deadline and finish confirmation]
+  G --> H[Existing repository / official study history]
+  F --> H
+```
+
+## UI details
+
+Use existing HoloSpace tokens, sidebar, category heading, responsive editor panels and library cards. When ready, show Games / Study Session Games; multi-select supported active types, existing framework choices only when their session adapter is verified, disposable multi-item Live Test with both check modes. Practice Setup offers Standard versus a compatible installed session game; queue edits revalidate eligibility. Session stage uses existing timer, previous/next, answered count, finish/exit confirmation, accessible controls and fallback. Keep display names, never filenames as application labels. No new visible UI until implementation is usable.
+
+## Step-by-step implementation
+
+1. Implement isolated host-only controller and strict versioned request validation; tests cover all seven types, no grading leak, navigation, replay, timeouts and one completion. **This increment.**
+2. Prepare a session-specific compiler/SDK adapter on existing sandbox foundation; actual browser probe persistent instance, strict source/token/phase and feedback messages, no hidden keys, same CSP, error/resize/dispose and local engine compatibility. Preserve legacy item protocol.
+3. Wire host Practice session state, monotonic timeout, trusted finish/exit and fallback, retry/edit decisions; use existing durable repository record operation and test single successful record and recovery on failure.
+4. Adapt shared IDE policy, multi-type authoring, starter/prompt and disposable session Live Test; test dirty transitions, layout and both grading modes.
+5. Connect saved installation and session-level Practice selection; verify entire queue supported, native import/export and Delete Code policy only if format/adapter support is proven; otherwise fail closed. No reinterpretation of legacy runnable v1.
+6. Verify automated regression, browser/offline recovery, responsive UI and applicable physical-device/live-account checks; update both manuals only for actual behavior, then enable category. P07 remains gated.
+
+## Acceptance
+
+Both check modes preserve host grading and no premature correctness/reward leaks; one frame survives navigation; only eligible installed games launch; one completion recorded once; preview never persists; invalid/stale/duplicate messages rejected; no regressions in Standard, all P05 tests and backups. No assertion of public readiness until end-to-end verified. Production frozen Bun install, typecheck, full tests and PWA build remain mandatory. No manual change for this internal increment.

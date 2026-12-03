@@ -1,0 +1,297 @@
+import React, { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import {
+  BookOpen, ChevronDown, ChevronRight, Gamepad2, LayoutDashboard, LibraryBig,
+  Menu, PanelLeftClose, PanelLeftOpen, Plus, Settings, UserRound, Wifi, WifiOff, X,
+} from 'lucide-react';
+import { useAuth } from '../../auth/AuthProvider';
+import {
+  getEnabledGameIntegrationDescriptors,
+  type GameIntegrationType,
+} from '../../engine/gameIntegrationTypes';
+import { PWAInstallButton } from '../pwa/PWAInstallButton';
+import {
+  isGamesSubmenuItemActive,
+  isNavigationActive,
+  parseSidebarPreference,
+  SIDEBAR_PREFERENCE_KEY,
+  toggleSidebarCompact,
+  toggleSidebarVisibility,
+  type AppRoute,
+} from './navigationState';
+
+interface NavigationProps {
+  currentRoute: AppRoute;
+  selectedGameType: GameIntegrationType;
+  onNavigate: (route: AppRoute, onAccepted?: () => void) => void;
+  onOpenGames: (categoryId: GameIntegrationType, onAccepted?: () => void) => void;
+  onCreateStudySet: (onAccepted?: () => void) => void;
+}
+
+interface AppShellProps extends NavigationProps {
+  onOpenAccount: () => void;
+  focusStudy: boolean;
+  children: ReactNode;
+}
+
+const MAIN_LINKS = [
+  { route: 'dashboard', label: 'Dashboard', Icon: LayoutDashboard },
+  { route: 'library', label: 'Library', Icon: LibraryBig },
+] as const;
+const SUPPORT_LINKS = [
+  { route: 'manual', label: 'Manual', Icon: BookOpen },
+  { route: 'settings', label: 'Settings', Icon: Settings },
+] as const;
+
+const iconButton = 'h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white focus-visible:outline-2 focus-visible:outline-sky-500';
+const navButton = 'flex min-h-11 w-full min-w-0 items-center gap-3 rounded-xl py-2 text-left text-sm font-medium focus-visible:outline-2 focus-visible:outline-sky-500';
+const activeStyle = 'bg-indigo-500/12 text-indigo-700 dark:bg-sky-400/12 dark:text-sky-300 font-semibold';
+const idleStyle = 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/70 dark:hover:text-white';
+
+function NavigationContent({
+  currentRoute,
+  selectedGameType,
+  onNavigate,
+  onOpenGames,
+  onCreateStudySet,
+  compact,
+  gamesOpen,
+  onToggleGames,
+}: {
+  currentRoute: AppRoute;
+  selectedGameType: GameIntegrationType;
+  onNavigate: (route: AppRoute) => void;
+  onOpenGames: (categoryId: GameIntegrationType) => void;
+  onCreateStudySet: () => void;
+  compact: boolean;
+  gamesOpen: boolean;
+  onToggleGames: () => void;
+}) {
+  const gameGroupId = useId();
+  const enabledGameCategories = getEnabledGameIntegrationDescriptors();
+  const renderLink = ({ route, label, Icon }: (typeof MAIN_LINKS)[number] | (typeof SUPPORT_LINKS)[number]) => {
+    const active = isNavigationActive(currentRoute, route);
+    return (
+      <button key={route} type="button" onClick={() => onNavigate(route)}
+        aria-label={label} aria-current={active ? 'page' : undefined}
+        title={compact ? label : undefined}
+        className={navButton + ' ' + (compact ? 'justify-center px-0 ' : 'px-3 ') + (active ? activeStyle : idleStyle)}>
+        <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
+        {!compact && <span className="min-w-0">{label}</span>}
+      </button>
+    );
+  };
+
+  return (
+    <nav aria-label="Primary navigation" className="flex min-w-0 flex-col gap-2">
+      <button type="button" onClick={onCreateStudySet} aria-label="Create Study Set"
+        title={compact ? 'Create Study Set' : undefined}
+        className={'holo-btn-primary flex min-h-11 w-full items-center gap-2 rounded-xl py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-sky-400 ' + (compact ? 'justify-center px-0' : 'px-3')}>
+        <Plus className="h-5 w-5 shrink-0" aria-hidden="true" />
+        {!compact && <span>Create Study Set</span>}
+      </button>
+      <div className="mt-2 space-y-1">
+        {MAIN_LINKS.map(renderLink)}
+        <button type="button" onClick={onToggleGames}
+          aria-label="Games" aria-expanded={!compact && gamesOpen}
+          aria-controls={gameGroupId} title={compact ? 'Games' : undefined}
+          className={navButton + ' ' + (compact ? 'justify-center px-0 ' : 'px-3 ') + (currentRoute === 'games' ? activeStyle : idleStyle)}>
+          <Gamepad2 className="h-5 w-5 shrink-0" aria-hidden="true" />
+          {!compact && <>
+            <span className="min-w-0 flex-1">Games</span>
+            {gamesOpen ? <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" /> : <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />}
+          </>}
+        </button>
+        <div id={gameGroupId} hidden={compact || !gamesOpen} className="ml-4 border-l border-slate-300/60 pl-2 dark:border-slate-700/70">
+          {enabledGameCategories.map((category) => {
+            const categoryActive = isGamesSubmenuItemActive(currentRoute, selectedGameType, category.id);
+            return (
+              <button
+                key={category.id}
+                type="button"
+                onClick={() => onOpenGames(category.id)}
+                aria-current={categoryActive ? 'page' : undefined}
+                className={navButton + ' px-3 ' + (categoryActive ? activeStyle : idleStyle)}
+              >
+                <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="min-w-0">{category.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div className="mt-2 space-y-1 border-t border-slate-200/70 pt-3 dark:border-slate-700/70">
+        {SUPPORT_LINKS.map(renderLink)}
+      </div>
+    </nav>
+  );
+}
+
+function readPreference() {
+  try {
+    return parseSidebarPreference(window.localStorage.getItem(SIDEBAR_PREFERENCE_KEY));
+  } catch {
+    return parseSidebarPreference(null);
+  }
+}
+
+export function AppShell({
+  currentRoute,
+  selectedGameType,
+  onNavigate,
+  onOpenGames,
+  onCreateStudySet,
+  onOpenAccount,
+  focusStudy,
+  children,
+}: AppShellProps) {
+  const auth = useAuth();
+  const [preference, setPreference] = useState(readPreference);
+  const [gamesOpen, setGamesOpen] = useState(true);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const drawerRef = useRef<HTMLDialogElement>(null);
+  const desktopSidebarId = useId();
+  const mobileDrawerId = useId();
+  const drawerTitleId = useId();
+  const compact = preference.mode === 'collapsed';
+  const hidden = preference.mode === 'hidden';
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SIDEBAR_PREFERENCE_KEY, JSON.stringify(preference));
+    } catch {
+      // Navigation remains usable when local storage is unavailable.
+    }
+  }, [preference]);
+
+  useEffect(() => {
+    if (focusStudy) setMobileOpen(false);
+  }, [focusStudy]);
+
+  useEffect(() => {
+    const media = window.matchMedia('(min-width: 1280px)');
+    const closeOnDesktop = () => { if (media.matches) setMobileOpen(false); };
+    closeOnDesktop();
+    media.addEventListener('change', closeOnDesktop);
+    return () => media.removeEventListener('change', closeOnDesktop);
+  }, []);
+
+  useEffect(() => {
+    const drawer = drawerRef.current;
+    if (!drawer) return;
+    if (mobileOpen && !focusStudy && !drawer.open) drawer.showModal();
+    if ((!mobileOpen || focusStudy) && drawer.open) drawer.close();
+  }, [mobileOpen, focusStudy]);
+
+  const closeMobileDrawer = () => setMobileOpen(false);
+
+  const navigateFromDrawer = (route: AppRoute) => {
+    onNavigate(route, closeMobileDrawer);
+  };
+  const openGamesFromDrawer = (categoryId: GameIntegrationType) => {
+    onOpenGames(categoryId, closeMobileDrawer);
+  };
+  const createSetFromDrawer = () => {
+    onCreateStudySet(closeMobileDrawer);
+  };
+
+  return (
+    <>
+      {!focusStudy && (
+        <header className="holo-header sticky top-0 z-30 flex h-16 shrink-0 items-center gap-1 px-2 sm:gap-3 sm:px-4">
+          <button type="button" className={iconButton + ' inline-flex xl:hidden'} aria-label="Open navigation"
+            aria-expanded={mobileOpen} aria-controls={mobileDrawerId}
+            onClick={() => setMobileOpen(true)}>
+            <Menu className="h-5 w-5" aria-hidden="true" />
+          </button>
+          <button type="button" className={iconButton + ' hidden xl:inline-flex'}
+            aria-label={hidden ? 'Show sidebar' : 'Hide sidebar'}
+            aria-expanded={!hidden} aria-controls={desktopSidebarId}
+            title={hidden ? 'Show sidebar' : 'Hide sidebar'}
+            onClick={() => setPreference(toggleSidebarVisibility)}>
+            <Menu className="h-5 w-5" aria-hidden="true" />
+          </button>
+          <button type="button" onClick={() => onNavigate('dashboard', closeMobileDrawer)} aria-label="StudyVerse Offline dashboard"
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-sky-500">
+            <span className="holo-emblem flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-white">
+              <BookOpen className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <span className="font-display min-w-0 truncate text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-lg">
+              StudyVerse Offline
+            </span>
+          </button>
+          <PWAInstallButton variant="compact" />
+          <button type="button" onClick={onOpenAccount} aria-label="Account and membership"
+            title={auth.mode === 'online' ? 'Online · membership' : 'Offline · membership'}
+            className="flex h-10 shrink-0 items-center gap-1 rounded-lg px-2 focus-visible:outline-2 focus-visible:outline-sky-500">
+            {auth.mode === 'online' ? <Wifi className="hidden h-4 w-4 text-emerald-500 sm:block" aria-hidden="true" /> : <WifiOff className="hidden h-4 w-4 sm:block" aria-hidden="true" />}
+            <UserRound className="h-5 w-5" aria-hidden="true" />
+          </button>
+        </header>
+      )}
+
+      <div className="flex min-w-0 flex-1 items-start">
+        {!focusStudy && (
+          <aside id={desktopSidebarId}
+            className={'sticky top-16 z-20 h-[calc(100dvh-4rem)] shrink-0 overflow-y-auto border-r border-slate-200/70 bg-slate-50/90 p-2 dark:border-slate-800/80 dark:bg-slate-950/75 ' + (hidden ? 'hidden' : compact ? 'hidden w-16 xl:block' : 'hidden w-60 xl:block')}>
+            <div className={'mb-2 flex ' + (compact ? 'justify-center' : 'justify-end')}>
+              <button type="button" className={iconButton + ' inline-flex'}
+                aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'}
+                title={compact ? 'Expand sidebar' : 'Collapse sidebar'}
+                onClick={() => setPreference(toggleSidebarCompact)}>
+                {compact ? <PanelLeftOpen className="h-5 w-5" aria-hidden="true" /> : <PanelLeftClose className="h-5 w-5" aria-hidden="true" />}
+              </button>
+            </div>
+            <NavigationContent
+              currentRoute={currentRoute}
+              selectedGameType={selectedGameType}
+              onNavigate={(route) => onNavigate(route)}
+              onOpenGames={(categoryId) => onOpenGames(categoryId)}
+              onCreateStudySet={() => onCreateStudySet()}
+              compact={compact}
+              gamesOpen={gamesOpen}
+              onToggleGames={() => {
+                if (compact) {
+                  setPreference(toggleSidebarCompact);
+                  setGamesOpen(true);
+                } else {
+                  setGamesOpen((open) => !open);
+                }
+              }}
+            />
+          </aside>
+        )}
+        {/* The workspace stays mounted when only navigation visibility changes. */}
+        <div className="flex min-w-0 max-w-full flex-1 flex-col self-stretch">
+          {children}
+        </div>
+      </div>
+
+      {!focusStudy && (
+        <dialog ref={drawerRef} id={mobileDrawerId} aria-labelledby={drawerTitleId}
+          className="fixed inset-y-0 left-0 right-auto m-0 h-dvh max-h-none w-72 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain border-r border-slate-200 bg-slate-50 text-slate-900 shadow-2xl backdrop:bg-slate-950/60 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100"
+          onClose={() => setMobileOpen(false)}
+          onCancel={(event) => { event.preventDefault(); setMobileOpen(false); }}
+          onClick={(event) => { if (event.target === event.currentTarget) setMobileOpen(false); }}>
+          <div className="min-h-full p-3">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 id={drawerTitleId} className="font-display text-base font-bold">Navigation</h2>
+              <button type="button" className={iconButton + ' inline-flex'} aria-label="Close navigation" onClick={() => setMobileOpen(false)}>
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+            <NavigationContent
+              currentRoute={currentRoute}
+              selectedGameType={selectedGameType}
+              onNavigate={navigateFromDrawer}
+              onOpenGames={openGamesFromDrawer}
+              onCreateStudySet={createSetFromDrawer}
+              compact={false}
+              gamesOpen={gamesOpen}
+              onToggleGames={() => setGamesOpen((open) => !open)}
+            />
+          </div>
+        </dialog>
+      )}
+    </>
+  );
+}
