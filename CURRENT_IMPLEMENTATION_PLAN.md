@@ -1,6 +1,6 @@
 # P06 — Study Session Games
 
-**Active implementation target:** gated continuous study-session adapter. **Status:** controller and persistent sandbox verified; gated Practice host, trusted edit/retry and recording boundary implemented, verification pending. P05 automated acceptance passed; physical-device and live-account checks deferred, not passed. See [P05 checkpoint](docs/P05_IMPLEMENTATION_CHECKPOINT.md) and [device checklist](docs/P05_DEVICE_ACCEPTANCE.md).
+**Active implementation target:** gated continuous study-session adapter. **Status:** controller, sandbox, Practice host and shared authoring foundation verified; internal saved source lifecycle and installation implemented, verification pending. P05 automated acceptance passed; physical-device and live-account checks deferred, not passed. See [P05 checkpoint](docs/P05_IMPLEMENTATION_CHECKPOINT.md) and [device checklist](docs/P05_DEVICE_ACCEPTANCE.md).
 
 ## Goals and decisions
 
@@ -66,3 +66,8 @@ CI run 47179514977 passed 161/161 tests and all prior browser probes plus the si
 ### Shared authoring foundation
 
 Prior run 47180680170: offline-restart passed, disposable-browser stopped at TS2367 in test counter (not a product error). Correct fixture narrowing with Number conversions. Extract existing HoloSpace type card picker for Standard single selection and internal session multi-selection. Add validated distinct active type policy, disposable canonical sample queue (at least two entries), multi-file Vanilla renderSession starter with all seven answer controls, stable per-revision input rendering and isolated SessionLiveTest with explicit Run Session and grading mode. Compose internal authoring workspace with shared CodeEditorPane; no public route/save/install or existing Standard policy change. Browser fixture checks selection and persistent preview navigation/completion. Full existing IDE file lifecycle, metadata, import/export, dirty navigation, starter engine controls, console and viewport integration remain pending. CI pending. No user manual changes.
+
+
+### Gated saved session project lifecycle
+
+Run 47182150858 passed 165/165 tests, P05 regression/offline checks, and P06 persistent sandbox, Practice recording and mixed-type authoring probes. Reuse existing repository staged source-save transaction with explicit internal session source entry point, exact source token and type validation. Keep generic catalog/authoring/backup/import gates unchanged. Source save always uninstalls; installation compiles the saved source under session CSP and verifies the same revision before committing. This is static validation, not proof of successful guest execution. No new schema, asset support or framework. Internal workbench uses shared draft snapshot/dirty file helpers, project name/bundle/description, saved library, reopen, save and install/uninstall, discard/cancel and navigation guard. Browser probe checks saved mixed metadata, preview non-persistence, install and guarded reopen; unit test checks stale revisions and restart. Public category remains disabled; do not expose internal methods to user workflows until compatible backup/distribution and Practice selection. No user manual change. CI pending.

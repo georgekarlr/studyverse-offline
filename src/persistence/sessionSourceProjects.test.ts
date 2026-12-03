@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {StudyRepository} from './repository';
+import {MemoryPersistenceBackend,OfflineSqliteDatabase,LocalLibraryConflictError} from './sqliteDatabase';
+import {createSessionStarter} from '../engine/runtime/sessionAuthoring';
+
+test('internal session source lifecycle saves multiple types, requires exact revision, reinstalls and reopens without changing public readiness',async()=>{
+  const backend=new MemoryPersistenceBackend(),db=await OfflineSqliteDatabase.open({backend});
+  try{
+    const repo=new StudyRepository(db);
+    const starter=createSessionStarter(['flashcard','multiple_choice']);
+    const input={name:'Session source',description:'Fixture',game_type:'study_session' as const,framework:'vanilla' as const,supported_types:['flashcard','multiple_choice'] as ('flashcard'|'multiple_choice')[],installed:true,source_code:starter.files[0].content,files:starter.files,entry_file:starter.entryFile};
+    await assert.rejects(repo.saveCustomGameModule(input),/Unsupported game integration/);
+    const saved=await repo.saveSessionSourceProject(input,null);
+    assert.equal(saved.installed,false);assert.equal(saved.supported_types.length,2);
+    assert.equal(repo.listGameModules().some(m=>m.id===saved.id),false);
+    const token=repo.getProjectAssetSaveToken(saved.id)!;
+    const installed=await repo.setSessionSourceProjectInstalled(token,true);
+    assert.equal(installed.installed,true);
+    await assert.rejects(repo.saveSessionSourceProject({...input,id:saved.id,name:'Stale'},token),LocalLibraryConflictError);
+    const revised=await repo.saveSessionSourceProject({...input,id:saved.id,name:'Revised'},repo.getProjectAssetSaveToken(saved.id)!);
+    assert.equal(revised.id,saved.id);assert.equal(revised.installed,false);
+    await assert.rejects(repo.saveSessionSourceProject({...input,id:saved.id,supported_types:['flashcard','flashcard']},repo.getProjectAssetSaveToken(saved.id)!),/distinct/);
+    const reopened=await OfflineSqliteDatabase.open({backend});
+    try{
+      const recovered=new StudyRepository(reopened).listSessionSourceProjects();
+      assert.equal(recovered.length,1);assert.equal(recovered[0].name,'Revised');assert.deepEqual(recovered[0].files,revised.files);assert.equal(recovered[0].installed,false);
+    }finally{reopened.close();}
+  }finally{db.close();}
+});

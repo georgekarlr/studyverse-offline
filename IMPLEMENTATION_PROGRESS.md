@@ -475,3 +475,8 @@ Run [47179514977](https://github.com/georgekarlr/studyverse-offline/actions/runs
 ### P06 authoring foundation
 
 Run 47180680170 offline restart succeeded; disposable browser failed typecheck TS2367 on callback counter test. Corrected narrowing. Extracted common type picker, session supported-type validator, multi-file all-seven-type starter, sample queue and disposable SessionLiveTest, composed internal workspace using shared editor. Added unit and browser fixture, retained registry gate, no public save/installation or manual change. CI pending. Next verify then integrate full shared IDE lifecycle.
+
+
+### P06 saved session source lifecycle
+
+Run [47182150858](https://github.com/georgekarlr/studyverse-offline/actions/runs/47182150858) passed 165/165 tests, both CI jobs, P05 regression/offline checks and all three P06 browser markers. Added internal saved-project list/save/install methods using existing staged SQLite transaction, exact revision token, supported-type validation and static session compilation; save always uninstalls. Shared editor uses existing draft snapshots and dirty file paths; metadata, saved source list, reopen, save, install/uninstall and discard confirmation. Added repository test and expanded browser fixture. No public registry activation, backup compatibility, binary assets or runnable distribution; no manual change. New CI pending. Cloudflare linkage remains unresolved. Next session selection and backup/distribution readiness.

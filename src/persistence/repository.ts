@@ -1,6 +1,8 @@
 import type { Database } from 'sql.js';
 import { BUILTIN_GAME_MODULES, ALL_ITEM_TYPES } from '../engine/gameRegistry';
 import { assertValidModuleAuthoringSupportedTypes } from '../engine/gameIdePolicy';
+import {validateSessionSupportedTypes} from '../engine/runtime/sessionAuthoring';
+import {buildSessionSandboxDocument} from '../engine/runtime/sessionSandboxDocument';
 import {
   filterModulesByIntegrationType,
   getGameIntegrationDescriptor,
@@ -362,6 +364,38 @@ export class StudyRepository {
     return (await this.saveEditableProject(input)).module;
   }
 
+  /** Internal P06 source lifecycle. The public catalog, backup restore and
+   * generic authoring/installation methods retain their readiness gates. */
+  listSessionSourceProjects():GameModuleRecord[]{
+    return queryAll(this.sqlite.raw,"SELECT * FROM game_modules WHERE game_type='study_session' AND is_builtin=0 AND COALESCE(is_compiled_app,0)=0 ORDER BY created_at ASC").map(rowToGameModule);
+  }
+
+  async saveSessionSourceProject(input:SaveCustomGameModuleInput,expected:ProjectAssetSaveToken|null):Promise<GameModuleRecord>{
+    if(input.game_type!==undefined&&input.game_type!=='study_session')throw Error('Choose a session source project.');
+    return (await this.saveEditableProject({...input,game_type:'study_session',installed:false},undefined,{expected})).module;
+  }
+
+  async setSessionSourceProjectInstalled(expected:ProjectAssetSaveToken,installed:boolean):Promise<GameModuleRecord>{
+    if(!sameProjectSaveToken(this.getProjectAssetSaveToken(expected.moduleId),expected))throw new LocalLibraryConflictError();
+    const row=queryOne(this.sqlite.raw,'SELECT * FROM game_modules WHERE id=?',[expected.moduleId]);
+    if(!row)throw new LocalLibraryConflictError();
+    const module=rowToGameModule(row);
+    if(module.game_type!=='study_session'||module.is_builtin||module.is_compiled_app||module.portable_package||module.framework!=='vanilla'||expected.assetRevision)throw Error('Choose an editable session source project without binary assets.');
+    if(installed){
+      validateSessionSupportedTypes(module.supported_types);
+      const source={framework:module.framework,files:module.files,entryFile:module.entry_file,sourceCode:module.source_code};
+      const bundles=await prepareLocalEngineSource(source);
+      // Validate source compilation using the session contract, not a legacy
+      // per-item runtime. Guest execution occurs only in the sandbox.
+      buildSessionSandboxDocument({...source,...bundles},'session-install-validation');
+    }
+    return this.sqlite.runInTransaction(db=>{
+      if(!sameProjectSaveToken(projectSaveToken(db,expected.moduleId),expected))throw new LocalLibraryConflictError();
+      db.run('UPDATE game_modules SET installed=?, updated_at=? WHERE id=?',[installed?1:0,new Date().toISOString(),expected.moduleId]);
+      return rowToGameModule(queryOne(db,'SELECT * FROM game_modules WHERE id=?',[expected.moduleId])!);
+    });
+  }
+
   /** Capture exactly the saved project and its asset revision before editing. */
   getProjectAssetSaveToken(moduleId:string):ProjectAssetSaveToken|null {
     return projectSaveToken(this.sqlite.raw,moduleId);
@@ -382,10 +416,11 @@ export class StudyRepository {
     inputs:readonly CandidateAssetInput[];
     budget:AssetBudget;
     backupLimits?:AssetLibraryBackupLimits;
-  }):Promise<{module:GameModuleRecord;revision:AssetRevision|null}> {
+  },sessionSource?:{expected:ProjectAssetSaveToken|null}):Promise<{module:GameModuleRecord;revision:AssetRevision|null}> {
     const gameType =
       input.game_type !== undefined ? parseGameIntegrationType(input.game_type) : 'standard_study';
-    if (!isIntegrationTypeEnabled(gameType) || gameType !== 'standard_study') {
+    const internalSession=gameType==='study_session'&&sessionSource!==undefined&&!coordinated;
+    if (!internalSession&&(!isIntegrationTypeEnabled(gameType) || gameType !== 'standard_study')) {
       throw new Error(
         `Unsupported game integration type "${gameType}". Only Standard Study Games are enabled in this version of StudyVerse.`
       );
@@ -410,12 +445,12 @@ export class StudyRepository {
     }
     if (existing?.portable_package || Number(existing?.is_compiled_app) === 1) throw new Error('Choose an editable Game project.');
     const original=projectSaveToken(this.sqlite.raw,id);
-    const expected=coordinated?coordinated.expected:original;
+    const expected=sessionSource?sessionSource.expected:coordinated?coordinated.expected:original;
     if(!sameProjectSaveToken(original,expected)) throw new LocalLibraryConflictError();
     if(!coordinated&&original?.assetRevision) throw new Error('This project requires a coordinated source and asset save.');
     const createdAt = existing?.created_at ? String(existing.created_at) : now;
     const framework = normalizeFramework(input.framework);
-    const validatedSupportedTypes = assertValidModuleAuthoringSupportedTypes(
+    const validatedSupportedTypes = internalSession?validateSessionSupportedTypes(input.supported_types):assertValidModuleAuthoringSupportedTypes(
       gameType,
       input.supported_types
     );
@@ -427,6 +462,10 @@ export class StudyRepository {
       input.entry_file
     );
 
+    if(internalSession){
+      if(input.framework!=='vanilla'||framework!=='vanilla'||original?.assetRevision||!normalized.entry_file.toLowerCase().endsWith('.js')||!normalized.files.length||normalized.files.some(file=>! /\.(js|css|json)$/i.test(file.path))||!normalized.source_code.trim())throw Error('Session projects require nonempty Vanilla JavaScript source without binary assets.');
+      if(validateProjectFiles(framework,normalized.files,normalized.entry_file,true,true).some(d=>d.severity==='error'))throw Error('Fix session project diagnostics before saving.');
+    }
     // Snapshot source fields before hashing assets or waiting for the queue.
     const name=input.name.trim()||'Custom Game Module';
     const bundleName=input.bundle_name?.trim()||null;
@@ -434,7 +473,7 @@ export class StudyRepository {
     const localEngine=localEngineForProject({framework,files:normalized.files,entryFile:normalized.entry_file,sourceCode:normalized.source_code});
     if(localEngine==='mixed')throw Error('Choose one local 3D engine per project.');
     if(localEngine&&validateProjectFiles(framework,normalized.files,normalized.entry_file,true,true).some(d=>d.severity==='error'))throw Error('Fix local 3D project errors before saving.');
-    const installed=Boolean(input.installed)&&!localEngine;
+    const installed=!internalSession&&Boolean(input.installed)&&!localEngine;
     const supportedTypesJson=JSON.stringify(validatedSupportedTypes);
     const saveSource=(db:Database):GameModuleRecord=>{
       if(!sameProjectSaveToken(projectSaveToken(db,id),expected)) throw new LocalLibraryConflictError();

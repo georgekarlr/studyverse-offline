@@ -1,44 +1,117 @@
-import React,{useMemo,useState} from 'react';
+import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {StudyItemSupportPicker} from './StudyItemSupportPicker';
 import {CodeEditorPane} from './CodeEditorPane';
 import {SessionLiveTest} from './SessionLiveTest';
 import {ConfirmDialog} from '../ui/ConfirmDialog';
 import {createSessionStarter,validateSessionSupportedTypes} from '../../engine/runtime/sessionAuthoring';
 import {validateProjectFiles} from '../../engine/multiFileBundler';
-import type {StudyItemType,GameModuleFile} from '../../types/study';
+import {createDraftSnapshotFromModule,getDirtyFilePaths,isGameProjectDraftDirty,type GameProjectDraftSnapshot} from '../../engine/gameProjectDraft';
+import type {StudyItemType,GameModuleFile,GameModuleRecord} from '../../types/study';
+import type {StudyRepository,ProjectAssetSaveToken} from '../../persistence/repository';
 
-/** Internal shared-editor composition. No save/install/public route yet. */
-export function SessionAuthoringWorkspace(){
-  const [types,setTypes]=useState<StudyItemType[]>(['multiple_choice']);
-  const [project,setProject]=useState(()=>createSessionStarter(types));
-  const [active,setActive]=useState(project.entryFile);
-  const [tabs,setTabs]=useState(()=>project.files.map(f=>f.path));
+interface Props{repo?:StudyRepository;onModulesChanged?:()=>void;registerNavigationGuard?:(guard:((proceed:()=>void)=>void)|null)=>void}
+const secondary='holo-btn-secondary rounded-xl px-3 py-2 text-sm font-medium disabled:opacity-50';
+const primary='holo-btn-primary rounded-xl px-3 py-2 text-sm font-semibold disabled:opacity-50';
+function newDraft():GameProjectDraftSnapshot{
+  const supportedTypes:StudyItemType[]=['multiple_choice'];
+  return {integrationType:'study_session',projectId:undefined,name:'Custom Session Game',bundleName:'',description:'',framework:'vanilla',supportedTypes,installed:false,...createSessionStarter(supportedTypes)};
+}
+
+/** Internal session workbench sharing Standard editor, picker, draft identity
+ * and repository transaction. No public route until registry activation. */
+export function SessionAuthoringWorkspace({repo,onModulesChanged,registerNavigationGuard}:Props){
+  const [draft,setDraft]=useState(newDraft);
+  const [baseline,setBaseline]=useState<GameProjectDraftSnapshot>(()=>structuredClone(draft));
+  const [active,setActive]=useState(draft.entryFile);
+  const [tabs,setTabs]=useState(()=>draft.files.map(f=>f.path));
   const [step,setStep]=useState<'types'|'code'>('types');
-  const [reset,setReset]=useState(false);
   const [run,setRun]=useState(0);
-  const [status,setStatus]=useState('');
-  const [baseline,setBaseline]=useState(()=>JSON.stringify(project));
-  const dirty=JSON.stringify(project)!==baseline;
-  const diagnostics=useMemo(()=>validateProjectFiles('vanilla',project.files,project.entryFile,true,true),[project]);
+  const [status,setStatus]=useState(''),[error,setError]=useState('');
+  const [busy,setBusy]=useState(false),[catalog,setCatalog]=useState(()=>repo?.listSessionSourceProjects()??[]);
+  const token=useRef<ProjectAssetSaveToken|null>(null),inFlight=useRef(false),alive=useRef(true);
+  const [pending,setPending]=useState<{title:string;description:string;action:()=>void}|null>(null);
+  const dirty=isGameProjectDraftDirty(draft,baseline);
+  const diagnostics=useMemo(()=>validateProjectFiles('vanilla',draft.files,draft.entryFile,true,true),[draft.files,draft.entryFile]);
+  const dirtyPaths=useMemo(()=>getDirtyFilePaths(draft.files,baseline),[draft.files,baseline]);
+  useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
+  function guard(action:()=>void,title='Discard unsaved session changes?'){
+    if(inFlight.current)return;
+    if(dirty)setPending({title,description:'Your unsaved project changes will be discarded. Saved projects are unchanged.',action});
+    else action();
+  }
+  useEffect(()=>{
+    registerNavigationGuard?.(proceed=>guard(proceed));
+    return()=>registerNavigationGuard?.(null);
+  },[dirty,registerNavigationGuard]);
+  function apply(next:GameProjectDraftSnapshot,asBaseline:boolean){
+    setDraft(next);if(asBaseline)setBaseline(structuredClone(next));
+    setActive(next.entryFile);setTabs(next.files.map(f=>f.path));setRun(v=>v+1);setError('');
+  }
   function regenerate(){
-    const next=createSessionStarter(types);setProject(next);setBaseline(JSON.stringify(next));setActive(next.entryFile);setTabs(next.files.map(f=>f.path));setReset(false);setRun(v=>v+1);
+    const action=()=>apply({...draft,...createSessionStarter(draft.supportedTypes),installed:false},false);
+    if(dirty||draft.projectId)setPending({title:'Reset session starter?',description:'Replace the editable source with a starter. Save to update the stored project.',action});
+    else action();
+  }
+  function open(mod:GameModuleRecord){
+    guard(()=>{
+      if(!repo)return;
+      const expected=repo.getProjectAssetSaveToken(mod.id);
+      if(!expected){setError('Saved project is no longer available.');return;}
+      token.current=expected;apply(createDraftSnapshotFromModule(mod),true);setStep('code');setStatus('Opened '+mod.name+'.');
+    });
+  }
+  function create(){
+    guard(()=>{token.current=null;apply(newDraft(),true);setStep('types');setStatus('');});
   }
   function toggle(type:StudyItemType){
-    setTypes(prev=>prev.includes(type)?prev.length===1?prev:prev.filter(t=>t!==type):validateSessionSupportedTypes([...prev,type]));
+    setDraft(prev=>({...prev,supportedTypes:prev.supportedTypes.includes(type)?prev.supportedTypes.length===1?prev.supportedTypes:prev.supportedTypes.filter(t=>t!==type):validateSessionSupportedTypes([...prev.supportedTypes,type])}));
   }
-  function change(path:string,content:string){setProject(p=>({...p,files:p.files.map(f=>f.path===path?{...f,content}:f)}));}
+  function change(path:string,content:string){setDraft(p=>({...p,files:p.files.map(f=>f.path===path?{...f,content}:f)}));}
   function closeTab(path:string){const next=tabs.filter(t=>t!==path);setTabs(next);if(active===path)setActive(next[0]??'');}
   function openFile(path:string){setTabs(prev=>prev.includes(path)?prev:[...prev,path]);setActive(path);}
-  const current:GameModuleFile|null=project.files.find(f=>f.path===active)??null;
+  function refresh(mod:GameModuleRecord){
+    if(!repo||!alive.current)return;
+    token.current=repo.getProjectAssetSaveToken(mod.id);
+    const next=createDraftSnapshotFromModule(mod);
+    setDraft(next);setBaseline(structuredClone(next));setCatalog(repo.listSessionSourceProjects());onModulesChanged?.();
+  }
+  async function save(){
+    if(!repo||inFlight.current)return;
+    if(!draft.name.trim()||diagnostics.some(d=>d.severity==='error')){setError('Enter a game name and fix project diagnostics before saving.');return;}
+    inFlight.current=true;setBusy(true);setError('');
+    try{
+      const snapshot=structuredClone(draft);
+      const mod=await repo.saveSessionSourceProject({id:snapshot.projectId,name:snapshot.name,bundle_name:snapshot.bundleName,description:snapshot.description,game_type:'study_session',framework:'vanilla',supported_types:snapshot.supportedTypes,installed:false,source_code:snapshot.files.find(f=>f.path===snapshot.entryFile)?.content??'',files:snapshot.files,entry_file:snapshot.entryFile},token.current);
+      refresh(mod);if(alive.current)setStatus(mod.name+' saved. Install the saved revision when ready.');
+    }catch(e){if(alive.current)setError(e instanceof Error?e.message:'Save failed.');}
+    finally{inFlight.current=false;if(alive.current)setBusy(false);}
+  }
+  async function install(){
+    if(!repo||!token.current||dirty||inFlight.current)return;
+    const expected=token.current;
+    inFlight.current=true;setBusy(true);setError('');
+    try{
+      const mod=await repo.setSessionSourceProjectInstalled(expected,!draft.installed);
+      refresh(mod);if(alive.current)setStatus(mod.installed?'Session project installed.':'Session project uninstalled.');
+    }catch(e){if(alive.current)setError(e instanceof Error?e.message:'Installation failed.');}
+    finally{inFlight.current=false;if(alive.current)setBusy(false);}
+  }
+  const current:GameModuleFile|null=draft.files.find(f=>f.path===active)??null;
   return <section className="space-y-4">
-    <header className="holo-card rounded-2xl p-4"><h1 className="text-lg font-bold">Study Session Games</h1><p className="text-sm">Vanilla JavaScript · internal authoring preview</p></header>
-    {step==='types'?<div className="holo-card rounded-2xl p-4 space-y-4"><h2 className="font-semibold">Select Study Item Support</h2><p className="text-sm">Choose one or more active types.</p><StudyItemSupportPicker selectedTypes={types} onSelectType={toggle}/><button type="button" className="holo-btn-primary rounded-xl p-3" onClick={()=>{setStep('code');}}>Next: Code &amp; Live Test</button></div>:
-      <><div className="flex gap-2 flex-wrap"><button type="button" className="holo-btn-secondary rounded-xl p-2" onClick={()=>setStep('types')}>Study Item Support ({types.length})</button><button type="button" className="holo-btn-secondary rounded-xl p-2" onClick={()=>dirty?setReset(true):regenerate()}>Reset Session Starter</button></div>
-      {status&&<p role="status">{status}</p>}
+    <header className="holo-card rounded-2xl p-4 space-y-3"><h1 className="text-lg font-bold">Study Session Games</h1><p className="text-sm">Vanilla JavaScript · internal authoring preview</p>
+      {repo&&<div className="flex flex-wrap gap-2"><button type="button" className={secondary} disabled={busy} onClick={create}>New Session Game</button>{catalog.map(mod=><button key={mod.id} type="button" className={secondary} disabled={busy} onClick={()=>open(mod)}>{mod.name} · {mod.installed?'Installed':'Draft'}</button>)}</div>}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3"><label className="text-xs">Game name<input className="holo-input w-full rounded-xl p-2" value={draft.name} disabled={busy} onChange={e=>setDraft(d=>({...d,name:e.target.value}))}/></label><label className="text-xs">Bundle name<input className="holo-input w-full rounded-xl p-2" value={draft.bundleName} disabled={busy} onChange={e=>setDraft(d=>({...d,bundleName:e.target.value}))}/></label><label className="text-xs sm:col-span-2">Description<textarea className="holo-input w-full rounded-xl p-2" value={draft.description} disabled={busy} onChange={e=>setDraft(d=>({...d,description:e.target.value}))}/></label></div>
+      <div className="flex flex-wrap gap-2">{repo&&<><button type="button" className={primary} disabled={busy||!draft.name.trim()} onClick={()=>void save()}>Save Session Module</button><button type="button" className={secondary} disabled={busy||dirty||!draft.projectId} onClick={()=>void install()}>{draft.installed?'Uninstall Session Module':'Install Session Module'}</button></>}<span className="text-xs self-center">{dirty?'Unsaved changes':draft.projectId?'Saved project':'New project'}</span></div>
+    </header>
+    {status&&<p role="status">{status}</p>}{error&&<p role="alert">{error}</p>}
+    <fieldset disabled={busy} className="min-w-0 space-y-4">
+    {step==='types'?<div className="holo-card rounded-2xl p-4 space-y-4"><h2 className="font-semibold">Select Study Item Support</h2><p className="text-sm">Choose one or more active types.</p><StudyItemSupportPicker selectedTypes={draft.supportedTypes} onSelectType={toggle}/><button type="button" className={primary} onClick={()=>setStep('code')}>Next: Code &amp; Live Test</button></div>:
+      <><div className="flex gap-2 flex-wrap"><button type="button" className={secondary} onClick={()=>setStep('types')}>Study Item Support ({draft.supportedTypes.length})</button><button type="button" className={secondary} onClick={regenerate}>Reset Session Starter</button></div>
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-        <div className="min-w-0 space-y-2"><div className="flex flex-wrap gap-2" aria-label="Project files">{project.files.map(f=><button type="button" key={f.path} className="holo-btn-secondary rounded-lg px-2 py-1 text-xs" onClick={()=>openFile(f.path)}>{f.path}</button>)}</div><CodeEditorPane openTabs={tabs} activeFile={current} totalFilesCount={project.files.length} entryFilePath={project.entryFile} dirtyPaths={dirty?new Set(project.files.map(f=>f.path)):new Set()} diagnostics={diagnostics} onSelectTab={openFile} onCloseTab={closeTab} onCloseOtherTabs={path=>{setTabs([path]);setActive(path);}} onChangeContent={change} onSetEntryFile={path=>{if(path.endsWith('.js'))setProject(p=>({...p,entryFile:path}));}} onResetProject={()=>dirty?setReset(true):regenerate()} onSaveModule={()=>setStatus('Session project saving is not enabled yet.')} onRunStage={()=>setRun(v=>v+1)}/></div>
-        <SessionLiveTest key={run} source={{framework:'vanilla',sourceCode:'',files:project.files,entryFile:project.entryFile}} supportedTypes={types} moduleName="Session preview"/>
+        <div className="min-w-0 space-y-2"><div className="flex flex-wrap gap-2" aria-label="Project files">{draft.files.map(f=><button type="button" key={f.path} className="holo-btn-secondary rounded-lg px-2 py-1 text-xs" onClick={()=>openFile(f.path)}>{f.path}</button>)}</div><CodeEditorPane openTabs={tabs} activeFile={current} totalFilesCount={draft.files.length} entryFilePath={draft.entryFile} dirtyPaths={dirtyPaths} diagnostics={diagnostics} onSelectTab={openFile} onCloseTab={closeTab} onCloseOtherTabs={path=>{setTabs([path]);setActive(path);}} onChangeContent={change} onSetEntryFile={path=>{if(path.endsWith('.js'))setDraft(p=>({...p,entryFile:path}));}} onResetProject={regenerate} onSaveModule={()=>{if(repo)void save();}} onRunStage={()=>setRun(v=>v+1)}/></div>
+        <SessionLiveTest key={run} source={{framework:'vanilla',sourceCode:'',files:draft.files,entryFile:draft.entryFile}} supportedTypes={draft.supportedTypes} moduleName={draft.name||'Session preview'}/>
       </div></>}
-    <ConfirmDialog open={reset} title="Reset session starter?" description="Replace edited source with the session starter." confirmLabel="Reset Starter" destructive onConfirm={regenerate} onCancel={()=>setReset(false)}/>
+    </fieldset>
+    <ConfirmDialog open={pending!==null} title={pending?.title??''} description={pending?.description??''} confirmLabel="Discard and Continue" destructive onConfirm={()=>{const action=pending?.action;setPending(null);action?.();}} onCancel={()=>setPending(null)}/>
   </section>;
 }
