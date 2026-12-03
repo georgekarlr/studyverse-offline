@@ -19,7 +19,7 @@ on:
       - 'scripts/verify-pwa-build.mjs'
       - 'vite.config.ts'
       - 'package.json'
-      - 'bun.lock'
+      - '.npmrc'
       - 'src/engine/multiFileBundler.ts'
       - 'tests/browser/**'
       - 'src/engine/runtime/**'
@@ -54,16 +54,17 @@ jobs:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: '1.4.4'
-      - name: Install locked project dependencies
-        run: bun install --frozen-lockfile
+      - name: Install project dependencies with npm
+        run: |
+          node --version
+          npm --version
+          npm install --include=dev --no-package-lock
+          test ! -e package-lock.json && test ! -e bun.lock && test ! -e bun.lockb
       - name: Verify production typecheck, tests and PWA build
         run: |
-          bun run typecheck
-          bun run test
-          bun run build
+          npm run typecheck
+          npm run test
+          npm run build
       - name: Run disposable browser verification
         run: |
           node --version
@@ -78,16 +79,17 @@ jobs:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: '1.4.4'
-      - name: Install locked project dependencies
-        run: bun install --frozen-lockfile
+      - name: Install project dependencies with npm
+        run: |
+          node --version
+          npm --version
+          npm install --include=dev --no-package-lock
+          test ! -e package-lock.json && test ! -e bun.lock && test ! -e bun.lockb
       - name: Build isolated production fixture for offline restart
         env:
           VITE_SUPABASE_URL: http://127.0.0.1:4175
           VITE_SUPABASE_PUBLISHABLE_KEY: p05-disposable-public-fixture-key
           VITE_STUDYVERSE_API_URL: http://127.0.0.1:4175
-        run: bun run build
+        run: npm run build
       - name: Verify built PWA restart with local synthetic account
         run: node scripts/verify-p05-offline-restart.mjs

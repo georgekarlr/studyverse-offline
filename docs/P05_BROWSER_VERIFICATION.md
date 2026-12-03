@@ -4,13 +4,13 @@ This is a development-only probe, not a released game feature. It imports the ac
 
 ## Run in a normal development checkout
 
-Install the existing locked dependencies with `bun install --frozen-lockfile` and run `bun run verify:p05:browser`. In a browser that can access the local development server, open the URL printed by Vite with `/tests/browser/p05.html` appended, and click **Run verification**. Use the same path on your existing Vite development preview if it already serves the project. Do not bypass network or browser access controls.
+Install dependencies with `npm install --include=dev --no-package-lock` and run `npm run verify:p05:browser`. In a browser that can access the local development server, open the URL printed by Vite with `/tests/browser/p05.html` appended, and click **Run verification**. Use the same path on your existing Vite development preview if it already serves the project. Do not bypass network or browser access controls.
 
 The page reports actual pass/fail results, not prefilled success. Copy the report into implementation progress along with browser/device, date and commit. Run on representative desktop and mobile browsers. The development page is not an app entrypoint and is not included in the normal production build.
 
 ## Automated browser execution
 
-The **P05 browser verification** GitHub Actions workflow runs the same development-only page in a disposable Chrome session on Ubuntu, with a five-minute job limit, read-only repository permission, path-limited main pushes and manual dispatch. It uses the runner's Chrome/ChromeDriver, software WebGL, and Bun 1.4.4, not a user profile or real account. This may use GitHub Actions minutes; it does not modify Cloudflare deployment settings. The Node runner is `node scripts/verify-p05-browser.mjs` on an environment with Bun and compatible Chrome/ChromeDriver. A nonzero result is a failed check. Inspect the workflow job report; do not infer success merely from creating the workflow. No physical GPU performance claim follows from software rendering.
+The **P05 browser verification** GitHub Actions workflow runs the same development-only page in a disposable Chrome session on Ubuntu, with an eight-minute job limit, read-only repository permission, path-limited main pushes and manual dispatch. It uses the runner's Chrome/ChromeDriver, software WebGL, Node.js and npm, not a user profile or real account. This may use GitHub Actions minutes; it does not modify Cloudflare deployment settings. The Node runner is `node scripts/verify-p05-browser.mjs` on an environment with Node.js/npm and compatible Chrome/ChromeDriver. A nonzero result is a failed check. Inspect the workflow job report; do not infer success merely from creating the workflow. No physical GPU performance claim follows from software rendering.
 
 ## What the probe verifies
 
@@ -190,3 +190,6 @@ Run [47153359849](https://github.com/georgekarlr/studyverse-offline/actions/runs
 
 
 Run [47154546377](https://github.com/georgekarlr/studyverse-offline/actions/runs/47154546377) at d3d7dcb: both jobs successful. Job 144424852476 passed 150/150 tests, 20/20 browser probes including real quota rollback; job 144424851724 passed built-PWA offline restart, saved Three.js/Babylon.js PNG source recovery, actual offline filesystem Download App, open file, exact embedded PNG, WebGL2 stage, submit and Play Again remount/resubmit for both engines. Physical-device/live-account acceptance explicitly deferred for P06 foundation based on owner's proceed after deferral proposal; not waived or represented as passed. Keep checklist open before final release.
+
+
+**Current toolchain policy:** npm without a committed lockfile supersedes the historical Bun installation and temporary engine candidate preparation commands above. Use the current browser verification runner and root npm install. Do not regenerate historical candidate lockfiles. Full npm CI is pending; earlier verified results remain historical evidence.

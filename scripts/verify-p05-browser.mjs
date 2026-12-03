@@ -46,7 +46,7 @@ async function execute(script) {
 }
 try {
   // Never navigate to the deployed app or use a real browser/account profile.
-  start('bun', ['run','verify:p05:browser']);
+  start('npm', ['run','verify:p05:browser']);
   await waitUntil(async () => {
     const response = await fetch(page, {signal:AbortSignal.timeout(2000)});
     return response.ok && (await response.text()).includes('Phase 5 browser verification');

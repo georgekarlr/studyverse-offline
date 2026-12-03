@@ -48,7 +48,7 @@ Configure the same production Supabase publishable key and API URL in the fronte
 
 ### Release verification
 
-Before merging or deploying, run `bun install --frozen-lockfile`, `bun run typecheck`, and `bun run build`; then check first-time sign-in, offline reopening, expiry, sign-out, account isolation, QR Ph payment confirmation and existing library recovery manually. Do not make a real production payment merely to verify the build. The integration has no new automated test files. Existing Worker source uses unrestricted CORS; confirm the deployed origin response and Supabase configuration. PWA caching is web-only; native Tauri packaging still requires native acceptance verification. Browser tabs on the same account share the SQLite snapshot; use one active editing tab to avoid conflicting writes.
+Before merging or deploying, run `npm install --include=dev --no-package-lock`, `npm run typecheck`, `npm run test`, and `npm run build`; then check first-time sign-in, offline reopening, expiry, sign-out, account isolation, QR Ph payment confirmation and existing library recovery manually. Do not make a real production payment merely to verify the build. The integration has no new automated test files. Existing Worker source uses unrestricted CORS; confirm the deployed origin response and Supabase configuration. PWA caching is web-only; native Tauri packaging still requires native acceptance verification. Browser tabs on the same account share the SQLite snapshot; use one active editing tab to avoid conflicting writes.
 
 ## GitHub folder import and explicit push
 
@@ -65,3 +65,7 @@ Custom single-question practice uses the immersive game host, with trusted answe
 ## Universal game renderer
 
 Offline uses seven active Study Item types: Flashcard, Multiple Choice, Multiple Select, Question and Answer, Fill in the Blank, Matching, and Ordering. All local entry frameworks and the HTML Module SDK share host answer validation. Compatible portable packages use the same validation with explicit host confirmation. Math Numeric and Connect Dots are retired; existing records are preserved only in full-library backups. See [implementation plan](docs/UNIVERSAL_GAME_RENDERER.md).
+
+### Package manager policy
+
+Use npm for installation, development, verification and build scripts. The project intentionally does not maintain a committed lockfile; `.npmrc` prevents root package-lock generation. Dependency ranges can resolve differently between installs, so verify each fresh install with typecheck, tests and production build. Do not use Bun, npm ci, --force or --legacy-peer-deps to work around dependency resolution errors.
