@@ -1,4 +1,5 @@
 import {verifyPersistentSessionFixture} from './p06SessionFixture';
+import {verifyReactSessionFixture} from './p06ReactSessionFixture';
 import {verifySessionPracticeFixture,verifySessionSetupFixture} from './p06PracticeFixture';
 import {verifySessionAuthoringFixture} from './p06AuthoringFixture';
 import { CANONICAL_SEED_FIXTURE } from '../../src/data/seedStudySet';
@@ -1002,6 +1003,8 @@ async function run() {
     catch(error){failures++;log('FAIL: P06 authoring: '+(error instanceof Error?error.message:String(error)));}
     try{await verifySessionSetupFixture(stage);log('PASS: P06 session-level setup compatibility, queue/layout changes, installed saved launch and stale installation rejection.');}
     catch(error){failures++;log('FAIL: P06 session setup: '+(error instanceof Error?error.message:String(error)));}
+    try{await verifyReactSessionFixture(stage);log('PASS: P06 React session candidate retains root and hooks, grades in both modes, rejects stale revisions and cleans up effects.');}
+    catch(error){failures++;log('FAIL: P06 React session candidate: '+(error instanceof Error?error.message:String(error)));}
     if(new URLSearchParams(location.search).get('quota')==='1'){
       try{await verifyControlledQuotaFailure();}catch(error){failures++;log('FAIL: controlled quota: '+(error instanceof Error?error.message:String(error)));}
     }

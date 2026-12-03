@@ -2,7 +2,7 @@ import {compileMultiFileRuntime,normalizeProjectFiles,validateProjectFiles} from
 import type {LocalEngineBundles,LocalEngineSourceProject} from './localEngineProject';
 import {SESSION_PROTOCOL_VERSION} from './sessionController';
 import {SANDBOX_CSP_POLICY} from './sandboxPolicy';
-import {isSessionFrameworkSupported} from './sessionFrameworkPolicy';
+import {isSessionRuntimeCandidate} from './sessionFrameworkPolicy';
 
 export const MAX_SESSION_DOCUMENT_BYTES=2*1024*1024;
 export type SessionSourceOptions=LocalEngineSourceProject&LocalEngineBundles;
@@ -10,10 +10,13 @@ export type SessionSourceOptions=LocalEngineSourceProject&LocalEngineBundles;
 /** The guest bootstrap is inert on the host. Only compiled source inside
  * an opaque-origin iframe executes it. No legacy item SDK or answer keys. */
 export function buildSessionSandboxDocument(source:SessionSourceOptions,token:string):string{
-  if(!isSessionFrameworkSupported(source.framework)||!token)throw Error('Session runtime currently requires a Vanilla JavaScript project.');
+  if(!isSessionRuntimeCandidate(source.framework)||!token)throw Error('Unsupported session runtime framework or missing token.');
+  const react=source.framework==='react';
   const project=normalizeProjectFiles(source.framework,source.files,source.entryFile,source.sourceCode);
-  if(!/\.js$/i.test(project.entryFile)||project.files.some(f=>!/\.(js|css|json)$/i.test(f.path)))throw Error('Session runtime requires JavaScript, CSS or JSON source files and a JavaScript entry.');
-  if(validateProjectFiles('vanilla',project.files,project.entryFile,Boolean(source.threeBundle),Boolean(source.babylonBundle)).some(d=>d.severity==='error'))throw Error('Fix session project diagnostics before preview.');
+  const script=react?/\.(js|jsx)$/i:/\.js$/i;
+  const files=react?/\.(js|jsx|css|json)$/i:/\.(js|css|json)$/i;
+  if(!script.test(project.entryFile)||project.files.some(f=>!files.test(f.path)))throw Error('Invalid source files for the selected session runtime.');
+  if(validateProjectFiles(source.framework,project.files,project.entryFile,Boolean(source.threeBundle),Boolean(source.babylonBundle)).some(d=>d.severity==='error'))throw Error('Fix session project diagnostics before preview.');
   const compiled=compileMultiFileRuntime({...source,files:project.files,entryFile:project.entryFile,opaqueModuleIds:true});
   const factories=compiled.moduleFactories.join(',\n');
   // Reject HTML raw-text termination variants not escaped by the legacy
@@ -25,11 +28,12 @@ export function buildSessionSandboxDocument(source:SessionSourceOptions,token:st
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <style>html,body{margin:0;min-height:100%;background:#0f172a;color:#f8fafc;font-family:system-ui,sans-serif}*{box-sizing:border-box}button:focus-visible,input:focus-visible{outline:2px solid #818cf8;outline-offset:2px}</style>
 ${compiled.cssTags.join('\n')}
-</head><body><div id="game-root"></div><script>
+</head><body><div id="game-root"></div>${compiled.reactRuntimeScript}<script>
 (function(){
   'use strict';
   const token=${json(token)},version=${SESSION_PROTOCOL_VERSION},container=document.getElementById('game-root');
-  let state=null,started=false,disposed=false,cleanup=null;
+  let state=null,started=false,disposed=false,cleanup=null,renderUpdate=null;
+  ${compiled.reactHelpers}
   const listeners=new Set();
   const send=(type,fields={})=>window.parent.postMessage({version,token,type,...fields},'*');
   const report=error=>send('STUDYVERSE_SESSION_ERROR',{message:String(error&&error.message||error).slice(0,1000)});
@@ -68,6 +72,7 @@ ${compiled.cssTags.join('\n')}
   window.__STUDYVERSE_CSS__=${json(compiled.cssMap)};
   const modules={${factories}},cache=Object.create(null);
   function load(id){
+    ${react?"if(id==='__builtin:react')return window.React; if(id==='__builtin:react-dom'||id==='__builtin:react-dom/client')return window.ReactDOM;":""}
     if(Object.hasOwn(cache,id))return cache[id].exports;
     if(!Object.hasOwn(modules,id))throw Error('Session module unavailable.');
     const m={exports:{}};cache[id]=m;
@@ -83,11 +88,24 @@ ${compiled.cssTags.join('\n')}
       if(!started){
         started=true;
         const entry=load(${json(compiled.entryModuleId)});
-        if(typeof entry.renderSession!=='function')throw Error('Export renderSession(ctx) from the session entry.');
+        ${react?`if(typeof entry.SessionGame!=='function')throw Error('Export a named SessionGame component from the React session entry.');
+        const root=ReactDOM.createRoot(container,{onUncaughtError:report});
+        cleanup=()=>root.unmount();
+        let ready=false;
+        const actions=Object.freeze({submit:ctx.submit,next:ctx.next,previous:ctx.previous,requestFinish:ctx.requestFinish,requestExit:ctx.requestExit});
+        function SessionRoot({snapshot}){
+          React.useEffect(()=>{if(!ready&&!disposed){ready=true;send('STUDYVERSE_SESSION_STARTED');}},[]);
+          return React.createElement(entry.SessionGame,{state:snapshot,...actions});
+        }
+        renderUpdate=()=>root.render(React.createElement(SessionRoot,{snapshot:structuredClone(state)}));
+        renderUpdate();`:`if(typeof entry.renderSession!=='function')throw Error('Export renderSession(ctx) from the session entry.');
         cleanup=entry.renderSession(ctx);
         if(cleanup!==undefined&&typeof cleanup!=='function')throw Error('renderSession must return a cleanup function or nothing.');
-        send('STUDYVERSE_SESSION_STARTED');
-      }else for(const listener of [...listeners])listener(structuredClone(state));
+        send('STUDYVERSE_SESSION_STARTED');`}
+      }else{
+        if(renderUpdate)renderUpdate();
+        for(const listener of [...listeners])listener(structuredClone(state));
+      }
     }catch(e){report(e);}
   }
   window.addEventListener('message',receive);

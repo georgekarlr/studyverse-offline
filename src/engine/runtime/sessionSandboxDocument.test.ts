@@ -16,7 +16,16 @@ test('session document uses the shared compiler, early CSP and a separate persis
   assert.doesNotMatch(html,/token<\/script>|answer_key|src\/main\.js|STUDYVERSE_SUBMIT['"]/);
 });
 test('session document rejects unsupported frameworks, unresolved imports and raw-text injection',()=>{
-  assert.throws(()=>buildSessionSandboxDocument({...source,framework:'react'},'t'),/Vanilla/);
+  assert.throws(()=>buildSessionSandboxDocument({...source,framework:'canvas2d'},'t'),/Unsupported session runtime/);
   assert.throws(()=>buildSessionSandboxDocument({...source,files:[source.files[0]]},'t'),/diagnostics/);
   assert.throws(()=>buildSessionSandboxDocument({...source,files:[...source.files,{path:'src/unsafe.css',content:'/* </style > */'}]},'t'),/inline/);
+});
+
+test('React candidate uses a named session component and one isolated local React root',()=>{
+  const html=buildSessionSandboxDocument({framework:'react',entryFile:'src/SessionGame.jsx',sourceCode:"import React from 'react'; export function SessionGame({state}){return <p>{state.index}</p>;}"},'token');
+  assert.match(html,/window\.ReactDOM/);
+  assert.match(html,/entry\.SessionGame/);
+  assert.match(html,/root\.unmount/);
+  assert.ok(html.indexOf(SANDBOX_CSP_POLICY)<html.indexOf('<script>'));
+  assert.doesNotMatch(html,/src\/SessionGame\.jsx|answer_key/);
 });

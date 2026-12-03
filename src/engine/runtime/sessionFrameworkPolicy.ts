@@ -11,6 +11,10 @@ export const SESSION_FRAMEWORKS:readonly GameFrameworkInfo[]=Object.freeze([
     entrySignature:'export function renderSession(ctx) { /* ctx.subscribe, ctx.submit(answer, revision) */ }',
   }),
 ]);
+/** Internal runtime candidates are tested before advertising authoring support. */
+export function isSessionRuntimeCandidate(framework:unknown):framework is 'vanilla'|'react'{
+  return framework==='vanilla'||framework==='react';
+}
 export function isSessionFrameworkSupported(framework:unknown):framework is GameFrameworkId{
   return SESSION_FRAMEWORKS.some(f=>f.id===framework);
 }
