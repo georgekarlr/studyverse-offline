@@ -4,7 +4,7 @@ import {StudyItemSupportPicker} from './StudyItemSupportPicker';
 import { getFrameworkInfo } from '../../engine/frameworkCompiler';
 import type { GameIdePolicy } from '../../engine/gameIdePolicy';
 import type { GameFrameworkId, GameModuleRecord, StudyItemType } from '../../types/study';
-import { getItemTypeLabel, ItemTypeIcon } from '../ui/ItemTypeIcon';
+import { getItemTypeLabel } from '../ui/ItemTypeIcon';
 
 export type IdeStep = 'framework' | 'types' | 'code';
 

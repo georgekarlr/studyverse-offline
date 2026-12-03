@@ -16,7 +16,7 @@ export async function verifySessionAuthoringFixture(stage:HTMLElement){
     await click('Next');await wait(()=>host.textContent?.includes('Item 2 of 2'),'Navigation missing');
     if(host.querySelector('iframe')!==frame)throw Error('Preview remounted on navigation');
     await click('Finish Preview');await click('Confirm');await wait(()=>host.textContent?.includes('Preview complete'),'Preview completion missing');
-    const select=await wait(()=>host.querySelector<HTMLSelectElement>('select'),'Check mode missing');
+    const select=await wait(()=>[...host.querySelectorAll<HTMLSelectElement>('select')].find(s=>[...s.options].some(o=>o.value==='after_answering')),'Check mode missing');
     select.value='after_answering';select.dispatchEvent(new Event('change',{bubbles:true}));
     await wait(()=>button('Next')&&host.textContent?.includes('Item 1 of 2'),'Immediate mode preview missing');
   }finally{root.unmount();host.remove();}
