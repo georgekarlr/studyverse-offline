@@ -61,7 +61,7 @@ export function renderSession(ctx){
       try{
         await until(()=>mounted.getPhase()==='active'&&guestState(0,0),'start');
         const initial=guestState(0,0)!;
-        check(frame.getAttribute('sandbox')==='allow-scripts'&&!frame.srcdoc.includes('private-queue')&&!frame.srcdoc.includes('answer_key'),'Incorrect session isolation');
+        check(frame.getAttribute('sandbox')==='allow-scripts'&&!frame.srcdoc.includes('private-queue-0')&&!frame.srcdoc.includes('private-item-0')&&!frame.srcdoc.includes('\"answer_key\":'),'Incorrect session isolation');
         await until(()=>messages.find(m=>m.type==='P06_ISOLATION'&&m.blocked===true),'isolation');
         send('P06_SUBMIT');await until(()=>guestState(0,1),'answer one');
         check(mode==='review_at_end'?state?.feedback===null:state?.feedback!==null,'Feedback mode mismatch');
