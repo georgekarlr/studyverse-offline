@@ -95,15 +95,15 @@ export async function verifySessionSetupFixture(stage:HTMLElement){
     paper.click();await wait(()=>start().disabled,'Paper Mode did not block session game');
     scope.querySelector<HTMLInputElement>('input[name="study-layout-mode"][value="one_at_a_time"]')!.click();
     await wait(()=>!start().disabled,'One-at-a-time mode did not restore selection');
-    start().click();await wait(()=>config,'Session launch missing');
-    check(config?.sessionModuleId===game.id&&config.queue.length===1&&config.queue[0].item.item_type==='multiple_choice','Wrong session selection or queue');
+    start().click();const launched=await wait(()=>config,'Session launch missing');
+    check(launched.sessionModuleId===game.id&&launched.queue.length===1&&launched.queue[0].item.item_type==='multiple_choice','Wrong session selection or queue');
     // Launch the real host from the actual setup configuration and saved project.
-    root.render(createElement(SessionPracticeLaunchView,{config:config!,modules:[game],prefs:repo.getPreferences(),repo,sessionEnabled:true,onExit:()=>{},onSessionRecorded:()=>{},onRestartStandard:()=>{}}));
+    root.render(createElement(SessionPracticeLaunchView,{config:launched,modules:[game],prefs:repo.getPreferences(),repo,sessionEnabled:true,onExit:()=>{},onSessionRecorded:()=>{},onRestartStandard:()=>{}}));
     await wait(()=>host.querySelector('iframe'),'Saved selection did not launch session runtime');
     check(host.textContent?.includes(game.name),'Application name missing');
     const token=repo.getProjectAssetSaveToken(game.id)!;
     await repo.setSessionSourceProjectInstalled(token,false);
-    root.render(createElement(SessionPracticeLaunchView,{key:'recheck',config:config!,modules:[game],prefs:repo.getPreferences(),repo,sessionEnabled:true,onExit:()=>{},onSessionRecorded:()=>{},onRestartStandard:()=>{}}));
+    root.render(createElement(SessionPracticeLaunchView,{key:'recheck',config:launched,modules:[game],prefs:repo.getPreferences(),repo,sessionEnabled:true,onExit:()=>{},onSessionRecorded:()=>{},onRestartStandard:()=>{}}));
     await wait(()=>host.textContent?.includes('Unable to start session game'),'Stale installation not rejected');
     check(!host.querySelector('iframe'),'Uninstalled game launched');
   }finally{root.unmount();host.remove();db.close();}
