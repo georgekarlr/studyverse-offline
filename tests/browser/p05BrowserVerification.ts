@@ -1,5 +1,5 @@
 import {verifyPersistentSessionFixture} from './p06SessionFixture';
-import {verifySessionPracticeFixture} from './p06PracticeFixture';
+import {verifySessionPracticeFixture,verifySessionSetupFixture} from './p06PracticeFixture';
 import {verifySessionAuthoringFixture} from './p06AuthoringFixture';
 import { CANONICAL_SEED_FIXTURE } from '../../src/data/seedStudySet';
 import { prepareStandardStudyRuntime } from '../../src/engine/runtime/prepareRuntime';
@@ -1000,6 +1000,8 @@ async function run() {
     catch(error){failures++;log('FAIL: P06 Practice host: '+(error instanceof Error?error.message:String(error)));}
     try{await verifySessionAuthoringFixture(stage);log('PASS: P06 shared authoring picker, session starter, disposable mixed-type Live Test and persistent navigation.');}
     catch(error){failures++;log('FAIL: P06 authoring: '+(error instanceof Error?error.message:String(error)));}
+    try{await verifySessionSetupFixture(stage);log('PASS: P06 session-level setup compatibility, queue/layout changes, installed saved launch and stale installation rejection.');}
+    catch(error){failures++;log('FAIL: P06 session setup: '+(error instanceof Error?error.message:String(error)));}
     if(new URLSearchParams(location.search).get('quota')==='1'){
       try{await verifyControlledQuotaFailure();}catch(error){failures++;log('FAIL: controlled quota: '+(error instanceof Error?error.message:String(error)));}
     }

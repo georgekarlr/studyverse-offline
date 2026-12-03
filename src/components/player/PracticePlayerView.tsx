@@ -35,6 +35,7 @@ import { getItemSummaryText, getItemTypeLabel, ItemTypeIcon } from '../ui/ItemTy
 import { ItemPlayer } from './ItemPlayer';
 import { SessionGamePracticeView } from './SessionGamePracticeView';
 import { isIntegrationTypeEnabled } from '../../engine/gameIntegrationTypes';
+import {sessionGameEligibility} from '../../engine/runtime/sessionEligibility';
 
 interface PracticePlayerViewProps {
   config: PracticeLaunchConfig;
@@ -47,11 +48,23 @@ interface PracticePlayerViewProps {
 
 export function PracticePlayerView(props:PracticePlayerViewProps){
   const [standardFallback,setStandardFallback]=useState(false);
-  const selected=props.modules.find(m=>m.id===props.config.sessionModuleId&&m.game_type==='study_session');
-  if(!standardFallback&&props.config.sessionModuleId&&isIntegrationTypeEnabled('study_session')&&selected){
-    return <SessionGamePracticeView config={props.config} module={selected} repo={props.repo} onExit={props.onExit} onSessionRecorded={props.onSessionRecorded} onRestartStandard={()=>setStandardFallback(true)}/>;
+  const fallbackConfig=useMemo(()=>({...props.config,sessionModuleId:undefined,queue:props.config.queue.map(q=>({...q,moduleId:'standard'}))}),[props.config]);
+  if(!standardFallback&&props.config.sessionModuleId){
+    return <SessionPracticeLaunchView {...props} sessionEnabled={isIntegrationTypeEnabled('study_session')} onRestartStandard={()=>setStandardFallback(true)}/>;
   }
-  return <StandardPracticePlayerView {...props} config={standardFallback?{...props.config,sessionModuleId:undefined,queue:props.config.queue.map(q=>({...q,moduleId:'standard'}))}:props.config}/>;
+  return <StandardPracticePlayerView {...props} config={standardFallback?fallbackConfig:props.config}/>;
+}
+
+/** Shared production launch boundary, also exercised with internal fixtures.
+ * A missing or invalid session game never silently becomes a Standard game. */
+export function SessionPracticeLaunchView(props:PracticePlayerViewProps&{sessionEnabled:boolean;onRestartStandard:()=>void}){
+  const [launch]=useState(()=>{
+    const selected=props.sessionEnabled?props.repo.listSessionSourceProjects().find(m=>m.id===props.config.sessionModuleId):undefined;
+    const result=sessionGameEligibility(selected,props.config.queue,props.config.layout,props.repo.listAssetBearingModuleIds());
+    return {selected,error:result.ok?null:props.sessionEnabled?result.reason:'Study Session Games are not enabled.'};
+  });
+  if(launch.selected&&!launch.error)return <SessionGamePracticeView config={props.config} module={launch.selected} repo={props.repo} onExit={props.onExit} onSessionRecorded={props.onSessionRecorded} onRestartStandard={props.onRestartStandard}/>;
+  return <div className="holo-card mx-auto max-w-xl rounded-2xl p-6 space-y-4"><h1 className="text-lg font-bold">Unable to start session game</h1><p role="alert">{launch.error}</p><button type="button" className="holo-btn-primary rounded-xl px-4 py-2" onClick={props.onRestartStandard}>Start with Study Standard</button> <button type="button" className="holo-btn-secondary rounded-xl px-4 py-2" onClick={props.onExit}>Back to Library</button></div>;
 }
 
 function StandardPracticePlayerView({

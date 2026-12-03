@@ -1,6 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {mountSessionSandbox,type MountedSessionSandbox} from '../../engine/runtime/sessionSandbox';
 import {prepareLocalEngineSource} from '../../engine/runtime/localEngineProject';
+import {sessionGameEligibility} from '../../engine/runtime/sessionEligibility';
 import type {PublicSessionState,SessionCompletion} from '../../engine/runtime/sessionController';
 import {buildSessionQueue,formatRemainingTime,summarizeSessionAttempts} from '../../engine/studySessionHelpers';
 import {createSessionCompletionRecorder} from '../../services/sessionCompletionRecorder';
@@ -57,10 +58,16 @@ export function SessionGamePracticeView(p:Props){
     const m=launch.module,config=launch.config;
     async function start(){
       try{
-        if(m.game_type!=='study_session'||m.is_builtin||!m.installed||m.framework!=='vanilla'||m.is_compiled_app||m.compiled_html||m.portable_package||config.layout!=='one_at_a_time'||p.repo.listAssetBearingModuleIds().includes(m.id))throw Error('Choose a compatible installed session source game.');
+        const eligibility=sessionGameEligibility(m,launch.queue,config.layout,p.repo.listAssetBearingModuleIds());
+        if(!eligibility.ok)throw Error(eligibility.reason);
+        const saved=p.repo.listSessionSourceProjects().find(project=>project.id===m.id);
+        const expected=p.repo.getProjectAssetSaveToken(m.id);
+        if(!saved||!expected||JSON.stringify(saved)!==JSON.stringify(m))throw Error('The saved session project changed. Reopen Practice Setup.');
         const source={framework:m.framework,files:m.files,entryFile:m.entry_file,sourceCode:m.source_code};
         const bundles=await prepareLocalEngineSource(source);
         if(cancelled||!host.current)return;
+        const current=p.repo.getProjectAssetSaveToken(m.id);
+        if(!current||current.sourceSignature!==expected.sourceSignature||current.assetRevision!==expected.assetRevision)throw Error('The saved session project changed while preparing. Reopen Practice Setup.');
         startedAt.current=new Date().toISOString();
         mounted.current=mountSessionSandbox(host.current,{source:{...source,...bundles},session:{queue:launch.queue,supportedTypes:m.supported_types,moduleName:m.name,checkMode:config.checkMode,timerSeconds:config.timerEnabled?config.timerSeconds:undefined},
           onState:s=>{if(!cancelled)setState(s);},

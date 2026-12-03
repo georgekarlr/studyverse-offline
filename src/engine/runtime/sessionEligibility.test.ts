@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createSessionSampleQueue,createSessionStarter} from './sessionAuthoring';
+import {sessionGameEligibility} from './sessionEligibility';
+import type {GameModuleRecord} from '../../types/study';
+const starter=createSessionStarter(['multiple_choice','flashcard']);
+const game:GameModuleRecord={id:'session',name:'Session',bundle_name:null,description:'',game_type:'study_session',framework:'vanilla',supported_types:['multiple_choice'],installed:true,is_builtin:false,source_code:starter.files[0].content,files:starter.files,entry_file:starter.entryFile,created_at:'',updated_at:''};
+test('session selection requires every included item, installed source and compatible layout',()=>{
+  const queue=createSessionSampleQueue(['multiple_choice','flashcard']);
+  assert.deepEqual(sessionGameEligibility(game,queue,'one_at_a_time'),{ok:false,reason:'The game does not support every included item type.',missingTypes:['flashcard']});
+  const filtered=queue.map(q=>({...q,included:q.item.item_type==='multiple_choice'}));
+  assert.deepEqual(sessionGameEligibility(game,filtered,'one_at_a_time'),{ok:true});
+  assert.equal(sessionGameEligibility(game,filtered,'paper_mode').ok,false);
+  assert.equal(sessionGameEligibility({...game,installed:false},filtered,'one_at_a_time').ok,false);
+  assert.equal(sessionGameEligibility({...game,game_type:'standard_study'},filtered,'one_at_a_time').ok,false);
+  assert.equal(sessionGameEligibility({...game,is_compiled_app:true},filtered,'one_at_a_time').ok,false);
+  assert.equal(sessionGameEligibility({...game,supported_types:['multiple_choice','multiple_choice']},filtered,'one_at_a_time').ok,false);
+  assert.equal(sessionGameEligibility(game,filtered,'one_at_a_time',['session']).ok,false);
+  assert.equal(sessionGameEligibility(game,[],'one_at_a_time').ok,false);
+});

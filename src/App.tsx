@@ -261,9 +261,10 @@ function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
   const progressMap = repo.getSetProgressSummaries();
   const recentActivity = repo.listRecentActivity(8);
   const { modules: allModules, issues: gameCatalogIssues } = repo.getGameModuleCatalog();
-  // Study Practice & Setup stay explicitly scoped to Standard Study Games.
+  // Standard per-item assignments remain separate from the gated session-level choice.
   const standardModules = filterModulesByIntegrationType(allModules, 'standard_study');
   const installedModules = standardModules.filter((m) => m.installed);
+  const installedSessionProjects=filterModulesByIntegrationType(allModules,'study_session').filter(m=>m.installed);
 
   const enabledEditorCategory = trySelectGameIntegrationType(selectedGameType);
   const editorModules = enabledEditorCategory
@@ -440,6 +441,8 @@ function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
           sets={allFullSets}
           initialSelectedSetIds={practiceModalSetIds}
           installedModules={installedModules}
+          sessionProjects={installedSessionProjects}
+          sessionAssetBearingIds={installedSessionProjects.length?repo.listAssetBearingModuleIds():[]}
           itemProgressBySet={itemProgressBySet}
           defaultTimerEnabled={prefs.default_timer_enabled}
           defaultTimerSeconds={prefs.default_timer_seconds}

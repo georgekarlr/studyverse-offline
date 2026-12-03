@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { ITEM_TYPE_CATALOG } from '../../data/seedStudySet';
+import {sessionGameEligibility} from '../../engine/runtime/sessionEligibility';
 import { filterModulesByIntegrationType } from '../../engine/gameIntegrationTypes';
 import {
   assignModuleToQueueItem,
@@ -46,6 +47,9 @@ interface PracticeSetupModalProps {
   sets: StudySetWithItems[];
   initialSelectedSetIds: string[];
   installedModules: GameModuleRecord[];
+  /** Supplied by the host only when session games are ready, or by internal tests. */
+  sessionProjects?:readonly GameModuleRecord[];
+  sessionAssetBearingIds?:readonly string[];
   itemProgressBySet: Map<string, Map<string, ItemProgressSummary>>;
   defaultTimerEnabled?: boolean;
   defaultTimerSeconds?: number;
@@ -69,6 +73,8 @@ export function PracticeSetupModal({
   sets,
   initialSelectedSetIds,
   installedModules,
+  sessionProjects=[],
+  sessionAssetBearingIds=[],
   itemProgressBySet,
   defaultTimerEnabled = false,
   defaultTimerSeconds = 300,
@@ -78,6 +84,7 @@ export function PracticeSetupModal({
   const [selectedSetIds, setSelectedSetIds] = useState<string[]>(initialSelectedSetIds);
   const [mode, setMode] = useState<StudyModeType>('standard_practice');
   const [shuffle, setShuffle] = useState(false);
+  const [sessionModuleId,setSessionModuleId]=useState('');
   const [layout, setLayout] = useState<StudyLayoutMode>('one_at_a_time');
   const [itemsPerPage, setItemsPerPage] = useState<number>(5);
   const [checkMode, setCheckMode] = useState<AnswerCheckMode>('after_answering');
@@ -148,7 +155,11 @@ export function PracticeSetupModal({
 
   const moduleMap = new Map(standardModules.map((m) => [m.id, m]));
   const includedEntries = queue.filter((e) => e.included);
-  const gameAssignedCount = includedEntries.filter((e) => e.moduleId !== 'standard').length;
+  const sessionSelected=Boolean(sessionModuleId);
+  const selectedSession=sessionProjects.find(m=>m.id===sessionModuleId);
+  const eligibility=sessionSelected?sessionGameEligibility(selectedSession,includedEntries,layout,sessionAssetBearingIds):null;
+  const sessionInvalid=eligibility?.ok===false;
+  const gameAssignedCount = sessionSelected?includedEntries.length:includedEntries.filter((e) => e.moduleId !== 'standard').length;
   const effectiveShuffle = mode === 'mixed_practice' ? true : shuffle;
 
   const visibleEntries = queue
@@ -165,6 +176,7 @@ export function PracticeSetupModal({
     });
 
   const handleBulkApply = () => {
+    if(sessionSelected)return;
     const targetMod = moduleMap.get(bulkModuleId);
     if (!targetMod) return;
     setQueue((prev) =>
@@ -186,6 +198,7 @@ export function PracticeSetupModal({
   };
 
   const handleResetAllToStandard = () => {
+    if(sessionSelected)return;
     setQueue((prev) => prev.map((entry) => ({ ...entry, moduleId: 'standard' })));
   };
 
@@ -587,6 +600,17 @@ export function PracticeSetupModal({
             </div>
           </section>
 
+          {(sessionProjects.length>0||sessionSelected)&&<section className="holo-card-subtle rounded-2xl p-4 space-y-3">
+            <h3 className="text-sm font-semibold">Session Game</h3>
+            <label className="block text-xs">Game for entire study session
+              <select aria-label="Session game" className="holo-input mt-1 w-full rounded-xl p-2 text-sm" value={sessionModuleId} onChange={e=>setSessionModuleId(e.target.value)}>
+                <option value="">Study Standard / per-item modules</option>
+                {sessionSelected&&!selectedSession&&<option value={sessionModuleId}>Unavailable session game</option>}
+                {sessionProjects.map(m=>{const allowed=sessionGameEligibility(m,includedEntries,layout,sessionAssetBearingIds);return <option key={m.id} value={m.id} disabled={!allowed.ok&&m.id!==sessionModuleId}>{m.name}{!allowed.ok?' (incompatible)':''}</option>;})}
+              </select>
+            </label>
+            {eligibility&&!eligibility.ok?<p role="alert" className="text-xs text-rose-600 dark:text-rose-300">{eligibility.reason}{eligibility.missingTypes?.length?' Missing: '+eligibility.missingTypes.map(getItemTypeLabel).join(', ')+'.':''} Choose another game or adjust the queue.</p>:sessionSelected?<p className="text-xs">One game instance handles all included items. Per-item assignments are preserved but not used.</p>:<p className="text-xs">Choose an installed session game that supports every included item, or retain Standard per-item assignments.</p>}
+          </section>}
           {/* 2. Installed Modules & Bulk Assign Toolbar */}
           <div className="holo-card-subtle rounded-2xl p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -599,6 +623,7 @@ export function PracticeSetupModal({
               </div>
               <button
                 type="button"
+                disabled={sessionSelected}
                 onClick={handleResetAllToStandard}
                 className="text-xs font-medium text-indigo-600 dark:text-sky-300 hover:underline"
               >
@@ -611,7 +636,7 @@ export function PracticeSetupModal({
                 Bulk Assign:
               </span>
               <select
-                aria-label="Bulk target item type"
+                aria-label="Bulk target item type" disabled={sessionSelected}
                 value={bulkTypeTarget}
                 onChange={(e) => {
                   const nextType = e.target.value as StudyItemType | 'all';
@@ -634,7 +659,7 @@ export function PracticeSetupModal({
               <span className="text-xs text-slate-400">→</span>
 
               <select
-                aria-label="Bulk target module"
+                aria-label="Bulk target module" disabled={sessionSelected}
                 value={bulkModuleId}
                 onChange={(e) => setBulkModuleId(e.target.value)}
                 className="holo-input rounded-xl px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
@@ -649,6 +674,7 @@ export function PracticeSetupModal({
 
               <button
                 type="button"
+                disabled={sessionSelected}
                 onClick={handleBulkApply}
                 className="holo-btn-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold"
               >
@@ -769,7 +795,7 @@ export function PracticeSetupModal({
                         <select
                           aria-label={`Module for item ${idx + 1}`}
                           value={entry.moduleId}
-                          disabled={!entry.included || layout === 'paper_mode'}
+                          disabled={sessionSelected || !entry.included || layout === 'paper_mode'}
                           onChange={(e) => {
                             const chosen = moduleMap.get(e.target.value);
                             if (!chosen) return;
@@ -836,9 +862,11 @@ export function PracticeSetupModal({
             </button>
             <button
               type="button"
-              disabled={includedEntries.length === 0}
-              onClick={() =>
+              disabled={includedEntries.length === 0 || sessionInvalid}
+              onClick={() => {
+                if(!includedEntries.length||sessionInvalid)return;
                 onLaunch({
+                  sessionModuleId:sessionModuleId||undefined,
                   mode,
                   queue: includedEntries,
                   shuffle: effectiveShuffle,
@@ -847,8 +875,8 @@ export function PracticeSetupModal({
                   checkMode,
                   timerEnabled,
                   timerSeconds: Math.max(60, timerMinutes * 60),
-                })
-              }
+                });
+              }}
               className="holo-btn-primary rounded-xl px-5 py-2 text-sm font-semibold disabled:opacity-40"
             >
               Start Study Session
