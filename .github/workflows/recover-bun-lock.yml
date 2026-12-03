@@ -1,0 +1,30 @@
+name: Recover Bun lockfile
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/recover-bun-lock.yml']
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.4.4'
+      - name: Generate and verify new lockfile
+        run: |
+          test ! -e bun.lock
+          bun install --lockfile-only
+          test -s bun.lock
+          bun install --frozen-lockfile
+          printf 'P06_LOCK_BLOB:'
+          git hash-object bun.lock
+          printf 'P06_LOCK_BYTES:'
+          wc -c < bun.lock
+          base64 -w 120 bun.lock | sed 's/^/P06_LOCK_CHUNK:/'
