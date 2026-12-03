@@ -5,6 +5,7 @@ import {
   assertValidModuleAuthoringSupportedTypes,
   getGameIdePolicy,
   STANDARD_STUDY_IDE_POLICY,
+  SESSION_STUDY_IDE_POLICY,
   tryGetGameIdePolicy,
   validateModuleAuthoringSupportedTypes,
 } from './gameIdePolicy';
@@ -81,4 +82,16 @@ test('inspectStoredModuleForEditing warns clearly for legacy multi-type modules 
   assert.equal(legacyMulti.compatible, false);
   assert.equal(legacyMulti.primaryType, 'flashcard');
   assert.match(legacyMulti.warningMessage ?? '', /edits one item type at a time/i);
+});
+
+test('session authoring uses only verified framework metadata and persistent contract while public category stays gated',()=>{
+  const p=SESSION_STUDY_IDE_POLICY;
+  assert.equal(p.descriptor.ready,false);
+  assert.equal(p.wizardMode,'multiple_item_types');
+  assert.deepEqual(p.frameworks.map(f=>f.id),['vanilla']);
+  assert.match(p.frameworks[0].entrySignature,/renderSession/);
+  assert.doesNotMatch(p.frameworks[0].entrySignature,/renderGame/);
+  assert.equal(STANDARD_STUDY_IDE_POLICY.frameworks.length,4);
+  assert.match(STANDARD_STUDY_IDE_POLICY.frameworks[0].entrySignature,/renderGame/);
+  assert.deepEqual(p.validateSupportedTypes(['flashcard','multiple_choice']),['flashcard','multiple_choice']);
 });

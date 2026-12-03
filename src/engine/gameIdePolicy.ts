@@ -8,6 +8,8 @@ import {
   type GameIntegrationType,
 } from './gameIntegrationTypes';
 import { generateModuleStarterFiles } from './multiFileBundler';
+import {SESSION_FRAMEWORKS} from './runtime/sessionFrameworkPolicy';
+import {createSessionStarter,validateSessionSupportedTypes} from './runtime/sessionAuthoring';
 import {
   ACTIVE_STUDY_ITEM_TYPES,
   isActiveStudyItemType,
@@ -51,6 +53,22 @@ export interface StandardStudyIdePolicy {
 }
 
 export type GameIdePolicy = StandardStudyIdePolicy;
+
+/** Gated session authoring policy. Shared pickers/editor consume this
+ * contract, not the Standard per-item runtime metadata. */
+export const SESSION_STUDY_IDE_POLICY={
+  id:'study_session' as const,
+  descriptor:getGameIntegrationDescriptor('study_session'),
+  headerSubtitle:'Build continuous multi-item games offline. StudyVerse owns grading, timing and records.',
+  wizardMode:'multiple_item_types' as const,
+  frameworks:SESSION_FRAMEWORKS,
+  defaultFramework:'vanilla' as const,
+  defaultSupportedTypes:['multiple_choice'] as readonly StudyItemType[],
+  defaultModuleName:'Custom Session Game',
+  step2Subtitle:'Choose one or more distinct active study item types that this game supports.',
+  validateSupportedTypes:validateSessionSupportedTypes,
+  buildStarterProject:createSessionStarter,
+};
 
 const CANONICAL_SAMPLE_MAP = new Map<StudyItemType, CanonicalStudyItem>(
   CANONICAL_SEED_FIXTURE.items.map((item) => [item.item_type, item])

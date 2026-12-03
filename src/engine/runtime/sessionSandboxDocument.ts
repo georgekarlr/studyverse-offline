@@ -2,6 +2,7 @@ import {compileMultiFileRuntime,normalizeProjectFiles,validateProjectFiles} from
 import type {LocalEngineBundles,LocalEngineSourceProject} from './localEngineProject';
 import {SESSION_PROTOCOL_VERSION} from './sessionController';
 import {SANDBOX_CSP_POLICY} from './sandboxPolicy';
+import {isSessionFrameworkSupported} from './sessionFrameworkPolicy';
 
 export const MAX_SESSION_DOCUMENT_BYTES=2*1024*1024;
 export type SessionSourceOptions=LocalEngineSourceProject&LocalEngineBundles;
@@ -9,7 +10,7 @@ export type SessionSourceOptions=LocalEngineSourceProject&LocalEngineBundles;
 /** The guest bootstrap is inert on the host. Only compiled source inside
  * an opaque-origin iframe executes it. No legacy item SDK or answer keys. */
 export function buildSessionSandboxDocument(source:SessionSourceOptions,token:string):string{
-  if(source.framework!=='vanilla'||!token)throw Error('Session runtime currently requires a Vanilla JavaScript project.');
+  if(!isSessionFrameworkSupported(source.framework)||!token)throw Error('Session runtime currently requires a Vanilla JavaScript project.');
   const project=normalizeProjectFiles(source.framework,source.files,source.entryFile,source.sourceCode);
   if(!/\.js$/i.test(project.entryFile)||project.files.some(f=>!/\.(js|css|json)$/i.test(f.path)))throw Error('Session runtime requires JavaScript, CSS or JSON source files and a JavaScript entry.');
   if(validateProjectFiles('vanilla',project.files,project.entryFile,Boolean(source.threeBundle),Boolean(source.babylonBundle)).some(d=>d.severity==='error'))throw Error('Fix session project diagnostics before preview.');

@@ -2,6 +2,8 @@ import { CANONICAL_SEED_FIXTURE } from '../data/seedStudySet';
 import { ACTIVE_STUDY_ITEM_TYPES, type CanonicalStudyItem, type GameFrameworkId, type StudyItemType } from '../types/study';
 import { getFrameworkInfo } from './frameworkCompiler';
 import { getDefaultEntryFilePath } from './multiFileBundler';
+import {getSessionFrameworkContract} from './runtime/sessionFrameworkPolicy';
+import {validateSessionSupportedTypes} from './runtime/sessionAuthoring';
 
 export interface ItemContractSpec {
   itemType: StudyItemType;
@@ -425,4 +427,34 @@ ${IMMERSIVE_LAYOUT_REQUIREMENTS}
 
 ## Output requirements
 Provide the complete runnable source tree and each file's relative path and full contents, ready to import into the Game Module IDE. Use the exact selected entry contract; do not mix profiles. Explain the architecture, viewport adaptation and verification results briefly. Do not print filenames or development/debug information inside the playable game UI. Do not invent APIs, edit the StudyVerse host or generate a backend. If updating existing source, provide only necessary compatibility/layout changes and preserve the existing game logic and design.`;
+}
+
+
+/** Game code guidance only. Never embed canonical grading data or actual
+ * study-library items. The Study Item JSON guide intentionally differs. */
+export function buildSessionGameAiPrompt(opts:{framework:GameFrameworkId;supportedTypes:readonly StudyItemType[];gameConcept?:string}):string{
+  const types=validateSessionSupportedTypes(opts.supportedTypes);
+  const contract=getSessionFrameworkContract(opts.framework);
+  const schemas=types.map(type=>{
+    const spec=ITEM_CONTRACT_SPECS[type];
+    return [
+      spec.label+' ('+type+')',
+      'Public item.content: '+spec.contentShape,
+      'Learner response: '+spec.submitPayload,
+      spec.gameplayHint,
+    ].join('\n');
+  }).join('\n\n');
+  return [
+    '# StudyVerse Study Session Game',
+    'Build a multi-file offline Vanilla JavaScript session source project. Concept: '+(opts.gameConcept?.trim()||'A continuous interactive study game.'),
+    'Export '+contract.signature+'. Use local JavaScript, CSS and JSON only. No legacy renderGame, React JSX entry, special Canvas SDK, HTML Module SDK or Web Component entry. Native canvas and the verified local Three.js/Babylon.js subsets may be used only through the supported session compiler imports.',
+    ...contract.runtimeNotes,
+    'Public state: version, revision, index, total, answeredCount, remainingSeconds (number or null), checkMode, item, answer (normalized response or null), editing (boolean), feedback (host feedback or null). item has only item_type and content. No item database ID, future items or private answer keys.',
+    'Use the state revision from the rendered item in each submit handler. Re-render question controls only when revision changes; timer-only updates must preserve unsubmitted input. Use state.answer and state.editing to reflect host-approved edits. Do not assume submit returning true means grading or acceptance.',
+    'Review at End: feedback remains null until the trusted host completes the session. Never infer or compute correctness, award correctness-dependent rewards, highlight correct choices, compare with expected answers, or expose explanations before host permission. After Answering: use only the host-provided feedback. Flashcard back is intentionally public for reveal and completion.',
+    'Never request, embed, reconstruct or forward answer_key, evaluator rules, correct choice identifiers, accepted text, private explanations, actual study data, database IDs, credentials, or fake official scores. Do not read parent DOM/storage, use network/CDNs, eval, custom postMessage, external assets or new npm packages. Use only the session SDK.',
+    'Keep gameplay mounted across items, adapt to responsive viewport and touch/keyboard controls, stop animation/listeners/subscriptions on cleanup. Host finish/exit requests require confirmation; no duplicate navigation/official result flow. Keep any decorative gameplay score independent of correctness.',
+    'Supported item schemas and exact response proposals:\n'+schemas,
+    'Return the complete local source project with entry and supporting files. No real study items or grading keys in the game source. Verify every selected item type and both host checking modes.',
+  ].join('\n\n');
 }

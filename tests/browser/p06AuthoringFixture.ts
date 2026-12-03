@@ -11,8 +11,15 @@ export async function verifySessionAuthoringFixture(stage:HTMLElement){
   const click=async(label:string)=>(await wait(()=>button(label),label+' missing')).click();
   try{
     root.render(createElement(SessionAuthoringWorkspace,{repo}));
+    await wait(()=>host.textContent?.includes('renderSession(ctx)'),'Session framework contract missing');
+    if(host.querySelector('button[aria-pressed="true"]')?.textContent?.includes('renderGame'))throw Error('Legacy framework contract displayed');
+    await click('Next: Select Study Item Support');
     await click('Flashcard');
     await wait(()=>[...host.querySelectorAll('button[aria-pressed="true"]')].length===2,'Multi-type selection missing');
+    await click('AI Prompt Guide');
+    const prompt=await wait(()=>document.querySelector<HTMLTextAreaElement>('#ai-prompt-preview'),'Session guide missing');
+    if(!prompt.value.includes('renderSession(ctx)')||!prompt.value.includes('Flashcard (flashcard)')||!prompt.value.includes('Multiple Choice (multiple_choice)')||!prompt.value.includes('Review at End'))throw Error('Wrong session AI contract');
+    document.querySelector<HTMLButtonElement>('button[aria-label="Close AI Prompt Guide"]')!.click();
     await click('Next: Code & Live Test');
     const frame=await wait(()=>host.querySelector('iframe'),'Preview missing');
     await wait(()=>button('Next')&&host.textContent?.includes('Item 1 of 2'),'Preview not active');

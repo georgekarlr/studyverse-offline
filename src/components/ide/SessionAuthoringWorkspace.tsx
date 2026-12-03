@@ -1,9 +1,12 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {StudyItemSupportPicker} from './StudyItemSupportPicker';
+import {GameFrameworkPicker} from './GameFrameworkPicker';
+import {AiPromptGuideModal} from './AiPromptGuideModal';
+import {SESSION_STUDY_IDE_POLICY} from '../../engine/gameIdePolicy';
 import {CodeEditorPane} from './CodeEditorPane';
 import {SessionLiveTest} from './SessionLiveTest';
 import {ConfirmDialog} from '../ui/ConfirmDialog';
-import {createSessionStarter,validateSessionSupportedTypes} from '../../engine/runtime/sessionAuthoring';
+const sessionPolicy=SESSION_STUDY_IDE_POLICY;
 import {validateProjectFiles} from '../../engine/multiFileBundler';
 import {createDraftSnapshotFromModule,getDirtyFilePaths,isGameProjectDraftDirty,type GameProjectDraftSnapshot} from '../../engine/gameProjectDraft';
 import type {StudyItemType,GameModuleFile,GameModuleRecord} from '../../types/study';
@@ -13,8 +16,8 @@ interface Props{repo?:StudyRepository;onModulesChanged?:()=>void;registerNavigat
 const secondary='holo-btn-secondary rounded-xl px-3 py-2 text-sm font-medium disabled:opacity-50';
 const primary='holo-btn-primary rounded-xl px-3 py-2 text-sm font-semibold disabled:opacity-50';
 function newDraft():GameProjectDraftSnapshot{
-  const supportedTypes:StudyItemType[]=['multiple_choice'];
-  return {integrationType:'study_session',projectId:undefined,name:'Custom Session Game',bundleName:'',description:'',framework:'vanilla',supportedTypes,installed:false,...createSessionStarter(supportedTypes)};
+  const supportedTypes:StudyItemType[]=[...sessionPolicy.defaultSupportedTypes];
+  return {integrationType:'study_session',projectId:undefined,name:sessionPolicy.defaultModuleName,bundleName:'',description:'',framework:'vanilla',supportedTypes,installed:false,...sessionPolicy.buildStarterProject(supportedTypes)};
 }
 
 /** Internal session workbench sharing Standard editor, picker, draft identity
@@ -24,7 +27,8 @@ export function SessionAuthoringWorkspace({repo,onModulesChanged,registerNavigat
   const [baseline,setBaseline]=useState<GameProjectDraftSnapshot>(()=>structuredClone(draft));
   const [active,setActive]=useState(draft.entryFile);
   const [tabs,setTabs]=useState(()=>draft.files.map(f=>f.path));
-  const [step,setStep]=useState<'types'|'code'>('types');
+  const [step,setStep]=useState<'framework'|'types'|'code'>('framework');
+  const [guideOpen,setGuideOpen]=useState(false);
   const [run,setRun]=useState(0);
   const [status,setStatus]=useState(''),[error,setError]=useState('');
   const [busy,setBusy]=useState(false),[catalog,setCatalog]=useState(()=>repo?.listSessionSourceProjects()??[]);
@@ -48,23 +52,24 @@ export function SessionAuthoringWorkspace({repo,onModulesChanged,registerNavigat
     setActive(next.entryFile);setTabs(next.files.map(f=>f.path));setRun(v=>v+1);setError('');
   }
   function regenerate(){
-    const action=()=>apply({...draft,...createSessionStarter(draft.supportedTypes),installed:false},false);
+    const action=()=>apply({...draft,...sessionPolicy.buildStarterProject(draft.supportedTypes),installed:false},false);
     if(dirty||draft.projectId)setPending({title:'Reset session starter?',description:'Replace the editable source with a starter. Save to update the stored project.',action});
     else action();
   }
   function open(mod:GameModuleRecord){
     guard(()=>{
       if(!repo)return;
+      const latest=repo.listSessionSourceProjects().find(m=>m.id===mod.id);
       const expected=repo.getProjectAssetSaveToken(mod.id);
-      if(!expected){setError('Saved project is no longer available.');return;}
-      token.current=expected;apply(createDraftSnapshotFromModule(mod),true);setStep('code');setStatus('Opened '+mod.name+'.');
+      if(!latest||!expected){setError('Saved project is no longer available.');return;}
+      token.current=expected;apply(createDraftSnapshotFromModule(latest),true);setStep('code');setStatus('Opened '+mod.name+'.');
     });
   }
   function create(){
-    guard(()=>{token.current=null;apply(newDraft(),true);setStep('types');setStatus('');});
+    guard(()=>{token.current=null;apply(newDraft(),true);setStep('framework');setStatus('');});
   }
   function toggle(type:StudyItemType){
-    setDraft(prev=>({...prev,supportedTypes:prev.supportedTypes.includes(type)?prev.supportedTypes.length===1?prev.supportedTypes:prev.supportedTypes.filter(t=>t!==type):validateSessionSupportedTypes([...prev.supportedTypes,type])}));
+    setDraft(prev=>({...prev,supportedTypes:prev.supportedTypes.includes(type)?prev.supportedTypes.length===1?prev.supportedTypes:prev.supportedTypes.filter(t=>t!==type):sessionPolicy.validateSupportedTypes([...prev.supportedTypes,type])}));
   }
   function change(path:string,content:string){setDraft(p=>({...p,files:p.files.map(f=>f.path===path?{...f,content}:f)}));}
   function closeTab(path:string){const next=tabs.filter(t=>t!==path);setTabs(next);if(active===path)setActive(next[0]??'');}
@@ -98,20 +103,21 @@ export function SessionAuthoringWorkspace({repo,onModulesChanged,registerNavigat
   }
   const current:GameModuleFile|null=draft.files.find(f=>f.path===active)??null;
   return <section className="space-y-4">
-    <header className="holo-card rounded-2xl p-4 space-y-3"><h1 className="text-lg font-bold">Study Session Games</h1><p className="text-sm">Vanilla JavaScript · internal authoring preview</p>
+    <header className="holo-card rounded-2xl p-4 space-y-3"><h1 className="text-lg font-bold">{sessionPolicy.descriptor.label}</h1><p className="text-sm">{sessionPolicy.headerSubtitle}</p><button type="button" className={secondary} onClick={()=>setGuideOpen(true)}>AI Prompt Guide</button>
       {repo&&<div className="flex flex-wrap gap-2"><button type="button" className={secondary} disabled={busy} onClick={create}>New Session Game</button>{catalog.map(mod=><button key={mod.id} type="button" className={secondary} disabled={busy} onClick={()=>open(mod)}>{mod.name} · {mod.installed?'Installed':'Draft'}</button>)}</div>}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3"><label className="text-xs">Game name<input className="holo-input w-full rounded-xl p-2" value={draft.name} disabled={busy} onChange={e=>setDraft(d=>({...d,name:e.target.value}))}/></label><label className="text-xs">Bundle name<input className="holo-input w-full rounded-xl p-2" value={draft.bundleName} disabled={busy} onChange={e=>setDraft(d=>({...d,bundleName:e.target.value}))}/></label><label className="text-xs sm:col-span-2">Description<textarea className="holo-input w-full rounded-xl p-2" value={draft.description} disabled={busy} onChange={e=>setDraft(d=>({...d,description:e.target.value}))}/></label></div>
       <div className="flex flex-wrap gap-2">{repo&&<><button type="button" className={primary} disabled={busy||!draft.name.trim()} onClick={()=>void save()}>Save Session Module</button><button type="button" className={secondary} disabled={busy||dirty||!draft.projectId} onClick={()=>void install()}>{draft.installed?'Uninstall Session Module':'Install Session Module'}</button></>}<span className="text-xs self-center">{dirty?'Unsaved changes':draft.projectId?'Saved project':'New project'}</span></div>
     </header>
     {status&&<p role="status">{status}</p>}{error&&<p role="alert">{error}</p>}
     <fieldset disabled={busy} className="min-w-0 space-y-4">
-    {step==='types'?<div className="holo-card rounded-2xl p-4 space-y-4"><h2 className="font-semibold">Select Study Item Support</h2><p className="text-sm">Choose one or more active types.</p><StudyItemSupportPicker selectedTypes={draft.supportedTypes} onSelectType={toggle}/><button type="button" className={primary} onClick={()=>setStep('code')}>Next: Code &amp; Live Test</button></div>:
+    {step==='framework'?<div className="holo-card rounded-2xl p-4 space-y-4"><h2 className="font-semibold">Select Web Framework</h2><p className="text-sm">Choose a verified persistent session runtime. React, dedicated Canvas 2D and Web Components adapters are not available yet.</p><GameFrameworkPicker frameworks={sessionPolicy.frameworks} framework={draft.framework} onSelectFramework={framework=>setDraft(d=>({...d,framework}))}/><button type="button" className={primary} onClick={()=>setStep('types')}>Next: Select Study Item Support</button></div>:step==='types'?<div className="holo-card rounded-2xl p-4 space-y-4"><h2 className="font-semibold">Select Study Item Support</h2><p className="text-sm">{sessionPolicy.step2Subtitle}</p><button type="button" className={secondary} onClick={()=>setStep('framework')}>Back to Framework</button><StudyItemSupportPicker selectedTypes={draft.supportedTypes} onSelectType={toggle}/><button type="button" className={primary} onClick={()=>setStep('code')}>Next: Code &amp; Live Test</button></div>:
       <><div className="flex gap-2 flex-wrap"><button type="button" className={secondary} onClick={()=>setStep('types')}>Study Item Support ({draft.supportedTypes.length})</button><button type="button" className={secondary} onClick={regenerate}>Reset Session Starter</button></div>
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
         <div className="min-w-0 space-y-2"><div className="flex flex-wrap gap-2" aria-label="Project files">{draft.files.map(f=><button type="button" key={f.path} className="holo-btn-secondary rounded-lg px-2 py-1 text-xs" onClick={()=>openFile(f.path)}>{f.path}</button>)}</div><CodeEditorPane openTabs={tabs} activeFile={current} totalFilesCount={draft.files.length} entryFilePath={draft.entryFile} dirtyPaths={dirtyPaths} diagnostics={diagnostics} onSelectTab={openFile} onCloseTab={closeTab} onCloseOtherTabs={path=>{setTabs([path]);setActive(path);}} onChangeContent={change} onSetEntryFile={path=>{if(path.endsWith('.js'))setDraft(p=>({...p,entryFile:path}));}} onResetProject={regenerate} onSaveModule={()=>{if(repo)void save();}} onRunStage={()=>setRun(v=>v+1)}/></div>
         <SessionLiveTest key={run} source={{framework:'vanilla',sourceCode:'',files:draft.files,entryFile:draft.entryFile}} supportedTypes={draft.supportedTypes} moduleName={draft.name||'Session preview'}/>
       </div></>}
     </fieldset>
+    {guideOpen&&<AiPromptGuideModal open initialFramework="vanilla" initialSupportedType={draft.supportedTypes[0]} initialSupportedTypes={draft.supportedTypes} integrationType="study_session" onClose={()=>setGuideOpen(false)}/>}
     <ConfirmDialog open={pending!==null} title={pending?.title??''} description={pending?.description??''} confirmLabel="Discard and Continue" destructive onConfirm={()=>{const action=pending?.action;setPending(null);action?.();}} onCancel={()=>setPending(null)}/>
   </section>;
 }

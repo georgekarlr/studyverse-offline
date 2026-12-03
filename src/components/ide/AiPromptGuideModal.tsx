@@ -4,18 +4,23 @@ import { Check, Copy, Download, Sparkles, X } from 'lucide-react';
 import { ITEM_TYPE_CATALOG } from '../../data/seedStudySet';
 import {
   buildStudyVerseAiPrompt,
+  buildSessionGameAiPrompt,
   getFrameworkContractSummary,
   ITEM_CONTRACT_SPECS,
   resolveGamePromptProfile,
   type GamePromptProfile,
 } from '../../engine/aiPromptGuide';
 import { GAME_FRAMEWORKS } from '../../engine/frameworkCompiler';
+import {SESSION_FRAMEWORKS,getSessionFrameworkContract} from '../../engine/runtime/sessionFrameworkPolicy';
+import {StudyItemSupportPicker} from './StudyItemSupportPicker';
 import type { GameFrameworkId, StudyItemType } from '../../types/study';
 
 interface AiPromptGuideModalProps {
   open: boolean;
   initialFramework: GameFrameworkId;
   initialSupportedType: StudyItemType;
+  integrationType?:'standard_study'|'study_session';
+  initialSupportedTypes?:readonly StudyItemType[];
   onClose: () => void;
 }
 
@@ -23,23 +28,28 @@ export function AiPromptGuideModal({
   open,
   initialFramework,
   initialSupportedType,
+  integrationType='standard_study',
+  initialSupportedTypes,
   onClose,
 }: AiPromptGuideModalProps) {
-  const [framework, setFramework] = useState<GameFrameworkId>(initialFramework);
+  const session=integrationType==='study_session';
+  const [framework, setFramework] = useState<GameFrameworkId>(session?'vanilla':initialFramework);
+  const [sessionTypes,setSessionTypes]=useState<StudyItemType[]>(()=>[...(initialSupportedTypes?.length?initialSupportedTypes:[initialSupportedType])]);
   const [supportedType, setSupportedType] = useState<StudyItemType>(initialSupportedType);
   const [gameConcept, setGameConcept] = useState('');
   const [requestedProfile,setRequestedProfile]=useState<GamePromptProfile>('framework');
-  const profile=resolveGamePromptProfile(framework,supportedType,requestedProfile);
+  const profile=resolveGamePromptProfile(framework,supportedType,session?'framework':requestedProfile);
   const htmlAvailable=framework==='vanilla';
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (open) {
-      setFramework(initialFramework);
+      setFramework(session?'vanilla':initialFramework);
       setSupportedType(initialSupportedType);
+      setSessionTypes([...(initialSupportedTypes?.length?initialSupportedTypes:[initialSupportedType])]);
       setCopied(false);
     }
-  }, [open, initialFramework, initialSupportedType]);
+  }, [open, initialFramework, initialSupportedType,initialSupportedTypes,session]);
 
   useEffect(() => {
     if (!open) return;
@@ -55,16 +65,16 @@ export function AiPromptGuideModal({
 
   const promptText = useMemo(
     () =>
-      buildStudyVerseAiPrompt({
+      session?buildSessionGameAiPrompt({framework:'vanilla',supportedTypes:sessionTypes,gameConcept}):buildStudyVerseAiPrompt({
         framework,
         supportedType,
         gameConcept,
         profile,
       }),
-    [framework, supportedType, gameConcept,profile]
+    [framework, supportedType, gameConcept,profile,session,sessionTypes]
   );
 
-  const fwContract = useMemo(() => getFrameworkContractSummary(framework), [framework]);
+  const fwContract = useMemo(() => session?getSessionFrameworkContract('vanilla'):getFrameworkContractSummary(framework), [framework,session]);
   const itemSpec = ITEM_CONTRACT_SPECS[supportedType];
 
   if (!open || typeof document === 'undefined') return null;
@@ -109,7 +119,7 @@ export function AiPromptGuideModal({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `studyverse-${framework}-${supportedType}-ai-prompt.md`;
+    a.download = session?'studyverse-session-ai-prompt.md':`studyverse-${framework}-${supportedType}-ai-prompt.md`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -139,7 +149,7 @@ export function AiPromptGuideModal({
                 id="ai-prompt-guide-title"
                 className="text-base font-bold text-slate-900 dark:text-slate-100 truncate"
               >
-                AI Prompt Guide — StudyVerse Game Compatibility
+                AI Prompt Guide — {session?'Study Session Games':'StudyVerse Game Compatibility'}
               </h2>
               <p className="text-xs text-slate-600 dark:text-slate-400">
                 Generate adaptive fullscreen games with the correct StudyVerse runtime contract.
@@ -173,7 +183,7 @@ export function AiPromptGuideModal({
               onChange={(e) => setFramework(e.target.value as GameFrameworkId)}
               className="holo-input w-full rounded-xl px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100"
             >
-              {GAME_FRAMEWORKS.map((fw) => (
+              {(session?SESSION_FRAMEWORKS:GAME_FRAMEWORKS).map((fw) => (
                 <option key={fw.id} value={fw.id}>
                   {fw.name}
                 </option>
@@ -181,7 +191,7 @@ export function AiPromptGuideModal({
             </select>
           </div>
 
-          <div className="md:col-span-4">
+          {session?<div className="md:col-span-4 text-xs space-y-1"><span className="font-semibold">Supported study item types</span><p>{sessionTypes.map(t=>ITEM_CONTRACT_SPECS[t].label).join(', ')}</p></div>:<div className="md:col-span-4">
             <label
               htmlFor="ai-guide-item-type"
               className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
@@ -200,7 +210,7 @@ export function AiPromptGuideModal({
                 </option>
               ))}
             </select>
-          </div>
+          </div>}
 
           <div className="md:col-span-4">
             <label
@@ -220,14 +230,14 @@ export function AiPromptGuideModal({
           </div>
         </div>
 
-        <div className="border-b border-slate-200/70 dark:border-slate-800/80 px-5 py-3 space-y-1.5">
+        {session?<div className="px-5 py-3 space-y-2 border-b border-slate-200/70 dark:border-slate-800/80"><p className="text-xs font-semibold">Select supported item types</p><StudyItemSupportPicker selectedTypes={sessionTypes} onSelectType={type=>setSessionTypes(prev=>prev.includes(type)?prev.length===1?prev:prev.filter(t=>t!==type):[...prev,type])}/><p className="text-xs">Session runtime only. Private grading keys stay in StudyVerse.</p></div>:<div className="border-b border-slate-200/70 dark:border-slate-800/80 px-5 py-3 space-y-1.5">
           <label htmlFor="ai-guide-profile" className="block text-xs font-semibold">Entry / Runtime Profile</label>
           <select id="ai-guide-profile" value={profile} onChange={e=>setRequestedProfile(e.target.value as GamePromptProfile)} className="holo-input w-full rounded-xl px-3 py-2 text-xs">
             <option value="framework">Offline framework entry</option>
             <option value="html_module" disabled={!htmlAvailable}>HTML Module SDK · Car Parking-style</option>
           </select>
           <p className="text-xs text-slate-500 dark:text-slate-400">{htmlAvailable?'Universal HTML Module SDK supports every active Study Item type; online learner release and confirmation are separate.':'HTML Module SDK is available for Vanilla JS.'}</p>
-        </div>
+        </div>}
         {/* Live Contract Quick Reference */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-b border-slate-200/70 dark:border-slate-800/80 px-5 py-3 bg-indigo-500/5 dark:bg-sky-500/8 text-xs shrink-0">
           <div className="space-y-0.5 min-w-0">
@@ -240,10 +250,10 @@ export function AiPromptGuideModal({
           </div>
           <div className="space-y-0.5 min-w-0">
             <div className="font-semibold text-slate-700 dark:text-slate-300">
-              Exact Submit Contract ({itemSpec.label})
+              Exact Submit Contract ({session?'Session':itemSpec.label})
             </div>
             <code className="block break-words rounded-xl bg-slate-950/90 border border-slate-800 px-2.5 py-1.5 font-mono text-[11px] text-sky-300">
-              {profile==='html_module'?`GameSDK.module.submitAnswer({ item_id: item.id, response: ${itemSpec.submitPayload} })`:`submit(${itemSpec.submitPayload})`}
+              {session?'ctx.submit(answer, state.revision)':profile==='html_module'?`GameSDK.module.submitAnswer({ item_id: item.id, response: ${itemSpec.submitPayload} })`:`submit(${itemSpec.submitPayload})`}
             </code>
           </div>
         </div>
