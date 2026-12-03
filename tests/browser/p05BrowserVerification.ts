@@ -1,4 +1,5 @@
 import {verifyPersistentSessionFixture} from './p06SessionFixture';
+import {verifySessionPracticeFixture} from './p06PracticeFixture';
 import { CANONICAL_SEED_FIXTURE } from '../../src/data/seedStudySet';
 import { prepareStandardStudyRuntime } from '../../src/engine/runtime/prepareRuntime';
 import { createRuntimeMessageSession } from '../../src/engine/runtime/runtimeMessageGate';
@@ -994,6 +995,8 @@ async function run() {
     }
     try{await verifyPersistentSessionFixture(stage);log('PASS: P06 persistent session sandbox across both grading modes and native, Three.js and Babylon.js engines; navigation, isolation, stale revision, trusted completion and cleanup.');}
     catch(error){failures++;log('FAIL: P06 session sandbox: '+(error instanceof Error?error.message:String(error)));}
+    try{await verifySessionPracticeFixture(stage);log('PASS: P06 Practice host confirmation, persistent frame, edit replacement, deferred feedback and real SQLite failed-save retry with one session record.');}
+    catch(error){failures++;log('FAIL: P06 Practice host: '+(error instanceof Error?error.message:String(error)));}
     if(new URLSearchParams(location.search).get('quota')==='1'){
       try{await verifyControlledQuotaFailure();}catch(error){failures++;log('FAIL: controlled quota: '+(error instanceof Error?error.message:String(error)));}
     }

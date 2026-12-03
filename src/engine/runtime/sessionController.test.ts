@@ -99,3 +99,26 @@ test('guest completion is a request; host timer expires once and respects unansw
   assert.equal(send(immediate,'STUDYVERSE_SESSION_SUBMIT',{answer:answerFor(mc)}).accepted,true);
   assert.equal(immediate.finish('completed')?.recordable.length,1);
 });
+
+test('trusted edit/retry rotates revision and preserves last accepted answer until a valid replacement',()=>{
+  for(const mode of ['review_at_end','after_answering'] as const){
+    const c=make(queueFor([mc]),mode);
+    if(mc.item_type!=='multiple_choice')throw Error('Missing fixture');
+    const first={kind:'single_choice',choiceId:mc.content.options[0].id};
+    const second={kind:'single_choice',choiceId:mc.content.options[1].id};
+    assert.equal(send(c,'STUDYVERSE_SESSION_SUBMIT',{answer:first}).accepted,true);
+    const oldRevision=c.getState().revision;
+    assert.equal(c.reopenAnswer(),true);
+    assert.equal(c.getState().editing,true);
+    assert.equal(c.getState().feedback,null);
+    assert.deepEqual(c.getState().answer,first);
+    assert.equal(c.getState().answeredCount,1);
+    assert.deepEqual(send(c,'STUDYVERSE_SESSION_SUBMIT',{answer:second,revision:oldRevision}),{accepted:false,reason:'stale_revision'});
+    assert.equal(send(c,'STUDYVERSE_SESSION_SUBMIT',{answer:second}).accepted,true);
+    assert.equal(c.getState().editing,false);
+    assert.deepEqual(c.finish('completed')?.attempts[0].answer,second);
+    const unfinished=make(queueFor([mc]),mode);
+    send(unfinished,'STUDYVERSE_SESSION_SUBMIT',{answer:first});unfinished.reopenAnswer();
+    assert.deepEqual(unfinished.finish('completed')?.attempts[0].answer,first);
+  }
+});

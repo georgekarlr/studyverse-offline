@@ -11,13 +11,14 @@ export interface SessionSandboxOptions{
   onStarted?:()=>void;
   onRequest?:(kind:'finish_requested'|'exit_requested')=>void;
   onComplete?:(completion:SessionCompletion)=>void;
-  onError?:(message:string)=>void;
+  onError?:(message:string,recovery:SessionCompletion|null)=>void;
 }
 export interface MountedSessionSandbox{
   readonly frame:HTMLIFrameElement;
   getPhase():Phase;
   getState():PublicSessionState;
   navigate(index:number):boolean;
+  reopenAnswer():boolean;
   finish():SessionCompletion|null;
   dispose():Promise<void>;
 }
@@ -58,8 +59,11 @@ export function mountSessionSandbox(host:HTMLElement,options:SessionSandboxOptio
   }
   function fail(message:string){
     if(phase==='disposing'||phase==='disposed')return;
+    // Retain the trusted completion snapshot for an explicit host recovery
+    // decision. Never record automatically on a guest error.
+    const recovery=controller.finish('completed');
     void dispose();
-    options.onError?.(sanitizeRuntimeText(message,MAX_RUNTIME_ERROR_MESSAGE_LENGTH));
+    options.onError?.(sanitizeRuntimeText(message,MAX_RUNTIME_ERROR_MESSAGE_LENGTH),recovery);
   }
   function publish(state=controller.getState()){
     lastSecond=state.remainingSeconds;
@@ -115,5 +119,6 @@ export function mountSessionSandbox(host:HTMLElement,options:SessionSandboxOptio
   host.append(frame);
   return {frame,getPhase:()=>phase,getState:controller.getState,
     navigate(index){if(phase!=='active'||!controller.navigate(index))return false;publish();return true;},
+    reopenAnswer(){if(phase!=='active'||!controller.reopenAnswer())return false;publish();return true;},
     finish:()=>complete('completed'),dispose};
 }

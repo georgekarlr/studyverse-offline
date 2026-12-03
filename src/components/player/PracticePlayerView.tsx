@@ -33,6 +33,8 @@ import { ImmersiveGameHost } from '../games/ImmersiveGameHost';
 import { useSavedPracticeAssets } from '../games/useSavedPracticeAssets';
 import { getItemSummaryText, getItemTypeLabel, ItemTypeIcon } from '../ui/ItemTypeIcon';
 import { ItemPlayer } from './ItemPlayer';
+import { SessionGamePracticeView } from './SessionGamePracticeView';
+import { isIntegrationTypeEnabled } from '../../engine/gameIntegrationTypes';
 
 interface PracticePlayerViewProps {
   config: PracticeLaunchConfig;
@@ -43,7 +45,16 @@ interface PracticePlayerViewProps {
   onSessionRecorded: () => void;
 }
 
-export function PracticePlayerView({
+export function PracticePlayerView(props:PracticePlayerViewProps){
+  const [standardFallback,setStandardFallback]=useState(false);
+  const selected=props.modules.find(m=>m.id===props.config.sessionModuleId&&m.game_type==='study_session');
+  if(!standardFallback&&props.config.sessionModuleId&&isIntegrationTypeEnabled('study_session')&&selected){
+    return <SessionGamePracticeView config={props.config} module={selected} repo={props.repo} onExit={props.onExit} onSessionRecorded={props.onSessionRecorded} onRestartStandard={()=>setStandardFallback(true)}/>;
+  }
+  return <StandardPracticePlayerView {...props} config={standardFallback?{...props.config,sessionModuleId:undefined,queue:props.config.queue.map(q=>({...q,moduleId:'standard'}))}:props.config}/>;
+}
+
+function StandardPracticePlayerView({
   config,
   modules,
   prefs,

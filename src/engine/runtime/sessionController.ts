@@ -15,6 +15,7 @@ export interface PublicSessionState{
   readonly checkMode:AnswerCheckMode;
   readonly item:ReturnType<typeof projectPublicGameItem>;
   readonly answer:LearnerAnswer|null;
+  readonly editing:boolean;
   readonly feedback:Pick<EvaluationResult,'isCorrect'|'isCompletionOnly'|'score'|'feedback'|'correctAnswerDisplay'|'explanation'>|null;
 }
 export type SessionRequestDecision=
@@ -29,6 +30,7 @@ export interface SessionController{
   getState():PublicSessionState;
   handleMessage(input:{source:unknown;expectedSource:unknown;data:unknown}):SessionRequestDecision;
   navigate(index:number):boolean;
+  reopenAnswer():boolean;
   finish(reason:SessionFinishReason):SessionCompletion|null;
   expireIfDue():SessionCompletion|null;
   dispose():void;
@@ -66,6 +68,7 @@ export function createSessionController(options:Options):SessionController{
   const deadline=options.timerSeconds===undefined?null:lastClock+options.timerSeconds*1000;
   const answers:Record<string,LearnerAnswer>=Object.create(null);
   const results:Record<string,EvaluationResult>=Object.create(null);
+  const reopened=new Set<string>();
   let index=0,revision=0,phase:'active'|'finished'|'disposed'='active';
   function remaining(){
     if(deadline===null)return null;
@@ -75,12 +78,12 @@ export function createSessionController(options:Options):SessionController{
   }
   const active=()=>phase==='active'&&remaining()!==0;
   function getState():PublicSessionState{
-    const entry=queue[index],result=checkMode==='after_answering'?results[entry.queueKey]:undefined;
+    const entry=queue[index],result=checkMode==='after_answering'&&!reopened.has(entry.queueKey)?results[entry.queueKey]:undefined;
     // No future items, queue/database IDs, grading keys or aggregate correctness.
     return structuredClone({
       version:SESSION_PROTOCOL_VERSION,revision,index,total:queue.length,
       answeredCount:Object.keys(answers).length,remainingSeconds:remaining(),checkMode,
-      item:projectPublicGameItem(entry.item.data),answer:answers[entry.queueKey]??null,
+      item:projectPublicGameItem(entry.item.data),answer:answers[entry.queueKey]??null,editing:reopened.has(entry.queueKey),
       feedback:result?{isCorrect:result.isCorrect,isCompletionOnly:result.isCompletionOnly,score:result.score,feedback:result.feedback,correctAnswerDisplay:result.correctAnswerDisplay,explanation:result.explanation}:null,
     });
   }
@@ -88,6 +91,11 @@ export function createSessionController(options:Options):SessionController{
     if(!active()||!Number.isSafeInteger(next)||next<0||next>=queue.length)return false;
     if(next!==index){index=next;revision++;}
     return true;
+  }
+  function reopenAnswer(){
+    const key=queue[index].queueKey;
+    if(!active()||!Object.hasOwn(answers,key)||reopened.has(key))return false;
+    reopened.add(key);revision++;return true;
   }
   function finish(reason:SessionFinishReason):SessionCompletion|null{
     if(phase!=='active')return null;
@@ -112,7 +120,7 @@ export function createSessionController(options:Options):SessionController{
       case 'STUDYVERSE_SESSION_SUBMIT':{
         if(!exactKeys(data,[...common,'answer']))return {accepted:false,reason:'invalid_envelope'};
         const entry=queue[index],key=entry.queueKey;
-        if(Object.hasOwn(answers,key))return {accepted:false,reason:'already_answered'};
+        if(Object.hasOwn(answers,key)&&!reopened.has(key))return {accepted:false,reason:'already_answered'};
         let answer:LearnerAnswer;
         try{answer=normalizeGameAnswer(projectPublicGameItem(entry.item.data),data.answer);}
         catch{return {accepted:false,reason:'invalid_answer'};}
@@ -122,7 +130,7 @@ export function createSessionController(options:Options):SessionController{
           if(!result.valid)return {accepted:false,reason:'invalid_answer'};
           results[key]=result;
         }
-        answers[key]=answer;revision++;
+        answers[key]=answer;reopened.delete(key);revision++;
         return state();
       }
       case 'STUDYVERSE_SESSION_PREVIOUS':
@@ -137,5 +145,5 @@ export function createSessionController(options:Options):SessionController{
       default:return {accepted:false,reason:'unknown_type'};
     }
   }
-  return {getState,handleMessage,navigate,finish,expireIfDue:()=>remaining()===0?finish('timeout'):null,dispose(){phase='disposed';revision++;}};
+  return {getState,handleMessage,navigate,reopenAnswer,finish,expireIfDue:()=>remaining()===0?finish('timeout'):null,dispose(){phase='disposed';revision++;}};
 }

@@ -1,0 +1,117 @@
+import React,{useEffect,useRef,useState} from 'react';
+import {mountSessionSandbox,type MountedSessionSandbox} from '../../engine/runtime/sessionSandbox';
+import {prepareLocalEngineSource} from '../../engine/runtime/localEngineProject';
+import type {PublicSessionState,SessionCompletion} from '../../engine/runtime/sessionController';
+import {buildSessionQueue,formatRemainingTime,summarizeSessionAttempts} from '../../engine/studySessionHelpers';
+import {createSessionCompletionRecorder} from '../../services/sessionCompletionRecorder';
+import type {StudyRepository} from '../../persistence/repository';
+import type {GameModuleRecord,PracticeLaunchConfig} from '../../types/study';
+import {ConfirmDialog} from '../ui/ConfirmDialog';
+import {getItemSummaryText} from '../ui/ItemTypeIcon';
+
+interface Props{
+  config:PracticeLaunchConfig;module:GameModuleRecord;repo:StudyRepository;
+  onExit:()=>void;onSessionRecorded:()=>void;onRestartStandard:()=>void;
+}
+type Confirm='finish'|'exit'|'standard'|null;
+type SaveStatus='idle'|'saving'|'saved'|'error';
+const secondary='holo-btn-secondary rounded-xl px-4 py-2 text-sm font-medium disabled:opacity-50';
+const primary='holo-btn-primary rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-50';
+
+/** One mount for a configured session; never keyed by current item or layout.
+ * The production route remains behind the integration registry readiness gate. */
+export function SessionGamePracticeView(p:Props){
+  const [launch]=useState(()=>({config:structuredClone(p.config),module:structuredClone(p.module),queue:buildSessionQueue(p.config.queue,p.config.shuffle)}));
+  const host=useRef<HTMLDivElement>(null),mounted=useRef<MountedSessionSandbox|null>(null);
+  const alive=useRef(false),callbacks=useRef(p);callbacks.current=p;
+  const recorder=useRef<ReturnType<typeof createSessionCompletionRecorder>|null>(null);
+  const startedAt=useRef(new Date().toISOString());
+  const [state,setState]=useState<PublicSessionState|null>(null);
+  const [active,setActive]=useState(false);
+  const [error,setError]=useState<string|null>(null);
+  const [recovery,setRecovery]=useState<SessionCompletion|null>(null);
+  const [completion,setCompletion]=useState<SessionCompletion|null>(null);
+  const [confirm,setConfirm]=useState<Confirm>(null);
+  const [saveStatus,setSaveStatus]=useState<SaveStatus>('idle');
+  const [saveError,setSaveError]=useState('');
+  const notified=useRef(false),saving=useRef(false);
+  async function save(){
+    if(!recorder.current||saving.current)return;
+    saving.current=true;setSaveStatus('saving');setSaveError('');
+    try{
+      const saved=await recorder.current.save();
+      if(alive.current){
+        setSaveStatus('saved');
+        if(saved&&!notified.current){notified.current=true;callbacks.current.onSessionRecorded();}
+      }
+    }catch(e){if(alive.current){setSaveStatus('error');setSaveError(e instanceof Error?e.message:'Unable to save study results.');}}
+    finally{saving.current=false;}
+  }
+  function finish(result:SessionCompletion){
+    if(!alive.current||recorder.current)return;
+    recorder.current=createSessionCompletionRecorder(p.repo,result,launch.config.mode,startedAt.current);
+    setCompletion(result);setActive(false);setConfirm(null);void save();
+  }
+  useEffect(()=>{
+    let cancelled=false;alive.current=true;
+    const m=launch.module,config=launch.config;
+    async function start(){
+      try{
+        if(m.game_type!=='study_session'||m.is_builtin||!m.installed||m.framework!=='vanilla'||m.is_compiled_app||m.compiled_html||m.portable_package||config.layout!=='one_at_a_time'||p.repo.listAssetBearingModuleIds().includes(m.id))throw Error('Choose a compatible installed session source game.');
+        const source={framework:m.framework,files:m.files,entryFile:m.entry_file,sourceCode:m.source_code};
+        const bundles=await prepareLocalEngineSource(source);
+        if(cancelled||!host.current)return;
+        startedAt.current=new Date().toISOString();
+        mounted.current=mountSessionSandbox(host.current,{source:{...source,...bundles},session:{queue:launch.queue,supportedTypes:m.supported_types,moduleName:m.name,checkMode:config.checkMode,timerSeconds:config.timerEnabled?config.timerSeconds:undefined},
+          onState:s=>{if(!cancelled)setState(s);},
+          onStarted:()=>{if(!cancelled)setActive(true);},
+          onRequest:k=>{if(!cancelled)setConfirm(k==='finish_requested'?'finish':'exit');},
+          onComplete:r=>{if(!cancelled)finish(r);},
+          onError:(message,snapshot)=>{if(!cancelled){setActive(false);setConfirm(null);setError(message);setRecovery(snapshot);}},
+        });
+      }catch(e){if(!cancelled)setError(e instanceof Error?e.message:'Unable to start session game.');}
+    }
+    void start();
+    return()=>{cancelled=true;alive.current=false;void mounted.current?.dispose();mounted.current=null;};
+  },[launch,p.repo]);
+  const busy=saveStatus==='saving',needsSave=saveStatus==='error';
+  function confirmAction(){
+    const action=confirm;setConfirm(null);
+    if(action==='finish'){
+      if(recovery)finish(recovery);else mounted.current?.finish();
+    }else if(action==='exit'||action==='standard'){
+      void (async()=>{await mounted.current?.dispose();if(alive.current){if(action==='standard')callbacks.current.onRestartStandard();else callbacks.current.onExit();}})();
+    }
+  }
+  const summary=completion?summarizeSessionAttempts(completion.attempts):null;
+  return <section className="mx-auto max-w-5xl px-4 py-6 space-y-4">
+    <div className="holo-card rounded-2xl p-4 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div><h1 className="text-lg font-bold">{launch.module.name}</h1><p className="text-sm text-slate-500 dark:text-slate-400">{completion?'Session Complete':state?'Item '+(state.index+1)+' of '+state.total:'Preparing session game'}</p></div>
+        {!completion&&state&&<div className="flex gap-3 text-sm"><span>{state.answeredCount}/{state.total} answered</span>{state.remainingSeconds!==null&&<span aria-label="Time remaining" className="font-mono tabular-nums">{formatRemainingTime(state.remainingSeconds)}</span>}</div>}
+      </div>
+      {!completion&&<div className="flex flex-wrap gap-2">
+        <button type="button" className={secondary} disabled={!active||!state||state.index===0} onClick={()=>mounted.current?.navigate((state?.index??0)-1)}>Previous</button>
+        <button type="button" className={secondary} disabled={!active||!state||state.index>=state.total-1} onClick={()=>mounted.current?.navigate((state?.index??0)+1)}>Next</button>
+        <button type="button" className={secondary} disabled={!active||!state?.answer||state.editing} onClick={()=>mounted.current?.reopenAnswer()}>{launch.config.checkMode==='review_at_end'?'Edit Answer':'Retry Item'}</button>
+        <button type="button" className={primary} disabled={!active&&!recovery} onClick={()=>setConfirm('finish')}>Finish &amp; Review</button>
+        <button type="button" className={secondary} onClick={()=>setConfirm('exit')}>Exit Session</button>
+      </div>}
+    </div>
+    {!completion&&!error&&!active&&<p role="status">Loading game…</p>}
+    <div ref={host} hidden={Boolean(error||completion)} className="holo-card rounded-2xl overflow-hidden min-h-[280px]"/>
+    {!completion&&state?.feedback&&<div className="holo-card rounded-xl p-4 text-sm"><p role="status">{state.feedback.feedback}</p>{!state.feedback.isCompletionOnly&&<p>Expected: {state.feedback.correctAnswerDisplay}</p>}</div>}
+    {!completion&&state?.editing&&<p className="text-sm">Your previous answer is retained until you submit a replacement.</p>}
+    {!completion&&error&&<div className="holo-card rounded-2xl p-4 space-y-3"><h2 className="font-semibold">Unable to continue game</h2><p role="alert">{error}</p><p className="text-sm">Finish and review accepted responses, or discard this session and start Study Standard.</p><button type="button" className={secondary} onClick={()=>setConfirm('standard')}>Restart with Study Standard</button></div>}
+    {completion&&summary&&<div className="holo-card rounded-2xl p-5 space-y-4">
+      <h2 className="font-bold text-xl">{completion.reason==='timeout'?'Time Expired · Session Complete':'Session Complete'}</h2>
+      <p>{summary.gradedCount?summary.avgAccuracy+'% graded accuracy':'Review complete'} · {summary.missedCount} need review</p>
+      <div className="divide-y divide-slate-200 dark:divide-slate-700">{completion.attempts.map(a=><div key={a.entry.queueKey} className="py-3"><p className="font-medium">{getItemSummaryText(a.entry.item.data)}</p><p className="text-sm">{a.result.feedback}</p>{!a.result.isCorrect&&!a.result.isCompletionOnly&&<p className="text-sm">Expected: {a.result.correctAnswerDisplay}</p>}</div>)}</div>
+      {busy&&<p role="status">Saving study results…</p>}
+      {saveStatus==='saved'&&<p role="status">{completion.recordable.length?'Study results saved.':'No submitted responses to record.'}</p>}
+      {needsSave&&<><p role="alert">{saveError}</p><button type="button" className={primary} onClick={()=>void save()}>Retry Saving Results</button></>}
+      <button type="button" className={secondary} disabled={busy||needsSave} onClick={p.onExit}>Back to Library</button>
+    </div>}
+    <ConfirmDialog open={confirm!==null} title={confirm==='finish'?'Finish study session?':confirm==='standard'?'Restart with Study Standard?':'Exit study session?'} description={confirm==='finish'?'Review and save the accepted responses using StudyVerse grading.':'Current session responses will be discarded if you continue.'} confirmLabel={confirm==='finish'?'Finish & Review':confirm==='standard'?'Discard and Restart':'Discard and Exit'} destructive={confirm!=='finish'} onConfirm={confirmAction} onCancel={()=>setConfirm(null)}/>
+  </section>;
+}

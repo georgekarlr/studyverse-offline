@@ -348,6 +348,8 @@ export type StudyLayoutMode = 'one_at_a_time' | 'paper_mode';
 export type AnswerCheckMode = 'after_answering' | 'review_at_end';
 
 export interface PracticeLaunchConfig {
+  /** Session-level choice; inactive until the session registry is ready. */
+  sessionModuleId?:string;
   mode: StudyModeType;
   queue: StudyQueueItem[];
   shuffle: boolean;
