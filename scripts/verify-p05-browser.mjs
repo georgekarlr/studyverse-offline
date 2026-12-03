@@ -111,6 +111,7 @@ try {
       !result.includes('PASS: actual Babylon.js Starter action, source-only save and validated installation') ||
       !result.includes('PASS: Babylon.js saved source install, Practice, IDE Live Test, Download App, import, backup and Delete Code / Keep App') ||
       !result.includes('PASS: shared compiler Babylon.js textured WebGL 2 source and compiled runnable') ||
+      !result.includes('PASS: P06 persistent session sandbox') ||
       !result.includes('PASS: controlled Chrome quota failure rejects real IndexedDB write') ||
       !result.includes('All development browser checks passed.')) {
     throw new Error('One or more required browser verification checks failed.');

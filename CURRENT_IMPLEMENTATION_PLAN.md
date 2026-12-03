@@ -1,6 +1,6 @@
 # P06 — Study Session Games
 
-**Active implementation target:** gated continuous study-session adapter. **Status:** first host-only foundation on main, verification pending. P05 automated acceptance passed; physical-device and live-account checks deferred, not passed. See [P05 checkpoint](docs/P05_IMPLEMENTATION_CHECKPOINT.md) and [device checklist](docs/P05_DEVICE_ACCEPTANCE.md).
+**Active implementation target:** gated continuous study-session adapter. **Status:** host-only controller verified; first persistent Vanilla JavaScript session sandbox and browser fixture implemented, verification pending. P05 automated acceptance passed; physical-device and live-account checks deferred, not passed. See [P05 checkpoint](docs/P05_IMPLEMENTATION_CHECKPOINT.md) and [device checklist](docs/P05_DEVICE_ACCEPTANCE.md).
 
 ## Goals and decisions
 
@@ -51,3 +51,8 @@ Use existing HoloSpace tokens, sidebar, category heading, responsive editor pane
 ## Acceptance
 
 Both check modes preserve host grading and no premature correctness/reward leaks; one frame survives navigation; only eligible installed games launch; one completion recorded once; preview never persists; invalid/stale/duplicate messages rejected; no regressions in Standard, all P05 tests and backups. No assertion of public readiness until end-to-end verified. Production npm install without a lockfile, npm run typecheck, npm run test and npm run build remain mandatory. The owner has explicitly chosen npm without committed lockfiles; keep the existing checks and verify real npm dependency resolution before switching production deployment settings. No manual change for this internal increment.
+
+
+### Persistent sandbox increment
+
+Reuse compileMultiFileRuntime with opaque IDs, strict Vanilla JS/CSS/JSON entry and the existing verified local engine bundle capabilities; separate renderSession(ctx) entry. A single opaque-origin frame receives only the versioned current public state after a source/token-validated ready handshake. The SDK exposes getState, subscribe, submit, previous/next and requestFinish/requestExit with explicit revision; no legacy item submission or storage privileges. Mount once; update subscribers; host rejects stale proposals and owns completion. Host disposes via message with a bounded removal fallback; errors and navigation away fail closed. The initial adapter remains internal, no production React integration, PNG assets, other frameworks, compiled/portable transports, console or viewport integration yet. Add those only with tests. Browser fixture tests both grading modes and native/Three/Babylon on the same frame across two items, real WebGL context, blocked parent/fetch, stale revision, finish request and cleanup. npm CI pending.

@@ -1,3 +1,4 @@
+import {verifyPersistentSessionFixture} from './p06SessionFixture';
 import { CANONICAL_SEED_FIXTURE } from '../../src/data/seedStudySet';
 import { prepareStandardStudyRuntime } from '../../src/engine/runtime/prepareRuntime';
 import { createRuntimeMessageSession } from '../../src/engine/runtime/runtimeMessageGate';
@@ -991,6 +992,8 @@ async function run() {
       try{await verifyBabylonFixture(stage,await pngBytes('#149460'),budget);log('PASS: shared compiler Babylon.js textured WebGL 2 source and compiled runnable, resize, missing texture rejection, opaque origin, connect-src denial, host submission and explicit disposal.');}
       catch(error){failures++;log('FAIL: Babylon.js candidate: '+(error instanceof Error?error.message:String(error)));}
     }
+    try{await verifyPersistentSessionFixture(stage);log('PASS: P06 persistent session sandbox across both grading modes and native, Three.js and Babylon.js engines; navigation, isolation, stale revision, trusted completion and cleanup.');}
+    catch(error){failures++;log('FAIL: P06 session sandbox: '+(error instanceof Error?error.message:String(error)));}
     if(new URLSearchParams(location.search).get('quota')==='1'){
       try{await verifyControlledQuotaFailure();}catch(error){failures++;log('FAIL: controlled quota: '+(error instanceof Error?error.message:String(error)));}
     }
