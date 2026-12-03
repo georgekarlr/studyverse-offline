@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {ACTIVE_STUDY_ITEM_TYPES} from '../../types/study';
+import {createSessionSampleQueue,createSessionStarter,validateSessionSupportedTypes} from './sessionAuthoring';
+import {buildSessionSandboxDocument} from './sessionSandboxDocument';
+test('session authoring supports unique active types and deterministic disposable queues',()=>{
+  assert.throws(()=>validateSessionSupportedTypes([]),/distinct/);
+  assert.throws(()=>validateSessionSupportedTypes(['flashcard','flashcard']),/distinct/);
+  assert.throws(()=>validateSessionSupportedTypes(['retired']),/distinct/);
+  const all=createSessionSampleQueue(ACTIVE_STUDY_ITEM_TYPES);
+  assert.equal(all.length,7);
+  assert.equal(new Set(all.map(i=>i.queueKey)).size,7);
+  assert.equal(createSessionSampleQueue(['multiple_choice']).length,2);
+});
+test('generated multi-file session starter compiles for every active type and mixed session',()=>{
+  for(const types of [...ACTIVE_STUDY_ITEM_TYPES.map(t=>[t]),[...ACTIVE_STUDY_ITEM_TYPES]]){
+    const starter=createSessionStarter(types);
+    const html=buildSessionSandboxDocument({framework:'vanilla',sourceCode:'',...starter},'test');
+    assert.match(html,/renderSession/);assert.match(html,/mountAnswer/);
+    assert.doesNotMatch(html,/answer_key/);
+  }
+});

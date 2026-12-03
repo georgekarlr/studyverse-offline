@@ -470,3 +470,8 @@ Run [47176075431](https://github.com/georgekarlr/studyverse-offline/actions/runs
 ### P06 gated Practice host and recording — 2026-12-03 UTC / 2026-12-04 PHT
 
 Run [47179514977](https://github.com/georgekarlr/studyverse-offline/actions/runs/47179514977) on 4bc5e71 passed 161/161 tests, prior P05 browser checks and six persistent session scenarios across both check modes and all three engines; built-PWA restart and standalone files passed. Cloudflare confirms npm command but canonical remains old a18fc28; latest deployment 31b85b0a failed clone_repo on obsolete 480d267. New host component behind registry gate and optional sessionModuleId, reuse ConfirmDialog, edit/retry preserving previous response until replacement, failure recovery snapshot, host-only finish and recording service with staged transaction retry/coalescing. Added real SQLite unit/browser tests, no public activation. No schema changes, dependencies, lockfiles, user manuals or Standard behavior change intended. CI pending. Next verify then adapt IDE. Cloudflare linkage needs verification; no unverified production claim.
+
+
+### P06 authoring foundation
+
+Run 47180680170 offline restart succeeded; disposable browser failed typecheck TS2367 on callback counter test. Corrected narrowing. Extracted common type picker, session supported-type validator, multi-file all-seven-type starter, sample queue and disposable SessionLiveTest, composed internal workspace using shared editor. Added unit and browser fixture, retained registry gate, no public save/installation or manual change. CI pending. Next verify then integrate full shared IDE lifecycle.

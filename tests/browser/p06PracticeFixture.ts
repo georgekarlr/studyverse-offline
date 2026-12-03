@@ -58,7 +58,7 @@ export async function verifySessionPracticeFixture(stage:HTMLElement){
       check(Number(db.raw.exec('SELECT COUNT(*) FROM study_sessions')[0].values[0][0])===1&&Number(db.raw.exec('SELECT COUNT(*) FROM study_attempts')[0].values[0][0])===2,'Duplicate or missing history');
       const rows=db.raw.exec('SELECT user_response_json FROM study_attempts WHERE study_item_id=?',[set.items[0].id])[0]?.values;
       check(JSON.parse(String(rows?.[0]?.[0])).choiceId===item.content.options[1].id,'Replaced response not recorded');
-      await click('Back to Library');check(exited===1&&recorded===1,'Exit or record callback mismatch');
+      await click('Back to Library');check(Number(exited)===1&&Number(recorded)===1,'Exit or record callback mismatch');
     }finally{window.removeEventListener('message',listener);}
   }finally{root.unmount();host.remove();db.close();}
 }

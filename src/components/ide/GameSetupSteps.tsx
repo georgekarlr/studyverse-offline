@@ -1,6 +1,6 @@
 import React from 'react';
 import { ArrowLeft, ArrowRight, Check, Plus, Upload } from 'lucide-react';
-import { ITEM_TYPE_CATALOG } from '../../data/seedStudySet';
+import {StudyItemSupportPicker} from './StudyItemSupportPicker';
 import { getFrameworkInfo } from '../../engine/frameworkCompiler';
 import type { GameIdePolicy } from '../../engine/gameIdePolicy';
 import type { GameFrameworkId, GameModuleRecord, StudyItemType } from '../../types/study';
@@ -253,46 +253,7 @@ export function GameSetupSteps({
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {ITEM_TYPE_CATALOG.map((cat) => {
-              const selected = supportedType === cat.type;
-              return (
-                <button
-                  key={cat.type}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => onSelectSupportedType(cat.type)}
-                  className={`holo-card-interactive rounded-2xl p-4 text-left flex flex-col justify-between gap-2 ${
-                    selected
-                      ? '!border-indigo-500 ring-2 ring-sky-400/30 bg-indigo-500/8 dark:bg-sky-500/10'
-                      : ''
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      <ItemTypeIcon
-                        type={cat.type}
-                        className="h-4 w-4 text-indigo-500 dark:text-sky-400 shrink-0"
-                      />
-                      <span>{cat.label}</span>
-                    </span>
-                    {selected && (
-                      <Check
-                        className="h-4 w-4 text-indigo-600 dark:text-sky-400 shrink-0"
-                        aria-hidden="true"
-                      />
-                    )}
-                  </div>
-                  <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-                    {cat.description}
-                  </p>
-                  <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                    {cat.gradingSummary}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+          <StudyItemSupportPicker selectedTypes={[supportedType]} onSelectType={onSelectSupportedType}/>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-200/70 dark:border-slate-800/80">
             <button
