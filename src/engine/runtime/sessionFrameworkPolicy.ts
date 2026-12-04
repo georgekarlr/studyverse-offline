@@ -14,8 +14,8 @@ export const SESSION_FRAMEWORKS:readonly GameFrameworkInfo[]=Object.freeze([
   Object.freeze({id:'canvas2d' as const,name:'HTML5 Canvas 2D',tagline:'Persistent canvas · animation and scoped input',description:'Draw on the same bounded high-DPI canvas across questions. Use session animation, pointer, keyboard and resize callbacks with revision-bound responses. StudyVerse owns grading, timing and records.',entrySignature:'export function renderSession(ctx) { /* ctx.canvas, ctx.g, ctx.onFrame */ }'}),
 ]);
 /** Internal runtime candidates are tested before advertising authoring support. */
-export function isSessionRuntimeCandidate(framework:unknown):framework is 'vanilla'|'react'|'canvas2d'{
-  return framework==='vanilla'||framework==='react'||framework==='canvas2d';
+export function isSessionRuntimeCandidate(framework:unknown):framework is GameFrameworkId{
+  return framework==='vanilla'||framework==='react'||framework==='canvas2d'||framework==='web_components';
 }
 export function isSessionFrameworkSupported(framework:unknown):framework is GameFrameworkId{
   return SESSION_FRAMEWORKS.some(f=>f.id===framework);

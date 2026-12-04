@@ -510,3 +510,8 @@ Run [47267104379](https://github.com/georgekarlr/studyverse-offline/actions/runs
 ### P06 Canvas 2D authoring integration
 
 Run [47268464784](https://github.com/georgekarlr/studyverse-offline/actions/runs/47268464784) passed 173/173 tests and both CI jobs. Added verified Canvas 2D framework card, persistent starter, exact session AI contract, shared source/installation/eligibility integration. Added all-type compilation, repository reopen and mixed authoring/guide/browser save/install tests. New CI pending; Web Components next. No public activation, schema, dependencies, lockfile or manual change. Cloudflare linkage unresolved.
+
+
+### P06 Web Components persistent runtime candidate
+
+Run [47268961069](https://github.com/georgekarlr/studyverse-offline/actions/runs/47268961069) passed 175/175 tests and both jobs. Added named StudySessionElement guest adapter with read-only session ctx before connection, persistent custom element, scoped Shadow DOM, disposal/disconnectedCallback, and existing host grading/revision boundary. New browser fixture checks actual scoped styles, local state and element retention, both modes, stale response, trusted finish and rejection of legacy entry. Candidate not yet offered in framework cards/AI/source install. New CI pending. No dependencies, lockfiles, migrations, manuals or public activation. Cloudflare linkage unresolved.

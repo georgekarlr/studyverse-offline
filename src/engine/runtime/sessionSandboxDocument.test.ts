@@ -16,7 +16,7 @@ test('session document uses the shared compiler, early CSP and a separate persis
   assert.doesNotMatch(html,/token<\/script>|answer_key|src\/main\.js|STUDYVERSE_SUBMIT['"]/);
 });
 test('session document rejects unsupported frameworks, unresolved imports and raw-text injection',()=>{
-  assert.throws(()=>buildSessionSandboxDocument({...source,framework:'web_components'},'t'),/Unsupported session runtime/);
+  assert.throws(()=>buildSessionSandboxDocument({...source,framework:'unsupported' as typeof source.framework},'t'),/Unsupported session runtime/);
   assert.throws(()=>buildSessionSandboxDocument({...source,files:[source.files[0]]},'t'),/diagnostics/);
   assert.throws(()=>buildSessionSandboxDocument({...source,files:[...source.files,{path:'src/unsafe.css',content:'/* </style > */'}]},'t'),/inline/);
 });
@@ -40,4 +40,14 @@ test('Canvas 2D candidate adds bounded persistent guest capabilities without leg
   assert.match(html,/ResizeObserver/);
   assert.doesNotMatch(html,/answer_key|STUDYVERSE_SUBMIT['"]/);
   assert.ok(html.indexOf(SANDBOX_CSP_POLICY)<html.indexOf('<script>'));
+});
+
+test('Web Components candidate uses a named persistent element with SDK assigned before connection',()=>{
+  const html=buildSessionSandboxDocument({framework:'web_components',sourceCode:'export class StudySessionElement extends HTMLElement {connectedCallback(){this.attachShadow({mode:"open"});}}'},'t');
+  assert.match(html,/entry\.StudySessionElement/);
+  assert.match(html,/customElements\.define/);
+  assert.ok(html.indexOf("Object.defineProperty(element,'ctx'")<html.indexOf('container.append(element)'));
+  assert.match(html,/return \(\)=>element\.remove\(\)/);
+  assert.ok(html.indexOf(SANDBOX_CSP_POLICY)<html.indexOf('<script>'));
+  assert.doesNotMatch(html,/answer_key|STUDYVERSE_SUBMIT['"]/);
 });
