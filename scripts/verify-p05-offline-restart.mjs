@@ -136,6 +136,7 @@ async function captureOrientationBaseline(category,mod,selector,frameKey){
     `,[selector,frameKey]);
     check(data?.sameFrame&&data.opaque,'P07A rotation replaced or de-isolated '+prefix+' '+phase);
     check(data.viewport.width===mobileViewport.width&&data.viewport.height===mobileViewport.height,'P07A unexpected viewport '+prefix+' '+phase);
+    if(category==='session')check(data.visibleFraction>=.995&&Math.abs(data.stage.width-data.viewport.width)<=1&&Math.abs(data.stage.height-data.viewport.height)<=1,'Session stage is not full viewport: '+JSON.stringify(data.stage));
     const sample={phase,...data};samples.push(sample);
     console.log('P07A ORIENTATION BASELINE '+JSON.stringify({category,format:mod.compiled?'compiled':'source',...sample}));
     const png=await command('GET',route()+'/screenshot');
@@ -584,6 +585,11 @@ async function inspectPublicSessionLibrary(modules){
   check(!await contains(source.name),'Session project leaked into Standard library.');
   console.log('PASS: release-candidate real AppShell session category, source/compiled cards, source-only actions, offline shared IDE Live Test and Standard isolation.');
 }
+async function openSessionGameMenu(){
+  if(!await execute("return Boolean(document.querySelector('dialog[open][aria-label=\\\"Session game controls\\\"]'));"))await click('Session game menu');
+  await wait(()=>execute("return Boolean(document.querySelector('dialog[open][aria-label=\\\"Session game controls\\\"]'));"),'Trusted session game menu');
+}
+async function sessionGameAction(label){await openSessionGameMenu();await click(label);}
 async function verifyRestartSession(mod,count){
   if(releaseCandidate){await openPublicSessionLibrary();await cardInstalled(mod);await click('Configure Study Session');}
   else await click('Configure restart session');
@@ -599,22 +605,37 @@ async function verifyRestartSession(mod,count){
   await wait(()=>execute("const f=document.querySelector('iframe');const next=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Next');if(!f||!next||next.disabled)return false;window.__p06RestartFrame=f;return f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null;"),'Trusted isolated practice stage');
   await assertMobileLayout('Practice player');
   await captureOrientationBaseline('session',mod,'iframe','__p06RestartFrame');
+  if(adventureCandidate&&mobileViewport&&mod.framework==='vanilla'&&!mod.compiled){
+    await openSessionGameMenu();
+    if(await execute('return document.fullscreenEnabled')){
+      await execute("const e=document.querySelector('.session-immersive-host');window.__p07aOriginalFullscreen=e.requestFullscreen;e.requestFullscreen=()=>Promise.reject(Error('Synthetic fullscreen rejection')); ");
+      await click('Device fullscreen');await openSessionGameMenu();await visible('Device fullscreen unavailable.');
+      await execute("const e=document.querySelector('.session-immersive-host');e.requestFullscreen=window.__p07aOriginalFullscreen;delete window.__p07aOriginalFullscreen;");
+      await click('Device fullscreen');
+      await wait(()=>execute("return Boolean(document.fullscreenElement)||document.querySelector('.session-immersive-dialog')?.textContent.includes('Device fullscreen unavailable.');"),'Native fullscreen or CSS fallback');
+      const native=await execute("return document.fullscreenElement===document.querySelector('.session-immersive-host');");
+      console.log('P07A SESSION NATIVE FULLSCREEN '+JSON.stringify({native}));
+      await openSessionGameMenu();if(native){await click('Exit device fullscreen');await wait(()=>execute('return !document.fullscreenElement'),'Native fullscreen exit');await openSessionGameMenu();}
+    }
+    await click('Resume Game');
+    check(await execute("return document.querySelector('iframe')===window.__p06RestartFrame;"),'Fullscreen request replaced Session frame');
+  }
   await guestAction('Reveal Answer','P06 actual library flashcard');await guestAction('Mark as Reviewed','P06 actual library flashcard');
-  await visible('1/2 answered');await click('Next');await visible('Item 2 of 2');
+  await visible('1/2 answered');await sessionGameAction('Next');await visible('Item 2 of 2');
   await guestAction('7','P06 actual library question: 4 + 5?');await visible('2/2 answered');
-  if(mode==='after_answering')await visible('Incorrect.');
+  if(mode==='after_answering'){await openSessionGameMenu();await visible('Incorrect.');}
   else check(!await contains('Incorrect.'),'Deferred grading leaked.');
   const editLabel=mode==='after_answering'?'Retry Item':'Edit Answer';
-  await click(editLabel);await guestAction('9','P06 actual library question: 4 + 5?');
+  await sessionGameAction(editLabel);await guestAction('9','P06 actual library question: 4 + 5?');
   await wait(()=>execute("return [...document.querySelectorAll('button')].some(b=>b.textContent.trim()===arguments[0]&&!b.disabled);",[editLabel]),'Replacement accepted by host');
-  if(mode==='after_answering')await visible('Correct answer.');
-  await click('Previous');await visible('Item 1 of 2');await click('Next');await visible('Item 2 of 2');
+  if(mode==='after_answering'){await openSessionGameMenu();await visible('Correct answer.');}
+  await sessionGameAction('Previous');await visible('Item 1 of 2');await sessionGameAction('Next');await visible('Item 2 of 2');
   check(await execute("return document.querySelector('iframe')===window.__p06RestartFrame;"),'Practice guest remounted during navigation.');
-  await click('Finish & Review');await wait(()=>execute("return Boolean(document.querySelector('dialog[open]'));"),'Trusted finish confirmation');
+  await sessionGameAction('Finish & Review');await wait(()=>execute("return Boolean(document.querySelector('dialog[open]:not([aria-label=\\\"Session game controls\\\"]))');"),'Trusted finish confirmation');
   if(mobileViewport)await wait(()=>execute("return document.activeElement?.textContent.trim()==='Cancel'&&document.activeElement?.closest('dialog[open]');"),'Finish dialog initial keyboard focus');
   await click('Cancel');await wait(()=>execute("return !document.querySelector('dialog[open]');"),'Cancel finish');
   check(await execute("return document.querySelector('iframe')===window.__p06RestartFrame;"),'Cancelled finish disposed guest.');
-  await click('Finish & Review');
+  await sessionGameAction('Finish & Review');
   if(mobileViewport){
     const point=await wait(()=>execute("const b=[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent.trim()==='Finish & Review'&&!b.disabled);if(!b)return null;const r=b.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;return r.left>=0&&r.right<=innerWidth&&y>=0&&y<innerHeight&&b.contains(document.elementFromPoint(x,y))?{x,y}:null;"),'Reachable finish confirmation');
     await cdp('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});

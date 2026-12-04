@@ -5,6 +5,7 @@ import {evaluateStudyItem} from '../../engine/evaluator';
 import {formatRemainingTime} from '../../engine/studySessionHelpers';
 import type {AnswerCheckMode,CanonicalStudyItem,EvaluationResult,GameModuleRecord,LearnerAnswer} from '../../types/study';
 import {CustomIdeGameRunner} from './GeneralModuleGames';
+import {useImmersivePresentation} from './useImmersivePresentation';
 
 interface Props {
   item:CanonicalStudyItem; module:GameModuleRecord; checkMode:AnswerCheckMode;
@@ -25,26 +26,13 @@ export function ImmersiveGameHost(p:Props){
   const [error,setError]=useState('');
   const [attempt,setAttempt]=useState(0);
   const accepted=useRef(Boolean(p.savedResult||(deferred&&p.initialAnswer)));
-  const host=useRef<HTMLDivElement>(null);
+  const {root:host,nativeFullscreen,fullscreenSupported,fullscreenNotice,toggleFullscreen}=useImmersivePresentation();
   const dialog=useRef<HTMLDivElement>(null);
   const previousFocus=useRef<HTMLElement|null>(null);
-  const [nativeFullscreen,setNativeFullscreen]=useState(false);
   const hint='hint' in p.item.content?p.item.content.hint:undefined;
   const [showHint,setShowHint]=useState(false);
   const blocked=accepted.current||overlay==='error';
 
-  useEffect(()=>{
-    // Avoid page scroll and keep the full stage inside the authenticated workspace.
-    document.documentElement.classList.add('immersive-game-active');
-    window.scrollTo(0,0);
-    const element=host.current;
-    return()=>{document.documentElement.classList.remove('immersive-game-active');if(document.fullscreenElement===element)void document.exitFullscreen().catch(()=>{});};
-  },[]);
-  useEffect(()=>{
-    const change=()=>setNativeFullscreen(document.fullscreenElement===host.current);
-    document.addEventListener('fullscreenchange',change);
-    return()=>document.removeEventListener('fullscreenchange',change);
-  },[]);
   useEffect(()=>{
     if(!overlay)return;
     previousFocus.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
@@ -83,10 +71,6 @@ export function ImmersiveGameHost(p:Props){
     if(!deferred)p.onRetry();
   }
   function advance(){last?p.onFinish():p.onNext();}
-  async function toggleFullscreen(){
-    try{if(document.fullscreenElement===host.current)await document.exitFullscreen();else await host.current?.requestFullscreen?.();}
-    catch{/* CSS immersive mode remains available. */}
-  }
   const button='min-h-11 w-full rounded-xl px-4 py-2.5 text-sm font-semibold flex items-center justify-center gap-2';
   const secondary=button+' border border-white/20 bg-white/10 text-white';
   const primary=button+' bg-indigo-600 text-white';
@@ -124,7 +108,8 @@ export function ImmersiveGameHost(p:Props){
             <button type="button" className={secondary+' disabled:opacity-40'} disabled={last} onClick={p.onNext}>Next Item<ArrowRight size={17}/></button>
           </div>
           {hint&&<><button type="button" className={secondary} onClick={()=>setShowHint(v=>!v)}><HelpCircle size={17}/>{showHint?'Hide Hint':'Reveal Hint'}</button>{showHint&&<p className="break-words text-sm">{hint}</p>}</>}
-          {typeof document!=='undefined'&&document.fullscreenEnabled&&<button type="button" className={secondary} onClick={()=>void toggleFullscreen()}><Maximize2 size={17}/>{nativeFullscreen?'Exit device fullscreen':'Device fullscreen'}</button>}
+          {fullscreenSupported&&<button type="button" className={secondary} onClick={()=>void toggleFullscreen()}><Maximize2 size={17}/>{nativeFullscreen?'Exit device fullscreen':'Device fullscreen'}</button>}
+          {fullscreenNotice&&<p role="status" className="text-xs">{fullscreenNotice}</p>}
           <button type="button" className={secondary} onClick={p.onFallback}>Switch to Study Standard</button>
           <button type="button" className={secondary} onClick={p.onFinish}>{deferred?'Finish & Review':'View Results'}</button>
           <button type="button" className={secondary} onClick={()=>{if(window.confirm('End the session without finishing the review?'))p.onExit();}}>End Session</button>

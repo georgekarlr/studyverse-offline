@@ -9,6 +9,8 @@ import {createSessionCompletionRecorder} from '../../services/sessionCompletionR
 import type {StudyRepository} from '../../persistence/repository';
 import type {GameModuleRecord,PracticeLaunchConfig} from '../../types/study';
 import {ConfirmDialog} from '../ui/ConfirmDialog';
+import {useImmersivePresentation} from '../games/useImmersivePresentation';
+import {Menu,Maximize2} from 'lucide-react';
 import {getItemSummaryText} from '../ui/ItemTypeIcon';
 
 interface Props{
@@ -37,6 +39,19 @@ export function SessionGamePracticeView(p:Props){
   const [saveStatus,setSaveStatus]=useState<SaveStatus>('idle');
   const [saveError,setSaveError]=useState('');
   const notified=useRef(false),saving=useRef(false);
+  const immersive=!error&&!completion;
+  const {root,nativeFullscreen,fullscreenSupported,fullscreenNotice,toggleFullscreen}=useImmersivePresentation(immersive);
+  const menu=useRef<HTMLDialogElement>(null);
+  const previousState=useRef<PublicSessionState|null>(null);
+  const openMenu=()=>{const d=menu.current;if(d&&!d.open)d.showModal();};
+  const closeMenu=()=>{if(menu.current?.open)menu.current.close();};
+  useEffect(()=>{
+    const before=previousState.current;previousState.current=state;
+    // Immediate grading stays visible after a new/replacement response.
+    // Merely navigating to a previously answered item does not open a panel.
+    if(immersive&&!confirm&&state?.feedback&&before?.index===state.index&&(!before.answer||before.editing)&&!state.editing)openMenu();
+  },[state,immersive,confirm]);
+  useEffect(()=>{if(confirm||!immersive)closeMenu();},[confirm,immersive]);
   async function save(){
     if(!recorder.current||saving.current)return;
     saving.current=true;setSaveStatus('saving');setSaveError('');
@@ -97,24 +112,43 @@ export function SessionGamePracticeView(p:Props){
     }
   }
   const summary=completion?summarizeSessionAttempts(completion.attempts):null;
-  return <section className="mx-auto max-w-5xl px-4 py-6 space-y-4">
-    <div className="holo-card rounded-2xl p-4 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><h1 className="text-lg font-bold">{launch.module.name}</h1><p className="text-sm text-slate-500 dark:text-slate-400">{completion?'Session Complete':state?'Item '+(state.index+1)+' of '+state.total:'Preparing session game'}</p></div>
-        {!completion&&state&&<div className="flex gap-3 text-sm"><span>{state.answeredCount}/{state.total} answered</span>{state.remainingSeconds!==null&&<span aria-label="Time remaining" className="font-mono tabular-nums">{formatRemainingTime(state.remainingSeconds)}</span>}</div>}
-      </div>
-      {!completion&&<div className="flex flex-wrap gap-2">
-        <button type="button" className={secondary} disabled={!active||!state||state.index===0} onClick={()=>mounted.current?.navigate((state?.index??0)-1)}>Previous</button>
-        <button type="button" className={secondary} disabled={!active||!state||state.index>=state.total-1} onClick={()=>mounted.current?.navigate((state?.index??0)+1)}>Next</button>
-        <button type="button" className={secondary} disabled={!active||!state?.answer||state.editing} onClick={()=>mounted.current?.reopenAnswer()}>{launch.config.checkMode==='review_at_end'?'Edit Answer':'Retry Item'}</button>
-        <button type="button" className={primary} disabled={!active&&!recovery} onClick={()=>setConfirm('finish')}>Finish &amp; Review</button>
-        <button type="button" className={secondary} onClick={()=>setConfirm('exit')}>Exit Session</button>
-      </div>}
-    </div>
-    {!completion&&!error&&!active&&<p role="status">Loading game…</p>}
-    <div ref={host} hidden={Boolean(error||completion)} className="holo-card rounded-2xl overflow-hidden h-[clamp(380px,58dvh,560px)] bg-[#0f172a]"/>
-    {!completion&&state?.feedback&&<div className="holo-card rounded-xl p-4 text-sm"><p role="status">{state.feedback.feedback}</p>{!state.feedback.isCompletionOnly&&<p>Expected: {state.feedback.correctAnswerDisplay}</p>}</div>}
-    {!completion&&state?.editing&&<p className="text-sm">Your previous answer is retained until you submit a replacement.</p>}
+  const controls=<div className="flex flex-wrap gap-2">
+        <button type="button" className={secondary} disabled={!active||!state||state.index===0} onClick={()=>{closeMenu();mounted.current?.navigate((state?.index??0)-1);}}>Previous</button>
+        <button type="button" className={secondary} disabled={!active||!state||state.index>=state.total-1} onClick={()=>{closeMenu();mounted.current?.navigate((state?.index??0)+1);}}>Next</button>
+        <button type="button" className={secondary} disabled={!active||!state?.answer||state.editing} onClick={()=>{closeMenu();mounted.current?.reopenAnswer();}}>{launch.config.checkMode==='review_at_end'?'Edit Answer':'Retry Item'}</button>
+        <button type="button" className={primary} disabled={!active&&!recovery} onClick={()=>{closeMenu();setConfirm('finish');}}>Finish &amp; Review</button>
+        <button type="button" className={secondary} onClick={()=>{closeMenu();setConfirm('exit');}}>Exit Session</button>
+      </div>;
+  const feedback=!completion&&state?.feedback&&<div className="holo-card rounded-xl p-3 text-sm"><p role="status">{state.feedback.feedback}</p>{!state.feedback.isCompletionOnly&&<p>Expected: {state.feedback.correctAnswerDisplay}</p>}</div>;
+  const status=state?'Item '+(state.index+1)+' of '+state.total:'Preparing session game';
+  return <div ref={root} className={immersive?'immersive-game-host session-immersive-host':'mx-auto max-w-5xl px-4 py-6 space-y-4'} aria-label={launch.module.name+' session game'}>
+    {!immersive&&<div className="holo-card rounded-2xl p-4 space-y-3">
+      <h1 className="text-lg font-bold">{launch.module.name}</h1>
+      <p className="text-sm">{completion?'Session Complete':status}</p>
+      {!completion&&controls}
+      {feedback}
+    </div>}
+    <div ref={host} hidden={!immersive} className="immersive-game-stage session-immersive-stage" aria-label="Session game stage"/>
+    {immersive&&<>
+      <button type="button" className="immersive-game-menu session-immersive-menu" aria-label="Session game menu" onClick={openMenu}>
+        <Menu size={19} aria-hidden="true"/><span className="session-immersive-title">{launch.module.name}</span>
+        <span>{status}</span>{state&&<span>{state.answeredCount}/{state.total} answered</span>}
+        {state?.remainingSeconds!=null&&<span aria-label="Time remaining" className="tabular-nums">{formatRemainingTime(state.remainingSeconds)}</span>}
+      </button>
+      {!active&&<p role="status" className="session-immersive-loading">Loading game…</p>}
+      <dialog ref={menu} aria-label="Session game controls" className="session-immersive-dialog app-confirm-dialog m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border-0 bg-transparent p-0 backdrop:bg-slate-950/60"
+        onClick={e=>{if(e.target===e.currentTarget)closeMenu();}}>
+        <div className="holo-modal rounded-2xl p-4 space-y-3 text-slate-900 dark:text-slate-100">
+          <h1 className="text-lg font-bold">{launch.module.name}</h1><p className="text-sm">{status}</p>
+          {feedback}
+          {state?.editing&&<p className="text-sm">Your previous answer is retained until you submit a replacement.</p>}
+          <button type="button" className={primary+' w-full'} onClick={closeMenu}>Resume Game</button>
+          {controls}
+          {fullscreenSupported&&<button type="button" className={secondary+' w-full flex items-center justify-center gap-2'} onClick={()=>{closeMenu();void toggleFullscreen();}}><Maximize2 size={17}/>{nativeFullscreen?'Exit device fullscreen':'Device fullscreen'}</button>}
+          {fullscreenNotice&&<p role="status" className="text-xs">{fullscreenNotice}</p>}
+        </div>
+      </dialog>
+    </>}
     {!completion&&error&&<div className="holo-card rounded-2xl p-4 space-y-3"><h2 className="font-semibold">Unable to continue game</h2><p role="alert">{error}</p><p className="text-sm">Finish and review accepted responses, or discard this session and start Study Standard.</p><button type="button" className={secondary} onClick={()=>setConfirm('standard')}>Restart with Study Standard</button></div>}
     {completion&&summary&&<div className="holo-card rounded-2xl p-5 space-y-4">
       <h2 className="font-bold text-xl">{completion.reason==='timeout'?'Time Expired · Session Complete':'Session Complete'}</h2>
@@ -126,5 +160,5 @@ export function SessionGamePracticeView(p:Props){
       <button type="button" className={secondary} disabled={busy||needsSave} onClick={p.onExit}>Back to Library</button>
     </div>}
     <ConfirmDialog open={confirm!==null} title={confirm==='finish'?'Finish study session?':confirm==='standard'?'Restart with Study Standard?':'Exit study session?'} description={confirm==='finish'?'Review and save the accepted responses using StudyVerse grading.':'Current session responses will be discarded if you continue.'} confirmLabel={confirm==='finish'?'Finish & Review':confirm==='standard'?'Discard and Restart':'Discard and Exit'} destructive={confirm!=='finish'} onConfirm={confirmAction} onCancel={()=>setConfirm(null)}/>
-  </section>;
+  </div>;
 }
