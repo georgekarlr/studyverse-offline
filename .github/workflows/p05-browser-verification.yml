@@ -139,6 +139,27 @@ jobs:
           node scripts/verify-p06-release-candidate.mjs
           git diff --exit-code -- src/engine/gameIntegrationTypes.ts
 
+  adventure-release-candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+      - name: Install project dependencies with npm
+        run: |
+          npm install --include=dev --no-package-lock
+          test ! -e package-lock.json && test ! -e bun.lock && test ! -e bun.lockb
+      - name: Verify isolated public Adventure candidate
+        env:
+          STUDYVERSE_P06_RESTART_FIXTURE: '1'
+          VITE_SUPABASE_URL: http://127.0.0.1:4175
+          VITE_SUPABASE_PUBLISHABLE_KEY: p05-disposable-public-fixture-key
+          VITE_STUDYVERSE_API_URL: http://127.0.0.1:4175
+        run: |
+          node scripts/verify-p06-release-candidate.mjs --adventure-candidate
+          git diff --exit-code -- src/engine/gameIntegrationTypes.ts
+
   dependency-audit:
     runs-on: ubuntu-24.04
     timeout-minutes: 5

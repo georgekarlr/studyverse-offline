@@ -416,6 +416,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
               {saveLabel}
             </span>
           </div>
+          {state&&<p role="status" className="text-xs text-slate-500 dark:text-slate-400">{state.pendingReceipts.length?`${state.pendingReceipts.length} reward delivery pending`:'Reward delivery complete'}</p>}
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Schema v{launch.module.state_version ?? 1} ·{' '}
             {launch.selection.explorationOnly

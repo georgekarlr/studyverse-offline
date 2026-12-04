@@ -15,9 +15,10 @@ const SET='p06-restart-mixed';
 const scope=(id:string)=>({moduleId:id,integrationType:'study_adventure' as const});
 async function digest(value:unknown){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value)))),n=>n.toString(16).padStart(2,'0')).join('');}
 async function snapshot(repo:StudyRepository){
-  if(isIntegrationTypeEnabled('study_adventure')||isIntegrationTypeEnabled('independent'))throw Error('Future categories must remain gated.');
+  if(isIntegrationTypeEnabled('independent'))throw Error('Independent Games must remain gated.');
   const projects=repo.listAdventureProjects().sort((a,b)=>a.name.localeCompare(b.name));
-  if(repo.listGameModules().some(m=>m.game_type==='study_adventure'))throw Error('Gated Adventure catalog leaked.');
+  const publicIds=repo.listGameModules().filter(m=>m.game_type==='study_adventure').map(m=>m.id).sort();
+  if(JSON.stringify(publicIds)!==JSON.stringify(isIntegrationTypeEnabled('study_adventure')?projects.map(m=>m.id).sort():[]))throw Error('Adventure public catalog differs from readiness.');
   return Promise.all(projects.map(async mod=>{
     const save=await repo.readGameSave(scope(mod.id)),receipts=repo.listActivityReceipts(mod.id);
     const world=save?.state as {steps?:number;stars?:number;appliedReceiptIds?:string[]}|undefined;
@@ -31,7 +32,8 @@ export function AdventureRestartFixture({repo,onChanged}:{repo:StudyRepository;o
   const [launch,setLaunch]=useState<{module:GameModuleRecord;config:AdventureLaunchConfig}|null>(null);
   const running=useRef(false);
   const active=useRef(true);
-  async function refresh(){const data=await snapshot(repo);if(active.current)setInfo(data);}
+  const refreshGeneration=useRef(0);
+  async function refresh(){const generation=++refreshGeneration.current;const data=await snapshot(repo);if(active.current&&generation===refreshGeneration.current)setInfo(data);}
   useEffect(()=>{active.current=true;void refresh().catch(e=>{if(active.current)setError(String(e));});return()=>{active.current=false;};},[repo]);
   async function seed(){
     if(running.current)return;running.current=true;setBusy(true);setError('');

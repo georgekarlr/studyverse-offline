@@ -10,6 +10,8 @@ import {createHash} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 const origin='http://127.0.0.1:4175',driver='http://127.0.0.1:9516';
 const releaseCandidate=process.argv.includes('--session-release-candidate');
+const adventureCandidate=process.argv.includes('--adventure-release-candidate');
+if(adventureCandidate&&!releaseCandidate)throw Error('Adventure candidate requires the enabled Session baseline.');
 const dist=resolve('dist'),profile=await mkdtemp(resolve(tmpdir(),'studyverse-p05-restart-'));
 const signedOutProfile=await mkdtemp(resolve(tmpdir(),'studyverse-p06-signed-out-'));
 const downloads=resolve(profile,'p05-downloads');
@@ -204,7 +206,7 @@ async function sessionSnapshot(predicate=()=>true){
 async function seedSessionProjects(){
   await openSessionFixture();
   const before=await sessionSnapshot();
-  check(before.publicEnabled===releaseCandidate,'Unexpected registry readiness in disposable build.');
+  check(before.publicEnabled===releaseCandidate&&before.adventureEnabled===adventureCandidate,'Unexpected registry readiness in disposable build.');
   check(before.modules.length===0&&before.sessions===0&&before.attempts===0,'Synthetic session workspace not empty.');
   await click('Seed restart projects');
   const seeded=await sessionSnapshot(s=>s.modules.length===8&&s.modules.every(m=>m.installed));
@@ -231,11 +233,39 @@ async function adventureGuest(label,expectedSteps){
   }finally{await command('POST',route()+'/frame',{id:null});}
 }
 async function openAdventure(mod,mode){
-  await click('Configure '+mod.name);
+  if(adventureCandidate){await openPublicAdventureLibrary();await cardInstalled(mod);await cardAction(mod,'Continue');}
+  else await click('Configure '+mod.name);
   await visible('Continue existing save');
+  await assertMobileLayout('Adventure launch setup');
   if(mode==='review_at_end')await wait(()=>execute("const el=document.querySelector('input[name=\\\"adventure-check-mode\\\"][value=\\\"review_at_end\\\"]');if(!el)return false;el.click();return el.checked;"),'Deferred Adventure checking');
   await click('Continue Adventure');
   await wait(()=>execute("const f=document.querySelector('[aria-label=\\\"Adventure world stage\\\"] iframe');if(!f)return false;window.__p07Frame=f;return f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null;"),'Opaque Adventure world');
+}
+async function openPublicAdventureLibrary(){
+  await navigate();await visible('Local Offline Workspace');
+  if(mobileViewport)await click('Open navigation');
+  await click('Study Adventure / RPG');
+  await wait(()=>execute("return [...document.querySelectorAll('h1')].some(h=>h.textContent.trim()==='Study Adventure / RPG'&&h.getClientRects().length);"),'Public Adventure library');
+  check(!await contains('Game Category Not Available'),'Candidate Adventure public route blocked');
+  if(mobileViewport){await wait(()=>execute("return !document.querySelector('dialog[open]');"),'Adventure drawer closed');await assertMobileLayout('Adventure library');}
+}
+async function inspectPublicAdventureLibrary(modules){
+  await openPublicAdventureLibrary();
+  for(const mod of modules){
+    await cardInstalled(mod);
+    const actions=await execute("const card=[...document.querySelectorAll('article')].find(a=>[...a.querySelectorAll('h2')].some(h=>h.textContent.trim()===arguments[0]));return card?[...card.querySelectorAll('button')].map(b=>b.textContent.trim()):null;",[mod.name]);
+    check(actions?.includes('Continue')&&actions.includes('Download App')&&actions.includes('Uninstall Module'),'Adventure card actions missing: '+mod.name);
+    check(actions.includes('Edit in IDE')===!mod.compiled&&actions.includes('Delete Code')===!mod.compiled,'Adventure source actions incorrect: '+mod.name);
+  }
+  check(!await contains('P05 restart Three')&&!await contains('P06 source vanilla')&&!await contains('Independent Games'),'Unrelated modules/category leaked into Adventure library');
+  const source=modules.find(m=>!m.compiled&&m.framework==='vanilla');
+  await cardAction(source,'Edit in IDE');await visible('Adventure Live Test');
+  await wait(()=>execute("const a=[...document.querySelectorAll('aside')].find(e=>e.getAttribute('aria-label')==='Adventure Live Test');const f=a?.querySelector('iframe');return f&&f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null&&[...a.querySelectorAll('button')].some(b=>b.textContent.trim()==='Start Sample Activity'&&!b.disabled);"),'Public Adventure Live Test ready');
+  await click('Installed Modules');await cardInstalled(source);
+  await click('Standard Study Games');await visible('Standard Study Games');
+  check(!await contains(source.name),'Adventure project leaked into Standard library');
+  console.log('PASS: Adventure candidate actual AppShell, category library, source/compiled actions and isolated offline IDE Live Test.');
+  await openSessionFixture();
 }
 async function verifyAdventureRestart(mod){
   const mode=mod.compiled?'review_at_end':'after_answering';
@@ -251,13 +281,15 @@ async function verifyAdventureRestart(mod){
   await click('Confirm & Claim Rewards');
   await visible('Study Activity Recorded');await click('Return to World');
   check(await execute("return document.querySelector('[aria-label=\\\"Adventure world stage\\\"] iframe')===window.__p07Frame;"),'Adventure activity remounted world');
-  await adventureSnapshot(s=>s.some(m=>m.id===mod.id&&m.receipts===1));
-  // The final snapshot is refreshed on exit, after the guest checkpoint and
-  // acknowledgement. Wait for the visible committed reward checkpoint first.
   await visible('Saved · rev 3');
-  await wait(async()=>{await click('Refresh Adventure snapshot');const rows=await adventureSnapshot();return rows.some(m=>m.id===mod.id&&m.acknowledged===1&&m.steps===3&&m.stars===2);},'Durable Adventure reward acknowledgement');
+  await visible('Reward delivery complete');
+  await assertMobileLayout('Adventure world');
   await click('Save & Exit');
-  await adventureSnapshot(s=>s.some(m=>m.id===mod.id&&m.steps===3&&m.stars===2&&m.receipts===1&&m.acknowledged===1&&m.revision>=3));
+  if(adventureCandidate)await cardInstalled(mod);else await visible('Configure '+mod.name);
+  // Reopen the fixture only after the real view has exited and its final
+  // checkpoint has committed. Never compare a pre-exit revision-3 snapshot.
+  await openSessionFixture();
+  await adventureSnapshot(s=>s.some(m=>m.id===mod.id&&m.steps===3&&m.stars===2&&m.receipts===1&&m.acknowledged===1&&m.revision===4));
   console.log('PASS: offline Adventure Continue, checkpoint, '+mode+' official study completion and durable reward delivery: '+mod.name);
 }
 async function guestAction(label,expectedText){
@@ -305,7 +337,7 @@ async function inspectPublicSessionLibrary(modules){
     check(actions.includes('Edit in IDE')===!mod.compiled&&actions.includes('Delete Code')===!mod.compiled,'Source-only actions exposed incorrectly: '+mod.name);
   }
   check(!await contains('P05 restart Three')&&!await contains('P05 restart Babylon'),'Standard modules leaked into public session library.');
-  check(!await contains('Study Adventure / RPG')&&!await contains('Independent Games'),'Future category exposed.');
+  check(Boolean(await contains('Study Adventure / RPG'))===adventureCandidate&&!await contains('Independent Games'),'Unexpected future category visibility.');
   const source=modules.find(m=>!m.compiled&&m.framework==='vanilla');
   check(source,'Vanilla source fixture missing.');
   await cardAction(source,'Edit in IDE');
@@ -410,6 +442,7 @@ try{
   }
   // Closed-gate rollback fixture hides Session; the committed public build exposes it.
   check(Boolean(await contains('Study Session Games'))===releaseCandidate,'Unexpected public session category visibility.');
+  check(Boolean(await contains('Study Adventure / RPG'))===adventureCandidate,'Unexpected public Adventure category visibility.');
   await openSessionFixture();
   check(await execute('return !navigator.onLine&&Boolean(navigator.serviceWorker.controller)'), 'Fixture did not reopen from service worker offline.');
   const reopened=await sessionSnapshot();
@@ -434,16 +467,28 @@ try{
   check(JSON.stringify(await sessionSnapshot())===JSON.stringify(finished),'Session results or project identity changed on second offline restart.');
   console.log('PASS: eight saved source/compiled session projects, exact metadata/source/artifact digests and 16 attempts survive full production offline account restarts with the HTTP server stopped.');
   if(releaseCandidate)console.log('PASS: release-candidate eight sessions launched through actual public navigation and Practice Setup, not the fixture launch override.');
-  for(const mod of seededAdventures)await verifyAdventureRestart(mod);
-  const completedAdventures=await adventureSnapshot(s=>s.length===8&&s.every(m=>m.steps===3&&m.stars===2&&m.receipts===1&&m.acknowledged===1));
+  if(adventureCandidate)await inspectPublicAdventureLibrary(seededAdventures);
+  for(const mod of seededAdventures){
+    const size=adventureCandidate&&mod.framework==='vanilla'?(mod.compiled?[390,844]:[844,390]):null;
+    if(size)await emulateMobile(...size);
+    try{await verifyAdventureRestart(mod);if(size)console.log('PASS: Adventure candidate '+size.join('x')+' emulated mobile setup, study/reward controls and Save & Exit.');}
+    finally{if(size)await restoreDesktop();}
+  }
+  await openSessionFixture();
+  const completedAdventures=await adventureSnapshot(s=>s.length===8&&s.every(m=>m.steps===3&&m.stars===2&&m.receipts===1&&m.acknowledged===1&&m.revision===4));
   const completedHistory=await sessionSnapshot(s=>s.sessions===16&&s.attempts===24&&s.correct===16);
   await close();await open();await cdp('Network.enable');await cdp('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
   await navigate();await visible('Local Offline Workspace');await openSessionFixture();
-  check(JSON.stringify(await adventureSnapshot())===JSON.stringify(completedAdventures),'Adventure save/receipt digests changed on third offline restart');
+  const reopenedAdventures=await adventureSnapshot();
+  if(JSON.stringify(reopenedAdventures)!==JSON.stringify(completedAdventures)){
+    const changes=completedAdventures.map(before=>{const after=reopenedAdventures.find(m=>m.id===before.id);return {name:before.name,beforeRevision:before.revision,afterRevision:after?.revision,changed:Object.keys(before).filter(k=>before[k]!==after?.[k])};}).filter(x=>x.changed.length);
+    throw Error('Adventure save/receipt digests changed on third offline restart: '+JSON.stringify(changes));
+  }
   check(JSON.stringify(await sessionSnapshot())===JSON.stringify(completedHistory),'Official study history changed on third offline restart');
-  for(const mod of completedAdventures){await openAdventure(mod,mod.compiled?'review_at_end':'after_answering');await adventureGuest(null,3);await click('Exit');await click('Exit Without Saving');await visible('Configure '+mod.name);await adventureSnapshot(s=>s.length===8);}
+  for(const mod of completedAdventures){await openAdventure(mod,mod.compiled?'review_at_end':'after_answering');await adventureGuest(null,3);await click('Exit');await click('Exit Without Saving');if(adventureCandidate)await cardInstalled(mod);else await visible('Configure '+mod.name);await openSessionFixture();await adventureSnapshot(s=>s.length===8);}
   check(JSON.stringify(await adventureSnapshot())===JSON.stringify(completedAdventures),'Reopening Adventure worlds changed durable progress or replayed rewards');
   console.log('PASS: eight Adventure source/compiled saved worlds, eight receipts and exact combined study history survive three offline Chrome restarts with HTTP server stopped.');
+  if(adventureCandidate)console.log('PASS: Adventure candidate all eight worlds launched through real public library Continue and real launch/play views, not the isolated fixture override.');
   for(const project of projects)await verifyStandalone(project,project.downloadPath);
   // Test the signed-out profile with its own complete public shell and no
   // network. Do not clear the authenticated profile or inspect credentials.

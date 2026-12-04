@@ -11,10 +11,14 @@ const enabled="supportedTypePolicySummary: 'Supports one or more active study it
 const gated=enabled.replace('ready: true','ready: false');
 if(original.split(enabled).length!==2)throw Error('Expected committed enabled session registry descriptor.');
 const closed=process.argv.includes('--closed-gate');
+const adventure=process.argv.includes('--adventure-candidate');
+const adventureGated="supportedTypePolicySummary: 'Supports one or more active study item types inside adventure activities.',\n    ready: false,";
+if(adventure&&(closed||original.split(adventureGated).length!==2))throw Error('Expected gated Adventure descriptor and enabled Session baseline.');
 try{
   if(closed)writeFileSync(registry,original.replace(enabled,gated));
+  if(adventure)writeFileSync(registry,original.replace(adventureGated,adventureGated.replace('ready: false','ready: true')));
   execFileSync('npm',['run','build'],{stdio:'inherit'});
 }finally{
-  if(closed)writeFileSync(registry,original);
+  if(closed||adventure)writeFileSync(registry,original);
 }
-execFileSync(process.execPath,['scripts/verify-p05-offline-restart.mjs',...(closed?[]:['--session-release-candidate'])],{stdio:'inherit'});
+execFileSync(process.execPath,['scripts/verify-p05-offline-restart.mjs',...(closed?[]:['--session-release-candidate']),...(adventure?['--adventure-release-candidate']:[])],{stdio:'inherit'});
