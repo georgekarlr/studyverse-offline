@@ -89,6 +89,7 @@ function StandardPracticePlayerView({
   const [finalAttempts, setFinalAttempts] = useState<EvaluatedSessionAttempt[]>([]);
   const [finished, setFinished] = useState(false);
   const finishingRef=useRef(false);
+  const studyContentRef=useRef<HTMLDivElement>(null);
   const [timedOut, setTimedOut] = useState(false);
   const [startedAt, setStartedAt] = useState(() => new Date().toISOString());
   const [remainingSeconds, setRemainingSeconds] = useState<number>(config.timerSeconds);
@@ -443,10 +444,12 @@ function StandardPracticePlayerView({
     if (isPaperMode) {
       if (pageIdx > 0) {
         setPageIdx((p) => p - 1);
+        studyContentRef.current?.scrollTo({top:0});
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     } else if (currentIdx > 0) {
       setCurrentIdx((i) => i - 1);
+      studyContentRef.current?.scrollTo({top:0});
     }
   };
 
@@ -454,10 +457,12 @@ function StandardPracticePlayerView({
     if (isPaperMode) {
       if (pageIdx + 1 < pages.length) {
         setPageIdx((p) => p + 1);
+        studyContentRef.current?.scrollTo({top:0});
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     } else if (currentIdx + 1 < queue.length) {
       setCurrentIdx((i) => i + 1);
+      studyContentRef.current?.scrollTo({top:0});
     }
   };
 
@@ -486,10 +491,10 @@ function StandardPracticePlayerView({
   }
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="standard-study-layout app-viewport-min flex flex-col">
       {/* Focus Study Bar (replaces global TopNav while studying) */}
-      <header className="holo-header sticky top-0 z-30">
-        <div className="mx-auto w-full min-w-0 max-w-4xl px-3 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+      <header className="standard-study-header holo-header sticky top-0 z-30 shrink-0">
+        <div className="standard-study-header-row mx-auto w-full min-w-0 max-w-4xl px-3 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
           <button
             type="button"
             onClick={onExit}
@@ -540,7 +545,7 @@ function StandardPracticePlayerView({
         </div>
       </header>
 
-      <div className="mx-auto w-full max-w-4xl px-4 py-6 sm:py-8 space-y-6 flex-1">
+      <div ref={studyContentRef} className="standard-study-content mx-auto w-full min-w-0 max-w-4xl px-4 py-6 sm:py-8 space-y-6 flex-1" role="region" aria-label="Study questions" tabIndex={0}>
         {/* Progress bar */}
         <div
           className="holo-progress-track h-2 w-full rounded-full overflow-hidden"
@@ -557,7 +562,7 @@ function StandardPracticePlayerView({
 
         {/* One Item at a Time Layout */}
         {!isPaperMode && currentEntry && (
-          <div className="holo-card min-w-0 rounded-2xl p-4 sm:p-8 space-y-6">
+          <div className="standard-study-card holo-card min-w-0 rounded-2xl p-4 sm:p-8 space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
               <span className="inline-flex items-center gap-1.5 font-semibold text-indigo-600 dark:text-sky-300">
                 <ItemTypeIcon type={currentEntry.item.item_type} className="h-4 w-4" />
@@ -616,49 +621,13 @@ function StandardPracticePlayerView({
                 </div>
               )}
 
-            {/* Always visible Previous / Next bar */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-200/70 dark:border-slate-700/50">
-              <button
-                type="button"
-                disabled={isFirstStep}
-                onClick={handlePrevious}
-                className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 disabled:opacity-40"
-              >
-                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                <span>Previous</span>
-              </button>
 
-              <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2.5">
-                <button
-                  type="button"
-                  disabled={isLastStep}
-                  onClick={handleNext}
-                  className={`${
-                    isLastStep ? 'holo-btn-secondary' : 'holo-btn-primary'
-                  } inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-sm font-semibold disabled:opacity-40`}
-                >
-                  <span>Next</span>
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </button>
-
-                {(isLastStep || (isReviewAtEnd && answeredCount === queue.length)) && (
-                  <button
-                    type="button"
-                    onClick={() => void finishSession(savedAnswers, checkedResults, false)}
-                    className="holo-btn-primary inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-sm font-semibold"
-                  >
-                    <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                    <span>{isReviewAtEnd ? 'Finish & Review' : 'View Results'}</span>
-                  </button>
-                )}
-              </div>
-            </div>
           </div>
         )}
 
         {/* Paper Mode Layout (multiple questions per page, Study Standard only) */}
         {isPaperMode && (
-          <div className="space-y-5">
+          <div className="standard-study-paper space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-slate-500 dark:text-slate-400">
               <span className="inline-flex items-center gap-1.5 font-semibold text-indigo-600 dark:text-sky-300">
                 <FileText className="h-4 w-4" aria-hidden="true" />
@@ -679,7 +648,7 @@ function StandardPracticePlayerView({
               return (
                 <article
                   key={entry.queueKey}
-                  className="holo-card min-w-0 rounded-2xl p-4 sm:p-7 space-y-5"
+                  className="standard-study-card holo-card min-w-0 rounded-2xl p-4 sm:p-7 space-y-5"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 border-b border-slate-200/60 dark:border-slate-700/50 pb-3">
                     <span className="inline-flex items-center gap-2 font-semibold text-indigo-600 dark:text-sky-300">
@@ -736,50 +705,48 @@ function StandardPracticePlayerView({
               );
             })}
 
-            {/* Always visible Previous / Next bar for Paper Mode */}
-            <div className="holo-card rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
-              <button
-                type="button"
-                disabled={isFirstStep}
-                onClick={handlePrevious}
-                className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 disabled:opacity-40"
-              >
-                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                <span>Previous</span>
-              </button>
-
-              <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                Page {pageIdx + 1} of {pages.length}
-              </span>
-
-              <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2.5">
-                <button
-                  type="button"
-                  disabled={isLastStep}
-                  onClick={handleNext}
-                  className={`${
-                    isLastStep ? 'holo-btn-secondary' : 'holo-btn-primary'
-                  } inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-sm font-semibold disabled:opacity-40`}
-                >
-                  <span>Next</span>
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </button>
-
-                {(isLastStep || isReviewAtEnd) && (
-                  <button
-                    type="button"
-                    onClick={() => void finishSession(savedAnswers, checkedResults, false)}
-                    className="holo-btn-primary inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-sm font-semibold"
-                  >
-                    <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                    <span>{isReviewAtEnd ? 'Finish & Review' : 'View Results'}</span>
-                  </button>
-                )}
-              </div>
-            </div>
           </div>
         )}
       </div>
+      <nav aria-label="Study navigation" className="standard-study-navigation mx-auto w-full min-w-0 max-w-4xl px-4 pb-6 sm:pb-8 shrink-0">
+        <div className="holo-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            disabled={isFirstStep}
+            onClick={handlePrevious}
+            className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 disabled:opacity-40"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <span>Previous</span>
+          </button>
+          {isPaperMode && (
+            <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
+              Page {pageIdx + 1} of {pages.length}
+            </span>
+          )}
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              disabled={isLastStep}
+              onClick={handleNext}
+              className={`${isLastStep ? 'holo-btn-secondary' : 'holo-btn-primary'} inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-sm font-semibold disabled:opacity-40`}
+            >
+              <span>Next</span>
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+            {(isLastStep || (isReviewAtEnd && (isPaperMode || answeredCount === queue.length))) && (
+              <button
+                type="button"
+                onClick={() => void finishSession(savedAnswers, checkedResults, false)}
+                className="holo-btn-primary inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-sm font-semibold"
+              >
+                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                <span>{isReviewAtEnd ? 'Finish & Review' : 'View Results'}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </nav>
     </div>
   );
 }

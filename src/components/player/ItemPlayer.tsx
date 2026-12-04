@@ -82,7 +82,7 @@ export function ItemPlayer({
   const hintText = 'hint' in item.content ? item.content.hint : undefined;
 
   return (
-    <div className="w-full min-w-0 max-w-full space-y-5 [overflow-wrap:anywhere]">
+    <div className="study-item-content w-full min-w-0 max-w-full space-y-5 [overflow-wrap:anywhere]">
       {hintText && hintText.trim().length > 0 && (
         <div className="flex items-center justify-between gap-4">
           <button
@@ -288,18 +288,18 @@ function FlashcardPlayer({
   const [reviewed, setReviewed] = useState(initialReviewed);
 
   return (
-    <div className="space-y-4">
+    <div className="study-flashcard-layout space-y-4">
       <button
         type="button"
         onClick={() => setFlipped((f) => !f)}
         aria-pressed={flipped}
-        className="holo-card-interactive w-full min-h-[190px] rounded-2xl p-6 text-left focus-visible:outline-2 focus-visible:outline-sky-500 flex flex-col justify-between"
+        className="study-flashcard-face holo-card-interactive w-full min-h-[190px] rounded-2xl p-6 text-left focus-visible:outline-2 focus-visible:outline-sky-500 flex flex-col justify-between"
       >
         <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
           <span>{flipped ? 'Back (Answer)' : 'Front (Prompt)'}</span>
           <span>Click or press Enter to flip</span>
         </div>
-        <div className="py-5 text-center text-lg sm:text-xl font-semibold text-slate-900 dark:text-slate-100">
+        <div className="study-flashcard-prompt py-5 text-center text-lg sm:text-xl font-semibold text-slate-900 dark:text-slate-100">
           {flipped ? item.content.back || 'No back text set' : item.content.front || 'No front prompt set'}
         </div>
         <div className="text-center text-xs font-medium text-indigo-600 dark:text-sky-300">
@@ -307,7 +307,7 @@ function FlashcardPlayer({
         </div>
       </button>
 
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="study-flashcard-actions flex flex-wrap items-center gap-3">
         <button
           type="button"
           onClick={() => setFlipped(true)}
@@ -362,11 +362,11 @@ function MultipleChoicePlayer({
   const correctId = item.answer_key.evaluator.correct_choice_id;
 
   return (
-    <div className="space-y-4">
+    <div className="study-choice-player space-y-4">
       <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
         {item.content.question || 'Untitled question'}
       </h3>
-      <fieldset className="space-y-2.5" disabled={result !== null}>
+      <fieldset className="study-choice-options space-y-2.5" disabled={result !== null}>
         <legend className="sr-only">Answer choices</legend>
         {item.content.options.map((opt) => {
           const isSelected = selected === opt.id;
@@ -445,7 +445,7 @@ function MultipleSelectPlayer({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="study-choice-player space-y-4">
       <div>
         <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
           {item.content.question || 'Untitled question'}
@@ -454,7 +454,7 @@ function MultipleSelectPlayer({
           Select all matching options.
         </p>
       </div>
-      <fieldset className="space-y-2.5" disabled={result !== null}>
+      <fieldset className="study-choice-options space-y-2.5" disabled={result !== null}>
         <legend className="sr-only">Multiple select options</legend>
         {item.content.options.map((opt) => {
           const checked = selectedIds.includes(opt.id);

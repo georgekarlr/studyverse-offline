@@ -424,3 +424,43 @@ html.immersive-game-active [data-testid="offline-indicator"]{display:none}
   .app-setup-panel { max-height: 100%; }
   .app-setup-heading, .app-setup-footer { padding-block: .5rem; }
 }
+
+/* Standard study presentation only. Question state remains in the same React
+   subtree. In short landscape, navigation is outside the scrollable content.
+   Very short/zoomed viewports retain normal document scrolling. */
+.standard-study-content:focus-visible { outline: 2px solid #38bdf8; outline-offset: -2px; }
+@media (orientation: landscape) and (min-width: 480px) and (min-height: 260px) and (max-height: 500px) {
+  .standard-study-layout { height: var(--app-viewport-height); min-height: 0; }
+  .standard-study-header { position: relative; padding-top: var(--app-safe-top); }
+  .standard-study-header-row { padding-block: .25rem; padding-inline: max(.75rem, var(--app-safe-left)) max(.75rem, var(--app-safe-right)); }
+  .standard-study-content {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    padding-block: .5rem;
+    padding-inline: max(.75rem, var(--app-safe-left)) max(.75rem, var(--app-safe-right));
+    display: flex;
+    flex-direction: column;
+    gap: .5rem;
+  }
+  .standard-study-content > * { flex-shrink: 0; margin-block: 0; }
+  .standard-study-card { padding: .75rem; display: flex; flex-direction: column; gap: .5rem; }
+  .standard-study-card > *, .standard-study-layout .study-item-content > *, .standard-study-layout .study-flashcard-layout > *, .standard-study-layout .study-choice-player > * { margin-block: 0; }
+  .standard-study-paper { display: flex; flex-direction: column; gap: .75rem; }
+  .standard-study-paper > * { margin-block: 0; }
+  .standard-study-layout .study-item-content, .standard-study-layout .study-choice-player { display: flex; flex-direction: column; gap: .5rem; }
+  .standard-study-layout .study-flashcard-face { min-height: 7.5rem; padding: .75rem; }
+  .standard-study-layout .study-flashcard-prompt { padding-block: .5rem; }
+  .standard-study-navigation {
+    padding-block: .25rem max(.25rem, var(--app-safe-bottom));
+    padding-inline: max(.75rem, var(--app-safe-left)) max(.75rem, var(--app-safe-right));
+  }
+  .standard-study-navigation > div { padding: .375rem .75rem; gap: .5rem; }
+  .standard-study-navigation button { min-height: 44px; }
+}
+@media (orientation: landscape) and (min-width: 640px) and (min-height: 260px) and (max-height: 500px) {
+  .standard-study-layout .study-flashcard-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); gap: .75rem; align-items: center; }
+  .standard-study-layout .study-flashcard-actions { flex-direction: column; align-items: stretch; gap: .5rem; }
+  .standard-study-layout .study-choice-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+  .standard-study-layout .study-choice-options > label { min-width: 0; min-height: 44px; margin-block: 0; padding: .5rem .75rem; overflow-wrap: anywhere; }
+}

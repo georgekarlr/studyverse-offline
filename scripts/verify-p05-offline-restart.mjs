@@ -183,6 +183,10 @@ async function capturePlatformOrientation(prefix,selector,expectedState){
         check(data.controls.some(c=>c.label===label&&c.centerHit),label+' not visible/hittable in 844x390 drawer');
       }
     }
+    if(data.viewport.width===844&&data.viewport.height===390){
+      const required=prefix==='standard-flashcard-one_at_a_time'?['End Session','Reveal Answer','Mark as Reviewed','Next']:prefix==='standard-choice-one_at_a_time'?['End Session','Previous','Finish & Review']:prefix==='standard-flashcard-paper_mode'||prefix==='standard-choice-paper_mode'?['End Session','Finish & Review']:[];
+      for(const label of required)check(data.controls.some(c=>c.label===label&&c.centerHit),prefix+' missing visible landscape action '+label);
+    }
     if(prefix.startsWith('standard-setup-')){
       for(const label of ['Close study configurator','Cancel','Start Study Session'])check(data.controls.some(c=>c.label===label&&c.centerHit),prefix+' inaccessible action '+label);
     }
@@ -228,7 +232,10 @@ async function baselineStandardStudy(layout){
   const revealed=()=>execute("return [...document.querySelectorAll('button[aria-pressed=true]')].some(b=>b.textContent.includes('Back (Answer)'));");
   await wait(revealed,'Revealed Standard flashcard');
   await capturePlatformOrientation('standard-flashcard-'+layout,'header',revealed);
-  if(layout==='one_at_a_time')await click('Next');
+  if(layout==='one_at_a_time'){
+    await emulateMobile(844,390);await click('Next');
+    await emulateMobile(390,844);
+  }
   await visible('P06 actual library question: 4 + 5?');
   await wait(()=>execute("const e=document.querySelector('input[name^=mc-choice-][value=b]');if(!e)return false;e.click();return e.checked;"),'Select unsubmitted Standard choice');
   const selected=()=>execute("return Boolean(document.querySelector('input[name^=mc-choice-][value=b]:checked'));");
