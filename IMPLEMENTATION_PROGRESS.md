@@ -500,3 +500,8 @@ Run [47189058486](https://github.com/georgekarlr/studyverse-offline/actions/runs
 ### P06 React authoring integration
 
 Run [47194040750](https://github.com/georgekarlr/studyverse-offline/actions/runs/47194040750) passed 170/170 tests and both CI jobs. Added verified React framework card, JSX starter sharing all-type response controls, correct AI guide, guarded framework changes, actual draft framework diagnostics/Live Test/save, verified source eligibility and installation. Added unit and browser regression checks for mixed React preview, saved framework and install. Public activation remains gated; no new dependency, migration, lockfile or manual change. CI pending; next dedicated Canvas 2D and Web Components adapters. Cloudflare linkage remains unresolved.
+
+
+### P06 Canvas 2D persistent runtime candidate
+
+Run [47267104379](https://github.com/georgekarlr/studyverse-offline/actions/runs/47267104379) passed 172/172 tests and both CI jobs. Added guest-only persistent canvas helper with bounded backing buffer, CSS coordinates, resize, RAF, scoped pointer/key callbacks, subscription teardown and existing session SDK. New unit and actual Chrome pixel/lifecycle probe in both grading modes, synthetic input (not physical device). Candidate kept out of authoring and install policy pending verification. No new dependency, schema, lockfile or manual change. Public activation gated; Cloudflare linkage unresolved. Next verify and integrate Canvas authoring then Web Components.

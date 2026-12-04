@@ -13,8 +13,8 @@ export const SESSION_FRAMEWORKS:readonly GameFrameworkInfo[]=Object.freeze([
   Object.freeze({id:'react' as const,name:'React 19 (JSX + Hooks)',tagline:'Persistent React root · components and hooks',description:'Render the named SessionGame component with current public state and revision-bound actions. Component state remains mounted across questions; StudyVerse owns grading, timing and records.',entrySignature:'export function SessionGame({ state, submit }) { /* persistent JSX */ }'}),
 ]);
 /** Internal runtime candidates are tested before advertising authoring support. */
-export function isSessionRuntimeCandidate(framework:unknown):framework is 'vanilla'|'react'{
-  return framework==='vanilla'||framework==='react';
+export function isSessionRuntimeCandidate(framework:unknown):framework is 'vanilla'|'react'|'canvas2d'{
+  return framework==='vanilla'||framework==='react'||framework==='canvas2d';
 }
 export function isSessionFrameworkSupported(framework:unknown):framework is GameFrameworkId{
   return SESSION_FRAMEWORKS.some(f=>f.id===framework);

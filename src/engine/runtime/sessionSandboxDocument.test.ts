@@ -16,7 +16,7 @@ test('session document uses the shared compiler, early CSP and a separate persis
   assert.doesNotMatch(html,/token<\/script>|answer_key|src\/main\.js|STUDYVERSE_SUBMIT['"]/);
 });
 test('session document rejects unsupported frameworks, unresolved imports and raw-text injection',()=>{
-  assert.throws(()=>buildSessionSandboxDocument({...source,framework:'canvas2d'},'t'),/Unsupported session runtime/);
+  assert.throws(()=>buildSessionSandboxDocument({...source,framework:'web_components'},'t'),/Unsupported session runtime/);
   assert.throws(()=>buildSessionSandboxDocument({...source,files:[source.files[0]]},'t'),/diagnostics/);
   assert.throws(()=>buildSessionSandboxDocument({...source,files:[...source.files,{path:'src/unsafe.css',content:'/* </style > */'}]},'t'),/inline/);
 });
@@ -28,4 +28,16 @@ test('React candidate uses a named session component and one isolated local Reac
   assert.match(html,/root\.unmount/);
   assert.ok(html.indexOf(SANDBOX_CSP_POLICY)<html.indexOf('<script>'));
   assert.doesNotMatch(html,/src\/SessionGame\.jsx|answer_key/);
+});
+
+
+test('Canvas 2D candidate adds bounded persistent guest capabilities without legacy item grading',()=>{
+  const html=buildSessionSandboxDocument({framework:'canvas2d',sourceCode:'export function renderSession(ctx){ctx.onFrame(()=>ctx.g.fillRect(0,0,4,4));}'},'t');
+  assert.match(html,/createSessionCanvas/);
+  assert.match(html,/4194304/);
+  assert.match(html,/canvasRuntime\?\.dispose/);
+  assert.match(html,/cancelAnimationFrame/);
+  assert.match(html,/ResizeObserver/);
+  assert.doesNotMatch(html,/answer_key|STUDYVERSE_SUBMIT['"]/);
+  assert.ok(html.indexOf(SANDBOX_CSP_POLICY)<html.indexOf('<script>'));
 });

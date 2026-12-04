@@ -1,5 +1,6 @@
 import {verifyPersistentSessionFixture} from './p06SessionFixture';
 import {verifyReactSessionFixture} from './p06ReactSessionFixture';
+import {verifyCanvasSessionFixture} from './p06CanvasSessionFixture';
 import {verifySessionPracticeFixture,verifySessionSetupFixture} from './p06PracticeFixture';
 import {verifySessionAuthoringFixture} from './p06AuthoringFixture';
 import { CANONICAL_SEED_FIXTURE } from '../../src/data/seedStudySet';
@@ -1005,6 +1006,8 @@ async function run() {
     catch(error){failures++;log('FAIL: P06 session setup: '+(error instanceof Error?error.message:String(error)));}
     try{await verifyReactSessionFixture(stage);log('PASS: P06 React session candidate retains root and hooks, grades in both modes, rejects stale revisions and cleans up effects.');}
     catch(error){failures++;log('FAIL: P06 React session candidate: '+(error instanceof Error?error.message:String(error)));}
+    try{await verifyCanvasSessionFixture(stage);log('PASS: P06 Canvas 2D session candidate persists canvas, draws pixels, resizes, handles pointer/keyboard input and cleans up in both modes.');}
+    catch(error){failures++;log('FAIL: P06 Canvas session candidate: '+(error instanceof Error?error.message:String(error)));}
     if(new URLSearchParams(location.search).get('quota')==='1'){
       try{await verifyControlledQuotaFailure();}catch(error){failures++;log('FAIL: controlled quota: '+(error instanceof Error?error.message:String(error)));}
     }

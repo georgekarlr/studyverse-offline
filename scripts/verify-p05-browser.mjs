@@ -116,6 +116,7 @@ try {
       !result.includes('PASS: P06 shared authoring picker') ||
       !result.includes('PASS: P06 session-level setup compatibility') ||
       !result.includes('PASS: P06 React session candidate') ||
+      !result.includes('PASS: P06 Canvas 2D session candidate') ||
       !result.includes('PASS: controlled Chrome quota failure rejects real IndexedDB write') ||
       !result.includes('All development browser checks passed.')) {
     throw new Error('One or more required browser verification checks failed.');

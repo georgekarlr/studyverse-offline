@@ -2,7 +2,8 @@ import {compileMultiFileRuntime,normalizeProjectFiles,validateProjectFiles} from
 import type {LocalEngineBundles,LocalEngineSourceProject} from './localEngineProject';
 import {SESSION_PROTOCOL_VERSION} from './sessionController';
 import {SANDBOX_CSP_POLICY} from './sandboxPolicy';
-import {isSessionRuntimeCandidate} from './sessionFrameworkPolicy';
+import {isSessionRuntimeCandidate,isSessionEntryPath,isSessionSourcePath} from './sessionFrameworkPolicy';
+import {SESSION_CANVAS_GUEST_SOURCE} from './sessionCanvasGuest';
 
 export const MAX_SESSION_DOCUMENT_BYTES=2*1024*1024;
 export type SessionSourceOptions=LocalEngineSourceProject&LocalEngineBundles;
@@ -11,11 +12,9 @@ export type SessionSourceOptions=LocalEngineSourceProject&LocalEngineBundles;
  * an opaque-origin iframe executes it. No legacy item SDK or answer keys. */
 export function buildSessionSandboxDocument(source:SessionSourceOptions,token:string):string{
   if(!isSessionRuntimeCandidate(source.framework)||!token)throw Error('Unsupported session runtime framework or missing token.');
-  const react=source.framework==='react';
+  const react=source.framework==='react',canvas2d=source.framework==='canvas2d';
   const project=normalizeProjectFiles(source.framework,source.files,source.entryFile,source.sourceCode);
-  const script=react?/\.(js|jsx)$/i:/\.js$/i;
-  const files=react?/\.(js|jsx|css|json)$/i:/\.(js|css|json)$/i;
-  if(!script.test(project.entryFile)||project.files.some(f=>!files.test(f.path)))throw Error('Invalid source files for the selected session runtime.');
+  if(!isSessionEntryPath(source.framework,project.entryFile)||project.files.some(f=>!isSessionSourcePath(source.framework,f.path)))throw Error('Invalid source files for the selected session runtime.');
   if(validateProjectFiles(source.framework,project.files,project.entryFile,Boolean(source.threeBundle),Boolean(source.babylonBundle)).some(d=>d.severity==='error'))throw Error('Fix session project diagnostics before preview.');
   const compiled=compileMultiFileRuntime({...source,files:project.files,entryFile:project.entryFile,opaqueModuleIds:true});
   const factories=compiled.moduleFactories.join(',\n');
@@ -32,7 +31,8 @@ ${compiled.cssTags.join('\n')}
 (function(){
   'use strict';
   const token=${json(token)},version=${SESSION_PROTOCOL_VERSION},container=document.getElementById('game-root');
-  let state=null,started=false,disposed=false,cleanup=null,renderUpdate=null;
+  let state=null,started=false,disposed=false,cleanup=null,renderUpdate=null,canvasRuntime=null;
+  ${canvas2d?SESSION_CANVAS_GUEST_SOURCE:''}
   ${compiled.reactHelpers}
   const listeners=new Set();
   const send=(type,fields={})=>window.parent.postMessage({version,token,type,...fields},'*');
@@ -45,6 +45,7 @@ ${compiled.cssTags.join('\n')}
     window.removeEventListener('unhandledrejection',onRejection);
     window.removeEventListener('pagehide',close);
     try{if(typeof cleanup==='function')cleanup();}catch(e){report(e);}
+    finally{canvasRuntime?.dispose();}
     container.replaceChildren();
     send('STUDYVERSE_SESSION_DISPOSED');
   }
@@ -99,7 +100,8 @@ ${compiled.cssTags.join('\n')}
         }
         renderUpdate=()=>root.render(React.createElement(SessionRoot,{snapshot:structuredClone(state)}));
         renderUpdate();`:`if(typeof entry.renderSession!=='function')throw Error('Export renderSession(ctx) from the session entry.');
-        cleanup=entry.renderSession(ctx);
+        ${canvas2d?'canvasRuntime=createSessionCanvas(container,report);':''}
+        cleanup=entry.renderSession(${canvas2d?'Object.freeze({...ctx,...canvasRuntime.api})':'ctx'});
         if(cleanup!==undefined&&typeof cleanup!=='function')throw Error('renderSession must return a cleanup function or nothing.');
         send('STUDYVERSE_SESSION_STARTED');`}
       }else{
