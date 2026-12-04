@@ -25,7 +25,7 @@ Planning baseline: main commit [15d3ff5](https://github.com/georgekarlr/studyver
 | P05 | 3D engines and binary assets | Automated acceptance passed; manual checks deferred | 150/150 tests, 20/20 probes, production restart, saved 3D recovery and actual standalone files passed. Real account/device checks remain open |
 | P06 | Study Session Games | Live; automated acceptance passed; manual checks deferred | 40ffe23 deployed, run 47307625498 all four jobs passed, 195/195 tests, public source/compiled sessions, mobile emulation, closed-gate recovery, zero known audit findings. Physical/live account checks explicitly deferred. |
 | P07 | Study Adventure / RPG | Accepted; live, manual checks explicitly deferred | Activated f191ec3: run 47352559712 5/5 jobs, 221/221 tests, exact production deployment success; P07-specific physical/live checks deferred, not passed. |
-| P07A | Whole-platform portrait/landscape and immersive game rendering | In progress — P07A.4 core verified; P07A.5 started | 47381141467 all five jobs passed; Adventure and Session full stage/native fullscreen; persistent IDE preview increment pending CI. |
+| P07A | Whole-platform portrait/landscape and immersive game rendering | In progress — P07A.4 core verified; P07A.5 correction | 47385742588 four jobs passed; Session IDE rotation/preset passed, Dock hit test failed; stacking correction pending CI. |
 | P08 | Independent Games | Planned | Depends on shared runtime, save service and verified P07A presentation foundation |
 | P09 | Unified installation and release verification | Planned | Depends on P01–P08 |
 
@@ -774,3 +774,8 @@ Run 47379951524 at 3fc7345 passed all five jobs. 12 stage samples preserved in d
 ### P07A.5 — Persistent IDE responsive previews
 
 Run 47381141467 at 50d7ff1 passed all five jobs; source/compiled Session and Adventure full stage, native fullscreen true, selected draft rotation and exact world/receipt/history passed. 12 samples in docs/P07A_ADVENTURE_FULLSCREEN_VERIFICATION.json. First IDE increment: shared actual-available-space expanded layout, short-landscape tools beside stage, exact device sizes, generic native fullscreen hook and unchanged iframe lifecycle. Add public offline candidate viewport/identity assertions and both manual updates. Standard IDE and standalone layouts, broader baseline, physical and exact new CI/deployment remain pending.
+
+
+### P07A.5 — IDE expanded stacking correction
+
+Run 47385742588 on b8e6871 passed four jobs. Adventure candidate 145225489865 measured Session stage 569.609x306 at 844x390, 356x534 at 390x844; same opaque iframe through rotation and exact portrait device preset, failed mobile Dock hit. Preserve three measurements in docs/P07A_IDE_FIRST_CANDIDATE.json. Main z-10 beneath AppShell header/sidebar likely obstruction; scoped CSS stacking/visibility and sticky header correction, actual hit-target diagnostics and native fullscreen/exit, editor restoration assertions. No manual changes. Adventure IDE not reached, Standard IDE/standalone remain pending. Exact new CI/deployment and physical acceptance open.

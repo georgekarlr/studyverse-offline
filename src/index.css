@@ -526,3 +526,15 @@ body:has(.standard-study-layout:not([hidden] *)) .offline-indicator-floating { d
   .persistent-preview-expanded .persistent-preview-status { grid-column:1/-1; grid-row:2; max-height:5rem; }
   .persistent-preview-expanded .persistent-preview-stage[data-size="available"] > div { height:100%; }
 }
+
+/* The workspace main creates its own stacking context (z-10); raising only
+   the fixed preview cannot overtake sibling shell chrome (z-30/20).
+   Elevate the containing context while a visible expanded IDE is active,
+   retaining the iframe and ordinary layout; suppress background navigation
+   from the focus order without collapsing its geometry. */
+html.immersive-game-active main:has(.persistent-preview-expanded:not([hidden] *)) { z-index: 60; overflow: visible; }
+html.immersive-game-active .holo-canvas:has(.persistent-preview-expanded:not([hidden] *)) > .app-shell-header,
+html.immersive-game-active .holo-canvas:has(.persistent-preview-expanded:not([hidden] *)) .app-shell-header,
+html.immersive-game-active .holo-canvas:has(.persistent-preview-expanded:not([hidden] *)) .app-shell-sidebar { visibility: hidden; }
+.persistent-preview-expanded { position: fixed; z-index: 60; }
+.persistent-preview-expanded > div:first-child { position: sticky; top: 0; z-index: 2; background: var(--holo-canvas); }

@@ -438,8 +438,24 @@ async function verifyPersistentIdeOrientation(category){
     await wait(()=>execute("const e=document.getElementById(arguments[0]);if(!e)return false;e.value='mobile';e.dispatchEvent(new Event('change',{bubbles:true}));return true;",[deviceId]),label+' simulated portrait preset');
     await wait(()=>execute("const f=document.querySelector(arguments[0])?.querySelector('iframe'),r=f?.getBoundingClientRect();return f===window.__p07aIdeFrame&&Math.abs(r.width-390)<=2&&Math.abs(r.height-844)<=2;",[selector]),label+' exact 390x844 preset');
     await wait(()=>execute("const e=document.getElementById(arguments[0]);if(!e)return false;e.value='full';e.dispatchEvent(new Event('change',{bubbles:true}));return true;",[deviceId]),label+' available preset');
+    const inspectHeader=async(phase)=>{
+      const data=await execute(`const p=document.querySelector(arguments[0]);return [...p.querySelectorAll(':scope > div:first-child button')].map(b=>{const r=b.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,t=document.elementFromPoint(x,y);return {label:b.getAttribute('aria-label')||b.textContent.trim(),x,y,width:r.width,height:r.height,hit:!!t&&b.contains(t),target:t?.closest('[aria-label], [data-testid]')?.getAttribute('aria-label')||t?.tagName||null};});`,[selector]);
+      console.log('P07A IDE HEADER '+JSON.stringify({category,phase,controls:data}));
+      check(data.length>0&&data.every(b=>b.hit),label+' expanded header obstruction '+JSON.stringify(data));
+    };
+    await inspectHeader('before-dock');
+    if(await execute('return document.fullscreenEnabled')){
+      await click(category+' device fullscreen');
+      await wait(()=>execute("const p=document.querySelector(arguments[0]);return document.fullscreenElement===p||p?.textContent.includes('Device fullscreen unavailable.');",[selector]),label+' device fullscreen or fallback');
+      const native=await execute("return document.fullscreenElement===document.querySelector(arguments[0]);",[selector]);
+      console.log('P07A IDE NATIVE FULLSCREEN '+JSON.stringify({category,native}));
+      check(await execute("return document.querySelector(arguments[0])?.querySelector('iframe')===window.__p07aIdeFrame;",[selector]),label+' native fullscreen replaced frame');
+      if(native){await click('Exit '+category+' device fullscreen');await wait(()=>execute('return !document.fullscreenElement'),label+' native fullscreen exit');}
+      await inspectHeader('after-fullscreen');
+    }
     await click('Dock '+label);
     check(await execute("return document.querySelector(arguments[0])?.querySelector('iframe')===window.__p07aIdeFrame;",[selector]),label+' dock replaced frame');
+    check(await execute("return !document.documentElement.classList.contains('immersive-game-active')&&!document.querySelector('.persistent-preview-expanded');"),label+' failed to restore editor presentation');
   }finally{await restoreDesktop();}
 }
 async function inspectPublicAdventureLibrary(modules){
