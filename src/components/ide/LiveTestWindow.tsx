@@ -18,7 +18,8 @@ import type { IdeConsoleEntry } from '../games/GeneralModuleGames';
 import { LiveTestPlayer } from './LiveTestPlayer';
 import type { PreparedCandidateAsset } from '../../engine/runtime/assetPreflight';
 import { getItemTypeLabel } from '../ui/ItemTypeIcon';
-import {GAME_DEVICE_PRESETS,clampPreviewDimension,type GameDevicePreset} from '../games/gameViewport';
+import type {GameDevicePreset} from '../games/gameViewport';
+import {LiveTestViewportControls,resolveLiveTestSize} from './LiveTestViewportControls';
 
 export type LiveTestMode = 'docked' | 'window' | 'fullscreen';
 
@@ -77,7 +78,7 @@ export function LiveTestWindow({
   const [nativeFullscreen, setNativeFullscreen] = useState(false);
   const [showFullscreenConsole, setShowFullscreenConsole] = useState(false);
   const [customSize,setCustomSize]=useState({width:390,height:844});
-  const stageSize=stageViewport==='full'?undefined:stageViewport==='custom'?customSize:GAME_DEVICE_PRESETS[stageViewport];
+  const stageSize=resolveLiveTestSize(stageViewport,customSize);
 
   const [windowRect, setWindowRect] = useState<FloatingWindowRect>(() => {
     const vw = typeof window !== 'undefined' ? window.innerWidth : 1440;
@@ -257,13 +258,7 @@ export function LiveTestWindow({
           </button>
         )}
 
-        <div className="flex min-w-0 flex-wrap items-center gap-1">
-          <label className="sr-only" htmlFor={`game-device-${mode}`}>Device viewport</label>
-          <select id={`game-device-${mode}`} value={stageViewport} onChange={e=>onChangeStageViewport(e.target.value as GameDevicePreset)} className="holo-input rounded-lg px-2 py-1 text-xs max-w-full">
-            <option value="full">Available space</option><option value="small">Small phone · 320×568</option><option value="mobile">Phone · 390×844</option><option value="large">Large phone · 430×932</option><option value="landscape">Landscape · 844×390</option><option value="tablet">Tablet · 768×1024</option><option value="desktop">Desktop · 1440×900</option><option value="custom">Custom viewport</option>
-          </select>
-          {stageViewport==='custom'&&<>{(['width','height'] as const).map(axis=><label key={axis} className="text-xs capitalize">{axis} <input aria-label={'Preview '+axis} type="number" min={240} max={2560} defaultValue={customSize[axis]} onBlur={e=>{const value=clampPreviewDimension(Number(e.target.value));e.target.value=String(value);setCustomSize(prev=>({...prev,[axis]:value}));}} className="holo-input w-20 rounded-lg px-2 py-1"/></label>)}</>}
-        </div>
+        <LiveTestViewportControls id={`game-device-${mode}`} preset={stageViewport} customSize={customSize} onPreset={onChangeStageViewport} onCustomSize={setCustomSize}/>
       </div>
     </div>
   );

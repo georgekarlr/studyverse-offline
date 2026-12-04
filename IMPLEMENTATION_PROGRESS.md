@@ -580,3 +580,8 @@ Run [47283039995](https://github.com/georgekarlr/studyverse-offline/actions/runs
 ### P06 shared IDE diagnostics and shortcuts
 
 Run [47285517913](https://github.com/georgekarlr/studyverse-offline/actions/runs/47285517913) passed both jobs. Added shared Quick Open, search focus, keyboard shortcuts, Problems/Console and optional bounded preview-only guest console messages, runtime error recovery and clear/reset. Browser probes cover actual log/warn/error, object placeholder and forged source rejection. New CI pending; no public activation, manual/schema/dependency changes. Production PWA recovery and optional tooling gaps remain; Cloudflare linkage unresolved.
+
+
+### P06 persistent session Live Test display controls
+
+Run [47290813377](https://github.com/georgekarlr/studyverse-offline/actions/runs/47290813377) passed both jobs. Shared viewport selector and sizing, rotate, scrollable exact CSS dimensions, anchored floating panel, minimize/restore, CSS expanded view and dock without reparenting the session iframe; editor Run retains viewport controls. Added actual sizing/frame continuity browser assertions. New CI pending; no native fullscreen/drag or physical-device emulation claim. Public gate and manuals unchanged. Built-PWA session recovery, deployment linkage and device/live-account acceptance remain open.

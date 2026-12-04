@@ -6,14 +6,28 @@ import type {PublicSessionState,SessionCompletion} from '../../engine/runtime/se
 import type {AnswerCheckMode,StudyItemType} from '../../types/study';
 import {summarizeSessionAttempts} from '../../engine/studySessionHelpers';
 import type {RuntimeConsoleLevel} from '../../engine/runtime/runtimeTypes';
+import {LiveTestViewportControls,resolveLiveTestSize} from './LiveTestViewportControls';
+import type {GameDevicePreset} from '../games/gameViewport';
+import {AppWindow,Maximize2,Minimize2,PanelRight} from 'lucide-react';
 
-interface Props{source:LocalEngineSourceProject;supportedTypes:readonly StudyItemType[];moduleName:string;onRunStart?:()=>void;onConsole?:(level:RuntimeConsoleLevel,text:string)=>void}
+interface Props{source:LocalEngineSourceProject;supportedTypes:readonly StudyItemType[];moduleName:string;runRequest?:number;onRunStart?:()=>void;onConsole?:(level:RuntimeConsoleLevel,text:string)=>void}
 const secondary='holo-btn-secondary rounded-xl px-3 py-2 text-xs font-semibold disabled:opacity-50';
 /** Disposable sample-only Live Test; no repository or account access. */
 export function SessionLiveTest(props:Props){
   const latest=useRef(props);latest.current=props;
   const host=useRef<HTMLDivElement>(null),runtime=useRef<MountedSessionSandbox|null>(null);
   const [mode,setMode]=useState<AnswerCheckMode>('review_at_end'),[run,setRun]=useState(0);
+  const [preset,setPreset]=useState<GameDevicePreset>('full'),[customSize,setCustomSize]=useState({width:390,height:844});
+  const [display,setDisplay]=useState<'docked'|'window'|'fullscreen'>('docked'),[minimized,setMinimized]=useState(false);
+  const stageSize=resolveLiveTestSize(preset,customSize);
+  const panelRef=useRef<HTMLElement>(null);
+  function dock(){setDisplay('docked');setMinimized(false);}
+  function show(next:'window'|'fullscreen'){setDisplay(next);setMinimized(false);}
+  useEffect(()=>{
+    if(display==='docked')return;
+    const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'&&!event.defaultPrevented&&!document.querySelector('dialog[open], [aria-modal="true"]')){event.preventDefault();dock();}};
+    window.addEventListener('keydown',escape);return()=>window.removeEventListener('keydown',escape);
+  },[display]);
   const [state,setState]=useState<PublicSessionState|null>(null),[active,setActive]=useState(false);
   const [error,setError]=useState(''),[done,setDone]=useState<SessionCompletion|null>(null);
   const [request,setRequest]=useState<'finish_requested'|'exit_requested'|null>(null);
@@ -34,15 +48,28 @@ export function SessionLiveTest(props:Props){
       }catch(e){fail(e instanceof Error?e.message:'Preview failed.');}
     }
     void start();return()=>{cancelled=true;void runtime.current?.dispose();runtime.current=null;};
-  },[run,mode]);
+  },[run,mode,props.runRequest]);
   const summary=done?summarizeSessionAttempts(done.attempts):null;
-  return <aside className="holo-card rounded-2xl p-4 space-y-3">
-    <h2 className="font-semibold">Session Live Test</h2>
+  // The host and iframe always stay at the same DOM position. In particular,
+  // do not portal or reparent a running iframe when changing display mode.
+  const panelClass=display==='docked'?'holo-card min-w-0 rounded-2xl p-4 space-y-3':display==='fullscreen'?'holo-canvas fixed inset-0 z-40 overflow-auto p-4 sm:p-6 space-y-3':'holo-modal fixed right-3 bottom-3 z-40 w-[min(680px,calc(100vw-24px))] max-h-[calc(100dvh-24px)] overflow-auto rounded-2xl p-4 space-y-3';
+  return <div className="min-w-0" data-session-preview-display={display}>
+    {display!=='docked'&&<div className="holo-card rounded-2xl p-3 text-xs">Session preview is open in {display==='fullscreen'?'expanded view':'a floating panel'}. <button type="button" className={secondary} onClick={dock}>Dock preview</button></div>}
+    <aside ref={panelRef} aria-label="Session Live Test" className={panelClass}>
+    <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Session Live Test</h2><div className="flex flex-wrap gap-1">
+      {display!=='window'&&<button type="button" className={secondary} aria-label="Open Session Live Test in Second Window" onClick={()=>show('window')}><AppWindow size={16} aria-hidden="true"/> Window</button>}
+      {display!=='fullscreen'&&<button type="button" className={secondary} aria-label="Full Screen Session Live Test" onClick={()=>show('fullscreen')}><Maximize2 size={16} aria-hidden="true"/> Expand</button>}
+      {display!=='docked'&&<button type="button" className={secondary} aria-label="Dock Session Live Test" onClick={dock}><PanelRight size={16} aria-hidden="true"/> Dock</button>}
+      {display==='window'&&<button type="button" className={secondary} aria-label={minimized?'Restore Session Live Test':'Minimize Session Live Test'} onClick={()=>setMinimized(v=>!v)}>{minimized?'Restore':<><Minimize2 size={16} aria-hidden="true"/> Minimize</>}</button>}
+    </div></div>
+    <div hidden={minimized} className="space-y-3">
     <p className="text-xs text-slate-500 dark:text-slate-400">Disposable sample session. No study history is saved.</p>
     <div className="flex flex-wrap gap-2">
       <label className="text-xs">Answer checking <select className="holo-input rounded-lg p-2" value={mode} onChange={e=>setMode(e.target.value as AnswerCheckMode)}><option value="review_at_end">Review at End</option><option value="after_answering">After Answering</option></select></label>
       <button type="button" className={secondary} onClick={()=>setRun(v=>v+1)}>Run Session</button>
     </div>
+    <LiveTestViewportControls id="session-device-viewport" preset={preset} customSize={customSize} onPreset={setPreset} onCustomSize={setCustomSize} onRotate={()=>{if(stageSize){setCustomSize({width:stageSize.height,height:stageSize.width});setPreset('custom');}}}/>
+    {stageSize&&<p className="text-xs text-slate-500 dark:text-slate-400">{stageSize.width} × {stageSize.height} CSS pixels · Scroll to view oversized previews.</p>}
     {runKey!==key&&<p role="status" className="text-xs">Draft changed. Run Session to test the current source.</p>}
     {state&&!done&&<p className="text-xs">Item {state.index+1} of {state.total} · {state.answeredCount} answered</p>}
     <div className="flex flex-wrap gap-2">
@@ -52,8 +79,10 @@ export function SessionLiveTest(props:Props){
       <button type="button" className={secondary} disabled={!active} onClick={()=>setRequest('finish_requested')}>Finish Preview</button>
     </div>
     {request&&<div className="holo-card rounded-xl p-3 space-y-2"><p>{request==='finish_requested'?'Review sample results?':'Exit sample session?'}</p><button type="button" className={secondary} onClick={()=>setRequest(null)}>Cancel</button> <button type="button" className={secondary} onClick={()=>{if(request==='finish_requested')runtime.current?.finish();else{void runtime.current?.dispose();setActive(false);setRequest(null);}}}>Confirm</button></div>}
-    <div ref={host} hidden={Boolean(done||error)} className="min-h-[260px] rounded-xl overflow-hidden"/>
+    <div hidden={Boolean(done||error)} className="min-w-0 max-w-full overflow-auto rounded-xl border border-slate-200/70 dark:border-slate-800/80" style={{maxHeight:display==='fullscreen'?'calc(100dvh - 230px)':'min(65dvh, 720px)'}}>
+      <div ref={host} aria-label="Session game viewport" style={stageSize?{width:stageSize.width,height:stageSize.height,flexShrink:0}:{width:'100%',height:display==='fullscreen'?'max(260px, calc(100dvh - 280px))':320}} className="overflow-hidden rounded-xl"/>
+    </div>
     {error&&<p role="alert">{error}</p>}
     {summary&&<p role="status">Preview complete · {summary.avgAccuracy}% graded accuracy · no records saved.</p>}
-  </aside>;
+    </div></aside></div>;
 }
