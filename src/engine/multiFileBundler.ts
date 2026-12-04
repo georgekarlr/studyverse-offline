@@ -630,7 +630,6 @@ export interface MultiFileSandboxOptions {
   publicItemPayload: unknown;
   token: string;
   immersive?: boolean;
-  standaloneResponsive?: boolean;
   threeBundle?:LocalThreeBundle;
   babylonBundle?:LocalBabylonBundle;
 }
@@ -697,6 +696,7 @@ export function compileMultiFileRuntime(opts: {
   sourceCode: string;
   opaqueModuleIds?: boolean;
   immersive?: boolean;
+  standaloneResponsive?: boolean;
   threeBundle?:LocalThreeBundle;
   babylonBundle?:LocalBabylonBundle;
 }): CompiledMultiFileRuntime {

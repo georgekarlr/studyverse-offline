@@ -1,0 +1,108 @@
+{
+  "run": 47406492898,
+  "job": 145298329932,
+  "commit": "6a279651561429de55fc462e0d26fd59497b4ef8",
+  "scope": "Actual offline Standard WebGL file flows passed; broader run failed TypeScript check; not physical acceptance",
+  "samples": [
+    {
+      "engine": "Three.js",
+      "canvasHeight": 160,
+      "canvasWidth": 390,
+      "height": 844,
+      "menuHit": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameCanvas": true,
+      "width": 390
+    },
+    {
+      "engine": "Three.js",
+      "canvasHeight": 160,
+      "canvasWidth": 844,
+      "height": 390,
+      "menuHit": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameCanvas": true,
+      "width": 844
+    },
+    {
+      "engine": "Three.js",
+      "canvasHeight": 160,
+      "canvasWidth": 390,
+      "height": 844,
+      "menuHit": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameCanvas": true,
+      "width": 390
+    },
+    {
+      "engine": "Babylon.js",
+      "canvasHeight": 160,
+      "canvasWidth": 390,
+      "height": 844,
+      "menuHit": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameCanvas": true,
+      "width": 390
+    },
+    {
+      "engine": "Babylon.js",
+      "canvasHeight": 160,
+      "canvasWidth": 844,
+      "height": 390,
+      "menuHit": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameCanvas": true,
+      "width": 844
+    },
+    {
+      "engine": "Babylon.js",
+      "canvasHeight": 160,
+      "canvasWidth": 390,
+      "height": 844,
+      "menuHit": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameCanvas": true,
+      "width": 390
+    }
+  ],
+  "native": [
+    {
+      "engine": "Three.js",
+      "native": true
+    },
+    {
+      "engine": "Babylon.js",
+      "native": true
+    }
+  ]
+}
