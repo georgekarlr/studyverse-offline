@@ -1,6 +1,7 @@
 import {createElement} from 'react';
 import {createRoot} from 'react-dom/client';
 import {SessionAuthoringWorkspace} from '../../src/components/ide/SessionAuthoringWorkspace';
+import {GameModulesIdeView,SessionGameModulesIdeView} from '../../src/components/views/GameModulesIdeView';
 import {MemoryPersistenceBackend,OfflineSqliteDatabase} from '../../src/persistence/sqliteDatabase';
 import {StudyRepository} from '../../src/persistence/repository';
 import {LocalLibraryConflictError} from '../../src/persistence/sqliteDatabase';
@@ -151,4 +152,47 @@ export async function verifySessionDistributionFixture(stage:HTMLElement){
     if(!rejected)throw Error('Stale source token was accepted');
     await click('Back to Editor');await wait(()=>host.textContent?.includes('New project'),'Converted editor draft was not cleared');
   }finally{URL.createObjectURL=originalURL;HTMLAnchorElement.prototype.click=originalClick;root.unmount();host.remove();db.close();}
+}
+
+
+export async function verifySharedSessionIdeRoute(stage:HTMLElement){
+  const db=await OfflineSqliteDatabase.open({backend:new MemoryPersistenceBackend()}),repo=new StudyRepository(db);
+  const host=document.createElement('div');stage.append(host);const root=createRoot(host);
+  let guard:((proceed:()=>void)=>void)|null=null,configured=0,departed=0,refreshes=0;
+  const props={integrationType:'study_session' as const,modules:[],sets:[],repo,onModulesChanged:()=>{refreshes++;},onOpenStudyConfigurator:()=>{configured++;},registerNavigationGuard:(next:((proceed:()=>void)=>void)|null)=>{guard=next;}};
+  async function wait<T>(read:()=>T|undefined|null|false,label:string):Promise<T>{const end=Date.now()+12000;while(Date.now()<end){const value=read();if(value)return value;await new Promise(r=>setTimeout(r,30));}throw Error(label+' '+host.textContent?.slice(0,400));}
+  const button=(label:string,scope:ParentNode=host)=>[...scope.querySelectorAll<HTMLButtonElement>('button')].find(b=>!b.disabled&&b.textContent?.trim().startsWith(label));
+  const click=async(label:string,scope:ParentNode=host)=>(await wait(()=>button(label,scope),label+' missing')).click();
+  const attemptDeparture=()=>{if(!guard)throw Error('Navigation guard missing');guard(()=>{departed++;});};
+  try{
+    await repo.ensureBuiltinGameModules();
+    root.render(createElement(GameModulesIdeView,props));
+    await wait(()=>host.textContent?.includes('Game Category Not Available'),'Public gate failed closed');
+    if(button('New Session Game'))throw Error('Public route exposed session editor');
+    root.render(createElement(SessionGameModulesIdeView,props));
+    await wait(()=>host.querySelector('nav[aria-label=Breadcrumb]')&&button('Installed Modules'),'Shared header missing');
+    if(button('Import from GitHub')||button('Configure Study Session'))throw Error('Unsupported actions exposed');
+    await click('New Game Module');
+    await wait(()=>host.querySelector('nav[aria-label="Game creation steps"]'),'Shared stepper missing');
+    await click('Next: Select Study Item Support');
+    await click('Flashcard');
+    await wait(()=>host.querySelector('nav[aria-label="Game creation steps"]')?.textContent?.includes('Flashcard'),'Multi-type stepper summary missing');
+    await click('Next: Code & Live Test');
+    await wait(()=>host.querySelector('iframe')&&button('Next'),'Session preview not mounted');
+    const name=await wait(()=>[...host.querySelectorAll<HTMLInputElement>('input')].find(i=>i.value==='Custom Session Game'),'Game name missing');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(name,'Shared route session');name.dispatchEvent(new Event('input',{bubbles:true}));
+    await wait(()=>host.textContent?.includes('Unsaved changes'),'Dirty state missing');
+    await click('Installed Modules');await click('Game Module IDE');
+    await wait(()=>[...host.querySelectorAll<HTMLInputElement>('input')].some(i=>i.value==='Shared route session'),'Library switch lost draft');
+    attemptDeparture();let dialog=await wait(()=>host.querySelector('dialog[open]'),'Route guard missing');
+    await click('Cancel',dialog);await wait(()=>!host.querySelector('dialog[open]'),'Cancel failed');
+    if(departed!==0)throw Error('Cancelled route departure ran');
+    await click('Save Session Module');await wait(()=>repo.listSessionSourceProjects()[0]?.name==='Shared route session'&&button('Install Session Module'),'Shared route save missing');
+    await click('Install Session Module');await wait(()=>repo.listSessionSourceProjects()[0]?.installed&&button('Uninstall Session Module'),'Shared route install missing');
+    if(refreshes<2||configured!==0)throw Error('Host callback mismatch');
+    attemptDeparture();if(Number(departed)!==1)throw Error('Clean route departure blocked');
+    root.render(createElement(GameModulesIdeView,{...props,integrationType:'standard_study',modules:repo.listGameModules()}));
+    await wait(()=>host.querySelector('h1')?.textContent==='Standard Study Games','Standard route did not return');
+    if(host.textContent?.includes('Shared route session'))throw Error('Session draft leaked into Standard');
+  }finally{root.unmount();host.remove();db.close();}
 }

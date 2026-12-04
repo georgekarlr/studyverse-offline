@@ -12,7 +12,9 @@ export type IdeStep = 'framework' | 'types' | 'code';
 interface GameSetupStepperProps {
   ideStep: IdeStep;
   framework: GameFrameworkId;
-  supportedType: StudyItemType;
+  supportedType?: StudyItemType;
+  supportedTypes?: readonly StudyItemType[];
+  frameworkLabel?:string;
   filesCount: number;
   onSelectStep: (step: IdeStep) => void;
 }
@@ -21,6 +23,8 @@ export function GameSetupStepper({
   ideStep,
   framework,
   supportedType,
+  supportedTypes,
+  frameworkLabel,
   filesCount,
   onSelectStep,
 }: GameSetupStepperProps) {
@@ -69,7 +73,7 @@ export function GameSetupStepper({
       </div>
 
       <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-        {activeFrameworkInfo.name} · {getItemTypeLabel(supportedType)} · {filesCount}{' '}
+        {frameworkLabel??activeFrameworkInfo.name} · {supportedTypes?supportedTypes.map(getItemTypeLabel).join(', '):supportedType?getItemTypeLabel(supportedType):'No supported types'} · {filesCount}{' '}
         {filesCount === 1 ? 'file' : 'files'}
       </div>
     </nav>

@@ -4,6 +4,8 @@ import {GameFrameworkPicker} from './GameFrameworkPicker';
 import {AiPromptGuideModal} from './AiPromptGuideModal';
 import {SESSION_STUDY_IDE_POLICY,formatActiveSupportedTypesSummary} from '../../engine/gameIdePolicy';
 import {GameModuleLibrary} from './GameModuleLibrary';
+import {GameWorkspaceHeader} from './GameWorkspaceHeader';
+import {GameSetupStepper} from './GameSetupSteps';
 import {readSessionRunnableFile} from '../../engine/runtime/sessionRunnableImport';
 import {buildSavedSessionRunnableApp} from '../../engine/runtime/sessionRunnableBuilder';
 import {triggerHtmlDownload} from '../../services/studyService';
@@ -20,7 +22,7 @@ import {createDraftSnapshotFromModule,getDirtyFilePaths,isGameProjectDraftDirty,
 import type {StudyItemType,GameModuleFile,GameModuleRecord,GameFrameworkId} from '../../types/study';
 import type {StudyRepository,ProjectAssetSaveToken} from '../../persistence/repository';
 
-interface Props{repo?:StudyRepository;onModulesChanged?:()=>void;registerNavigationGuard?:(guard:((proceed:()=>void)=>void)|null)=>void}
+interface Props{repo?:StudyRepository;onModulesChanged?:()=>void;registerNavigationGuard?:(guard:((proceed:()=>void)=>void)|null)=>void;sharedWorkspace?:boolean;onOpenStudyConfigurator?:()=>void;canConfigureStudy?:boolean}
 const secondary='holo-btn-secondary rounded-xl px-3 py-2 text-sm font-medium disabled:opacity-50';
 const primary='holo-btn-primary rounded-xl px-3 py-2 text-sm font-semibold disabled:opacity-50';
 function newDraft():GameProjectDraftSnapshot{
@@ -30,7 +32,7 @@ function newDraft():GameProjectDraftSnapshot{
 
 /** Internal session workbench sharing Standard editor, picker, draft identity
  * and repository transaction. No public route until registry activation. */
-export function SessionAuthoringWorkspace({repo,onModulesChanged,registerNavigationGuard}:Props){
+export function SessionAuthoringWorkspace({repo,onModulesChanged,registerNavigationGuard,sharedWorkspace=false,onOpenStudyConfigurator,canConfigureStudy=false}:Props){
   const [draft,setDraft]=useState(newDraft);
   const [baseline,setBaseline]=useState<GameProjectDraftSnapshot>(()=>structuredClone(draft));
   const [active,setActive]=useState(draft.entryFile);
@@ -40,7 +42,7 @@ export function SessionAuthoringWorkspace({repo,onModulesChanged,registerNavigat
   const [run,setRun]=useState(0);
   const [status,setStatus]=useState(''),[error,setError]=useState('');
   const [busy,setBusy]=useState(false),[catalog,setCatalog]=useState(()=>listProjects(repo));
-  const [library,setLibrary]=useState(false);
+  const [library,setLibrary]=useState(sharedWorkspace);
   const [deleteTarget,setDeleteTarget]=useState<{mod:GameModuleRecord;expected:ProjectAssetSaveToken;retainRunnable:boolean}|null>(null);
   const token=useRef<ProjectAssetSaveToken|null>(null),inFlight=useRef(false),alive=useRef(true);
   const [pending,setPending]=useState<{title:string;description:string;action:()=>void}|null>(null);
@@ -57,6 +59,16 @@ export function SessionAuthoringWorkspace({repo,onModulesChanged,registerNavigat
     registerNavigationGuard?.(proceed=>guard(proceed));
     return()=>registerNavigationGuard?.(null);
   },[dirty,registerNavigationGuard]);
+  useEffect(()=>{
+    if(!dirty&&!busy)return;
+    const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue='';};
+    window.addEventListener('beforeunload',warn);
+    return()=>window.removeEventListener('beforeunload',warn);
+  },[dirty,busy]);
+  function changeWorkspaceTab(tab:'modules'|'ide'){
+    if(inFlight.current)return;
+    setLibrary(tab==='modules');setCatalog(listProjects(repo));setError('');
+  }
   function apply(next:GameProjectDraftSnapshot,asBaseline:boolean){
     setDraft(next);if(asBaseline)setBaseline(structuredClone(next));
     setActive(next.entryFile);setTabs(next.files.map(f=>f.path));setRun(v=>v+1);setError('');
@@ -175,13 +187,15 @@ export function SessionAuthoringWorkspace({repo,onModulesChanged,registerNavigat
   }
   const current:GameModuleFile|null=draft.files.find(f=>f.path===active)??null;
   return <section className="space-y-4">
-    <header className="holo-card rounded-2xl p-4 space-y-3"><h1 className="text-lg font-bold">{sessionPolicy.descriptor.label}</h1><p className="text-sm">{sessionPolicy.headerSubtitle}</p><button type="button" className={secondary} disabled={busy} onClick={()=>setGuideOpen(true)}>AI Prompt Guide</button>{repo&&<button type="button" className={secondary} disabled={busy} onClick={()=>{setLibrary(v=>!v);setCatalog(listProjects(repo));setError('');}}>{library?'Back to Editor':'Session Game Library'}</button>}
+    {sharedWorkspace&&<GameWorkspaceHeader policy={sessionPolicy} busy={busy} tab={library?'modules':'ide'} ideStep={step} installedCount={catalog.filter(m=>m.installed).length} totalCount={catalog.length} canConfigureStudy={canConfigureStudy&&catalog.some(m=>m.installed)&&!!onOpenStudyConfigurator} canPushFiles={false} onChangeTab={changeWorkspaceTab} onOpenAiGuide={()=>setGuideOpen(true)} onStartNewGame={create} onOpenStudyConfigurator={()=>{if(!inFlight.current)onOpenStudyConfigurator?.();}}/>}
+    {(!sharedWorkspace||!library)&&<header className="holo-card rounded-2xl p-4 space-y-3">{!sharedWorkspace&&<><h1 className="text-lg font-bold">{sessionPolicy.descriptor.label}</h1><p className="text-sm">{sessionPolicy.headerSubtitle}</p><button type="button" className={secondary} disabled={busy} onClick={()=>setGuideOpen(true)}>AI Prompt Guide</button>{repo&&<button type="button" className={secondary} disabled={busy} onClick={()=>{setLibrary(v=>!v);setCatalog(listProjects(repo));setError('');}}>{library?'Back to Editor':'Session Game Library'}</button>}</>}
       {repo&&!library&&<div className="flex flex-wrap gap-2"><button type="button" className={secondary} disabled={busy} onClick={create}>New Session Game</button>{catalog.filter(mod=>!mod.is_compiled_app).map(mod=><button key={mod.id} type="button" className={secondary} disabled={busy} onClick={()=>open(mod)}>{mod.name} · {mod.installed?'Installed':'Draft'}</button>)}</div>}
       {!library&&<><div className="grid grid-cols-1 sm:grid-cols-2 gap-3"><label className="text-xs">Game name<input className="holo-input w-full rounded-xl p-2" value={draft.name} disabled={busy} onChange={e=>setDraft(d=>({...d,name:e.target.value}))}/></label><label className="text-xs">Bundle name<input className="holo-input w-full rounded-xl p-2" value={draft.bundleName} disabled={busy} onChange={e=>setDraft(d=>({...d,bundleName:e.target.value}))}/></label><label className="text-xs sm:col-span-2">Description<textarea className="holo-input w-full rounded-xl p-2" value={draft.description} disabled={busy} onChange={e=>setDraft(d=>({...d,description:e.target.value}))}/></label></div>
       <div className="flex flex-wrap gap-2">{repo&&<><button type="button" className={primary} disabled={busy||!draft.name.trim()} onClick={()=>void save()}>Save Session Module</button><button type="button" className={secondary} disabled={busy||dirty||!draft.projectId} onClick={()=>void install()}>{draft.installed?'Uninstall Session Module':'Install Session Module'}</button></>}<span className="text-xs self-center">{dirty?'Unsaved changes':draft.projectId?'Saved project':'New project'}</span></div></>}
-    </header>
+    </header>}
     {status&&<p role="status">{status}</p>}{error&&<p role="alert">{error}</p>}
     {library?<GameModuleLibrary policy={libraryPolicy} sessionLibrary modules={catalog} customModulesCount={catalog.length} installationBusy={busy} onImportRunnableApp={importApp} onToggleInstall={toggleLibraryInstall} onDownloadApp={downloadApp} onEditInIde={open} onRequestDelete={mod=>requestDelete(mod)} onRequestDeleteCode={mod=>requestDelete(mod,true)} onStartNewGame={create}/>:<fieldset disabled={busy} className="min-w-0 space-y-4">
+    {sharedWorkspace&&<GameSetupStepper ideStep={step} framework={draft.framework} frameworkLabel={sessionPolicy.frameworks.find(f=>f.id===draft.framework)?.name} supportedTypes={draft.supportedTypes} filesCount={draft.files.length} onSelectStep={setStep}/>}
     {step==='framework'?<div className="holo-card rounded-2xl p-4 space-y-4"><h2 className="font-semibold">Select Web Framework</h2><p className="text-sm">Choose a verified persistent session runtime. Each framework retains gameplay across the entire study session.</p><GameFrameworkPicker frameworks={sessionPolicy.frameworks} framework={draft.framework} onSelectFramework={selectFramework}/><button type="button" className={primary} onClick={()=>setStep('types')}>Next: Select Study Item Support</button></div>:step==='types'?<div className="holo-card rounded-2xl p-4 space-y-4"><h2 className="font-semibold">Select Study Item Support</h2><p className="text-sm">{sessionPolicy.step2Subtitle}</p><button type="button" className={secondary} onClick={()=>setStep('framework')}>Back to Framework</button><StudyItemSupportPicker selectedTypes={draft.supportedTypes} onSelectType={toggle}/><button type="button" className={primary} onClick={()=>setStep('code')}>Next: Code &amp; Live Test</button></div>:
       <><div className="flex gap-2 flex-wrap"><button type="button" className={secondary} onClick={()=>setStep('types')}>Study Item Support ({draft.supportedTypes.length})</button><button type="button" className={secondary} onClick={regenerate}>Reset Session Starter</button></div>
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">

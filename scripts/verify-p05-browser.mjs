@@ -132,6 +132,7 @@ try {
       !result.includes('PASS: P06 Web Components session candidate') ||
       !result.includes('PASS: P06 standalone session candidate') ||
       !result.includes('PASS: P06 shared session library source export') ||
+      !result.includes('PASS: P06 shared gated IDE route') ||
       !result.includes('PASS: P06 saved compiled Practice') ||
       !result.includes('PASS: P06 compiled session selection') ||
       !result.includes('PASS: P06 four-framework atomic source conversion') ||

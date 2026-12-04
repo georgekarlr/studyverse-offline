@@ -13,7 +13,8 @@ import {
 import type { GameIdePolicy } from '../../engine/gameIdePolicy';
 
 interface GameWorkspaceHeaderProps {
-  policy: GameIdePolicy;
+  policy: Pick<GameIdePolicy,'descriptor'|'headerSubtitle'>;
+  busy?:boolean;
   tab: 'modules' | 'ide';
   ideStep: 'framework' | 'types' | 'code';
   installedCount: number;
@@ -21,9 +22,9 @@ interface GameWorkspaceHeaderProps {
   canConfigureStudy: boolean;
   canPushFiles: boolean;
   onChangeTab: (tab: 'modules' | 'ide') => void;
-  onOpenGithubImport: () => void;
-  onOpenGithubPull: () => void;
-  onOpenGithubPush: () => void;
+  onOpenGithubImport?: () => void;
+  onOpenGithubPull?: () => void;
+  onOpenGithubPush?: () => void;
   onOpenAiGuide: () => void;
   onStartNewGame: () => void;
   onOpenStudyConfigurator: () => void;
@@ -31,6 +32,7 @@ interface GameWorkspaceHeaderProps {
 
 export function GameWorkspaceHeader({
   policy,
+  busy=false,
   tab,
   ideStep,
   installedCount,
@@ -52,6 +54,7 @@ export function GameWorkspaceHeader({
           <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
             <button
               type="button"
+              disabled={busy}
               onClick={() => onChangeTab('modules')}
               className="rounded px-1 py-0.5 font-medium hover:text-slate-900 dark:hover:text-slate-100 focus-visible:outline-2 focus-visible:outline-sky-500"
             >
@@ -75,18 +78,20 @@ export function GameWorkspaceHeader({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
+          {onOpenGithubImport&&<button
             type="button"
+            disabled={busy}
             onClick={onOpenGithubImport}
             className="holo-btn-secondary rounded-xl px-3 py-2 text-sm font-semibold flex items-center gap-2 whitespace-nowrap shrink-0"
           >
             <FolderGit2 size={16} aria-hidden="true" />
             <span>Import from GitHub</span>
-          </button>
+          </button>}
 
-          {tab === 'ide' && ideStep === 'code' && (
+          {onOpenGithubPull && tab === 'ide' && ideStep === 'code' && (
             <button
               type="button"
+              disabled={busy}
               onClick={onOpenGithubPull}
               className="holo-btn-secondary rounded-xl px-3 py-2 text-sm font-semibold flex items-center gap-2 whitespace-nowrap shrink-0"
             >
@@ -95,10 +100,10 @@ export function GameWorkspaceHeader({
             </button>
           )}
 
-          {tab === 'ide' && ideStep === 'code' && (
+          {onOpenGithubPush && tab === 'ide' && ideStep === 'code' && (
             <button
               type="button"
-              disabled={!canPushFiles}
+              disabled={busy||!canPushFiles}
               onClick={onOpenGithubPush}
               className="holo-btn-secondary rounded-xl px-3 py-2 text-sm font-semibold flex items-center gap-2 disabled:opacity-50 whitespace-nowrap shrink-0"
             >
@@ -109,6 +114,7 @@ export function GameWorkspaceHeader({
 
           <button
             type="button"
+            disabled={busy}
             onClick={onOpenAiGuide}
             className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl border border-indigo-400/40 px-3.5 py-2 text-sm font-semibold text-indigo-700 dark:text-sky-300 whitespace-nowrap shrink-0"
           >
@@ -118,6 +124,7 @@ export function GameWorkspaceHeader({
 
           <button
             type="button"
+            disabled={busy}
             onClick={onStartNewGame}
             className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
           >
@@ -128,7 +135,8 @@ export function GameWorkspaceHeader({
           {canConfigureStudy && (
             <button
               type="button"
-              onClick={onOpenStudyConfigurator}
+              disabled={busy}
+            onClick={onOpenStudyConfigurator}
               className="holo-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold whitespace-nowrap shrink-0"
             >
               <Play className="h-4 w-4" aria-hidden="true" />
@@ -142,7 +150,8 @@ export function GameWorkspaceHeader({
       <div className="flex min-w-0 flex-wrap items-center gap-2 border-b border-slate-200/80 dark:border-slate-800/80">
         <button
           type="button"
-          onClick={() => onChangeTab('modules')}
+          disabled={busy}
+              onClick={() => onChangeTab('modules')}
           className={`relative inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold transition-colors ${
             tab === 'modules'
               ? 'text-indigo-700 dark:text-sky-300'
@@ -163,6 +172,7 @@ export function GameWorkspaceHeader({
 
         <button
           type="button"
+          disabled={busy}
           onClick={() => onChangeTab('ide')}
           className={`relative inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold transition-colors ${
             tab === 'ide'

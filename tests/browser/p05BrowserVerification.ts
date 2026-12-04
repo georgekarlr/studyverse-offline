@@ -4,7 +4,7 @@ import {verifyCanvasSessionFixture} from './p06CanvasSessionFixture';
 import {verifyElementSessionFixture} from './p06ElementSessionFixture';
 import {verifyRunnableSessionFixture,verifySessionSourceConversionFixture} from './p06RunnableSessionFixture';
 import {verifySessionPracticeFixture,verifySessionSetupFixture} from './p06PracticeFixture';
-import {verifySessionAuthoringFixture,verifySessionDistributionFixture} from './p06AuthoringFixture';
+import {verifySessionAuthoringFixture,verifySessionDistributionFixture,verifySharedSessionIdeRoute} from './p06AuthoringFixture';
 import { CANONICAL_SEED_FIXTURE } from '../../src/data/seedStudySet';
 import { prepareStandardStudyRuntime } from '../../src/engine/runtime/prepareRuntime';
 import { createRuntimeMessageSession } from '../../src/engine/runtime/runtimeMessageGate';
@@ -1006,6 +1006,8 @@ async function run() {
     catch(error){failures++;log('FAIL: P06 compiled Practice: '+(error instanceof Error?error.message:String(error)));}
     try{await verifySessionAuthoringFixture(stage);log('PASS: P06 shared authoring picker, session starter, disposable mixed-type Live Test and persistent navigation.');}
     catch(error){failures++;log('FAIL: P06 authoring: '+(error instanceof Error?error.message:String(error)));}
+    try{await verifySharedSessionIdeRoute(stage);log('PASS: P06 shared gated IDE route, header, stepper, dirty navigation, save/install and Standard isolation.');}
+    catch(error){failures++;log('FAIL: P06 shared IDE route: '+(error instanceof Error?error.message:String(error)));}
     try{await verifySessionDistributionFixture(stage);log('PASS: P06 shared session library source export, bounded import, compiled install/uninstall and trusted re-export.');}
     catch(error){failures++;log('FAIL: P06 session distribution: '+(error instanceof Error?error.message:String(error)));}
     try{await verifySessionSetupFixture(stage);log('PASS: P06 session-level setup compatibility, queue/layout changes, installed saved launch and stale installation rejection.');}

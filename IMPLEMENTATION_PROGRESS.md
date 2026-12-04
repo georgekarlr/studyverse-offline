@@ -565,3 +565,8 @@ Run [47281423248](https://github.com/georgekarlr/studyverse-offline/actions/runs
 ### P06 actual standalone session offline file verification
 
 Run [47282022265](https://github.com/georgekarlr/studyverse-offline/actions/runs/47282022265) passed both jobs and atomic conversion probes. Added developer-only real library-card downloads across all four frameworks, stopped HTTP server, Chrome offline file:// launch, flashcard/choice submission, both check modes, replacement, persistent navigation, finish/cancel, trusted results, cleanup and replay checks. Explicit regression markers for prior distribution, compiled Practice and conversion. New CI pending. No production route, manual, schema or dependency changes; separate built-PWA session recovery, physical/live-account acceptance and Cloudflare linkage remain open.
+
+
+### P06 shared gated IDE route
+
+Run [47282555381](https://github.com/georgekarlr/studyverse-offline/actions/runs/47282555381) passed both jobs, including actual four-framework offline files. Added registry-gated category dispatcher and shared HoloSpace header/stepper for session candidate, optional unsupported actions, library-first route, dirty tab/navigation/unload protection and host study setup callback. Added route browser regression with Standard isolation. New CI pending; full file lifecycle parity and production PWA session recovery remain open, public category still gated. No manual/dependency/schema changes; Cloudflare linkage unresolved.

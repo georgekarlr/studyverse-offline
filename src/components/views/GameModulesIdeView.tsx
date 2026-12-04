@@ -28,6 +28,7 @@ import {
 import {
   filterModulesByIntegrationType,
   isGameIntegrationType,
+  isIntegrationTypeEnabled,
   type GameIntegrationType,
 } from '../../engine/gameIntegrationTypes';
 import {
@@ -85,6 +86,7 @@ import type { PreparedCandidateAsset } from '../../engine/runtime/assetPreflight
 import { GameModuleLibrary } from '../ide/GameModuleLibrary';
 import { GameSetupStepper, GameSetupSteps, type IdeStep } from '../ide/GameSetupSteps';
 import { GameWorkspaceHeader } from '../ide/GameWorkspaceHeader';
+import {SessionAuthoringWorkspace} from '../ide/SessionAuthoringWorkspace';
 import { GithubPushModal } from '../ide/GithubPushModal';
 import { GithubRepoImportModal } from '../ide/GithubRepoImportModal';
 import { IdeConsolePanel } from '../ide/IdeConsolePanel';
@@ -240,7 +242,18 @@ function getNewFileBoilerplate(path: string): string {
   return `// Helper module: ${path}\nexport function createLabel(text) {\n  return String(text || '');\n}\n`;
 }
 
-export function GameModulesIdeView({
+/** The production route uses only the registry readiness decision. The explicit
+ * candidate component is also exercised by disposable browser verification. */
+export function GameModulesIdeView(props:GameModulesIdeViewProps){
+  if(props.integrationType==='study_session'&&isIntegrationTypeEnabled('study_session'))return <SessionGameModulesIdeView {...props}/>;
+  return <StandardGameModulesIdeView key={props.integrationType} {...props}/>;
+}
+
+export function SessionGameModulesIdeView(props:GameModulesIdeViewProps){
+  return <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 space-y-4"><SessionAuthoringWorkspace key="study_session" repo={props.repo} onModulesChanged={props.onModulesChanged} registerNavigationGuard={props.registerNavigationGuard} onOpenStudyConfigurator={props.onOpenStudyConfigurator} canConfigureStudy={props.sets.some(set=>set.items.length>0)} sharedWorkspace/></div>;
+}
+
+function StandardGameModulesIdeView({
   integrationType,
   modules,
   sets,
