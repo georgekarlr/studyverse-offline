@@ -1,6 +1,6 @@
 # P07 — Study Adventure / RPG release acceptance
 
-**Status: implemented, not activated.** Both Adventure and Independent remain gated. The P06 manual deferral does not apply to P07.
+**Status: implemented; gated automated acceptance passed; not activated.** Both Adventure and Independent remain gated pending physical-device/live-account acceptance or an explicit P07-specific deferral. The P06 manual deferral does not apply to P07.
 
 ## 1. Verification evidence
 
@@ -8,7 +8,8 @@ Gated application revision [8545b1b](https://github.com/georgekarlr/studyverse-o
 
 - [47346372300](https://github.com/georgekarlr/studyverse-offline/actions/runs/47346372300): four-framework runtime source/compiled, seven item types, both check modes, recovery, v3 roundtrip and three full offline restarts passed.
 - [47347962791](https://github.com/georgekarlr/studyverse-offline/actions/runs/47347962791): actual public navigation, IDE, eight Continue launches and 390x844/844x390 mobile layouts passed inside candidate; full candidate failed native standalone confirmation automation.
-- [47349261632](https://github.com/georgekarlr/studyverse-offline/actions/runs/47349261632): dependency-audit: success; disposable-browser: success; adventure-release-candidate: in_progress; session-release-candidate: success; offline-restart: success. Adventure candidate still running at inspection. Full and production-only independent dependency audit graphs zero known findings. Separate resolution, not proof of exact installed graph.
+- [47349261632](https://github.com/georgekarlr/studyverse-offline/actions/runs/47349261632): dependency-audit: success; disposable-browser: success; adventure-release-candidate: success; session-release-candidate: success; offline-restart: success. All five jobs completed successfully on gated revision 8545b1be9770300bd35a5007662073d00b54f5cd. Full and production-only independent dependency audit graphs zero known findings. Separate resolution, not proof of exact installed graph.
+- [Adventure candidate job 145097085261](https://github.com/georgekarlr/studyverse-offline/actions/runs/47349261632/job/145097085261): inspected successful logs for actual AppShell/library/IDE, all eight source/compiled Continue flows and both grading modes, two mobile emulated viewports, exact combined study history and eight worlds/receipts after three offline Chrome restarts, all eight real Download App file:// workflows with sample reward, Continue and Reset, and never-authenticated cached profile denial. This resolves the prior native confirmation automation failure. Standalone sample progress is disposable within the page; not account persistence. Synthetic login and mobile emulation are not real-account or physical-device tests.
 
 ## 2. Measured performance baseline
 
@@ -36,7 +37,7 @@ Use authorized disposable test profile and synthetic data only. No deletion of r
 
 ## 4. Activation sequence (not executed)
 
-1. Require all five CI jobs on final gated code, including actual eight standalone file workflows. Resolve failures without weakening digest checks.
+1. Completed on gated code 8545b1b: all five CI jobs passed, including eight actual standalone file workflows. Later 484537e records documentation only. Revalidate if runtime/test code changes before activation.
 2. Review bounded performance evidence and obtain manual acceptance or explicit P07-specific deferral.
 3. Enable only study_adventure. Update registry/navigation/authoring tests and policies, preserve Independent gating, Standard/Session behavior and legacy backup protections.
 4. Adapt isolated candidate script to committed enabled Adventure and temporarily close Adventure for closed/Session-only builds; restore source in finally. Keep loopback environment guard and fixture exclusion. Do not publish test build.
