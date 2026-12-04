@@ -585,3 +585,8 @@ Run [47285517913](https://github.com/georgekarlr/studyverse-offline/actions/runs
 ### P06 persistent session Live Test display controls
 
 Run [47290813377](https://github.com/georgekarlr/studyverse-offline/actions/runs/47290813377) passed both jobs. Shared viewport selector and sizing, rotate, scrollable exact CSS dimensions, anchored floating panel, minimize/restore, CSS expanded view and dock without reparenting the session iframe; editor Run retains viewport controls. Added actual sizing/frame continuity browser assertions. New CI pending; no native fullscreen/drag or physical-device emulation claim. Public gate and manuals unchanged. Built-PWA session recovery, deployment linkage and device/live-account acceptance remain open.
+
+
+### P06 built-PWA session restart acceptance fixture
+
+Run [47291442958](https://github.com/georgekarlr/studyverse-offline/actions/runs/47291442958) passed both jobs. Extended isolated loopback production build and restart harness with actual authenticated account workspace, eight installed source/compiled projects across four frameworks, exact digest comparison and actual mixed queue Practice setup/launch, grading, replacement, finish confirmation, persisted results and second offline restart. Normal deployment excludes test page; public gate remains false. New CI pending. No schema/dependency/manual change; device/live-account and deployment linkage remain unresolved.

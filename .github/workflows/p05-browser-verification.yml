@@ -7,6 +7,7 @@ on:
       - '.github/workflows/p05-browser-verification.yml'
       - 'scripts/verify-p05-browser.mjs'
       - 'scripts/verify-p05-offline-restart.mjs'
+      - 'scripts/build-session-host-bundle.mjs'
       - 'src/pwa/**'
       - 'src/auth/**'
       - 'src/security/encryptedStorage.ts'
@@ -87,6 +88,7 @@ jobs:
           test ! -e package-lock.json && test ! -e bun.lock && test ! -e bun.lockb
       - name: Build isolated production fixture for offline restart
         env:
+          STUDYVERSE_P06_RESTART_FIXTURE: '1'
           VITE_SUPABASE_URL: http://127.0.0.1:4175
           VITE_SUPABASE_PUBLISHABLE_KEY: p05-disposable-public-fixture-key
           VITE_STUDYVERSE_API_URL: http://127.0.0.1:4175

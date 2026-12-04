@@ -12,7 +12,11 @@ import {buildLocalSessionHostBundle,SESSION_HOST_ASSET_PATH} from './scripts/bui
 const localEngineAssets=[{path:THREE_ASSET_PATH,build:buildLocalThreeBundle},{path:BABYLON_ASSET_PATH,build:buildLocalBabylonBundle},{path:SESSION_HOST_ASSET_PATH,build:buildLocalSessionHostBundle}];
 
 export default defineConfig(() => {
+  // Only the explicitly isolated loopback build may include the acceptance page.
+  const fixture=process.env.STUDYVERSE_P06_RESTART_FIXTURE==='1';
+  if(fixture&&(process.env.VITE_SUPABASE_URL!=='http://127.0.0.1:4175'||process.env.VITE_STUDYVERSE_API_URL!=='http://127.0.0.1:4175'||process.env.VITE_SUPABASE_PUBLISHABLE_KEY!=='p05-disposable-public-fixture-key'))throw Error('P06 restart fixture requires the disposable loopback environment.');
   return {
+    ...(fixture?{build:{rollupOptions:{input:{main:path.resolve(__dirname,'index.html'),p06Restart:path.resolve(__dirname,'tests/browser/p06-restart.html')}}}}:{}),
     plugins: [
       react(),
       tailwindcss(),

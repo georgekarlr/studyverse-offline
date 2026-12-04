@@ -154,7 +154,66 @@ async function verifyStandalone(project,path){
   await submit();
   console.log('PASS: '+project.label+' actual downloaded HTML file opens offline with exact embedded PNG, submits and Play Again remounts and submits again.');
 }
-const engines=['/assets/studyverse-three-0.183.2.js','/assets/studyverse-babylon-9.32.0.js','/sql-wasm.wasm','/sql-wasm-browser.wasm'];
+const fixturePath='/tests/browser/p06-restart.html';
+const fixtureUrl=origin+fixturePath;
+const engines=['/assets/studyverse-three-0.183.2.js','/assets/studyverse-babylon-9.32.0.js','/assets/studyverse-session-host-v1.js','/sql-wasm.wasm','/sql-wasm-browser.wasm'];
+async function openSessionFixture(){
+  await command('POST',route()+'/url',{url:fixtureUrl});
+  await visible('Disposable P06 production restart fixture');
+  await wait(()=>execute("return document.getElementById('fixture-ready')?.getClientRects().length>0;"),'Authenticated restart fixture');
+}
+async function sessionSnapshot(predicate=()=>true){
+  return wait(async()=>{
+    const value=await execute("const p=document.getElementById('fixture-snapshot');return p?JSON.parse(p.textContent):null;");
+    return value&&predicate(value)?value:null;
+  },'Durable fixture snapshot');
+}
+async function seedSessionProjects(){
+  await openSessionFixture();
+  const before=await sessionSnapshot();
+  check(before.modules.length===0&&before.sessions===0&&before.attempts===0,'Synthetic session workspace not empty.');
+  await click('Seed restart projects');
+  const seeded=await sessionSnapshot(s=>s.modules.length===8&&s.modules.every(m=>m.installed));
+  check(seeded.setId==='p06-restart-mixed'&&seeded.itemDigest&&seeded.modules.every(m=>m.digest),'Seed snapshot incomplete.');
+  check(new Set(seeded.modules.map(m=>m.id)).size===8&&seeded.modules.filter(m=>m.compiled).length===4,'Saved source/compiled identities incorrect.');
+  console.log('Prepared eight installed session projects in real account SQLite.');
+  return seeded;
+}
+async function guestAction(label,expectedText){
+  const frame=await wait(()=>execute("return document.querySelector('iframe');"),'Isolated session guest');
+  await command('POST',route()+'/frame',{id:frame});
+  try{
+    await wait(()=>execute("const root=document.querySelector('study-session-game')?.shadowRoot||document;const text=root.textContent||'';if(arguments[1]&&!text.includes(arguments[1]))return false;const b=[...root.querySelectorAll('button')].find(b=>!b.disabled&&b.textContent.trim()===arguments[0]);if(!b)return false;b.click();return true;",[label,expectedText]),'Guest '+label);
+  }finally{await command('POST',route()+'/frame',{id:null});}
+}
+async function verifyRestartSession(mod,count){
+  await click('Configure restart session');
+  await wait(()=>execute("const s=document.querySelector('select[aria-label=\"Session game\"]');const o=s&&[...s.options].find(o=>o.value===arguments[0]&&!o.disabled);if(!o)return false;s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));return true;",[mod.id]),mod.name+' compatible setup option');
+  const mode=mod.compiled?'review_at_end':'after_answering';
+  await wait(()=>execute("const r=document.querySelector('input[type=radio][value='+arguments[0]+']');if(!r)return false;r.click();return true;",[mode]),'Set answer checking mode');
+  await click('Start Study Session');await visible(mod.name);await visible('Item 1 of 2');
+  await wait(()=>execute("const f=document.querySelector('iframe');const next=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Next');if(!f||!next||next.disabled)return false;window.__p06RestartFrame=f;return f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null;"),'Trusted isolated practice stage');
+  await guestAction('Reveal Answer','P06 actual library flashcard');await guestAction('Mark as Reviewed','P06 actual library flashcard');
+  await visible('1/2 answered');await click('Next');await visible('Item 2 of 2');
+  await guestAction('7','P06 actual library question: 4 + 5?');await visible('2/2 answered');
+  if(mode==='after_answering')await visible('Incorrect.');
+  else check(!await contains('Incorrect.'),'Deferred grading leaked.');
+  await click(mode==='after_answering'?'Retry Item':'Edit Answer');await guestAction('9','P06 actual library question: 4 + 5?');
+  if(mode==='after_answering')await visible('Correct answer.');
+  await click('Previous');await visible('Item 1 of 2');await click('Next');await visible('Item 2 of 2');
+  check(await execute("return document.querySelector('iframe')===window.__p06RestartFrame;"),'Practice guest remounted during navigation.');
+  await click('Finish & Review');await wait(()=>execute("return Boolean(document.querySelector('dialog[open]'));"),'Trusted finish confirmation');
+  await click('Cancel');await wait(()=>execute("return !document.querySelector('dialog[open]');"),'Cancel finish');
+  check(await execute("return document.querySelector('iframe')===window.__p06RestartFrame;"),'Cancelled finish disposed guest.');
+  await click('Finish & Review');
+  await wait(()=>execute("const b=[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent.trim()==='Finish & Review'&&!b.disabled);if(!b)return false;b.click();return true;"),'Confirm finish');
+  await visible('Study results saved.');await visible('100% graded accuracy');
+  await sessionSnapshot(s=>s.sessions===count&&s.attempts===count*2&&s.correct===count);
+  check(!await contains('P06_UNTRUSTED_OUTER_HOST'),'Untrusted outer HTML was executed.');
+  await click('Back to Library');await visible('Configure restart session');
+  console.log('PASS: offline account restart '+mod.name+' uses real library queue, both answers, trusted '+mode+' grading, replacement and durable history.');
+}
+
 try{
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(4175,'127.0.0.1',resolve);});
   chromeDriver=spawn('chromedriver',['--port=9516','--allowed-ips=127.0.0.1'],{stdio:['ignore','inherit','inherit']});
@@ -165,11 +224,12 @@ try{
   check(authCalls===1&&billingCalls>0,'Synthetic online login/membership not verified.');
   await wait(cacheReady,'Production service worker complete cache',120000);
   const keys=await asyncExecute("const done=arguments[arguments.length-1];(async()=>{const keys=[];for(const name of await caches.keys())for(const r of await (await caches.open(name)).keys())keys.push(new URL(r.url).pathname);done(keys);})().catch(e=>done({error:String(e)}));");
-  check(Array.isArray(keys)&&engines.every(p=>keys.includes(p))&&!keys.some(p=>/^\/(?:api|auth|v1)(?:\/|$)/.test(p)),'Production cache missing engine/WASM or contains account API.');
+  check(Array.isArray(keys)&&engines.every(p=>keys.includes(p))&&keys.includes(fixturePath)&&!keys.some(p=>/^\/(?:api|auth|v1)(?:\/|$)/.test(p)),'Production cache missing engine/WASM/fixture or contains account API.');
   await click('Create Study Set');await visible('Untitled Study Set');
   await click('Dashboard');await visible('Untitled Study Set');
   await click('Games & IDE');
   for(const project of projects)await saveStarter(project);
+  const seededSessions=await seedSessionProjects();
   await close();
   // Stop every HTTP response at this origin, not just a mocked fetch function.
   await new Promise(resolve=>{server.close(resolve);server.closeAllConnections();});
@@ -192,6 +252,18 @@ try{
     console.log('PASS: built PWA offline restart reopens '+project.label+' saved installed source, exact local PNG and actual WebGL 2 Live Test canvas/study controls.');
     project.downloadPath=await downloadStandalone(project);
   }
+  // Public app remains gated even with installed session rows in its account.
+  check(!await contains('Study Session Games'),'Public session category exposed prematurely.');
+  await openSessionFixture();
+  check(await execute('return !navigator.onLine&&Boolean(navigator.serviceWorker.controller)'), 'Fixture did not reopen from service worker offline.');
+  const reopened=await sessionSnapshot();
+  check(JSON.stringify(reopened)===JSON.stringify(seededSessions),'Saved source, compiled records or real library queue changed on restart.');
+  for(let i=0;i<reopened.modules.length;i++)await verifyRestartSession(reopened.modules[i],i+1);
+  const finished=await sessionSnapshot(s=>s.sessions===8&&s.attempts===16&&s.correct===8);
+  await close();await open();await cdp('Network.enable');await cdp('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
+  await navigate();await visible('Local Offline Workspace');await openSessionFixture();
+  check(JSON.stringify(await sessionSnapshot())===JSON.stringify(finished),'Session results or project identity changed on second offline restart.');
+  console.log('PASS: eight saved source/compiled session projects, exact metadata/source/artifact digests and 16 attempts survive full production offline account restarts with the HTTP server stopped.');
   for(const project of projects)await verifyStandalone(project,project.downloadPath);
   console.log('Scope: loopback synthetic account and software browser only, not real server entitlement or physical device; stage/canvas checks are not GPU performance or pixel benchmarks.');
 }catch(error){
