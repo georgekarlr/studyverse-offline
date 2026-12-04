@@ -631,7 +631,7 @@ async function verifyRestartSession(mod,count){
   if(mode==='after_answering'){await openSessionGameMenu();await visible('Correct answer.');}
   await sessionGameAction('Previous');await visible('Item 1 of 2');await sessionGameAction('Next');await visible('Item 2 of 2');
   check(await execute("return document.querySelector('iframe')===window.__p06RestartFrame;"),'Practice guest remounted during navigation.');
-  await sessionGameAction('Finish & Review');await wait(()=>execute("return Boolean(document.querySelector('dialog[open]:not([aria-label=\\\"Session game controls\\\"]))');"),'Trusted finish confirmation');
+  await sessionGameAction('Finish & Review');await wait(()=>execute("return Boolean(document.querySelector('dialog[open]:not(.session-immersive-dialog)'));"),'Trusted finish confirmation');
   if(mobileViewport)await wait(()=>execute("return document.activeElement?.textContent.trim()==='Cancel'&&document.activeElement?.closest('dialog[open]');"),'Finish dialog initial keyboard focus');
   await click('Cancel');await wait(()=>execute("return !document.querySelector('dialog[open]');"),'Cancel finish');
   check(await execute("return document.querySelector('iframe')===window.__p06RestartFrame;"),'Cancelled finish disposed guest.');

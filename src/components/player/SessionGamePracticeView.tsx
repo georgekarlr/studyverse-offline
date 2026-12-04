@@ -90,7 +90,7 @@ export function SessionGamePracticeView(p:Props){
         const options:Omit<PreparedSessionSandboxOptions,'srcdoc'|'token'>={session:{queue:launch.queue,supportedTypes:m.supported_types,moduleName:m.name,checkMode:config.checkMode,timerSeconds:config.timerEnabled?config.timerSeconds:undefined},
           onState:s=>{if(!cancelled)setState(s);},
           onStarted:()=>{if(!cancelled)setActive(true);},
-          onRequest:k=>{if(!cancelled)setConfirm(k==='finish_requested'?'finish':'exit');},
+          onRequest:k=>{if(!cancelled){closeMenu();setConfirm(k==='finish_requested'?'finish':'exit');}},
           onComplete:r=>{if(!cancelled)finish(r);},
           onError:(message,snapshot)=>{if(!cancelled){setActive(false);setConfirm(null);setError(message);setRecovery(snapshot);}},
         };

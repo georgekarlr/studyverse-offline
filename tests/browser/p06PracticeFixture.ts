@@ -29,8 +29,13 @@ export async function verifySessionPracticeFixture(stage:HTMLElement,compiled=fa
   async function wait<T>(get:()=>T|undefined|null|false,label:string):Promise<T>{
     const end=Date.now()+12000;while(Date.now()<end){const v=get();if(v)return v;await new Promise(r=>setTimeout(r,30));}throw Error(label+' '+host.textContent?.slice(0,400));
   }
-  const button=(label:string,scope:ParentNode=host)=>[...scope.querySelectorAll<HTMLButtonElement>('button')].find(b=>!b.disabled&&b.textContent?.trim()===label);
+  const button=(label:string,scope:ParentNode=host)=>[...scope.querySelectorAll<HTMLButtonElement>('button')].find(b=>!b.disabled&&b.getClientRects().length&&(b.getAttribute('aria-label')===label||b.textContent?.trim()===label));
   const click=async(label:string,scope:ParentNode=host)=>(await wait(()=>button(label,scope),label+' missing')).click();
+  const openMenu=async()=>{
+    if(!host.querySelector('dialog.session-immersive-dialog[open]'))await click('Session game menu');
+    return wait(()=>host.querySelector<HTMLDialogElement>('dialog.session-immersive-dialog[open]'),'Session controls menu missing');
+  };
+  const action=async(label:string)=>click(label,await openMenu());
   try{
     const item=CANONICAL_SEED_FIXTURE.items.find(i=>i.item_type==='multiple_choice')!;
     if(item.item_type!=='multiple_choice')throw Error('Missing sample');
@@ -48,7 +53,9 @@ export async function verifySessionPracticeFixture(stage:HTMLElement,compiled=fa
     try{
       root.render(createElement(SessionPracticeLaunchView,{config,modules:[module],prefs:repo.getPreferences(),repo,sessionEnabled:true,onExit:()=>{exited++;},onSessionRecorded:()=>{recorded++;},onRestartStandard:()=>{exited++;}}));
       const frame=await wait(()=>host.querySelector('iframe'),'Missing session frame');
-      await wait(()=>states.length>0&&button('Next'),'Session not active');
+      await wait(()=>states.length>0,'Session not active');
+      await openMenu();await wait(()=>button('Next'),'Session navigation not active');
+      await click('Resume Game');
       check(frame.getAttribute('sandbox')==='allow-scripts'&&frame.contentDocument===null,'Practice guest not isolated');
       check(states[0].state.item.content.question===actual.content.question,'Runnable sample queue replaced the real library queue');
       const editLabel=checkMode==='review_at_end'?'Edit Answer':'Retry Item';
@@ -56,20 +63,21 @@ export async function verifySessionPracticeFixture(stage:HTMLElement,compiled=fa
       send('P06_PRACTICE_ANSWER');
       await wait(()=>states.some(s=>s.state.answeredCount===1),'Answer missing');
       if(checkMode==='after_answering')check(states.some(s=>s.state.feedback!==null),'Immediate host feedback missing');
-      await click(editLabel);
+      await action(editLabel);
       await wait(()=>states.some(s=>s.state.editing),'Edit not reopened');
       send('P06_PRACTICE_ANSWER',1);
-      await wait(()=>states.some(s=>s.state.answeredCount===1&&!s.state.editing)&&button(editLabel),'Replacement missing');
-      await click('Next');await wait(()=>states.some(s=>s.state.index===1),'Next missing');
+      await wait(()=>states.some(s=>s.state.answeredCount===1&&!s.state.editing),'Replacement missing');
+      await openMenu();await wait(()=>button(editLabel),'Replacement controls missing');
+      await action('Next');await wait(()=>states.some(s=>s.state.index===1),'Next missing');
       send('P06_PRACTICE_ANSWER');await wait(()=>states.some(s=>s.state.answeredCount===2),'Second answer missing');
       check(states.every(s=>s.identity===states[0].identity&&s.state.item.content.question===actual.content.question),'Frame remounted or library queue changed');
       if(checkMode==='review_at_end')check(states.every(s=>s.state.feedback===null),'Deferred correctness leaked');
       send('P06_PRACTICE_FINISH');
-      const dialog=await wait(()=>host.querySelector('dialog[open]'),'Host confirmation missing');
+      const dialog=await wait(()=>host.querySelector('dialog[open]:not(.session-immersive-dialog)'),'Host confirmation missing');
       await click('Cancel',dialog);await wait(()=>!host.querySelector('dialog[open]'),'Cancel failed');
       check(recorded===0&&host.querySelector('iframe')===frame,'Guest bypassed confirmation');
       backend.fail=true;
-      await click('Finish & Review');const confirm=await wait(()=>host.querySelector('dialog[open]'),'Finish dialog missing');
+      await action('Finish & Review');const confirm=await wait(()=>host.querySelector('dialog[open]:not(.session-immersive-dialog)'),'Finish dialog missing');
       await click('Finish & Review',confirm);
       await wait(()=>button('Retry Saving Results'),'Save error not recoverable');
       check(Number(db.raw.exec('SELECT COUNT(*) FROM study_sessions')[0].values[0][0])===0,'Failed transaction recorded history');
