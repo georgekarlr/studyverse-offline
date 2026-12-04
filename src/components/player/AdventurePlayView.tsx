@@ -5,7 +5,7 @@ import {
   buildAdventureStudySelection,
 } from '../../engine/runtime/adventureEligibility';
 import type { PublicAdventureState } from '../../engine/runtime/adventureProtocol';
-import { mountAdventureSandbox, type MountedAdventureSandbox } from '../../engine/runtime/adventureSandbox';
+import { mountAdventureSandbox,mountImportedAdventureSandbox, type AdventureSandboxOptions,type MountedAdventureSandbox } from '../../engine/runtime/adventureSandbox';
 import { prepareLocalEngineSource } from '../../engine/runtime/localEngineProject';
 import type { StudyRepository } from '../../persistence/repository';
 import type {
@@ -154,7 +154,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
         const pendingReceipts = props.repo.listPendingActivityReceipts(modId);
         const savePort = props.repo.createScopedGameSavePort(launchToken);
 
-        mounted.current = mountAdventureSandbox(host.current, {
+        const mountOptions:AdventureSandboxOptions = {
           source: { ...source, ...bundles },
           launchToken,
           savePort,
@@ -209,7 +209,9 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
               setMountError(msg);
             }
           },
-        });
+        };
+        const {source:preparedSource,...trustedOptions}=mountOptions;
+        mounted.current=latest.is_compiled_app?mountImportedAdventureSandbox(host.current,latest.compiled_html!,trustedOptions):mountAdventureSandbox(host.current,{...trustedOptions,source:preparedSource});
       } catch (err) {
         if (!cancelled) {
           setMountError(err instanceof Error ? err.message : 'Unable to start adventure game.');

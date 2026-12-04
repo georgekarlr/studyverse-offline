@@ -8,7 +8,7 @@ import {join,extname} from 'node:path';
 const marker='self.__STUDYVERSE_PRECACHE_MANIFEST';
 const fixturePath='tests/browser/p06-restart.html';
 const allowedExtensions=new Set(['.js','.mjs','.css','.html','.ico','.png','.svg','.wasm','.woff','.woff2','.webmanifest','.json','.jpg','.jpeg','.webp','.gif','.ttf','.otf']);
-const required=['index.html','manifest.webmanifest','studyverse-icon.svg','apple-touch-icon.png','pwa-192x192.png','pwa-512x512.png','pwa-maskable-512x512.png','sql-wasm.wasm','sql-wasm-browser.wasm','assets/studyverse-three-0.183.2.js','assets/studyverse-babylon-9.32.0.js','assets/studyverse-session-host-v1.js'];
+const required=['index.html','manifest.webmanifest','studyverse-icon.svg','apple-touch-icon.png','pwa-192x192.png','pwa-512x512.png','pwa-maskable-512x512.png','sql-wasm.wasm','sql-wasm-browser.wasm','assets/studyverse-three-0.183.2.js','assets/studyverse-babylon-9.32.0.js','assets/studyverse-session-host-v1.js','assets/studyverse-adventure-host-v1.js'];
 const maxBytes=16*1024*1024;
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const order=(a,b)=>a<b?-1:a>b?1:0;

@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
 import {createPrecacheEntries,writeOfflineShell} from './build-offline-shell.mjs';
 
-const required=['index.html','manifest.webmanifest','studyverse-icon.svg','apple-touch-icon.png','pwa-192x192.png','pwa-512x512.png','pwa-maskable-512x512.png','sql-wasm.wasm','sql-wasm-browser.wasm','assets/studyverse-three-0.183.2.js','assets/studyverse-babylon-9.32.0.js','assets/studyverse-session-host-v1.js'];
+const required=['index.html','manifest.webmanifest','studyverse-icon.svg','apple-touch-icon.png','pwa-192x192.png','pwa-512x512.png','pwa-maskable-512x512.png','sql-wasm.wasm','sql-wasm-browser.wasm','assets/studyverse-three-0.183.2.js','assets/studyverse-babylon-9.32.0.js','assets/studyverse-session-host-v1.js','assets/studyverse-adventure-host-v1.js'];
 function fixture(t){
   const root=mkdtempSync(join(tmpdir(),'studyverse-offline-shell-')),dist=join(root,'dist');
   mkdirSync(dist);

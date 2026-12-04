@@ -1,3 +1,4 @@
+import {assertAdventureRunnableRecord} from './adventureRunnableImport';
 import {
   isActiveStudyItemType,
   type GameModuleRecord,
@@ -98,7 +99,7 @@ export function adventureGameLaunchEligibility(
   }
 
   if (mod.is_compiled_app) {
-    if (!mod.compiled_html?.trim() || mod.source_code.trim().length > 0) {
+    try{assertAdventureRunnableRecord(mod);}catch{
       return {
         ok: false,
         canPlayNew: false,

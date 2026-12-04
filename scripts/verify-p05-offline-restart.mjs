@@ -189,7 +189,7 @@ async function verifyStandalone(project,path){
 }
 const fixturePath='/tests/browser/p06-restart.html';
 const fixtureUrl=origin+fixturePath;
-const engines=['/assets/studyverse-three-0.183.2.js','/assets/studyverse-babylon-9.32.0.js','/assets/studyverse-session-host-v1.js','/sql-wasm.wasm','/sql-wasm-browser.wasm'];
+const engines=['/assets/studyverse-three-0.183.2.js','/assets/studyverse-babylon-9.32.0.js','/assets/studyverse-session-host-v1.js','/assets/studyverse-adventure-host-v1.js','/sql-wasm.wasm','/sql-wasm-browser.wasm'];
 async function openSessionFixture(){
   await command('POST',route()+'/url',{url:fixtureUrl});
   await visible('Disposable P06 production restart fixture');

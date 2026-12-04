@@ -76,7 +76,7 @@ export function GameModuleLibrary({
                 <span>Import Runnable App</span>
                 <input
                   type="file"
-                  accept={sessionLibrary?'.html,.htm,text/html':`.html,.htm,text/html,${PORTABLE_GAME_SUFFIX},application/json`}
+                  accept={sessionLibrary||adventureLibrary?'.html,.htm,text/html':`.html,.htm,text/html,${PORTABLE_GAME_SUFFIX},application/json`}
                   disabled={installationBusy}
                   onChange={onImportRunnableApp}
                   className="sr-only"
@@ -244,7 +244,7 @@ export function GameModuleLibrary({
                         Edit in IDE
                       </button>
                     )}
-                    {onRequestDeleteCode && !mod.is_compiled_app && (sessionLibrary||mod.supported_types.length===1) && (
+                    {onRequestDeleteCode && !mod.is_compiled_app && (sessionLibrary||adventureLibrary||mod.supported_types.length===1) && (
                       <button type="button" disabled={installationBusy} onClick={()=>onRequestDeleteCode(mod)} className="holo-btn-secondary rounded-xl px-2.5 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-300" title="Remove editable project and retain compiled runnable application">Delete Code</button>
                     )}
                     <button

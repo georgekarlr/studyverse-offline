@@ -1,3 +1,5 @@
+import {assertAdventureRunnableRecord,parseAdventureRunnableApp} from '../engine/runtime/adventureRunnableImport';
+import {buildSavedAdventureRunnableApp} from '../engine/runtime/adventureRunnableBuilder';
 import type { Database } from 'sql.js';
 import { BUILTIN_GAME_MODULES, ALL_ITEM_TYPES } from '../engine/gameRegistry';
 import { assertValidModuleAuthoringSupportedTypes } from '../engine/gameIdePolicy';
@@ -368,6 +370,10 @@ export class StudyRepository {
           assertSessionBackupModule(mod);
           modules.push(mod);continue;
         }
+        if(mod.game_type==='study_adventure'){
+          if(getAssetReference(this.sqlite.raw,mod.id))throw Error('Adventure games cannot reference separate binary assets.');
+          assertAdventureBackupModule(mod);modules.push(mod);continue;
+        }
         const descriptor = getGameIntegrationDescriptor(mod.game_type);
         // Preserve existing legacy Standard modules, including multi-type records.
         // Future authoring adapters must enforce their full descriptor policy.
@@ -408,6 +414,9 @@ export class StudyRepository {
       if(Number(existing.is_compiled_app)===1)await this.setSessionRunnableProjectInstalled(expected,installed);
       else await this.setSessionSourceProjectInstalled(expected,installed);
       return;
+    }
+    if(existing&&resolveStoredGameIntegrationType(existing.game_type)==='study_adventure'){
+      if(!expected)throw new LocalLibraryConflictError();await this.setAdventureProjectInstalled(expected,installed);return;
     }
     const localEngine=existing?localEngineForModule(rowToGameModule(existing)):undefined;
     if(installed&&expected&&(expected.assetRevision||localEngine)){
@@ -554,6 +563,28 @@ export class StudyRepository {
     return projectSaveToken(this.sqlite.raw,moduleId);
   }
 
+  async saveAdventureRunnableProject(raw:string):Promise<GameModuleRecord>{
+    const {manifest:m}=parseAdventureRunnableApp(raw),id=generateId('gapp'),now=new Date().toISOString();
+    return this.sqlite.runInTransaction(db=>{
+      if(projectSaveToken(db,id))throw new LocalLibraryConflictError();
+      db.run(`INSERT INTO game_modules (id,name,bundle_name,description,game_type,framework,supported_types_json,installed,is_builtin,is_compiled_app,compiled_html,source_code,files_json,entry_file,state_version,created_at,updated_at) VALUES (?,?,?,?,'study_adventure',?,?,0,0,1,?,'',NULL,NULL,?,?,?)`,
+        [id,m.name,m.bundle_name,m.description,m.framework,JSON.stringify(m.supported_types),raw,m.state_version,now,now]);
+      const mod=rowToGameModule(queryOne(db,'SELECT * FROM game_modules WHERE id=?',[id])!);assertAdventureRunnableRecord(mod);return mod;
+    });
+  }
+  async retainAdventureRunnableAndDeleteSource(expected:ProjectAssetSaveToken):Promise<GameModuleRecord>{
+    expected={...expected};
+    const mod=this.getSavedAdventureProject(expected.moduleId);
+    if(!mod||mod.is_compiled_app||expected.assetRevision||!sameProjectSaveToken(this.getProjectAssetSaveToken(expected.moduleId),expected))throw new LocalLibraryConflictError();
+    assertAdventureBackupModule(mod);
+    const html=await buildSavedAdventureRunnableApp(mod);
+    assertAdventureRunnableRecord({...mod,is_compiled_app:true,compiled_html:html,source_code:'',files:undefined,entry_file:undefined});
+    return this.sqlite.runInTransaction(db=>{
+      if(!sameProjectSaveToken(projectSaveToken(db,mod.id),expected))throw new LocalLibraryConflictError();
+      db.run("UPDATE game_modules SET is_compiled_app=1,compiled_html=?,source_code='',files_json=NULL,entry_file=NULL,updated_at=? WHERE id=?",[html,new Date().toISOString(),mod.id]);
+      const saved=rowToGameModule(queryOne(db,'SELECT * FROM game_modules WHERE id=?',[mod.id])!);assertAdventureRunnableRecord(saved);return saved;
+    });
+  }
   /** Adventure project catalog & lifecycle (gated internally until release). */
   listAdventureProjects(): GameModuleRecord[] {
     return queryAll(
@@ -619,9 +650,8 @@ export class StudyRepository {
       validateAdventureSupportedTypes(mod.supported_types);
       normalizeSaveStateVersion(mod.state_version ?? 1);
       if (mod.is_compiled_app) {
-        if (!mod.compiled_html?.trim()) {
-          throw new Error('Compiled adventure app has no runnable content.');
-        }
+        if(String(row.source_code??'')!==''||row.files_json!=null||row.entry_file!=null||row.portable_package!=null)throw Error('Compiled Adventure record contains editable or portable data.');
+        assertAdventureRunnableRecord(mod);
       } else {
         if (!isAdventureFrameworkSupported(mod.framework)) {
           throw new Error('Unsupported adventure framework.');

@@ -1,3 +1,6 @@
+import {readAdventureRunnableFile} from '../../engine/runtime/adventureRunnableImport';
+import {buildSavedAdventureRunnableApp} from '../../engine/runtime/adventureRunnableBuilder';
+import {triggerHtmlDownload} from '../../services/studyService';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { StudyItemSupportPicker } from './StudyItemSupportPicker';
 import { GameFrameworkPicker } from './GameFrameworkPicker';
@@ -127,6 +130,7 @@ export function AdventureAuthoringWorkspace({
   const [deleteTarget, setDeleteTarget] = useState<{
     mod: GameModuleRecord;
     expected: ProjectAssetSaveToken;
+    retainRunnable:boolean;
   } | null>(null);
   const [resetSaveTarget, setResetSaveTarget] = useState<GameModuleRecord | null>(null);
   const token = useRef<ProjectAssetSaveToken | null>(null);
@@ -500,12 +504,20 @@ export function AdventureAuthoringWorkspace({
     });
   }
 
-  function requestDelete(mod: GameModuleRecord) {
+  function importApp(event:React.ChangeEvent<HTMLInputElement>){
+    const file=event.target.files?.[0];event.target.value='';if(!file||!repo)return;
+    void libraryAction(async()=>{const raw=await readAdventureRunnableFile(file);if(!alive.current)return;const saved=await repo.saveAdventureRunnableProject(raw);refreshCatalogState();if(alive.current)setStatus(saved.name+' imported. Install the saved app when ready.');});
+  }
+  function downloadApp(mod:GameModuleRecord){
+    void libraryAction(async()=>{const {latest,expected}=savedRecord(mod);const html=await buildSavedAdventureRunnableApp(latest);if(!alive.current)return;if(JSON.stringify(repo!.getProjectAssetSaveToken(mod.id))!==JSON.stringify(expected))throw Error('Saved Adventure project changed during export.');const slug=latest.name.trim().replace(/[^a-zA-Z0-9_-]+/g,'-').slice(0,80)||'adventure-game';triggerHtmlDownload(slug+'.studyverse-app.html',html);setStatus(latest.name+' exported as a disposable sample adventure.');});
+  }
+  function requestDelete(mod: GameModuleRecord,retainRunnable=false) {
     if (inFlight.current) return;
+    if(retainRunnable&&mod.id===draft.projectId&&dirty){setError('Save or discard unsaved changes before deleting code.');return;}
     const action = () => {
       try {
         const { expected } = savedRecord(mod);
-        setDeleteTarget({ mod, expected });
+        setDeleteTarget({ mod, expected,retainRunnable });
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Project unavailable.');
       }
@@ -519,7 +531,8 @@ export function AdventureAuthoringWorkspace({
     setDeleteTarget(null);
     if (!target || !repo) return;
     void libraryAction(async () => {
-      await repo.deleteAdventureProject(target.expected);
+      if(target.retainRunnable)await repo.retainAdventureRunnableAndDeleteSource(target.expected);
+      else await repo.deleteAdventureProject(target.expected);
       if (!alive.current) return;
       if (target.mod.id === draft.projectId) {
         token.current = null;
@@ -527,7 +540,7 @@ export function AdventureAuthoringWorkspace({
         setStep('framework');
       }
       refreshCatalogState();
-      setStatus(target.mod.name + ' and its saved game state deleted.');
+      setStatus(target.mod.name+(target.retainRunnable?' retained as a compiled app; saved world and receipts preserved.':' and its saved game state deleted.'));
     });
   }
 
@@ -752,6 +765,9 @@ export function AdventureAuthoringWorkspace({
           onResetAdventureSave={(mod) => setResetSaveTarget(mod)}
           onEditInIde={open}
           onRequestDelete={(mod) => requestDelete(mod)}
+          onImportRunnableApp={importApp}
+          onDownloadApp={downloadApp}
+          onRequestDeleteCode={mod=>requestDelete(mod,true)}
           onStartNewGame={create}
         />
       ) : (
@@ -951,9 +967,9 @@ export function AdventureAuthoringWorkspace({
 
       <ConfirmDialog
         open={deleteTarget !== null}
-        title="Delete adventure game?"
-        description="This permanently removes the saved adventure game, its saved world progress, and pending reward delivery receipts. Study history remains unchanged."
-        confirmLabel="Delete Game"
+        title={deleteTarget?.retainRunnable?"Delete Code & Keep App?":"Delete adventure game?"}
+        description={deleteTarget?.retainRunnable?"Compile the saved source and permanently remove editable code. The same game ID, saved world, receipts and installation are retained. Test gameplay first and keep an editable backup.":"This permanently removes the saved adventure game, its saved world progress, and pending reward delivery receipts. Study history remains unchanged."}
+        confirmLabel={deleteTarget?.retainRunnable?"Delete Code & Keep App":"Delete Game"}
         destructive
         onConfirm={deleteProject}
         onCancel={() => setDeleteTarget(null)}

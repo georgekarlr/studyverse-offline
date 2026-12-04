@@ -1,4 +1,5 @@
 import type {ActivityCompletionReceipt,FullLibraryBackup,StoredGameModuleRecord} from '../../types/study';
+import {assertAdventureRunnableRecord} from './adventureRunnableImport';
 import type {GameSaveRecord} from './gameSaveTypes';
 import {encodeGameSaveState,GAME_SAVE_LIMITS,normalizeGameSaveScope,normalizeSaveStateVersion,utf8ByteLength} from './gameSaveCodec';
 import {isAdventureFrameworkSupported,isAdventureEntryPath,isAdventureSourcePath} from './adventureFrameworkPolicy';
@@ -28,10 +29,10 @@ const id=(v:unknown):v is string=>typeof v==='string'&&v.length>0&&v.length<=512
 const date=(v:unknown):v is string=>typeof v==='string'&&v.length<=64&&Number.isFinite(Date.parse(v));
 const integer=(v:unknown,min:number,max:number):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=min&&v<=max;
 
-/** Source-only P07 recovery boundary. Compiled Adventure and Independent
- * formats must gain their own validators before they can be restored. */
+/** Adventure source and compiled record validation, without executing guest code. */
 export function assertAdventureBackupModule(module:StoredGameModuleRecord):void{
   if(module.game_type!=='study_adventure')return;
+  if(module.is_compiled_app){assertAdventureRunnableRecord(module);return;}
   if(!id(module.id)||module.id==='standard'||module.is_builtin||module.is_compiled_app||module.compiled_html!==undefined||module.portable_package!==undefined||
       !isAdventureFrameworkSupported(module.framework)||!module.files?.length||!module.entry_file||!isAdventureEntryPath(module.framework,module.entry_file)||!module.source_code.trim())throw Error('Invalid or unsupported Adventure source backup.');
   normalizeSaveStateVersion(module.state_version??1);

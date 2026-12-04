@@ -265,7 +265,7 @@ export function SettingsView({
         <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
           Local SQLite Storage & Backups
         </h2>
-        <p className="text-xs text-slate-600 dark:text-slate-400">Version 1 for ordinary libraries; version 2 preserves binary projects; version 3 preserves compatible Adventure source games, world saves and reward receipts. Restore accepts compatible backups up to 20 MiB. Version 2 limits: 16 asset projects, 64 assets, 8 MiB binary total; up to four assets, 256 KiB each and 512 KiB per project. Binary project installation is device-local: backups retain assets but restore them uninstalled. Compatible PNG projects can be edited and reinstalled. Unsaved draft textures are not included.</p>
+        <p className="text-xs text-slate-600 dark:text-slate-400">Version 1 for ordinary libraries; version 2 preserves binary projects; version 3 preserves compatible Adventure source and compiled games, world saves and reward receipts. Restore accepts compatible backups up to 20 MiB. Version 2 limits: 16 asset projects, 64 assets, 8 MiB binary total; up to four assets, 256 KiB each and 512 KiB per project. Binary project installation is device-local: backups retain assets but restore them uninstalled. Compatible PNG projects can be edited and reinstalled. Unsaved draft textures are not included.</p>
         {backupBusy&&<p role="status" className="text-xs">Checking or saving library backup…</p>}
 
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-center py-3 border-y border-slate-200/70 dark:border-slate-700/50">
