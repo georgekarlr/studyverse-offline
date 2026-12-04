@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, CheckCircle2, LogOut, RotateCcw, Save, ShieldAlert } from 'lucide-react';
+import { BookOpen, CheckCircle2, LogOut, Maximize2, Menu, RotateCcw, Save, ShieldAlert } from 'lucide-react';
 import {
   adventureGameLaunchEligibility,
   buildAdventureStudySelection,
@@ -17,6 +17,7 @@ import type {
   StudySetWithItems,
 } from '../../types/study';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { useImmersivePresentation } from '../games/useImmersivePresentation';
 import { getItemTypeLabel, ItemTypeIcon } from '../ui/ItemTypeIcon';
 import { ItemPlayer } from './ItemPlayer';
 
@@ -74,7 +75,33 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
   const [hostNotice, setHostNotice] = useState<string | null>(null);
   const [retryCounter, setRetryCounter] = useState(0);
 
+  const immersive=!mountError;
+  const {root,nativeFullscreen,fullscreenSupported,fullscreenNotice,toggleFullscreen}=useImmersivePresentation(immersive);
+  const menuRef=useRef<HTMLDialogElement>(null);
   const studyButtonRef = useRef<HTMLButtonElement>(null);
+  const menuButtonRef=useRef<HTMLButtonElement>(null);
+  const overlayRef=useRef<HTMLDivElement>(null);
+  const closeMenu=()=>{if(menuRef.current?.open)menuRef.current.close();};
+  const openMenu=()=>{const d=menuRef.current;if(d&&!d.open)d.showModal();};
+  const activityOverlay=Boolean(state&&['activity_requested','activity_active','review_pending','completion_saving','exit_confirm'].includes(state.phase)||committedReceipt);
+  useEffect(()=>{if(activityOverlay||confirmExitNoSave||!immersive)closeMenu();},[activityOverlay,confirmExitNoSave,immersive]);
+  useEffect(()=>{
+    if(!activityOverlay||!immersive)return;
+    const panel=overlayRef.current?.querySelector<HTMLElement>('[role="dialog"]');
+    if(!panel)return;
+    const previous=document.activeElement instanceof HTMLElement?document.activeElement:null;
+    panel.focus({preventScroll:true});
+    const trap=(event:KeyboardEvent)=>{
+      if(event.key!=='Tab')return;
+      const controls=Array.from(panel.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [href], [tabindex="0"]')).filter(e=>e.getClientRects().length);
+      if(!controls.length){event.preventDefault();return;}
+      const first=controls[0],last=controls[controls.length-1];
+      if(event.shiftKey&&(document.activeElement===first||document.activeElement===panel)){event.preventDefault();last.focus();}
+      else if(!event.shiftKey&&(document.activeElement===last||document.activeElement===panel)){event.preventDefault();first.focus();}
+    };
+    window.addEventListener('keydown',trap);
+    return()=>{window.removeEventListener('keydown',trap);if(previous?.isConnected&&previous.getClientRects().length)previous.focus({preventScroll:true});else menuButtonRef.current?.focus({preventScroll:true});};
+  },[activityOverlay,immersive,state?.phase,Boolean(committedReceipt)]);
 
   useEffect(() => {
     let cancelled = false;
@@ -200,7 +227,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
             if (!cancelled) {
               mounted.current?.cancelActivity();
               setActivityError(null);
-              studyButtonRef.current?.focus();
+              menuButtonRef.current?.focus({preventScroll:true});
             }
           },
           onAckReceipt: async (activityId,committedRevision) => Boolean(await props.repo.acknowledgeActivityReceipt(latest.id, activityId,{expectedLaunchToken:launchToken,committedRevision})),
@@ -275,6 +302,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
 
   function handleOpenHostActivity() {
     if (!mounted.current) return;
+    closeMenu();
     setActivityError(null);
     const res = mounted.current.requestHostActivity({ topicLabel: 'Host Study Session' });
     if (res === 'empty') {
@@ -354,6 +382,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
       callbacks.current.onExit();
       return;
     }
+    closeMenu();
     setSaveAndExitBusy(true);
     setHostNotice(null);
     try {
@@ -396,11 +425,21 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
     : 'Unsaved';
 
   return (
-    <section className="mx-auto max-w-6xl px-3 sm:px-6 py-4 sm:py-6 space-y-4">
-      {/* Trusted Host Bar */}
-      <header className="holo-card rounded-2xl p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+    <div ref={root} className={immersive?'immersive-game-host adventure-immersive-host':'mx-auto max-w-6xl px-3 sm:px-6 py-4 sm:py-6 space-y-4'} aria-label={launch.module.name+' adventure game'}>
+      <div ref={host} hidden={!immersive} inert={activityOverlay||confirmExitNoSave} aria-label="Adventure world stage" className="immersive-game-stage adventure-immersive-stage"/>
+      {immersive&&<>
+        <button ref={menuButtonRef} type="button" className="immersive-game-menu adventure-immersive-menu" aria-label="Adventure game menu" onClick={openMenu} disabled={activityOverlay||confirmExitNoSave||saveAndExitBusy}>
+          <Menu size={19} aria-hidden="true"/><span className="session-immersive-title">{launch.module.name}</span>
+          <span>{saveLabel}</span><span>{state?.pendingReceipts.length?state.pendingReceipts.length+' reward delivery pending':'Reward delivery complete'}</span>
+        </button>
+        {!active&&<p role="status" className="session-immersive-loading">Loading persistent adventure world…</p>}
+        {hostNotice&&<p role="status" className="adventure-immersive-notice">{hostNotice}</p>}
+        <dialog ref={menuRef} aria-label="Adventure game controls" className="adventure-immersive-dialog app-confirm-dialog m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border-0 bg-transparent p-0 backdrop:bg-slate-950/60" onClick={e=>{if(e.target===e.currentTarget)closeMenu();}}>
+      <div className="holo-modal rounded-2xl p-4 space-y-3 text-slate-900 dark:text-slate-100">
         <div className="min-w-0 space-y-0.5">
-          <div className="flex flex-wrap items-center gap-2">
+          {hostNotice&&<p role="status" className="text-sm break-words">{hostNotice}</p>}
+        <button type="button" className={primary+' w-full'} onClick={closeMenu}>Resume Game</button>
+        <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 truncate">
               {launch.module.name}
             </h1>
@@ -462,7 +501,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
           <button
             type="button"
             disabled={savingCompletion||saveAndExitBusy}
-            onClick={() => setConfirmExitNoSave(true)}
+            onClick={() => {closeMenu();setConfirmExitNoSave(true);}}
             className={secondary}
           >
             <span className="inline-flex items-center gap-1.5">
@@ -471,38 +510,22 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
             </span>
           </button>
         </div>
-      </header>
-
-      {hostNotice && (
-        <div role="status" className="holo-card rounded-xl px-4 py-2.5 text-xs sm:text-sm">
-          {hostNotice}
-        </div>
-      )}
-
-      {!mountError && !active && (
-        <p role="status" className="text-sm text-slate-500 dark:text-slate-400">
-          Loading persistent adventure world…
-        </p>
-      )}
-
-      {/* World Viewport — always kept in place across activity overlays and resizes */}
-      <div className="relative">
-        <div
-          ref={host}
-          hidden={Boolean(mountError)}
-          aria-label="Adventure world stage"
-          className="holo-card rounded-2xl overflow-hidden h-[clamp(420px,65dvh,680px)] bg-[#0f172a]"
-        />
-
+        {fullscreenSupported&&<button type="button" className={secondary+' w-full flex items-center justify-center gap-2'} onClick={()=>{closeMenu();void toggleFullscreen();}}><Maximize2 size={17}/>{nativeFullscreen?'Exit device fullscreen':'Device fullscreen'}</button>}
+        {fullscreenNotice&&<p role="status" className="text-xs">{fullscreenNotice}</p>}
+      </div>
+        </dialog>
+      </>}
+      <div ref={overlayRef} className="adventure-immersive-overlays">
         {/* Guest Activity Request Confirmation Overlay */}
         {state?.phase === 'activity_requested' && (
           <div
             role="dialog"
+            tabIndex={-1}
             aria-modal="true"
             aria-labelledby="adventure-activity-request-title"
-            className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4"
+            className="adventure-immersive-overlay absolute inset-0 z-40 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4"
           >
-            <div className="holo-modal w-full max-w-md rounded-2xl p-5 space-y-4">
+            <div className="adventure-overlay-panel holo-modal w-full max-w-md rounded-2xl p-5 space-y-4">
               <h2 id="adventure-activity-request-title" className="text-base font-bold">
                 Start Study Activity?
               </h2>
@@ -522,7 +545,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
                   onClick={() => {
                     mounted.current?.declineActivityRequest();
                     setActivityTopic(null);
-                    studyButtonRef.current?.focus();
+                    menuButtonRef.current?.focus({preventScroll:true});
                   }}
                 >
                   {launch.selection.explorationOnly ? 'Return to World' : 'Decline'}
@@ -553,11 +576,12 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
           state?.phase === 'completion_saving') && (
           <div
             role="dialog"
+            tabIndex={-1}
             aria-modal="true"
             aria-labelledby="adventure-activity-title"
-            className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/65 backdrop-blur-sm p-3 sm:p-5"
+            className="adventure-immersive-overlay absolute inset-0 z-40 flex items-center justify-center bg-slate-950/65 backdrop-blur-sm p-3 sm:p-5"
           >
-            <div className="holo-modal w-full max-w-3xl max-h-[90dvh] rounded-2xl overflow-hidden flex flex-col">
+            <div className="adventure-activity-panel holo-modal w-full max-w-3xl rounded-2xl overflow-hidden flex flex-col">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/70 dark:border-slate-700/50 px-4 sm:px-6 py-3.5 shrink-0">
                 <div>
                   <h2 id="adventure-activity-title" className="text-base font-bold">
@@ -580,7 +604,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
                   onClick={() => {
                     mounted.current?.cancelActivity();
                     setActivityError(null);
-                    studyButtonRef.current?.focus();
+                    menuButtonRef.current?.focus({preventScroll:true});
                   }}
                   className={secondary}
                 >
@@ -765,11 +789,12 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
         {state?.phase === 'exit_confirm' && (
           <div
             role="dialog"
+            tabIndex={-1}
             aria-modal="true"
             aria-labelledby="adventure-exit-req-title"
-            className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4"
+            className="adventure-immersive-overlay absolute inset-0 z-40 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4"
           >
-            <div className="holo-modal w-full max-w-md rounded-2xl p-5 space-y-4">
+            <div className="adventure-overlay-panel holo-modal w-full max-w-md rounded-2xl p-5 space-y-4">
               <h2 id="adventure-exit-req-title" className="text-base font-bold">
                 Leave adventure world?
               </h2>
@@ -800,11 +825,12 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
         {committedReceipt && (
           <div
             role="dialog"
+            tabIndex={-1}
             aria-modal="true"
             aria-labelledby="adventure-reward-title"
-            className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4"
+            className="adventure-immersive-overlay absolute inset-0 z-40 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4"
           >
-            <div className="holo-modal w-full max-w-md rounded-2xl p-5 space-y-4">
+            <div className="adventure-overlay-panel holo-modal w-full max-w-md rounded-2xl p-5 space-y-4">
               <div className="flex items-center gap-2.5">
                 <CheckCircle2 className="h-6 w-6 text-emerald-500 shrink-0" aria-hidden="true" />
                 <h2 id="adventure-reward-title" className="text-base font-bold">
@@ -846,7 +872,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
                   className={primary}
                   onClick={() => {
                     setCommittedReceipt(null);
-                    studyButtonRef.current?.focus();
+                    menuButtonRef.current?.focus({preventScroll:true});
                   }}
                 >
                   Return to World
@@ -894,6 +920,6 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
         onConfirm={() => void handleConfirmExitWithoutSaving()}
         onCancel={() => setConfirmExitNoSave(false)}
       />
-    </section>
+    </div>
   );
 }

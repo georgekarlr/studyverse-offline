@@ -136,7 +136,7 @@ async function captureOrientationBaseline(category,mod,selector,frameKey){
     `,[selector,frameKey]);
     check(data?.sameFrame&&data.opaque,'P07A rotation replaced or de-isolated '+prefix+' '+phase);
     check(data.viewport.width===mobileViewport.width&&data.viewport.height===mobileViewport.height,'P07A unexpected viewport '+prefix+' '+phase);
-    if(category==='session')check(data.visibleFraction>=.995&&Math.abs(data.stage.width-data.viewport.width)<=1&&Math.abs(data.stage.height-data.viewport.height)<=1,'Session stage is not full viewport: '+JSON.stringify(data.stage));
+    if(category==='session'||category==='adventure')check(data.visibleFraction>=.995&&Math.abs(data.stage.width-data.viewport.width)<=1&&Math.abs(data.stage.height-data.viewport.height)<=1,category+' stage is not full viewport: '+JSON.stringify(data.stage));
     const sample={phase,...data};samples.push(sample);
     console.log('P07A ORIENTATION BASELINE '+JSON.stringify({category,format:mod.compiled?'compiled':'source',...sample}));
     const png=await command('GET',route()+'/screenshot');
@@ -502,16 +502,35 @@ async function verifyAdventureFile(mod,path){
   await ready();await guest(null,'Steps: 0');await guest(null,'Stars: 0');
   console.log('PASS: '+mod.name+' actual Download App file:// opens offline, uses canonical sample questions, grades, saves reward, Continue preserves world and Reset clears sample progress.');
 }
+async function openAdventureGameMenu(){
+  if(!await execute("return Boolean(document.querySelector('dialog.adventure-immersive-dialog[open]'));"))await click('Adventure game menu');
+  await wait(()=>execute("return Boolean(document.querySelector('dialog.adventure-immersive-dialog[open]'));"),'Trusted Adventure menu');
+}
+async function adventureGameAction(label){await openAdventureGameMenu();await click(label);}
 async function verifyAdventureRestart(mod){
   const mode=mod.compiled?'review_at_end':'after_answering';
   await openAdventure(mod,mode);
   await captureOrientationBaseline('adventure',mod,'[aria-label="Adventure world stage"] iframe','__p07Frame');
+  if(adventureCandidate&&mobileViewport&&mod.framework==='vanilla'&&!mod.compiled){
+    await openAdventureGameMenu();
+    if(await execute('return document.fullscreenEnabled')){
+      await click('Device fullscreen');await wait(()=>execute("return Boolean(document.fullscreenElement)||document.querySelector('.adventure-immersive-dialog')?.textContent.includes('Device fullscreen unavailable.');"),'Adventure native fullscreen or fallback');
+      console.log('P07A ADVENTURE NATIVE FULLSCREEN '+JSON.stringify({native:await execute("return document.fullscreenElement===document.querySelector('.adventure-immersive-host');")}));
+      // Exercise activity and reward handling with the actual trusted root still fullscreen.
+    }else await click('Resume Game');
+  }
   await adventureGuest('Explore Next Region (+1 Step)',2);
   await adventureGuest('Save Checkpoint',3);
   await visible('Saved · rev 2');
-  await click('Study Activity');
+  await adventureGameAction('Study Activity');
   await visible('P06 actual library question: 4 + 5?');
   await wait(()=>execute("const el=document.querySelector('input[type=radio][name^=\\\"mc-choice-\\\"][value=\\\"b\\\"]');if(!el)return false;el.click();return el.checked;"),'Select correct study choice');
+  if(adventureCandidate&&mobileViewport&&mod.framework==='vanilla'){
+    const original={...mobileViewport};
+    await emulateMobile(original.height,original.width);
+    check(await execute("return document.querySelector('input[name^=mc-choice-][value=b]')?.checked&&document.querySelector('[aria-label=\\\"Adventure world stage\\\"] iframe')===window.__p07Frame;"),'Adventure activity rotation lost draft or world');
+    await emulateMobile(original.width,original.height);
+  }
   if(mode==='after_answering')await click('Submit Answer');
   await click('Finish & Review');
   await click('Confirm & Claim Rewards');
@@ -520,7 +539,8 @@ async function verifyAdventureRestart(mod){
   await visible('Saved · rev 3');
   await visible('Reward delivery complete');
   await assertMobileLayout('Adventure world');
-  await click('Save & Exit');
+  if(await execute('return Boolean(document.fullscreenElement)')){await adventureGameAction('Exit device fullscreen');await wait(()=>execute('return !document.fullscreenElement'),'Adventure native fullscreen exit');}
+  await adventureGameAction('Save & Exit');
   if(adventureCandidate)await cardInstalled(mod);else await visible('Configure '+mod.name);
   // Reopen the fixture only after the real view has exited and its final
   // checkpoint has committed. Never compare a pre-exit revision-3 snapshot.
@@ -748,7 +768,7 @@ try{
     throw Error('Adventure save/receipt digests changed on third offline restart: '+JSON.stringify(changes));
   }
   check(JSON.stringify(await sessionSnapshot())===JSON.stringify(completedHistory),'Official study history changed on third offline restart');
-  for(const mod of completedAdventures){await openAdventure(mod,mod.compiled?'review_at_end':'after_answering');await adventureGuest(null,3);await click('Exit');await click('Exit Without Saving');if(adventureCandidate)await cardInstalled(mod);else await visible('Configure '+mod.name);await openSessionFixture();await adventureSnapshot(s=>s.length===8);}
+  for(const mod of completedAdventures){await openAdventure(mod,mod.compiled?'review_at_end':'after_answering');await adventureGuest(null,3);await adventureGameAction('Exit');await click('Exit Without Saving');if(adventureCandidate)await cardInstalled(mod);else await visible('Configure '+mod.name);await openSessionFixture();await adventureSnapshot(s=>s.length===8);}
   check(JSON.stringify(await adventureSnapshot())===JSON.stringify(completedAdventures),'Reopening Adventure worlds changed durable progress or replayed rewards');
   console.log('PASS: eight Adventure source/compiled saved worlds, eight receipts and exact combined study history survive three offline Chrome restarts with HTTP server stopped.');
   if(adventureCandidate)console.log('PASS: Adventure candidate all eight worlds launched through real public library Continue and real launch/play views, not the isolated fixture override.');
