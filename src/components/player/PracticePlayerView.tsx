@@ -59,7 +59,7 @@ export function PracticePlayerView(props:PracticePlayerViewProps){
  * A missing or invalid session game never silently becomes a Standard game. */
 export function SessionPracticeLaunchView(props:PracticePlayerViewProps&{sessionEnabled:boolean;onRestartStandard:()=>void}){
   const [launch]=useState(()=>{
-    const selected=props.sessionEnabled?props.repo.listSessionSourceProjects().find(m=>m.id===props.config.sessionModuleId):undefined;
+    const selected=props.sessionEnabled?props.repo.getSavedSessionProject(props.config.sessionModuleId):undefined;
     const result=sessionGameEligibility(selected,props.config.queue,props.config.layout,props.repo.listAssetBearingModuleIds());
     return {selected,error:result.ok?null:props.sessionEnabled?result.reason:'Study Session Games are not enabled.'};
   });

@@ -1002,10 +1002,14 @@ async function run() {
     catch(error){failures++;log('FAIL: P06 session sandbox: '+(error instanceof Error?error.message:String(error)));}
     try{await verifySessionPracticeFixture(stage);log('PASS: P06 Practice host confirmation, persistent frame, edit replacement, deferred feedback and real SQLite failed-save retry with one session record.');}
     catch(error){failures++;log('FAIL: P06 Practice host: '+(error instanceof Error?error.message:String(error)));}
+    try{await verifySessionPracticeFixture(stage,true,'review_at_end');await verifySessionPracticeFixture(stage,true,'after_answering');log('PASS: P06 saved compiled Practice in both grading modes, actual library queue, opaque guest, persistent frame, edit/retry and SQLite recording.');}
+    catch(error){failures++;log('FAIL: P06 compiled Practice: '+(error instanceof Error?error.message:String(error)));}
     try{await verifySessionAuthoringFixture(stage);log('PASS: P06 shared authoring picker, session starter, disposable mixed-type Live Test and persistent navigation.');}
     catch(error){failures++;log('FAIL: P06 authoring: '+(error instanceof Error?error.message:String(error)));}
     try{await verifySessionSetupFixture(stage);log('PASS: P06 session-level setup compatibility, queue/layout changes, installed saved launch and stale installation rejection.');}
     catch(error){failures++;log('FAIL: P06 session setup: '+(error instanceof Error?error.message:String(error)));}
+    try{await verifySessionSetupFixture(stage,true);log('PASS: P06 compiled session selection, queue/layout compatibility and stale installation rejection.');}
+    catch(error){failures++;log('FAIL: P06 compiled setup: '+(error instanceof Error?error.message:String(error)));}
     try{await verifyReactSessionFixture(stage);log('PASS: P06 React session candidate retains root and hooks, grades in both modes, rejects stale revisions and cleans up effects.');}
     catch(error){failures++;log('FAIL: P06 React session candidate: '+(error instanceof Error?error.message:String(error)));}
     try{await verifyCanvasSessionFixture(stage);log('PASS: P06 Canvas 2D session candidate persists canvas, draws pixels, resizes, handles pointer/keyboard input and cleans up in both modes.');}

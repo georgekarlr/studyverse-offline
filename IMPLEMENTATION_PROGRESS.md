@@ -545,3 +545,8 @@ Run [47276047339](https://github.com/georgekarlr/studyverse-offline/actions/runs
 ### P06 gated compiled session storage and backup
 
 Run [47276957893](https://github.com/georgekarlr/studyverse-offline/actions/runs/47276957893) passed both jobs on 70df1158. Added internal new-ID compiled imports, exact-manifest validation, revision-guarded installation, v1/v2 backup preservation/reset and four-framework durable/reopen and malformed-restore tests. No public activation, schema, dependency, lockfile or user manual changes. Practice remains source-only; compiled launch, Delete Code, final IDE routing and offline file acceptance remain pending. New CI pending; Cloudflare linkage unresolved.
+
+
+### P06 gated compiled session Practice integration
+
+Run [47277604230](https://github.com/georgekarlr/studyverse-offline/actions/runs/47277604230) passed both jobs. Shared session eligibility and exact saved-record launch now accept validated compiled session games, reusing existing opaque imported guest, real study queue, host grading and HoloSpace Practice/Setup. Source launch unchanged; no public activation. Added compiled eligibility and actual browser selection, stale uninstall, both grading modes, poisoned outer host, real library question, replacement and SQLite retry tests. New CI pending. No schema, dependencies, lockfiles or manuals changes; next distribution UI, atomic source deletion and offline file acceptance. Cloudflare linkage unresolved.

@@ -406,6 +406,14 @@ export class StudyRepository {
     return queryAll(this.sqlite.raw,"SELECT * FROM game_modules WHERE game_type='study_session' AND is_builtin=0 AND is_compiled_app=1 ORDER BY created_at ASC").map(rowToGameModule);
   }
 
+  /** Read only the requested session record, including compiled projects. Public
+   * readiness is still enforced at the Practice route. */
+  getSavedSessionProject(moduleId:string|undefined):GameModuleRecord|undefined{
+    if(!moduleId)return undefined;
+    const row=queryOne(this.sqlite.raw,"SELECT * FROM game_modules WHERE id=? AND game_type='study_session' AND is_builtin=0",[moduleId]);
+    return row?rowToGameModule(row):undefined;
+  }
+
   async saveSessionRunnableProject(raw:string):Promise<GameModuleRecord>{
     const {manifest}=parseSessionRunnableApp(raw);
     const id=generateId('gapp'),now=new Date().toISOString();

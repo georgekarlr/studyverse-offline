@@ -1,5 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {mountSessionSandbox,type MountedSessionSandbox} from '../../engine/runtime/sessionSandbox';
+import {mountSessionSandbox,mountImportedSessionSandbox,type MountedSessionSandbox} from '../../engine/runtime/sessionSandbox';
+import type {PreparedSessionSandboxOptions} from '../../engine/runtime/preparedSessionSandbox';
 import {prepareLocalEngineSource} from '../../engine/runtime/localEngineProject';
 import {sessionGameEligibility} from '../../engine/runtime/sessionEligibility';
 import type {PublicSessionState,SessionCompletion} from '../../engine/runtime/sessionController';
@@ -60,22 +61,27 @@ export function SessionGamePracticeView(p:Props){
       try{
         const eligibility=sessionGameEligibility(m,launch.queue,config.layout,p.repo.listAssetBearingModuleIds());
         if(!eligibility.ok)throw Error(eligibility.reason);
-        const saved=p.repo.listSessionSourceProjects().find(project=>project.id===m.id);
+        const saved=p.repo.getSavedSessionProject(m.id);
         const expected=p.repo.getProjectAssetSaveToken(m.id);
         if(!saved||!expected||JSON.stringify(saved)!==JSON.stringify(m))throw Error('The saved session project changed. Reopen Practice Setup.');
         const source={framework:m.framework,files:m.files,entryFile:m.entry_file,sourceCode:m.source_code};
-        const bundles=await prepareLocalEngineSource(source);
+        // Compiled artifacts already contain their guest dependencies. Only
+        // editable source may request a local engine bundle.
+        const bundles=m.is_compiled_app?undefined:await prepareLocalEngineSource(source);
         if(cancelled||!host.current)return;
         const current=p.repo.getProjectAssetSaveToken(m.id);
         if(!current||current.sourceSignature!==expected.sourceSignature||current.assetRevision!==expected.assetRevision)throw Error('The saved session project changed while preparing. Reopen Practice Setup.');
         startedAt.current=new Date().toISOString();
-        mounted.current=mountSessionSandbox(host.current,{source:{...source,...bundles},session:{queue:launch.queue,supportedTypes:m.supported_types,moduleName:m.name,checkMode:config.checkMode,timerSeconds:config.timerEnabled?config.timerSeconds:undefined},
+        const options:Omit<PreparedSessionSandboxOptions,'srcdoc'|'token'>={session:{queue:launch.queue,supportedTypes:m.supported_types,moduleName:m.name,checkMode:config.checkMode,timerSeconds:config.timerEnabled?config.timerSeconds:undefined},
           onState:s=>{if(!cancelled)setState(s);},
           onStarted:()=>{if(!cancelled)setActive(true);},
           onRequest:k=>{if(!cancelled)setConfirm(k==='finish_requested'?'finish':'exit');},
           onComplete:r=>{if(!cancelled)finish(r);},
           onError:(message,snapshot)=>{if(!cancelled){setActive(false);setConfirm(null);setError(message);setRecovery(snapshot);}},
-        });
+        };
+        mounted.current=m.is_compiled_app
+          ?mountImportedSessionSandbox(host.current,m.compiled_html!,options)
+          :mountSessionSandbox(host.current,{...options,source:{...source,...bundles}});
       }catch(e){if(!cancelled)setError(e instanceof Error?e.message:'Unable to start session game.');}
     }
     void start();
