@@ -20,3 +20,12 @@ test('generated multi-file session starter compiles for every active type and mi
     assert.doesNotMatch(html,/answer_key/);
   }
 });
+
+
+test('React session starter compiles every active item type without embedding grading keys',()=>{
+  for(const types of [...ACTIVE_STUDY_ITEM_TYPES.map(t=>[t]),[...ACTIVE_STUDY_ITEM_TYPES]]){
+    const starter=createSessionStarter(types,'react');
+    const html=buildSessionSandboxDocument({framework:'react',sourceCode:'',...starter},'t');
+    assert.match(html,/entry\.SessionGame/);assert.doesNotMatch(html,/answer_key/);
+  }
+});

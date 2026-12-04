@@ -11,7 +11,7 @@ import {
   type GamePromptProfile,
 } from '../../engine/aiPromptGuide';
 import { GAME_FRAMEWORKS } from '../../engine/frameworkCompiler';
-import {SESSION_FRAMEWORKS,getSessionFrameworkContract} from '../../engine/runtime/sessionFrameworkPolicy';
+import {SESSION_FRAMEWORKS,getSessionFrameworkContract,isSessionFrameworkSupported} from '../../engine/runtime/sessionFrameworkPolicy';
 import {StudyItemSupportPicker} from './StudyItemSupportPicker';
 import type { GameFrameworkId, StudyItemType } from '../../types/study';
 
@@ -33,7 +33,7 @@ export function AiPromptGuideModal({
   onClose,
 }: AiPromptGuideModalProps) {
   const session=integrationType==='study_session';
-  const [framework, setFramework] = useState<GameFrameworkId>(session?'vanilla':initialFramework);
+  const [framework, setFramework] = useState<GameFrameworkId>(session&&!isSessionFrameworkSupported(initialFramework)?'vanilla':initialFramework);
   const [sessionTypes,setSessionTypes]=useState<StudyItemType[]>(()=>[...(initialSupportedTypes?.length?initialSupportedTypes:[initialSupportedType])]);
   const [supportedType, setSupportedType] = useState<StudyItemType>(initialSupportedType);
   const [gameConcept, setGameConcept] = useState('');
@@ -44,7 +44,7 @@ export function AiPromptGuideModal({
 
   useEffect(() => {
     if (open) {
-      setFramework(session?'vanilla':initialFramework);
+      setFramework(session&&!isSessionFrameworkSupported(initialFramework)?'vanilla':initialFramework);
       setSupportedType(initialSupportedType);
       setSessionTypes([...(initialSupportedTypes?.length?initialSupportedTypes:[initialSupportedType])]);
       setCopied(false);
@@ -65,7 +65,7 @@ export function AiPromptGuideModal({
 
   const promptText = useMemo(
     () =>
-      session?buildSessionGameAiPrompt({framework:'vanilla',supportedTypes:sessionTypes,gameConcept}):buildStudyVerseAiPrompt({
+      session?buildSessionGameAiPrompt({framework,supportedTypes:sessionTypes,gameConcept}):buildStudyVerseAiPrompt({
         framework,
         supportedType,
         gameConcept,
@@ -74,7 +74,7 @@ export function AiPromptGuideModal({
     [framework, supportedType, gameConcept,profile,session,sessionTypes]
   );
 
-  const fwContract = useMemo(() => session?getSessionFrameworkContract('vanilla'):getFrameworkContractSummary(framework), [framework,session]);
+  const fwContract = useMemo(() => session?getSessionFrameworkContract(framework):getFrameworkContractSummary(framework), [framework,session]);
   const itemSpec = ITEM_CONTRACT_SPECS[supportedType];
 
   if (!open || typeof document === 'undefined') return null;
@@ -253,7 +253,7 @@ export function AiPromptGuideModal({
               Exact Submit Contract ({session?'Session':itemSpec.label})
             </div>
             <code className="block break-words rounded-xl bg-slate-950/90 border border-slate-800 px-2.5 py-1.5 font-mono text-[11px] text-sky-300">
-              {session?'ctx.submit(answer, state.revision)':profile==='html_module'?`GameSDK.module.submitAnswer({ item_id: item.id, response: ${itemSpec.submitPayload} })`:`submit(${itemSpec.submitPayload})`}
+              {session?(framework==='react'?'submit(answer, state.revision)':'ctx.submit(answer, state.revision)'):profile==='html_module'?`GameSDK.module.submitAnswer({ item_id: item.id, response: ${itemSpec.submitPayload} })`:`submit(${itemSpec.submitPayload})`}
             </code>
           </div>
         </div>

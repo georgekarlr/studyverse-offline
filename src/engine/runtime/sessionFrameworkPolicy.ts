@@ -10,6 +10,7 @@ export const SESSION_FRAMEWORKS:readonly GameFrameworkInfo[]=Object.freeze([
     description:'Mount a game once with renderSession(ctx). Subscribe to current-item updates, submit revision-bound responses, and retain game state across the entire study session. StudyVerse owns grading, timing and records.',
     entrySignature:'export function renderSession(ctx) { /* ctx.subscribe, ctx.submit(answer, revision) */ }',
   }),
+  Object.freeze({id:'react' as const,name:'React 19 (JSX + Hooks)',tagline:'Persistent React root · components and hooks',description:'Render the named SessionGame component with current public state and revision-bound actions. Component state remains mounted across questions; StudyVerse owns grading, timing and records.',entrySignature:'export function SessionGame({ state, submit }) { /* persistent JSX */ }'}),
 ]);
 /** Internal runtime candidates are tested before advertising authoring support. */
 export function isSessionRuntimeCandidate(framework:unknown):framework is 'vanilla'|'react'{
@@ -20,6 +21,12 @@ export function isSessionFrameworkSupported(framework:unknown):framework is Game
 }
 export function getSessionFrameworkContract(framework:GameFrameworkId){
   if(!isSessionFrameworkSupported(framework))throw Error('This framework does not have a verified session adapter.');
+  if(framework==='react')return {entryFile:'src/SessionGame.jsx',signature:'export function SessionGame({ state, submit, next, previous, requestFinish, requestExit })',runtimeNotes:[
+    'Import React and hooks from the existing bundled react runtime. Return JSX from the named SessionGame component; do not create a second React root.',
+    'state is the current public snapshot. Keep gameplay hooks mounted across questions and use state.revision to update question controls without resetting timer-only updates.',
+    'Use submit(answer, state.revision), next(revision), previous(revision), requestFinish(revision), requestExit(revision). Capture the rendered revision in callbacks.',
+    'Clean up effects, animation and listeners on unmount. StudyVerse owns grading, timing and records; no private keys or future items.',
+  ]};
   return {entryFile:'src/main.js',signature:'export function renderSession(ctx)',runtimeNotes:[
     'Mount the persistent game in ctx.container once; return a synchronous cleanup function.',
     'ctx.getState() and ctx.subscribe(listener) expose current-item public session state. subscribe immediately calls the listener and returns an unsubscribe function.',
@@ -28,3 +35,6 @@ export function getSessionFrameworkContract(framework:GameFrameworkId){
     'StudyVerse owns the deadline, official grading and study records. No access to private grading keys, other queued items or storage.',
   ]};
 }
+
+export function isSessionEntryPath(framework:GameFrameworkId,path:string):boolean{return (framework==='react'?/\.(js|jsx)$/i:/\.js$/i).test(path);}
+export function isSessionSourcePath(framework:GameFrameworkId,path:string):boolean{return isSessionEntryPath(framework,path)||/\.(css|json)$/i.test(path);}

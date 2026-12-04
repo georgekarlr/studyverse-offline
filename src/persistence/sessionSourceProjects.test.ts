@@ -28,3 +28,15 @@ test('internal session source lifecycle saves multiple types, requires exact rev
     }finally{reopened.close();}
   }finally{db.close();}
 });
+
+
+test('verified React source project retains framework and multi-type metadata across install and reopen',async()=>{
+  const backend=new MemoryPersistenceBackend(),db=await OfflineSqliteDatabase.open({backend});
+  try{
+    const repo=new StudyRepository(db),starter=createSessionStarter(['flashcard','multiple_choice'],'react');
+    const saved=await repo.saveSessionSourceProject({name:'React fixture',description:'',framework:'react',supported_types:['flashcard','multiple_choice'],installed:false,source_code:starter.files[0].content,files:starter.files,entry_file:starter.entryFile},null);
+    const installed=await repo.setSessionSourceProjectInstalled(repo.getProjectAssetSaveToken(saved.id)!,true);
+    assert.equal(installed.framework,'react');assert.equal(installed.installed,true);
+    const reopened=await OfflineSqliteDatabase.open({backend});try{const project=new StudyRepository(reopened).listSessionSourceProjects()[0];assert.equal(project.framework,'react');assert.deepEqual(project.files,installed.files);}finally{reopened.close();}
+  }finally{db.close();}
+});

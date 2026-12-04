@@ -2,6 +2,7 @@ import type { Database } from 'sql.js';
 import { BUILTIN_GAME_MODULES, ALL_ITEM_TYPES } from '../engine/gameRegistry';
 import { assertValidModuleAuthoringSupportedTypes } from '../engine/gameIdePolicy';
 import {validateSessionSupportedTypes} from '../engine/runtime/sessionAuthoring';
+import {isSessionFrameworkSupported,isSessionEntryPath,isSessionSourcePath} from '../engine/runtime/sessionFrameworkPolicy';
 import {buildSessionSandboxDocument} from '../engine/runtime/sessionSandboxDocument';
 import {
   filterModulesByIntegrationType,
@@ -380,7 +381,7 @@ export class StudyRepository {
     const row=queryOne(this.sqlite.raw,'SELECT * FROM game_modules WHERE id=?',[expected.moduleId]);
     if(!row)throw new LocalLibraryConflictError();
     const module=rowToGameModule(row);
-    if(module.game_type!=='study_session'||module.is_builtin||module.is_compiled_app||module.portable_package||module.framework!=='vanilla'||expected.assetRevision)throw Error('Choose an editable session source project without binary assets.');
+    if(module.game_type!=='study_session'||module.is_builtin||module.is_compiled_app||module.portable_package||!isSessionFrameworkSupported(module.framework)||expected.assetRevision)throw Error('Choose an editable session source project without binary assets.');
     if(installed){
       validateSessionSupportedTypes(module.supported_types);
       const source={framework:module.framework,files:module.files,entryFile:module.entry_file,sourceCode:module.source_code};
@@ -463,7 +464,7 @@ export class StudyRepository {
     );
 
     if(internalSession){
-      if(input.framework!=='vanilla'||framework!=='vanilla'||original?.assetRevision||!normalized.entry_file.toLowerCase().endsWith('.js')||!normalized.files.length||normalized.files.some(file=>! /\.(js|css|json)$/i.test(file.path))||!normalized.source_code.trim())throw Error('Session projects require nonempty Vanilla JavaScript source without binary assets.');
+      if(!isSessionFrameworkSupported(input.framework)||!isSessionFrameworkSupported(framework)||original?.assetRevision||!isSessionEntryPath(framework,normalized.entry_file)||!normalized.files.length||normalized.files.some(file=>!isSessionSourcePath(framework,file.path))||!normalized.source_code.trim())throw Error('Session projects require nonempty supported framework source without binary assets.');
       if(validateProjectFiles(framework,normalized.files,normalized.entry_file,true,true).some(d=>d.severity==='error'))throw Error('Fix session project diagnostics before saving.');
     }
     // Snapshot source fields before hashing assets or waiting for the queue.

@@ -33,7 +33,11 @@ test('all active types project public-only payloads; session starter and game pr
   assert.match(prompt,/Never request, embed, reconstruct or forward answer_key/);
   for(const t of ACTIVE_STUDY_ITEM_TYPES)assert.ok(prompt.includes('('+t+')'));
   assert.doesNotMatch(prompt,/"answer_key"\s*:|"correct_choice_id"\s*:|PRIVATE_KEY_SENTINEL/);
-  assert.throws(()=>buildSessionGameAiPrompt({framework:'react',supportedTypes:['flashcard']}),/verified session adapter/);
+  const reactPrompt=buildSessionGameAiPrompt({framework:'react',supportedTypes:['flashcard','multiple_choice']});
+  assert.match(reactPrompt,/SessionGame\(\{ state, submit/);
+  assert.match(reactPrompt,/submit\(answer, state.revision\)/);
+  assert.doesNotMatch(reactPrompt,/"answer_key"\s*:/);
+  assert.throws(()=>buildSessionGameAiPrompt({framework:'canvas2d',supportedTypes:['flashcard']}),/verified session adapter/);
   const studyPrompt=buildStudyItemJsonAiPrompt({selectedTypes:['multiple_choice']});
   assert.match(studyPrompt,/"answer_key"\s*:/);
 });

@@ -446,8 +446,8 @@ export function buildSessionGameAiPrompt(opts:{framework:GameFrameworkId;support
   }).join('\n\n');
   return [
     '# StudyVerse Study Session Game',
-    'Build a multi-file offline Vanilla JavaScript session source project. Concept: '+(opts.gameConcept?.trim()||'A continuous interactive study game.'),
-    'Export '+contract.signature+'. Use local JavaScript, CSS and JSON only. No legacy renderGame, React JSX entry, special Canvas SDK, HTML Module SDK or Web Component entry. Native canvas and the verified local Three.js/Babylon.js subsets may be used only through the supported session compiler imports.',
+    'Build a multi-file offline '+(opts.framework==='react'?'React 19 JSX':'Vanilla JavaScript')+' session source project. Concept: '+(opts.gameConcept?.trim()||'A continuous interactive study game.'),
+    'Export '+contract.signature+'. '+(opts.framework==='react'?'Use local JS/JSX, CSS and JSON, bundled React and the host-owned React root. Do not import local 3D engine bundles.':'Use local JS, CSS and JSON. Native canvas and verified local Three.js/Babylon.js subsets are available via supported compiler imports.')+' Do not mix entry contracts, legacy per-item SDK, HTML Module SDK or dedicated Canvas/Web Component adapters.',
     ...contract.runtimeNotes,
     'Public state: version, revision, index, total, answeredCount, remainingSeconds (number or null), checkMode, item, answer (normalized response or null), editing (boolean), feedback (host feedback or null). item has only item_type and content. No item database ID, future items or private answer keys.',
     'Use the state revision from the rendered item in each submit handler. Re-render question controls only when revision changes; timer-only updates must preserve unsubmitted input. Use state.answer and state.editing to reflect host-approved edits. Do not assume submit returning true means grading or acceptance.',

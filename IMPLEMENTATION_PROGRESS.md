@@ -495,3 +495,8 @@ Run [47185642442](https://github.com/georgekarlr/studyverse-offline/actions/runs
 ### P06 React persistent session candidate
 
 Run [47189058486](https://github.com/georgekarlr/studyverse-offline/actions/runs/47189058486) passed 169/169 tests and both CI jobs. Implemented internal React compiler candidate reusing bundled React/ReactDOM and JSX transpiler, stable root, named SessionGame, public state and revision-bound actions, post-commit ready, errors and effect cleanup. Added unit and browser verification for both checking modes, hook retention, navigation and cleanup. Candidate remains excluded from framework selector, saved install and Practice eligibility until verified. Starter and prompt integration next. No manual, dependencies, lockfiles or schema changes. New CI pending; Cloudflare linkage unresolved.
+
+
+### P06 React authoring integration
+
+Run [47194040750](https://github.com/georgekarlr/studyverse-offline/actions/runs/47194040750) passed 170/170 tests and both CI jobs. Added verified React framework card, JSX starter sharing all-type response controls, correct AI guide, guarded framework changes, actual draft framework diagnostics/Live Test/save, verified source eligibility and installation. Added unit and browser regression checks for mixed React preview, saved framework and install. Public activation remains gated; no new dependency, migration, lockfile or manual change. CI pending; next dedicated Canvas 2D and Web Components adapters. Cloudflare linkage remains unresolved.

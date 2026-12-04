@@ -1,7 +1,8 @@
 import {CANONICAL_SEED_FIXTURE} from '../../data/seedStudySet';
 import {ACTIVE_STUDY_ITEM_TYPES,isActiveStudyItemType,type StudyItemType,type StudyQueueItem} from '../../types/study';
 import {STARTER_ANSWER_CONTROLS} from '../starterAnswerControls';
-import type {GameModuleFile} from '../../types/study';
+import type {GameModuleFile,GameFrameworkId} from '../../types/study';
+import {isSessionFrameworkSupported} from './sessionFrameworkPolicy';
 
 /** Internal authoring policy, independent of public readiness. */
 export function validateSessionSupportedTypes(value:unknown):StudyItemType[]{
@@ -19,8 +20,9 @@ export function createSessionSampleQueue(types:readonly StudyItemType[]):StudyQu
   if(items.length===1)items.push(items[0]);
   return items.map((data,index)=>({queueKey:'preview-'+index,studySetId:'session-preview',studySetTitle:'Sample session',included:true,moduleId:'session-preview',item:{id:'preview-'+index,study_set_id:'session-preview',position:index,item_type:data.item_type,data:structuredClone(data),created_at:'',updated_at:''}}));
 }
-export function createSessionStarter(types:readonly StudyItemType[]):{entryFile:string;files:GameModuleFile[]}{
+export function createSessionStarter(types:readonly StudyItemType[],framework:GameFrameworkId='vanilla'):{entryFile:string;files:GameModuleFile[]}{
   validateSessionSupportedTypes(types);
+  if(!isSessionFrameworkSupported(framework))throw Error('Unsupported session starter framework.');
   const controls=STARTER_ANSWER_CONTROLS+'\n' + `
 export function mountAnswer(item,root,submit,previous){
   const c=item.content;
@@ -65,5 +67,6 @@ export function renderSession(ctx){
 }
 `;
   const css='.session-stage{padding:16px;display:grid;gap:12px}.session-stage h2,.session-stage p{margin:0}.session-controls{display:grid;gap:10px}.session-controls button{min-height:44px;padding:10px;border:1px solid #64748b;border-radius:8px;background:#312e81;color:white;cursor:pointer}.session-controls label{display:flex;align-items:center;gap:8px}';
+  if(framework==='react')return {entryFile:'src/SessionGame.jsx',files:[{path:'src/SessionGame.jsx',content:"import React, {useEffect,useRef} from 'react';\nimport {mountAnswer} from './answer-controls.js';\nexport function SessionGame({state,submit}){\n  const panel=useRef(null);\n  useEffect(()=>{\n    const node=panel.current;\n    node.replaceChildren();\n    if(!state.answer||state.editing){\n      const revision=state.revision;\n      mountAnswer(state.item,node,answer=>submit(answer,revision),state.answer);\n    }\n    return ()=>node.replaceChildren();\n  },[state.revision]);\n  const feedback=state.feedback?.feedback||(state.answer&&!state.editing?'Response recorded. Use host navigation to continue.':'');\n  return <section className=\"session-stage\">\n    <h2>Study Session</h2>\n    <p>Item {state.index+1} of {state.total} · {state.answeredCount} answered</p>\n    <p>{state.remainingSeconds===null?'':state.remainingSeconds+'s remaining'}</p>\n    <div ref={panel} className=\"session-controls\"></div>\n    <p role=\"status\">{feedback}</p>\n  </section>;\n}"},{path:'src/answer-controls.js',content:controls},{path:'src/styles.css',content:css}]};
   return {entryFile:'src/main.js',files:[{path:'src/main.js',content:main},{path:'src/answer-controls.js',content:controls},{path:'src/styles.css',content:css}]};
 }

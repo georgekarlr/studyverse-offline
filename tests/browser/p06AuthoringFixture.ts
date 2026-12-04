@@ -40,5 +40,15 @@ export async function verifySessionAuthoringFixture(stage:HTMLElement){
     await click('New Session Game');await wait(()=>host.querySelector('dialog[open]'),'Discard confirmation missing');await click('Discard and Continue');
     await click(saved.name+' · Installed');await wait(()=>host.textContent?.includes('Study Item Support (2)')&&button('Uninstall Session Module'),'Reopen lost installed metadata');
     if(repo.listSessionSourceProjects()[0].name!==saved.name)throw Error('Discard changed stored project');
+    await click('New Session Game');await click('React 19');
+    await click('Next: Select Study Item Support');await click('Flashcard');
+    await click('AI Prompt Guide');const reactPrompt=await wait(()=>document.querySelector<HTMLTextAreaElement>('#ai-prompt-preview'),'React guide missing');
+    if(!reactPrompt.value.includes('SessionGame({ state, submit')||!reactPrompt.value.includes('submit(answer, state.revision)'))throw Error('React guide contract missing');
+    document.querySelector<HTMLButtonElement>('button[aria-label="Close AI Prompt Guide"]')!.click();
+    await click('Next: Code & Live Test');await wait(()=>button('Next')&&host.textContent?.includes('Item 1 of 2'),'React starter not active');
+    const reactFrame=host.querySelector('iframe');await click('Next');await wait(()=>host.textContent?.includes('Item 2 of 2'),'React mixed item navigation missing');
+    if(host.querySelector('iframe')!==reactFrame)throw Error('React preview remounted');
+    await click('Save Session Module');await wait(()=>repo.listSessionSourceProjects().some(m=>m.framework==='react')&&button('Install Session Module'),'React save missing');
+    await click('Install Session Module');await wait(()=>repo.listSessionSourceProjects().some(m=>m.framework==='react'&&m.installed),'React install missing');
   }finally{root.unmount();host.remove();db.close();}
 }
