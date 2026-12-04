@@ -132,7 +132,7 @@ export function AdventureAuthoringWorkspace({
     expected: ProjectAssetSaveToken;
     retainRunnable:boolean;
   } | null>(null);
-  const [resetSaveTarget, setResetSaveTarget] = useState<GameModuleRecord | null>(null);
+  const [resetSaveTarget, setResetSaveTarget] = useState<{mod:GameModuleRecord;revision:number;launchToken:string}|null>(null);
   const token = useRef<ProjectAssetSaveToken | null>(null);
   const inFlight = useRef(false);
   const alive = useRef(true);
@@ -549,14 +549,14 @@ export function AdventureAuthoringWorkspace({
     setResetSaveTarget(null);
     if (!target || !repo) return;
     void libraryAction(async () => {
-      const launchToken = repo.getAdventureLaunchToken(target.id);
       const res = await repo.resetGameSave({
-        scope: { moduleId: target.id, integrationType: 'study_adventure' },
-        expectedLaunchToken: launchToken,
+        scope: { moduleId: target.mod.id, integrationType: 'study_adventure' },
+        expectedRevision:target.revision,
+        expectedLaunchToken: target.launchToken,
       });
       if (!res.ok) throw new Error(res.error);
       refreshCatalogState();
-      setStatus(`Saved world reset for ${target.name}.`);
+      setStatus(`Saved world reset for ${target.mod.name}.`);
     });
   }
 
@@ -762,7 +762,7 @@ export function AdventureAuthoringWorkspace({
           installationBusy={busy}
           onToggleInstall={toggleLibraryInstall}
           onPlayAdventure={onPlayAdventure}
-          onResetAdventureSave={(mod) => setResetSaveTarget(mod)}
+          onResetAdventureSave={(mod) => {const summary=saveSummaries.get(mod.id),launchToken=repo?.getAdventureLaunchToken(mod.id);if(summary&&launchToken)setResetSaveTarget({mod,revision:summary.revision,launchToken});}}
           onEditInIde={open}
           onRequestDelete={(mod) => requestDelete(mod)}
           onImportRunnableApp={importApp}
@@ -977,7 +977,7 @@ export function AdventureAuthoringWorkspace({
 
       <ConfirmDialog
         open={resetSaveTarget !== null}
-        title={`Reset saved world for "${resetSaveTarget?.name ?? ''}"?`}
+        title={`Reset saved world for "${resetSaveTarget?.mod.name ?? ''}"?`}
         description="This clears the saved adventure world state so your next launch starts a new game. Official study history is preserved; consider exporting a backup in Settings first if available."
         confirmLabel="Reset Saved World"
         destructive

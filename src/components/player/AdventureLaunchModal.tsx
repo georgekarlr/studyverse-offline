@@ -71,6 +71,7 @@ export function AdventureLaunchModal({
       moduleId: module.id,
       resumeFromSave: isContinuing,
       resetExistingSave: !isContinuing && Boolean(saveSummary),
+      expectedSaveRevision:saveSummary?.revision??null,
       selectedSetIds: [...selectedSetIds],
       checkMode,
     });

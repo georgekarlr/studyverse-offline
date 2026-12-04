@@ -234,7 +234,7 @@ export function createAdventureController(options: AdventureControllerOptions): 
   let phase: AdventurePhase = 'loading';
   let worldRevision = 0;
   let lastRequestId = 0;
-  let savedState: unknown | null = options.initialSavedState ? structuredClone(options.initialSavedState) : null;
+  let savedState: unknown | null = structuredClone(options.initialSavedState);
   let saveRevision: number | null = options.initialSaveRevision;
   let saveStatus: AdventureSaveStatus =
     options.initialSaveRevision !== null ? 'saved' : 'new';
@@ -350,13 +350,9 @@ export function createAdventureController(options: AdventureControllerOptions): 
         return { ok: false, error: result.feedback || 'Invalid answer.' };
       }
       activeActivity.results[key] = result;
-    } else {
-      // Ensure non-empty valid structure for matching/fill_blank/ordering without revealing correctness
-      const probe = evaluateStudyItem(entry.item.data, normalized);
-      if (!probe.valid) {
-        return { ok: false, error: probe.feedback || 'Please complete your response.' };
-      }
     }
+    // normalizeGameAnswer validates completeness using only public item data.
+    // Deferred mode never evaluates against the private answer key here.
 
     activeActivity.answers[key] = normalized;
     activeActivity.reopened.delete(key);

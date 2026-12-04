@@ -54,6 +54,10 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
   const host = useRef<HTMLDivElement>(null);
   const mounted = useRef<MountedAdventureSandbox | null>(null);
   const alive = useRef(false);
+  const disposing=useRef<Promise<void>>(Promise.resolve());
+  const resetOnce=useRef<ReturnType<StudyRepository['resetGameSave']>|null>(null);
+  const launchFence=useRef<string|null>(null);
+  const completionBusy=useRef(false);
   const callbacks = useRef(props);
   callbacks.current = props;
 
@@ -82,10 +86,12 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
 
     async function start() {
       try {
+        await disposing.current;
+        if(cancelled)return;
         const modId = launch.module.id;
         const latest = props.repo.getSavedAdventureProject(modId);
         const launchToken = props.repo.getAdventureLaunchToken(modId);
-        if (!latest || !launchToken) {
+        if (!latest || !launchToken||!latest.installed||JSON.stringify(latest)!==JSON.stringify(launch.module)) {
           throw new Error('The selected adventure game is no longer available.');
         }
 
@@ -95,12 +101,16 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
         });
         if (cancelled) return;
 
-        if (launch.config.resetExistingSave && existingSummary) {
-          const resetRes = await props.repo.resetGameSave({
+        launchFence.current=launchToken;
+        if (launch.config.resetExistingSave && retryCounter===0) {
+          if(!resetOnce.current){
+            if(!existingSummary||existingSummary.revision!==launch.config.expectedSaveRevision)throw Error('Saved world changed since confirmation. Return to the Library.');
+            resetOnce.current=props.repo.resetGameSave({
             scope: { moduleId: modId, integrationType: 'study_adventure' },
             expectedRevision: existingSummary.revision,
             expectedLaunchToken: launchToken,
-          });
+          });}
+          const resetRes=await resetOnce.current;
           if (!resetRes.ok) {
             throw new Error(resetRes.error);
           }
@@ -122,7 +132,8 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
           throw new Error(eligibility.reason ?? 'Adventure game cannot be launched right now.');
         }
 
-        const initialRecord = launch.config.resumeFromSave
+        if(retryCounter===0&&!launch.config.resetExistingSave&&(currentSummary?.revision??null)!==(launch.config.expectedSaveRevision??null))throw Error('Saved world changed since launch setup. Return to Library.');
+        const initialRecord = launch.config.resumeFromSave||retryCounter>0
           ? await props.repo.readGameSave({
               moduleId: modId,
               integrationType: 'study_adventure',
@@ -192,9 +203,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
               studyButtonRef.current?.focus();
             }
           },
-          onAckReceipt: async (activityId) => {
-            await props.repo.acknowledgeActivityReceipt(latest.id, activityId);
-          },
+          onAckReceipt: async (activityId,committedRevision) => Boolean(await props.repo.acknowledgeActivityReceipt(latest.id, activityId,{expectedLaunchToken:launchToken,committedRevision})),
           onSaveResult: (res) => {
             if (cancelled) return;
             if (!res.ok) {
@@ -223,8 +232,9 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
     return () => {
       cancelled = true;
       alive.current = false;
-      void mounted.current?.dispose();
+      const prior=mounted.current;
       mounted.current = null;
+      if(prior)disposing.current=disposing.current.then(()=>prior.dispose()).catch(()=>undefined);
     };
   }, [launch, props.repo, retryCounter]);
 
@@ -295,13 +305,15 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
 
   async function handleConfirmCommitActivity() {
     const sb = mounted.current;
-    if (!sb || savingCompletion) return;
+    if (!sb || completionBusy.current||!launchFence.current) return;
     const snapshot = sb.confirmFinishActivity();
     if (!snapshot) return;
+    completionBusy.current=true;
     setSavingCompletion(true);
     setActivityError(null);
     try {
       const receipt = await callbacks.current.repo.recordAdventureActivityCompletion({
+        expectedLaunchToken:launchFence.current,
         activityId: snapshot.activityId,
         moduleId: snapshot.moduleId,
         completionFingerprint: snapshot.completionFingerprint,
@@ -310,7 +322,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
         summary: snapshot.summary,
         attempts: snapshot.attempts,
       });
-      if (!alive.current) return;
+      if (!alive.current||mounted.current!==sb) return;
       sb.applyCompletionCommitted(receipt);
       setCommittedReceipt(receipt);
       callbacks.current.onActivityRecorded?.();
@@ -321,6 +333,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
         );
       }
     } finally {
+      completionBusy.current=false;
       if (alive.current) setSavingCompletion(false);
     }
   }
@@ -335,7 +348,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
   }
 
   async function handleSaveAndExit() {
-    if (saveAndExitBusy) return;
+    if (saveAndExitBusy||completionBusy.current) return;
     const sb = mounted.current;
     if (!sb) {
       callbacks.current.onExit();
@@ -367,6 +380,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
 
   async function handleConfirmExitWithoutSaving() {
     setConfirmExitNoSave(false);
+    if(completionBusy.current)return;
     await mounted.current?.dispose();
     if (alive.current) callbacks.current.onExit();
   }
@@ -438,7 +452,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
           </button>
           <button
             type="button"
-            disabled={saveAndExitBusy}
+            disabled={saveAndExitBusy||savingCompletion}
             onClick={() => void handleSaveAndExit()}
             className={secondary}
           >
@@ -446,6 +460,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
           </button>
           <button
             type="button"
+            disabled={savingCompletion||saveAndExitBusy}
             onClick={() => setConfirmExitNoSave(true)}
             className={secondary}
           >

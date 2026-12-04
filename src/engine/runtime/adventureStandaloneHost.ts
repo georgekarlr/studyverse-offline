@@ -51,7 +51,7 @@ export function startStandaloneAdventure(){
         onState:s=>{if(run===generation)update(s);},onStarted:()=>{if(run===generation){active=true;refresh();}},
         onCancelRequested:()=>runtime?.cancelActivity(),
         onExitRequested:()=>runtime?.cancelExitConfirm(),
-        onAckReceipt:async id=>{await receipts.acknowledgeReceipt(scope.moduleId,id);},
+        onAckReceipt:async id=>Boolean(await receipts.acknowledgeReceipt(scope.moduleId,id)),
         onError:e=>{if(run===generation){active=false;feedback.textContent=e;refresh();}}
       });
     }catch(e){feedback.textContent=e instanceof Error?e.message:String(e);}

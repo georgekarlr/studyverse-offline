@@ -148,7 +148,9 @@ export function applyPendingReceipts(world, pendingReceipts) {
   let completedUnits = world.completedUnits;
   let gradedUnits = world.gradedUnits;
   let lastLog = world.lastLog;
-  for (const r of pendingReceipts) {
+  // Process bounded batches; never evict an unacknowledged ID to fit a new batch.
+  if(pendingReceipts.some(r=>seen.has(r.activityId)))return {world,appliedIds:[]};
+  for (const r of pendingReceipts.slice(0,16)) {
     if (!r || typeof r.activityId !== 'string' || seen.has(r.activityId)) continue;
     seen.add(r.activityId);
     newlyApplied.push(r.activityId);
@@ -215,7 +217,8 @@ export function renderAdventure(ctx) {
 
   let world = null;
   let lastActivitySig = '';
-  let unackedDelivered = new Set();
+  let lastAckRevision = null;
+  const sentAcks = new Set();
 
   function syncUi(state) {
     if (!world) {
@@ -225,14 +228,13 @@ export function renderAdventure(ctx) {
     if (appliedIds.length > 0) {
       world = nextWorld;
       ctx.requestSaveCheckpoint(world);
-      for (const id of appliedIds) {
-        unackedDelivered.add(id);
-      }
     }
-    if (state.saveStatus === 'saved' && unackedDelivered.size > 0) {
-      for (const id of [...unackedDelivered]) {
-        ctx.acknowledgeReceipt(id);
-        unackedDelivered.delete(id);
+    if (state.saveStatus === 'saved') {
+      if(lastAckRevision!==state.saveRevision){lastAckRevision=state.saveRevision;sentAcks.clear();}
+      for(const r of state.pendingReceipts){
+        if(state.savedState?.appliedReceiptIds?.includes(r.activityId)&&!sentAcks.has(r.activityId)){
+          sentAcks.add(r.activityId);ctx.acknowledgeReceipt(r.activityId);
+        }
       }
     }
 
@@ -350,22 +352,23 @@ const REGIONS = ['Starlight Courtyard', 'Archive Atrium', 'Observatory Bridge', 
 
 export function AdventureGame({ state, actions }) {
   const [world, setWorld] = useState(() => normalizeWorldState(state.savedState));
-  const pendingAckRef = useRef(new Set());
+  const worldRef=useRef(world);
+  const pendingAckRef = useRef({revision:null,ids:new Set()});
   const panelRef = useRef(null);
 
   useEffect(() => {
-    const { world: nextWorld, appliedIds } = applyPendingReceipts(world, state.pendingReceipts);
+    const { world: nextWorld, appliedIds } = applyPendingReceipts(worldRef.current, state.pendingReceipts);
     if (appliedIds.length > 0) {
-      setWorld(nextWorld);
+      worldRef.current=nextWorld;setWorld(nextWorld);
       actions.requestSaveCheckpoint(nextWorld);
-      for (const id of appliedIds) {
-        pendingAckRef.current.add(id);
-      }
     }
-    if (state.saveStatus === 'saved' && pendingAckRef.current.size > 0) {
-      for (const id of [...pendingAckRef.current]) {
-        actions.acknowledgeReceipt(id);
-        pendingAckRef.current.delete(id);
+    if (state.saveStatus === 'saved') {
+      const ack=pendingAckRef.current;
+      if(ack.revision!==state.saveRevision){ack.revision=state.saveRevision;ack.ids.clear();}
+      for(const r of state.pendingReceipts){
+        if(state.savedState?.appliedReceiptIds?.includes(r.activityId)&&!ack.ids.has(r.activityId)){
+          ack.ids.add(r.activityId);actions.acknowledgeReceipt(r.activityId);
+        }
       }
     }
   }, [state.pendingReceipts, state.saveStatus]);
@@ -401,7 +404,7 @@ export function AdventureGame({ state, actions }) {
           onClick={() => {
             const nextSteps = world.steps + 1;
             const nextRegion = REGIONS[nextSteps % REGIONS.length];
-            setWorld({ ...world, steps: nextSteps, region: nextRegion, lastLog: 'Explored ' + nextRegion + '.' });
+            const next={ ...world, steps: nextSteps, region: nextRegion, lastLog: 'Explored ' + nextRegion + '.' };worldRef.current=next;setWorld(next);
           }}
         >
           Explore Next Region (+1 Step)
@@ -411,7 +414,7 @@ export function AdventureGame({ state, actions }) {
           disabled={busy}
           onClick={() => {
             const stamped = { ...world, lastLog: 'Checkpoint requested at step ' + world.steps + '.' };
-            setWorld(stamped);
+            worldRef.current=stamped;setWorld(stamped);
             actions.requestSaveCheckpoint(stamped);
           }}
         >

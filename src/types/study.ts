@@ -365,6 +365,7 @@ export interface AdventureLaunchConfig {
   readonly moduleId: string;
   readonly resumeFromSave: boolean;
   readonly resetExistingSave: boolean;
+  readonly expectedSaveRevision?:number|null;
   readonly selectedSetIds: readonly string[];
   readonly checkMode: AnswerCheckMode;
 }

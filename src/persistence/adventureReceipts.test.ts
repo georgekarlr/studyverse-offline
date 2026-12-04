@@ -32,7 +32,10 @@ test('adventure completion atomically commits study session, attempts, last_stud
       null
     );
 
+    await repo.setAdventureProjectInstalled(repo.getProjectAssetSaveToken(mod.id)!,true);
+    const launchToken=repo.getAdventureLaunchToken(mod.id)!;
     const payload = {
+      expectedLaunchToken:launchToken,
       activityId: 'act_unique_1',
       moduleId: mod.id,
       completionFingerprint: 'fp_exact_1',
@@ -91,7 +94,11 @@ test('adventure completion atomically commits study session, attempts, last_stud
       assert.equal(pending.length, 1);
       assert.equal(pending[0].activityId, 'act_unique_1');
 
-      const acked = await repo2.acknowledgeActivityReceipt(mod.id, 'act_unique_1');
+      const proof={expectedLaunchToken:launchToken,committedRevision:1};
+      await assert.rejects(()=>repo2.acknowledgeActivityReceipt(mod.id,'act_unique_1',proof),/committed world checkpoint/);
+      const saved=await repo2.createScopedGameSavePort(launchToken).write({scope:{moduleId:mod.id,integrationType:'study_adventure'},expectedRevision:null,stateVersion:1,state:{appliedReceiptIds:['act_unique_1']}});
+      assert.equal(saved.ok,true);
+      const acked = await repo2.acknowledgeActivityReceipt(mod.id, 'act_unique_1',proof);
       assert.ok(acked?.acknowledgedAt);
       assert.equal(repo2.listPendingActivityReceipts(mod.id).length, 0);
 
@@ -99,6 +106,9 @@ test('adventure completion atomically commits study session, attempts, last_stud
       const replayAfterAck = await repo2.recordAdventureActivityCompletion(payload);
       assert.equal(replayAfterAck.sessionId, receipt1.sessionId);
       assert.equal(repo2.listRecentActivity().length, 1);
+      await repo2.setAdventureProjectInstalled(repo2.getProjectAssetSaveToken(mod.id)!,false);
+      await assert.rejects(()=>repo2.recordAdventureActivityCompletion({...payload,activityId:'new-stale-activity'}),/launch changed/);
+      await assert.rejects(()=>repo2.acknowledgeActivityReceipt(mod.id,'act_unique_1',proof),/launch changed/);
     } finally {
       reopened.close();
     }

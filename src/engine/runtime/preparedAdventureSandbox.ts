@@ -1,3 +1,4 @@
+import {hasAppliedAdventureReceipt} from './adventureReceiptCheckpoint';
 import type { ActivityCompletionReceipt, StudyItemType } from '../../types/study';
 import {
   createCoalescedGameSaveCoordinator,
@@ -33,7 +34,7 @@ export interface PreparedAdventureSandboxOptions {
   readonly onFinishRequested?: (attempts: readonly AdventureActivityAttemptSnapshot[]) => void;
   readonly onCancelRequested?: () => void;
   readonly onExitRequested?: () => void;
-  readonly onAckReceipt?: (activityId: string) => Promise<void> | void;
+  readonly onAckReceipt?: (activityId: string, committedRevision:number) => Promise<boolean>;
   readonly onSaveResult?: (result: GameSaveWriteResult) => void;
   readonly onError?: (message: string) => void;
   readonly onConsole?: (level: RuntimeConsoleLevel, text: string) => void;
@@ -58,7 +59,6 @@ export interface MountedAdventureSandbox {
   cancelActivity(): boolean;
   applyCompletionCommitted(receipt: ActivityCompletionReceipt): PublicAdventureState;
   abortPendingCompletionToWorld(): boolean;
-  markReceiptAcknowledged(activityId: string): boolean;
   requestHostExitConfirm(): boolean;
   cancelExitConfirm(): boolean;
   saveNow(worldStateOverride?: unknown): Promise<GameSaveWriteResult>;
@@ -90,9 +90,8 @@ export function mountPreparedAdventureSandbox(
   let loads = 0;
   let consoleCount = 0;
   let currentRevision: number | null = options.adventure.initialSaveRevision;
-  let latestGuestState: unknown | null = options.adventure.initialSavedState
-    ? structuredClone(options.adventure.initialSavedState)
-    : null;
+  let latestGuestState: unknown | null = structuredClone(options.adventure.initialSavedState);
+  const acknowledging=new Set<string>();
   let disposal: Promise<void> | undefined;
   let resolveDisposal: (() => void) | undefined;
   let disposalTimeout: number | undefined;
@@ -123,11 +122,11 @@ export function mountPreparedAdventureSandbox(
       publish();
       return { ok: false, reason: 'invalid_state', error: encoded.error };
     }
-    latestGuestState = structuredClone(encoded.cloned);
     controller.setSaveStatus('saving', { error: null });
     publish();
 
-    const result = await options.savePort.write({
+    let result:GameSaveWriteResult;
+    try{result = await options.savePort.write({
       scope: {
         moduleId: options.adventure.moduleId,
         integrationType: 'study_adventure',
@@ -136,14 +135,13 @@ export function mountPreparedAdventureSandbox(
       stateVersion: options.adventure.stateVersion,
       state: encoded.cloned,
       expectedLaunchToken: options.launchToken ?? undefined,
-    });
+    });}catch(error){result={ok:false,reason:'storage_error',error:error instanceof Error?error.message:'Checkpoint storage failed.'};}
 
-    const isDisposedNow = () => mountPhase === 'disposed';
+    const isDisposedNow = () => mountPhase === 'disposed'||mountPhase==='disposing';
     if (isDisposedNow()) return result;
 
     if (result.ok) {
       currentRevision = result.record.revision;
-      latestGuestState = structuredClone(result.record.state);
       controller.setSaveStatus('saved', {
         revision: result.record.revision,
         savedState: result.record.state,
@@ -289,7 +287,7 @@ export function mountPreparedAdventureSandbox(
         return;
       }
       latestGuestState = structuredClone(encoded.cloned);
-      controller.setSaveStatus('saving', { savedState: encoded.cloned, error: null });
+      controller.setSaveStatus('saving', { error: null });
       publish();
       void coordinator.requestSave(encoded.cloned);
       return;
@@ -297,9 +295,20 @@ export function mountPreparedAdventureSandbox(
 
     if (decision.kind === 'ack_receipt' && decision.receiptActivityId) {
       const targetId = decision.receiptActivityId;
-      controller.markReceiptAcknowledged(targetId);
-      publish();
-      void Promise.resolve(options.onAckReceipt?.(targetId));
+      const committed=controller.getPublicState();
+      if(acknowledging.has(targetId)||committed.saveStatus!=='saved'||committed.saveRevision===null||
+         !hasAppliedAdventureReceipt(committed.savedState,targetId)||!options.onAckReceipt)return;
+      acknowledging.add(targetId);
+      void (async()=>{
+        try{
+          const ok=await options.onAckReceipt!(targetId,committed.saveRevision!);
+          if(mountPhase!=='active')return;
+          if(ok){if(controller.markReceiptAcknowledged(targetId))publish();}
+          else{controller.setSaveStatus('error',{error:'Reward delivery is still pending. Save a checkpoint and retry.'});publish();}
+        }catch(error){
+          if(mountPhase==='active'){controller.setSaveStatus('error',{error:error instanceof Error?error.message:'Reward acknowledgement failed; receipt retained.'});publish();}
+        }finally{acknowledging.delete(targetId);}
+      })();
       return;
     }
 
@@ -389,11 +398,6 @@ export function mountPreparedAdventureSandbox(
       if (ok) publish();
       return ok;
     },
-    markReceiptAcknowledged(activityId) {
-      const ok = controller.markReceiptAcknowledged(activityId);
-      if (ok) publish();
-      return ok;
-    },
     requestHostExitConfirm() {
       if (mountPhase !== 'active' || !controller.requestHostExitConfirm()) return false;
       publish();
@@ -406,6 +410,7 @@ export function mountPreparedAdventureSandbox(
     },
     async saveNow(worldStateOverride) {
       const candidate = worldStateOverride !== undefined ? worldStateOverride : latestGuestState;
+      if(worldStateOverride!==undefined)latestGuestState=structuredClone(worldStateOverride);
       if (candidate === null) {
         return {
           ok: false,
@@ -416,6 +421,7 @@ export function mountPreparedAdventureSandbox(
       return coordinator.requestSave(candidate, { bypassRateLimit: true });
     },
     async reloadFromSave() {
+      if(coordinator.hasPending())return false;
       const record = await options.savePort.read({
         moduleId: options.adventure.moduleId,
         integrationType: 'study_adventure',

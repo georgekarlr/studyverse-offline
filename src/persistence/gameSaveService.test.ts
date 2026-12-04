@@ -268,7 +268,7 @@ test('uninstall preserves save; edit invalidates active launch token; delete rem
         completedCount: 1,
         gradedCount: 1,
         correctCount: 1,
-        avgAccuracy: 1,
+        avgAccuracy: 100,
         completionUnits: 1,
         gradedUnits: 1,
       },

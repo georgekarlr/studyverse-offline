@@ -40,7 +40,8 @@ export type GameSaveFailureReason =
   | 'version_mismatch'
   | 'not_found'
   | 'wrong_category'
-  | 'stale_launch';
+  | 'stale_launch'
+  | 'storage_error';
 
 export type GameSaveWriteResult =
   | {

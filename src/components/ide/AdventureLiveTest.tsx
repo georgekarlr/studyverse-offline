@@ -182,9 +182,7 @@ export function AdventureLiveTest(props: Props) {
               setStatusNote('Sample study activity cancelled.');
             }
           },
-          onAckReceipt: async (activityId) => {
-            await receiptStore.acknowledgeReceipt(PREVIEW_MODULE_ID, activityId);
-          },
+          onAckReceipt: async (activityId) => Boolean(await receiptStore.acknowledgeReceipt(PREVIEW_MODULE_ID, activityId)),
           onSaveResult: (res) => {
             if (cancelled) return;
             if (res.ok) {

@@ -1,3 +1,5 @@
+import {hasAppliedAdventureReceipt} from '../engine/runtime/adventureReceiptCheckpoint';
+import {computeAdventureRewardSummary,MAX_ADVENTURE_ACTIVITY_ITEMS} from '../engine/runtime/adventureController';
 import {assertAdventureRunnableRecord,parseAdventureRunnableApp} from '../engine/runtime/adventureRunnableImport';
 import {buildSavedAdventureRunnableApp} from '../engine/runtime/adventureRunnableBuilder';
 import type { Database } from 'sql.js';
@@ -88,6 +90,7 @@ import {assertAdventureBackupModule,decodeSaveLibraryBackup,serializeSaveLibrary
 export interface RecordAdventureActivityCompletionInput {
   readonly activityId: string;
   readonly moduleId: string;
+  readonly expectedLaunchToken?:string;
   readonly completionFingerprint: string;
   readonly studySetId: string;
   readonly startedAt: string;
@@ -1637,17 +1640,21 @@ export class StudyRepository {
     if (!input.activityId.trim() || !input.moduleId.trim() || !input.completionFingerprint.trim()) {
       throw new Error('Activity receipt identity is incomplete.');
     }
-    if (!input.attempts.length) {
-      throw new Error('Activity completion requires at least one reviewed item.');
+    input=structuredClone(input);
+    if (!input.attempts.length||input.attempts.length>MAX_ADVENTURE_ACTIVITY_ITEMS||input.attempts.some(a=>!Number.isFinite(a.score)||a.score<0||a.score>1||typeof a.isCorrect!=='boolean'||typeof a.isCompletionOnly!=='boolean')) {
+      throw new Error('Activity completion requires a bounded valid reviewed attempt list.');
     }
+    const summary=computeAdventureRewardSummary(input.attempts);
+    if(Object.keys(summary).some(k=>summary[k as keyof AdventureRewardSummary]!==input.summary[k as keyof AdventureRewardSummary]))throw Error('Activity reward summary does not match reviewed attempts.');
 
     return this.sqlite.runInTransaction((db): ActivityCompletionReceipt => {
-      const modRow = queryOne(db, 'SELECT id, game_type, is_builtin FROM game_modules WHERE id = ?', [
+      const modRow = queryOne(db, 'SELECT * FROM game_modules WHERE id = ?', [
         input.moduleId,
       ]);
       if (!modRow || Number(modRow.is_builtin) === 1 || resolveStoredGameIntegrationType(modRow.game_type) !== 'study_adventure') {
         throw new Error('Official study receipts require a Study Adventure game module.');
       }
+      if(input.expectedLaunchToken!==undefined&&(Number(modRow.installed)!==1||computeAdventureLaunchToken(modRow,getAssetReference(db,input.moduleId))!==input.expectedLaunchToken))throw Error('Adventure launch changed before activity completion.');
 
       const existing = queryOne(
         db,
@@ -1723,9 +1730,15 @@ export class StudyRepository {
 
   async acknowledgeActivityReceipt(
     moduleId: string,
-    activityId: string
+    activityId: string,
+    proof:{expectedLaunchToken:string;committedRevision:number}
   ): Promise<ActivityCompletionReceipt | null> {
+    proof={...proof};
     return this.sqlite.runInTransaction((db): ActivityCompletionReceipt | null => {
+      const mod=queryOne(db,'SELECT * FROM game_modules WHERE id=?',[moduleId]);
+      if(!mod||Number(mod.installed)!==1||computeAdventureLaunchToken(mod,getAssetReference(db,moduleId))!==proof.expectedLaunchToken)throw Error('Adventure launch changed before reward acknowledgement.');
+      const save=queryOne(db,'SELECT * FROM game_saves WHERE module_id=? AND game_type=\'study_adventure\'',[moduleId]);
+      if(!save||Number(save.revision)!==proof.committedRevision||!hasAppliedAdventureReceipt(JSON.parse(String(save.state_json)),activityId))throw Error('Reward acknowledgement requires the committed world checkpoint containing this receipt.');
       const existing = queryOne(
         db,
         "SELECT * FROM activity_completion_receipts WHERE activity_id = ? AND module_id = ? AND game_type = 'study_adventure'",
