@@ -47,7 +47,11 @@ test('game category resolution fails closed on disabled or unknown IDs and match
 
   assert.equal(trySelectGameIntegrationType('study_session'),'study_session');
   assert.equal(resolveSelectedGameIntegrationType('study_session'),'study_session');
-  for (const invalidOrDisabled of ['study_adventure', 'independent', 'unknown', '', null, 42]) {
+  assert.equal(trySelectGameIntegrationType('study_adventure'), 'study_adventure');
+  assert.equal(resolveSelectedGameIntegrationType('study_adventure'), 'study_adventure');
+  assert.equal(isGamesSubmenuItemActive('games', 'study_adventure', 'study_adventure'), true);
+  assert.equal(isGamesSubmenuItemActive('games', 'study_adventure', 'study_session'), false);
+  for (const invalidOrDisabled of ['independent', 'unknown', '', null, 42]) {
     assert.equal(trySelectGameIntegrationType(invalidOrDisabled), null);
     assert.equal(resolveSelectedGameIntegrationType(invalidOrDisabled), 'standard_study');
   }

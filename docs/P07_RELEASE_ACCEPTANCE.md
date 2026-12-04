@@ -1,6 +1,6 @@
 # P07 — Study Adventure / RPG release acceptance
 
-**Status: implemented; gated automated acceptance passed; not activated.** Both Adventure and Independent remain gated pending physical-device/live-account acceptance or an explicit P07-specific deferral. The P06 manual deferral does not apply to P07.
+**Status: Adventure enabled on main; exact activated CI and deployment verification pending.** Owner explicitly deferred P07 physical-device and live-account acceptance on 2026-12-04 and authorized activation. Independent remains gated.
 
 ## 1. Verification evidence
 
@@ -24,7 +24,9 @@ Gated application revision [8545b1b](https://github.com/georgekarlr/studyverse-o
 
 Three startup and disposal observations per format, seven host answer observations per format; other operation groups n=1. Overall maximum observed startup 167.1 ms; disposal 22.9 ms; official receipt transaction 55 ms; durable acknowledgement transaction 43.7 ms; recovery mount-to-durable-ack 255.3 ms; IndexedDB reopen 21.2 ms. V3 backup 695904 bytes, export 96.6 ms, validation 25.7 ms, restore 109.1 ms. Largest runnable 308161 bytes, below 10 MiB limit; backup below 20 MiB. Observed startup/cleanup inside existing functional timeouts. No claim of throughput, long-run memory stability, physical device capacity, GPU FPS or maximum library performance. Same seven canonical items and viewport but growing database, fixed execution order and different source/compiled checking modes confound comparative timings. No earlier comparable baseline or claim of a speedup. Keep functional budgets unchanged. Frame timing/heap and physical tests remain unmeasured. This is a bounded software-browser baseline, not a universal performance guarantee.
 
-## 3. Manual/live-device acceptance (not performed)
+## 3. Manual/live-device acceptance (explicitly deferred, not performed)
+
+Owner decision on 2026-12-04: “Explicitly defer P07 physical-device and live-account acceptance. Continue with P07 activation, manual updates, automated verification and deployment verification.” The following checks remain open, not passed.
 
 Use authorized disposable test profile and synthetic data only. No deletion of real study libraries, private content or credentials in evidence.
 
@@ -35,14 +37,14 @@ Use authorized disposable test profile and synthetic data only. No deletion of r
 - [ ] Full offline device restart, v3 reviewed backup and disposable restore.
 - [ ] Record device/browser and observed outcomes, or explicit P07-specific deferral. Generic proceed and previous P06 deferral do not constitute P07 deferral.
 
-## 4. Activation sequence (not executed)
+## 4. Activation sequence (implementation on main; verification pending)
 
 1. Completed on gated code 8545b1b: all five CI jobs passed, including eight actual standalone file workflows. Later 484537e records documentation only. Revalidate if runtime/test code changes before activation.
-2. Review bounded performance evidence and obtain manual acceptance or explicit P07-specific deferral.
-3. Enable only study_adventure. Update registry/navigation/authoring tests and policies, preserve Independent gating, Standard/Session behavior and legacy backup protections.
-4. Adapt isolated candidate script to committed enabled Adventure and temporarily close Adventure for closed/Session-only builds; restore source in finally. Keep loopback environment guard and fixture exclusion. Do not publish test build.
-5. Update both manuals for actual Adventure navigation, source/compiled actions, exploration, activity grading/rewards, Continue/reset/version mismatch, standalone disposable samples and v3 restore.
-6. Coherent expected-head non-force commit to main; exact activated revision typecheck/test/build and all five CI jobs; confirm canonical Cloudflare deployment with absent fixture flag.
+2. Completed: bounded performance evidence reviewed; explicit P07-specific deferral and activation authorization recorded above.
+3. Implemented: enable only study_adventure; update registry/navigation/authoring tests and policies; preserve Independent gating, Standard/Session behavior and legacy backup protections.
+4. Implemented: adapt isolated candidate script to committed enabled Adventure and temporarily close Adventure for closed/Session-only builds; restore source in finally. Keep loopback environment guard and fixture exclusion. Do not publish test build.
+5. Implemented: update both manuals for actual Adventure navigation, source/compiled actions, exploration, activity grading/rewards, Continue/reset/version mismatch, standalone disposable samples and v3 restore.
+6. Exact activated revision typecheck/test/build and all five CI jobs plus canonical Cloudflare deployment with absent fixture flag: pending verification. Do not infer success from prior gated run.
 7. If release fails, restore readiness gate and docs, preserve all migrations and saves/receipts, no destructive downgrade. P08 remains gated.
 
 Architecture: AppShell -> category registry -> shared library/IDE -> launch modal -> trusted Play view -> persistent opaque iframe. Host grading -> atomic official history and receipt -> versioned world checkpoint -> durable acknowledgement. SQLite/IndexedDB account scoped, PWA offline cached assets, standalone in-memory sample only.

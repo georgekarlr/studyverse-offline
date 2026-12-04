@@ -45,7 +45,7 @@ export const GAME_INTEGRATION_DESCRIPTORS: readonly GameIntegrationDescriptor[] 
     minSupportedTypes: 1,
     maxSupportedTypes: null,
     supportedTypePolicySummary: 'Supports one or more active study item types inside adventure activities.',
-    ready: false,
+    ready: true,
   }),
   Object.freeze({
     id: 'independent',

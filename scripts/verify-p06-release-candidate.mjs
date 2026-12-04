@@ -1,24 +1,29 @@
-// CI-only builds: public acceptance tests the committed readiness registry;
-// rollback regression temporarily closes only the Session descriptor and
-// restores it before starting the browser. No fixture is published.
+// CI-only isolated builds: Adventure verifies the committed enabled registry.
+// Session-only and closed-gate rollback variants temporarily close descriptors.
+// Restore the exact original source before browser execution; never publish fixtures.
 import {readFileSync,writeFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {resolve} from 'node:path';
-if(process.env.CI!=='true'||process.env.STUDYVERSE_P06_RESTART_FIXTURE!=='1'||process.env.VITE_SUPABASE_URL!=='http://127.0.0.1:4175'||process.env.VITE_STUDYVERSE_API_URL!=='http://127.0.0.1:4175'||process.env.VITE_SUPABASE_PUBLISHABLE_KEY!=='p05-disposable-public-fixture-key')throw Error('Session verification requires isolated loopback CI.');
+if(process.env.CI!=='true'||process.env.STUDYVERSE_P06_RESTART_FIXTURE!=='1'||process.env.VITE_SUPABASE_URL!=='http://127.0.0.1:4175'||process.env.VITE_STUDYVERSE_API_URL!=='http://127.0.0.1:4175'||process.env.VITE_SUPABASE_PUBLISHABLE_KEY!=='p05-disposable-public-fixture-key')throw Error('Release verification requires isolated loopback CI.');
 const registry=resolve('src/engine/gameIntegrationTypes.ts');
 const original=readFileSync(registry,'utf8');
-const enabled="supportedTypePolicySummary: 'Supports one or more active study item types across a session.',\n    ready: true,";
-const gated=enabled.replace('ready: true','ready: false');
-if(original.split(enabled).length!==2)throw Error('Expected committed enabled session registry descriptor.');
 const closed=process.argv.includes('--closed-gate');
 const adventure=process.argv.includes('--adventure-candidate');
-const adventureGated="supportedTypePolicySummary: 'Supports one or more active study item types inside adventure activities.',\n    ready: false,";
-if(adventure&&(closed||original.split(adventureGated).length!==2))throw Error('Expected gated Adventure descriptor and enabled Session baseline.');
+if(closed&&adventure)throw Error('Conflicting candidate variants.');
+const descriptor=(summary,ready)=>`supportedTypePolicySummary: '${summary}',\n    ready: ${ready},`;
+const sessionEnabled=descriptor('Supports one or more active study item types across a session.',true);
+const adventureEnabled=descriptor('Supports one or more active study item types inside adventure activities.',true);
+const independentGated=descriptor('Requires no study item types.',false);
+for(const expected of [sessionEnabled,adventureEnabled,independentGated]){
+  if(original.split(expected).length!==2)throw Error('Unexpected committed release readiness registry.');
+}
+let candidate=original;
+if(!adventure)candidate=candidate.replace(adventureEnabled,adventureEnabled.replace('ready: true','ready: false'));
+if(closed)candidate=candidate.replace(sessionEnabled,sessionEnabled.replace('ready: true','ready: false'));
 try{
-  if(closed)writeFileSync(registry,original.replace(enabled,gated));
-  if(adventure)writeFileSync(registry,original.replace(adventureGated,adventureGated.replace('ready: false','ready: true')));
+  if(candidate!==original)writeFileSync(registry,candidate);
   execFileSync('npm',['run','build'],{stdio:'inherit'});
 }finally{
-  if(closed||adventure)writeFileSync(registry,original);
+  if(candidate!==original)writeFileSync(registry,original);
 }
 execFileSync(process.execPath,['scripts/verify-p05-offline-restart.mjs',...(closed?[]:['--session-release-candidate']),...(adventure?['--adventure-release-candidate']:[])],{stdio:'inherit'});

@@ -18,7 +18,7 @@ test('getGameIdePolicy returns standard_study policy and fails closed for disabl
   assert.equal(policy.wizardMode, 'single_item_type');
   assert.equal(policy.frameworks.length, 4);
 
-  for (const disabledOrUnknown of ['study_adventure', 'independent', 'unknown', '', null]) {
+  for (const disabledOrUnknown of ['independent', 'unknown', '', null]) {
     const res = tryGetGameIdePolicy(disabledOrUnknown);
     assert.equal(res.ok, false);
     assert.throws(() => getGameIdePolicy(disabledOrUnknown), /not implemented|Unsupported game integration type/i);
@@ -103,11 +103,11 @@ test('session authoring uses only verified framework metadata and persistent con
   assert.deepEqual(p.validateSupportedTypes(['flashcard','multiple_choice']),['flashcard','multiple_choice']);
 });
 
-test('adventure authoring policy defines verified persistent contracts while keeping public gate closed', () => {
+test('adventure authoring policy defines verified persistent contracts while public Adventure is enabled', () => {
   const p = ADVENTURE_STUDY_IDE_POLICY;
   assert.equal(p.id, 'study_adventure');
-  assert.equal(p.descriptor.ready, false);
-  assert.equal(tryGetGameIdePolicy('study_adventure').ok, false);
+  assert.equal(p.descriptor.ready, true);
+  assert.match((tryGetGameIdePolicy('study_adventure') as {ok:false;error:string}).error,/separate adventure authoring policy/);
   assert.equal(p.wizardMode, 'multiple_item_types');
   assert.equal(p.defaultStateVersion, 1);
   assert.deepEqual(p.frameworks.map((f) => f.id), ['vanilla', 'react', 'canvas2d', 'web_components']);
@@ -116,6 +116,8 @@ test('adventure authoring policy defines verified persistent contracts while kee
   assert.match(p.frameworks[2].entrySignature, /ctx\.onFrame/);
   assert.match(p.frameworks[3].entrySignature, /StudyAdventureElement/);
   assert.deepEqual(p.validateSupportedTypes(['flashcard', 'matching']), ['flashcard', 'matching']);
-  assert.equal(validateModuleAuthoringSupportedTypes('study_adventure', ['flashcard']).ok, false);
+  assert.deepEqual(assertValidModuleAuthoringSupportedTypes('study_adventure', ['flashcard']), ['flashcard']);
+  assert.equal(validateModuleAuthoringSupportedTypes('study_adventure', []).ok, false);
+  assert.equal(validateModuleAuthoringSupportedTypes('study_adventure', ['flashcard','flashcard']).ok, false);
 });
 

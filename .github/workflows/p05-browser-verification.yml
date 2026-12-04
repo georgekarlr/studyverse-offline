@@ -129,7 +129,7 @@ jobs:
         run: |
           npm install --include=dev --no-package-lock
           test ! -e package-lock.json && test ! -e bun.lock && test ! -e bun.lockb
-      - name: Verify committed public session routes in disposable browser
+      - name: Verify Session-only rollback variant in disposable browser
         env:
           STUDYVERSE_P06_RESTART_FIXTURE: '1'
           VITE_SUPABASE_URL: http://127.0.0.1:4175
@@ -150,7 +150,7 @@ jobs:
         run: |
           npm install --include=dev --no-package-lock
           test ! -e package-lock.json && test ! -e bun.lock && test ! -e bun.lockb
-      - name: Verify isolated public Adventure candidate
+      - name: Verify committed public Adventure routes in isolated browser
         env:
           STUDYVERSE_P06_RESTART_FIXTURE: '1'
           VITE_SUPABASE_URL: http://127.0.0.1:4175

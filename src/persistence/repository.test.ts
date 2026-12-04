@@ -393,7 +393,7 @@ test('game_type validation rejects unknown/unsupported backups, protects cross-t
   assert.equal(repo.listStudySets().length, 1);
   assert.equal(repo.listStudySets()[0].id, set.id);
 
-  // Valid future non-enabled game_type in backup fails cleanly without altering existing library
+  // Legacy v1 cannot represent Adventure or Independent modules, regardless of readiness.
   for (const futureType of ['study_adventure', 'independent'] as const) {
     const unsupportedBackup = {
       ...exportedBackup,
@@ -406,7 +406,7 @@ test('game_type validation rejects unknown/unsupported backups, protects cross-t
     };
     const res = await restoreLibraryFromBackupJson(repo, JSON.stringify(unsupportedBackup));
     assert.equal(res.ok, false);
-    assert.match(res.error ?? '', /Unsupported game integration type/i);
+    assert.match(res.error ?? '', /Unsupported game integration type|Version 1 cannot represent save-bearing game modules/i);
     assert.equal(repo.listStudySets().length, 1);
   }
 
@@ -431,11 +431,11 @@ test('game_type validation rejects unknown/unsupported backups, protects cross-t
       id, name, bundle_name, description, game_type, framework, supported_types_json, installed, is_builtin, source_code, created_at, updated_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
-      'future_adventure_row',
-      'Future Adventure Mod',
+      'future_independent_row',
+      'Future Independent Mod',
       null,
       'Future category remains gated',
-      'study_adventure',
+      'independent',
       'vanilla',
       JSON.stringify(['multiple_choice']),
       1,
@@ -445,13 +445,13 @@ test('game_type validation rejects unknown/unsupported backups, protects cross-t
       now,
     ]
   );
-  assert.equal(repo.listGameModules().some((m) => m.id === 'future_adventure_row'), false);
-  assert.equal(repo.listInstalledGameModules().some((m) => m.id === 'future_adventure_row'), false);
+  assert.equal(repo.listGameModules().some((m) => m.id === 'future_independent_row'), false);
+  assert.equal(repo.listInstalledGameModules().some((m) => m.id === 'future_independent_row'), false);
 
   await assert.rejects(
     () =>
       repo.saveCustomGameModule({
-        id: 'future_adventure_row',
+        id: 'future_independent_row',
         name: 'Hijack Attempt',
         description: 'Should fail',
         framework: 'vanilla',

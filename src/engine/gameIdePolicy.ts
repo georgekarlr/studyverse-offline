@@ -254,6 +254,7 @@ export function tryGetGameIdePolicy(
 
   // The Standard IDE accessor stays typed to the single-item contract.
   if(integrationType==='study_session'&&isIntegrationTypeEnabled(integrationType))return {ok:false,error:'Study Session Games use the separate session authoring policy.'};
+  if(integrationType==='study_adventure'&&isIntegrationTypeEnabled(integrationType))return {ok:false,error:'Study Adventure / RPG uses the separate adventure authoring policy.'};
   if (!isIntegrationTypeEnabled(integrationType) || integrationType !== 'standard_study') {
     const descriptor = getGameIntegrationDescriptor(integrationType);
     return {
