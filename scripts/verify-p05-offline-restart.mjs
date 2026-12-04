@@ -422,12 +422,15 @@ async function openPublicAdventureLibrary(){
 }
 async function verifyStandardIdeOrientation(project){
   if(!adventureCandidate)return;
+  // This probe runs before the other orientation captures initialize artifacts.
+  await mkdir(orientationBaselineDir,{recursive:true});
   const selector='aside[aria-label="Standard Live Test"]';
   await wait(()=>execute("const p=document.querySelector(arguments[0]),f=p?.querySelector('iframe');if(!f)return false;window.__p07aStandardFrame=f;return true;",[selector]),'Standard preview frame marker');
   await emulateMobile(844,390);
   try{
     await click('Full Screen Live Test');
     const measure=async phase=>{
+      await asyncExecute("const done=arguments[arguments.length-1];requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)));");
       const data=await wait(()=>execute(`const p=document.querySelector(arguments[0]),f=p?.querySelector('iframe'),s=p?.querySelector('.standard-preview-stage');if(!f||!s||p.dataset.standardPreviewDisplay!=='fullscreen')return null;const r=e=>{const b=e.getBoundingClientRect();return{x:b.x,y:b.y,width:b.width,height:b.height,right:b.right,bottom:b.bottom};};return {phase:arguments[1],viewport:{width:innerWidth,height:innerHeight},panel:r(p),stage:r(s),frame:r(f),sameFrame:f===window.__p07aStandardFrame,opaque:f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null,toolbar:[...p.querySelectorAll('.standard-preview-toolbar button')].map(b=>{const q=b.getBoundingClientRect(),hit=document.elementFromPoint(q.x+q.width/2,q.y+q.height/2);return {label:b.getAttribute('aria-label')||b.textContent.trim(),bounds:r(b),hit:!!hit&&b.contains(hit),target:hit?.closest('[aria-label]')?.getAttribute('aria-label')||hit?.tagName||null};})};`,[selector,phase]),'Expanded Standard preview');
       console.log('P07A STANDARD IDE '+JSON.stringify({engine:project.label,...data}));
       const png=await command('GET',route()+'/screenshot');

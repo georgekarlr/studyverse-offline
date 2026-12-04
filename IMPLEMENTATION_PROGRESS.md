@@ -25,7 +25,7 @@ Planning baseline: main commit [15d3ff5](https://github.com/georgekarlr/studyver
 | P05 | 3D engines and binary assets | Automated acceptance passed; manual checks deferred | 150/150 tests, 20/20 probes, production restart, saved 3D recovery and actual standalone files passed. Real account/device checks remain open |
 | P06 | Study Session Games | Live; automated acceptance passed; manual checks deferred | 40ffe23 deployed, run 47307625498 all four jobs passed, 195/195 tests, public source/compiled sessions, mobile emulation, closed-gate recovery, zero known audit findings. Physical/live account checks explicitly deferred. |
 | P07 | Study Adventure / RPG | Accepted; live, manual checks explicitly deferred | Activated f191ec3: run 47352559712 5/5 jobs, 221/221 tests, exact production deployment success; P07-specific physical/live checks deferred, not passed. |
-| P07A | Whole-platform portrait/landscape and immersive game rendering | In progress — persistent IDE verified; Standard IDE correction | 47397301165 four jobs passed; Standard iframe retained but expanded viewport offset; corrected inset/clamp pending CI. |
+| P07A | Whole-platform portrait/landscape and immersive game rendering | In progress — persistent IDE verified; Standard first corrected measurement | 47397981299 Standard landscape panel exact, five toolbar hits, same frame; screenshot directory error blocked remaining checks. |
 | P08 | Independent Games | Planned | Depends on shared runtime, save service and verified P07A presentation foundation |
 | P09 | Unified installation and release verification | Planned | Depends on P01–P08 |
 
@@ -789,3 +789,8 @@ Run 47395765439 at 8e6926c all five jobs passed. Six orientation samples/four he
 ### P07A.5 — Standard IDE viewport correction
 
 Run 47397301165 at 63ea914 four jobs passed; Adventure candidate 145266134564 failed first Three.js expanded landscape measurement. Same opaque iframe; stage bottom990 in 390px viewport, all five toolbar hits false. Raw sample in docs/P07A_STANDARD_IDE_FIRST_CANDIDATE.json. Shared fixed expanded class lacked inset:0 for Standard (persistent previews already used inset-0). Add explicit inset; correct old floating clamp to fit entire window in actual viewport (including 568x320); unit and real browser bounds checks, hit diagnostics and screenshot, close/reopen identity test. Manuals unchanged. Standard IDE exact verification/deployment pending; standalone remains next.
+
+
+### P07A.5 — Standard IDE corrected geometry and artifact initialization
+
+Run 47397981299 on 721ad06, Adventure job 145268509744, logged exact 844x390 anchored panel, stage bottom374 (previous990), 5/5 toolbar hits (previous0/5), original opaque iframe. Preserve sample in docs/P07A_STANDARD_IDE_ANCHORED_CANDIDATE.json. Failed at ENOENT screenshot output before subsequent checks. Initialize directory in Standard probe and wait two rendered frames for stable measurements. No application or manual changes. Remaining Standard orientation/native/window/second engine checks, standalone, wider acceptance and exact deployment open.
