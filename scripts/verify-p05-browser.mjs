@@ -98,7 +98,7 @@ try {
       await execute('document.documentElement.dataset.p05Quota='+JSON.stringify(data.quota+'-ack'));
     }
     return !data.running && data.report !== 'Not run.' && data.report.trim() ? data.report : false;
-  }, 'Browser verification report', 150000);
+  }, 'Browser verification report', 240000);
   console.log(result);
   if (result.includes('FAIL:') ||
       !result.includes('PASS: real PNG encode/decode') ||
@@ -136,6 +136,7 @@ try {
       !result.includes('PASS: P06 saved compiled Practice') ||
       !result.includes('PASS: P06 compiled session selection') ||
       !result.includes('PASS: P06 four-framework atomic source conversion') ||
+      !result.includes('PASS: P07 four-framework source and compiled Adventure runtime') ||
       !result.includes('PASS: controlled Chrome quota failure rejects real IndexedDB write') ||
       !result.includes('All development browser checks passed.')) {
     throw new Error('One or more required browser verification checks failed.');

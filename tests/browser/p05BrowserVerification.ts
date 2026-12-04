@@ -1,3 +1,4 @@
+import {verifyAdventureRuntimeFixture} from './p07AdventureFixture';
 import {verifyPersistentSessionFixture} from './p06SessionFixture';
 import {verifyReactSessionFixture} from './p06ReactSessionFixture';
 import {verifyCanvasSessionFixture} from './p06CanvasSessionFixture';
@@ -1024,6 +1025,8 @@ async function run() {
     catch(error){failures++;log('FAIL: P06 standalone session candidate: '+(error instanceof Error?error.message:String(error)));}
     try{await verifySessionSourceConversionFixture(stage);log('PASS: P06 four-framework atomic source conversion, exact rollback, same-ID persistence, retained guest startup and backup restore.');}
     catch(error){failures++;log('FAIL: P06 session source conversion: '+(error instanceof Error?error.message:String(error)));}
+    try{await verifyAdventureRuntimeFixture(stage);log('PASS: P07 four-framework source and compiled Adventure runtime, standalone startup, seven-type host activities, receipt recovery, IndexedDB reopen and v3 restore.');}
+    catch(error){failures++;log('FAIL: P07 Adventure runtime: '+(error instanceof Error?error.message:String(error)));}
     if(new URLSearchParams(location.search).get('quota')==='1'){
       try{await verifyControlledQuotaFailure();}catch(error){failures++;log('FAIL: controlled quota: '+(error instanceof Error?error.message:String(error)));}
     }
