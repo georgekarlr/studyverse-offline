@@ -837,7 +837,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
                 </div>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Verified learning rewards have been delivered to the adventure world.
+                Verified learning rewards have been recorded. The world checkpoint saves their delivery; pending rewards can be recovered on Continue.
               </p>
               <div className="flex justify-end">
                 <button

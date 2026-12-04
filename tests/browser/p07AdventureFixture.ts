@@ -109,10 +109,10 @@ export async function verifyAdventureRuntimeFixture(stage:HTMLElement){
           await sb.dispose();check(!frame.isConnected,'World cleanup failed');
           const resumed=runtime=mount();await ready(resumed);
           const secondFrame=resumed.frame;
-          await wait(()=>{
+          try{await wait(()=>{
             if(error)throw Error(error);
             return resumed.getState().saveStatus==='saved'&&!resumed.getState().pendingReceipts.length&&repo.listPendingActivityReceipts(mod.id).length===0;
-          },framework+' durable reward delivery');
+          },framework+' durable reward delivery');}catch(e){const state=resumed.getState();throw Error(String(e)+'; phase='+state.phase+', save='+state.saveStatus+', revision='+state.saveRevision+', pending='+state.pendingReceipts.length+', saveError='+state.saveError);}
           const record=await repo.readGameSave(scope);
           check(record&&hasAppliedAdventureReceipt(record.state,receipt.activityId),'Acknowledged reward missing from durable checkpoint');
           check(repo.listActivityReceipts(mod.id).length===1&&repo.listActivityReceipts(mod.id)[0].acknowledgedAt,'Receipt not persisted');

@@ -2,6 +2,7 @@
 // route, authentication bypass, or real-account access is added.
 import React,{useEffect,useState,useRef} from 'react';
 import {createRoot} from 'react-dom/client';
+import {AdventureRestartFixture} from './p07RestartFixture';
 import {AuthProvider} from '../../src/auth/AuthProvider';
 import {AccessGate} from '../../src/auth/AccessGate';
 import {openAccountWorkspace} from '../../src/persistence/accountWorkspace';
@@ -89,6 +90,7 @@ function Fixture({owner}:{owner:string}){
     {info&&workspace&&<><p id="fixture-ready">Ready</p><pre id="fixture-snapshot" className="max-h-24 overflow-auto text-xs">{JSON.stringify(info)}</pre>
       {!config&&<div className="flex flex-wrap gap-2"><button type="button" disabled={busy||!navigator.onLine||mods.length>0} onClick={()=>void seed()}>Seed restart projects</button><button type="button" disabled={busy||mods.length!==8||!set} onClick={()=>setSetup(true)}>Configure restart session</button></div>}
       {setup&&set&&<PracticeSetupModal open sets={[set]} initialSelectedSetIds={[set.id]} installedModules={workspace.repo.listInstalledGameModules()} sessionProjects={mods} sessionAssetBearingIds={workspace.repo.listAssetBearingModuleIds()} itemProgressBySet={new Map()} onLaunch={next=>{setSetup(false);setConfig(next);}} onClose={()=>setSetup(false)}/>}
+      {!config&&!setup&&<AdventureRestartFixture repo={workspace.repo} onChanged={()=>void refresh().catch(e=>setError(String(e)))}/>}
       {config&&<SessionPracticeLaunchView key={config.sessionModuleId} config={config} modules={mods} prefs={workspace.repo.getPreferences()} repo={workspace.repo} sessionEnabled onSessionRecorded={()=>{void refresh().catch(e=>setError(String(e)));}} onExit={()=>{setConfig(null);void refresh().catch(e=>setError(String(e)));}} onRestartStandard={()=>setError('Unexpected Standard fallback')}/>}
     </>}
   </main>;

@@ -224,12 +224,15 @@ export function renderAdventure(ctx) {
     if (!world) {
       world = normalizeWorldState(state.savedState);
     }
-    const { world: nextWorld, appliedIds } = applyPendingReceipts(world, state.pendingReceipts);
+    // The initial state is published before STARTED; do not send checkpoints
+    // or acknowledgements until the host has accepted the world handshake.
+    const { world: nextWorld, appliedIds } = state.phase === 'world'
+      ? applyPendingReceipts(world, state.pendingReceipts) : { world, appliedIds: [] };
     if (appliedIds.length > 0) {
       world = nextWorld;
       ctx.requestSaveCheckpoint(world);
     }
-    if (state.saveStatus === 'saved') {
+    if (state.phase === 'world' && state.saveStatus === 'saved') {
       if(lastAckRevision!==state.saveRevision){lastAckRevision=state.saveRevision;sentAcks.clear();}
       for(const r of state.pendingReceipts){
         if(state.savedState?.appliedReceiptIds?.includes(r.activityId)&&!sentAcks.has(r.activityId)){
@@ -357,6 +360,7 @@ export function AdventureGame({ state, actions }) {
   const panelRef = useRef(null);
 
   useEffect(() => {
+    if (state.phase !== 'world') return;
     const { world: nextWorld, appliedIds } = applyPendingReceipts(worldRef.current, state.pendingReceipts);
     if (appliedIds.length > 0) {
       worldRef.current=nextWorld;setWorld(nextWorld);
@@ -371,7 +375,7 @@ export function AdventureGame({ state, actions }) {
         }
       }
     }
-  }, [state.pendingReceipts, state.saveStatus]);
+  }, [state.phase, state.pendingReceipts, state.saveStatus, state.saveRevision]);
 
   const act = state.activity;
   useEffect(() => {

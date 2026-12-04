@@ -213,6 +213,53 @@ async function seedSessionProjects(){
   console.log('Prepared eight installed session projects in real account SQLite.');
   return seeded;
 }
+async function adventureSnapshot(predicate=()=>true){
+  return wait(async()=>{const value=await execute("const p=document.getElementById('adventure-snapshot');return p?JSON.parse(p.textContent):null;");return value&&predicate(value)?value:null;},'Adventure durable snapshot');
+}
+async function seedAdventureProjects(){
+  check((await adventureSnapshot()).length===0,'Adventure seed workspace not empty');
+  await click('Seed Adventure restart projects');
+  const rows=await adventureSnapshot(s=>s.length===8&&s.every(m=>m.installed&&m.revision===1&&m.steps===2&&m.stars===0&&m.receipts===0&&m.saveDigest));
+  check(new Set(rows.map(m=>m.id)).size===8&&rows.filter(m=>m.compiled).length===4,'Adventure source/compiled identities incorrect');
+  return rows;
+}
+async function adventureGuest(label,expectedSteps){
+  const frame=await wait(()=>execute("return document.querySelector('[aria-label=\\\"Adventure world stage\\\"] iframe');"),'Adventure world iframe');
+  await command('POST',route()+'/frame',{id:frame});
+  try{
+    return await wait(()=>execute("const root=document.querySelector('study-adventure-game')?.shadowRoot||document.getElementById('game-root');if(!root||!root.textContent.includes('Steps: '+arguments[1]))return false;if(!arguments[0])return true;const b=[...root.querySelectorAll('button')].find(b=>!b.disabled&&b.getClientRects().length&&b.textContent.trim()===arguments[0]);if(!b)return false;b.click();return true;",[label,expectedSteps]),'Adventure guest '+(label||'world')+' at steps '+expectedSteps);
+  }finally{await command('POST',route()+'/frame',{id:null});}
+}
+async function openAdventure(mod,mode){
+  await click('Configure '+mod.name);
+  await visible('Continue existing save');
+  if(mode==='review_at_end')await wait(()=>execute("const el=document.querySelector('input[name=\\\"adventure-check-mode\\\"][value=\\\"review_at_end\\\"]');if(!el)return false;el.click();return el.checked;"),'Deferred Adventure checking');
+  await click('Continue Adventure');
+  await wait(()=>execute("const f=document.querySelector('[aria-label=\\\"Adventure world stage\\\"] iframe');if(!f)return false;window.__p07Frame=f;return f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null;"),'Opaque Adventure world');
+}
+async function verifyAdventureRestart(mod){
+  const mode=mod.compiled?'review_at_end':'after_answering';
+  await openAdventure(mod,mode);
+  await adventureGuest('Explore Next Region (+1 Step)',2);
+  await adventureGuest('Save Checkpoint',3);
+  await visible('Saved · rev 2');
+  await click('Study Activity');
+  await visible('P06 actual library question: 4 + 5?');
+  await wait(()=>execute("const el=document.querySelector('input[type=radio][name^=\\\"mc-choice-\\\"][value=\\\"b\\\"]');if(!el)return false;el.click();return el.checked;"),'Select correct study choice');
+  if(mode==='after_answering')await click('Submit Answer');
+  await click('Finish & Review');
+  await click('Confirm & Claim Rewards');
+  await visible('Study Activity Recorded');await click('Return to World');
+  check(await execute("return document.querySelector('[aria-label=\\\"Adventure world stage\\\"] iframe')===window.__p07Frame;"),'Adventure activity remounted world');
+  await adventureSnapshot(s=>s.some(m=>m.id===mod.id&&m.receipts===1));
+  // The final snapshot is refreshed on exit, after the guest checkpoint and
+  // acknowledgement. Wait for the visible committed reward checkpoint first.
+  await visible('Saved · rev 3');
+  await wait(async()=>{await click('Refresh Adventure snapshot');const rows=await adventureSnapshot();return rows.some(m=>m.id===mod.id&&m.acknowledged===1&&m.steps===3&&m.stars===2);},'Durable Adventure reward acknowledgement');
+  await click('Save & Exit');
+  await adventureSnapshot(s=>s.some(m=>m.id===mod.id&&m.steps===3&&m.stars===2&&m.receipts===1&&m.acknowledged===1&&m.revision>=3));
+  console.log('PASS: offline Adventure Continue, checkpoint, '+mode+' official study completion and durable reward delivery: '+mod.name);
+}
 async function guestAction(label,expectedText){
   const frame=await wait(()=>execute("return document.querySelector('iframe');"),'Isolated session guest');
   await command('POST',route()+'/frame',{id:frame});
@@ -338,6 +385,7 @@ try{
   await click('Games & IDE');
   for(const project of projects)await saveStarter(project);
   const seededSessions=await seedSessionProjects();
+  const seededAdventures=await seedAdventureProjects();
   await close();
   // Stop every HTTP response at this origin, not just a mocked fetch function.
   await new Promise(resolve=>{server.close(resolve);server.closeAllConnections();});
@@ -367,6 +415,7 @@ try{
   const reopened=await sessionSnapshot();
   check(JSON.stringify(reopened)===JSON.stringify(seededSessions),'Saved source, compiled records or real library queue changed on restart.');
   console.log('PASS: exact saved metadata, source, compiled artifact and mixed library item digests after first offline Chrome restart.');
+  check(JSON.stringify(await adventureSnapshot())===JSON.stringify(seededAdventures),'Adventure worlds changed after first offline restart');
   if(releaseCandidate)await inspectPublicSessionLibrary(reopened.modules);
   for(let i=0;i<reopened.modules.length;i++){
     const mod=reopened.modules[i];
@@ -385,6 +434,16 @@ try{
   check(JSON.stringify(await sessionSnapshot())===JSON.stringify(finished),'Session results or project identity changed on second offline restart.');
   console.log('PASS: eight saved source/compiled session projects, exact metadata/source/artifact digests and 16 attempts survive full production offline account restarts with the HTTP server stopped.');
   if(releaseCandidate)console.log('PASS: release-candidate eight sessions launched through actual public navigation and Practice Setup, not the fixture launch override.');
+  for(const mod of seededAdventures)await verifyAdventureRestart(mod);
+  const completedAdventures=await adventureSnapshot(s=>s.length===8&&s.every(m=>m.steps===3&&m.stars===2&&m.receipts===1&&m.acknowledged===1));
+  const completedHistory=await sessionSnapshot(s=>s.sessions===16&&s.attempts===24&&s.correct===16);
+  await close();await open();await cdp('Network.enable');await cdp('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
+  await navigate();await visible('Local Offline Workspace');await openSessionFixture();
+  check(JSON.stringify(await adventureSnapshot())===JSON.stringify(completedAdventures),'Adventure save/receipt digests changed on third offline restart');
+  check(JSON.stringify(await sessionSnapshot())===JSON.stringify(completedHistory),'Official study history changed on third offline restart');
+  for(const mod of completedAdventures){await openAdventure(mod,mod.compiled?'review_at_end':'after_answering');await adventureGuest(null,3);await click('Exit');await click('Exit Without Saving');await visible('Configure '+mod.name);await adventureSnapshot(s=>s.length===8);}
+  check(JSON.stringify(await adventureSnapshot())===JSON.stringify(completedAdventures),'Reopening Adventure worlds changed durable progress or replayed rewards');
+  console.log('PASS: eight Adventure source/compiled saved worlds, eight receipts and exact combined study history survive three offline Chrome restarts with HTTP server stopped.');
   for(const project of projects)await verifyStandalone(project,project.downloadPath);
   // Test the signed-out profile with its own complete public shell and no
   // network. Do not clear the authenticated profile or inspect credentials.
