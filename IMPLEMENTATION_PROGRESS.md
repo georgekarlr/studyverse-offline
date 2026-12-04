@@ -540,3 +540,8 @@ Run [47275523085](https://github.com/georgekarlr/studyverse-offline/actions/runs
 ### P06 session runnable import foundation
 
 Run [47276047339](https://github.com/georgekarlr/studyverse-offline/actions/runs/47276047339) passed 180/180 tests and both jobs, standalone four-framework browser checks, 22,522-byte host. Added distinct bounded manifest/config parser, early CSP and token slot validation, fresh trusted host mount with imported guest only, never execute imported outer host or queue. Standard parser rejects session metadata. Added unit and four-framework browser import probes. Structural validation only, not authentication. Saved compiled lifecycle/backup/Practice/IDE import and Delete Code remain pending until verified; public readiness unchanged. No manual/dependency/schema/lockfile changes; Cloudflare linkage unresolved.
+
+
+### P06 gated compiled session storage and backup
+
+Run [47276957893](https://github.com/georgekarlr/studyverse-offline/actions/runs/47276957893) passed both jobs on 70df1158. Added internal new-ID compiled imports, exact-manifest validation, revision-guarded installation, v1/v2 backup preservation/reset and four-framework durable/reopen and malformed-restore tests. No public activation, schema, dependency, lockfile or user manual changes. Practice remains source-only; compiled launch, Delete Code, final IDE routing and offline file acceptance remain pending. New CI pending; Cloudflare linkage unresolved.

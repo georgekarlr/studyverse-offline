@@ -4,6 +4,9 @@ import { MemoryPersistenceBackend,OfflineSqliteDatabase } from '../persistence/s
 import { StudyRepository } from '../persistence/repository';
 import {createSessionStarter} from '../engine/runtime/sessionAuthoring';
 import {SESSION_FRAMEWORKS} from '../engine/runtime/sessionFrameworkPolicy';
+import {buildSessionSandboxDocument} from '../engine/runtime/sessionSandboxDocument';
+import {SESSION_MANIFEST_TAG,SESSION_CONFIG_TAG,SESSION_GUEST_TOKEN_SLOT,type SessionRunnableManifest} from '../engine/runtime/sessionRunnableContract';
+import {LocalLibraryConflictError} from '../persistence/sqliteDatabase';
 import type {FullLibraryBackup,GameModuleRecord} from '../types/study';
 import { exportLibraryBackupJson,prepareLibraryBackup,readLibraryBackupFile,restoreReviewedLibraryBackup,LIBRARY_BACKUP_LIMITS } from './libraryBackupService';
 async function setup(){
@@ -133,5 +136,75 @@ test('malformed session backup is rejected in review and direct restore before e
     v2.game_assets.find((p:{moduleId:string})=>p.moduleId===asset.module.id).moduleId=game.id;
     await assert.rejects(()=>prepareLibraryBackup(JSON.stringify(v2)),/editable Standard project/);
     assert.equal(target.repo.listSessionSourceProjects()[0].id,old.id);
+  }finally{source.db.close();target.db.close();}
+});
+
+
+function compiledSessionFixture(framework:GameModuleRecord['framework']):string{
+  const manifest:SessionRunnableManifest={format:'studyverse-session-runnable-app',version:1,game_type:'study_session',name:'Compiled '+framework,bundle_name:'Fixture bundle',description:'Fixture',framework,supported_types:['flashcard','multiple_choice'],built_at:'2026-12-04T00:00:00Z'};
+  const starter=createSessionStarter(manifest.supported_types,framework);
+  const guestDocument=buildSessionSandboxDocument({framework,sourceCode:'',...starter},SESSION_GUEST_TOKEN_SLOT);
+  const json=(value:unknown)=>JSON.stringify(value).replace(/</g,'\\u003c');
+  return SESSION_MANIFEST_TAG+json(manifest)+'</script>'+SESSION_CONFIG_TAG+json({manifest,guestDocument,queue:[]})+'</script><script>throw Error("Untrusted outer host");</script>';
+}
+
+test('compiled session import persists all four frameworks, uses exact revision installation and survives v1/v2 backup without exposure',async()=>{
+  const source=await setup(),target=await setup();
+  try{
+    const saved:GameModuleRecord[]=[];
+    for(const {id:framework} of SESSION_FRAMEWORKS){
+      const raw=compiledSessionFixture(framework);
+      const module=await source.repo.saveSessionRunnableProject(raw);
+      assert.equal(module.installed,false);assert.equal(module.is_compiled_app,true);
+      assert.equal(module.compiled_html,raw);assert.equal(module.source_code,'');assert.equal(module.files,undefined);
+      const token=source.repo.getProjectAssetSaveToken(module.id)!;
+      saved.push(await source.repo.setSessionRunnableProjectInstalled(token,true));
+      await assert.rejects(()=>source.repo.setSessionRunnableProjectInstalled(token,false),LocalLibraryConflictError);
+    }
+    assert.equal(source.repo.listSessionSourceProjects().length,0);
+    assert.equal(source.repo.listGameModules().some(m=>m.game_type==='study_session'),false);
+    const verify=()=>{
+      const restored=target.repo.listSessionRunnableProjects();
+      assert.equal(restored.length,4);
+      for(const before of saved){
+        const after=restored.find(m=>m.id===before.id)!;
+        assert.equal(after.compiled_html,before.compiled_html);assert.equal(after.framework,before.framework);
+        assert.deepEqual(after.supported_types,before.supported_types);assert.equal(after.installed,false);
+        assert.equal(after.source_code,'');assert.equal(after.files,undefined);
+      }
+      assert.equal(target.repo.listGameModules().some(m=>m.game_type==='study_session'),false);
+    };
+    const v1=await exportLibraryBackupJson(source.repo);
+    assert.equal(JSON.parse(v1).backup_version,1);
+    await restoreReviewedLibraryBackup(target.repo,await prepareLibraryBackup(v1));verify();
+    await addAsset(source.repo);
+    const v2=await exportLibraryBackupJson(source.repo);
+    assert.equal(JSON.parse(v2).backup_version,2);
+    await restoreReviewedLibraryBackup(target.repo,await prepareLibraryBackup(v2));verify();
+    const reopened=await OfflineSqliteDatabase.open({backend:target.backend});
+    try{assert.equal(new StudyRepository(reopened).listSessionRunnableProjects().length,4);}finally{reopened.close();}
+    assert.equal((await target.repo.setSessionRunnableProjectInstalled(target.repo.getProjectAssetSaveToken(saved[0].id)!,true)).installed,true);
+    assert.equal(target.repo.listGameModules().some(m=>m.id===saved[0].id),false);
+  }finally{source.db.close();target.db.close();}
+});
+
+test('compiled session import and restore reject malformed or mismatched records without mutating the library',async()=>{
+  const source=await setup(),target=await setup();
+  try{
+    const raw=compiledSessionFixture('vanilla'),saved=await source.repo.saveSessionRunnableProject(raw);
+    const prior=await target.repo.saveSessionRunnableProject(raw);
+    await assert.rejects(()=>target.repo.saveSessionRunnableProject('<html></html>'),/metadata/);
+    const backup=await exportLibraryBackupJson(source.repo);
+    const mutations:Array<(m:NonNullable<FullLibraryBackup['game_modules']>[number])=>void>=[
+      m=>{m.name='Different';},m=>{m.framework='react';},m=>{m.supported_types=['flashcard'];},
+      m=>{m.source_code='editable source';},m=>{m.files=[];},m=>{m.portable_package='other';},
+      m=>{m.compiled_html='<html></html>';},m=>{m.is_compiled_app=false;},
+    ];
+    for(const mutate of mutations){
+      const invalid=JSON.parse(backup) as FullLibraryBackup;mutate(invalid.game_modules!.find(m=>m.id===saved.id)!);
+      await assert.rejects(()=>prepareLibraryBackup(JSON.stringify(invalid)));
+      await assert.rejects(()=>target.repo.restoreFullBackup(invalid,{replaceAssetProjects:true}));
+      assert.deepEqual(target.repo.listSessionRunnableProjects().map(m=>m.id),[prior.id]);
+    }
   }finally{source.db.close();target.db.close();}
 });

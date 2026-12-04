@@ -4,7 +4,8 @@ import { assertValidModuleAuthoringSupportedTypes } from '../engine/gameIdePolic
 import {validateSessionSupportedTypes} from '../engine/runtime/sessionAuthoring';
 import {isSessionFrameworkSupported,isSessionEntryPath,isSessionSourcePath} from '../engine/runtime/sessionFrameworkPolicy';
 import {buildSessionSandboxDocument} from '../engine/runtime/sessionSandboxDocument';
-import {assertSessionSourceFiles,assertSessionBackupModule,uninstalledSessionBackupLibrary} from '../engine/runtime/sessionSourceValidation';
+import {assertSessionSourceFiles,assertSessionBackupModule,assertSessionRunnableRecord,uninstalledSessionBackupLibrary} from '../engine/runtime/sessionSourceValidation';
+import {parseSessionRunnableApp} from '../engine/runtime/sessionRunnableImport';
 import {
   filterModulesByIntegrationType,
   getGameIntegrationDescriptor,
@@ -393,6 +394,44 @@ export class StudyRepository {
     }
     return this.sqlite.runInTransaction(db=>{
       if(!sameProjectSaveToken(projectSaveToken(db,expected.moduleId),expected))throw new LocalLibraryConflictError();
+      db.run('UPDATE game_modules SET installed=?, updated_at=? WHERE id=?',[installed?1:0,new Date().toISOString(),expected.moduleId]);
+      return rowToGameModule(queryOne(db,'SELECT * FROM game_modules WHERE id=?',[expected.moduleId])!);
+    });
+  }
+
+  /** Gated compiled session storage; never mount or execute the imported outer HTML.
+   * Each import creates a distinct uninstalled record; source replacement is a
+   * separate operation and is deliberately not available here. */
+  listSessionRunnableProjects():GameModuleRecord[]{
+    return queryAll(this.sqlite.raw,"SELECT * FROM game_modules WHERE game_type='study_session' AND is_builtin=0 AND is_compiled_app=1 ORDER BY created_at ASC").map(rowToGameModule);
+  }
+
+  async saveSessionRunnableProject(raw:string):Promise<GameModuleRecord>{
+    const {manifest}=parseSessionRunnableApp(raw);
+    const id=generateId('gapp'),now=new Date().toISOString();
+    return this.sqlite.runInTransaction(db=>{
+      if(projectSaveToken(db,id))throw new LocalLibraryConflictError();
+      db.run(`INSERT INTO game_modules
+        (id,name,bundle_name,description,game_type,framework,supported_types_json,installed,is_builtin,is_compiled_app,compiled_html,source_code,files_json,entry_file,created_at,updated_at)
+        VALUES (?,?,?,?,'study_session',?,?,0,0,1,?,'',NULL,NULL,?,?)`,
+        [id,manifest.name,manifest.bundle_name,manifest.description,manifest.framework,JSON.stringify(manifest.supported_types),raw,now,now]);
+      const saved=rowToGameModule(queryOne(db,'SELECT * FROM game_modules WHERE id=?',[id])!);
+      assertSessionRunnableRecord(saved);
+      return saved;
+    });
+  }
+
+  /** Installation is structural validation only. Practice remains source-only
+   * until the compiled guest launch path has been verified separately. */
+  async setSessionRunnableProjectInstalled(expected:ProjectAssetSaveToken,installed:boolean):Promise<GameModuleRecord>{
+    if(!sameProjectSaveToken(this.getProjectAssetSaveToken(expected.moduleId),expected))throw new LocalLibraryConflictError();
+    return this.sqlite.runInTransaction(db=>{
+      if(!sameProjectSaveToken(projectSaveToken(db,expected.moduleId),expected))throw new LocalLibraryConflictError();
+      const row=queryOne(db,'SELECT * FROM game_modules WHERE id=?',[expected.moduleId]);
+      if(!row)throw new LocalLibraryConflictError();
+      if(expected.assetRevision||row.portable_package!==null&&row.portable_package!==undefined||
+        String(row.source_code??'')!==''||row.files_json!=null||row.entry_file!=null)throw Error('Choose a compiled session project without source or binary assets.');
+      assertSessionRunnableRecord(rowToGameModule(row));
       db.run('UPDATE game_modules SET installed=?, updated_at=? WHERE id=?',[installed?1:0,new Date().toISOString(),expected.moduleId]);
       return rowToGameModule(queryOne(db,'SELECT * FROM game_modules WHERE id=?',[expected.moduleId])!);
     });
@@ -1483,7 +1522,7 @@ export class StudyRepository {
           );
         }
       }
-      if(mod.compiled_html!==undefined)await validateRunnableTextureApp(mod.compiled_html);
+      if(gameType!=='study_session'&&mod.compiled_html!==undefined)await validateRunnableTextureApp(mod.compiled_html);
       if (mod.portable_package !== undefined) {
         const game = await parsePortableGamePackage(mod.portable_package);
         if (

@@ -2,6 +2,7 @@ import type {FullLibraryBackup,StoredGameModuleRecord,GameFrameworkId,GameModule
 import {normalizeFilePath,validateProjectFiles,projectUsesLocalThree,projectUsesLocalBabylon} from '../multiFileBundler';
 import {isSessionFrameworkSupported,isSessionEntryPath,isSessionSourcePath} from './sessionFrameworkPolicy';
 import {validateSessionSupportedTypes} from './sessionAuthoring';
+import {parseSessionRunnableApp,type ParsedSessionRunnable} from './sessionRunnableImport';
 
 /** Structural and static validation, not execution or proof of gameplay.
  * Source drafts remain editable; installation and runtime retain their checks. */
@@ -18,9 +19,21 @@ export function assertSessionSourceFiles(framework:GameFrameworkId,files:GameMod
   if(three&&babylon||(three||babylon)&&framework!=='vanilla')throw Error('Session source requires a supported local engine configuration.');
   if(validateProjectFiles(framework,files,entryFile,three,babylon).some(d=>d.severity==='error'))throw Error('Fix session project diagnostics before saving or restoring.');
 }
+/** Compiled records use the immutable artifact manifest as their metadata authority. */
+export function assertSessionRunnableRecord(module:StoredGameModuleRecord):ParsedSessionRunnable{
+  if(module.game_type!=='study_session'||module.id==='standard'||module.is_builtin||!module.is_compiled_app||
+    typeof module.compiled_html!=='string'||module.portable_package!==undefined||module.source_code!==''||
+    module.files!==undefined||module.entry_file!==undefined)throw Error('Invalid compiled session record; editable source and portable packages are not allowed.');
+  const parsed=parseSessionRunnableApp(module.compiled_html),manifest=parsed.manifest;
+  const types=validateSessionSupportedTypes(module.supported_types);
+  if(module.name!==manifest.name||module.bundle_name!==manifest.bundle_name||module.description!==manifest.description||
+    module.framework!==manifest.framework||JSON.stringify(types)!==JSON.stringify(manifest.supported_types))throw Error('Saved session metadata does not match the runnable manifest.');
+  return parsed;
+}
 export function assertSessionBackupModule(module:StoredGameModuleRecord):void{
   if(module.game_type!=='study_session')return;
-  if(module.id==='standard'||module.is_builtin||module.is_compiled_app||module.compiled_html!==undefined||module.portable_package!==undefined)throw Error('Session backup requires an editable source project; compiled session distribution is not supported yet.');
+  if(module.is_compiled_app){assertSessionRunnableRecord(module);return;}
+  if(module.id==='standard'||module.is_builtin||module.compiled_html!==undefined||module.portable_package!==undefined)throw Error('Invalid editable session backup record.');
   validateSessionSupportedTypes(module.supported_types);
   if(!module.files||!module.entry_file)throw Error('Session backup requires complete source files and entry.');
   assertSessionSourceFiles(module.framework,module.files,module.entry_file,module.source_code);
