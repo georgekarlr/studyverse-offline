@@ -147,7 +147,7 @@ export function GeneralModulePlayer({
   const hintText = 'hint' in item.content ? item.content.hint : undefined;
 
   return (
-    <div className="space-y-4">
+    <div className="general-module-player space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-xs font-semibold text-indigo-600 dark:text-indigo-400">
           {module.name}
@@ -511,9 +511,9 @@ function HtmlIdeGameRunner({
   }
 
   return (
-    <div className="space-y-3 min-w-0">
+    <div className="html-game-runner space-y-3 min-w-0">
       {preparedHtml && (
-        <div className="rounded-2xl border border-slate-200/80 dark:border-sky-400/20 bg-[#090E1C] overflow-hidden shadow-lg">
+        <div className="html-game-card rounded-2xl border border-slate-200/80 dark:border-sky-400/20 bg-[#090E1C] overflow-hidden shadow-lg">
           <div className="flex items-center justify-between gap-3 border-b border-slate-800/90 px-3 py-2 text-xs text-slate-400">
             <span className="inline-flex items-center gap-1.5 min-w-0">
               <Play className="h-3.5 w-3.5 text-sky-400 shrink-0" aria-hidden="true" />
@@ -523,7 +523,7 @@ function HtmlIdeGameRunner({
             </span>
             <span className="font-mono shrink-0">{item.item_type}</span>
           </div>
-          <div className={stageSize ? 'overflow-auto max-w-full' : 'min-w-0'}>
+          <div className={'html-game-viewport '+(stageSize ? 'overflow-auto max-w-full' : 'min-w-0')}>
             <iframe
               ref={iframeRef}
               title={`${module.name} game stage`}

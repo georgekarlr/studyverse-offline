@@ -2189,10 +2189,10 @@ function StandardGameModulesIdeView({
                   />
                 </div>
 
-                {/* Pane 3 (when Docked): Live Sandboxed Test Stage */}
-                {liveTestMode === 'docked' && workbenchLayout !== 'focus-code' && (
+                {/* One persistent preview: position changes, never reparent the iframe. */}
+                <div hidden={liveTestMode==='docked'&&workbenchLayout==='focus-code'} className={liveTestMode==='docked'?'min-w-0':'contents'}>
                   <LiveTestWindow
-                    mode="docked"
+                    mode={liveTestMode}
                     windowOpen={liveTestWindowOpen}
                     windowMinimized={liveTestMinimized}
                     entryFile={previewEntryFile}
@@ -2206,7 +2206,7 @@ function StandardGameModulesIdeView({
                     autoRunLive={autoRunLive}
                     stageViewport={stageViewport}
                     consoleEntries={consoleEntries}
-                    onChangeMode={setLiveTestMode}
+                    onChangeMode={(next) => {setLiveTestMode(next);if(next==='docked'&&workbenchLayout==='focus-code')setWorkbenchLayout('explorer-code');}}
                     onSetWindowOpen={setLiveTestWindowOpen}
                     onSetWindowMinimized={setLiveTestMinimized}
                     onSelectTestSource={(src) => {
@@ -2219,40 +2219,8 @@ function StandardGameModulesIdeView({
                     onConsoleMessage={handleConsoleMessage}
                     onClearConsole={() => setConsoleEntries([])}
                   />
-                )}
+                </div>
               </div>
-
-              {/* Second Window or Full Screen Live Test Stage */}
-              {(liveTestMode === 'window' || liveTestMode === 'fullscreen') && (
-                <LiveTestWindow
-                  mode={liveTestMode}
-                  windowOpen={liveTestWindowOpen}
-                  windowMinimized={liveTestMinimized}
-                  entryFile={previewEntryFile}
-                  supportedType={supportedType}
-                  selectedTestSource={selectedTestSource}
-                  compatibleLibraryItems={compatibleLibraryItems}
-                  activeTestItem={activeTestItem}
-                  itemKey={`ide_test_${previewFramework}_${selectedTestSource}_${previewEntryFile}_${testRunTick}`}
-                  module={draftPreviewModule}
-                    textures={previewTextures}
-                  autoRunLive={autoRunLive}
-                  stageViewport={stageViewport}
-                  consoleEntries={consoleEntries}
-                  onChangeMode={setLiveTestMode}
-                  onSetWindowOpen={setLiveTestWindowOpen}
-                  onSetWindowMinimized={setLiveTestMinimized}
-                  onSelectTestSource={(src) => {
-                    setSelectedTestSource(src);
-                    setTestRunTick((t) => t + 1);
-                  }}
-                  onToggleAutoRun={() => setAutoRunLive((v) => !v)}
-                  onChangeStageViewport={setStageViewport}
-                  onRunStage={handleRunStageNow}
-                  onConsoleMessage={handleConsoleMessage}
-                  onClearConsole={() => setConsoleEntries([])}
-                />
-              )}
             </div>
           )}
         </div>

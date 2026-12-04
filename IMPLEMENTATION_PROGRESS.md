@@ -25,7 +25,7 @@ Planning baseline: main commit [15d3ff5](https://github.com/georgekarlr/studyver
 | P05 | 3D engines and binary assets | Automated acceptance passed; manual checks deferred | 150/150 tests, 20/20 probes, production restart, saved 3D recovery and actual standalone files passed. Real account/device checks remain open |
 | P06 | Study Session Games | Live; automated acceptance passed; manual checks deferred | 40ffe23 deployed, run 47307625498 all four jobs passed, 195/195 tests, public source/compiled sessions, mobile emulation, closed-gate recovery, zero known audit findings. Physical/live account checks explicitly deferred. |
 | P07 | Study Adventure / RPG | Accepted; live, manual checks explicitly deferred | Activated f191ec3: run 47352559712 5/5 jobs, 221/221 tests, exact production deployment success; P07-specific physical/live checks deferred, not passed. |
-| P07A | Whole-platform portrait/landscape and immersive game rendering | In progress — P07A.4 core verified; P07A.5 correction | 47385742588 four jobs passed; Session IDE rotation/preset passed, Dock hit test failed; stacking correction pending CI. |
+| P07A | Whole-platform portrait/landscape and immersive game rendering | In progress — persistent IDE verified; Standard IDE candidate | 47395765439 all five jobs passed; Session/Adventure IDE full native and Dock; Standard stable preview pending CI. |
 | P08 | Independent Games | Planned | Depends on shared runtime, save service and verified P07A presentation foundation |
 | P09 | Unified installation and release verification | Planned | Depends on P01–P08 |
 
@@ -779,3 +779,8 @@ Run 47381141467 at 50d7ff1 passed all five jobs; source/compiled Session and Adv
 ### P07A.5 — IDE expanded stacking correction
 
 Run 47385742588 on b8e6871 passed four jobs. Adventure candidate 145225489865 measured Session stage 569.609x306 at 844x390, 356x534 at 390x844; same opaque iframe through rotation and exact portrait device preset, failed mobile Dock hit. Preserve three measurements in docs/P07A_IDE_FIRST_CANDIDATE.json. Main z-10 beneath AppShell header/sidebar likely obstruction; scoped CSS stacking/visibility and sticky header correction, actual hit-target diagnostics and native fullscreen/exit, editor restoration assertions. No manual changes. Adventure IDE not reached, Standard IDE/standalone remain pending. Exact new CI/deployment and physical acceptance open.
+
+
+### P07A.5 — Persistent IDE verified; Standard preview continuity
+
+Run 47395765439 at 8e6926c all five jobs passed. Six orientation samples/four header sets/two native true events in docs/P07A_PERSISTENT_IDE_VERIFICATION.json. Same opaque iframe during rotation, exact device dimensions, native fullscreen exit, Dock and restored shell. Standard IDE consolidated into one persistent preview parent/root; responsive shared expanded layout and native lifecycle, retain exact presets, window controls, console and explicit Run/Reset/source/item identity. Close/minimize hide the preview rather than remount. Add actual Three/Babylon offline saved texture stage continuity tests. Update both manuals. Exact new CI/deployment pending; standalone and remaining matrix open.

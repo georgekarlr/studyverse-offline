@@ -420,6 +420,39 @@ async function openPublicAdventureLibrary(){
   check(!await contains('Game Category Not Available'),'Candidate Adventure public route blocked');
   if(mobileViewport){await wait(()=>execute("return !document.querySelector('dialog[open]');"),'Adventure drawer closed');await assertMobileLayout('Adventure library');}
 }
+async function verifyStandardIdeOrientation(project){
+  if(!adventureCandidate)return;
+  const selector='aside[aria-label="Standard Live Test"]';
+  await wait(()=>execute("const p=document.querySelector(arguments[0]),f=p?.querySelector('iframe');if(!f)return false;window.__p07aStandardFrame=f;return true;",[selector]),'Standard preview frame marker');
+  await emulateMobile(844,390);
+  try{
+    await click('Full Screen Live Test');
+    const measure=async phase=>{
+      const data=await wait(()=>execute(`const p=document.querySelector(arguments[0]),f=p?.querySelector('iframe'),s=p?.querySelector('.standard-preview-stage');if(!f||!s||p.dataset.standardPreviewDisplay!=='fullscreen')return null;const r=e=>{const b=e.getBoundingClientRect();return{x:b.x,y:b.y,width:b.width,height:b.height,right:b.right,bottom:b.bottom};};return {phase:arguments[1],viewport:{width:innerWidth,height:innerHeight},stage:r(s),frame:r(f),sameFrame:f===window.__p07aStandardFrame,opaque:f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null,toolbar:[...p.querySelectorAll('.standard-preview-toolbar button')].map(b=>{const q=b.getBoundingClientRect(),hit=document.elementFromPoint(q.x+q.width/2,q.y+q.height/2);return {label:b.getAttribute('aria-label')||b.textContent.trim(),hit:!!hit&&b.contains(hit)};})};`,[selector,phase]),'Expanded Standard preview');
+      console.log('P07A STANDARD IDE '+JSON.stringify({engine:project.label,...data}));
+      check(data.sameFrame&&data.opaque&&data.toolbar.every(b=>b.hit),'Standard preview remounted, de-isolated or toolbar blocked: '+JSON.stringify(data));
+      check(data.frame.width>0&&data.frame.height>0&&data.stage.bottom<=data.viewport.height+2&&data.stage.right<=data.viewport.width+2,'Standard stage clipped '+JSON.stringify(data));
+      await inspectStage(project);
+    };
+    await measure('landscape');await emulateMobile(390,844);await measure('portrait');await emulateMobile(844,390);await measure('landscape-return');
+    await click('Console (');await measure('console-open');await click('Console (');
+    if(await execute('return document.fullscreenEnabled')){
+      await click('Standard device fullscreen');
+      await wait(()=>execute("const p=document.querySelector(arguments[0]);return document.fullscreenElement===p||p?.textContent.includes('Device fullscreen unavailable.');",[selector]),'Standard native fullscreen or fallback');
+      const native=await execute("return document.fullscreenElement===document.querySelector(arguments[0]);",[selector]);
+      console.log('P07A STANDARD IDE NATIVE '+JSON.stringify({engine:project.label,native}));
+      if(native){await click('Exit Standard device fullscreen');await wait(()=>execute('return !document.fullscreenElement'),'Standard fullscreen exit');}
+    }
+    await click('Dock Live Test to Sidebar');
+    await wait(()=>execute("const p=document.querySelector(arguments[0]);return p?.dataset.standardPreviewDisplay==='docked'&&p.querySelector('iframe')===window.__p07aStandardFrame;",[selector]),'Standard dock preserved iframe');
+    await click('Open Live Test in Second Window');
+    await click('Minimize Live Test Window');
+    await wait(()=>execute("const p=document.querySelector(arguments[0]),f=p?.querySelector('iframe');return f===window.__p07aStandardFrame&&!f.getClientRects().length;",[selector]),'Standard minimize retains iframe');
+    await click('Restore Live Test Window');
+    await wait(()=>execute("const p=document.querySelector(arguments[0]),f=p?.querySelector('iframe');return f===window.__p07aStandardFrame&&f.getClientRects().length;",[selector]),'Standard restore retains iframe');
+    await inspectStage(project);
+  }finally{await restoreDesktop();}
+}
 async function verifyPersistentIdeOrientation(category){
   if(!adventureCandidate)return;
   const label=category+' Live Test',selector='aside[aria-label="'+label+'"]',deviceId=category.toLowerCase()+'-device-viewport';
@@ -753,6 +786,7 @@ try{
     await cardAction(project,'Edit in IDE');
     await visible('Local PNG textures (1/4)');
     await inspectStage(project);
+    await verifyStandardIdeOrientation(project);
     await click('Installed Modules');
     console.log('PASS: built PWA offline restart reopens '+project.label+' saved installed source, exact local PNG and actual WebGL 2 Live Test canvas/study controls.');
     project.downloadPath=await downloadStandalone(project);
