@@ -360,7 +360,7 @@ try{
     console.log('PASS: built PWA offline restart reopens '+project.label+' saved installed source, exact local PNG and actual WebGL 2 Live Test canvas/study controls.');
     project.downloadPath=await downloadStandalone(project);
   }
-  // Normal production gate stays closed; the CI-only candidate must expose it.
+  // Closed-gate rollback fixture hides Session; the committed public build exposes it.
   check(Boolean(await contains('Study Session Games'))===releaseCandidate,'Unexpected public session category visibility.');
   await openSessionFixture();
   check(await execute('return !navigator.onLine&&Boolean(navigator.serviceWorker.controller)'), 'Fixture did not reopen from service worker offline.');

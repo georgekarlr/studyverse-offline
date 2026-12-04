@@ -10,6 +10,12 @@ on:
       - 'scripts/verify-p06-release-candidate.mjs'
       - 'scripts/report-dependency-audit.mjs'
       - 'src/engine/gameIntegrationTypes.ts'
+      - 'src/engine/gameIntegrationTypes.test.ts'
+      - 'src/engine/gameIdePolicy.ts'
+      - 'src/engine/gameIdePolicy.test.ts'
+      - 'src/persistence/sessionSourceProjects.test.ts'
+      - 'src/persistence/repository.test.ts'
+      - 'src/services/libraryBackupService.test.ts'
       - 'src/components/ui/AppShell.tsx'
       - 'src/components/ui/navigationState.ts'
       - 'scripts/build-session-host-bundle.mjs'
@@ -96,15 +102,15 @@ jobs:
           npm --version
           npm install --include=dev --no-package-lock
           test ! -e package-lock.json && test ! -e bun.lock && test ! -e bun.lockb
-      - name: Build isolated production fixture for offline restart
+      - name: Verify closed-gate rollback and offline restart in isolated fixture
         env:
           STUDYVERSE_P06_RESTART_FIXTURE: '1'
           VITE_SUPABASE_URL: http://127.0.0.1:4175
           VITE_SUPABASE_PUBLISHABLE_KEY: p05-disposable-public-fixture-key
           VITE_STUDYVERSE_API_URL: http://127.0.0.1:4175
-        run: npm run build
-      - name: Verify built PWA restart with local synthetic account
-        run: node scripts/verify-p05-offline-restart.mjs
+        run: |
+          node scripts/verify-p06-release-candidate.mjs --closed-gate
+          git diff --exit-code -- src/engine/gameIntegrationTypes.ts
 
   session-release-candidate:
     runs-on: ubuntu-24.04
@@ -117,7 +123,7 @@ jobs:
         run: |
           npm install --include=dev --no-package-lock
           test ! -e package-lock.json && test ! -e bun.lock && test ! -e bun.lockb
-      - name: Verify actual public session routes in disposable release candidate
+      - name: Verify committed public session routes in disposable browser
         env:
           STUDYVERSE_P06_RESTART_FIXTURE: '1'
           VITE_SUPABASE_URL: http://127.0.0.1:4175

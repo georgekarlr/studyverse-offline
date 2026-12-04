@@ -94,6 +94,6 @@ export async function verifySessionSourceConversionFixture(stage:HTMLElement){
     const raw=await exportLibraryBackupJson(repo);
     await restoreReviewedLibraryBackup(repo,await prepareLibraryBackup(raw));
     check(repo.listSessionSourceProjects().length===0&&repo.listSessionRunnableProjects().length===4&&repo.listSessionRunnableProjects().every(m=>!m.installed),'Converted backup lost records or failed to reset installation');
-    check(!repo.listGameModules().some(m=>m.game_type==='study_session'),'Session category became public');
+    check(repo.listGameModules({integrationType:'study_session'}).length===4&&repo.listGameModules({integrationType:'study_session'}).every(m=>!m.installed),'Public compiled catalog did not preserve uninstalled restored records');
   }finally{db.close();}
 }

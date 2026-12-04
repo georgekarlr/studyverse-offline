@@ -1006,7 +1006,7 @@ async function run() {
     catch(error){failures++;log('FAIL: P06 compiled Practice: '+(error instanceof Error?error.message:String(error)));}
     try{await verifySessionAuthoringFixture(stage);log('PASS: P06 shared authoring picker, session starter, disposable mixed-type Live Test and persistent navigation; real CSS viewport sizing, rotation, custom clamp, floating/minimize/expanded/dock without remount.');}
     catch(error){failures++;log('FAIL: P06 authoring: '+(error instanceof Error?error.message:String(error)));}
-    try{await verifySharedSessionIdeRoute(stage);log('PASS: P06 shared gated IDE route, header, stepper, File Explorer create/duplicate/rename/delete, Quick Open, search shortcut, bounded preview console and recovery, dirty navigation, save/install and Standard isolation.');}
+    try{await verifySharedSessionIdeRoute(stage);log('PASS: P06 shared public IDE route, header, stepper, File Explorer create/duplicate/rename/delete, Quick Open, search shortcut, bounded preview console and recovery, dirty navigation, save/install and Standard isolation.');}
     catch(error){failures++;log('FAIL: P06 shared IDE route: '+(error instanceof Error?error.message:String(error)));}
     try{await verifySessionDistributionFixture(stage);log('PASS: P06 shared session library source export, bounded import, compiled install/uninstall and trusted re-export.');}
     catch(error){failures++;log('FAIL: P06 session distribution: '+(error instanceof Error?error.message:String(error)));}

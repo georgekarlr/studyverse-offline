@@ -296,6 +296,11 @@ export class StudyRepository {
           continue;
         }
         if (mod.is_builtin) throw new Error('Unrecognized built-in game.');
+        if(mod.game_type==='study_session'){
+          if(getAssetReference(this.sqlite.raw,mod.id))throw Error('Session games cannot reference separate binary assets.');
+          assertSessionBackupModule(mod);
+          modules.push(mod);continue;
+        }
         const descriptor = getGameIntegrationDescriptor(mod.game_type);
         // Preserve existing legacy Standard modules, including multi-type records.
         // Future authoring adapters must enforce their full descriptor policy.
@@ -331,6 +336,12 @@ export class StudyRepository {
       }
     }
     const expected=this.getProjectAssetSaveToken(moduleId);
+    if(existing&&resolveStoredGameIntegrationType(existing.game_type)==='study_session'){
+      if(!expected)throw new LocalLibraryConflictError();
+      if(Number(existing.is_compiled_app)===1)await this.setSessionRunnableProjectInstalled(expected,installed);
+      else await this.setSessionSourceProjectInstalled(expected,installed);
+      return;
+    }
     const localEngine=existing?localEngineForModule(rowToGameModule(existing)):undefined;
     if(installed&&expected&&(expected.assetRevision||localEngine)){
       // Verify exact saved bytes and source. Compilation uses synthetic public
@@ -368,8 +379,7 @@ export class StudyRepository {
     return (await this.saveEditableProject(input)).module;
   }
 
-  /** Internal P06 source lifecycle. The public catalog, backup restore and
-   * generic authoring/installation methods retain their readiness gates. */
+  /** Session-specific source lifecycle, with exact revision checks. */
   listSessionSourceProjects():GameModuleRecord[]{
     return queryAll(this.sqlite.raw,"SELECT * FROM game_modules WHERE game_type='study_session' AND is_builtin=0 AND COALESCE(is_compiled_app,0)=0 ORDER BY created_at ASC").map(rowToGameModule);
   }
@@ -400,7 +410,7 @@ export class StudyRepository {
     });
   }
 
-  /** Gated compiled session storage; never mount or execute the imported outer HTML.
+  /** Compiled session storage; never mount or execute the imported outer HTML.
    * Each import creates a distinct uninstalled record; source replacement is a
    * separate operation and is deliberately not available here. */
   listSessionRunnableProjects():GameModuleRecord[]{
@@ -498,7 +508,7 @@ export class StudyRepository {
     const internalSession=gameType==='study_session'&&sessionSource!==undefined&&!coordinated;
     if (!internalSession&&(!isIntegrationTypeEnabled(gameType) || gameType !== 'standard_study')) {
       throw new Error(
-        `Unsupported game integration type "${gameType}". Only Standard Study Games are enabled in this version of StudyVerse.`
+        `Unsupported game integration type "${gameType}". Use the dedicated Session game save/import operation for Study Session Games, or choose Standard Study Games.`
       );
     }
     const now = new Date().toISOString();
@@ -612,7 +622,7 @@ export class StudyRepository {
       input.game_type !== undefined ? parseGameIntegrationType(input.game_type) : 'standard_study';
     if (!isIntegrationTypeEnabled(gameType) || gameType !== 'standard_study') {
       throw new Error(
-        `Unsupported game integration type "${gameType}". Only Standard Study Games are enabled in this version of StudyVerse.`
+        `Unsupported game integration type "${gameType}". Use the dedicated Session game save/import operation for Study Session Games, or choose Standard Study Games.`
       );
     }
     const now = new Date().toISOString();

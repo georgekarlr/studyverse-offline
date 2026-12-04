@@ -36,7 +36,7 @@ export const GAME_INTEGRATION_DESCRIPTORS: readonly GameIntegrationDescriptor[] 
     minSupportedTypes: 1,
     maxSupportedTypes: null,
     supportedTypePolicySummary: 'Supports one or more active study item types across a session.',
-    ready: false,
+    ready: true,
   }),
   Object.freeze({
     id: 'study_adventure',

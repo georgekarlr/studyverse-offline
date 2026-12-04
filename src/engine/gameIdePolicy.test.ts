@@ -17,7 +17,7 @@ test('getGameIdePolicy returns standard_study policy and fails closed for disabl
   assert.equal(policy.wizardMode, 'single_item_type');
   assert.equal(policy.frameworks.length, 4);
 
-  for (const disabledOrUnknown of ['study_session', 'study_adventure', 'independent', 'unknown', '', null]) {
+  for (const disabledOrUnknown of ['study_adventure', 'independent', 'unknown', '', null]) {
     const res = tryGetGameIdePolicy(disabledOrUnknown);
     assert.equal(res.ok, false);
     assert.throws(() => getGameIdePolicy(disabledOrUnknown), /not implemented|Unsupported game integration type/i);
@@ -84,9 +84,12 @@ test('inspectStoredModuleForEditing warns clearly for legacy multi-type modules 
   assert.match(legacyMulti.warningMessage ?? '', /edits one item type at a time/i);
 });
 
-test('session authoring uses only verified framework metadata and persistent contract while public category stays gated',()=>{
+test('session authoring uses only verified framework metadata and persistent contract while public category is enabled',()=>{
   const p=SESSION_STUDY_IDE_POLICY;
-  assert.equal(p.descriptor.ready,false);
+  assert.equal(p.descriptor.ready,true);
+  assert.match((tryGetGameIdePolicy('study_session') as {ok:false;error:string}).error,/separate session authoring policy/);
+  assert.deepEqual(assertValidModuleAuthoringSupportedTypes('study_session',['flashcard','multiple_choice']),['flashcard','multiple_choice']);
+  assert.equal(validateModuleAuthoringSupportedTypes('study_session',['flashcard','flashcard']).ok,false);
   assert.equal(p.wizardMode,'multiple_item_types');
   assert.deepEqual(p.frameworks.map(f=>f.id),['vanilla','react','canvas2d','web_components']);
   assert.match(p.frameworks[3].entrySignature,/StudySessionElement/);

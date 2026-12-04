@@ -1,7 +1,7 @@
 import {createElement} from 'react';
 import {createRoot} from 'react-dom/client';
 import {SessionAuthoringWorkspace} from '../../src/components/ide/SessionAuthoringWorkspace';
-import {GameModulesIdeView,SessionGameModulesIdeView} from '../../src/components/views/GameModulesIdeView';
+import {GameModulesIdeView} from '../../src/components/views/GameModulesIdeView';
 import {MemoryPersistenceBackend,OfflineSqliteDatabase} from '../../src/persistence/sqliteDatabase';
 import {StudyRepository} from '../../src/persistence/repository';
 import {LocalLibraryConflictError} from '../../src/persistence/sqliteDatabase';
@@ -140,7 +140,7 @@ export async function verifySessionDistributionFixture(stage:HTMLElement){
     await wait(()=>button('Uninstall Module',compiled),'Export still busy');
     await click('Uninstall Module',compiled);
     await wait(()=>repo.getSavedSessionProject(imported.id)?.installed===false&&button('Install into Study Session',compiled),'Compiled uninstall missing');
-    if(repo.listSessionSourceProjects()[0].id!==saved.id||repo.listGameModules().some(m=>m.game_type==='study_session'))throw Error('Source or public gate changed');
+    if(repo.listSessionSourceProjects()[0].id!==saved.id||repo.listGameModules({integrationType:'study_session'}).length!==2||repo.listGameModules().find(m=>m.id===imported.id)?.installed)throw Error('Source identity or public catalog changed');
     const sourceCard=()=>[...host.querySelectorAll('article')].find(a=>a.textContent?.includes(saved.name)&&!a.textContent?.includes('Compiled App (Runnable)'));
     await click('Edit in IDE',await wait(sourceCard,'Editable card missing'));
     const name=await wait(()=>[...host.querySelectorAll<HTMLInputElement>('input')].find(i=>i.value===saved.name),'Name missing');
@@ -185,9 +185,7 @@ export async function verifySharedSessionIdeRoute(stage:HTMLElement){
   try{
     await repo.ensureBuiltinGameModules();
     root.render(createElement(GameModulesIdeView,props));
-    await wait(()=>host.textContent?.includes('Game Category Not Available'),'Public gate failed closed');
-    if(button('New Session Game'))throw Error('Public route exposed session editor');
-    root.render(createElement(SessionGameModulesIdeView,props));
+    await wait(()=>host.querySelector('h1')?.textContent==='Study Session Games','Public session route missing');
     await wait(()=>host.querySelector('nav[aria-label=Breadcrumb]')&&button('Installed Modules'),'Shared header missing');
     if(button('Import from GitHub')||button('Configure Study Session'))throw Error('Unsupported actions exposed');
     await click('New Game Module');

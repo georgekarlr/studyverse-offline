@@ -431,11 +431,11 @@ test('game_type validation rejects unknown/unsupported backups, protects cross-t
       id, name, bundle_name, description, game_type, framework, supported_types_json, installed, is_builtin, source_code, created_at, updated_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
-      'future_session_row',
-      'Future Session Mod',
+      'future_adventure_row',
+      'Future Adventure Mod',
       null,
-      'Hidden in P02',
-      'study_session',
+      'Future category remains gated',
+      'study_adventure',
       'vanilla',
       JSON.stringify(['multiple_choice']),
       1,
@@ -445,13 +445,13 @@ test('game_type validation rejects unknown/unsupported backups, protects cross-t
       now,
     ]
   );
-  assert.equal(repo.listGameModules().some((m) => m.id === 'future_session_row'), false);
-  assert.equal(repo.listInstalledGameModules().some((m) => m.id === 'future_session_row'), false);
+  assert.equal(repo.listGameModules().some((m) => m.id === 'future_adventure_row'), false);
+  assert.equal(repo.listInstalledGameModules().some((m) => m.id === 'future_adventure_row'), false);
 
   await assert.rejects(
     () =>
       repo.saveCustomGameModule({
-        id: 'future_session_row',
+        id: 'future_adventure_row',
         name: 'Hijack Attempt',
         description: 'Should fail',
         framework: 'vanilla',

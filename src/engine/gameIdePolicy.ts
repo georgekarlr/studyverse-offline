@@ -54,7 +54,7 @@ export interface StandardStudyIdePolicy {
 
 export type GameIdePolicy = StandardStudyIdePolicy;
 
-/** Gated session authoring policy. Shared pickers/editor consume this
+/** Session authoring policy. Shared pickers/editor consume this
  * contract, not the Standard per-item runtime metadata. */
 export const SESSION_STUDY_IDE_POLICY={
   id:'study_session' as const,
@@ -84,8 +84,13 @@ export function validateModuleAuthoringSupportedTypes(
   if (!isIntegrationTypeEnabled(integrationType)) {
     return {
       ok: false,
-      error: `Unsupported game integration type "${String(integrationType)}". Only Standard Study Games are enabled in this version of StudyVerse.`,
+      error: `Unsupported game integration type "${String(integrationType)}". Choose an enabled game category.`,
     };
+  }
+
+  if(integrationType==='study_session'){
+    try{return {ok:true,supportedTypes:validateSessionSupportedTypes(supportedTypes)};}
+    catch(error){return {ok:false,error:error instanceof Error?error.message:'Invalid session supported types.'};}
   }
 
   if (!Array.isArray(supportedTypes)) {
@@ -217,11 +222,13 @@ export function tryGetGameIdePolicy(
     };
   }
 
+  // The Standard IDE accessor stays typed to the single-item contract.
+  if(integrationType==='study_session'&&isIntegrationTypeEnabled(integrationType))return {ok:false,error:'Study Session Games use the separate session authoring policy.'};
   if (!isIntegrationTypeEnabled(integrationType) || integrationType !== 'standard_study') {
     const descriptor = getGameIntegrationDescriptor(integrationType);
     return {
       ok: false,
-      error: `${descriptor.label} (${descriptor.id}) are not implemented in this version of StudyVerse. Only Standard Study Games are currently enabled.`,
+      error: `${descriptor.label} (${descriptor.id}) are not implemented in this version of StudyVerse. Choose an enabled game category.`,
     };
   }
 

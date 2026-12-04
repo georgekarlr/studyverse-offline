@@ -13,7 +13,7 @@ import {
   type GameIntegrationType,
 } from './gameIntegrationTypes';
 
-test('registry defines canonical IDs and descriptors with only standard_study enabled in P02', () => {
+test('registry defines canonical IDs and descriptors with Standard and Session enabled and future categories gated', () => {
   assert.deepEqual(GAME_INTEGRATION_TYPE_IDS, [
     'standard_study',
     'study_session',
@@ -32,11 +32,12 @@ test('registry defines canonical IDs and descriptors with only standard_study en
         studyContext: 'item',
         ready: true,
       },
+      {id:'study_session',label:'Study Session Games',studyContext:'session',ready:true},
     ]
   );
 
   assert.equal(isIntegrationTypeEnabled('standard_study'), true);
-  assert.equal(isIntegrationTypeEnabled('study_session'), false);
+  assert.equal(isIntegrationTypeEnabled('study_session'), true);
   assert.equal(isIntegrationTypeEnabled('study_adventure'), false);
   assert.equal(isIntegrationTypeEnabled('independent'), false);
   assert.equal(isIntegrationTypeEnabled('unknown'), false);

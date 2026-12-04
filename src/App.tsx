@@ -173,7 +173,7 @@ function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
       if (!enabledCategory) {
         onAccepted?.();
         setNavigationNotice(
-          `The "${String(categoryId)}" game category is not enabled in this version of StudyVerse. Only Standard Study Games are currently active.`
+          `The "${String(categoryId)}" game category is not enabled in this version of StudyVerse. Standard Study Games and Study Session Games are available.`
         );
         return;
       }
@@ -261,7 +261,7 @@ function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
   const progressMap = repo.getSetProgressSummaries();
   const recentActivity = repo.listRecentActivity(8);
   const { modules: allModules, issues: gameCatalogIssues } = repo.getGameModuleCatalog();
-  // Standard per-item assignments remain separate from the gated session-level choice.
+  // Standard per-item assignments remain separate from the separate session-level choice.
   const standardModules = filterModulesByIntegrationType(allModules, 'standard_study');
   const installedModules = standardModules.filter((m) => m.installed);
   const installedSessionProjects=filterModulesByIntegrationType(allModules,'study_session').filter(m=>m.installed);

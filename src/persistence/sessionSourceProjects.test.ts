@@ -4,7 +4,7 @@ import {StudyRepository} from './repository';
 import {MemoryPersistenceBackend,OfflineSqliteDatabase,LocalLibraryConflictError} from './sqliteDatabase';
 import {createSessionStarter} from '../engine/runtime/sessionAuthoring';
 
-test('internal session source lifecycle saves multiple types, requires exact revision, reinstalls and reopens without changing public readiness',async()=>{
+test('public session source lifecycle saves multiple types, requires exact revision, reinstalls and reopens',async()=>{
   const backend=new MemoryPersistenceBackend(),db=await OfflineSqliteDatabase.open({backend});
   try{
     const repo=new StudyRepository(db);
@@ -13,7 +13,11 @@ test('internal session source lifecycle saves multiple types, requires exact rev
     await assert.rejects(repo.saveCustomGameModule(input),/Unsupported game integration/);
     const saved=await repo.saveSessionSourceProject(input,null);
     assert.equal(saved.installed,false);assert.equal(saved.supported_types.length,2);
-    assert.equal(repo.listGameModules().some(m=>m.id===saved.id),false);
+    assert.equal(repo.listGameModules({integrationType:'study_session'}).some(m=>m.id===saved.id&&!m.installed),true);
+    assert.equal(repo.listInstalledGameModules().some(m=>m.id===saved.id),false);
+    await repo.setGameModuleInstalled(saved.id,true);
+    assert.equal(repo.getSavedSessionProject(saved.id)?.installed,true);
+    await repo.setGameModuleInstalled(saved.id,false);
     const token=repo.getProjectAssetSaveToken(saved.id)!;
     const installed=await repo.setSessionSourceProjectInstalled(token,true);
     assert.equal(installed.installed,true);

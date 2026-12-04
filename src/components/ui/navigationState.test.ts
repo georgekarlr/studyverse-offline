@@ -45,7 +45,9 @@ test('game category resolution fails closed on disabled or unknown IDs and match
   assert.equal(trySelectGameIntegrationType('standard_study'), 'standard_study');
   assert.equal(resolveSelectedGameIntegrationType('standard_study'), 'standard_study');
 
-  for (const invalidOrDisabled of ['study_session', 'study_adventure', 'independent', 'unknown', '', null, 42]) {
+  assert.equal(trySelectGameIntegrationType('study_session'),'study_session');
+  assert.equal(resolveSelectedGameIntegrationType('study_session'),'study_session');
+  for (const invalidOrDisabled of ['study_adventure', 'independent', 'unknown', '', null, 42]) {
     assert.equal(trySelectGameIntegrationType(invalidOrDisabled), null);
     assert.equal(resolveSelectedGameIntegrationType(invalidOrDisabled), 'standard_study');
   }
@@ -54,6 +56,6 @@ test('game category resolution fails closed on disabled or unknown IDs and match
   assert.equal(isGamesSubmenuItemActive('dashboard', 'standard_study', 'standard_study'), false);
   assert.equal(isGamesSubmenuItemActive('library', 'standard_study', 'standard_study'), false);
   assert.equal(isGamesSubmenuItemActive('games', 'standard_study', 'study_session'), false);
-  assert.equal(isGamesSubmenuItemActive('games', 'study_session', 'study_session'), false);
+  assert.equal(isGamesSubmenuItemActive('games', 'study_session', 'study_session'), true);
 });
 

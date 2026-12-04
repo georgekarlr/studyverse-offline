@@ -70,7 +70,7 @@ test('old v1 backup without game modules cannot erase asset-bearing projects',as
 });
 function preparePlaceholder(value:unknown){return {raw:JSON.stringify(value),review:{version:1 as const,studySets:0,gameModules:null,assetProjects:0,assetFiles:0}};}
 
-test('v1 and v2 roundtrip retain every session framework and mixed types without exposing installed session games',async()=>{
+test('v1 and v2 roundtrip retain every session framework and mixed types with restored session games uninstalled',async()=>{
   const source=await setup(),target=await setup();
   try{
     const saved:GameModuleRecord[]=[];
@@ -88,7 +88,8 @@ test('v1 and v2 roundtrip retain every session framework and mixed types without
         assert.deepEqual(after.supported_types,before.supported_types);assert.deepEqual(after.files,before.files);
         assert.equal(after.entry_file,before.entry_file);assert.equal(after.source_code,before.source_code);assert.equal(after.installed,false);
       }
-      assert.equal(target.repo.listGameModules().some(m=>m.game_type==='study_session'),false);
+      assert.equal(target.repo.listGameModules({integrationType:'study_session'}).length,4);
+      assert.ok(target.repo.listGameModules({integrationType:'study_session'}).every(m=>!m.installed));
     };
     const v1=await exportLibraryBackupJson(source.repo);
     assert.equal(JSON.parse(v1).backup_version,1);
@@ -102,10 +103,10 @@ test('v1 and v2 roundtrip retain every session framework and mixed types without
     assert.deepEqual((await target.db.readProjectAssets(asset.module.id,LIBRARY_BACKUP_LIMITS.project))?.assets,asset.revision?.assets);
     const reopened=await OfflineSqliteDatabase.open({backend:target.backend});
     try{assert.equal(new StudyRepository(reopened).listSessionSourceProjects().length,4);}finally{reopened.close();}
-    // Reinstall only the exact restored revision, then validate it is still gated.
+    // Reinstall only the exact restored revision, then validate it is publicly listed and installed.
     const installed=await target.repo.setSessionSourceProjectInstalled(target.repo.getProjectAssetSaveToken(saved[0].id)!,true);
     assert.equal(installed.installed,true);
-    assert.equal(target.repo.listGameModules().some(m=>m.id===installed.id),false);
+    assert.equal(target.repo.listGameModules().some(m=>m.id===installed.id&&m.installed),true);
   }finally{source.db.close();target.db.close();}
 });
 test('malformed session backup is rejected in review and direct restore before existing records are replaced',async()=>{
@@ -148,7 +149,7 @@ function compiledSessionFixture(framework:GameModuleRecord['framework']):string{
   return SESSION_MANIFEST_TAG+json(manifest)+'</script>'+SESSION_CONFIG_TAG+json({manifest,guestDocument,queue:[]})+'</script><script>throw Error("Untrusted outer host");</script>';
 }
 
-test('compiled session import persists all four frameworks, uses exact revision installation and survives v1/v2 backup without exposure',async()=>{
+test('compiled session import persists all four frameworks, uses exact revision installation and survives v1/v2 backup with explicit reinstallation',async()=>{
   const source=await setup(),target=await setup();
   try{
     const saved:GameModuleRecord[]=[];
@@ -162,7 +163,7 @@ test('compiled session import persists all four frameworks, uses exact revision 
       await assert.rejects(()=>source.repo.setSessionRunnableProjectInstalled(token,false),LocalLibraryConflictError);
     }
     assert.equal(source.repo.listSessionSourceProjects().length,0);
-    assert.equal(source.repo.listGameModules().some(m=>m.game_type==='study_session'),false);
+    assert.equal(source.repo.listGameModules({integrationType:'study_session'}).length,4);
     const verify=()=>{
       const restored=target.repo.listSessionRunnableProjects();
       assert.equal(restored.length,4);
@@ -172,7 +173,8 @@ test('compiled session import persists all four frameworks, uses exact revision 
         assert.deepEqual(after.supported_types,before.supported_types);assert.equal(after.installed,false);
         assert.equal(after.source_code,'');assert.equal(after.files,undefined);
       }
-      assert.equal(target.repo.listGameModules().some(m=>m.game_type==='study_session'),false);
+      assert.equal(target.repo.listGameModules({integrationType:'study_session'}).length,4);
+      assert.ok(target.repo.listGameModules({integrationType:'study_session'}).every(m=>!m.installed));
     };
     const v1=await exportLibraryBackupJson(source.repo);
     assert.equal(JSON.parse(v1).backup_version,1);
@@ -184,7 +186,7 @@ test('compiled session import persists all four frameworks, uses exact revision 
     const reopened=await OfflineSqliteDatabase.open({backend:target.backend});
     try{assert.equal(new StudyRepository(reopened).listSessionRunnableProjects().length,4);}finally{reopened.close();}
     assert.equal((await target.repo.setSessionRunnableProjectInstalled(target.repo.getProjectAssetSaveToken(saved[0].id)!,true)).installed,true);
-    assert.equal(target.repo.listGameModules().some(m=>m.id===saved[0].id),false);
+    assert.equal(target.repo.listGameModules().some(m=>m.id===saved[0].id&&m.installed),true);
   }finally{source.db.close();target.db.close();}
 });
 
