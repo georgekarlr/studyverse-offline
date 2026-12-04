@@ -81,16 +81,16 @@ async function close(){if(session){await command('DELETE',route());session=null;
 const navigate=()=>command('POST',route()+'/url',{url:origin+'/'});
 const contains=(value)=>execute('return document.body?.innerText.includes(arguments[0])',[value]);
 const visible=(value)=>wait(()=>contains(value),value);
-async function click(label){
+async function click(label,scope=null){
   if(mobileViewport){
     // Scroll the real control into view, then send trusted touch events.
     // Hit-testing detects clipped/covered controls instead of calling click().
-    const point=await wait(()=>execute("const b=[...document.querySelectorAll('button')].find(b=>!b.disabled&&b.getClientRects().length&&(b.getAttribute('aria-label')===arguments[0]||b.textContent.trim().startsWith(arguments[0])));if(!b)return null;b.scrollIntoView({block:'center',inline:'nearest'});const r=b.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,hit=document.elementFromPoint(x,y);return r.width>0&&r.height>0&&r.left>=-1&&r.right<=innerWidth+1&&y>=0&&y<innerHeight&&hit&&b.contains(hit)?{x,y}:null;",[label]),'Reachable mobile control: '+label);
+    const point=await wait(()=>execute("const root=arguments[1]?document.querySelector(arguments[1]):document;if(!root)return null;const candidates=[...root.querySelectorAll('button')].filter(b=>!b.disabled&&b.getClientRects().length);const b=candidates.find(b=>b.getAttribute('aria-label')===arguments[0])||candidates.find(b=>b.textContent.trim().startsWith(arguments[0]));if(!b)return null;b.scrollIntoView({block:'center',inline:'nearest'});const r=b.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,hit=document.elementFromPoint(x,y);return r.width>0&&r.height>0&&r.left>=-1&&r.right<=innerWidth+1&&y>=0&&y<innerHeight&&hit&&b.contains(hit)?{x,y}:null;",[label,scope]),'Reachable mobile control: '+label);
     await cdp('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
     await cdp('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
     return;
   }
-  await wait(()=>execute("const b=[...document.querySelectorAll('button')].find(b=>!b.disabled&&b.getClientRects().length&&(b.getAttribute('aria-label')===arguments[0]||b.textContent.trim().startsWith(arguments[0])));if(!b)return false;b.click();return true;",[label]),label);
+  await wait(()=>execute("const root=arguments[1]?document.querySelector(arguments[1]):document;if(!root)return null;const candidates=[...root.querySelectorAll('button')].filter(b=>!b.disabled&&b.getClientRects().length);const b=candidates.find(b=>b.getAttribute('aria-label')===arguments[0])||candidates.find(b=>b.textContent.trim().startsWith(arguments[0]));if(!b)return false;b.click();return true;",[label,scope]),label);
 }
 async function emulateMobile(width,height){
   await cdp('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:true,screenOrientation:{type:width<height?'portraitPrimary':'landscapePrimary',angle:width<height?0:90}});
@@ -425,6 +425,7 @@ async function verifyStandardIdeOrientation(project){
   // This probe runs before the other orientation captures initialize artifacts.
   await mkdir(orientationBaselineDir,{recursive:true});
   const selector='aside[aria-label="Standard Live Test"]';
+  const previewClick=label=>click(label,selector+' .standard-preview-toolbar');
   await wait(()=>execute("const p=document.querySelector(arguments[0]),f=p?.querySelector('iframe');if(!f)return false;window.__p07aStandardFrame=f;return true;",[selector]),'Standard preview frame marker');
   await emulateMobile(844,390);
   try{
@@ -441,24 +442,28 @@ async function verifyStandardIdeOrientation(project){
       await inspectStage(project);
     };
     await measure('landscape');await emulateMobile(390,844);await measure('portrait');await emulateMobile(844,390);await measure('landscape-return');
-    await click('Console (');await measure('console-open');await click('Console (');
+    await previewClick('Console (');
+    await wait(()=>execute("const p=document.querySelector(arguments[0]);return p?.querySelector('.standard-preview-toolbar button[aria-pressed=true]')&&p.querySelector('.persistent-preview-status:not([hidden])')?.textContent.includes('Console Output');",[selector]),'Expanded preview console opened');
+    await measure('console-open');
+    await previewClick('Console (');
+    await wait(()=>execute("return document.querySelector(arguments[0])?.querySelector('.persistent-preview-status')?.hidden;",[selector]),'Expanded preview console closed');
     if(await execute('return document.fullscreenEnabled')){
-      await click('Standard device fullscreen');
+      await previewClick('Standard device fullscreen');
       await wait(()=>execute("const p=document.querySelector(arguments[0]);return document.fullscreenElement===p||p?.textContent.includes('Device fullscreen unavailable.');",[selector]),'Standard native fullscreen or fallback');
       const native=await execute("return document.fullscreenElement===document.querySelector(arguments[0]);",[selector]);
       console.log('P07A STANDARD IDE NATIVE '+JSON.stringify({engine:project.label,native}));
-      if(native){await click('Exit Standard device fullscreen');await wait(()=>execute('return !document.fullscreenElement'),'Standard fullscreen exit');}
+      if(native){await previewClick('Exit Standard device fullscreen');await wait(()=>execute('return !document.fullscreenElement'),'Standard fullscreen exit');}
     }
-    await click('Dock Live Test to Sidebar');
+    await previewClick('Dock Live Test to Sidebar');
     await wait(()=>execute("const p=document.querySelector(arguments[0]);return p?.dataset.standardPreviewDisplay==='docked'&&p.querySelector('iframe')===window.__p07aStandardFrame;",[selector]),'Standard dock preserved iframe');
-    await click('Open Live Test in Second Window');
+    await previewClick('Open Live Test in Second Window');
     await wait(()=>execute("const p=document.querySelector(arguments[0]);if(p?.dataset.standardPreviewDisplay!=='window')return false;const r=p.getBoundingClientRect();return r.x>=-1&&r.y>=-1&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1;",[selector]),'Standard floating window fits viewport');
-    await click('Minimize Live Test Window');
+    await previewClick('Minimize Live Test Window');
     await wait(()=>execute("const p=document.querySelector(arguments[0]),f=p?.querySelector('iframe');return f===window.__p07aStandardFrame&&!f.getClientRects().length;",[selector]),'Standard minimize retains iframe');
-    await click('Restore Live Test Window');
+    await previewClick('Restore Live Test Window');
     await wait(()=>execute("const p=document.querySelector(arguments[0]),f=p?.querySelector('iframe');return f===window.__p07aStandardFrame&&f.getClientRects().length;",[selector]),'Standard restore retains iframe');
     await inspectStage(project);
-    await click('Close Live Test Window');
+    await previewClick('Close Live Test Window');
     await wait(()=>execute("const p=document.querySelector(arguments[0]),f=p?.querySelector('iframe');return p?.hidden&&f===window.__p07aStandardFrame&&!f.getClientRects().length;",[selector]),'Standard close preserves hidden preview');
     await click('Second Window');
     await wait(()=>execute("const p=document.querySelector(arguments[0]),f=p?.querySelector('iframe');return !p?.hidden&&f===window.__p07aStandardFrame&&f.getClientRects().length;",[selector]),'Standard reopen preserves frame');

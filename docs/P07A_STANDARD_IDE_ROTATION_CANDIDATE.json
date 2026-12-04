@@ -1,0 +1,311 @@
+{
+  "run": 47398540317,
+  "job": 145270428701,
+  "commit": "167911c1ab767a7b59808ace8eb222b0bbbfebb4",
+  "scope": "Three.js rotation verified; candidate stopped at unscoped console action",
+  "samples": [
+    {
+      "engine": "Three.js",
+      "frame": {
+        "bottom": 373,
+        "height": 263,
+        "right": 835,
+        "width": 569.609375,
+        "x": 265.390625,
+        "y": 110
+      },
+      "opaque": true,
+      "panel": {
+        "bottom": 390,
+        "height": 390,
+        "right": 844,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "phase": "landscape",
+      "sameFrame": true,
+      "stage": {
+        "bottom": 374,
+        "height": 322,
+        "right": 836,
+        "width": 571.609375,
+        "x": 264.390625,
+        "y": 52
+      },
+      "toolbar": [
+        {
+          "bounds": {
+            "bottom": 44,
+            "height": 36,
+            "right": 405.046875,
+            "width": 102.71875,
+            "x": 302.328125,
+            "y": 8
+          },
+          "hit": true,
+          "label": "Console (0)",
+          "target": "Standard Live Test"
+        },
+        {
+          "bounds": {
+            "bottom": 44,
+            "height": 36,
+            "right": 552.59375,
+            "width": 143.546875,
+            "x": 409.046875,
+            "y": 8
+          },
+          "hit": true,
+          "label": "Standard device fullscreen",
+          "target": "Standard device fullscreen"
+        },
+        {
+          "bounds": {
+            "bottom": 44,
+            "height": 36,
+            "right": 639.4375,
+            "width": 82.84375,
+            "x": 556.59375,
+            "y": 8
+          },
+          "hit": true,
+          "label": "Open Live Test in Second Window",
+          "target": "Open Live Test in Second Window"
+        },
+        {
+          "bounds": {
+            "bottom": 44,
+            "height": 36,
+            "right": 709.28125,
+            "width": 65.84375,
+            "x": 643.4375,
+            "y": 8
+          },
+          "hit": true,
+          "label": "Dock Live Test to Sidebar",
+          "target": "Dock Live Test to Sidebar"
+        },
+        {
+          "bounds": {
+            "bottom": 44,
+            "height": 36,
+            "right": 836,
+            "width": 122.71875,
+            "x": 713.28125,
+            "y": 8
+          },
+          "hit": true,
+          "label": "Exit Full Screen",
+          "target": "Standard Live Test"
+        }
+      ],
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "engine": "Three.js",
+      "frame": {
+        "bottom": 827,
+        "height": 565,
+        "right": 373,
+        "width": 356,
+        "x": 17,
+        "y": 262
+      },
+      "opaque": true,
+      "panel": {
+        "bottom": 844,
+        "height": 844,
+        "right": 390,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "phase": "portrait",
+      "sameFrame": true,
+      "stage": {
+        "bottom": 828,
+        "height": 624,
+        "right": 374,
+        "width": 358,
+        "x": 16,
+        "y": 204
+      },
+      "toolbar": [
+        {
+          "bounds": {
+            "bottom": 80,
+            "height": 36,
+            "right": 118.71875,
+            "width": 102.71875,
+            "x": 16,
+            "y": 44
+          },
+          "hit": true,
+          "label": "Console (0)",
+          "target": "Standard Live Test"
+        },
+        {
+          "bounds": {
+            "bottom": 80,
+            "height": 36,
+            "right": 266.265625,
+            "width": 143.546875,
+            "x": 122.71875,
+            "y": 44
+          },
+          "hit": true,
+          "label": "Standard device fullscreen",
+          "target": "Standard device fullscreen"
+        },
+        {
+          "bounds": {
+            "bottom": 80,
+            "height": 36,
+            "right": 353.109375,
+            "width": 82.84375,
+            "x": 270.265625,
+            "y": 44
+          },
+          "hit": true,
+          "label": "Open Live Test in Second Window",
+          "target": "Open Live Test in Second Window"
+        },
+        {
+          "bounds": {
+            "bottom": 120,
+            "height": 36,
+            "right": 81.84375,
+            "width": 65.84375,
+            "x": 16,
+            "y": 84
+          },
+          "hit": true,
+          "label": "Dock Live Test to Sidebar",
+          "target": "Dock Live Test to Sidebar"
+        },
+        {
+          "bounds": {
+            "bottom": 120,
+            "height": 36,
+            "right": 208.5625,
+            "width": 122.71875,
+            "x": 85.84375,
+            "y": 84
+          },
+          "hit": true,
+          "label": "Exit Full Screen",
+          "target": "Standard Live Test"
+        }
+      ],
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "engine": "Three.js",
+      "frame": {
+        "bottom": 373,
+        "height": 263,
+        "right": 835,
+        "width": 569.609375,
+        "x": 265.390625,
+        "y": 110
+      },
+      "opaque": true,
+      "panel": {
+        "bottom": 390,
+        "height": 390,
+        "right": 844,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "phase": "landscape-return",
+      "sameFrame": true,
+      "stage": {
+        "bottom": 374,
+        "height": 322,
+        "right": 836,
+        "width": 571.609375,
+        "x": 264.390625,
+        "y": 52
+      },
+      "toolbar": [
+        {
+          "bounds": {
+            "bottom": 44,
+            "height": 36,
+            "right": 405.046875,
+            "width": 102.71875,
+            "x": 302.328125,
+            "y": 8
+          },
+          "hit": true,
+          "label": "Console (0)",
+          "target": "Standard Live Test"
+        },
+        {
+          "bounds": {
+            "bottom": 44,
+            "height": 36,
+            "right": 552.59375,
+            "width": 143.546875,
+            "x": 409.046875,
+            "y": 8
+          },
+          "hit": true,
+          "label": "Standard device fullscreen",
+          "target": "Standard device fullscreen"
+        },
+        {
+          "bounds": {
+            "bottom": 44,
+            "height": 36,
+            "right": 639.4375,
+            "width": 82.84375,
+            "x": 556.59375,
+            "y": 8
+          },
+          "hit": true,
+          "label": "Open Live Test in Second Window",
+          "target": "Open Live Test in Second Window"
+        },
+        {
+          "bounds": {
+            "bottom": 44,
+            "height": 36,
+            "right": 709.28125,
+            "width": 65.84375,
+            "x": 643.4375,
+            "y": 8
+          },
+          "hit": true,
+          "label": "Dock Live Test to Sidebar",
+          "target": "Dock Live Test to Sidebar"
+        },
+        {
+          "bounds": {
+            "bottom": 44,
+            "height": 36,
+            "right": 836,
+            "width": 122.71875,
+            "x": 713.28125,
+            "y": 8
+          },
+          "hit": true,
+          "label": "Exit Full Screen",
+          "target": "Standard Live Test"
+        }
+      ],
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    }
+  ]
+}
