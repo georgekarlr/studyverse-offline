@@ -5,7 +5,7 @@ import type {
   StudyQueueItem,
 } from '../types/study';
 import { evaluateStudyItem } from './evaluator';
-import { deterministicShuffle } from './gameRegistry';
+import { deterministicShuffle } from './deterministicShuffle';
 
 export interface EvaluatedSessionAttempt {
   entry: StudyQueueItem;

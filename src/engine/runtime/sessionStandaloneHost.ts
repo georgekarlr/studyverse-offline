@@ -17,8 +17,8 @@ export function startStandaloneSession(){
     next.disabled=!active||!state||state.index>=state.total-1;
     edit.disabled=!active||!state?.answer||state.editing;
     finish.disabled=!active;
-    again.disabled=busy;
-    mode.disabled=active||busy;
+    again.disabled=busy||runtime?.getPhase()==='loading'||runtime?.getPhase()==='starting';
+    mode.disabled=active||busy||runtime?.getPhase()==='loading'||runtime?.getPhase()==='starting';
     confirmation.hidden=action===null;
   }
   function request(kind:'finish'|'restart'){

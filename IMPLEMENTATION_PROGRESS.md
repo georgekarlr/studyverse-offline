@@ -530,3 +530,8 @@ Run [47270725171](https://github.com/georgekarlr/studyverse-offline/actions/runs
 ### P06 standalone session candidate
 
 Run 47272586153 offline restart succeeded; disposable browser stopped at test typing errors TS7034/TS7005; explicit GameModuleRecord[] fix 78ccf61. Reuse existing session controller and prepared sandbox lifecycle in locally built, precached standalone host bundle. Separate session runnable format, synthetic sample queue only, private-to-guest grading data, fresh replay token, trusted controls and isolated nested guest; legacy Standard parser rejects it. Added four-framework generated document browser fixture and PWA build guard. No public download/import/compiled backup/Delete Code, actual file:// offline acceptance or session binary assets yet. CI pending; no dependencies, migrations, lockfiles or manuals changed. Cloudflare linkage unresolved.
+
+
+### P06 standalone build isolation
+
+Run [47275523085](https://github.com/georgekarlr/studyverse-offline/actions/runs/47275523085): 180/180 tests passed (backup verified); both production builds rejected the standalone host bundle. Identified unintended session helper import of eager gameRegistry starter/compiler code; extracted pure shuffle with backwards-compatible re-export. Added dependency-graph guard, separate size/closing-script/reserved-marker diagnostics, size logging and startup control guard. Original limits retained. New CI pending; import/source deletion intentionally gated. No manual changes or deployment claim.
