@@ -50,5 +50,15 @@ export async function verifySessionAuthoringFixture(stage:HTMLElement){
     if(host.querySelector('iframe')!==reactFrame)throw Error('React preview remounted');
     await click('Save Session Module');await wait(()=>repo.listSessionSourceProjects().some(m=>m.framework==='react')&&button('Install Session Module'),'React save missing');
     await click('Install Session Module');await wait(()=>repo.listSessionSourceProjects().some(m=>m.framework==='react'&&m.installed),'React install missing');
+    await click('New Session Game');await click('HTML5 Canvas 2D');
+    await click('Next: Select Study Item Support');await click('Flashcard');
+    await click('AI Prompt Guide');const canvasPrompt=await wait(()=>document.querySelector<HTMLTextAreaElement>('#ai-prompt-preview'),'Canvas guide missing');
+    if(!canvasPrompt.value.includes('ctx.onFrame')||!canvasPrompt.value.includes('ctx.getViewport')||!canvasPrompt.value.includes('ctx.submit(answer, state.revision)'))throw Error('Canvas guide contract missing');
+    document.querySelector<HTMLButtonElement>('button[aria-label="Close AI Prompt Guide"]')!.click();
+    await click('Next: Code & Live Test');await wait(()=>button('Next')&&host.textContent?.includes('Item 1 of 2'),'Canvas starter not active');
+    const canvasFrame=host.querySelector('iframe');await click('Next');await wait(()=>host.textContent?.includes('Item 2 of 2'),'Canvas mixed item navigation missing');
+    if(host.querySelector('iframe')!==canvasFrame)throw Error('Canvas preview remounted');
+    await click('Save Session Module');await wait(()=>repo.listSessionSourceProjects().some(m=>m.framework==='canvas2d')&&button('Install Session Module'),'Canvas save missing');
+    await click('Install Session Module');await wait(()=>repo.listSessionSourceProjects().some(m=>m.framework==='canvas2d'&&m.installed),'Canvas install missing');
   }finally{root.unmount();host.remove();db.close();}
 }

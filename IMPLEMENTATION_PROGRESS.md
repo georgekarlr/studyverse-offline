@@ -505,3 +505,8 @@ Run [47194040750](https://github.com/georgekarlr/studyverse-offline/actions/runs
 ### P06 Canvas 2D persistent runtime candidate
 
 Run [47267104379](https://github.com/georgekarlr/studyverse-offline/actions/runs/47267104379) passed 172/172 tests and both CI jobs. Added guest-only persistent canvas helper with bounded backing buffer, CSS coordinates, resize, RAF, scoped pointer/key callbacks, subscription teardown and existing session SDK. New unit and actual Chrome pixel/lifecycle probe in both grading modes, synthetic input (not physical device). Candidate kept out of authoring and install policy pending verification. No new dependency, schema, lockfile or manual change. Public activation gated; Cloudflare linkage unresolved. Next verify and integrate Canvas authoring then Web Components.
+
+
+### P06 Canvas 2D authoring integration
+
+Run [47268464784](https://github.com/georgekarlr/studyverse-offline/actions/runs/47268464784) passed 173/173 tests and both CI jobs. Added verified Canvas 2D framework card, persistent starter, exact session AI contract, shared source/installation/eligibility integration. Added all-type compilation, repository reopen and mixed authoring/guide/browser save/install tests. New CI pending; Web Components next. No public activation, schema, dependencies, lockfile or manual change. Cloudflare linkage unresolved.

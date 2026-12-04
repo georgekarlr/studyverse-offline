@@ -40,3 +40,15 @@ test('verified React source project retains framework and multi-type metadata ac
     const reopened=await OfflineSqliteDatabase.open({backend});try{const project=new StudyRepository(reopened).listSessionSourceProjects()[0];assert.equal(project.framework,'react');assert.deepEqual(project.files,installed.files);}finally{reopened.close();}
   }finally{db.close();}
 });
+
+
+test('Canvas source project retains verified framework through save install and reopen',async()=>{
+  const backend=new MemoryPersistenceBackend(),db=await OfflineSqliteDatabase.open({backend});
+  try{
+    const repo=new StudyRepository(db),starter=createSessionStarter(['flashcard','multiple_choice'],'canvas2d');
+    const saved=await repo.saveSessionSourceProject({name:'Canvas fixture',description:'',framework:'canvas2d',supported_types:['flashcard','multiple_choice'],installed:false,source_code:starter.files[0].content,files:starter.files,entry_file:starter.entryFile},null);
+    const installed=await repo.setSessionSourceProjectInstalled(repo.getProjectAssetSaveToken(saved.id)!,true);
+    assert.equal(installed.framework,'canvas2d');assert.equal(installed.installed,true);
+    const reopened=await OfflineSqliteDatabase.open({backend});try{const project=new StudyRepository(reopened).listSessionSourceProjects()[0];assert.equal(project.framework,'canvas2d');assert.deepEqual(project.files,installed.files);}finally{reopened.close();}
+  }finally{db.close();}
+});

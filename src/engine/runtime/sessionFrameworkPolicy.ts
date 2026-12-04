@@ -11,6 +11,7 @@ export const SESSION_FRAMEWORKS:readonly GameFrameworkInfo[]=Object.freeze([
     entrySignature:'export function renderSession(ctx) { /* ctx.subscribe, ctx.submit(answer, revision) */ }',
   }),
   Object.freeze({id:'react' as const,name:'React 19 (JSX + Hooks)',tagline:'Persistent React root · components and hooks',description:'Render the named SessionGame component with current public state and revision-bound actions. Component state remains mounted across questions; StudyVerse owns grading, timing and records.',entrySignature:'export function SessionGame({ state, submit }) { /* persistent JSX */ }'}),
+  Object.freeze({id:'canvas2d' as const,name:'HTML5 Canvas 2D',tagline:'Persistent canvas · animation and scoped input',description:'Draw on the same bounded high-DPI canvas across questions. Use session animation, pointer, keyboard and resize callbacks with revision-bound responses. StudyVerse owns grading, timing and records.',entrySignature:'export function renderSession(ctx) { /* ctx.canvas, ctx.g, ctx.onFrame */ }'}),
 ]);
 /** Internal runtime candidates are tested before advertising authoring support. */
 export function isSessionRuntimeCandidate(framework:unknown):framework is 'vanilla'|'react'|'canvas2d'{
@@ -33,6 +34,13 @@ export function getSessionFrameworkContract(framework:GameFrameworkId){
     'Submit only normalized learner responses with ctx.submit(answer, state.revision). Keep the revision captured by each input handler.',
     'ctx.previous(revision), ctx.next(revision), ctx.requestFinish(revision), ctx.requestExit(revision) propose host actions. The host confirms completion and exit.',
     'StudyVerse owns the deadline, official grading and study records. No access to private grading keys, other queued items or storage.',
+    ...(framework==='canvas2d'?[
+      'The runtime owns ctx.canvas and ctx.g (CanvasRenderingContext2D); do not replace the canvas or start another animation loop.',
+      'ctx.getViewport() returns {width,height,pixelWidth,pixelHeight,scaleX,scaleY}. Draw in CSS pixels; backing dimensions are bounded. ctx.onResize(viewport => ...) fires immediately and on changes.',
+      'ctx.onFrame((dt,elapsed) => ...) uses seconds, with dt clamped to 0.05. Keep gameplay independent of grading; do not promise a fixed frame rate.',
+      'ctx.onPointer((x,y,info) => ...) provides CSS-pixel coordinates and {type,pointerId,pointerType,buttons,primary}; types are pointerdown, pointermove, pointerup, pointercancel. ctx.onKey((key,info) => ...) provides {pressed,repeat} while canvas has focus.',
+      'Canvas callback registrations return unsubscribe functions. Use accessible DOM controls alongside the canvas and clean up subscriptions when done.',
+    ]:[]),
   ]};
 }
 

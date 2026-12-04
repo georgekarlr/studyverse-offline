@@ -29,3 +29,12 @@ test('React session starter compiles every active item type without embedding gr
     assert.match(html,/entry\.SessionGame/);assert.doesNotMatch(html,/answer_key/);
   }
 });
+
+
+test('Canvas session starter compiles all active types with persistent frame callback and public controls',()=>{
+  for(const types of [...ACTIVE_STUDY_ITEM_TYPES.map(t=>[t]),[...ACTIVE_STUDY_ITEM_TYPES]]){
+    const starter=createSessionStarter(types,'canvas2d');
+    const html=buildSessionSandboxDocument({framework:'canvas2d',sourceCode:'',...starter},'t');
+    assert.match(starter.files[0].content,/ctx.onFrame/);assert.match(starter.files[0].content,/stopDrawing\(\)/);assert.match(html,/createSessionCanvas/);assert.doesNotMatch(html,/answer_key/);
+  }
+});
