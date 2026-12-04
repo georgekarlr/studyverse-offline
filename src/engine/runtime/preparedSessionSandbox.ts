@@ -1,5 +1,6 @@
 import {createSessionController,SESSION_PROTOCOL_VERSION,type PublicSessionState,type SessionCompletion,type SessionFinishReason} from './sessionController';
-import {sanitizeRuntimeText,MAX_RUNTIME_ERROR_MESSAGE_LENGTH} from './runtimeMessageGate';
+import {sanitizeRuntimeText,MAX_RUNTIME_ERROR_MESSAGE_LENGTH,MAX_RUNTIME_CONSOLE_TEXT_LENGTH} from './runtimeMessageGate';
+import type {RuntimeConsoleLevel} from './runtimeTypes';
 
 type ControllerOptions=Parameters<typeof createSessionController>[0];
 type Phase='loading'|'starting'|'active'|'disposing'|'disposed';
@@ -12,6 +13,8 @@ export interface PreparedSessionSandboxOptions{
   onRequest?:(kind:'finish_requested'|'exit_requested')=>void;
   onComplete?:(completion:SessionCompletion)=>void;
   onError?:(message:string,recovery:SessionCompletion|null)=>void;
+  /** Optional disposable preview diagnostic sink; never part of grading. */
+  onConsole?:(level:RuntimeConsoleLevel,text:string)=>void;
 }
 export interface MountedSessionSandbox{
   readonly frame:HTMLIFrameElement;
@@ -33,7 +36,7 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
   frame.title=options.session.moduleName;
   frame.style.cssText='display:block;width:100%;height:100%;min-height:240px;border:0';
   frame.srcdoc=srcdoc;
-  let phase:Phase='loading',lastSecond:number|null=null,loads=0;
+  let phase:Phase='loading',lastSecond:number|null=null,loads=0,consoleCount=0;
   let disposal:Promise<void>|undefined,resolveDisposal:(()=>void)|undefined;
   let disposalTimeout:number|undefined,interval:number|undefined,startupTimeout:number|undefined;
   const post=(type:string,fields:Record<string,unknown>={})=>frame.contentWindow?.postMessage({version:SESSION_PROTOCOL_VERSION,token,type,...fields},'*');
@@ -95,6 +98,12 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
       return;
     }
     if(phase==='disposed')return;
+    if(d.type==='STUDYVERSE_SESSION_CONSOLE'){
+      if(options.onConsole&&(phase==='starting'||phase==='active')&&consoleCount<200&&exact([...common,'level','text'])&&['log','info','warn','error'].includes(d.level)&&typeof d.text==='string'){
+        consoleCount++;options.onConsole(d.level as RuntimeConsoleLevel,sanitizeRuntimeText(d.text,MAX_RUNTIME_CONSOLE_TEXT_LENGTH));
+      }
+      return;
+    }
     if(d.type==='STUDYVERSE_SESSION_ERROR'){
       if(exact([...common,'message'])&&typeof d.message==='string')fail(d.message);
       return;

@@ -12,6 +12,10 @@ import {triggerHtmlDownload} from '../../services/studyService';
 import {isSessionFrameworkSupported,isSessionEntryPath} from '../../engine/runtime/sessionFrameworkPolicy';
 import {CodeEditorPane} from './CodeEditorPane';
 import {FileExplorer} from './FileExplorer';
+import {IdeConsolePanel} from './IdeConsolePanel';
+import {IdeQuickOpenModal} from './IdeQuickOpenModal';
+import {IdeShortcutsModal} from './IdeShortcutsModal';
+import type {IdeConsoleEntry} from '../games/GeneralModuleGames';
 import {mutateSessionFileTree,type SessionFileAction,type SessionFileTree} from '../../engine/runtime/sessionProjectFiles';
 import type {DroppedFolderEntryInput} from '../../engine/ideHelpers';
 import {SessionLiveTest} from './SessionLiveTest';
@@ -42,6 +46,9 @@ export function SessionAuthoringWorkspace({repo,onModulesChanged,registerNavigat
   const [tabs,setTabs]=useState(()=>draft.files.map(f=>f.path));
   const [folders,setFolders]=useState<string[]>([]),[sidebar,setSidebar]=useState<'explorer'|'search'>('explorer');
   const [jump,setJump]=useState<{filePath:string;line:number;tick:number}|null>(null);
+  const [searchFocus,setSearchFocus]=useState(0),[quickOpen,setQuickOpen]=useState(false),[shortcuts,setShortcuts]=useState(false);
+  const [panel,setPanel]=useState<'problems'|'console'>('problems'),[consoleEntries,setConsoleEntries]=useState<IdeConsoleEntry[]>([]);
+  const logSequence=useRef(0);
   const readVersion=useRef(0);
   const [step,setStep]=useState<'framework'|'types'|'code'>('framework');
   const [guideOpen,setGuideOpen]=useState(false);
@@ -81,7 +88,7 @@ export function SessionAuthoringWorkspace({repo,onModulesChanged,registerNavigat
   }
   function apply(next:GameProjectDraftSnapshot,asBaseline:boolean){
     setDraft(next);if(asBaseline)setBaseline(structuredClone(next));
-    readVersion.current++;setFolders([]);setJump(null);setSidebar('explorer');
+    readVersion.current++;setFolders([]);setJump(null);setSidebar('explorer');setQuickOpen(false);setShortcuts(false);setConsoleEntries([]);setPanel('problems');
     setActive(next.entryFile);setTabs(next.files.map(f=>f.path));setRun(v=>v+1);setError('');
   }
   function selectFramework(framework:GameFrameworkId){
@@ -212,6 +219,25 @@ export function SessionAuthoringWorkspace({repo,onModulesChanged,registerNavigat
       updateCatalog();setStatus(target.mod.name+(target.retainRunnable?' retained as a compiled app. Editable code deleted.':' deleted.'));
     });
   }
+  function appendConsole(level:IdeConsoleEntry['level'],text:string){
+    if(!alive.current)return;
+    const entry:IdeConsoleEntry={id:String(++logSequence.current),level,text,timestamp:new Date().toLocaleTimeString()};
+    setConsoleEntries(prev=>[...prev.slice(-199),entry]);
+    if(level==='error')setPanel('console');
+  }
+  useEffect(()=>{
+    if(library||step!=='code')return;
+    function keyboard(event:KeyboardEvent){
+      if(event.defaultPrevented||event.isComposing||event.altKey||inFlight.current||pending||deleteTarget||guideOpen||quickOpen||shortcuts)return;
+      if(!(event.ctrlKey||event.metaKey))return;
+      const key=event.key.toLowerCase();
+      if(!event.shiftKey&&key==='p'){event.preventDefault();setQuickOpen(true);}
+      else if(event.shiftKey&&key==='f'){event.preventDefault();setSidebar('search');setSearchFocus(v=>v+1);}
+      else if(!event.shiftKey&&key==='s'&&repo){event.preventDefault();if(!event.repeat)void save();}
+      else if(!event.shiftKey&&key==='enter'){event.preventDefault();if(!event.repeat)setRun(v=>v+1);}
+    }
+    window.addEventListener('keydown',keyboard);return()=>window.removeEventListener('keydown',keyboard);
+  },[library,step,pending,deleteTarget,guideOpen,quickOpen,shortcuts,repo,draft,diagnostics]);
   const current:GameModuleFile|null=draft.files.find(f=>f.path===active)??null;
   return <section className="space-y-4">
     {sharedWorkspace&&<GameWorkspaceHeader policy={sessionPolicy} busy={busy} tab={library?'modules':'ide'} ideStep={step} installedCount={catalog.filter(m=>m.installed).length} totalCount={catalog.length} canConfigureStudy={canConfigureStudy&&catalog.some(m=>m.installed)&&!!onOpenStudyConfigurator} canPushFiles={false} onChangeTab={changeWorkspaceTab} onOpenAiGuide={()=>setGuideOpen(true)} onStartNewGame={create} onOpenStudyConfigurator={()=>{if(!inFlight.current)onOpenStudyConfigurator?.();}}/>}
@@ -224,13 +250,15 @@ export function SessionAuthoringWorkspace({repo,onModulesChanged,registerNavigat
     {library?<GameModuleLibrary policy={libraryPolicy} sessionLibrary modules={catalog} customModulesCount={catalog.length} installationBusy={busy} onImportRunnableApp={importApp} onToggleInstall={toggleLibraryInstall} onDownloadApp={downloadApp} onEditInIde={open} onRequestDelete={mod=>requestDelete(mod)} onRequestDeleteCode={mod=>requestDelete(mod,true)} onStartNewGame={create}/>:<fieldset disabled={busy} className="min-w-0 space-y-4">
     {sharedWorkspace&&<GameSetupStepper ideStep={step} framework={draft.framework} frameworkLabel={sessionPolicy.frameworks.find(f=>f.id===draft.framework)?.name} supportedTypes={draft.supportedTypes} filesCount={draft.files.length} onSelectStep={setStep}/>}
     {step==='framework'?<div className="holo-card rounded-2xl p-4 space-y-4"><h2 className="font-semibold">Select Web Framework</h2><p className="text-sm">Choose a verified persistent session runtime. Each framework retains gameplay across the entire study session.</p><GameFrameworkPicker frameworks={sessionPolicy.frameworks} framework={draft.framework} onSelectFramework={selectFramework}/><button type="button" className={primary} onClick={()=>setStep('types')}>Next: Select Study Item Support</button></div>:step==='types'?<div className="holo-card rounded-2xl p-4 space-y-4"><h2 className="font-semibold">Select Study Item Support</h2><p className="text-sm">{sessionPolicy.step2Subtitle}</p><button type="button" className={secondary} onClick={()=>setStep('framework')}>Back to Framework</button><StudyItemSupportPicker selectedTypes={draft.supportedTypes} onSelectType={toggle}/><button type="button" className={primary} onClick={()=>setStep('code')}>Next: Code &amp; Live Test</button></div>:
-      <><div className="flex gap-2 flex-wrap"><button type="button" className={secondary} onClick={()=>setStep('types')}>Study Item Support ({draft.supportedTypes.length})</button><button type="button" className={secondary} onClick={regenerate}>Reset Session Starter</button></div>
+      <><div className="flex gap-2 flex-wrap"><button type="button" className={secondary} onClick={()=>setStep('types')}>Study Item Support ({draft.supportedTypes.length})</button><button type="button" className={secondary} onClick={regenerate}>Reset Session Starter</button><button type="button" className={secondary} onClick={()=>setQuickOpen(true)}>Quick Open</button><button type="button" className={secondary} onClick={()=>setShortcuts(true)}>Keyboard Shortcuts</button></div>
       <div className="grid grid-cols-1 lg:grid-cols-[minmax(220px,1fr)_minmax(0,2fr)] xl:grid-cols-[minmax(220px,1fr)_minmax(0,2fr)_minmax(0,2fr)] gap-4">
-        <FileExplorer projectName={draft.name} files={draft.files} explicitFolders={folders} activeFilePath={active} entryFilePath={draft.entryFile} dirtyPaths={dirtyPaths} diagnostics={diagnostics} customModules={catalog.filter(m=>!m.is_compiled_app)} editingModuleId={draft.projectId} sidebarTab={sidebar} onChangeSidebarTab={setSidebar} onSelectFile={openFile} acceptsEntry={path=>isSessionEntryPath(draft.framework,path)} fileExtensionsLabel={draft.framework==='react'?'.js, .jsx, .css, .json':'.js, .css, .json'} strictTextImport beginFileImport={beginFileImport} onImportDroppedEntries={entries=>{mutate({kind:'import',entries});}} onCreateFile={path=>mutate({kind:'create',path})} onDuplicateFile={path=>mutate({kind:'duplicate',path})} onRenameFile={(path,next)=>mutate({kind:'rename',path,next})} onDeleteFile={path=>{mutate({kind:'delete',path});}} onCreateFolder={path=>mutate({kind:'createFolder',path})} onRenameFolder={(path,next)=>mutate({kind:'renameFolder',path,next})} onDeleteFolder={path=>mutate({kind:'deleteFolder',path})} onSetEntryFile={path=>{mutate({kind:'entry',path});}} onLoadModule={open} onStartNewModule={create}/>
+        <FileExplorer projectName={draft.name} files={draft.files} explicitFolders={folders} activeFilePath={active} entryFilePath={draft.entryFile} dirtyPaths={dirtyPaths} diagnostics={diagnostics} customModules={catalog.filter(m=>!m.is_compiled_app)} editingModuleId={draft.projectId} sidebarTab={sidebar} searchFocusTick={searchFocus} onChangeSidebarTab={setSidebar} onSelectFile={openFile} acceptsEntry={path=>isSessionEntryPath(draft.framework,path)} fileExtensionsLabel={draft.framework==='react'?'.js, .jsx, .css, .json':'.js, .css, .json'} strictTextImport beginFileImport={beginFileImport} onImportDroppedEntries={entries=>{mutate({kind:'import',entries});}} onCreateFile={path=>mutate({kind:'create',path})} onDuplicateFile={path=>mutate({kind:'duplicate',path})} onRenameFile={(path,next)=>mutate({kind:'rename',path,next})} onDeleteFile={path=>{mutate({kind:'delete',path});}} onCreateFolder={path=>mutate({kind:'createFolder',path})} onRenameFolder={(path,next)=>mutate({kind:'renameFolder',path,next})} onDeleteFolder={path=>mutate({kind:'deleteFolder',path})} onSetEntryFile={path=>{mutate({kind:'entry',path});}} onLoadModule={open} onStartNewModule={create}/>
         <div className="min-w-0 space-y-2"><CodeEditorPane jumpToLineRequest={jump} openTabs={tabs} activeFile={current} totalFilesCount={draft.files.length} entryFilePath={draft.entryFile} dirtyPaths={dirtyPaths} diagnostics={diagnostics} onSelectTab={openFile} onCloseTab={closeTab} onCloseOtherTabs={path=>{setTabs([path]);setActive(path);}} onChangeContent={change} onSetEntryFile={path=>{mutate({kind:'entry',path});}} onResetProject={regenerate} onSaveModule={()=>{if(repo)void save();}} onRunStage={()=>setRun(v=>v+1)}/></div>
-        <SessionLiveTest key={run} source={{framework:draft.framework,sourceCode:'',files:draft.files,entryFile:draft.entryFile}} supportedTypes={draft.supportedTypes} moduleName={draft.name||'Session preview'}/>
-      </div></>}
+        <SessionLiveTest key={run} onRunStart={()=>setConsoleEntries([])} onConsole={appendConsole} source={{framework:draft.framework,sourceCode:'',files:draft.files,entryFile:draft.entryFile}} supportedTypes={draft.supportedTypes} moduleName={draft.name||'Session preview'}/>
+      </div><IdeConsolePanel activeTab={panel} diagnostics={diagnostics} consoleEntries={consoleEntries} onChangeTab={setPanel} onSelectProblemFile={(path,line)=>{if(draft.files.some(f=>f.path===path))openFile(path,line);}} onClearConsole={()=>setConsoleEntries([])}/></>}
     </fieldset>}
+    <IdeQuickOpenModal open={!library&&step==='code'&&quickOpen} files={draft.files} entryFilePath={draft.entryFile} dirtyPaths={dirtyPaths} onSelectFile={openFile} onClose={()=>setQuickOpen(false)}/>
+    <IdeShortcutsModal open={!library&&step==='code'&&shortcuts} onClose={()=>setShortcuts(false)}/>
     {guideOpen&&<AiPromptGuideModal open initialFramework={draft.framework} initialSupportedType={draft.supportedTypes[0]} initialSupportedTypes={draft.supportedTypes} integrationType="study_session" onClose={()=>setGuideOpen(false)}/>}
     <ConfirmDialog open={deleteTarget!==null} title={deleteTarget?.retainRunnable?'Delete Code & Keep App?':'Delete session game?'} description={deleteTarget?.retainRunnable?'Permanently remove editable source after the saved session game is compiled and validated. The same game, supported types and installation state are retained. Compilation does not guarantee gameplay; test first and keep an editable library backup if you may need to edit again.':'This removes the saved game. Study history remains unchanged.'} confirmLabel={deleteTarget?.retainRunnable?'Delete Code & Keep App':'Delete Game'} destructive onConfirm={deleteProject} onCancel={()=>setDeleteTarget(null)}/>
     <ConfirmDialog open={pending!==null} title={pending?.title??''} description={pending?.description??''} confirmLabel="Discard and Continue" destructive onConfirm={()=>{const action=pending?.action;setPending(null);action?.();}} onCancel={()=>setPending(null)}/>

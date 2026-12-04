@@ -7,7 +7,7 @@ export interface SessionSandboxOptions extends Omit<PreparedSessionSandboxOption
 export function mountSessionSandbox(host:HTMLElement,options:SessionSandboxOptions):MountedSessionSandbox{
   const {source,...rest}=options;
   const token=crypto.randomUUID();
-  return mountPreparedSessionSandbox(host,{...rest,token,srcdoc:buildSessionSandboxDocument(source,token)});
+  return mountPreparedSessionSandbox(host,{...rest,token,srcdoc:buildSessionSandboxDocument(source,token,Boolean(rest.onConsole))});
 }
 
 /** Imported outer HTML is never executed. Reuse the host controller and

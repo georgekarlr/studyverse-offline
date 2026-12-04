@@ -575,3 +575,8 @@ Run [47282555381](https://github.com/georgekarlr/studyverse-offline/actions/runs
 ### P06 shared session File Explorer
 
 Run [47283039995](https://github.com/georgekarlr/studyverse-offline/actions/runs/47283039995) passed both jobs. Shared File Explorer/search, validated file/folder operations, entry and tab continuity, bounded UTF-8 import without overwrite and stale read protection, draft-only changes and browser/unit regression. Empty folders are editor-only; imports not automatically rewritten on rename. New CI pending, public gate and manuals unchanged. Remaining shared IDE tooling and production offline recovery; Cloudflare linkage unresolved.
+
+
+### P06 shared IDE diagnostics and shortcuts
+
+Run [47285517913](https://github.com/georgekarlr/studyverse-offline/actions/runs/47285517913) passed both jobs. Added shared Quick Open, search focus, keyboard shortcuts, Problems/Console and optional bounded preview-only guest console messages, runtime error recovery and clear/reset. Browser probes cover actual log/warn/error, object placeholder and forged source rejection. New CI pending; no public activation, manual/schema/dependency changes. Production PWA recovery and optional tooling gaps remain; Cloudflare linkage unresolved.

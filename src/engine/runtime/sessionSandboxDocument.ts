@@ -10,9 +10,26 @@ export const MAX_SESSION_DOCUMENT_BYTES=2*1024*1024;
 export const SESSION_DOCUMENT_PREFIX=`<!doctype html>\n<html><head><meta http-equiv="Content-Security-Policy" content="${SANDBOX_CSP_POLICY}">`;
 export type SessionSourceOptions=LocalEngineSourceProject&LocalEngineBundles;
 
+// Optional preview-only diagnostics. Do not serialize arbitrary objects or
+// invoke getters/toJSON. The host independently validates and limits messages.
+const SESSION_PREVIEW_CONSOLE_SOURCE=`
+  let consoleCount=0;
+  for(const level of ['log','info','warn','error']){
+    const original=console[level].bind(console);
+    console[level]=(...args)=>{
+      if(!disposed&&consoleCount<200){
+        consoleCount++;
+        const text=args.slice(0,16).map(v=>v===null?'null':typeof v==='object'?'[object]':typeof v==='function'?'[function]':String(v).slice(0,2000)).join(' ').slice(0,2000);
+        send('STUDYVERSE_SESSION_CONSOLE',{level,text});
+      }
+      original(...args);
+    };
+  }
+`;
+
 /** The guest bootstrap is inert on the host. Only compiled source inside
  * an opaque-origin iframe executes it. No legacy item SDK or answer keys. */
-export function buildSessionSandboxDocument(source:SessionSourceOptions,token:string):string{
+export function buildSessionSandboxDocument(source:SessionSourceOptions,token:string,captureConsole=false):string{
   if(!isSessionRuntimeCandidate(source.framework)||!token)throw Error('Unsupported session runtime framework or missing token.');
   const react=source.framework==='react',canvas2d=source.framework==='canvas2d',webComponents=source.framework==='web_components';
   const project=normalizeProjectFiles(source.framework,source.files,source.entryFile,source.sourceCode);
@@ -39,6 +56,7 @@ ${compiled.cssTags.join('\n')}
   const listeners=new Set();
   const send=(type,fields={})=>window.parent.postMessage({version,token,type,...fields},'*');
   const report=error=>send('STUDYVERSE_SESSION_ERROR',{message:String(error&&error.message||error).slice(0,1000)});
+  ${captureConsole?SESSION_PREVIEW_CONSOLE_SOURCE:''}
   function close(){
     if(disposed)return;
     disposed=true;listeners.clear();

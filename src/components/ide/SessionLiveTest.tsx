@@ -5,8 +5,9 @@ import {prepareLocalEngineSource,type LocalEngineSourceProject} from '../../engi
 import type {PublicSessionState,SessionCompletion} from '../../engine/runtime/sessionController';
 import type {AnswerCheckMode,StudyItemType} from '../../types/study';
 import {summarizeSessionAttempts} from '../../engine/studySessionHelpers';
+import type {RuntimeConsoleLevel} from '../../engine/runtime/runtimeTypes';
 
-interface Props{source:LocalEngineSourceProject;supportedTypes:readonly StudyItemType[];moduleName:string}
+interface Props{source:LocalEngineSourceProject;supportedTypes:readonly StudyItemType[];moduleName:string;onRunStart?:()=>void;onConsole?:(level:RuntimeConsoleLevel,text:string)=>void}
 const secondary='holo-btn-secondary rounded-xl px-3 py-2 text-xs font-semibold disabled:opacity-50';
 /** Disposable sample-only Live Test; no repository or account access. */
 export function SessionLiveTest(props:Props){
@@ -20,14 +21,17 @@ export function SessionLiveTest(props:Props){
   const key=JSON.stringify([props.source,props.supportedTypes,props.moduleName]);
   useEffect(()=>{
     let cancelled=false;setState(null);setActive(false);setError('');setDone(null);setRequest(null);
-    const snapshot=structuredClone(latest.current);
+    const {source,supportedTypes,moduleName}=latest.current;
+    const snapshot=structuredClone({source,supportedTypes,moduleName});
+    latest.current.onRunStart?.();
+    function fail(message:string){if(!cancelled){setActive(false);setError(message);setRequest(null);latest.current.onConsole?.('error',message);}}
     setRunKey(JSON.stringify([snapshot.source,snapshot.supportedTypes,snapshot.moduleName]));
     async function start(){
       try{
         const queue=createSessionSampleQueue(snapshot.supportedTypes),bundles=await prepareLocalEngineSource(snapshot.source);
         if(cancelled||!host.current)return;
-        runtime.current=mountSessionSandbox(host.current,{source:{...snapshot.source,...bundles},session:{queue,supportedTypes:snapshot.supportedTypes,moduleName:snapshot.moduleName,checkMode:mode},onStarted:()=>{if(!cancelled)setActive(true);},onState:s=>{if(!cancelled)setState(s);},onRequest:k=>{if(!cancelled)setRequest(k);},onComplete:r=>{if(!cancelled){setActive(false);setDone(r);setRequest(null);}},onError:e=>{if(!cancelled){setActive(false);setError(e);setRequest(null);}}});
-      }catch(e){if(!cancelled)setError(e instanceof Error?e.message:'Preview failed.');}
+        runtime.current=mountSessionSandbox(host.current,{source:{...snapshot.source,...bundles},session:{queue,supportedTypes:snapshot.supportedTypes,moduleName:snapshot.moduleName,checkMode:mode},onStarted:()=>{if(!cancelled)setActive(true);},onState:s=>{if(!cancelled)setState(s);},onRequest:k=>{if(!cancelled)setRequest(k);},onComplete:r=>{if(!cancelled){setActive(false);setDone(r);setRequest(null);}},onConsole:latest.current.onConsole?(level,text)=>{if(!cancelled)latest.current.onConsole?.(level,text);}:undefined,onError:fail});
+      }catch(e){fail(e instanceof Error?e.message:'Preview failed.');}
     }
     void start();return()=>{cancelled=true;void runtime.current?.dispose();runtime.current=null;};
   },[run,mode]);
