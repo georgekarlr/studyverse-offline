@@ -1,3 +1,4 @@
+import { SESSION_MANIFEST_TAG,SESSION_CONFIG_TAG } from './runtime/sessionRunnableContract';
 import { LOCAL_GAME_RESPONSE_NORMALIZER } from './localHtmlModuleSdk';
 import { CANONICAL_SEED_FIXTURE } from '../data/seedStudySet';
 import type {
@@ -323,6 +324,7 @@ export function parseRunnableAppHtml(rawContent: string):
     };
   }
 
+  if(rawContent.includes(SESSION_MANIFEST_TAG)||rawContent.includes(SESSION_CONFIG_TAG))return {ok:false,error:'This is a Study Session runnable application, not a Standard Study game.'};
   const trimmed = rawContent.trim();
   if (trimmed.startsWith('{')) {
     return {

@@ -7,6 +7,7 @@ import {SESSION_CANVAS_GUEST_SOURCE} from './sessionCanvasGuest';
 import {SESSION_ELEMENT_GUEST_SOURCE} from './sessionElementGuest';
 
 export const MAX_SESSION_DOCUMENT_BYTES=2*1024*1024;
+export const SESSION_DOCUMENT_PREFIX=`<!doctype html>\n<html><head><meta http-equiv="Content-Security-Policy" content="${SANDBOX_CSP_POLICY}">`;
 export type SessionSourceOptions=LocalEngineSourceProject&LocalEngineBundles;
 
 /** The guest bootstrap is inert on the host. Only compiled source inside
@@ -23,8 +24,7 @@ export function buildSessionSandboxDocument(source:SessionSourceOptions,token:st
   // compiler. CSS output must have only its generated closing tag.
   if(/<\/script/i.test(factories)||compiled.cssTags.some(tag=>/<\/style/i.test(tag.slice(0,-8))))throw Error('Invalid inline session project content.');
   const json=(v:unknown)=>JSON.stringify(v).replace(/</g,'\\u003c');
-  const html=`<!doctype html>
-<html><head><meta http-equiv="Content-Security-Policy" content="${SANDBOX_CSP_POLICY}">
+  const html=`${SESSION_DOCUMENT_PREFIX}
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <style>html,body{margin:0;min-height:100%;background:#0f172a;color:#f8fafc;font-family:system-ui,sans-serif}*{box-sizing:border-box}button:focus-visible,input:focus-visible{outline:2px solid #818cf8;outline-offset:2px}</style>
 ${compiled.cssTags.join('\n')}

@@ -1,6 +1,8 @@
 import type {GameFrameworkId,StudyItemType,StudyQueueItem} from '../../types/study';
 export const SESSION_RUNNABLE_FORMAT='studyverse-session-runnable-app' as const;
 export const SESSION_RUNNABLE_VERSION=1 as const;
+export const SESSION_MANIFEST_TAG='<script id="sv-session-manifest" type="application/json">';
+export const SESSION_CONFIG_TAG='<script id="sv-session-config" type="application/json">';
 export const SESSION_GUEST_TOKEN_SLOT='__STUDYVERSE_SESSION_TOKEN_SLOT__';
 export interface SessionRunnableManifest{
   format:typeof SESSION_RUNNABLE_FORMAT;
@@ -24,6 +26,6 @@ export interface SessionStandaloneConfig{
 export function instantiateSessionGuest(guestDocument:string,token:string):string{
   const marker='const token='+JSON.stringify(SESSION_GUEST_TOKEN_SLOT)+',version=';
   const index=guestDocument.indexOf(marker);
-  if(index<0||!token||!/^[a-zA-Z0-9-]+$/.test(token))throw Error('Missing or invalid session guest token slot.');
+  if(index<0||guestDocument.indexOf(marker,index+marker.length)!==-1||!token||!/^[a-zA-Z0-9-]+$/.test(token))throw Error('Missing or invalid session guest token slot.');
   return guestDocument.slice(0,index)+'const token='+JSON.stringify(token)+',version='+guestDocument.slice(index+marker.length);
 }

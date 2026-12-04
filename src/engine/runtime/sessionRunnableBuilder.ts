@@ -7,7 +7,7 @@ import {buildSessionSandboxDocument} from './sessionSandboxDocument';
 import {assertSessionSourceFiles} from './sessionSourceValidation';
 import {createSessionSampleQueue,validateSessionSupportedTypes} from './sessionAuthoring';
 import {SANDBOX_CSP_POLICY} from './sandboxPolicy';
-import {SESSION_RUNNABLE_FORMAT,SESSION_RUNNABLE_VERSION,SESSION_GUEST_TOKEN_SLOT,type SessionRunnableManifest,type SessionStandaloneConfig} from './sessionRunnableContract';
+import {SESSION_RUNNABLE_FORMAT,SESSION_RUNNABLE_VERSION,SESSION_GUEST_TOKEN_SLOT,SESSION_MANIFEST_TAG,SESSION_CONFIG_TAG,type SessionRunnableManifest,type SessionStandaloneConfig} from './sessionRunnableContract';
 
 const hostCapability=createLocalEngineCapability({version:'1',path:'/assets/studyverse-session-host-v1.js',globalName:'StudyVerseSessionStandalone',moduleId:'__host:session',label:'session host'});
 export interface BuildSessionRunnableOptions extends LocalEngineSourceProject{
@@ -38,7 +38,7 @@ export async function buildPreparedSessionRunnableApp(input:BuildSessionRunnable
     '</head><body><main><h1>'+escapeHtml(manifest.name)+'</h1><p>Offline sample session. No study history is saved.</p><label>Answer checking <select id="sv-session-mode"><option value="review_at_end">Review at End</option><option value="after_answering">After Answering</option></select></label><p id="sv-session-progress" role="status">Preparing sample session…</p>'+
     '<div class="controls"><button id="sv-session-prev" type="button">Previous</button><button id="sv-session-next" type="button">Next</button><button id="sv-session-edit" type="button">Edit Answer</button><button id="sv-session-finish" type="button">Finish &amp; Review</button><button id="sv-session-again" type="button">Play Again</button></div>'+
     '<div id="sv-session-confirm" hidden><p id="sv-session-confirm-text"></p><button id="sv-session-confirm-yes" type="button">Confirm</button> <button id="sv-session-confirm-no" type="button">Cancel</button></div><div id="sv-session-stage"></div><p id="sv-session-feedback" role="status"></p><div id="sv-session-review"></div></main>'+
-    '<script id="sv-session-manifest" type="application/json">'+scriptJson(manifest)+'</script><script id="sv-session-config" type="application/json">'+scriptJson(config)+'</script><script>'+hostScript+'\nStudyVerseSessionStandalone.startStandaloneSession();</script></body></html>';
+    SESSION_MANIFEST_TAG+scriptJson(manifest)+'</script>'+SESSION_CONFIG_TAG+scriptJson(config)+'</script><script>'+hostScript+'\nStudyVerseSessionStandalone.startStandaloneSession();</script></body></html>';
   if(new TextEncoder().encode(html).byteLength>MAX_RUNNABLE_APP_BYTES)throw Error('Session runnable application exceeds the 10 MiB limit.');
   return html;
 }

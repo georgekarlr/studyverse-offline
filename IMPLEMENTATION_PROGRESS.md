@@ -535,3 +535,8 @@ Run 47272586153 offline restart succeeded; disposable browser stopped at test ty
 ### P06 standalone build isolation
 
 Run [47275523085](https://github.com/georgekarlr/studyverse-offline/actions/runs/47275523085): 180/180 tests passed (backup verified); both production builds rejected the standalone host bundle. Identified unintended session helper import of eager gameRegistry starter/compiler code; extracted pure shuffle with backwards-compatible re-export. Added dependency-graph guard, separate size/closing-script/reserved-marker diagnostics, size logging and startup control guard. Original limits retained. New CI pending; import/source deletion intentionally gated. No manual changes or deployment claim.
+
+
+### P06 session runnable import foundation
+
+Run [47276047339](https://github.com/georgekarlr/studyverse-offline/actions/runs/47276047339) passed 180/180 tests and both jobs, standalone four-framework browser checks, 22,522-byte host. Added distinct bounded manifest/config parser, early CSP and token slot validation, fresh trusted host mount with imported guest only, never execute imported outer host or queue. Standard parser rejects session metadata. Added unit and four-framework browser import probes. Structural validation only, not authentication. Saved compiled lifecycle/backup/Practice/IDE import and Delete Code remain pending until verified; public readiness unchanged. No manual/dependency/schema/lockfile changes; Cloudflare linkage unresolved.

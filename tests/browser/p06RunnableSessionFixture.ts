@@ -1,4 +1,6 @@
 import {buildPreparedSessionRunnableApp} from '../../src/engine/runtime/sessionRunnableBuilder';
+import {mountImportedSessionSandbox} from '../../src/engine/runtime/sessionSandbox';
+import {createSessionSampleQueue} from '../../src/engine/runtime/sessionAuthoring';
 import {createSessionStarter} from '../../src/engine/runtime/sessionAuthoring';
 import {SESSION_FRAMEWORKS} from '../../src/engine/runtime/sessionFrameworkPolicy';
 import {parseRunnableAppHtml} from '../../src/engine/runnableAppBuilder';
@@ -36,5 +38,17 @@ export async function verifyRunnableSessionFixture(stage:HTMLElement){
       check(cfg.manifest.game_type==='study_session'&&cfg.manifest.framework===framework&&cfg.queue.length===2,'Incorrect standalone manifest');
       check(!cfg.guestDocument.includes('"answer_key":'),'Synthetic grading key embedded in guest');
     }finally{outer.remove();}
+    // Never mount the imported outer HTML. Deliberately poison it and its
+    // sample queue; the trusted caller supplies a fresh queue and evaluator.
+    const poisoned=html.replace('StudyVerseSessionStandalone.startStandaloneSession();','throw Error("Untrusted outer host executed");');
+    let error='',completed=0;
+    const imported=mountImportedSessionSandbox(stage,poisoned,{session:{queue:createSessionSampleQueue(types),supportedTypes:types,moduleName:'Imported session',checkMode:'review_at_end'},onError:e=>{error=e;},onComplete:()=>{completed++;}});
+    try{
+      await wait(()=>{if(error)throw Error(error);return imported.getPhase()==='active';},framework+' imported guest startup');
+      check(imported.frame.getAttribute('sandbox')==='allow-scripts'&&imported.frame.contentDocument===null,'Imported guest not isolated');
+      check(imported.navigate(1)&&imported.getState().index===1,'Imported navigation failed');
+      check(imported.finish()?.attempts.length===2&&Number(completed)===1,'Trusted imported completion failed');
+      await imported.dispose();check(!imported.frame.isConnected,'Imported cleanup failed');
+    }finally{await imported.dispose();}
   }
 }
