@@ -54,6 +54,7 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
     phase='disposing';controller.dispose();stopTimers();
     disposal=new Promise<void>(resolve=>{resolveDisposal=resolve;});
     if(notify){
+      frame.style.display='none';
       disposalTimeout=window.setTimeout(remove,350);
       post('STUDYVERSE_SESSION_DISPOSE');
     }else remove();

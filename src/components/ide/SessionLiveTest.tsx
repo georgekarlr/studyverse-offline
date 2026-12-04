@@ -15,7 +15,7 @@ const secondary='holo-btn-secondary rounded-xl px-3 py-2 text-xs font-semibold d
 /** Disposable sample-only Live Test; no repository or account access. */
 export function SessionLiveTest(props:Props){
   const latest=useRef(props);latest.current=props;
-  const host=useRef<HTMLDivElement>(null),runtime=useRef<MountedSessionSandbox|null>(null);
+  const host=useRef<HTMLDivElement>(null),runtime=useRef<MountedSessionSandbox|null>(null),disposing=useRef<Promise<void>>(Promise.resolve());
   const [mode,setMode]=useState<AnswerCheckMode>('review_at_end'),[run,setRun]=useState(0);
   const [preset,setPreset]=useState<GameDevicePreset>('full'),[customSize,setCustomSize]=useState({width:390,height:844});
   const [display,setDisplay]=useState<'docked'|'window'|'fullscreen'>('docked'),[minimized,setMinimized]=useState(false);
@@ -42,12 +42,17 @@ export function SessionLiveTest(props:Props){
     setRunKey(JSON.stringify([snapshot.source,snapshot.supportedTypes,snapshot.moduleName]));
     async function start(){
       try{
-        const queue=createSessionSampleQueue(snapshot.supportedTypes),bundles=await prepareLocalEngineSource(snapshot.source);
+        const [queue,bundles]=await Promise.all([Promise.resolve(createSessionSampleQueue(snapshot.supportedTypes)),prepareLocalEngineSource(snapshot.source),disposing.current]);
         if(cancelled||!host.current)return;
         runtime.current=mountSessionSandbox(host.current,{source:{...snapshot.source,...bundles},session:{queue,supportedTypes:snapshot.supportedTypes,moduleName:snapshot.moduleName,checkMode:mode},onStarted:()=>{if(!cancelled)setActive(true);},onState:s=>{if(!cancelled)setState(s);},onRequest:k=>{if(!cancelled)setRequest(k);},onComplete:r=>{if(!cancelled){setActive(false);setDone(r);setRequest(null);}},onConsole:latest.current.onConsole?(level,text)=>{if(!cancelled)latest.current.onConsole?.(level,text);}:undefined,onError:fail});
       }catch(e){fail(e instanceof Error?e.message:'Preview failed.');}
     }
-    void start();return()=>{cancelled=true;void runtime.current?.dispose();runtime.current=null;};
+    void start();
+    return()=>{
+      cancelled=true;
+      const prior=runtime.current;runtime.current=null;
+      if(prior)disposing.current=disposing.current.then(()=>prior.dispose()).catch(()=>undefined);
+    };
   },[run,mode,props.runRequest]);
   const summary=done?summarizeSessionAttempts(done.attempts):null;
   // The host and iframe always stay at the same DOM position. In particular,
@@ -80,7 +85,7 @@ export function SessionLiveTest(props:Props){
     </div>
     {request&&<div className="holo-card rounded-xl p-3 space-y-2"><p>{request==='finish_requested'?'Review sample results?':'Exit sample session?'}</p><button type="button" className={secondary} onClick={()=>setRequest(null)}>Cancel</button> <button type="button" className={secondary} onClick={()=>{if(request==='finish_requested')runtime.current?.finish();else{void runtime.current?.dispose();setActive(false);setRequest(null);}}}>Confirm</button></div>}
     <div hidden={Boolean(done||error)} className="min-w-0 max-w-full overflow-auto rounded-xl border border-slate-200/70 dark:border-slate-800/80" style={{maxHeight:display==='fullscreen'?'calc(100dvh - 230px)':'min(65dvh, 720px)'}}>
-      <div ref={host} aria-label="Session game viewport" style={stageSize?{width:stageSize.width,height:stageSize.height,flexShrink:0}:{width:'100%',height:display==='fullscreen'?'max(260px, calc(100dvh - 280px))':320}} className="overflow-hidden rounded-xl"/>
+      <div ref={host} aria-label="Session game viewport" style={stageSize?{width:stageSize.width,height:stageSize.height,flexShrink:0}:{width:'100%',height:display==='fullscreen'?'max(260px, calc(100dvh - 280px))':360}} className="overflow-hidden rounded-xl bg-[#0f172a]"/>
     </div>
     {error&&<p role="alert">{error}</p>}
     {summary&&<p role="status">Preview complete · {summary.avgAccuracy}% graded accuracy · no records saved.</p>}

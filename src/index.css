@@ -19,7 +19,7 @@
     --holo-surface: rgba(255, 255, 255, 0.78);
     --holo-surface-subtle: rgba(248, 250, 255, 0.65);
     --holo-surface-modal: rgba(255, 255, 255, 0.92);
-    --holo-header-bg: rgba(247, 250, 255, 0.82);
+    --holo-header-bg: rgba(247, 250, 255, 0.96);
     --holo-border: rgba(148, 163, 184, 0.28);
     --holo-border-strong: rgba(99, 102, 241, 0.34);
     --holo-specular: rgba(255, 255, 255, 0.92);
@@ -34,7 +34,7 @@
     --holo-surface: rgba(17, 26, 48, 0.68);
     --holo-surface-subtle: rgba(13, 20, 38, 0.58);
     --holo-surface-modal: rgba(14, 22, 42, 0.88);
-    --holo-header-bg: rgba(9, 14, 30, 0.78);
+    --holo-header-bg: rgba(9, 14, 30, 0.95);
     --holo-border: rgba(148, 163, 184, 0.16);
     --holo-border-strong: rgba(56, 189, 248, 0.36);
     --holo-specular: rgba(255, 255, 255, 0.12);

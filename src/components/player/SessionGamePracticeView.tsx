@@ -112,7 +112,7 @@ export function SessionGamePracticeView(p:Props){
       </div>}
     </div>
     {!completion&&!error&&!active&&<p role="status">Loading game…</p>}
-    <div ref={host} hidden={Boolean(error||completion)} className="holo-card rounded-2xl overflow-hidden min-h-[280px]"/>
+    <div ref={host} hidden={Boolean(error||completion)} className="holo-card rounded-2xl overflow-hidden h-[clamp(380px,58dvh,560px)] bg-[#0f172a]"/>
     {!completion&&state?.feedback&&<div className="holo-card rounded-xl p-4 text-sm"><p role="status">{state.feedback.feedback}</p>{!state.feedback.isCompletionOnly&&<p>Expected: {state.feedback.correctAnswerDisplay}</p>}</div>}
     {!completion&&state?.editing&&<p className="text-sm">Your previous answer is retained until you submit a replacement.</p>}
     {!completion&&error&&<div className="holo-card rounded-2xl p-4 space-y-3"><h2 className="font-semibold">Unable to continue game</h2><p role="alert">{error}</p><p className="text-sm">Finish and review accepted responses, or discard this session and start Study Standard.</p><button type="button" className={secondary} onClick={()=>setConfirm('standard')}>Restart with Study Standard</button></div>}
