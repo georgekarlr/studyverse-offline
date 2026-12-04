@@ -7,6 +7,7 @@ import {mountAdventureSandbox,mountImportedAdventureSandbox,type AdventureSandbo
 import {IndexedDbPersistenceBackend,OfflineSqliteDatabase,SQLITE_VERIFICATION_DB_PREFIX} from '../../src/persistence/sqliteDatabase';
 import {StudyRepository} from '../../src/persistence/repository';
 import {exportLibraryBackupJson,prepareLibraryBackup,restoreReviewedLibraryBackup} from '../../src/services/libraryBackupService';
+import {AdventurePerformanceProbe} from './p07Performance';
 import {hasAppliedAdventureReceipt} from '../../src/engine/runtime/adventureReceiptCheckpoint';
 
 function check(value:unknown,label:string):asserts value{if(!value)throw Error(label);}
@@ -39,6 +40,7 @@ export async function verifyAdventureRuntimeFixture(stage:HTMLElement){
   let db=await OfflineSqliteDatabase.open({backend}),repo=new StudyRepository(db);
   const host=document.createElement('div');host.style.cssText='width:390px;height:540px';stage.append(host);
   const types=[...ACTIVE_STUDY_ITEM_TYPES];
+  const perf=new AdventurePerformanceProbe();
   try{
     await repo.ensureBuiltinGameModules();
     const set=await repo.createStudySet({title:'P07 disposable seven-type deck',items:types.map(t=>structuredClone(CANONICAL_SEED_FIXTURE.items.find(i=>i.item_type===t)!))});
@@ -47,7 +49,9 @@ export async function verifyAdventureRuntimeFixture(stage:HTMLElement){
     for(const {id:framework} of ADVENTURE_FRAMEWORKS){
       const starter=createAdventureStarter(types,framework);
       const saved=await repo.saveAdventureSourceProject({name:'P07 '+framework,description:'Synthetic acceptance',framework,supported_types:types,state_version:starter.stateVersion,installed:false,source_code:starter.files.find(f=>f.path===starter.entryFile)!.content,files:starter.files,entry_file:starter.entryFile},null);
+      const exportStart=performance.now();
       const html=await buildSavedAdventureRunnableApp(saved);
+      perf.record(framework,'source','runnable-export',exportStart);perf.artifact(framework,html);
       // The standalone host is locally generated and trusted; do not load imported outer HTML.
       const outer=document.createElement('iframe');outer.srcdoc=html;outer.style.cssText='width:390px;height:540px';stage.append(outer);
       try{
@@ -62,19 +66,30 @@ export async function verifyAdventureRuntimeFixture(stage:HTMLElement){
       }finally{outer.remove();}
       const poisoned=html.replace('StudyVerseAdventureStandalone.startStandaloneAdventure();','throw Error("Untrusted outer host executed");');
       check(poisoned!==html,'Failed to poison outer document');
+      const importStart=performance.now();
       const compiled=await repo.saveAdventureRunnableProject(poisoned);
+      perf.record(framework,'compiled','validate-and-import',importStart);
       for(const initial of [saved,compiled]){
         const mod=await repo.setAdventureProjectInstalled(repo.getProjectAssetSaveToken(initial.id)!,true);
         const scope={moduleId:mod.id,integrationType:'study_adventure' as const};
         const token=repo.getAdventureLaunchToken(mod.id)!;
         const checkMode=mod.is_compiled_app?'review_at_end':'after_answering';
+        const format=mod.is_compiled_app?'compiled' as const:'source' as const;
         let error='',runtime:MountedAdventureSandbox|null=null;
+        let deliveryStart:number|null=null;
         const mount=(savedState?:{state:unknown;revision:number})=>{
+          const mountStart=performance.now();
           const options:AdventureSandboxOptions={
             source:{framework:mod.framework,files:mod.files,entryFile:mod.entry_file,sourceCode:mod.source_code},
             launchToken:token,savePort:repo.createScopedGameSavePort(token),
             adventure:{moduleId:mod.id,moduleName:mod.name,checkMode,supportedTypes:types,stateVersion:mod.state_version??1,resumedFromSave:!!savedState,initialSavedState:savedState?.state??null,initialSaveRevision:savedState?.revision??null,pendingReceipts:repo.listPendingActivityReceipts(mod.id),availableQueue:queue.map(q=>({...q,moduleId:mod.id}))},
-            onAckReceipt:async(activityId,committedRevision)=>Boolean(await repo.acknowledgeActivityReceipt(mod.id,activityId,{expectedLaunchToken:token,committedRevision})),
+            onStarted:()=>perf.record(framework,format,'mount-to-active',mountStart),
+            onAckReceipt:async(activityId,committedRevision)=>{
+              const t=performance.now();const receipt=await repo.acknowledgeActivityReceipt(mod.id,activityId,{expectedLaunchToken:token,committedRevision});
+              perf.record(framework,format,'durable-ack-transaction',t);
+              if(receipt&&deliveryStart!==null){perf.record(framework,format,'recovery-mount-to-durable-ack',deliveryStart);deliveryStart=null;}
+              return Boolean(receipt);
+            },
             onError:e=>{error=e;}
           };
           const {source,...trusted}=options;
@@ -89,25 +104,33 @@ export async function verifyAdventureRuntimeFixture(stage:HTMLElement){
           const before=repo.listActivityReceipts(mod.id).length;
           check(sb.requestHostActivity()==='opened'&&sb.cancelActivity(),'Activity cancellation failed');
           check(repo.listActivityReceipts(mod.id).length===before,'Cancel recorded reward');
+          const activityStart=performance.now();
           check(sb.requestHostActivity()==='opened','Study activity unavailable');
+          perf.record(framework,format,'host-activity-open',activityStart);
           for(let i=0;i<types.length;i++){
             const entry=sb.getActiveQueueEntry()!;
+            const answerStart=performance.now();
             const res=sb.submitHostAnswer(answer(entry.item.data));
+            perf.record(framework,format,'host-answer',answerStart);
             check(res.ok,'Host answer rejected: '+entry.item.item_type);
             check(!JSON.stringify(sb.getState().activity).includes('"answer_key"'),'Private grading key in public activity');
             if(checkMode==='review_at_end')check(sb.getState().activity?.feedback===null,'Deferred correctness leaked');
             if(i+1<types.length)check(sb.navigateActivity(i+1),'Activity navigation rejected');
           }
+          const reviewStart=performance.now();
           check(sb.finishHostActivityToReview(),'Review unavailable');
+          perf.record(framework,format,'host-review',reviewStart);
           const snap=sb.confirmFinishActivity()!;
           check(snap?.summary.completedCount===7&&snap.summary.correctCount===6,'Trusted completion score');
+          const receiptStart=performance.now();
           const receipt=await repo.recordAdventureActivityCompletion({...snap,expectedLaunchToken:token});
+          perf.record(framework,format,'official-receipt-transaction',receiptStart);
           const duplicate=await repo.recordAdventureActivityCompletion({...snap,expectedLaunchToken:token});
           check(duplicate.sessionId===receipt.sessionId,'Receipt replay duplicated history');
           // Simulate loss of the live frame after durable official completion, before delivery.
           // A fresh mount must receive the pending receipt and save the applied identity.
-          await sb.dispose();check(!frame.isConnected,'World cleanup failed');
-          const resumed=runtime=mount();await ready(resumed);
+          const disposeStart=performance.now();await sb.dispose();perf.record(framework,format,'dispose',disposeStart);check(!frame.isConnected,'World cleanup failed');
+          deliveryStart=performance.now();const resumed=runtime=mount();await ready(resumed);
           const secondFrame=resumed.frame;
           try{await wait(()=>{
             if(error)throw Error(error);
@@ -120,8 +143,8 @@ export async function verifyAdventureRuntimeFixture(stage:HTMLElement){
           await new Promise(r=>setTimeout(r,60));
           check(resumed.frame===secondFrame&&secondFrame.isConnected,'Viewport resize remounted world');
           host.style.width='390px';host.style.height='540px';
-          await resumed.dispose();runtime=null;
-          db.close();db=await OfflineSqliteDatabase.open({backend});repo=new StudyRepository(db);
+          const disposeAgain=performance.now();await resumed.dispose();perf.record(framework,format,'dispose',disposeAgain);runtime=null;
+          const reopenStart=performance.now();db.close();db=await OfflineSqliteDatabase.open({backend});repo=new StudyRepository(db);perf.record(framework,format,'indexeddb-reopen',reopenStart);
           const reopened=await repo.readGameSave(scope);
           check(JSON.stringify(reopened)===JSON.stringify(record),'IndexedDB reopen changed world state');
           check(repo.listPendingActivityReceipts(mod.id).length===0,'Acknowledgement lost after reopen');
@@ -129,12 +152,13 @@ export async function verifyAdventureRuntimeFixture(stage:HTMLElement){
           check(continued.getState().resumedFromSave&&JSON.stringify(continued.getState().savedState)===JSON.stringify(record.state),'Continue did not load durable checkpoint');
           check(continued.getState().pendingReceipts.length===0,'Continue redelivered acknowledged reward');
           expected.push({id:mod.id,state:record.state,revision:record.revision,activityId:receipt.activityId});
-        }finally{await runtime?.dispose();}
+        }finally{if(runtime){const t=performance.now();await runtime.dispose();perf.record(framework,format,'dispose',t);}}
       }
     }
-    const raw=await exportLibraryBackupJson(repo),reviewed=await prepareLibraryBackup(raw);
+    const backupStart=performance.now();const raw=await exportLibraryBackupJson(repo);perf.record('all','source','v3-export',backupStart);perf.backup(raw);
+    const prepareStart=performance.now();const reviewed=await prepareLibraryBackup(raw);perf.record('all','source','v3-validate',prepareStart);
     check(reviewed.review.version===3&&reviewed.review.gameSaves===8&&reviewed.review.activityReceipts===8,'Complete v3 recovery counts');
-    await restoreReviewedLibraryBackup(repo,reviewed);
+    const restoreStart=performance.now();await restoreReviewedLibraryBackup(repo,reviewed);perf.record('all','source','v3-restore',restoreStart);
     for(const record of expected){
       const restored=await repo.readGameSave({moduleId:record.id,integrationType:'study_adventure'});
       check(restored?.revision===record.revision&&JSON.stringify(restored.state)===JSON.stringify(record.state),'Backup altered world progress');
@@ -142,5 +166,6 @@ export async function verifyAdventureRuntimeFixture(stage:HTMLElement){
       check(repo.listActivityReceipts(record.id).some(r=>r.activityId===record.activityId&&r.acknowledgedAt),'Backup lost acknowledged receipt');
     }
     check(repo.getStorageStats().studySessions===8,'Expected exactly eight official sessions');
+    return perf.report();
   }finally{host.remove();db.close();await removeDatabase(name);}
 }

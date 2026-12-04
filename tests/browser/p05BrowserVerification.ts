@@ -1025,7 +1025,7 @@ async function run() {
     catch(error){failures++;log('FAIL: P06 standalone session candidate: '+(error instanceof Error?error.message:String(error)));}
     try{await verifySessionSourceConversionFixture(stage);log('PASS: P06 four-framework atomic source conversion, exact rollback, same-ID persistence, retained guest startup and backup restore.');}
     catch(error){failures++;log('FAIL: P06 session source conversion: '+(error instanceof Error?error.message:String(error)));}
-    try{await verifyAdventureRuntimeFixture(stage);log('PASS: P07 four-framework source and compiled Adventure runtime, standalone startup, seven-type host activities, receipt recovery, IndexedDB reopen and v3 restore.');}
+    try{const metrics=await verifyAdventureRuntimeFixture(stage);log('P07 PERFORMANCE '+JSON.stringify(metrics));log('PASS: P07 four-framework source and compiled Adventure runtime, standalone startup, seven-type host activities, receipt recovery, IndexedDB reopen and v3 restore.');}
     catch(error){failures++;log('FAIL: P07 Adventure runtime: '+(error instanceof Error?error.message:String(error)));}
     if(new URLSearchParams(location.search).get('quota')==='1'){
       try{await verifyControlledQuotaFailure();}catch(error){failures++;log('FAIL: controlled quota: '+(error instanceof Error?error.message:String(error)));}

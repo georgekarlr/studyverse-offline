@@ -137,6 +137,7 @@ try {
       !result.includes('PASS: P06 compiled session selection') ||
       !result.includes('PASS: P06 four-framework atomic source conversion') ||
       !result.includes('PASS: P07 four-framework source and compiled Adventure runtime') ||
+      !result.includes('P07 PERFORMANCE ') ||
       !result.includes('PASS: controlled Chrome quota failure rejects real IndexedDB write') ||
       !result.includes('All development browser checks passed.')) {
     throw new Error('One or more required browser verification checks failed.');

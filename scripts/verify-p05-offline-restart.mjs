@@ -74,7 +74,7 @@ const execute=(script,args=[])=>command('POST',route()+'/execute/sync',{script,a
 const asyncExecute=(script,args=[])=>command('POST',route()+'/execute/async',{script,args});
 const cdp=(cmd,params={})=>command('POST',route()+'/goog/cdp/execute',{cmd,params});
 async function open(browserProfile=profile){
-  const value=await command('POST','/session',{capabilities:{alwaysMatch:{browserName:'chrome','goog:chromeOptions':{prefs:{'download.default_directory':downloads,'download.prompt_for_download':false,'download.directory_upgrade':true},args:['--headless','--window-size=1440,1000','--user-data-dir='+browserProfile,'--use-angle=swiftshader','--enable-unsafe-swiftshader']}}}});
+  const value=await command('POST','/session',{capabilities:{alwaysMatch:{browserName:'chrome',unhandledPromptBehavior:'ignore','goog:chromeOptions':{prefs:{'download.default_directory':downloads,'download.prompt_for_download':false,'download.directory_upgrade':true},args:['--headless','--window-size=1440,1000','--user-data-dir='+browserProfile,'--use-angle=swiftshader','--enable-unsafe-swiftshader']}}}});
   session=value.sessionId;check(session,'Browser session unavailable.');
 }
 async function close(){if(session){await command('DELETE',route());session=null;}}
@@ -297,6 +297,14 @@ async function verifyAdventureFile(mod,path){
     }finally{await command('POST',route()+'/frame',{id:null});}
   };
   const press=async id=>wait(()=>execute("const b=document.getElementById('sv-adv-'+arguments[0]);if(!b||b.disabled)return false;b.click();return true;",[id]),mod.name+' standalone '+id);
+  async function confirmAction(id,expected){
+    // Confirm dialogs suspend synchronous JS execution. Schedule the click
+    // after the WebDriver script returns, and explicitly inspect the prompt.
+    await wait(()=>execute("const b=document.getElementById('sv-adv-'+arguments[0]);if(!b||b.disabled)return false;setTimeout(()=>b.click(),0);return true;",[id]),mod.name+' standalone '+id+' control');
+    const actual=await wait(()=>command('GET',route()+'/alert/text'),mod.name+' '+id+' confirmation');
+    check(actual===expected,'Unexpected standalone confirmation: '+actual);
+    await command('POST',route()+'/alert/accept',{});
+  }
   // Exercise both modes across source and compiled files, each with the
   // generated sample deck instead of the synthetic account's real deck.
   await ready();
@@ -315,10 +323,10 @@ async function verifyAdventureFile(mod,path){
   check(await execute("return document.querySelector('iframe')===window.__p07FileFrame;"),'Standalone study remounted world');
   // The sample checkpoint is in-memory only. Continue uses a new guest
   // within the same file page; Reset removes the disposable world and ledger.
-  await press('continue');await command('POST',route()+'/alert/accept',{});
+  await confirmAction('continue','Reload the last sample checkpoint?');
   await wait(()=>execute("const f=document.querySelector('iframe');return f&&f!==window.__p07FileFrame;"),'Standalone Continue replaced frame');
   await ready();await guest(null,'Steps: 1');await guest(null,'Stars: 2');
-  await press('reset');await command('POST',route()+'/alert/accept',{});
+  await confirmAction('reset','Reset this disposable sample world?');
   await wait(()=>execute("const f=document.querySelector('iframe');return f&&f!==window.__p07FileFrame;"),'Standalone reset replaced frame');
   await ready();await guest(null,'Steps: 0');await guest(null,'Stars: 0');
   console.log('PASS: '+mod.name+' actual Download App file:// opens offline, uses canonical sample questions, grades, saves reward, Continue preserves world and Reset clears sample progress.');
