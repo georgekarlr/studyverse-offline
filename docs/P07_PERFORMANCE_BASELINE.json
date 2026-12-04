@@ -1,0 +1,854 @@
+{
+  "commit": "8545b1be9770300bd35a5007662073d00b54f5cd",
+  "run": 47349261632,
+  "job": 145097085072,
+  "scope": "disposable Chromium, 390x540 viewport, seven canonical items, growing synthetic IndexedDB library; first mount plus interrupted-delivery and Continue mounts; frame polling excluded from startup via onStarted callback",
+  "sizes": [
+    {
+      "framework": "vanilla",
+      "artifactBytes": 79776
+    },
+    {
+      "framework": "react",
+      "artifactBytes": 308161
+    },
+    {
+      "framework": "canvas2d",
+      "artifactBytes": 84940
+    },
+    {
+      "framework": "web_components",
+      "artifactBytes": 81574
+    }
+  ],
+  "libraryBytes": 695904,
+  "timings": [
+    {
+      "key": "vanilla/source/runnable-export",
+      "n": 1,
+      "medianMs": 28.5,
+      "worstMs": 28.5,
+      "samplesMs": [
+        28.5
+      ]
+    },
+    {
+      "key": "vanilla/compiled/validate-and-import",
+      "n": 1,
+      "medianMs": 35.1,
+      "worstMs": 35.1,
+      "samplesMs": [
+        35.1
+      ]
+    },
+    {
+      "key": "vanilla/source/mount-to-active",
+      "n": 3,
+      "medianMs": 53.3,
+      "worstMs": 60.3,
+      "samplesMs": [
+        29.8,
+        53.3,
+        60.3
+      ]
+    },
+    {
+      "key": "vanilla/source/host-activity-open",
+      "n": 1,
+      "medianMs": 0.1,
+      "worstMs": 0.1,
+      "samplesMs": [
+        0.1
+      ]
+    },
+    {
+      "key": "vanilla/source/host-answer",
+      "n": 7,
+      "medianMs": 0.2,
+      "worstMs": 0.4,
+      "samplesMs": [
+        0.1,
+        0.1,
+        0.2,
+        0.2,
+        0.2,
+        0.2,
+        0.4
+      ]
+    },
+    {
+      "key": "vanilla/source/host-review",
+      "n": 1,
+      "medianMs": 0.1,
+      "worstMs": 0.1,
+      "samplesMs": [
+        0.1
+      ]
+    },
+    {
+      "key": "vanilla/source/official-receipt-transaction",
+      "n": 1,
+      "medianMs": 20.4,
+      "worstMs": 20.4,
+      "samplesMs": [
+        20.4
+      ]
+    },
+    {
+      "key": "vanilla/source/dispose",
+      "n": 3,
+      "medianMs": 3,
+      "worstMs": 5.6,
+      "samplesMs": [
+        1.1,
+        3,
+        5.6
+      ]
+    },
+    {
+      "key": "vanilla/source/durable-ack-transaction",
+      "n": 1,
+      "medianMs": 11.2,
+      "worstMs": 11.2,
+      "samplesMs": [
+        11.2
+      ]
+    },
+    {
+      "key": "vanilla/source/recovery-mount-to-durable-ack",
+      "n": 1,
+      "medianMs": 85.4,
+      "worstMs": 85.4,
+      "samplesMs": [
+        85.4
+      ]
+    },
+    {
+      "key": "vanilla/source/indexeddb-reopen",
+      "n": 1,
+      "medianMs": 5.6,
+      "worstMs": 5.6,
+      "samplesMs": [
+        5.6
+      ]
+    },
+    {
+      "key": "vanilla/compiled/mount-to-active",
+      "n": 3,
+      "medianMs": 79.9,
+      "worstMs": 82.1,
+      "samplesMs": [
+        34.3,
+        79.9,
+        82.1
+      ]
+    },
+    {
+      "key": "vanilla/compiled/host-activity-open",
+      "n": 1,
+      "medianMs": 0.1,
+      "worstMs": 0.1,
+      "samplesMs": [
+        0.1
+      ]
+    },
+    {
+      "key": "vanilla/compiled/host-answer",
+      "n": 7,
+      "medianMs": 0,
+      "worstMs": 0.1,
+      "samplesMs": [
+        0,
+        0,
+        0,
+        0,
+        0.1,
+        0.1,
+        0.1
+      ]
+    },
+    {
+      "key": "vanilla/compiled/host-review",
+      "n": 1,
+      "medianMs": 0,
+      "worstMs": 0,
+      "samplesMs": [
+        0
+      ]
+    },
+    {
+      "key": "vanilla/compiled/official-receipt-transaction",
+      "n": 1,
+      "medianMs": 30.5,
+      "worstMs": 30.5,
+      "samplesMs": [
+        30.5
+      ]
+    },
+    {
+      "key": "vanilla/compiled/dispose",
+      "n": 3,
+      "medianMs": 4.9,
+      "worstMs": 14,
+      "samplesMs": [
+        3,
+        4.9,
+        14
+      ]
+    },
+    {
+      "key": "vanilla/compiled/durable-ack-transaction",
+      "n": 1,
+      "medianMs": 20,
+      "worstMs": 20,
+      "samplesMs": [
+        20
+      ]
+    },
+    {
+      "key": "vanilla/compiled/recovery-mount-to-durable-ack",
+      "n": 1,
+      "medianMs": 129.7,
+      "worstMs": 129.7,
+      "samplesMs": [
+        129.7
+      ]
+    },
+    {
+      "key": "vanilla/compiled/indexeddb-reopen",
+      "n": 1,
+      "medianMs": 4.2,
+      "worstMs": 4.2,
+      "samplesMs": [
+        4.2
+      ]
+    },
+    {
+      "key": "react/source/runnable-export",
+      "n": 1,
+      "medianMs": 17.2,
+      "worstMs": 17.2,
+      "samplesMs": [
+        17.2
+      ]
+    },
+    {
+      "key": "react/compiled/validate-and-import",
+      "n": 1,
+      "medianMs": 58,
+      "worstMs": 58,
+      "samplesMs": [
+        58
+      ]
+    },
+    {
+      "key": "react/source/mount-to-active",
+      "n": 3,
+      "medianMs": 62.2,
+      "worstMs": 71.7,
+      "samplesMs": [
+        52.7,
+        62.2,
+        71.7
+      ]
+    },
+    {
+      "key": "react/source/host-activity-open",
+      "n": 1,
+      "medianMs": 0.1,
+      "worstMs": 0.1,
+      "samplesMs": [
+        0.1
+      ]
+    },
+    {
+      "key": "react/source/host-answer",
+      "n": 7,
+      "medianMs": 0.1,
+      "worstMs": 0.2,
+      "samplesMs": [
+        0,
+        0.1,
+        0.1,
+        0.1,
+        0.1,
+        0.1,
+        0.2
+      ]
+    },
+    {
+      "key": "react/source/host-review",
+      "n": 1,
+      "medianMs": 0,
+      "worstMs": 0,
+      "samplesMs": [
+        0
+      ]
+    },
+    {
+      "key": "react/source/official-receipt-transaction",
+      "n": 1,
+      "medianMs": 35.5,
+      "worstMs": 35.5,
+      "samplesMs": [
+        35.5
+      ]
+    },
+    {
+      "key": "react/source/dispose",
+      "n": 3,
+      "medianMs": 5,
+      "worstMs": 5.8,
+      "samplesMs": [
+        3.6,
+        5,
+        5.8
+      ]
+    },
+    {
+      "key": "react/source/durable-ack-transaction",
+      "n": 1,
+      "medianMs": 31.3,
+      "worstMs": 31.3,
+      "samplesMs": [
+        31.3
+      ]
+    },
+    {
+      "key": "react/source/recovery-mount-to-durable-ack",
+      "n": 1,
+      "medianMs": 152.3,
+      "worstMs": 152.3,
+      "samplesMs": [
+        152.3
+      ]
+    },
+    {
+      "key": "react/source/indexeddb-reopen",
+      "n": 1,
+      "medianMs": 10.3,
+      "worstMs": 10.3,
+      "samplesMs": [
+        10.3
+      ]
+    },
+    {
+      "key": "react/compiled/mount-to-active",
+      "n": 3,
+      "medianMs": 140.2,
+      "worstMs": 167.1,
+      "samplesMs": [
+        104,
+        140.2,
+        167.1
+      ]
+    },
+    {
+      "key": "react/compiled/host-activity-open",
+      "n": 1,
+      "medianMs": 0.1,
+      "worstMs": 0.1,
+      "samplesMs": [
+        0.1
+      ]
+    },
+    {
+      "key": "react/compiled/host-answer",
+      "n": 7,
+      "medianMs": 0,
+      "worstMs": 0.1,
+      "samplesMs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0.1
+      ]
+    },
+    {
+      "key": "react/compiled/host-review",
+      "n": 1,
+      "medianMs": 0.1,
+      "worstMs": 0.1,
+      "samplesMs": [
+        0.1
+      ]
+    },
+    {
+      "key": "react/compiled/official-receipt-transaction",
+      "n": 1,
+      "medianMs": 48,
+      "worstMs": 48,
+      "samplesMs": [
+        48
+      ]
+    },
+    {
+      "key": "react/compiled/dispose",
+      "n": 3,
+      "medianMs": 6.4,
+      "worstMs": 6.4,
+      "samplesMs": [
+        2.3,
+        6.4,
+        6.4
+      ]
+    },
+    {
+      "key": "react/compiled/durable-ack-transaction",
+      "n": 1,
+      "medianMs": 38.4,
+      "worstMs": 38.4,
+      "samplesMs": [
+        38.4
+      ]
+    },
+    {
+      "key": "react/compiled/recovery-mount-to-durable-ack",
+      "n": 1,
+      "medianMs": 255.3,
+      "worstMs": 255.3,
+      "samplesMs": [
+        255.3
+      ]
+    },
+    {
+      "key": "react/compiled/indexeddb-reopen",
+      "n": 1,
+      "medianMs": 21.2,
+      "worstMs": 21.2,
+      "samplesMs": [
+        21.2
+      ]
+    },
+    {
+      "key": "canvas2d/source/runnable-export",
+      "n": 1,
+      "medianMs": 4.3,
+      "worstMs": 4.3,
+      "samplesMs": [
+        4.3
+      ]
+    },
+    {
+      "key": "canvas2d/compiled/validate-and-import",
+      "n": 1,
+      "medianMs": 48.5,
+      "worstMs": 48.5,
+      "samplesMs": [
+        48.5
+      ]
+    },
+    {
+      "key": "canvas2d/source/mount-to-active",
+      "n": 3,
+      "medianMs": 34.4,
+      "worstMs": 44,
+      "samplesMs": [
+        25.2,
+        34.4,
+        44
+      ]
+    },
+    {
+      "key": "canvas2d/source/host-activity-open",
+      "n": 1,
+      "medianMs": 0.1,
+      "worstMs": 0.1,
+      "samplesMs": [
+        0.1
+      ]
+    },
+    {
+      "key": "canvas2d/source/host-answer",
+      "n": 7,
+      "medianMs": 0.1,
+      "worstMs": 0.1,
+      "samplesMs": [
+        0,
+        0,
+        0,
+        0.1,
+        0.1,
+        0.1,
+        0.1
+      ]
+    },
+    {
+      "key": "canvas2d/source/host-review",
+      "n": 1,
+      "medianMs": 0,
+      "worstMs": 0,
+      "samplesMs": [
+        0
+      ]
+    },
+    {
+      "key": "canvas2d/source/official-receipt-transaction",
+      "n": 1,
+      "medianMs": 45.2,
+      "worstMs": 45.2,
+      "samplesMs": [
+        45.2
+      ]
+    },
+    {
+      "key": "canvas2d/source/dispose",
+      "n": 3,
+      "medianMs": 2.4,
+      "worstMs": 2.5,
+      "samplesMs": [
+        1.1,
+        2.4,
+        2.5
+      ]
+    },
+    {
+      "key": "canvas2d/source/durable-ack-transaction",
+      "n": 1,
+      "medianMs": 35.6,
+      "worstMs": 35.6,
+      "samplesMs": [
+        35.6
+      ]
+    },
+    {
+      "key": "canvas2d/source/recovery-mount-to-durable-ack",
+      "n": 1,
+      "medianMs": 101.5,
+      "worstMs": 101.5,
+      "samplesMs": [
+        101.5
+      ]
+    },
+    {
+      "key": "canvas2d/source/indexeddb-reopen",
+      "n": 1,
+      "medianMs": 7.6,
+      "worstMs": 7.6,
+      "samplesMs": [
+        7.6
+      ]
+    },
+    {
+      "key": "canvas2d/compiled/mount-to-active",
+      "n": 3,
+      "medianMs": 91.4,
+      "worstMs": 98.9,
+      "samplesMs": [
+        82,
+        91.4,
+        98.9
+      ]
+    },
+    {
+      "key": "canvas2d/compiled/host-activity-open",
+      "n": 1,
+      "medianMs": 0.1,
+      "worstMs": 0.1,
+      "samplesMs": [
+        0.1
+      ]
+    },
+    {
+      "key": "canvas2d/compiled/host-answer",
+      "n": 7,
+      "medianMs": 0,
+      "worstMs": 0.1,
+      "samplesMs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0.1,
+        0.1
+      ]
+    },
+    {
+      "key": "canvas2d/compiled/host-review",
+      "n": 1,
+      "medianMs": 0.1,
+      "worstMs": 0.1,
+      "samplesMs": [
+        0.1
+      ]
+    },
+    {
+      "key": "canvas2d/compiled/official-receipt-transaction",
+      "n": 1,
+      "medianMs": 55,
+      "worstMs": 55,
+      "samplesMs": [
+        55
+      ]
+    },
+    {
+      "key": "canvas2d/compiled/dispose",
+      "n": 3,
+      "medianMs": 6.7,
+      "worstMs": 22.9,
+      "samplesMs": [
+        3.5,
+        6.7,
+        22.9
+      ]
+    },
+    {
+      "key": "canvas2d/compiled/durable-ack-transaction",
+      "n": 1,
+      "medianMs": 37.6,
+      "worstMs": 37.6,
+      "samplesMs": [
+        37.6
+      ]
+    },
+    {
+      "key": "canvas2d/compiled/recovery-mount-to-durable-ack",
+      "n": 1,
+      "medianMs": 203,
+      "worstMs": 203,
+      "samplesMs": [
+        203
+      ]
+    },
+    {
+      "key": "canvas2d/compiled/indexeddb-reopen",
+      "n": 1,
+      "medianMs": 12.3,
+      "worstMs": 12.3,
+      "samplesMs": [
+        12.3
+      ]
+    },
+    {
+      "key": "web_components/source/runnable-export",
+      "n": 1,
+      "medianMs": 2,
+      "worstMs": 2,
+      "samplesMs": [
+        2
+      ]
+    },
+    {
+      "key": "web_components/compiled/validate-and-import",
+      "n": 1,
+      "medianMs": 63,
+      "worstMs": 63,
+      "samplesMs": [
+        63
+      ]
+    },
+    {
+      "key": "web_components/source/mount-to-active",
+      "n": 3,
+      "medianMs": 40.2,
+      "worstMs": 42.6,
+      "samplesMs": [
+        20,
+        40.2,
+        42.6
+      ]
+    },
+    {
+      "key": "web_components/source/host-activity-open",
+      "n": 1,
+      "medianMs": 0.1,
+      "worstMs": 0.1,
+      "samplesMs": [
+        0.1
+      ]
+    },
+    {
+      "key": "web_components/source/host-answer",
+      "n": 7,
+      "medianMs": 0,
+      "worstMs": 0.1,
+      "samplesMs": [
+        0,
+        0,
+        0,
+        0,
+        0.1,
+        0.1,
+        0.1
+      ]
+    },
+    {
+      "key": "web_components/source/host-review",
+      "n": 1,
+      "medianMs": 1.1,
+      "worstMs": 1.1,
+      "samplesMs": [
+        1.1
+      ]
+    },
+    {
+      "key": "web_components/source/official-receipt-transaction",
+      "n": 1,
+      "medianMs": 37.9,
+      "worstMs": 37.9,
+      "samplesMs": [
+        37.9
+      ]
+    },
+    {
+      "key": "web_components/source/dispose",
+      "n": 3,
+      "medianMs": 5,
+      "worstMs": 6.7,
+      "samplesMs": [
+        2.2,
+        5,
+        6.7
+      ]
+    },
+    {
+      "key": "web_components/source/durable-ack-transaction",
+      "n": 1,
+      "medianMs": 26.1,
+      "worstMs": 26.1,
+      "samplesMs": [
+        26.1
+      ]
+    },
+    {
+      "key": "web_components/source/recovery-mount-to-durable-ack",
+      "n": 1,
+      "medianMs": 98.7,
+      "worstMs": 98.7,
+      "samplesMs": [
+        98.7
+      ]
+    },
+    {
+      "key": "web_components/source/indexeddb-reopen",
+      "n": 1,
+      "medianMs": 10.6,
+      "worstMs": 10.6,
+      "samplesMs": [
+        10.6
+      ]
+    },
+    {
+      "key": "web_components/compiled/mount-to-active",
+      "n": 3,
+      "medianMs": 48.2,
+      "worstMs": 56.1,
+      "samplesMs": [
+        42.8,
+        48.2,
+        56.1
+      ]
+    },
+    {
+      "key": "web_components/compiled/host-activity-open",
+      "n": 1,
+      "medianMs": 0.1,
+      "worstMs": 0.1,
+      "samplesMs": [
+        0.1
+      ]
+    },
+    {
+      "key": "web_components/compiled/host-answer",
+      "n": 7,
+      "medianMs": 0,
+      "worstMs": 0.1,
+      "samplesMs": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0.1,
+        0.1
+      ]
+    },
+    {
+      "key": "web_components/compiled/host-review",
+      "n": 1,
+      "medianMs": 0,
+      "worstMs": 0,
+      "samplesMs": [
+        0
+      ]
+    },
+    {
+      "key": "web_components/compiled/official-receipt-transaction",
+      "n": 1,
+      "medianMs": 30.7,
+      "worstMs": 30.7,
+      "samplesMs": [
+        30.7
+      ]
+    },
+    {
+      "key": "web_components/compiled/dispose",
+      "n": 3,
+      "medianMs": 2,
+      "worstMs": 3,
+      "samplesMs": [
+        0.9,
+        2,
+        3
+      ]
+    },
+    {
+      "key": "web_components/compiled/durable-ack-transaction",
+      "n": 1,
+      "medianMs": 43.7,
+      "worstMs": 43.7,
+      "samplesMs": [
+        43.7
+      ]
+    },
+    {
+      "key": "web_components/compiled/recovery-mount-to-durable-ack",
+      "n": 1,
+      "medianMs": 148.6,
+      "worstMs": 148.6,
+      "samplesMs": [
+        148.6
+      ]
+    },
+    {
+      "key": "web_components/compiled/indexeddb-reopen",
+      "n": 1,
+      "medianMs": 6.8,
+      "worstMs": 6.8,
+      "samplesMs": [
+        6.8
+      ]
+    },
+    {
+      "key": "all/source/v3-export",
+      "n": 1,
+      "medianMs": 96.6,
+      "worstMs": 96.6,
+      "samplesMs": [
+        96.6
+      ]
+    },
+    {
+      "key": "all/source/v3-validate",
+      "n": 1,
+      "medianMs": 25.7,
+      "worstMs": 25.7,
+      "samplesMs": [
+        25.7
+      ]
+    },
+    {
+      "key": "all/source/v3-restore",
+      "n": 1,
+      "medianMs": 109.1,
+      "worstMs": 109.1,
+      "samplesMs": [
+        109.1
+      ]
+    }
+  ]
+}
