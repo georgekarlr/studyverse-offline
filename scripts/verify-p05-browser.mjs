@@ -1,11 +1,19 @@
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {once} from 'node:events';
 
 const origin = 'http://127.0.0.1:4174';
 const page = origin + '/tests/browser/p05.html?quota=1';
 const driver = 'http://127.0.0.1:9515';
 const children = [];
 let session;
+const downloads=await mkdtemp(resolve(tmpdir(),'studyverse-p06-files-'));
+const frameworks=['vanilla','react','canvas2d','web_components'];
+const route=()=>'/session/'+encodeURIComponent(session);
 function start(command, args) {
   const child = spawn(command, args, {stdio: ['ignore', 'inherit', 'inherit']});
   child.failure = null;
@@ -41,12 +49,15 @@ async function command(method, path, payload) {
   if (!response.ok || result.value?.error) throw new Error(result.value?.message ?? 'WebDriver command failed: ' + path);
   return result.value;
 }
-async function execute(script) {
-  return command('POST', '/session/' + encodeURIComponent(session) + '/execute/sync', {script,args:[]});
+async function execute(script,args=[]) {
+  return command('POST',route()+'/execute/sync',{script,args});
 }
+const cdp=(cmd,params={})=>command('POST',route()+'/goog/cdp/execute',{cmd,params});
+const check=(value,message)=>{if(!value)throw Error(message);};
 try {
   // Never navigate to the deployed app or use a real browser/account profile.
-  start('npm', ['run','verify:p05:browser']);
+  // Own the actual server process so it can be stopped before file:// tests.
+  const vite=start(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port','4174','--strictPort']);
   await waitUntil(async () => {
     const response = await fetch(page, {signal:AbortSignal.timeout(2000)});
     return response.ok && (await response.text()).includes('Phase 5 browser verification');
@@ -61,6 +72,7 @@ try {
     'goog:chromeOptions':{
       // CI uses a disposable trusted fixture, with software WebGL. Do not
       // change Chrome sandbox/origin/network security settings or live app CSP.
+      prefs:{'download.default_directory':downloads,'download.prompt_for_download':false,'download.directory_upgrade':true},
       args:['--headless','--window-size=1024,768','--use-angle=swiftshader','--enable-unsafe-swiftshader'],
     },
   }}});
@@ -119,10 +131,41 @@ try {
       !result.includes('PASS: P06 Canvas 2D session candidate') ||
       !result.includes('PASS: P06 Web Components session candidate') ||
       !result.includes('PASS: P06 standalone session candidate') ||
+      !result.includes('PASS: P06 shared session library source export') ||
+      !result.includes('PASS: P06 saved compiled Practice') ||
+      !result.includes('PASS: P06 compiled session selection') ||
+      !result.includes('PASS: P06 four-framework atomic source conversion') ||
       !result.includes('PASS: controlled Chrome quota failure rejects real IndexedDB write') ||
       !result.includes('All development browser checks passed.')) {
     throw new Error('One or more required browser verification checks failed.');
   }
+  // Actual downloads from the gated library in a disposable developer page.
+  // Do not expose the verification workbench or activate the product category.
+  await command('POST',route()+'/url',{url:origin+'/tests/browser/p06-downloads.html'});
+  await waitUntil(()=>execute("return document.getElementById('fixture-ready')?.textContent==='Ready';"),'Session export fixture');
+  await cdp('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:downloads});
+  await waitUntil(()=>execute("const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Session Game Library'&&!b.disabled);if(!b)return false;b.click();return true;"),'Open session library');
+  const paths=[];
+  for(const framework of frameworks){
+    const name='P06-'+framework;
+    await waitUntil(()=>execute("const card=[...document.querySelectorAll('article')].find(a=>a.querySelector('h2')?.textContent.trim()===arguments[0]);const b=card&&[...card.querySelectorAll('button')].find(b=>b.textContent.trim()==='Download App'&&!b.disabled);if(!b)return false;b.click();return true;",[name]),name+' Download App');
+    const path=resolve(downloads,name+'.studyverse-app.html');
+    await waitUntil(async()=>{
+      const bytes=await readFile(path),html=bytes.toString('utf8');
+      return bytes.byteLength<=10*1024*1024&&html.endsWith('</html>')&&html.includes('sv-session-config')&&html.includes('StudyVerseSessionStandalone');
+    },name+' complete downloaded file');
+    paths.push(path);
+  }
+  // Stop Vite itself and verify that the origin is unreachable. The existing
+  // child-process guard still monitors ChromeDriver, not the stopped server.
+  const ended=once(vite,'exit');
+  vite.kill();await ended;children.splice(children.indexOf(vite),1);
+  let reachable=false;
+  try{await fetch(origin,{signal:AbortSignal.timeout(2000)});reachable=true;}catch{}
+  check(!reachable,'Verification HTTP origin is still reachable.');
+  await cdp('Network.enable');
+  await cdp('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
+  for(let i=0;i<frameworks.length;i++)await verifyOfflineSessionFile(frameworks[i],paths[i]);
 } catch (error) {
   console.error('P05 browser verification failed:', error);
   process.exitCode = 1;
@@ -132,4 +175,55 @@ try {
     catch (error) { console.error('Browser cleanup failed:', error); process.exitCode = 1; }
   }
   for (const child of children.reverse()) child.kill();
+  await rm(downloads,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+}
+
+
+async function verifyOfflineSessionFile(framework,path){
+  const label='P06 '+framework;
+  await command('POST',route()+'/url',{url:pathToFileURL(path).href});
+  const outerText=(id,part)=>execute("return document.getElementById(arguments[0])?.textContent.includes(arguments[1])===true;",[id,part]);
+  const ready=()=>execute("return location.protocol==='file:'&&!navigator.onLine&&document.getElementById('sv-session-next')?.disabled===false&&document.querySelector('iframe')?.getAttribute('sandbox')==='allow-scripts'&&document.querySelector('iframe').contentDocument===null;");
+  const press=async id=>waitUntil(()=>execute("const b=document.getElementById(arguments[0]);if(!b||b.disabled||!b.getClientRects().length)return false;b.click();return true;",[id]),label+' '+id);
+  const progress=part=>waitUntil(()=>outerText('sv-session-progress',part),label+' '+part);
+  async function guestButton(text){
+    const frame=await waitUntil(()=>execute("return document.querySelector('#sv-session-stage iframe');"),label+' isolated frame');
+    await command('POST',route()+'/frame',{id:frame});
+    try{
+      await waitUntil(()=>execute("const root=document.querySelector('study-session-game')?.shadowRoot||document;const b=[...root.querySelectorAll('button')].find(b=>!b.disabled&&b.textContent.trim()===arguments[0]);if(!b)return false;b.click();return true;",[text]),label+' guest '+text);
+    }finally{await command('POST',route()+'/frame',{id:null});}
+  }
+  async function complete(mode){
+    await waitUntil(ready,label+' offline guest active');
+    await progress('Item 1 of 2 · 0 answered');
+    await execute("window.__p06Frame=document.querySelector('iframe');");
+    await guestButton('Reveal Answer');await guestButton('Mark as Reviewed');await progress('1 answered');
+    await press('sv-session-next');await progress('Item 2 of 2');
+    check(await execute("return document.querySelector('iframe')===window.__p06Frame;"),label+' navigation remounted the guest');
+    await guestButton('6');await progress('2 answered');
+    if(mode==='review_at_end')check(await execute("return document.getElementById('sv-session-feedback').textContent==='';"),label+' deferred grading leaked');
+    else await waitUntil(()=>outerText('sv-session-feedback','Incorrect.'),label+' immediate wrong grading');
+    await press('sv-session-edit');
+    await guestButton('8');
+    if(mode==='after_answering')await waitUntil(()=>outerText('sv-session-feedback','Correct answer.'),label+' immediate replacement grading');
+    else await waitUntil(()=>execute("return !document.getElementById('sv-session-edit').disabled&&document.getElementById('sv-session-feedback').textContent==='';"),label+' deferred replacement accepted');
+    await press('sv-session-prev');await progress('Item 1 of 2 · 2 answered');
+    await press('sv-session-next');await progress('Item 2 of 2 · 2 answered');
+    await press('sv-session-finish');await press('sv-session-confirm-no');
+    check(await execute("return document.querySelector('iframe')===window.__p06Frame;"),label+' cancelled finish remounted guest');
+    await press('sv-session-finish');await press('sv-session-confirm-yes');
+    await progress('Sample session complete');
+    await waitUntil(()=>outerText('sv-session-review','Correct answer. · 100%'),label+' trusted final grading');
+    await waitUntil(()=>execute("return !window.__p06Frame.isConnected&&!document.querySelector('iframe');"),label+' disposal');
+  }
+  await complete('review_at_end');
+  await press('sv-session-again');await waitUntil(ready,label+' Play Again');
+  check(await execute("return document.querySelector('iframe')!==window.__p06Frame;"),label+' replay reused old frame');
+  await progress('Item 1 of 2 · 0 answered');
+  // Restart the completed replay in immediate mode using the actual host
+  // control; complete the replay first because mode is locked while active.
+  await press('sv-session-finish');await press('sv-session-confirm-yes');await progress('Sample session complete');
+  await waitUntil(()=>execute("const s=document.getElementById('sv-session-mode');if(!s||s.disabled)return false;s.value='after_answering';s.dispatchEvent(new Event('change',{bubbles:true}));return true;"),label+' select immediate mode');
+  await complete('after_answering');
+  console.log('PASS: '+label+' actual Download App file:// opens with server stopped and Chrome offline; isolated persistent navigation, flashcard and choice submissions, both grading modes, replacement, confirmation/cancel, disposal and Play Again.');
 }

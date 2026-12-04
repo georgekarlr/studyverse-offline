@@ -560,3 +560,8 @@ Run [47279024818](https://github.com/georgekarlr/studyverse-offline/actions/runs
 ### P06 gated atomic Delete Code & Keep App
 
 Run [47281423248](https://github.com/georgekarlr/studyverse-offline/actions/runs/47281423248) passed both jobs. Added same-ID compiled conversion using shared trusted builder and exact revision CAS; source removed only with durable compiled artifact, installation and metadata retained. Shared library confirmation and dirty guard, no compiled source editing; added actual four-framework conversion/rollback/reopen/guest/backup probes and UI cancellation and stale revision coverage. Static validation does not prove arbitrary gameplay. New CI pending; no public activation/schema/dependencies/manual change. Offline file acceptance and final shared IDE routing next; Cloudflare linkage unresolved.
+
+
+### P06 actual standalone session offline file verification
+
+Run [47282022265](https://github.com/georgekarlr/studyverse-offline/actions/runs/47282022265) passed both jobs and atomic conversion probes. Added developer-only real library-card downloads across all four frameworks, stopped HTTP server, Chrome offline file:// launch, flashcard/choice submission, both check modes, replacement, persistent navigation, finish/cancel, trusted results, cleanup and replay checks. Explicit regression markers for prior distribution, compiled Practice and conversion. New CI pending. No production route, manual, schema or dependency changes; separate built-PWA session recovery, physical/live-account acceptance and Cloudflare linkage remain open.
