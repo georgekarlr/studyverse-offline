@@ -49,7 +49,10 @@ const server = createServer(async (req, res) => {
     };
     if (url.pathname === '/auth/v1/token' && req.method === 'POST') {
       let body = '';
-      for await (const chunk of req) body += chunk;
+      for await (const chunk of req) {
+        body += chunk;
+        if (Buffer.byteLength(body, 'utf8') > 4096) return json({ message: 'Fixture request too large' }, 413);
+      }
       const data = JSON.parse(body);
       if (data.email !== user.email || data.password !== 'fixture-only-password') {
         return json({ message: 'Invalid fixture login' }, 400);
@@ -64,7 +67,8 @@ const server = createServer(async (req, res) => {
       });
     }
     if (url.pathname === '/v1/me' || url.pathname === '/v1/billing/status' || url.pathname === '/auth/v1/user') {
-      if (!req.headers.authorization?.startsWith('Bearer ')) {
+      // This server is a disposable local fixture, not production auth.
+      if (req.headers.authorization !== 'Bearer ' + token || Math.floor(Date.now() / 1000) >= exp) {
         return json({ message: 'Fixture authorization required' }, 401);
       }
       if (url.pathname === '/auth/v1/user') return json(user);

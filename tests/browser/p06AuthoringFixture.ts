@@ -46,11 +46,43 @@ export async function verifySessionAuthoringFixture(stage:HTMLElement){
     await pressDisplay('Restore Session Live Test');await wait(()=>size(768,1024),'Restore missing');checkPersistent();
     await pressDisplay('Full Screen Session Live Test');await wait(()=>display()==='fullscreen'&&size(768,1024),'Expanded preview missing');checkPersistent();
     window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));await wait(()=>display()==='docked'&&size(768,1024),'Escape did not dock');checkPersistent();
-    choose('full');await wait(()=>preset.value==='full'&&frame.getBoundingClientRect().height===320,'Available viewport missing');checkPersistent();
+    choose('full');await wait(()=>preset.value==='full'&&Math.abs(frame.getBoundingClientRect().height-360)<=2,'Available viewport missing');checkPersistent();
     await click('Finish Preview');await click('Confirm');await wait(()=>host.textContent?.includes('Preview complete'),'Preview completion missing');
     const select=await wait(()=>[...host.querySelectorAll<HTMLSelectElement>('select')].find(s=>[...s.options].some(o=>o.value==='after_answering')),'Check mode missing');
     select.value='after_answering';select.dispatchEvent(new Event('change',{bubbles:true}));
     await wait(()=>button('Next')&&host.textContent?.includes('Item 1 of 2'),'Immediate mode preview missing');
+    // Record individual DOM mutations, not only the final frame count. A
+    // replacement must not append until the outgoing frame has been removed.
+    const viewport=await wait(()=>host.querySelector('[aria-label="Session game viewport"]'),'Preview viewport missing');
+    const outgoing=await wait(()=>viewport.querySelector('iframe'),'Restart fixture missing');
+    let frameCount=viewport.querySelectorAll('iframe').length,peak=frameCount;
+    const observe=(records:MutationRecord[])=>{
+      for(const record of records){
+        for(const node of record.removedNodes)if(node instanceof HTMLIFrameElement)frameCount--;
+        for(const node of record.addedNodes)if(node instanceof HTMLIFrameElement)frameCount++;
+        peak=Math.max(peak,frameCount);
+      }
+    };
+    const observer=new MutationObserver(observe);
+    observer.observe(viewport,{childList:true});
+    try{
+      await click('Run Session');
+      await wait(()=>!outgoing.isConnected||outgoing.style.display==='none','Outgoing preview remained visible during disposal');
+      // Separate browser event turns exercise effect cleanup, including
+      // requests arriving while a previous mount is still being disposed.
+      for(let i=0;i<5;i++){
+        await click('Run Session');
+        await new Promise(resolve=>setTimeout(resolve,12));
+      }
+      await wait(()=>button('Next')&&host.textContent?.includes('Item 1 of 2')&&viewport.querySelectorAll('iframe').length===1&&!outgoing.isConnected,'Rapid restart did not converge to one active preview');
+      const replacement=viewport.querySelector('iframe')!;
+      await new Promise(resolve=>setTimeout(resolve,400));
+      observe(observer.takeRecords());
+      if(peak>1||frameCount!==1||viewport.querySelector('iframe')!==replacement)throw Error('Rapid restart overlapped or removed the replacement iframe');
+      await click('Next');await wait(()=>host.textContent?.includes('Item 2 of 2'),'Replacement preview not interactive');
+      if(viewport.querySelector('iframe')!==replacement)throw Error('Replacement remounted on navigation');
+      await click('Run Session');await wait(()=>button('Next')&&host.textContent?.includes('Item 1 of 2')&&viewport.querySelector('iframe')!==replacement,'Final preview restart failed');
+    }finally{observer.disconnect();}
     if(Number(db.raw.exec('SELECT COUNT(*) FROM study_sessions')[0].values[0][0])!==0)throw Error('Preview recorded official history');
     await click('Save Session Module');await wait(()=>repo.listSessionSourceProjects().length===1&&button('Install Session Module'),'Saved project missing');
     const saved=repo.listSessionSourceProjects()[0];if(saved.supported_types.length!==2||saved.installed)throw Error('Incorrect saved draft');

@@ -144,3 +144,8 @@ Each increment must be composable and coherent, directly committed to main with 
 - No release until exact activated commit CI and Cloudflare canonical production deployment confirmed. Physical/live acceptance must be passed or explicitly deferred; document limits and both manuals for real behavior. P08 and P09 remain planned.
 
 **Next action:** P07.2 — implement and verify the reusable scoped save foundation, starting with migration/codec and durable revision semantics; public readiness stays false. This plan is a design, not completed implementation or test evidence.
+
+
+### P06 maintenance dependency checkpoint — 2026-12-04
+
+Owner b21db4c improves persistent preview disposal and layout. Reuse serialized cleanup / immediate hide and verify rapid restarts in P07. Existing run 47319978975 had both offline jobs and audit green but stale 320px assertion failed after intentional 360px layout. Maintenance fixes assertion and adds frame overlap regression, bounds synthetic local fixture auth. Verify new CI before P07.2; no P07 code or manual changes.
