@@ -208,14 +208,14 @@ export function PracticeSetupModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-3 sm:p-4"
+      className="app-setup-overlay fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="practice-setup-title"
     >
-      <div className="holo-modal min-w-0 w-full max-w-5xl rounded-2xl overflow-hidden flex flex-col max-h-[92dvh]">
+      <div className="app-setup-panel holo-modal min-w-0 w-full max-w-5xl rounded-2xl overflow-hidden flex flex-col">
         {/* Modal Header */}
-        <div className="flex items-center justify-between border-b border-slate-200/70 dark:border-slate-700/50 px-6 py-4 shrink-0">
+        <div className="app-setup-heading flex items-center justify-between border-b border-slate-200/70 dark:border-slate-700/50 px-3 sm:px-6 py-4 shrink-0">
           <div>
             <h2
               id="practice-setup-title"
@@ -846,7 +846,7 @@ export function PracticeSetupModal({
         </div>
 
         {/* Footer */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 border-t border-slate-200/70 dark:border-slate-700/50 px-3 sm:px-6 py-3 sm:py-4 shrink-0">
+        <div className="app-setup-footer flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 border-t border-slate-200/70 dark:border-slate-700/50 px-3 sm:px-6 py-3 sm:py-4 shrink-0">
           <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
             Ready: {includedEntries.length} item(s) ·{' '}
             {layout === 'paper_mode' ? `Paper Mode (${itemsPerPage}/page)` : 'One item at a time'} ·{' '}

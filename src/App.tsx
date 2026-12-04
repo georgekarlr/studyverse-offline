@@ -306,7 +306,7 @@ function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
     (route === 'adventure_play' && activeAdventureConfig !== null && adventureEnabled);
 
   return (
-    <div className="holo-canvas min-h-screen w-full min-w-0 max-w-full flex flex-col text-slate-900 dark:text-slate-100">
+    <div className="holo-canvas app-viewport-min w-full min-w-0 max-w-full flex flex-col text-slate-900 dark:text-slate-100">
       <div className="holo-aura-layer" aria-hidden="true" />
       <AppShell
         currentRoute={route}

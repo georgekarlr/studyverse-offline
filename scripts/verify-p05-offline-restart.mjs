@@ -177,6 +177,15 @@ async function capturePlatformOrientation(prefix,selector,expectedState){
     check(data?.sameMarker,prefix+' route marker replaced during '+phase);
     check(data.viewport.width===mobileViewport.width&&data.viewport.height===mobileViewport.height,prefix+' viewport mismatch');
     if(expectedState)check(await expectedState(),prefix+' lost selected UI state during '+phase);
+    check(data.scroll.width<=data.viewport.width+1,prefix+' horizontal page overflow');
+    if(prefix==='navigation-drawer'&&data.viewport.width===844&&data.viewport.height===390){
+      for(const label of ['Close navigation','Create Study Set','Dashboard','Library','Games','Standard Study Games','Study Session Games','Study Adventure / RPG','Manual','Settings']){
+        check(data.controls.some(c=>c.label===label&&c.centerHit),label+' not visible/hittable in 844x390 drawer');
+      }
+    }
+    if(prefix.startsWith('standard-setup-')){
+      for(const label of ['Close study configurator','Cancel','Start Study Session'])check(data.controls.some(c=>c.label===label&&c.centerHit),prefix+' inaccessible action '+label);
+    }
     const sample={phase,...data};samples.push(sample);
     console.log('P07A PLATFORM BASELINE '+JSON.stringify({surface:prefix,...sample}));
     const png=await command('GET',route()+'/screenshot');
@@ -239,6 +248,11 @@ async function capturePublicPlatformBaseline(){
     await capturePlatformOrientation('navigation-drawer','dialog[open] nav[aria-label="Primary navigation"]',()=>execute("return Boolean(document.querySelector('dialog[open]'));"));
     await click('Close navigation');
     await wait(()=>execute("return !document.querySelector('dialog[open]');"),'Rotated navigation drawer closed');
+    // A wide but shallow window must still use the drawer rather than desktop sidebar.
+    await emulateMobile(1366,390);await click('Open navigation');
+    await wait(()=>execute("return Boolean(document.querySelector('dialog[open] nav'));"),'Short wide drawer opened');
+    await click('Close navigation');await wait(()=>execute("return !document.querySelector('dialog[open]');"),'Short wide drawer closed');
+    await emulateMobile(390,844);
     await publicMobileRoute('Library','Study Sets Library');
     await capturePlatformOrientation('library','h1');
     await publicMobileRoute('Manual','StudyVerse Offline User Manual');

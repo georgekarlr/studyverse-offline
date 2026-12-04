@@ -82,14 +82,14 @@ function NavigationContent({
   };
 
   return (
-    <nav aria-label="Primary navigation" className="flex min-w-0 flex-col gap-2">
+    <nav aria-label="Primary navigation" className="app-shell-navigation flex min-w-0 flex-col gap-2">
       <button type="button" onClick={onCreateStudySet} aria-label="Create Study Set"
         title={compact ? 'Create Study Set' : undefined}
         className={'holo-btn-primary flex min-h-11 w-full items-center gap-2 rounded-xl py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-sky-400 ' + (compact ? 'justify-center px-0' : 'px-3')}>
         <Plus className="h-5 w-5 shrink-0" aria-hidden="true" />
         {!compact && <span>Create Study Set</span>}
       </button>
-      <div className="mt-2 space-y-1">
+      <div className="app-shell-main-links mt-2 space-y-1">
         {MAIN_LINKS.map(renderLink)}
         <button type="button" onClick={onToggleGames}
           aria-label="Games" aria-expanded={!compact && gamesOpen}
@@ -101,7 +101,7 @@ function NavigationContent({
             {gamesOpen ? <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" /> : <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />}
           </>}
         </button>
-        <div id={gameGroupId} hidden={compact || !gamesOpen} className="ml-4 border-l border-slate-300/60 pl-2 dark:border-slate-700/70">
+        <div id={gameGroupId} hidden={compact || !gamesOpen} className="app-shell-game-links ml-4 border-l border-slate-300/60 pl-2 dark:border-slate-700/70">
           {enabledGameCategories.map((category) => {
             const categoryActive = isGamesSubmenuItemActive(currentRoute, selectedGameType, category.id);
             return (
@@ -119,7 +119,7 @@ function NavigationContent({
           })}
         </div>
       </div>
-      <div className="mt-2 space-y-1 border-t border-slate-200/70 pt-3 dark:border-slate-700/70">
+      <div className="app-shell-support-links mt-2 space-y-1 border-t border-slate-200/70 pt-3 dark:border-slate-700/70">
         {SUPPORT_LINKS.map(renderLink)}
       </div>
     </nav>
@@ -168,7 +168,7 @@ export function AppShell({
   }, [focusStudy]);
 
   useEffect(() => {
-    const media = window.matchMedia('(min-width: 1280px)');
+    const media = window.matchMedia('(min-width: 1280px) and (min-height: 600px)');
     const closeOnDesktop = () => { if (media.matches) setMobileOpen(false); };
     closeOnDesktop();
     media.addEventListener('change', closeOnDesktop);
@@ -197,13 +197,13 @@ export function AppShell({
   return (
     <>
       {!focusStudy && (
-        <header className="holo-header sticky top-0 z-30 flex h-16 shrink-0 items-center gap-1 px-2 sm:gap-3 sm:px-4">
-          <button type="button" className={iconButton + ' inline-flex xl:hidden'} aria-label="Open navigation"
+        <header className="app-shell-header holo-header sticky top-0 z-30 flex shrink-0 items-center gap-1 sm:gap-3">
+          <button type="button" className={iconButton + ' app-shell-mobile-toggle'} aria-label="Open navigation"
             aria-expanded={mobileOpen} aria-controls={mobileDrawerId}
             onClick={() => setMobileOpen(true)}>
             <Menu className="h-5 w-5" aria-hidden="true" />
           </button>
-          <button type="button" className={iconButton + ' hidden xl:inline-flex'}
+          <button type="button" className={iconButton + ' app-shell-desktop-toggle'}
             aria-label={hidden ? 'Show sidebar' : 'Hide sidebar'}
             aria-expanded={!hidden} aria-controls={desktopSidebarId}
             title={hidden ? 'Show sidebar' : 'Hide sidebar'}
@@ -232,7 +232,8 @@ export function AppShell({
       <div className="flex min-w-0 flex-1 items-start">
         {!focusStudy && (
           <aside id={desktopSidebarId}
-            className={'sticky top-16 z-20 h-[calc(100dvh-4rem)] shrink-0 overflow-y-auto border-r border-slate-200/70 bg-slate-50/90 p-2 dark:border-slate-800/80 dark:bg-slate-950/75 ' + (hidden ? 'hidden' : compact ? 'hidden w-16 xl:block' : 'hidden w-60 xl:block')}>
+            hidden={hidden}
+            className={'app-shell-sidebar sticky z-20 shrink-0 overflow-y-auto border-r border-slate-200/70 bg-slate-50/90 p-2 dark:border-slate-800/80 dark:bg-slate-950/75 ' + (compact ? 'w-16' : 'w-60')}>
             <div className={'mb-2 flex ' + (compact ? 'justify-center' : 'justify-end')}>
               <button type="button" className={iconButton + ' inline-flex'}
                 aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'}
@@ -268,12 +269,12 @@ export function AppShell({
 
       {!focusStudy && (
         <dialog ref={drawerRef} id={mobileDrawerId} aria-labelledby={drawerTitleId}
-          className="fixed inset-y-0 left-0 right-auto m-0 h-dvh max-h-none w-72 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain border-r border-slate-200 bg-slate-50 text-slate-900 shadow-2xl backdrop:bg-slate-950/60 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100"
+          className="app-shell-drawer fixed inset-y-0 left-0 right-auto m-0 overflow-y-auto overscroll-contain border-r border-slate-200 bg-slate-50 text-slate-900 shadow-2xl backdrop:bg-slate-950/60 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100"
           onClose={() => setMobileOpen(false)}
           onCancel={(event) => { event.preventDefault(); setMobileOpen(false); }}
           onClick={(event) => { if (event.target === event.currentTarget) setMobileOpen(false); }}>
-          <div className="min-h-full p-3">
-            <div className="mb-3 flex items-center justify-between gap-2">
+          <div className="app-shell-drawer-content min-h-full p-3">
+            <div className="app-shell-drawer-heading mb-3 flex items-center justify-between gap-2">
               <h2 id={drawerTitleId} className="font-display text-base font-bold">Navigation</h2>
               <button type="button" className={iconButton + ' inline-flex'} aria-label="Close navigation" onClick={() => setMobileOpen(false)}>
                 <X className="h-5 w-5" aria-hidden="true" />

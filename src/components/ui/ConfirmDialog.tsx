@@ -71,7 +71,7 @@ export function ConfirmDialog({
           onCancel();
         }
       }}
-      className="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border-0 bg-transparent p-0 backdrop:bg-slate-950/60 backdrop:backdrop-blur-sm"
+      className="app-confirm-dialog m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border-0 bg-transparent p-0 backdrop:bg-slate-950/60 backdrop:backdrop-blur-sm"
     >
       {open && (
         <div className="holo-modal w-full rounded-2xl p-6 text-left">
@@ -87,7 +87,7 @@ export function ConfirmDialog({
           >
             {description}
           </p>
-          <div className="mt-6 flex flex-wrap items-center justify-end gap-2.5">
+          <div className="app-confirm-actions mt-6 flex flex-wrap items-center justify-end gap-2.5">
             <button
               ref={cancelBtnRef}
               type="button"
