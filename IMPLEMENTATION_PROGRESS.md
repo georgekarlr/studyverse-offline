@@ -25,7 +25,7 @@ Planning baseline: main commit [15d3ff5](https://github.com/georgekarlr/studyver
 | P05 | 3D engines and binary assets | Automated acceptance passed; manual checks deferred | 150/150 tests, 20/20 probes, production restart, saved 3D recovery and actual standalone files passed. Real account/device checks remain open |
 | P06 | Study Session Games | Live; automated acceptance passed; manual checks deferred | 40ffe23 deployed, run 47307625498 all four jobs passed, 195/195 tests, public source/compiled sessions, mobile emulation, closed-gate recovery, zero known audit findings. Physical/live account checks explicitly deferred. |
 | P07 | Study Adventure / RPG | Accepted; live, manual checks explicitly deferred | Activated f191ec3: run 47352559712 5/5 jobs, 221/221 tests, exact production deployment success; P07-specific physical/live checks deferred, not passed. |
-| P07A | Whole-platform portrait/landscape and immersive game rendering | In progress — scoped IDE lifecycle verified; standalone candidate | 47399494431 four jobs passed; both Standard IDE engines completed; Adventure route offset correction and standalone Session/Adventure pending CI. |
+| P07A | Whole-platform portrait/landscape and immersive game rendering | In progress — persistent standalone verified; Standard export candidate | 47401052921 all five jobs passed; 18 file samples/6 native events; Standard standalone presentation pending CI. |
 | P08 | Independent Games | Planned | Depends on shared runtime, save service and verified P07A presentation foundation |
 | P09 | Unified installation and release verification | Planned | Depends on P01–P08 |
 
@@ -804,3 +804,8 @@ Run 47398540317 at 167911c passed four jobs. Three.js three rotation samples mea
 ### P07A.5 — Standard IDE verified; standalone Session/Adventure candidate
 
 Run 47399494431 at 0760810 four jobs passed. Both real Standard IDE lifecycle probes passed rotation, native entry/exit, console, dock/floating/minimize/restore/close/reopen, exact PNG/WebGL2 and same opaque frame. Eight samples/two native events in docs/P07A_STANDARD_IDE_VERIFICATION.json. Later Adventure y6 stage offset failed; suppress route transform for immersive hosts only. Shared standalone full available viewport/menu/native fullscreen for new Session/Adventure downloads, sample-only logic and sandbox unchanged. File:// rotation/native probes and menu-aware tests; both manuals updated. Standard standalone next; exact new CI/deployment and broader acceptance pending.
+
+
+### P07A.5 — Persistent standalone verified; Standard standalone candidate
+
+Run 47401052921 at 8542b62 all five jobs passed, 221/221 tests, route anchor correction passed. Eighteen offline file samples and six native true events preserved in docs/P07A_STANDALONE_PERSISTENT_VERIFICATION.json; exact stage, same opaque frame and menu hit, all eight Adventure file workflows and four Session file grading/replay workflows passed. Canonical Cloudflare production exact SHA succeeded 2026-12-04T18:46:01.345183Z, fixture flag absent. Standard export adds top-level standalone-token gated responsive presentation, native fullscreen menu, bounded submission overlay, Canvas2D resize/observer cleanup; imported guest behavior unchanged. Legacy authored game sizing remains guest-owned. Add Three/Babylon actual file viewport/native and same canvas/PNG tests, unit gating checks; manuals updated. Other Standard framework file matrix, remaining route/type/device checks and exact CI/deployment pending.

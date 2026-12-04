@@ -630,6 +630,7 @@ export interface MultiFileSandboxOptions {
   publicItemPayload: unknown;
   token: string;
   immersive?: boolean;
+  standaloneResponsive?: boolean;
   threeBundle?:LocalThreeBundle;
   babylonBundle?:LocalBabylonBundle;
 }
@@ -822,13 +823,14 @@ export function compileMultiFileRuntime(opts: {
       ? `
       var __canvas = document.createElement('canvas');
       __canvas.style.cssText = '${opts.immersive?'width:100%;height:100dvh;display:block;cursor:pointer;':'width:100%;height:300px;display:block;border-radius:10px;cursor:pointer;'}';
+      ${opts.standaloneResponsive?"if(__standalonePresentation)__canvas.style.cssText='width:100%;height:100dvh;display:block;cursor:pointer';":''}
       __canvas.tabIndex = 0;
       __container.appendChild(__canvas);
       var __dpr = window.devicePixelRatio || 1;
       var __resizeCanvas = function() {
         var rect = __canvas.getBoundingClientRect();
-        var w = Math.max(${opts.immersive?1:320}, rect.width || 560);
-        var h = Math.max(${opts.immersive?1:240}, rect.height || 300);
+        var w = Math.max(${opts.immersive?1:opts.standaloneResponsive?'__standalonePresentation?1:320':320}, rect.width || 560);
+        var h = Math.max(${opts.immersive?1:opts.standaloneResponsive?'__standalonePresentation?1:240':240}, rect.height || 300);
         __dpr = window.devicePixelRatio || 1;
         var targetWidth = Math.round(w * __dpr), targetHeight = Math.round(h * __dpr);
         if (__canvas.width !== targetWidth) __canvas.width = targetWidth;
@@ -837,7 +839,8 @@ export function compileMultiFileRuntime(opts: {
         g2.setTransform(__dpr, 0, 0, __dpr, 0, 0);
       };
       __resizeCanvas();
-      ${opts.immersive?"if(typeof ResizeObserver==='function'){var __canvasObserver=new ResizeObserver(__resizeCanvas);__canvasObserver.observe(__canvas);}else window.addEventListener('resize',__resizeCanvas);":''}
+      var __canvasObserver=null;
+      ${opts.immersive||opts.standaloneResponsive?`if(${opts.immersive?'true':'__standalonePresentation'}){if(typeof ResizeObserver==='function'){__canvasObserver=new ResizeObserver(__resizeCanvas);__canvasObserver.observe(__canvas);}else window.addEventListener('resize',__resizeCanvas);}`:''}
       var __g = __canvas.getContext('2d');
       var __frameCb = null;
       var __pointerCb = null;
@@ -874,6 +877,8 @@ export function compileMultiFileRuntime(opts: {
           __disposed = true;
           cancelAnimationFrame(__rafId);
           window.removeEventListener('keydown', __keyListener);
+          if(__canvasObserver)__canvasObserver.disconnect();
+          window.removeEventListener('resize',__resizeCanvas);
         };
       }
       `

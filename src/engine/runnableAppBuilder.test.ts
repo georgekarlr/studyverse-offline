@@ -31,6 +31,9 @@ test('buildRunnableAppHtml compiles opaque standalone runnable apps across all 4
     assert.ok(html.startsWith('<!doctype html>'), `${framework} starts with doctype`);
     assert.ok(html.includes('id="studyverse-app-manifest"'), `${framework} embeds manifest`);
     assert.ok(html.includes('id="studyverse-runtime-config"'), `${framework} embeds runtime config`);
+    assert.ok(html.includes("window.parent === window && __token === '__STANDALONE__'"), 'Presentation must be top-level and standalone-token only');
+    assert.ok(html.includes('sv-standard-menu-open'));
+    if(framework==='canvas2d'){assert.ok(html.includes('if(__standalonePresentation)__canvas.style.cssText'));assert.ok(html.includes('__canvasObserver.disconnect()'));}
     // Opaque module keys (m0, m1...) instead of raw IDE paths
     assert.ok(html.includes('"m0": function('), `${framework} uses opaque module IDs`);
     assert.equal(html.includes('src/helpers.js'), false, `${framework} omits raw IDE helper file paths`);

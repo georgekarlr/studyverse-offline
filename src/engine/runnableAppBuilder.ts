@@ -12,6 +12,7 @@ import { compileMultiFileRuntime } from './multiFileBundler';
 import type {LocalThreeBundle} from './runtime/localThreeBundle';
 import type {LocalBabylonBundle} from './runtime/localBabylonBundle';
 import {SANDBOX_CSP_POLICY} from './runtime/sandboxPolicy';
+import {STANDARD_STANDALONE_CSS,STANDARD_STANDALONE_SETUP} from './runtime/standardStandalonePresentation';
 import { RunnableAppManifestSchema } from './schemas';
 
 export const MAX_RUNNABLE_APP_BYTES = 10 * 1024 * 1024;
@@ -80,6 +81,7 @@ export function buildRunnableAppHtml(opts: BuildRunnableAppOptions): string {
     entryFile: opts.entryFile,
     sourceCode: opts.sourceCode,
     opaqueModuleIds: true,
+    standaloneResponsive: true,
     threeBundle:opts.threeBundle,babylonBundle:opts.babylonBundle,
   });
 
@@ -137,6 +139,7 @@ ${opts.threeBundle||opts.babylonBundle?`<meta http-equiv="Content-Security-Polic
     font-weight: 600;
     cursor: pointer;
   }
+  ${STANDARD_STANDALONE_CSS}
 </style>
 ${cssTags.join('\n')}
 ${manifestBlock}
@@ -165,6 +168,8 @@ ${reactRuntimeScript}
   var __bannerText = document.getElementById('sv-standalone-text');
   var __resetBtn = document.getElementById('sv-standalone-reset');
   window.__STUDYVERSE_CSS__ = ${serializeJsonForScriptTag(cssMap)};
+  ${STANDARD_STANDALONE_SETUP}
+  ${htmlEntry?"if(__standalonePresentation)document.documentElement.classList.add('sv-html-entry');":''}
 
   function __reportError(err) {
     var msg = err && err.message ? err.message : String(err);

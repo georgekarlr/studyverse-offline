@@ -349,6 +349,30 @@ async function verifyStandalone(project,path){
   const getStage=()=>execute("const root=document.getElementById('game-root'),canvas=root?.querySelector('canvas'),button=root?.querySelector('.sv-grid button'),banner=document.getElementById('sv-standalone-banner'),text=document.getElementById('sv-standalone-text');if(banner?.classList.contains('visible')&&text?.textContent.startsWith('Error:'))throw Error(text.textContent);const gl=canvas?.getContext('webgl2');if(!canvas||!canvas.width||!canvas.height||!gl||gl.isContextLost()||!button||!window.StudyVerseAssets)return null;return {texture:window.StudyVerseAssets.getImageUrl('assets/texture.png'),buttonCount:root.querySelectorAll('.sv-grid button').length,offline:!navigator.onLine,file:location.protocol==='file:'};");
   const state=await wait(getStage,project.name+' standalone game stage');
   check(state.file&&state.offline&&state.buttonCount>0&&state.texture==='data:image/png;base64,'+project.textureBase64,'Standalone file recovery mismatch.');
+  if(adventureCandidate){
+    await execute("window.__p07aStandardCanvas=document.querySelector('#game-root canvas');");
+    try{
+      for(const [width,height] of [[390,844],[844,390],[390,844]]){
+        await emulateMobile(width,height);
+        await asyncExecute("const done=arguments[arguments.length-1];requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)));");
+        const sample=await execute("const c=document.querySelector('#game-root canvas'),r=document.getElementById('game-root').getBoundingClientRect(),b=document.getElementById('sv-standard-menu-open'),q=b.getBoundingClientRect();return {width:innerWidth,height:innerHeight,root:{x:r.x,y:r.y,width:r.width,height:r.height},sameCanvas:c===window.__p07aStandardCanvas,canvasWidth:c.width,canvasHeight:c.height,menuHit:b.contains(document.elementFromPoint(q.x+q.width/2,q.y+q.height/2))};");
+        console.log('P07A STANDARD FILE ORIENTATION '+JSON.stringify({engine:project.label,...sample}));
+        check(sample.sameCanvas&&sample.canvasWidth>0&&sample.canvasHeight>0&&sample.menuHit&&Math.abs(sample.root.x)<=1&&Math.abs(sample.root.y)<=1&&Math.abs(sample.root.width-width)<=1&&sample.root.height>=height-1,'Standard standalone viewport mismatch');
+        await wait(getStage,project.name+' rotated WebGL and texture');
+      }
+      await click('Game menu');
+      if(await execute('return document.fullscreenEnabled')){
+        await click('Device fullscreen');
+        await wait(()=>execute("return document.fullscreenElement===document.documentElement||!document.getElementById('sv-standard-fullscreen-notice').hidden;"),'Standard standalone native or fallback');
+        const native=await execute('return document.fullscreenElement===document.documentElement');
+        console.log('P07A STANDARD FILE NATIVE '+JSON.stringify({engine:project.label,native}));
+        if(native){await click('Game menu');await click('Exit device fullscreen');await wait(()=>execute('return !document.fullscreenElement'),'Standard standalone native exit');}
+      }
+      if(await execute("return document.getElementById('sv-standard-menu').open;"))await click('Resume Game');
+      check(await execute("return document.querySelector('#game-root canvas')===window.__p07aStandardCanvas;"),'Standard fullscreen remounted canvas');
+      await wait(getStage,project.name+' fullscreen WebGL and texture');
+    }finally{await restoreDesktop();}
+  }
   const submit=async()=>{
     await wait(()=>execute("const b=document.querySelector('#game-root .sv-grid button');if(!b||b.disabled)return false;b.click();return true;"),'standalone answer');
     await wait(()=>execute("return document.getElementById('sv-standalone-banner')?.classList.contains('visible')&&document.getElementById('sv-standalone-text')?.textContent.startsWith('Response submitted:');"),'standalone submission');
