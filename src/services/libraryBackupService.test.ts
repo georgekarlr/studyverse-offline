@@ -4,7 +4,7 @@ import { MemoryPersistenceBackend,OfflineSqliteDatabase } from '../persistence/s
 import { StudyRepository } from '../persistence/repository';
 import {createSessionStarter} from '../engine/runtime/sessionAuthoring';
 import {SESSION_FRAMEWORKS} from '../engine/runtime/sessionFrameworkPolicy';
-import type {FullLibraryBackup} from '../types/study';
+import type {FullLibraryBackup,GameModuleRecord} from '../types/study';
 import { exportLibraryBackupJson,prepareLibraryBackup,readLibraryBackupFile,restoreReviewedLibraryBackup,LIBRARY_BACKUP_LIMITS } from './libraryBackupService';
 async function setup(){
   const backend=new MemoryPersistenceBackend(),db=await OfflineSqliteDatabase.open({backend});
@@ -70,7 +70,7 @@ function preparePlaceholder(value:unknown){return {raw:JSON.stringify(value),rev
 test('v1 and v2 roundtrip retain every session framework and mixed types without exposing installed session games',async()=>{
   const source=await setup(),target=await setup();
   try{
-    const saved=[];
+    const saved:GameModuleRecord[]=[];
     for(const framework of SESSION_FRAMEWORKS.map(f=>f.id)){
       const starter=createSessionStarter(['flashcard','multiple_choice'],framework);
       const game=await source.repo.saveSessionSourceProject({name:'Session '+framework,description:'Fixture',framework,supported_types:['flashcard','multiple_choice'],installed:false,source_code:starter.files[0].content,files:starter.files,entry_file:starter.entryFile},null);
