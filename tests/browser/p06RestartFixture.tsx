@@ -62,7 +62,7 @@ function Fixture({owner}:{owner:string}){
       requireCondition(flash.item_type==='flashcard'&&choice.item_type==='multiple_choice','Missing canonical fixture.');
       await repo.createStudySet({id:SET,title:'P06 restart library questions',items:[
         {...flash,content:{...flash.content,front:'P06 actual library flashcard'}},
-        {...choice,content:{...choice.content,question:'P06 actual library question: 4 + 5?',options:[{id:'a',text:'7'},{id:'b',text:'9'},{id:'c',text:'11'}]}}
+        {...choice,content:{...choice.content,question:'P06 actual library question: 4 + 5?',options:[{id:'a',text:'7'},{id:'b',text:'9'},{id:'c',text:'11'}]},answer_key:{...choice.answer_key,explanation:{general:'4 + 5 = 9.'}}}
       ]});
       for(const {id:framework} of SESSION_FRAMEWORKS){
         const starter=createSessionStarter(types,framework),sourceCode=starter.files.find(f=>f.path===starter.entryFile)!.content;

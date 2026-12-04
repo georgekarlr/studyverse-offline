@@ -595,3 +595,8 @@ Run [47291442958](https://github.com/georgekarlr/studyverse-offline/actions/runs
 ### P06 restart acceptance corrections
 
 Run [47292432904](https://github.com/georgekarlr/studyverse-offline/actions/runs/47292432904) failed both jobs before recovery (TS2741 missing installed; obsolete main-chunk-only loopback guard). Corrected fixture initialization and referenced multi-entry JS/preload validation requiring both synthetic markers, added replacement acceptance wait, registered existing session file mutation tests in npm test. Public readiness stays false, recovery not yet verified; no manual or schema/dependency changes. Corrective CI pending.
+
+
+### P06 offline guest acceptance correction
+
+Run [47293423997](https://github.com/georgekarlr/studyverse-offline/actions/runs/47293423997): disposable-browser passed; offline-restart passed fixture build, eight project seed, server-stopped PWA/account recovery, exact cached runtime/WASM bytes, Standard source recovery and exact session project/item digest comparison, then timed out at first guest Reveal Answer. Corrected test's null Document.textContent lookup to exact visible rendered game-root/shadow-root heading and button, added synthetic guest diagnostics and explicit digest checkpoint, fixed fixture explanation. New CI pending; session gameplay/history second restart not yet verified. Public gate, manuals, schema and dependencies unchanged.

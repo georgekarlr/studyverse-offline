@@ -190,7 +190,16 @@ async function guestAction(label,expectedText){
   const frame=await wait(()=>execute("return document.querySelector('iframe');"),'Isolated session guest');
   await command('POST',route()+'/frame',{id:frame});
   try{
-    await wait(()=>execute("const root=document.querySelector('study-session-game')?.shadowRoot||document;const text=root.textContent||'';if(arguments[1]&&!text.includes(arguments[1]))return false;const b=[...root.querySelectorAll('button')].find(b=>!b.disabled&&b.textContent.trim()===arguments[0]);if(!b)return false;b.click();return true;",[label,expectedText]),'Guest '+label);
+    // Document.textContent is null by design. Inspect only the rendered game
+    // root (or its open shadow root), not the enclosing document/script text.
+    await wait(()=>execute("const root=document.querySelector('study-session-game')?.shadowRoot||document.getElementById('game-root');if(!root)return false;const question=[...root.querySelectorAll('h3')].find(h=>h.getClientRects().length&&h.textContent.trim()===arguments[1]);if(!question)return false;const b=[...root.querySelectorAll('button')].find(b=>!b.disabled&&b.getClientRects().length&&b.textContent.trim()===arguments[0]);if(!b)return false;b.click();return true;",[label,expectedText]),'Guest '+label+' on '+expectedText);
+  }catch(error){
+    // Synthetic fixture data only. Do not dump scripts, account data or storage.
+    try{
+      const state=await execute("const root=document.querySelector('study-session-game')?.shadowRoot||document.getElementById('game-root');return {rootPresent:!!root,headings:root?[...root.querySelectorAll('h2,h3')].map(h=>h.textContent.trim()).slice(0,6):[],buttons:root?[...root.querySelectorAll('button')].map(b=>({label:b.textContent.trim(),disabled:b.disabled,visible:!!b.getClientRects().length})).slice(0,12):[]};");
+      console.error('Synthetic guest UI state:',JSON.stringify(state));
+    }catch(diagnostic){console.error('Could not inspect synthetic guest:',diagnostic.message);}
+    throw error;
   }finally{await command('POST',route()+'/frame',{id:null});}
 }
 async function verifyRestartSession(mod,count){
@@ -267,6 +276,7 @@ try{
   check(await execute('return !navigator.onLine&&Boolean(navigator.serviceWorker.controller)'), 'Fixture did not reopen from service worker offline.');
   const reopened=await sessionSnapshot();
   check(JSON.stringify(reopened)===JSON.stringify(seededSessions),'Saved source, compiled records or real library queue changed on restart.');
+  console.log('PASS: exact saved metadata, source, compiled artifact and mixed library item digests after first offline Chrome restart.');
   for(let i=0;i<reopened.modules.length;i++)await verifyRestartSession(reopened.modules[i],i+1);
   const finished=await sessionSnapshot(s=>s.sessions===8&&s.attempts===16&&s.correct===8);
   await close();await open();await cdp('Network.enable');await cdp('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
