@@ -26,9 +26,12 @@ export function createLocalEngineCapability<V extends string>(config:EngineConfi
     const bundle=Object.freeze({version:config.version,script});verified.add(bundle);return bundle;
   }
   function load(){if(!pending)pending=read().catch(error=>{pending=undefined;throw error;});return pending;}
-  function factory(bundle:LocalEngineBundle<V>){
+  function scriptFor(bundle:LocalEngineBundle<V>){
     if(!verified.has(bundle)||bundle.version!==config.version)throw Error('Prepare the local '+config.label+' engine before compiling.');
-    return JSON.stringify(config.moduleId)+':function(module){\n'+bundle.script+'\nmodule.exports=Object.freeze('+config.globalName+');\n}';
+    return bundle.script;
   }
-  return {load,factory};
+  function factory(bundle:LocalEngineBundle<V>){
+    return JSON.stringify(config.moduleId)+':function(module){\n'+scriptFor(bundle)+'\nmodule.exports=Object.freeze('+config.globalName+');\n}';
+  }
+  return {load,factory,scriptFor};
 }

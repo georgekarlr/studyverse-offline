@@ -1,0 +1,29 @@
+import type {GameFrameworkId,StudyItemType,StudyQueueItem} from '../../types/study';
+export const SESSION_RUNNABLE_FORMAT='studyverse-session-runnable-app' as const;
+export const SESSION_RUNNABLE_VERSION=1 as const;
+export const SESSION_GUEST_TOKEN_SLOT='__STUDYVERSE_SESSION_TOKEN_SLOT__';
+export interface SessionRunnableManifest{
+  format:typeof SESSION_RUNNABLE_FORMAT;
+  version:typeof SESSION_RUNNABLE_VERSION;
+  game_type:'study_session';
+  name:string;
+  bundle_name:string|null;
+  description:string;
+  framework:GameFrameworkId;
+  supported_types:StudyItemType[];
+  built_at:string;
+}
+export interface SessionStandaloneConfig{
+  manifest:SessionRunnableManifest;
+  guestDocument:string;
+  // Canonical synthetic sample queue only; never copy a user's study library.
+  queue:StudyQueueItem[];
+}
+/** Replace just the trusted bootstrap declaration, before any guest factories.
+ * Fresh tokens and exact frame-source checks apply on each Play Again. */
+export function instantiateSessionGuest(guestDocument:string,token:string):string{
+  const marker='const token='+JSON.stringify(SESSION_GUEST_TOKEN_SLOT)+',version=';
+  const index=guestDocument.indexOf(marker);
+  if(index<0||!token||!/^[a-zA-Z0-9-]+$/.test(token))throw Error('Missing or invalid session guest token slot.');
+  return guestDocument.slice(0,index)+'const token='+JSON.stringify(token)+',version='+guestDocument.slice(index+marker.length);
+}

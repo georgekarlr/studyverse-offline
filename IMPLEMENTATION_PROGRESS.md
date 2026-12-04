@@ -525,3 +525,8 @@ Run [47270216921](https://github.com/georgekarlr/studyverse-offline/actions/runs
 ### P06 session source backup compatibility
 
 Run [47270725171](https://github.com/georgekarlr/studyverse-offline/actions/runs/47270725171) passed 178/178 tests and both CI jobs, all four framework authoring integrations. Added shared session source validation and v1/v2 review/restore support for editable source; reset session install flags, preserve explicit integration metadata, reject compiled/portable and session asset references. Existing Standard backup formats retained. Added four-framework roundtrip and malformed restore preservation tests. No public activation, dependency, schema, lockfile or manual changes. New CI pending; Cloudflare linkage unresolved. Next runnable distribution.
+
+
+### P06 standalone session candidate
+
+Run 47272586153 offline restart succeeded; disposable browser stopped at test typing errors TS7034/TS7005; explicit GameModuleRecord[] fix 78ccf61. Reuse existing session controller and prepared sandbox lifecycle in locally built, precached standalone host bundle. Separate session runnable format, synthetic sample queue only, private-to-guest grading data, fresh replay token, trusted controls and isolated nested guest; legacy Standard parser rejects it. Added four-framework generated document browser fixture and PWA build guard. No public download/import/compiled backup/Delete Code, actual file:// offline acceptance or session binary assets yet. CI pending; no dependencies, migrations, lockfiles or manuals changed. Cloudflare linkage unresolved.

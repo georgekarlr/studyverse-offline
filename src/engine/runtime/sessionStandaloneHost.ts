@@ -1,0 +1,70 @@
+import {mountPreparedSessionSandbox,type MountedSessionSandbox} from './preparedSessionSandbox';
+import {instantiateSessionGuest,type SessionStandaloneConfig} from './sessionRunnableContract';
+import type {AnswerCheckMode} from '../../types/study';
+import type {PublicSessionState,SessionCompletion} from './sessionController';
+
+/** This entry is compiled from trusted app code. It never executes the
+ * embedded guest source in its own document or reads a user's library. */
+export function startStandaloneSession(){
+  const config=JSON.parse(document.getElementById('sv-session-config')!.textContent!) as SessionStandaloneConfig;
+  const byId=<T extends HTMLElement>(id:string)=>document.getElementById(id) as T;
+  const host=byId<HTMLDivElement>('sv-session-stage'),progress=byId<HTMLParagraphElement>('sv-session-progress'),feedback=byId<HTMLParagraphElement>('sv-session-feedback'),review=byId<HTMLDivElement>('sv-session-review');
+  const mode=byId<HTMLSelectElement>('sv-session-mode'),prev=byId<HTMLButtonElement>('sv-session-prev'),next=byId<HTMLButtonElement>('sv-session-next'),edit=byId<HTMLButtonElement>('sv-session-edit'),finish=byId<HTMLButtonElement>('sv-session-finish'),again=byId<HTMLButtonElement>('sv-session-again');
+  const confirmation=byId<HTMLDivElement>('sv-session-confirm'),confirmText=byId<HTMLParagraphElement>('sv-session-confirm-text'),yes=byId<HTMLButtonElement>('sv-session-confirm-yes'),no=byId<HTMLButtonElement>('sv-session-confirm-no');
+  let runtime:MountedSessionSandbox|null=null,state:PublicSessionState|null=null,active=false,busy=false,action:'finish'|'restart'|null=null,generation=0;
+  function refresh(){
+    prev.disabled=!active||!state||state.index===0;
+    next.disabled=!active||!state||state.index>=state.total-1;
+    edit.disabled=!active||!state?.answer||state.editing;
+    finish.disabled=!active;
+    again.disabled=busy;
+    mode.disabled=active||busy;
+    confirmation.hidden=action===null;
+  }
+  function request(kind:'finish'|'restart'){
+    action=kind;confirmText.textContent=kind==='finish'?'Finish and review the sample session?':'Discard this sample session and start again?';refresh();
+  }
+  function onState(s:PublicSessionState){
+    state=s;progress.textContent='Item '+(s.index+1)+' of '+s.total+' · '+s.answeredCount+' answered';
+    feedback.textContent=s.feedback?.feedback??'';
+    edit.textContent=s.checkMode==='review_at_end'?'Edit Answer':'Retry Item';
+    refresh();
+  }
+  function onComplete(result:SessionCompletion){
+    active=false;action=null;host.hidden=true;feedback.textContent='';progress.textContent='Sample session complete';review.replaceChildren();
+    const heading=document.createElement('h2');heading.textContent='Sample session results';review.append(heading);
+    for(const attempt of result.attempts){
+      const row=document.createElement('p');
+      row.textContent=attempt.entry.item.item_type.replaceAll('_',' ')+': '+attempt.result.feedback+(attempt.result.isCompletionOnly?'':' · '+Math.round(attempt.result.score*100)+'%');
+      review.append(row);
+    }
+    refresh();
+  }
+  async function start(){
+    if(busy)return;
+    const run=++generation;busy=true;active=false;action=null;refresh();
+    try{
+      await runtime?.dispose();runtime=null;state=null;host.hidden=false;review.replaceChildren();feedback.textContent='';progress.textContent='Loading sample session…';
+      // getRandomValues works for local files without requiring randomUUID.
+      const token=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+      runtime=mountPreparedSessionSandbox(host,{srcdoc:instantiateSessionGuest(config.guestDocument,token),token,session:{queue:config.queue,supportedTypes:config.manifest.supported_types,moduleName:config.manifest.name,checkMode:mode.value as AnswerCheckMode},
+        onState:s=>{if(run===generation)onState(s);},
+        onStarted:()=>{if(run===generation){active=true;refresh();}},
+        onRequest:k=>{if(run===generation)request(k==='finish_requested'?'finish':'restart');},
+        onComplete:r=>{if(run===generation)onComplete(r);},
+        onError:e=>{if(run===generation){active=false;action=null;host.hidden=true;progress.textContent='Unable to start or continue sample session.';feedback.textContent=e;refresh();}},
+      });
+    }catch(e){progress.textContent='Unable to start sample session.';feedback.textContent=e instanceof Error?e.message:String(e);}
+    finally{busy=false;refresh();}
+  }
+  prev.onclick=()=>runtime?.navigate((state?.index??0)-1);
+  next.onclick=()=>runtime?.navigate((state?.index??0)+1);
+  edit.onclick=()=>runtime?.reopenAnswer();
+  finish.onclick=()=>request('finish');
+  again.onclick=()=>{if(active)request('restart');else void start();};
+  no.onclick=()=>{action=null;refresh();};
+  yes.onclick=()=>{const pending=action;action=null;refresh();if(pending==='finish')runtime?.finish();else if(pending==='restart')void start();};
+  mode.onchange=()=>{if(!active)void start();};
+  window.addEventListener('pagehide',()=>{generation++;void runtime?.dispose();},{once:true});
+  void start();
+}

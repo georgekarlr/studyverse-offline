@@ -7,7 +7,9 @@ import {VitePWA} from 'vite-plugin-pwa';
 import {buildLocalThreeBundle,THREE_ASSET_PATH} from './scripts/build-three-bundle.mjs';
 import {buildLocalBabylonBundle,BABYLON_ASSET_PATH} from './scripts/build-babylon-bundle.mjs';
 
-const localEngineAssets=[{path:THREE_ASSET_PATH,build:buildLocalThreeBundle},{path:BABYLON_ASSET_PATH,build:buildLocalBabylonBundle}];
+import {buildLocalSessionHostBundle,SESSION_HOST_ASSET_PATH} from './scripts/build-session-host-bundle.mjs';
+
+const localEngineAssets=[{path:THREE_ASSET_PATH,build:buildLocalThreeBundle},{path:BABYLON_ASSET_PATH,build:buildLocalBabylonBundle},{path:SESSION_HOST_ASSET_PATH,build:buildLocalSessionHostBundle}];
 
 export default defineConfig(() => {
   return {

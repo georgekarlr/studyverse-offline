@@ -2,6 +2,7 @@ import {verifyPersistentSessionFixture} from './p06SessionFixture';
 import {verifyReactSessionFixture} from './p06ReactSessionFixture';
 import {verifyCanvasSessionFixture} from './p06CanvasSessionFixture';
 import {verifyElementSessionFixture} from './p06ElementSessionFixture';
+import {verifyRunnableSessionFixture} from './p06RunnableSessionFixture';
 import {verifySessionPracticeFixture,verifySessionSetupFixture} from './p06PracticeFixture';
 import {verifySessionAuthoringFixture} from './p06AuthoringFixture';
 import { CANONICAL_SEED_FIXTURE } from '../../src/data/seedStudySet';
@@ -1011,6 +1012,8 @@ async function run() {
     catch(error){failures++;log('FAIL: P06 Canvas session candidate: '+(error instanceof Error?error.message:String(error)));}
     try{await verifyElementSessionFixture(stage);log('PASS: P06 Web Components session candidate persists element and Shadow DOM, retains local state, rejects stale revisions and disconnects in both modes.');}
     catch(error){failures++;log('FAIL: P06 Web Components session candidate: '+(error instanceof Error?error.message:String(error)));}
+    try{await verifyRunnableSessionFixture(stage);log('PASS: P06 standalone session candidate across four frameworks, nested isolation, persistent navigation, trusted finish and Play Again.');}
+    catch(error){failures++;log('FAIL: P06 standalone session candidate: '+(error instanceof Error?error.message:String(error)));}
     if(new URLSearchParams(location.search).get('quota')==='1'){
       try{await verifyControlledQuotaFailure();}catch(error){failures++;log('FAIL: controlled quota: '+(error instanceof Error?error.message:String(error)));}
     }
