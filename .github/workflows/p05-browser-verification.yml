@@ -24,6 +24,7 @@ on:
       - 'src/services/libraryBackupService.test.ts'
       - 'src/components/ui/AppShell.tsx'
       - 'src/components/ui/ConfirmDialog.tsx'
+      - 'src/components/views/ImportStudySetModal.tsx'
       - 'src/components/ui/navigationState.ts'
       - 'scripts/build-session-host-bundle.mjs'
       - 'src/pwa/**'

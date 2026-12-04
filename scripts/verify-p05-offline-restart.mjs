@@ -155,7 +155,7 @@ async function captureOrientationBaseline(category,mod,selector,frameKey){
 }
 // Public platform baseline: use the same loopback/offline account, never
 // persist additional attempts. Record top-of-page layout and DOM continuity.
-async function capturePlatformOrientation(prefix,selector,expectedState){
+async function capturePlatformOrientation(prefix,selector,expectedState,requiredActions=[]){
   const initial={...mobileViewport};
   const samples=[];
   await mkdir(orientationBaselineDir,{recursive:true});
@@ -196,6 +196,7 @@ async function capturePlatformOrientation(prefix,selector,expectedState){
       const required=prefix==='standard-flashcard-one_at_a_time'?['End Session','Reveal Answer','Mark as Reviewed','Next']:prefix==='standard-choice-one_at_a_time'?['End Session','Previous','Finish & Review']:prefix==='standard-flashcard-paper_mode'||prefix==='standard-choice-paper_mode'?['End Session','Finish & Review']:[];
       for(const label of required)check(data.controls.some(c=>c.label===label&&c.centerHit),prefix+' missing visible landscape action '+label);
     }
+    for(const label of requiredActions)check(data.controls.some(c=>c.label===label&&c.centerHit),prefix+' inaccessible action '+label);
     if(prefix.startsWith('standard-setup-')){
       for(const label of ['Close study configurator','Cancel','Start Study Session'])check(data.controls.some(c=>c.label===label&&c.centerHit),prefix+' inaccessible action '+label);
     }
@@ -249,6 +250,59 @@ async function baselineStandardStudy(layout){
   await capturePlatformOrientation('standard-choice-'+layout,'header',selected);
   await click('End Session');await visible('Study Sets Library');
 }
+async function setOrientationInput(selector,value){
+  await wait(()=>execute("const e=document.querySelector(arguments[0]);if(!e)return false;const proto=e instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(proto,'value').set.call(e,arguments[1]);e.dispatchEvent(new Event('input',{bubbles:true}));return e.value===arguments[1];",[selector,value]),'Set synthetic orientation field');
+}
+async function captureAdditionalPlatformSurfaces(){
+  const title='P06 restart library questions',search='input[aria-label="Search study sets"]';
+  await publicMobileRoute('Library','Study Sets Library');
+  await setOrientationInput(search,'P06 restart library');
+  for(const [width,height] of [[320,568],[430,932],[768,1024]]){
+    await emulateMobile(width,height);
+    await capturePlatformOrientation('library-search-'+width+'x'+height,search,()=>execute("return document.querySelector(arguments[0])?.value==='P06 restart library';",[search]));
+  }
+  await emulateMobile(390,844);
+  await setOrientationInput(search,'');
+  // Cancel destructive confirmations; never write reset/delete operations.
+  await click('Delete "'+title+'"');
+  await wait(()=>execute("return document.querySelector('dialog.app-confirm-dialog[open]')?.textContent.includes('Delete Study Set?');"),'Delete confirmation');
+  await capturePlatformOrientation('library-delete-confirm','dialog.app-confirm-dialog[open]',()=>execute("return document.querySelector('dialog.app-confirm-dialog[open]')?.textContent.includes('Delete Study Set?');"),['Cancel','Delete Study Set']);
+  await click('Cancel','dialog.app-confirm-dialog[open]');
+  await wait(()=>execute("return !document.querySelector('dialog.app-confirm-dialog[open]');"),'Delete cancelled');
+  await cardAction({name:title},'Edit');
+  await wait(()=>execute("return document.querySelector('#set-title')?.value===arguments[0];",[title]),'Existing synthetic editor');
+  // Preserve the real canonical item digest: select text and retain focus/value
+  // rather than editing the seeded title (editor autosaves).
+  await execute("const e=document.getElementById('set-title');e.focus();e.setSelectionRange(0,3);");
+  await capturePlatformOrientation('study-set-editor','#set-title',()=>execute("const e=document.getElementById('set-title');return e?.value===arguments[0]&&e.selectionStart===0&&e.selectionEnd===3;",[title]));
+  await click('Library','main');
+  await visible('Study Sets Library');
+  await click('Import JSON','main');
+  const json='{"items":[]}';
+  await setOrientationInput('#import-title','Orientation sample');
+  await setOrientationInput('#import-json-text',json);
+  await execute("const e=document.getElementById('import-dup');e.value='skip';e.dispatchEvent(new Event('change',{bubbles:true}));");
+  const importState=()=>execute("return document.getElementById('import-title')?.value==='Orientation sample'&&document.getElementById('import-json-text')?.value===arguments[0]&&document.getElementById('import-dup')?.value==='skip';",[json]);
+  for(const [width,height] of [[320,568],[390,844],[430,932],[768,1024]]){
+    await emulateMobile(width,height);
+    await capturePlatformOrientation('study-import-'+width+'x'+height,'[aria-labelledby="import-set-title"] .app-import-panel',importState,['Close import modal','Cancel','Import Study Set']);
+  }
+  // Clear the unsaved draft, then close, without importing anything.
+  await setOrientationInput('#import-title','');await setOrientationInput('#import-json-text','');
+  await execute("const e=document.getElementById('import-dup');e.value='keep_both';e.dispatchEvent(new Event('change',{bubbles:true}));");
+  await click('Cancel','[aria-labelledby="import-set-title"]');
+  await emulateMobile(390,844);
+  await publicMobileRoute('Settings','Settings');
+  await click('Reset Progress','main');
+  await wait(()=>execute("return document.querySelector('dialog.app-confirm-dialog[open]')?.textContent.includes('Reset All Learning Progress?');"),'Reset confirmation');
+  await capturePlatformOrientation('settings-reset-confirm','dialog.app-confirm-dialog[open]',()=>execute("return document.querySelector('dialog.app-confirm-dialog[open]')?.textContent.includes('Reset All Learning Progress?');"),['Cancel','Reset Progress']);
+  await click('Cancel','dialog.app-confirm-dialog[open]');
+  await click('Account and membership');
+  await visible('StudyVerse Membership');
+  await capturePlatformOrientation('offline-membership','h1.font-display',()=>execute("return [...document.querySelectorAll('h1')].some(h=>h.getClientRects().length&&h.textContent.includes('StudyVerse Membership'));"));
+  await click('Back to workspace');
+  await visible('Settings');
+}
 async function capturePublicPlatformBaseline(){
   if(!adventureCandidate)return;
   await navigate();await visible('Local Offline Workspace');
@@ -277,6 +331,7 @@ async function capturePublicPlatformBaseline(){
     await capturePlatformOrientation('standard-game-library','h1');
     await baselineStandardStudy('one_at_a_time');
     await baselineStandardStudy('paper_mode');
+    await captureAdditionalPlatformSurfaces();
   }finally{await restoreDesktop();}
 }
 async function fill(type,value){

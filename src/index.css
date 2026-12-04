@@ -567,3 +567,10 @@ main:has(.standard-preview-floating:not([hidden])) { z-index:60; overflow:visibl
 /* Route transforms create containing blocks for fixed game roots. */
 main.holo-view-enter:has(.immersive-game-host, .persistent-preview-expanded),
 html.immersive-game-active main.holo-view-enter { animation:none; transform:none; }
+
+/* Reuse bounded setup shell for the JSON import form: the body, not the
+   header or footer, yields space on shallow landscape/zoomed viewports. */
+.app-import-panel { min-height:0; max-height:calc(var(--app-viewport-height) - max(.75rem,var(--app-safe-top)) - max(.75rem,var(--app-safe-bottom))); }
+.app-import-body { flex:1 1 auto; }
+.app-import-panel button { max-width:100%; overflow-wrap:anywhere; }
+@media (orientation:landscape) and (max-height:500px){ .app-import-body { padding-block:.75rem; } }

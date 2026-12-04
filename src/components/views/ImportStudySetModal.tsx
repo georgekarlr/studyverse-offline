@@ -66,13 +66,13 @@ export function ImportStudySetModal({
     <>
       {createPortal(
         <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4"
+      className="app-setup-overlay app-import-overlay fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="import-set-title"
     >
-      <div className="holo-modal w-full max-w-2xl rounded-2xl overflow-hidden">
-        <div className="flex items-center justify-between border-b border-slate-200/70 dark:border-slate-700/50 px-6 py-4">
+      <div className="app-setup-panel app-import-panel holo-modal w-full min-w-0 max-w-2xl rounded-2xl overflow-hidden flex flex-col">
+        <div className="app-setup-heading flex shrink-0 items-center justify-between gap-2 border-b border-slate-200/70 dark:border-slate-700/50 px-4 sm:px-6 py-4">
           <h2
             id="import-set-title"
             className="text-lg font-semibold text-slate-900 dark:text-slate-100"
@@ -89,7 +89,7 @@ export function ImportStudySetModal({
           </button>
         </div>
 
-        <div className="p-6 space-y-4 max-h-[75vh] overflow-y-auto">
+        <div className="app-import-body p-4 sm:p-6 space-y-4 min-h-0 min-w-0 overflow-y-auto overscroll-contain">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label
@@ -198,7 +198,7 @@ export function ImportStudySetModal({
           )}
         </div>
 
-        <div className="flex items-center justify-end gap-3 border-t border-slate-200/70 dark:border-slate-700/50 px-6 py-4">
+        <div className="app-setup-footer flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-slate-200/70 dark:border-slate-700/50 px-4 sm:px-6 py-4">
           <button
             type="button"
             onClick={onClose}
