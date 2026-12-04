@@ -193,6 +193,40 @@ export const MIGRATIONS: Migration[] = [
       revision TEXT NOT NULL
     );`,
   },
+  {
+    id: '012_game_saves',
+    sql: `
+      ALTER TABLE game_modules ADD COLUMN state_version INTEGER NOT NULL DEFAULT 1;
+
+      CREATE TABLE IF NOT EXISTS game_saves (
+        module_id TEXT PRIMARY KEY REFERENCES game_modules(id) ON DELETE RESTRICT,
+        game_type TEXT NOT NULL CHECK (game_type IN ('study_adventure', 'independent')),
+        state_version INTEGER NOT NULL CHECK (state_version > 0),
+        revision INTEGER NOT NULL CHECK (revision > 0),
+        state_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+    `,
+  },
+  {
+    id: '013_activity_completion_receipts',
+    sql: `
+      CREATE TABLE IF NOT EXISTS activity_completion_receipts (
+        activity_id TEXT PRIMARY KEY,
+        module_id TEXT NOT NULL REFERENCES game_modules(id) ON DELETE RESTRICT,
+        game_type TEXT NOT NULL CHECK (game_type = 'study_adventure'),
+        completion_fingerprint TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        receipt_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        acknowledged_at TEXT
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_activity_receipts_module_ack
+        ON activity_completion_receipts(module_id, acknowledged_at, created_at);
+    `,
+  },
 ];
 
 export function runMigrations(db: Database): string[] {

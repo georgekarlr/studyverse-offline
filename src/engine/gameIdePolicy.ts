@@ -10,6 +10,8 @@ import {
 import { generateModuleStarterFiles } from './multiFileBundler';
 import {SESSION_FRAMEWORKS} from './runtime/sessionFrameworkPolicy';
 import {createSessionStarter,validateSessionSupportedTypes} from './runtime/sessionAuthoring';
+import {ADVENTURE_FRAMEWORKS} from './runtime/adventureFrameworkPolicy';
+import {createAdventureStarter,validateAdventureSupportedTypes} from './runtime/adventureAuthoring';
 import {
   ACTIVE_STUDY_ITEM_TYPES,
   isActiveStudyItemType,
@@ -70,6 +72,24 @@ export const SESSION_STUDY_IDE_POLICY={
   buildStarterProject:createSessionStarter,
 };
 
+/** Adventure authoring policy for persistent RPG / exploration worlds. */
+export const ADVENTURE_STUDY_IDE_POLICY = {
+  id: 'study_adventure' as const,
+  descriptor: getGameIntegrationDescriptor('study_adventure'),
+  headerSubtitle:
+    'Build persistent adventure & RPG worlds with versioned local saves and host-controlled study activities.',
+  wizardMode: 'multiple_item_types' as const,
+  frameworks: ADVENTURE_FRAMEWORKS,
+  defaultFramework: 'vanilla' as const,
+  defaultSupportedTypes: ['multiple_choice', 'flashcard'] as readonly StudyItemType[],
+  defaultModuleName: 'Custom Study Adventure',
+  defaultStateVersion: 1,
+  step2Subtitle:
+    'Choose the study item types your world can present as activities and declare its save schema version.',
+  validateSupportedTypes: validateAdventureSupportedTypes,
+  buildStarterProject: createAdventureStarter,
+};
+
 const CANONICAL_SAMPLE_MAP = new Map<StudyItemType, CanonicalStudyItem>(
   CANONICAL_SEED_FIXTURE.items.map((item) => [item.item_type, item])
 );
@@ -91,6 +111,16 @@ export function validateModuleAuthoringSupportedTypes(
   if(integrationType==='study_session'){
     try{return {ok:true,supportedTypes:validateSessionSupportedTypes(supportedTypes)};}
     catch(error){return {ok:false,error:error instanceof Error?error.message:'Invalid session supported types.'};}
+  }
+  if (integrationType === 'study_adventure') {
+    try {
+      return { ok: true, supportedTypes: validateAdventureSupportedTypes(supportedTypes) };
+    } catch (error) {
+      return {
+        ok: false,
+        error: error instanceof Error ? error.message : 'Invalid adventure supported types.',
+      };
+    }
   }
 
   if (!Array.isArray(supportedTypes)) {

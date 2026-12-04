@@ -4,6 +4,8 @@ import { getFrameworkInfo } from './frameworkCompiler';
 import { getDefaultEntryFilePath } from './multiFileBundler';
 import {getSessionFrameworkContract} from './runtime/sessionFrameworkPolicy';
 import {validateSessionSupportedTypes} from './runtime/sessionAuthoring';
+import { getAdventureFrameworkContract } from './runtime/adventureFrameworkPolicy';
+import { validateAdventureSupportedTypes } from './runtime/adventureAuthoring';
 
 export interface ItemContractSpec {
   itemType: StudyItemType;
@@ -456,5 +458,50 @@ export function buildSessionGameAiPrompt(opts:{framework:GameFrameworkId;support
     'Keep gameplay mounted across items, adapt to responsive viewport and touch/keyboard controls, stop animation/listeners/subscriptions on cleanup. Host finish/exit requests require confirmation; no duplicate navigation/official result flow. Keep any decorative gameplay score independent of correctness.',
     'Supported item schemas and exact response proposals:\n'+schemas,
     'Return the complete local source project with entry and supporting files. No real study items or grading keys in the game source. Verify every selected item type and both host checking modes.',
+  ].join('\n\n');
+}
+
+export function buildAdventureGameAiPrompt(opts: {
+  framework: GameFrameworkId;
+  supportedTypes: readonly StudyItemType[];
+  stateVersion?: number;
+  gameConcept?: string;
+}): string {
+  const types = validateAdventureSupportedTypes(opts.supportedTypes);
+  const stateVersion = opts.stateVersion ?? 1;
+  const contract = getAdventureFrameworkContract(opts.framework);
+  const schemas = types
+    .map((type) => {
+      const spec = ITEM_CONTRACT_SPECS[type];
+      return [
+        `${spec.label} (${type})`,
+        `Public item.content: ${spec.contentShape}`,
+        `Learner response: ${spec.submitPayload}`,
+        spec.gameplayHint,
+      ].join('\n');
+    })
+    .join('\n\n');
+
+  return [
+    '# StudyVerse Study Adventure / RPG Game',
+    `Build a multi-file offline ${
+      opts.framework === 'react'
+        ? 'React 19 JSX'
+        : opts.framework === 'canvas2d'
+        ? 'Canvas 2D'
+        : opts.framework === 'web_components'
+        ? 'Web Components'
+        : 'Vanilla JavaScript'
+    } persistent adventure project (Save Schema v${stateVersion}). Concept: ${
+      opts.gameConcept?.trim() || 'An atmospheric exploration RPG with optional host-controlled study encounters.'
+    }`,
+    `Export ${contract.signature}.`,
+    ...contract.runtimeNotes,
+    'Public world state includes: version, worldRevision, phase, resumedFromSave, stateVersion, savedState, saveRevision, saveStatus, activity (current item only during active study), and pendingReceipts (host-verified reward summaries waiting to be applied and acknowledged).',
+    'World persistence rules: keep serialized world JSON under 64 KiB UTF-8, max depth 16, max 4096 nodes, plain JSON values only (no NaN, Infinity, Dates, functions, or cycles). Request saves only on meaningful checkpoints via requestSaveCheckpoint(worldState), never per frame. Expect at least 2 seconds between accepted guest writes.',
+    'Study activity & reward rules: players may explore without active study items. Propose encounters via requestActivity({ preferredTypes?, topicLabel? }); StudyVerse asks learner permission and owns all answers, evaluation, checking modes (After Answering vs Review at End), and rewards. Never embed answer_key, evaluate correctness locally, or invent study items or scores.',
+    'When a receipt arrives in state.pendingReceipts, track applied activityId entries (bounded recent list) in world state, present the visual reward, save a checkpoint, and acknowledge with acknowledgeReceipt(receipt.activityId).',
+    `Supported item schemas and exact response proposals:\n${schemas}`,
+    'Return the complete local source tree ready for the Adventure Game IDE.',
   ].join('\n\n');
 }

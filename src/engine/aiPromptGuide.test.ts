@@ -4,6 +4,7 @@ import { parseStudyItemsJsonImport } from '../services/studyService';
 import type { GameFrameworkId, StudyItemType } from '../types/study';
 import {
   ALL_STUDY_ITEM_TYPES,
+  buildAdventureGameAiPrompt,
   buildSelectedItemsReferenceJson,
   buildStudyItemJsonAiPrompt,
   buildStudyVerseAiPrompt,
@@ -85,5 +86,22 @@ test('universal HTML entry works for every supported Study Item type',()=>{
     const prompt=buildStudyVerseAiPrompt({framework:'vanilla',supportedType:type,profile:'html_module'});
     assert.ok(prompt.includes('GameSDK.module.submitAnswer'));
     assert.ok(prompt.includes('all seven supported Study Item types'));
+  }
+});
+
+test('buildAdventureGameAiPrompt includes schema version, checkpoint rules, and all selected item types', () => {
+  const prompt = buildAdventureGameAiPrompt({
+    framework: 'react',
+    supportedTypes: ALL_STUDY_ITEM_TYPES,
+    stateVersion: 3,
+    gameConcept: 'Clockwork Abbey Chronicles',
+  });
+  assert.ok(prompt.includes('Save Schema v3'));
+  assert.ok(prompt.includes('AdventureGame'));
+  assert.ok(prompt.includes('Clockwork Abbey Chronicles'));
+  assert.ok(prompt.includes('pendingReceipts'));
+  assert.ok(prompt.includes('requestSaveCheckpoint'));
+  for (const type of ALL_STUDY_ITEM_TYPES) {
+    assert.ok(prompt.includes(ITEM_CONTRACT_SPECS[type].submitPayload));
   }
 });

@@ -1,0 +1,596 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { AppWindow, Maximize2, Minimize2, PanelRight } from 'lucide-react';
+import { createAdventureSampleQueue } from '../../engine/runtime/adventureAuthoring';
+import { normalizeSaveStateVersion } from '../../engine/runtime/gameSaveCodec';
+import type { GameSaveRecord } from '../../engine/runtime/gameSaveTypes';
+import type { PublicAdventureState } from '../../engine/runtime/adventureProtocol';
+import { mountAdventureSandbox, type MountedAdventureSandbox } from '../../engine/runtime/adventureSandbox';
+import { prepareLocalEngineSource, type LocalEngineSourceProject } from '../../engine/runtime/localEngineProject';
+import type { RuntimeConsoleLevel } from '../../engine/runtime/runtimeTypes';
+import {
+  InMemoryActivityReceiptStore,
+  InMemoryGameSaveStore,
+} from '../../persistence/gameSaveService';
+import type { ActivityCompletionReceipt, AnswerCheckMode, StudyItemType } from '../../types/study';
+import type { GameDevicePreset } from '../games/gameViewport';
+import { LiveTestViewportControls, resolveLiveTestSize } from './LiveTestViewportControls';
+
+interface Props {
+  source: LocalEngineSourceProject;
+  supportedTypes: readonly StudyItemType[];
+  moduleName: string;
+  stateVersion: number;
+  runRequest?: number;
+  onRunStart?: () => void;
+  onConsole?: (level: RuntimeConsoleLevel, text: string) => void;
+}
+
+const PREVIEW_MODULE_ID = 'adventure-preview';
+const PREVIEW_SCOPE = {
+  moduleId: PREVIEW_MODULE_ID,
+  integrationType: 'study_adventure' as const,
+};
+
+const secondary =
+  'holo-btn-secondary rounded-xl px-3 py-2 text-xs font-semibold disabled:opacity-50';
+const primary =
+  'holo-btn-primary rounded-xl px-3 py-2 text-xs font-semibold disabled:opacity-50';
+
+/** Disposable adventure world Live Test using isolated in-memory saves and receipts only. */
+export function AdventureLiveTest(props: Props) {
+  const latest = useRef(props);
+  latest.current = props;
+  const host = useRef<HTMLDivElement>(null);
+  const runtime = useRef<MountedAdventureSandbox | null>(null);
+  const disposing = useRef<Promise<void>>(Promise.resolve());
+  const saveStoreRef = useRef<InMemoryGameSaveStore | null>(null);
+  const receiptStoreRef = useRef<InMemoryActivityReceiptStore | null>(null);
+  if (!saveStoreRef.current) saveStoreRef.current = new InMemoryGameSaveStore();
+  if (!receiptStoreRef.current) receiptStoreRef.current = new InMemoryActivityReceiptStore();
+
+  const [mode, setMode] = useState<AnswerCheckMode>('review_at_end');
+  const [run, setRun] = useState(0);
+  const [preset, setPreset] = useState<GameDevicePreset>('full');
+  const [customSize, setCustomSize] = useState({ width: 390, height: 844 });
+  const [display, setDisplay] = useState<'docked' | 'window' | 'fullscreen'>('docked');
+  const [minimized, setMinimized] = useState(false);
+  const stageSize = resolveLiveTestSize(preset, customSize);
+  const panelRef = useRef<HTMLElement>(null);
+
+  const [state, setState] = useState<PublicAdventureState | null>(null);
+  const [active, setActive] = useState(false);
+  const [error, setError] = useState('');
+  const [statusNote, setStatusNote] = useState('');
+  const [activityTopic, setActivityTopic] = useState<string | null>(null);
+  const [lastReceipt, setLastReceipt] = useState<ActivityCompletionReceipt | null>(null);
+  const [runKey, setRunKey] = useState('');
+
+  const normalizedVersion = (() => {
+    try {
+      return normalizeSaveStateVersion(props.stateVersion);
+    } catch {
+      return 1;
+    }
+  })();
+  const key = JSON.stringify([props.source, props.supportedTypes, props.moduleName, normalizedVersion]);
+
+  function dock() {
+    setDisplay('docked');
+    setMinimized(false);
+  }
+  function show(next: 'window' | 'fullscreen') {
+    setDisplay(next);
+    setMinimized(false);
+  }
+
+  useEffect(() => {
+    if (display === 'docked') return;
+    const escape = (event: KeyboardEvent) => {
+      if (
+        event.key === 'Escape' &&
+        !event.defaultPrevented &&
+        !document.querySelector('dialog[open], [aria-modal="true"]')
+      ) {
+        event.preventDefault();
+        dock();
+      }
+    };
+    window.addEventListener('keydown', escape);
+    return () => window.removeEventListener('keydown', escape);
+  }, [display]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setState(null);
+    setActive(false);
+    setError('');
+    setStatusNote('');
+    setActivityTopic(null);
+
+    const { source, supportedTypes, moduleName } = latest.current;
+    const version = (() => {
+      try {
+        return normalizeSaveStateVersion(latest.current.stateVersion);
+      } catch {
+        return 1;
+      }
+    })();
+    const snapshot = structuredClone({ source, supportedTypes, moduleName, version });
+    latest.current.onRunStart?.();
+    setRunKey(
+      JSON.stringify([snapshot.source, snapshot.supportedTypes, snapshot.moduleName, snapshot.version])
+    );
+
+    function fail(message: string) {
+      if (!cancelled) {
+        setActive(false);
+        setError(message);
+        latest.current.onConsole?.('error', message);
+      }
+    }
+
+    async function start() {
+      try {
+        const saveStore = saveStoreRef.current!;
+        const receiptStore = receiptStoreRef.current!;
+        saveStore.registerModule(PREVIEW_MODULE_ID, 'study_adventure', snapshot.version, null);
+
+        const [queue, bundles, existingSave] = await Promise.all([
+          Promise.resolve(createAdventureSampleQueue(snapshot.supportedTypes)),
+          prepareLocalEngineSource(snapshot.source),
+          saveStore.read(PREVIEW_SCOPE),
+          disposing.current,
+        ]);
+        if (cancelled || !host.current) return;
+
+        let initialRecord: GameSaveRecord | null = existingSave;
+        if (initialRecord && initialRecord.stateVersion !== snapshot.version) {
+          setStatusNote(
+            `Preview save uses schema v${initialRecord.stateVersion}, which differs from v${snapshot.version}. Reset Preview Save or restore v${initialRecord.stateVersion} to resume it.`
+          );
+          initialRecord = null;
+        }
+
+        const pendingReceipts = receiptStore.listPendingReceipts(PREVIEW_MODULE_ID);
+        runtime.current = mountAdventureSandbox(host.current, {
+          source: { ...snapshot.source, ...bundles },
+          savePort: saveStore,
+          adventure: {
+            moduleId: PREVIEW_MODULE_ID,
+            moduleName: snapshot.moduleName || 'Adventure preview',
+            checkMode: mode,
+            supportedTypes: snapshot.supportedTypes,
+            stateVersion: snapshot.version,
+            resumedFromSave: Boolean(initialRecord),
+            initialSavedState: initialRecord?.state ?? null,
+            initialSaveRevision: initialRecord?.revision ?? null,
+            pendingReceipts,
+            availableQueue: queue,
+          },
+          onStarted: () => {
+            if (!cancelled) setActive(true);
+          },
+          onState: (s) => {
+            if (!cancelled) setState(s);
+          },
+          onActivityRequest: (req) => {
+            if (!cancelled) setActivityTopic(req.topicLabel ?? 'Study Encounter');
+          },
+          onCancelRequested: () => {
+            if (!cancelled) {
+              runtime.current?.cancelActivity();
+              setStatusNote('Sample study activity cancelled.');
+            }
+          },
+          onAckReceipt: async (activityId) => {
+            await receiptStore.acknowledgeReceipt(PREVIEW_MODULE_ID, activityId);
+          },
+          onSaveResult: (res) => {
+            if (cancelled) return;
+            if (res.ok) {
+              setStatusNote(`Preview checkpoint saved (revision ${res.record.revision}).`);
+            } else {
+              setStatusNote(res.error);
+            }
+          },
+          onConsole: latest.current.onConsole
+            ? (level, text) => {
+                if (!cancelled) latest.current.onConsole?.(level, text);
+              }
+            : undefined,
+          onError: fail,
+        });
+      } catch (e) {
+        fail(e instanceof Error ? e.message : 'Adventure preview failed.');
+      }
+    }
+
+    void start();
+    return () => {
+      cancelled = true;
+      const prior = runtime.current;
+      runtime.current = null;
+      if (prior) {
+        disposing.current = disposing.current.then(() => prior.dispose()).catch(() => undefined);
+      }
+    };
+  }, [run, mode, props.runRequest]);
+
+  async function handleSaveCheckpoint() {
+    const sb = runtime.current;
+    if (!sb) return;
+    const res = await sb.saveNow();
+    if (!res.ok) {
+      setStatusNote(res.error);
+    }
+  }
+
+  async function handleReloadSave() {
+    const sb = runtime.current;
+    if (!sb) return;
+    const loaded = await sb.reloadFromSave();
+    setStatusNote(loaded ? 'Reloaded committed preview save.' : 'No compatible preview save found.');
+  }
+
+  async function handleResetPreviewSave() {
+    saveStoreRef.current = new InMemoryGameSaveStore();
+    receiptStoreRef.current = new InMemoryActivityReceiptStore();
+    setLastReceipt(null);
+    setStatusNote('Disposable preview save and receipt ledger reset.');
+    setRun((v) => v + 1);
+  }
+
+  async function handleConfirmRewardClaim() {
+    const sb = runtime.current;
+    if (!sb) return;
+    const snapshot = sb.confirmFinishActivity();
+    if (!snapshot) return;
+    const receipt = await receiptStoreRef.current!.recordCompletion({
+      activityId: snapshot.activityId,
+      moduleId: PREVIEW_MODULE_ID,
+      completionFingerprint: snapshot.completionFingerprint,
+      studySetId: snapshot.studySetId,
+      startedAt: snapshot.startedAt,
+      summary: snapshot.summary,
+      attempts: snapshot.attempts,
+    });
+    sb.applyCompletionCommitted(receipt);
+    setLastReceipt(receipt);
+    setStatusNote(
+      `Preview activity recorded in-memory (+${receipt.summary.completionUnits} completion, +${receipt.summary.gradedUnits} graded).`
+    );
+  }
+
+  // Keep the iframe container mounted in place across docked / window / fullscreen switches.
+  const panelClass =
+    display === 'docked'
+      ? 'holo-card min-w-0 rounded-2xl p-4 space-y-3'
+      : display === 'fullscreen'
+      ? 'holo-canvas fixed inset-0 z-40 overflow-auto p-4 sm:p-6 space-y-3'
+      : 'holo-modal fixed right-3 bottom-3 z-40 w-[min(680px,calc(100vw-24px))] max-h-[calc(100dvh-24px)] overflow-auto rounded-2xl p-4 space-y-3';
+
+  const act = state?.activity ?? null;
+  const reviewPreview =
+    state?.phase === 'review_pending'
+      ? runtime.current?.getActiveActivityEvaluationPreview() ?? []
+      : [];
+
+  return (
+    <div className="min-w-0" data-adventure-preview-display={display}>
+      {display !== 'docked' && (
+        <div className="holo-card rounded-2xl p-3 text-xs">
+          Adventure preview is open in {display === 'fullscreen' ? 'expanded view' : 'a floating panel'}.{' '}
+          <button type="button" className={secondary} onClick={dock}>
+            Dock preview
+          </button>
+        </div>
+      )}
+      <aside ref={panelRef} aria-label="Adventure Live Test" className={panelClass}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-semibold">Adventure Live Test</h2>
+          <div className="flex flex-wrap gap-1">
+            {display !== 'window' && (
+              <button
+                type="button"
+                className={secondary}
+                aria-label="Open Adventure Live Test in Second Window"
+                onClick={() => show('window')}
+              >
+                <AppWindow size={16} aria-hidden="true" /> Window
+              </button>
+            )}
+            {display !== 'fullscreen' && (
+              <button
+                type="button"
+                className={secondary}
+                aria-label="Full Screen Adventure Live Test"
+                onClick={() => show('fullscreen')}
+              >
+                <Maximize2 size={16} aria-hidden="true" /> Expand
+              </button>
+            )}
+            {display !== 'docked' && (
+              <button
+                type="button"
+                className={secondary}
+                aria-label="Dock Adventure Live Test"
+                onClick={dock}
+              >
+                <PanelRight size={16} aria-hidden="true" /> Dock
+              </button>
+            )}
+            {display === 'window' && (
+              <button
+                type="button"
+                className={secondary}
+                aria-label={minimized ? 'Restore Adventure Live Test' : 'Minimize Adventure Live Test'}
+                onClick={() => setMinimized((v) => !v)}
+              >
+                {minimized ? (
+                  'Restore'
+                ) : (
+                  <>
+                    <Minimize2 size={16} aria-hidden="true" /> Minimize
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div hidden={minimized} className="space-y-3">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Disposable adventure runtime with isolated in-memory saves and sample study items. No account history or real saves are modified.
+          </p>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="text-xs">
+              Answer checking{' '}
+              <select
+                className="holo-input rounded-lg p-2"
+                value={mode}
+                onChange={(e) => setMode(e.target.value as AnswerCheckMode)}
+              >
+                <option value="review_at_end">Review at End</option>
+                <option value="after_answering">After Answering</option>
+              </select>
+            </label>
+            <button type="button" className={secondary} onClick={() => setRun((v) => v + 1)}>
+              Run World
+            </button>
+            <button
+              type="button"
+              className={secondary}
+              disabled={!active || state?.phase !== 'world'}
+              onClick={() => {
+                const outcome = runtime.current?.requestHostActivity({ topicLabel: 'Sample Encounter' });
+                if (outcome === 'empty') setStatusNote('No sample study items match the supported types.');
+              }}
+            >
+              Sample Study Activity
+            </button>
+            <button
+              type="button"
+              className={secondary}
+              disabled={!active}
+              onClick={() => void handleSaveCheckpoint()}
+            >
+              Save Checkpoint
+            </button>
+            <button
+              type="button"
+              className={secondary}
+              disabled={!active}
+              onClick={() => void handleReloadSave()}
+            >
+              Reload from Save
+            </button>
+            <button type="button" className={secondary} onClick={() => void handleResetPreviewSave()}>
+              Reset Preview Save
+            </button>
+          </div>
+
+          <LiveTestViewportControls
+            id="adventure-device-viewport"
+            preset={preset}
+            customSize={customSize}
+            onPreset={setPreset}
+            onCustomSize={setCustomSize}
+            onRotate={() => {
+              if (stageSize) {
+                setCustomSize({ width: stageSize.height, height: stageSize.width });
+                setPreset('custom');
+              }
+            }}
+          />
+          {stageSize && (
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {stageSize.width} × {stageSize.height} CSS pixels · Scroll to view oversized previews.
+            </p>
+          )}
+          {runKey !== key && (
+            <p role="status" className="text-xs">
+              Draft changed. Run World to test the current source.
+            </p>
+          )}
+
+          {state && (
+            <p className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+              Phase: {state.phase} · Schema v{state.stateVersion} · Save:{' '}
+              {state.saveRevision !== null ? `rev ${state.saveRevision}` : 'New'} ({state.saveStatus})
+              {state.resumedFromSave ? ' · Resumed' : ''}
+            </p>
+          )}
+
+          {state?.phase === 'activity_requested' && (
+            <div className="holo-card-subtle rounded-xl p-3 space-y-2">
+              <p className="text-xs font-semibold">
+                World requested a study activity{activityTopic ? `: ${activityTopic}` : '.'}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className={primary}
+                  onClick={() => {
+                    runtime.current?.approveActivityRequest();
+                    setActivityTopic(null);
+                  }}
+                >
+                  Start Sample Activity
+                </button>
+                <button
+                  type="button"
+                  className={secondary}
+                  onClick={() => {
+                    runtime.current?.declineActivityRequest();
+                    setActivityTopic(null);
+                  }}
+                >
+                  Decline
+                </button>
+              </div>
+            </div>
+          )}
+
+          {act && state?.phase === 'activity_active' && (
+            <div className="holo-card-subtle rounded-xl p-3 space-y-2">
+              <p className="text-xs font-semibold">
+                Activity Item {act.currentIndex + 1} of {act.total} · {act.answeredCount} answered
+              </p>
+              {act.feedback && (
+                <p role="status" className="text-xs">
+                  {act.feedback.feedback}
+                  {!act.feedback.isCompletionOnly ? ` · Expected: ${act.feedback.correctAnswerDisplay}` : ''}
+                </p>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className={secondary}
+                  disabled={act.currentIndex === 0}
+                  onClick={() => runtime.current?.navigateActivity(act.currentIndex - 1)}
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  className={secondary}
+                  disabled={act.currentIndex >= act.total - 1}
+                  onClick={() => runtime.current?.navigateActivity(act.currentIndex + 1)}
+                >
+                  Next
+                </button>
+                <button
+                  type="button"
+                  className={secondary}
+                  disabled={!act.answer || act.editing}
+                  onClick={() => runtime.current?.reopenActivityAnswer()}
+                >
+                  {mode === 'review_at_end' ? 'Edit Answer' : 'Retry Item'}
+                </button>
+                <button
+                  type="button"
+                  className={primary}
+                  disabled={act.answeredCount === 0}
+                  onClick={() => runtime.current?.finishHostActivityToReview()}
+                >
+                  Finish &amp; Review
+                </button>
+                <button
+                  type="button"
+                  className={secondary}
+                  onClick={() => runtime.current?.cancelActivity()}
+                >
+                  Cancel Activity
+                </button>
+              </div>
+            </div>
+          )}
+
+          {state?.phase === 'review_pending' && (
+            <div className="holo-card-subtle rounded-xl p-3 space-y-2">
+              <h3 className="text-xs font-semibold">Sample Activity Review</h3>
+              <ul className="space-y-1 text-xs">
+                {reviewPreview.map((item, idx) => (
+                  <li key={`${item.studyItemId}_${idx}`}>
+                    {idx + 1}. {item.promptPreview} — {item.feedback}
+                    {!item.isCorrect && !item.isCompletionOnly
+                      ? ` (Expected: ${item.correctAnswerDisplay})`
+                      : ''}
+                  </li>
+                ))}
+              </ul>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className={primary} onClick={() => void handleConfirmRewardClaim()}>
+                  Confirm &amp; Issue Preview Reward
+                </button>
+                <button
+                  type="button"
+                  className={secondary}
+                  onClick={() => runtime.current?.cancelActivity()}
+                >
+                  Discard Activity
+                </button>
+              </div>
+            </div>
+          )}
+
+          {state?.phase === 'exit_confirm' && (
+            <div className="holo-card-subtle rounded-xl p-3 space-y-2">
+              <p className="text-xs font-semibold">World requested exit preview confirmation.</p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className={secondary}
+                  onClick={() => runtime.current?.cancelExitConfirm()}
+                >
+                  Stay in World
+                </button>
+                <button
+                  type="button"
+                  className={primary}
+                  onClick={() => {
+                    void handleSaveCheckpoint().then(() => {
+                      setRun((v) => v + 1);
+                    });
+                  }}
+                >
+                  Save &amp; Restart Preview
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div
+            hidden={Boolean(error)}
+            className="min-w-0 max-w-full overflow-auto rounded-xl border border-slate-200/70 dark:border-slate-800/80"
+            style={{ maxHeight: display === 'fullscreen' ? 'calc(100dvh - 230px)' : 'min(65dvh, 720px)' }}
+          >
+            <div
+              ref={host}
+              aria-label="Adventure game viewport"
+              style={
+                stageSize
+                  ? { width: stageSize.width, height: stageSize.height, flexShrink: 0 }
+                  : {
+                      width: '100%',
+                      height: display === 'fullscreen' ? 'max(260px, calc(100dvh - 280px))' : 380,
+                    }
+              }
+              className="overflow-hidden rounded-xl bg-[#0f172a]"
+            />
+          </div>
+
+          {error && <p role="alert">{error}</p>}
+          {statusNote && <p role="status" className="text-xs">{statusNote}</p>}
+          {lastReceipt && (
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Latest preview receipt: +{lastReceipt.summary.completionUnits} completion unit(s), +
+              {lastReceipt.summary.gradedUnits} graded unit(s).
+            </p>
+          )}
+        </div>
+      </aside>
+    </div>
+  );
+}

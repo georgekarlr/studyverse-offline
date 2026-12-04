@@ -285,6 +285,7 @@ export const GameModuleBackupSchema = z.object({
   source_code: z.string(),
   files: z.array(GameModuleFileSchema).optional(),
   entry_file: z.string().min(1).optional(),
+  state_version: z.number().int().min(1).max(1000000).optional(),
   created_at: z.string(),
   updated_at: z.string(),
 });

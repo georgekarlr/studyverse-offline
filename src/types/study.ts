@@ -306,6 +306,7 @@ export interface GameModuleRecord {
   source_code: string;
   files?: GameModuleFile[];
   entry_file?: string;
+  state_version?: number;
   created_at: string;
   updated_at: string;
 }
@@ -358,6 +359,34 @@ export interface PracticeLaunchConfig {
   checkMode: AnswerCheckMode;
   timerEnabled: boolean;
   timerSeconds: number;
+}
+
+export interface AdventureLaunchConfig {
+  readonly moduleId: string;
+  readonly resumeFromSave: boolean;
+  readonly resetExistingSave: boolean;
+  readonly selectedSetIds: readonly string[];
+  readonly checkMode: AnswerCheckMode;
+}
+
+export interface AdventureRewardSummary {
+  readonly completedCount: number;
+  readonly gradedCount: number;
+  readonly correctCount: number;
+  readonly avgAccuracy: number;
+  readonly completionUnits: number;
+  readonly gradedUnits: number;
+}
+
+export interface ActivityCompletionReceipt {
+  readonly activityId: string;
+  readonly moduleId: string;
+  readonly integrationType: 'study_adventure';
+  readonly sessionId: string;
+  readonly completionFingerprint: string;
+  readonly completedAt: string;
+  readonly acknowledgedAt: string | null;
+  readonly summary: AdventureRewardSummary;
 }
 
 export interface StudySessionRecord {

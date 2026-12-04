@@ -7,6 +7,27 @@ import {buildSessionSandboxDocument} from '../engine/runtime/sessionSandboxDocum
 import {assertSessionSourceFiles,assertSessionBackupModule,assertSessionRunnableRecord,uninstalledSessionBackupLibrary} from '../engine/runtime/sessionSourceValidation';
 import {parseSessionRunnableApp} from '../engine/runtime/sessionRunnableImport';
 import {buildSavedSessionRunnableApp} from '../engine/runtime/sessionRunnableBuilder';
+import { isAdventureEntryPath, isAdventureFrameworkSupported, isAdventureSourcePath } from '../engine/runtime/adventureFrameworkPolicy';
+import { validateAdventureSupportedTypes } from '../engine/runtime/adventureAuthoring';
+import { buildAdventureSandboxDocument } from '../engine/runtime/adventureSandboxDocument';
+import {
+  encodeGameSaveState,
+  GAME_SAVE_LIMITS,
+  normalizeGameSaveScope,
+  normalizeSaveStateVersion,
+  utf8ByteLength,
+} from '../engine/runtime/gameSaveCodec';
+import type {
+  GameSaveIntegrationType,
+  GameSavePort,
+  GameSaveRecord,
+  GameSaveResetResult,
+  GameSaveScope,
+  GameSaveSummary,
+  GameSaveWriteInput,
+  GameSaveWriteResult,
+} from '../engine/runtime/gameSaveTypes';
+import { ACTIVITY_RECEIPT_LIMITS, decodeStoredGameSaveRow, SqliteGameSavePort } from './gameSaveService';
 import {
   filterModulesByIntegrationType,
   getGameIntegrationDescriptor,
@@ -18,6 +39,8 @@ import { isActiveStudyItemType } from '../types/study';
 const ACTIVE_TYPES_SQL = ALL_ITEM_TYPES.map(type => "'" + type + "'").join(',');
 import { parsePortableGamePackage, type PortableGamePackage } from '../engine/portableGamePackage';
 import type {
+  ActivityCompletionReceipt,
+  AdventureRewardSummary,
   CanonicalStudyItem,
   EvaluatorStrategy,
   FullLibraryBackup,
@@ -58,6 +81,26 @@ import type { AssetRevision } from './assetRevisionStore';
 import type { AssetBudget, CandidateAssetInput } from '../engine/runtime/assetPreflight';
 import { decodeAssetLibraryBackup, serializeAssetLibraryBackup, uninstalledAssetBackupLibrary, type AssetLibraryBackupLimits, type RestoredAssetProject } from '../engine/runtime/assetLibraryBackup';
 
+export interface RecordAdventureActivityCompletionInput {
+  readonly activityId: string;
+  readonly moduleId: string;
+  readonly completionFingerprint: string;
+  readonly studySetId: string;
+  readonly startedAt: string;
+  readonly completedAt?: string;
+  readonly summary: AdventureRewardSummary;
+  readonly attempts: Array<{
+    studySetId?: string;
+    studyItemId: string;
+    itemType: StudyItemType;
+    strategy: EvaluatorStrategy;
+    userResponse: unknown;
+    isCorrect: boolean;
+    isCompletionOnly: boolean;
+    score: number;
+  }>;
+}
+
 export interface SaveCustomGameModuleInput {
     id?: string;
     name: string;
@@ -70,6 +113,7 @@ export interface SaveCustomGameModuleInput {
     source_code: string;
     files?: Array<{ path: string; content: string }>;
     entry_file?: string;
+    state_version?: number;
 }
 export interface ProjectAssetSaveToken {
   readonly moduleId:string;
@@ -83,6 +127,22 @@ function projectSaveToken(db:Database,moduleId:string):ProjectAssetSaveToken|nul
 }
 function sameProjectSaveToken(a:ProjectAssetSaveToken|null,b:ProjectAssetSaveToken|null):boolean {
   return a===null||b===null?a===b:a.moduleId===b.moduleId&&a.sourceSignature===b.sourceSignature&&a.assetRevision===b.assetRevision;
+}
+function computeAdventureLaunchToken(row: Record<string, unknown>, assetRevision: string | null): string {
+  return JSON.stringify({
+    id: row.id,
+    game_type: row.game_type,
+    installed: row.installed,
+    framework: row.framework,
+    supported_types_json: row.supported_types_json,
+    is_compiled_app: row.is_compiled_app ?? 0,
+    compiled_html: row.compiled_html ?? null,
+    source_code: row.source_code ?? '',
+    files_json: row.files_json ?? null,
+    entry_file: row.entry_file ?? null,
+    state_version: row.state_version ?? 1,
+    assetRevision,
+  });
 }
 
 function generateId(prefix: string): string {
@@ -223,6 +283,10 @@ function rowToGameModule(row: Record<string, unknown>): GameModuleRecord {
     isBuiltin || isCompiledApp
       ? { files: [], entry_file: undefined, source_code: isBuiltin ? rawSource : '' }
       : normalizeModuleFiles(framework, rawSource, row.files_json, row.entry_file);
+  const rawStateVersion =
+    row.state_version !== undefined && row.state_version !== null ? Number(row.state_version) : 1;
+  const includeStateVersion =
+    gameType === 'study_adventure' || gameType === 'independent' || rawStateVersion > 1;
 
   return {
     id: String(row.id),
@@ -240,6 +304,7 @@ function rowToGameModule(row: Record<string, unknown>): GameModuleRecord {
     source_code: normalized.source_code,
     files: isBuiltin || isCompiledApp ? undefined : normalized.files,
     entry_file: normalized.entry_file,
+    ...(includeStateVersion ? { state_version: rawStateVersion } : {}),
     created_at: String(row.created_at),
     updated_at: String(row.updated_at),
   };
@@ -487,6 +552,403 @@ export class StudyRepository {
     return projectSaveToken(this.sqlite.raw,moduleId);
   }
 
+  /** Adventure project catalog & lifecycle (gated internally until release). */
+  listAdventureProjects(): GameModuleRecord[] {
+    return queryAll(
+      this.sqlite.raw,
+      "SELECT * FROM game_modules WHERE game_type='study_adventure' AND is_builtin=0 ORDER BY created_at ASC"
+    ).map((row) => {
+      const mod = rowToGameModule(row);
+      normalizeSaveStateVersion(mod.state_version ?? 1);
+      return mod;
+    });
+  }
+
+  listAdventureSourceProjects(): GameModuleRecord[] {
+    return this.listAdventureProjects().filter((m) => !m.is_compiled_app);
+  }
+
+  listAdventureRunnableProjects(): GameModuleRecord[] {
+    return this.listAdventureProjects().filter((m) => Boolean(m.is_compiled_app));
+  }
+
+  getSavedAdventureProject(moduleId: string | undefined): GameModuleRecord | undefined {
+    if (!moduleId) return undefined;
+    const row = queryOne(
+      this.sqlite.raw,
+      "SELECT * FROM game_modules WHERE id=? AND game_type='study_adventure' AND is_builtin=0",
+      [moduleId]
+    );
+    return row ? rowToGameModule(row) : undefined;
+  }
+
+  async saveAdventureSourceProject(
+    input: SaveCustomGameModuleInput,
+    expected: ProjectAssetSaveToken | null
+  ): Promise<GameModuleRecord> {
+    if (input.game_type !== undefined && input.game_type !== 'study_adventure') {
+      throw new Error('Choose a Study Adventure source project.');
+    }
+    normalizeSaveStateVersion(input.state_version ?? 1);
+    return (
+      await this.saveEditableProject(
+        { ...input, game_type: 'study_adventure', installed: false },
+        undefined,
+        undefined,
+        { expected }
+      )
+    ).module;
+  }
+
+  async setAdventureProjectInstalled(
+    expected: ProjectAssetSaveToken,
+    installed: boolean
+  ): Promise<GameModuleRecord> {
+    if (!sameProjectSaveToken(this.getProjectAssetSaveToken(expected.moduleId), expected)) {
+      throw new LocalLibraryConflictError();
+    }
+    const row = queryOne(this.sqlite.raw, 'SELECT * FROM game_modules WHERE id=?', [expected.moduleId]);
+    if (!row) throw new LocalLibraryConflictError();
+    const mod = rowToGameModule(row);
+    if (mod.game_type !== 'study_adventure' || mod.is_builtin || mod.portable_package || expected.assetRevision) {
+      throw new Error('Choose a saved Study Adventure project without separate binary assets.');
+    }
+    if (installed) {
+      validateAdventureSupportedTypes(mod.supported_types);
+      normalizeSaveStateVersion(mod.state_version ?? 1);
+      if (mod.is_compiled_app) {
+        if (!mod.compiled_html?.trim()) {
+          throw new Error('Compiled adventure app has no runnable content.');
+        }
+      } else {
+        if (!isAdventureFrameworkSupported(mod.framework)) {
+          throw new Error('Unsupported adventure framework.');
+        }
+        const source = {
+          framework: mod.framework,
+          files: mod.files,
+          entryFile: mod.entry_file,
+          sourceCode: mod.source_code,
+        };
+        const bundles = await prepareLocalEngineSource(source);
+        buildAdventureSandboxDocument({ ...source, ...bundles }, 'adventure-install-validation');
+      }
+    }
+    return this.sqlite.runInTransaction((db) => {
+      if (!sameProjectSaveToken(projectSaveToken(db, expected.moduleId), expected)) {
+        throw new LocalLibraryConflictError();
+      }
+      db.run('UPDATE game_modules SET installed=?, updated_at=? WHERE id=?', [
+        installed ? 1 : 0,
+        new Date().toISOString(),
+        expected.moduleId,
+      ]);
+      return rowToGameModule(queryOne(db, 'SELECT * FROM game_modules WHERE id=?', [expected.moduleId])!);
+    });
+  }
+
+  async deleteAdventureProject(expected: ProjectAssetSaveToken): Promise<void> {
+    await this.sqlite.runInTransaction((db) => {
+      if (!sameProjectSaveToken(projectSaveToken(db, expected.moduleId), expected)) {
+        throw new LocalLibraryConflictError();
+      }
+      const row = queryOne(db, 'SELECT id, game_type, is_builtin FROM game_modules WHERE id=?', [
+        expected.moduleId,
+      ]);
+      if (!row || Number(row.is_builtin) === 1 || resolveStoredGameIntegrationType(row.game_type) !== 'study_adventure') {
+        throw new Error('Choose a Study Adventure game module to delete.');
+      }
+      if (getAssetReference(db, expected.moduleId)) {
+        throw new Error('FOREIGN KEY protection: use coordinated project and asset deletion.');
+      }
+      db.run('DELETE FROM activity_completion_receipts WHERE module_id = ?', [expected.moduleId]);
+      db.run('DELETE FROM game_saves WHERE module_id = ?', [expected.moduleId]);
+      db.run('DELETE FROM game_modules WHERE id = ? AND is_builtin = 0', [expected.moduleId]);
+    });
+  }
+
+  getAdventureLaunchToken(moduleId: string, db: Database = this.sqlite.raw): string | null {
+    const row = queryOne(db, 'SELECT * FROM game_modules WHERE id = ?', [moduleId]);
+    if (!row || Number(row.is_builtin) === 1) return null;
+    const gameType = resolveStoredGameIntegrationType(row.game_type);
+    if (gameType !== 'study_adventure' && gameType !== 'independent') return null;
+    return computeAdventureLaunchToken(row, getAssetReference(db, moduleId));
+  }
+
+  createScopedGameSavePort(expectedLaunchToken?: string | null): GameSavePort {
+    return new SqliteGameSavePort(this, expectedLaunchToken ?? null);
+  }
+
+  async readGameSave(scopeInput: GameSaveScope): Promise<GameSaveRecord | null> {
+    const scope = normalizeGameSaveScope(scopeInput.moduleId, scopeInput.integrationType);
+    const modRow = queryOne(this.sqlite.raw, 'SELECT game_type, is_builtin FROM game_modules WHERE id = ?', [
+      scope.moduleId,
+    ]);
+    if (!modRow || Number(modRow.is_builtin) === 1) return null;
+    if (resolveStoredGameIntegrationType(modRow.game_type) !== scope.integrationType) return null;
+    const row = queryOne(this.sqlite.raw, 'SELECT * FROM game_saves WHERE module_id = ?', [scope.moduleId]);
+    if (!row) return null;
+    if (String(row.game_type) !== scope.integrationType) {
+      throw new Error(`Saved state for "${scope.moduleId}" belongs to a different integration type.`);
+    }
+    return structuredClone(
+      decodeStoredGameSaveRow({
+        module_id: String(row.module_id),
+        game_type: String(row.game_type),
+        state_version: Number(row.state_version),
+        revision: Number(row.revision),
+        state_json: String(row.state_json),
+        created_at: String(row.created_at),
+        updated_at: String(row.updated_at),
+      }).record
+    );
+  }
+
+  async readGameSaveSummary(scopeInput: GameSaveScope): Promise<GameSaveSummary | null> {
+    const scope = normalizeGameSaveScope(scopeInput.moduleId, scopeInput.integrationType);
+    const modRow = queryOne(this.sqlite.raw, 'SELECT game_type, is_builtin FROM game_modules WHERE id = ?', [
+      scope.moduleId,
+    ]);
+    if (!modRow || Number(modRow.is_builtin) === 1) return null;
+    if (resolveStoredGameIntegrationType(modRow.game_type) !== scope.integrationType) return null;
+    const row = queryOne(this.sqlite.raw, 'SELECT * FROM game_saves WHERE module_id = ?', [scope.moduleId]);
+    if (!row || String(row.game_type) !== scope.integrationType) return null;
+    return decodeStoredGameSaveRow({
+      module_id: String(row.module_id),
+      game_type: String(row.game_type),
+      state_version: Number(row.state_version),
+      revision: Number(row.revision),
+      state_json: String(row.state_json),
+      created_at: String(row.created_at),
+      updated_at: String(row.updated_at),
+    }).summary;
+  }
+
+  listGameSaveSummaries(integrationType?: GameSaveIntegrationType): GameSaveSummary[] {
+    const rows = integrationType
+      ? queryAll(this.sqlite.raw, 'SELECT * FROM game_saves WHERE game_type = ? ORDER BY updated_at DESC', [
+          integrationType,
+        ])
+      : queryAll(this.sqlite.raw, 'SELECT * FROM game_saves ORDER BY updated_at DESC');
+    return rows.map(
+      (row) =>
+        decodeStoredGameSaveRow({
+          module_id: String(row.module_id),
+          game_type: String(row.game_type),
+          state_version: Number(row.state_version),
+          revision: Number(row.revision),
+          state_json: String(row.state_json),
+          created_at: String(row.created_at),
+          updated_at: String(row.updated_at),
+        }).summary
+    );
+  }
+
+  async writeGameSave(input: GameSaveWriteInput): Promise<GameSaveWriteResult> {
+    let scope: GameSaveScope;
+    let stateVersion: number;
+    try {
+      scope = normalizeGameSaveScope(input.scope.moduleId, input.scope.integrationType);
+      stateVersion = normalizeSaveStateVersion(input.stateVersion);
+    } catch (error) {
+      return {
+        ok: false,
+        reason: 'invalid_state',
+        error: error instanceof Error ? error.message : 'Invalid save scope.',
+      };
+    }
+
+    const encoded = encodeGameSaveState(input.state);
+    if (!encoded.ok) {
+      return {
+        ok: false,
+        reason: 'invalid_state',
+        error: encoded.error,
+      };
+    }
+
+    return this.sqlite.runInTransaction((db): GameSaveWriteResult => {
+      const modRow = queryOne(db, 'SELECT * FROM game_modules WHERE id = ?', [scope.moduleId]);
+      if (!modRow) {
+        return {
+          ok: false,
+          reason: 'not_found',
+          error: `Game module "${scope.moduleId}" was not found.`,
+        };
+      }
+      if (Number(modRow.is_builtin) === 1 || resolveStoredGameIntegrationType(modRow.game_type) !== scope.integrationType) {
+        return {
+          ok: false,
+          reason: 'wrong_category',
+          error: `Game module "${scope.moduleId}" cannot store "${scope.integrationType}" save state.`,
+        };
+      }
+      if (input.expectedLaunchToken !== undefined && input.expectedLaunchToken !== null) {
+        const currentToken = computeAdventureLaunchToken(modRow, getAssetReference(db, scope.moduleId));
+        if (currentToken !== input.expectedLaunchToken) {
+          return {
+            ok: false,
+            reason: 'stale_launch',
+            error: 'The game version or installation changed since launch. Save was blocked.',
+          };
+        }
+      }
+      const moduleStateVersion = normalizeSaveStateVersion(
+        modRow.state_version !== undefined && modRow.state_version !== null ? Number(modRow.state_version) : 1
+      );
+      if (moduleStateVersion !== stateVersion) {
+        return {
+          ok: false,
+          reason: 'version_mismatch',
+          error: `Save state version ${stateVersion} does not match module schema version ${moduleStateVersion}.`,
+        };
+      }
+
+      const existing = queryOne(db, 'SELECT * FROM game_saves WHERE module_id = ?', [scope.moduleId]);
+      if (existing && String(existing.game_type) !== scope.integrationType) {
+        return {
+          ok: false,
+          reason: 'wrong_category',
+          error: `Saved state for "${scope.moduleId}" belongs to a different category.`,
+        };
+      }
+
+      const currentRevision = existing ? Number(existing.revision) : null;
+      if (currentRevision !== input.expectedRevision) {
+        const currentSummary = existing
+          ? decodeStoredGameSaveRow({
+              module_id: String(existing.module_id),
+              game_type: String(existing.game_type),
+              state_version: Number(existing.state_version),
+              revision: Number(existing.revision),
+              state_json: String(existing.state_json),
+              created_at: String(existing.created_at),
+              updated_at: String(existing.updated_at),
+            }).summary
+          : null;
+        return {
+          ok: false,
+          reason: 'conflict',
+          error: 'Game save changed concurrently. Reload the committed save before retrying.',
+          currentSummary,
+        };
+      }
+
+      const allSaves = queryAll<{ module_id: string; state_json: string }>(
+        db,
+        'SELECT module_id, state_json FROM game_saves'
+      );
+      if (!existing && allSaves.length >= GAME_SAVE_LIMITS.maxSavesPerAccount) {
+        return {
+          ok: false,
+          reason: 'quota_exceeded',
+          error: `Account save limit (${GAME_SAVE_LIMITS.maxSavesPerAccount} saves) reached.`,
+        };
+      }
+      let otherBytes = 0;
+      for (const s of allSaves) {
+        if (String(s.module_id) !== scope.moduleId) {
+          otherBytes += utf8ByteLength(String(s.state_json));
+        }
+      }
+      if (otherBytes + encoded.byteLength > GAME_SAVE_LIMITS.maxAccountBytes) {
+        return {
+          ok: false,
+          reason: 'quota_exceeded',
+          error: `Total saved game data exceeds the ${GAME_SAVE_LIMITS.maxAccountBytes} byte account limit.`,
+        };
+      }
+
+      const now = new Date().toISOString();
+      const createdAt = existing ? String(existing.created_at) : now;
+      const nextRevision = (currentRevision ?? 0) + 1;
+      db.run(
+        `INSERT INTO game_saves (
+          module_id, game_type, state_version, revision, state_json, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(module_id) DO UPDATE SET
+          state_version = excluded.state_version,
+          revision = excluded.revision,
+          state_json = excluded.state_json,
+          updated_at = excluded.updated_at`,
+        [scope.moduleId, scope.integrationType, stateVersion, nextRevision, encoded.json, createdAt, now]
+      );
+
+      const savedRow = queryOne(db, 'SELECT * FROM game_saves WHERE module_id = ?', [scope.moduleId])!;
+      const decoded = decodeStoredGameSaveRow({
+        module_id: String(savedRow.module_id),
+        game_type: String(savedRow.game_type),
+        state_version: Number(savedRow.state_version),
+        revision: Number(savedRow.revision),
+        state_json: String(savedRow.state_json),
+        created_at: String(savedRow.created_at),
+        updated_at: String(savedRow.updated_at),
+      });
+      return {
+        ok: true,
+        record: structuredClone(decoded.record),
+        summary: decoded.summary,
+      };
+    });
+  }
+
+  async resetGameSave(input: {
+    readonly scope: GameSaveScope;
+    readonly expectedRevision?: number | null;
+    readonly expectedLaunchToken?: string | null;
+  }): Promise<GameSaveResetResult> {
+    const scope = normalizeGameSaveScope(input.scope.moduleId, input.scope.integrationType);
+    return this.sqlite.runInTransaction((db): GameSaveResetResult => {
+      const modRow = queryOne(db, 'SELECT * FROM game_modules WHERE id = ?', [scope.moduleId]);
+      if (!modRow) {
+        return {
+          ok: false,
+          reason: 'not_found',
+          error: `Game module "${scope.moduleId}" was not found.`,
+        };
+      }
+      if (Number(modRow.is_builtin) === 1 || resolveStoredGameIntegrationType(modRow.game_type) !== scope.integrationType) {
+        return {
+          ok: false,
+          reason: 'wrong_category',
+          error: `Game module "${scope.moduleId}" does not match "${scope.integrationType}".`,
+        };
+      }
+      if (input.expectedLaunchToken !== undefined && input.expectedLaunchToken !== null) {
+        const currentToken = computeAdventureLaunchToken(modRow, getAssetReference(db, scope.moduleId));
+        if (currentToken !== input.expectedLaunchToken) {
+          return {
+            ok: false,
+            reason: 'stale_launch',
+            error: 'The game changed since launch. Reload before resetting saved state.',
+          };
+        }
+      }
+      const existing = queryOne(db, 'SELECT revision, game_type FROM game_saves WHERE module_id = ?', [
+        scope.moduleId,
+      ]);
+      if (!existing) {
+        return { ok: true, deleted: false };
+      }
+      if (String(existing.game_type) !== scope.integrationType) {
+        return {
+          ok: false,
+          reason: 'wrong_category',
+          error: `Saved state for "${scope.moduleId}" belongs to a different category.`,
+        };
+      }
+      if (input.expectedRevision !== undefined && Number(existing.revision) !== input.expectedRevision) {
+        return {
+          ok: false,
+          reason: 'conflict',
+          error: 'Game save changed concurrently before reset.',
+        };
+      }
+      db.run('DELETE FROM game_saves WHERE module_id = ?', [scope.moduleId]);
+      return { ok: true, deleted: true };
+    });
+  }
+
   /** Internal coordinated save boundary; not yet connected to public IDE. */
   async saveCustomGameModuleWithAssets(input:SaveCustomGameModuleInput, options:{
     expected:ProjectAssetSaveToken|null;
@@ -502,13 +964,14 @@ export class StudyRepository {
     inputs:readonly CandidateAssetInput[];
     budget:AssetBudget;
     backupLimits?:AssetLibraryBackupLimits;
-  },sessionSource?:{expected:ProjectAssetSaveToken|null}):Promise<{module:GameModuleRecord;revision:AssetRevision|null}> {
+  },sessionSource?:{expected:ProjectAssetSaveToken|null},adventureSource?:{expected:ProjectAssetSaveToken|null}):Promise<{module:GameModuleRecord;revision:AssetRevision|null}> {
     const gameType =
       input.game_type !== undefined ? parseGameIntegrationType(input.game_type) : 'standard_study';
     const internalSession=gameType==='study_session'&&sessionSource!==undefined&&!coordinated;
-    if (!internalSession&&(!isIntegrationTypeEnabled(gameType) || gameType !== 'standard_study')) {
+    const internalAdventure=gameType==='study_adventure'&&adventureSource!==undefined&&!coordinated;
+    if (!internalSession&&!internalAdventure&&(!isIntegrationTypeEnabled(gameType) || gameType !== 'standard_study')) {
       throw new Error(
-        `Unsupported game integration type "${gameType}". Use the dedicated Session game save/import operation for Study Session Games, or choose Standard Study Games.`
+        `Unsupported game integration type "${gameType}". Use the dedicated project save/import operations for Session or Adventure games.`
       );
     }
     const now = new Date().toISOString();
@@ -531,15 +994,20 @@ export class StudyRepository {
     }
     if (existing?.portable_package || Number(existing?.is_compiled_app) === 1) throw new Error('Choose an editable Game project.');
     const original=projectSaveToken(this.sqlite.raw,id);
-    const expected=sessionSource?sessionSource.expected:coordinated?coordinated.expected:original;
+    const expected=adventureSource?adventureSource.expected:sessionSource?sessionSource.expected:coordinated?coordinated.expected:original;
     if(!sameProjectSaveToken(original,expected)) throw new LocalLibraryConflictError();
     if(!coordinated&&original?.assetRevision) throw new Error('This project requires a coordinated source and asset save.');
     const createdAt = existing?.created_at ? String(existing.created_at) : now;
     const framework = normalizeFramework(input.framework);
-    const validatedSupportedTypes = internalSession?validateSessionSupportedTypes(input.supported_types):assertValidModuleAuthoringSupportedTypes(
-      gameType,
-      input.supported_types
-    );
+    const stateVersion = internalAdventure ? normalizeSaveStateVersion(input.state_version ?? 1) : 1;
+    const validatedSupportedTypes = internalAdventure
+      ? validateAdventureSupportedTypes(input.supported_types)
+      : internalSession
+      ? validateSessionSupportedTypes(input.supported_types)
+      : assertValidModuleAuthoringSupportedTypes(
+          gameType,
+          input.supported_types
+        );
 
     const normalized = normalizeModuleFiles(
       framework,
@@ -552,6 +1020,10 @@ export class StudyRepository {
       if(!isSessionFrameworkSupported(input.framework)||!isSessionFrameworkSupported(framework)||original?.assetRevision||!isSessionEntryPath(framework,normalized.entry_file)||!normalized.files.length||normalized.files.some(file=>!isSessionSourcePath(framework,file.path))||!normalized.source_code.trim())throw Error('Session projects require nonempty supported framework source without binary assets.');
       assertSessionSourceFiles(framework,normalized.files,normalized.entry_file,normalized.source_code);
     }
+    if(internalAdventure){
+      if(!isAdventureFrameworkSupported(input.framework)||!isAdventureFrameworkSupported(framework)||original?.assetRevision||!isAdventureEntryPath(framework,normalized.entry_file)||!normalized.files.length||normalized.files.some(file=>!isAdventureSourcePath(framework,file.path))||!normalized.source_code.trim())throw Error('Adventure projects require nonempty supported framework source without binary assets.');
+      if(validateProjectFiles(framework,normalized.files,normalized.entry_file,false,false).some(d=>d.severity==='error'))throw Error('Fix adventure project diagnostics before saving.');
+    }
     // Snapshot source fields before hashing assets or waiting for the queue.
     const name=input.name.trim()||'Custom Game Module';
     const bundleName=input.bundle_name?.trim()||null;
@@ -559,7 +1031,7 @@ export class StudyRepository {
     const localEngine=localEngineForProject({framework,files:normalized.files,entryFile:normalized.entry_file,sourceCode:normalized.source_code});
     if(localEngine==='mixed')throw Error('Choose one local 3D engine per project.');
     if(localEngine&&validateProjectFiles(framework,normalized.files,normalized.entry_file,true,true).some(d=>d.severity==='error'))throw Error('Fix local 3D project errors before saving.');
-    const installed=!internalSession&&Boolean(input.installed)&&!localEngine;
+    const installed=!internalSession&&!internalAdventure&&Boolean(input.installed)&&!localEngine;
     const supportedTypesJson=JSON.stringify(validatedSupportedTypes);
     const saveSource=(db:Database):GameModuleRecord=>{
       if(!sameProjectSaveToken(projectSaveToken(db,id),expected)) throw new LocalLibraryConflictError();
@@ -567,8 +1039,8 @@ export class StudyRepository {
       if(Number(queryOne(db,'SELECT is_compiled_app FROM game_modules WHERE id=?',[id])?.is_compiled_app)===1) throw new Error('Choose an editable Game project.');
       db.run(
         `INSERT INTO game_modules (
-          id, name, bundle_name, description, game_type, framework, supported_types_json, installed, is_builtin, source_code, files_json, entry_file, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)
+          id, name, bundle_name, description, game_type, framework, supported_types_json, installed, is_builtin, source_code, files_json, entry_file, state_version, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           name = excluded.name,
           bundle_name = excluded.bundle_name,
@@ -580,6 +1052,7 @@ export class StudyRepository {
           source_code = excluded.source_code,
           files_json = excluded.files_json,
           entry_file = excluded.entry_file,
+          state_version = excluded.state_version,
           updated_at = excluded.updated_at`,
         [
           id,
@@ -593,6 +1066,7 @@ export class StudyRepository {
           normalized.source_code,
           JSON.stringify(normalized.files),
           normalized.entry_file,
+          stateVersion,
           createdAt,
           now,
         ]
@@ -781,6 +1255,8 @@ export class StudyRepository {
     await this.sqlite.deleteProjectWithAssets(moduleId,assetRevision,db=>{
       const row=queryOne(db,'SELECT * FROM game_modules WHERE id=?',[moduleId]);
       if(!row||Number(row.is_builtin)||JSON.stringify(row)!==expected.sourceSignature)throw new LocalLibraryConflictError();
+      db.run('DELETE FROM activity_completion_receipts WHERE module_id=?',[moduleId]);
+      db.run('DELETE FROM game_saves WHERE module_id=?',[moduleId]);
       db.run('DELETE FROM game_modules WHERE id=? AND is_builtin=0',[moduleId]);
     });
   }
@@ -789,6 +1265,11 @@ export class StudyRepository {
     await this.sqlite.runInTransaction((db) => {
       if(expected&&!sameProjectSaveToken(projectSaveToken(db,moduleId),expected))throw new LocalLibraryConflictError();
       if(getAssetReference(db,moduleId))throw Error('FOREIGN KEY protection: use coordinated project and asset deletion.');
+      if (moduleId === 'standard') return;
+      const row = queryOne(db, 'SELECT is_builtin FROM game_modules WHERE id = ?', [moduleId]);
+      if (!row || Number(row.is_builtin) === 1) return;
+      db.run('DELETE FROM activity_completion_receipts WHERE module_id = ?', [moduleId]);
+      db.run('DELETE FROM game_saves WHERE module_id = ?', [moduleId]);
       db.run('DELETE FROM game_modules WHERE id = ? AND is_builtin = 0', [moduleId]);
     });
   }
@@ -989,6 +1470,98 @@ export class StudyRepository {
     }));
   }
 
+  private insertStudySessionInTransaction(
+    db: Database,
+    input: {
+      sessionId: string;
+      studySetId: string;
+      mode: StudyModeType;
+      attempts: Array<{
+        studySetId?: string;
+        studyItemId: string;
+        itemType: StudyItemType;
+        strategy: EvaluatorStrategy;
+        userResponse: unknown;
+        isCorrect: boolean;
+        isCompletionOnly: boolean;
+        score: number;
+      }>;
+      startedAt: string;
+      completedAt: string;
+    }
+  ): StudySessionRecord {
+    const total = input.attempts.length;
+    const autoAttempts = input.attempts.filter((a) => !a.isCompletionOnly);
+    const correctCount = input.attempts.filter((a) => a.isCorrect && !a.isCompletionOnly).length;
+    const averageScore =
+      autoAttempts.length > 0
+        ? autoAttempts.reduce((acc, a) => acc + a.score, 0) / autoAttempts.length
+        : 1;
+
+    const touchedSetIds = new Set<string>([input.studySetId]);
+    for (const a of input.attempts) {
+      if (a.studySetId) touchedSetIds.add(a.studySetId);
+    }
+
+    db.run(
+      `INSERT INTO study_sessions (
+        id, study_set_id, mode, total_items, completed_items, correct_items, average_score, started_at, completed_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        input.sessionId,
+        input.studySetId,
+        input.mode,
+        total,
+        total,
+        correctCount,
+        Number(averageScore.toFixed(4)),
+        input.startedAt,
+        input.completedAt,
+      ]
+    );
+
+    for (const att of input.attempts) {
+      const needsReview = !att.isCompletionOnly && att.score < 1 ? 1 : 0;
+      const targetSetId = att.studySetId ?? input.studySetId;
+      db.run(
+        `INSERT INTO study_attempts (
+          id, session_id, study_set_id, study_item_id, item_type, strategy,
+          user_response_json, is_correct, is_completion_only, score, needs_review, attempted_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          generateId('att'),
+          input.sessionId,
+          targetSetId,
+          att.studyItemId,
+          att.itemType,
+          att.strategy,
+          JSON.stringify(att.userResponse),
+          att.isCorrect ? 1 : 0,
+          att.isCompletionOnly ? 1 : 0,
+          att.score,
+          needsReview,
+          input.completedAt,
+        ]
+      );
+    }
+
+    for (const sId of touchedSetIds) {
+      db.run('UPDATE study_sets SET last_studied_at = ? WHERE id = ?', [input.completedAt, sId]);
+    }
+
+    return {
+      id: input.sessionId,
+      study_set_id: input.studySetId,
+      mode: input.mode,
+      total_items: total,
+      completed_items: total,
+      correct_items: correctCount,
+      average_score: Number(averageScore.toFixed(4)),
+      started_at: input.startedAt,
+      completed_at: input.completedAt,
+    };
+  }
+
   async recordStudySession(input: {
     studySetId: string;
     mode: StudyModeType;
@@ -1006,78 +1579,171 @@ export class StudyRepository {
   }): Promise<StudySessionRecord> {
     const sessionId = generateId('sess');
     const now = new Date().toISOString();
-    const total = input.attempts.length;
-    const autoAttempts = input.attempts.filter((a) => !a.isCompletionOnly);
-    const correctCount = input.attempts.filter((a) => a.isCorrect && !a.isCompletionOnly).length;
-    const averageScore =
-      autoAttempts.length > 0
-        ? autoAttempts.reduce((acc, a) => acc + a.score, 0) / autoAttempts.length
-        : 1;
+    return this.sqlite.runInTransaction((db) =>
+      this.insertStudySessionInTransaction(db, {
+        sessionId,
+        studySetId: input.studySetId,
+        mode: input.mode,
+        attempts: input.attempts,
+        startedAt: input.startedAt,
+        completedAt: now,
+      })
+    );
+  }
 
-    const touchedSetIds = new Set<string>([input.studySetId]);
-    for (const a of input.attempts) {
-      if (a.studySetId) touchedSetIds.add(a.studySetId);
+  private rowToActivityReceipt(row: Record<string, unknown>): ActivityCompletionReceipt {
+    const parsed = JSON.parse(String(row.receipt_json)) as ActivityCompletionReceipt;
+    return {
+      ...parsed,
+      acknowledgedAt: row.acknowledged_at ? String(row.acknowledged_at) : parsed.acknowledgedAt ?? null,
+    };
+  }
+
+  async recordAdventureActivityCompletion(
+    input: RecordAdventureActivityCompletionInput
+  ): Promise<ActivityCompletionReceipt> {
+    if (!input.activityId.trim() || !input.moduleId.trim() || !input.completionFingerprint.trim()) {
+      throw new Error('Activity receipt identity is incomplete.');
+    }
+    if (!input.attempts.length) {
+      throw new Error('Activity completion requires at least one reviewed item.');
     }
 
-    await this.sqlite.runInTransaction((db) => {
+    return this.sqlite.runInTransaction((db): ActivityCompletionReceipt => {
+      const modRow = queryOne(db, 'SELECT id, game_type, is_builtin FROM game_modules WHERE id = ?', [
+        input.moduleId,
+      ]);
+      if (!modRow || Number(modRow.is_builtin) === 1 || resolveStoredGameIntegrationType(modRow.game_type) !== 'study_adventure') {
+        throw new Error('Official study receipts require a Study Adventure game module.');
+      }
+
+      const existing = queryOne(
+        db,
+        'SELECT * FROM activity_completion_receipts WHERE activity_id = ?',
+        [input.activityId]
+      );
+      if (existing) {
+        if (String(existing.module_id) !== input.moduleId) {
+          throw new Error('Activity receipt belongs to a different game module.');
+        }
+        if (String(existing.completion_fingerprint) !== input.completionFingerprint) {
+          throw new Error('Activity completion identity conflict. Existing receipt preserved.');
+        }
+        return structuredClone(this.rowToActivityReceipt(existing));
+      }
+
+      const allReceipts = queryAll<{ receipt_json: string }>(
+        db,
+        'SELECT receipt_json FROM activity_completion_receipts'
+      );
+      if (allReceipts.length >= ACTIVITY_RECEIPT_LIMITS.maxReceiptsPerAccount) {
+        throw new Error('Activity completion receipt limit reached.');
+      }
+
+      const completedAt = input.completedAt ?? new Date().toISOString();
+      const sessionId = generateId('sess');
+      const receipt: ActivityCompletionReceipt = {
+        activityId: input.activityId,
+        moduleId: input.moduleId,
+        integrationType: 'study_adventure',
+        sessionId,
+        completionFingerprint: input.completionFingerprint,
+        completedAt,
+        acknowledgedAt: null,
+        summary: structuredClone(input.summary),
+      };
+      const receiptJson = JSON.stringify(receipt);
+      const newBytes = utf8ByteLength(receiptJson);
+      let existingBytes = 0;
+      for (const r of allReceipts) {
+        existingBytes += utf8ByteLength(String(r.receipt_json));
+      }
+      if (existingBytes + newBytes > ACTIVITY_RECEIPT_LIMITS.maxTotalReceiptBytes) {
+        throw new Error('Activity completion receipt ledger byte budget exceeded.');
+      }
+
+      this.insertStudySessionInTransaction(db, {
+        sessionId,
+        studySetId: input.studySetId,
+        mode: 'custom',
+        attempts: input.attempts,
+        startedAt: input.startedAt,
+        completedAt,
+      });
+
       db.run(
-        `INSERT INTO study_sessions (
-          id, study_set_id, mode, total_items, completed_items, correct_items, average_score, started_at, completed_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO activity_completion_receipts (
+          activity_id, module_id, game_type, completion_fingerprint, session_id, receipt_json, created_at, acknowledged_at
+        ) VALUES (?, ?, 'study_adventure', ?, ?, ?, ?, NULL)`,
         [
+          input.activityId,
+          input.moduleId,
+          input.completionFingerprint,
           sessionId,
-          input.studySetId,
-          input.mode,
-          total,
-          total,
-          correctCount,
-          Number(averageScore.toFixed(4)),
-          input.startedAt,
-          now,
+          receiptJson,
+          completedAt,
         ]
       );
 
-      for (const att of input.attempts) {
-        const needsReview = !att.isCompletionOnly && att.score < 1 ? 1 : 0;
-        const targetSetId = att.studySetId ?? input.studySetId;
-        db.run(
-          `INSERT INTO study_attempts (
-            id, session_id, study_set_id, study_item_id, item_type, strategy,
-            user_response_json, is_correct, is_completion_only, score, needs_review, attempted_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [
-            generateId('att'),
-            sessionId,
-            targetSetId,
-            att.studyItemId,
-            att.itemType,
-            att.strategy,
-            JSON.stringify(att.userResponse),
-            att.isCorrect ? 1 : 0,
-            att.isCompletionOnly ? 1 : 0,
-            att.score,
-            needsReview,
-            now,
-          ]
-        );
-      }
-
-      for (const sId of touchedSetIds) {
-        db.run('UPDATE study_sets SET last_studied_at = ? WHERE id = ?', [now, sId]);
-      }
+      return structuredClone(receipt);
     });
+  }
 
-    return {
-      id: sessionId,
-      study_set_id: input.studySetId,
-      mode: input.mode,
-      total_items: total,
-      completed_items: total,
-      correct_items: correctCount,
-      average_score: Number(averageScore.toFixed(4)),
-      started_at: input.startedAt,
-      completed_at: now,
-    };
+  async acknowledgeActivityReceipt(
+    moduleId: string,
+    activityId: string
+  ): Promise<ActivityCompletionReceipt | null> {
+    return this.sqlite.runInTransaction((db): ActivityCompletionReceipt | null => {
+      const existing = queryOne(
+        db,
+        "SELECT * FROM activity_completion_receipts WHERE activity_id = ? AND module_id = ? AND game_type = 'study_adventure'",
+        [activityId, moduleId]
+      );
+      if (!existing) return null;
+      if (existing.acknowledged_at) {
+        return structuredClone(this.rowToActivityReceipt(existing));
+      }
+      const acknowledgedAt = new Date().toISOString();
+      db.run(
+        'UPDATE activity_completion_receipts SET acknowledged_at = ? WHERE activity_id = ?',
+        [acknowledgedAt, activityId]
+      );
+      return structuredClone(
+        this.rowToActivityReceipt({
+          ...existing,
+          acknowledged_at: acknowledgedAt,
+        })
+      );
+    });
+  }
+
+  listPendingActivityReceipts(moduleId: string): ActivityCompletionReceipt[] {
+    const rows = queryAll(
+      this.sqlite.raw,
+      "SELECT * FROM activity_completion_receipts WHERE module_id = ? AND game_type = 'study_adventure' AND acknowledged_at IS NULL ORDER BY created_at ASC",
+      [moduleId]
+    );
+    return rows.map((row) => structuredClone(this.rowToActivityReceipt(row)));
+  }
+
+  getActivityReceipt(activityId: string): ActivityCompletionReceipt | null {
+    const row = queryOne(
+      this.sqlite.raw,
+      'SELECT * FROM activity_completion_receipts WHERE activity_id = ?',
+      [activityId]
+    );
+    return row ? structuredClone(this.rowToActivityReceipt(row)) : null;
+  }
+
+  listActivityReceipts(moduleId?: string): ActivityCompletionReceipt[] {
+    const rows = moduleId
+      ? queryAll(
+          this.sqlite.raw,
+          'SELECT * FROM activity_completion_receipts WHERE module_id = ? ORDER BY created_at ASC',
+          [moduleId]
+        )
+      : queryAll(this.sqlite.raw, 'SELECT * FROM activity_completion_receipts ORDER BY created_at ASC');
+    return rows.map((row) => structuredClone(this.rowToActivityReceipt(row)));
   }
 
   getItemProgressForSet(studySetId: string): Map<string, ItemProgressSummary> {
@@ -1413,7 +2079,19 @@ export class StudyRepository {
     return queryAll(this.sqlite.raw,'SELECT module_id FROM game_asset_refs ORDER BY module_id').map(row=>String(row.module_id));
   }
 
+  private hasSaveBearingRecords(db: Database = this.sqlite.raw): boolean {
+    return Boolean(
+      db.exec('SELECT 1 FROM game_saves LIMIT 1')[0]?.values.length ||
+        db.exec('SELECT 1 FROM activity_completion_receipts LIMIT 1')[0]?.values.length ||
+        db.exec("SELECT 1 FROM game_modules WHERE game_type IN ('study_adventure', 'independent') LIMIT 1")[0]
+          ?.values.length
+    );
+  }
+
   exportFullBackup(): FullLibraryBackup {
+    if (this.hasSaveBearingRecords()) {
+      throw new Error('This library contains saved game state or adventure games that cannot be represented in a v1/v2 backup. No incomplete backup was exported.');
+    }
     if (this.sqlite.raw.exec('SELECT 1 FROM game_asset_refs LIMIT 1')[0]?.values.length) {
       throw new Error('This library contains binary game assets. A compatible complete asset backup is required; no incomplete backup was exported.');
     }
@@ -1422,6 +2100,9 @@ export class StudyRepository {
 
   // Full binary library backup; public callers enforce explicit acceptance limits.
   async exportAssetLibraryBackupJson(limits:AssetLibraryBackupLimits):Promise<string> {
+    if (this.hasSaveBearingRecords()) {
+      throw new Error('This library contains saved game state or adventure games that cannot be represented in a v1/v2 backup. No incomplete backup was exported.');
+    }
     const {library,projects}=await this.sqlite.readAssetLibrarySnapshot(()=>this.buildLibraryBackup(),limits);
     const raw=serializeAssetLibraryBackup({backup_version:2,app:'StudyVerse Offline',library,game_assets:projects},limits);
     // Ensure the exact exported document can be restored before returning it.
@@ -1586,6 +2267,9 @@ export class StudyRepository {
     }
     const restoreRecords=(db:Database):void=>{
       if (assets===undefined && db.exec('SELECT 1 FROM game_asset_refs LIMIT 1')[0]?.values.length) throw new Error('A compatible binary asset restore is required. Existing data was preserved.');
+      if (backup.game_modules && backup.game_modules.length > 0 && this.hasSaveBearingRecords(db)) {
+        throw new Error('Replacing game modules would discard existing game saves, reward receipts, or adventure games. Existing data was preserved.');
+      }
       db.run('DELETE FROM study_attempts');
       db.run('DELETE FROM study_sessions');
       db.run('DELETE FROM game_results');

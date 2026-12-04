@@ -8,6 +8,7 @@ export type AppRoute =
   | 'library'
   | 'editor'
   | 'practice'
+  | 'adventure_play'
   | 'games'
   | 'manual'
   | 'settings';

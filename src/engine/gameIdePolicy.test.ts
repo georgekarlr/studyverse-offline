@@ -6,6 +6,7 @@ import {
   getGameIdePolicy,
   STANDARD_STUDY_IDE_POLICY,
   SESSION_STUDY_IDE_POLICY,
+  ADVENTURE_STUDY_IDE_POLICY,
   tryGetGameIdePolicy,
   validateModuleAuthoringSupportedTypes,
 } from './gameIdePolicy';
@@ -101,3 +102,20 @@ test('session authoring uses only verified framework metadata and persistent con
   assert.match(STANDARD_STUDY_IDE_POLICY.frameworks[0].entrySignature,/renderGame/);
   assert.deepEqual(p.validateSupportedTypes(['flashcard','multiple_choice']),['flashcard','multiple_choice']);
 });
+
+test('adventure authoring policy defines verified persistent contracts while keeping public gate closed', () => {
+  const p = ADVENTURE_STUDY_IDE_POLICY;
+  assert.equal(p.id, 'study_adventure');
+  assert.equal(p.descriptor.ready, false);
+  assert.equal(tryGetGameIdePolicy('study_adventure').ok, false);
+  assert.equal(p.wizardMode, 'multiple_item_types');
+  assert.equal(p.defaultStateVersion, 1);
+  assert.deepEqual(p.frameworks.map((f) => f.id), ['vanilla', 'react', 'canvas2d', 'web_components']);
+  assert.match(p.frameworks[0].entrySignature, /renderAdventure/);
+  assert.match(p.frameworks[1].entrySignature, /AdventureGame/);
+  assert.match(p.frameworks[2].entrySignature, /ctx\.onFrame/);
+  assert.match(p.frameworks[3].entrySignature, /StudyAdventureElement/);
+  assert.deepEqual(p.validateSupportedTypes(['flashcard', 'matching']), ['flashcard', 'matching']);
+  assert.equal(validateModuleAuthoringSupportedTypes('study_adventure', ['flashcard']).ok, false);
+});
+

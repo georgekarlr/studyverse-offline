@@ -21,6 +21,7 @@ export interface GameProjectDraftSnapshot {
   entryFile: string;
   files: Array<{ path: string; content: string }>;
   assets?: readonly CandidateAssetDescriptor[];
+  stateVersion?: number;
 }
 
 export type GameDraftTransitionIntent =
@@ -60,6 +61,7 @@ export function serializeGameProjectDraft(draft: GameProjectDraftSnapshot): stri
     entryFile: draft.entryFile,
     files: sortedFiles,
     assets: [...(draft.assets??[])].map(({path,mediaType,byteLength,sha256})=>({path,mediaType,byteLength,sha256})).sort((a,b)=>a.path.localeCompare(b.path)),
+    ...(draft.stateVersion !== undefined ? { stateVersion: draft.stateVersion } : {}),
   });
 }
 
@@ -117,6 +119,7 @@ export function createDraftSnapshotFromModule(mod: GameModuleRecord): GameProjec
     installed: mod.installed,
     entryFile: normalized.entryFile,
     files: normalized.files.map((f) => ({ path: f.path, content: f.content })),
+    ...(mod.state_version !== undefined ? { stateVersion: mod.state_version } : {}),
   };
 }
 

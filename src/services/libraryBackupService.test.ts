@@ -7,6 +7,7 @@ import {SESSION_FRAMEWORKS} from '../engine/runtime/sessionFrameworkPolicy';
 import {buildSessionSandboxDocument} from '../engine/runtime/sessionSandboxDocument';
 import {SESSION_MANIFEST_TAG,SESSION_CONFIG_TAG,SESSION_GUEST_TOKEN_SLOT,type SessionRunnableManifest} from '../engine/runtime/sessionRunnableContract';
 import {LocalLibraryConflictError} from '../persistence/sqliteDatabase';
+import { createAdventureStarter } from '../engine/runtime/adventureAuthoring';
 import type {FullLibraryBackup,GameModuleRecord} from '../types/study';
 import { exportLibraryBackupJson,prepareLibraryBackup,readLibraryBackupFile,restoreReviewedLibraryBackup,LIBRARY_BACKUP_LIMITS } from './libraryBackupService';
 async function setup(){
@@ -208,5 +209,89 @@ test('compiled session import and restore reject malformed or mismatched records
       await assert.rejects(()=>target.repo.restoreFullBackup(invalid,{replaceAssetProjects:true}));
       assert.deepEqual(target.repo.listSessionRunnableProjects().map(m=>m.id),[prior.id]);
     }
+  }finally{source.db.close();target.db.close();}
+});
+
+test('v1/v2 backup export refuses adventure/save/receipt data and v1 restore guards against silent save loss',async()=>{
+  const source=await setup(),target=await setup();
+  try{
+    const legacyV1Raw=await exportLibraryBackupJson(source.repo);
+    const legacyNoModules=JSON.parse(legacyV1Raw) as FullLibraryBackup;
+    delete legacyNoModules.game_modules;
+
+    const starter=createAdventureStarter(['multiple_choice']);
+    const adv=await target.repo.saveAdventureSourceProject({
+      name:'Adventure World',
+      description:'Fixture',
+      framework:'vanilla',
+      supported_types:['multiple_choice'],
+      state_version:2,
+      installed:false,
+      source_code:starter.files.find(f=>f.path===starter.entryFile)?.content||'',
+      files:starter.files,
+      entry_file:starter.entryFile,
+    },null);
+
+    await assert.rejects(()=>exportLibraryBackupJson(target.repo),/v1\/v2 backup/i);
+
+    const set=await target.repo.createStudySet({
+      title:'Backup Guard Set',
+      description:'',
+      subject:'General',
+      tags:[],
+      items:[{
+        item_type:'multiple_choice',
+        content:{question:'2+2',options:[{id:'a',text:'3'},{id:'b',text:'4'}]},
+        answer_key:{grading_policy:'auto',evaluator:{strategy:'single_choice',correct_choice_id:'b'}},
+      }],
+    });
+    const launchToken=target.repo.getAdventureLaunchToken(adv.id);
+    const savePort=target.repo.createScopedGameSavePort(launchToken);
+    await savePort.write({
+      scope:{moduleId:adv.id,integrationType:'study_adventure'},
+      expectedRevision:null,
+      stateVersion:2,
+      state:{xp:15},
+      expectedLaunchToken:launchToken,
+    });
+    await target.repo.recordAdventureActivityCompletion({
+      activityId:'act_backup_guard',
+      moduleId:adv.id,
+      studySetId:set.id,
+      completionFingerprint:'fp_backup_guard',
+      startedAt:'2026-12-04T00:00:00.000Z',
+      attempts:[{
+        studySetId:set.id,
+        studyItemId:set.items[0].id,
+        itemType:'multiple_choice',
+        strategy:'single_choice',
+        userResponse:{kind:'single_choice',choiceId:'b'},
+        isCorrect:true,
+        isCompletionOnly:false,
+        score:1,
+      }],
+      summary:{
+        completedCount:1,
+        gradedCount:1,
+        correctCount:1,
+        avgAccuracy:1,
+        completionUnits:1,
+        gradedUnits:1,
+      },
+    });
+
+    await assert.rejects(()=>exportLibraryBackupJson(target.repo),/v1\/v2 backup/i);
+
+    // v1 backup with game_modules must refuse replacement when saves/receipts/adventure exist
+    const preparedLegacy=await prepareLibraryBackup(legacyV1Raw);
+    await assert.rejects(()=>restoreReviewedLibraryBackup(target.repo,preparedLegacy),/discard existing game saves/i);
+
+    // v1 backup omitting game_modules preserves existing adventure modules, saves, and receipts
+    await restoreReviewedLibraryBackup(target.repo,await prepareLibraryBackup(JSON.stringify(legacyNoModules)));
+    assert.equal(target.repo.listAdventureProjects().length,1);
+    const preservedSave=await savePort.read({moduleId:adv.id,integrationType:'study_adventure'});
+    assert.equal(preservedSave?.revision,1);
+    assert.deepEqual(preservedSave?.state,{xp:15});
+    assert.equal(target.repo.listActivityReceipts(adv.id).length,1);
   }finally{source.db.close();target.db.close();}
 });

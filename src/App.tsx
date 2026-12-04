@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StudySetEditorView } from './components/editor/StudySetEditorView';
+import { AdventureLaunchModal } from './components/player/AdventureLaunchModal';
+import { AdventurePlayView } from './components/player/AdventurePlayView';
 import { PracticePlayerView } from './components/player/PracticePlayerView';
 import {
   PracticeSetupModal,
@@ -25,9 +27,13 @@ import { AuthProvider } from './auth/AuthProvider';
 import { OfflineIndicator } from './components/pwa/OfflineIndicator';
 import {
   filterModulesByIntegrationType,
+  isIntegrationTypeEnabled,
   type GameIntegrationType,
 } from './engine/gameIntegrationTypes';
+import type { GameSaveSummary } from './engine/runtime/gameSaveTypes';
 import type {
+  AdventureLaunchConfig,
+  GameModuleRecord,
   ItemProgressSummary,
   StudySetWithItems,
   UserPreferences,
@@ -67,6 +73,14 @@ function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
   const [activePracticeConfig, setActivePracticeConfig] = useState<PracticeLaunchConfig | null>(
     null
   );
+  const [adventureLaunchTarget, setAdventureLaunchTarget] = useState<{
+    mod: GameModuleRecord;
+    saveSummary: GameSaveSummary | null;
+  } | null>(null);
+  const [activeAdventureConfig, setActiveAdventureConfig] = useState<{
+    config: AdventureLaunchConfig;
+    module: GameModuleRecord;
+  } | null>(null);
 
   const gamesGuardRef = useRef<((onProceed: () => void) => void) | null>(null);
 
@@ -286,7 +300,10 @@ function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
     }
   }
 
-  const isFocusStudy = route === 'practice' && activePracticeConfig !== null;
+  const adventureEnabled = isIntegrationTypeEnabled('study_adventure');
+  const isFocusStudy =
+    (route === 'practice' && activePracticeConfig !== null) ||
+    (route === 'adventure_play' && activeAdventureConfig !== null && adventureEnabled);
 
   return (
     <div className="holo-canvas min-h-screen w-full min-w-0 max-w-full flex flex-col text-slate-900 dark:text-slate-100">
@@ -390,6 +407,21 @@ function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
           />
         )}
 
+        {route === 'adventure_play' && activeAdventureConfig && adventureEnabled && (
+          <AdventurePlayView
+            config={activeAdventureConfig.config}
+            module={activeAdventureConfig.module}
+            sets={allFullSets}
+            repo={repo}
+            onExit={() => {
+              setActiveAdventureConfig(null);
+              triggerRefresh();
+              setRoute('games');
+            }}
+            onActivityRecorded={triggerRefresh}
+          />
+        )}
+
         {route === 'games' && (
           <GameModulesIdeView
             integrationType={selectedGameType}
@@ -403,6 +435,19 @@ function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
               setSelectedGameType('standard_study');
               setNavigationNotice(null);
             }}
+            onPlayAdventure={
+              adventureEnabled
+                ? (mod) => {
+                    runWithGamesGuard(() => {
+                      const summary =
+                        repo
+                          .listGameSaveSummaries('study_adventure')
+                          .find((s) => s.moduleId === mod.id) ?? null;
+                      setAdventureLaunchTarget({ mod, saveSummary: summary });
+                    });
+                  }
+                : undefined
+            }
           />
         )}
 
@@ -454,6 +499,24 @@ function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
             });
           }}
           onClose={() => setPracticeModalSetIds(null)}
+        />
+      )}
+      {adventureLaunchTarget && adventureEnabled && (
+        <AdventureLaunchModal
+          open={true}
+          module={adventureLaunchTarget.mod}
+          saveSummary={adventureLaunchTarget.saveSummary}
+          sets={allFullSets}
+          onLaunch={(cfg) => {
+            const latestMod =
+              repo
+                .listGameModules({ integrationType: 'study_adventure' })
+                .find((m) => m.id === cfg.moduleId) ?? adventureLaunchTarget.mod;
+            setActiveAdventureConfig({ config: cfg, module: latestMod });
+            setAdventureLaunchTarget(null);
+            setRoute('adventure_play');
+          }}
+          onClose={() => setAdventureLaunchTarget(null)}
         />
       )}
     </div>

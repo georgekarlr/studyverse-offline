@@ -5,19 +5,25 @@ import { getFrameworkInfo } from '../../engine/frameworkCompiler';
 import type { GameIdePolicy } from '../../engine/gameIdePolicy';
 import { PORTABLE_GAME_SUFFIX } from '../../engine/portableGamePackage';
 import type { GameModuleRecord } from '../../types/study';
+import type { GameSaveSummary } from '../../engine/runtime/gameSaveTypes';
+import { adventureGameLaunchEligibility } from '../../engine/runtime/adventureEligibility';
 import { getItemTypeLabel } from '../ui/ItemTypeIcon';
 
 interface GameModuleLibraryProps {
   policy: Pick<GameIdePolicy,'formatSupportedTypesSummary'|'inspectStoredModuleForEditing'|'emptyStateDescription'|'installTargetLabel'>;
   sessionLibrary?:boolean;
+  adventureLibrary?: boolean;
   modules: GameModuleRecord[];
+  saveSummariesByModuleId?: ReadonlyMap<string, GameSaveSummary>;
   customModulesCount: number;
   protectedAssetIds?: ReadonlySet<string>;
   installationBusy?:boolean;
   onOpenGithubImport?: () => void;
-  onImportRunnableApp: (event: React.ChangeEvent<HTMLInputElement>) => void;
+  onImportRunnableApp?: (event: React.ChangeEvent<HTMLInputElement>) => void;
   onToggleInstall: (mod: GameModuleRecord) => void;
-  onDownloadApp: (mod: GameModuleRecord) => void;
+  onPlayAdventure?: (mod: GameModuleRecord) => void;
+  onResetAdventureSave?: (mod: GameModuleRecord) => void;
+  onDownloadApp?: (mod: GameModuleRecord) => void;
   onEditInIde: (mod: GameModuleRecord) => void;
   onRequestDelete: (mod: GameModuleRecord) => void;
   onRequestDeleteCode?: (mod: GameModuleRecord) => void;
@@ -27,13 +33,17 @@ interface GameModuleLibraryProps {
 export function GameModuleLibrary({
   policy,
   sessionLibrary=false,
+  adventureLibrary=false,
   modules,
+  saveSummariesByModuleId,
   customModulesCount,
   protectedAssetIds,
   installationBusy,
   onOpenGithubImport,
   onImportRunnableApp,
   onToggleInstall,
+  onPlayAdventure,
+  onResetAdventureSave,
   onDownloadApp,
   onEditInIde,
   onRequestDelete,
@@ -44,29 +54,37 @@ export function GameModuleLibrary({
     <div className="space-y-4">
       <div className="holo-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3.5">
         <div className="text-xs text-slate-600 dark:text-slate-300">
-          {sessionLibrary?'Import a downloaded session game, then install it for Practice. Standalone exports use sample items only.':'Import a GitHub folder or install a downloaded Game.'}
+          {adventureLibrary
+            ? 'Install an adventure game to launch a persistent world with versioned local saves and optional Study Sets.'
+            : sessionLibrary
+            ? 'Import a downloaded session game, then install it for Practice. Standalone exports use sample items only.'
+            : 'Import a GitHub folder or install a downloaded Game.'}
         </div>
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {onOpenGithubImport&&<button
-            type="button"
-            onClick={onOpenGithubImport}
-            className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-indigo-700 dark:text-sky-300 whitespace-nowrap shrink-0"
-          >
-            <FolderGit2 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Import from GitHub</span>
-          </button>}
-          <label className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-indigo-700 dark:text-sky-300 cursor-pointer whitespace-nowrap shrink-0">
-            <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Import Runnable App</span>
-            <input
-              type="file"
-              accept={sessionLibrary?'.html,.htm,text/html':`.html,.htm,text/html,${PORTABLE_GAME_SUFFIX},application/json`}
-              disabled={installationBusy}
-              onChange={onImportRunnableApp}
-              className="sr-only"
-            />
-          </label>
-        </div>
+        {(onOpenGithubImport || onImportRunnableApp) && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onOpenGithubImport&&<button
+              type="button"
+              onClick={onOpenGithubImport}
+              className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-indigo-700 dark:text-sky-300 whitespace-nowrap shrink-0"
+            >
+              <FolderGit2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Import from GitHub</span>
+            </button>}
+            {onImportRunnableApp && (
+              <label className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-indigo-700 dark:text-sky-300 cursor-pointer whitespace-nowrap shrink-0">
+                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Import Runnable App</span>
+                <input
+                  type="file"
+                  accept={sessionLibrary?'.html,.htm,text/html':`.html,.htm,text/html,${PORTABLE_GAME_SUFFIX},application/json`}
+                  disabled={installationBusy}
+                  onChange={onImportRunnableApp}
+                  className="sr-only"
+                />
+              </label>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -75,6 +93,10 @@ export function GameModuleLibrary({
           const fileCount = mod.files?.length ?? 1;
           const compatibility = !mod.is_builtin && !mod.is_compiled_app
             ? policy.inspectStoredModuleForEditing(mod)
+            : null;
+          const saveSummary = adventureLibrary ? saveSummariesByModuleId?.get(mod.id) ?? null : null;
+          const adventureEligibility = adventureLibrary
+            ? adventureGameLaunchEligibility(mod, saveSummary)
             : null;
           return (
             <article
@@ -124,6 +146,25 @@ export function GameModuleLibrary({
                     </span>
                     {policy.formatSupportedTypesSummary(mod.supported_types, getItemTypeLabel)}
                   </div>
+                  {adventureLibrary && adventureEligibility && (
+                    <div className="pt-1 space-y-0.5">
+                      <div className="tabular-nums">
+                        <span className="font-semibold text-slate-700 dark:text-slate-300">
+                          Save:{' '}
+                        </span>
+                        {saveSummary
+                          ? adventureEligibility.saveCompatibility === 'compatible'
+                            ? `Saved · rev ${saveSummary.revision} · v${saveSummary.stateVersion}`
+                            : `Incompatible save v${saveSummary.stateVersion} (game expects v${mod.state_version ?? 1})`
+                          : `New · Schema v${mod.state_version ?? 1}`}
+                      </div>
+                      {adventureEligibility.saveCompatibility === 'incompatible' && (
+                        <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                          Reset saved world before starting a new game, or restore a matching game version.
+                        </p>
+                      )}
+                    </div>
+                  )}
                   {protectedAsset&&<p className="text-xs text-amber-700 dark:text-amber-300">Saved binary assets. Compatible PNG projects can be edited, previewed and installed into Practice after validation. Saving a new revision requires reinstalling. Download App includes compatible PNG textures; use Settings for an editable library backup.</p>}
                   {!protectedAsset && compatibility && !compatibility.compatible && (
                     <p className="text-[11px] text-amber-700 dark:text-amber-300">
@@ -139,36 +180,60 @@ export function GameModuleLibrary({
                     Core {policy.installTargetLabel} (Default)
                   </span>
                 ) : (
-                  <button
-                    type="button"
-                    disabled={installationBusy}
-                    onClick={() => onToggleInstall(mod)}
-                    className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                      mod.installed
-                        ? 'holo-btn-secondary text-slate-700 dark:text-slate-200'
-                        : 'holo-btn-primary'
-                    }`}
-                  >
-                    {mod.installed ? 'Uninstall Module' : `Install into ${policy.installTargetLabel}`}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {adventureLibrary && onPlayAdventure && (
+                      <button
+                        type="button"
+                        disabled={installationBusy || !adventureEligibility?.ok}
+                        onClick={() => onPlayAdventure(mod)}
+                        className="holo-btn-primary rounded-xl px-3.5 py-1.5 text-xs font-semibold disabled:opacity-40"
+                      >
+                        {adventureEligibility?.canContinue ? 'Continue' : 'Play'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={installationBusy}
+                      onClick={() => onToggleInstall(mod)}
+                      className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                        mod.installed || adventureLibrary
+                          ? 'holo-btn-secondary text-slate-700 dark:text-slate-200'
+                          : 'holo-btn-primary'
+                      }`}
+                    >
+                      {mod.installed ? 'Uninstall Module' : `Install into ${policy.installTargetLabel}`}
+                    </button>
+                  </div>
                 )}
 
                 {!mod.is_builtin && (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {<button
-                      type="button"
-                      disabled={installationBusy}
-                      onClick={() => onDownloadApp(mod)}
-                      title={
-                        mod.portable_package
-                          ? 'Download Game package'
-                          : 'Download compiled runnable application (.studyverse-app.html)'
-                      }
-                      className="holo-btn-secondary inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200"
-                    >
-                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Download App</span>
-                    </button>}
+                    {onDownloadApp && (
+                      <button
+                        type="button"
+                        disabled={installationBusy}
+                        onClick={() => onDownloadApp(mod)}
+                        title={
+                          mod.portable_package
+                            ? 'Download Game package'
+                            : 'Download compiled runnable application (.studyverse-app.html)'
+                        }
+                        className="holo-btn-secondary inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200"
+                      >
+                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Download App</span>
+                      </button>
+                    )}
+                    {adventureLibrary && saveSummary && onResetAdventureSave && (
+                      <button
+                        type="button"
+                        disabled={installationBusy}
+                        onClick={() => onResetAdventureSave(mod)}
+                        className="holo-btn-secondary rounded-xl px-2.5 py-1.5 text-xs font-medium text-amber-700 dark:text-amber-300"
+                      >
+                        Reset Game
+                      </button>
+                    )}
                     {!mod.is_compiled_app && (
                       <button
                         type="button"
