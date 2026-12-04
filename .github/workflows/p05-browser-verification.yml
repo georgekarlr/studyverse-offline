@@ -54,6 +54,7 @@ on:
       - 'src/components/ide/**'
       - 'src/components/views/GameModulesIdeView.tsx'
       - 'src/components/views/SettingsView.tsx'
+      - 'src/components/views/ManualView.tsx'
       - 'src/components/billing/MembershipView.tsx'
       - 'src/services/libraryBackupService.ts'
       - 'src/persistence/atomicAssetWorkspace.ts'
