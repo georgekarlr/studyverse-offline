@@ -1,0 +1,32 @@
+{
+  "id": "/",
+  "name": "StudyVerse Offline",
+  "short_name": "StudyVerse",
+  "description": "Offline-first Study Sets, eight interactive learning activities, deterministic grading, and educational games powered by local SQLite.",
+  "theme_color": "#070C1A",
+  "background_color": "#070C1A",
+  "display": "standalone",
+  "start_url": "/",
+  "scope": "/",
+  "lang": "en",
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

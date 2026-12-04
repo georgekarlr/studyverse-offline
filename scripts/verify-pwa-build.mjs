@@ -9,7 +9,7 @@ const worker=read('sw.js');
 const index=read('index.html');
 if(manifest.start_url!=='/'||manifest.scope!=='/'||manifest.display!=='standalone')throw Error('Invalid PWA launch configuration');
 if(!/rel=["']manifest["']/i.test(index))throw Error('Missing manifest link');
-if(worker.includes('__WB_MANIFEST'))throw Error('Service worker precache list was not injected');
+if(worker.includes('__WB_MANIFEST')||worker.includes('__STUDYVERSE_PRECACHE_MANIFEST'))throw Error('Service worker precache list was not injected');
 const fixturePath='tests/browser/p06-restart.html';
 const fixture=process.env.STUDYVERSE_P06_RESTART_FIXTURE==='1';
 if(fs.existsSync(path.join(dist,fixturePath))!==fixture||worker.includes(fixturePath)!==fixture)throw Error('P06 restart fixture inclusion does not match the isolated build flag.');

@@ -610,3 +610,8 @@ Run [47295713342](https://github.com/georgekarlr/studyverse-offline/actions/runs
 ### P06 public-route automated acceptance passed
 
 [Run 47297212407](https://github.com/georgekarlr/studyverse-offline/actions/runs/47297212407) passed all three jobs. Release candidate verified actual AppShell/library/IDE and eight public Practice launches offline with exact 16 persisted attempts. Cloudflare Pages linkage remains old repository ID despite source-only update attempt; read-back unchanged, latest clone failure and canonical a18fc28. Preserve existing Pages project/domains; reauthorization required. Added independent disposable dependency-audit job with full/production-only evidence, temporary lock removed, no scripts or auto-fix; CI pending. Actual physical-device/live-account tests remain open; public registry and manuals unchanged.
+
+
+### P06 build-tool audit remediation
+
+[Run 47297940944](https://github.com/georgekarlr/studyverse-offline/actions/runs/47297940944) passed all four jobs; audit 4 moderate dev-only findings, 0 production-only. Removed PWA plugin/Workbox chain using a composable native build-time manifest generator; preserve static manifest identity, worker/registration, fixture restrictions and exact precache, test deterministic hash/exclusions/size/symlinks/injection. Register offlineState tests. All four jobs and audit pending. Cloudflare read-back unchanged; no deployment or public/manual change.

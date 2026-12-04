@@ -1,6 +1,6 @@
-// Production-only static app shell. VitePWA injects the revisioned asset list.
+// Production-only static app shell. The offline build step injects the revisioned asset list.
 // No user data, authenticated requests, or network API responses enter this cache.
-const manifest = self.__WB_MANIFEST;
+const manifest = self.__STUDYVERSE_PRECACHE_MANIFEST;
 const CACHE_PREFIX = 'studyverse-offline-shell-v2-';
 const origin = self.location.origin;
 const urls = [...new Set(manifest.map(entry => new URL(typeof entry === 'string' ? entry : entry.url, origin).pathname))].filter(path =>
