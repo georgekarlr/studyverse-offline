@@ -11,6 +11,9 @@ import {buildSavedSessionRunnableApp} from '../../engine/runtime/sessionRunnable
 import {triggerHtmlDownload} from '../../services/studyService';
 import {isSessionFrameworkSupported,isSessionEntryPath} from '../../engine/runtime/sessionFrameworkPolicy';
 import {CodeEditorPane} from './CodeEditorPane';
+import {FileExplorer} from './FileExplorer';
+import {mutateSessionFileTree,type SessionFileAction,type SessionFileTree} from '../../engine/runtime/sessionProjectFiles';
+import type {DroppedFolderEntryInput} from '../../engine/ideHelpers';
 import {SessionLiveTest} from './SessionLiveTest';
 import {ConfirmDialog} from '../ui/ConfirmDialog';
 const sessionPolicy=SESSION_STUDY_IDE_POLICY;
@@ -37,6 +40,9 @@ export function SessionAuthoringWorkspace({repo,onModulesChanged,registerNavigat
   const [baseline,setBaseline]=useState<GameProjectDraftSnapshot>(()=>structuredClone(draft));
   const [active,setActive]=useState(draft.entryFile);
   const [tabs,setTabs]=useState(()=>draft.files.map(f=>f.path));
+  const [folders,setFolders]=useState<string[]>([]),[sidebar,setSidebar]=useState<'explorer'|'search'>('explorer');
+  const [jump,setJump]=useState<{filePath:string;line:number;tick:number}|null>(null);
+  const readVersion=useRef(0);
   const [step,setStep]=useState<'framework'|'types'|'code'>('framework');
   const [guideOpen,setGuideOpen]=useState(false);
   const [run,setRun]=useState(0);
@@ -47,6 +53,9 @@ export function SessionAuthoringWorkspace({repo,onModulesChanged,registerNavigat
   const token=useRef<ProjectAssetSaveToken|null>(null),inFlight=useRef(false),alive=useRef(true);
   const [pending,setPending]=useState<{title:string;description:string;action:()=>void}|null>(null);
   const dirty=isGameProjectDraftDirty(draft,baseline);
+  const tree:SessionFileTree={framework:draft.framework,files:draft.files,folders,tabs,active,entryFile:draft.entryFile};
+  const liveTree=useRef(tree);liveTree.current=tree;
+  const liveDraft=useRef(draft);liveDraft.current=draft;
   const diagnostics=useMemo(()=>validateProjectFiles(draft.framework,draft.files,draft.entryFile,draft.framework==='vanilla',draft.framework==='vanilla'),[draft.framework,draft.files,draft.entryFile]);
   const dirtyPaths=useMemo(()=>getDirtyFilePaths(draft.files,baseline),[draft.files,baseline]);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
@@ -67,10 +76,12 @@ export function SessionAuthoringWorkspace({repo,onModulesChanged,registerNavigat
   },[dirty,busy]);
   function changeWorkspaceTab(tab:'modules'|'ide'){
     if(inFlight.current)return;
+    readVersion.current++;
     setLibrary(tab==='modules');setCatalog(listProjects(repo));setError('');
   }
   function apply(next:GameProjectDraftSnapshot,asBaseline:boolean){
     setDraft(next);if(asBaseline)setBaseline(structuredClone(next));
+    readVersion.current++;setFolders([]);setJump(null);setSidebar('explorer');
     setActive(next.entryFile);setTabs(next.files.map(f=>f.path));setRun(v=>v+1);setError('');
   }
   function selectFramework(framework:GameFrameworkId){
@@ -100,11 +111,27 @@ export function SessionAuthoringWorkspace({repo,onModulesChanged,registerNavigat
   }
   function change(path:string,content:string){setDraft(p=>({...p,files:p.files.map(f=>f.path===path?{...f,content}:f)}));}
   function closeTab(path:string){const next=tabs.filter(t=>t!==path);setTabs(next);if(active===path)setActive(next[0]??'');}
-  function openFile(path:string){setTabs(prev=>prev.includes(path)?prev:[...prev,path]);setActive(path);}
+  function openFile(path:string,line?:number){setTabs(prev=>prev.includes(path)?prev:[...prev,path]);setActive(path);if(line!==undefined)setJump(prev=>({filePath:path,line,tick:(prev?.tick??0)+1}));}
+  function mutate(action:SessionFileAction){
+    if(inFlight.current)return {ok:false,error:'Wait for the current saved operation to finish.'};
+    const result=mutateSessionFileTree(liveTree.current,action);
+    if(!result.ok){setError(result.error);return result;}
+    const next=result.tree;readVersion.current++;
+    setDraft(p=>({...p,files:next.files,entryFile:next.entryFile}));setFolders(next.folders);setTabs(next.tabs);setActive(next.active);setError('');
+    return {ok:true};
+  }
+  function beginFileImport(){
+    const started=++readVersion.current,snapshot=liveDraft.current,folderSnapshot=JSON.stringify(liveTree.current.folders);
+    return (entries:DroppedFolderEntryInput[])=>{
+      if(!alive.current||inFlight.current||started!==readVersion.current||snapshot!==liveDraft.current||folderSnapshot!==JSON.stringify(liveTree.current.folders)){if(alive.current)setError('The draft changed during import. Select the files again.');return;}
+      const result=mutate({kind:'import',entries});if(result.ok)setStatus('Imported source files into the draft. Save to retain changes.');
+    };
+  }
   function refresh(mod:GameModuleRecord){
     if(!repo||!alive.current)return;
     token.current=repo.getProjectAssetSaveToken(mod.id);
     const next=createDraftSnapshotFromModule(mod);
+    readVersion.current++;
     setDraft(next);setBaseline(structuredClone(next));setCatalog(listProjects(repo));onModulesChanged?.();
   }
   async function save(){
@@ -198,8 +225,9 @@ export function SessionAuthoringWorkspace({repo,onModulesChanged,registerNavigat
     {sharedWorkspace&&<GameSetupStepper ideStep={step} framework={draft.framework} frameworkLabel={sessionPolicy.frameworks.find(f=>f.id===draft.framework)?.name} supportedTypes={draft.supportedTypes} filesCount={draft.files.length} onSelectStep={setStep}/>}
     {step==='framework'?<div className="holo-card rounded-2xl p-4 space-y-4"><h2 className="font-semibold">Select Web Framework</h2><p className="text-sm">Choose a verified persistent session runtime. Each framework retains gameplay across the entire study session.</p><GameFrameworkPicker frameworks={sessionPolicy.frameworks} framework={draft.framework} onSelectFramework={selectFramework}/><button type="button" className={primary} onClick={()=>setStep('types')}>Next: Select Study Item Support</button></div>:step==='types'?<div className="holo-card rounded-2xl p-4 space-y-4"><h2 className="font-semibold">Select Study Item Support</h2><p className="text-sm">{sessionPolicy.step2Subtitle}</p><button type="button" className={secondary} onClick={()=>setStep('framework')}>Back to Framework</button><StudyItemSupportPicker selectedTypes={draft.supportedTypes} onSelectType={toggle}/><button type="button" className={primary} onClick={()=>setStep('code')}>Next: Code &amp; Live Test</button></div>:
       <><div className="flex gap-2 flex-wrap"><button type="button" className={secondary} onClick={()=>setStep('types')}>Study Item Support ({draft.supportedTypes.length})</button><button type="button" className={secondary} onClick={regenerate}>Reset Session Starter</button></div>
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-        <div className="min-w-0 space-y-2"><div className="flex flex-wrap gap-2" aria-label="Project files">{draft.files.map(f=><button type="button" key={f.path} className="holo-btn-secondary rounded-lg px-2 py-1 text-xs" onClick={()=>openFile(f.path)}>{f.path}</button>)}</div><CodeEditorPane openTabs={tabs} activeFile={current} totalFilesCount={draft.files.length} entryFilePath={draft.entryFile} dirtyPaths={dirtyPaths} diagnostics={diagnostics} onSelectTab={openFile} onCloseTab={closeTab} onCloseOtherTabs={path=>{setTabs([path]);setActive(path);}} onChangeContent={change} onSetEntryFile={path=>{if(isSessionEntryPath(draft.framework,path))setDraft(p=>({...p,entryFile:path}));}} onResetProject={regenerate} onSaveModule={()=>{if(repo)void save();}} onRunStage={()=>setRun(v=>v+1)}/></div>
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(220px,1fr)_minmax(0,2fr)] xl:grid-cols-[minmax(220px,1fr)_minmax(0,2fr)_minmax(0,2fr)] gap-4">
+        <FileExplorer projectName={draft.name} files={draft.files} explicitFolders={folders} activeFilePath={active} entryFilePath={draft.entryFile} dirtyPaths={dirtyPaths} diagnostics={diagnostics} customModules={catalog.filter(m=>!m.is_compiled_app)} editingModuleId={draft.projectId} sidebarTab={sidebar} onChangeSidebarTab={setSidebar} onSelectFile={openFile} acceptsEntry={path=>isSessionEntryPath(draft.framework,path)} fileExtensionsLabel={draft.framework==='react'?'.js, .jsx, .css, .json':'.js, .css, .json'} strictTextImport beginFileImport={beginFileImport} onImportDroppedEntries={entries=>{mutate({kind:'import',entries});}} onCreateFile={path=>mutate({kind:'create',path})} onDuplicateFile={path=>mutate({kind:'duplicate',path})} onRenameFile={(path,next)=>mutate({kind:'rename',path,next})} onDeleteFile={path=>{mutate({kind:'delete',path});}} onCreateFolder={path=>mutate({kind:'createFolder',path})} onRenameFolder={(path,next)=>mutate({kind:'renameFolder',path,next})} onDeleteFolder={path=>mutate({kind:'deleteFolder',path})} onSetEntryFile={path=>{mutate({kind:'entry',path});}} onLoadModule={open} onStartNewModule={create}/>
+        <div className="min-w-0 space-y-2"><CodeEditorPane jumpToLineRequest={jump} openTabs={tabs} activeFile={current} totalFilesCount={draft.files.length} entryFilePath={draft.entryFile} dirtyPaths={dirtyPaths} diagnostics={diagnostics} onSelectTab={openFile} onCloseTab={closeTab} onCloseOtherTabs={path=>{setTabs([path]);setActive(path);}} onChangeContent={change} onSetEntryFile={path=>{mutate({kind:'entry',path});}} onResetProject={regenerate} onSaveModule={()=>{if(repo)void save();}} onRunStage={()=>setRun(v=>v+1)}/></div>
         <SessionLiveTest key={run} source={{framework:draft.framework,sourceCode:'',files:draft.files,entryFile:draft.entryFile}} supportedTypes={draft.supportedTypes} moduleName={draft.name||'Session preview'}/>
       </div></>}
     </fieldset>}

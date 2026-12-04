@@ -67,7 +67,11 @@ interface FileExplorerProps {
   onSetEntryFile: (path: string) => void;
   onLoadModule: (mod: GameModuleRecord) => void;
   onStartNewModule: () => void;
-  onImportModuleJson: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  onImportModuleJson?: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  acceptsEntry?: (path:string)=>boolean;
+  fileExtensionsLabel?:string;
+  beginFileImport?:()=>((entries:DroppedFolderEntryInput[])=>void);
+  strictTextImport?:boolean;
 }
 
 function renderFileIcon(path: string) {
@@ -114,6 +118,10 @@ export function FileExplorer({
   onLoadModule,
   onStartNewModule,
   onImportModuleJson,
+  acceptsEntry=isEntryFile,
+  fileExtensionsLabel='.js, .jsx, .css, .json, .html',
+  beginFileImport,
+  strictTextImport=false,
 }: FileExplorerProps) {
   const [collapsedDirs, setCollapsedDirs] = useState<Set<string>>(() => new Set());
   const [createMode, setCreateMode] = useState<'file' | 'folder' | null>(null);
@@ -323,8 +331,9 @@ export function FileExplorer({
     setIsDraggingOver(false);
     if (!e.dataTransfer) return;
     try {
-      const entries = await readDroppedDataTransfer(e.dataTransfer);
-      onImportDroppedEntries(entries);
+      const accept=beginFileImport?.()??onImportDroppedEntries;
+      const entries = await readDroppedDataTransfer(e.dataTransfer,strictTextImport);
+      accept(entries);
     } catch {
       setFormError('Could not read dropped folder contents.');
     }
@@ -334,8 +343,9 @@ export function FileExplorer({
     const fileList = e.target.files;
     if (!fileList || fileList.length === 0) return;
     try {
-      const entries = await readInputFileList(fileList);
-      onImportDroppedEntries(entries);
+      const accept=beginFileImport?.()??onImportDroppedEntries;
+      const entries = await readInputFileList(fileList,strictTextImport);
+      accept(entries);
     } catch {
       setFormError('Could not read selected folder.');
     } finally {
@@ -527,7 +537,7 @@ export function FileExplorer({
         </button>
 
         <div className="flex items-center gap-0.5 opacity-80 group-hover:opacity-100 focus-within:opacity-100 shrink-0">
-          {isEntryFile(node.path) && !isEntry && (
+          {acceptsEntry(node.path) && !isEntry && (
             <button
               type="button"
               title={`Set ${node.path} as entry file`}
@@ -685,7 +695,7 @@ export function FileExplorer({
               >
                 {createMode === 'folder'
                   ? 'Folder Path (nested paths allowed)'
-                  : 'File Path (.js, .jsx, .css, .json, .html)'}
+                  : 'File Path ('+fileExtensionsLabel+')'}
               </label>
               <div className="flex items-center gap-1">
                 <input
@@ -958,7 +968,7 @@ export function FileExplorer({
           </div>
         )}
 
-        <div className="p-2.5 border-t border-slate-200/70 dark:border-slate-800/80">
+        {onImportModuleJson&&<div className="p-2.5 border-t border-slate-200/70 dark:border-slate-800/80">
           <label className="holo-btn-secondary inline-flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
             <Upload className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Import Module JSON</span>
@@ -969,7 +979,7 @@ export function FileExplorer({
               className="sr-only"
             />
           </label>
-        </div>
+        </div>}
       </div>
     </aside>
   );

@@ -179,6 +179,15 @@ export async function verifySharedSessionIdeRoute(stage:HTMLElement){
     await wait(()=>host.querySelector('nav[aria-label="Game creation steps"]')?.textContent?.includes('Flashcard'),'Multi-type stepper summary missing');
     await click('Next: Code & Live Test');
     await wait(()=>host.querySelector('iframe')&&button('Next'),'Session preview not mounted');
+    const explorer=await wait(()=>host.querySelector('[aria-label="Project Explorer"]'),'Shared File Explorer missing');
+    const press=async(label:string)=>(await wait(()=>explorer.querySelector<HTMLButtonElement>('button[aria-label="'+label+'"]'),'Missing '+label)).click();
+    const fill=(input:HTMLInputElement,value:string)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));};
+    await press('New File');fill(await wait(()=>host.querySelector<HTMLInputElement>('#ide-new-file-input'),'File input missing'),'src/helper.js');await press('Create File');
+    await wait(()=>explorer.querySelector('button[aria-label="Duplicate src/helper.js"]'),'New file missing');
+    await press('Duplicate src/helper.js');await wait(()=>explorer.querySelector('button[aria-label="Rename src/helper.copy.js"]'),'Duplicate missing');
+    await press('Rename src/helper.copy.js');fill(await wait(()=>explorer.querySelector<HTMLInputElement>('input[aria-label="Rename src/helper.copy.js"]'),'Rename input missing'),'src/renamed.js');await press('Confirm rename');
+    await wait(()=>explorer.querySelector('button[aria-label="Delete src/renamed.js"]'),'Rename missing');await press('Delete src/renamed.js');
+    await wait(()=>!explorer.querySelector('button[aria-label="Delete src/renamed.js"]'),'Delete missing');
     const name=await wait(()=>[...host.querySelectorAll<HTMLInputElement>('input')].find(i=>i.value==='Custom Session Game'),'Game name missing');
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(name,'Shared route session');name.dispatchEvent(new Event('input',{bubbles:true}));
     await wait(()=>host.textContent?.includes('Unsaved changes'),'Dirty state missing');
@@ -188,6 +197,7 @@ export async function verifySharedSessionIdeRoute(stage:HTMLElement){
     await click('Cancel',dialog);await wait(()=>!host.querySelector('dialog[open]'),'Cancel failed');
     if(departed!==0)throw Error('Cancelled route departure ran');
     await click('Save Session Module');await wait(()=>repo.listSessionSourceProjects()[0]?.name==='Shared route session'&&button('Install Session Module'),'Shared route save missing');
+    if(!repo.listSessionSourceProjects()[0].files?.some(f=>f.path==='src/helper.js'))throw Error('Explorer changes not saved');
     await click('Install Session Module');await wait(()=>repo.listSessionSourceProjects()[0]?.installed&&button('Uninstall Session Module'),'Shared route install missing');
     if(refreshes<2||configured!==0)throw Error('Host callback mismatch');
     attemptDeparture();if(Number(departed)!==1)throw Error('Clean route departure blocked');
