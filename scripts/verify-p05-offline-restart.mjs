@@ -136,9 +136,9 @@ async function captureOrientationBaseline(category,mod,selector,frameKey){
     `,[selector,frameKey]);
     check(data?.sameFrame&&data.opaque,'P07A rotation replaced or de-isolated '+prefix+' '+phase);
     check(data.viewport.width===mobileViewport.width&&data.viewport.height===mobileViewport.height,'P07A unexpected viewport '+prefix+' '+phase);
-    if(category==='session'||category==='adventure')check(data.visibleFraction>=.995&&Math.abs(data.stage.width-data.viewport.width)<=1&&Math.abs(data.stage.height-data.viewport.height)<=1,category+' stage is not full viewport: '+JSON.stringify(data.stage));
     const sample={phase,...data};samples.push(sample);
     console.log('P07A ORIENTATION BASELINE '+JSON.stringify({category,format:mod.compiled?'compiled':'source',...sample}));
+    if(category==='session'||category==='adventure')check(data.visibleFraction>=.995&&Math.abs(data.stage.x)<=1&&Math.abs(data.stage.y)<=1&&Math.abs(data.stage.width-data.viewport.width)<=1&&Math.abs(data.stage.height-data.viewport.height)<=1,category+' stage is not full viewport: '+JSON.stringify(data.stage));
     const png=await command('GET',route()+'/screenshot');
     await writeFile(resolve(orientationBaselineDir,prefix+'-'+phase+'.png'),Buffer.from(png,'base64'));
   }
@@ -550,17 +550,18 @@ async function verifyAdventureFile(mod,path){
   const status=()=>execute("return document.getElementById('sv-adv-status')?.textContent||'';");
   const ready=()=>wait(()=>execute("const f=document.querySelector('iframe'),b=document.getElementById('sv-adv-activity');if(!f||!b||b.disabled)return false;window.__p07FileFrame=f;return f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null&&location.protocol==='file:'&&!navigator.onLine;"),mod.name+' offline file startup');
   const guest=async(label,expected)=>{
+    await execute("if(document.getElementById('sv-standalone-menu').open)document.getElementById('sv-standalone-resume').click();");
     const frame=await wait(()=>execute("return document.querySelector('iframe');"),'Downloaded Adventure guest');
     await command('POST',route()+'/frame',{id:frame});
     try{
       await wait(()=>execute("const root=document.querySelector('study-adventure-game')?.shadowRoot||document.getElementById('game-root');if(!root||!root.textContent.includes(arguments[1]))return false;if(!arguments[0])return true;const b=[...root.querySelectorAll('button')].find(b=>!b.disabled&&b.getClientRects().length&&b.textContent.trim()===arguments[0]);if(!b)return false;b.click();return true;",[label,expected]),mod.name+' sample guest '+(label||expected));
     }finally{await command('POST',route()+'/frame',{id:null});}
   };
-  const press=async id=>wait(()=>execute("const b=document.getElementById('sv-adv-'+arguments[0]);if(!b||b.disabled)return false;b.click();return true;",[id]),mod.name+' standalone '+id);
+  const press=async id=>wait(()=>execute("if(!document.getElementById('sv-standalone-menu').open)document.getElementById('sv-standalone-menu-open').click();const b=document.getElementById('sv-adv-'+arguments[0]);if(!b||b.disabled||!b.getClientRects().length)return false;b.click();return true;",[id]),mod.name+' standalone '+id);
   async function confirmAction(id,expected){
     // Confirm dialogs suspend synchronous JS execution. Schedule the click
     // after the WebDriver script returns, and explicitly inspect the prompt.
-    await wait(()=>execute("const b=document.getElementById('sv-adv-'+arguments[0]);if(!b||b.disabled)return false;setTimeout(()=>b.click(),0);return true;",[id]),mod.name+' standalone '+id+' control');
+    await wait(()=>execute("if(!document.getElementById('sv-standalone-menu').open)document.getElementById('sv-standalone-menu-open').click();const b=document.getElementById('sv-adv-'+arguments[0]);if(!b||b.disabled||!b.getClientRects().length)return false;setTimeout(()=>b.click(),0);return true;",[id]),mod.name+' standalone '+id+' control');
     const actual=await wait(()=>command('GET',route()+'/alert/text'),mod.name+' '+id+' confirmation');
     check(actual===expected,'Unexpected standalone confirmation: '+actual);
     await command('POST',route()+'/alert/accept',{});
@@ -568,6 +569,29 @@ async function verifyAdventureFile(mod,path){
   // Exercise both modes across source and compiled files, each with the
   // generated sample deck instead of the synthetic account's real deck.
   await ready();
+  if(adventureCandidate&&mod.framework==='vanilla'){
+    await execute("window.__p07aStandaloneFrame=document.querySelector('iframe');");
+    try{
+      for(const [width,height] of [[390,844],[844,390],[390,844]]){
+        await emulateMobile(width,height);
+        await asyncExecute("const done=arguments[arguments.length-1];requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)));");
+        const sample=await execute("const f=document.querySelector('iframe'),r=f.getBoundingClientRect(),b=document.getElementById('sv-standalone-menu-open'),q=b.getBoundingClientRect();return {width:innerWidth,height:innerHeight,stage:{x:r.x,y:r.y,width:r.width,height:r.height},sameFrame:f===window.__p07aStandaloneFrame,opaque:f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null,menuHit:b.contains(document.elementFromPoint(q.x+q.width/2,q.y+q.height/2))};");
+        console.log('P07A ADVENTURE FILE ORIENTATION '+JSON.stringify({compiled:mod.compiled,...sample}));
+        check(sample.sameFrame&&sample.opaque&&sample.menuHit&&Math.abs(sample.stage.x)<=1&&Math.abs(sample.stage.y)<=1&&Math.abs(sample.stage.width-width)<=1&&Math.abs(sample.stage.height-height)<=1,'Standalone Adventure viewport mismatch');
+      }
+      await click('Game menu');
+      await wait(()=>execute("return document.getElementById('sv-standalone-menu').open;"),'Standalone Adventure menu opened');
+      if(await execute('return document.fullscreenEnabled')){
+        await click('Device fullscreen');
+        await wait(()=>execute("return document.fullscreenElement===document.getElementById('sv-standalone-root')||!document.getElementById('sv-standalone-fullscreen-notice').hidden;"),'Standalone Adventure native or fallback');
+        const native=await execute("return document.fullscreenElement===document.getElementById('sv-standalone-root');");
+        console.log('P07A ADVENTURE FILE NATIVE '+JSON.stringify({compiled:mod.compiled,native}));
+        if(native){await click('Game menu');await click('Exit device fullscreen');await wait(()=>execute('return !document.fullscreenElement'),'Standalone Adventure native exit');}
+      }
+      check(await execute("return document.querySelector('iframe')===window.__p07aStandaloneFrame;"),'Standalone Adventure fullscreen remounted world');
+      if(await execute("return document.getElementById('sv-standalone-menu').open;"))await click('Resume Game');
+    }finally{await restoreDesktop();}
+  }
   if(!mod.compiled){
     await execute("const el=document.getElementById('sv-adv-mode');el.value='after_answering';el.dispatchEvent(new Event('change',{bubbles:true}));");
     await ready();

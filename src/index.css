@@ -563,3 +563,7 @@ main:has(.standard-preview-floating:not([hidden])) { z-index:60; overflow:visibl
 @media (orientation:landscape) and (max-height:500px) and (min-width:640px) {
   .standard-preview-expanded .persistent-preview-status { max-height:4.5rem; }
 }
+
+/* Route transforms create containing blocks for fixed game roots. */
+main.holo-view-enter:has(.immersive-game-host, .persistent-preview-expanded),
+html.immersive-game-active main.holo-view-enter { animation:none; transform:none; }

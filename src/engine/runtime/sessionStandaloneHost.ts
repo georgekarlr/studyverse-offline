@@ -1,3 +1,4 @@
+import {installStandalonePresentation} from './standalonePresentation';
 import {mountPreparedSessionSandbox,type MountedSessionSandbox} from './preparedSessionSandbox';
 import {instantiateSessionGuest,type SessionStandaloneConfig} from './sessionRunnableContract';
 import type {AnswerCheckMode} from '../../types/study';
@@ -6,6 +7,7 @@ import type {PublicSessionState,SessionCompletion} from './sessionController';
 /** This entry is compiled from trusted app code. It never executes the
  * embedded guest source in its own document or reads a user's library. */
 export function startStandaloneSession(){
+  const menu=installStandalonePresentation();
   const config=JSON.parse(document.getElementById('sv-session-config')!.textContent!) as SessionStandaloneConfig;
   const byId=<T extends HTMLElement>(id:string)=>document.getElementById(id) as T;
   const host=byId<HTMLDivElement>('sv-session-stage'),progress=byId<HTMLParagraphElement>('sv-session-progress'),feedback=byId<HTMLParagraphElement>('sv-session-feedback'),review=byId<HTMLDivElement>('sv-session-review');
@@ -22,13 +24,15 @@ export function startStandaloneSession(){
     confirmation.hidden=action===null;
   }
   function request(kind:'finish'|'restart'){
-    action=kind;confirmText.textContent=kind==='finish'?'Finish and review the sample session?':'Discard this sample session and start again?';refresh();
+    action=kind;confirmText.textContent=kind==='finish'?'Finish and review the sample session?':'Discard this sample session and start again?';refresh();menu.open();
   }
   function onState(s:PublicSessionState){
+    const before=state;
     state=s;progress.textContent='Item '+(s.index+1)+' of '+s.total+' · '+s.answeredCount+' answered';
     feedback.textContent=s.feedback?.feedback??'';
     edit.textContent=s.checkMode==='review_at_end'?'Edit Answer':'Retry Item';
     refresh();
+    if(s.feedback&&before&&before.index===s.index&&(!before.answer||before.editing)&&!s.editing)menu.open();
   }
   function onComplete(result:SessionCompletion){
     active=false;action=null;host.hidden=true;feedback.textContent='';progress.textContent='Sample session complete';review.replaceChildren();
@@ -38,10 +42,11 @@ export function startStandaloneSession(){
       row.textContent=attempt.entry.item.item_type.replaceAll('_',' ')+': '+attempt.result.feedback+(attempt.result.isCompletionOnly?'':' · '+Math.round(attempt.result.score*100)+'%');
       review.append(row);
     }
-    refresh();
+    refresh();menu.open();
   }
   async function start(){
     if(busy)return;
+    menu.close();
     const run=++generation;busy=true;active=false;action=null;refresh();
     try{
       await runtime?.dispose();runtime=null;state=null;host.hidden=false;review.replaceChildren();feedback.textContent='';progress.textContent='Loading sample session…';
@@ -52,17 +57,17 @@ export function startStandaloneSession(){
         onStarted:()=>{if(run===generation){active=true;refresh();}},
         onRequest:k=>{if(run===generation)request(k==='finish_requested'?'finish':'restart');},
         onComplete:r=>{if(run===generation)onComplete(r);},
-        onError:e=>{if(run===generation){active=false;action=null;host.hidden=true;progress.textContent='Unable to start or continue sample session.';feedback.textContent=e;refresh();}},
+        onError:e=>{if(run===generation){active=false;action=null;host.hidden=true;progress.textContent='Unable to start or continue sample session.';feedback.textContent=e;refresh();menu.open();}},
       });
-    }catch(e){progress.textContent='Unable to start sample session.';feedback.textContent=e instanceof Error?e.message:String(e);}
+    }catch(e){progress.textContent='Unable to start sample session.';feedback.textContent=e instanceof Error?e.message:String(e);menu.open();}
     finally{busy=false;refresh();}
   }
-  prev.onclick=()=>runtime?.navigate((state?.index??0)-1);
-  next.onclick=()=>runtime?.navigate((state?.index??0)+1);
-  edit.onclick=()=>runtime?.reopenAnswer();
+  prev.onclick=()=>{menu.close();runtime?.navigate((state?.index??0)-1);};
+  next.onclick=()=>{menu.close();runtime?.navigate((state?.index??0)+1);};
+  edit.onclick=()=>{menu.close();runtime?.reopenAnswer();};
   finish.onclick=()=>request('finish');
   again.onclick=()=>{if(active)request('restart');else void start();};
-  no.onclick=()=>{action=null;refresh();};
+  no.onclick=()=>{action=null;refresh();menu.close();};
   yes.onclick=()=>{const pending=action;action=null;refresh();if(pending==='finish')runtime?.finish();else if(pending==='restart')void start();};
   mode.onchange=()=>{if(!active)void start();};
   window.addEventListener('pagehide',()=>{generation++;void runtime?.dispose();},{once:true});

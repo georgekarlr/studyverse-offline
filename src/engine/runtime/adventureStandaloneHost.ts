@@ -1,3 +1,4 @@
+import {installStandalonePresentation} from './standalonePresentation';
 import {mountPreparedAdventureSandbox,type MountedAdventureSandbox} from './preparedAdventureSandbox';
 import {instantiateAdventureGuest,type AdventureStandaloneConfig} from './adventureRunnableContract';
 import {InMemoryGameSaveStore,InMemoryActivityReceiptStore} from '../../persistence/inMemoryGameSaveStore';
@@ -6,6 +7,7 @@ import type {AnswerCheckMode} from '../../types/study';
 
 /** Trusted sample host. No account, storage, or real library dependency. */
 export function startStandaloneAdventure(){
+  const menu=installStandalonePresentation();
   const config=JSON.parse(document.getElementById('sv-adventure-config')!.textContent!) as AdventureStandaloneConfig;
   const byId=<T extends HTMLElement>(id:string)=>document.getElementById('sv-adv-'+id) as T;
   const stage=byId('stage'),status=byId('status'),feedback=byId('feedback'),review=byId('review'),mode=byId<HTMLSelectElement>('mode');
@@ -28,6 +30,7 @@ export function startStandaloneAdventure(){
     buttons.cancel.disabled=phase!=='activity_active'&&phase!=='review_pending';
   }
   function update(s:PublicAdventureState){
+    const before=state;
     state=s;status.textContent='World · '+s.phase.replaceAll('_',' ')+' · Save '+(s.saveRevision??'New')+' · '+s.saveStatus+' · Rewards pending: '+s.pendingReceipts.length+(s.activity?' · Item '+(s.activity.currentIndex+1)+' of '+s.activity.total:'');
     feedback.textContent=s.saveError??s.activity?.feedback?.feedback??'';
     review.replaceChildren();
@@ -37,9 +40,11 @@ export function startStandaloneAdventure(){
       }
     }
     refresh();
+    if(s.phase!==before?.phase&&(s.phase==='activity_requested'||s.phase==='review_pending'||s.phase==='completion_saving'))menu.open();
+    else if(s.activity?.feedback&&before?.activity&&before.activity.currentIndex===s.activity.currentIndex&&(!before.activity.answer||before.activity.editing)&&!s.activity.editing)menu.open();
   }
   async function start(reset=false){
-    if(busy)return;busy=true;active=false;const run=++generation;refresh();
+    if(busy)return;menu.close();busy=true;active=false;const run=++generation;refresh();
     try{
       await runtime?.dispose();runtime=null;state=null;
       if(reset){saves=new InMemoryGameSaveStore();receipts=new InMemoryActivityReceiptStore();}
@@ -52,17 +57,17 @@ export function startStandaloneAdventure(){
         onCancelRequested:()=>runtime?.cancelActivity(),
         onExitRequested:()=>runtime?.cancelExitConfirm(),
         onAckReceipt:async id=>Boolean(await receipts.acknowledgeReceipt(scope.moduleId,id)),
-        onError:e=>{if(run===generation){active=false;feedback.textContent=e;refresh();}}
+        onError:e=>{if(run===generation){active=false;feedback.textContent=e;refresh();menu.open();}}
       });
-    }catch(e){feedback.textContent=e instanceof Error?e.message:String(e);}
+    }catch(e){feedback.textContent=e instanceof Error?e.message:String(e);menu.open();}
     finally{busy=false;refresh();}
   }
-  buttons.activity.onclick=()=>runtime?.requestHostActivity();
-  buttons.approve.onclick=()=>runtime?.approveActivityRequest();buttons.decline.onclick=()=>runtime?.declineActivityRequest();
-  buttons.previous.onclick=()=>runtime?.navigateActivity((state?.activity?.currentIndex??0)-1);
-  buttons.next.onclick=()=>runtime?.navigateActivity((state?.activity?.currentIndex??0)+1);
-  buttons.edit.onclick=()=>runtime?.reopenActivityAnswer();buttons['review-button'].onclick=()=>runtime?.finishHostActivityToReview();
-  buttons.cancel.onclick=()=>runtime?.cancelActivity();
+  buttons.activity.onclick=()=>{menu.close();runtime?.requestHostActivity();};
+  buttons.approve.onclick=()=>{menu.close();runtime?.approveActivityRequest();};buttons.decline.onclick=()=>{menu.close();runtime?.declineActivityRequest();};
+  buttons.previous.onclick=()=>{menu.close();runtime?.navigateActivity((state?.activity?.currentIndex??0)-1);};
+  buttons.next.onclick=()=>{menu.close();runtime?.navigateActivity((state?.activity?.currentIndex??0)+1);};
+  buttons.edit.onclick=()=>{menu.close();runtime?.reopenActivityAnswer();};buttons['review-button'].onclick=()=>runtime?.finishHostActivityToReview();
+  buttons.cancel.onclick=()=>{menu.close();runtime?.cancelActivity();};
   buttons.claim.onclick=async()=>{
     if(busy||!runtime)return;const sb=runtime,snapshot=sb.confirmFinishActivity();if(!snapshot)return;
     busy=true;refresh();try{

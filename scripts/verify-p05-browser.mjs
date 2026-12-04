@@ -187,9 +187,10 @@ async function verifyOfflineSessionFile(framework,path){
   await command('POST',route()+'/url',{url:pathToFileURL(path).href});
   const outerText=(id,part)=>execute("return document.getElementById(arguments[0])?.textContent.includes(arguments[1])===true;",[id,part]);
   const ready=()=>execute("return location.protocol==='file:'&&!navigator.onLine&&document.getElementById('sv-session-next')?.disabled===false&&document.querySelector('iframe')?.getAttribute('sandbox')==='allow-scripts'&&document.querySelector('iframe').contentDocument===null;");
-  const press=async id=>waitUntil(()=>execute("const b=document.getElementById(arguments[0]);if(!b||b.disabled||!b.getClientRects().length)return false;b.click();return true;",[id]),label+' '+id);
+  const press=async id=>waitUntil(()=>execute("if(!document.getElementById('sv-standalone-menu').open)document.getElementById('sv-standalone-menu-open').click();const b=document.getElementById(arguments[0]);if(!b||b.disabled||!b.getClientRects().length)return false;b.click();return true;",[id]),label+' '+id);
   const progress=part=>waitUntil(()=>outerText('sv-session-progress',part),label+' '+part);
   async function guestButton(text){
+    await execute("if(document.getElementById('sv-standalone-menu').open)document.getElementById('sv-standalone-resume').click();");
     const frame=await waitUntil(()=>execute("return document.querySelector('#sv-session-stage iframe');"),label+' isolated frame');
     await command('POST',route()+'/frame',{id:frame});
     try{
@@ -219,6 +220,32 @@ async function verifyOfflineSessionFile(framework,path){
     await waitUntil(()=>outerText('sv-session-review','Correct answer. · 100%'),label+' trusted final grading');
     await waitUntil(()=>execute("return !window.__p06Frame.isConnected&&!document.querySelector('iframe');"),label+' disposal');
   }
+  await waitUntil(ready,label+' standalone viewport ready');
+  await execute("window.__p07aStandaloneFrame=document.querySelector('iframe');");
+  const tap=async id=>{
+    const point=await waitUntil(()=>execute("const b=document.getElementById(arguments[0]);if(!b||b.disabled)return null;b.scrollIntoView({block:'center'});const r=b.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;return b.contains(document.elementFromPoint(x,y))?{x,y}:null;",[id]),label+' reachable '+id);
+    await cdp('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});await cdp('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  };
+  try{
+    await cdp('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
+    for(const [width,height] of [[390,844],[844,390],[390,844]]){
+      await cdp('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:true,screenOrientation:{type:width<height?'portraitPrimary':'landscapePrimary',angle:width<height?0:90}});
+      await waitUntil(()=>execute('return innerWidth===arguments[0]&&innerHeight===arguments[1];',[width,height]),label+' standalone viewport');
+      const sample=await execute("const f=document.querySelector('iframe'),r=f.getBoundingClientRect(),b=document.getElementById('sv-standalone-menu-open'),q=b.getBoundingClientRect();return {width:innerWidth,height:innerHeight,stage:{x:r.x,y:r.y,width:r.width,height:r.height},sameFrame:f===window.__p07aStandaloneFrame,opaque:f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null,menuHit:b.contains(document.elementFromPoint(q.x+q.width/2,q.y+q.height/2))};");
+      console.log('P07A SESSION FILE ORIENTATION '+JSON.stringify({framework,...sample}));
+      check(sample.sameFrame&&sample.opaque&&sample.menuHit&&Math.abs(sample.stage.x)<=1&&Math.abs(sample.stage.y)<=1&&Math.abs(sample.stage.width-width)<=1&&Math.abs(sample.stage.height-height)<=1,label+' standalone viewport mismatch');
+    }
+    await tap('sv-standalone-menu-open');
+    if(await execute('return document.fullscreenEnabled')){
+      await tap('sv-standalone-fullscreen');
+      await waitUntil(()=>execute("return document.fullscreenElement===document.getElementById('sv-standalone-root')||!document.getElementById('sv-standalone-fullscreen-notice').hidden;"),label+' native fullscreen or fallback');
+      const native=await execute("return document.fullscreenElement===document.getElementById('sv-standalone-root');");
+      console.log('P07A SESSION FILE NATIVE '+JSON.stringify({framework,native}));
+      if(native){await tap('sv-standalone-menu-open');await tap('sv-standalone-fullscreen');await waitUntil(()=>execute('return !document.fullscreenElement'),label+' native fullscreen exit');}
+    }
+    check(await execute("return document.querySelector('iframe')===window.__p07aStandaloneFrame;"),label+' fullscreen remounted guest');
+    if(await execute("return document.getElementById('sv-standalone-menu').open;"))await tap('sv-standalone-resume');
+  }finally{await cdp('Emulation.clearDeviceMetricsOverride');await cdp('Emulation.setTouchEmulationEnabled',{enabled:false});}
   await complete('review_at_end');
   await press('sv-session-again');await waitUntil(ready,label+' Play Again');
   check(await execute("return document.querySelector('iframe')!==window.__p06Frame;"),label+' replay reused old frame');
