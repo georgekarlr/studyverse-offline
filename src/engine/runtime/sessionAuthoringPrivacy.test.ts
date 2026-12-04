@@ -39,7 +39,9 @@ test('all active types project public-only payloads; session starter and game pr
   assert.doesNotMatch(reactPrompt,/"answer_key"\s*:/);
   const canvasPrompt=buildSessionGameAiPrompt({framework:'canvas2d',supportedTypes:['flashcard','multiple_choice']});
   assert.match(canvasPrompt,/ctx\.onFrame/);assert.match(canvasPrompt,/ctx\.getViewport/);assert.match(canvasPrompt,/pointercancel/);assert.doesNotMatch(canvasPrompt,/"answer_key"\s*:/);
-  assert.throws(()=>buildSessionGameAiPrompt({framework:'web_components',supportedTypes:['flashcard']}),/verified session adapter/);
+  const elementPrompt=buildSessionGameAiPrompt({framework:'web_components',supportedTypes:['flashcard','multiple_choice']});
+  assert.match(elementPrompt,/StudySessionElement extends HTMLElement/);assert.match(elementPrompt,/this\.ctx\.submit\(answer, state.revision\)/);assert.match(elementPrompt,/disconnectedCallback/);assert.doesNotMatch(elementPrompt,/"answer_key"\s*:/);
+  assert.throws(()=>buildSessionGameAiPrompt({framework:'unsupported' as 'vanilla',supportedTypes:['flashcard']}),/verified session adapter/);
   const studyPrompt=buildStudyItemJsonAiPrompt({selectedTypes:['multiple_choice']});
   assert.match(studyPrompt,/"answer_key"\s*:/);
 });

@@ -38,3 +38,12 @@ test('Canvas session starter compiles all active types with persistent frame cal
     assert.match(starter.files[0].content,/ctx.onFrame/);assert.match(starter.files[0].content,/stopDrawing\(\)/);assert.match(html,/createSessionCanvas/);assert.doesNotMatch(html,/answer_key/);
   }
 });
+
+
+test('Web Components session starter compiles all active types and shared public response controls',()=>{
+  for(const types of [...ACTIVE_STUDY_ITEM_TYPES.map(t=>[t]),[...ACTIVE_STUDY_ITEM_TYPES]]){
+    const starter=createSessionStarter(types,'web_components');
+    const html=buildSessionSandboxDocument({framework:'web_components',sourceCode:'',...starter},'t');
+    assert.match(starter.files[0].content,/StudySessionElement extends HTMLElement/);assert.match(starter.files[0].content,/disconnectedCallback/);assert.match(html,/mountSessionElement/);assert.doesNotMatch(html,/answer_key/);
+  }
+});

@@ -253,7 +253,7 @@ export function AiPromptGuideModal({
               Exact Submit Contract ({session?'Session':itemSpec.label})
             </div>
             <code className="block break-words rounded-xl bg-slate-950/90 border border-slate-800 px-2.5 py-1.5 font-mono text-[11px] text-sky-300">
-              {session?(framework==='react'?'submit(answer, state.revision)':'ctx.submit(answer, state.revision)'):profile==='html_module'?`GameSDK.module.submitAnswer({ item_id: item.id, response: ${itemSpec.submitPayload} })`:`submit(${itemSpec.submitPayload})`}
+              {session?(framework==='react'?'submit(answer, state.revision)':framework==='web_components'?'this.ctx.submit(answer, state.revision)':'ctx.submit(answer, state.revision)'):profile==='html_module'?`GameSDK.module.submitAnswer({ item_id: item.id, response: ${itemSpec.submitPayload} })`:`submit(${itemSpec.submitPayload})`}
             </code>
           </div>
         </div>

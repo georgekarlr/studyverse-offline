@@ -52,3 +52,15 @@ test('Canvas source project retains verified framework through save install and 
     const reopened=await OfflineSqliteDatabase.open({backend});try{const project=new StudyRepository(reopened).listSessionSourceProjects()[0];assert.equal(project.framework,'canvas2d');assert.deepEqual(project.files,installed.files);}finally{reopened.close();}
   }finally{db.close();}
 });
+
+
+test('Web Components source project retains framework, scoped CSS and types through save install and reopen',async()=>{
+  const backend=new MemoryPersistenceBackend(),db=await OfflineSqliteDatabase.open({backend});
+  try{
+    const repo=new StudyRepository(db),starter=createSessionStarter(['flashcard','multiple_choice'],'web_components');
+    const saved=await repo.saveSessionSourceProject({name:'Element fixture',description:'',framework:'web_components',supported_types:['flashcard','multiple_choice'],installed:false,source_code:starter.files[0].content,files:starter.files,entry_file:starter.entryFile},null);
+    const installed=await repo.setSessionSourceProjectInstalled(repo.getProjectAssetSaveToken(saved.id)!,true);
+    assert.equal(installed.framework,'web_components');assert.equal(installed.installed,true);
+    const reopened=await OfflineSqliteDatabase.open({backend});try{const project=new StudyRepository(reopened).listSessionSourceProjects()[0];assert.equal(project.framework,'web_components');assert.deepEqual(project.files,installed.files);}finally{reopened.close();}
+  }finally{db.close();}
+});

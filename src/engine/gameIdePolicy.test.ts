@@ -88,7 +88,8 @@ test('session authoring uses only verified framework metadata and persistent con
   const p=SESSION_STUDY_IDE_POLICY;
   assert.equal(p.descriptor.ready,false);
   assert.equal(p.wizardMode,'multiple_item_types');
-  assert.deepEqual(p.frameworks.map(f=>f.id),['vanilla','react','canvas2d']);
+  assert.deepEqual(p.frameworks.map(f=>f.id),['vanilla','react','canvas2d','web_components']);
+  assert.match(p.frameworks[3].entrySignature,/StudySessionElement/);
   assert.match(p.frameworks[2].entrySignature,/ctx.onFrame/);
   assert.match(p.frameworks[1].entrySignature,/SessionGame/);
   assert.match(p.frameworks[0].entrySignature,/renderSession/);

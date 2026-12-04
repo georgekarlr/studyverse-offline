@@ -515,3 +515,8 @@ Run [47268464784](https://github.com/georgekarlr/studyverse-offline/actions/runs
 ### P06 Web Components persistent runtime candidate
 
 Run [47268961069](https://github.com/georgekarlr/studyverse-offline/actions/runs/47268961069) passed 175/175 tests and both jobs. Added named StudySessionElement guest adapter with read-only session ctx before connection, persistent custom element, scoped Shadow DOM, disposal/disconnectedCallback, and existing host grading/revision boundary. New browser fixture checks actual scoped styles, local state and element retention, both modes, stale response, trusted finish and rejection of legacy entry. Candidate not yet offered in framework cards/AI/source install. New CI pending. No dependencies, lockfiles, migrations, manuals or public activation. Cloudflare linkage unresolved.
+
+
+### P06 Web Components authoring integration
+
+Run [47270216921](https://github.com/georgekarlr/studyverse-offline/actions/runs/47270216921) passed 176/176 tests and both CI jobs. Added verified Web Components framework card, persistent named class and scoped CSS starter composed with shared all-type answer controls, exact session AI contract and saved source/install/eligibility policy. Added all-type compilation, repository reopen and mixed authoring browser checks. New CI pending. No public activation, dependencies, schema, lockfiles or manuals changes. Next backup/distribution and final IDE integration. Cloudflare linkage unresolved.

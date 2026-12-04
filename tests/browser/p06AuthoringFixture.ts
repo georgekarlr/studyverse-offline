@@ -60,5 +60,15 @@ export async function verifySessionAuthoringFixture(stage:HTMLElement){
     if(host.querySelector('iframe')!==canvasFrame)throw Error('Canvas preview remounted');
     await click('Save Session Module');await wait(()=>repo.listSessionSourceProjects().some(m=>m.framework==='canvas2d')&&button('Install Session Module'),'Canvas save missing');
     await click('Install Session Module');await wait(()=>repo.listSessionSourceProjects().some(m=>m.framework==='canvas2d'&&m.installed),'Canvas install missing');
+    await click('New Session Game');await click('Web Components');
+    await click('Next: Select Study Item Support');await click('Flashcard');
+    await click('AI Prompt Guide');const elementPrompt=await wait(()=>document.querySelector<HTMLTextAreaElement>('#ai-prompt-preview'),'Web Components guide missing');
+    if(!elementPrompt.value.includes('StudySessionElement extends HTMLElement')||!elementPrompt.value.includes('this.ctx.submit(answer, state.revision)')||!elementPrompt.value.includes('disconnectedCallback'))throw Error('Web Components guide contract missing');
+    document.querySelector<HTMLButtonElement>('button[aria-label="Close AI Prompt Guide"]')!.click();
+    await click('Next: Code & Live Test');await wait(()=>button('Next')&&host.textContent?.includes('Item 1 of 2'),'Web Components starter not active');
+    const elementFrame=host.querySelector('iframe');await click('Next');await wait(()=>host.textContent?.includes('Item 2 of 2'),'Web Components mixed item navigation missing');
+    if(host.querySelector('iframe')!==elementFrame)throw Error('Web Components preview remounted');
+    await click('Save Session Module');await wait(()=>repo.listSessionSourceProjects().some(m=>m.framework==='web_components')&&button('Install Session Module'),'Web Components save missing');
+    await click('Install Session Module');await wait(()=>repo.listSessionSourceProjects().some(m=>m.framework==='web_components'&&m.installed),'Web Components install missing');
   }finally{root.unmount();host.remove();db.close();}
 }
