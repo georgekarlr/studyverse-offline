@@ -464,3 +464,8 @@ html.immersive-game-active [data-testid="offline-indicator"]{display:none}
   .standard-study-layout .study-choice-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
   .standard-study-layout .study-choice-options > label { min-width: 0; min-height: 44px; margin-block: 0; padding: .5rem .75rem; overflow-wrap: anywhere; }
 }
+
+/* Focus Study's persistent footer must not be covered by the global offline
+   toast. The same cache status appears in the study header instead. Scope to
+   a visible Standard player, not an access-gated/hidden workspace. */
+body:has(.standard-study-layout:not([hidden] *)) .offline-indicator-floating { display: none; }

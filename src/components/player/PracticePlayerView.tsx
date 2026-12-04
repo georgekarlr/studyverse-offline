@@ -33,6 +33,7 @@ import { ImmersiveGameHost } from '../games/ImmersiveGameHost';
 import { useSavedPracticeAssets } from '../games/useSavedPracticeAssets';
 import { getItemSummaryText, getItemTypeLabel, ItemTypeIcon } from '../ui/ItemTypeIcon';
 import { ItemPlayer } from './ItemPlayer';
+import { OfflineIndicator } from '../pwa/OfflineIndicator';
 import { SessionGamePracticeView } from './SessionGamePracticeView';
 import { isIntegrationTypeEnabled } from '../../engine/gameIntegrationTypes';
 import {sessionGameEligibility} from '../../engine/runtime/sessionEligibility';
@@ -516,6 +517,7 @@ function StandardPracticePlayerView({
           </div>
 
           <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
+            <OfflineIndicator variant="inline" />
             {isReviewAtEnd && (
               <span
                 title="Results hidden until you finish"

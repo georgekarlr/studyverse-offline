@@ -169,11 +169,16 @@ async function capturePlatformOrientation(prefix,selector,expectedState){
       const controls=[...document.querySelectorAll('button,input,select,textarea')].filter(e=>!e.disabled&&e.getClientRects().length).slice(0,100).map(e=>{
         const bounds=rect(e),x=bounds.x+bounds.width/2,y=bounds.y+bounds.height/2;
         const label=e.getAttribute('aria-label')||e.textContent.trim()||e.getAttribute('name')||e.tagName;
-        return {label:label.slice(0,100),bounds,centerHit:x>=0&&x<width&&y>=0&&y<height&&e.contains(document.elementFromPoint(x,y))};
+        const target=x>=0&&x<width&&y>=0&&y<height?document.elementFromPoint(x,y):null;
+        return {label:label.slice(0,100),bounds,centerHit:Boolean(target&&e.contains(target)),hitTarget:target?(target.closest('[data-testid]')?.getAttribute('data-testid')||target.getAttribute('aria-label')||target.tagName):null};
       });
       const active=document.activeElement;
       return {viewport:{width,height,visualWidth:vv?.width??null,visualHeight:vv?.height??null,orientation:screen.orientation?.type??null},scroll:{x:scrollX,y:scrollY,width:document.documentElement.scrollWidth,height:document.documentElement.scrollHeight},marker:rect(marker),sameMarker:marker===window.__p07aRouteMarker,focus:active?.getAttribute('aria-label')||active?.tagName||null,controls};
     `,[selector]);
+    // Preserve evidence before assertions so a failed hit-test is diagnosable.
+    console.log('P07A PLATFORM BASELINE '+JSON.stringify({surface:prefix,phase,...data}));
+    const png=await command('GET',route()+'/screenshot');
+    await writeFile(resolve(orientationBaselineDir,prefix+'-'+phase+'.png'),Buffer.from(png,'base64'));
     check(data?.sameMarker,prefix+' route marker replaced during '+phase);
     check(data.viewport.width===mobileViewport.width&&data.viewport.height===mobileViewport.height,prefix+' viewport mismatch');
     if(expectedState)check(await expectedState(),prefix+' lost selected UI state during '+phase);
@@ -183,7 +188,10 @@ async function capturePlatformOrientation(prefix,selector,expectedState){
         check(data.controls.some(c=>c.label===label&&c.centerHit),label+' not visible/hittable in 844x390 drawer');
       }
     }
-    if(data.viewport.width===844&&data.viewport.height===390){
+    if(prefix.startsWith('standard-flashcard-')||prefix.startsWith('standard-choice-')){
+      check(await execute("return Boolean(document.querySelector('.standard-study-header .offline-indicator-inline')?.getClientRects().length)&&!document.querySelector('.offline-indicator-floating')?.getClientRects().length;"),prefix+' offline status should be inline, not obstructing controls');
+    }
+    if((data.viewport.width===844&&data.viewport.height===390)||(data.viewport.width===390&&data.viewport.height===844&&prefix.endsWith('one_at_a_time'))){
       const required=prefix==='standard-flashcard-one_at_a_time'?['End Session','Reveal Answer','Mark as Reviewed','Next']:prefix==='standard-choice-one_at_a_time'?['End Session','Previous','Finish & Review']:prefix==='standard-flashcard-paper_mode'||prefix==='standard-choice-paper_mode'?['End Session','Finish & Review']:[];
       for(const label of required)check(data.controls.some(c=>c.label===label&&c.centerHit),prefix+' missing visible landscape action '+label);
     }
@@ -191,9 +199,7 @@ async function capturePlatformOrientation(prefix,selector,expectedState){
       for(const label of ['Close study configurator','Cancel','Start Study Session'])check(data.controls.some(c=>c.label===label&&c.centerHit),prefix+' inaccessible action '+label);
     }
     const sample={phase,...data};samples.push(sample);
-    console.log('P07A PLATFORM BASELINE '+JSON.stringify({surface:prefix,...sample}));
-    const png=await command('GET',route()+'/screenshot');
-    await writeFile(resolve(orientationBaselineDir,prefix+'-'+phase+'.png'),Buffer.from(png,'base64'));
+
   }
   try{
     await capture('initial');
