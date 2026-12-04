@@ -630,3 +630,8 @@ Cloudflare canonical/latest production deploy fd179e5 succeeded at 08:39:45 UTC,
 ### P06 mobile acceptance passed; final synthetic access gate check
 
 [Run 47300547878](https://github.com/georgekarlr/studyverse-offline/actions/runs/47300547878) passed all four jobs, including mobile portrait and landscape touch, drawer, modal/footer/focus and 16 persisted attempts. Cloudflare deployed 03ee937 successfully from corrected main, fixture flag absent. Add separate cached never-authenticated profile offline denial for normal app and isolated fixture page; no app/runtime changes. CI pending; actual physical-device/live-account observations or explicit owner deferral still needed. Public gate and manuals unchanged.
+
+
+### P06 final automated acceptance complete
+
+[Run 47303441363](https://github.com/georgekarlr/studyverse-offline/actions/runs/47303441363) passed all four jobs, 195/195 tests, zero known npm audit findings, both offline recovery jobs and never-authenticated denial checks. Cloudflare successfully deployed 6274ce5 from corrected main, no fixture flag. Final automated acceptance complete. Physical-device/live-account evidence or explicit owner deferral is the sole remaining release decision before coordinated public activation. Registry and user manuals unchanged.
