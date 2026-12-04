@@ -11,6 +11,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 const origin='http://127.0.0.1:4175',driver='http://127.0.0.1:9516';
 const releaseCandidate=process.argv.includes('--session-release-candidate');
 const dist=resolve('dist'),profile=await mkdtemp(resolve(tmpdir(),'studyverse-p05-restart-'));
+const signedOutProfile=await mkdtemp(resolve(tmpdir(),'studyverse-p06-signed-out-'));
 const downloads=resolve(profile,'p05-downloads');
 await mkdir(downloads);
 const user={id:'00000000-0000-4000-8000-000000000005',aud:'authenticated',role:'authenticated',email:'p05@example.invalid',app_metadata:{provider:'email',providers:['email']},user_metadata:{},created_at:'2026-01-01T00:00:00Z'};
@@ -70,8 +71,8 @@ const route=()=>'/session/'+encodeURIComponent(session);
 const execute=(script,args=[])=>command('POST',route()+'/execute/sync',{script,args});
 const asyncExecute=(script,args=[])=>command('POST',route()+'/execute/async',{script,args});
 const cdp=(cmd,params={})=>command('POST',route()+'/goog/cdp/execute',{cmd,params});
-async function open(){
-  const value=await command('POST','/session',{capabilities:{alwaysMatch:{browserName:'chrome','goog:chromeOptions':{prefs:{'download.default_directory':downloads,'download.prompt_for_download':false,'download.directory_upgrade':true},args:['--headless','--window-size=1440,1000','--user-data-dir='+profile,'--use-angle=swiftshader','--enable-unsafe-swiftshader']}}}});
+async function open(browserProfile=profile){
+  const value=await command('POST','/session',{capabilities:{alwaysMatch:{browserName:'chrome','goog:chromeOptions':{prefs:{'download.default_directory':downloads,'download.prompt_for_download':false,'download.directory_upgrade':true},args:['--headless','--window-size=1440,1000','--user-data-dir='+browserProfile,'--use-angle=swiftshader','--enable-unsafe-swiftshader']}}}});
   session=value.sessionId;check(session,'Browser session unavailable.');
 }
 async function close(){if(session){await command('DELETE',route());session=null;}}
@@ -317,6 +318,14 @@ try{
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(4175,'127.0.0.1',resolve);});
   chromeDriver=spawn('chromedriver',['--port=9516','--allowed-ips=127.0.0.1'],{stdio:['ignore','inherit','inherit']});
   await wait(async()=>{const r=await fetch(driver+'/status',{signal:AbortSignal.timeout(2000)});return r.ok&&(await r.json()).value.ready;},'ChromeDriver');
+  // A separate, never-authenticated profile can cache the public shell but
+  // must never receive the account workspace or fixture data. Keep it intact
+  // for the offline restart after stopping the server.
+  await open(signedOutProfile);await navigate();await visible('Sign in to StudyVerse');
+  await wait(cacheReady,'Signed-out public shell cached',120000);
+  check(authCalls===0&&billingCalls===0,'Signed-out shell unexpectedly acquired account verification.');
+  check(!await contains('Local Offline Workspace')&&!await contains('Welcome to Your Offline Study Studio'),'Signed-out profile received a workspace.');
+  await close();
   await open();await navigate();await visible('Sign in to StudyVerse');
   await fill('email',user.email);await fill('password','fixture-only-password');await click('Sign in');
   await visible('Welcome to Your Offline Study Studio');
@@ -377,6 +386,24 @@ try{
   console.log('PASS: eight saved source/compiled session projects, exact metadata/source/artifact digests and 16 attempts survive full production offline account restarts with the HTTP server stopped.');
   if(releaseCandidate)console.log('PASS: release-candidate eight sessions launched through actual public navigation and Practice Setup, not the fixture launch override.');
   for(const project of projects)await verifyStandalone(project,project.downloadPath);
+  // Test the signed-out profile with its own complete public shell and no
+  // network. Do not clear the authenticated profile or inspect credentials.
+  const beforeDenied={authCalls,billingCalls};
+  await close();await open(signedOutProfile);
+  await cdp('Network.enable');await cdp('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
+  await navigate();await visible('Sign in to StudyVerse');
+  await visible('Connect and sign in to prepare offline access.');
+  check(await execute('return !navigator.onLine&&Boolean(navigator.serviceWorker.controller)'),'Signed-out restart was not offline and worker-controlled.');
+  check(await cacheReady(),'Signed-out profile did not retain the complete public shell.');
+  async function assertDenied(){
+    check(await execute("return [...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Sign in'&&b.disabled&&b.getClientRects().length)&&!document.querySelector('#fixture-ready,#fixture-snapshot')&&!document.querySelector('nav[aria-label=\"Primary navigation\"]');"),'Offline sign-in is enabled or workspace mounted without verified access.');
+    check(!await contains('Local Offline Workspace')&&!await contains('P06 actual library flashcard')&&!await contains('Study Session Games'),'Signed-out profile exposed account workspace data.');
+  }
+  await assertDenied();
+  await command('POST',route()+'/url',{url:fixtureUrl});await visible('Sign in to StudyVerse');
+  await visible('Connect and sign in to prepare offline access.');await assertDenied();
+  check(authCalls===beforeDenied.authCalls&&billingCalls===beforeDenied.billingCalls,'Stopped server received unexpected account verification.');
+  console.log('PASS: separate never-authenticated profile with a complete cached public shell is denied offline workspace and isolated fixture access after full Chrome restart, with sign-in disabled.');
   console.log('Scope: loopback synthetic account and software browser only, not real server entitlement or physical device; stage/canvas checks are not GPU performance or pixel benchmarks.');
 }catch(error){
   console.error('P05 offline restart verification failed:',error);
@@ -393,5 +420,5 @@ try{
 finally{
   try{await close();}catch(error){console.error(error);process.exitCode=1;}
   if(server.listening){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
-  chromeDriver?.kill();await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+  chromeDriver?.kill();await Promise.all([profile,signedOutProfile].map(path=>rm(path,{recursive:true,force:true,maxRetries:5,retryDelay:200})));
 }

@@ -28,7 +28,7 @@ Normal AppShell -> category registry -> session library/shared IDE -> account re
 3. Seed eight projects via the authenticated fixture, stop HTTP server, restart profile offline, compare digests.
 4. Use actual public sidebar category, installed source/compiled cards and shared offline Live Test. Check Standard isolation, source-only actions and future categories remain hidden.
 5. Launch all eight from actual Configure Study Session and Practice Setup; verify answers, check modes, replacement, cancel/finish, host grading and persistent history; second offline restart.
-6. Confirm source tree registry unchanged. Candidate CI pending.
+6. Confirm source tree registry unchanged. Candidate CI passed in 47297212407 and subsequent runs.
 
 ## Manual/live release gates (not tested)
 
@@ -72,3 +72,10 @@ Remaining release gates: confirm a successful deployment from the correct main r
 Cloudflare deployment 46aba97d-e8d8-4b3e-8bd0-c34af3e3bc5c succeeded at 2026-12-04T08:39:45Z; canonical and latest production deployment both fd179e5, correct repo ID 1482519509, main, no fixture environment flag. Public category remains gated. Cloudflare deployment status is verified, not an authenticated live browser test.
 
 Specific UI risk: Practice Setup footer was a single flex row containing a long status string and two action buttons, reducing available width on phones; modal body had no explicit min-height zero. Adapt existing HoloSpace design with mobile-first stacked/wrapping footer, compact spacing, dynamic viewport max-height and shrinkable scrolling body. Desktop row remains unchanged in intent. Add release-candidate mobile emulation for existing Vanilla compiled portrait 390x844 and editable landscape 844x390 sessions: real AppShell drawer, active category and close, host control hit-testing and CDP trusted touch, no horizontal page overflow, visible setup actions, finish/cancel initial focus, same grading and durable records. Guest interactions and selection remain automated DOM-based checks; not physical touch hardware or physical device evidence. Existing eight sessions/16 attempts remain exact. New CI pending. No activation, schema, dependency or user-manual change; manual physical/live-account checks remain open or require explicit owner deferral.
+
+
+## Mobile acceptance and offline unauthenticated denial — 2026-12-04 UTC
+
+Run [47300547878](https://github.com/georgekarlr/studyverse-offline/actions/runs/47300547878) on 03ee937 passed all four jobs. Candidate job 144930709585 explicitly passed 390x844 portrait (compiled Vanilla) and 844x390 landscape (source Vanilla), real mobile drawer, trusted host touch hit tests, setup footer bounds, no horizontal page overflow, finish/cancel focus and results; eight sessions, 16 attempts after second restart. Cloudflare canonical deployment 343e8f9a-7195-47a1-9ac5-eb1579672c0d successfully deployed 03ee937 at 08:48:01 UTC from repo ID 1482519509, main, no fixture environment flag. Production gate still false.
+
+Remaining automated gap: prior offline restart used an authorized synthetic profile only. Add a separate never-authenticated profile; online prime only the public shell with no login or membership API calls, close browser, after server stop and successful authorized-profile recovery restart the separate profile offline. Verify complete cached shell and disabled sign-in, no workspace navigation/fixture snapshot/private study content, and identical denial on direct cached fixture URL. No new auth bypass or production behavior; both existing isolated build variants use this check. Separate disposable profiles cleaned up. New denial CI pending. Physical-device and authorized live-account verification cannot be inferred from automated emulation; final release requires actual evidence or explicit owner deferral, not further arbitrary implementation milestones. P07 stays gated. No user manual changes.

@@ -625,3 +625,8 @@ Run [47295713342](https://github.com/georgekarlr/studyverse-offline/actions/runs
 ### P06 production deployment and responsive acceptance extension
 
 Cloudflare canonical/latest production deploy fd179e5 succeeded at 08:39:45 UTC, correct source/main and no synthetic fixture environment flag. Added responsive Practice Setup footer and scrolling body constraints, public-route candidate emulated portrait/landscape checks with actual host touch and drawer/focus/overflow acceptance. No new dependency or schema, same eight sessions and 16 attempts. CI pending, physical-device/live-account checks remain open, production session gate false; manuals unchanged.
+
+
+### P06 mobile acceptance passed; final synthetic access gate check
+
+[Run 47300547878](https://github.com/georgekarlr/studyverse-offline/actions/runs/47300547878) passed all four jobs, including mobile portrait and landscape touch, drawer, modal/footer/focus and 16 persisted attempts. Cloudflare deployed 03ee937 successfully from corrected main, fixture flag absent. Add separate cached never-authenticated profile offline denial for normal app and isolated fixture page; no app/runtime changes. CI pending; actual physical-device/live-account observations or explicit owner deferral still needed. Public gate and manuals unchanged.
