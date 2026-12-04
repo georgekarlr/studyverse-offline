@@ -428,8 +428,11 @@ async function verifyStandardIdeOrientation(project){
   try{
     await click('Full Screen Live Test');
     const measure=async phase=>{
-      const data=await wait(()=>execute(`const p=document.querySelector(arguments[0]),f=p?.querySelector('iframe'),s=p?.querySelector('.standard-preview-stage');if(!f||!s||p.dataset.standardPreviewDisplay!=='fullscreen')return null;const r=e=>{const b=e.getBoundingClientRect();return{x:b.x,y:b.y,width:b.width,height:b.height,right:b.right,bottom:b.bottom};};return {phase:arguments[1],viewport:{width:innerWidth,height:innerHeight},stage:r(s),frame:r(f),sameFrame:f===window.__p07aStandardFrame,opaque:f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null,toolbar:[...p.querySelectorAll('.standard-preview-toolbar button')].map(b=>{const q=b.getBoundingClientRect(),hit=document.elementFromPoint(q.x+q.width/2,q.y+q.height/2);return {label:b.getAttribute('aria-label')||b.textContent.trim(),hit:!!hit&&b.contains(hit)};})};`,[selector,phase]),'Expanded Standard preview');
+      const data=await wait(()=>execute(`const p=document.querySelector(arguments[0]),f=p?.querySelector('iframe'),s=p?.querySelector('.standard-preview-stage');if(!f||!s||p.dataset.standardPreviewDisplay!=='fullscreen')return null;const r=e=>{const b=e.getBoundingClientRect();return{x:b.x,y:b.y,width:b.width,height:b.height,right:b.right,bottom:b.bottom};};return {phase:arguments[1],viewport:{width:innerWidth,height:innerHeight},panel:r(p),stage:r(s),frame:r(f),sameFrame:f===window.__p07aStandardFrame,opaque:f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null,toolbar:[...p.querySelectorAll('.standard-preview-toolbar button')].map(b=>{const q=b.getBoundingClientRect(),hit=document.elementFromPoint(q.x+q.width/2,q.y+q.height/2);return {label:b.getAttribute('aria-label')||b.textContent.trim(),bounds:r(b),hit:!!hit&&b.contains(hit),target:hit?.closest('[aria-label]')?.getAttribute('aria-label')||hit?.tagName||null};})};`,[selector,phase]),'Expanded Standard preview');
       console.log('P07A STANDARD IDE '+JSON.stringify({engine:project.label,...data}));
+      const png=await command('GET',route()+'/screenshot');
+      await writeFile(resolve(orientationBaselineDir,'standard-ide-'+project.label.replace(/[^a-z0-9]/gi,'-')+'-'+phase+'.png'),Buffer.from(png,'base64'));
+      check(Math.abs(data.panel.x)<=2&&Math.abs(data.panel.y)<=2&&Math.abs(data.panel.width-data.viewport.width)<=2&&Math.abs(data.panel.height-data.viewport.height)<=2,'Standard expanded panel not anchored to viewport: '+JSON.stringify(data));
       check(data.sameFrame&&data.opaque&&data.toolbar.every(b=>b.hit),'Standard preview remounted, de-isolated or toolbar blocked: '+JSON.stringify(data));
       check(data.frame.width>0&&data.frame.height>0&&data.stage.bottom<=data.viewport.height+2&&data.stage.right<=data.viewport.width+2,'Standard stage clipped '+JSON.stringify(data));
       await inspectStage(project);
@@ -446,10 +449,16 @@ async function verifyStandardIdeOrientation(project){
     await click('Dock Live Test to Sidebar');
     await wait(()=>execute("const p=document.querySelector(arguments[0]);return p?.dataset.standardPreviewDisplay==='docked'&&p.querySelector('iframe')===window.__p07aStandardFrame;",[selector]),'Standard dock preserved iframe');
     await click('Open Live Test in Second Window');
+    await wait(()=>execute("const p=document.querySelector(arguments[0]);if(p?.dataset.standardPreviewDisplay!=='window')return false;const r=p.getBoundingClientRect();return r.x>=-1&&r.y>=-1&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1;",[selector]),'Standard floating window fits viewport');
     await click('Minimize Live Test Window');
     await wait(()=>execute("const p=document.querySelector(arguments[0]),f=p?.querySelector('iframe');return f===window.__p07aStandardFrame&&!f.getClientRects().length;",[selector]),'Standard minimize retains iframe');
     await click('Restore Live Test Window');
     await wait(()=>execute("const p=document.querySelector(arguments[0]),f=p?.querySelector('iframe');return f===window.__p07aStandardFrame&&f.getClientRects().length;",[selector]),'Standard restore retains iframe');
+    await inspectStage(project);
+    await click('Close Live Test Window');
+    await wait(()=>execute("const p=document.querySelector(arguments[0]),f=p?.querySelector('iframe');return p?.hidden&&f===window.__p07aStandardFrame&&!f.getClientRects().length;",[selector]),'Standard close preserves hidden preview');
+    await click('Second Window');
+    await wait(()=>execute("const p=document.querySelector(arguments[0]),f=p?.querySelector('iframe');return !p?.hidden&&f===window.__p07aStandardFrame&&f.getClientRects().length;",[selector]),'Standard reopen preserves frame');
     await inspectStage(project);
   }finally{await restoreDesktop();}
 }

@@ -208,12 +208,16 @@ test('tokenizeCodeLines, formatCodeContent, toggleLineComment, and duplicateCurr
 test('clampWindowRect keeps floating Live Test window inside viewport bounds', () => {
   const clamped = clampWindowRect({ x: -120, y: 2000, width: 900, height: 900 }, 1280, 800);
   assert.equal(clamped.x, 12);
-  assert.equal(clamped.y, 728);
+  assert.equal(clamped.y, 12);
   assert.equal(clamped.width, 900);
   assert.equal(clamped.height, 776);
 
   const mobileClamped = clampWindowRect({ x: 300, y: 50, width: 520, height: 600 }, 390, 844);
   assert.ok(mobileClamped.width <= 366);
   assert.equal(mobileClamped.x, 12);
+  for (const [width,height] of [[320,568],[568,320],[390,844],[844,390],[1366,390]]) {
+    const rect=clampWindowRect({x:2000,y:2000,width:520,height:600},width,height);
+    assert.ok(rect.x>=12&&rect.y>=12&&rect.x+rect.width<=width-12&&rect.y+rect.height<=height-12,JSON.stringify({width,height,rect}));
+  }
 });
 

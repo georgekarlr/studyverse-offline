@@ -796,17 +796,18 @@ export function clampWindowRect(
   viewportWidth: number,
   viewportHeight: number
 ): FloatingWindowRect {
-  const safeVw = Math.max(320, viewportWidth);
-  const safeVh = Math.max(360, viewportHeight);
-  const maxWidth = Math.max(300, safeVw - 24);
-  const maxHeight = Math.max(320, safeVh - 24);
+  // Minimum preferred window dimensions must yield to the actual viewport.
+  const safeVw = Math.max(25, viewportWidth);
+  const safeVh = Math.max(25, viewportHeight);
+  const maxWidth = Math.max(1, safeVw - 24);
+  const maxHeight = Math.max(1, safeVh - 24);
   const width = Math.min(Math.max(320, rect.width), maxWidth);
   const height = Math.min(Math.max(340, rect.height), maxHeight);
 
   const minX = 12;
   const maxX = Math.max(minX, safeVw - width - 12);
   const minY = 12;
-  const maxY = Math.max(minY, safeVh - 72);
+  const maxY = Math.max(minY, safeVh - height - 12);
 
   return {
     x: Math.min(Math.max(minX, rect.x), maxX),

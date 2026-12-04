@@ -536,7 +536,7 @@ html.immersive-game-active main:has(.persistent-preview-expanded:not([hidden] *)
 html.immersive-game-active .holo-canvas:has(.persistent-preview-expanded:not([hidden] *)) > .app-shell-header,
 html.immersive-game-active .holo-canvas:has(.persistent-preview-expanded:not([hidden] *)) .app-shell-header,
 html.immersive-game-active .holo-canvas:has(.persistent-preview-expanded:not([hidden] *)) .app-shell-sidebar { visibility: hidden; }
-.persistent-preview-expanded { position: fixed; z-index: 60; }
+.persistent-preview-expanded { position: fixed; inset: 0; z-index: 60; }
 .persistent-preview-expanded > div:first-child { position: sticky; top: 0; z-index: 2; background: var(--holo-canvas); }
 
 /* Standard Live Test retains the same player tree for dock/window/expanded.
