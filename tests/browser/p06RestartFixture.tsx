@@ -66,7 +66,7 @@ function Fixture({owner}:{owner:string}){
       ]});
       for(const {id:framework} of SESSION_FRAMEWORKS){
         const starter=createSessionStarter(types,framework),sourceCode=starter.files.find(f=>f.path===starter.entryFile)!.content;
-        const saved=await repo.saveSessionSourceProject({name:'P06 source '+framework,description:'Disposable restart fixture',framework,supported_types:types,source_code:sourceCode,files:starter.files,entry_file:starter.entryFile},null);
+        const saved=await repo.saveSessionSourceProject({name:'P06 source '+framework,description:'Disposable restart fixture',framework,supported_types:types,installed:false,source_code:sourceCode,files:starter.files,entry_file:starter.entryFile},null);
         await repo.setSessionSourceProjectInstalled(repo.getProjectAssetSaveToken(saved.id)!,true);
         const html=await buildPreparedSessionRunnableApp({name:'P06 compiled '+framework,framework,supportedTypes:types,sourceCode,files:starter.files,entryFile:starter.entryFile});
         const poisoned=html.replace('StudyVerseSessionStandalone.startStandaloneSession();','document.body.textContent="'+marker+'";throw Error("'+marker+'");');

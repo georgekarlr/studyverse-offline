@@ -20,11 +20,18 @@ const types={'.html':'text/html','.js':'application/javascript','.mjs':'applicat
 const check=(condition,message)=>{if(!condition)throw Error(message);};
 let authCalls=0,billingCalls=0,session=null,chromeDriver;
 const index=await readFile(resolve(dist,'index.html'),'utf8');
-const jsPaths=[...index.matchAll(/src="\/?(assets\/[^"]+\.js)"/g)].map(m=>m[1]);
+const jsPaths=[...index.matchAll(/(?:src|href)=["']\/?(assets\/[^"']+\.js)["']/g)].map(m=>m[1]);
 check(jsPaths.length,'Missing built app entry.');
-const entry=await readFile(resolve(dist,jsPaths[0]),'utf8');
-// Refuse to run against the ordinary deployment build.
-check(entry.includes('p05-disposable-public-fixture-key')||entry.includes(origin),'Build with the explicit loopback fixture environment first.');
+const fixtureHtml=await readFile(resolve(dist,'tests/browser/p06-restart.html'),'utf8');
+const fixturePaths=[...fixtureHtml.matchAll(/(?:src|href)=["']\/?(assets\/[^"']+\.js)["']/g)].map(m=>m[1]);
+check(fixturePaths.length,'Missing built session restart fixture entry.');
+// The multi-entry build can move account configuration into a modulepreload
+// chunk. Verify the reachable entry/chunks of both HTML pages, not arbitrary
+// files on disk, and require BOTH synthetic markers for each entry.
+for(const paths of [jsPaths,fixturePaths]){
+  const entry=(await Promise.all([...new Set(paths)].map(p=>readFile(resolve(dist,p),'utf8')))).join('\n');
+  check(entry.includes('p05-disposable-public-fixture-key')&&entry.includes(origin),'Build with the explicit loopback fixture environment first.');
+}
 const server=createServer(async(req,res)=>{
   try{
     const url=new URL(req.url,origin);
@@ -198,7 +205,9 @@ async function verifyRestartSession(mod,count){
   await guestAction('7','P06 actual library question: 4 + 5?');await visible('2/2 answered');
   if(mode==='after_answering')await visible('Incorrect.');
   else check(!await contains('Incorrect.'),'Deferred grading leaked.');
-  await click(mode==='after_answering'?'Retry Item':'Edit Answer');await guestAction('9','P06 actual library question: 4 + 5?');
+  const editLabel=mode==='after_answering'?'Retry Item':'Edit Answer';
+  await click(editLabel);await guestAction('9','P06 actual library question: 4 + 5?');
+  await wait(()=>execute("return [...document.querySelectorAll('button')].some(b=>b.textContent.trim()===arguments[0]&&!b.disabled);",[editLabel]),'Replacement accepted by host');
   if(mode==='after_answering')await visible('Correct answer.');
   await click('Previous');await visible('Item 1 of 2');await click('Next');await visible('Item 2 of 2');
   check(await execute("return document.querySelector('iframe')===window.__p06RestartFrame;"),'Practice guest remounted during navigation.');

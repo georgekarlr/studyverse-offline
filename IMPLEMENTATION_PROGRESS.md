@@ -590,3 +590,8 @@ Run [47290813377](https://github.com/georgekarlr/studyverse-offline/actions/runs
 ### P06 built-PWA session restart acceptance fixture
 
 Run [47291442958](https://github.com/georgekarlr/studyverse-offline/actions/runs/47291442958) passed both jobs. Extended isolated loopback production build and restart harness with actual authenticated account workspace, eight installed source/compiled projects across four frameworks, exact digest comparison and actual mixed queue Practice setup/launch, grading, replacement, finish confirmation, persisted results and second offline restart. Normal deployment excludes test page; public gate remains false. New CI pending. No schema/dependency/manual change; device/live-account and deployment linkage remain unresolved.
+
+
+### P06 restart acceptance corrections
+
+Run [47292432904](https://github.com/georgekarlr/studyverse-offline/actions/runs/47292432904) failed both jobs before recovery (TS2741 missing installed; obsolete main-chunk-only loopback guard). Corrected fixture initialization and referenced multi-entry JS/preload validation requiring both synthetic markers, added replacement acceptance wait, registered existing session file mutation tests in npm test. Public readiness stays false, recovery not yet verified; no manual or schema/dependency changes. Corrective CI pending.
