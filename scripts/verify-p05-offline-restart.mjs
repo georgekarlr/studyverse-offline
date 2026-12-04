@@ -2,7 +2,7 @@
 // secrets, deployed origin, or production authentication bypass is used.
 import {createServer} from 'node:http';
 import {spawn} from 'node:child_process';
-import {mkdtemp,mkdir,readFile,rm} from 'node:fs/promises';
+import {mkdtemp,mkdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {tmpdir} from 'node:os';
 import {resolve,extname,sep} from 'node:path';
@@ -107,6 +107,50 @@ async function assertMobileLayout(label){
   if(!mobileViewport)return;
   const size=await execute("return {width:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,bodyWidth:document.body.scrollWidth,innerWidth};");
   check(size.width===mobileViewport.width&&size.scrollWidth<=size.width+1&&size.bodyWidth<=size.width+1,label+' horizontal page overflow: '+JSON.stringify(size));
+}
+// P07A baseline only: measure actual public stages during live orientation
+// roundtrips. No app changes, no real accounts, no private storage dumps.
+const orientationBaselineDir=resolve(process.env.RUNNER_TEMP||tmpdir(),'studyverse-p07a-orientation-baseline');
+async function captureOrientationBaseline(category,mod,selector,frameKey){
+  if(!adventureCandidate||!mobileViewport||mod.framework!=='vanilla')return;
+  const initial={...mobileViewport};
+  const prefix=category+'-'+(mod.compiled?'compiled':'source');
+  await mkdir(orientationBaselineDir,{recursive:true});
+  const samples=[];
+  async function capture(phase){
+    // Wait for two rendered frames after viewport/layout change. The same
+    // trusted host and opaque guest must remain mounted; don't access guest DOM.
+    await asyncExecute("const done=arguments[arguments.length-1];requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)));");
+    const data=await execute(`
+      const frame=document.querySelector(arguments[0]);if(!frame)return null;
+      const rect=e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,right:r.right,bottom:r.bottom};};
+      const stage=rect(frame),width=innerWidth,height=innerHeight;
+      const visibleWidth=Math.max(0,Math.min(width,stage.right)-Math.max(0,stage.x));
+      const visibleHeight=Math.max(0,Math.min(height,stage.bottom)-Math.max(0,stage.y));
+      const vv=window.visualViewport;
+      const controls=[...document.querySelectorAll('button')].filter(b=>b.getClientRects().length&&!b.disabled).map(b=>{
+        const bounds=rect(b),x=bounds.x+bounds.width/2,y=bounds.y+bounds.height/2;
+        return {label:(b.getAttribute('aria-label')||b.textContent.trim()).slice(0,100),bounds,centerHit:x>=0&&x<width&&y>=0&&y<height&&b.contains(document.elementFromPoint(x,y))};
+      });
+      return {viewport:{width,height,visualWidth:vv?.width??null,visualHeight:vv?.height??null,scale:vv?.scale??null,orientation:screen.orientation?.type??null},scroll:{x:scrollX,y:scrollY,width:document.documentElement.scrollWidth,height:document.documentElement.scrollHeight},stage,visibleWidth,visibleHeight,visibleFraction:stage.width*stage.height>0?visibleWidth*visibleHeight/(stage.width*stage.height):0,sameFrame:frame===window[arguments[1]],opaque:frame.getAttribute('sandbox')==='allow-scripts'&&frame.contentDocument===null,fullscreenEnabled:document.fullscreenEnabled,controls};
+    `,[selector,frameKey]);
+    check(data?.sameFrame&&data.opaque,'P07A rotation replaced or de-isolated '+prefix+' '+phase);
+    check(data.viewport.width===mobileViewport.width&&data.viewport.height===mobileViewport.height,'P07A unexpected viewport '+prefix+' '+phase);
+    const sample={phase,...data};samples.push(sample);
+    console.log('P07A ORIENTATION BASELINE '+JSON.stringify({category,format:mod.compiled?'compiled':'source',...sample}));
+    const png=await command('GET',route()+'/screenshot');
+    await writeFile(resolve(orientationBaselineDir,prefix+'-'+phase+'.png'),Buffer.from(png,'base64'));
+  }
+  try{
+    await capture('initial');
+    await emulateMobile(initial.height,initial.width);
+    await capture('rotated');
+    await emulateMobile(initial.width,initial.height);
+    await capture('returned');
+    await writeFile(resolve(orientationBaselineDir,prefix+'.json'),JSON.stringify({scope:'synthetic offline Chrome, CSS viewport emulation; not physical-device or native fullscreen acceptance',category,format:mod.compiled?'compiled':'source',samples},null,2)+'\n');
+  }finally{
+    if(mobileViewport?.width!==initial.width||mobileViewport?.height!==initial.height)await emulateMobile(initial.width,initial.height);
+  }
 }
 async function fill(type,value){
   const el=await wait(()=>command('POST',route()+'/element',{using:'css selector',value:'input[type='+type+']'}),type);
@@ -334,6 +378,7 @@ async function verifyAdventureFile(mod,path){
 async function verifyAdventureRestart(mod){
   const mode=mod.compiled?'review_at_end':'after_answering';
   await openAdventure(mod,mode);
+  await captureOrientationBaseline('adventure',mod,'[aria-label="Adventure world stage"] iframe','__p07Frame');
   await adventureGuest('Explore Next Region (+1 Step)',2);
   await adventureGuest('Save Checkpoint',3);
   await visible('Saved · rev 2');
@@ -427,6 +472,7 @@ async function verifyRestartSession(mod,count){
   await click('Start Study Session');await visible(mod.name);await visible('Item 1 of 2');
   await wait(()=>execute("const f=document.querySelector('iframe');const next=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Next');if(!f||!next||next.disabled)return false;window.__p06RestartFrame=f;return f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null;"),'Trusted isolated practice stage');
   await assertMobileLayout('Practice player');
+  await captureOrientationBaseline('session',mod,'iframe','__p06RestartFrame');
   await guestAction('Reveal Answer','P06 actual library flashcard');await guestAction('Mark as Reviewed','P06 actual library flashcard');
   await visible('1/2 answered');await click('Next');await visible('Item 2 of 2');
   await guestAction('7','P06 actual library question: 4 + 5?');await visible('2/2 answered');

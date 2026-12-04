@@ -1,8 +1,10 @@
 # P07 — Study Adventure / RPG release acceptance
 
-**Status: Adventure enabled on main; exact activated CI and deployment verification pending.** Owner explicitly deferred P07 physical-device and live-account acceptance on 2026-12-04 and authorized activation. Independent remains gated.
+**Status: accepted and live; exact activated CI and production deployment verified.** Owner explicitly deferred P07 physical-device and live-account acceptance on 2026-12-04 and authorized activation. Independent remains gated.
 
 ## 1. Verification evidence
+
+**Activated revision [f191ec3](https://github.com/georgekarlr/studyverse-offline/commit/f191ec3285845a63fbce853ea60bbed8f5532835): [run 47352559712](https://github.com/georgekarlr/studyverse-offline/actions/runs/47352559712) completed successfully, all five jobs.** Disposable-browser 145108725104: 221 tests passed, zero failures; typecheck, production PWA build, runtime/backup browser checks passed. Dependency audit 145108725798: total 0 findings in separately resolved full/production graphs. Adventure candidate 145108725833 logs confirm eight real public Session flows, eight real public Adventure flows, emulated mobile, exact three-restart history/world/receipt recovery, all eight real downloaded Adventure file:// workflows, signed-out cache denial. Session-only and closed-gate jobs passed. Cloudflare production deployment f191ec3 succeeded 2026-12-04 14:19:26 UTC; subsequent planning-only 3526b8d canonical deployment succeeded 14:23:03 UTC, correct repo ID 1482519509/main, fixture flag absent. No physical-device/live-account claims. P07A now active; its acceptance is separate.
 
 Gated application revision [8545b1b](https://github.com/georgekarlr/studyverse-offline/commit/8545b1be9770300bd35a5007662073d00b54f5cd) successfully deployed to canonical Cloudflare Pages 2026-12-04 14:00:52 UTC; correct repository ID 1482519509/main, fixture environment flag absent. This is not activation.
 
@@ -37,14 +39,14 @@ Use authorized disposable test profile and synthetic data only. No deletion of r
 - [ ] Full offline device restart, v3 reviewed backup and disposable restore.
 - [ ] Record device/browser and observed outcomes, or explicit P07-specific deferral. Generic proceed and previous P06 deferral do not constitute P07 deferral.
 
-## 4. Activation sequence (implementation on main; verification pending)
+## 4. Activation sequence (completed)
 
 1. Completed on gated code 8545b1b: all five CI jobs passed, including eight actual standalone file workflows. Later 484537e records documentation only. Revalidate if runtime/test code changes before activation.
 2. Completed: bounded performance evidence reviewed; explicit P07-specific deferral and activation authorization recorded above.
 3. Implemented: enable only study_adventure; update registry/navigation/authoring tests and policies; preserve Independent gating, Standard/Session behavior and legacy backup protections.
 4. Implemented: adapt isolated candidate script to committed enabled Adventure and temporarily close Adventure for closed/Session-only builds; restore source in finally. Keep loopback environment guard and fixture exclusion. Do not publish test build.
 5. Implemented: update both manuals for actual Adventure navigation, source/compiled actions, exploration, activity grading/rewards, Continue/reset/version mismatch, standalone disposable samples and v3 restore.
-6. Exact activated revision typecheck/test/build and all five CI jobs plus canonical Cloudflare deployment with absent fixture flag: pending verification. Do not infer success from prior gated run.
+6. Completed: exact activated revision f191ec3 typecheck/test/build and all five CI jobs plus canonical Cloudflare deployment verified above. P07 closed with recorded manual deferral.
 7. If release fails, restore readiness gate and docs, preserve all migrations and saves/receipts, no destructive downgrade. P08 remains gated.
 
 Architecture: AppShell -> category registry -> shared library/IDE -> launch modal -> trusted Play view -> persistent opaque iframe. Host grading -> atomic official history and receipt -> versioned world checkpoint -> durable acknowledgement. SQLite/IndexedDB account scoped, PWA offline cached assets, standalone in-memory sample only.

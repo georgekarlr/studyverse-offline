@@ -160,6 +160,14 @@ jobs:
         run: |
           node scripts/verify-p06-release-candidate.mjs --adventure-candidate
           git diff --exit-code -- src/engine/gameIntegrationTypes.ts
+      - name: Preserve synthetic P07A orientation baseline
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: p07a-orientation-baseline
+          path: ${{ runner.temp }}/studyverse-p07a-orientation-baseline/
+          if-no-files-found: warn
+          retention-days: 14
 
   dependency-audit:
     runs-on: ubuntu-24.04
