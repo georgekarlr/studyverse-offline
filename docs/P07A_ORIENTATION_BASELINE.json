@@ -1,0 +1,933 @@
+{
+  "run": 47355963037,
+  "job": 145120423722,
+  "commit": "10ff26fbbad18d6844ead46f6a238a13acfb0834",
+  "artifact": 15851652365,
+  "scope": "Loopback synthetic authenticated Chrome, offline after restart, CSS viewport emulation; 12 samples, Vanilla source/compiled; not physical device or actual fullscreen acceptance",
+  "samples": [
+    {
+      "category": "session",
+      "format": "compiled",
+      "phase": "initial",
+      "controls": [
+        {
+          "bounds": {
+            "bottom": 139.04518127441406,
+            "height": 38,
+            "right": 195.5625,
+            "width": 64.53125,
+            "x": 131.03125,
+            "y": 101.04518127441406
+          },
+          "centerHit": true,
+          "label": "Next"
+        },
+        {
+          "bounds": {
+            "bottom": 185.04518127441406,
+            "height": 38,
+            "right": 168.890625,
+            "width": 135.890625,
+            "x": 33,
+            "y": 147.04518127441406
+          },
+          "centerHit": true,
+          "label": "Finish & Review"
+        },
+        {
+          "bounds": {
+            "bottom": 185.04518127441406,
+            "height": 38,
+            "right": 289.65625,
+            "width": 112.765625,
+            "x": 176.890625,
+            "y": 147.04518127441406
+          },
+          "centerHit": true,
+          "label": "Exit Session"
+        }
+      ],
+      "fullscreenEnabled": true,
+      "opaque": true,
+      "sameFrame": true,
+      "scroll": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "stage": {
+        "bottom": 706.5608062744141,
+        "height": 487.515625,
+        "right": 373,
+        "width": 356,
+        "x": 17,
+        "y": 219.04518127441406
+      },
+      "viewport": {
+        "height": 844,
+        "orientation": "portrait-primary",
+        "scale": 1,
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      },
+      "visibleFraction": 1,
+      "visibleHeight": 487.515625,
+      "visibleWidth": 356
+    },
+    {
+      "category": "session",
+      "format": "compiled",
+      "phase": "rotated",
+      "controls": [
+        {
+          "bounds": {
+            "bottom": 139,
+            "height": 38,
+            "right": 195.5625,
+            "width": 64.53125,
+            "x": 131.03125,
+            "y": 101
+          },
+          "centerHit": true,
+          "label": "Next"
+        },
+        {
+          "bounds": {
+            "bottom": 139,
+            "height": 38,
+            "right": 459.859375,
+            "width": 135.890625,
+            "x": 323.96875,
+            "y": 101
+          },
+          "centerHit": true,
+          "label": "Finish & Review"
+        },
+        {
+          "bounds": {
+            "bottom": 139,
+            "height": 38,
+            "right": 580.625,
+            "width": 112.765625,
+            "x": 467.859375,
+            "y": 101
+          },
+          "centerHit": true,
+          "label": "Exit Session"
+        }
+      ],
+      "fullscreenEnabled": true,
+      "opaque": true,
+      "sameFrame": true,
+      "scroll": {
+        "height": 592,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "stage": {
+        "bottom": 551,
+        "height": 378,
+        "right": 827,
+        "width": 810,
+        "x": 17,
+        "y": 173
+      },
+      "viewport": {
+        "height": 390,
+        "orientation": "landscape-primary",
+        "scale": 1,
+        "visualHeight": 390,
+        "visualWidth": 844,
+        "width": 844
+      },
+      "visibleFraction": 0.5740740740740741,
+      "visibleHeight": 217,
+      "visibleWidth": 810
+    },
+    {
+      "category": "session",
+      "format": "compiled",
+      "phase": "returned",
+      "controls": [
+        {
+          "bounds": {
+            "bottom": 139,
+            "height": 38,
+            "right": 195.5625,
+            "width": 64.53125,
+            "x": 131.03125,
+            "y": 101
+          },
+          "centerHit": true,
+          "label": "Next"
+        },
+        {
+          "bounds": {
+            "bottom": 185,
+            "height": 38,
+            "right": 168.890625,
+            "width": 135.890625,
+            "x": 33,
+            "y": 147
+          },
+          "centerHit": true,
+          "label": "Finish & Review"
+        },
+        {
+          "bounds": {
+            "bottom": 185,
+            "height": 38,
+            "right": 289.65625,
+            "width": 112.765625,
+            "x": 176.890625,
+            "y": 147
+          },
+          "centerHit": true,
+          "label": "Exit Session"
+        }
+      ],
+      "fullscreenEnabled": true,
+      "opaque": true,
+      "sameFrame": true,
+      "scroll": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "stage": {
+        "bottom": 706.515625,
+        "height": 487.515625,
+        "right": 373,
+        "width": 356,
+        "x": 17,
+        "y": 219
+      },
+      "viewport": {
+        "height": 844,
+        "orientation": "portrait-primary",
+        "scale": 1,
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      },
+      "visibleFraction": 1,
+      "visibleHeight": 487.515625,
+      "visibleWidth": 356
+    },
+    {
+      "category": "session",
+      "format": "source",
+      "phase": "initial",
+      "controls": [
+        {
+          "bounds": {
+            "bottom": 139,
+            "height": 38,
+            "right": 195.5625,
+            "width": 64.53125,
+            "x": 131.03125,
+            "y": 101
+          },
+          "centerHit": true,
+          "label": "Next"
+        },
+        {
+          "bounds": {
+            "bottom": 139,
+            "height": 38,
+            "right": 449.75,
+            "width": 135.890625,
+            "x": 313.859375,
+            "y": 101
+          },
+          "centerHit": true,
+          "label": "Finish & Review"
+        },
+        {
+          "bounds": {
+            "bottom": 139,
+            "height": 38,
+            "right": 570.515625,
+            "width": 112.765625,
+            "x": 457.75,
+            "y": 101
+          },
+          "centerHit": true,
+          "label": "Exit Session"
+        }
+      ],
+      "fullscreenEnabled": true,
+      "opaque": true,
+      "sameFrame": true,
+      "scroll": {
+        "height": 592,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "stage": {
+        "bottom": 551,
+        "height": 378,
+        "right": 827,
+        "width": 810,
+        "x": 17,
+        "y": 173
+      },
+      "viewport": {
+        "height": 390,
+        "orientation": "landscape-primary",
+        "scale": 1,
+        "visualHeight": 390,
+        "visualWidth": 844,
+        "width": 844
+      },
+      "visibleFraction": 0.5740740740740741,
+      "visibleHeight": 217,
+      "visibleWidth": 810
+    },
+    {
+      "category": "session",
+      "format": "source",
+      "phase": "rotated",
+      "controls": [
+        {
+          "bounds": {
+            "bottom": 139,
+            "height": 38,
+            "right": 195.5625,
+            "width": 64.53125,
+            "x": 131.03125,
+            "y": 101
+          },
+          "centerHit": true,
+          "label": "Next"
+        },
+        {
+          "bounds": {
+            "bottom": 185,
+            "height": 38,
+            "right": 168.890625,
+            "width": 135.890625,
+            "x": 33,
+            "y": 147
+          },
+          "centerHit": true,
+          "label": "Finish & Review"
+        },
+        {
+          "bounds": {
+            "bottom": 185,
+            "height": 38,
+            "right": 289.65625,
+            "width": 112.765625,
+            "x": 176.890625,
+            "y": 147
+          },
+          "centerHit": true,
+          "label": "Exit Session"
+        }
+      ],
+      "fullscreenEnabled": true,
+      "opaque": true,
+      "sameFrame": true,
+      "scroll": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "stage": {
+        "bottom": 706.515625,
+        "height": 487.515625,
+        "right": 373,
+        "width": 356,
+        "x": 17,
+        "y": 219
+      },
+      "viewport": {
+        "height": 844,
+        "orientation": "portrait-primary",
+        "scale": 1,
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      },
+      "visibleFraction": 1,
+      "visibleHeight": 487.515625,
+      "visibleWidth": 356
+    },
+    {
+      "category": "session",
+      "format": "source",
+      "phase": "returned",
+      "controls": [
+        {
+          "bounds": {
+            "bottom": 139,
+            "height": 38,
+            "right": 195.5625,
+            "width": 64.53125,
+            "x": 131.03125,
+            "y": 101
+          },
+          "centerHit": true,
+          "label": "Next"
+        },
+        {
+          "bounds": {
+            "bottom": 139,
+            "height": 38,
+            "right": 449.75,
+            "width": 135.890625,
+            "x": 313.859375,
+            "y": 101
+          },
+          "centerHit": true,
+          "label": "Finish & Review"
+        },
+        {
+          "bounds": {
+            "bottom": 139,
+            "height": 38,
+            "right": 570.515625,
+            "width": 112.765625,
+            "x": 457.75,
+            "y": 101
+          },
+          "centerHit": true,
+          "label": "Exit Session"
+        }
+      ],
+      "fullscreenEnabled": true,
+      "opaque": true,
+      "sameFrame": true,
+      "scroll": {
+        "height": 592,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "stage": {
+        "bottom": 551,
+        "height": 378,
+        "right": 827,
+        "width": 810,
+        "x": 17,
+        "y": 173
+      },
+      "viewport": {
+        "height": 390,
+        "orientation": "landscape-primary",
+        "scale": 1,
+        "visualHeight": 390,
+        "visualWidth": 844,
+        "width": 844
+      },
+      "visibleFraction": 0.5740740740740741,
+      "visibleHeight": 217,
+      "visibleWidth": 810
+    },
+    {
+      "category": "adventure",
+      "format": "compiled",
+      "phase": "initial",
+      "controls": [
+        {
+          "bounds": {
+            "bottom": 138,
+            "height": 36,
+            "right": 157.515625,
+            "width": 132.515625,
+            "x": 25,
+            "y": 102
+          },
+          "centerHit": true,
+          "label": "Study Activity"
+        },
+        {
+          "bounds": {
+            "bottom": 139,
+            "height": 38,
+            "right": 244.15625,
+            "width": 78.640625,
+            "x": 165.515625,
+            "y": 101
+          },
+          "centerHit": true,
+          "label": "Save"
+        },
+        {
+          "bounds": {
+            "bottom": 137,
+            "height": 34,
+            "right": 344.875,
+            "width": 92.71875,
+            "x": 252.15625,
+            "y": 103
+          },
+          "centerHit": true,
+          "label": "Save & Exit"
+        },
+        {
+          "bounds": {
+            "bottom": 185,
+            "height": 38,
+            "right": 97.953125,
+            "width": 72.953125,
+            "x": 25,
+            "y": 147
+          },
+          "centerHit": true,
+          "label": "Exit"
+        }
+      ],
+      "fullscreenEnabled": true,
+      "opaque": true,
+      "sameFrame": true,
+      "scroll": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "stage": {
+        "bottom": 761.59375,
+        "height": 546.59375,
+        "right": 377,
+        "width": 364,
+        "x": 13,
+        "y": 215
+      },
+      "viewport": {
+        "height": 844,
+        "orientation": "portrait-primary",
+        "scale": 1,
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      },
+      "visibleFraction": 1,
+      "visibleHeight": 546.59375,
+      "visibleWidth": 364
+    },
+    {
+      "category": "adventure",
+      "format": "compiled",
+      "phase": "rotated",
+      "controls": [
+        {
+          "bounds": {
+            "bottom": 92.5,
+            "height": 39,
+            "right": 516.28125,
+            "width": 146.265625,
+            "x": 370.015625,
+            "y": 53.5
+          },
+          "centerHit": true,
+          "label": "Study Activity"
+        },
+        {
+          "bounds": {
+            "bottom": 93.5,
+            "height": 41,
+            "right": 607.375,
+            "width": 83.09375,
+            "x": 524.28125,
+            "y": 52.5
+          },
+          "centerHit": true,
+          "label": "Save"
+        },
+        {
+          "bounds": {
+            "bottom": 92,
+            "height": 38,
+            "right": 718.546875,
+            "width": 103.171875,
+            "x": 615.375,
+            "y": 54
+          },
+          "centerHit": true,
+          "label": "Save & Exit"
+        },
+        {
+          "bounds": {
+            "bottom": 93.5,
+            "height": 41,
+            "right": 803,
+            "width": 76.453125,
+            "x": 726.546875,
+            "y": 52.5
+          },
+          "centerHit": true,
+          "label": "Exit"
+        }
+      ],
+      "fullscreenEnabled": true,
+      "opaque": true,
+      "sameFrame": true,
+      "scroll": {
+        "height": 598,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "stage": {
+        "bottom": 557,
+        "height": 418,
+        "right": 819,
+        "width": 794,
+        "x": 25,
+        "y": 139
+      },
+      "viewport": {
+        "height": 390,
+        "orientation": "landscape-primary",
+        "scale": 1,
+        "visualHeight": 390,
+        "visualWidth": 844,
+        "width": 844
+      },
+      "visibleFraction": 0.6004784688995215,
+      "visibleHeight": 251,
+      "visibleWidth": 794
+    },
+    {
+      "category": "adventure",
+      "format": "compiled",
+      "phase": "returned",
+      "controls": [
+        {
+          "bounds": {
+            "bottom": 138,
+            "height": 36,
+            "right": 157.515625,
+            "width": 132.515625,
+            "x": 25,
+            "y": 102
+          },
+          "centerHit": true,
+          "label": "Study Activity"
+        },
+        {
+          "bounds": {
+            "bottom": 139,
+            "height": 38,
+            "right": 244.15625,
+            "width": 78.640625,
+            "x": 165.515625,
+            "y": 101
+          },
+          "centerHit": true,
+          "label": "Save"
+        },
+        {
+          "bounds": {
+            "bottom": 137,
+            "height": 34,
+            "right": 344.875,
+            "width": 92.71875,
+            "x": 252.15625,
+            "y": 103
+          },
+          "centerHit": true,
+          "label": "Save & Exit"
+        },
+        {
+          "bounds": {
+            "bottom": 185,
+            "height": 38,
+            "right": 97.953125,
+            "width": 72.953125,
+            "x": 25,
+            "y": 147
+          },
+          "centerHit": true,
+          "label": "Exit"
+        }
+      ],
+      "fullscreenEnabled": true,
+      "opaque": true,
+      "sameFrame": true,
+      "scroll": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "stage": {
+        "bottom": 761.59375,
+        "height": 546.59375,
+        "right": 377,
+        "width": 364,
+        "x": 13,
+        "y": 215
+      },
+      "viewport": {
+        "height": 844,
+        "orientation": "portrait-primary",
+        "scale": 1,
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      },
+      "visibleFraction": 1,
+      "visibleHeight": 546.59375,
+      "visibleWidth": 364
+    },
+    {
+      "category": "adventure",
+      "format": "source",
+      "phase": "initial",
+      "controls": [
+        {
+          "bounds": {
+            "bottom": 92.51581573486328,
+            "height": 39.000003814697266,
+            "right": 516.28125,
+            "width": 146.265625,
+            "x": 370.015625,
+            "y": 53.515811920166016
+          },
+          "centerHit": true,
+          "label": "Study Activity"
+        },
+        {
+          "bounds": {
+            "bottom": 93.51581573486328,
+            "height": 41.000003814697266,
+            "right": 607.375,
+            "width": 83.09375,
+            "x": 524.28125,
+            "y": 52.515811920166016
+          },
+          "centerHit": true,
+          "label": "Save"
+        },
+        {
+          "bounds": {
+            "bottom": 92.01581573486328,
+            "height": 38.000003814697266,
+            "right": 718.546875,
+            "width": 103.171875,
+            "x": 615.375,
+            "y": 54.015811920166016
+          },
+          "centerHit": true,
+          "label": "Save & Exit"
+        },
+        {
+          "bounds": {
+            "bottom": 93.51581573486328,
+            "height": 41.000003814697266,
+            "right": 803,
+            "width": 76.453125,
+            "x": 726.546875,
+            "y": 52.515811920166016
+          },
+          "centerHit": true,
+          "label": "Exit"
+        }
+      ],
+      "fullscreenEnabled": true,
+      "opaque": true,
+      "sameFrame": true,
+      "scroll": {
+        "height": 598,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "stage": {
+        "bottom": 557.0158081054688,
+        "height": 418,
+        "right": 819,
+        "width": 794,
+        "x": 25,
+        "y": 139.01580810546875
+      },
+      "viewport": {
+        "height": 390,
+        "orientation": "landscape-primary",
+        "scale": 1,
+        "visualHeight": 390,
+        "visualWidth": 844,
+        "width": 844
+      },
+      "visibleFraction": 0.6004406504653858,
+      "visibleHeight": 250.98419189453125,
+      "visibleWidth": 794
+    },
+    {
+      "category": "adventure",
+      "format": "source",
+      "phase": "rotated",
+      "controls": [
+        {
+          "bounds": {
+            "bottom": 138,
+            "height": 36,
+            "right": 157.515625,
+            "width": 132.515625,
+            "x": 25,
+            "y": 102
+          },
+          "centerHit": true,
+          "label": "Study Activity"
+        },
+        {
+          "bounds": {
+            "bottom": 139,
+            "height": 38,
+            "right": 244.15625,
+            "width": 78.640625,
+            "x": 165.515625,
+            "y": 101
+          },
+          "centerHit": true,
+          "label": "Save"
+        },
+        {
+          "bounds": {
+            "bottom": 137,
+            "height": 34,
+            "right": 344.875,
+            "width": 92.71875,
+            "x": 252.15625,
+            "y": 103
+          },
+          "centerHit": true,
+          "label": "Save & Exit"
+        },
+        {
+          "bounds": {
+            "bottom": 185,
+            "height": 38,
+            "right": 97.953125,
+            "width": 72.953125,
+            "x": 25,
+            "y": 147
+          },
+          "centerHit": true,
+          "label": "Exit"
+        }
+      ],
+      "fullscreenEnabled": true,
+      "opaque": true,
+      "sameFrame": true,
+      "scroll": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "stage": {
+        "bottom": 761.59375,
+        "height": 546.59375,
+        "right": 377,
+        "width": 364,
+        "x": 13,
+        "y": 215
+      },
+      "viewport": {
+        "height": 844,
+        "orientation": "portrait-primary",
+        "scale": 1,
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      },
+      "visibleFraction": 1,
+      "visibleHeight": 546.59375,
+      "visibleWidth": 364
+    },
+    {
+      "category": "adventure",
+      "format": "source",
+      "phase": "returned",
+      "controls": [
+        {
+          "bounds": {
+            "bottom": 92.5,
+            "height": 39,
+            "right": 516.28125,
+            "width": 146.265625,
+            "x": 370.015625,
+            "y": 53.5
+          },
+          "centerHit": true,
+          "label": "Study Activity"
+        },
+        {
+          "bounds": {
+            "bottom": 93.5,
+            "height": 41,
+            "right": 607.375,
+            "width": 83.09375,
+            "x": 524.28125,
+            "y": 52.5
+          },
+          "centerHit": true,
+          "label": "Save"
+        },
+        {
+          "bounds": {
+            "bottom": 92,
+            "height": 38,
+            "right": 718.546875,
+            "width": 103.171875,
+            "x": 615.375,
+            "y": 54
+          },
+          "centerHit": true,
+          "label": "Save & Exit"
+        },
+        {
+          "bounds": {
+            "bottom": 93.5,
+            "height": 41,
+            "right": 803,
+            "width": 76.453125,
+            "x": 726.546875,
+            "y": 52.5
+          },
+          "centerHit": true,
+          "label": "Exit"
+        }
+      ],
+      "fullscreenEnabled": true,
+      "opaque": true,
+      "sameFrame": true,
+      "scroll": {
+        "height": 598,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "stage": {
+        "bottom": 557,
+        "height": 418,
+        "right": 819,
+        "width": 794,
+        "x": 25,
+        "y": 139
+      },
+      "viewport": {
+        "height": 390,
+        "orientation": "landscape-primary",
+        "scale": 1,
+        "visualHeight": 390,
+        "visualWidth": 844,
+        "width": 844
+      },
+      "visibleFraction": 0.6004784688995215,
+      "visibleHeight": 251,
+      "visibleWidth": 794
+    }
+  ]
+}

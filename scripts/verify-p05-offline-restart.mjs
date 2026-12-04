@@ -152,6 +152,98 @@ async function captureOrientationBaseline(category,mod,selector,frameKey){
     if(mobileViewport?.width!==initial.width||mobileViewport?.height!==initial.height)await emulateMobile(initial.width,initial.height);
   }
 }
+// Public platform baseline: use the same loopback/offline account, never
+// persist additional attempts. Record top-of-page layout and DOM continuity.
+async function capturePlatformOrientation(prefix,selector,expectedState){
+  const initial={...mobileViewport};
+  const samples=[];
+  await mkdir(orientationBaselineDir,{recursive:true});
+  await wait(()=>execute("const e=document.querySelector(arguments[0]);if(!e||!e.getClientRects().length)return false;window.__p07aRouteMarker=e;return true;",[selector]),prefix+' route marker');
+  async function capture(phase){
+    await execute('window.scrollTo(0,0);');
+    await asyncExecute("const done=arguments[arguments.length-1];requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)));");
+    const data=await execute(`
+      const marker=document.querySelector(arguments[0]);if(!marker)return null;
+      const rect=e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,right:r.right,bottom:r.bottom};};
+      const width=innerWidth,height=innerHeight,vv=window.visualViewport;
+      const controls=[...document.querySelectorAll('button,input,select,textarea')].filter(e=>!e.disabled&&e.getClientRects().length).slice(0,100).map(e=>{
+        const bounds=rect(e),x=bounds.x+bounds.width/2,y=bounds.y+bounds.height/2;
+        const label=e.getAttribute('aria-label')||e.textContent.trim()||e.getAttribute('name')||e.tagName;
+        return {label:label.slice(0,100),bounds,centerHit:x>=0&&x<width&&y>=0&&y<height&&e.contains(document.elementFromPoint(x,y))};
+      });
+      const active=document.activeElement;
+      return {viewport:{width,height,visualWidth:vv?.width??null,visualHeight:vv?.height??null,orientation:screen.orientation?.type??null},scroll:{x:scrollX,y:scrollY,width:document.documentElement.scrollWidth,height:document.documentElement.scrollHeight},marker:rect(marker),sameMarker:marker===window.__p07aRouteMarker,focus:active?.getAttribute('aria-label')||active?.tagName||null,controls};
+    `,[selector]);
+    check(data?.sameMarker,prefix+' route marker replaced during '+phase);
+    check(data.viewport.width===mobileViewport.width&&data.viewport.height===mobileViewport.height,prefix+' viewport mismatch');
+    if(expectedState)check(await expectedState(),prefix+' lost selected UI state during '+phase);
+    const sample={phase,...data};samples.push(sample);
+    console.log('P07A PLATFORM BASELINE '+JSON.stringify({surface:prefix,...sample}));
+    const png=await command('GET',route()+'/screenshot');
+    await writeFile(resolve(orientationBaselineDir,prefix+'-'+phase+'.png'),Buffer.from(png,'base64'));
+  }
+  try{
+    await capture('initial');
+    await emulateMobile(initial.height,initial.width);await capture('rotated');
+    await emulateMobile(initial.width,initial.height);await capture('returned');
+    await writeFile(resolve(orientationBaselineDir,prefix+'.json'),JSON.stringify({scope:'synthetic offline Chrome; initial top-of-page visibility, not proof all off-screen controls are unreachable',surface:prefix,samples},null,2)+'\n');
+  }finally{
+    if(mobileViewport.width!==initial.width||mobileViewport.height!==initial.height)await emulateMobile(initial.width,initial.height);
+  }
+}
+async function publicMobileRoute(label,heading){
+  await click('Open navigation');
+  await wait(()=>execute("return Boolean(document.querySelector('dialog[open] nav[aria-label=\\\"Primary navigation\\\"]'));"),'Mobile route drawer');
+  if(label==='Standard Study Games'){
+    const collapsed=await execute("return document.querySelector('dialog[open] button[aria-label=Games]')?.getAttribute('aria-expanded')==='false';");
+    if(collapsed)await click('Games');
+  }
+  await click(label);
+  await wait(()=>execute("return !document.querySelector('dialog[open]');"),'Mobile route drawer closed');
+  await visible(heading);
+}
+async function baselineStandardStudy(layout){
+  const card={name:'P06 restart library questions'};
+  await publicMobileRoute('Library','Study Sets Library');
+  await cardAction(card,'Study');
+  await wait(()=>execute("return Boolean(document.getElementById('practice-setup-title'));"),'Standard study setup');
+  await wait(()=>execute("const r=document.querySelector('input[name=study-layout-mode][value='+arguments[0]+']');if(!r)return false;r.click();return r.checked;",[layout]),'Study Standard layout');
+  // Deferred mode preserves a draft without writing an official study session.
+  await wait(()=>execute("const r=document.querySelector('input[name=answer-checking-mode][value=review_at_end]');if(!r)return false;r.click();return r.checked;"),'Study Standard review mode');
+  const setupState=()=>execute("return document.querySelector('input[name=study-layout-mode][value='+arguments[0]+']')?.checked&&document.querySelector('input[name=answer-checking-mode][value=review_at_end]')?.checked;",[layout]);
+  await capturePlatformOrientation('standard-setup-'+layout,'#practice-setup-title',setupState);
+  await click('Start Study Session');
+  await visible('Focus Study');
+  await visible('P06 actual library flashcard');
+  await click('Reveal Answer');
+  const revealed=()=>execute("return [...document.querySelectorAll('button[aria-pressed=true]')].some(b=>b.textContent.includes('Back (Answer)'));");
+  await wait(revealed,'Revealed Standard flashcard');
+  await capturePlatformOrientation('standard-flashcard-'+layout,'header',revealed);
+  if(layout==='one_at_a_time')await click('Next');
+  await visible('P06 actual library question: 4 + 5?');
+  await wait(()=>execute("const e=document.querySelector('input[name^=mc-choice-][value=b]');if(!e)return false;e.click();return e.checked;"),'Select unsubmitted Standard choice');
+  const selected=()=>execute("return Boolean(document.querySelector('input[name^=mc-choice-][value=b]:checked'));");
+  await capturePlatformOrientation('standard-choice-'+layout,'header',selected);
+  await click('End Session');await visible('Study Sets Library');
+}
+async function capturePublicPlatformBaseline(){
+  if(!adventureCandidate)return;
+  await emulateMobile(390,844);
+  try{
+    await publicMobileRoute('Dashboard','Welcome to Your Offline Study Studio');
+    await capturePlatformOrientation('dashboard','h1');
+    await publicMobileRoute('Library','Study Sets Library');
+    await capturePlatformOrientation('library','h1');
+    await publicMobileRoute('Manual','StudyVerse Offline User Manual');
+    await capturePlatformOrientation('manual','h1');
+    await publicMobileRoute('Settings','Settings');
+    await capturePlatformOrientation('settings','h1');
+    await publicMobileRoute('Standard Study Games','Standard Study Games');
+    await capturePlatformOrientation('standard-game-library','h1');
+    await baselineStandardStudy('one_at_a_time');
+    await baselineStandardStudy('paper_mode');
+  }finally{await restoreDesktop();}
+}
 async function fill(type,value){
   const el=await wait(()=>command('POST',route()+'/element',{using:'css selector',value:'input[type='+type+']'}),type);
   await command('POST',route()+'/element/'+encodeURIComponent(el['element-6066-11e4-a52e-4f735466cecf'])+'/value',{text:value});
@@ -559,6 +651,12 @@ try{
   check(JSON.stringify(reopened)===JSON.stringify(seededSessions),'Saved source, compiled records or real library queue changed on restart.');
   console.log('PASS: exact saved metadata, source, compiled artifact and mixed library item digests after first offline Chrome restart.');
   check(JSON.stringify(await adventureSnapshot())===JSON.stringify(seededAdventures),'Adventure worlds changed after first offline restart');
+  if(adventureCandidate){
+    await capturePublicPlatformBaseline();
+    await openSessionFixture();
+    check(JSON.stringify(await sessionSnapshot())===JSON.stringify(reopened),'P07A Standard baseline unexpectedly changed official history or saved session projects');
+    check(JSON.stringify(await adventureSnapshot())===JSON.stringify(seededAdventures),'P07A platform baseline unexpectedly changed Adventure worlds');
+  }
   if(releaseCandidate)await inspectPublicSessionLibrary(reopened.modules);
   for(let i=0;i<reopened.modules.length;i++){
     const mod=reopened.modules[i];
