@@ -8,23 +8,25 @@ import type { GameModuleRecord } from '../../types/study';
 import { getItemTypeLabel } from '../ui/ItemTypeIcon';
 
 interface GameModuleLibraryProps {
-  policy: GameIdePolicy;
+  policy: Pick<GameIdePolicy,'formatSupportedTypesSummary'|'inspectStoredModuleForEditing'|'emptyStateDescription'|'installTargetLabel'>;
+  sessionLibrary?:boolean;
   modules: GameModuleRecord[];
   customModulesCount: number;
   protectedAssetIds?: ReadonlySet<string>;
   installationBusy?:boolean;
-  onOpenGithubImport: () => void;
+  onOpenGithubImport?: () => void;
   onImportRunnableApp: (event: React.ChangeEvent<HTMLInputElement>) => void;
   onToggleInstall: (mod: GameModuleRecord) => void;
   onDownloadApp: (mod: GameModuleRecord) => void;
   onEditInIde: (mod: GameModuleRecord) => void;
   onRequestDelete: (mod: GameModuleRecord) => void;
-  onRequestDeleteCode: (mod: GameModuleRecord) => void;
+  onRequestDeleteCode?: (mod: GameModuleRecord) => void;
   onStartNewGame: () => void;
 }
 
 export function GameModuleLibrary({
   policy,
+  sessionLibrary=false,
   modules,
   customModulesCount,
   protectedAssetIds,
@@ -42,23 +44,24 @@ export function GameModuleLibrary({
     <div className="space-y-4">
       <div className="holo-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3.5">
         <div className="text-xs text-slate-600 dark:text-slate-300">
-          Import a GitHub folder or install a downloaded Game.
+          {sessionLibrary?'Import a downloaded session game, then install it for Practice. Standalone exports use sample items only.':'Import a GitHub folder or install a downloaded Game.'}
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
+          {onOpenGithubImport&&<button
             type="button"
             onClick={onOpenGithubImport}
             className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-indigo-700 dark:text-sky-300 whitespace-nowrap shrink-0"
           >
             <FolderGit2 className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Import from GitHub</span>
-          </button>
+          </button>}
           <label className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-indigo-700 dark:text-sky-300 cursor-pointer whitespace-nowrap shrink-0">
             <Upload className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Import Runnable App</span>
             <input
               type="file"
-              accept={`.html,.htm,text/html,${PORTABLE_GAME_SUFFIX},application/json`}
+              accept={sessionLibrary?'.html,.htm,text/html':`.html,.htm,text/html,${PORTABLE_GAME_SUFFIX},application/json`}
+              disabled={installationBusy}
               onChange={onImportRunnableApp}
               className="sr-only"
             />
@@ -169,17 +172,19 @@ export function GameModuleLibrary({
                     {!mod.is_compiled_app && (
                       <button
                         type="button"
+                        disabled={installationBusy}
                         onClick={() => onEditInIde(mod)}
                         className="holo-btn-secondary rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200"
                       >
                         Edit in IDE
                       </button>
                     )}
-                    {!mod.is_compiled_app && mod.supported_types.length===1 && (
+                    {onRequestDeleteCode && !mod.is_compiled_app && (sessionLibrary||mod.supported_types.length===1) && (
                       <button type="button" disabled={installationBusy} onClick={()=>onRequestDeleteCode(mod)} className="holo-btn-secondary rounded-xl px-2.5 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-300" title="Remove editable project and retain compiled runnable application">Delete Code</button>
                     )}
                     <button
                       type="button"
+                      disabled={installationBusy}
                       aria-label={`Delete ${mod.name}`}
                       onClick={() => onRequestDelete(mod)}
                       className="rounded-xl p-1.5 text-rose-500 hover:bg-rose-500/10 transition-colors"
@@ -211,6 +216,7 @@ export function GameModuleLibrary({
             <div>
               <button
                 type="button"
+                disabled={installationBusy}
                 onClick={onStartNewGame}
                 className="holo-btn-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold"
               >

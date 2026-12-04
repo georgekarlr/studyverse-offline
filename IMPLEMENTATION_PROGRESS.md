@@ -550,3 +550,8 @@ Run [47276957893](https://github.com/georgekarlr/studyverse-offline/actions/runs
 ### P06 gated compiled session Practice integration
 
 Run [47277604230](https://github.com/georgekarlr/studyverse-offline/actions/runs/47277604230) passed both jobs. Shared session eligibility and exact saved-record launch now accept validated compiled session games, reusing existing opaque imported guest, real study queue, host grading and HoloSpace Practice/Setup. Source launch unchanged; no public activation. Added compiled eligibility and actual browser selection, stale uninstall, both grading modes, poisoned outer host, real library question, replacement and SQLite retry tests. New CI pending. No schema, dependencies, lockfiles or manuals changes; next distribution UI, atomic source deletion and offline file acceptance. Cloudflare linkage unresolved.
+
+
+### P06 gated session distribution UI
+
+Run [47279024818](https://github.com/georgekarlr/studyverse-offline/actions/runs/47279024818) passed both jobs. Reused game library HoloSpace cards for internal session source/compiled catalog, bounded UTF-8 import, explicit installation, saved-revision Download App and trusted re-export from isolated guest only. No imported outer host/sample queue reused, no filename displayed; source drafts preserved. Added browser distribution UI regression probe. New CI pending, no public activation/manual/schema/dependency changes. Atomic source deletion, file:// offline acceptance and final IDE route remain pending; Cloudflare linkage unresolved.

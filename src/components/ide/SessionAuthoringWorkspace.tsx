@@ -2,12 +2,19 @@ import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {StudyItemSupportPicker} from './StudyItemSupportPicker';
 import {GameFrameworkPicker} from './GameFrameworkPicker';
 import {AiPromptGuideModal} from './AiPromptGuideModal';
-import {SESSION_STUDY_IDE_POLICY} from '../../engine/gameIdePolicy';
+import {SESSION_STUDY_IDE_POLICY,formatActiveSupportedTypesSummary} from '../../engine/gameIdePolicy';
+import {GameModuleLibrary} from './GameModuleLibrary';
+import {readSessionRunnableFile} from '../../engine/runtime/sessionRunnableImport';
+import {buildSavedSessionRunnableApp} from '../../engine/runtime/sessionRunnableBuilder';
+import {triggerHtmlDownload} from '../../services/studyService';
 import {isSessionFrameworkSupported,isSessionEntryPath} from '../../engine/runtime/sessionFrameworkPolicy';
 import {CodeEditorPane} from './CodeEditorPane';
 import {SessionLiveTest} from './SessionLiveTest';
 import {ConfirmDialog} from '../ui/ConfirmDialog';
 const sessionPolicy=SESSION_STUDY_IDE_POLICY;
+const libraryPolicy={installTargetLabel:'Study Session',emptyStateDescription:'Create a persistent multi-item game in the session IDE.',formatSupportedTypesSummary:formatActiveSupportedTypesSummary,inspectStoredModuleForEditing:(mod:Pick<GameModuleRecord,'supported_types'|'name'>)=>({compatible:true,primaryType:mod.supported_types[0]??'multiple_choice' as const,warningMessage:null})};
+function listProjects(repo?:StudyRepository){return repo?[...repo.listSessionSourceProjects(),...repo.listSessionRunnableProjects()]:[];}
+function sameToken(a:ProjectAssetSaveToken|null,b:ProjectAssetSaveToken|null){return !!a&&!!b&&a.moduleId===b.moduleId&&a.sourceSignature===b.sourceSignature&&a.assetRevision===b.assetRevision;}
 import {validateProjectFiles} from '../../engine/multiFileBundler';
 import {createDraftSnapshotFromModule,getDirtyFilePaths,isGameProjectDraftDirty,type GameProjectDraftSnapshot} from '../../engine/gameProjectDraft';
 import type {StudyItemType,GameModuleFile,GameModuleRecord,GameFrameworkId} from '../../types/study';
@@ -32,7 +39,9 @@ export function SessionAuthoringWorkspace({repo,onModulesChanged,registerNavigat
   const [guideOpen,setGuideOpen]=useState(false);
   const [run,setRun]=useState(0);
   const [status,setStatus]=useState(''),[error,setError]=useState('');
-  const [busy,setBusy]=useState(false),[catalog,setCatalog]=useState(()=>repo?.listSessionSourceProjects()??[]);
+  const [busy,setBusy]=useState(false),[catalog,setCatalog]=useState(()=>listProjects(repo));
+  const [library,setLibrary]=useState(false);
+  const [deleteTarget,setDeleteTarget]=useState<{mod:GameModuleRecord;expected:ProjectAssetSaveToken}|null>(null);
   const token=useRef<ProjectAssetSaveToken|null>(null),inFlight=useRef(false),alive=useRef(true);
   const [pending,setPending]=useState<{title:string;description:string;action:()=>void}|null>(null);
   const dirty=isGameProjectDraftDirty(draft,baseline);
@@ -68,11 +77,11 @@ export function SessionAuthoringWorkspace({repo,onModulesChanged,registerNavigat
       const latest=repo.listSessionSourceProjects().find(m=>m.id===mod.id);
       const expected=repo.getProjectAssetSaveToken(mod.id);
       if(!latest||!expected){setError('Saved project is no longer available.');return;}
-      token.current=expected;apply(createDraftSnapshotFromModule(latest),true);setStep('code');setStatus('Opened '+mod.name+'.');
+      token.current=expected;apply(createDraftSnapshotFromModule(latest),true);setStep('code');setLibrary(false);setStatus('Opened '+mod.name+'.');
     });
   }
   function create(){
-    guard(()=>{token.current=null;apply(newDraft(),true);setStep('framework');setStatus('');});
+    guard(()=>{token.current=null;apply(newDraft(),true);setStep('framework');setLibrary(false);setStatus('');});
   }
   function toggle(type:StudyItemType){
     setDraft(prev=>({...prev,supportedTypes:prev.supportedTypes.includes(type)?prev.supportedTypes.length===1?prev.supportedTypes:prev.supportedTypes.filter(t=>t!==type):sessionPolicy.validateSupportedTypes([...prev.supportedTypes,type])}));
@@ -84,7 +93,7 @@ export function SessionAuthoringWorkspace({repo,onModulesChanged,registerNavigat
     if(!repo||!alive.current)return;
     token.current=repo.getProjectAssetSaveToken(mod.id);
     const next=createDraftSnapshotFromModule(mod);
-    setDraft(next);setBaseline(structuredClone(next));setCatalog(repo.listSessionSourceProjects());onModulesChanged?.();
+    setDraft(next);setBaseline(structuredClone(next));setCatalog(listProjects(repo));onModulesChanged?.();
   }
   async function save(){
     if(!repo||inFlight.current)return;
@@ -107,23 +116,79 @@ export function SessionAuthoringWorkspace({repo,onModulesChanged,registerNavigat
     }catch(e){if(alive.current)setError(e instanceof Error?e.message:'Installation failed.');}
     finally{inFlight.current=false;if(alive.current)setBusy(false);}
   }
+  function updateCatalog(){if(repo&&alive.current){setCatalog(listProjects(repo));onModulesChanged?.();}}
+  async function libraryAction(action:()=>Promise<void>){
+    if(!repo||inFlight.current)return;
+    inFlight.current=true;setBusy(true);setError('');setStatus('');
+    try{await action();}catch(e){if(alive.current)setError(e instanceof Error?e.message:'Session library action failed.');}
+    finally{inFlight.current=false;if(alive.current)setBusy(false);}
+  }
+  function savedRecord(mod:GameModuleRecord){
+    const latest=repo?.getSavedSessionProject(mod.id),expected=repo?.getProjectAssetSaveToken(mod.id);
+    if(!latest||!expected||expected.assetRevision||JSON.stringify(latest)!==JSON.stringify(mod))throw Error('The saved session project changed. Reopen the library.');
+    return {latest,expected};
+  }
+  function importApp(event:React.ChangeEvent<HTMLInputElement>){
+    const file=event.target.files?.[0];event.target.value='';if(!file||!repo)return;
+    void libraryAction(async()=>{
+      const raw=await readSessionRunnableFile(file);
+      if(!alive.current)return;
+      const saved=await repo.saveSessionRunnableProject(raw);updateCatalog();
+      if(alive.current)setStatus(saved.name+' imported. Install the saved app when ready.');
+    });
+  }
+  function downloadApp(mod:GameModuleRecord){
+    void libraryAction(async()=>{
+      const {latest,expected}=savedRecord(mod);
+      const html=await buildSavedSessionRunnableApp(latest);
+      if(!alive.current)return;
+      if(!sameToken(expected,repo!.getProjectAssetSaveToken(mod.id)))throw Error('The saved session project changed during export.');
+      const slug=latest.name.trim().replace(/[^a-zA-Z0-9_-]+/g,'-').replace(/^-+|-+$/g,'').slice(0,80)||'session-game';
+      triggerHtmlDownload(slug+'.studyverse-app.html',html);
+      setStatus(latest.name+' exported as a standalone sample session.');
+    });
+  }
+  function toggleLibraryInstall(mod:GameModuleRecord){
+    if(mod.id===draft.projectId&&dirty){setError('Save or discard the current draft before changing its installation.');return;}
+    void libraryAction(async()=>{
+      const {latest,expected}=savedRecord(mod);
+      const updated=latest.is_compiled_app?await repo!.setSessionRunnableProjectInstalled(expected,!latest.installed):await repo!.setSessionSourceProjectInstalled(expected,!latest.installed);
+      if(updated.id===draft.projectId)refresh(updated);else updateCatalog();
+      if(alive.current)setStatus(updated.name+(updated.installed?' installed.':' uninstalled.'));
+    });
+  }
+  function requestDelete(mod:GameModuleRecord){
+    if(inFlight.current)return;
+    const action=()=>{try{const {expected}=savedRecord(mod);setDeleteTarget({mod,expected});}catch(e){setError(e instanceof Error?e.message:'Project unavailable.');}};
+    if(mod.id===draft.projectId&&dirty)guard(action);else action();
+  }
+  function deleteProject(){
+    const target=deleteTarget;setDeleteTarget(null);if(!target||!repo)return;
+    void libraryAction(async()=>{
+      await repo.deleteCustomGameModule(target.mod.id,target.expected);
+      if(!alive.current)return;
+      if(target.mod.id===draft.projectId){token.current=null;apply(newDraft(),true);setStep('framework');}
+      updateCatalog();setStatus(target.mod.name+' deleted.');
+    });
+  }
   const current:GameModuleFile|null=draft.files.find(f=>f.path===active)??null;
   return <section className="space-y-4">
-    <header className="holo-card rounded-2xl p-4 space-y-3"><h1 className="text-lg font-bold">{sessionPolicy.descriptor.label}</h1><p className="text-sm">{sessionPolicy.headerSubtitle}</p><button type="button" className={secondary} onClick={()=>setGuideOpen(true)}>AI Prompt Guide</button>
-      {repo&&<div className="flex flex-wrap gap-2"><button type="button" className={secondary} disabled={busy} onClick={create}>New Session Game</button>{catalog.map(mod=><button key={mod.id} type="button" className={secondary} disabled={busy} onClick={()=>open(mod)}>{mod.name} · {mod.installed?'Installed':'Draft'}</button>)}</div>}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3"><label className="text-xs">Game name<input className="holo-input w-full rounded-xl p-2" value={draft.name} disabled={busy} onChange={e=>setDraft(d=>({...d,name:e.target.value}))}/></label><label className="text-xs">Bundle name<input className="holo-input w-full rounded-xl p-2" value={draft.bundleName} disabled={busy} onChange={e=>setDraft(d=>({...d,bundleName:e.target.value}))}/></label><label className="text-xs sm:col-span-2">Description<textarea className="holo-input w-full rounded-xl p-2" value={draft.description} disabled={busy} onChange={e=>setDraft(d=>({...d,description:e.target.value}))}/></label></div>
-      <div className="flex flex-wrap gap-2">{repo&&<><button type="button" className={primary} disabled={busy||!draft.name.trim()} onClick={()=>void save()}>Save Session Module</button><button type="button" className={secondary} disabled={busy||dirty||!draft.projectId} onClick={()=>void install()}>{draft.installed?'Uninstall Session Module':'Install Session Module'}</button></>}<span className="text-xs self-center">{dirty?'Unsaved changes':draft.projectId?'Saved project':'New project'}</span></div>
+    <header className="holo-card rounded-2xl p-4 space-y-3"><h1 className="text-lg font-bold">{sessionPolicy.descriptor.label}</h1><p className="text-sm">{sessionPolicy.headerSubtitle}</p><button type="button" className={secondary} disabled={busy} onClick={()=>setGuideOpen(true)}>AI Prompt Guide</button>{repo&&<button type="button" className={secondary} disabled={busy} onClick={()=>{setLibrary(v=>!v);setCatalog(listProjects(repo));setError('');}}>{library?'Back to Editor':'Session Game Library'}</button>}
+      {repo&&!library&&<div className="flex flex-wrap gap-2"><button type="button" className={secondary} disabled={busy} onClick={create}>New Session Game</button>{catalog.filter(mod=>!mod.is_compiled_app).map(mod=><button key={mod.id} type="button" className={secondary} disabled={busy} onClick={()=>open(mod)}>{mod.name} · {mod.installed?'Installed':'Draft'}</button>)}</div>}
+      {!library&&<><div className="grid grid-cols-1 sm:grid-cols-2 gap-3"><label className="text-xs">Game name<input className="holo-input w-full rounded-xl p-2" value={draft.name} disabled={busy} onChange={e=>setDraft(d=>({...d,name:e.target.value}))}/></label><label className="text-xs">Bundle name<input className="holo-input w-full rounded-xl p-2" value={draft.bundleName} disabled={busy} onChange={e=>setDraft(d=>({...d,bundleName:e.target.value}))}/></label><label className="text-xs sm:col-span-2">Description<textarea className="holo-input w-full rounded-xl p-2" value={draft.description} disabled={busy} onChange={e=>setDraft(d=>({...d,description:e.target.value}))}/></label></div>
+      <div className="flex flex-wrap gap-2">{repo&&<><button type="button" className={primary} disabled={busy||!draft.name.trim()} onClick={()=>void save()}>Save Session Module</button><button type="button" className={secondary} disabled={busy||dirty||!draft.projectId} onClick={()=>void install()}>{draft.installed?'Uninstall Session Module':'Install Session Module'}</button></>}<span className="text-xs self-center">{dirty?'Unsaved changes':draft.projectId?'Saved project':'New project'}</span></div></>}
     </header>
     {status&&<p role="status">{status}</p>}{error&&<p role="alert">{error}</p>}
-    <fieldset disabled={busy} className="min-w-0 space-y-4">
+    {library?<GameModuleLibrary policy={libraryPolicy} sessionLibrary modules={catalog} customModulesCount={catalog.length} installationBusy={busy} onImportRunnableApp={importApp} onToggleInstall={toggleLibraryInstall} onDownloadApp={downloadApp} onEditInIde={open} onRequestDelete={requestDelete} onStartNewGame={create}/>:<fieldset disabled={busy} className="min-w-0 space-y-4">
     {step==='framework'?<div className="holo-card rounded-2xl p-4 space-y-4"><h2 className="font-semibold">Select Web Framework</h2><p className="text-sm">Choose a verified persistent session runtime. Each framework retains gameplay across the entire study session.</p><GameFrameworkPicker frameworks={sessionPolicy.frameworks} framework={draft.framework} onSelectFramework={selectFramework}/><button type="button" className={primary} onClick={()=>setStep('types')}>Next: Select Study Item Support</button></div>:step==='types'?<div className="holo-card rounded-2xl p-4 space-y-4"><h2 className="font-semibold">Select Study Item Support</h2><p className="text-sm">{sessionPolicy.step2Subtitle}</p><button type="button" className={secondary} onClick={()=>setStep('framework')}>Back to Framework</button><StudyItemSupportPicker selectedTypes={draft.supportedTypes} onSelectType={toggle}/><button type="button" className={primary} onClick={()=>setStep('code')}>Next: Code &amp; Live Test</button></div>:
       <><div className="flex gap-2 flex-wrap"><button type="button" className={secondary} onClick={()=>setStep('types')}>Study Item Support ({draft.supportedTypes.length})</button><button type="button" className={secondary} onClick={regenerate}>Reset Session Starter</button></div>
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
         <div className="min-w-0 space-y-2"><div className="flex flex-wrap gap-2" aria-label="Project files">{draft.files.map(f=><button type="button" key={f.path} className="holo-btn-secondary rounded-lg px-2 py-1 text-xs" onClick={()=>openFile(f.path)}>{f.path}</button>)}</div><CodeEditorPane openTabs={tabs} activeFile={current} totalFilesCount={draft.files.length} entryFilePath={draft.entryFile} dirtyPaths={dirtyPaths} diagnostics={diagnostics} onSelectTab={openFile} onCloseTab={closeTab} onCloseOtherTabs={path=>{setTabs([path]);setActive(path);}} onChangeContent={change} onSetEntryFile={path=>{if(isSessionEntryPath(draft.framework,path))setDraft(p=>({...p,entryFile:path}));}} onResetProject={regenerate} onSaveModule={()=>{if(repo)void save();}} onRunStage={()=>setRun(v=>v+1)}/></div>
         <SessionLiveTest key={run} source={{framework:draft.framework,sourceCode:'',files:draft.files,entryFile:draft.entryFile}} supportedTypes={draft.supportedTypes} moduleName={draft.name||'Session preview'}/>
       </div></>}
-    </fieldset>
+    </fieldset>}
     {guideOpen&&<AiPromptGuideModal open initialFramework={draft.framework} initialSupportedType={draft.supportedTypes[0]} initialSupportedTypes={draft.supportedTypes} integrationType="study_session" onClose={()=>setGuideOpen(false)}/>}
+    <ConfirmDialog open={deleteTarget!==null} title="Delete session game?" description="This removes the saved game. Study history remains unchanged." confirmLabel="Delete Game" destructive onConfirm={deleteProject} onCancel={()=>setDeleteTarget(null)}/>
     <ConfirmDialog open={pending!==null} title={pending?.title??''} description={pending?.description??''} confirmLabel="Discard and Continue" destructive onConfirm={()=>{const action=pending?.action;setPending(null);action?.();}} onCancel={()=>setPending(null)}/>
   </section>;
 }

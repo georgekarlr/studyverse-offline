@@ -45,3 +45,15 @@ export function parseSessionRunnableApp(raw:string):ParsedSessionRunnable{
   instantiateSessionGuest(guest,'session-import-validation');
   return Object.freeze({manifest:Object.freeze({...manifest,supported_types:Object.freeze([...manifest.supported_types]) as unknown as SessionRunnableManifest['supported_types']}),guestDocument:guest});
 }
+
+
+/** Size and fatal UTF-8 checks occur before the caller may persist anything. */
+export async function readSessionRunnableFile(file:Pick<File,'size'|'arrayBuffer'>):Promise<string>{
+  if(!Number.isSafeInteger(file.size)||file.size<=0||file.size>MAX_RUNNABLE_APP_BYTES)throw Error('Session runnable must be nonempty UTF-8 HTML no larger than 10 MiB.');
+  const bytes=await file.arrayBuffer();
+  if(bytes.byteLength!==file.size)throw Error('File changed during read.');
+  let raw:string;
+  try{raw=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{throw Error('Session runnable is not valid UTF-8.');}
+  parseSessionRunnableApp(raw);
+  return raw;
+}

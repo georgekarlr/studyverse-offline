@@ -3,6 +3,8 @@ import {createRoot} from 'react-dom/client';
 import {SessionAuthoringWorkspace} from '../../src/components/ide/SessionAuthoringWorkspace';
 import {MemoryPersistenceBackend,OfflineSqliteDatabase} from '../../src/persistence/sqliteDatabase';
 import {StudyRepository} from '../../src/persistence/repository';
+import {createSessionStarter} from '../../src/engine/runtime/sessionAuthoring';
+import {parseSessionRunnableApp} from '../../src/engine/runtime/sessionRunnableImport';
 export async function verifySessionAuthoringFixture(stage:HTMLElement){
   const db=await OfflineSqliteDatabase.open({backend:new MemoryPersistenceBackend()});const repo=new StudyRepository(db);
   const host=document.createElement('div');stage.append(host);const root=createRoot(host);
@@ -71,4 +73,53 @@ export async function verifySessionAuthoringFixture(stage:HTMLElement){
     await click('Save Session Module');await wait(()=>repo.listSessionSourceProjects().some(m=>m.framework==='web_components')&&button('Install Session Module'),'Web Components save missing');
     await click('Install Session Module');await wait(()=>repo.listSessionSourceProjects().some(m=>m.framework==='web_components'&&m.installed),'Web Components install missing');
   }finally{root.unmount();host.remove();db.close();}
+}
+
+
+export async function verifySessionDistributionFixture(stage:HTMLElement){
+  const db=await OfflineSqliteDatabase.open({backend:new MemoryPersistenceBackend()}),repo=new StudyRepository(db);
+  const host=document.createElement('div');stage.append(host);const root=createRoot(host);
+  async function wait<T>(read:()=>T|undefined|null|false,label:string):Promise<T>{const end=Date.now()+12000;while(Date.now()<end){const value=read();if(value)return value;await new Promise(r=>setTimeout(r,30));}throw Error(label+' '+host.textContent?.slice(0,400));}
+  const button=(label:string,scope:ParentNode=host)=>[...scope.querySelectorAll<HTMLButtonElement>('button')].find(b=>!b.disabled&&b.textContent?.trim()===label);
+  const click=async(label:string,scope:ParentNode=host)=>(await wait(()=>button(label,scope),label+' missing')).click();
+  const originalURL=URL.createObjectURL,originalClick=HTMLAnchorElement.prototype.click;
+  let captured:Blob|null=null;
+  URL.createObjectURL=function(blob:Blob|MediaSource){if(blob instanceof Blob&&blob.type.startsWith('text/html'))captured=blob;return originalURL.call(URL,blob);};
+  HTMLAnchorElement.prototype.click=function(){if(!this.download.endsWith('.studyverse-app.html'))originalClick.call(this);};
+  try{
+    const types=['flashcard','multiple_choice'] as const,starter=createSessionStarter(types,'react');
+    const saved=await repo.saveSessionSourceProject({name:'Distribution fixture',description:'Fixture',framework:'react',supported_types:[...types],installed:false,source_code:starter.files[0].content,files:starter.files,entry_file:starter.entryFile},null);
+    root.render(createElement(SessionAuthoringWorkspace,{repo}));
+    await click('Session Game Library');
+    const card=()=>[...host.querySelectorAll('article')].find(a=>a.textContent?.includes(saved.name));
+    await click('Download App',await wait(card,'Source card missing'));
+    const blob=await wait(()=>captured,'Download did not produce HTML');
+    const raw=await blob.text(),parsed=parseSessionRunnableApp(raw);
+    if(parsed.manifest.name!==saved.name||parsed.manifest.framework!=='react'||parsed.manifest.supported_types.length!==2)throw Error('Source export metadata mismatch');
+    await wait(()=>button('Back to Editor'),'Export still busy');
+    const input=await wait(()=>host.querySelector<HTMLInputElement>('input[type=file]'),'Import picker missing');
+    function importRaw(value:string){
+      const dt=new DataTransfer();dt.items.add(new File([value],'arbitrary-name.html',{type:'text/html'}));
+      input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+    }
+    importRaw('<html>invalid</html>');await wait(()=>host.querySelector('[role=alert]'),'Malformed import not reported');
+    if(repo.listSessionRunnableProjects().length)throw Error('Malformed import mutated storage');
+    const poisoned=raw.replace('StudyVerseSessionStandalone.startStandaloneSession();','throw Error("UNTRUSTED_OUTER_FIXTURE");');
+    if(poisoned===raw)throw Error('Outer fixture not poisoned');
+    importRaw(poisoned);
+    const imported=await wait(()=>repo.listSessionRunnableProjects()[0],'Compiled import missing');
+    if(imported.installed||imported.id===saved.id||imported.name!==saved.name)throw Error('Import overwrote source or installed without consent');
+    const compiledCard=()=>[...host.querySelectorAll('article')].find(a=>a.textContent?.includes('Compiled App (Runnable)'));
+    const compiled=await wait(compiledCard,'Compiled card missing');
+    if(button('Edit in IDE',compiled)||compiled.textContent?.includes('arbitrary-name.html'))throw Error('Compiled source editing or filename displayed');
+    await click('Install into Study Session',compiled);
+    await wait(()=>repo.getSavedSessionProject(imported.id)?.installed&&button('Uninstall Module',compiled),'Compiled install missing');
+    captured=null;await click('Download App',compiled);
+    const exported=await (await wait(()=>captured,'Compiled download missing')).text();
+    if(exported.includes('UNTRUSTED_OUTER_FIXTURE')||parseSessionRunnableApp(exported).guestDocument!==parsed.guestDocument)throw Error('Re-export retained untrusted outer host or changed guest');
+    await wait(()=>button('Uninstall Module',compiled),'Export still busy');
+    await click('Uninstall Module',compiled);
+    await wait(()=>repo.getSavedSessionProject(imported.id)?.installed===false&&button('Install into Study Session',compiled),'Compiled uninstall missing');
+    if(repo.listSessionSourceProjects()[0].id!==saved.id||repo.listGameModules().some(m=>m.game_type==='study_session'))throw Error('Source or public gate changed');
+  }finally{URL.createObjectURL=originalURL;HTMLAnchorElement.prototype.click=originalClick;root.unmount();host.remove();db.close();}
 }

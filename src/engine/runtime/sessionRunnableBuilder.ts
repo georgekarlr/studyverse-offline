@@ -4,7 +4,9 @@ import {normalizeProjectFiles} from '../multiFileBundler';
 import {prepareLocalEngineSource,type LocalEngineSourceProject} from './localEngineProject';
 import {createLocalEngineCapability} from './localEngineBundle';
 import {buildSessionSandboxDocument} from './sessionSandboxDocument';
-import {assertSessionSourceFiles} from './sessionSourceValidation';
+import {assertSessionSourceFiles,assertSessionRunnableRecord} from './sessionSourceValidation';
+import {parseSessionRunnableApp} from './sessionRunnableImport';
+import type {GameModuleRecord} from '../../types/study';
 import {createSessionSampleQueue,validateSessionSupportedTypes} from './sessionAuthoring';
 import {SANDBOX_CSP_POLICY} from './sandboxPolicy';
 import {SESSION_RUNNABLE_FORMAT,SESSION_RUNNABLE_VERSION,SESSION_GUEST_TOKEN_SLOT,SESSION_MANIFEST_TAG,SESSION_CONFIG_TAG,type SessionRunnableManifest,type SessionStandaloneConfig} from './sessionRunnableContract';
@@ -31,7 +33,23 @@ export async function buildPreparedSessionRunnableApp(input:BuildSessionRunnable
   const bundles=await prepareLocalEngineSource(source);
   const guestDocument=buildSessionSandboxDocument({...source,...bundles},SESSION_GUEST_TOKEN_SLOT);
   const manifest:SessionRunnableManifest={format:SESSION_RUNNABLE_FORMAT,version:SESSION_RUNNABLE_VERSION,game_type:'study_session',name:snapshot.name.trim()||'Study Session Game',bundle_name:snapshot.bundle_name?.trim()||null,description:snapshot.description?.trim()||'',framework:snapshot.framework,supported_types:types,built_at:new Date().toISOString()};
-  const config:SessionStandaloneConfig={manifest,guestDocument,queue:createSessionSampleQueue(types)};
+  return buildTrustedStandaloneDocument(manifest,guestDocument);
+}
+
+/** Re-export only validated guest content inside the current trusted host.
+ * The original imported host and sample queue are deliberately discarded. */
+export async function buildSavedSessionRunnableApp(module:GameModuleRecord):Promise<string>{
+  const snapshot=structuredClone(module);
+  if(snapshot.game_type!=='study_session'||snapshot.is_builtin||snapshot.portable_package!==undefined)throw Error('Choose a saved session game.');
+  if(snapshot.is_compiled_app){
+    const {manifest,guestDocument}=assertSessionRunnableRecord(snapshot);
+    return buildTrustedStandaloneDocument(manifest,guestDocument);
+  }
+  return buildPreparedSessionRunnableApp({name:snapshot.name,bundle_name:snapshot.bundle_name,description:snapshot.description,framework:snapshot.framework,supportedTypes:snapshot.supported_types,files:snapshot.files,entryFile:snapshot.entry_file,sourceCode:snapshot.source_code});
+}
+
+async function buildTrustedStandaloneDocument(manifest:SessionRunnableManifest,guestDocument:string):Promise<string>{
+  const config:SessionStandaloneConfig={manifest,guestDocument,queue:createSessionSampleQueue(manifest.supported_types)};
   const hostScript=hostCapability.scriptFor(await hostCapability.load());
   const html='<!doctype html>\n<html lang="en"><head><meta http-equiv="Content-Security-Policy" content="'+SANDBOX_CSP_POLICY+" frame-src 'self' about:;"+'"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+escapeHtml(manifest.name)+'</title>'+
     '<style>*{box-sizing:border-box}body{font:16px system-ui,sans-serif;background:#0f172a;color:#f8fafc;margin:0;padding:16px}main{max-width:960px;margin:auto;display:grid;gap:12px}h1,h2,p{margin:0}button,select{font:inherit;padding:10px;border:1px solid #64748b;border-radius:8px;background:#1e293b;color:inherit}button:disabled{opacity:.45}button:focus-visible,select:focus-visible{outline:2px solid #818cf8}.controls{display:flex;flex-wrap:wrap;gap:8px}#sv-session-stage{min-height:280px;border:1px solid #334155;border-radius:12px;overflow:hidden}#sv-session-review{display:grid;gap:8px}[hidden]{display:none!important}</style>'+
@@ -40,5 +58,6 @@ export async function buildPreparedSessionRunnableApp(input:BuildSessionRunnable
     '<div id="sv-session-confirm" hidden><p id="sv-session-confirm-text"></p><button id="sv-session-confirm-yes" type="button">Confirm</button> <button id="sv-session-confirm-no" type="button">Cancel</button></div><div id="sv-session-stage"></div><p id="sv-session-feedback" role="status"></p><div id="sv-session-review"></div></main>'+
     SESSION_MANIFEST_TAG+scriptJson(manifest)+'</script>'+SESSION_CONFIG_TAG+scriptJson(config)+'</script><script>'+hostScript+'\nStudyVerseSessionStandalone.startStandaloneSession();</script></body></html>';
   if(new TextEncoder().encode(html).byteLength>MAX_RUNNABLE_APP_BYTES)throw Error('Session runnable application exceeds the 10 MiB limit.');
+  parseSessionRunnableApp(html);
   return html;
 }
