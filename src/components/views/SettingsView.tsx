@@ -75,7 +75,7 @@ export function SettingsView({
   const review=pendingBackup?.review;
   const assetCount=repo.listAssetBearingModuleIds().length;
   const restoreDescription=review
-    ? 'Replace this account’s library with version '+review.version+' backup: '+review.studySets+' Study Set(s), '+(review.gameModules===null?'existing game modules retained':review.gameModules+' game module(s)')+', '+review.assetFiles+' binary asset(s). '+(assetCount&&review.gameModules!==null?'Current asset projects will be replaced. ':'')+(review.assetProjects?'Restored asset projects require local reinstallation; compatible PNG projects can be edited. ':'')+'Export a current backup first if needed. This cannot be undone without a backup.'
+    ? 'Replace this account’s library with version '+review.version+' backup: '+review.studySets+' Study Set(s), '+(review.gameModules===null?'existing game modules retained':review.gameModules+' game module(s)')+', '+review.assetFiles+' binary asset(s). '+(assetCount&&review.gameModules!==null?'Current asset projects will be replaced. ':'')+(review.assetProjects?'Restored asset projects require local reinstallation; compatible PNG projects can be edited. ':'')+(review.version===3?'Restore '+(review.gameSaves??0)+' world save(s) and '+(review.activityReceipts??0)+' reward receipt(s); current game saves and receipts will be replaced. Adventure games remain unavailable while gated and require reinstallation. ':'')+'Export a current backup first if needed. This cannot be undone without a backup.'
     :'';
   const controlsLocked=backupBusy||pendingBackup!==null;
 
@@ -265,7 +265,7 @@ export function SettingsView({
         <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
           Local SQLite Storage & Backups
         </h2>
-        <p className="text-xs text-slate-600 dark:text-slate-400">Version 1 for libraries without binary assets; version 2 preserves saved binary projects. Restore accepts compatible backups up to 20 MiB. Version 2 limits: 16 asset projects, 64 assets, 8 MiB binary total; up to four assets, 256 KiB each and 512 KiB per project. Binary project installation is device-local: backups retain assets but restore them uninstalled. Compatible PNG projects can be edited and reinstalled. Unsaved draft textures are not included.</p>
+        <p className="text-xs text-slate-600 dark:text-slate-400">Version 1 for ordinary libraries; version 2 preserves binary projects; version 3 preserves compatible Adventure source games, world saves and reward receipts. Restore accepts compatible backups up to 20 MiB. Version 2 limits: 16 asset projects, 64 assets, 8 MiB binary total; up to four assets, 256 KiB each and 512 KiB per project. Binary project installation is device-local: backups retain assets but restore them uninstalled. Compatible PNG projects can be edited and reinstalled. Unsaved draft textures are not included.</p>
         {backupBusy&&<p role="status" className="text-xs">Checking or saving library backup…</p>}
 
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-center py-3 border-y border-slate-200/70 dark:border-slate-700/50">

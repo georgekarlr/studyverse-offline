@@ -212,7 +212,7 @@ test('compiled session import and restore reject malformed or mismatched records
   }finally{source.db.close();target.db.close();}
 });
 
-test('v1/v2 backup export refuses adventure/save/receipt data and v1 restore guards against silent save loss',async()=>{
+test('v3 source/save/receipt roundtrip and v1/v2 protection against silent save loss',async()=>{
   const source=await setup(),target=await setup();
   try{
     const legacyV1Raw=await exportLibraryBackupJson(source.repo);
@@ -232,7 +232,7 @@ test('v1/v2 backup export refuses adventure/save/receipt data and v1 restore gua
       entry_file:starter.entryFile,
     },null);
 
-    await assert.rejects(()=>exportLibraryBackupJson(target.repo),/v1\/v2 backup/i);
+    await assert.rejects(async()=>target.repo.exportFullBackup(),/v1\/v2 backup/i);
 
     const set=await target.repo.createStudySet({
       title:'Backup Guard Set',
@@ -274,14 +274,39 @@ test('v1/v2 backup export refuses adventure/save/receipt data and v1 restore gua
         completedCount:1,
         gradedCount:1,
         correctCount:1,
-        avgAccuracy:1,
+        avgAccuracy:100,
         completionUnits:1,
         gradedUnits:1,
       },
     });
 
-    await assert.rejects(()=>exportLibraryBackupJson(target.repo),/v1\/v2 backup/i);
+    await assert.rejects(async()=>target.repo.exportFullBackup(),/v1\/v2 backup/i);
 
+    const asset=await addAsset(target.repo);
+    const raw=await exportLibraryBackupJson(target.repo),reviewed=await prepareLibraryBackup(raw);
+    assert.equal(reviewed.review.version,3);assert.equal(reviewed.review.gameSaves,1);assert.equal(reviewed.review.activityReceipts,1);assert.equal(reviewed.review.assetFiles,1);
+    await restoreReviewedLibraryBackup(source.repo,reviewed);
+    assert.equal(source.repo.getSavedAdventureProject(adv.id)?.state_version,2);
+    assert.equal(source.repo.getSavedAdventureProject(adv.id)?.installed,false);
+    assert.deepEqual(await source.repo.readGameSave({moduleId:adv.id,integrationType:'study_adventure'}),await savePort.read({moduleId:adv.id,integrationType:'study_adventure'}));
+    assert.deepEqual(source.repo.listActivityReceipts(adv.id),target.repo.listActivityReceipts(adv.id));
+    assert.deepEqual(source.repo.listAssetBearingModuleIds(),[asset.module.id]);
+    assert.equal(source.repo.getStorageStats().studySessions,1);
+    for(const mutate of [
+      (v:any)=>v.game_saves.push(v.game_saves[0]),
+      (v:any)=>{v.game_saves[0].moduleId='missing';},
+      (v:any)=>{v.activity_receipts[0].summary.gradedUnits=99;},
+      (v:any)=>{v.library.game_modules.find((m:any)=>m.id===adv.id).source_code='wrong';},
+    ]){
+      const invalid=JSON.parse(raw);mutate(invalid);
+      await assert.rejects(()=>prepareLibraryBackup(JSON.stringify(invalid)));
+      await assert.rejects(()=>source.repo.restoreSaveLibraryBackupJson(JSON.stringify(invalid),LIBRARY_BACKUP_LIMITS));
+      assert.equal(source.repo.listActivityReceipts(adv.id).length,1);
+    }
+    // The existing binary backup contract blocks module-omitting restores
+    // when asset projects exist. Remove only the added fixture to exercise
+    // the legacy save-preservation path below.
+    await target.repo.deleteCustomGameModuleWithAssets(target.repo.getProjectAssetSaveToken(asset.module.id)!);
     // v1 backup with game_modules must refuse replacement when saves/receipts/adventure exist
     const preparedLegacy=await prepareLibraryBackup(legacyV1Raw);
     await assert.rejects(()=>restoreReviewedLibraryBackup(target.repo,preparedLegacy),/discard existing game saves/i);

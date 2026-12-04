@@ -81,6 +81,8 @@ import type { AssetRevision } from './assetRevisionStore';
 import type { AssetBudget, CandidateAssetInput } from '../engine/runtime/assetPreflight';
 import { decodeAssetLibraryBackup, serializeAssetLibraryBackup, uninstalledAssetBackupLibrary, type AssetLibraryBackupLimits, type RestoredAssetProject } from '../engine/runtime/assetLibraryBackup';
 
+import {assertAdventureBackupModule,decodeSaveLibraryBackup,serializeSaveLibraryBackup,type SaveLibraryRecords} from '../engine/runtime/gameSaveLibraryBackup';
+
 export interface RecordAdventureActivityCompletionInput {
   readonly activityId: string;
   readonly moduleId: string;
@@ -1075,7 +1077,7 @@ export class StudyRepository {
     };
     if(coordinated) {
       const saved=await this.sqlite.saveProjectWithAssets(id,expected?.assetRevision??null,coordinated.inputs,
-        [...normalized.files.map(file=>file.path),normalized.entry_file],coordinated.budget,saveSource,coordinated.backupLimits?{limits:coordinated.backupLimits,buildLibrary:db=>this.buildLibraryBackup(db)}:undefined);
+        [...normalized.files.map(file=>file.path),normalized.entry_file],coordinated.budget,saveSource,coordinated.backupLimits?{limits:coordinated.backupLimits,buildLibrary:db=>this.buildLibraryBackup(db),buildSaveRecords:db=>this.hasSaveBearingRecords(db)?this.buildSaveLibraryRecords(db):undefined}:undefined);
       return {module:saved.value,revision:saved.revision};
     }
     return {module:await this.sqlite.runInTransaction(saveSource),revision:null};
@@ -2079,13 +2081,35 @@ export class StudyRepository {
     return queryAll(this.sqlite.raw,'SELECT module_id FROM game_asset_refs ORDER BY module_id').map(row=>String(row.module_id));
   }
 
-  private hasSaveBearingRecords(db: Database = this.sqlite.raw): boolean {
+  hasSaveBearingRecords(db: Database = this.sqlite.raw): boolean {
     return Boolean(
       db.exec('SELECT 1 FROM game_saves LIMIT 1')[0]?.values.length ||
         db.exec('SELECT 1 FROM activity_completion_receipts LIMIT 1')[0]?.values.length ||
         db.exec("SELECT 1 FROM game_modules WHERE game_type IN ('study_adventure', 'independent') LIMIT 1")[0]
           ?.values.length
     );
+  }
+
+  private buildSaveLibraryRecords(db:Database):SaveLibraryRecords{
+      const saves=queryAll(db,'SELECT * FROM game_saves ORDER BY module_id').map(row=>decodeStoredGameSaveRow({
+        module_id:String(row.module_id),game_type:String(row.game_type),state_version:Number(row.state_version),revision:Number(row.revision),
+        state_json:String(row.state_json),created_at:String(row.created_at),updated_at:String(row.updated_at)
+      }).record);
+      const receipts=queryAll(db,'SELECT * FROM activity_completion_receipts ORDER BY activity_id').map(row=>this.rowToActivityReceipt(row));
+      return {game_saves:saves,activity_receipts:receipts};
+  }
+
+  async exportSaveLibraryBackupJson(limits:AssetLibraryBackupLimits):Promise<string>{
+    const {library:snapshot,projects}=await this.sqlite.readAssetLibrarySnapshot(()=>{
+      const db=this.sqlite.raw;
+      return {library:this.buildLibraryBackup(db),...this.buildSaveLibraryRecords(db)};
+    },limits);
+    return serializeSaveLibraryBackup({backup_version:3,app:'StudyVerse Offline',...snapshot,game_assets:projects},limits);
+  }
+
+  async restoreSaveLibraryBackupJson(raw:string,limits:AssetLibraryBackupLimits):Promise<void>{
+    const decoded=await decodeSaveLibraryBackup(raw,limits);
+    await this.restoreLibraryRecords(decoded.library,decoded.projects,decoded);
   }
 
   exportFullBackup(): FullLibraryBackup {
@@ -2209,7 +2233,7 @@ export class StudyRepository {
   }
 
   async restoreFullBackup(backup: FullLibraryBackup,options?:{replaceAssetProjects?:boolean}): Promise<void> {
-    if(backup.backup_version!==1 || Object.hasOwn(backup,'game_assets')) throw new Error('Unsupported library backup version.');
+    if(backup.backup_version!==1 || Object.hasOwn(backup,'game_assets')||Object.hasOwn(backup,'game_saves')||Object.hasOwn(backup,'activity_receipts')) throw new Error('Unsupported library backup version.');
     // Only explicitly confirmed complete v1 replacements may delete assets.
     // Older backups omitting modules must never erase binary project records.
     if(options?.replaceAssetProjects&&backup.game_modules?.length) {
@@ -2217,14 +2241,15 @@ export class StudyRepository {
     } else await this.restoreLibraryRecords(backup);
   }
 
-  private async restoreLibraryRecords(backup: FullLibraryBackup, assets?:readonly RestoredAssetProject[]): Promise<void> {
+  private async restoreLibraryRecords(backup: FullLibraryBackup, assets?:readonly RestoredAssetProject[], saveRecords?:SaveLibraryRecords): Promise<void> {
     // Snapshot incoming records before any asynchronous validation or write.
     backup=uninstalledSessionBackupLibrary(structuredClone(backup));
     const seenModuleIds = new Set<string>();
     for (const mod of backup.game_modules ?? []) {
       const gameType = resolveStoredGameIntegrationType(mod.game_type);
       if (gameType==='study_session')assertSessionBackupModule(mod);
-      else if (!isIntegrationTypeEnabled(gameType)) {
+      else if(gameType==='study_adventure'&&saveRecords)assertAdventureBackupModule(mod);
+      else if (gameType==='study_adventure'||gameType==='independent'||!isIntegrationTypeEnabled(gameType)) {
         throw new Error(
           `Unsupported game integration type "${gameType}" for "${mod.name}". Use a compatible app version. Existing data was preserved.`
         );
@@ -2248,7 +2273,7 @@ export class StudyRepository {
           );
         }
       }
-      if(gameType!=='study_session'&&mod.compiled_html!==undefined)await validateRunnableTextureApp(mod.compiled_html);
+      if(gameType!=='study_session'&&gameType!=='study_adventure'&&mod.compiled_html!==undefined)await validateRunnableTextureApp(mod.compiled_html);
       if (mod.portable_package !== undefined) {
         const game = await parsePortableGamePackage(mod.portable_package);
         if (
@@ -2267,7 +2292,7 @@ export class StudyRepository {
     }
     const restoreRecords=(db:Database):void=>{
       if (assets===undefined && db.exec('SELECT 1 FROM game_asset_refs LIMIT 1')[0]?.values.length) throw new Error('A compatible binary asset restore is required. Existing data was preserved.');
-      if (backup.game_modules && backup.game_modules.length > 0 && this.hasSaveBearingRecords(db)) {
+      if (!saveRecords && backup.game_modules && backup.game_modules.length > 0 && this.hasSaveBearingRecords(db)) {
         throw new Error('Replacing game modules would discard existing game saves, reward receipts, or adventure games. Existing data was preserved.');
       }
       db.run('DELETE FROM study_attempts');
@@ -2396,6 +2421,7 @@ export class StudyRepository {
       }
 
       if (backup.game_modules && backup.game_modules.length > 0) {
+        if(saveRecords){db.run('DELETE FROM activity_completion_receipts');db.run('DELETE FROM game_saves');}
         db.run('DELETE FROM game_modules');
         for (const mod of backup.game_modules) {
           const gameType = resolveStoredGameIntegrationType(mod.game_type);
@@ -2411,8 +2437,8 @@ export class StudyRepository {
                   mod.entry_file
                 );
           db.run(
-            `INSERT INTO game_modules (id, name, bundle_name, description, game_type, framework, supported_types_json, installed, is_builtin, is_compiled_app, compiled_html, portable_package, source_code, files_json, entry_file, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO game_modules (id, name, bundle_name, description, game_type, framework, supported_types_json, installed, is_builtin, is_compiled_app, compiled_html, portable_package, source_code, files_json, entry_file, state_version, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
               mod.id,
               mod.name,
@@ -2429,6 +2455,7 @@ export class StudyRepository {
               normalized.source_code,
               mod.is_builtin || isCompiled ? null : JSON.stringify(normalized.files),
               normalized.entry_file,
+              mod.state_version??1,
               mod.created_at,
               mod.updated_at,
             ]
@@ -2436,6 +2463,17 @@ export class StudyRepository {
         }
       }
 
+      if(saveRecords){
+        for(const save of saveRecords.game_saves){
+          const encoded=encodeGameSaveState(save.state);if(!encoded.ok)throw Error(encoded.error);
+          db.run('INSERT INTO game_saves (module_id,game_type,state_version,revision,state_json,created_at,updated_at) VALUES (?,?,?,?,?,?,?)',
+            [save.moduleId,save.integrationType,save.stateVersion,save.revision,encoded.json,save.createdAt,save.updatedAt]);
+        }
+        for(const receipt of saveRecords.activity_receipts){
+          db.run('INSERT INTO activity_completion_receipts (activity_id,module_id,game_type,completion_fingerprint,session_id,receipt_json,created_at,acknowledged_at) VALUES (?,?,?,?,?,?,?,?)',
+            [receipt.activityId,receipt.moduleId,receipt.integrationType,receipt.completionFingerprint,receipt.sessionId,JSON.stringify({...receipt,acknowledgedAt:null}),receipt.completedAt,receipt.acknowledgedAt]);
+        }
+      }
       // Older backups may omit Study Standard or contain only retired built-ins.
       insertMissingBuiltinGameModules(db, new Date().toISOString());
 

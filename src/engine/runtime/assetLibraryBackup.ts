@@ -64,7 +64,7 @@ export function assertLibraryAssetTotals(projects: readonly {entries: readonly {
 }
 
 /** Explicit version 2 wrapper. Old version 1 readers reject this envelope. */
-export async function decodeAssetLibraryBackup(raw:string,limits:AssetLibraryBackupLimits):Promise<{library:FullLibraryBackup;projects:RestoredAssetProject[]}> {
+export async function decodeAssetLibraryBackup(raw:string,limits:AssetLibraryBackupLimits,options?:{allowSaveModules:true}):Promise<{library:FullLibraryBackup;projects:RestoredAssetProject[]}> {
   assertBackupJsonSize(raw,limits);
   const parsed:unknown=JSON.parse(raw);
   if (!exactKeys(parsed,['backup_version','app','library','game_assets']) ||
@@ -76,6 +76,7 @@ export async function decodeAssetLibraryBackup(raw:string,limits:AssetLibraryBac
   if(!validated.success) throw new Error('Invalid version 2 library records.');
   const library=validated.data as FullLibraryBackup;
   validateSessionBackupLibrary(library);
+  if(!options?.allowSaveModules&&library.game_modules?.some(m=>m.game_type==='study_adventure'||m.game_type==='independent'||(m.state_version??1)!==1))throw Error('Version 2 cannot represent save-bearing game modules.');
   const modules=new Map(library.game_modules!.map(module=>[module.id,module]));
   if(modules.size!==library.game_modules!.length) throw new Error('Duplicate game module in backup.');
   const seen=new Set<string>();

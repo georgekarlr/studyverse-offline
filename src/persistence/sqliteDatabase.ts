@@ -7,9 +7,11 @@ import { encodeAssetBackupEntries } from '../engine/runtime/assetBackupEntries';
 import { assertAssetLibraryLimits, assertLibraryAssetTotals, serializeAssetLibraryBackup, decodeAssetLibraryBackup, type AssetLibraryBackupLimits, type AssetBackupProject, type RestoredAssetProject } from '../engine/runtime/assetLibraryBackup';
 
 import type { FullLibraryBackup } from '../types/study';
+import {serializeSaveLibraryBackup,type SaveLibraryRecords} from '../engine/runtime/gameSaveLibraryBackup';
 export interface StagedAssetBackupPolicy {
   readonly limits:AssetLibraryBackupLimits;
   readonly buildLibrary:(db:Database)=>FullLibraryBackup;
+  readonly buildSaveRecords?:(db:Database)=>SaveLibraryRecords|undefined;
 }
 
 export const LIBRARY_IDB_NAME = 'studyverse_offline_sqlite';
@@ -425,7 +427,9 @@ export class OfflineSqliteDatabase {
       projects.push({moduleId,entries});
       assertLibraryAssetTotals(projects,limits);
     }
-    const raw=serializeAssetLibraryBackup({backup_version:2,app:'StudyVerse Offline',library:policy.buildLibrary(staged),game_assets:projects},limits);
+    const library=policy.buildLibrary(staged),saveRecords=policy.buildSaveRecords?.(staged);
+    if(saveRecords){await serializeSaveLibraryBackup({backup_version:3,app:'StudyVerse Offline',library,game_assets:projects,...saveRecords},limits);return;}
+    const raw=serializeAssetLibraryBackup({backup_version:2,app:'StudyVerse Offline',library,game_assets:projects},limits);
     await decodeAssetLibraryBackup(raw,limits);
   }
 
