@@ -25,7 +25,7 @@ Planning baseline: main commit [15d3ff5](https://github.com/georgekarlr/studyver
 | P05 | 3D engines and binary assets | Automated acceptance passed; manual checks deferred | 150/150 tests, 20/20 probes, production restart, saved 3D recovery and actual standalone files passed. Real account/device checks remain open |
 | P06 | Study Session Games | Live; automated acceptance passed; manual checks deferred | 40ffe23 deployed, run 47307625498 all four jobs passed, 195/195 tests, public source/compiled sessions, mobile emulation, closed-gate recovery, zero known audit findings. Physical/live account checks explicitly deferred. |
 | P07 | Study Adventure / RPG | Accepted; live, manual checks explicitly deferred | Activated f191ec3: run 47352559712 5/5 jobs, 221/221 tests, exact production deployment success; P07-specific physical/live checks deferred, not passed. |
-| P07A | Whole-platform portrait/landscape and immersive game rendering | In progress — scoped P07A.5 verified; broader platform candidate | 47409806104 all five jobs passed; all Standard export framework probes; extra platform routes and import dialog pending CI. |
+| P07A | Whole-platform portrait/landscape and immersive game rendering | In progress — expanded routes verified; seven-item matrix candidate | 47413595300 all five jobs passed; 69 samples/23 surfaces; seven-item layout/grading orientation pending CI. |
 | P08 | Independent Games | Planned | Depends on shared runtime, save service and verified P07A presentation foundation |
 | P09 | Unified installation and release verification | Planned | Depends on P01–P08 |
 
@@ -819,3 +819,8 @@ Run 47406492898 at 6a27965 four jobs passed. Actual Three/Babylon offline file r
 ### P07A.6 — Standalone framework evidence and additional platform routes
 
 Run 47409806104 at 355e220 all five jobs passed, 221/221 tests. Four Standard frameworks and both local WebGL engines actual offline file rotation/native/replay; 18 samples/six native events in docs/P07A_STANDARD_STANDALONE_VERIFICATION.json. Opaque imported guest negative controls verified, Canvas2D exact backing buffer. Scoped P07A.5 accepted. Extend actual offline platform probes to Library search on small/large/tablet pairs, editor selection without autosaved mutation, cancel-only delete/reset confirmation, offline membership and unsaved JSON import state across four pairs. Import dialog uses existing safe-area bounded flex shell/internal scroll, fixes body-plus-chrome overflow, no workflow changes. Exact new CI/deploy, full item/route/device and physical acceptance pending.
+
+
+### P07A.6 — Expanded routes verified; seven-item Standard candidate
+
+Run 47413595300 at 3eb7cfa all five jobs passed. 69 samples/23 surfaces, same markers/no horizontal overflow, all import actions hit across four phone/tablet pairs, editor/search/form and cancellation state retained, membership return passed. Compact evidence docs/P07A_EXPANDED_PLATFORM_VERIFICATION.json. Separate guarded seven-item canonical fixture with digest, actual public Standard study in both layouts/check modes, rotate each answered card, preserve draft/feedback signature and short-landscape navigation. Abandon without recording, preserving previous official counts and worlds. No app/manual changes. New exact CI/deploy and full grading, backup/game/device/physical matrix pending.

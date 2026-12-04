@@ -21,6 +21,7 @@ import '../../src/index.css';
 
 const OWNER='00000000-0000-4000-8000-000000000005',SET='p06-restart-mixed';
 const types:StudyItemType[]=['flashcard','multiple_choice'];
+const ORIENTATION_SET='p07a-seven-item-matrix';
 const marker='P06_UNTRUSTED_OUTER_HOST';
 function requireCondition(condition:unknown,message:string):asserts condition{if(!condition)throw Error(message);}
 function projects(repo:StudyRepository){return [...repo.listSessionSourceProjects(),...repo.listSessionRunnableProjects()].sort((a,b)=>a.name.localeCompare(b.name));}
@@ -33,7 +34,8 @@ async function snapshot(repo:StudyRepository,db:OfflineSqliteDatabase){
   requireCondition(JSON.stringify(publicIds)===JSON.stringify(publicEnabled?modules.map(m=>m.id).sort():[]),'Public catalog does not match registry readiness.');
   const adventureEnabled=isIntegrationTypeEnabled('study_adventure');
   requireCondition(!isIntegrationTypeEnabled('independent'),'Independent Games must stay gated.');
-  return {publicEnabled,adventureEnabled,modules:await Promise.all(modules.map(async m=>({id:m.id,name:m.name,framework:m.framework,compiled:!!m.is_compiled_app,installed:m.installed,digest:await digest(m)}))),setId:set?.id??null,itemDigest:set?await digest(set.items):null,
+  const orientationSet=repo.getStudySetWithItems(ORIENTATION_SET);
+  return {publicEnabled,adventureEnabled,orientationItemDigest:orientationSet?await digest(orientationSet.items):null,modules:await Promise.all(modules.map(async m=>({id:m.id,name:m.name,framework:m.framework,compiled:!!m.is_compiled_app,installed:m.installed,digest:await digest(m)}))),setId:set?.id??null,itemDigest:set?await digest(set.items):null,
     sessions:Number(db.raw.exec('SELECT COUNT(*) FROM study_sessions')[0].values[0][0]),attempts:Number(db.raw.exec('SELECT COUNT(*) FROM study_attempts')[0].values[0][0]),
     correct:Number(db.raw.exec('SELECT COUNT(*) FROM study_attempts WHERE study_set_id=? AND item_type=? AND score=1',[SET,'multiple_choice'])[0].values[0][0])};
 }
@@ -69,6 +71,7 @@ function Fixture({owner}:{owner:string}){
         {...flash,content:{...flash.content,front:'P06 actual library flashcard'}},
         {...choice,content:{...choice.content,question:'P06 actual library question: 4 + 5?',options:[{id:'a',text:'7'},{id:'b',text:'9'},{id:'c',text:'11'}]},answer_key:{...choice.answer_key,explanation:{general:'4 + 5 = 9.'}}}
       ]});
+      if(isIntegrationTypeEnabled('study_adventure'))await repo.createStudySet({id:ORIENTATION_SET,title:'P07A seven item orientation matrix',items:CANONICAL_SEED_FIXTURE.items});
       for(const {id:framework} of SESSION_FRAMEWORKS){
         const starter=createSessionStarter(types,framework),sourceCode=starter.files.find(f=>f.path===starter.entryFile)!.content;
         const saved=await repo.saveSessionSourceProject({name:'P06 source '+framework,description:'Disposable restart fixture',framework,supported_types:types,installed:false,source_code:sourceCode,files:starter.files,entry_file:starter.entryFile},null);

@@ -197,6 +197,11 @@ async function capturePlatformOrientation(prefix,selector,expectedState,required
       for(const label of required)check(data.controls.some(c=>c.label===label&&c.centerHit),prefix+' missing visible landscape action '+label);
     }
     for(const label of requiredActions)check(data.controls.some(c=>c.label===label&&c.centerHit),prefix+' inaccessible action '+label);
+    if(prefix.startsWith('seven-')&&data.viewport.width===844&&data.viewport.height===390){
+      check(data.controls.some(c=>c.label==='End Session'&&c.centerHit),prefix+' missing End Session');
+      const navigation=await execute("return [...document.querySelectorAll('nav[aria-label=\\\"Study navigation\\\"] button:not(:disabled)')].map(b=>b.textContent.trim());");
+      for(const label of navigation)check(data.controls.some(c=>c.label===label&&c.centerHit),prefix+' inaccessible navigation '+label);
+    }
     if(prefix.startsWith('standard-setup-')){
       for(const label of ['Close study configurator','Cancel','Start Study Session'])check(data.controls.some(c=>c.label===label&&c.centerHit),prefix+' inaccessible action '+label);
     }
@@ -303,6 +308,46 @@ async function captureAdditionalPlatformSurfaces(){
   await click('Back to workspace');
   await visible('Settings');
 }
+// Real built AppShell, separate synthetic seven-item study set. Never finish
+// these diagnostic sessions: existing exact official history counts stay intact.
+async function verifySevenItemOrientation(layout,mode){
+  const title='P07A seven item orientation matrix';
+  await publicMobileRoute('Library','Study Sets Library');
+  await cardAction({name:title},'Study');
+  await wait(()=>execute("return !!document.getElementById('practice-setup-title');"),'Seven-item setup');
+  for(const [name,value] of [['study-layout-mode',layout],['answer-checking-mode',mode]]){
+    await wait(()=>execute("const r=document.querySelector('input[name='+arguments[0]+'][value='+arguments[1]+']');if(!r)return false;r.click();return r.checked;",[name,value]),'Seven-item '+name);
+  }
+  if(layout==='paper_mode')await wait(()=>execute("const s=document.querySelector('select[aria-label=\"Items per page\"]');if(!s)return false;s.value='10';s.dispatchEvent(new Event('change',{bubbles:true}));return s.value==='10';"),'Seven items on one paper page');
+  await click('Untimed');
+  await click('Start Study Session');
+  await visible('Focus Study');
+  const cases=[
+    {type:'flashcard',act:async scope=>{await click('Reveal Answer',scope);await click('Mark as Reviewed',scope);}},
+    {type:'multiple_choice',act:async scope=>{await wait(()=>execute("const r=document.querySelector(arguments[0]+' input[type=radio][value=b]');if(!r)return false;r.click();return r.checked;",[scope]),'Choice draft');if(mode==='after_answering')await click('Submit Answer',scope);}},
+    {type:'multiple_select',act:async scope=>{await wait(()=>execute("const a=[...document.querySelectorAll(arguments[0]+' input[type=checkbox]')];if(a.length!==4)return false;for(const i of [0,2])if(!a[i].checked)a[i].click();return a[0].checked&&a[2].checked;",[scope]),'Multiple select draft');if(mode==='after_answering')await click('Submit Selection',scope);}},
+    {type:'fill_blank',act:async scope=>{await setOrientationInput(scope+' input[aria-label="Blank 1"]','carbon dioxide');if(mode==='after_answering')await click('Submit Answer',scope);}},
+    {type:'matching',act:async scope=>{await click('1.Heart',scope);await click('Pumps blood',scope);await click('2.Lungs',scope);await click('Exchanges oxygen and carbon dioxide',scope);if(mode==='after_answering')await click('Submit Matches',scope);}},
+    {type:'ordering',act:async scope=>{for(const [index,label] of ['Mercury','Venus','Earth'].entries()){for(let attempt=0;attempt<3;attempt++){const at=await execute("return [...document.querySelectorAll(arguments[0]+' ol li')].findIndex(e=>e.querySelector('span > span:last-child')?.textContent.trim()===arguments[1]);",[scope,label]);check(at>=index,'Ordering item missing or already fixed order changed');if(at===index)break;await click('Move '+label+' up',scope);}}if(mode==='after_answering')await click('Submit Order',scope);}},
+    {type:'short_answer',act:async scope=>{await setOrientationInput(scope+' input[placeholder="Enter your answer"]','Manila');if(mode==='after_answering')await click('Submit Answer',scope);}}
+  ];
+  const cardSignature=scope=>execute("const e=document.querySelector(arguments[0]);if(!e)return null;return JSON.stringify({text:e.textContent,fields:[...e.querySelectorAll('input,textarea,select')].map(x=>({value:x.value,checked:x.checked,disabled:x.disabled})),buttons:[...e.querySelectorAll('button')].map(b=>({label:b.getAttribute('aria-label')||b.textContent,disabled:b.disabled,pressed:b.getAttribute('aria-pressed')}))});",[scope]);
+  for(let i=0;i<cases.length;i++){
+    const {type,act}=cases[i];
+    const scope=layout==='paper_mode'?'.standard-study-paper article.standard-study-card:nth-of-type('+(i+1)+')':'.standard-study-content > .standard-study-card';
+    await wait(()=>execute("return !!document.querySelector(arguments[0]+' .study-item-content');",[scope]),type+' card');
+    await act(scope);
+    await asyncExecute("const done=arguments[arguments.length-1];requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)));");
+    const before=await cardSignature(scope);
+    check(before,type+' missing card state');
+    await capturePlatformOrientation('seven-'+layout+'-'+mode+'-'+type,scope,async()=>await cardSignature(scope)===before);
+    if(layout==='one_at_a_time'&&i<cases.length-1){await emulateMobile(844,390);await click('Next','nav[aria-label="Study navigation"]');await emulateMobile(390,844);}
+  }
+  // The paper route retains all seven answer states; single route retains
+  // the last card until abandoned. No final review/save is invoked.
+  await click('End Session');await visible('Study Sets Library');
+  console.log('PASS: P07A seven Standard item types '+layout+' '+mode+' rotation and answer state; abandoned without recording.');
+}
 async function capturePublicPlatformBaseline(){
   if(!adventureCandidate)return;
   await navigate();await visible('Local Offline Workspace');
@@ -332,6 +377,7 @@ async function capturePublicPlatformBaseline(){
     await baselineStandardStudy('one_at_a_time');
     await baselineStandardStudy('paper_mode');
     await captureAdditionalPlatformSurfaces();
+    for(const layout of ['one_at_a_time','paper_mode'])for(const mode of ['review_at_end','after_answering'])await verifySevenItemOrientation(layout,mode);
   }finally{await restoreDesktop();}
 }
 async function fill(type,value){
