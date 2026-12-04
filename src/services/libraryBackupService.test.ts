@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MemoryPersistenceBackend,OfflineSqliteDatabase } from '../persistence/sqliteDatabase';
 import { StudyRepository } from '../persistence/repository';
+import {createSessionStarter} from '../engine/runtime/sessionAuthoring';
+import {SESSION_FRAMEWORKS} from '../engine/runtime/sessionFrameworkPolicy';
+import type {FullLibraryBackup} from '../types/study';
 import { exportLibraryBackupJson,prepareLibraryBackup,readLibraryBackupFile,restoreReviewedLibraryBackup,LIBRARY_BACKUP_LIMITS } from './libraryBackupService';
 async function setup(){
   const backend=new MemoryPersistenceBackend(),db=await OfflineSqliteDatabase.open({backend});
@@ -63,3 +66,72 @@ test('old v1 backup without game modules cannot erase asset-bearing projects',as
   assert.deepEqual(repo.listAssetBearingModuleIds(),[saved.module.id]);db.close();
 });
 function preparePlaceholder(value:unknown){return {raw:JSON.stringify(value),review:{version:1 as const,studySets:0,gameModules:null,assetProjects:0,assetFiles:0}};}
+
+test('v1 and v2 roundtrip retain every session framework and mixed types without exposing installed session games',async()=>{
+  const source=await setup(),target=await setup();
+  try{
+    const saved=[];
+    for(const framework of SESSION_FRAMEWORKS.map(f=>f.id)){
+      const starter=createSessionStarter(['flashcard','multiple_choice'],framework);
+      const game=await source.repo.saveSessionSourceProject({name:'Session '+framework,description:'Fixture',framework,supported_types:['flashcard','multiple_choice'],installed:false,source_code:starter.files[0].content,files:starter.files,entry_file:starter.entryFile},null);
+      saved.push(await source.repo.setSessionSourceProjectInstalled(source.repo.getProjectAssetSaveToken(game.id)!,true));
+    }
+    const verify=()=>{
+      const restored=target.repo.listSessionSourceProjects();
+      assert.equal(restored.length,4);
+      for(const before of saved){
+        const after=restored.find(m=>m.id===before.id)!;
+        assert.equal(after.game_type,'study_session');assert.equal(after.framework,before.framework);
+        assert.deepEqual(after.supported_types,before.supported_types);assert.deepEqual(after.files,before.files);
+        assert.equal(after.entry_file,before.entry_file);assert.equal(after.source_code,before.source_code);assert.equal(after.installed,false);
+      }
+      assert.equal(target.repo.listGameModules().some(m=>m.game_type==='study_session'),false);
+    };
+    const v1=await exportLibraryBackupJson(source.repo);
+    assert.equal(JSON.parse(v1).backup_version,1);
+    const legacy=JSON.parse(v1) as FullLibraryBackup;
+    for(const module of legacy.game_modules??[])if(module.game_type==='study_session')module.installed=true;
+    await restoreReviewedLibraryBackup(target.repo,await prepareLibraryBackup(JSON.stringify(legacy)));verify();
+    const asset=await addAsset(source.repo);
+    const v2=await exportLibraryBackupJson(source.repo);
+    const reviewed=await prepareLibraryBackup(v2);assert.equal(reviewed.review.version,2);
+    await restoreReviewedLibraryBackup(target.repo,reviewed);verify();
+    assert.deepEqual((await target.db.readProjectAssets(asset.module.id,LIBRARY_BACKUP_LIMITS.project))?.assets,asset.revision?.assets);
+    const reopened=await OfflineSqliteDatabase.open({backend:target.backend});
+    try{assert.equal(new StudyRepository(reopened).listSessionSourceProjects().length,4);}finally{reopened.close();}
+    // Reinstall only the exact restored revision, then validate it is still gated.
+    const installed=await target.repo.setSessionSourceProjectInstalled(target.repo.getProjectAssetSaveToken(saved[0].id)!,true);
+    assert.equal(installed.installed,true);
+    assert.equal(target.repo.listGameModules().some(m=>m.id===installed.id),false);
+  }finally{source.db.close();target.db.close();}
+});
+test('malformed session backup is rejected in review and direct restore before existing records are replaced',async()=>{
+  const source=await setup(),target=await setup();
+  try{
+    const starter=createSessionStarter(['flashcard','multiple_choice']);
+    const game=await source.repo.saveSessionSourceProject({name:'Session',description:'',framework:'vanilla',supported_types:['flashcard','multiple_choice'],installed:false,source_code:starter.files[0].content,files:starter.files,entry_file:starter.entryFile},null);
+    const raw=await exportLibraryBackupJson(source.repo);
+    const old=await target.repo.saveSessionSourceProject({name:'Keep existing',description:'',framework:'vanilla',supported_types:['flashcard'],installed:false,source_code:starter.files[0].content,files:starter.files,entry_file:starter.entryFile},null);
+    const mutations:Array<(m:NonNullable<FullLibraryBackup['game_modules']>[number])=>void>=[
+      m=>{m.supported_types=['flashcard','flashcard'];},
+      m=>{m.is_compiled_app=true;m.compiled_html='<html></html>';},
+      m=>{m.entry_file='missing.js';},
+      m=>{m.source_code='different entry';},
+      m=>{m.files?.push({...m.files[0]});},
+      m=>{m.files?.push({path:'../outside.js',content:''});},
+      m=>{m.files?.push({path:'unsupported.html',content:'<p></p>'});},
+      m=>{m.files?.push({path:'src/bad.json',content:'{'});},
+      m=>{m.is_builtin=true;},
+    ];
+    for(const mutate of mutations){
+      const backup=JSON.parse(raw) as FullLibraryBackup;mutate(backup.game_modules!.find(m=>m.id===game.id)!);
+      await assert.rejects(()=>prepareLibraryBackup(JSON.stringify(backup)));
+      await assert.rejects(()=>target.repo.restoreFullBackup(backup,{replaceAssetProjects:true}));
+      assert.equal(target.repo.listSessionSourceProjects()[0].id,old.id);
+    }
+    const asset=await addAsset(source.repo),v2=JSON.parse(await exportLibraryBackupJson(source.repo));
+    v2.game_assets.find((p:{moduleId:string})=>p.moduleId===asset.module.id).moduleId=game.id;
+    await assert.rejects(()=>prepareLibraryBackup(JSON.stringify(v2)),/editable Standard project/);
+    assert.equal(target.repo.listSessionSourceProjects()[0].id,old.id);
+  }finally{source.db.close();target.db.close();}
+});

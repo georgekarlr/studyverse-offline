@@ -1,4 +1,5 @@
 import { FullLibraryBackupSchema } from '../engine/schemas';
+import {validateSessionBackupLibrary} from '../engine/runtime/sessionSourceValidation';
 import { assertBackupJsonSize,decodeAssetLibraryBackup,type AssetLibraryBackupLimits } from '../engine/runtime/assetLibraryBackup';
 import type { StudyRepository } from '../persistence/repository';
 import type { FullLibraryBackup } from '../types/study';
@@ -43,6 +44,7 @@ async function inspect(raw:string):Promise<{review:LibraryBackupReview;library:F
     throw Error('Invalid backup format ('+(issue?.path.join('.')||'root')+': '+(issue?.message??'schema mismatch')+').');
   }
   const library=validated.data as FullLibraryBackup;
+  validateSessionBackupLibrary(library);
   return {review:summary(library,1),library};
 }
 export async function prepareLibraryBackup(raw:string):Promise<PreparedLibraryBackup> {

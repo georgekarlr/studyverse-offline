@@ -1,5 +1,6 @@
 import { FullLibraryBackupSchema } from '../schemas';
 import type { FullLibraryBackup } from '../../types/study';
+import {validateSessionBackupLibrary,uninstalledSessionBackupLibrary} from './sessionSourceValidation';
 import { assertAssetBudget, type AssetBudget, type PreparedCandidateAsset } from './assetPreflight';
 import { decodeAssetBackupEntries, type AssetBackupEntry } from './assetBackupEntries';
 
@@ -74,6 +75,7 @@ export async function decodeAssetLibraryBackup(raw:string,limits:AssetLibraryBac
   const validated=FullLibraryBackupSchema.safeParse(source);
   if(!validated.success) throw new Error('Invalid version 2 library records.');
   const library=validated.data as FullLibraryBackup;
+  validateSessionBackupLibrary(library);
   const modules=new Map(library.game_modules!.map(module=>[module.id,module]));
   if(modules.size!==library.game_modules!.length) throw new Error('Duplicate game module in backup.');
   const seen=new Set<string>();
@@ -100,7 +102,8 @@ export async function decodeAssetLibraryBackup(raw:string,limits:AssetLibraryBac
 /** Installation is device-local for binary projects. Keep v2 backups readable by earlier v2 clients. */
 export function uninstalledAssetBackupLibrary(library:FullLibraryBackup,projects:readonly {moduleId:string}[]):FullLibraryBackup {
   const ids=new Set(projects.map(project=>project.moduleId));
-  return {...library,game_modules:library.game_modules?.map(module=>ids.has(module.id)?{...module,installed:false}:module)};
+  const normalized=uninstalledSessionBackupLibrary(library);
+  return {...normalized,game_modules:normalized.game_modules?.map(module=>ids.has(module.id)?{...module,installed:false}:module)};
 }
 
 export function serializeAssetLibraryBackup(backup:AssetLibraryBackup,limits:AssetLibraryBackupLimits):string {

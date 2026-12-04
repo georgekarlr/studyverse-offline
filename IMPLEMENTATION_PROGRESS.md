@@ -520,3 +520,8 @@ Run [47268961069](https://github.com/georgekarlr/studyverse-offline/actions/runs
 ### P06 Web Components authoring integration
 
 Run [47270216921](https://github.com/georgekarlr/studyverse-offline/actions/runs/47270216921) passed 176/176 tests and both CI jobs. Added verified Web Components framework card, persistent named class and scoped CSS starter composed with shared all-type answer controls, exact session AI contract and saved source/install/eligibility policy. Added all-type compilation, repository reopen and mixed authoring browser checks. New CI pending. No public activation, dependencies, schema, lockfiles or manuals changes. Next backup/distribution and final IDE integration. Cloudflare linkage unresolved.
+
+
+### P06 session source backup compatibility
+
+Run [47270725171](https://github.com/georgekarlr/studyverse-offline/actions/runs/47270725171) passed 178/178 tests and both CI jobs, all four framework authoring integrations. Added shared session source validation and v1/v2 review/restore support for editable source; reset session install flags, preserve explicit integration metadata, reject compiled/portable and session asset references. Existing Standard backup formats retained. Added four-framework roundtrip and malformed restore preservation tests. No public activation, dependency, schema, lockfile or manual changes. New CI pending; Cloudflare linkage unresolved. Next runnable distribution.

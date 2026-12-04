@@ -394,7 +394,7 @@ test('game_type validation rejects unknown/unsupported backups, protects cross-t
   assert.equal(repo.listStudySets()[0].id, set.id);
 
   // Valid future non-enabled game_type in backup fails cleanly without altering existing library
-  for (const futureType of ['study_session', 'study_adventure', 'independent'] as const) {
+  for (const futureType of ['study_adventure', 'independent'] as const) {
     const unsupportedBackup = {
       ...exportedBackup,
       study_sets: [],

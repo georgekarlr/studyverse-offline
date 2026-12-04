@@ -4,6 +4,7 @@ import { assertValidModuleAuthoringSupportedTypes } from '../engine/gameIdePolic
 import {validateSessionSupportedTypes} from '../engine/runtime/sessionAuthoring';
 import {isSessionFrameworkSupported,isSessionEntryPath,isSessionSourcePath} from '../engine/runtime/sessionFrameworkPolicy';
 import {buildSessionSandboxDocument} from '../engine/runtime/sessionSandboxDocument';
+import {assertSessionSourceFiles,assertSessionBackupModule,uninstalledSessionBackupLibrary} from '../engine/runtime/sessionSourceValidation';
 import {
   filterModulesByIntegrationType,
   getGameIntegrationDescriptor,
@@ -465,7 +466,7 @@ export class StudyRepository {
 
     if(internalSession){
       if(!isSessionFrameworkSupported(input.framework)||!isSessionFrameworkSupported(framework)||original?.assetRevision||!isSessionEntryPath(framework,normalized.entry_file)||!normalized.files.length||normalized.files.some(file=>!isSessionSourcePath(framework,file.path))||!normalized.source_code.trim())throw Error('Session projects require nonempty supported framework source without binary assets.');
-      if(validateProjectFiles(framework,normalized.files,normalized.entry_file,true,true).some(d=>d.severity==='error'))throw Error('Fix session project diagnostics before saving.');
+      assertSessionSourceFiles(framework,normalized.files,normalized.entry_file,normalized.source_code);
     }
     // Snapshot source fields before hashing assets or waiting for the queue.
     const name=input.name.trim()||'Custom Game Module';
@@ -1332,7 +1333,7 @@ export class StudyRepository {
     if (this.sqlite.raw.exec('SELECT 1 FROM game_asset_refs LIMIT 1')[0]?.values.length) {
       throw new Error('This library contains binary game assets. A compatible complete asset backup is required; no incomplete backup was exported.');
     }
-    return this.buildLibraryBackup();
+    return uninstalledSessionBackupLibrary(this.buildLibraryBackup());
   }
 
   // Full binary library backup; public callers enforce explicit acceptance limits.
@@ -1452,10 +1453,13 @@ export class StudyRepository {
   }
 
   private async restoreLibraryRecords(backup: FullLibraryBackup, assets?:readonly RestoredAssetProject[]): Promise<void> {
+    // Snapshot incoming records before any asynchronous validation or write.
+    backup=uninstalledSessionBackupLibrary(structuredClone(backup));
     const seenModuleIds = new Set<string>();
     for (const mod of backup.game_modules ?? []) {
       const gameType = resolveStoredGameIntegrationType(mod.game_type);
-      if (!isIntegrationTypeEnabled(gameType)) {
+      if (gameType==='study_session')assertSessionBackupModule(mod);
+      else if (!isIntegrationTypeEnabled(gameType)) {
         throw new Error(
           `Unsupported game integration type "${gameType}" for "${mod.name}". Use a compatible app version. Existing data was preserved.`
         );
