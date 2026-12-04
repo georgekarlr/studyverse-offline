@@ -139,6 +139,9 @@ async function captureOrientationBaseline(category,mod,selector,frameKey){
     const sample={phase,...data};samples.push(sample);
     console.log('P07A ORIENTATION BASELINE '+JSON.stringify({category,format:mod.compiled?'compiled':'source',...sample}));
     if(category==='session'||category==='adventure')check(data.visibleFraction>=.995&&Math.abs(data.stage.x)<=1&&Math.abs(data.stage.y)<=1&&Math.abs(data.stage.width-data.viewport.width)<=1&&Math.abs(data.stage.height-data.viewport.height)<=1,category+' stage is not full viewport: '+JSON.stringify(data.stage));
+    const menuLabel=category==='session'?'Session game menu':'Adventure game menu';
+    check(data.scroll.width<=data.viewport.width+1,prefix+' horizontal overflow '+phase);
+    check(data.controls.some(c=>c.label===menuLabel&&c.centerHit),prefix+' inaccessible trusted game menu '+phase);
     const png=await command('GET',route()+'/screenshot');
     await writeFile(resolve(orientationBaselineDir,prefix+'-'+phase+'.png'),Buffer.from(png,'base64'));
   }
@@ -148,6 +151,15 @@ async function captureOrientationBaseline(category,mod,selector,frameKey){
     await capture('rotated');
     await emulateMobile(initial.width,initial.height);
     await capture('returned');
+    // Extend the live existing frame to each remaining representative phone
+    // and tablet pair. No launch/reload, no submission or checkpoint here.
+    for(const [width,height] of [[320,568],[430,932],[768,1024]]){
+      const tag=width+'x'+height;
+      await emulateMobile(width,height);await capture(tag+'-initial');
+      await emulateMobile(height,width);await capture(tag+'-rotated');
+      await emulateMobile(width,height);await capture(tag+'-returned');
+    }
+    await emulateMobile(initial.width,initial.height);
     await writeFile(resolve(orientationBaselineDir,prefix+'.json'),JSON.stringify({scope:'synthetic offline Chrome, CSS viewport emulation; not physical-device or native fullscreen acceptance',category,format:mod.compiled?'compiled':'source',samples},null,2)+'\n');
   }finally{
     if(mobileViewport?.width!==initial.width||mobileViewport?.height!==initial.height)await emulateMobile(initial.width,initial.height);
@@ -852,6 +864,13 @@ async function sessionGameAction(label){await openSessionGameMenu();await click(
 async function verifyRestartSession(mod,count){
   if(releaseCandidate){await openPublicSessionLibrary();await cardInstalled(mod);await click('Configure Study Session');}
   else await click('Configure restart session');
+  // Public multi-set setup deliberately defaults to all nonempty sets.
+  // Select only the original two-item compatible fixture; the P07A matrix
+  // is a separate study set with seven types, not a Session module queue.
+  if(releaseCandidate){
+    await wait(()=>execute("const title=document.getElementById('practice-setup-title'),root=title?.closest('[role=dialog]');if(!root)return false;const labels=[...root.querySelectorAll('label')].filter(l=>l.querySelector('input[type=checkbox]')&&l.querySelector('span.truncate'));const target=labels.find(l=>l.querySelector('span.truncate').textContent.trim()==='P06 restart library questions');if(!target)return false;const wrong=labels.find(l=>l!==target&&l.querySelector('input').checked);if(wrong){wrong.querySelector('input').click();return false;}const input=target.querySelector('input');if(!input.checked){input.click();return false;}return true;"),'Select original two-item Session study set');
+    await wait(()=>execute("const root=document.getElementById('practice-setup-title')?.closest('[role=dialog]');return !!root&&root.textContent.includes('1 set(s) · 2 of 2 items included');"),'Exact two-item Session queue');
+  }
   await wait(()=>execute("const s=document.querySelector('select[aria-label=\"Session game\"]');const o=s&&[...s.options].find(o=>o.value===arguments[0]&&!o.disabled);if(!o)return false;s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));return true;",[mod.id]),mod.name+' compatible setup option');
   await assertMobileLayout('Practice setup');
   if(mobileViewport){
