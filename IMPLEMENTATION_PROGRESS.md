@@ -605,3 +605,8 @@ Run [47293423997](https://github.com/georgekarlr/studyverse-offline/actions/runs
 ### P06 automated recovery passed; isolated public-route release candidate
 
 Run [47295713342](https://github.com/georgekarlr/studyverse-offline/actions/runs/47295713342) on 146e7c4 passed both jobs, 188/188 tests, all four source and compiled session frameworks completed offline and exact 16 attempts survive second restart. Added independent CI-only candidate build with one temporary readiness literal change (restored before test), actual public AppShell/library/IDE/Practice route acceptance and docs/P06_RELEASE_ACCEPTANCE.md. Normal gated job still verifies no public exposure. Candidate CI pending. Production flag remains false; physical/live-account checks, Cloudflare linkage and reported moderate npm audit findings remain open. Public manuals unchanged.
+
+
+### P06 public-route automated acceptance passed
+
+[Run 47297212407](https://github.com/georgekarlr/studyverse-offline/actions/runs/47297212407) passed all three jobs. Release candidate verified actual AppShell/library/IDE and eight public Practice launches offline with exact 16 persisted attempts. Cloudflare Pages linkage remains old repository ID despite source-only update attempt; read-back unchanged, latest clone failure and canonical a18fc28. Preserve existing Pages project/domains; reauthorization required. Added independent disposable dependency-audit job with full/production-only evidence, temporary lock removed, no scripts or auto-fix; CI pending. Actual physical-device/live-account tests remain open; public registry and manuals unchanged.

@@ -42,3 +42,12 @@ Normal AppShell -> category registry -> session library/shared IDE -> account re
 - [ ] Record remaining gaps or explicit owner deferral. Update both public manuals only when activation changes behavior; run gated/public regression tests against actual activation commit.
 
 No claim of physical-device, real entitlement, deployed-site or public acceptance solely from synthetic CI. P07 remains gated.
+
+
+## Release-candidate evidence — 2026-12-04 UTC
+
+[Run 47297212407](https://github.com/georgekarlr/studyverse-offline/actions/runs/47297212407) at ef699a3 passed all three independent jobs. The candidate log confirms real AppShell session navigation, eight source/compiled cards and source-only actions, shared offline IDE Live Test, Standard isolation, eight sessions via actual public Practice Setup, exact 16 persisted attempts after second restart, server stopped and exact cached runtime/WASM. Normal gate-off job also passed. Automated public-route acceptance is complete; physical-device/live-account acceptance remains untested.
+
+Cloudflare Pages read-only inspection confirmed `studyverse-offline` project linked to the different GitHub repository `georgekarlr/studyverse-offline1` (ID 1470561567), not canonical `georgekarlr/studyverse-offline` (ID 1482519509). Production branch main, build command `npm install --include=dev --no-package-lock && npm run typecheck && npm run test && npm run build`, output dist, no fixture flag in deployment environment. Latest attempted deploy 480d267 failed clone_repo, canonical still a18fc28. A source-only API update preserving other settings returned successfully but independent read-back remained the old repository and ID. Linkage is NOT repaired; do not delete/recreate Pages, change domains, trigger deployment or claim deployed current code. Reauthorize the canonical repository in the Cloudflare GitHub integration and verify source ID/read-back before deployment. Existing site remains untouched by us except the unsuccessful linkage attempt.
+
+Added separate dependency-audit CI job using disposable npm lock-only resolution, full and production-only JSON advisory summaries, no install scripts, no automatic fixes, root lock removed in finally. Existing npm install/test/build remain lockfile-free. Its graph is a separate resolution, not guaranteed identical to other jobs. Four moderate warnings from earlier install are not yet classified; new report pending. No public activation/manual change.

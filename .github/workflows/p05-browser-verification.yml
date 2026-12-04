@@ -8,6 +8,7 @@ on:
       - 'scripts/verify-p05-browser.mjs'
       - 'scripts/verify-p05-offline-restart.mjs'
       - 'scripts/verify-p06-release-candidate.mjs'
+      - 'scripts/report-dependency-audit.mjs'
       - 'src/engine/gameIntegrationTypes.ts'
       - 'src/components/ui/AppShell.tsx'
       - 'src/components/ui/navigationState.ts'
@@ -120,3 +121,13 @@ jobs:
         run: |
           node scripts/verify-p06-release-candidate.mjs
           git diff --exit-code -- src/engine/gameIntegrationTypes.ts
+
+  dependency-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+      - name: Resolve and report disposable npm dependency graph
+        run: node scripts/report-dependency-audit.mjs
