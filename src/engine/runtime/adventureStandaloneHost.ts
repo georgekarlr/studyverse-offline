@@ -28,7 +28,7 @@ export function startStandaloneAdventure(){
     buttons.cancel.disabled=phase!=='activity_active'&&phase!=='review_pending';
   }
   function update(s:PublicAdventureState){
-    state=s;status.textContent='World · '+s.phase.replaceAll('_',' ')+' · Save '+(s.saveRevision??'New')+' · '+s.saveStatus+(s.activity?' · Item '+(s.activity.currentIndex+1)+' of '+s.activity.total:'');
+    state=s;status.textContent='World · '+s.phase.replaceAll('_',' ')+' · Save '+(s.saveRevision??'New')+' · '+s.saveStatus+' · Rewards pending: '+s.pendingReceipts.length+(s.activity?' · Item '+(s.activity.currentIndex+1)+' of '+s.activity.total:'');
     feedback.textContent=s.saveError??s.activity?.feedback?.feedback??'';
     review.replaceChildren();
     if(s.phase==='review_pending'||s.phase==='completion_saving'){
