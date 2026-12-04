@@ -231,8 +231,14 @@ async function capturePublicPlatformBaseline(){
   await navigate();await visible('Local Offline Workspace');
   await emulateMobile(390,844);
   try{
-    await publicMobileRoute('Dashboard','Welcome to Your Offline Study Studio');
+    // This workspace already contains seeded study sets. The empty-library
+    // welcome hero is no longer rendered; use the populated Dashboard marker.
+    await publicMobileRoute('Dashboard','Recent Study Sets');
     await capturePlatformOrientation('dashboard','h1');
+    await click('Open navigation');
+    await capturePlatformOrientation('navigation-drawer','dialog[open] nav[aria-label="Primary navigation"]',()=>execute("return Boolean(document.querySelector('dialog[open]'));"));
+    await click('Close navigation');
+    await wait(()=>execute("return !document.querySelector('dialog[open]');"),'Rotated navigation drawer closed');
     await publicMobileRoute('Library','Study Sets Library');
     await capturePlatformOrientation('library','h1');
     await publicMobileRoute('Manual','StudyVerse Offline User Manual');
