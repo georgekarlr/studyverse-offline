@@ -834,3 +834,8 @@ Run 47423931387 at eaf78c5 passed four jobs, all 28 seven-item cases/84 orientat
 ### P07A.6 — Expanded Session matrix verified; Adventure fixture isolation
 
 Run 47424903675 at cf71983 passed four jobs, repeated seven-item matrix, completed all eight real Session launches and 24 live Vanilla source/compiled viewport samples across eight dimensions, exact anchor/opaque frame/menu hit; native source fullscreen true. Evidence docs/P07A_EXPANDED_SESSION_VIEWPORT_VERIFICATION.json. Adventure selected a compatible question from the additional seven-item set, not canonical fixture; original question timeout. Both launch dialogs default all nonempty sets. Extract shared explicit canonical selection test helper, assert selected set count, leave real compatibility/launch behavior unchanged. Canonical cf71983 deployment successful; exact new CI/deploy and Adventure matrix, grading/timer/backup/physical acceptance pending. Manuals unchanged.
+
+
+### P07A.6 — Expanded Adventure matrix verified; offline backup review candidate
+
+Run 47426128600 at f5d4d6f passed five jobs, 221/221 tests. Preserve 24 actual source/compiled Adventure viewport samples, native source fullscreen and successful world/receipt/history checks in docs/P07A_EXPANDED_ADVENTURE_VIEWPORT_VERIFICATION.json. Add real Settings v3 export/upload review after eight canonical world completions; four portrait/landscape pairs, same summary/marker, reachable Cancel/Restore actions, trusted short-landscape Cancel, exact canonical snapshots after cancellation. No actual restore or application/manual change. New exact CI, deployment and remaining P07A.6 matrix pending; no physical acceptance claim.

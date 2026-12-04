@@ -240,6 +240,36 @@ async function publicMobileRoute(label,heading){
   await wait(()=>execute("return !document.querySelector('dialog[open]');"),'Mobile route drawer closed');
   await visible(heading);
 }
+// Review an actual v3 export after the canonical worlds and history exist.
+// Never confirm replacement: this is presentation and no-write acceptance.
+async function verifyBackupReviewOrientation(){
+  await navigate();await visible('Local Offline Workspace');
+  await emulateMobile(390,844);
+  try{
+    await publicMobileRoute('Settings','Settings');
+    await cdp('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:downloads});
+    const stamp=await execute("return new Date().toISOString().slice(0,10);");
+    const path=resolve(downloads,'studyverse-offline-backup-'+stamp+'.json');
+    await rm(path,{force:true});
+    await click('Export Full Library Backup','main');
+    await visible('Full library backup exported successfully.');
+    const backup=await wait(async()=>JSON.parse(await readFile(path,'utf8')),'Actual offline library backup download');
+    check(backup.backup_version===3&&Array.isArray(backup.game_saves)&&backup.game_saves.length===8&&Array.isArray(backup.activity_receipts)&&backup.activity_receipts.length===8,'Expected eight canonical saves and receipts in v3 export.');
+    const input=await command('POST',route()+'/element',{using:'css selector',value:'input[aria-label="Restore from Backup JSON"]'});
+    await command('POST',route()+'/element/'+encodeURIComponent(input['element-6066-11e4-a52e-4f735466cecf'])+'/value',{text:path});
+    const dialog='dialog.app-confirm-dialog[open]';
+    const summary=await wait(()=>execute("const e=document.querySelector(arguments[0]);return e?.textContent.includes('Replace local library?')&&e.textContent.includes('version 3 backup')&&e.textContent.includes('8 world save(s)')&&e.textContent.includes('8 reward receipt(s)')?e.textContent:null;",[dialog]),'Validated v3 restore review');
+    const reviewUnchanged=()=>execute("const e=document.querySelector(arguments[0]);return e?.textContent===arguments[1]&&document.querySelector('input[aria-label=\\\"Restore from Backup JSON\\\"]')?.disabled===true;",[dialog,summary]);
+    for(const [width,height] of [[320,568],[390,844],[430,932],[768,1024]]){
+      await emulateMobile(width,height);
+      await capturePlatformOrientation('backup-review-'+width+'x'+height,dialog,reviewUnchanged,['Cancel','Restore library']);
+    }
+    // Trusted cancel at the shortest landscape size; never click Restore.
+    await emulateMobile(568,320);await click('Cancel',dialog);
+    await wait(()=>execute("return !document.querySelector(arguments[0])&&!document.querySelector('input[aria-label=\\\"Restore from Backup JSON\\\"]')?.disabled;",[dialog]),'Backup review cancelled and controls unlocked');
+    console.log('PASS: P07A actual offline v3 backup review retained eight world saves and eight receipts across four viewport pairs; cancelled without restore.');
+  }finally{await restoreDesktop();}
+}
 async function baselineStandardStudy(layout){
   const card={name:'P06 restart library questions'};
   await publicMobileRoute('Library','Study Sets Library');
@@ -1037,6 +1067,12 @@ try{
   check(JSON.stringify(await adventureSnapshot())===JSON.stringify(completedAdventures),'Reopening Adventure worlds changed durable progress or replayed rewards');
   console.log('PASS: eight Adventure source/compiled saved worlds, eight receipts and exact combined study history survive three offline Chrome restarts with HTTP server stopped.');
   if(adventureCandidate)console.log('PASS: Adventure candidate all eight worlds launched through real public library Continue and real launch/play views, not the isolated fixture override.');
+  if(adventureCandidate){
+    await verifyBackupReviewOrientation();
+    await openSessionFixture();
+    check(JSON.stringify(await adventureSnapshot())===JSON.stringify(completedAdventures),'Backup review/cancel modified durable worlds or receipts');
+    check(JSON.stringify(await sessionSnapshot())===JSON.stringify(completedHistory),'Backup review/cancel modified official study history or projects');
+  }
   if(adventureCandidate){
     await openPublicAdventureLibrary();
     const files=[];
