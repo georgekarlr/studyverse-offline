@@ -6,6 +6,7 @@ import {isSessionFrameworkSupported,isSessionEntryPath,isSessionSourcePath} from
 import {buildSessionSandboxDocument} from '../engine/runtime/sessionSandboxDocument';
 import {assertSessionSourceFiles,assertSessionBackupModule,assertSessionRunnableRecord,uninstalledSessionBackupLibrary} from '../engine/runtime/sessionSourceValidation';
 import {parseSessionRunnableApp} from '../engine/runtime/sessionRunnableImport';
+import {buildSavedSessionRunnableApp} from '../engine/runtime/sessionRunnableBuilder';
 import {
   filterModulesByIntegrationType,
   getGameIntegrationDescriptor,
@@ -429,8 +430,7 @@ export class StudyRepository {
     });
   }
 
-  /** Installation is structural validation only. Practice remains source-only
-   * until the compiled guest launch path has been verified separately. */
+  /** Installation is structural validation only; the opaque Practice runtime validates execution separately. */
   async setSessionRunnableProjectInstalled(expected:ProjectAssetSaveToken,installed:boolean):Promise<GameModuleRecord>{
     if(!sameProjectSaveToken(this.getProjectAssetSaveToken(expected.moduleId),expected))throw new LocalLibraryConflictError();
     return this.sqlite.runInTransaction(db=>{
@@ -442,6 +442,33 @@ export class StudyRepository {
       assertSessionRunnableRecord(rowToGameModule(row));
       db.run('UPDATE game_modules SET installed=?, updated_at=? WHERE id=?',[installed?1:0,new Date().toISOString(),expected.moduleId]);
       return rowToGameModule(queryOne(db,'SELECT * FROM game_modules WHERE id=?',[expected.moduleId])!);
+    });
+  }
+
+  /** Convert only the exact saved editable session revision. Compile and
+   * validate before staging any mutation; the existing durable CAS publishes
+   * the compiled artifact and clears editable source together. */
+  async retainSessionRunnableAndDeleteSource(expected:ProjectAssetSaveToken):Promise<GameModuleRecord>{
+    expected={...expected};
+    const {moduleId}=expected;
+    if(!sameProjectSaveToken(this.getProjectAssetSaveToken(moduleId),expected))throw new LocalLibraryConflictError();
+    const row=queryOne(this.sqlite.raw,'SELECT * FROM game_modules WHERE id=?',[moduleId]);
+    if(!row)throw new LocalLibraryConflictError();
+    const mod=rowToGameModule(row);
+    if(mod.game_type!=='study_session'||mod.id==='standard'||mod.is_builtin||mod.is_compiled_app||
+      row.compiled_html!=null||row.portable_package!=null||expected.assetRevision)throw Error('Choose a saved editable session project without binary assets.');
+    assertSessionBackupModule(mod);
+    const html=await buildSavedSessionRunnableApp(mod);
+    const compiled:GameModuleRecord={...mod,is_compiled_app:true,compiled_html:html,source_code:'',files:undefined,entry_file:undefined};
+    // Exact manifest metadata, bounded guest and token slot. This is static
+    // validation, not proof of arbitrary guest behavior.
+    assertSessionRunnableRecord(compiled);
+    return this.sqlite.runInTransaction(db=>{
+      if(!sameProjectSaveToken(projectSaveToken(db,moduleId),expected))throw new LocalLibraryConflictError();
+      db.run("UPDATE game_modules SET is_compiled_app=1,compiled_html=?,source_code='',files_json=NULL,entry_file=NULL,updated_at=? WHERE id=?",[html,new Date().toISOString(),moduleId]);
+      const saved=rowToGameModule(queryOne(db,'SELECT * FROM game_modules WHERE id=?',[moduleId])!);
+      assertSessionRunnableRecord(saved);
+      return saved;
     });
   }
 

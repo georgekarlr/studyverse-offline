@@ -4,6 +4,10 @@ import {createSessionSampleQueue} from '../../src/engine/runtime/sessionAuthorin
 import {createSessionStarter} from '../../src/engine/runtime/sessionAuthoring';
 import {SESSION_FRAMEWORKS} from '../../src/engine/runtime/sessionFrameworkPolicy';
 import {parseRunnableAppHtml} from '../../src/engine/runnableAppBuilder';
+import {parseSessionRunnableApp} from '../../src/engine/runtime/sessionRunnableImport';
+import {MemoryPersistenceBackend,OfflineSqliteDatabase,LocalLibraryConflictError} from '../../src/persistence/sqliteDatabase';
+import {StudyRepository} from '../../src/persistence/repository';
+import {exportLibraryBackupJson,prepareLibraryBackup,restoreReviewedLibraryBackup} from '../../src/services/libraryBackupService';
 function check(v:unknown,m:string):asserts v{if(!v)throw Error(m);}
 async function wait<T>(read:()=>T|undefined|null|false,label:string):Promise<T>{
   const end=Date.now()+12000;while(Date.now()<end){const result=read();if(result)return result;await new Promise(r=>setTimeout(r,30));}throw Error(label);
@@ -51,4 +55,45 @@ export async function verifyRunnableSessionFixture(stage:HTMLElement){
       await imported.dispose();check(!imported.frame.isConnected,'Imported cleanup failed');
     }finally{await imported.dispose();}
   }
+}
+
+
+export async function verifySessionSourceConversionFixture(stage:HTMLElement){
+  class Backend extends MemoryPersistenceBackend{
+    fail=false;
+    override async compareAndSwapBytes(expected:Uint8Array|null,bytes:Uint8Array){if(this.fail)throw Error('Controlled conversion storage failure');return super.compareAndSwapBytes(expected,bytes);}
+  }
+  const backend=new Backend(),db=await OfflineSqliteDatabase.open({backend}),repo=new StudyRepository(db);
+  try{
+    for(const {id:framework} of SESSION_FRAMEWORKS){
+      const types=['flashcard','multiple_choice'] as const,starter=createSessionStarter(types,framework);
+      const saved=await repo.saveSessionSourceProject({name:'Retain '+framework,bundle_name:'Retained bundle',description:'Fixture',framework,supported_types:[...types],installed:false,source_code:starter.files[0].content,files:starter.files,entry_file:starter.entryFile},null);
+      const installed=framework!=='canvas2d'?await repo.setSessionSourceProjectInstalled(repo.getProjectAssetSaveToken(saved.id)!,true):saved;
+      const expected=repo.getProjectAssetSaveToken(saved.id)!;
+      const before=JSON.stringify(installed);
+      backend.fail=true;
+      let failed=false;try{await repo.retainSessionRunnableAndDeleteSource(expected);}catch(e){failed=e instanceof Error&&e.message.includes('Controlled conversion storage failure');}finally{backend.fail=false;}
+      check(failed&&JSON.stringify(repo.getSavedSessionProject(saved.id))===before,'Failed conversion did not preserve exact source');
+      const retained=await repo.retainSessionRunnableAndDeleteSource(expected);
+      check(retained.id===saved.id&&retained.name===saved.name&&retained.bundle_name===saved.bundle_name&&retained.created_at===saved.created_at&&retained.installed===installed.installed&&retained.framework===framework,'Conversion changed identity or metadata');
+      check(retained.is_compiled_app&&retained.source_code===''&&!retained.files&&!retained.entry_file&&retained.compiled_html,'Conversion did not remove editable source');
+      const parsed=parseSessionRunnableApp(retained.compiled_html);
+      check(parsed.manifest.supported_types.length===2,'Conversion lost mixed item types');
+      let stale=false;try{await repo.retainSessionRunnableAndDeleteSource(expected);}catch(e){stale=e instanceof LocalLibraryConflictError;}
+      check(stale,'Stale source conversion accepted');
+      const reopened=await OfflineSqliteDatabase.open({backend});
+      try{check(new StudyRepository(reopened).getSavedSessionProject(saved.id)?.compiled_html===retained.compiled_html,'Durable reopen lost artifact');}finally{reopened.close();}
+      let error='';
+      const runtime=mountImportedSessionSandbox(stage,retained.compiled_html,{session:{queue:createSessionSampleQueue(types),supportedTypes:types,moduleName:retained.name,checkMode:'review_at_end'},onError:e=>{error=e;}});
+      try{
+        await wait(()=>{if(error)throw Error(error);return runtime.getPhase()==='active';},framework+' retained game did not start');
+        check(runtime.navigate(1)&&runtime.getState().index===1,'Retained game navigation failed');
+        check(runtime.finish()?.attempts.length===2,'Retained game review failed');
+      }finally{await runtime.dispose();}
+    }
+    const raw=await exportLibraryBackupJson(repo);
+    await restoreReviewedLibraryBackup(repo,await prepareLibraryBackup(raw));
+    check(repo.listSessionSourceProjects().length===0&&repo.listSessionRunnableProjects().length===4&&repo.listSessionRunnableProjects().every(m=>!m.installed),'Converted backup lost records or failed to reset installation');
+    check(!repo.listGameModules().some(m=>m.game_type==='study_session'),'Session category became public');
+  }finally{db.close();}
 }

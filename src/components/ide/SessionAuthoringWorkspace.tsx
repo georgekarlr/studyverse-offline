@@ -41,7 +41,7 @@ export function SessionAuthoringWorkspace({repo,onModulesChanged,registerNavigat
   const [status,setStatus]=useState(''),[error,setError]=useState('');
   const [busy,setBusy]=useState(false),[catalog,setCatalog]=useState(()=>listProjects(repo));
   const [library,setLibrary]=useState(false);
-  const [deleteTarget,setDeleteTarget]=useState<{mod:GameModuleRecord;expected:ProjectAssetSaveToken}|null>(null);
+  const [deleteTarget,setDeleteTarget]=useState<{mod:GameModuleRecord;expected:ProjectAssetSaveToken;retainRunnable:boolean}|null>(null);
   const token=useRef<ProjectAssetSaveToken|null>(null),inFlight=useRef(false),alive=useRef(true);
   const [pending,setPending]=useState<{title:string;description:string;action:()=>void}|null>(null);
   const dirty=isGameProjectDraftDirty(draft,baseline);
@@ -157,18 +157,20 @@ export function SessionAuthoringWorkspace({repo,onModulesChanged,registerNavigat
       if(alive.current)setStatus(updated.name+(updated.installed?' installed.':' uninstalled.'));
     });
   }
-  function requestDelete(mod:GameModuleRecord){
+  function requestDelete(mod:GameModuleRecord,retainRunnable=false){
     if(inFlight.current)return;
-    const action=()=>{try{const {expected}=savedRecord(mod);setDeleteTarget({mod,expected});}catch(e){setError(e instanceof Error?e.message:'Project unavailable.');}};
+    if(retainRunnable&&mod.id===draft.projectId&&dirty){setError('Save or discard unsaved changes before deleting editable code.');return;}
+    const action=()=>{try{const {expected}=savedRecord(mod);setDeleteTarget({mod,expected,retainRunnable});}catch(e){setError(e instanceof Error?e.message:'Project unavailable.');}};
     if(mod.id===draft.projectId&&dirty)guard(action);else action();
   }
   function deleteProject(){
     const target=deleteTarget;setDeleteTarget(null);if(!target||!repo)return;
     void libraryAction(async()=>{
-      await repo.deleteCustomGameModule(target.mod.id,target.expected);
+      if(target.retainRunnable)await repo.retainSessionRunnableAndDeleteSource(target.expected);
+      else await repo.deleteCustomGameModule(target.mod.id,target.expected);
       if(!alive.current)return;
       if(target.mod.id===draft.projectId){token.current=null;apply(newDraft(),true);setStep('framework');}
-      updateCatalog();setStatus(target.mod.name+' deleted.');
+      updateCatalog();setStatus(target.mod.name+(target.retainRunnable?' retained as a compiled app. Editable code deleted.':' deleted.'));
     });
   }
   const current:GameModuleFile|null=draft.files.find(f=>f.path===active)??null;
@@ -179,7 +181,7 @@ export function SessionAuthoringWorkspace({repo,onModulesChanged,registerNavigat
       <div className="flex flex-wrap gap-2">{repo&&<><button type="button" className={primary} disabled={busy||!draft.name.trim()} onClick={()=>void save()}>Save Session Module</button><button type="button" className={secondary} disabled={busy||dirty||!draft.projectId} onClick={()=>void install()}>{draft.installed?'Uninstall Session Module':'Install Session Module'}</button></>}<span className="text-xs self-center">{dirty?'Unsaved changes':draft.projectId?'Saved project':'New project'}</span></div></>}
     </header>
     {status&&<p role="status">{status}</p>}{error&&<p role="alert">{error}</p>}
-    {library?<GameModuleLibrary policy={libraryPolicy} sessionLibrary modules={catalog} customModulesCount={catalog.length} installationBusy={busy} onImportRunnableApp={importApp} onToggleInstall={toggleLibraryInstall} onDownloadApp={downloadApp} onEditInIde={open} onRequestDelete={requestDelete} onStartNewGame={create}/>:<fieldset disabled={busy} className="min-w-0 space-y-4">
+    {library?<GameModuleLibrary policy={libraryPolicy} sessionLibrary modules={catalog} customModulesCount={catalog.length} installationBusy={busy} onImportRunnableApp={importApp} onToggleInstall={toggleLibraryInstall} onDownloadApp={downloadApp} onEditInIde={open} onRequestDelete={mod=>requestDelete(mod)} onRequestDeleteCode={mod=>requestDelete(mod,true)} onStartNewGame={create}/>:<fieldset disabled={busy} className="min-w-0 space-y-4">
     {step==='framework'?<div className="holo-card rounded-2xl p-4 space-y-4"><h2 className="font-semibold">Select Web Framework</h2><p className="text-sm">Choose a verified persistent session runtime. Each framework retains gameplay across the entire study session.</p><GameFrameworkPicker frameworks={sessionPolicy.frameworks} framework={draft.framework} onSelectFramework={selectFramework}/><button type="button" className={primary} onClick={()=>setStep('types')}>Next: Select Study Item Support</button></div>:step==='types'?<div className="holo-card rounded-2xl p-4 space-y-4"><h2 className="font-semibold">Select Study Item Support</h2><p className="text-sm">{sessionPolicy.step2Subtitle}</p><button type="button" className={secondary} onClick={()=>setStep('framework')}>Back to Framework</button><StudyItemSupportPicker selectedTypes={draft.supportedTypes} onSelectType={toggle}/><button type="button" className={primary} onClick={()=>setStep('code')}>Next: Code &amp; Live Test</button></div>:
       <><div className="flex gap-2 flex-wrap"><button type="button" className={secondary} onClick={()=>setStep('types')}>Study Item Support ({draft.supportedTypes.length})</button><button type="button" className={secondary} onClick={regenerate}>Reset Session Starter</button></div>
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
@@ -188,7 +190,7 @@ export function SessionAuthoringWorkspace({repo,onModulesChanged,registerNavigat
       </div></>}
     </fieldset>}
     {guideOpen&&<AiPromptGuideModal open initialFramework={draft.framework} initialSupportedType={draft.supportedTypes[0]} initialSupportedTypes={draft.supportedTypes} integrationType="study_session" onClose={()=>setGuideOpen(false)}/>}
-    <ConfirmDialog open={deleteTarget!==null} title="Delete session game?" description="This removes the saved game. Study history remains unchanged." confirmLabel="Delete Game" destructive onConfirm={deleteProject} onCancel={()=>setDeleteTarget(null)}/>
+    <ConfirmDialog open={deleteTarget!==null} title={deleteTarget?.retainRunnable?'Delete Code & Keep App?':'Delete session game?'} description={deleteTarget?.retainRunnable?'Permanently remove editable source after the saved session game is compiled and validated. The same game, supported types and installation state are retained. Compilation does not guarantee gameplay; test first and keep an editable library backup if you may need to edit again.':'This removes the saved game. Study history remains unchanged.'} confirmLabel={deleteTarget?.retainRunnable?'Delete Code & Keep App':'Delete Game'} destructive onConfirm={deleteProject} onCancel={()=>setDeleteTarget(null)}/>
     <ConfirmDialog open={pending!==null} title={pending?.title??''} description={pending?.description??''} confirmLabel="Discard and Continue" destructive onConfirm={()=>{const action=pending?.action;setPending(null);action?.();}} onCancel={()=>setPending(null)}/>
   </section>;
 }

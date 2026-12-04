@@ -555,3 +555,8 @@ Run [47277604230](https://github.com/georgekarlr/studyverse-offline/actions/runs
 ### P06 gated session distribution UI
 
 Run [47279024818](https://github.com/georgekarlr/studyverse-offline/actions/runs/47279024818) passed both jobs. Reused game library HoloSpace cards for internal session source/compiled catalog, bounded UTF-8 import, explicit installation, saved-revision Download App and trusted re-export from isolated guest only. No imported outer host/sample queue reused, no filename displayed; source drafts preserved. Added browser distribution UI regression probe. New CI pending, no public activation/manual/schema/dependency changes. Atomic source deletion, file:// offline acceptance and final IDE route remain pending; Cloudflare linkage unresolved.
+
+
+### P06 gated atomic Delete Code & Keep App
+
+Run [47281423248](https://github.com/georgekarlr/studyverse-offline/actions/runs/47281423248) passed both jobs. Added same-ID compiled conversion using shared trusted builder and exact revision CAS; source removed only with durable compiled artifact, installation and metadata retained. Shared library confirmation and dirty guard, no compiled source editing; added actual four-framework conversion/rollback/reopen/guest/backup probes and UI cancellation and stale revision coverage. Static validation does not prove arbitrary gameplay. New CI pending; no public activation/schema/dependencies/manual change. Offline file acceptance and final shared IDE routing next; Cloudflare linkage unresolved.

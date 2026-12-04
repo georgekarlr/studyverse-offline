@@ -64,3 +64,19 @@ test('Web Components source project retains framework, scoped CSS and types thro
     const reopened=await OfflineSqliteDatabase.open({backend});try{const project=new StudyRepository(reopened).listSessionSourceProjects()[0];assert.equal(project.framework,'web_components');assert.deepEqual(project.files,installed.files);}finally{reopened.close();}
   }finally{db.close();}
 });
+
+
+test('session source deletion rejects stale tokens and non-session records before compiling',async()=>{
+  const db=await OfflineSqliteDatabase.open({backend:new MemoryPersistenceBackend()}),repo=new StudyRepository(db);
+  try{
+    await repo.ensureBuiltinGameModules();
+    const starter=createSessionStarter(['flashcard','multiple_choice']);
+    const saved=await repo.saveSessionSourceProject({name:'Original',description:'',framework:'vanilla',supported_types:['flashcard','multiple_choice'],installed:false,source_code:starter.files[0].content,files:starter.files,entry_file:starter.entryFile},null);
+    const stale=repo.getProjectAssetSaveToken(saved.id)!;
+    const revised=await repo.saveSessionSourceProject({...saved,name:'Revised'},stale);
+    await assert.rejects(()=>repo.retainSessionRunnableAndDeleteSource(stale),LocalLibraryConflictError);
+    await assert.rejects(()=>repo.retainSessionRunnableAndDeleteSource(repo.getProjectAssetSaveToken('standard')!),/editable session/);
+    assert.deepEqual(repo.getSavedSessionProject(saved.id),revised);
+    assert.equal(repo.listSessionRunnableProjects().length,0);
+  }finally{db.close();}
+});

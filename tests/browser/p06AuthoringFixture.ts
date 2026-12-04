@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {SessionAuthoringWorkspace} from '../../src/components/ide/SessionAuthoringWorkspace';
 import {MemoryPersistenceBackend,OfflineSqliteDatabase} from '../../src/persistence/sqliteDatabase';
 import {StudyRepository} from '../../src/persistence/repository';
+import {LocalLibraryConflictError} from '../../src/persistence/sqliteDatabase';
 import {createSessionStarter} from '../../src/engine/runtime/sessionAuthoring';
 import {parseSessionRunnableApp} from '../../src/engine/runtime/sessionRunnableImport';
 export async function verifySessionAuthoringFixture(stage:HTMLElement){
@@ -121,5 +122,33 @@ export async function verifySessionDistributionFixture(stage:HTMLElement){
     await click('Uninstall Module',compiled);
     await wait(()=>repo.getSavedSessionProject(imported.id)?.installed===false&&button('Install into Study Session',compiled),'Compiled uninstall missing');
     if(repo.listSessionSourceProjects()[0].id!==saved.id||repo.listGameModules().some(m=>m.game_type==='study_session'))throw Error('Source or public gate changed');
+    const sourceCard=()=>[...host.querySelectorAll('article')].find(a=>a.textContent?.includes(saved.name)&&!a.textContent?.includes('Compiled App (Runnable)'));
+    await click('Edit in IDE',await wait(sourceCard,'Editable card missing'));
+    const name=await wait(()=>[...host.querySelectorAll<HTMLInputElement>('input')].find(i=>i.value===saved.name),'Name missing');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(name,'Unsaved change');name.dispatchEvent(new Event('input',{bubbles:true}));
+    await wait(()=>host.textContent?.includes('Unsaved changes'),'Dirty source not detected');
+    await click('Session Game Library');await click('Delete Code',await wait(sourceCard,'Source missing'));
+    await wait(()=>host.textContent?.includes('Save or discard unsaved changes'),'Dirty code deletion not blocked');
+    if(repo.getSavedSessionProject(saved.id)?.is_compiled_app)throw Error('Dirty project converted');
+    await click('Back to Editor');await click('Save Session Module');
+    await wait(()=>repo.getSavedSessionProject(saved.id)?.name==='Unsaved change'&&button('Session Game Library'),'Saved edit missing');
+    await click('Session Game Library');
+    const renamedCard=()=>[...host.querySelectorAll('article')].find(a=>a.textContent?.includes('Unsaved change'));
+    await click('Install into Study Session',await wait(renamedCard,'Renamed card missing'));
+    await wait(()=>repo.getSavedSessionProject(saved.id)?.installed&&button('Uninstall Module',renamedCard()!),'Source install missing');
+    await click('Delete Code',renamedCard()!);const dialog=await wait(()=>host.querySelector('dialog[open]'),'Conversion confirmation missing');
+    await click('Cancel',dialog);await wait(()=>!host.querySelector('dialog[open]'),'Cancel failed');
+    if(repo.getSavedSessionProject(saved.id)?.is_compiled_app)throw Error('Cancel deleted source');
+    const stale=repo.getProjectAssetSaveToken(saved.id)!;
+    await click('Delete Code',renamedCard()!);
+    const confirm=await wait(()=>host.querySelector('dialog[open]'),'Conversion dialog missing');
+    await click('Delete Code & Keep App',confirm);
+    await wait(()=>repo.getSavedSessionProject(saved.id)?.is_compiled_app&&host.textContent?.includes('Editable code deleted.'),'Conversion missing');
+    const retained=repo.getSavedSessionProject(saved.id)!;
+    if(!retained.installed||retained.name!=='Unsaved change'||retained.source_code!==''||retained.files!==undefined||retained.supported_types.length!==2)throw Error('Retained identity or metadata mismatch');
+    if(button('Edit in IDE',renamedCard()!)||button('Delete Code',renamedCard()!))throw Error('Compiled card offers source actions');
+    let rejected=false;try{await repo.retainSessionRunnableAndDeleteSource(stale);}catch(e){rejected=e instanceof LocalLibraryConflictError;}
+    if(!rejected)throw Error('Stale source token was accepted');
+    await click('Back to Editor');await wait(()=>host.textContent?.includes('New project'),'Converted editor draft was not cleared');
   }finally{URL.createObjectURL=originalURL;HTMLAnchorElement.prototype.click=originalClick;root.unmount();host.remove();db.close();}
 }
