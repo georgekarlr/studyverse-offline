@@ -228,6 +228,7 @@ async function baselineStandardStudy(layout){
 }
 async function capturePublicPlatformBaseline(){
   if(!adventureCandidate)return;
+  await navigate();await visible('Local Offline Workspace');
   await emulateMobile(390,844);
   try{
     await publicMobileRoute('Dashboard','Welcome to Your Offline Study Studio');
