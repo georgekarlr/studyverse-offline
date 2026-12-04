@@ -1,0 +1,574 @@
+{
+  "run": 47381141467,
+  "job": 145209270022,
+  "commit": "50d7ff12b0284122bacba4139a6a90ce1bb9164e",
+  "nativeSessionFullscreen": true,
+  "nativeAdventureFullscreen": true,
+  "scope": "Synthetic offline Chrome; not physical-device acceptance",
+  "samples": [
+    {
+      "category": "session",
+      "format": "compiled",
+      "phase": "initial",
+      "controls": [
+        {
+          "bounds": {
+            "bottom": 461.284912109375,
+            "height": 78.5625,
+            "right": 384,
+            "width": 119.765625,
+            "x": 264.234375,
+            "y": 382.722412109375
+          },
+          "centerHit": true,
+          "label": "Session game menu"
+        }
+      ],
+      "fullscreenEnabled": true,
+      "opaque": true,
+      "sameFrame": true,
+      "scroll": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "stage": {
+        "bottom": 844.0036759488285,
+        "height": 844,
+        "right": 390,
+        "width": 390,
+        "x": 0,
+        "y": 0.003675948828458786
+      },
+      "viewport": {
+        "height": 844,
+        "orientation": "portrait-primary",
+        "scale": 1,
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      },
+      "visibleFraction": 0.9999956446103928,
+      "visibleHeight": 843.9963240511715,
+      "visibleWidth": 390
+    },
+    {
+      "category": "session",
+      "format": "compiled",
+      "phase": "rotated",
+      "controls": [
+        {
+          "bounds": {
+            "bottom": 234.28125,
+            "height": 78.5625,
+            "right": 838,
+            "width": 119.765625,
+            "x": 718.234375,
+            "y": 155.71875
+          },
+          "centerHit": true,
+          "label": "Session game menu"
+        }
+      ],
+      "fullscreenEnabled": true,
+      "opaque": true,
+      "sameFrame": true,
+      "scroll": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "stage": {
+        "bottom": 390,
+        "height": 390,
+        "right": 844,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "viewport": {
+        "height": 390,
+        "orientation": "landscape-primary",
+        "scale": 1,
+        "visualHeight": 390,
+        "visualWidth": 844,
+        "width": 844
+      },
+      "visibleFraction": 1,
+      "visibleHeight": 390,
+      "visibleWidth": 844
+    },
+    {
+      "category": "session",
+      "format": "compiled",
+      "phase": "returned",
+      "controls": [
+        {
+          "bounds": {
+            "bottom": 461.28125,
+            "height": 78.5625,
+            "right": 384,
+            "width": 119.765625,
+            "x": 264.234375,
+            "y": 382.71875
+          },
+          "centerHit": true,
+          "label": "Session game menu"
+        }
+      ],
+      "fullscreenEnabled": true,
+      "opaque": true,
+      "sameFrame": true,
+      "scroll": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "stage": {
+        "bottom": 844,
+        "height": 844,
+        "right": 390,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "viewport": {
+        "height": 844,
+        "orientation": "portrait-primary",
+        "scale": 1,
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      },
+      "visibleFraction": 1,
+      "visibleHeight": 844,
+      "visibleWidth": 390
+    },
+    {
+      "category": "session",
+      "format": "source",
+      "phase": "initial",
+      "controls": [
+        {
+          "bounds": {
+            "bottom": 234.38821411132812,
+            "height": 78.5625,
+            "right": 838,
+            "width": 106.765625,
+            "x": 731.234375,
+            "y": 155.82571411132812
+          },
+          "centerHit": true,
+          "label": "Session game menu"
+        }
+      ],
+      "fullscreenEnabled": true,
+      "opaque": true,
+      "sameFrame": true,
+      "scroll": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "stage": {
+        "bottom": 390.10696521401405,
+        "height": 390,
+        "right": 844,
+        "width": 844,
+        "x": 0,
+        "y": 0.10696521401405334
+      },
+      "viewport": {
+        "height": 390,
+        "orientation": "landscape-primary",
+        "scale": 1,
+        "visualHeight": 390,
+        "visualWidth": 844,
+        "width": 844
+      },
+      "visibleFraction": 0.9997257302204768,
+      "visibleHeight": 389.89303478598595,
+      "visibleWidth": 844
+    },
+    {
+      "category": "session",
+      "format": "source",
+      "phase": "rotated",
+      "controls": [
+        {
+          "bounds": {
+            "bottom": 461.28125,
+            "height": 78.5625,
+            "right": 384,
+            "width": 106.765625,
+            "x": 277.234375,
+            "y": 382.71875
+          },
+          "centerHit": true,
+          "label": "Session game menu"
+        }
+      ],
+      "fullscreenEnabled": true,
+      "opaque": true,
+      "sameFrame": true,
+      "scroll": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "stage": {
+        "bottom": 844,
+        "height": 844,
+        "right": 390,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "viewport": {
+        "height": 844,
+        "orientation": "portrait-primary",
+        "scale": 1,
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      },
+      "visibleFraction": 1,
+      "visibleHeight": 844,
+      "visibleWidth": 390
+    },
+    {
+      "category": "session",
+      "format": "source",
+      "phase": "returned",
+      "controls": [
+        {
+          "bounds": {
+            "bottom": 234.28125,
+            "height": 78.5625,
+            "right": 838,
+            "width": 106.765625,
+            "x": 731.234375,
+            "y": 155.71875
+          },
+          "centerHit": true,
+          "label": "Session game menu"
+        }
+      ],
+      "fullscreenEnabled": true,
+      "opaque": true,
+      "sameFrame": true,
+      "scroll": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "stage": {
+        "bottom": 390,
+        "height": 390,
+        "right": 844,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "viewport": {
+        "height": 390,
+        "orientation": "landscape-primary",
+        "scale": 1,
+        "visualHeight": 390,
+        "visualWidth": 844,
+        "width": 844
+      },
+      "visibleFraction": 1,
+      "visibleHeight": 390,
+      "visibleWidth": 844
+    },
+    {
+      "category": "adventure",
+      "format": "compiled",
+      "phase": "initial",
+      "controls": [
+        {
+          "bounds": {
+            "bottom": 461.3266296386719,
+            "height": 78.5625,
+            "right": 384,
+            "width": 145.640625,
+            "x": 238.359375,
+            "y": 382.7641296386719
+          },
+          "centerHit": true,
+          "label": "Adventure game menu"
+        }
+      ],
+      "fullscreenEnabled": true,
+      "opaque": true,
+      "sameFrame": true,
+      "scroll": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "stage": {
+        "bottom": 844.0453836731613,
+        "height": 844,
+        "right": 390,
+        "width": 390,
+        "x": 0,
+        "y": 0.045383673161268234
+      },
+      "viewport": {
+        "height": 844,
+        "orientation": "portrait-primary",
+        "scale": 1,
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      },
+      "visibleFraction": 0.9999462278754013,
+      "visibleHeight": 843.9546163268387,
+      "visibleWidth": 390
+    },
+    {
+      "category": "adventure",
+      "format": "compiled",
+      "phase": "rotated",
+      "controls": [
+        {
+          "bounds": {
+            "bottom": 234.28125,
+            "height": 78.5625,
+            "right": 838,
+            "width": 145.640625,
+            "x": 692.359375,
+            "y": 155.71875
+          },
+          "centerHit": true,
+          "label": "Adventure game menu"
+        }
+      ],
+      "fullscreenEnabled": true,
+      "opaque": true,
+      "sameFrame": true,
+      "scroll": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "stage": {
+        "bottom": 390,
+        "height": 390,
+        "right": 844,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "viewport": {
+        "height": 390,
+        "orientation": "landscape-primary",
+        "scale": 1,
+        "visualHeight": 390,
+        "visualWidth": 844,
+        "width": 844
+      },
+      "visibleFraction": 1,
+      "visibleHeight": 390,
+      "visibleWidth": 844
+    },
+    {
+      "category": "adventure",
+      "format": "compiled",
+      "phase": "returned",
+      "controls": [
+        {
+          "bounds": {
+            "bottom": 461.28125,
+            "height": 78.5625,
+            "right": 384,
+            "width": 145.640625,
+            "x": 238.359375,
+            "y": 382.71875
+          },
+          "centerHit": true,
+          "label": "Adventure game menu"
+        }
+      ],
+      "fullscreenEnabled": true,
+      "opaque": true,
+      "sameFrame": true,
+      "scroll": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "stage": {
+        "bottom": 844,
+        "height": 844,
+        "right": 390,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "viewport": {
+        "height": 844,
+        "orientation": "portrait-primary",
+        "scale": 1,
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      },
+      "visibleFraction": 1,
+      "visibleHeight": 844,
+      "visibleWidth": 390
+    },
+    {
+      "category": "adventure",
+      "format": "source",
+      "phase": "initial",
+      "controls": [
+        {
+          "bounds": {
+            "bottom": 234.28494262695312,
+            "height": 78.5625,
+            "right": 838,
+            "width": 145.640625,
+            "x": 692.359375,
+            "y": 155.72244262695312
+          },
+          "centerHit": true,
+          "label": "Adventure game menu"
+        }
+      ],
+      "fullscreenEnabled": true,
+      "opaque": true,
+      "sameFrame": true,
+      "scroll": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "stage": {
+        "bottom": 390.00369255663827,
+        "height": 390,
+        "right": 844,
+        "width": 844,
+        "x": 0,
+        "y": 0.0036925566382706165
+      },
+      "viewport": {
+        "height": 390,
+        "orientation": "landscape-primary",
+        "scale": 1,
+        "visualHeight": 390,
+        "visualWidth": 844,
+        "width": 844
+      },
+      "visibleFraction": 0.9999905319060557,
+      "visibleHeight": 389.99630744336173,
+      "visibleWidth": 844
+    },
+    {
+      "category": "adventure",
+      "format": "source",
+      "phase": "rotated",
+      "controls": [
+        {
+          "bounds": {
+            "bottom": 461.28125,
+            "height": 78.5625,
+            "right": 384,
+            "width": 145.640625,
+            "x": 238.359375,
+            "y": 382.71875
+          },
+          "centerHit": true,
+          "label": "Adventure game menu"
+        }
+      ],
+      "fullscreenEnabled": true,
+      "opaque": true,
+      "sameFrame": true,
+      "scroll": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "stage": {
+        "bottom": 844,
+        "height": 844,
+        "right": 390,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "viewport": {
+        "height": 844,
+        "orientation": "portrait-primary",
+        "scale": 1,
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      },
+      "visibleFraction": 1,
+      "visibleHeight": 844,
+      "visibleWidth": 390
+    },
+    {
+      "category": "adventure",
+      "format": "source",
+      "phase": "returned",
+      "controls": [
+        {
+          "bounds": {
+            "bottom": 234.28125,
+            "height": 78.5625,
+            "right": 838,
+            "width": 145.640625,
+            "x": 692.359375,
+            "y": 155.71875
+          },
+          "centerHit": true,
+          "label": "Adventure game menu"
+        }
+      ],
+      "fullscreenEnabled": true,
+      "opaque": true,
+      "sameFrame": true,
+      "scroll": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "stage": {
+        "bottom": 390,
+        "height": 390,
+        "right": 844,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "viewport": {
+        "height": 390,
+        "orientation": "landscape-primary",
+        "scale": 1,
+        "visualHeight": 390,
+        "visualWidth": 844,
+        "width": 844
+      },
+      "visibleFraction": 1,
+      "visibleHeight": 390,
+      "visibleWidth": 844
+    }
+  ]
+}

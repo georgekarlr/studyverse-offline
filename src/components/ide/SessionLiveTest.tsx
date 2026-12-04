@@ -7,6 +7,7 @@ import type {AnswerCheckMode,StudyItemType} from '../../types/study';
 import {summarizeSessionAttempts} from '../../engine/studySessionHelpers';
 import type {RuntimeConsoleLevel} from '../../engine/runtime/runtimeTypes';
 import {LiveTestViewportControls,resolveLiveTestSize} from './LiveTestViewportControls';
+import {useImmersivePresentation} from '../games/useImmersivePresentation';
 import type {GameDevicePreset} from '../games/gameViewport';
 import {AppWindow,Maximize2,Minimize2,PanelRight} from 'lucide-react';
 
@@ -20,7 +21,7 @@ export function SessionLiveTest(props:Props){
   const [preset,setPreset]=useState<GameDevicePreset>('full'),[customSize,setCustomSize]=useState({width:390,height:844});
   const [display,setDisplay]=useState<'docked'|'window'|'fullscreen'>('docked'),[minimized,setMinimized]=useState(false);
   const stageSize=resolveLiveTestSize(preset,customSize);
-  const panelRef=useRef<HTMLElement>(null);
+  const {root:panelRef,nativeFullscreen,fullscreenSupported,fullscreenNotice,toggleFullscreen}=useImmersivePresentation<HTMLElement>(display==='fullscreen');
   function dock(){setDisplay('docked');setMinimized(false);}
   function show(next:'window'|'fullscreen'){setDisplay(next);setMinimized(false);}
   useEffect(()=>{
@@ -57,17 +58,19 @@ export function SessionLiveTest(props:Props){
   const summary=done?summarizeSessionAttempts(done.attempts):null;
   // The host and iframe always stay at the same DOM position. In particular,
   // do not portal or reparent a running iframe when changing display mode.
-  const panelClass=display==='docked'?'holo-card min-w-0 rounded-2xl p-4 space-y-3':display==='fullscreen'?'holo-canvas fixed inset-0 z-40 overflow-auto p-4 sm:p-6 space-y-3':'holo-modal fixed right-3 bottom-3 z-40 w-[min(680px,calc(100vw-24px))] max-h-[calc(100dvh-24px)] overflow-auto rounded-2xl p-4 space-y-3';
+  const panelClass=display==='docked'?'holo-card min-w-0 rounded-2xl p-4 space-y-3':display==='fullscreen'?'holo-canvas persistent-preview-expanded fixed inset-0 z-40':'holo-modal fixed right-3 bottom-3 z-40 w-[min(680px,calc(100vw-24px))] max-h-[calc(100dvh-24px)] overflow-auto rounded-2xl p-4 space-y-3';
   return <div className="min-w-0" data-session-preview-display={display}>
     {display!=='docked'&&<div className="holo-card rounded-2xl p-3 text-xs">Session preview is open in {display==='fullscreen'?'expanded view':'a floating panel'}. <button type="button" className={secondary} onClick={dock}>Dock preview</button></div>}
     <aside ref={panelRef} aria-label="Session Live Test" className={panelClass}>
     <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Session Live Test</h2><div className="flex flex-wrap gap-1">
       {display!=='window'&&<button type="button" className={secondary} aria-label="Open Session Live Test in Second Window" onClick={()=>show('window')}><AppWindow size={16} aria-hidden="true"/> Window</button>}
       {display!=='fullscreen'&&<button type="button" className={secondary} aria-label="Full Screen Session Live Test" onClick={()=>show('fullscreen')}><Maximize2 size={16} aria-hidden="true"/> Expand</button>}
+{display==='fullscreen'&&fullscreenSupported&&<button type="button" className={secondary} aria-label={nativeFullscreen?'Exit Session device fullscreen':'Session device fullscreen'} onClick={()=>void toggleFullscreen()}>{nativeFullscreen?'Exit device fullscreen':'Device fullscreen'}</button>}
       {display!=='docked'&&<button type="button" className={secondary} aria-label="Dock Session Live Test" onClick={dock}><PanelRight size={16} aria-hidden="true"/> Dock</button>}
       {display==='window'&&<button type="button" className={secondary} aria-label={minimized?'Restore Session Live Test':'Minimize Session Live Test'} onClick={()=>setMinimized(v=>!v)}>{minimized?'Restore':<><Minimize2 size={16} aria-hidden="true"/> Minimize</>}</button>}
     </div></div>
-    <div hidden={minimized} className="space-y-3">
+    <div hidden={minimized} className="persistent-preview-body space-y-3">
+          <div className="persistent-preview-tools space-y-3" role="region" aria-label="Session preview controls" tabIndex={0}>
     <p className="text-xs text-slate-500 dark:text-slate-400">Disposable sample session. No study history is saved.</p>
     <div className="flex flex-wrap gap-2">
       <label className="text-xs">Answer checking <select className="holo-input rounded-lg p-2" value={mode} onChange={e=>setMode(e.target.value as AnswerCheckMode)}><option value="review_at_end">Review at End</option><option value="after_answering">After Answering</option></select></label>
@@ -84,10 +87,12 @@ export function SessionLiveTest(props:Props){
       <button type="button" className={secondary} disabled={!active} onClick={()=>setRequest('finish_requested')}>Finish Preview</button>
     </div>
     {request&&<div className="holo-card rounded-xl p-3 space-y-2"><p>{request==='finish_requested'?'Review sample results?':'Exit sample session?'}</p><button type="button" className={secondary} onClick={()=>setRequest(null)}>Cancel</button> <button type="button" className={secondary} onClick={()=>{if(request==='finish_requested')runtime.current?.finish();else{void runtime.current?.dispose();setActive(false);setRequest(null);}}}>Confirm</button></div>}
-    <div hidden={Boolean(done||error)} className="min-w-0 max-w-full overflow-auto rounded-xl border border-slate-200/70 dark:border-slate-800/80" style={{maxHeight:display==='fullscreen'?'calc(100dvh - 230px)':'min(65dvh, 720px)'}}>
-      <div ref={host} aria-label="Session game viewport" style={stageSize?{width:stageSize.width,height:stageSize.height,flexShrink:0}:{width:'100%',height:display==='fullscreen'?'max(260px, calc(100dvh - 280px))':360}} className="overflow-hidden rounded-xl bg-[#0f172a]"/>
+          </div>
+    <div hidden={Boolean(done||error)} className="persistent-preview-stage min-w-0 max-w-full overflow-auto rounded-xl border border-slate-200/70 dark:border-slate-800/80" data-size={stageSize?'device':'available'}>
+      <div ref={host} aria-label="Session game viewport" style={stageSize?{width:stageSize.width,height:stageSize.height,flexShrink:0}:{width:'100%',height:display==='fullscreen'?'100%':360}} className="overflow-hidden rounded-xl bg-[#0f172a]"/>
     </div>
+    <div className="persistent-preview-status space-y-2">{fullscreenNotice&&display==='fullscreen'&&<p role="status" className="text-xs">{fullscreenNotice}</p>}
     {error&&<p role="alert">{error}</p>}
     {summary&&<p role="status">Preview complete · {summary.avgAccuracy}% graded accuracy · no records saved.</p>}
-    </div></aside></div>;
+    </div></div></aside></div>;
 }

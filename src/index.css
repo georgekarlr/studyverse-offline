@@ -501,3 +501,28 @@ body:has(.standard-study-layout:not([hidden] *)) .offline-indicator-floating { d
   .adventure-activity-panel > div:first-child, .adventure-activity-panel > div:last-child { padding-block: .5rem; }
   .adventure-activity-panel > div:nth-child(2) { padding-block: .5rem; }
 }
+
+/* Shared persistent IDE preview layout: no fixed toolbar-height subtraction.
+   The actual header and tools consume measured flex space; controls and exact
+   simulated devices scroll independently, without moving the sandbox node. */
+.persistent-preview-stage { max-height: min(65dvh,720px); }
+.persistent-preview-expanded { display:flex; flex-direction:column; gap:.5rem; width:100%; height:var(--app-viewport-height); padding:max(.5rem,var(--app-safe-top)) max(.5rem,var(--app-safe-right)) max(.5rem,var(--app-safe-bottom)) max(.5rem,var(--app-safe-left)); overflow:auto; }
+.persistent-preview-expanded:fullscreen { width:100%; height:100%; }
+.persistent-preview-expanded > div:first-child { flex-shrink:0; }
+.persistent-preview-expanded .persistent-preview-body:not([hidden]) { display:flex; flex:1; min-height:0; flex-direction:column; gap:.5rem; }
+.persistent-preview-expanded .persistent-preview-body > * { margin-block:0; }
+.persistent-preview-expanded .persistent-preview-tools { flex:0 1 auto; min-height:0; max-height:42%; overflow:auto; overscroll-behavior:contain; }
+.persistent-preview-tools:focus-visible { outline:2px solid #38bdf8; outline-offset:-2px; }
+.persistent-preview-expanded .persistent-preview-stage:not([hidden]) { flex:1 1 0; min-height:120px; max-height:none; }
+.persistent-preview-expanded .persistent-preview-stage[data-size="available"] > div { min-height:0; border-radius:0; }
+.persistent-preview-expanded .persistent-preview-stage[data-size="available"] iframe { min-height:0!important; }
+.persistent-preview-expanded .persistent-preview-status { flex:0 1 auto; max-height:22%; overflow:auto; }
+.persistent-preview-status:empty { display:none; }
+@media (min-height:700px) { .persistent-preview-expanded { padding:max(1rem,var(--app-safe-top)) max(1rem,var(--app-safe-right)) max(1rem,var(--app-safe-bottom)) max(1rem,var(--app-safe-left)); } }
+@media (orientation:landscape) and (max-height:500px) and (min-width:640px) {
+  .persistent-preview-expanded .persistent-preview-body:not([hidden]) { display:grid; grid-template-columns:minmax(210px,30%) minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto; }
+  .persistent-preview-expanded .persistent-preview-tools { grid-column:1; grid-row:1; max-height:none; }
+  .persistent-preview-expanded .persistent-preview-stage:not([hidden]) { grid-column:2; grid-row:1; min-height:0; }
+  .persistent-preview-expanded .persistent-preview-status { grid-column:1/-1; grid-row:2; max-height:5rem; }
+  .persistent-preview-expanded .persistent-preview-stage[data-size="available"] > div { height:100%; }
+}

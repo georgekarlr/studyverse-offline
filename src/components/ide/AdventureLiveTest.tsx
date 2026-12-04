@@ -14,6 +14,7 @@ import {
 import type { ActivityCompletionReceipt, AnswerCheckMode, StudyItemType } from '../../types/study';
 import type { GameDevicePreset } from '../games/gameViewport';
 import { LiveTestViewportControls, resolveLiveTestSize } from './LiveTestViewportControls';
+import {useImmersivePresentation} from '../games/useImmersivePresentation';
 
 interface Props {
   source: LocalEngineSourceProject;
@@ -55,7 +56,7 @@ export function AdventureLiveTest(props: Props) {
   const [display, setDisplay] = useState<'docked' | 'window' | 'fullscreen'>('docked');
   const [minimized, setMinimized] = useState(false);
   const stageSize = resolveLiveTestSize(preset, customSize);
-  const panelRef = useRef<HTMLElement>(null);
+  const {root:panelRef,nativeFullscreen,fullscreenSupported,fullscreenNotice,toggleFullscreen}=useImmersivePresentation<HTMLElement>(display==='fullscreen');
 
   const [state, setState] = useState<PublicAdventureState | null>(null);
   const [active, setActive] = useState(false);
@@ -264,7 +265,7 @@ export function AdventureLiveTest(props: Props) {
     display === 'docked'
       ? 'holo-card min-w-0 rounded-2xl p-4 space-y-3'
       : display === 'fullscreen'
-      ? 'holo-canvas fixed inset-0 z-40 overflow-auto p-4 sm:p-6 space-y-3'
+      ? 'holo-canvas persistent-preview-expanded fixed inset-0 z-40'
       : 'holo-modal fixed right-3 bottom-3 z-40 w-[min(680px,calc(100vw-24px))] max-h-[calc(100dvh-24px)] overflow-auto rounded-2xl p-4 space-y-3';
 
   const act = state?.activity ?? null;
@@ -307,6 +308,7 @@ export function AdventureLiveTest(props: Props) {
                 <Maximize2 size={16} aria-hidden="true" /> Expand
               </button>
             )}
+{display==='fullscreen'&&fullscreenSupported&&<button type="button" className={secondary} aria-label={nativeFullscreen?'Exit Adventure device fullscreen':'Adventure device fullscreen'} onClick={()=>void toggleFullscreen()}>{nativeFullscreen?'Exit device fullscreen':'Device fullscreen'}</button>}
             {display !== 'docked' && (
               <button
                 type="button"
@@ -336,7 +338,8 @@ export function AdventureLiveTest(props: Props) {
           </div>
         </div>
 
-        <div hidden={minimized} className="space-y-3">
+        <div hidden={minimized} className="persistent-preview-body space-y-3">
+          <div className="persistent-preview-tools space-y-3" role="region" aria-label="Adventure preview controls" tabIndex={0}>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Disposable adventure runtime with isolated in-memory saves and sample study items. No account history or real saves are modified.
           </p>
@@ -559,10 +562,11 @@ export function AdventureLiveTest(props: Props) {
             </div>
           )}
 
+          </div>
           <div
             hidden={Boolean(error)}
-            className="min-w-0 max-w-full overflow-auto rounded-xl border border-slate-200/70 dark:border-slate-800/80"
-            style={{ maxHeight: display === 'fullscreen' ? 'calc(100dvh - 230px)' : 'min(65dvh, 720px)' }}
+            className="persistent-preview-stage min-w-0 max-w-full overflow-auto rounded-xl border border-slate-200/70 dark:border-slate-800/80"
+            data-size={stageSize?'device':'available'}
           >
             <div
               ref={host}
@@ -572,13 +576,14 @@ export function AdventureLiveTest(props: Props) {
                   ? { width: stageSize.width, height: stageSize.height, flexShrink: 0 }
                   : {
                       width: '100%',
-                      height: display === 'fullscreen' ? 'max(260px, calc(100dvh - 280px))' : 380,
+                      height: display === 'fullscreen' ? '100%' : 380,
                     }
               }
               className="overflow-hidden rounded-xl bg-[#0f172a]"
             />
           </div>
 
+    <div className="persistent-preview-status space-y-2">{fullscreenNotice&&display==='fullscreen'&&<p role="status" className="text-xs">{fullscreenNotice}</p>}
           {error && <p role="alert">{error}</p>}
           {statusNote && <p role="status" className="text-xs">{statusNote}</p>}
           {lastReceipt && (
@@ -587,6 +592,7 @@ export function AdventureLiveTest(props: Props) {
               {lastReceipt.summary.gradedUnits} graded unit(s).
             </p>
           )}
+          </div>
         </div>
       </aside>
     </div>

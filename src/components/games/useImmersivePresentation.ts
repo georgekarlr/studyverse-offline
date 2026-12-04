@@ -3,8 +3,8 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 /** Presentation only. Never owns a guest, game attempt, or study state.
  * Request native fullscreen solely from the trusted host's user action.
  * CSS immersive mode remains active if the API is unavailable or rejects. */
-export function useImmersivePresentation(enabled=true){
-  const root=useRef<HTMLDivElement>(null);
+export function useImmersivePresentation<T extends HTMLElement=HTMLDivElement>(enabled=true){
+  const root=useRef<T>(null);
   const [nativeFullscreen,setNativeFullscreen]=useState(false);
   const [fullscreenNotice,setFullscreenNotice]=useState('');
   useEffect(()=>{

@@ -420,6 +420,28 @@ async function openPublicAdventureLibrary(){
   check(!await contains('Game Category Not Available'),'Candidate Adventure public route blocked');
   if(mobileViewport){await wait(()=>execute("return !document.querySelector('dialog[open]');"),'Adventure drawer closed');await assertMobileLayout('Adventure library');}
 }
+async function verifyPersistentIdeOrientation(category){
+  if(!adventureCandidate)return;
+  const label=category+' Live Test',selector='aside[aria-label="'+label+'"]',deviceId=category.toLowerCase()+'-device-viewport';
+  await wait(()=>execute("const panel=document.querySelector(arguments[0]);const frame=panel?.querySelector('iframe');if(!frame)return false;window.__p07aIdeFrame=frame;return true;",[selector]),label+' frame marker');
+  await emulateMobile(844,390);
+  try{
+    await click('Full Screen '+label);
+    const measure=async(phase)=>{
+      const data=await wait(()=>execute(`const p=document.querySelector(arguments[0]),f=p?.querySelector('iframe'),stage=p?.querySelector('.persistent-preview-stage'),tools=p?.querySelector('.persistent-preview-tools');if(!f||!stage||!tools||!p.classList.contains('persistent-preview-expanded'))return null;const r=e=>{const b=e.getBoundingClientRect();return{x:b.x,y:b.y,width:b.width,height:b.height,right:b.right,bottom:b.bottom};};return {viewport:{width:innerWidth,height:innerHeight},stage:r(stage),frame:r(f),tools:r(tools),sameFrame:f===window.__p07aIdeFrame,opaque:f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null};`,[selector]),label+' expanded stage');
+      console.log('P07A IDE ORIENTATION '+JSON.stringify({category,phase,...data}));
+      check(data.sameFrame&&data.opaque,label+' remounted or de-isolated');
+      check(data.frame.width>0&&data.frame.height>0&&data.stage.bottom<=data.viewport.height+2&&data.stage.right<=data.viewport.width+2,label+' clipped available stage '+JSON.stringify(data));
+      if(phase==='landscape')check(data.stage.x>=data.tools.right-2,label+' short landscape controls not beside stage');
+    };
+    await measure('landscape');await emulateMobile(390,844);await measure('portrait');await emulateMobile(844,390);await measure('landscape-return');
+    await wait(()=>execute("const e=document.getElementById(arguments[0]);if(!e)return false;e.value='mobile';e.dispatchEvent(new Event('change',{bubbles:true}));return true;",[deviceId]),label+' simulated portrait preset');
+    await wait(()=>execute("const f=document.querySelector(arguments[0])?.querySelector('iframe'),r=f?.getBoundingClientRect();return f===window.__p07aIdeFrame&&Math.abs(r.width-390)<=2&&Math.abs(r.height-844)<=2;",[selector]),label+' exact 390x844 preset');
+    await wait(()=>execute("const e=document.getElementById(arguments[0]);if(!e)return false;e.value='full';e.dispatchEvent(new Event('change',{bubbles:true}));return true;",[deviceId]),label+' available preset');
+    await click('Dock '+label);
+    check(await execute("return document.querySelector(arguments[0])?.querySelector('iframe')===window.__p07aIdeFrame;",[selector]),label+' dock replaced frame');
+  }finally{await restoreDesktop();}
+}
 async function inspectPublicAdventureLibrary(modules){
   await openPublicAdventureLibrary();
   for(const mod of modules){
@@ -432,6 +454,7 @@ async function inspectPublicAdventureLibrary(modules){
   const source=modules.find(m=>!m.compiled&&m.framework==='vanilla');
   await cardAction(source,'Edit in IDE');await visible('Adventure Live Test');
   await wait(()=>execute("const a=[...document.querySelectorAll('aside')].find(e=>e.getAttribute('aria-label')==='Adventure Live Test');const f=a?.querySelector('iframe');return f&&f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null&&[...a.querySelectorAll('button')].some(b=>b.textContent.trim()==='Sample Study Activity'&&!b.disabled);"),'Public Adventure Live Test ready');
+  await verifyPersistentIdeOrientation('Adventure');
   await click('Sample Study Activity');await visible('Activity Item 1 of 1');
   await click('Cancel Activity');
   await wait(()=>execute("const a=[...document.querySelectorAll('aside')].find(e=>e.getAttribute('aria-label')==='Adventure Live Test');return a&&[...a.querySelectorAll('button')].some(b=>b.textContent.trim()==='Sample Study Activity'&&!b.disabled);"),'Public preview cancellation');
@@ -599,6 +622,7 @@ async function inspectPublicSessionLibrary(modules){
   await cardAction(source,'Edit in IDE');
   await visible('Session Live Test');
   await wait(()=>execute("const f=document.querySelector('iframe');return f&&f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null&&[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Next'&&!b.disabled);"),'Public source Live Test stage');
+  await verifyPersistentIdeOrientation('Session');
   await click('Installed Modules');await cardInstalled(source);
   await click('Standard Study Games');
   await wait(()=>execute("return [...document.querySelectorAll('h1')].some(h=>h.textContent.trim()==='Standard Study Games');"),'Standard category return');
