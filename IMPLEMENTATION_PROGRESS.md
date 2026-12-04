@@ -620,3 +620,8 @@ Run [47295713342](https://github.com/georgekarlr/studyverse-offline/actions/runs
 ### P06 audit remediation and Cloudflare source reconnect verified
 
 [Run 47298697272](https://github.com/georgekarlr/studyverse-offline/actions/runs/47298697272) passed all four jobs: 195/195 tests, zero known findings in full and production-only audits, both offline recovery routes and actual standalone downloads. Corrected Cloudflare Pages Git connection using dedicated disconnect/connect endpoints; verified read-back `studyverse-offline` ID 1482519509, preserving main, build command, dist, project and domains. No manual deployment trigger; canonical deployed revision still a18fc28 at verification. Subsequent main push may build automatically. Physical-device/live-account acceptance and successful canonical deployment remain open. Public flag remains false; manuals unchanged.
+
+
+### P06 production deployment and responsive acceptance extension
+
+Cloudflare canonical/latest production deploy fd179e5 succeeded at 08:39:45 UTC, correct source/main and no synthetic fixture environment flag. Added responsive Practice Setup footer and scrolling body constraints, public-route candidate emulated portrait/landscape checks with actual host touch and drawer/focus/overflow acceptance. No new dependency or schema, same eight sessions and 16 attempts. CI pending, physical-device/live-account checks remain open, production session gate false; manuals unchanged.

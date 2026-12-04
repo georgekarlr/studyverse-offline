@@ -19,7 +19,7 @@ const b64=v=>Buffer.from(JSON.stringify(v)).toString('base64url');
 const token=b64({alg:'HS256',typ:'JWT'})+'.'+b64({sub:user.id,aud:'authenticated',role:'authenticated',iat:now,exp})+'.'+Buffer.from('fixture-only').toString('base64url');
 const types={'.html':'text/html','.js':'application/javascript','.mjs':'application/javascript','.css':'text/css','.wasm':'application/wasm','.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.svg':'image/svg+xml','.woff2':'font/woff2','.woff':'font/woff','.ico':'image/x-icon','.jpg':'image/jpeg','.webp':'image/webp','.ttf':'font/ttf'};
 const check=(condition,message)=>{if(!condition)throw Error(message);};
-let authCalls=0,billingCalls=0,session=null,chromeDriver;
+let authCalls=0,billingCalls=0,session=null,chromeDriver,mobileViewport=null;
 const index=await readFile(resolve(dist,'index.html'),'utf8');
 const jsPaths=[...index.matchAll(/(?:src|href)=["']\/?(assets\/[^"']+\.js)["']/g)].map(m=>m[1]);
 check(jsPaths.length,'Missing built app entry.');
@@ -79,7 +79,31 @@ const navigate=()=>command('POST',route()+'/url',{url:origin+'/'});
 const contains=(value)=>execute('return document.body?.innerText.includes(arguments[0])',[value]);
 const visible=(value)=>wait(()=>contains(value),value);
 async function click(label){
+  if(mobileViewport){
+    // Scroll the real control into view, then send trusted touch events.
+    // Hit-testing detects clipped/covered controls instead of calling click().
+    const point=await wait(()=>execute("const b=[...document.querySelectorAll('button')].find(b=>!b.disabled&&b.getClientRects().length&&(b.getAttribute('aria-label')===arguments[0]||b.textContent.trim().startsWith(arguments[0])));if(!b)return null;b.scrollIntoView({block:'center',inline:'nearest'});const r=b.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,hit=document.elementFromPoint(x,y);return r.width>0&&r.height>0&&r.left>=-1&&r.right<=innerWidth+1&&y>=0&&y<innerHeight&&hit&&b.contains(hit)?{x,y}:null;",[label]),'Reachable mobile control: '+label);
+    await cdp('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
+    await cdp('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    return;
+  }
   await wait(()=>execute("const b=[...document.querySelectorAll('button')].find(b=>!b.disabled&&b.getClientRects().length&&(b.getAttribute('aria-label')===arguments[0]||b.textContent.trim().startsWith(arguments[0])));if(!b)return false;b.click();return true;",[label]),label);
+}
+async function emulateMobile(width,height){
+  await cdp('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:true,screenOrientation:{type:width<height?'portraitPrimary':'landscapePrimary',angle:width<height?0:90}});
+  await cdp('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
+  mobileViewport={width,height};
+  await wait(()=>execute("return innerWidth===arguments[0]&&innerHeight===arguments[1]&&navigator.maxTouchPoints>0;",[width,height]),'Emulated touch viewport');
+}
+async function restoreDesktop(){
+  await cdp('Emulation.clearDeviceMetricsOverride');
+  await cdp('Emulation.setTouchEmulationEnabled',{enabled:false});
+  mobileViewport=null;
+}
+async function assertMobileLayout(label){
+  if(!mobileViewport)return;
+  const size=await execute("return {width:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,bodyWidth:document.body.scrollWidth,innerWidth};");
+  check(size.width===mobileViewport.width&&size.scrollWidth<=size.width+1&&size.bodyWidth<=size.width+1,label+' horizontal page overflow: '+JSON.stringify(size));
 }
 async function fill(type,value){
   const el=await wait(()=>command('POST',route()+'/element',{using:'css selector',value:'input[type='+type+']'}),type);
@@ -206,10 +230,23 @@ async function guestAction(label,expectedText){
 }
 async function openPublicSessionLibrary(){
   await navigate();await visible('Local Offline Workspace');
+  if(mobileViewport){
+    await click('Open navigation');
+    await wait(()=>execute("return Boolean(document.querySelector('dialog[open] nav[aria-label=\"Primary navigation\"]'));"),'Mobile navigation drawer opened');
+  }
   await click('Study Session Games');
   await wait(()=>execute("return [...document.querySelectorAll('h1')].some(h=>h.textContent.trim()==='Study Session Games'&&h.getClientRects().length);"),'Public session library');
   check(!await contains('Game Category Not Available'),'Candidate public route blocked.');
-  check(await execute("return [...document.querySelectorAll('nav[aria-label=\"Primary navigation\"] button')].some(b=>b.textContent.trim()==='Study Session Games'&&b.getAttribute('aria-current')==='page'&&b.getClientRects().length);"),'Session navigation not active.');
+  if(mobileViewport){
+    await wait(()=>execute("return !document.querySelector('dialog[open]');"),'Drawer closes after category selection');
+    await click('Open navigation');
+  }
+  await wait(()=>execute("return [...document.querySelectorAll('nav[aria-label=\"Primary navigation\"] button')].some(b=>b.textContent.trim()==='Study Session Games'&&b.getAttribute('aria-current')==='page'&&b.getClientRects().length);"),'Session navigation active');
+  if(mobileViewport){
+    await click('Close navigation');
+    await wait(()=>execute("return !document.querySelector('dialog[open]');"),'Mobile navigation closed');
+    await assertMobileLayout('Session library');
+  }
 }
 async function inspectPublicSessionLibrary(modules){
   await openPublicSessionLibrary();
@@ -236,10 +273,16 @@ async function verifyRestartSession(mod,count){
   if(releaseCandidate){await openPublicSessionLibrary();await cardInstalled(mod);await click('Configure Study Session');}
   else await click('Configure restart session');
   await wait(()=>execute("const s=document.querySelector('select[aria-label=\"Session game\"]');const o=s&&[...s.options].find(o=>o.value===arguments[0]&&!o.disabled);if(!o)return false;s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));return true;",[mod.id]),mod.name+' compatible setup option');
+  await assertMobileLayout('Practice setup');
+  if(mobileViewport){
+    const fits=await execute("const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Start Study Session'&&b.getClientRects().length),c=b?.previousElementSibling;if(!b||!c)return false;return [b,c].every(x=>{const r=x.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1&&r.top>=0&&r.bottom<=innerHeight+1;});");
+    check(fits,'Practice footer controls are clipped at mobile viewport.');
+  }
   const mode=mod.compiled?'review_at_end':'after_answering';
   await wait(()=>execute("const r=document.querySelector('input[type=radio][value='+arguments[0]+']');if(!r)return false;r.click();return true;",[mode]),'Set answer checking mode');
   await click('Start Study Session');await visible(mod.name);await visible('Item 1 of 2');
   await wait(()=>execute("const f=document.querySelector('iframe');const next=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Next');if(!f||!next||next.disabled)return false;window.__p06RestartFrame=f;return f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null;"),'Trusted isolated practice stage');
+  await assertMobileLayout('Practice player');
   await guestAction('Reveal Answer','P06 actual library flashcard');await guestAction('Mark as Reviewed','P06 actual library flashcard');
   await visible('1/2 answered');await click('Next');await visible('Item 2 of 2');
   await guestAction('7','P06 actual library question: 4 + 5?');await visible('2/2 answered');
@@ -252,11 +295,17 @@ async function verifyRestartSession(mod,count){
   await click('Previous');await visible('Item 1 of 2');await click('Next');await visible('Item 2 of 2');
   check(await execute("return document.querySelector('iframe')===window.__p06RestartFrame;"),'Practice guest remounted during navigation.');
   await click('Finish & Review');await wait(()=>execute("return Boolean(document.querySelector('dialog[open]'));"),'Trusted finish confirmation');
+  if(mobileViewport)await wait(()=>execute("return document.activeElement?.textContent.trim()==='Cancel'&&document.activeElement?.closest('dialog[open]');"),'Finish dialog initial keyboard focus');
   await click('Cancel');await wait(()=>execute("return !document.querySelector('dialog[open]');"),'Cancel finish');
   check(await execute("return document.querySelector('iframe')===window.__p06RestartFrame;"),'Cancelled finish disposed guest.');
   await click('Finish & Review');
-  await wait(()=>execute("const b=[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent.trim()==='Finish & Review'&&!b.disabled);if(!b)return false;b.click();return true;"),'Confirm finish');
+  if(mobileViewport){
+    const point=await wait(()=>execute("const b=[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent.trim()==='Finish & Review'&&!b.disabled);if(!b)return null;const r=b.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;return r.left>=0&&r.right<=innerWidth&&y>=0&&y<innerHeight&&b.contains(document.elementFromPoint(x,y))?{x,y}:null;"),'Reachable finish confirmation');
+    await cdp('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
+    await cdp('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  }else await wait(()=>execute("const b=[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent.trim()==='Finish & Review'&&!b.disabled);if(!b)return false;b.click();return true;"),'Confirm finish');
   await visible('Study results saved.');await visible('100% graded accuracy');
+  await assertMobileLayout('Practice results');
   check(!await contains('P06_UNTRUSTED_OUTER_HOST'),'Untrusted outer HTML was executed.');
   if(releaseCandidate){await click('Back to Library');await visible('Study Sets Library');await openSessionFixture();}
   await sessionSnapshot(s=>s.sessions===count&&s.attempts===count*2&&s.correct===count);
@@ -310,7 +359,17 @@ try{
   check(JSON.stringify(reopened)===JSON.stringify(seededSessions),'Saved source, compiled records or real library queue changed on restart.');
   console.log('PASS: exact saved metadata, source, compiled artifact and mixed library item digests after first offline Chrome restart.');
   if(releaseCandidate)await inspectPublicSessionLibrary(reopened.modules);
-  for(let i=0;i<reopened.modules.length;i++)await verifyRestartSession(reopened.modules[i],i+1);
+  for(let i=0;i<reopened.modules.length;i++){
+    const mod=reopened.modules[i];
+    // Preserve eight completions / sixteen attempts. Two of the existing
+    // public-route launches additionally exercise emulated phone layouts.
+    const size=releaseCandidate&&mod.framework==='vanilla'?(mod.compiled?[390,844]:[844,390]):null;
+    if(size)await emulateMobile(...size);
+    try{
+      await verifyRestartSession(mod,i+1);
+      if(size)console.log('PASS: release-candidate '+size.join('x')+' emulated mobile public navigation, reachable touch controls, setup footer, Practice finish/cancel/focus and results; '+mod.name);
+    }finally{if(size)await restoreDesktop();}
+  }
   const finished=await sessionSnapshot(s=>s.sessions===8&&s.attempts===16&&s.correct===8);
   await close();await open();await cdp('Network.enable');await cdp('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
   await navigate();await visible('Local Offline Workspace');await openSessionFixture();

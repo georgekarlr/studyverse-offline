@@ -213,7 +213,7 @@ export function PracticeSetupModal({
       aria-modal="true"
       aria-labelledby="practice-setup-title"
     >
-      <div className="holo-modal w-full max-w-5xl rounded-2xl overflow-hidden flex flex-col max-h-[92vh]">
+      <div className="holo-modal min-w-0 w-full max-w-5xl rounded-2xl overflow-hidden flex flex-col max-h-[92dvh]">
         {/* Modal Header */}
         <div className="flex items-center justify-between border-b border-slate-200/70 dark:border-slate-700/50 px-6 py-4 shrink-0">
           <div>
@@ -239,7 +239,7 @@ export function PracticeSetupModal({
         </div>
 
         {/* Body */}
-        <div className="p-5 sm:p-6 space-y-5 overflow-y-auto flex-1">
+        <div className="min-h-0 min-w-0 p-3 sm:p-6 space-y-5 overflow-y-auto flex-1">
           {/* 1. Multi-Set Selection & Study Mode */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
             <div className="holo-card-subtle lg:col-span-7 rounded-2xl p-4 space-y-2.5">
@@ -846,13 +846,13 @@ export function PracticeSetupModal({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between gap-3 border-t border-slate-200/70 dark:border-slate-700/50 px-6 py-4 shrink-0">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 border-t border-slate-200/70 dark:border-slate-700/50 px-3 sm:px-6 py-3 sm:py-4 shrink-0">
           <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
             Ready: {includedEntries.length} item(s) ·{' '}
             {layout === 'paper_mode' ? `Paper Mode (${itemsPerPage}/page)` : 'One item at a time'} ·{' '}
             {checkMode === 'review_at_end' ? 'Review at end' : 'Check after answering'}
           </span>
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 sm:gap-3">
             <button
               type="button"
               onClick={onClose}
