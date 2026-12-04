@@ -600,3 +600,8 @@ Run [47292432904](https://github.com/georgekarlr/studyverse-offline/actions/runs
 ### P06 offline guest acceptance correction
 
 Run [47293423997](https://github.com/georgekarlr/studyverse-offline/actions/runs/47293423997): disposable-browser passed; offline-restart passed fixture build, eight project seed, server-stopped PWA/account recovery, exact cached runtime/WASM bytes, Standard source recovery and exact session project/item digest comparison, then timed out at first guest Reveal Answer. Corrected test's null Document.textContent lookup to exact visible rendered game-root/shadow-root heading and button, added synthetic guest diagnostics and explicit digest checkpoint, fixed fixture explanation. New CI pending; session gameplay/history second restart not yet verified. Public gate, manuals, schema and dependencies unchanged.
+
+
+### P06 automated recovery passed; isolated public-route release candidate
+
+Run [47295713342](https://github.com/georgekarlr/studyverse-offline/actions/runs/47295713342) on 146e7c4 passed both jobs, 188/188 tests, all four source and compiled session frameworks completed offline and exact 16 attempts survive second restart. Added independent CI-only candidate build with one temporary readiness literal change (restored before test), actual public AppShell/library/IDE/Practice route acceptance and docs/P06_RELEASE_ACCEPTANCE.md. Normal gated job still verifies no public exposure. Candidate CI pending. Production flag remains false; physical/live-account checks, Cloudflare linkage and reported moderate npm audit findings remain open. Public manuals unchanged.

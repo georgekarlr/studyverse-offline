@@ -7,6 +7,10 @@ on:
       - '.github/workflows/p05-browser-verification.yml'
       - 'scripts/verify-p05-browser.mjs'
       - 'scripts/verify-p05-offline-restart.mjs'
+      - 'scripts/verify-p06-release-candidate.mjs'
+      - 'src/engine/gameIntegrationTypes.ts'
+      - 'src/components/ui/AppShell.tsx'
+      - 'src/components/ui/navigationState.ts'
       - 'scripts/build-session-host-bundle.mjs'
       - 'src/pwa/**'
       - 'src/auth/**'
@@ -95,3 +99,24 @@ jobs:
         run: npm run build
       - name: Verify built PWA restart with local synthetic account
         run: node scripts/verify-p05-offline-restart.mjs
+
+  session-release-candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+      - name: Install project dependencies with npm
+        run: |
+          npm install --include=dev --no-package-lock
+          test ! -e package-lock.json && test ! -e bun.lock && test ! -e bun.lockb
+      - name: Verify actual public session routes in disposable release candidate
+        env:
+          STUDYVERSE_P06_RESTART_FIXTURE: '1'
+          VITE_SUPABASE_URL: http://127.0.0.1:4175
+          VITE_SUPABASE_PUBLISHABLE_KEY: p05-disposable-public-fixture-key
+          VITE_STUDYVERSE_API_URL: http://127.0.0.1:4175
+        run: |
+          node scripts/verify-p06-release-candidate.mjs
+          git diff --exit-code -- src/engine/gameIntegrationTypes.ts

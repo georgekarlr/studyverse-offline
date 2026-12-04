@@ -27,8 +27,11 @@ async function digest(value:unknown){return Array.from(new Uint8Array(await cryp
 async function snapshot(repo:StudyRepository,db:OfflineSqliteDatabase){
   const modules=projects(repo),set=repo.getStudySetWithItems(SET);
   for(const mod of modules)assertSessionBackupModule(mod);
-  requireCondition(!isIntegrationTypeEnabled('study_session')&&!repo.listGameModules().some(m=>m.game_type==='study_session'),'Public category must stay gated.');
-  return {modules:await Promise.all(modules.map(async m=>({id:m.id,name:m.name,framework:m.framework,compiled:!!m.is_compiled_app,installed:m.installed,digest:await digest(m)}))),setId:set?.id??null,itemDigest:set?await digest(set.items):null,
+  const publicEnabled=isIntegrationTypeEnabled('study_session');
+  const publicIds=repo.listGameModules().filter(m=>m.game_type==='study_session').map(m=>m.id).sort();
+  requireCondition(JSON.stringify(publicIds)===JSON.stringify(publicEnabled?modules.map(m=>m.id).sort():[]),'Public catalog does not match registry readiness.');
+  requireCondition(!isIntegrationTypeEnabled('study_adventure')&&!isIntegrationTypeEnabled('independent'),'Unrelated future categories must stay gated.');
+  return {publicEnabled,modules:await Promise.all(modules.map(async m=>({id:m.id,name:m.name,framework:m.framework,compiled:!!m.is_compiled_app,installed:m.installed,digest:await digest(m)}))),setId:set?.id??null,itemDigest:set?await digest(set.items):null,
     sessions:Number(db.raw.exec('SELECT COUNT(*) FROM study_sessions')[0].values[0][0]),attempts:Number(db.raw.exec('SELECT COUNT(*) FROM study_attempts')[0].values[0][0]),
     correct:Number(db.raw.exec('SELECT COUNT(*) FROM study_attempts WHERE study_set_id=? AND item_type=? AND score=1',[SET,'multiple_choice'])[0].values[0][0])};
 }

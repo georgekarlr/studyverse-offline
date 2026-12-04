@@ -9,6 +9,7 @@ import {resolve,extname,sep} from 'node:path';
 import {createHash} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 const origin='http://127.0.0.1:4175',driver='http://127.0.0.1:9516';
+const releaseCandidate=process.argv.includes('--session-release-candidate');
 const dist=resolve('dist'),profile=await mkdtemp(resolve(tmpdir(),'studyverse-p05-restart-'));
 const downloads=resolve(profile,'p05-downloads');
 await mkdir(downloads);
@@ -178,6 +179,7 @@ async function sessionSnapshot(predicate=()=>true){
 async function seedSessionProjects(){
   await openSessionFixture();
   const before=await sessionSnapshot();
+  check(before.publicEnabled===releaseCandidate,'Unexpected registry readiness in disposable build.');
   check(before.modules.length===0&&before.sessions===0&&before.attempts===0,'Synthetic session workspace not empty.');
   await click('Seed restart projects');
   const seeded=await sessionSnapshot(s=>s.modules.length===8&&s.modules.every(m=>m.installed));
@@ -202,8 +204,37 @@ async function guestAction(label,expectedText){
     throw error;
   }finally{await command('POST',route()+'/frame',{id:null});}
 }
+async function openPublicSessionLibrary(){
+  await navigate();await visible('Local Offline Workspace');
+  await click('Study Session Games');
+  await wait(()=>execute("return [...document.querySelectorAll('h1')].some(h=>h.textContent.trim()==='Study Session Games'&&h.getClientRects().length);"),'Public session library');
+  check(!await contains('Game Category Not Available'),'Candidate public route blocked.');
+  check(await execute("return [...document.querySelectorAll('nav[aria-label=\"Primary navigation\"] button')].some(b=>b.textContent.trim()==='Study Session Games'&&b.getAttribute('aria-current')==='page'&&b.getClientRects().length);"),'Session navigation not active.');
+}
+async function inspectPublicSessionLibrary(modules){
+  await openPublicSessionLibrary();
+  for(const mod of modules){
+    await cardInstalled(mod);
+    const actions=await execute("const a=[...document.querySelectorAll('article')].find(a=>[...a.querySelectorAll('h2')].some(h=>h.textContent.trim()===arguments[0]));return a?[...a.querySelectorAll('button')].map(b=>b.textContent.trim()):null;",[mod.name]);
+    check(actions?.includes('Download App')&&actions.includes('Uninstall Module'),'Missing saved module actions: '+mod.name);
+    check(actions.includes('Edit in IDE')===!mod.compiled&&actions.includes('Delete Code')===!mod.compiled,'Source-only actions exposed incorrectly: '+mod.name);
+  }
+  check(!await contains('P05 restart Three')&&!await contains('P05 restart Babylon'),'Standard modules leaked into public session library.');
+  check(!await contains('Study Adventure / RPG')&&!await contains('Independent Games'),'Future category exposed.');
+  const source=modules.find(m=>!m.compiled&&m.framework==='vanilla');
+  check(source,'Vanilla source fixture missing.');
+  await cardAction(source,'Edit in IDE');
+  await visible('Session Live Test');
+  await wait(()=>execute("const f=document.querySelector('iframe');return f&&f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null&&[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Next'&&!b.disabled);"),'Public source Live Test stage');
+  await click('Installed Modules');await cardInstalled(source);
+  await click('Standard Study Games');
+  await wait(()=>execute("return [...document.querySelectorAll('h1')].some(h=>h.textContent.trim()==='Standard Study Games');"),'Standard category return');
+  check(!await contains(source.name),'Session project leaked into Standard library.');
+  console.log('PASS: release-candidate real AppShell session category, source/compiled cards, source-only actions, offline shared IDE Live Test and Standard isolation.');
+}
 async function verifyRestartSession(mod,count){
-  await click('Configure restart session');
+  if(releaseCandidate){await openPublicSessionLibrary();await cardInstalled(mod);await click('Configure Study Session');}
+  else await click('Configure restart session');
   await wait(()=>execute("const s=document.querySelector('select[aria-label=\"Session game\"]');const o=s&&[...s.options].find(o=>o.value===arguments[0]&&!o.disabled);if(!o)return false;s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));return true;",[mod.id]),mod.name+' compatible setup option');
   const mode=mod.compiled?'review_at_end':'after_answering';
   await wait(()=>execute("const r=document.querySelector('input[type=radio][value='+arguments[0]+']');if(!r)return false;r.click();return true;",[mode]),'Set answer checking mode');
@@ -226,9 +257,10 @@ async function verifyRestartSession(mod,count){
   await click('Finish & Review');
   await wait(()=>execute("const b=[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent.trim()==='Finish & Review'&&!b.disabled);if(!b)return false;b.click();return true;"),'Confirm finish');
   await visible('Study results saved.');await visible('100% graded accuracy');
-  await sessionSnapshot(s=>s.sessions===count&&s.attempts===count*2&&s.correct===count);
   check(!await contains('P06_UNTRUSTED_OUTER_HOST'),'Untrusted outer HTML was executed.');
-  await click('Back to Library');await visible('Configure restart session');
+  if(releaseCandidate){await click('Back to Library');await visible('Study Sets Library');await openSessionFixture();}
+  await sessionSnapshot(s=>s.sessions===count&&s.attempts===count*2&&s.correct===count);
+  if(!releaseCandidate){await click('Back to Library');await visible('Configure restart session');}
   console.log('PASS: offline account restart '+mod.name+' uses real library queue, both answers, trusted '+mode+' grading, replacement and durable history.');
 }
 
@@ -270,19 +302,21 @@ try{
     console.log('PASS: built PWA offline restart reopens '+project.label+' saved installed source, exact local PNG and actual WebGL 2 Live Test canvas/study controls.');
     project.downloadPath=await downloadStandalone(project);
   }
-  // Public app remains gated even with installed session rows in its account.
-  check(!await contains('Study Session Games'),'Public session category exposed prematurely.');
+  // Normal production gate stays closed; the CI-only candidate must expose it.
+  check(Boolean(await contains('Study Session Games'))===releaseCandidate,'Unexpected public session category visibility.');
   await openSessionFixture();
   check(await execute('return !navigator.onLine&&Boolean(navigator.serviceWorker.controller)'), 'Fixture did not reopen from service worker offline.');
   const reopened=await sessionSnapshot();
   check(JSON.stringify(reopened)===JSON.stringify(seededSessions),'Saved source, compiled records or real library queue changed on restart.');
   console.log('PASS: exact saved metadata, source, compiled artifact and mixed library item digests after first offline Chrome restart.');
+  if(releaseCandidate)await inspectPublicSessionLibrary(reopened.modules);
   for(let i=0;i<reopened.modules.length;i++)await verifyRestartSession(reopened.modules[i],i+1);
   const finished=await sessionSnapshot(s=>s.sessions===8&&s.attempts===16&&s.correct===8);
   await close();await open();await cdp('Network.enable');await cdp('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
   await navigate();await visible('Local Offline Workspace');await openSessionFixture();
   check(JSON.stringify(await sessionSnapshot())===JSON.stringify(finished),'Session results or project identity changed on second offline restart.');
   console.log('PASS: eight saved source/compiled session projects, exact metadata/source/artifact digests and 16 attempts survive full production offline account restarts with the HTTP server stopped.');
+  if(releaseCandidate)console.log('PASS: release-candidate eight sessions launched through actual public navigation and Practice Setup, not the fixture launch override.');
   for(const project of projects)await verifyStandalone(project,project.downloadPath);
   console.log('Scope: loopback synthetic account and software browser only, not real server entitlement or physical device; stage/canvas checks are not GPU performance or pixel benchmarks.');
 }catch(error){
