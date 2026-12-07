@@ -1,0 +1,1205 @@
+{
+  "scope": "Synthetic supported Chrome with root requestFullscreen method missing or rejecting, not actual unsupported browser or physical-device acceptance.",
+  "sourceRevision": "49a5bb6aae5ebbda3290faa9a49a38db0c3f9314",
+  "run": 47806537818,
+  "job": 146585800937,
+  "summary": {
+    "hosts": 22,
+    "trials": 44,
+    "missing": 22,
+    "rejected": 22,
+    "retainedStage": 44,
+    "notices": 44,
+    "restoredMethods": 22
+  },
+  "samples": [
+    {
+      "key": "standard-ide-Three.js",
+      "kind": "missing-method",
+      "notice": {
+        "calls": 0,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 263,
+        "width": 569.609375
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "standard-ide-Three.js",
+      "kind": "rejected-request",
+      "notice": {
+        "calls": 1,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 263,
+        "width": 569.609375
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "standard-ide-Babylon.js",
+      "kind": "missing-method",
+      "notice": {
+        "calls": 0,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 263,
+        "width": 569.609375
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "standard-ide-Babylon.js",
+      "kind": "rejected-request",
+      "notice": {
+        "calls": 1,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 263,
+        "width": 569.609375
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "ide-session-canvas2d-source",
+      "kind": "missing-method",
+      "notice": {
+        "calls": 0,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 290,
+        "width": 569.609375
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "ide-session-canvas2d-source",
+      "kind": "rejected-request",
+      "notice": {
+        "calls": 1,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 290,
+        "width": 569.609375
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "ide-session-react-source",
+      "kind": "missing-method",
+      "notice": {
+        "calls": 0,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 290,
+        "width": 569.609375
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "ide-session-react-source",
+      "kind": "rejected-request",
+      "notice": {
+        "calls": 1,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 290,
+        "width": 569.609375
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "ide-session-vanilla-source",
+      "kind": "missing-method",
+      "notice": {
+        "calls": 0,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 290,
+        "width": 569.609375
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "ide-session-vanilla-source",
+      "kind": "rejected-request",
+      "notice": {
+        "calls": 1,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 290,
+        "width": 569.609375
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "ide-session-web_components-source",
+      "kind": "missing-method",
+      "notice": {
+        "calls": 0,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 290,
+        "width": 569.609375
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "ide-session-web_components-source",
+      "kind": "rejected-request",
+      "notice": {
+        "calls": 1,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 290,
+        "width": 569.609375
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "live-session-vanilla-source",
+      "kind": "missing-method",
+      "notice": {
+        "calls": 0,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 390,
+        "width": 844
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "live-session-vanilla-source",
+      "kind": "rejected-request",
+      "notice": {
+        "calls": 1,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 390,
+        "width": 844
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "ide-adventure-canvas2d-source",
+      "kind": "missing-method",
+      "notice": {
+        "calls": 0,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 290,
+        "width": 564
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "ide-adventure-canvas2d-source",
+      "kind": "rejected-request",
+      "notice": {
+        "calls": 1,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 290,
+        "width": 564
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "ide-adventure-react-source",
+      "kind": "missing-method",
+      "notice": {
+        "calls": 0,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 290,
+        "width": 564
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "ide-adventure-react-source",
+      "kind": "rejected-request",
+      "notice": {
+        "calls": 1,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 290,
+        "width": 564
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "ide-adventure-vanilla-source",
+      "kind": "missing-method",
+      "notice": {
+        "calls": 0,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 290,
+        "width": 564
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "ide-adventure-vanilla-source",
+      "kind": "rejected-request",
+      "notice": {
+        "calls": 1,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 290,
+        "width": 564
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "ide-adventure-web_components-source",
+      "kind": "missing-method",
+      "notice": {
+        "calls": 0,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 290,
+        "width": 564
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "ide-adventure-web_components-source",
+      "kind": "rejected-request",
+      "notice": {
+        "calls": 1,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 290,
+        "width": 564
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "live-adventure-vanilla-source",
+      "kind": "missing-method",
+      "notice": {
+        "calls": 0,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 390,
+        "width": 844
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "live-adventure-vanilla-source",
+      "kind": "rejected-request",
+      "notice": {
+        "calls": 1,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 390,
+        "width": 844
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "file-adventure-canvas2d-compiled",
+      "kind": "missing-method",
+      "notice": {
+        "calls": 0,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 844,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "file-adventure-canvas2d-compiled",
+      "kind": "rejected-request",
+      "notice": {
+        "calls": 1,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 844,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "file-adventure-react-compiled",
+      "kind": "missing-method",
+      "notice": {
+        "calls": 0,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 844,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "file-adventure-react-compiled",
+      "kind": "rejected-request",
+      "notice": {
+        "calls": 1,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 844,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "file-adventure-vanilla-compiled",
+      "kind": "missing-method",
+      "notice": {
+        "calls": 0,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 844,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "file-adventure-vanilla-compiled",
+      "kind": "rejected-request",
+      "notice": {
+        "calls": 1,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 844,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "file-adventure-web_components-compiled",
+      "kind": "missing-method",
+      "notice": {
+        "calls": 0,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 844,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "file-adventure-web_components-compiled",
+      "kind": "rejected-request",
+      "notice": {
+        "calls": 1,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 844,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "file-adventure-canvas2d-source",
+      "kind": "missing-method",
+      "notice": {
+        "calls": 0,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 844,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "file-adventure-canvas2d-source",
+      "kind": "rejected-request",
+      "notice": {
+        "calls": 1,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 844,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "file-adventure-react-source",
+      "kind": "missing-method",
+      "notice": {
+        "calls": 0,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 844,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "file-adventure-react-source",
+      "kind": "rejected-request",
+      "notice": {
+        "calls": 1,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 844,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "file-adventure-vanilla-source",
+      "kind": "missing-method",
+      "notice": {
+        "calls": 0,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 844,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "file-adventure-vanilla-source",
+      "kind": "rejected-request",
+      "notice": {
+        "calls": 1,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 844,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "file-adventure-web_components-source",
+      "kind": "missing-method",
+      "notice": {
+        "calls": 0,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 844,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "file-adventure-web_components-source",
+      "kind": "rejected-request",
+      "notice": {
+        "calls": 1,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 844,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "standard-file-Three.js",
+      "kind": "missing-method",
+      "notice": {
+        "calls": 0,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": null,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 160,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "standard-file-Three.js",
+      "kind": "rejected-request",
+      "notice": {
+        "calls": 1,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": null,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 160,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "standard-file-Babylon.js",
+      "kind": "missing-method",
+      "notice": {
+        "calls": 0,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": null,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 160,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "standard-file-Babylon.js",
+      "kind": "rejected-request",
+      "notice": {
+        "calls": 1,
+        "text": "Device fullscreen unavailable. The game still uses the available screen."
+      },
+      "fullscreen": false,
+      "opaque": null,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 160,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    }
+  ]
+}
