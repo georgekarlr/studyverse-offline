@@ -117,6 +117,38 @@ const p07aIdeMatrix=new Map();
 const p07aAdventureFileMatrix=new Map();
 const p07aFullscreenFallbacks=new Map();
 const p07aDisabledCapability=new Map();
+const p07aDisabledIdeMatrix=new Map();
+async function verifyDisabledIdeExpansion({key,selector,expand,dock,expandedSelector,nativeLabel,toolbarSelector}){
+  check(adventureCandidate&&!p07aDisabledIdeMatrix.has(key),'Invalid native-disabled IDE case '+key);
+  const original=mobileViewport?{...mobileViewport}:null;
+  const samples=[];
+  await wait(()=>execute("const p=document.querySelector(arguments[0]),f=p?.querySelector('iframe');if(!f)return false;window.__p07aDisabledIde={p,f};return true;",[selector]),key+' initial preview marker');
+  try{
+    await withDisabledLiveCapability(async()=>{
+      await emulateMobile(844,390);
+      await click(expand,selector);
+      for(const [width,height] of [[844,390],[390,844],[844,390]]){
+        await emulateMobile(width,height);
+        await asyncExecute("const done=arguments[arguments.length-1];requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)));");
+        const sample=await wait(()=>execute("const p=document.querySelector(arguments[0]),f=p?.querySelector('iframe'),s=p?.querySelector('.persistent-preview-stage'),t=p?.querySelector(arguments[2]);if(!p?.matches(arguments[1])||!f||!s||!t)return null;const box=e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,right:r.right,bottom:r.bottom};};const controls=[...t.querySelectorAll('button')].filter(b=>!b.disabled&&b.getClientRects().length).map(b=>{const r=b.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;return {label:b.getAttribute('aria-label')||b.textContent.trim(),hit:b.contains(document.elementFromPoint(x,y))};});return {viewport:{width:innerWidth,height:innerHeight},panel:box(p),stage:box(s),frame:box(f),sameRoot:p===window.__p07aDisabledIde.p,sameFrame:f===window.__p07aDisabledIde.f,opaque:f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null,fullscreenEnabled:document.fullscreenEnabled,nativeHidden:![...p.querySelectorAll('button')].some(b=>b.getAttribute('aria-label')===arguments[3]&&b.getClientRects().length),fullscreen:!!document.fullscreenElement,controls};",[selector,expandedSelector,toolbarSelector,nativeLabel]),key+' expanded fallback');
+        check(sample.sameRoot&&sample.sameFrame&&sample.opaque&&sample.fullscreenEnabled===false&&sample.nativeHidden&&!sample.fullscreen&&Math.abs(sample.panel.x)<=2&&Math.abs(sample.panel.y)<=2&&Math.abs(sample.panel.width-width)<=2&&Math.abs(sample.panel.height-height)<=2&&sample.frame.width>0&&sample.frame.height>0&&sample.stage.right<=width+2&&sample.stage.bottom<=height+2&&sample.controls.length>0&&sample.controls.every(b=>b.hit),key+' native-disabled preview geometry or controls: '+JSON.stringify(sample));
+        samples.push(sample);console.log('P07A IDE NATIVE DISABLED '+JSON.stringify({key,...sample}));
+      }
+      await click(dock,selector);
+      await wait(()=>execute("const p=document.querySelector(arguments[0]);return p===window.__p07aDisabledIde.p&&p.querySelector('iframe')===window.__p07aDisabledIde.f&&!p.matches(arguments[1])&&!document.documentElement.classList.contains('immersive-game-active');",[selector,expandedSelector]),key+' dock after disabled expansion');
+    });
+    // A second expansion must expose the native control once the original
+    // capability is restored. The normal orientation probe then exercises it.
+    await click(expand,selector);
+    await wait(()=>execute("const p=document.querySelector(arguments[0]);return document.fullscreenEnabled===true&&p?.matches(arguments[1])&&p.querySelector('iframe')===window.__p07aDisabledIde.f&&[...p.querySelectorAll('button')].some(b=>b.getAttribute('aria-label')===arguments[2]&&b.getClientRects().length);",[selector,expandedSelector,nativeLabel]),key+' restored native control');
+    await click(dock,selector);
+    await wait(()=>execute("const p=document.querySelector(arguments[0]);return p===window.__p07aDisabledIde.p&&p.querySelector('iframe')===window.__p07aDisabledIde.f&&!p.matches(arguments[1]);",[selector,expandedSelector]),key+' restored dock');
+    p07aDisabledIdeMatrix.set(key,{key,samples,restoredNative:true,dockedSameFrame:true});
+  }finally{
+    await execute("delete window.__p07aDisabledIde;");
+    if(original)await emulateMobile(original.width,original.height);else await restoreDesktop();
+  }
+}
 // The capability is overridden only on a disposable top-level document.
 // Live launch uses its current document; a standalone file uses a one-shot
 // pre-start script removed immediately after navigation. Neither changes policy.
@@ -781,6 +813,7 @@ async function verifyStandardIdeOrientation(project){
   await mkdir(orientationBaselineDir,{recursive:true});
   const selector='aside[aria-label="Standard Live Test"]';
   const previewClick=label=>click(label,selector+' .standard-preview-toolbar');
+  await verifyDisabledIdeExpansion({key:'standard-ide-'+project.label,selector,expand:'Full Screen Live Test',dock:'Dock Live Test to Sidebar',expandedSelector:'[data-standard-preview-display="fullscreen"]',nativeLabel:'Standard device fullscreen',toolbarSelector:'.standard-preview-toolbar'});
   await wait(()=>execute("const p=document.querySelector(arguments[0]),f=p?.querySelector('iframe');if(!f)return false;window.__p07aStandardFrame=f;return true;",[selector]),'Standard preview frame marker');
   await emulateMobile(844,390);
   try{
@@ -834,6 +867,7 @@ async function verifyPersistentIdeOrientation(category,mod){
   const samples=[],headers=[];
   let native='unsupported';
   const label=category+' Live Test',selector='aside[aria-label="'+label+'"]',deviceId=category.toLowerCase()+'-device-viewport';
+  await verifyDisabledIdeExpansion({key:'ide-'+key,selector,expand:'Full Screen '+label,dock:'Dock '+label,expandedSelector:'.persistent-preview-expanded',nativeLabel:category+' device fullscreen',toolbarSelector:':scope > div:first-child'});
   await wait(()=>execute("const panel=document.querySelector(arguments[0]);const frame=panel?.querySelector('iframe');if(!frame)return false;window.__p07aIdeFrame=frame;return true;",[selector]),label+' frame marker');
   await emulateMobile(844,390);
   try{
@@ -1411,6 +1445,11 @@ try{
     check(disabledExpected.length===18&&JSON.stringify([...p07aDisabledCapability.keys()].sort())===JSON.stringify(disabledExpected)&&disabledCases.every(c=>c.samples.length===2),'Incomplete native-disabled capability matrix');
     await writeFile(resolve(orientationBaselineDir,'native-disabled-matrix.json'),JSON.stringify({scope:'Synthetic Chrome document.fullscreenEnabled=false, not actual unsupported-browser or physical-device acceptance',cases:disabledCases},null,2)+'\n');
     console.log('PASS: 18 native-disabled live/file cases, 36 orientation observations, hidden native control, reachable trusted menu and Resume, preserved stage and restored capability.');
+    const disabledIdeExpected=[...projects.map(p=>'standard-ide-'+p.label),...['session','adventure'].flatMap(c=>p07aLiveFrameworks.map(f=>'ide-'+c+'-'+f+'-source'))].sort();
+    const disabledIdeCases=[...p07aDisabledIdeMatrix.values()];
+    check(disabledIdeExpected.length===10&&JSON.stringify([...p07aDisabledIdeMatrix.keys()].sort())===JSON.stringify(disabledIdeExpected)&&disabledIdeCases.every(c=>c.samples.length===3&&c.restoredNative&&c.dockedSameFrame),'Incomplete native-disabled IDE matrix');
+    await writeFile(resolve(orientationBaselineDir,'native-disabled-ide-matrix.json'),JSON.stringify({scope:'Synthetic Chrome capability false during IDE expansion; not actual unsupported browser acceptance',cases:disabledIdeCases},null,2)+'\n');
+    console.log('PASS: 10 native-disabled IDE cases, 30 orientation observations, reachable expanded controls, stable opaque frames, dock and restored native capability.');
   }
   // Test the signed-out profile with its own complete public shell and no
   // network. Do not clear the authenticated profile or inspect credentials.

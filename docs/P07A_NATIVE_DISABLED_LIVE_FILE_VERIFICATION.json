@@ -1,0 +1,916 @@
+{
+  "scope": "Synthetic Chrome document.fullscreenEnabled=false at launch; not actual unsupported browser or physical device acceptance.",
+  "sourceRevision": "13da7c790ef8d427128934022ab9a8a53cf76a86",
+  "run": 47810511105,
+  "job": 146599388624,
+  "summary": {
+    "cases": 18,
+    "observations": 36,
+    "hiddenNative": 36,
+    "sameStage": 36,
+    "menuOpen": 36,
+    "restoredCapability": 18
+  },
+  "samples": [
+    {
+      "key": "live-session-canvas2d-compiled",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 844,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "live-session-canvas2d-compiled",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 390,
+        "width": 844
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "live-session-react-compiled",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 844,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "live-session-react-compiled",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 390,
+        "width": 844
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "live-session-vanilla-compiled",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 844,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "live-session-vanilla-compiled",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 390,
+        "width": 844
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "live-session-web_components-compiled",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 844,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "live-session-web_components-compiled",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 390,
+        "width": 844
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "live-adventure-canvas2d-compiled",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 844,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "live-adventure-canvas2d-compiled",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 390,
+        "width": 844
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "live-adventure-react-compiled",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 844,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "live-adventure-react-compiled",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 390,
+        "width": 844
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "live-adventure-vanilla-compiled",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 844,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "live-adventure-vanilla-compiled",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 390,
+        "width": 844
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "live-adventure-web_components-compiled",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 844,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "live-adventure-web_components-compiled",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 390,
+        "width": 844
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "file-adventure-canvas2d-compiled",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 844,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "file-adventure-canvas2d-compiled",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 390,
+        "width": 844
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "file-adventure-react-compiled",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 844,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "file-adventure-react-compiled",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 390,
+        "width": 844
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "file-adventure-vanilla-compiled",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 844,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "file-adventure-vanilla-compiled",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 390,
+        "width": 844
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "file-adventure-web_components-compiled",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 844,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "file-adventure-web_components-compiled",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 390,
+        "width": 844
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "file-adventure-canvas2d-source",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 844,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "file-adventure-canvas2d-source",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 390,
+        "width": 844
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "file-adventure-react-source",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 844,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "file-adventure-react-source",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 390,
+        "width": 844
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "file-adventure-vanilla-source",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 844,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "file-adventure-vanilla-source",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 390,
+        "width": 844
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "file-adventure-web_components-source",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": true,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 844,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "file-adventure-web_components-source",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": true,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 390,
+        "width": 844
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "standard-file-Three.js",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": null,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 160,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "standard-file-Three.js",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": null,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 160,
+        "width": 844
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "standard-file-Babylon.js",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": null,
+      "root": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 390,
+      "stage": {
+        "height": 160,
+        "width": 390
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "standard-file-Babylon.js",
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "menuOpen": true,
+      "nativeHidden": true,
+      "opaque": null,
+      "root": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameRoot": true,
+      "sameStage": true,
+      "scrollWidth": 844,
+      "stage": {
+        "height": 160,
+        "width": 844
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    }
+  ]
+}
