@@ -118,6 +118,83 @@ const p07aAdventureFileMatrix=new Map();
 const p07aFullscreenFallbacks=new Map();
 const p07aDisabledCapability=new Map();
 const p07aDisabledIdeMatrix=new Map();
+const p07aKeyboardMatrix=new Map();
+async function keyboardKey(key,shift=false){
+  const codes={Tab:9,Enter:13,Escape:27,PageDown:34,Home:36};
+  check(Object.hasOwn(codes,key),'Unexpected keyboard probe key');
+  const args={key,code:key,windowsVirtualKeyCode:codes[key],nativeVirtualKeyCode:codes[key],modifiers:shift?8:0};
+  await cdp('Input.dispatchKeyEvent',{type:'rawKeyDown',...args});
+  await cdp('Input.dispatchKeyEvent',{type:'keyUp',...args});
+}
+async function focusKeyboardButton(label,scope){
+  await wait(()=>execute("const r=arguments[1]?document.querySelector(arguments[1]):document,b=[...r?.querySelectorAll('button')||[]].find(e=>!e.disabled&&e.getClientRects().length&&(e.getAttribute('aria-label')||e.textContent.trim())===arguments[0]);if(!b)return false;b.focus();return document.activeElement===b;",[label,scope??null]),'Keyboard starting focus: '+label);
+}
+async function keyboardFocusIn(selector){
+  return execute("const r=document.querySelector(arguments[0]),e=document.activeElement;if(!r?.open||!e)return null;const box=e.getBoundingClientRect();return {inside:r.contains(e),label:e.getAttribute('aria-label')||e.textContent.trim().slice(0,80),tag:e.tagName,focusVisible:e.matches(':focus-visible'),visible:box.width>0&&box.height>0&&box.bottom>0&&box.top<innerHeight&&box.right>0&&box.left<innerWidth};",[selector]);
+}
+async function verifyKeyboardModal({key,selector,opener,closeLabel,stage}){
+  check(adventureCandidate&&mobileViewport&&!p07aKeyboardMatrix.has(key),'Invalid keyboard modal case '+key);
+  const original={...mobileViewport};
+  const samples=[];
+  if(stage)await execute("window.__p07aKeyboardStage=document.querySelector(arguments[0]);",[stage]);
+  try{
+    for(const [width,height] of [[390,844],[844,390]]){
+      await emulateMobile(width,height);
+      await focusKeyboardButton(opener);
+      await keyboardKey('Enter');
+      await wait(()=>execute("return !!document.querySelector(arguments[0])?.open;",[selector]),key+' keyboard opened');
+      const initial=await keyboardFocusIn(selector);
+      check(initial?.inside&&initial.visible,key+' initial focus outside visible dialog');
+      const traversal=[];
+      // Native modal focus may briefly move to browser chrome at the end of
+      // the tab order. Test adjacent forward and reverse traversal, not an
+      // artificial requirement to trap browser chrome.
+      await keyboardKey('Tab');
+      const forward=await keyboardFocusIn(selector);traversal.push(forward);
+      await keyboardKey('Tab',true);
+      const backward=await keyboardFocusIn(selector);traversal.push(backward);
+      check(traversal.every(s=>s?.inside&&s.visible),key+' adjacent keyboard focus escaped or clipped');
+      await keyboardKey('Escape');
+      await wait(()=>execute("return !document.querySelector(arguments[0])?.open;",[selector]),key+' Escape closed');
+      const escapeRestored=await execute("const e=document.activeElement;return (e?.getAttribute('aria-label')||e?.textContent.trim())===arguments[0];",[opener]);
+      check(escapeRestored,key+' Escape did not restore opener focus');
+      await keyboardKey('Enter');
+      await wait(()=>execute("return !!document.querySelector(arguments[0])?.open;",[selector]),key+' keyboard reopened');
+      // Seed the specific safe close control and activate it by real key.
+      await focusKeyboardButton(closeLabel,selector);
+      await keyboardKey('Enter');
+      await wait(()=>execute("return !document.querySelector(arguments[0])?.open;",[selector]),key+' keyboard close action');
+      const closeRestored=await execute("const e=document.activeElement;return (e?.getAttribute('aria-label')||e?.textContent.trim())===arguments[0];",[opener]);
+      const sameStage=stage?await execute("return document.querySelector(arguments[0])===window.__p07aKeyboardStage;",[stage]):null;
+      check(closeRestored&&sameStage!==false,key+' close focus or stage lost');
+      const sample={width,height,initial,traversal,escapeRestored,closeRestored,sameStage};
+      samples.push(sample);console.log('P07A KEYBOARD MODAL '+JSON.stringify({key,...sample}));
+    }
+  }finally{
+    await execute("delete window.__p07aKeyboardStage;");
+    await emulateMobile(original.width,original.height);
+  }
+  p07aKeyboardMatrix.set(key,{key,samples});
+}
+async function verifyKeyboardConfirmation(key,selector,cancelLabel,stage){
+  check(adventureCandidate&&mobileViewport&&!p07aKeyboardMatrix.has(key),'Invalid keyboard confirmation '+key);
+  const initial=await keyboardFocusIn(selector);
+  check(initial?.inside&&initial.visible&&initial.label===cancelLabel,key+' safe initial focus missing');
+  await keyboardKey('Tab',true);
+  const description=await keyboardFocusIn(selector);
+  check(description?.inside&&description.visible&&description.tag==='P',key+' description not keyboard reachable');
+  await keyboardKey('Tab');
+  const cancel=await keyboardFocusIn(selector);
+  check(cancel?.inside&&cancel.label===cancelLabel,key+' reverse traversal did not reach Cancel');
+  const sameStage=stage?await execute("const f=document.querySelector(arguments[0]);window.__p07aKeyboardConfirmationFrame=f;return !!f;",[stage]):null;
+  await keyboardKey('Escape');
+  await wait(()=>execute("return !document.querySelector(arguments[0])?.open;",[selector]),key+' Escape cancelled confirmation');
+  const stageRetained=stage?await execute("const ok=document.querySelector(arguments[0])===window.__p07aKeyboardConfirmationFrame;delete window.__p07aKeyboardConfirmationFrame;return ok;",[stage]):null;
+  check(sameStage!==false&&stageRetained!==false,key+' cancellation replaced stage');
+  const sample={width:mobileViewport.width,height:mobileViewport.height,initial,description,cancel,escapeClosed:true,stageRetained};
+  p07aKeyboardMatrix.set(key,{key,samples:[sample]});
+  console.log('P07A KEYBOARD CONFIRMATION '+JSON.stringify({key,...sample}));
+}
 async function verifyDisabledIdeExpansion({key,selector,expand,dock,expandedSelector,nativeLabel,toolbarSelector}){
   check(adventureCandidate&&!p07aDisabledIdeMatrix.has(key),'Invalid native-disabled IDE case '+key);
   const original=mobileViewport?{...mobileViewport}:null;
@@ -405,8 +482,10 @@ async function verifyBackupReviewOrientation(){
     check(reviewScroll?.focused&&reviewScroll.bodyHeight>0&&reviewScroll.maxScroll>0&&reviewScroll.scrolled>0,'Long backup review must have a keyboard-focusable independently scrollable description');
     for(const label of ['Cancel','Restore library'])check(reviewScroll.actions.some(a=>a.label===label&&a.centerHit),'Backup review action hidden after description scroll: '+label);
     check(await reviewUnchanged(),'Backup review changed during description scroll');
-    // Trusted cancel at the shortest landscape size; never click Restore.
-    await click('Cancel',dialog);
+    // Use actual keyboard traversal and Escape at the shortest landscape.
+    // Never activate the destructive restore action.
+    await focusKeyboardButton('Cancel',dialog);
+    await verifyKeyboardConfirmation('backup-review',dialog,'Cancel');
     await wait(()=>execute("return !document.querySelector(arguments[0])&&!document.querySelector('input[aria-label=\\\"Restore from Backup JSON\\\"]')?.disabled;",[dialog]),'Backup review cancelled and controls unlocked');
     console.log('PASS: P07A actual offline v3 backup review retained eight world saves and eight receipts across four viewport pairs; cancelled without restore.');
   }finally{await restoreDesktop();}
@@ -607,6 +686,7 @@ async function capturePublicPlatformBaseline(){
     // welcome hero is no longer rendered; use the populated Dashboard marker.
     await publicMobileRoute('Dashboard','Recent Study Sets');
     await capturePlatformOrientation('dashboard','h1');
+    await verifyKeyboardModal({key:'navigation-drawer',selector:'dialog.app-shell-drawer',opener:'Open navigation',closeLabel:'Close navigation'});
     await click('Open navigation');
     await capturePlatformOrientation('navigation-drawer','dialog[open] nav[aria-label="Primary navigation"]',()=>execute("return Boolean(document.querySelector('dialog[open]'));"));
     await click('Close navigation');
@@ -1052,6 +1132,7 @@ async function verifyAdventureRestart(mod){
   await openAdventure(mod,mode);
   await captureOrientationBaseline('adventure',mod,'[aria-label="Adventure world stage"] iframe','__p07Frame');
   if(adventureCandidate&&mobileViewport&&mod.framework==='vanilla'&&!mod.compiled){
+    await verifyKeyboardModal({key:'adventure-menu',selector:'dialog.adventure-immersive-dialog',opener:'Adventure game menu',closeLabel:'Resume Game',stage:'[aria-label="Adventure world stage"] iframe'});
     await openAdventureGameMenu();
     if(await execute('return document.fullscreenEnabled')){
       await verifyFullscreenFallback({key:'live-adventure-vanilla-source',root:'.adventure-immersive-host',stage:'[aria-label="Adventure world stage"] iframe',request:()=>click('Device fullscreen'),openMenu:openAdventureGameMenu,resume:()=>click('Resume Game'),fullRoot:true});
@@ -1183,6 +1264,7 @@ async function verifyRestartSession(mod,count){
   await assertMobileLayout('Practice player');
   await captureOrientationBaseline('session',mod,'iframe','__p06RestartFrame');
   if(adventureCandidate&&mobileViewport&&mod.framework==='vanilla'&&!mod.compiled){
+    await verifyKeyboardModal({key:'session-menu',selector:'dialog.session-immersive-dialog',opener:'Session game menu',closeLabel:'Resume Game',stage:'.session-immersive-host iframe'});
     await openSessionGameMenu();
     if(await execute('return document.fullscreenEnabled')){
       await verifyFullscreenFallback({key:'live-session-vanilla-source',root:'.session-immersive-host',stage:'.session-immersive-host iframe',request:()=>click('Device fullscreen'),openMenu:openSessionGameMenu,resume:()=>click('Resume Game'),fullRoot:true});
@@ -1217,6 +1299,11 @@ async function verifyRestartSession(mod,count){
   check(await execute("return document.querySelector('iframe')===window.__p06RestartFrame;"),'Practice guest remounted during navigation.');
   await sessionGameAction('Finish & Review');await wait(()=>execute("return Boolean(document.querySelector('dialog[open]:not(.session-immersive-dialog)'));"),'Trusted finish confirmation');
   if(mobileViewport)await wait(()=>execute("return document.activeElement?.textContent.trim()==='Cancel'&&document.activeElement?.closest('dialog[open]');"),'Finish dialog initial keyboard focus');
+  if(adventureCandidate&&mobileViewport&&mod.framework==='vanilla'){
+    await verifyKeyboardConfirmation('session-finish-'+(mod.compiled?'compiled':'source'),'dialog.app-confirm-dialog[open]:not(.session-immersive-dialog)','Cancel','.session-immersive-host iframe');
+    await sessionGameAction('Finish & Review');
+    await wait(()=>execute("return !!document.querySelector('dialog[open]:not(.session-immersive-dialog)');"),'Reopened finish after keyboard cancellation');
+  }
   await click('Cancel');await wait(()=>execute("return !document.querySelector('dialog[open]');"),'Cancel finish');
   check(await execute("return document.querySelector('iframe')===window.__p06RestartFrame;"),'Cancelled finish disposed guest.');
   await sessionGameAction('Finish & Review');
@@ -1450,6 +1537,11 @@ try{
     check(disabledIdeExpected.length===10&&JSON.stringify([...p07aDisabledIdeMatrix.keys()].sort())===JSON.stringify(disabledIdeExpected)&&disabledIdeCases.every(c=>c.samples.length===3&&c.restoredNative&&c.dockedSameFrame),'Incomplete native-disabled IDE matrix');
     await writeFile(resolve(orientationBaselineDir,'native-disabled-ide-matrix.json'),JSON.stringify({scope:'Synthetic Chrome capability false during IDE expansion; not actual unsupported browser acceptance',cases:disabledIdeCases},null,2)+'\n');
     console.log('PASS: 10 native-disabled IDE cases, 30 orientation observations, reachable expanded controls, stable opaque frames, dock and restored native capability.');
+    const keyboardExpected=['navigation-drawer','session-menu','adventure-menu','session-finish-compiled','session-finish-source','backup-review'].sort();
+    const keyboardCases=[...p07aKeyboardMatrix.values()];
+    check(JSON.stringify([...p07aKeyboardMatrix.keys()].sort())===JSON.stringify(keyboardExpected)&&keyboardCases.reduce((n,c)=>n+c.samples.length,0)===9,'Incomplete keyboard verification matrix');
+    await writeFile(resolve(orientationBaselineDir,'keyboard-modal-matrix.json'),JSON.stringify({scope:'Trusted synthetic Chrome keyboard activation and adjacent focus traversal, not comprehensive assistive technology acceptance',cases:keyboardCases},null,2)+'\n');
+    console.log('PASS: six keyboard dialog/menu cases, nine observations, trusted Enter/Tab/Shift+Tab/Escape, modal focus, opener restoration for menus and retained game stages.');
   }
   // Test the signed-out profile with its own complete public shell and no
   // network. Do not clear the authenticated profile or inspect credentials.

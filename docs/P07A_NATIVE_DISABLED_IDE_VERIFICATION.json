@@ -1,0 +1,1473 @@
+{
+  "scope": "Synthetic Chrome capability false during IDE expansion; not actual unsupported browser or physical-device acceptance.",
+  "sourceRevision": "f8ac85e7f0632ad2355aef2a0fea6f1cb0c54fc2",
+  "run": 47815326792,
+  "job": 146615934436,
+  "summary": {
+    "cases": 10,
+    "observations": 30,
+    "headerHits": 72,
+    "sameFrame": 30,
+    "restoredCapability": 10
+  },
+  "samples": [
+    {
+      "key": "standard-ide-Three.js",
+      "controls": [
+        {
+          "hit": true,
+          "label": "Console (0)"
+        },
+        {
+          "hit": true,
+          "label": "Open Live Test in Second Window"
+        },
+        {
+          "hit": true,
+          "label": "Dock Live Test to Sidebar"
+        },
+        {
+          "hit": true,
+          "label": "Exit Full Screen"
+        }
+      ],
+      "frame": {
+        "bottom": 373,
+        "height": 263,
+        "right": 835,
+        "width": 569.609375,
+        "x": 265.390625,
+        "y": 110
+      },
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "nativeHidden": true,
+      "opaque": true,
+      "panel": {
+        "bottom": 390,
+        "height": 390,
+        "right": 844,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameFrame": true,
+      "sameRoot": true,
+      "stage": {
+        "bottom": 374,
+        "height": 322,
+        "right": 836,
+        "width": 571.609375,
+        "x": 264.390625,
+        "y": 52
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "standard-ide-Three.js",
+      "controls": [
+        {
+          "hit": true,
+          "label": "Console (0)"
+        },
+        {
+          "hit": true,
+          "label": "Open Live Test in Second Window"
+        },
+        {
+          "hit": true,
+          "label": "Dock Live Test to Sidebar"
+        },
+        {
+          "hit": true,
+          "label": "Exit Full Screen"
+        }
+      ],
+      "frame": {
+        "bottom": 827,
+        "height": 565,
+        "right": 373,
+        "width": 356,
+        "x": 17,
+        "y": 262
+      },
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "nativeHidden": true,
+      "opaque": true,
+      "panel": {
+        "bottom": 844,
+        "height": 844,
+        "right": 390,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameFrame": true,
+      "sameRoot": true,
+      "stage": {
+        "bottom": 828,
+        "height": 624,
+        "right": 374,
+        "width": 358,
+        "x": 16,
+        "y": 204
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "standard-ide-Three.js",
+      "controls": [
+        {
+          "hit": true,
+          "label": "Console (0)"
+        },
+        {
+          "hit": true,
+          "label": "Open Live Test in Second Window"
+        },
+        {
+          "hit": true,
+          "label": "Dock Live Test to Sidebar"
+        },
+        {
+          "hit": true,
+          "label": "Exit Full Screen"
+        }
+      ],
+      "frame": {
+        "bottom": 373,
+        "height": 263,
+        "right": 835,
+        "width": 569.609375,
+        "x": 265.390625,
+        "y": 110
+      },
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "nativeHidden": true,
+      "opaque": true,
+      "panel": {
+        "bottom": 390,
+        "height": 390,
+        "right": 844,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameFrame": true,
+      "sameRoot": true,
+      "stage": {
+        "bottom": 374,
+        "height": 322,
+        "right": 836,
+        "width": 571.609375,
+        "x": 264.390625,
+        "y": 52
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "standard-ide-Babylon.js",
+      "controls": [
+        {
+          "hit": true,
+          "label": "Console (1)"
+        },
+        {
+          "hit": true,
+          "label": "Open Live Test in Second Window"
+        },
+        {
+          "hit": true,
+          "label": "Dock Live Test to Sidebar"
+        },
+        {
+          "hit": true,
+          "label": "Exit Full Screen"
+        }
+      ],
+      "frame": {
+        "bottom": 373,
+        "height": 263,
+        "right": 835,
+        "width": 569.609375,
+        "x": 265.390625,
+        "y": 110
+      },
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "nativeHidden": true,
+      "opaque": true,
+      "panel": {
+        "bottom": 390,
+        "height": 390,
+        "right": 844,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameFrame": true,
+      "sameRoot": true,
+      "stage": {
+        "bottom": 374,
+        "height": 322,
+        "right": 836,
+        "width": 571.609375,
+        "x": 264.390625,
+        "y": 52
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "standard-ide-Babylon.js",
+      "controls": [
+        {
+          "hit": true,
+          "label": "Console (1)"
+        },
+        {
+          "hit": true,
+          "label": "Open Live Test in Second Window"
+        },
+        {
+          "hit": true,
+          "label": "Dock Live Test to Sidebar"
+        },
+        {
+          "hit": true,
+          "label": "Exit Full Screen"
+        }
+      ],
+      "frame": {
+        "bottom": 827,
+        "height": 565,
+        "right": 373,
+        "width": 356,
+        "x": 17,
+        "y": 262
+      },
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "nativeHidden": true,
+      "opaque": true,
+      "panel": {
+        "bottom": 844,
+        "height": 844,
+        "right": 390,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameFrame": true,
+      "sameRoot": true,
+      "stage": {
+        "bottom": 828,
+        "height": 624,
+        "right": 374,
+        "width": 358,
+        "x": 16,
+        "y": 204
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "standard-ide-Babylon.js",
+      "controls": [
+        {
+          "hit": true,
+          "label": "Console (1)"
+        },
+        {
+          "hit": true,
+          "label": "Open Live Test in Second Window"
+        },
+        {
+          "hit": true,
+          "label": "Dock Live Test to Sidebar"
+        },
+        {
+          "hit": true,
+          "label": "Exit Full Screen"
+        }
+      ],
+      "frame": {
+        "bottom": 373,
+        "height": 263,
+        "right": 835,
+        "width": 569.609375,
+        "x": 265.390625,
+        "y": 110
+      },
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "nativeHidden": true,
+      "opaque": true,
+      "panel": {
+        "bottom": 390,
+        "height": 390,
+        "right": 844,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameFrame": true,
+      "sameRoot": true,
+      "stage": {
+        "bottom": 374,
+        "height": 322,
+        "right": 836,
+        "width": 571.609375,
+        "x": 264.390625,
+        "y": 52
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "ide-session-canvas2d-source",
+      "controls": [
+        {
+          "hit": true,
+          "label": "Open Session Live Test in Second Window"
+        },
+        {
+          "hit": true,
+          "label": "Dock Session Live Test"
+        }
+      ],
+      "frame": {
+        "bottom": 373,
+        "height": 306,
+        "right": 835,
+        "width": 569.609375,
+        "x": 265.390625,
+        "y": 67
+      },
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "nativeHidden": true,
+      "opaque": true,
+      "panel": {
+        "bottom": 390,
+        "height": 390,
+        "right": 844,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameFrame": true,
+      "sameRoot": true,
+      "stage": {
+        "bottom": 374,
+        "height": 308,
+        "right": 836,
+        "width": 571.609375,
+        "x": 264.390625,
+        "y": 66
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "ide-session-canvas2d-source",
+      "controls": [
+        {
+          "hit": true,
+          "label": "Open Session Live Test in Second Window"
+        },
+        {
+          "hit": true,
+          "label": "Dock Session Live Test"
+        }
+      ],
+      "frame": {
+        "bottom": 827,
+        "height": 566,
+        "right": 373,
+        "width": 356,
+        "x": 17,
+        "y": 261
+      },
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "nativeHidden": true,
+      "opaque": true,
+      "panel": {
+        "bottom": 844,
+        "height": 844,
+        "right": 390,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameFrame": true,
+      "sameRoot": true,
+      "stage": {
+        "bottom": 828,
+        "height": 568,
+        "right": 374,
+        "width": 358,
+        "x": 16,
+        "y": 260
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "ide-session-canvas2d-source",
+      "controls": [
+        {
+          "hit": true,
+          "label": "Open Session Live Test in Second Window"
+        },
+        {
+          "hit": true,
+          "label": "Dock Session Live Test"
+        }
+      ],
+      "frame": {
+        "bottom": 373,
+        "height": 306,
+        "right": 835,
+        "width": 569.609375,
+        "x": 265.390625,
+        "y": 67
+      },
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "nativeHidden": true,
+      "opaque": true,
+      "panel": {
+        "bottom": 390,
+        "height": 390,
+        "right": 844,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameFrame": true,
+      "sameRoot": true,
+      "stage": {
+        "bottom": 374,
+        "height": 308,
+        "right": 836,
+        "width": 571.609375,
+        "x": 264.390625,
+        "y": 66
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "ide-session-react-source",
+      "controls": [
+        {
+          "hit": true,
+          "label": "Open Session Live Test in Second Window"
+        },
+        {
+          "hit": true,
+          "label": "Dock Session Live Test"
+        }
+      ],
+      "frame": {
+        "bottom": 373,
+        "height": 306,
+        "right": 835,
+        "width": 569.609375,
+        "x": 265.390625,
+        "y": 67
+      },
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "nativeHidden": true,
+      "opaque": true,
+      "panel": {
+        "bottom": 390,
+        "height": 390,
+        "right": 844,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameFrame": true,
+      "sameRoot": true,
+      "stage": {
+        "bottom": 374,
+        "height": 308,
+        "right": 836,
+        "width": 571.609375,
+        "x": 264.390625,
+        "y": 66
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "ide-session-react-source",
+      "controls": [
+        {
+          "hit": true,
+          "label": "Open Session Live Test in Second Window"
+        },
+        {
+          "hit": true,
+          "label": "Dock Session Live Test"
+        }
+      ],
+      "frame": {
+        "bottom": 827,
+        "height": 566,
+        "right": 373,
+        "width": 356,
+        "x": 17,
+        "y": 261
+      },
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "nativeHidden": true,
+      "opaque": true,
+      "panel": {
+        "bottom": 844,
+        "height": 844,
+        "right": 390,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameFrame": true,
+      "sameRoot": true,
+      "stage": {
+        "bottom": 828,
+        "height": 568,
+        "right": 374,
+        "width": 358,
+        "x": 16,
+        "y": 260
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "ide-session-react-source",
+      "controls": [
+        {
+          "hit": true,
+          "label": "Open Session Live Test in Second Window"
+        },
+        {
+          "hit": true,
+          "label": "Dock Session Live Test"
+        }
+      ],
+      "frame": {
+        "bottom": 373,
+        "height": 306,
+        "right": 835,
+        "width": 569.609375,
+        "x": 265.390625,
+        "y": 67
+      },
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "nativeHidden": true,
+      "opaque": true,
+      "panel": {
+        "bottom": 390,
+        "height": 390,
+        "right": 844,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameFrame": true,
+      "sameRoot": true,
+      "stage": {
+        "bottom": 374,
+        "height": 308,
+        "right": 836,
+        "width": 571.609375,
+        "x": 264.390625,
+        "y": 66
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "ide-session-vanilla-source",
+      "controls": [
+        {
+          "hit": true,
+          "label": "Open Session Live Test in Second Window"
+        },
+        {
+          "hit": true,
+          "label": "Dock Session Live Test"
+        }
+      ],
+      "frame": {
+        "bottom": 373,
+        "height": 306,
+        "right": 835,
+        "width": 569.609375,
+        "x": 265.390625,
+        "y": 67
+      },
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "nativeHidden": true,
+      "opaque": true,
+      "panel": {
+        "bottom": 390,
+        "height": 390,
+        "right": 844,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameFrame": true,
+      "sameRoot": true,
+      "stage": {
+        "bottom": 374,
+        "height": 308,
+        "right": 836,
+        "width": 571.609375,
+        "x": 264.390625,
+        "y": 66
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "ide-session-vanilla-source",
+      "controls": [
+        {
+          "hit": true,
+          "label": "Open Session Live Test in Second Window"
+        },
+        {
+          "hit": true,
+          "label": "Dock Session Live Test"
+        }
+      ],
+      "frame": {
+        "bottom": 827,
+        "height": 566,
+        "right": 373,
+        "width": 356,
+        "x": 17,
+        "y": 261
+      },
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "nativeHidden": true,
+      "opaque": true,
+      "panel": {
+        "bottom": 844,
+        "height": 844,
+        "right": 390,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameFrame": true,
+      "sameRoot": true,
+      "stage": {
+        "bottom": 828,
+        "height": 568,
+        "right": 374,
+        "width": 358,
+        "x": 16,
+        "y": 260
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "ide-session-vanilla-source",
+      "controls": [
+        {
+          "hit": true,
+          "label": "Open Session Live Test in Second Window"
+        },
+        {
+          "hit": true,
+          "label": "Dock Session Live Test"
+        }
+      ],
+      "frame": {
+        "bottom": 373,
+        "height": 306,
+        "right": 835,
+        "width": 569.609375,
+        "x": 265.390625,
+        "y": 67
+      },
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "nativeHidden": true,
+      "opaque": true,
+      "panel": {
+        "bottom": 390,
+        "height": 390,
+        "right": 844,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameFrame": true,
+      "sameRoot": true,
+      "stage": {
+        "bottom": 374,
+        "height": 308,
+        "right": 836,
+        "width": 571.609375,
+        "x": 264.390625,
+        "y": 66
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "ide-session-web_components-source",
+      "controls": [
+        {
+          "hit": true,
+          "label": "Open Session Live Test in Second Window"
+        },
+        {
+          "hit": true,
+          "label": "Dock Session Live Test"
+        }
+      ],
+      "frame": {
+        "bottom": 373,
+        "height": 306,
+        "right": 835,
+        "width": 569.609375,
+        "x": 265.390625,
+        "y": 67
+      },
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "nativeHidden": true,
+      "opaque": true,
+      "panel": {
+        "bottom": 390,
+        "height": 390,
+        "right": 844,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameFrame": true,
+      "sameRoot": true,
+      "stage": {
+        "bottom": 374,
+        "height": 308,
+        "right": 836,
+        "width": 571.609375,
+        "x": 264.390625,
+        "y": 66
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "ide-session-web_components-source",
+      "controls": [
+        {
+          "hit": true,
+          "label": "Open Session Live Test in Second Window"
+        },
+        {
+          "hit": true,
+          "label": "Dock Session Live Test"
+        }
+      ],
+      "frame": {
+        "bottom": 827,
+        "height": 566,
+        "right": 373,
+        "width": 356,
+        "x": 17,
+        "y": 261
+      },
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "nativeHidden": true,
+      "opaque": true,
+      "panel": {
+        "bottom": 844,
+        "height": 844,
+        "right": 390,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameFrame": true,
+      "sameRoot": true,
+      "stage": {
+        "bottom": 828,
+        "height": 568,
+        "right": 374,
+        "width": 358,
+        "x": 16,
+        "y": 260
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "ide-session-web_components-source",
+      "controls": [
+        {
+          "hit": true,
+          "label": "Open Session Live Test in Second Window"
+        },
+        {
+          "hit": true,
+          "label": "Dock Session Live Test"
+        }
+      ],
+      "frame": {
+        "bottom": 373,
+        "height": 306,
+        "right": 835,
+        "width": 569.609375,
+        "x": 265.390625,
+        "y": 67
+      },
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "nativeHidden": true,
+      "opaque": true,
+      "panel": {
+        "bottom": 390,
+        "height": 390,
+        "right": 844,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameFrame": true,
+      "sameRoot": true,
+      "stage": {
+        "bottom": 374,
+        "height": 308,
+        "right": 836,
+        "width": 571.609375,
+        "x": 264.390625,
+        "y": 66
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "ide-adventure-canvas2d-source",
+      "controls": [
+        {
+          "hit": true,
+          "label": "Open Adventure Live Test in Second Window"
+        },
+        {
+          "hit": true,
+          "label": "Dock Adventure Live Test"
+        }
+      ],
+      "frame": {
+        "bottom": 373,
+        "height": 306,
+        "right": 827,
+        "width": 564,
+        "x": 263,
+        "y": 67
+      },
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "nativeHidden": true,
+      "opaque": true,
+      "panel": {
+        "bottom": 390,
+        "height": 390,
+        "right": 844,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameFrame": true,
+      "sameRoot": true,
+      "stage": {
+        "bottom": 374,
+        "height": 308,
+        "right": 828,
+        "width": 566,
+        "x": 262,
+        "y": 66
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "ide-adventure-canvas2d-source",
+      "controls": [
+        {
+          "hit": true,
+          "label": "Open Adventure Live Test in Second Window"
+        },
+        {
+          "hit": true,
+          "label": "Dock Adventure Live Test"
+        }
+      ],
+      "frame": {
+        "bottom": 827,
+        "height": 496,
+        "right": 373,
+        "width": 356,
+        "x": 17,
+        "y": 331
+      },
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "nativeHidden": true,
+      "opaque": true,
+      "panel": {
+        "bottom": 844,
+        "height": 844,
+        "right": 390,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameFrame": true,
+      "sameRoot": true,
+      "stage": {
+        "bottom": 828,
+        "height": 498,
+        "right": 374,
+        "width": 358,
+        "x": 16,
+        "y": 330
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "ide-adventure-canvas2d-source",
+      "controls": [
+        {
+          "hit": true,
+          "label": "Open Adventure Live Test in Second Window"
+        },
+        {
+          "hit": true,
+          "label": "Dock Adventure Live Test"
+        }
+      ],
+      "frame": {
+        "bottom": 373,
+        "height": 306,
+        "right": 827,
+        "width": 564,
+        "x": 263,
+        "y": 67
+      },
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "nativeHidden": true,
+      "opaque": true,
+      "panel": {
+        "bottom": 390,
+        "height": 390,
+        "right": 844,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameFrame": true,
+      "sameRoot": true,
+      "stage": {
+        "bottom": 374,
+        "height": 308,
+        "right": 828,
+        "width": 566,
+        "x": 262,
+        "y": 66
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "ide-adventure-react-source",
+      "controls": [
+        {
+          "hit": true,
+          "label": "Open Adventure Live Test in Second Window"
+        },
+        {
+          "hit": true,
+          "label": "Dock Adventure Live Test"
+        }
+      ],
+      "frame": {
+        "bottom": 373,
+        "height": 306,
+        "right": 827,
+        "width": 564,
+        "x": 263,
+        "y": 67
+      },
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "nativeHidden": true,
+      "opaque": true,
+      "panel": {
+        "bottom": 390,
+        "height": 390,
+        "right": 844,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameFrame": true,
+      "sameRoot": true,
+      "stage": {
+        "bottom": 374,
+        "height": 308,
+        "right": 828,
+        "width": 566,
+        "x": 262,
+        "y": 66
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "ide-adventure-react-source",
+      "controls": [
+        {
+          "hit": true,
+          "label": "Open Adventure Live Test in Second Window"
+        },
+        {
+          "hit": true,
+          "label": "Dock Adventure Live Test"
+        }
+      ],
+      "frame": {
+        "bottom": 827,
+        "height": 496,
+        "right": 373,
+        "width": 356,
+        "x": 17,
+        "y": 331
+      },
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "nativeHidden": true,
+      "opaque": true,
+      "panel": {
+        "bottom": 844,
+        "height": 844,
+        "right": 390,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameFrame": true,
+      "sameRoot": true,
+      "stage": {
+        "bottom": 828,
+        "height": 498,
+        "right": 374,
+        "width": 358,
+        "x": 16,
+        "y": 330
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "ide-adventure-react-source",
+      "controls": [
+        {
+          "hit": true,
+          "label": "Open Adventure Live Test in Second Window"
+        },
+        {
+          "hit": true,
+          "label": "Dock Adventure Live Test"
+        }
+      ],
+      "frame": {
+        "bottom": 373,
+        "height": 306,
+        "right": 827,
+        "width": 564,
+        "x": 263,
+        "y": 67
+      },
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "nativeHidden": true,
+      "opaque": true,
+      "panel": {
+        "bottom": 390,
+        "height": 390,
+        "right": 844,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameFrame": true,
+      "sameRoot": true,
+      "stage": {
+        "bottom": 374,
+        "height": 308,
+        "right": 828,
+        "width": 566,
+        "x": 262,
+        "y": 66
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "ide-adventure-vanilla-source",
+      "controls": [
+        {
+          "hit": true,
+          "label": "Open Adventure Live Test in Second Window"
+        },
+        {
+          "hit": true,
+          "label": "Dock Adventure Live Test"
+        }
+      ],
+      "frame": {
+        "bottom": 373,
+        "height": 306,
+        "right": 827,
+        "width": 564,
+        "x": 263,
+        "y": 67
+      },
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "nativeHidden": true,
+      "opaque": true,
+      "panel": {
+        "bottom": 390,
+        "height": 390,
+        "right": 844,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameFrame": true,
+      "sameRoot": true,
+      "stage": {
+        "bottom": 374,
+        "height": 308,
+        "right": 828,
+        "width": 566,
+        "x": 262,
+        "y": 66
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "ide-adventure-vanilla-source",
+      "controls": [
+        {
+          "hit": true,
+          "label": "Open Adventure Live Test in Second Window"
+        },
+        {
+          "hit": true,
+          "label": "Dock Adventure Live Test"
+        }
+      ],
+      "frame": {
+        "bottom": 827,
+        "height": 496,
+        "right": 373,
+        "width": 356,
+        "x": 17,
+        "y": 331
+      },
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "nativeHidden": true,
+      "opaque": true,
+      "panel": {
+        "bottom": 844,
+        "height": 844,
+        "right": 390,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameFrame": true,
+      "sameRoot": true,
+      "stage": {
+        "bottom": 828,
+        "height": 498,
+        "right": 374,
+        "width": 358,
+        "x": 16,
+        "y": 330
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "ide-adventure-vanilla-source",
+      "controls": [
+        {
+          "hit": true,
+          "label": "Open Adventure Live Test in Second Window"
+        },
+        {
+          "hit": true,
+          "label": "Dock Adventure Live Test"
+        }
+      ],
+      "frame": {
+        "bottom": 373,
+        "height": 306,
+        "right": 827,
+        "width": 564,
+        "x": 263,
+        "y": 67
+      },
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "nativeHidden": true,
+      "opaque": true,
+      "panel": {
+        "bottom": 390,
+        "height": 390,
+        "right": 844,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameFrame": true,
+      "sameRoot": true,
+      "stage": {
+        "bottom": 374,
+        "height": 308,
+        "right": 828,
+        "width": 566,
+        "x": 262,
+        "y": 66
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "ide-adventure-web_components-source",
+      "controls": [
+        {
+          "hit": true,
+          "label": "Open Adventure Live Test in Second Window"
+        },
+        {
+          "hit": true,
+          "label": "Dock Adventure Live Test"
+        }
+      ],
+      "frame": {
+        "bottom": 373,
+        "height": 306,
+        "right": 827,
+        "width": 564,
+        "x": 263,
+        "y": 67
+      },
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "nativeHidden": true,
+      "opaque": true,
+      "panel": {
+        "bottom": 390,
+        "height": 390,
+        "right": 844,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameFrame": true,
+      "sameRoot": true,
+      "stage": {
+        "bottom": 374,
+        "height": 308,
+        "right": 828,
+        "width": 566,
+        "x": 262,
+        "y": 66
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    },
+    {
+      "key": "ide-adventure-web_components-source",
+      "controls": [
+        {
+          "hit": true,
+          "label": "Open Adventure Live Test in Second Window"
+        },
+        {
+          "hit": true,
+          "label": "Dock Adventure Live Test"
+        }
+      ],
+      "frame": {
+        "bottom": 827,
+        "height": 496,
+        "right": 373,
+        "width": 356,
+        "x": 17,
+        "y": 331
+      },
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "nativeHidden": true,
+      "opaque": true,
+      "panel": {
+        "bottom": 844,
+        "height": 844,
+        "right": 390,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      },
+      "sameFrame": true,
+      "sameRoot": true,
+      "stage": {
+        "bottom": 828,
+        "height": 498,
+        "right": 374,
+        "width": 358,
+        "x": 16,
+        "y": 330
+      },
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "key": "ide-adventure-web_components-source",
+      "controls": [
+        {
+          "hit": true,
+          "label": "Open Adventure Live Test in Second Window"
+        },
+        {
+          "hit": true,
+          "label": "Dock Adventure Live Test"
+        }
+      ],
+      "frame": {
+        "bottom": 373,
+        "height": 306,
+        "right": 827,
+        "width": 564,
+        "x": 263,
+        "y": 67
+      },
+      "fullscreen": false,
+      "fullscreenEnabled": false,
+      "nativeHidden": true,
+      "opaque": true,
+      "panel": {
+        "bottom": 390,
+        "height": 390,
+        "right": 844,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      },
+      "sameFrame": true,
+      "sameRoot": true,
+      "stage": {
+        "bottom": 374,
+        "height": 308,
+        "right": 828,
+        "width": 566,
+        "x": 262,
+        "y": 66
+      },
+      "viewport": {
+        "height": 390,
+        "width": 844
+      }
+    }
+  ]
+}
