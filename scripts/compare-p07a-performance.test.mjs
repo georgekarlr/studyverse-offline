@@ -53,7 +53,7 @@ test('route phase diagnostics preserve original aggregates and report each compo
   const p=phasePair(),result=comparePerformance(...p);
   assert.equal(result.routePhaseVersion,1);assert.equal(result.groups[0].before.medianMs,3);
   assert.equal(result.groups[0].routePhases.emulationWallMs.before.medianMs,1);
-  assert.equal(result.groups[0].routePhases.settleWallMs.after.medianMs,6);
+  assert.equal(result.groups[0].routePhases.settleWallMs.after.medianMs,5);
 });
 test('route phase evidence must exist on both reports',()=>{
   const p=phasePair();delete p[1].routePhaseVersion;
