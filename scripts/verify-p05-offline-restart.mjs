@@ -121,6 +121,39 @@ const p07aDisabledIdeMatrix=new Map();
 const p07aKeyboardMatrix=new Map();
 const p07aAccessibilityMatrix=new Map();
 const p07aAppearanceSamples=[];
+const p07aZoomMatrix=new Map();
+async function captureZoomAndReflow(key,selector,controlSelector){
+  check(adventureCandidate&&mobileViewport&&!p07aZoomMatrix.has(key),'Invalid zoom case '+key);
+  const original={...mobileViewport},samples=[];
+  await wait(()=>execute("const e=document.querySelector(arguments[0]);if(!e)return false;window.__p07aZoomMarker=e;return true;",[selector]),key+' zoom marker');
+  const measure=async(phase,scale,requireHit)=>{
+    await asyncExecute("const done=arguments[arguments.length-1];requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)));");
+    const data=await wait(()=>execute("const vv=visualViewport,e=document.querySelector(arguments[0]),b=document.querySelector(arguments[1]);if(!vv||!e||!b||Math.abs(vv.scale-arguments[2])>.02)return null;const r=e.getBoundingClientRect(),q=b.getBoundingClientRect(),x=q.x+q.width/2,y=q.y+q.height/2;return {viewport:{width:innerWidth,height:innerHeight,visualWidth:vv.width,visualHeight:vv.height,scale:vv.scale},sameMarker:e===window.__p07aZoomMarker,markerVisible:r.width>0&&r.height>0,controlVisible:q.width>0&&q.height>0,controlHit:x>=0&&x<innerWidth&&y>=0&&y<innerHeight&&b.contains(document.elementFromPoint(x,y)),scrollWidth:document.documentElement.scrollWidth,bodyWidth:document.body.scrollWidth};",[selector,controlSelector,scale]),key+' '+phase+' settled magnification');
+    check(data.sameMarker&&data.markerVisible&&data.controlVisible&&data.scrollWidth<=data.viewport.width+1&&data.bodyWidth<=data.viewport.width+1,key+' lost content or reflow '+JSON.stringify(data));
+    check(Math.abs(data.viewport.visualWidth*scale-data.viewport.width)<=3,key+' unexpected visual viewport');
+    if(requireHit)check(data.controlHit,key+' restored or reflowed control not reachable');
+    const sample={phase,...data};samples.push(sample);console.log('P07A ZOOM REFLOW '+JSON.stringify({key,...sample}));
+  };
+  try{
+    await emulateMobile(390,844);
+    await execute('window.scrollTo(0,0);');
+    await cdp('Emulation.setPageScaleFactor',{pageScaleFactor:1});
+    await measure('normal',1,true);
+    await cdp('Emulation.setPageScaleFactor',{pageScaleFactor:2});
+    await measure('pinch-200',2,false);
+    await cdp('Emulation.setPageScaleFactor',{pageScaleFactor:1});
+    await measure('pinch-reset',1,true);
+    // 320 CSS px models a narrow reflow viewport, not actual desktop zoom.
+    await emulateMobile(320,640);
+    await execute('window.scrollTo(0,0);');
+    await measure('narrow-reflow',1,true);
+    p07aZoomMatrix.set(key,{key,samples});
+  }finally{
+    await cdp('Emulation.setPageScaleFactor',{pageScaleFactor:1});
+    await emulateMobile(original.width,original.height);
+    await execute("delete window.__p07aZoomMarker;window.scrollTo(0,0);");
+  }
+}
 async function readAppearancePreference(){
   return execute("const buttons=[...document.querySelectorAll('main button[aria-pressed]')],theme=buttons.find(b=>/^(dark|light)$/.test(b.textContent.trim())&&b.getAttribute('aria-pressed')==='true'),motion=[...document.querySelectorAll('main label')].find(l=>l.textContent.includes('Reduced Motion'))?.querySelector('input[type=checkbox]');return theme&&motion?{theme:theme.textContent.trim(),reduced:motion.checked}:null;");
 }
@@ -776,6 +809,7 @@ async function capturePublicPlatformBaseline(){
     // welcome hero is no longer rendered; use the populated Dashboard marker.
     await publicMobileRoute('Dashboard','Recent Study Sets');
     await capturePlatformOrientation('dashboard','h1');
+    await captureZoomAndReflow('dashboard','h1','button[aria-label="Open navigation"]');
     await verifyKeyboardModal({key:'navigation-drawer',selector:'dialog.app-shell-drawer',opener:'Open navigation',closeLabel:'Close navigation'});
     await click('Open navigation');
     await capturePlatformOrientation('navigation-drawer','dialog[open] nav[aria-label="Primary navigation"]',()=>execute("return Boolean(document.querySelector('dialog[open]'));"));
@@ -788,10 +822,12 @@ async function capturePublicPlatformBaseline(){
     await emulateMobile(390,844);
     await publicMobileRoute('Library','Study Sets Library');
     await capturePlatformOrientation('library','h1');
+    await captureZoomAndReflow('library','h1','button[aria-label="Open navigation"]');
     await publicMobileRoute('Manual','StudyVerse Offline User Manual');
     await capturePlatformOrientation('manual','h1');
     await publicMobileRoute('Settings','Settings');
     await capturePlatformOrientation('settings','h1');
+    await captureZoomAndReflow('settings','h1','button[aria-label="Open navigation"]');
     await captureAppearancePreferences();
     await publicMobileRoute('Standard Study Games','Standard Study Games');
     await capturePlatformOrientation('standard-game-library','h1');
@@ -1640,6 +1676,10 @@ try{
     check(appearanceKeys.length===12&&new Set(appearanceKeys).size===12,'Incomplete appearance matrix');
     await writeFile(resolve(orientationBaselineDir,'appearance-matrix.json'),JSON.stringify({scope:'Synthetic Settings theme and reduced-motion controls, computed CSS durations and touch hit testing; not contrast, full zoom, or arbitrary guest animation acceptance',samples:p07aAppearanceSamples},null,2)+'\n');
     console.log('PASS: 12 appearance observations, two themes, user and OS reduced motion, portrait and short landscape, original preferences restored.');
+    const zoomCases=[...p07aZoomMatrix.values()];
+    check(JSON.stringify([...p07aZoomMatrix.keys()].sort())===JSON.stringify(['dashboard','library','settings'])&&zoomCases.every(c=>c.samples.map(s=>s.phase).join(',')==='normal,pinch-200,pinch-reset,narrow-reflow'),'Incomplete zoom/reflow matrix');
+    await writeFile(resolve(orientationBaselineDir,'zoom-reflow-matrix.json'),JSON.stringify({scope:'Synthetic Chrome page-scale magnification and 320 CSS px reflow; not actual desktop browser zoom, panning, text resizing or WCAG acceptance',cases:zoomCases},null,2)+'\n');
+    console.log('PASS: three zoom/reflow cases, 12 observations, actual page-scale 200% and reset, narrow CSS reflow, stable route and reachable navigation at normal/reset/reflow.');
   }
   // Test the signed-out profile with its own complete public shell and no
   // network. Do not clear the authenticated profile or inspect credentials.

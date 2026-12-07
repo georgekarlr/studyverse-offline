@@ -1,0 +1,375 @@
+{
+  "scope": "Synthetic Settings theme and reduced-motion controls, not full accessibility or guest animation acceptance.",
+  "sourceRevision": "20ce05d0c0219ae18e47812e7bfc75ab59ef0778",
+  "run": 47828853825,
+  "job": 146662112824,
+  "summary": {
+    "observations": 12,
+    "controlHits": 24,
+    "reducedObservations": 8,
+    "normalObservations": 4,
+    "restoredPreferences": true
+  },
+  "samples": [
+    {
+      "animationSeconds": 0,
+      "canvas": "#f2f6fc",
+      "controls": [
+        {
+          "height": 28,
+          "hit": true,
+          "width": 77.09375
+        },
+        {
+          "height": 16,
+          "hit": true,
+          "width": 13
+        }
+      ],
+      "darkClass": false,
+      "mediaReduced": false,
+      "motionChecked": false,
+      "osReduced": false,
+      "reduceClass": false,
+      "reduced": false,
+      "scrollWidth": 390,
+      "theme": "light",
+      "themePressed": true,
+      "transitionSeconds": 0.15,
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "animationSeconds": 0,
+      "canvas": "#f2f6fc",
+      "controls": [
+        {
+          "height": 28,
+          "hit": true,
+          "width": 77.09375
+        },
+        {
+          "height": 16,
+          "hit": true,
+          "width": 16
+        }
+      ],
+      "darkClass": false,
+      "mediaReduced": false,
+      "motionChecked": false,
+      "osReduced": false,
+      "reduceClass": false,
+      "reduced": false,
+      "scrollWidth": 568,
+      "theme": "light",
+      "themePressed": true,
+      "transitionSeconds": 0.15,
+      "viewport": {
+        "height": 320,
+        "width": 568
+      }
+    },
+    {
+      "animationSeconds": 0.00001,
+      "canvas": "#f2f6fc",
+      "controls": [
+        {
+          "height": 28,
+          "hit": true,
+          "width": 77.09375
+        },
+        {
+          "height": 16,
+          "hit": true,
+          "width": 13
+        }
+      ],
+      "darkClass": false,
+      "mediaReduced": false,
+      "motionChecked": true,
+      "osReduced": false,
+      "reduceClass": true,
+      "reduced": true,
+      "scrollWidth": 390,
+      "theme": "light",
+      "themePressed": true,
+      "transitionSeconds": 0.00001,
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "animationSeconds": 0.00001,
+      "canvas": "#f2f6fc",
+      "controls": [
+        {
+          "height": 28,
+          "hit": true,
+          "width": 77.09375
+        },
+        {
+          "height": 16,
+          "hit": true,
+          "width": 16
+        }
+      ],
+      "darkClass": false,
+      "mediaReduced": false,
+      "motionChecked": true,
+      "osReduced": false,
+      "reduceClass": true,
+      "reduced": true,
+      "scrollWidth": 568,
+      "theme": "light",
+      "themePressed": true,
+      "transitionSeconds": 0.00001,
+      "viewport": {
+        "height": 320,
+        "width": 568
+      }
+    },
+    {
+      "animationSeconds": 0.00001,
+      "canvas": "#f2f6fc",
+      "controls": [
+        {
+          "height": 28,
+          "hit": true,
+          "width": 77.09375
+        },
+        {
+          "height": 16,
+          "hit": true,
+          "width": 13
+        }
+      ],
+      "darkClass": false,
+      "mediaReduced": true,
+      "motionChecked": false,
+      "osReduced": true,
+      "reduceClass": false,
+      "reduced": false,
+      "scrollWidth": 390,
+      "theme": "light",
+      "themePressed": true,
+      "transitionSeconds": 0.00001,
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "animationSeconds": 0.00001,
+      "canvas": "#f2f6fc",
+      "controls": [
+        {
+          "height": 28,
+          "hit": true,
+          "width": 77.09375
+        },
+        {
+          "height": 16,
+          "hit": true,
+          "width": 16
+        }
+      ],
+      "darkClass": false,
+      "mediaReduced": true,
+      "motionChecked": false,
+      "osReduced": true,
+      "reduceClass": false,
+      "reduced": false,
+      "scrollWidth": 568,
+      "theme": "light",
+      "themePressed": true,
+      "transitionSeconds": 0.00001,
+      "viewport": {
+        "height": 320,
+        "width": 568
+      }
+    },
+    {
+      "animationSeconds": 0,
+      "canvas": "#070c1a",
+      "controls": [
+        {
+          "height": 28,
+          "hit": true,
+          "width": 74.75
+        },
+        {
+          "height": 16,
+          "hit": true,
+          "width": 13
+        }
+      ],
+      "darkClass": true,
+      "mediaReduced": false,
+      "motionChecked": false,
+      "osReduced": false,
+      "reduceClass": false,
+      "reduced": false,
+      "scrollWidth": 390,
+      "theme": "dark",
+      "themePressed": true,
+      "transitionSeconds": 0.15,
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "animationSeconds": 0,
+      "canvas": "#070c1a",
+      "controls": [
+        {
+          "height": 28,
+          "hit": true,
+          "width": 74.75
+        },
+        {
+          "height": 16,
+          "hit": true,
+          "width": 16
+        }
+      ],
+      "darkClass": true,
+      "mediaReduced": false,
+      "motionChecked": false,
+      "osReduced": false,
+      "reduceClass": false,
+      "reduced": false,
+      "scrollWidth": 568,
+      "theme": "dark",
+      "themePressed": true,
+      "transitionSeconds": 0.15,
+      "viewport": {
+        "height": 320,
+        "width": 568
+      }
+    },
+    {
+      "animationSeconds": 0.00001,
+      "canvas": "#070c1a",
+      "controls": [
+        {
+          "height": 28,
+          "hit": true,
+          "width": 74.75
+        },
+        {
+          "height": 16,
+          "hit": true,
+          "width": 13
+        }
+      ],
+      "darkClass": true,
+      "mediaReduced": false,
+      "motionChecked": true,
+      "osReduced": false,
+      "reduceClass": true,
+      "reduced": true,
+      "scrollWidth": 390,
+      "theme": "dark",
+      "themePressed": true,
+      "transitionSeconds": 0.00001,
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "animationSeconds": 0.00001,
+      "canvas": "#070c1a",
+      "controls": [
+        {
+          "height": 28,
+          "hit": true,
+          "width": 74.75
+        },
+        {
+          "height": 16,
+          "hit": true,
+          "width": 16
+        }
+      ],
+      "darkClass": true,
+      "mediaReduced": false,
+      "motionChecked": true,
+      "osReduced": false,
+      "reduceClass": true,
+      "reduced": true,
+      "scrollWidth": 568,
+      "theme": "dark",
+      "themePressed": true,
+      "transitionSeconds": 0.00001,
+      "viewport": {
+        "height": 320,
+        "width": 568
+      }
+    },
+    {
+      "animationSeconds": 0.00001,
+      "canvas": "#070c1a",
+      "controls": [
+        {
+          "height": 28,
+          "hit": true,
+          "width": 74.75
+        },
+        {
+          "height": 16,
+          "hit": true,
+          "width": 13
+        }
+      ],
+      "darkClass": true,
+      "mediaReduced": true,
+      "motionChecked": false,
+      "osReduced": true,
+      "reduceClass": false,
+      "reduced": false,
+      "scrollWidth": 390,
+      "theme": "dark",
+      "themePressed": true,
+      "transitionSeconds": 0.00001,
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "animationSeconds": 0.00001,
+      "canvas": "#070c1a",
+      "controls": [
+        {
+          "height": 28,
+          "hit": true,
+          "width": 74.75
+        },
+        {
+          "height": 16,
+          "hit": true,
+          "width": 16
+        }
+      ],
+      "darkClass": true,
+      "mediaReduced": true,
+      "motionChecked": false,
+      "osReduced": true,
+      "reduceClass": false,
+      "reduced": false,
+      "scrollWidth": 568,
+      "theme": "dark",
+      "themePressed": true,
+      "transitionSeconds": 0.00001,
+      "viewport": {
+        "height": 320,
+        "width": 568
+      }
+    }
+  ]
+}
