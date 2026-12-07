@@ -1,0 +1,1088 @@
+{
+  "scope": "Exact full synthetic offline Chrome regression; no physical-device, actual browser zoom or assistive-technology claim.",
+  "sourceRevision": "66ba815cd79535764c10adbe5ca7533f9721d5b6",
+  "run": 47835339756,
+  "job": 146684644017,
+  "conclusion": "success",
+  "summary": {
+    "zoomObservations": 12,
+    "keyboardObservations": 9,
+    "trustedRetainedReopens": 6,
+    "appearanceObservations": 12,
+    "appearanceControlHits": 24,
+    "trustedAppearanceActivations": 6,
+    "computedAccessibilityObservations": 9,
+    "restoredPreferences": true
+  },
+  "zoom": [
+    {
+      "key": "dashboard",
+      "phase": "normal",
+      "bodyWidth": 390,
+      "controlHit": true,
+      "controlVisible": true,
+      "markerVisible": true,
+      "sameMarker": true,
+      "scrollWidth": 390,
+      "viewport": {
+        "height": 844,
+        "scale": 1,
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      }
+    },
+    {
+      "key": "dashboard",
+      "phase": "pinch-200",
+      "bodyWidth": 390,
+      "controlHit": true,
+      "controlVisible": true,
+      "markerVisible": true,
+      "sameMarker": true,
+      "scrollWidth": 390,
+      "viewport": {
+        "height": 844,
+        "scale": 2,
+        "visualHeight": 422,
+        "visualWidth": 195,
+        "width": 390
+      }
+    },
+    {
+      "key": "dashboard",
+      "phase": "pinch-reset",
+      "bodyWidth": 390,
+      "controlHit": true,
+      "controlVisible": true,
+      "markerVisible": true,
+      "sameMarker": true,
+      "scrollWidth": 390,
+      "viewport": {
+        "height": 844,
+        "scale": 1,
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      }
+    },
+    {
+      "key": "dashboard",
+      "phase": "narrow-reflow",
+      "bodyWidth": 320,
+      "controlHit": true,
+      "controlVisible": true,
+      "markerVisible": true,
+      "sameMarker": true,
+      "scrollWidth": 320,
+      "viewport": {
+        "height": 640,
+        "scale": 1,
+        "visualHeight": 640,
+        "visualWidth": 320,
+        "width": 320
+      }
+    },
+    {
+      "key": "library",
+      "phase": "normal",
+      "bodyWidth": 390,
+      "controlHit": true,
+      "controlVisible": true,
+      "markerVisible": true,
+      "sameMarker": true,
+      "scrollWidth": 390,
+      "viewport": {
+        "height": 844,
+        "scale": 1,
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      }
+    },
+    {
+      "key": "library",
+      "phase": "pinch-200",
+      "bodyWidth": 390,
+      "controlHit": true,
+      "controlVisible": true,
+      "markerVisible": true,
+      "sameMarker": true,
+      "scrollWidth": 390,
+      "viewport": {
+        "height": 844,
+        "scale": 2,
+        "visualHeight": 422,
+        "visualWidth": 195,
+        "width": 390
+      }
+    },
+    {
+      "key": "library",
+      "phase": "pinch-reset",
+      "bodyWidth": 390,
+      "controlHit": true,
+      "controlVisible": true,
+      "markerVisible": true,
+      "sameMarker": true,
+      "scrollWidth": 390,
+      "viewport": {
+        "height": 844,
+        "scale": 1,
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      }
+    },
+    {
+      "key": "library",
+      "phase": "narrow-reflow",
+      "bodyWidth": 320,
+      "controlHit": true,
+      "controlVisible": true,
+      "markerVisible": true,
+      "sameMarker": true,
+      "scrollWidth": 320,
+      "viewport": {
+        "height": 640,
+        "scale": 1,
+        "visualHeight": 640,
+        "visualWidth": 320,
+        "width": 320
+      }
+    },
+    {
+      "key": "settings",
+      "phase": "normal",
+      "bodyWidth": 390,
+      "controlHit": true,
+      "controlVisible": true,
+      "markerVisible": true,
+      "sameMarker": true,
+      "scrollWidth": 390,
+      "viewport": {
+        "height": 844,
+        "scale": 1,
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      }
+    },
+    {
+      "key": "settings",
+      "phase": "pinch-200",
+      "bodyWidth": 390,
+      "controlHit": true,
+      "controlVisible": true,
+      "markerVisible": true,
+      "sameMarker": true,
+      "scrollWidth": 390,
+      "viewport": {
+        "height": 844,
+        "scale": 2,
+        "visualHeight": 422,
+        "visualWidth": 195,
+        "width": 390
+      }
+    },
+    {
+      "key": "settings",
+      "phase": "pinch-reset",
+      "bodyWidth": 390,
+      "controlHit": true,
+      "controlVisible": true,
+      "markerVisible": true,
+      "sameMarker": true,
+      "scrollWidth": 390,
+      "viewport": {
+        "height": 844,
+        "scale": 1,
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      }
+    },
+    {
+      "key": "settings",
+      "phase": "narrow-reflow",
+      "bodyWidth": 320,
+      "controlHit": true,
+      "controlVisible": true,
+      "markerVisible": true,
+      "sameMarker": true,
+      "scrollWidth": 320,
+      "viewport": {
+        "height": 640,
+        "scale": 1,
+        "visualHeight": 640,
+        "visualWidth": 320,
+        "width": 320
+      }
+    }
+  ],
+  "modal": [
+    {
+      "key": "navigation-drawer",
+      "width": 390,
+      "height": 844,
+      "initial": {
+        "focusVisible": true,
+        "inside": true,
+        "label": "Close navigation",
+        "tag": "BUTTON",
+        "visible": true
+      },
+      "traversal": [
+        {
+          "focusVisible": true,
+          "inside": true,
+          "label": "Create Study Set",
+          "tag": "BUTTON",
+          "visible": true
+        },
+        {
+          "focusVisible": true,
+          "inside": true,
+          "label": "Close navigation",
+          "tag": "BUTTON",
+          "visible": true
+        }
+      ],
+      "escapeRestored": true,
+      "closeRestored": true,
+      "sameStage": null,
+      "reopenTrusted": true,
+      "reopenRetained": true
+    },
+    {
+      "key": "navigation-drawer",
+      "width": 844,
+      "height": 390,
+      "initial": {
+        "focusVisible": true,
+        "inside": true,
+        "label": "Close navigation",
+        "tag": "BUTTON",
+        "visible": true
+      },
+      "traversal": [
+        {
+          "focusVisible": true,
+          "inside": true,
+          "label": "Create Study Set",
+          "tag": "BUTTON",
+          "visible": true
+        },
+        {
+          "focusVisible": true,
+          "inside": true,
+          "label": "Close navigation",
+          "tag": "BUTTON",
+          "visible": true
+        }
+      ],
+      "escapeRestored": true,
+      "closeRestored": true,
+      "sameStage": null,
+      "reopenTrusted": true,
+      "reopenRetained": true
+    },
+    {
+      "key": "session-menu",
+      "width": 390,
+      "height": 844,
+      "initial": {
+        "focusVisible": true,
+        "inside": true,
+        "label": "Resume Game",
+        "tag": "BUTTON",
+        "visible": true
+      },
+      "traversal": [
+        {
+          "focusVisible": true,
+          "inside": true,
+          "label": "Next",
+          "tag": "BUTTON",
+          "visible": true
+        },
+        {
+          "focusVisible": true,
+          "inside": true,
+          "label": "Resume Game",
+          "tag": "BUTTON",
+          "visible": true
+        }
+      ],
+      "escapeRestored": true,
+      "closeRestored": true,
+      "sameStage": true,
+      "reopenTrusted": true,
+      "reopenRetained": true
+    },
+    {
+      "key": "session-menu",
+      "width": 844,
+      "height": 390,
+      "initial": {
+        "focusVisible": true,
+        "inside": true,
+        "label": "Resume Game",
+        "tag": "BUTTON",
+        "visible": true
+      },
+      "traversal": [
+        {
+          "focusVisible": true,
+          "inside": true,
+          "label": "Next",
+          "tag": "BUTTON",
+          "visible": true
+        },
+        {
+          "focusVisible": true,
+          "inside": true,
+          "label": "Resume Game",
+          "tag": "BUTTON",
+          "visible": true
+        }
+      ],
+      "escapeRestored": true,
+      "closeRestored": true,
+      "sameStage": true,
+      "reopenTrusted": true,
+      "reopenRetained": true
+    },
+    {
+      "key": "adventure-menu",
+      "width": 390,
+      "height": 844,
+      "initial": {
+        "focusVisible": true,
+        "inside": true,
+        "label": "Resume Game",
+        "tag": "BUTTON",
+        "visible": true
+      },
+      "traversal": [
+        {
+          "focusVisible": true,
+          "inside": true,
+          "label": "Study Activity",
+          "tag": "BUTTON",
+          "visible": true
+        },
+        {
+          "focusVisible": true,
+          "inside": true,
+          "label": "Resume Game",
+          "tag": "BUTTON",
+          "visible": true
+        }
+      ],
+      "escapeRestored": true,
+      "closeRestored": true,
+      "sameStage": true,
+      "reopenTrusted": true,
+      "reopenRetained": true
+    },
+    {
+      "key": "adventure-menu",
+      "width": 844,
+      "height": 390,
+      "initial": {
+        "focusVisible": true,
+        "inside": true,
+        "label": "Resume Game",
+        "tag": "BUTTON",
+        "visible": true
+      },
+      "traversal": [
+        {
+          "focusVisible": true,
+          "inside": true,
+          "label": "Study Activity",
+          "tag": "BUTTON",
+          "visible": true
+        },
+        {
+          "focusVisible": true,
+          "inside": true,
+          "label": "Resume Game",
+          "tag": "BUTTON",
+          "visible": true
+        }
+      ],
+      "escapeRestored": true,
+      "closeRestored": true,
+      "sameStage": true,
+      "reopenTrusted": true,
+      "reopenRetained": true
+    }
+  ],
+  "confirm": [
+    {
+      "key": "session-finish-compiled",
+      "width": 390,
+      "height": 844,
+      "initial": {
+        "focusVisible": false,
+        "inside": true,
+        "label": "Cancel",
+        "tag": "BUTTON",
+        "visible": true
+      },
+      "description": {
+        "focusVisible": true,
+        "inside": true,
+        "label": "Review and save the accepted responses using StudyVerse grading.",
+        "tag": "P",
+        "visible": true
+      },
+      "cancel": {
+        "focusVisible": true,
+        "inside": true,
+        "label": "Cancel",
+        "tag": "BUTTON",
+        "visible": true
+      },
+      "escapeClosed": true,
+      "stageRetained": true
+    },
+    {
+      "key": "session-finish-source",
+      "width": 844,
+      "height": 390,
+      "initial": {
+        "focusVisible": false,
+        "inside": true,
+        "label": "Cancel",
+        "tag": "BUTTON",
+        "visible": true
+      },
+      "description": {
+        "focusVisible": true,
+        "inside": true,
+        "label": "Review and save the accepted responses using StudyVerse grading.",
+        "tag": "P",
+        "visible": true
+      },
+      "cancel": {
+        "focusVisible": true,
+        "inside": true,
+        "label": "Cancel",
+        "tag": "BUTTON",
+        "visible": true
+      },
+      "escapeClosed": true,
+      "stageRetained": true
+    },
+    {
+      "key": "backup-review",
+      "width": 568,
+      "height": 320,
+      "initial": {
+        "focusVisible": false,
+        "inside": true,
+        "label": "Cancel",
+        "tag": "BUTTON",
+        "visible": true
+      },
+      "description": {
+        "focusVisible": true,
+        "inside": true,
+        "label": "[synthetic backup summary omitted]",
+        "tag": "P",
+        "visible": true
+      },
+      "cancel": {
+        "focusVisible": true,
+        "inside": true,
+        "label": "Cancel",
+        "tag": "BUTTON",
+        "visible": true
+      },
+      "escapeClosed": true,
+      "stageRetained": null
+    }
+  ],
+  "appearance": [
+    {
+      "animationSeconds": 0,
+      "canvas": "#f2f6fc",
+      "controls": [
+        {
+          "height": 28,
+          "hit": true,
+          "width": 77.09375
+        },
+        {
+          "height": 16,
+          "hit": true,
+          "width": 13
+        }
+      ],
+      "darkClass": false,
+      "mediaReduced": false,
+      "motionChecked": false,
+      "osReduced": false,
+      "reduceClass": false,
+      "reduced": false,
+      "scrollWidth": 390,
+      "theme": "light",
+      "themePressed": true,
+      "transitionSeconds": 0.15,
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "animationSeconds": 0,
+      "canvas": "#f2f6fc",
+      "controls": [
+        {
+          "height": 28,
+          "hit": true,
+          "width": 77.09375
+        },
+        {
+          "height": 16,
+          "hit": true,
+          "width": 16
+        }
+      ],
+      "darkClass": false,
+      "mediaReduced": false,
+      "motionChecked": false,
+      "osReduced": false,
+      "reduceClass": false,
+      "reduced": false,
+      "scrollWidth": 568,
+      "theme": "light",
+      "themePressed": true,
+      "transitionSeconds": 0.15,
+      "viewport": {
+        "height": 320,
+        "width": 568
+      }
+    },
+    {
+      "animationSeconds": 0.00001,
+      "canvas": "#f2f6fc",
+      "controls": [
+        {
+          "height": 28,
+          "hit": true,
+          "width": 77.09375
+        },
+        {
+          "height": 16,
+          "hit": true,
+          "width": 13
+        }
+      ],
+      "darkClass": false,
+      "mediaReduced": false,
+      "motionChecked": true,
+      "osReduced": false,
+      "reduceClass": true,
+      "reduced": true,
+      "scrollWidth": 390,
+      "theme": "light",
+      "themePressed": true,
+      "transitionSeconds": 0.00001,
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "animationSeconds": 0.00001,
+      "canvas": "#f2f6fc",
+      "controls": [
+        {
+          "height": 28,
+          "hit": true,
+          "width": 77.09375
+        },
+        {
+          "height": 16,
+          "hit": true,
+          "width": 16
+        }
+      ],
+      "darkClass": false,
+      "mediaReduced": false,
+      "motionChecked": true,
+      "osReduced": false,
+      "reduceClass": true,
+      "reduced": true,
+      "scrollWidth": 568,
+      "theme": "light",
+      "themePressed": true,
+      "transitionSeconds": 0.00001,
+      "viewport": {
+        "height": 320,
+        "width": 568
+      }
+    },
+    {
+      "animationSeconds": 0.00001,
+      "canvas": "#f2f6fc",
+      "controls": [
+        {
+          "height": 28,
+          "hit": true,
+          "width": 77.09375
+        },
+        {
+          "height": 16,
+          "hit": true,
+          "width": 13
+        }
+      ],
+      "darkClass": false,
+      "mediaReduced": true,
+      "motionChecked": false,
+      "osReduced": true,
+      "reduceClass": false,
+      "reduced": false,
+      "scrollWidth": 390,
+      "theme": "light",
+      "themePressed": true,
+      "transitionSeconds": 0.00001,
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "animationSeconds": 0.00001,
+      "canvas": "#f2f6fc",
+      "controls": [
+        {
+          "height": 28,
+          "hit": true,
+          "width": 77.09375
+        },
+        {
+          "height": 16,
+          "hit": true,
+          "width": 16
+        }
+      ],
+      "darkClass": false,
+      "mediaReduced": true,
+      "motionChecked": false,
+      "osReduced": true,
+      "reduceClass": false,
+      "reduced": false,
+      "scrollWidth": 568,
+      "theme": "light",
+      "themePressed": true,
+      "transitionSeconds": 0.00001,
+      "viewport": {
+        "height": 320,
+        "width": 568
+      }
+    },
+    {
+      "animationSeconds": 0,
+      "canvas": "#070c1a",
+      "controls": [
+        {
+          "height": 28,
+          "hit": true,
+          "width": 74.75
+        },
+        {
+          "height": 16,
+          "hit": true,
+          "width": 13
+        }
+      ],
+      "darkClass": true,
+      "mediaReduced": false,
+      "motionChecked": false,
+      "osReduced": false,
+      "reduceClass": false,
+      "reduced": false,
+      "scrollWidth": 390,
+      "theme": "dark",
+      "themePressed": true,
+      "transitionSeconds": 0.15,
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "animationSeconds": 0,
+      "canvas": "#070c1a",
+      "controls": [
+        {
+          "height": 28,
+          "hit": true,
+          "width": 74.75
+        },
+        {
+          "height": 16,
+          "hit": true,
+          "width": 16
+        }
+      ],
+      "darkClass": true,
+      "mediaReduced": false,
+      "motionChecked": false,
+      "osReduced": false,
+      "reduceClass": false,
+      "reduced": false,
+      "scrollWidth": 568,
+      "theme": "dark",
+      "themePressed": true,
+      "transitionSeconds": 0.15,
+      "viewport": {
+        "height": 320,
+        "width": 568
+      }
+    },
+    {
+      "animationSeconds": 0.00001,
+      "canvas": "#070c1a",
+      "controls": [
+        {
+          "height": 28,
+          "hit": true,
+          "width": 74.75
+        },
+        {
+          "height": 16,
+          "hit": true,
+          "width": 13
+        }
+      ],
+      "darkClass": true,
+      "mediaReduced": false,
+      "motionChecked": true,
+      "osReduced": false,
+      "reduceClass": true,
+      "reduced": true,
+      "scrollWidth": 390,
+      "theme": "dark",
+      "themePressed": true,
+      "transitionSeconds": 0.00001,
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "animationSeconds": 0.00001,
+      "canvas": "#070c1a",
+      "controls": [
+        {
+          "height": 28,
+          "hit": true,
+          "width": 74.75
+        },
+        {
+          "height": 16,
+          "hit": true,
+          "width": 16
+        }
+      ],
+      "darkClass": true,
+      "mediaReduced": false,
+      "motionChecked": true,
+      "osReduced": false,
+      "reduceClass": true,
+      "reduced": true,
+      "scrollWidth": 568,
+      "theme": "dark",
+      "themePressed": true,
+      "transitionSeconds": 0.00001,
+      "viewport": {
+        "height": 320,
+        "width": 568
+      }
+    },
+    {
+      "animationSeconds": 0.00001,
+      "canvas": "#070c1a",
+      "controls": [
+        {
+          "height": 28,
+          "hit": true,
+          "width": 74.75
+        },
+        {
+          "height": 16,
+          "hit": true,
+          "width": 13
+        }
+      ],
+      "darkClass": true,
+      "mediaReduced": true,
+      "motionChecked": false,
+      "osReduced": true,
+      "reduceClass": false,
+      "reduced": false,
+      "scrollWidth": 390,
+      "theme": "dark",
+      "themePressed": true,
+      "transitionSeconds": 0.00001,
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "animationSeconds": 0.00001,
+      "canvas": "#070c1a",
+      "controls": [
+        {
+          "height": 28,
+          "hit": true,
+          "width": 74.75
+        },
+        {
+          "height": 16,
+          "hit": true,
+          "width": 16
+        }
+      ],
+      "darkClass": true,
+      "mediaReduced": true,
+      "motionChecked": false,
+      "osReduced": true,
+      "reduceClass": false,
+      "reduced": false,
+      "scrollWidth": 568,
+      "theme": "dark",
+      "themePressed": true,
+      "transitionSeconds": 0.00001,
+      "viewport": {
+        "height": 320,
+        "width": 568
+      }
+    }
+  ],
+  "activation": [
+    {
+      "kind": "theme",
+      "theme": "light",
+      "activation": {
+        "tag": "BUTTON",
+        "trusted": true
+      }
+    },
+    {
+      "kind": "motion",
+      "theme": null,
+      "activation": {
+        "tag": "INPUT",
+        "trusted": true
+      }
+    },
+    {
+      "kind": "motion",
+      "theme": null,
+      "activation": {
+        "tag": "INPUT",
+        "trusted": true
+      }
+    },
+    {
+      "kind": "theme",
+      "theme": "dark",
+      "activation": {
+        "tag": "BUTTON",
+        "trusted": true
+      }
+    },
+    {
+      "kind": "motion",
+      "theme": null,
+      "activation": {
+        "tag": "INPUT",
+        "trusted": true
+      }
+    },
+    {
+      "kind": "motion",
+      "theme": null,
+      "activation": {
+        "tag": "INPUT",
+        "trusted": true
+      }
+    }
+  ],
+  "ax": [
+    {
+      "key": "navigation-drawer",
+      "width": 390,
+      "height": 844,
+      "dialog": {
+        "role": "dialog",
+        "name": "Navigation",
+        "modal": true
+      },
+      "close": {
+        "role": "button",
+        "name": "Close navigation",
+        "disabled": false
+      },
+      "confirm": null,
+      "descriptionMatches": null
+    },
+    {
+      "key": "navigation-drawer",
+      "width": 844,
+      "height": 390,
+      "dialog": {
+        "role": "dialog",
+        "name": "Navigation",
+        "modal": true
+      },
+      "close": {
+        "role": "button",
+        "name": "Close navigation",
+        "disabled": false
+      },
+      "confirm": null,
+      "descriptionMatches": null
+    },
+    {
+      "key": "session-finish-compiled",
+      "width": 390,
+      "height": 844,
+      "dialog": {
+        "role": "dialog",
+        "name": "Finish study session?",
+        "modal": true
+      },
+      "close": {
+        "role": "button",
+        "name": "Cancel",
+        "disabled": false
+      },
+      "confirm": {
+        "role": "button",
+        "name": "Finish & Review",
+        "disabled": false
+      },
+      "descriptionMatches": true
+    },
+    {
+      "key": "session-menu",
+      "width": 390,
+      "height": 844,
+      "dialog": {
+        "role": "dialog",
+        "name": "Session game controls",
+        "modal": true
+      },
+      "close": {
+        "role": "button",
+        "name": "Resume Game",
+        "disabled": false
+      },
+      "confirm": null,
+      "descriptionMatches": null
+    },
+    {
+      "key": "session-menu",
+      "width": 844,
+      "height": 390,
+      "dialog": {
+        "role": "dialog",
+        "name": "Session game controls",
+        "modal": true
+      },
+      "close": {
+        "role": "button",
+        "name": "Resume Game",
+        "disabled": false
+      },
+      "confirm": null,
+      "descriptionMatches": null
+    },
+    {
+      "key": "session-finish-source",
+      "width": 844,
+      "height": 390,
+      "dialog": {
+        "role": "dialog",
+        "name": "Finish study session?",
+        "modal": true
+      },
+      "close": {
+        "role": "button",
+        "name": "Cancel",
+        "disabled": false
+      },
+      "confirm": {
+        "role": "button",
+        "name": "Finish & Review",
+        "disabled": false
+      },
+      "descriptionMatches": true
+    },
+    {
+      "key": "adventure-menu",
+      "width": 390,
+      "height": 844,
+      "dialog": {
+        "role": "dialog",
+        "name": "Adventure game controls",
+        "modal": true
+      },
+      "close": {
+        "role": "button",
+        "name": "Resume Game",
+        "disabled": false
+      },
+      "confirm": null,
+      "descriptionMatches": null
+    },
+    {
+      "key": "adventure-menu",
+      "width": 844,
+      "height": 390,
+      "dialog": {
+        "role": "dialog",
+        "name": "Adventure game controls",
+        "modal": true
+      },
+      "close": {
+        "role": "button",
+        "name": "Resume Game",
+        "disabled": false
+      },
+      "confirm": null,
+      "descriptionMatches": null
+    },
+    {
+      "key": "backup-review",
+      "width": 568,
+      "height": 320,
+      "dialog": {
+        "role": "dialog",
+        "name": "Replace local library?",
+        "modal": true
+      },
+      "close": {
+        "role": "button",
+        "name": "Cancel",
+        "disabled": false
+      },
+      "confirm": {
+        "role": "button",
+        "name": "Restore library",
+        "disabled": false
+      },
+      "descriptionMatches": true
+    }
+  ]
+}

@@ -122,6 +122,40 @@ const p07aKeyboardMatrix=new Map();
 const p07aAccessibilityMatrix=new Map();
 const p07aAppearanceSamples=[];
 const p07aZoomMatrix=new Map();
+const p07aTextResizeMatrix=new Map();
+async function captureTextResize(key){
+  check(adventureCandidate&&mobileViewport&&!p07aTextResizeMatrix.has(key),'Invalid text resize case '+key);
+  const originalViewport={...mobileViewport},samples=[];
+  const original=await wait(()=>execute("const root=document.documentElement,h=document.querySelector('h1');if(!h)return null;window.__p07aTextHeading=h;return {value:root.style.getPropertyValue('font-size'),priority:root.style.getPropertyPriority('font-size'),rootPx:parseFloat(getComputedStyle(root).fontSize)};"),key+' text size baseline');
+  const restore=()=>execute("const s=document.documentElement.style;if(arguments[0])s.setProperty('font-size',arguments[0],arguments[1]);else s.removeProperty('font-size');",[original.value,original.priority]);
+  const measure=async(phase,width,height,factor,baselineHeadingPx)=>{
+    await execute('window.scrollTo(0,0);');
+    await asyncExecute("const done=arguments[arguments.length-1];requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)));");
+    const data=await execute("const h=document.querySelector('h1'),b=document.querySelector('button[aria-label=\\\"Open navigation\\\"]'),root=document.documentElement;if(!h||!b)return null;const range=document.createRange();range.selectNodeContents(h);const lines=[...range.getClientRects()].filter(r=>r.width>0&&r.height>0).map(r=>({left:r.left,right:r.right,width:r.width,height:r.height}));const q=b.getBoundingClientRect(),x=q.x+q.width/2,y=q.y+q.height/2;return {viewport:{width:innerWidth,height:innerHeight},rootPx:parseFloat(getComputedStyle(root).fontSize),headingPx:parseFloat(getComputedStyle(h).fontSize),sameHeading:h===window.__p07aTextHeading,headingLines:lines,controlHit:x>=0&&x<innerWidth&&y>=0&&y<innerHeight&&b.contains(document.elementFromPoint(x,y)),scrollWidth:root.scrollWidth,bodyWidth:document.body.scrollWidth};");
+    const sample={phase,factor,...data};console.log('P07A TEXT RESIZE '+JSON.stringify({key,...sample}));
+    check(data&&data.viewport.width===width&&data.viewport.height===height&&data.sameHeading&&data.headingLines.length>0&&data.controlHit&&data.scrollWidth<=width+1&&data.bodyWidth<=width+1&&data.headingLines.every(r=>r.left>=-1&&r.right<=width+1)&&Math.abs(data.rootPx-original.rootPx*factor)<.1,key+' text resize geometry or accessibility: '+JSON.stringify(sample));
+    if(baselineHeadingPx!=null)check(Math.abs(data.headingPx-baselineHeadingPx*factor)<.1,key+' heading size did not scale/restore');
+    samples.push(sample);return data.headingPx;
+  };
+  try{
+    for(const [width,height] of [[390,844],[844,390]]){
+      await emulateMobile(width,height);
+      await restore();
+      const baseline=await measure('normal',width,height,1,null);
+      // Emulate larger user text by changing the root font size. This also
+      // scales rem-based spacing, so it is not native browser text-only zoom.
+      await execute("document.documentElement.style.setProperty('font-size',arguments[0]+'px','important');",[original.rootPx*2]);
+      await measure('text-200',width,height,2,baseline);
+      await restore();
+      await measure('reset',width,height,1,baseline);
+    }
+    p07aTextResizeMatrix.set(key,{key,samples});
+  }finally{
+    await restore();
+    await emulateMobile(originalViewport.width,originalViewport.height);
+    await execute("delete window.__p07aTextHeading;window.scrollTo(0,0);");
+  }
+}
 async function captureZoomAndReflow(key,selector,controlSelector){
   check(adventureCandidate&&mobileViewport&&!p07aZoomMatrix.has(key),'Invalid zoom case '+key);
   const original={...mobileViewport},samples=[];
@@ -847,6 +881,7 @@ async function capturePublicPlatformBaseline(){
     await publicMobileRoute('Dashboard','Recent Study Sets');
     await capturePlatformOrientation('dashboard','h1');
     await captureZoomAndReflow('dashboard','h1','button[aria-label="Open navigation"]');
+    await captureTextResize('dashboard');
     await verifyKeyboardModal({key:'navigation-drawer',selector:'dialog.app-shell-drawer',opener:'Open navigation',closeLabel:'Close navigation'});
     await click('Open navigation');
     await capturePlatformOrientation('navigation-drawer','dialog[open] nav[aria-label="Primary navigation"]',()=>execute("return Boolean(document.querySelector('dialog[open]'));"));
@@ -860,12 +895,14 @@ async function capturePublicPlatformBaseline(){
     await publicMobileRoute('Library','Study Sets Library');
     await capturePlatformOrientation('library','h1');
     await captureZoomAndReflow('library','h1','button[aria-label="Open navigation"]');
+    await captureTextResize('library');
     await publicMobileRoute('Manual','StudyVerse Offline User Manual');
     await capturePlatformOrientation('manual','h1');
     await publicMobileRoute('Settings','Settings');
     await capturePlatformOrientation('settings','h1');
     await captureAppearancePreferences();
     await captureZoomAndReflow('settings','h1','button[aria-label="Open navigation"]');
+    await captureTextResize('settings');
     await publicMobileRoute('Standard Study Games','Standard Study Games');
     await capturePlatformOrientation('standard-game-library','h1');
     await baselineStandardStudy('one_at_a_time');
@@ -1717,6 +1754,10 @@ try{
     check(JSON.stringify([...p07aZoomMatrix.keys()].sort())===JSON.stringify(['dashboard','library','settings'])&&zoomCases.every(c=>c.samples.map(s=>s.phase).join(',')==='normal,pinch-200,pinch-reset,narrow-reflow'),'Incomplete zoom/reflow matrix');
     await writeFile(resolve(orientationBaselineDir,'zoom-reflow-matrix.json'),JSON.stringify({scope:'Synthetic Chrome page-scale magnification and 320 CSS px reflow; not actual desktop browser zoom, panning, text resizing or WCAG acceptance',cases:zoomCases},null,2)+'\n');
     console.log('PASS: three zoom/reflow cases, 12 observations, actual page-scale 200% and reset, narrow CSS reflow, stable route and reachable navigation at normal/reset/reflow.');
+    const textCases=[...p07aTextResizeMatrix.values()];
+    check(JSON.stringify([...p07aTextResizeMatrix.keys()].sort())===JSON.stringify(['dashboard','library','settings'])&&textCases.every(c=>c.samples.map(s=>s.phase).join(',')==='normal,text-200,reset,normal,text-200,reset'),'Incomplete text resize matrix');
+    await writeFile(resolve(orientationBaselineDir,'text-resize-matrix.json'),JSON.stringify({scope:'Synthetic 200% root font size (including rem spacing), not native desktop zoom or complete WCAG acceptance',cases:textCases},null,2)+'\n');
+    console.log('PASS: three root text-resize cases, 18 observations, two orientations, doubled heading text, horizontal bounds, navigation hit and original size restoration.');
   }
   // Test the signed-out profile with its own complete public shell and no
   // network. Do not clear the authenticated profile or inspect credentials.
