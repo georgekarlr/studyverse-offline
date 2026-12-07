@@ -119,6 +119,44 @@ const p07aFullscreenFallbacks=new Map();
 const p07aDisabledCapability=new Map();
 const p07aDisabledIdeMatrix=new Map();
 const p07aKeyboardMatrix=new Map();
+const p07aAccessibilityMatrix=new Map();
+// Inspect browser-computed accessibility semantics, not just DOM attributes.
+// Only selected synthetic fixture elements are queried; never dump the tree.
+async function readAccessibilityNode(expression){
+  const result=await cdp('Runtime.evaluate',{expression,returnByValue:false});
+  const id=result.result?.objectId;
+  check(!result.exceptionDetails&&id,'Accessibility target not found');
+  try{
+    const response=await cdp('Accessibility.getPartialAXTree',{objectId:id,fetchRelatives:false});
+    const node=response.nodes?.[0];
+    check(node&&!node.ignored,'Accessibility target is ignored or missing');
+    return {role:node.role?.value??null,name:node.name?.value??'',description:node.description?.value??'',modal:node.properties?.find(p=>p.name==='modal')?.value?.value??null,disabled:node.properties?.find(p=>p.name==='disabled')?.value?.value??false};
+  }finally{await cdp('Runtime.releaseObject',{objectId:id});}
+}
+async function captureDialogAccessibility({key,selector,closeLabel,confirmation=false}){
+  check(adventureCandidate&&mobileViewport,'Accessibility probe requires synthetic mobile fixture');
+  const expectedName=confirmation?(key==='backup-review'?'Replace local library?':'Finish study session?'):({'navigation-drawer':'Navigation','session-menu':'Session game controls','adventure-menu':'Adventure game controls'})[key];
+  const expectedConfirm=key==='backup-review'?'Restore library':'Finish & Review';
+  const rootExpr='document.querySelector('+JSON.stringify(selector)+')';
+  const buttonExpr=label=>'Array.from('+rootExpr+'.querySelectorAll("button")).find(b=>(b.getAttribute("aria-label")||b.textContent.trim())==='+JSON.stringify(label)+'&&!b.disabled&&b.getClientRects().length)';
+  const dialog=await readAccessibilityNode(rootExpr);
+  check(dialog.role==='dialog'&&dialog.name===expectedName&&dialog.modal===true,key+' computed modal role/name: '+JSON.stringify(dialog));
+  const close=await readAccessibilityNode(buttonExpr(closeLabel));
+  check(close.role==='button'&&close.name===closeLabel&&!close.disabled,key+' computed close control: '+JSON.stringify(close));
+  let confirm=null,descriptionMatches=null;
+  if(confirmation){
+    const description=await execute("return document.querySelector(arguments[0])?.querySelector('.app-confirm-description')?.textContent.trim().replace(/\\s+/g,' ');",[selector]);
+    descriptionMatches=!!description&&dialog.description.replace(/\s+/g,' ').trim()===description;
+    check(descriptionMatches,key+' computed accessible description missing or different');
+    confirm=await readAccessibilityNode(buttonExpr(expectedConfirm));
+    check(confirm.role==='button'&&confirm.name===expectedConfirm&&!confirm.disabled,key+' computed confirm control: '+JSON.stringify(confirm));
+  }
+  // Store only bounded semantics, not the underlying backup contents.
+  const sample={width:mobileViewport.width,height:mobileViewport.height,dialog:{role:dialog.role,name:dialog.name,modal:dialog.modal},close:{role:close.role,name:close.name,disabled:close.disabled},confirm:confirm?{role:confirm.role,name:confirm.name,disabled:confirm.disabled}:null,descriptionMatches};
+  const samples=p07aAccessibilityMatrix.get(key)??[];
+  samples.push(sample);p07aAccessibilityMatrix.set(key,samples);
+  console.log('P07A ACCESSIBILITY DIALOG '+JSON.stringify({key,...sample}));
+}
 async function keyboardKey(key,shift=false){
   const codes={Tab:9,Enter:13,Escape:27,PageDown:34,Home:36};
   check(Object.hasOwn(codes,key),'Unexpected keyboard probe key');
@@ -148,6 +186,7 @@ async function verifyKeyboardModal({key,selector,opener,closeLabel,stage}){
       await wait(()=>execute("return !!document.querySelector(arguments[0])?.open;",[selector]),key+' keyboard opened');
       const initial=await keyboardFocusIn(selector);
       check(initial?.inside&&initial.visible,key+' initial focus outside visible dialog');
+      await captureDialogAccessibility({key,selector,closeLabel});
       const traversal=[];
       // Native modal focus may briefly move to browser chrome at the end of
       // the tab order. Test adjacent forward and reverse traversal, not an
@@ -183,6 +222,7 @@ async function verifyKeyboardConfirmation(key,selector,cancelLabel,stage){
   check(adventureCandidate&&mobileViewport&&!p07aKeyboardMatrix.has(key),'Invalid keyboard confirmation '+key);
   const initial=await keyboardFocusIn(selector);
   check(initial?.inside&&initial.visible&&initial.label===cancelLabel,key+' safe initial focus missing');
+  await captureDialogAccessibility({key,selector,closeLabel:cancelLabel,confirmation:true});
   await keyboardKey('Tab',true);
   const description=await keyboardFocusIn(selector);
   check(description?.inside&&description.visible&&description.tag==='P',key+' description not keyboard reachable');
@@ -1545,6 +1585,9 @@ try{
     check(JSON.stringify([...p07aKeyboardMatrix.keys()].sort())===JSON.stringify(keyboardExpected)&&keyboardCases.reduce((n,c)=>n+c.samples.length,0)===9,'Incomplete keyboard verification matrix');
     await writeFile(resolve(orientationBaselineDir,'keyboard-modal-matrix.json'),JSON.stringify({scope:'Trusted synthetic Chrome keyboard activation and adjacent focus traversal, not comprehensive assistive technology acceptance',cases:keyboardCases},null,2)+'\n');
     console.log('PASS: six keyboard dialog/menu cases, nine observations, trusted Enter/Tab/Shift+Tab/Escape, modal focus, opener restoration for menus and retained game stages.');
+    check(JSON.stringify([...p07aAccessibilityMatrix.keys()].sort())===JSON.stringify(keyboardExpected)&&[...p07aAccessibilityMatrix.values()].reduce((n,rows)=>n+rows.length,0)===9,'Incomplete computed accessibility dialog matrix');
+    await writeFile(resolve(orientationBaselineDir,'accessibility-dialog-matrix.json'),JSON.stringify({scope:'Computed Chrome accessibility tree roles/names/modal/description; not real screen-reader or WCAG acceptance',cases:[...p07aAccessibilityMatrix].map(([key,samples])=>({key,samples}))},null,2)+'\n');
+    console.log('PASS: six computed accessibility dialog cases, nine observations, modal roles and names, close/confirm button names and linked confirmation descriptions.');
   }
   // Test the signed-out profile with its own complete public shell and no
   // network. Do not clear the authenticated profile or inspect credentials.
