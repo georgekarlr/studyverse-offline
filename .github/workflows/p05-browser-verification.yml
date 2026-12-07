@@ -182,7 +182,8 @@ jobs:
           VITE_SUPABASE_PUBLISHABLE_KEY: p05-disposable-public-fixture-key
           VITE_STUDYVERSE_API_URL: http://127.0.0.1:4175
         run: |
-          cmp package.json p07a-performance-baseline/package.json
+          # Preserve exact manifest equality except the evolving test command.
+          node --input-type=module -e 'import assert from "node:assert/strict"; import {readFileSync} from "node:fs"; const read=p=>{const m=JSON.parse(readFileSync(p,"utf8")); delete m.scripts.test; return m}; assert.deepEqual(read("package.json"),read("p07a-performance-baseline/package.json"));'
           ln -s "$PWD/node_modules" p07a-performance-baseline/node_modules
           node scripts/prepare-p07a-performance-baseline.mjs p07a-performance-baseline
           (cd p07a-performance-baseline && npm run build)

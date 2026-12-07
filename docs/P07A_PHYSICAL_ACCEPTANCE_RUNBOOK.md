@@ -1,6 +1,6 @@
 # P07A physical-device and live-account acceptance record
 
-Status: **not executed; not deferred**. P07's prior explicit deferral does not cover P07A. Record actual observations or an explicit P07A-only owner decision. A generic request to proceed is not a deferral.
+Status: **not executed; explicitly deferred for P07A only** by owner on 2026-12-08. Automated and canonical deployment gates satisfied; see [P07A release acceptance](P07A_RELEASE_ACCEPTANCE.md). Actual observations remain outstanding, not passed.
 
 ## Preparation
 
@@ -33,4 +33,4 @@ For every row record: run ID, SHA, environment, result (pass/fail/blocked/not te
 |---|---|---|---|---|---|---|
 | — | — | — | — | Not tested | — | — |
 
-Owner P07A-specific deferral, if explicitly granted: not recorded. Independent remains disabled.
+Owner P07A-specific deferral (2026-12-08): "I explicitly defer P07A physical-device, actual accessibility and live-account acceptance. Record this decision, close P07A, and proceed with P08 Independent Gaming." P07A closed; all physical rows remain not tested. P08 implementation may proceed, Independent stays disabled until its own acceptance. No P08/P09 deferral.
