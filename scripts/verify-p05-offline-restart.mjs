@@ -123,7 +123,10 @@ async function keyboardKey(key,shift=false){
   const codes={Tab:9,Enter:13,Escape:27,PageDown:34,Home:36};
   check(Object.hasOwn(codes,key),'Unexpected keyboard probe key');
   const args={key,code:key,windowsVirtualKeyCode:codes[key],nativeVirtualKeyCode:codes[key],modifiers:shift?8:0};
-  await cdp('Input.dispatchKeyEvent',{type:'rawKeyDown',...args});
+  // Enter activates native buttons through the character/keypress path.
+  // rawKeyDown without text dispatches trusted keydown/up but no activation.
+  // Navigation keys retain rawKeyDown so no spurious characters are inserted.
+  await cdp('Input.dispatchKeyEvent',key==='Enter'?{type:'keyDown',...args,text:'\r',unmodifiedText:'\r'}:{type:'rawKeyDown',...args});
   await cdp('Input.dispatchKeyEvent',{type:'keyUp',...args});
 }
 async function focusKeyboardButton(label,scope){
