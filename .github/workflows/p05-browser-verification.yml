@@ -2,7 +2,7 @@ name: P05 browser verification
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, p07a/performance-evidence-validation]
     paths:
       - '.github/workflows/p05-browser-verification.yml'
       - 'scripts/verify-p05-browser.mjs'
@@ -72,7 +72,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: p05-browser-verification
+  group: ${{ github.ref == 'refs/heads/main' && 'p05-browser-verification' || format('p05-browser-verification-{0}', github.ref) }}
   cancel-in-progress: true
 jobs:
   disposable-browser:
