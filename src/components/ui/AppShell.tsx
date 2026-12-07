@@ -178,6 +178,9 @@ export function AppShell({
   useEffect(() => {
     const drawer = drawerRef.current;
     if (!drawer) return;
+    // React state owns this dialog; all close requests (including Escape)
+    // update that state first. A native close event is queued and may arrive
+    // after a quick reopen, so it must not reset the newer open state.
     if (mobileOpen && !focusStudy && !drawer.open) drawer.showModal();
     if ((!mobileOpen || focusStudy) && drawer.open) drawer.close();
   }, [mobileOpen, focusStudy]);
@@ -270,7 +273,6 @@ export function AppShell({
       {!focusStudy && (
         <dialog ref={drawerRef} id={mobileDrawerId} aria-labelledby={drawerTitleId}
           className="app-shell-drawer fixed inset-y-0 left-0 right-auto m-0 overflow-y-auto overscroll-contain border-r border-slate-200 bg-slate-50 text-slate-900 shadow-2xl backdrop:bg-slate-950/60 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100"
-          onClose={() => setMobileOpen(false)}
           onCancel={(event) => { event.preventDefault(); setMobileOpen(false); }}
           onClick={(event) => { if (event.target === event.currentTarget) setMobileOpen(false); }}>
           <div className="app-shell-drawer-content min-h-full p-3">

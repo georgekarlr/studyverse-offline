@@ -305,8 +305,20 @@ async function verifyKeyboardModal({key,selector,opener,closeLabel,stage}){
       await wait(()=>execute("return !document.querySelector(arguments[0])?.open;",[selector]),key+' Escape closed');
       const escapeRestored=await execute("const e=document.activeElement;return (e?.getAttribute('aria-label')||e?.textContent.trim())===arguments[0];",[opener]);
       check(escapeRestored,key+' Escape did not restore opener focus');
+      // Keep the rapid reopen path: no artificial delay or refocusing the
+      // opener after Escape. Record actual trusted click and dialog state if it
+      // fails, and ensure a queued close cannot dismiss the reopened dialog.
+      await execute("const b=document.activeElement;window.__p07aReopenClick=null;b.addEventListener('click',e=>{window.__p07aReopenClick={trusted:e.isTrusted,label:b.getAttribute('aria-label')||b.textContent.trim()};},{once:true});");
       await keyboardKey('Enter');
-      await wait(()=>execute("return !!document.querySelector(arguments[0])?.open;",[selector]),key+' keyboard reopened');
+      try{
+        await wait(()=>execute("return !!document.querySelector(arguments[0])?.open;",[selector]),key+' keyboard reopened',10000);
+        await asyncExecute("const done=arguments[arguments.length-1];requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)));");
+        check(await execute("return !!document.querySelector(arguments[0])?.open;",[selector]),key+' queued close dismissed reopened dialog');
+        check(await execute("return window.__p07aReopenClick?.trusted===true;",[]),key+' reopen did not receive trusted click');
+      }catch(error){
+        const diagnostic=await execute("const d=document.querySelector(arguments[0]),b=[...document.querySelectorAll('button')].find(e=>e.getAttribute('aria-label')===arguments[1]);return {open:!!d?.open,expanded:b?.getAttribute('aria-expanded')??null,focus:document.activeElement?.getAttribute('aria-label')||document.activeElement?.tagName,activation:window.__p07aReopenClick,scale:visualViewport.scale};",[selector,opener]);
+        console.log('P07A KEYBOARD REOPEN FAILURE '+JSON.stringify({key,width,height,...diagnostic}));throw error;
+      }finally{await execute("delete window.__p07aReopenClick;");}
       // Seed the specific safe close control and activate it by real key.
       await focusKeyboardButton(closeLabel,selector);
       await keyboardKey('Enter');
@@ -314,7 +326,7 @@ async function verifyKeyboardModal({key,selector,opener,closeLabel,stage}){
       const closeRestored=await execute("const e=document.activeElement;return (e?.getAttribute('aria-label')||e?.textContent.trim())===arguments[0];",[opener]);
       const sameStage=stage?await execute("return document.querySelector(arguments[0])===window.__p07aKeyboardStage;",[stage]):null;
       check(closeRestored&&sameStage!==false,key+' close focus or stage lost');
-      const sample={width,height,initial,traversal,escapeRestored,closeRestored,sameStage};
+      const sample={width,height,initial,traversal,escapeRestored,closeRestored,sameStage,reopenTrusted:true,reopenRetained:true};
       samples.push(sample);console.log('P07A KEYBOARD MODAL '+JSON.stringify({key,...sample}));
     }
   }finally{
