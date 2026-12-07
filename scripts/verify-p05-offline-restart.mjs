@@ -12,7 +12,9 @@ const origin='http://127.0.0.1:4175',driver='http://127.0.0.1:9516';
 const releaseCandidate=process.argv.includes('--session-release-candidate');
 const adventureCandidate=process.argv.includes('--adventure-release-candidate');
 if(adventureCandidate&&!releaseCandidate)throw Error('Adventure candidate requires the enabled Session baseline.');
-const dist=resolve('dist'),profile=await mkdtemp(resolve(tmpdir(),'studyverse-p05-restart-'));
+const performanceOnly=process.argv.includes('--p07a-performance-only');
+if(performanceOnly&&(process.env.CI!=='true'||process.env.STUDYVERSE_P06_RESTART_FIXTURE!=='1'||process.env.VITE_SUPABASE_URL!==origin||process.env.VITE_STUDYVERSE_API_URL!==origin||process.env.VITE_SUPABASE_PUBLISHABLE_KEY!=='p05-disposable-public-fixture-key'||!process.env.P07A_PERFORMANCE_DIST||!process.env.P07A_PERFORMANCE_OUTPUT||!/^[0-9a-f]{40}$/.test(process.env.P07A_PERFORMANCE_REVISION??'')))throw Error('Matched performance requires explicit loopback CI and exact revision.');
+const dist=resolve(performanceOnly?process.env.P07A_PERFORMANCE_DIST:'dist'),profile=await mkdtemp(resolve(tmpdir(),'studyverse-p05-restart-'));
 const signedOutProfile=await mkdtemp(resolve(tmpdir(),'studyverse-p06-signed-out-'));
 const downloads=resolve(profile,'p05-downloads');
 await mkdir(downloads);
@@ -102,6 +104,43 @@ async function restoreDesktop(){
   await cdp('Emulation.clearDeviceMetricsOverride');
   await cdp('Emulation.setTouchEmulationEnabled',{enabled:false});
   mobileViewport=null;
+}
+async function runMatchedRoutePerformance(){
+  // Both builds use the same one-set synthetic library, fresh Chrome profile,
+  // cached shell and offline restart. No study completion or real account.
+  await close();
+  await new Promise(resolve=>{server.close(resolve);server.closeAllConnections();});
+  await open();await cdp('Network.enable');await cdp('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
+  const start=performance.now();
+  await navigate();await visible('Local Offline Workspace');await visible('Untitled Study Set');
+  const offlineReadyMs=performance.now()-start;
+  check(await execute('return !navigator.onLine&&!!navigator.serviceWorker.controller'),'Matched run not offline/worker-controlled');
+  check(await cacheReady(),'Matched run missing precache');
+  const environment=await execute("return {userAgent:navigator.userAgent,hardwareConcurrency:navigator.hardwareConcurrency,deviceMemory:navigator.deviceMemory??null};");
+  const rows=[];
+  try{
+    for(const [surface,label,heading] of [['dashboard','Dashboard','Recent Study Sets'],['library','Library','Study Sets Library']]){
+      await restoreDesktop();await click(label);await visible(heading);
+      await emulateMobile(390,844);
+      await wait(()=>execute("const h=document.querySelector('h1');if(!h)return false;window.__p07aPerfHeading=h;return true;"),surface+' matched heading');
+      for(let i=0;i<=5;i++){
+        for(const [width,height] of [[844,390],[390,844]]){
+          const before=await execute('return performance.now();'),wallStart=performance.now();
+          await emulateMobile(width,height);
+          const data=await asyncExecute("const done=arguments[arguments.length-1];requestAnimationFrame(()=>requestAnimationFrame(()=>{const h=document.querySelector('h1');done({at:performance.now(),width:innerWidth,height:innerHeight,scrollWidth:document.documentElement.scrollWidth,sameHeading:h===window.__p07aPerfHeading,headingVisible:!!h?.getClientRects().length});}));");
+          const wallMs=performance.now()-wallStart;
+          check(data.width===width&&data.height===height&&data.sameHeading&&data.headingVisible&&Number.isFinite(data.at-before)&&data.at>=before&&Number.isFinite(wallMs),surface+' invalid matched sample');
+          // Keep overflow as a measured outcome for both revisions, not a
+          // prerequisite that excludes the old responsive implementation.
+          if(i>0)rows.push({surface,iteration:i,width,height,browserMs:data.at-before,wallMs,scrollWidth:data.scrollWidth,overflowPx:Math.max(0,data.scrollWidth-width)});
+        }
+      }
+    }
+  }finally{await restoreDesktop();await execute('delete window.__p07aPerfHeading;');}
+  check(rows.length===20,'Incomplete matched performance workload');
+  const report={scope:'Matched synthetic warm-cache offline route rotation; browser elapsed includes driver commands and two animation frames, not GPU or physical-device performance',revision:process.env.P07A_PERFORMANCE_REVISION,environment,offlineReadyMs,rows};
+  await writeFile(process.env.P07A_PERFORMANCE_OUTPUT,JSON.stringify(report,null,2)+'\n');
+  console.log('P07A MATCHED PERFORMANCE '+JSON.stringify(report));
 }
 async function assertMobileLayout(label){
   if(!mobileViewport)return;
@@ -1543,6 +1582,9 @@ try{
   check(Array.isArray(keys)&&engines.every(p=>keys.includes(p))&&keys.includes(fixturePath)&&!keys.some(p=>/^\/(?:api|auth|v1)(?:\/|$)/.test(p)),'Production cache missing engine/WASM/fixture or contains account API.');
   await click('Create Study Set');await visible('Untitled Study Set');
   await click('Dashboard');await visible('Untitled Study Set');
+  if(performanceOnly){
+    await runMatchedRoutePerformance();
+  }else{
   await click('Games & IDE');
   for(const project of projects)await saveStarter(project);
   const seededSessions=await seedSessionProjects();
@@ -1778,6 +1820,7 @@ try{
   check(authCalls===beforeDenied.authCalls&&billingCalls===beforeDenied.billingCalls,'Stopped server received unexpected account verification.');
   console.log('PASS: separate never-authenticated profile with a complete cached public shell is denied offline workspace and isolated fixture access after full Chrome restart, with sign-in disabled.');
   console.log('Scope: loopback synthetic account and software browser only, not real server entitlement or physical device; stage/canvas checks are not GPU performance or pixel benchmarks.');
+  }
 }catch(error){
   console.error('P05 offline restart verification failed:',error);
   if(session){

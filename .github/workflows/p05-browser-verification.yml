@@ -7,6 +7,7 @@ on:
       - '.github/workflows/p05-browser-verification.yml'
       - 'scripts/verify-p05-browser.mjs'
       - 'scripts/verify-p05-offline-restart.mjs'
+      - 'scripts/compare-p07a-performance.mjs'
       - 'scripts/verify-p06-release-candidate.mjs'
       - 'scripts/report-dependency-audit.mjs'
       - 'scripts/build-adventure-host-bundle.mjs'
@@ -144,8 +145,8 @@ jobs:
 
   adventure-release-candidate:
     runs-on: ubuntu-24.04
-    # Real timeouts, full live host matrix, eight IDE previews and eight file rotations.
-    timeout-minutes: 15
+    # Full regression plus matched baseline/candidate offline route rotations.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
         with:
@@ -163,6 +164,27 @@ jobs:
         run: |
           node scripts/verify-p06-release-candidate.mjs --adventure-candidate
           git diff --exit-code -- src/engine/gameIntegrationTypes.ts
+      - name: Check out pinned pre-P07A baseline
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          ref: f191ec3285845a63fbce853ea60bbed8f5532835
+          path: p07a-performance-baseline
+          persist-credentials: false
+      - name: Compare matched offline route rotation performance
+        env:
+          STUDYVERSE_P06_RESTART_FIXTURE: '1'
+          VITE_SUPABASE_URL: http://127.0.0.1:4175
+          VITE_SUPABASE_PUBLISHABLE_KEY: p05-disposable-public-fixture-key
+          VITE_STUDYVERSE_API_URL: http://127.0.0.1:4175
+        run: |
+          cmp package.json p07a-performance-baseline/package.json
+          ln -s "$PWD/node_modules" p07a-performance-baseline/node_modules
+          (cd p07a-performance-baseline && npm run build)
+          out="$RUNNER_TEMP/studyverse-p07a-orientation-baseline"
+          mkdir -p "$out"
+          P07A_PERFORMANCE_DIST="$PWD/p07a-performance-baseline/dist" P07A_PERFORMANCE_REVISION="f191ec3285845a63fbce853ea60bbed8f5532835" P07A_PERFORMANCE_OUTPUT="$out/performance-before.json" node scripts/verify-p05-offline-restart.mjs --p07a-performance-only
+          P07A_PERFORMANCE_DIST="$PWD/dist" P07A_PERFORMANCE_REVISION="$GITHUB_SHA" P07A_PERFORMANCE_OUTPUT="$out/performance-after.json" node scripts/verify-p05-offline-restart.mjs --p07a-performance-only
+          node scripts/compare-p07a-performance.mjs "$out/performance-before.json" "$out/performance-after.json" "$out/performance-comparison.json"
       - name: Preserve synthetic P07A orientation baseline
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
