@@ -74,7 +74,7 @@ export function ConfirmDialog({
       className="app-confirm-dialog m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border-0 bg-transparent p-0 backdrop:bg-slate-950/60 backdrop:backdrop-blur-sm"
     >
       {open && (
-        <div className="holo-modal w-full rounded-2xl p-6 text-left">
+        <div className="app-confirm-panel holo-modal w-full rounded-2xl p-6 text-left">
           <h2
             id={titleId}
             className="text-lg font-semibold text-slate-900 dark:text-slate-100"
@@ -83,7 +83,8 @@ export function ConfirmDialog({
           </h2>
           <p
             id={descId}
-            className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300"
+            tabIndex={0}
+            className="app-confirm-description mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300 focus-visible:outline-2 focus-visible:outline-sky-500 focus-visible:outline-offset-2"
           >
             {description}
           </p>

@@ -410,7 +410,26 @@ html.immersive-game-active [data-testid="offline-indicator"]{display:none}
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+/* Keep the heading and actions in view while long review text scrolls.
+   The native dialog remains the fallback scroll container at extreme zoom. */
+.app-confirm-panel {
+  display: flex;
+  flex-direction: column;
+  max-height: inherit;
+}
+.app-confirm-panel > h2, .app-confirm-actions { flex: 0 0 auto; }
+.app-confirm-description {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
 .app-confirm-dialog button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+@media (max-height: 240px) {
+  .app-confirm-panel { max-height: none; }
+  .app-confirm-description { overflow: visible; }
+}
 .app-setup-overlay {
   padding-top: max(.75rem, var(--app-safe-top));
   padding-right: max(.75rem, var(--app-safe-right));

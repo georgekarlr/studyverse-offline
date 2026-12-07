@@ -264,8 +264,31 @@ async function verifyBackupReviewOrientation(){
       await emulateMobile(width,height);
       await capturePlatformOrientation('backup-review-'+width+'x'+height,dialog,reviewUnchanged,['Cancel','Restore library']);
     }
+    // A long review must remain readable without scrolling its actions away.
+    // Focus and scroll the description itself, then verify the trusted actions
+    // still have real hit targets. Never activate the destructive action.
+    await emulateMobile(568,320);
+    await asyncExecute("const done=arguments[arguments.length-1];requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)));");
+    const reviewScroll=await execute(`
+      const root=document.querySelector(arguments[0]),body=root?.querySelector('.app-confirm-description');
+      if(!root||!body)return null;
+      const previous=document.activeElement,original=body.scrollTop;
+      body.focus({preventScroll:true});const focused=document.activeElement===body;
+      const maxScroll=body.scrollHeight-body.clientHeight;
+      body.scrollTop=body.scrollHeight;const scrolled=body.scrollTop;
+      const actions=[...root.querySelectorAll('button')].map(b=>{
+        const r=b.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;
+        return {label:b.textContent.trim(),centerHit:x>=0&&x<innerWidth&&y>=0&&y<innerHeight&&b.contains(document.elementFromPoint(x,y))};
+      });
+      body.scrollTop=original;previous?.focus({preventScroll:true});
+      return {focused,maxScroll,scrolled,bodyHeight:body.clientHeight,actions};
+    `,[dialog]);
+    console.log('P07A BACKUP REVIEW SCROLL '+JSON.stringify(reviewScroll));
+    check(reviewScroll?.focused&&reviewScroll.bodyHeight>0&&reviewScroll.maxScroll>0&&reviewScroll.scrolled>0,'Long backup review must have a keyboard-focusable independently scrollable description');
+    for(const label of ['Cancel','Restore library'])check(reviewScroll.actions.some(a=>a.label===label&&a.centerHit),'Backup review action hidden after description scroll: '+label);
+    check(await reviewUnchanged(),'Backup review changed during description scroll');
     // Trusted cancel at the shortest landscape size; never click Restore.
-    await emulateMobile(568,320);await click('Cancel',dialog);
+    await click('Cancel',dialog);
     await wait(()=>execute("return !document.querySelector(arguments[0])&&!document.querySelector('input[aria-label=\\\"Restore from Backup JSON\\\"]')?.disabled;",[dialog]),'Backup review cancelled and controls unlocked');
     console.log('PASS: P07A actual offline v3 backup review retained eight world saves and eight receipts across four viewport pairs; cancelled without restore.');
   }finally{await restoreDesktop();}

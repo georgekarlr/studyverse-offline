@@ -1,0 +1,196 @@
+{
+  "scope": "Synthetic offline Chrome, emulated CSS viewport; failed candidate, not physical-device or restore acceptance.",
+  "sourceRevision": "f33f7cd51b2b2199a04ccf64a413eba6e02d3e83",
+  "run": 47427345723,
+  "job": 145371226976,
+  "samples": [
+    {
+      "surface": "backup-review-320x568",
+      "phase": "initial",
+      "controls": [
+        {
+          "bounds": {
+            "bottom": 51.5,
+            "height": 40,
+            "right": 48,
+            "width": 40,
+            "x": 8,
+            "y": 11.5
+          },
+          "centerHit": false,
+          "hitTarget": "DIALOG",
+          "label": "Open navigation"
+        },
+        {
+          "bounds": {
+            "bottom": 47.5,
+            "height": 32,
+            "right": 272,
+            "width": 220,
+            "x": 52,
+            "y": 15.5
+          },
+          "centerHit": false,
+          "hitTarget": "DIALOG",
+          "label": "StudyVerse Offline dashboard"
+        },
+        {
+          "bounds": {
+            "bottom": 51.5,
+            "height": 40,
+            "right": 312,
+            "width": 36,
+            "x": 276,
+            "y": 11.5
+          },
+          "centerHit": false,
+          "hitTarget": "DIALOG",
+          "label": "Account and membership"
+        },
+        {
+          "bounds": {
+            "bottom": 503.625,
+            "height": 38,
+            "right": 138.359375,
+            "width": 79.75,
+            "x": 58.609375,
+            "y": 465.625
+          },
+          "centerHit": true,
+          "hitTarget": "BUTTON",
+          "label": "Cancel"
+        },
+        {
+          "bounds": {
+            "bottom": 502.625,
+            "height": 36,
+            "right": 279,
+            "width": 130.640625,
+            "x": 148.359375,
+            "y": 466.625
+          },
+          "centerHit": true,
+          "hitTarget": "BUTTON",
+          "label": "Restore library"
+        }
+      ],
+      "focus": "BUTTON",
+      "marker": {
+        "bottom": 528.625,
+        "height": 489.25,
+        "right": 304,
+        "width": 288,
+        "x": 16,
+        "y": 39.375
+      },
+      "sameMarker": true,
+      "scroll": {
+        "height": 1916,
+        "width": 320,
+        "x": 0,
+        "y": 0
+      },
+      "viewport": {
+        "height": 568,
+        "orientation": "portrait-primary",
+        "visualHeight": 568,
+        "visualWidth": 320,
+        "width": 320
+      }
+    },
+    {
+      "surface": "backup-review-320x568",
+      "phase": "rotated",
+      "controls": [
+        {
+          "bounds": {
+            "bottom": 43.5,
+            "height": 40,
+            "right": 48,
+            "width": 40,
+            "x": 8,
+            "y": 3.5
+          },
+          "centerHit": false,
+          "hitTarget": "DIALOG",
+          "label": "Open navigation"
+        },
+        {
+          "bounds": {
+            "bottom": 39.5,
+            "height": 32,
+            "right": 520,
+            "width": 468,
+            "x": 52,
+            "y": 7.5
+          },
+          "centerHit": false,
+          "hitTarget": "DIV",
+          "label": "StudyVerse Offline dashboard"
+        },
+        {
+          "bounds": {
+            "bottom": 43.5,
+            "height": 40,
+            "right": 560,
+            "width": 36,
+            "x": 524,
+            "y": 3.5
+          },
+          "centerHit": false,
+          "hitTarget": "DIALOG",
+          "label": "Account and membership"
+        },
+        {
+          "bounds": {
+            "bottom": 323.75,
+            "height": 38,
+            "right": 342.359375,
+            "width": 79.75,
+            "x": 262.609375,
+            "y": 285.75
+          },
+          "centerHit": false,
+          "hitTarget": "DIALOG",
+          "label": "Cancel"
+        },
+        {
+          "bounds": {
+            "bottom": 322.75,
+            "height": 36,
+            "right": 483,
+            "width": 130.640625,
+            "x": 352.359375,
+            "y": 286.75
+          },
+          "centerHit": false,
+          "hitTarget": "DIALOG",
+          "label": "Restore library"
+        }
+      ],
+      "focus": "BUTTON",
+      "marker": {
+        "bottom": 304,
+        "height": 288,
+        "right": 508,
+        "width": 448,
+        "x": 60,
+        "y": 16
+      },
+      "sameMarker": true,
+      "scroll": {
+        "height": 1532,
+        "width": 568,
+        "x": 0,
+        "y": 0
+      },
+      "viewport": {
+        "height": 320,
+        "orientation": "landscape-primary",
+        "visualHeight": 320,
+        "visualWidth": 568,
+        "width": 568
+      }
+    }
+  ]
+}
