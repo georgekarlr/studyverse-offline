@@ -129,18 +129,21 @@ async function runMatchedRoutePerformance(){
         for(const [width,height] of [[844,390],[390,844]]){
           const before=await execute('return performance.now();'),wallStart=performance.now();
           await emulateMobile(width,height);
-          const data=await asyncExecute("const done=arguments[arguments.length-1];requestAnimationFrame(()=>requestAnimationFrame(()=>{const h=document.querySelector('h1');done({at:performance.now(),width:innerWidth,height:innerHeight,scrollWidth:document.documentElement.scrollWidth,sameHeading:h===window.__p07aPerfHeading,headingVisible:!!h?.getClientRects().length});}));");
-          const wallMs=performance.now()-wallStart;
+          const emulationEnded=performance.now();
+          const data=await asyncExecute("const done=arguments[arguments.length-1],requested=performance.now();requestAnimationFrame(()=>{const first=performance.now();requestAnimationFrame(()=>{const h=document.querySelector('h1'),at=performance.now();done({at,firstFrameWaitMs:first-requested,secondFrameWaitMs:at-first,width:innerWidth,height:innerHeight,scrollWidth:document.documentElement.scrollWidth,sameHeading:h===window.__p07aPerfHeading,headingVisible:!!h?.getClientRects().length});});});");
+          const wallEnd=performance.now(),wallMs=wallEnd-wallStart;
+          const phases={emulationWallMs:emulationEnded-wallStart,settleWallMs:wallEnd-emulationEnded,firstFrameWaitMs:data.firstFrameWaitMs,secondFrameWaitMs:data.secondFrameWaitMs};
+          check(Object.values(phases).every(v=>Number.isFinite(v)&&v>=0),surface+' invalid route phase timing');
           check(data.width===width&&data.height===height&&data.sameHeading&&data.headingVisible&&Number.isFinite(data.at-before)&&data.at>=before&&Number.isFinite(wallMs),surface+' invalid matched sample');
           // Keep overflow as a measured outcome for both revisions, not a
           // prerequisite that excludes the old responsive implementation.
-          if(i>0)rows.push({surface,iteration:i,width,height,browserMs:data.at-before,wallMs,scrollWidth:data.scrollWidth,overflowPx:Math.max(0,data.scrollWidth-width)});
+          if(i>0)rows.push({surface,iteration:i,width,height,browserMs:data.at-before,wallMs,phases,scrollWidth:data.scrollWidth,overflowPx:Math.max(0,data.scrollWidth-width)});
         }
       }
     }
   }finally{await restoreDesktop();await execute('delete window.__p07aPerfHeading;');}
   check(rows.length===20,'Incomplete matched performance workload');
-  const report={scope:'Matched synthetic warm-cache offline route rotation; browser elapsed includes driver commands and two animation frames, not GPU or physical-device performance',revision:process.env.P07A_PERFORMANCE_REVISION,environment,offlineReadyMs,rows};
+  const report={scope:'Matched synthetic warm-cache offline route rotation; browser elapsed includes driver commands and two animation frames, not GPU or physical-device performance',revision:process.env.P07A_PERFORMANCE_REVISION,environment,offlineReadyMs,routePhaseVersion:1,rows};
   await writeFile(process.env.P07A_PERFORMANCE_OUTPUT,JSON.stringify(report,null,2)+'\n');
   console.log('P07A MATCHED PERFORMANCE '+JSON.stringify(report));
 }

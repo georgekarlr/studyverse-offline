@@ -2,7 +2,7 @@ name: P05 browser verification
 on:
   workflow_dispatch:
   push:
-    branches: [main, p07a/performance-evidence-validation, p07a/workload-identity-repair]
+    branches: [main, p07a/performance-evidence-validation, p07a/workload-identity-repair, p07a/route-timing-diagnostics]
     paths:
       - '.github/workflows/p05-browser-verification.yml'
       - 'scripts/verify-p05-browser.mjs'

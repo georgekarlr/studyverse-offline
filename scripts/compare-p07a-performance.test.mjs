@@ -43,3 +43,31 @@ test('real overflow and partially or fully clipped frames remain measured outcom
   const [a,b]=pair(true);const row=a.rows[0];row.scrollWidth=row.width+20;row.overflowPx=20;row.frame.y=row.height;row.viewportCoverage=row.visibleFrameFraction=0;
   const g=comparePerformance(a,b).groups[0];assert.equal(g.beforeMaxOverflow,20);assert.equal(g.beforeMinVisibleFrameFraction,0);
 });
+
+function phasePair(){
+  const p=pair();
+  for(const report of p){report.routePhaseVersion=1;for(const row of report.rows)row.phases={emulationWallMs:1,settleWallMs:row.wallMs-1,firstFrameWaitMs:0.25,secondFrameWaitMs:0.25};}
+  return p;
+}
+test('route phase diagnostics preserve original aggregates and report each component',()=>{
+  const p=phasePair(),result=comparePerformance(...p);
+  assert.equal(result.routePhaseVersion,1);assert.equal(result.groups[0].before.medianMs,3);
+  assert.equal(result.groups[0].routePhases.emulationWallMs.before.medianMs,1);
+  assert.equal(result.groups[0].routePhases.settleWallMs.after.medianMs,6);
+});
+test('route phase evidence must exist on both reports',()=>{
+  const p=phasePair();delete p[1].routePhaseVersion;
+  assert.throws(()=>comparePerformance(...p),/Route phase version changed/);
+});
+test('reject invalid or inconsistent route phase evidence',()=>{
+  for(const [mutate,pattern] of [
+    [r=>delete r.phases,/Invalid route phase timing/],
+    [r=>{r.phases.firstFrameWaitMs=-1;},/Invalid route phase timing/],
+    [r=>{r.phases.emulationWallMs+=1;},/Inconsistent route wall phase total/],
+    [r=>{r.phases.secondFrameWaitMs=r.browserMs+1;},/Inconsistent route browser phase total/],
+  ]){const p=phasePair();mutate(p[1].rows[0]);assert.throws(()=>comparePerformance(...p),pattern);}
+});
+test('reject route diagnostics on game workload and unknown versions',()=>{
+  const p=pair(true);p[0].routePhaseVersion=1;assert.throws(()=>comparePerformance(...p),/Unknown route phase version/);
+  const q=phasePair();q[0].routePhaseVersion=2;assert.throws(()=>comparePerformance(...q),/Unknown route phase version/);
+});
