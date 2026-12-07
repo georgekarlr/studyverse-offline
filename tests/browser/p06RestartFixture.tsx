@@ -15,6 +15,7 @@ import {SESSION_FRAMEWORKS} from '../../src/engine/runtime/sessionFrameworkPolic
 import {buildPreparedSessionRunnableApp} from '../../src/engine/runtime/sessionRunnableBuilder';
 import {assertSessionBackupModule} from '../../src/engine/runtime/sessionSourceValidation';
 import {CANONICAL_SEED_FIXTURE} from '../../src/data/seedStudySet';
+import {projectWorkloadItems} from './p07aWorkloadIdentity.mjs';
 import {isIntegrationTypeEnabled} from '../../src/engine/gameIntegrationTypes';
 import type {PracticeLaunchConfig,StudyItemType} from '../../src/types/study';
 import '../../src/index.css';
@@ -46,7 +47,7 @@ async function snapshot(repo:StudyRepository,db:OfflineSqliteDatabase){
     rows('SELECT * FROM study_sessions WHERE study_set_id<>? ORDER BY id',[ORIENTATION_SET]),
     rows('SELECT * FROM study_attempts WHERE study_set_id<>? ORDER BY id',[ORIENTATION_SET]),
   ]);
-  return {publicEnabled,adventureEnabled,orientationHistory,canonicalHistoryDigest,orientationItemDigest:orientationSet?await digest(orientationSet.items):null,modules:await Promise.all(modules.map(async m=>({id:m.id,name:m.name,framework:m.framework,compiled:!!m.is_compiled_app,installed:m.installed,digest:await digest(m)}))),setId:set?.id??null,itemDigest:set?await digest(set.items):null,
+  return {publicEnabled,adventureEnabled,orientationHistory,canonicalHistoryDigest,orientationItemDigest:orientationSet?await digest(orientationSet.items):null,modules:await Promise.all(modules.map(async m=>({id:m.id,name:m.name,framework:m.framework,compiled:!!m.is_compiled_app,installed:m.installed,digest:await digest(m)}))),setId:set?.id??null,itemDigest:set?await digest(set.items):null,workloadItemDigest:set?await digest(projectWorkloadItems(set.items)):null,
     sessions:Number(db.raw.exec('SELECT COUNT(*) FROM study_sessions')[0].values[0][0]),attempts:Number(db.raw.exec('SELECT COUNT(*) FROM study_attempts')[0].values[0][0]),
     correct:Number(db.raw.exec('SELECT COUNT(*) FROM study_attempts WHERE study_set_id=? AND item_type=? AND score=1',[SET,'multiple_choice'])[0].values[0][0])};
 }

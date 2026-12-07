@@ -2,13 +2,15 @@ name: P05 browser verification
 on:
   workflow_dispatch:
   push:
-    branches: [main, p07a/performance-evidence-validation]
+    branches: [main, p07a/performance-evidence-validation, p07a/workload-identity-repair]
     paths:
       - '.github/workflows/p05-browser-verification.yml'
       - 'scripts/verify-p05-browser.mjs'
       - 'scripts/verify-p05-offline-restart.mjs'
       - 'scripts/compare-p07a-performance.mjs'
       - 'scripts/compare-p07a-performance.test.mjs'
+      - 'scripts/prepare-p07a-performance-baseline.mjs'
+      - 'scripts/p07a-workload-identity.test.mjs'
       - 'scripts/verify-p06-release-candidate.mjs'
       - 'scripts/report-dependency-audit.mjs'
       - 'scripts/build-adventure-host-bundle.mjs'
@@ -92,7 +94,7 @@ jobs:
         run: |
           npm run typecheck
           npm run test
-          node --test scripts/compare-p07a-performance.test.mjs
+          node --test scripts/compare-p07a-performance.test.mjs scripts/p07a-workload-identity.test.mjs
           npm run build
       - name: Run disposable browser verification
         run: |
@@ -181,6 +183,7 @@ jobs:
         run: |
           cmp package.json p07a-performance-baseline/package.json
           ln -s "$PWD/node_modules" p07a-performance-baseline/node_modules
+          node scripts/prepare-p07a-performance-baseline.mjs p07a-performance-baseline
           (cd p07a-performance-baseline && npm run build)
           out="$RUNNER_TEMP/studyverse-p07a-orientation-baseline"
           mkdir -p "$out"

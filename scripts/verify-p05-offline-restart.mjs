@@ -148,6 +148,7 @@ async function runMatchedGamePerformance(){
   const seeded=await seedSessionProjects(),worlds=await seedAdventureProjects();
   const sessionMod=seeded.modules.find(m=>m.framework==='vanilla'&&!m.compiled),adventureMod=worlds.find(m=>m.framework==='vanilla'&&!m.compiled);
   check(sessionMod&&adventureMod,'Matched source fixtures missing');
+  check(typeof seeded.workloadItemDigest==='string'&&/^[a-f0-9]{64}$/.test(seeded.workloadItemDigest),'Matched workload content digest missing');
   await close();
   await new Promise(resolve=>{server.close(resolve);server.closeAllConnections();});
   await open();await cdp('Network.enable');await cdp('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
@@ -206,7 +207,7 @@ async function runMatchedGamePerformance(){
     check(JSON.stringify(await sessionSnapshot())===JSON.stringify(seeded)&&JSON.stringify(await adventureSnapshot())===JSON.stringify(worlds),'Matched game rotation altered durable state');
   }finally{await restoreDesktop();}
   check(rows.length===20&&launches.length===2,'Incomplete matched game workload');
-  const report={scope:'Matched synthetic offline Vanilla source Session and Adventure rotations; separate fresh profiles; common selected two-item set; no official study/save writes; driver-inclusive two-frame settling, not GPU performance',revision:process.env.P07A_PERFORMANCE_REVISION,environment,offlineReadyMs,workload:'game',itemDigest:seeded.itemDigest,launches,rows};
+  const report={scope:'Matched synthetic offline Vanilla source Session and Adventure rotations; separate fresh profiles; common selected two-item set; no official study/save writes; driver-inclusive two-frame settling, not GPU performance',revision:process.env.P07A_PERFORMANCE_REVISION,environment,offlineReadyMs,workload:'game',itemDigest:seeded.workloadItemDigest,launches,rows};
   await writeFile(process.env.P07A_PERFORMANCE_OUTPUT,JSON.stringify(report,null,2)+'\n');
   console.log('P07A MATCHED GAME PERFORMANCE '+JSON.stringify(report));
 }
