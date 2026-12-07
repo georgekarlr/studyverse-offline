@@ -157,18 +157,43 @@ async function captureZoomAndReflow(key,selector,controlSelector){
 async function readAppearancePreference(){
   return execute("const buttons=[...document.querySelectorAll('main button[aria-pressed]')],theme=buttons.find(b=>/^(dark|light)$/.test(b.textContent.trim())&&b.getAttribute('aria-pressed')==='true'),motion=[...document.querySelectorAll('main label')].find(l=>l.textContent.includes('Reduced Motion'))?.querySelector('input[type=checkbox]');return theme&&motion?{theme:theme.textContent.trim(),reduced:motion.checked}:null;");
 }
+async function activateAppearanceControl(kind,theme){
+  // Normalize the viewport and scroll before activation. A theme toggle
+  // follows the shortest landscape measurement and a media preference change.
+  // Avoid using a touch point sampled before scroll/layout has settled.
+  await emulateMobile(390,844);
+  await cdp('Emulation.setPageScaleFactor',{pageScaleFactor:1});
+  const target=await wait(()=>execute("const kind=arguments[0],theme=arguments[1];const b=kind==='theme'?[...document.querySelectorAll('main button[aria-pressed]')].find(e=>e.textContent.trim()===theme):[...document.querySelectorAll('main label')].find(l=>l.textContent.includes('Reduced Motion'))?.querySelector('input[type=checkbox]');if(!b||b.disabled)return null;b.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});return b;",[kind,theme]),'Appearance activation target '+kind);
+  await asyncExecute("const done=arguments[arguments.length-1];requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)));");
+  const ready=await execute("const b=arguments[0],r=b.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;return b.isConnected&&!b.disabled&&Math.abs(visualViewport.scale-1)<.02&&x>=0&&x<innerWidth&&y>=0&&y<innerHeight&&b.contains(document.elementFromPoint(x,y));",[target]);
+  check(ready,'Appearance activation target not reachable: '+kind);
+  // WebDriver performs a real browser element click, rather than DOM click().
+  // Record the actual trusted click on this exact selected control.
+  await execute("const b=arguments[0];window.__p07aAppearanceClick=null;b.addEventListener('click',e=>{window.__p07aAppearanceClick={trusted:e.isTrusted,tag:b.tagName};},{once:true});",[target]);
+  await command('POST',route()+'/element/'+encodeURIComponent(target['element-6066-11e4-a52e-4f735466cecf'])+'/click',{});
+  const activation=await execute("const result=window.__p07aAppearanceClick;delete window.__p07aAppearanceClick;return result;");
+  console.log('P07A APPEARANCE ACTIVATION '+JSON.stringify({kind,theme:kind==='theme'?theme:null,activation}));
+  check(activation?.trusted,'Appearance control did not receive trusted activation: '+kind);
+}
 async function setAppearancePreference(theme,reduced){
+  const readApplied=async()=>{
+    const p=await readAppearancePreference();
+    const classes=await execute("return {dark:document.documentElement.classList.contains('dark'),reduced:document.documentElement.classList.contains('reduce-motion'),scale:visualViewport.scale};");
+    return {preference:p,classes};
+  };
+  const expect=async(expectedTheme,expectedReduced)=>{
+    try{
+      await wait(async()=>{const {preference:p,classes:c}=await readApplied();return p?.theme===expectedTheme&&p.reduced===expectedReduced&&c.dark===(expectedTheme==='dark')&&c.reduced===expectedReduced;},'Apply actual appearance '+expectedTheme+'/'+expectedReduced,15000);
+    }catch(error){
+      console.log('P07A APPEARANCE APPLY FAILURE '+JSON.stringify({expectedTheme,expectedReduced,actual:await readApplied()}));
+      throw error;
+    }
+  };
   const current=await wait(readAppearancePreference,'Appearance preference controls');
-  if(current.theme!==theme){
-    await click(theme,'main');
-    await wait(async()=>{const p=await readAppearancePreference();return p?.theme===theme&&await execute("return document.documentElement.classList.contains('dark')===arguments[0];",[theme==='dark']);},'Apply actual '+theme+' preference');
-  }
-  if(current.reduced!==reduced){
-    const point=await wait(()=>execute("const b=[...document.querySelectorAll('main label')].find(l=>l.textContent.includes('Reduced Motion'))?.querySelector('input[type=checkbox]');if(!b||b.disabled)return null;b.scrollIntoView({block:'center',inline:'nearest'});const r=b.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;return b.contains(document.elementFromPoint(x,y))?{x,y}:null;"),'Reachable reduced motion checkbox');
-    await cdp('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
-    await cdp('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-  }
-  await wait(async()=>{const p=await readAppearancePreference();return p?.theme===theme&&p.reduced===reduced&&await execute("return document.documentElement.classList.contains('dark')===arguments[0]&&document.documentElement.classList.contains('reduce-motion')===arguments[1];",[theme==='dark',reduced]);},'Apply actual appearance preferences');
+  if(current.theme!==theme){await activateAppearanceControl('theme',theme);await expect(theme,current.reduced);}
+  const afterTheme=await wait(readAppearancePreference,'Appearance preference after theme');
+  if(afterTheme.reduced!==reduced)await activateAppearanceControl('motion');
+  await expect(theme,reduced);
 }
 async function captureAppearancePreferences(){
   check(adventureCandidate&&mobileViewport,'Appearance requires synthetic mobile settings');
@@ -827,8 +852,8 @@ async function capturePublicPlatformBaseline(){
     await capturePlatformOrientation('manual','h1');
     await publicMobileRoute('Settings','Settings');
     await capturePlatformOrientation('settings','h1');
-    await captureZoomAndReflow('settings','h1','button[aria-label="Open navigation"]');
     await captureAppearancePreferences();
+    await captureZoomAndReflow('settings','h1','button[aria-label="Open navigation"]');
     await publicMobileRoute('Standard Study Games','Standard Study Games');
     await capturePlatformOrientation('standard-game-library','h1');
     await baselineStandardStudy('one_at_a_time');

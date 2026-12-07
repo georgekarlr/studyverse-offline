@@ -1,0 +1,214 @@
+{
+  "scope": "Partial successful zoom observations from failed full regression; not accepted candidate or desktop browser zoom.",
+  "sourceRevision": "b0b44d909cfc15cc155575e0a53a20227262f8fb",
+  "run": 47832271649,
+  "job": 146673948424,
+  "runConclusion": "failure",
+  "failure": "Apply actual dark preference timed out.",
+  "samples": [
+    {
+      "key": "dashboard",
+      "phase": "normal",
+      "bodyWidth": 390,
+      "controlHit": true,
+      "controlVisible": true,
+      "markerVisible": true,
+      "sameMarker": true,
+      "scrollWidth": 390,
+      "viewport": {
+        "height": 844,
+        "scale": 1,
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      }
+    },
+    {
+      "key": "dashboard",
+      "phase": "pinch-200",
+      "bodyWidth": 390,
+      "controlHit": true,
+      "controlVisible": true,
+      "markerVisible": true,
+      "sameMarker": true,
+      "scrollWidth": 390,
+      "viewport": {
+        "height": 844,
+        "scale": 2,
+        "visualHeight": 422,
+        "visualWidth": 195,
+        "width": 390
+      }
+    },
+    {
+      "key": "dashboard",
+      "phase": "pinch-reset",
+      "bodyWidth": 390,
+      "controlHit": true,
+      "controlVisible": true,
+      "markerVisible": true,
+      "sameMarker": true,
+      "scrollWidth": 390,
+      "viewport": {
+        "height": 844,
+        "scale": 1,
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      }
+    },
+    {
+      "key": "dashboard",
+      "phase": "narrow-reflow",
+      "bodyWidth": 320,
+      "controlHit": true,
+      "controlVisible": true,
+      "markerVisible": true,
+      "sameMarker": true,
+      "scrollWidth": 320,
+      "viewport": {
+        "height": 640,
+        "scale": 1,
+        "visualHeight": 640,
+        "visualWidth": 320,
+        "width": 320
+      }
+    },
+    {
+      "key": "library",
+      "phase": "normal",
+      "bodyWidth": 390,
+      "controlHit": true,
+      "controlVisible": true,
+      "markerVisible": true,
+      "sameMarker": true,
+      "scrollWidth": 390,
+      "viewport": {
+        "height": 844,
+        "scale": 1,
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      }
+    },
+    {
+      "key": "library",
+      "phase": "pinch-200",
+      "bodyWidth": 390,
+      "controlHit": true,
+      "controlVisible": true,
+      "markerVisible": true,
+      "sameMarker": true,
+      "scrollWidth": 390,
+      "viewport": {
+        "height": 844,
+        "scale": 2,
+        "visualHeight": 422,
+        "visualWidth": 195,
+        "width": 390
+      }
+    },
+    {
+      "key": "library",
+      "phase": "pinch-reset",
+      "bodyWidth": 390,
+      "controlHit": true,
+      "controlVisible": true,
+      "markerVisible": true,
+      "sameMarker": true,
+      "scrollWidth": 390,
+      "viewport": {
+        "height": 844,
+        "scale": 1,
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      }
+    },
+    {
+      "key": "library",
+      "phase": "narrow-reflow",
+      "bodyWidth": 320,
+      "controlHit": true,
+      "controlVisible": true,
+      "markerVisible": true,
+      "sameMarker": true,
+      "scrollWidth": 320,
+      "viewport": {
+        "height": 640,
+        "scale": 1,
+        "visualHeight": 640,
+        "visualWidth": 320,
+        "width": 320
+      }
+    },
+    {
+      "key": "settings",
+      "phase": "normal",
+      "bodyWidth": 390,
+      "controlHit": true,
+      "controlVisible": true,
+      "markerVisible": true,
+      "sameMarker": true,
+      "scrollWidth": 390,
+      "viewport": {
+        "height": 844,
+        "scale": 1,
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      }
+    },
+    {
+      "key": "settings",
+      "phase": "pinch-200",
+      "bodyWidth": 390,
+      "controlHit": true,
+      "controlVisible": true,
+      "markerVisible": true,
+      "sameMarker": true,
+      "scrollWidth": 390,
+      "viewport": {
+        "height": 844,
+        "scale": 2,
+        "visualHeight": 422,
+        "visualWidth": 195,
+        "width": 390
+      }
+    },
+    {
+      "key": "settings",
+      "phase": "pinch-reset",
+      "bodyWidth": 390,
+      "controlHit": true,
+      "controlVisible": true,
+      "markerVisible": true,
+      "sameMarker": true,
+      "scrollWidth": 390,
+      "viewport": {
+        "height": 844,
+        "scale": 1,
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      }
+    },
+    {
+      "key": "settings",
+      "phase": "narrow-reflow",
+      "bodyWidth": 320,
+      "controlHit": true,
+      "controlVisible": true,
+      "markerVisible": true,
+      "sameMarker": true,
+      "scrollWidth": 320,
+      "viewport": {
+        "height": 640,
+        "scale": 1,
+        "visualHeight": 640,
+        "visualWidth": 320,
+        "width": 320
+      }
+    }
+  ]
+}
