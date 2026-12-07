@@ -12,7 +12,9 @@ const origin='http://127.0.0.1:4175',driver='http://127.0.0.1:9516';
 const releaseCandidate=process.argv.includes('--session-release-candidate');
 const adventureCandidate=process.argv.includes('--adventure-release-candidate');
 if(adventureCandidate&&!releaseCandidate)throw Error('Adventure candidate requires the enabled Session baseline.');
-const performanceOnly=process.argv.includes('--p07a-performance-only');
+const gamePerformance=process.argv.includes('--p07a-game-performance-only');
+const performanceOnly=gamePerformance||process.argv.includes('--p07a-performance-only');
+if(gamePerformance&&(!releaseCandidate||!adventureCandidate))throw Error('Game performance requires enabled public Session and Adventure.');
 if(performanceOnly&&(process.env.CI!=='true'||process.env.STUDYVERSE_P06_RESTART_FIXTURE!=='1'||process.env.VITE_SUPABASE_URL!==origin||process.env.VITE_STUDYVERSE_API_URL!==origin||process.env.VITE_SUPABASE_PUBLISHABLE_KEY!=='p05-disposable-public-fixture-key'||!process.env.P07A_PERFORMANCE_DIST||!process.env.P07A_PERFORMANCE_OUTPUT||!/^[0-9a-f]{40}$/.test(process.env.P07A_PERFORMANCE_REVISION??'')))throw Error('Matched performance requires explicit loopback CI and exact revision.');
 const dist=resolve(performanceOnly?process.env.P07A_PERFORMANCE_DIST:'dist'),profile=await mkdtemp(resolve(tmpdir(),'studyverse-p05-restart-'));
 const signedOutProfile=await mkdtemp(resolve(tmpdir(),'studyverse-p06-signed-out-'));
@@ -141,6 +143,72 @@ async function runMatchedRoutePerformance(){
   const report={scope:'Matched synthetic warm-cache offline route rotation; browser elapsed includes driver commands and two animation frames, not GPU or physical-device performance',revision:process.env.P07A_PERFORMANCE_REVISION,environment,offlineReadyMs,rows};
   await writeFile(process.env.P07A_PERFORMANCE_OUTPUT,JSON.stringify(report,null,2)+'\n');
   console.log('P07A MATCHED PERFORMANCE '+JSON.stringify(report));
+}
+async function runMatchedGamePerformance(){
+  const seeded=await seedSessionProjects(),worlds=await seedAdventureProjects();
+  const sessionMod=seeded.modules.find(m=>m.framework==='vanilla'&&!m.compiled),adventureMod=worlds.find(m=>m.framework==='vanilla'&&!m.compiled);
+  check(sessionMod&&adventureMod,'Matched source fixtures missing');
+  await close();
+  await new Promise(resolve=>{server.close(resolve);server.closeAllConnections();});
+  await open();await cdp('Network.enable');await cdp('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
+  const start=performance.now();await navigate();await visible('Local Offline Workspace');await visible('Untitled Study Set');
+  const offlineReadyMs=performance.now()-start;
+  check(await execute('return !navigator.onLine&&!!navigator.serviceWorker.controller'),'Game comparison not offline/worker-controlled');
+  check(await cacheReady(),'Game comparison missing precache');
+  const environment=await execute("return {userAgent:navigator.userAgent,hardwareConcurrency:navigator.hardwareConcurrency,deviceMemory:navigator.deviceMemory??null};");
+  const rows=[],launches=[];
+  const matchedSessionReady=async()=>{
+    const frame=await wait(()=>execute("return document.querySelector('iframe');"),'Matched Session guest');
+    await command('POST',route()+'/frame',{id:frame});
+    try{await wait(()=>contains('P06 actual library flashcard'),'Matched Session flashcard');}
+    finally{await command('POST',route()+'/frame',{id:null});}
+  };
+  const measure=async(surface,selector)=>{
+    await wait(()=>execute("const f=document.querySelector(arguments[0]);if(!f)return false;window.__p07aPerfFrame=f;return f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null;",[selector]),surface+' matched opaque frame');
+    await emulateMobile(390,844);
+    for(let i=0;i<=5;i++){
+      for(const [width,height] of [[844,390],[390,844]]){
+        const before=await execute('return performance.now();'),wallStart=performance.now();
+        await emulateMobile(width,height);
+        const data=await asyncExecute("const selector=arguments[0],done=arguments[arguments.length-1];requestAnimationFrame(()=>requestAnimationFrame(()=>{const f=document.querySelector(selector),r=f?.getBoundingClientRect();done({at:performance.now(),width:innerWidth,height:innerHeight,scrollWidth:document.documentElement.scrollWidth,sameFrame:!!f&&f===window.__p07aPerfFrame,opaque:f?.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null,frame:r?{x:r.x,y:r.y,width:r.width,height:r.height}:null});}));",[selector]);
+        const wallMs=performance.now()-wallStart;
+        check(data.width===width&&data.height===height&&data.sameFrame&&data.opaque&&data.frame?.width>0&&data.frame?.height>0&&Number.isFinite(data.at-before)&&data.at>=before&&Number.isFinite(wallMs),surface+' invalid game rotation sample');
+        const f=data.frame,area=Math.max(0,Math.min(width,f.x+f.width)-Math.max(0,f.x))*Math.max(0,Math.min(height,f.y+f.height)-Math.max(0,f.y));
+        if(i>0)rows.push({surface,iteration:i,width,height,browserMs:data.at-before,wallMs,scrollWidth:data.scrollWidth,overflowPx:Math.max(0,data.scrollWidth-width),frame:f,visibleFrameFraction:area/(f.width*f.height),viewportCoverage:area/(width*height),sameFrame:data.sameFrame,opaque:data.opaque});
+      }
+    }
+    await restoreDesktop();await execute('delete window.__p07aPerfFrame;');
+  };
+  try{
+    // Launch via the same public desktop setup in both revisions, then rotate
+    // the already active iframe. Only the common two-item set is selected.
+    await openPublicSessionLibrary();await cardInstalled(sessionMod);await click('Configure Study Session');
+    await selectCanonicalStudySet('practice-setup-title');
+    await wait(()=>execute("const s=document.querySelector('select[aria-label=\"Session game\"]');const o=s&&[...s.options].find(o=>o.value===arguments[0]&&!o.disabled);if(!o)return false;s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));return true;",[sessionMod.id]),'Matched Session option');
+    await wait(()=>execute("const r=document.querySelector('input[type=radio][value=after_answering]');if(!r)return false;r.click();return r.checked;"),'Matched Session checking mode');
+    let started=performance.now();await click('Start Study Session');await visible('Item 1 of 2');await matchedSessionReady();
+    launches.push({surface:'session-vanilla-source',readyMs:performance.now()-started});
+    await measure('session-vanilla-source','iframe');
+    await matchedSessionReady();
+    if(await execute("return !!document.querySelector('button[aria-label=\"Session game menu\"]');"))await sessionGameAction('Exit Session');else await click('Exit Session');
+    await click('Discard and Exit');await visible('Study Sets Library');
+    await openSessionFixture();
+    check(JSON.stringify(await sessionSnapshot())===JSON.stringify(seeded),'Matched Session rotation wrote study history or changed project data');
+    // Capture launch-to-ready separately from rotation; includes public library
+    // navigation/configuration in Adventure, so do not compare across categories.
+    started=performance.now();await openAdventure(adventureMod,'after_answering');await adventureGuest(null,2);
+    launches.push({surface:'adventure-vanilla-source',readyMs:performance.now()-started});
+    await measure('adventure-vanilla-source','[aria-label="Adventure world stage"] iframe');
+    await adventureGuest(null,2);
+    if(await execute("return !!document.querySelector('button[aria-label=\"Adventure game menu\"]');"))await adventureGameAction('Exit');else await click('Exit');
+    await click('Exit Without Saving');await cardInstalled(adventureMod);
+    await openSessionFixture();
+    check(JSON.stringify(await sessionSnapshot())===JSON.stringify(seeded)&&JSON.stringify(await adventureSnapshot())===JSON.stringify(worlds),'Matched game rotation altered durable state');
+  }finally{await restoreDesktop();}
+  check(rows.length===20&&launches.length===2,'Incomplete matched game workload');
+  const report={scope:'Matched synthetic offline Vanilla source Session and Adventure rotations; separate fresh profiles; common selected two-item set; no official study/save writes; driver-inclusive two-frame settling, not GPU performance',revision:process.env.P07A_PERFORMANCE_REVISION,environment,offlineReadyMs,workload:'game',itemDigest:seeded.itemDigest,launches,rows};
+  await writeFile(process.env.P07A_PERFORMANCE_OUTPUT,JSON.stringify(report,null,2)+'\n');
+  console.log('P07A MATCHED GAME PERFORMANCE '+JSON.stringify(report));
 }
 async function assertMobileLayout(label){
   if(!mobileViewport)return;
@@ -1583,7 +1651,7 @@ try{
   await click('Create Study Set');await visible('Untitled Study Set');
   await click('Dashboard');await visible('Untitled Study Set');
   if(performanceOnly){
-    await runMatchedRoutePerformance();
+    if(gamePerformance)await runMatchedGamePerformance();else await runMatchedRoutePerformance();
   }else{
   await click('Games & IDE');
   for(const project of projects)await saveStarter(project);

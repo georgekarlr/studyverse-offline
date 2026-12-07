@@ -1,0 +1,675 @@
+{
+  "sourceRevision": "4bc598099f5761fc70da59f1e2c1451f0570d5bc",
+  "run": 47865121514,
+  "job": 146789284270,
+  "conclusion": "success",
+  "summary": {
+    "samplesPerRevision": 20,
+    "groups": 4,
+    "medianIncreased": 3,
+    "medianDecreased": 1,
+    "zeroOverflowBoth": true
+  },
+  "reports": [
+    {
+      "scope": "Matched synthetic warm-cache offline route rotation; browser elapsed includes driver commands and two animation frames, not GPU or physical-device performance",
+      "revision": "f191ec3285845a63fbce853ea60bbed8f5532835",
+      "environment": {
+        "deviceMemory": 8,
+        "hardwareConcurrency": 2,
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+      },
+      "offlineReadyMs": 639.3287549999995,
+      "rows": [
+        {
+          "surface": "dashboard",
+          "iteration": 1,
+          "width": 844,
+          "height": 390,
+          "browserMs": 360.89999999990687,
+          "wallMs": 361.95396900000014,
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 1,
+          "width": 390,
+          "height": 844,
+          "browserMs": 147,
+          "wallMs": 148.9313829999992,
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 2,
+          "width": 844,
+          "height": 390,
+          "browserMs": 142.30000000004657,
+          "wallMs": 142.7193819999993,
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 2,
+          "width": 390,
+          "height": 844,
+          "browserMs": 145.29999999993015,
+          "wallMs": 149.3356729999996,
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 3,
+          "width": 844,
+          "height": 390,
+          "browserMs": 139.70000000006985,
+          "wallMs": 141.92414699999972,
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 3,
+          "width": 390,
+          "height": 844,
+          "browserMs": 219.90000000002328,
+          "wallMs": 221.3686439999983,
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 4,
+          "width": 844,
+          "height": 390,
+          "browserMs": 94.79999999993015,
+          "wallMs": 97.78497099999913,
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 4,
+          "width": 390,
+          "height": 844,
+          "browserMs": 121.90000000002328,
+          "wallMs": 123.9511480000001,
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 5,
+          "width": 844,
+          "height": 390,
+          "browserMs": 150.90000000002328,
+          "wallMs": 153.2890669999997,
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 5,
+          "width": 390,
+          "height": 844,
+          "browserMs": 184.59999999997672,
+          "wallMs": 182.1738979999991,
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 1,
+          "width": 844,
+          "height": 390,
+          "browserMs": 99.09999999997672,
+          "wallMs": 100.68788900000072,
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 1,
+          "width": 390,
+          "height": 844,
+          "browserMs": 156.5,
+          "wallMs": 157.57708900000034,
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 2,
+          "width": 844,
+          "height": 390,
+          "browserMs": 122.69999999995343,
+          "wallMs": 130.35420200000044,
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 2,
+          "width": 390,
+          "height": 844,
+          "browserMs": 100.30000000004657,
+          "wallMs": 101.99208700000054,
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 3,
+          "width": 844,
+          "height": 390,
+          "browserMs": 122.60000000009313,
+          "wallMs": 125.17884199999935,
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 3,
+          "width": 390,
+          "height": 844,
+          "browserMs": 123.60000000009313,
+          "wallMs": 128.58750399999917,
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 4,
+          "width": 844,
+          "height": 390,
+          "browserMs": 90.90000000002328,
+          "wallMs": 91.32973599999968,
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 4,
+          "width": 390,
+          "height": 844,
+          "browserMs": 155.09999999997672,
+          "wallMs": 156.36487400000078,
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 5,
+          "width": 844,
+          "height": 390,
+          "browserMs": 102.5,
+          "wallMs": 103.92497999999978,
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 5,
+          "width": 390,
+          "height": 844,
+          "browserMs": 127.29999999993015,
+          "wallMs": 127.99276700000155,
+          "scrollWidth": 390,
+          "overflowPx": 0
+        }
+      ]
+    },
+    {
+      "scope": "Matched synthetic warm-cache offline route rotation; browser elapsed includes driver commands and two animation frames, not GPU or physical-device performance",
+      "revision": "4bc598099f5761fc70da59f1e2c1451f0570d5bc",
+      "environment": {
+        "deviceMemory": 8,
+        "hardwareConcurrency": 2,
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+      },
+      "offlineReadyMs": 625.6025529999997,
+      "rows": [
+        {
+          "surface": "dashboard",
+          "iteration": 1,
+          "width": 844,
+          "height": 390,
+          "browserMs": 208.40000000002328,
+          "wallMs": 209.1153030000005,
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 1,
+          "width": 390,
+          "height": 844,
+          "browserMs": 177.09999999997672,
+          "wallMs": 179.31057800000053,
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 2,
+          "width": 844,
+          "height": 390,
+          "browserMs": 143,
+          "wallMs": 146.36999599999945,
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 2,
+          "width": 390,
+          "height": 844,
+          "browserMs": 146.59999999997672,
+          "wallMs": 147.64026600000034,
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 3,
+          "width": 844,
+          "height": 390,
+          "browserMs": 157.59999999997672,
+          "wallMs": 159.95531599999958,
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 3,
+          "width": 390,
+          "height": 844,
+          "browserMs": 127.40000000002328,
+          "wallMs": 126.14924600000086,
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 4,
+          "width": 844,
+          "height": 390,
+          "browserMs": 143.29999999993015,
+          "wallMs": 142.52464300000065,
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 4,
+          "width": 390,
+          "height": 844,
+          "browserMs": 143.70000000006985,
+          "wallMs": 148.1990710000009,
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 5,
+          "width": 844,
+          "height": 390,
+          "browserMs": 160.90000000002328,
+          "wallMs": 164.95089999999982,
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 5,
+          "width": 390,
+          "height": 844,
+          "browserMs": 105.70000000006985,
+          "wallMs": 105.14064999999937,
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 1,
+          "width": 844,
+          "height": 390,
+          "browserMs": 98.70000000006985,
+          "wallMs": 95.65364500000032,
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 1,
+          "width": 390,
+          "height": 844,
+          "browserMs": 141.39999999990687,
+          "wallMs": 142.72118600000067,
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 2,
+          "width": 844,
+          "height": 390,
+          "browserMs": 143.69999999995343,
+          "wallMs": 144.36535700000059,
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 2,
+          "width": 390,
+          "height": 844,
+          "browserMs": 172.60000000009313,
+          "wallMs": 173.47397399999863,
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 3,
+          "width": 844,
+          "height": 390,
+          "browserMs": 59.79999999993015,
+          "wallMs": 62.4205750000001,
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 3,
+          "width": 390,
+          "height": 844,
+          "browserMs": 105.40000000002328,
+          "wallMs": 106.5581689999999,
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 4,
+          "width": 844,
+          "height": 390,
+          "browserMs": 124.40000000002328,
+          "wallMs": 124.75326600000153,
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 4,
+          "width": 390,
+          "height": 844,
+          "browserMs": 109.59999999997672,
+          "wallMs": 110.27293399999871,
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 5,
+          "width": 844,
+          "height": 390,
+          "browserMs": 152.90000000002328,
+          "wallMs": 152.16540599999826,
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 5,
+          "width": 390,
+          "height": 844,
+          "browserMs": 162,
+          "wallMs": 164.97499199999947,
+          "scrollWidth": 390,
+          "overflowPx": 0
+        }
+      ]
+    }
+  ],
+  "comparison": {
+    "scope": "Same runner and browser, fresh profiles, same dependencies, identical route rotation workload; baseline first then candidate, not randomized, no physical GPU/FPS claim or hard timing gate",
+    "before": "f191ec3285845a63fbce853ea60bbed8f5532835",
+    "after": "4bc598099f5761fc70da59f1e2c1451f0570d5bc",
+    "environment": {
+      "deviceMemory": 8,
+      "hardwareConcurrency": 2,
+      "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+    },
+    "offlineReadyMs": {
+      "before": 639.3287549999995,
+      "after": 625.6025529999997
+    },
+    "groups": [
+      {
+        "surface": "dashboard",
+        "width": 844,
+        "height": 390,
+        "before": {
+          "n": 5,
+          "medianMs": 142.30000000004657,
+          "worstMs": 360.89999999990687,
+          "samplesMs": [
+            94.79999999993015,
+            139.70000000006985,
+            142.30000000004657,
+            150.90000000002328,
+            360.89999999990687
+          ]
+        },
+        "after": {
+          "n": 5,
+          "medianMs": 157.59999999997672,
+          "worstMs": 208.40000000002328,
+          "samplesMs": [
+            143,
+            143.29999999993015,
+            157.59999999997672,
+            160.90000000002328,
+            208.40000000002328
+          ]
+        },
+        "beforeWall": {
+          "n": 5,
+          "medianMs": 142.7193819999993,
+          "worstMs": 361.95396900000014,
+          "samplesMs": [
+            97.78497099999913,
+            141.92414699999972,
+            142.7193819999993,
+            153.2890669999997,
+            361.95396900000014
+          ]
+        },
+        "afterWall": {
+          "n": 5,
+          "medianMs": 159.95531599999958,
+          "worstMs": 209.1153030000005,
+          "samplesMs": [
+            142.52464300000065,
+            146.36999599999945,
+            159.95531599999958,
+            164.95089999999982,
+            209.1153030000005
+          ]
+        },
+        "beforeMaxOverflow": 0,
+        "afterMaxOverflow": 0
+      },
+      {
+        "surface": "dashboard",
+        "width": 390,
+        "height": 844,
+        "before": {
+          "n": 5,
+          "medianMs": 147,
+          "worstMs": 219.90000000002328,
+          "samplesMs": [
+            121.90000000002328,
+            145.29999999993015,
+            147,
+            184.59999999997672,
+            219.90000000002328
+          ]
+        },
+        "after": {
+          "n": 5,
+          "medianMs": 143.70000000006985,
+          "worstMs": 177.09999999997672,
+          "samplesMs": [
+            105.70000000006985,
+            127.40000000002328,
+            143.70000000006985,
+            146.59999999997672,
+            177.09999999997672
+          ]
+        },
+        "beforeWall": {
+          "n": 5,
+          "medianMs": 149.3356729999996,
+          "worstMs": 221.3686439999983,
+          "samplesMs": [
+            123.9511480000001,
+            148.9313829999992,
+            149.3356729999996,
+            182.1738979999991,
+            221.3686439999983
+          ]
+        },
+        "afterWall": {
+          "n": 5,
+          "medianMs": 147.64026600000034,
+          "worstMs": 179.31057800000053,
+          "samplesMs": [
+            105.14064999999937,
+            126.14924600000086,
+            147.64026600000034,
+            148.1990710000009,
+            179.31057800000053
+          ]
+        },
+        "beforeMaxOverflow": 0,
+        "afterMaxOverflow": 0
+      },
+      {
+        "surface": "library",
+        "width": 844,
+        "height": 390,
+        "before": {
+          "n": 5,
+          "medianMs": 102.5,
+          "worstMs": 122.69999999995343,
+          "samplesMs": [
+            90.90000000002328,
+            99.09999999997672,
+            102.5,
+            122.60000000009313,
+            122.69999999995343
+          ]
+        },
+        "after": {
+          "n": 5,
+          "medianMs": 124.40000000002328,
+          "worstMs": 152.90000000002328,
+          "samplesMs": [
+            59.79999999993015,
+            98.70000000006985,
+            124.40000000002328,
+            143.69999999995343,
+            152.90000000002328
+          ]
+        },
+        "beforeWall": {
+          "n": 5,
+          "medianMs": 103.92497999999978,
+          "worstMs": 130.35420200000044,
+          "samplesMs": [
+            91.32973599999968,
+            100.68788900000072,
+            103.92497999999978,
+            125.17884199999935,
+            130.35420200000044
+          ]
+        },
+        "afterWall": {
+          "n": 5,
+          "medianMs": 124.75326600000153,
+          "worstMs": 152.16540599999826,
+          "samplesMs": [
+            62.4205750000001,
+            95.65364500000032,
+            124.75326600000153,
+            144.36535700000059,
+            152.16540599999826
+          ]
+        },
+        "beforeMaxOverflow": 0,
+        "afterMaxOverflow": 0
+      },
+      {
+        "surface": "library",
+        "width": 390,
+        "height": 844,
+        "before": {
+          "n": 5,
+          "medianMs": 127.29999999993015,
+          "worstMs": 156.5,
+          "samplesMs": [
+            100.30000000004657,
+            123.60000000009313,
+            127.29999999993015,
+            155.09999999997672,
+            156.5
+          ]
+        },
+        "after": {
+          "n": 5,
+          "medianMs": 141.39999999990687,
+          "worstMs": 172.60000000009313,
+          "samplesMs": [
+            105.40000000002328,
+            109.59999999997672,
+            141.39999999990687,
+            162,
+            172.60000000009313
+          ]
+        },
+        "beforeWall": {
+          "n": 5,
+          "medianMs": 128.58750399999917,
+          "worstMs": 157.57708900000034,
+          "samplesMs": [
+            101.99208700000054,
+            127.99276700000155,
+            128.58750399999917,
+            156.36487400000078,
+            157.57708900000034
+          ]
+        },
+        "afterWall": {
+          "n": 5,
+          "medianMs": 142.72118600000067,
+          "worstMs": 173.47397399999863,
+          "samplesMs": [
+            106.5581689999999,
+            110.27293399999871,
+            142.72118600000067,
+            164.97499199999947,
+            173.47397399999863
+          ]
+        },
+        "beforeMaxOverflow": 0,
+        "afterMaxOverflow": 0
+      }
+    ]
+  }
+}
