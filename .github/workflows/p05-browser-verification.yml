@@ -8,6 +8,7 @@ on:
       - 'scripts/verify-p05-browser.mjs'
       - 'scripts/verify-p05-offline-restart.mjs'
       - 'scripts/compare-p07a-performance.mjs'
+      - 'scripts/compare-p07a-performance.test.mjs'
       - 'scripts/verify-p06-release-candidate.mjs'
       - 'scripts/report-dependency-audit.mjs'
       - 'scripts/build-adventure-host-bundle.mjs'
@@ -91,6 +92,7 @@ jobs:
         run: |
           npm run typecheck
           npm run test
+          node --test scripts/compare-p07a-performance.test.mjs
           npm run build
       - name: Run disposable browser verification
         run: |
