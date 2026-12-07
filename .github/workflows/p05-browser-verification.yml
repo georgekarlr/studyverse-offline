@@ -144,8 +144,8 @@ jobs:
 
   adventure-release-candidate:
     runs-on: ubuntu-24.04
-    # Two real one-minute Standard timeouts extend the prior ~6-minute run.
-    timeout-minutes: 10
+    # Two real one-minute timeouts and the full persistent live viewport matrix.
+    timeout-minutes: 13
     steps:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
         with:

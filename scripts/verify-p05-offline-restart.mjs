@@ -111,10 +111,15 @@ async function assertMobileLayout(label){
 // P07A baseline only: measure actual public stages during live orientation
 // roundtrips. No app changes, no real accounts, no private storage dumps.
 const orientationBaselineDir=resolve(process.env.RUNNER_TEMP||tmpdir(),'studyverse-p07a-orientation-baseline');
+const p07aLiveFrameworks=['vanilla','canvas2d','react','web_components'];
+const p07aLiveMatrix=new Map();
 async function captureOrientationBaseline(category,mod,selector,frameKey){
-  if(!adventureCandidate||!mobileViewport||mod.framework!=='vanilla')return;
+  if(!adventureCandidate)return;
+  check(mobileViewport&&p07aLiveFrameworks.includes(mod.framework),'Missing live game viewport or unsupported framework');
   const initial={...mobileViewport};
-  const prefix=category+'-'+(mod.compiled?'compiled':'source');
+  const format=mod.compiled?'compiled':'source';
+  const prefix=category+'-'+mod.framework+'-'+format;
+  check(!p07aLiveMatrix.has(prefix),'Duplicate live viewport case '+prefix);
   await mkdir(orientationBaselineDir,{recursive:true});
   const samples=[];
   async function capture(phase){
@@ -137,7 +142,7 @@ async function captureOrientationBaseline(category,mod,selector,frameKey){
     check(data?.sameFrame&&data.opaque,'P07A rotation replaced or de-isolated '+prefix+' '+phase);
     check(data.viewport.width===mobileViewport.width&&data.viewport.height===mobileViewport.height,'P07A unexpected viewport '+prefix+' '+phase);
     const sample={phase,...data};samples.push(sample);
-    console.log('P07A ORIENTATION BASELINE '+JSON.stringify({category,format:mod.compiled?'compiled':'source',...sample}));
+    console.log('P07A ORIENTATION BASELINE '+JSON.stringify({category,framework:mod.framework,format,...sample}));
     if(category==='session'||category==='adventure')check(data.visibleFraction>=.995&&Math.abs(data.stage.x)<=1&&Math.abs(data.stage.y)<=1&&Math.abs(data.stage.width-data.viewport.width)<=1&&Math.abs(data.stage.height-data.viewport.height)<=1,category+' stage is not full viewport: '+JSON.stringify(data.stage));
     const menuLabel=category==='session'?'Session game menu':'Adventure game menu';
     check(data.scroll.width<=data.viewport.width+1,prefix+' horizontal overflow '+phase);
@@ -160,7 +165,11 @@ async function captureOrientationBaseline(category,mod,selector,frameKey){
       await emulateMobile(width,height);await capture(tag+'-returned');
     }
     await emulateMobile(initial.width,initial.height);
-    await writeFile(resolve(orientationBaselineDir,prefix+'.json'),JSON.stringify({scope:'synthetic offline Chrome, CSS viewport emulation; not physical-device or native fullscreen acceptance',category,format:mod.compiled?'compiled':'source',samples},null,2)+'\n');
+    const sizes=[...new Set(samples.map(s=>s.viewport.width+'x'+s.viewport.height))].sort();
+    const expectedSizes=['320x568','568x320','390x844','844x390','430x932','932x430','768x1024','1024x768'].sort();
+    check(samples.length===12&&JSON.stringify(sizes)===JSON.stringify(expectedSizes),prefix+' incomplete viewport matrix');
+    await writeFile(resolve(orientationBaselineDir,prefix+'.json'),JSON.stringify({scope:'synthetic offline Chrome, CSS viewport emulation; not physical-device or native fullscreen acceptance',category,framework:mod.framework,format,samples},null,2)+'\n');
+    p07aLiveMatrix.set(prefix,{category,framework:mod.framework,format,sampleCount:samples.length,sizes});
   }finally{
     if(mobileViewport?.width!==initial.width||mobileViewport?.height!==initial.height)await emulateMobile(initial.width,initial.height);
   }
@@ -899,7 +908,7 @@ async function verifyAdventureRestart(mod){
   await adventureGameAction('Study Activity');
   await visible('P06 actual library question: 4 + 5?');
   await wait(()=>execute("const el=document.querySelector('input[type=radio][name^=\\\"mc-choice-\\\"][value=\\\"b\\\"]');if(!el)return false;el.click();return el.checked;"),'Select correct study choice');
-  if(adventureCandidate&&mobileViewport&&mod.framework==='vanilla'){
+  if(adventureCandidate&&mobileViewport){
     const original={...mobileViewport};
     await emulateMobile(original.height,original.width);
     check(await execute("return document.querySelector('input[name^=mc-choice-][value=b]')?.checked&&document.querySelector('[aria-label=\\\"Adventure world stage\\\"] iframe')===window.__p07Frame;"),'Adventure activity rotation lost draft or world');
@@ -1027,6 +1036,15 @@ async function verifyRestartSession(mod,count){
   await guestAction('Reveal Answer','P06 actual library flashcard');await guestAction('Mark as Reviewed','P06 actual library flashcard');
   await visible('1/2 answered');await sessionGameAction('Next');await visible('Item 2 of 2');
   await guestAction('7','P06 actual library question: 4 + 5?');await visible('2/2 answered');
+  if(adventureCandidate&&mobileViewport){
+    const original={...mobileViewport};
+    await emulateMobile(original.height,original.width);
+    check(await execute("return document.querySelector('iframe')===window.__p06RestartFrame;"),'Session answer rotation replaced guest');
+    await visible('2/2 answered');await visible('Item 2 of 2');
+    await emulateMobile(original.width,original.height);
+    await visible('2/2 answered');
+    check(await execute("return document.querySelector('iframe')===window.__p06RestartFrame;"),'Session answer rotation return replaced guest');
+  }
   if(mode==='after_answering'){await openSessionGameMenu();await visible('Incorrect.');}
   else check(!await contains('Incorrect.'),'Deferred grading leaked.');
   const editLabel=mode==='after_answering'?'Retry Item':'Edit Answer';
@@ -1120,9 +1138,10 @@ try{
   if(releaseCandidate)await inspectPublicSessionLibrary(reopened.modules);
   for(let i=0;i<reopened.modules.length;i++){
     const mod=reopened.modules[i];
-    // Preserve eight completions / sixteen attempts. Two of the existing
-    // public-route launches additionally exercise emulated phone layouts.
-    const size=releaseCandidate&&mod.framework==='vanilla'?(mod.compiled?[390,844]:[844,390]):null;
+    // Preserve eight completions / sixteen attempts. The Adventure candidate
+    // exercises all four Session frameworks; the rollback variant keeps its
+    // original two Vanilla mobile launches.
+    const size=releaseCandidate&&(adventureCandidate||mod.framework==='vanilla')?(mod.compiled?[390,844]:[844,390]):null;
     if(size)await emulateMobile(...size);
     try{
       await verifyRestartSession(mod,i+1);
@@ -1137,10 +1156,18 @@ try{
   if(releaseCandidate)console.log('PASS: release-candidate eight sessions launched through actual public navigation and Practice Setup, not the fixture launch override.');
   if(adventureCandidate)await inspectPublicAdventureLibrary(seededAdventures);
   for(const mod of seededAdventures){
-    const size=adventureCandidate&&mod.framework==='vanilla'?(mod.compiled?[390,844]:[844,390]):null;
+    const size=adventureCandidate?(mod.compiled?[390,844]:[844,390]):null;
     if(size)await emulateMobile(...size);
     try{await verifyAdventureRestart(mod);if(size)console.log('PASS: Adventure candidate '+size.join('x')+' emulated mobile setup, study/reward controls and Save & Exit.');}
     finally{if(size)await restoreDesktop();}
+  }
+  if(adventureCandidate){
+    const expected=['session','adventure'].flatMap(category=>p07aLiveFrameworks.flatMap(framework=>['source','compiled'].map(format=>category+'-'+framework+'-'+format))).sort();
+    check(JSON.stringify([...p07aLiveMatrix.keys()].sort())===JSON.stringify(expected),'Incomplete persistent live framework matrix');
+    const matrix=[...p07aLiveMatrix.values()];
+    check(matrix.reduce((n,row)=>n+row.sampleCount,0)===192,'Unexpected persistent live sample count');
+    console.log('P07A LIVE FRAMEWORK MATRIX '+JSON.stringify(matrix));
+    await writeFile(resolve(orientationBaselineDir,'persistent-live-framework-matrix.json'),JSON.stringify({scope:'Synthetic offline Chrome; trusted viewport, iframe identity and menu only, not physical or arbitrary guest rendering acceptance',cases:matrix},null,2)+'\n');
   }
   await openSessionFixture();
   const completedAdventures=await adventureSnapshot(s=>s.length===8&&s.every(m=>m.steps===3&&m.stars===2&&m.receipts===1&&m.acknowledged===1&&m.revision===4));
