@@ -1,0 +1,2468 @@
+{
+  "status": "accepted bounded synthetic phase diagnostics; no causal attribution or full P07A acceptance",
+  "revision": "c4b23e7bb0df86cbfb8ba9eabbd768147723a3d0",
+  "run": 47895902102,
+  "adventureJob": 146898448405,
+  "disposableJob": 146898448885,
+  "artifact": 16093498687,
+  "tests": {
+    "existing": 221,
+    "targeted": 25,
+    "total": 246
+  },
+  "routeReports": [
+    {
+      "scope": "Matched synthetic warm-cache offline route rotation; browser elapsed includes driver commands and two animation frames, not GPU or physical-device performance",
+      "revision": "f191ec3285845a63fbce853ea60bbed8f5532835",
+      "environment": {
+        "deviceMemory": 8,
+        "hardwareConcurrency": 2,
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+      },
+      "offlineReadyMs": 775.8404880000007,
+      "routePhaseVersion": 1,
+      "rows": [
+        {
+          "surface": "dashboard",
+          "iteration": 1,
+          "width": 844,
+          "height": 390,
+          "browserMs": 827.1999999999534,
+          "wallMs": 828.3263580000003,
+          "phases": {
+            "emulationWallMs": 15.052163000000292,
+            "settleWallMs": 813.274195,
+            "firstFrameWaitMs": 802.0999999999767,
+            "secondFrameWaitMs": 6.5
+          },
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 1,
+          "width": 390,
+          "height": 844,
+          "browserMs": 262.5999999999767,
+          "wallMs": 267.32089300000007,
+          "phases": {
+            "emulationWallMs": 14.426465999998982,
+            "settleWallMs": 252.8944270000011,
+            "firstFrameWaitMs": 232.09999999997672,
+            "secondFrameWaitMs": 12.400000000023283
+          },
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 2,
+          "width": 844,
+          "height": 390,
+          "browserMs": 190.09999999997672,
+          "wallMs": 190.90231700000004,
+          "phases": {
+            "emulationWallMs": 17.599020999999993,
+            "settleWallMs": 173.30329600000005,
+            "firstFrameWaitMs": 162.5,
+            "secondFrameWaitMs": 6.200000000069849
+          },
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 2,
+          "width": 390,
+          "height": 844,
+          "browserMs": 212.10000000009313,
+          "wallMs": 212.21885399999883,
+          "phases": {
+            "emulationWallMs": 19.25467000000026,
+            "settleWallMs": 192.96418399999857,
+            "firstFrameWaitMs": 172.70000000006985,
+            "secondFrameWaitMs": 16
+          },
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 3,
+          "width": 844,
+          "height": 390,
+          "browserMs": 163.09999999997672,
+          "wallMs": 166.64571699999942,
+          "phases": {
+            "emulationWallMs": 14.276936000000205,
+            "settleWallMs": 152.36878099999922,
+            "firstFrameWaitMs": 132,
+            "secondFrameWaitMs": 12.599999999976717
+          },
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 3,
+          "width": 390,
+          "height": 844,
+          "browserMs": 156,
+          "wallMs": 158.72303399999873,
+          "phases": {
+            "emulationWallMs": 34.50587099999939,
+            "settleWallMs": 124.21716299999935,
+            "firstFrameWaitMs": 99.70000000006985,
+            "secondFrameWaitMs": 13
+          },
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 4,
+          "width": 844,
+          "height": 390,
+          "browserMs": 152.59999999997672,
+          "wallMs": 153.4483220000002,
+          "phases": {
+            "emulationWallMs": 35.59748000000036,
+            "settleWallMs": 117.85084199999983,
+            "firstFrameWaitMs": 91.5,
+            "secondFrameWaitMs": 15
+          },
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 4,
+          "width": 390,
+          "height": 844,
+          "browserMs": 161.40000000002328,
+          "wallMs": 168.02724200000011,
+          "phases": {
+            "emulationWallMs": 22.948221999999078,
+            "settleWallMs": 145.07902000000104,
+            "firstFrameWaitMs": 117.40000000002328,
+            "secondFrameWaitMs": 15.599999999976717
+          },
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 5,
+          "width": 844,
+          "height": 390,
+          "browserMs": 180.19999999995343,
+          "wallMs": 184.28553699999975,
+          "phases": {
+            "emulationWallMs": 37.58431699999892,
+            "settleWallMs": 146.70122000000083,
+            "firstFrameWaitMs": 122.30000000004657,
+            "secondFrameWaitMs": 16.199999999953434
+          },
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 5,
+          "width": 390,
+          "height": 844,
+          "browserMs": 141,
+          "wallMs": 142.1635350000015,
+          "phases": {
+            "emulationWallMs": 14.797223000001395,
+            "settleWallMs": 127.36631200000011,
+            "firstFrameWaitMs": 115,
+            "secondFrameWaitMs": 7.900000000023283
+          },
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 1,
+          "width": 844,
+          "height": 390,
+          "browserMs": 124.80000000004657,
+          "wallMs": 125.34075800000028,
+          "phases": {
+            "emulationWallMs": 25.033685000000332,
+            "settleWallMs": 100.30707299999995,
+            "firstFrameWaitMs": 83.60000000009313,
+            "secondFrameWaitMs": 10.699999999953434
+          },
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 1,
+          "width": 390,
+          "height": 844,
+          "browserMs": 143.19999999995343,
+          "wallMs": 145.28921999999875,
+          "phases": {
+            "emulationWallMs": 15.93720199999916,
+            "settleWallMs": 129.3520179999996,
+            "firstFrameWaitMs": 116.5,
+            "secondFrameWaitMs": 6
+          },
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 2,
+          "width": 844,
+          "height": 390,
+          "browserMs": 153.59999999997672,
+          "wallMs": 151.73877300000095,
+          "phases": {
+            "emulationWallMs": 24.331099999999424,
+            "settleWallMs": 127.40767300000152,
+            "firstFrameWaitMs": 109,
+            "secondFrameWaitMs": 14.099999999976717
+          },
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 2,
+          "width": 390,
+          "height": 844,
+          "browserMs": 111.5,
+          "wallMs": 120.95071900000039,
+          "phases": {
+            "emulationWallMs": 16.440683000000718,
+            "settleWallMs": 104.51003599999967,
+            "firstFrameWaitMs": 79.69999999995343,
+            "secondFrameWaitMs": 12.099999999976717
+          },
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 3,
+          "width": 844,
+          "height": 390,
+          "browserMs": 194,
+          "wallMs": 194.55877399999918,
+          "phases": {
+            "emulationWallMs": 35.168798000000606,
+            "settleWallMs": 159.38997599999857,
+            "firstFrameWaitMs": 140.90000000002328,
+            "secondFrameWaitMs": 12.5
+          },
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 3,
+          "width": 390,
+          "height": 844,
+          "browserMs": 78.39999999990687,
+          "wallMs": 79.17585899999904,
+          "phases": {
+            "emulationWallMs": 26.143229999999676,
+            "settleWallMs": 53.03262899999936,
+            "firstFrameWaitMs": 36.79999999993015,
+            "secondFrameWaitMs": 5.099999999976717
+          },
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 4,
+          "width": 844,
+          "height": 390,
+          "browserMs": 129.19999999995343,
+          "wallMs": 130.0046000000002,
+          "phases": {
+            "emulationWallMs": 27.663360000000466,
+            "settleWallMs": 102.34123999999974,
+            "firstFrameWaitMs": 81.90000000002328,
+            "secondFrameWaitMs": 7.5
+          },
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 4,
+          "width": 390,
+          "height": 844,
+          "browserMs": 110,
+          "wallMs": 111.767147999999,
+          "phases": {
+            "emulationWallMs": 13.814494000000195,
+            "settleWallMs": 97.9526539999988,
+            "firstFrameWaitMs": 83.60000000009313,
+            "secondFrameWaitMs": 7.299999999930151
+          },
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 5,
+          "width": 844,
+          "height": 390,
+          "browserMs": 139,
+          "wallMs": 139.70061600000008,
+          "phases": {
+            "emulationWallMs": 25.743720999998914,
+            "settleWallMs": 113.95689500000117,
+            "firstFrameWaitMs": 94.10000000009313,
+            "secondFrameWaitMs": 13.399999999906868
+          },
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 5,
+          "width": 390,
+          "height": 844,
+          "browserMs": 108.90000000002328,
+          "wallMs": 110.72188900000037,
+          "phases": {
+            "emulationWallMs": 30.165877000001274,
+            "settleWallMs": 80.5560119999991,
+            "firstFrameWaitMs": 62.29999999993015,
+            "secondFrameWaitMs": 12.900000000023283
+          },
+          "scrollWidth": 390,
+          "overflowPx": 0
+        }
+      ]
+    },
+    {
+      "scope": "Matched synthetic warm-cache offline route rotation; browser elapsed includes driver commands and two animation frames, not GPU or physical-device performance",
+      "revision": "c4b23e7bb0df86cbfb8ba9eabbd768147723a3d0",
+      "environment": {
+        "deviceMemory": 8,
+        "hardwareConcurrency": 2,
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+      },
+      "offlineReadyMs": 886.4096570000002,
+      "routePhaseVersion": 1,
+      "rows": [
+        {
+          "surface": "dashboard",
+          "iteration": 1,
+          "width": 844,
+          "height": 390,
+          "browserMs": 168.39999999990687,
+          "wallMs": 169.10646799999995,
+          "phases": {
+            "emulationWallMs": 22.692105000000083,
+            "settleWallMs": 146.41436299999987,
+            "firstFrameWaitMs": 129.09999999997672,
+            "secondFrameWaitMs": 11.099999999976717
+          },
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 1,
+          "width": 390,
+          "height": 844,
+          "browserMs": 261.0999999999767,
+          "wallMs": 264.13120400000116,
+          "phases": {
+            "emulationWallMs": 17.181486000001314,
+            "settleWallMs": 246.94971799999985,
+            "firstFrameWaitMs": 227.59999999997672,
+            "secondFrameWaitMs": 12.699999999953434
+          },
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 2,
+          "width": 844,
+          "height": 390,
+          "browserMs": 162.40000000002328,
+          "wallMs": 162.5516919999991,
+          "phases": {
+            "emulationWallMs": 24.939634999998816,
+            "settleWallMs": 137.61205700000028,
+            "firstFrameWaitMs": 116.80000000004657,
+            "secondFrameWaitMs": 8.400000000023283
+          },
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 2,
+          "width": 390,
+          "height": 844,
+          "browserMs": 173.79999999993015,
+          "wallMs": 179.284044,
+          "phases": {
+            "emulationWallMs": 23.913042000000132,
+            "settleWallMs": 155.37100199999986,
+            "firstFrameWaitMs": 128.69999999995343,
+            "secondFrameWaitMs": 4.900000000023283
+          },
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 3,
+          "width": 844,
+          "height": 390,
+          "browserMs": 185.29999999993015,
+          "wallMs": 190.3154969999996,
+          "phases": {
+            "emulationWallMs": 28.832499999998618,
+            "settleWallMs": 161.48299700000098,
+            "firstFrameWaitMs": 139.09999999997672,
+            "secondFrameWaitMs": 13.199999999953434
+          },
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 3,
+          "width": 390,
+          "height": 844,
+          "browserMs": 135.59999999997672,
+          "wallMs": 136.1863570000005,
+          "phases": {
+            "emulationWallMs": 33.5292100000006,
+            "settleWallMs": 102.6571469999999,
+            "firstFrameWaitMs": 89,
+            "secondFrameWaitMs": 2.199999999953434
+          },
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 4,
+          "width": 844,
+          "height": 390,
+          "browserMs": 107.70000000006985,
+          "wallMs": 108.71981899999992,
+          "phases": {
+            "emulationWallMs": 30.483782000001156,
+            "settleWallMs": 78.23603699999876,
+            "firstFrameWaitMs": 66.5,
+            "secondFrameWaitMs": 7.200000000069849
+          },
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 4,
+          "width": 390,
+          "height": 844,
+          "browserMs": 234.80000000004657,
+          "wallMs": 234.57637800000157,
+          "phases": {
+            "emulationWallMs": 28.72742500000095,
+            "settleWallMs": 205.84895300000062,
+            "firstFrameWaitMs": 187.20000000006985,
+            "secondFrameWaitMs": 13.400000000023283
+          },
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 5,
+          "width": 844,
+          "height": 390,
+          "browserMs": 155.5,
+          "wallMs": 156.68641000000025,
+          "phases": {
+            "emulationWallMs": 18.156090000000404,
+            "settleWallMs": 138.53031999999985,
+            "firstFrameWaitMs": 131.5,
+            "secondFrameWaitMs": 2.200000000069849
+          },
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "dashboard",
+          "iteration": 5,
+          "width": 390,
+          "height": 844,
+          "browserMs": 160.29999999993015,
+          "wallMs": 165.62393799999882,
+          "phases": {
+            "emulationWallMs": 45.38506699999925,
+            "settleWallMs": 120.23887099999956,
+            "firstFrameWaitMs": 87.5,
+            "secondFrameWaitMs": 14.400000000023283
+          },
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 1,
+          "width": 844,
+          "height": 390,
+          "browserMs": 54.199999999953434,
+          "wallMs": 55.24445399999968,
+          "phases": {
+            "emulationWallMs": 14.88614299999972,
+            "settleWallMs": 40.35831099999996,
+            "firstFrameWaitMs": 20,
+            "secondFrameWaitMs": 16
+          },
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 1,
+          "width": 390,
+          "height": 844,
+          "browserMs": 145.59999999997672,
+          "wallMs": 146.90079299999888,
+          "phases": {
+            "emulationWallMs": 16.528000999998767,
+            "settleWallMs": 130.37279200000012,
+            "firstFrameWaitMs": 123.90000000002328,
+            "secondFrameWaitMs": 1.900000000023283
+          },
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 2,
+          "width": 844,
+          "height": 390,
+          "browserMs": 158.59999999997672,
+          "wallMs": 160.00447899999926,
+          "phases": {
+            "emulationWallMs": 16.599796999998944,
+            "settleWallMs": 143.40468200000032,
+            "firstFrameWaitMs": 136.40000000002328,
+            "secondFrameWaitMs": 2.299999999930151
+          },
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 2,
+          "width": 390,
+          "height": 844,
+          "browserMs": 112.29999999993015,
+          "wallMs": 114.20772500000021,
+          "phases": {
+            "emulationWallMs": 19.58291199999985,
+            "settleWallMs": 94.62481300000036,
+            "firstFrameWaitMs": 87.89999999990687,
+            "secondFrameWaitMs": 1.5
+          },
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 3,
+          "width": 844,
+          "height": 390,
+          "browserMs": 142.5,
+          "wallMs": 148.87767599999825,
+          "phases": {
+            "emulationWallMs": 16.009546999999657,
+            "settleWallMs": 132.8681289999986,
+            "firstFrameWaitMs": 118.59999999997672,
+            "secondFrameWaitMs": 4.5
+          },
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 3,
+          "width": 390,
+          "height": 844,
+          "browserMs": 119,
+          "wallMs": 126.54327999999987,
+          "phases": {
+            "emulationWallMs": 43.901222000000416,
+            "settleWallMs": 82.64205799999945,
+            "firstFrameWaitMs": 61.90000000002328,
+            "secondFrameWaitMs": 7.900000000023283
+          },
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 4,
+          "width": 844,
+          "height": 390,
+          "browserMs": 126.90000000002328,
+          "wallMs": 129.0595460000004,
+          "phases": {
+            "emulationWallMs": 25.183102000000872,
+            "settleWallMs": 103.87644399999954,
+            "firstFrameWaitMs": 77.09999999997672,
+            "secondFrameWaitMs": 11.599999999976717
+          },
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 4,
+          "width": 390,
+          "height": 844,
+          "browserMs": 127.90000000002328,
+          "wallMs": 128.63164600000164,
+          "phases": {
+            "emulationWallMs": 16.86879300000146,
+            "settleWallMs": 111.76285300000018,
+            "firstFrameWaitMs": 104,
+            "secondFrameWaitMs": 2.699999999953434
+          },
+          "scrollWidth": 390,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 5,
+          "width": 844,
+          "height": 390,
+          "browserMs": 110.10000000009313,
+          "wallMs": 115.13091499999973,
+          "phases": {
+            "emulationWallMs": 17.326626999998552,
+            "settleWallMs": 97.80428800000118,
+            "firstFrameWaitMs": 85.39999999990687,
+            "secondFrameWaitMs": 2.1000000000931323
+          },
+          "scrollWidth": 844,
+          "overflowPx": 0
+        },
+        {
+          "surface": "library",
+          "iteration": 5,
+          "width": 390,
+          "height": 844,
+          "browserMs": 118.09999999997672,
+          "wallMs": 117.85581999999886,
+          "phases": {
+            "emulationWallMs": 19.271923000000243,
+            "settleWallMs": 98.58389699999861,
+            "firstFrameWaitMs": 78.80000000004657,
+            "secondFrameWaitMs": 15.599999999976717
+          },
+          "scrollWidth": 390,
+          "overflowPx": 0
+        }
+      ]
+    }
+  ],
+  "routeComparison": {
+    "scope": "Same runner/browser and dependencies, fresh profiles, matched offline route rotation workload; baseline first then candidate, not randomized, driver-inclusive timing, no physical GPU/FPS claim or hard timing gate",
+    "before": "f191ec3285845a63fbce853ea60bbed8f5532835",
+    "after": "c4b23e7bb0df86cbfb8ba9eabbd768147723a3d0",
+    "environment": {
+      "deviceMemory": 8,
+      "hardwareConcurrency": 2,
+      "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+    },
+    "workload": "route",
+    "routePhaseVersion": 1,
+    "offlineReadyMs": {
+      "before": 775.8404880000007,
+      "after": 886.4096570000002
+    },
+    "groups": [
+      {
+        "surface": "dashboard",
+        "width": 844,
+        "height": 390,
+        "routePhases": {
+          "emulationWallMs": {
+            "before": {
+              "n": 5,
+              "medianMs": 17.599020999999993,
+              "worstMs": 37.58431699999892,
+              "samplesMs": [
+                14.276936000000205,
+                15.052163000000292,
+                17.599020999999993,
+                35.59748000000036,
+                37.58431699999892
+              ]
+            },
+            "after": {
+              "n": 5,
+              "medianMs": 24.939634999998816,
+              "worstMs": 30.483782000001156,
+              "samplesMs": [
+                18.156090000000404,
+                22.692105000000083,
+                24.939634999998816,
+                28.832499999998618,
+                30.483782000001156
+              ]
+            }
+          },
+          "settleWallMs": {
+            "before": {
+              "n": 5,
+              "medianMs": 152.36878099999922,
+              "worstMs": 813.274195,
+              "samplesMs": [
+                117.85084199999983,
+                146.70122000000083,
+                152.36878099999922,
+                173.30329600000005,
+                813.274195
+              ]
+            },
+            "after": {
+              "n": 5,
+              "medianMs": 138.53031999999985,
+              "worstMs": 161.48299700000098,
+              "samplesMs": [
+                78.23603699999876,
+                137.61205700000028,
+                138.53031999999985,
+                146.41436299999987,
+                161.48299700000098
+              ]
+            }
+          },
+          "firstFrameWaitMs": {
+            "before": {
+              "n": 5,
+              "medianMs": 132,
+              "worstMs": 802.0999999999767,
+              "samplesMs": [
+                91.5,
+                122.30000000004657,
+                132,
+                162.5,
+                802.0999999999767
+              ]
+            },
+            "after": {
+              "n": 5,
+              "medianMs": 129.09999999997672,
+              "worstMs": 139.09999999997672,
+              "samplesMs": [
+                66.5,
+                116.80000000004657,
+                129.09999999997672,
+                131.5,
+                139.09999999997672
+              ]
+            }
+          },
+          "secondFrameWaitMs": {
+            "before": {
+              "n": 5,
+              "medianMs": 12.599999999976717,
+              "worstMs": 16.199999999953434,
+              "samplesMs": [
+                6.200000000069849,
+                6.5,
+                12.599999999976717,
+                15,
+                16.199999999953434
+              ]
+            },
+            "after": {
+              "n": 5,
+              "medianMs": 8.400000000023283,
+              "worstMs": 13.199999999953434,
+              "samplesMs": [
+                2.200000000069849,
+                7.200000000069849,
+                8.400000000023283,
+                11.099999999976717,
+                13.199999999953434
+              ]
+            }
+          }
+        },
+        "before": {
+          "n": 5,
+          "medianMs": 180.19999999995343,
+          "worstMs": 827.1999999999534,
+          "samplesMs": [
+            152.59999999997672,
+            163.09999999997672,
+            180.19999999995343,
+            190.09999999997672,
+            827.1999999999534
+          ]
+        },
+        "after": {
+          "n": 5,
+          "medianMs": 162.40000000002328,
+          "worstMs": 185.29999999993015,
+          "samplesMs": [
+            107.70000000006985,
+            155.5,
+            162.40000000002328,
+            168.39999999990687,
+            185.29999999993015
+          ]
+        },
+        "beforeWall": {
+          "n": 5,
+          "medianMs": 184.28553699999975,
+          "worstMs": 828.3263580000003,
+          "samplesMs": [
+            153.4483220000002,
+            166.64571699999942,
+            184.28553699999975,
+            190.90231700000004,
+            828.3263580000003
+          ]
+        },
+        "afterWall": {
+          "n": 5,
+          "medianMs": 162.5516919999991,
+          "worstMs": 190.3154969999996,
+          "samplesMs": [
+            108.71981899999992,
+            156.68641000000025,
+            162.5516919999991,
+            169.10646799999995,
+            190.3154969999996
+          ]
+        },
+        "beforeMaxOverflow": 0,
+        "afterMaxOverflow": 0
+      },
+      {
+        "surface": "dashboard",
+        "width": 390,
+        "height": 844,
+        "routePhases": {
+          "emulationWallMs": {
+            "before": {
+              "n": 5,
+              "medianMs": 19.25467000000026,
+              "worstMs": 34.50587099999939,
+              "samplesMs": [
+                14.426465999998982,
+                14.797223000001395,
+                19.25467000000026,
+                22.948221999999078,
+                34.50587099999939
+              ]
+            },
+            "after": {
+              "n": 5,
+              "medianMs": 28.72742500000095,
+              "worstMs": 45.38506699999925,
+              "samplesMs": [
+                17.181486000001314,
+                23.913042000000132,
+                28.72742500000095,
+                33.5292100000006,
+                45.38506699999925
+              ]
+            }
+          },
+          "settleWallMs": {
+            "before": {
+              "n": 5,
+              "medianMs": 145.07902000000104,
+              "worstMs": 252.8944270000011,
+              "samplesMs": [
+                124.21716299999935,
+                127.36631200000011,
+                145.07902000000104,
+                192.96418399999857,
+                252.8944270000011
+              ]
+            },
+            "after": {
+              "n": 5,
+              "medianMs": 155.37100199999986,
+              "worstMs": 246.94971799999985,
+              "samplesMs": [
+                102.6571469999999,
+                120.23887099999956,
+                155.37100199999986,
+                205.84895300000062,
+                246.94971799999985
+              ]
+            }
+          },
+          "firstFrameWaitMs": {
+            "before": {
+              "n": 5,
+              "medianMs": 117.40000000002328,
+              "worstMs": 232.09999999997672,
+              "samplesMs": [
+                99.70000000006985,
+                115,
+                117.40000000002328,
+                172.70000000006985,
+                232.09999999997672
+              ]
+            },
+            "after": {
+              "n": 5,
+              "medianMs": 128.69999999995343,
+              "worstMs": 227.59999999997672,
+              "samplesMs": [
+                87.5,
+                89,
+                128.69999999995343,
+                187.20000000006985,
+                227.59999999997672
+              ]
+            }
+          },
+          "secondFrameWaitMs": {
+            "before": {
+              "n": 5,
+              "medianMs": 13,
+              "worstMs": 16,
+              "samplesMs": [
+                7.900000000023283,
+                12.400000000023283,
+                13,
+                15.599999999976717,
+                16
+              ]
+            },
+            "after": {
+              "n": 5,
+              "medianMs": 12.699999999953434,
+              "worstMs": 14.400000000023283,
+              "samplesMs": [
+                2.199999999953434,
+                4.900000000023283,
+                12.699999999953434,
+                13.400000000023283,
+                14.400000000023283
+              ]
+            }
+          }
+        },
+        "before": {
+          "n": 5,
+          "medianMs": 161.40000000002328,
+          "worstMs": 262.5999999999767,
+          "samplesMs": [
+            141,
+            156,
+            161.40000000002328,
+            212.10000000009313,
+            262.5999999999767
+          ]
+        },
+        "after": {
+          "n": 5,
+          "medianMs": 173.79999999993015,
+          "worstMs": 261.0999999999767,
+          "samplesMs": [
+            135.59999999997672,
+            160.29999999993015,
+            173.79999999993015,
+            234.80000000004657,
+            261.0999999999767
+          ]
+        },
+        "beforeWall": {
+          "n": 5,
+          "medianMs": 168.02724200000011,
+          "worstMs": 267.32089300000007,
+          "samplesMs": [
+            142.1635350000015,
+            158.72303399999873,
+            168.02724200000011,
+            212.21885399999883,
+            267.32089300000007
+          ]
+        },
+        "afterWall": {
+          "n": 5,
+          "medianMs": 179.284044,
+          "worstMs": 264.13120400000116,
+          "samplesMs": [
+            136.1863570000005,
+            165.62393799999882,
+            179.284044,
+            234.57637800000157,
+            264.13120400000116
+          ]
+        },
+        "beforeMaxOverflow": 0,
+        "afterMaxOverflow": 0
+      },
+      {
+        "surface": "library",
+        "width": 844,
+        "height": 390,
+        "routePhases": {
+          "emulationWallMs": {
+            "before": {
+              "n": 5,
+              "medianMs": 25.743720999998914,
+              "worstMs": 35.168798000000606,
+              "samplesMs": [
+                24.331099999999424,
+                25.033685000000332,
+                25.743720999998914,
+                27.663360000000466,
+                35.168798000000606
+              ]
+            },
+            "after": {
+              "n": 5,
+              "medianMs": 16.599796999998944,
+              "worstMs": 25.183102000000872,
+              "samplesMs": [
+                14.88614299999972,
+                16.009546999999657,
+                16.599796999998944,
+                17.326626999998552,
+                25.183102000000872
+              ]
+            }
+          },
+          "settleWallMs": {
+            "before": {
+              "n": 5,
+              "medianMs": 113.95689500000117,
+              "worstMs": 159.38997599999857,
+              "samplesMs": [
+                100.30707299999995,
+                102.34123999999974,
+                113.95689500000117,
+                127.40767300000152,
+                159.38997599999857
+              ]
+            },
+            "after": {
+              "n": 5,
+              "medianMs": 103.87644399999954,
+              "worstMs": 143.40468200000032,
+              "samplesMs": [
+                40.35831099999996,
+                97.80428800000118,
+                103.87644399999954,
+                132.8681289999986,
+                143.40468200000032
+              ]
+            }
+          },
+          "firstFrameWaitMs": {
+            "before": {
+              "n": 5,
+              "medianMs": 94.10000000009313,
+              "worstMs": 140.90000000002328,
+              "samplesMs": [
+                81.90000000002328,
+                83.60000000009313,
+                94.10000000009313,
+                109,
+                140.90000000002328
+              ]
+            },
+            "after": {
+              "n": 5,
+              "medianMs": 85.39999999990687,
+              "worstMs": 136.40000000002328,
+              "samplesMs": [
+                20,
+                77.09999999997672,
+                85.39999999990687,
+                118.59999999997672,
+                136.40000000002328
+              ]
+            }
+          },
+          "secondFrameWaitMs": {
+            "before": {
+              "n": 5,
+              "medianMs": 12.5,
+              "worstMs": 14.099999999976717,
+              "samplesMs": [
+                7.5,
+                10.699999999953434,
+                12.5,
+                13.399999999906868,
+                14.099999999976717
+              ]
+            },
+            "after": {
+              "n": 5,
+              "medianMs": 4.5,
+              "worstMs": 16,
+              "samplesMs": [
+                2.1000000000931323,
+                2.299999999930151,
+                4.5,
+                11.599999999976717,
+                16
+              ]
+            }
+          }
+        },
+        "before": {
+          "n": 5,
+          "medianMs": 139,
+          "worstMs": 194,
+          "samplesMs": [
+            124.80000000004657,
+            129.19999999995343,
+            139,
+            153.59999999997672,
+            194
+          ]
+        },
+        "after": {
+          "n": 5,
+          "medianMs": 126.90000000002328,
+          "worstMs": 158.59999999997672,
+          "samplesMs": [
+            54.199999999953434,
+            110.10000000009313,
+            126.90000000002328,
+            142.5,
+            158.59999999997672
+          ]
+        },
+        "beforeWall": {
+          "n": 5,
+          "medianMs": 139.70061600000008,
+          "worstMs": 194.55877399999918,
+          "samplesMs": [
+            125.34075800000028,
+            130.0046000000002,
+            139.70061600000008,
+            151.73877300000095,
+            194.55877399999918
+          ]
+        },
+        "afterWall": {
+          "n": 5,
+          "medianMs": 129.0595460000004,
+          "worstMs": 160.00447899999926,
+          "samplesMs": [
+            55.24445399999968,
+            115.13091499999973,
+            129.0595460000004,
+            148.87767599999825,
+            160.00447899999926
+          ]
+        },
+        "beforeMaxOverflow": 0,
+        "afterMaxOverflow": 0
+      },
+      {
+        "surface": "library",
+        "width": 390,
+        "height": 844,
+        "routePhases": {
+          "emulationWallMs": {
+            "before": {
+              "n": 5,
+              "medianMs": 16.440683000000718,
+              "worstMs": 30.165877000001274,
+              "samplesMs": [
+                13.814494000000195,
+                15.93720199999916,
+                16.440683000000718,
+                26.143229999999676,
+                30.165877000001274
+              ]
+            },
+            "after": {
+              "n": 5,
+              "medianMs": 19.271923000000243,
+              "worstMs": 43.901222000000416,
+              "samplesMs": [
+                16.528000999998767,
+                16.86879300000146,
+                19.271923000000243,
+                19.58291199999985,
+                43.901222000000416
+              ]
+            }
+          },
+          "settleWallMs": {
+            "before": {
+              "n": 5,
+              "medianMs": 97.9526539999988,
+              "worstMs": 129.3520179999996,
+              "samplesMs": [
+                53.03262899999936,
+                80.5560119999991,
+                97.9526539999988,
+                104.51003599999967,
+                129.3520179999996
+              ]
+            },
+            "after": {
+              "n": 5,
+              "medianMs": 98.58389699999861,
+              "worstMs": 130.37279200000012,
+              "samplesMs": [
+                82.64205799999945,
+                94.62481300000036,
+                98.58389699999861,
+                111.76285300000018,
+                130.37279200000012
+              ]
+            }
+          },
+          "firstFrameWaitMs": {
+            "before": {
+              "n": 5,
+              "medianMs": 79.69999999995343,
+              "worstMs": 116.5,
+              "samplesMs": [
+                36.79999999993015,
+                62.29999999993015,
+                79.69999999995343,
+                83.60000000009313,
+                116.5
+              ]
+            },
+            "after": {
+              "n": 5,
+              "medianMs": 87.89999999990687,
+              "worstMs": 123.90000000002328,
+              "samplesMs": [
+                61.90000000002328,
+                78.80000000004657,
+                87.89999999990687,
+                104,
+                123.90000000002328
+              ]
+            }
+          },
+          "secondFrameWaitMs": {
+            "before": {
+              "n": 5,
+              "medianMs": 7.299999999930151,
+              "worstMs": 12.900000000023283,
+              "samplesMs": [
+                5.099999999976717,
+                6,
+                7.299999999930151,
+                12.099999999976717,
+                12.900000000023283
+              ]
+            },
+            "after": {
+              "n": 5,
+              "medianMs": 2.699999999953434,
+              "worstMs": 15.599999999976717,
+              "samplesMs": [
+                1.5,
+                1.900000000023283,
+                2.699999999953434,
+                7.900000000023283,
+                15.599999999976717
+              ]
+            }
+          }
+        },
+        "before": {
+          "n": 5,
+          "medianMs": 110,
+          "worstMs": 143.19999999995343,
+          "samplesMs": [
+            78.39999999990687,
+            108.90000000002328,
+            110,
+            111.5,
+            143.19999999995343
+          ]
+        },
+        "after": {
+          "n": 5,
+          "medianMs": 119,
+          "worstMs": 145.59999999997672,
+          "samplesMs": [
+            112.29999999993015,
+            118.09999999997672,
+            119,
+            127.90000000002328,
+            145.59999999997672
+          ]
+        },
+        "beforeWall": {
+          "n": 5,
+          "medianMs": 111.767147999999,
+          "worstMs": 145.28921999999875,
+          "samplesMs": [
+            79.17585899999904,
+            110.72188900000037,
+            111.767147999999,
+            120.95071900000039,
+            145.28921999999875
+          ]
+        },
+        "afterWall": {
+          "n": 5,
+          "medianMs": 126.54327999999987,
+          "worstMs": 146.90079299999888,
+          "samplesMs": [
+            114.20772500000021,
+            117.85581999999886,
+            126.54327999999987,
+            128.63164600000164,
+            146.90079299999888
+          ]
+        },
+        "beforeMaxOverflow": 0,
+        "afterMaxOverflow": 0
+      }
+    ]
+  },
+  "gameReports": [
+    {
+      "scope": "Matched synthetic offline Vanilla source Session and Adventure rotations; separate fresh profiles; common selected two-item set; no official study/save writes; driver-inclusive two-frame settling, not GPU performance",
+      "revision": "f191ec3285845a63fbce853ea60bbed8f5532835",
+      "environment": {
+        "deviceMemory": 8,
+        "hardwareConcurrency": 2,
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+      },
+      "offlineReadyMs": 840.1470420000005,
+      "workload": "game",
+      "itemDigest": "2572e65c64c4c2029e187c9c82bd618482ff76c0b05930770ba2897cc117faa0",
+      "launches": [
+        {
+          "surface": "session-vanilla-source",
+          "readyMs": 348.7888670000011
+        },
+        {
+          "surface": "adventure-vanilla-source",
+          "readyMs": 3412.6979770000016
+        }
+      ],
+      "rows": [
+        {
+          "surface": "session-vanilla-source",
+          "iteration": 1,
+          "width": 844,
+          "height": 390,
+          "browserMs": 369.79999999993015,
+          "wallMs": 374.57718100000056,
+          "scrollWidth": 844,
+          "overflowPx": 0,
+          "frame": {
+            "height": 378,
+            "width": 810,
+            "x": 17,
+            "y": 173
+          },
+          "visibleFrameFraction": 0.5740740740740741,
+          "viewportCoverage": 0.5339956252278527,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "session-vanilla-source",
+          "iteration": 1,
+          "width": 390,
+          "height": 844,
+          "browserMs": 93.09999999997672,
+          "wallMs": 94.44457700000021,
+          "scrollWidth": 390,
+          "overflowPx": 0,
+          "frame": {
+            "height": 487.515625,
+            "width": 356,
+            "x": 17,
+            "y": 219
+          },
+          "visibleFrameFraction": 1,
+          "viewportCoverage": 0.5272680839105602,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "session-vanilla-source",
+          "iteration": 2,
+          "width": 844,
+          "height": 390,
+          "browserMs": 194.69999999995343,
+          "wallMs": 197.57865599999968,
+          "scrollWidth": 844,
+          "overflowPx": 0,
+          "frame": {
+            "height": 378,
+            "width": 810,
+            "x": 17,
+            "y": 173
+          },
+          "visibleFrameFraction": 0.5740740740740741,
+          "viewportCoverage": 0.5339956252278527,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "session-vanilla-source",
+          "iteration": 2,
+          "width": 390,
+          "height": 844,
+          "browserMs": 126.40000000002328,
+          "wallMs": 127.55305699999917,
+          "scrollWidth": 390,
+          "overflowPx": 0,
+          "frame": {
+            "height": 487.515625,
+            "width": 356,
+            "x": 17,
+            "y": 219
+          },
+          "visibleFrameFraction": 1,
+          "viewportCoverage": 0.5272680839105602,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "session-vanilla-source",
+          "iteration": 3,
+          "width": 844,
+          "height": 390,
+          "browserMs": 112.5,
+          "wallMs": 112.81710600000042,
+          "scrollWidth": 844,
+          "overflowPx": 0,
+          "frame": {
+            "height": 378,
+            "width": 810,
+            "x": 17,
+            "y": 173
+          },
+          "visibleFrameFraction": 0.5740740740740741,
+          "viewportCoverage": 0.5339956252278527,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "session-vanilla-source",
+          "iteration": 3,
+          "width": 390,
+          "height": 844,
+          "browserMs": 110.10000000009313,
+          "wallMs": 110.9763839999996,
+          "scrollWidth": 390,
+          "overflowPx": 0,
+          "frame": {
+            "height": 487.515625,
+            "width": 356,
+            "x": 17,
+            "y": 219
+          },
+          "visibleFrameFraction": 1,
+          "viewportCoverage": 0.5272680839105602,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "session-vanilla-source",
+          "iteration": 4,
+          "width": 844,
+          "height": 390,
+          "browserMs": 98.79999999993015,
+          "wallMs": 98.07826900000146,
+          "scrollWidth": 844,
+          "overflowPx": 0,
+          "frame": {
+            "height": 378,
+            "width": 810,
+            "x": 17,
+            "y": 173
+          },
+          "visibleFrameFraction": 0.5740740740740741,
+          "viewportCoverage": 0.5339956252278527,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "session-vanilla-source",
+          "iteration": 4,
+          "width": 390,
+          "height": 844,
+          "browserMs": 122.19999999995343,
+          "wallMs": 124.14046000000053,
+          "scrollWidth": 390,
+          "overflowPx": 0,
+          "frame": {
+            "height": 487.515625,
+            "width": 356,
+            "x": 17,
+            "y": 219
+          },
+          "visibleFrameFraction": 1,
+          "viewportCoverage": 0.5272680839105602,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "session-vanilla-source",
+          "iteration": 5,
+          "width": 844,
+          "height": 390,
+          "browserMs": 145.40000000002328,
+          "wallMs": 146.84667499999887,
+          "scrollWidth": 844,
+          "overflowPx": 0,
+          "frame": {
+            "height": 378,
+            "width": 810,
+            "x": 17,
+            "y": 173
+          },
+          "visibleFrameFraction": 0.5740740740740741,
+          "viewportCoverage": 0.5339956252278527,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "session-vanilla-source",
+          "iteration": 5,
+          "width": 390,
+          "height": 844,
+          "browserMs": 58.40000000002328,
+          "wallMs": 59.405688999999256,
+          "scrollWidth": 390,
+          "overflowPx": 0,
+          "frame": {
+            "height": 487.515625,
+            "width": 356,
+            "x": 17,
+            "y": 219
+          },
+          "visibleFrameFraction": 1,
+          "viewportCoverage": 0.5272680839105602,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "adventure-vanilla-source",
+          "iteration": 1,
+          "width": 844,
+          "height": 390,
+          "browserMs": 112,
+          "wallMs": 113.6424619999998,
+          "scrollWidth": 844,
+          "overflowPx": 0,
+          "frame": {
+            "height": 418,
+            "width": 794,
+            "x": 25,
+            "y": 139
+          },
+          "visibleFrameFraction": 0.6004784688995215,
+          "viewportCoverage": 0.6054623891116782,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "adventure-vanilla-source",
+          "iteration": 1,
+          "width": 390,
+          "height": 844,
+          "browserMs": 110.40000000002328,
+          "wallMs": 111.82948100000067,
+          "scrollWidth": 390,
+          "overflowPx": 0,
+          "frame": {
+            "height": 546.59375,
+            "width": 364,
+            "x": 13,
+            "y": 215
+          },
+          "visibleFrameFraction": 1,
+          "viewportCoverage": 0.604448064770932,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "adventure-vanilla-source",
+          "iteration": 2,
+          "width": 844,
+          "height": 390,
+          "browserMs": 125.69999999995343,
+          "wallMs": 126.45732399999906,
+          "scrollWidth": 844,
+          "overflowPx": 0,
+          "frame": {
+            "height": 418,
+            "width": 794,
+            "x": 25,
+            "y": 139
+          },
+          "visibleFrameFraction": 0.6004784688995215,
+          "viewportCoverage": 0.6054623891116782,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "adventure-vanilla-source",
+          "iteration": 2,
+          "width": 390,
+          "height": 844,
+          "browserMs": 111.39999999990687,
+          "wallMs": 113.01926399999866,
+          "scrollWidth": 390,
+          "overflowPx": 0,
+          "frame": {
+            "height": 546.59375,
+            "width": 364,
+            "x": 13,
+            "y": 215
+          },
+          "visibleFrameFraction": 1,
+          "viewportCoverage": 0.604448064770932,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "adventure-vanilla-source",
+          "iteration": 3,
+          "width": 844,
+          "height": 390,
+          "browserMs": 106.59999999997672,
+          "wallMs": 107.01073000000179,
+          "scrollWidth": 844,
+          "overflowPx": 0,
+          "frame": {
+            "height": 418,
+            "width": 794,
+            "x": 25,
+            "y": 139
+          },
+          "visibleFrameFraction": 0.6004784688995215,
+          "viewportCoverage": 0.6054623891116782,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "adventure-vanilla-source",
+          "iteration": 3,
+          "width": 390,
+          "height": 844,
+          "browserMs": 90.39999999990687,
+          "wallMs": 89.90703999999823,
+          "scrollWidth": 390,
+          "overflowPx": 0,
+          "frame": {
+            "height": 546.59375,
+            "width": 364,
+            "x": 13,
+            "y": 215
+          },
+          "visibleFrameFraction": 1,
+          "viewportCoverage": 0.604448064770932,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "adventure-vanilla-source",
+          "iteration": 4,
+          "width": 844,
+          "height": 390,
+          "browserMs": 128.59999999997672,
+          "wallMs": 130.58267199999682,
+          "scrollWidth": 844,
+          "overflowPx": 0,
+          "frame": {
+            "height": 418,
+            "width": 794,
+            "x": 25,
+            "y": 139
+          },
+          "visibleFrameFraction": 0.6004784688995215,
+          "viewportCoverage": 0.6054623891116782,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "adventure-vanilla-source",
+          "iteration": 4,
+          "width": 390,
+          "height": 844,
+          "browserMs": 108.59999999997672,
+          "wallMs": 105.92138599999817,
+          "scrollWidth": 390,
+          "overflowPx": 0,
+          "frame": {
+            "height": 546.59375,
+            "width": 364,
+            "x": 13,
+            "y": 215
+          },
+          "visibleFrameFraction": 1,
+          "viewportCoverage": 0.604448064770932,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "adventure-vanilla-source",
+          "iteration": 5,
+          "width": 844,
+          "height": 390,
+          "browserMs": 206.20000000006985,
+          "wallMs": 208.91937400000097,
+          "scrollWidth": 844,
+          "overflowPx": 0,
+          "frame": {
+            "height": 418,
+            "width": 794,
+            "x": 25,
+            "y": 139
+          },
+          "visibleFrameFraction": 0.6004784688995215,
+          "viewportCoverage": 0.6054623891116782,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "adventure-vanilla-source",
+          "iteration": 5,
+          "width": 390,
+          "height": 844,
+          "browserMs": 111.30000000004657,
+          "wallMs": 113.11974199999895,
+          "scrollWidth": 390,
+          "overflowPx": 0,
+          "frame": {
+            "height": 546.59375,
+            "width": 364,
+            "x": 13,
+            "y": 215
+          },
+          "visibleFrameFraction": 1,
+          "viewportCoverage": 0.604448064770932,
+          "sameFrame": true,
+          "opaque": true
+        }
+      ]
+    },
+    {
+      "scope": "Matched synthetic offline Vanilla source Session and Adventure rotations; separate fresh profiles; common selected two-item set; no official study/save writes; driver-inclusive two-frame settling, not GPU performance",
+      "revision": "c4b23e7bb0df86cbfb8ba9eabbd768147723a3d0",
+      "environment": {
+        "deviceMemory": 8,
+        "hardwareConcurrency": 2,
+        "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+      },
+      "offlineReadyMs": 836.8431,
+      "workload": "game",
+      "itemDigest": "2572e65c64c4c2029e187c9c82bd618482ff76c0b05930770ba2897cc117faa0",
+      "launches": [
+        {
+          "surface": "session-vanilla-source",
+          "readyMs": 1912.892079000001
+        },
+        {
+          "surface": "adventure-vanilla-source",
+          "readyMs": 1598.531452000001
+        }
+      ],
+      "rows": [
+        {
+          "surface": "session-vanilla-source",
+          "iteration": 1,
+          "width": 844,
+          "height": 390,
+          "browserMs": 73.19999999995343,
+          "wallMs": 80.25606799999878,
+          "scrollWidth": 844,
+          "overflowPx": 0,
+          "frame": {
+            "height": 390,
+            "width": 844,
+            "x": 0,
+            "y": 0
+          },
+          "visibleFrameFraction": 1,
+          "viewportCoverage": 1,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "session-vanilla-source",
+          "iteration": 1,
+          "width": 390,
+          "height": 844,
+          "browserMs": 50,
+          "wallMs": 50.12396600000102,
+          "scrollWidth": 390,
+          "overflowPx": 0,
+          "frame": {
+            "height": 844,
+            "width": 390,
+            "x": 0,
+            "y": 0
+          },
+          "visibleFrameFraction": 1,
+          "viewportCoverage": 1,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "session-vanilla-source",
+          "iteration": 2,
+          "width": 844,
+          "height": 390,
+          "browserMs": 60.699999999953434,
+          "wallMs": 59.712391999999454,
+          "scrollWidth": 844,
+          "overflowPx": 0,
+          "frame": {
+            "height": 390,
+            "width": 844,
+            "x": 0,
+            "y": 0
+          },
+          "visibleFrameFraction": 1,
+          "viewportCoverage": 1,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "session-vanilla-source",
+          "iteration": 2,
+          "width": 390,
+          "height": 844,
+          "browserMs": 50.800000000046566,
+          "wallMs": 52.18581399999857,
+          "scrollWidth": 390,
+          "overflowPx": 0,
+          "frame": {
+            "height": 844,
+            "width": 390,
+            "x": 0,
+            "y": 0
+          },
+          "visibleFrameFraction": 1,
+          "viewportCoverage": 1,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "session-vanilla-source",
+          "iteration": 3,
+          "width": 844,
+          "height": 390,
+          "browserMs": 66.69999999995343,
+          "wallMs": 68.2327150000001,
+          "scrollWidth": 844,
+          "overflowPx": 0,
+          "frame": {
+            "height": 390,
+            "width": 844,
+            "x": 0,
+            "y": 0
+          },
+          "visibleFrameFraction": 1,
+          "viewportCoverage": 1,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "session-vanilla-source",
+          "iteration": 3,
+          "width": 390,
+          "height": 844,
+          "browserMs": 71.90000000002328,
+          "wallMs": 73.85520800000086,
+          "scrollWidth": 390,
+          "overflowPx": 0,
+          "frame": {
+            "height": 844,
+            "width": 390,
+            "x": 0,
+            "y": 0
+          },
+          "visibleFrameFraction": 1,
+          "viewportCoverage": 1,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "session-vanilla-source",
+          "iteration": 4,
+          "width": 844,
+          "height": 390,
+          "browserMs": 64.5,
+          "wallMs": 65.92559599999913,
+          "scrollWidth": 844,
+          "overflowPx": 0,
+          "frame": {
+            "height": 390,
+            "width": 844,
+            "x": 0,
+            "y": 0
+          },
+          "visibleFrameFraction": 1,
+          "viewportCoverage": 1,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "session-vanilla-source",
+          "iteration": 4,
+          "width": 390,
+          "height": 844,
+          "browserMs": 35.09999999997672,
+          "wallMs": 37.892595999999685,
+          "scrollWidth": 390,
+          "overflowPx": 0,
+          "frame": {
+            "height": 844,
+            "width": 390,
+            "x": 0,
+            "y": 0
+          },
+          "visibleFrameFraction": 1,
+          "viewportCoverage": 1,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "session-vanilla-source",
+          "iteration": 5,
+          "width": 844,
+          "height": 390,
+          "browserMs": 76.69999999995343,
+          "wallMs": 73.1119439999984,
+          "scrollWidth": 844,
+          "overflowPx": 0,
+          "frame": {
+            "height": 390,
+            "width": 844,
+            "x": 0,
+            "y": 0
+          },
+          "visibleFrameFraction": 1,
+          "viewportCoverage": 1,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "session-vanilla-source",
+          "iteration": 5,
+          "width": 390,
+          "height": 844,
+          "browserMs": 84.20000000006985,
+          "wallMs": 80.90424300000086,
+          "scrollWidth": 390,
+          "overflowPx": 0,
+          "frame": {
+            "height": 844,
+            "width": 390,
+            "x": 0,
+            "y": 0
+          },
+          "visibleFrameFraction": 1,
+          "viewportCoverage": 1,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "adventure-vanilla-source",
+          "iteration": 1,
+          "width": 844,
+          "height": 390,
+          "browserMs": 370,
+          "wallMs": 368.2790729999997,
+          "scrollWidth": 844,
+          "overflowPx": 0,
+          "frame": {
+            "height": 390,
+            "width": 844,
+            "x": 0,
+            "y": 0
+          },
+          "visibleFrameFraction": 1,
+          "viewportCoverage": 1,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "adventure-vanilla-source",
+          "iteration": 1,
+          "width": 390,
+          "height": 844,
+          "browserMs": 62.199999999953434,
+          "wallMs": 60.709711999999854,
+          "scrollWidth": 390,
+          "overflowPx": 0,
+          "frame": {
+            "height": 844,
+            "width": 390,
+            "x": 0,
+            "y": 0
+          },
+          "visibleFrameFraction": 1,
+          "viewportCoverage": 1,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "adventure-vanilla-source",
+          "iteration": 2,
+          "width": 844,
+          "height": 390,
+          "browserMs": 29.399999999906868,
+          "wallMs": 30.343403999999282,
+          "scrollWidth": 844,
+          "overflowPx": 0,
+          "frame": {
+            "height": 390,
+            "width": 844,
+            "x": 0,
+            "y": 0
+          },
+          "visibleFrameFraction": 1,
+          "viewportCoverage": 1,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "adventure-vanilla-source",
+          "iteration": 2,
+          "width": 390,
+          "height": 844,
+          "browserMs": 77.5,
+          "wallMs": 81.32211900000038,
+          "scrollWidth": 390,
+          "overflowPx": 0,
+          "frame": {
+            "height": 844,
+            "width": 390,
+            "x": 0,
+            "y": 0
+          },
+          "visibleFrameFraction": 1,
+          "viewportCoverage": 1,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "adventure-vanilla-source",
+          "iteration": 3,
+          "width": 844,
+          "height": 390,
+          "browserMs": 41.90000000002328,
+          "wallMs": 42.539983000000575,
+          "scrollWidth": 844,
+          "overflowPx": 0,
+          "frame": {
+            "height": 390,
+            "width": 844,
+            "x": 0,
+            "y": 0
+          },
+          "visibleFrameFraction": 1,
+          "viewportCoverage": 1,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "adventure-vanilla-source",
+          "iteration": 3,
+          "width": 390,
+          "height": 844,
+          "browserMs": 74.5,
+          "wallMs": 77.54446400000052,
+          "scrollWidth": 390,
+          "overflowPx": 0,
+          "frame": {
+            "height": 844,
+            "width": 390,
+            "x": 0,
+            "y": 0
+          },
+          "visibleFrameFraction": 1,
+          "viewportCoverage": 1,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "adventure-vanilla-source",
+          "iteration": 4,
+          "width": 844,
+          "height": 390,
+          "browserMs": 50.09999999997672,
+          "wallMs": 51.89144999999917,
+          "scrollWidth": 844,
+          "overflowPx": 0,
+          "frame": {
+            "height": 390,
+            "width": 844,
+            "x": 0,
+            "y": 0
+          },
+          "visibleFrameFraction": 1,
+          "viewportCoverage": 1,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "adventure-vanilla-source",
+          "iteration": 4,
+          "width": 390,
+          "height": 844,
+          "browserMs": 68,
+          "wallMs": 65.29833199999848,
+          "scrollWidth": 390,
+          "overflowPx": 0,
+          "frame": {
+            "height": 844,
+            "width": 390,
+            "x": 0,
+            "y": 0
+          },
+          "visibleFrameFraction": 1,
+          "viewportCoverage": 1,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "adventure-vanilla-source",
+          "iteration": 5,
+          "width": 844,
+          "height": 390,
+          "browserMs": 91,
+          "wallMs": 85.9530909999994,
+          "scrollWidth": 844,
+          "overflowPx": 0,
+          "frame": {
+            "height": 390,
+            "width": 844,
+            "x": 0,
+            "y": 0
+          },
+          "visibleFrameFraction": 1,
+          "viewportCoverage": 1,
+          "sameFrame": true,
+          "opaque": true
+        },
+        {
+          "surface": "adventure-vanilla-source",
+          "iteration": 5,
+          "width": 390,
+          "height": 844,
+          "browserMs": 70.39999999990687,
+          "wallMs": 70.52880799999912,
+          "scrollWidth": 390,
+          "overflowPx": 0,
+          "frame": {
+            "height": 844,
+            "width": 390,
+            "x": 0,
+            "y": 0
+          },
+          "visibleFrameFraction": 1,
+          "viewportCoverage": 1,
+          "sameFrame": true,
+          "opaque": true
+        }
+      ]
+    }
+  ],
+  "gameComparison": {
+    "scope": "Same runner/browser and dependencies, fresh profiles, matched selected two-item Vanilla source Session/Adventure workload; library contents may differ; baseline first then candidate, not randomized, driver-inclusive timing, no physical GPU/FPS claim or hard timing gate",
+    "before": "f191ec3285845a63fbce853ea60bbed8f5532835",
+    "after": "c4b23e7bb0df86cbfb8ba9eabbd768147723a3d0",
+    "environment": {
+      "deviceMemory": 8,
+      "hardwareConcurrency": 2,
+      "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+    },
+    "workload": "game",
+    "launches": {
+      "before": [
+        {
+          "surface": "session-vanilla-source",
+          "readyMs": 348.7888670000011
+        },
+        {
+          "surface": "adventure-vanilla-source",
+          "readyMs": 3412.6979770000016
+        }
+      ],
+      "after": [
+        {
+          "surface": "session-vanilla-source",
+          "readyMs": 1912.892079000001
+        },
+        {
+          "surface": "adventure-vanilla-source",
+          "readyMs": 1598.531452000001
+        }
+      ]
+    },
+    "offlineReadyMs": {
+      "before": 840.1470420000005,
+      "after": 836.8431
+    },
+    "groups": [
+      {
+        "surface": "session-vanilla-source",
+        "width": 844,
+        "height": 390,
+        "before": {
+          "n": 5,
+          "medianMs": 145.40000000002328,
+          "worstMs": 369.79999999993015,
+          "samplesMs": [
+            98.79999999993015,
+            112.5,
+            145.40000000002328,
+            194.69999999995343,
+            369.79999999993015
+          ]
+        },
+        "after": {
+          "n": 5,
+          "medianMs": 66.69999999995343,
+          "worstMs": 76.69999999995343,
+          "samplesMs": [
+            60.699999999953434,
+            64.5,
+            66.69999999995343,
+            73.19999999995343,
+            76.69999999995343
+          ]
+        },
+        "beforeWall": {
+          "n": 5,
+          "medianMs": 146.84667499999887,
+          "worstMs": 374.57718100000056,
+          "samplesMs": [
+            98.07826900000146,
+            112.81710600000042,
+            146.84667499999887,
+            197.57865599999968,
+            374.57718100000056
+          ]
+        },
+        "afterWall": {
+          "n": 5,
+          "medianMs": 68.2327150000001,
+          "worstMs": 80.25606799999878,
+          "samplesMs": [
+            59.712391999999454,
+            65.92559599999913,
+            68.2327150000001,
+            73.1119439999984,
+            80.25606799999878
+          ]
+        },
+        "beforeMaxOverflow": 0,
+        "afterMaxOverflow": 0,
+        "beforeMinViewportCoverage": 0.5339956252278527,
+        "afterMinViewportCoverage": 1,
+        "beforeMinVisibleFrameFraction": 0.5740740740740741,
+        "afterMinVisibleFrameFraction": 1
+      },
+      {
+        "surface": "session-vanilla-source",
+        "width": 390,
+        "height": 844,
+        "before": {
+          "n": 5,
+          "medianMs": 110.10000000009313,
+          "worstMs": 126.40000000002328,
+          "samplesMs": [
+            58.40000000002328,
+            93.09999999997672,
+            110.10000000009313,
+            122.19999999995343,
+            126.40000000002328
+          ]
+        },
+        "after": {
+          "n": 5,
+          "medianMs": 50.800000000046566,
+          "worstMs": 84.20000000006985,
+          "samplesMs": [
+            35.09999999997672,
+            50,
+            50.800000000046566,
+            71.90000000002328,
+            84.20000000006985
+          ]
+        },
+        "beforeWall": {
+          "n": 5,
+          "medianMs": 110.9763839999996,
+          "worstMs": 127.55305699999917,
+          "samplesMs": [
+            59.405688999999256,
+            94.44457700000021,
+            110.9763839999996,
+            124.14046000000053,
+            127.55305699999917
+          ]
+        },
+        "afterWall": {
+          "n": 5,
+          "medianMs": 52.18581399999857,
+          "worstMs": 80.90424300000086,
+          "samplesMs": [
+            37.892595999999685,
+            50.12396600000102,
+            52.18581399999857,
+            73.85520800000086,
+            80.90424300000086
+          ]
+        },
+        "beforeMaxOverflow": 0,
+        "afterMaxOverflow": 0,
+        "beforeMinViewportCoverage": 0.5272680839105602,
+        "afterMinViewportCoverage": 1,
+        "beforeMinVisibleFrameFraction": 1,
+        "afterMinVisibleFrameFraction": 1
+      },
+      {
+        "surface": "adventure-vanilla-source",
+        "width": 844,
+        "height": 390,
+        "before": {
+          "n": 5,
+          "medianMs": 125.69999999995343,
+          "worstMs": 206.20000000006985,
+          "samplesMs": [
+            106.59999999997672,
+            112,
+            125.69999999995343,
+            128.59999999997672,
+            206.20000000006985
+          ]
+        },
+        "after": {
+          "n": 5,
+          "medianMs": 50.09999999997672,
+          "worstMs": 370,
+          "samplesMs": [
+            29.399999999906868,
+            41.90000000002328,
+            50.09999999997672,
+            91,
+            370
+          ]
+        },
+        "beforeWall": {
+          "n": 5,
+          "medianMs": 126.45732399999906,
+          "worstMs": 208.91937400000097,
+          "samplesMs": [
+            107.01073000000179,
+            113.6424619999998,
+            126.45732399999906,
+            130.58267199999682,
+            208.91937400000097
+          ]
+        },
+        "afterWall": {
+          "n": 5,
+          "medianMs": 51.89144999999917,
+          "worstMs": 368.2790729999997,
+          "samplesMs": [
+            30.343403999999282,
+            42.539983000000575,
+            51.89144999999917,
+            85.9530909999994,
+            368.2790729999997
+          ]
+        },
+        "beforeMaxOverflow": 0,
+        "afterMaxOverflow": 0,
+        "beforeMinViewportCoverage": 0.6054623891116782,
+        "afterMinViewportCoverage": 1,
+        "beforeMinVisibleFrameFraction": 0.6004784688995215,
+        "afterMinVisibleFrameFraction": 1
+      },
+      {
+        "surface": "adventure-vanilla-source",
+        "width": 390,
+        "height": 844,
+        "before": {
+          "n": 5,
+          "medianMs": 110.40000000002328,
+          "worstMs": 111.39999999990687,
+          "samplesMs": [
+            90.39999999990687,
+            108.59999999997672,
+            110.40000000002328,
+            111.30000000004657,
+            111.39999999990687
+          ]
+        },
+        "after": {
+          "n": 5,
+          "medianMs": 70.39999999990687,
+          "worstMs": 77.5,
+          "samplesMs": [
+            62.199999999953434,
+            68,
+            70.39999999990687,
+            74.5,
+            77.5
+          ]
+        },
+        "beforeWall": {
+          "n": 5,
+          "medianMs": 111.82948100000067,
+          "worstMs": 113.11974199999895,
+          "samplesMs": [
+            89.90703999999823,
+            105.92138599999817,
+            111.82948100000067,
+            113.01926399999866,
+            113.11974199999895
+          ]
+        },
+        "afterWall": {
+          "n": 5,
+          "medianMs": 70.52880799999912,
+          "worstMs": 81.32211900000038,
+          "samplesMs": [
+            60.709711999999854,
+            65.29833199999848,
+            70.52880799999912,
+            77.54446400000052,
+            81.32211900000038
+          ]
+        },
+        "beforeMaxOverflow": 0,
+        "afterMaxOverflow": 0,
+        "beforeMinViewportCoverage": 0.604448064770932,
+        "afterMinViewportCoverage": 1,
+        "beforeMinVisibleFrameFraction": 1,
+        "afterMinVisibleFrameFraction": 1
+      }
+    ]
+  }
+}
