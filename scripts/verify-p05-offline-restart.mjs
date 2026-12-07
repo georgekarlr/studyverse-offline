@@ -375,7 +375,8 @@ async function captureAdditionalPlatformSurfaces(){
 }
 // Real built AppShell, separate synthetic seven-item study set. Early probes
 // abandon; later isolated completions run only after canonical history checks.
-async function verifySevenItemOrientation(layout,mode,complete=false){
+async function verifySevenItemOrientation(layout,mode,complete=false,expire=false){
+  check(!expire||complete,'Expiry requires completion');
   const title='P07A seven item orientation matrix';
   await publicMobileRoute('Library','Study Sets Library');
   await cardAction({name:title},'Study');
@@ -384,9 +385,14 @@ async function verifySevenItemOrientation(layout,mode,complete=false){
     await wait(()=>execute("const r=document.querySelector('input[name='+arguments[0]+'][value='+arguments[1]+']');if(!r)return false;r.click();return r.checked;",[name,value]),'Seven-item '+name);
   }
   if(layout==='paper_mode')await wait(()=>execute("const s=document.querySelector('select[aria-label=\"Items per page\"]');if(!s)return false;s.value='10';s.dispatchEvent(new Event('change',{bubbles:true}));return s.value==='10';"),'Seven items on one paper page');
+  const durationMinutes=expire?1:5;
   if(complete){
-    await click('Timed');await click('5m');
-    check(await execute("return document.querySelector('input[aria-label=\"Test duration minutes\"]')?.value==='5';"),'Five-minute timer setup');
+    await click('Timed');
+    if(expire){
+      await click('2m');
+      await setOrientationInput('input[aria-label="Test duration minutes"]','1');
+    }else await click('5m');
+    await wait(()=>execute("return document.querySelector('input[aria-label=\"Test duration minutes\"]')?.value===arguments[0]&&document.body.innerText.includes(arguments[0]+' min limit');",[String(durationMinutes)]),'Selected real timer duration');
   }else await click('Untimed');
   await click('Start Study Session');
   await visible('Focus Study');
@@ -394,19 +400,21 @@ async function verifySevenItemOrientation(layout,mode,complete=false){
   let timerStart;
   if(complete){
     await wait(()=>execute("const e=document.querySelector('[aria-label=\"Time remaining\"]');if(!e)return false;window.__p07aTimedMarker=e;return true;"),'Timed Standard marker');
-    timerStart=await readTimer();check(timerStart?.seconds>=295&&timerStart.seconds<=300,'Unexpected initial countdown');
+    timerStart=await readTimer();check(timerStart?.seconds>=durationMinutes*60-5&&timerStart.seconds<=durationMinutes*60,'Unexpected initial countdown');
   }
   const cases=[
     {type:'flashcard',act:async scope=>{await click('Reveal Answer',scope);await click('Mark as Reviewed',scope);}},
     {type:'multiple_choice',act:async scope=>{await wait(()=>execute("const r=document.querySelector(arguments[0]+' input[type=radio][value=b]');if(!r)return false;r.click();return r.checked;",[scope]),'Choice draft');if(mode==='after_answering')await click('Submit Answer',scope);}},
-    {type:'multiple_select',act:async scope=>{await wait(()=>execute("const a=[...document.querySelectorAll(arguments[0]+' input[type=checkbox]')];if(a.length!==4)return false;for(const i of (arguments[1]?[0]:[0,2]))if(!a[i].checked)a[i].click();return a[0].checked&&a[2].checked===!arguments[1];",[scope,complete]),'Multiple select draft');if(mode==='after_answering')await click('Submit Selection',scope);}},
+    {type:'multiple_select',act:async scope=>{await wait(()=>execute("const a=[...document.querySelectorAll(arguments[0]+' input[type=checkbox]')];if(a.length!==4)return false;for(const i of (arguments[1]?[0]:[0,2]))if(!a[i].checked)a[i].click();return a[0].checked&&a[2].checked===!arguments[1];",[scope,complete]),'Multiple select draft');if(mode==='after_answering'&&!expire)await click('Submit Selection',scope);}},
     {type:'fill_blank',act:async scope=>{await setOrientationInput(scope+' input[aria-label="Blank 1"]','carbon dioxide');if(mode==='after_answering')await click('Submit Answer',scope);}},
     {type:'matching',act:async scope=>{await click('1.Heart',scope);await click('Pumps blood',scope);await click('2.Lungs',scope);await click('Exchanges oxygen and carbon dioxide',scope);if(mode==='after_answering')await click('Submit Matches',scope);}},
     {type:'ordering',act:async scope=>{for(const [index,label] of ['Mercury','Venus','Earth'].entries()){for(let attempt=0;attempt<3;attempt++){const at=await execute("return [...document.querySelectorAll(arguments[0]+' ol li')].findIndex(e=>e.querySelector('span > span:last-child')?.textContent.trim()===arguments[1]);",[scope,label]);check(at>=index,'Ordering item missing or already fixed order changed');if(at===index)break;await click('Move '+label+' up',scope);}}if(mode==='after_answering')await click('Submit Order',scope);}},
     {type:'short_answer',act:async scope=>{await setOrientationInput(scope+' input[placeholder="Enter your answer"]',complete?'Cebu':'Manila');if(mode==='after_answering')await click('Submit Answer',scope);}}
   ];
   const cardSignature=scope=>execute("const e=document.querySelector(arguments[0]);if(!e)return null;return JSON.stringify({text:e.textContent,fields:[...e.querySelectorAll('input,textarea,select')].map(x=>({value:x.value,checked:x.checked,disabled:x.disabled})),buttons:[...e.querySelectorAll('button')].map(b=>({label:b.getAttribute('aria-label')||b.textContent,disabled:b.disabled,pressed:b.getAttribute('aria-pressed')}))});",[scope]);
-  for(let i=0;i<cases.length;i++){
+  const answeredCases=expire?3:cases.length;
+  const samplePrefix=expire?'expiry-seven-':complete?'timed-seven-':'seven-';
+  for(let i=0;i<answeredCases;i++){
     const {type,act}=cases[i];
     const scope=layout==='paper_mode'?'.standard-study-paper article.standard-study-card:nth-of-type('+(i+1)+')':'.standard-study-content > .standard-study-card';
     await wait(()=>execute("return !!document.querySelector(arguments[0]+' .study-item-content');",[scope]),type+' card');
@@ -414,7 +422,7 @@ async function verifySevenItemOrientation(layout,mode,complete=false){
     await asyncExecute("const done=arguments[arguments.length-1];requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)));");
     const before=await cardSignature(scope);
     check(before,type+' missing card state');
-    if(!complete||i===0)await capturePlatformOrientation((complete?'timed-seven-':'seven-')+layout+'-'+mode+'-'+type,scope,async()=>await cardSignature(scope)===before);
+    if(!complete||i===0)await capturePlatformOrientation(samplePrefix+layout+'-'+mode+'-'+type,scope,async()=>await cardSignature(scope)===before);
     if(complete&&i===0){
       await emulateMobile(844,390);
       const landscape=await wait(async()=>{const t=await readTimer();return t?.seconds<timerStart.seconds?t:null;},'Countdown ticks after live rotation',10000);
@@ -422,23 +430,36 @@ async function verifySevenItemOrientation(layout,mode,complete=false){
       await emulateMobile(390,844);
       const returned=await wait(async()=>{const t=await readTimer();return t?.seconds<landscape.seconds?t:null;},'Countdown ticks after portrait return',10000);
       check(returned.same&&returned.seconds>0&&landscape.seconds-returned.seconds<=Math.ceil((returned.at-landscape.at)/1000)+2,'Countdown reset or jumped on portrait return');
-      console.log('P07A STANDARD TIMER '+JSON.stringify({layout,mode,initial:timerStart,landscape,returned}));
+      console.log((expire?'P07A EXPIRY TIMER ':'P07A STANDARD TIMER ')+JSON.stringify({layout,mode,initial:timerStart,landscape,returned}));
     }
-    if(layout==='one_at_a_time'&&i<cases.length-1){await emulateMobile(844,390);await click('Next','nav[aria-label="Study navigation"]');await emulateMobile(390,844);}
+    if(layout==='one_at_a_time'&&i<answeredCases-1){await emulateMobile(844,390);await click('Next','nav[aria-label="Study navigation"]');await emulateMobile(390,844);}
   }
   if(!complete){
     await click('End Session');await visible('Study Sets Library');
     console.log('PASS: P07A seven Standard item types '+layout+' '+mode+' rotation and answer state; abandoned without recording.');
     return;
   }
-  // Complete from short landscape using the real navigation action. The
-  // expected score is independent of app evaluation: four perfect graded
-  // responses, one half-credit response and one incorrect; flashcard excluded.
+  // Manual completion or actual one-minute expiry from landscape, never
+  // accelerate the browser clock or invoke a production callback from CI.
   await emulateMobile(844,390);
   const beforeFinish=await readTimer();
-  check(beforeFinish?.same&&beforeFinish.seconds>0&&beforeFinish.seconds<=timerStart.seconds,'Timer missing or reset before manual finish');
-  await click(mode==='review_at_end'?'Finish & Review':'View Results','nav[aria-label="Study navigation"]');
-  await visible('Session Complete');
+  check(beforeFinish?.same&&beforeFinish.seconds>0&&beforeFinish.seconds<=timerStart.seconds,'Timer missing or reset before completion');
+  let expiryEvidence=null;
+  if(expire){
+    const scope=layout==='paper_mode'?'.standard-study-paper article.standard-study-card:nth-of-type(3)':'.standard-study-content > .standard-study-card';
+    const draft=await cardSignature(scope);
+    check(draft,'Missing partial answer before expiry');
+    const last=await wait(async()=>{const t=await readTimer();return t?.seconds>0&&t.seconds<=3?t:null;},'Real countdown approaches expiry',70000);
+    check(last.same&&last.seconds<=beforeFinish.seconds&&await cardSignature(scope)===draft,'Countdown or partial answer changed before expiry');
+    await wait(()=>contains('Time Expired · Session Complete'),'Automatic timer completion',10000);
+    const endedAt=await execute('return performance.now();');
+    const elapsedSeconds=(endedAt-timerStart.at)/1000;
+    check(elapsedSeconds>=timerStart.seconds-2&&elapsedSeconds<=timerStart.seconds+12,'Unexpected real timeout elapsed seconds: '+elapsedSeconds);
+    expiryEvidence={last,elapsedSeconds};
+  }else{
+    await click(mode==='review_at_end'?'Finish & Review':'View Results','nav[aria-label="Study navigation"]');
+    await visible('Session Complete');
+  }
   const resultState=()=>execute(`
     const hero=[...document.querySelectorAll('.holo-hero')].find(e=>e.querySelector('h1')?.textContent.includes('P07A seven item orientation matrix'));
     if(!hero)return null;
@@ -447,10 +468,15 @@ async function verifySevenItemOrientation(layout,mode,complete=false){
     return {summary,rows:breakdown?[...breakdown.children].map(e=>e.lastElementChild?.textContent.trim()):[],timedOut:hero.textContent.includes('Time Expired'),timerPresent:!!document.querySelector('[aria-label="Time remaining"]')};
   `);
   const result=await wait(async()=>{const r=await resultState();return r?.rows.length===7?r:null;},'Seven-item final result');
-  const expectedSummary=[['Items Completed','7'],['Graded Accuracy','75%'],['Needs Review','2']];
-  check(JSON.stringify(result.summary)===JSON.stringify(expectedSummary)&&JSON.stringify(result.rows)===JSON.stringify(['Reviewed','100%','50%','100%','100%','100%','0%'])&&!result.timedOut&&!result.timerPresent,'Unexpected final seven-item results: '+JSON.stringify(result));
-  await capturePlatformOrientation('timed-seven-results-'+layout+'-'+mode,'.holo-hero h1',async()=>JSON.stringify(await resultState())===JSON.stringify(result));
-  console.log('P07A STANDARD FINAL '+JSON.stringify({layout,mode,beforeFinish,result}));
+  const expectedSummary=[['Items Completed','7'],['Graded Accuracy',expire?'25%':'75%'],['Needs Review',expire?'5':'2']];
+  const expectedRows=expire?['Reviewed','100%','50%','0%','0%','0%','0%']:['Reviewed','100%','50%','100%','100%','100%','0%'];
+  check(JSON.stringify(result.summary)===JSON.stringify(expectedSummary)&&JSON.stringify(result.rows)===JSON.stringify(expectedRows)&&result.timedOut===expire&&!result.timerPresent,'Unexpected final seven-item results: '+JSON.stringify(result));
+  await capturePlatformOrientation(samplePrefix+'results-'+layout+'-'+mode,'.holo-hero h1',async()=>JSON.stringify(await resultState())===JSON.stringify(result));
+  if(expire){
+    await delay(1200);
+    check(JSON.stringify(await resultState())===JSON.stringify(result),'Expired result changed on subsequent timer tick');
+  }
+  console.log((expire?'P07A STANDARD EXPIRY ':'P07A STANDARD FINAL ')+JSON.stringify({layout,mode,beforeFinish,result,...(expiryEvidence?{expiryEvidence}:{})}));
   await click('Back to Library','.holo-hero');await visible('Study Sets Library');
   await emulateMobile(390,844);
 }
@@ -1173,6 +1199,45 @@ try{
     check(JSON.stringify(await sessionSnapshot())===JSON.stringify(finalHistory),'Final Standard grades changed or duplicated on offline restart');
     check(JSON.stringify(await adventureSnapshot())===JSON.stringify(completedAdventures),'Final Standard restart modified worlds or receipts');
     console.log('PASS: four timed Standard layout/check-mode completions, 28 exact graded attempts, 75% accuracy, unchanged canonical history/worlds, exact fourth offline restart.');
+
+    // Two actual one-minute timeouts, one per checking mode and layout.
+    // Keep all previous canonical and four manual-completion assertions.
+    await navigate();await visible('Local Offline Workspace');await emulateMobile(390,844);
+    try{
+      await verifySevenItemOrientation('one_at_a_time','review_at_end',true,true);
+      await verifySevenItemOrientation('paper_mode','after_answering',true,true);
+    }finally{await restoreDesktop();}
+    await openSessionFixture();
+    const expiredHistory=await sessionSnapshot(s=>s.sessions===22&&s.attempts===62);
+    const {orientationHistory:withExpiry,sessions:expiredSessions,attempts:expiredAttempts,...stable}=expiredHistory;
+    check(expiredSessions===sessions+2&&expiredAttempts===attempts+10&&JSON.stringify(stable)===JSON.stringify(unchanged),'Timeout modified canonical history or projects');
+    const previousSessionIds=new Set(graded.sessions.map(r=>r[0])),previousAttemptIds=new Set(graded.attempts.map(r=>r[0]));
+    check(JSON.stringify(withExpiry.sessions.filter(r=>previousSessionIds.has(r[0])))===JSON.stringify(graded.sessions)&&JSON.stringify(withExpiry.attempts.filter(r=>previousAttemptIds.has(r[0])))===JSON.stringify(graded.attempts),'Timeout modified previous manual results');
+    const addedSessions=withExpiry.sessions.filter(r=>!previousSessionIds.has(r[0]));
+    const addedAttempts=withExpiry.attempts.filter(r=>!previousAttemptIds.has(r[0]));
+    check(addedSessions.length===2&&addedAttempts.length===10,'Timeout duplicate or missing writes');
+    const answered={flashcard:{kind:'flashcard',reviewed:true},multiple_choice:{kind:'single_choice',choiceId:'b'},multiple_select:{kind:'multiple_select',choiceIds:['a']}};
+    for(const expectedTotal of [7,3]){
+      const matches=addedSessions.filter(r=>r[1]===expectedTotal);
+      check(matches.length===1,'Expected one timeout session with '+expectedTotal+' attempts');
+      const [id,total,completed,correct,average]=matches[0];
+      check(total===expectedTotal&&completed===expectedTotal&&correct===1&&average===(expectedTotal===7?.25:.75),'Incorrect timeout durable summary');
+      const rows=addedAttempts.filter(a=>a[1]===id);
+      check(rows.length===expectedTotal&&new Set(rows.map(a=>a[2])).size===expectedTotal&&new Set(rows.map(a=>a[3])).size===expectedTotal,'Duplicate or missing timeout attempt');
+      for(const a of rows){
+        const type=a[3],hasAnswer=Object.hasOwn(answered,type);
+        check(hasAnswer||expectedTotal===7,'After-answering timeout recorded untouched question');
+        check(JSON.stringify(a.slice(4,8))===JSON.stringify(hasAnswer?expected[type]:[0,0,0,1]),'Wrong timeout grade for '+type);
+        check(JSON.stringify(JSON.parse(a[8]))===JSON.stringify(hasAnswer?answered[type]:{}),'Timeout lost or invented response for '+type);
+      }
+      for(const type of Object.keys(answered))check(rows.some(a=>a[3]===type),'Timeout missing answered item '+type);
+    }
+    check(JSON.stringify(await adventureSnapshot())===JSON.stringify(completedAdventures),'Timeout modified Adventure worlds or receipts');
+    await close();await open();await cdp('Network.enable');await cdp('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
+    await navigate();await visible('Local Offline Workspace');await openSessionFixture();
+    check(JSON.stringify(await sessionSnapshot())===JSON.stringify(expiredHistory),'Timeout history changed or duplicated on offline restart');
+    check(JSON.stringify(await adventureSnapshot())===JSON.stringify(completedAdventures),'Timeout restart modified worlds or receipts');
+    console.log('PASS: two real one-minute Standard timeouts, exact 7/3 mode-specific attempts, partial draft retained, unchanged canonical/manual history and worlds, exact fifth offline restart.');
   }
   for(const project of projects)await verifyStandalone(project,project.downloadPath);
   // Test the signed-out profile with its own complete public shell and no

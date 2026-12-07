@@ -1,0 +1,856 @@
+{
+  "scope": "Synthetic offline Chrome, emulated CSS viewport; actual manual timed grading, not timer-expiry or physical-device acceptance.",
+  "sourceRevision": "dca6e2fb6d4536c2fb227d20ae27f8b1600b322b",
+  "run": 47788006961,
+  "job": 146522958135,
+  "timers": [
+    {
+      "layout": "one_at_a_time",
+      "mode": "review_at_end",
+      "initial": {
+        "at": 3137.6999999999534,
+        "same": true,
+        "seconds": 300
+      },
+      "landscape": {
+        "at": 4533.5,
+        "same": true,
+        "seconds": 299
+      },
+      "returned": {
+        "at": 5176,
+        "same": true,
+        "seconds": 298
+      }
+    },
+    {
+      "layout": "one_at_a_time",
+      "mode": "after_answering",
+      "initial": {
+        "at": 11314.399999999965,
+        "same": true,
+        "seconds": 300
+      },
+      "landscape": {
+        "at": 12743.099999999977,
+        "same": true,
+        "seconds": 299
+      },
+      "returned": {
+        "at": 13379.299999999988,
+        "same": true,
+        "seconds": 298
+      }
+    },
+    {
+      "layout": "paper_mode",
+      "mode": "review_at_end",
+      "initial": {
+        "at": 20421.79999999999,
+        "same": true,
+        "seconds": 300
+      },
+      "landscape": {
+        "at": 21977.29999999999,
+        "same": true,
+        "seconds": 299
+      },
+      "returned": {
+        "at": 22420.5,
+        "same": true,
+        "seconds": 298
+      }
+    },
+    {
+      "layout": "paper_mode",
+      "mode": "after_answering",
+      "initial": {
+        "at": 27157.699999999953,
+        "same": true,
+        "seconds": 300
+      },
+      "landscape": {
+        "at": 28535.79999999999,
+        "same": true,
+        "seconds": 299
+      },
+      "returned": {
+        "at": 29180,
+        "same": true,
+        "seconds": 298
+      }
+    }
+  ],
+  "finals": [
+    {
+      "layout": "one_at_a_time",
+      "mode": "review_at_end",
+      "beforeFinish": {
+        "at": 7925.799999999988,
+        "same": true,
+        "seconds": 296
+      },
+      "result": {
+        "rows": [
+          "Reviewed",
+          "100%",
+          "50%",
+          "100%",
+          "100%",
+          "100%",
+          "0%"
+        ],
+        "summary": [
+          [
+            "Items Completed",
+            "7"
+          ],
+          [
+            "Graded Accuracy",
+            "75%"
+          ],
+          [
+            "Needs Review",
+            "2"
+          ]
+        ],
+        "timedOut": false,
+        "timerPresent": false
+      }
+    },
+    {
+      "layout": "one_at_a_time",
+      "mode": "after_answering",
+      "beforeFinish": {
+        "at": 17110.5,
+        "same": true,
+        "seconds": 295
+      },
+      "result": {
+        "rows": [
+          "Reviewed",
+          "100%",
+          "50%",
+          "100%",
+          "100%",
+          "100%",
+          "0%"
+        ],
+        "summary": [
+          [
+            "Items Completed",
+            "7"
+          ],
+          [
+            "Graded Accuracy",
+            "75%"
+          ],
+          [
+            "Needs Review",
+            "2"
+          ]
+        ],
+        "timedOut": false,
+        "timerPresent": false
+      }
+    },
+    {
+      "layout": "paper_mode",
+      "mode": "review_at_end",
+      "beforeFinish": {
+        "at": 24199.29999999999,
+        "same": true,
+        "seconds": 297
+      },
+      "result": {
+        "rows": [
+          "Reviewed",
+          "100%",
+          "50%",
+          "100%",
+          "100%",
+          "100%",
+          "0%"
+        ],
+        "summary": [
+          [
+            "Items Completed",
+            "7"
+          ],
+          [
+            "Graded Accuracy",
+            "75%"
+          ],
+          [
+            "Needs Review",
+            "2"
+          ]
+        ],
+        "timedOut": false,
+        "timerPresent": false
+      }
+    },
+    {
+      "layout": "paper_mode",
+      "mode": "after_answering",
+      "beforeFinish": {
+        "at": 31929.79999999999,
+        "same": true,
+        "seconds": 296
+      },
+      "result": {
+        "rows": [
+          "Reviewed",
+          "100%",
+          "50%",
+          "100%",
+          "100%",
+          "100%",
+          "0%"
+        ],
+        "summary": [
+          [
+            "Items Completed",
+            "7"
+          ],
+          [
+            "Graded Accuracy",
+            "75%"
+          ],
+          [
+            "Needs Review",
+            "2"
+          ]
+        ],
+        "timedOut": false,
+        "timerPresent": false
+      }
+    }
+  ],
+  "samples": [
+    {
+      "surface": "timed-seven-one_at_a_time-review_at_end-flashcard",
+      "phase": "initial",
+      "viewport": {
+        "height": 844,
+        "orientation": "portrait-primary",
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      },
+      "marker": {
+        "bottom": 581.5,
+        "height": 426,
+        "right": 374,
+        "width": 358,
+        "x": 16,
+        "y": 155.5
+      },
+      "sameMarker": true,
+      "scroll": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "surface": "timed-seven-one_at_a_time-review_at_end-flashcard",
+      "phase": "rotated",
+      "viewport": {
+        "height": 390,
+        "orientation": "landscape-primary",
+        "visualHeight": 390,
+        "visualWidth": 844,
+        "width": 844
+      },
+      "marker": {
+        "bottom": 265,
+        "height": 194,
+        "right": 832,
+        "width": 820,
+        "x": 12,
+        "y": 71
+      },
+      "sameMarker": true,
+      "scroll": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "surface": "timed-seven-one_at_a_time-review_at_end-flashcard",
+      "phase": "returned",
+      "viewport": {
+        "height": 844,
+        "orientation": "portrait-primary",
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      },
+      "marker": {
+        "bottom": 581.5,
+        "height": 426,
+        "right": 374,
+        "width": 358,
+        "x": 16,
+        "y": 155.5
+      },
+      "sameMarker": true,
+      "scroll": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "surface": "timed-seven-results-one_at_a_time-review_at_end",
+      "phase": "initial",
+      "viewport": {
+        "height": 390,
+        "orientation": "landscape-primary",
+        "visualHeight": 390,
+        "visualWidth": 844,
+        "width": 844
+      },
+      "marker": {
+        "bottom": 125,
+        "height": 32,
+        "right": 492.046875,
+        "width": 405.046875,
+        "x": 87,
+        "y": 93
+      },
+      "sameMarker": true,
+      "scroll": {
+        "height": 916,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "surface": "timed-seven-results-one_at_a_time-review_at_end",
+      "phase": "rotated",
+      "viewport": {
+        "height": 844,
+        "orientation": "portrait-primary",
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      },
+      "marker": {
+        "bottom": 149,
+        "height": 64,
+        "right": 301,
+        "width": 260,
+        "x": 41,
+        "y": 85
+      },
+      "sameMarker": true,
+      "scroll": {
+        "height": 1218,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "surface": "timed-seven-results-one_at_a_time-review_at_end",
+      "phase": "returned",
+      "viewport": {
+        "height": 390,
+        "orientation": "landscape-primary",
+        "visualHeight": 390,
+        "visualWidth": 844,
+        "width": 844
+      },
+      "marker": {
+        "bottom": 125,
+        "height": 32,
+        "right": 492.046875,
+        "width": 405.046875,
+        "x": 87,
+        "y": 93
+      },
+      "sameMarker": true,
+      "scroll": {
+        "height": 916,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "surface": "timed-seven-one_at_a_time-after_answering-flashcard",
+      "phase": "initial",
+      "viewport": {
+        "height": 844,
+        "orientation": "portrait-primary",
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      },
+      "marker": {
+        "bottom": 633.5,
+        "height": 478,
+        "right": 374,
+        "width": 358,
+        "x": 16,
+        "y": 155.5
+      },
+      "sameMarker": true,
+      "scroll": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "surface": "timed-seven-one_at_a_time-after_answering-flashcard",
+      "phase": "rotated",
+      "viewport": {
+        "height": 390,
+        "orientation": "landscape-primary",
+        "visualHeight": 390,
+        "visualWidth": 844,
+        "width": 844
+      },
+      "marker": {
+        "bottom": 353,
+        "height": 282,
+        "right": 824,
+        "width": 812,
+        "x": 12,
+        "y": 71
+      },
+      "sameMarker": true,
+      "scroll": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "surface": "timed-seven-one_at_a_time-after_answering-flashcard",
+      "phase": "returned",
+      "viewport": {
+        "height": 844,
+        "orientation": "portrait-primary",
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      },
+      "marker": {
+        "bottom": 633.5,
+        "height": 478,
+        "right": 374,
+        "width": 358,
+        "x": 16,
+        "y": 155.5
+      },
+      "sameMarker": true,
+      "scroll": {
+        "height": 844,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "surface": "timed-seven-results-one_at_a_time-after_answering",
+      "phase": "initial",
+      "viewport": {
+        "height": 390,
+        "orientation": "landscape-primary",
+        "visualHeight": 390,
+        "visualWidth": 844,
+        "width": 844
+      },
+      "marker": {
+        "bottom": 125,
+        "height": 32,
+        "right": 492.046875,
+        "width": 405.046875,
+        "x": 87,
+        "y": 93
+      },
+      "sameMarker": true,
+      "scroll": {
+        "height": 896,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "surface": "timed-seven-results-one_at_a_time-after_answering",
+      "phase": "rotated",
+      "viewport": {
+        "height": 844,
+        "orientation": "portrait-primary",
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      },
+      "marker": {
+        "bottom": 149,
+        "height": 64,
+        "right": 301,
+        "width": 260,
+        "x": 41,
+        "y": 85
+      },
+      "sameMarker": true,
+      "scroll": {
+        "height": 1182,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "surface": "timed-seven-results-one_at_a_time-after_answering",
+      "phase": "returned",
+      "viewport": {
+        "height": 390,
+        "orientation": "landscape-primary",
+        "visualHeight": 390,
+        "visualWidth": 844,
+        "width": 844
+      },
+      "marker": {
+        "bottom": 125,
+        "height": 32,
+        "right": 492.046875,
+        "width": 405.046875,
+        "x": 87,
+        "y": 93
+      },
+      "sameMarker": true,
+      "scroll": {
+        "height": 896,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "surface": "timed-seven-paper_mode-review_at_end-flashcard",
+      "phase": "initial",
+      "viewport": {
+        "height": 844,
+        "orientation": "portrait-primary",
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      },
+      "marker": {
+        "bottom": 653.15625,
+        "height": 437.65625,
+        "right": 374,
+        "width": 358,
+        "x": 16,
+        "y": 215.5
+      },
+      "sameMarker": true,
+      "scroll": {
+        "height": 2892,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "surface": "timed-seven-paper_mode-review_at_end-flashcard",
+      "phase": "rotated",
+      "viewport": {
+        "height": 390,
+        "orientation": "landscape-primary",
+        "visualHeight": 390,
+        "visualWidth": 844,
+        "width": 844
+      },
+      "marker": {
+        "bottom": 308.65625,
+        "height": 209.65625,
+        "right": 824,
+        "width": 812,
+        "x": 12,
+        "y": 99
+      },
+      "sameMarker": true,
+      "scroll": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "surface": "timed-seven-paper_mode-review_at_end-flashcard",
+      "phase": "returned",
+      "viewport": {
+        "height": 844,
+        "orientation": "portrait-primary",
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      },
+      "marker": {
+        "bottom": 653.15625,
+        "height": 437.65625,
+        "right": 374,
+        "width": 358,
+        "x": 16,
+        "y": 215.5
+      },
+      "sameMarker": true,
+      "scroll": {
+        "height": 2892,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "surface": "timed-seven-results-paper_mode-review_at_end",
+      "phase": "initial",
+      "viewport": {
+        "height": 390,
+        "orientation": "landscape-primary",
+        "visualHeight": 390,
+        "visualWidth": 844,
+        "width": 844
+      },
+      "marker": {
+        "bottom": 125,
+        "height": 32,
+        "right": 492.046875,
+        "width": 405.046875,
+        "x": 87,
+        "y": 93
+      },
+      "sameMarker": true,
+      "scroll": {
+        "height": 916,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "surface": "timed-seven-results-paper_mode-review_at_end",
+      "phase": "rotated",
+      "viewport": {
+        "height": 844,
+        "orientation": "portrait-primary",
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      },
+      "marker": {
+        "bottom": 149,
+        "height": 64,
+        "right": 301,
+        "width": 260,
+        "x": 41,
+        "y": 85
+      },
+      "sameMarker": true,
+      "scroll": {
+        "height": 1218,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "surface": "timed-seven-results-paper_mode-review_at_end",
+      "phase": "returned",
+      "viewport": {
+        "height": 390,
+        "orientation": "landscape-primary",
+        "visualHeight": 390,
+        "visualWidth": 844,
+        "width": 844
+      },
+      "marker": {
+        "bottom": 125,
+        "height": 32,
+        "right": 492.046875,
+        "width": 405.046875,
+        "x": 87,
+        "y": 93
+      },
+      "sameMarker": true,
+      "scroll": {
+        "height": 916,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "surface": "timed-seven-paper_mode-after_answering-flashcard",
+      "phase": "initial",
+      "viewport": {
+        "height": 844,
+        "orientation": "portrait-primary",
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      },
+      "marker": {
+        "bottom": 694.5,
+        "height": 463,
+        "right": 374,
+        "width": 358,
+        "x": 16,
+        "y": 231.5
+      },
+      "sameMarker": true,
+      "scroll": {
+        "height": 3206,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "surface": "timed-seven-paper_mode-after_answering-flashcard",
+      "phase": "rotated",
+      "viewport": {
+        "height": 390,
+        "orientation": "landscape-primary",
+        "visualHeight": 390,
+        "visualWidth": 844,
+        "width": 844
+      },
+      "marker": {
+        "bottom": 394,
+        "height": 295,
+        "right": 824,
+        "width": 812,
+        "x": 12,
+        "y": 99
+      },
+      "sameMarker": true,
+      "scroll": {
+        "height": 390,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "surface": "timed-seven-paper_mode-after_answering-flashcard",
+      "phase": "returned",
+      "viewport": {
+        "height": 844,
+        "orientation": "portrait-primary",
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      },
+      "marker": {
+        "bottom": 694.5,
+        "height": 463,
+        "right": 374,
+        "width": 358,
+        "x": 16,
+        "y": 231.5
+      },
+      "sameMarker": true,
+      "scroll": {
+        "height": 3206,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "surface": "timed-seven-results-paper_mode-after_answering",
+      "phase": "initial",
+      "viewport": {
+        "height": 390,
+        "orientation": "landscape-primary",
+        "visualHeight": 390,
+        "visualWidth": 844,
+        "width": 844
+      },
+      "marker": {
+        "bottom": 125,
+        "height": 32,
+        "right": 492.046875,
+        "width": 405.046875,
+        "x": 87,
+        "y": 93
+      },
+      "sameMarker": true,
+      "scroll": {
+        "height": 896,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "surface": "timed-seven-results-paper_mode-after_answering",
+      "phase": "rotated",
+      "viewport": {
+        "height": 844,
+        "orientation": "portrait-primary",
+        "visualHeight": 844,
+        "visualWidth": 390,
+        "width": 390
+      },
+      "marker": {
+        "bottom": 149,
+        "height": 64,
+        "right": 301,
+        "width": 260,
+        "x": 41,
+        "y": 85
+      },
+      "sameMarker": true,
+      "scroll": {
+        "height": 1182,
+        "width": 390,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
+      "surface": "timed-seven-results-paper_mode-after_answering",
+      "phase": "returned",
+      "viewport": {
+        "height": 390,
+        "orientation": "landscape-primary",
+        "visualHeight": 390,
+        "visualWidth": 844,
+        "width": 844
+      },
+      "marker": {
+        "bottom": 125,
+        "height": 32,
+        "right": 492.046875,
+        "width": 405.046875,
+        "x": 87,
+        "y": 93
+      },
+      "sameMarker": true,
+      "scroll": {
+        "height": 896,
+        "width": 844,
+        "x": 0,
+        "y": 0
+      }
+    }
+  ]
+}

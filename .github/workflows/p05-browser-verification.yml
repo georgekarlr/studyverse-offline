@@ -144,7 +144,8 @@ jobs:
 
   adventure-release-candidate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    # Two real one-minute Standard timeouts extend the prior ~6-minute run.
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
         with:
