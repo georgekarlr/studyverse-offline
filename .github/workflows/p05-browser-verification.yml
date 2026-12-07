@@ -5,6 +5,7 @@ on:
     branches: [main, p07a/performance-evidence-validation, p07a/workload-identity-repair, p07a/route-timing-diagnostics]
     paths:
       - '.github/workflows/p05-browser-verification.yml'
+      - 'docs/P07A_*_VERIFICATION.json'
       - 'scripts/verify-p05-browser.mjs'
       - 'scripts/verify-p05-offline-restart.mjs'
       - 'scripts/compare-p07a-performance.mjs'
