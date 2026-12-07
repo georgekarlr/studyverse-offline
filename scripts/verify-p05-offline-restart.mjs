@@ -373,9 +373,9 @@ async function captureAdditionalPlatformSurfaces(){
   await click('Back to workspace');
   await visible('Settings');
 }
-// Real built AppShell, separate synthetic seven-item study set. Never finish
-// these diagnostic sessions: existing exact official history counts stay intact.
-async function verifySevenItemOrientation(layout,mode){
+// Real built AppShell, separate synthetic seven-item study set. Early probes
+// abandon; later isolated completions run only after canonical history checks.
+async function verifySevenItemOrientation(layout,mode,complete=false){
   const title='P07A seven item orientation matrix';
   await publicMobileRoute('Library','Study Sets Library');
   await cardAction({name:title},'Study');
@@ -384,17 +384,26 @@ async function verifySevenItemOrientation(layout,mode){
     await wait(()=>execute("const r=document.querySelector('input[name='+arguments[0]+'][value='+arguments[1]+']');if(!r)return false;r.click();return r.checked;",[name,value]),'Seven-item '+name);
   }
   if(layout==='paper_mode')await wait(()=>execute("const s=document.querySelector('select[aria-label=\"Items per page\"]');if(!s)return false;s.value='10';s.dispatchEvent(new Event('change',{bubbles:true}));return s.value==='10';"),'Seven items on one paper page');
-  await click('Untimed');
+  if(complete){
+    await click('Timed');await click('5m');
+    check(await execute("return document.querySelector('input[aria-label=\"Test duration minutes\"]')?.value==='5';"),'Five-minute timer setup');
+  }else await click('Untimed');
   await click('Start Study Session');
   await visible('Focus Study');
+  const readTimer=()=>execute("const e=document.querySelector('[aria-label=\"Time remaining\"]');if(!e)return null;const m=e.textContent.trim().match(/^(\\d+):(\\d{2})$/);return m?{seconds:Number(m[1])*60+Number(m[2]),at:performance.now(),same:e===window.__p07aTimedMarker}:null;");
+  let timerStart;
+  if(complete){
+    await wait(()=>execute("const e=document.querySelector('[aria-label=\"Time remaining\"]');if(!e)return false;window.__p07aTimedMarker=e;return true;"),'Timed Standard marker');
+    timerStart=await readTimer();check(timerStart?.seconds>=295&&timerStart.seconds<=300,'Unexpected initial countdown');
+  }
   const cases=[
     {type:'flashcard',act:async scope=>{await click('Reveal Answer',scope);await click('Mark as Reviewed',scope);}},
     {type:'multiple_choice',act:async scope=>{await wait(()=>execute("const r=document.querySelector(arguments[0]+' input[type=radio][value=b]');if(!r)return false;r.click();return r.checked;",[scope]),'Choice draft');if(mode==='after_answering')await click('Submit Answer',scope);}},
-    {type:'multiple_select',act:async scope=>{await wait(()=>execute("const a=[...document.querySelectorAll(arguments[0]+' input[type=checkbox]')];if(a.length!==4)return false;for(const i of [0,2])if(!a[i].checked)a[i].click();return a[0].checked&&a[2].checked;",[scope]),'Multiple select draft');if(mode==='after_answering')await click('Submit Selection',scope);}},
+    {type:'multiple_select',act:async scope=>{await wait(()=>execute("const a=[...document.querySelectorAll(arguments[0]+' input[type=checkbox]')];if(a.length!==4)return false;for(const i of (arguments[1]?[0]:[0,2]))if(!a[i].checked)a[i].click();return a[0].checked&&a[2].checked===!arguments[1];",[scope,complete]),'Multiple select draft');if(mode==='after_answering')await click('Submit Selection',scope);}},
     {type:'fill_blank',act:async scope=>{await setOrientationInput(scope+' input[aria-label="Blank 1"]','carbon dioxide');if(mode==='after_answering')await click('Submit Answer',scope);}},
     {type:'matching',act:async scope=>{await click('1.Heart',scope);await click('Pumps blood',scope);await click('2.Lungs',scope);await click('Exchanges oxygen and carbon dioxide',scope);if(mode==='after_answering')await click('Submit Matches',scope);}},
     {type:'ordering',act:async scope=>{for(const [index,label] of ['Mercury','Venus','Earth'].entries()){for(let attempt=0;attempt<3;attempt++){const at=await execute("return [...document.querySelectorAll(arguments[0]+' ol li')].findIndex(e=>e.querySelector('span > span:last-child')?.textContent.trim()===arguments[1]);",[scope,label]);check(at>=index,'Ordering item missing or already fixed order changed');if(at===index)break;await click('Move '+label+' up',scope);}}if(mode==='after_answering')await click('Submit Order',scope);}},
-    {type:'short_answer',act:async scope=>{await setOrientationInput(scope+' input[placeholder="Enter your answer"]','Manila');if(mode==='after_answering')await click('Submit Answer',scope);}}
+    {type:'short_answer',act:async scope=>{await setOrientationInput(scope+' input[placeholder="Enter your answer"]',complete?'Cebu':'Manila');if(mode==='after_answering')await click('Submit Answer',scope);}}
   ];
   const cardSignature=scope=>execute("const e=document.querySelector(arguments[0]);if(!e)return null;return JSON.stringify({text:e.textContent,fields:[...e.querySelectorAll('input,textarea,select')].map(x=>({value:x.value,checked:x.checked,disabled:x.disabled})),buttons:[...e.querySelectorAll('button')].map(b=>({label:b.getAttribute('aria-label')||b.textContent,disabled:b.disabled,pressed:b.getAttribute('aria-pressed')}))});",[scope]);
   for(let i=0;i<cases.length;i++){
@@ -405,13 +414,45 @@ async function verifySevenItemOrientation(layout,mode){
     await asyncExecute("const done=arguments[arguments.length-1];requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)));");
     const before=await cardSignature(scope);
     check(before,type+' missing card state');
-    await capturePlatformOrientation('seven-'+layout+'-'+mode+'-'+type,scope,async()=>await cardSignature(scope)===before);
+    if(!complete||i===0)await capturePlatformOrientation((complete?'timed-seven-':'seven-')+layout+'-'+mode+'-'+type,scope,async()=>await cardSignature(scope)===before);
+    if(complete&&i===0){
+      await emulateMobile(844,390);
+      const landscape=await wait(async()=>{const t=await readTimer();return t?.seconds<timerStart.seconds?t:null;},'Countdown ticks after live rotation',10000);
+      check(landscape.same&&landscape.seconds>0&&timerStart.seconds-landscape.seconds<=Math.ceil((landscape.at-timerStart.at)/1000)+2,'Countdown reset or jumped during rotation');
+      await emulateMobile(390,844);
+      const returned=await wait(async()=>{const t=await readTimer();return t?.seconds<landscape.seconds?t:null;},'Countdown ticks after portrait return',10000);
+      check(returned.same&&returned.seconds>0&&landscape.seconds-returned.seconds<=Math.ceil((returned.at-landscape.at)/1000)+2,'Countdown reset or jumped on portrait return');
+      console.log('P07A STANDARD TIMER '+JSON.stringify({layout,mode,initial:timerStart,landscape,returned}));
+    }
     if(layout==='one_at_a_time'&&i<cases.length-1){await emulateMobile(844,390);await click('Next','nav[aria-label="Study navigation"]');await emulateMobile(390,844);}
   }
-  // The paper route retains all seven answer states; single route retains
-  // the last card until abandoned. No final review/save is invoked.
-  await click('End Session');await visible('Study Sets Library');
-  console.log('PASS: P07A seven Standard item types '+layout+' '+mode+' rotation and answer state; abandoned without recording.');
+  if(!complete){
+    await click('End Session');await visible('Study Sets Library');
+    console.log('PASS: P07A seven Standard item types '+layout+' '+mode+' rotation and answer state; abandoned without recording.');
+    return;
+  }
+  // Complete from short landscape using the real navigation action. The
+  // expected score is independent of app evaluation: four perfect graded
+  // responses, one half-credit response and one incorrect; flashcard excluded.
+  await emulateMobile(844,390);
+  const beforeFinish=await readTimer();
+  check(beforeFinish?.same&&beforeFinish.seconds>0&&beforeFinish.seconds<=timerStart.seconds,'Timer missing or reset before manual finish');
+  await click(mode==='review_at_end'?'Finish & Review':'View Results','nav[aria-label="Study navigation"]');
+  await visible('Session Complete');
+  const resultState=()=>execute(`
+    const hero=[...document.querySelectorAll('.holo-hero')].find(e=>e.querySelector('h1')?.textContent.includes('P07A seven item orientation matrix'));
+    if(!hero)return null;
+    const summary=[...hero.querySelectorAll('div')].filter(e=>['Items Completed','Graded Accuracy','Needs Review'].includes(e.textContent.trim())).map(e=>[e.textContent.trim(),e.nextElementSibling?.textContent.trim()]);
+    const breakdown=[...hero.querySelectorAll('h2')].find(e=>e.textContent.trim()==='Item Breakdown')?.nextElementSibling;
+    return {summary,rows:breakdown?[...breakdown.children].map(e=>e.lastElementChild?.textContent.trim()):[],timedOut:hero.textContent.includes('Time Expired'),timerPresent:!!document.querySelector('[aria-label="Time remaining"]')};
+  `);
+  const result=await wait(async()=>{const r=await resultState();return r?.rows.length===7?r:null;},'Seven-item final result');
+  const expectedSummary=[['Items Completed','7'],['Graded Accuracy','75%'],['Needs Review','2']];
+  check(JSON.stringify(result.summary)===JSON.stringify(expectedSummary)&&JSON.stringify(result.rows)===JSON.stringify(['Reviewed','100%','50%','100%','100%','100%','0%'])&&!result.timedOut&&!result.timerPresent,'Unexpected final seven-item results: '+JSON.stringify(result));
+  await capturePlatformOrientation('timed-seven-results-'+layout+'-'+mode,'.holo-hero h1',async()=>JSON.stringify(await resultState())===JSON.stringify(result));
+  console.log('P07A STANDARD FINAL '+JSON.stringify({layout,mode,beforeFinish,result}));
+  await click('Back to Library','.holo-hero');await visible('Study Sets Library');
+  await emulateMobile(390,844);
 }
 async function capturePublicPlatformBaseline(){
   if(!adventureCandidate)return;
@@ -1104,6 +1145,34 @@ try{
     await openSessionFixture();
     check(JSON.stringify(await adventureSnapshot())===JSON.stringify(completedAdventures),'Standalone sample gameplay modified account world or receipts');
     check(JSON.stringify(await sessionSnapshot())===JSON.stringify(completedHistory),'Standalone sample gameplay modified account study history');
+  }
+  if(adventureCandidate){
+    // Append separately measured Standard completions after all existing
+    // canonical and standalone no-write assertions. Never relax their counts.
+    check(completedHistory.orientationHistory.sessions.length===0&&completedHistory.orientationHistory.attempts.length===0,'Orientation history already present before final grading');
+    await navigate();await visible('Local Offline Workspace');await emulateMobile(390,844);
+    try{
+      for(const layout of ['one_at_a_time','paper_mode'])for(const mode of ['review_at_end','after_answering'])await verifySevenItemOrientation(layout,mode,true);
+    }finally{await restoreDesktop();}
+    await openSessionFixture();
+    const finalHistory=await sessionSnapshot(s=>s.sessions===20&&s.attempts===52);
+    const {orientationHistory:graded,sessions,attempts,...unchanged}=finalHistory;
+    const {orientationHistory:empty,sessions:priorSessions,attempts:priorAttempts,...canonical}=completedHistory;
+    check(sessions-priorSessions===4&&attempts-priorAttempts===28&&JSON.stringify(unchanged)===JSON.stringify(canonical),'Final grading modified canonical history or projects');
+    check(graded.sessions.length===4&&graded.attempts.length===28,'Expected four separate seven-item durable results');
+    const expected={flashcard:[1,1,1,0],multiple_choice:[1,0,1,0],multiple_select:[0,0,.5,1],fill_blank:[1,0,1,0],matching:[1,0,1,0],ordering:[1,0,1,0],short_answer:[0,0,0,1]};
+    for(const [id,total,completed,correct,average] of graded.sessions){
+      check(total===7&&completed===7&&correct===4&&average===.75,'Incorrect durable summary for '+id);
+      const rows=graded.attempts.filter(a=>a[1]===id);
+      check(rows.length===7&&new Set(rows.map(a=>a[2])).size===7&&new Set(rows.map(a=>a[3])).size===7,'Missing or duplicate durable item attempt');
+      for(const a of rows)check(Object.hasOwn(expected,a[3])&&JSON.stringify(a.slice(4,8))===JSON.stringify(expected[a[3]])&&Object.keys(JSON.parse(a[8])).length>0,'Unexpected durable grade or missing response for '+a[3]);
+    }
+    check(JSON.stringify(await adventureSnapshot())===JSON.stringify(completedAdventures),'Standard grading modified Adventure saves or receipts');
+    await close();await open();await cdp('Network.enable');await cdp('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
+    await navigate();await visible('Local Offline Workspace');await openSessionFixture();
+    check(JSON.stringify(await sessionSnapshot())===JSON.stringify(finalHistory),'Final Standard grades changed or duplicated on offline restart');
+    check(JSON.stringify(await adventureSnapshot())===JSON.stringify(completedAdventures),'Final Standard restart modified worlds or receipts');
+    console.log('PASS: four timed Standard layout/check-mode completions, 28 exact graded attempts, 75% accuracy, unchanged canonical history/worlds, exact fourth offline restart.');
   }
   for(const project of projects)await verifyStandalone(project,project.downloadPath);
   // Test the signed-out profile with its own complete public shell and no

@@ -35,7 +35,18 @@ async function snapshot(repo:StudyRepository,db:OfflineSqliteDatabase){
   const adventureEnabled=isIntegrationTypeEnabled('study_adventure');
   requireCondition(!isIntegrationTypeEnabled('independent'),'Independent Games must stay gated.');
   const orientationSet=repo.getStudySetWithItems(ORIENTATION_SET);
-  return {publicEnabled,adventureEnabled,orientationItemDigest:orientationSet?await digest(orientationSet.items):null,modules:await Promise.all(modules.map(async m=>({id:m.id,name:m.name,framework:m.framework,compiled:!!m.is_compiled_app,installed:m.installed,digest:await digest(m)}))),setId:set?.id??null,itemDigest:set?await digest(set.items):null,
+  // Read-only, synthetic-only snapshots: exact durable canonical records
+  // and separate graded orientation rows, ordered by stable primary keys.
+  const rows=(sql:string,args:string[])=>db.raw.exec(sql,args)[0]?.values??[];
+  const orientationHistory={
+    sessions:rows('SELECT id,total_items,completed_items,correct_items,average_score FROM study_sessions WHERE study_set_id=? ORDER BY id',[ORIENTATION_SET]),
+    attempts:rows('SELECT id,session_id,study_item_id,item_type,is_correct,is_completion_only,score,needs_review,user_response_json FROM study_attempts WHERE study_set_id=? ORDER BY id',[ORIENTATION_SET]),
+  };
+  const canonicalHistoryDigest=await digest([
+    rows('SELECT * FROM study_sessions WHERE study_set_id<>? ORDER BY id',[ORIENTATION_SET]),
+    rows('SELECT * FROM study_attempts WHERE study_set_id<>? ORDER BY id',[ORIENTATION_SET]),
+  ]);
+  return {publicEnabled,adventureEnabled,orientationHistory,canonicalHistoryDigest,orientationItemDigest:orientationSet?await digest(orientationSet.items):null,modules:await Promise.all(modules.map(async m=>({id:m.id,name:m.name,framework:m.framework,compiled:!!m.is_compiled_app,installed:m.installed,digest:await digest(m)}))),setId:set?.id??null,itemDigest:set?await digest(set.items):null,
     sessions:Number(db.raw.exec('SELECT COUNT(*) FROM study_sessions')[0].values[0][0]),attempts:Number(db.raw.exec('SELECT COUNT(*) FROM study_attempts')[0].values[0][0]),
     correct:Number(db.raw.exec('SELECT COUNT(*) FROM study_attempts WHERE study_set_id=? AND item_type=? AND score=1',[SET,'multiple_choice'])[0].values[0][0])};
 }
