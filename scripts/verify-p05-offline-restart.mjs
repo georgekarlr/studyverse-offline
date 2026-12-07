@@ -115,6 +115,34 @@ const p07aLiveFrameworks=['vanilla','canvas2d','react','web_components'];
 const p07aLiveMatrix=new Map();
 const p07aIdeMatrix=new Map();
 const p07aAdventureFileMatrix=new Map();
+const p07aFullscreenFallbacks=new Map();
+// Only the disposable browser's trusted root is temporarily overridden.
+// Restore its original own descriptor (or inherited method) even on failure.
+async function verifyFullscreenFallback({key,root,stage,request,openMenu,resume,fullRoot=false}){
+  check(adventureCandidate&&mobileViewport&&!p07aFullscreenFallbacks.has(key),'Invalid fullscreen fallback case '+key);
+  check(await execute("const r=document.querySelector(arguments[0]),s=document.querySelector(arguments[1]);if(!r||!s||document.fullscreenElement||!document.fullscreenEnabled||typeof r.requestFullscreen!=='function')return false;window.__p07aFallback={root:r,stage:s,descriptor:Object.getOwnPropertyDescriptor(r,'requestFullscreen'),original:r.requestFullscreen};return true;",[root,stage]),'Fullscreen fallback requires the normal supported synthetic browser: '+key);
+  const trials=[];
+  try{
+    for(const kind of ['missing-method','rejected-request']){
+      await execute("const m=window.__p07aFallback;m.calls=0;Object.defineProperty(m.root,'requestFullscreen',{configurable:true,writable:true,value:arguments[0]==='missing-method'?undefined:()=>{m.calls++;return Promise.reject(Error('Synthetic fullscreen rejection'));}});",[kind]);
+      if(openMenu)await openMenu();
+      await request();
+      if(openMenu)await openMenu();
+      const notice=await wait(()=>execute("const m=window.__p07aFallback;const n=[...m.root.querySelectorAll('[role=status]')].find(e=>e.getClientRects().length&&!e.hidden&&e.textContent.includes('Device fullscreen unavailable.'));return n&&!document.fullscreenElement&&(arguments[0]==='missing-method'||m.calls===1)?{text:n.textContent.trim(),calls:m.calls}:null;",[kind]),'Fullscreen fallback notice '+key+' '+kind,10000);
+      if(resume)await resume();
+      await asyncExecute("const done=arguments[arguments.length-1];requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)));");
+      const sample=await execute("const m=window.__p07aFallback,r=document.querySelector(arguments[0]),s=document.querySelector(arguments[1]);if(!r||!s)return null;const q=r.getBoundingClientRect(),g=s.getBoundingClientRect();return {sameRoot:r===m.root,sameStage:s===m.stage,opaque:s.tagName==='IFRAME'?s.getAttribute('sandbox')==='allow-scripts'&&s.contentDocument===null:null,fullscreen:!!document.fullscreenElement,root:{x:q.x,y:q.y,width:q.width,height:q.height},stage:{width:g.width,height:g.height},viewport:{width:innerWidth,height:innerHeight},scrollWidth:document.documentElement.scrollWidth};",[root,stage]);
+      check(sample?.sameRoot&&sample.sameStage&&sample.opaque!==false&&!sample.fullscreen&&sample.stage.width>0&&sample.stage.height>0&&sample.scrollWidth<=sample.viewport.width+1,'Fullscreen fallback lost presentation '+key+' '+kind);
+      if(fullRoot)check(Math.abs(sample.root.x)<=1&&Math.abs(sample.root.y)<=1&&Math.abs(sample.root.width-sample.viewport.width)<=1&&Math.abs(sample.root.height-sample.viewport.height)<=1,'CSS fallback root clipped '+key+' '+kind);
+      const trial={kind,notice,...sample};trials.push(trial);
+      console.log('P07A FULLSCREEN FALLBACK '+JSON.stringify({key,...trial}));
+    }
+  }finally{
+    check(await execute("const m=window.__p07aFallback;if(!m)return false;if(m.descriptor)Object.defineProperty(m.root,'requestFullscreen',m.descriptor);else delete m.root.requestFullscreen;const ok=m.root.requestFullscreen===m.original;delete window.__p07aFallback;return ok;"),'Failed to restore native fullscreen method '+key);
+  }
+  p07aFullscreenFallbacks.set(key,{key,trials});
+  if(openMenu)await openMenu();
+}
 function assertFrameworkCoverage(matrix,categories,formats,sampleCount,label){
   const expected=categories.flatMap(category=>p07aLiveFrameworks.flatMap(framework=>formats.map(format=>category+'-'+framework+'-'+format))).sort();
   check(JSON.stringify([...matrix.keys()].sort())===JSON.stringify(expected),label+' missing or unexpected framework cases');
@@ -611,6 +639,7 @@ async function verifyStandalone(project,path){
       }
       await click('Game menu');
       if(await execute('return document.fullscreenEnabled')){
+        await verifyFullscreenFallback({key:'standard-file-'+project.label,root:'html',stage:'#game-root canvas',request:()=>click('Device fullscreen','#sv-standard-menu'),openMenu:async()=>{if(!await execute("return document.getElementById('sv-standard-menu').open;"))await click('Game menu');},resume:()=>click('Resume Game','#sv-standard-menu')});
         await click('Device fullscreen');
         await wait(()=>execute("return document.fullscreenElement===document.documentElement||!document.getElementById('sv-standard-fullscreen-notice').hidden;"),'Standard standalone native or fallback');
         const native=await execute('return document.fullscreenElement===document.documentElement');
@@ -725,6 +754,7 @@ async function verifyStandardIdeOrientation(project){
     await previewClick('Console (');
     await wait(()=>execute("return document.querySelector(arguments[0])?.querySelector('.persistent-preview-status')?.hidden;",[selector]),'Expanded preview console closed');
     if(await execute('return document.fullscreenEnabled')){
+      await verifyFullscreenFallback({key:'standard-ide-'+project.label,root:selector,stage:selector+' iframe',request:()=>previewClick('Standard device fullscreen'),fullRoot:true});
       await previewClick('Standard device fullscreen');
       await wait(()=>execute("const p=document.querySelector(arguments[0]);return document.fullscreenElement===p||p?.textContent.includes('Device fullscreen unavailable.');",[selector]),'Standard native fullscreen or fallback');
       const native=await execute("return document.fullscreenElement===document.querySelector(arguments[0]);",[selector]);
@@ -779,6 +809,7 @@ async function verifyPersistentIdeOrientation(category,mod){
     };
     await inspectHeader('before-dock');
     if(await execute('return document.fullscreenEnabled')){
+      await verifyFullscreenFallback({key:'ide-'+key,root:selector,stage:selector+' iframe',request:()=>click(category+' device fullscreen',selector),fullRoot:true});
       await click(category+' device fullscreen');
       await wait(()=>execute("const p=document.querySelector(arguments[0]);return document.fullscreenElement===p||p?.textContent.includes('Device fullscreen unavailable.');",[selector]),label+' device fullscreen or fallback');
       const entered=await execute("return document.fullscreenElement===document.querySelector(arguments[0]);",[selector]);
@@ -886,6 +917,7 @@ async function verifyAdventureFile(mod,path){
       await click('Game menu');
       await wait(()=>execute("return document.getElementById('sv-standalone-menu').open;"),'Standalone Adventure menu opened');
       if(await execute('return document.fullscreenEnabled')){
+        await verifyFullscreenFallback({key:'file-'+key,root:'#sv-standalone-root',stage:'#sv-standalone-root iframe',request:()=>click('Device fullscreen','#sv-standalone-menu'),openMenu:async()=>{if(!await execute("return document.getElementById('sv-standalone-menu').open;"))await click('Game menu');},resume:()=>click('Resume Game','#sv-standalone-menu'),fullRoot:true});
         await click('Device fullscreen');
         await wait(()=>execute("return document.fullscreenElement===document.getElementById('sv-standalone-root')||!document.getElementById('sv-standalone-fullscreen-notice').hidden;"),'Standalone Adventure native or fallback');
         const entered=await execute("return document.fullscreenElement===document.getElementById('sv-standalone-root');");
@@ -938,6 +970,7 @@ async function verifyAdventureRestart(mod){
   if(adventureCandidate&&mobileViewport&&mod.framework==='vanilla'&&!mod.compiled){
     await openAdventureGameMenu();
     if(await execute('return document.fullscreenEnabled')){
+      await verifyFullscreenFallback({key:'live-adventure-vanilla-source',root:'.adventure-immersive-host',stage:'[aria-label="Adventure world stage"] iframe',request:()=>click('Device fullscreen'),openMenu:openAdventureGameMenu,resume:()=>click('Resume Game'),fullRoot:true});
       await click('Device fullscreen');await wait(()=>execute("return Boolean(document.fullscreenElement)||document.querySelector('.adventure-immersive-dialog')?.textContent.includes('Device fullscreen unavailable.');"),'Adventure native fullscreen or fallback');
       console.log('P07A ADVENTURE NATIVE FULLSCREEN '+JSON.stringify({native:await execute("return document.fullscreenElement===document.querySelector('.adventure-immersive-host');")}));
       // Exercise activity and reward handling with the actual trusted root still fullscreen.
@@ -1063,9 +1096,7 @@ async function verifyRestartSession(mod,count){
   if(adventureCandidate&&mobileViewport&&mod.framework==='vanilla'&&!mod.compiled){
     await openSessionGameMenu();
     if(await execute('return document.fullscreenEnabled')){
-      await execute("const e=document.querySelector('.session-immersive-host');window.__p07aOriginalFullscreen=e.requestFullscreen;e.requestFullscreen=()=>Promise.reject(Error('Synthetic fullscreen rejection')); ");
-      await click('Device fullscreen');await openSessionGameMenu();await visible('Device fullscreen unavailable.');
-      await execute("const e=document.querySelector('.session-immersive-host');e.requestFullscreen=window.__p07aOriginalFullscreen;delete window.__p07aOriginalFullscreen;");
+      await verifyFullscreenFallback({key:'live-session-vanilla-source',root:'.session-immersive-host',stage:'.session-immersive-host iframe',request:()=>click('Device fullscreen'),openMenu:openSessionGameMenu,resume:()=>click('Resume Game'),fullRoot:true});
       await click('Device fullscreen');
       await wait(()=>execute("return Boolean(document.fullscreenElement)||document.querySelector('.session-immersive-dialog')?.textContent.includes('Device fullscreen unavailable.');"),'Native fullscreen or CSS fallback');
       const native=await execute("return document.fullscreenElement===document.querySelector('.session-immersive-host');");
@@ -1314,6 +1345,13 @@ try{
     console.log('PASS: two real one-minute Standard timeouts, exact 7/3 mode-specific attempts, partial draft retained, unchanged canonical/manual history and worlds, exact fifth offline restart.');
   }
   for(const project of projects)await verifyStandalone(project,project.downloadPath);
+  if(adventureCandidate){
+    const expected=['live-session-vanilla-source','live-adventure-vanilla-source',...projects.flatMap(p=>['standard-ide-'+p.label,'standard-file-'+p.label]),...['session','adventure'].flatMap(c=>p07aLiveFrameworks.map(f=>'ide-'+c+'-'+f+'-source')),...p07aLiveFrameworks.flatMap(f=>['source','compiled'].map(m=>'file-adventure-'+f+'-'+m))].sort();
+    const cases=[...p07aFullscreenFallbacks.values()];
+    check(expected.length===22&&JSON.stringify([...p07aFullscreenFallbacks.keys()].sort())===JSON.stringify(expected)&&cases.every(c=>c.trials.length===2),'Incomplete synthetic fullscreen fallback matrix');
+    await writeFile(resolve(orientationBaselineDir,'fullscreen-fallback-matrix.json'),JSON.stringify({scope:'Synthetic missing requestFullscreen method and rejected requests in supported Chrome; not actual unsupported browser acceptance',cases},null,2)+'\n');
+    console.log('PASS: 22 trusted fullscreen hosts, 44 synthetic missing/rejected requests, same stages and restored methods; existing native and gameplay checks retained.');
+  }
   // Test the signed-out profile with its own complete public shell and no
   // network. Do not clear the authenticated profile or inspect credentials.
   const beforeDenied={authCalls,billingCalls};
