@@ -1,0 +1,180 @@
+{
+  "scope": "Computed Chrome accessibility semantics for selected synthetic offline dialogs; not screen-reader or WCAG certification.",
+  "sourceRevision": "e04e8fd3a32e59f434664fa4c021452649ce4d55",
+  "run": 47826816281,
+  "job": 146655166810,
+  "summary": {
+    "cases": 6,
+    "observations": 9,
+    "modalRoles": 9,
+    "buttonNames": 12,
+    "descriptions": 3
+  },
+  "samples": [
+    {
+      "key": "navigation-drawer",
+      "width": 390,
+      "height": 844,
+      "dialog": {
+        "role": "dialog",
+        "name": "Navigation",
+        "modal": true
+      },
+      "close": {
+        "role": "button",
+        "name": "Close navigation",
+        "disabled": false
+      },
+      "confirm": null,
+      "descriptionMatches": null
+    },
+    {
+      "key": "navigation-drawer",
+      "width": 844,
+      "height": 390,
+      "dialog": {
+        "role": "dialog",
+        "name": "Navigation",
+        "modal": true
+      },
+      "close": {
+        "role": "button",
+        "name": "Close navigation",
+        "disabled": false
+      },
+      "confirm": null,
+      "descriptionMatches": null
+    },
+    {
+      "key": "session-finish-compiled",
+      "width": 390,
+      "height": 844,
+      "dialog": {
+        "role": "dialog",
+        "name": "Finish study session?",
+        "modal": true
+      },
+      "close": {
+        "role": "button",
+        "name": "Cancel",
+        "disabled": false
+      },
+      "confirm": {
+        "role": "button",
+        "name": "Finish & Review",
+        "disabled": false
+      },
+      "descriptionMatches": true
+    },
+    {
+      "key": "session-menu",
+      "width": 390,
+      "height": 844,
+      "dialog": {
+        "role": "dialog",
+        "name": "Session game controls",
+        "modal": true
+      },
+      "close": {
+        "role": "button",
+        "name": "Resume Game",
+        "disabled": false
+      },
+      "confirm": null,
+      "descriptionMatches": null
+    },
+    {
+      "key": "session-menu",
+      "width": 844,
+      "height": 390,
+      "dialog": {
+        "role": "dialog",
+        "name": "Session game controls",
+        "modal": true
+      },
+      "close": {
+        "role": "button",
+        "name": "Resume Game",
+        "disabled": false
+      },
+      "confirm": null,
+      "descriptionMatches": null
+    },
+    {
+      "key": "session-finish-source",
+      "width": 844,
+      "height": 390,
+      "dialog": {
+        "role": "dialog",
+        "name": "Finish study session?",
+        "modal": true
+      },
+      "close": {
+        "role": "button",
+        "name": "Cancel",
+        "disabled": false
+      },
+      "confirm": {
+        "role": "button",
+        "name": "Finish & Review",
+        "disabled": false
+      },
+      "descriptionMatches": true
+    },
+    {
+      "key": "adventure-menu",
+      "width": 390,
+      "height": 844,
+      "dialog": {
+        "role": "dialog",
+        "name": "Adventure game controls",
+        "modal": true
+      },
+      "close": {
+        "role": "button",
+        "name": "Resume Game",
+        "disabled": false
+      },
+      "confirm": null,
+      "descriptionMatches": null
+    },
+    {
+      "key": "adventure-menu",
+      "width": 844,
+      "height": 390,
+      "dialog": {
+        "role": "dialog",
+        "name": "Adventure game controls",
+        "modal": true
+      },
+      "close": {
+        "role": "button",
+        "name": "Resume Game",
+        "disabled": false
+      },
+      "confirm": null,
+      "descriptionMatches": null
+    },
+    {
+      "key": "backup-review",
+      "width": 568,
+      "height": 320,
+      "dialog": {
+        "role": "dialog",
+        "name": "Replace local library?",
+        "modal": true
+      },
+      "close": {
+        "role": "button",
+        "name": "Cancel",
+        "disabled": false
+      },
+      "confirm": {
+        "role": "button",
+        "name": "Restore library",
+        "disabled": false
+      },
+      "descriptionMatches": true
+    }
+  ]
+}

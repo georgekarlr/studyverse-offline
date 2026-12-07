@@ -120,6 +120,53 @@ const p07aDisabledCapability=new Map();
 const p07aDisabledIdeMatrix=new Map();
 const p07aKeyboardMatrix=new Map();
 const p07aAccessibilityMatrix=new Map();
+const p07aAppearanceSamples=[];
+async function readAppearancePreference(){
+  return execute("const buttons=[...document.querySelectorAll('main button[aria-pressed]')],theme=buttons.find(b=>/^(dark|light)$/.test(b.textContent.trim())&&b.getAttribute('aria-pressed')==='true'),motion=[...document.querySelectorAll('main label')].find(l=>l.textContent.includes('Reduced Motion'))?.querySelector('input[type=checkbox]');return theme&&motion?{theme:theme.textContent.trim(),reduced:motion.checked}:null;");
+}
+async function setAppearancePreference(theme,reduced){
+  const current=await wait(readAppearancePreference,'Appearance preference controls');
+  if(current.theme!==theme){
+    await click(theme,'main');
+    await wait(async()=>{const p=await readAppearancePreference();return p?.theme===theme&&await execute("return document.documentElement.classList.contains('dark')===arguments[0];",[theme==='dark']);},'Apply actual '+theme+' preference');
+  }
+  if(current.reduced!==reduced){
+    const point=await wait(()=>execute("const b=[...document.querySelectorAll('main label')].find(l=>l.textContent.includes('Reduced Motion'))?.querySelector('input[type=checkbox]');if(!b||b.disabled)return null;b.scrollIntoView({block:'center',inline:'nearest'});const r=b.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;return b.contains(document.elementFromPoint(x,y))?{x,y}:null;"),'Reachable reduced motion checkbox');
+    await cdp('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
+    await cdp('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  }
+  await wait(async()=>{const p=await readAppearancePreference();return p?.theme===theme&&p.reduced===reduced&&await execute("return document.documentElement.classList.contains('dark')===arguments[0]&&document.documentElement.classList.contains('reduce-motion')===arguments[1];",[theme==='dark',reduced]);},'Apply actual appearance preferences');
+}
+async function captureAppearancePreferences(){
+  check(adventureCandidate&&mobileViewport,'Appearance requires synthetic mobile settings');
+  const originalViewport={...mobileViewport};
+  const original=await wait(readAppearancePreference,'Original appearance preferences');
+  const measure=async(theme,reduced,osReduced,width,height)=>{
+    await emulateMobile(width,height);
+    await assertMobileLayout('Appearance '+theme+' '+width+'x'+height);
+    const sample=await execute("const root=document.documentElement,b=[...document.querySelectorAll('main button[aria-pressed]')].find(e=>e.textContent.trim()===arguments[0]),m=[...document.querySelectorAll('main label')].find(l=>l.textContent.includes('Reduced Motion'))?.querySelector('input[type=checkbox]');if(!b||!m)return null;const seconds=v=>Math.max(...v.split(',').map(s=>s.trim().endsWith('ms')?parseFloat(s)/1000:parseFloat(s)));const controls=[b,m].map(e=>{e.scrollIntoView({block:'center',inline:'nearest'});const r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;return {width:r.width,height:r.height,hit:x>=0&&x<innerWidth&&y>=0&&y<innerHeight&&e.contains(document.elementFromPoint(x,y))};});const c=getComputedStyle(root),s=getComputedStyle(b);return {viewport:{width:innerWidth,height:innerHeight},theme:arguments[0],reduced:arguments[1],osReduced:arguments[2],darkClass:root.classList.contains('dark'),reduceClass:root.classList.contains('reduce-motion'),mediaReduced:matchMedia('(prefers-reduced-motion: reduce)').matches,canvas:c.getPropertyValue('--holo-canvas').trim(),themePressed:b.getAttribute('aria-pressed')==='true',motionChecked:m.checked,transitionSeconds:seconds(s.transitionDuration),animationSeconds:seconds(s.animationDuration),controls,scrollWidth:root.scrollWidth};",[theme,reduced,osReduced]);
+    check(sample&&sample.viewport.width===width&&sample.viewport.height===height&&sample.darkClass===(theme==='dark')&&sample.reduceClass===reduced&&sample.mediaReduced===osReduced&&sample.canvas===(theme==='dark'?'#070c1a':'#f2f6fc')&&sample.themePressed&&sample.motionChecked===reduced&&sample.controls.every(c=>c.hit)&&sample.scrollWidth<=width+1,'Appearance mismatch: '+JSON.stringify(sample));
+    if(reduced||osReduced)check(sample.transitionSeconds<=0.001&&sample.animationSeconds<=0.001,'Reduced motion transition not suppressed: '+JSON.stringify(sample));
+    else check(sample.transitionSeconds>0.001,'Expected normal theme control transition');
+    p07aAppearanceSamples.push(sample);console.log('P07A APPEARANCE '+JSON.stringify(sample));
+  };
+  try{
+    // Two actual themes, normal/user/OS reduction, portrait and short landscape.
+    for(const theme of ['light','dark']){
+      for(const [reduced,osReduced] of [[false,false],[true,false],[false,true]]){
+        await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:osReduced?'reduce':'no-preference'}]});
+        await setAppearancePreference(theme,reduced);
+        for(const [width,height] of [[390,844],[568,320]])await measure(theme,reduced,osReduced,width,height);
+      }
+    }
+  }finally{
+    await cdp('Emulation.setEmulatedMedia',{features:[]});
+    await emulateMobile(originalViewport.width,originalViewport.height);
+    await setAppearancePreference(original.theme,original.reduced);
+  }
+  check(JSON.stringify(await readAppearancePreference())===JSON.stringify(original),'Appearance preferences not restored');
+  console.log('PASS: appearance preferences restored after 12 actual Settings control observations.');
+}
 // Inspect browser-computed accessibility semantics, not just DOM attributes.
 // Only selected synthetic fixture elements are queried; never dump the tree.
 async function readAccessibilityNode(expression){
@@ -745,6 +792,7 @@ async function capturePublicPlatformBaseline(){
     await capturePlatformOrientation('manual','h1');
     await publicMobileRoute('Settings','Settings');
     await capturePlatformOrientation('settings','h1');
+    await captureAppearancePreferences();
     await publicMobileRoute('Standard Study Games','Standard Study Games');
     await capturePlatformOrientation('standard-game-library','h1');
     await baselineStandardStudy('one_at_a_time');
@@ -1588,6 +1636,10 @@ try{
     check(JSON.stringify([...p07aAccessibilityMatrix.keys()].sort())===JSON.stringify(keyboardExpected)&&[...p07aAccessibilityMatrix.values()].reduce((n,rows)=>n+rows.length,0)===9,'Incomplete computed accessibility dialog matrix');
     await writeFile(resolve(orientationBaselineDir,'accessibility-dialog-matrix.json'),JSON.stringify({scope:'Computed Chrome accessibility tree roles/names/modal/description; not real screen-reader or WCAG acceptance',cases:[...p07aAccessibilityMatrix].map(([key,samples])=>({key,samples}))},null,2)+'\n');
     console.log('PASS: six computed accessibility dialog cases, nine observations, modal roles and names, close/confirm button names and linked confirmation descriptions.');
+    const appearanceKeys=p07aAppearanceSamples.map(s=>[s.theme,s.reduced,s.osReduced,s.viewport.width,s.viewport.height].join(':'));
+    check(appearanceKeys.length===12&&new Set(appearanceKeys).size===12,'Incomplete appearance matrix');
+    await writeFile(resolve(orientationBaselineDir,'appearance-matrix.json'),JSON.stringify({scope:'Synthetic Settings theme and reduced-motion controls, computed CSS durations and touch hit testing; not contrast, full zoom, or arbitrary guest animation acceptance',samples:p07aAppearanceSamples},null,2)+'\n');
+    console.log('PASS: 12 appearance observations, two themes, user and OS reduced motion, portrait and short landscape, original preferences restored.');
   }
   // Test the signed-out profile with its own complete public shell and no
   // network. Do not clear the authenticated profile or inspect credentials.
