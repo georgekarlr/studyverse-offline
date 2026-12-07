@@ -144,8 +144,8 @@ jobs:
 
   adventure-release-candidate:
     runs-on: ubuntu-24.04
-    # Two real one-minute timeouts and the full persistent live viewport matrix.
-    timeout-minutes: 13
+    # Real timeouts, full live host matrix, eight IDE previews and eight file rotations.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
         with:

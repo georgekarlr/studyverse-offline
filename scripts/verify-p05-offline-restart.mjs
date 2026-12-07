@@ -113,6 +113,13 @@ async function assertMobileLayout(label){
 const orientationBaselineDir=resolve(process.env.RUNNER_TEMP||tmpdir(),'studyverse-p07a-orientation-baseline');
 const p07aLiveFrameworks=['vanilla','canvas2d','react','web_components'];
 const p07aLiveMatrix=new Map();
+const p07aIdeMatrix=new Map();
+const p07aAdventureFileMatrix=new Map();
+function assertFrameworkCoverage(matrix,categories,formats,sampleCount,label){
+  const expected=categories.flatMap(category=>p07aLiveFrameworks.flatMap(framework=>formats.map(format=>category+'-'+framework+'-'+format))).sort();
+  check(JSON.stringify([...matrix.keys()].sort())===JSON.stringify(expected),label+' missing or unexpected framework cases');
+  check([...matrix.values()].every(row=>row.samples.length===sampleCount),label+' incomplete samples');
+}
 async function captureOrientationBaseline(category,mod,selector,frameKey){
   if(!adventureCandidate)return;
   check(mobileViewport&&p07aLiveFrameworks.includes(mod.framework),'Missing live game viewport or unsupported framework');
@@ -740,8 +747,13 @@ async function verifyStandardIdeOrientation(project){
     await inspectStage(project);
   }finally{await restoreDesktop();}
 }
-async function verifyPersistentIdeOrientation(category){
+async function verifyPersistentIdeOrientation(category,mod){
   if(!adventureCandidate)return;
+  check(mod&&!mod.compiled&&p07aLiveFrameworks.includes(mod.framework),'Expected supported source IDE project');
+  const key=category.toLowerCase()+'-'+mod.framework+'-source';
+  check(!p07aIdeMatrix.has(key),'Duplicate persistent IDE case '+key);
+  const samples=[],headers=[];
+  let native='unsupported';
   const label=category+' Live Test',selector='aside[aria-label="'+label+'"]',deviceId=category.toLowerCase()+'-device-viewport';
   await wait(()=>execute("const panel=document.querySelector(arguments[0]);const frame=panel?.querySelector('iframe');if(!frame)return false;window.__p07aIdeFrame=frame;return true;",[selector]),label+' frame marker');
   await emulateMobile(844,390);
@@ -749,7 +761,8 @@ async function verifyPersistentIdeOrientation(category){
     await click('Full Screen '+label);
     const measure=async(phase)=>{
       const data=await wait(()=>execute(`const p=document.querySelector(arguments[0]),f=p?.querySelector('iframe'),stage=p?.querySelector('.persistent-preview-stage'),tools=p?.querySelector('.persistent-preview-tools');if(!f||!stage||!tools||!p.classList.contains('persistent-preview-expanded'))return null;const r=e=>{const b=e.getBoundingClientRect();return{x:b.x,y:b.y,width:b.width,height:b.height,right:b.right,bottom:b.bottom};};return {viewport:{width:innerWidth,height:innerHeight},stage:r(stage),frame:r(f),tools:r(tools),sameFrame:f===window.__p07aIdeFrame,opaque:f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null};`,[selector]),label+' expanded stage');
-      console.log('P07A IDE ORIENTATION '+JSON.stringify({category,phase,...data}));
+      samples.push({phase,...data});
+      console.log('P07A IDE ORIENTATION '+JSON.stringify({category,framework:mod.framework,phase,...data}));
       check(data.sameFrame&&data.opaque,label+' remounted or de-isolated');
       check(data.frame.width>0&&data.frame.height>0&&data.stage.bottom<=data.viewport.height+2&&data.stage.right<=data.viewport.width+2,label+' clipped available stage '+JSON.stringify(data));
       if(phase==='landscape')check(data.stage.x>=data.tools.right-2,label+' short landscape controls not beside stage');
@@ -760,23 +773,34 @@ async function verifyPersistentIdeOrientation(category){
     await wait(()=>execute("const e=document.getElementById(arguments[0]);if(!e)return false;e.value='full';e.dispatchEvent(new Event('change',{bubbles:true}));return true;",[deviceId]),label+' available preset');
     const inspectHeader=async(phase)=>{
       const data=await execute(`const p=document.querySelector(arguments[0]);return [...p.querySelectorAll(':scope > div:first-child button')].map(b=>{const r=b.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,t=document.elementFromPoint(x,y);return {label:b.getAttribute('aria-label')||b.textContent.trim(),x,y,width:r.width,height:r.height,hit:!!t&&b.contains(t),target:t?.closest('[aria-label], [data-testid]')?.getAttribute('aria-label')||t?.tagName||null};});`,[selector]);
-      console.log('P07A IDE HEADER '+JSON.stringify({category,phase,controls:data}));
+      headers.push({phase,controls:data});
+      console.log('P07A IDE HEADER '+JSON.stringify({category,framework:mod.framework,phase,controls:data}));
       check(data.length>0&&data.every(b=>b.hit),label+' expanded header obstruction '+JSON.stringify(data));
     };
     await inspectHeader('before-dock');
     if(await execute('return document.fullscreenEnabled')){
       await click(category+' device fullscreen');
       await wait(()=>execute("const p=document.querySelector(arguments[0]);return document.fullscreenElement===p||p?.textContent.includes('Device fullscreen unavailable.');",[selector]),label+' device fullscreen or fallback');
-      const native=await execute("return document.fullscreenElement===document.querySelector(arguments[0]);",[selector]);
-      console.log('P07A IDE NATIVE FULLSCREEN '+JSON.stringify({category,native}));
+      const entered=await execute("return document.fullscreenElement===document.querySelector(arguments[0]);",[selector]);
+      native=entered?'entered':'fallback';
+      console.log('P07A IDE NATIVE FULLSCREEN '+JSON.stringify({category,framework:mod.framework,native:entered}));
       check(await execute("return document.querySelector(arguments[0])?.querySelector('iframe')===window.__p07aIdeFrame;",[selector]),label+' native fullscreen replaced frame');
-      if(native){await click('Exit '+category+' device fullscreen');await wait(()=>execute('return !document.fullscreenElement'),label+' native fullscreen exit');}
+      if(entered){await click('Exit '+category+' device fullscreen');await wait(()=>execute('return !document.fullscreenElement'),label+' native fullscreen exit');}
       await inspectHeader('after-fullscreen');
     }
     await click('Dock '+label);
     check(await execute("return document.querySelector(arguments[0])?.querySelector('iframe')===window.__p07aIdeFrame;",[selector]),label+' dock replaced frame');
     check(await execute("return !document.documentElement.classList.contains('immersive-game-active')&&!document.querySelector('.persistent-preview-expanded');"),label+' failed to restore editor presentation');
+    const evidence={category,framework:mod.framework,format:'source',samples,headers,native,exactPortraitPreset:true,dockedSameFrame:true};
+    await mkdir(orientationBaselineDir,{recursive:true});
+    await writeFile(resolve(orientationBaselineDir,'ide-'+key+'.json'),JSON.stringify(evidence,null,2)+'\n');
+    p07aIdeMatrix.set(key,evidence);
   }finally{await restoreDesktop();}
+}
+function persistentIdeSources(modules){
+  const sources=modules.filter(m=>!m.compiled&&p07aLiveFrameworks.includes(m.framework));
+  check(sources.length===4&&new Set(sources.map(m=>m.framework)).size===4,'Expected four source IDE fixtures');
+  return adventureCandidate?sources:sources.filter(m=>m.framework==='vanilla');
 }
 async function inspectPublicAdventureLibrary(modules){
   await openPublicAdventureLibrary();
@@ -787,16 +811,19 @@ async function inspectPublicAdventureLibrary(modules){
     check(actions.includes('Edit in IDE')===!mod.compiled&&actions.includes('Delete Code')===!mod.compiled,'Adventure source actions incorrect: '+mod.name);
   }
   check(!await contains('P05 restart Three')&&!await contains('P06 source vanilla')&&!await contains('Independent Games'),'Unrelated modules/category leaked into Adventure library');
-  const source=modules.find(m=>!m.compiled&&m.framework==='vanilla');
-  await cardAction(source,'Edit in IDE');await visible('Adventure Live Test');
-  await wait(()=>execute("const a=[...document.querySelectorAll('aside')].find(e=>e.getAttribute('aria-label')==='Adventure Live Test');const f=a?.querySelector('iframe');return f&&f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null&&[...a.querySelectorAll('button')].some(b=>b.textContent.trim()==='Sample Study Activity'&&!b.disabled);"),'Public Adventure Live Test ready');
-  await verifyPersistentIdeOrientation('Adventure');
-  await click('Sample Study Activity');await visible('Activity Item 1 of 1');
-  await click('Cancel Activity');
-  await wait(()=>execute("const a=[...document.querySelectorAll('aside')].find(e=>e.getAttribute('aria-label')==='Adventure Live Test');return a&&[...a.querySelectorAll('button')].some(b=>b.textContent.trim()==='Sample Study Activity'&&!b.disabled);"),'Public preview cancellation');
-  await click('Installed Modules');await cardInstalled(source);
+  const sources=persistentIdeSources(modules);
+  for(const source of sources){
+    await cardAction(source,'Edit in IDE');await visible('Adventure Live Test');
+    await wait(()=>execute("const a=[...document.querySelectorAll('aside')].find(e=>e.getAttribute('aria-label')==='Adventure Live Test');const f=a?.querySelector('iframe');return f&&f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null&&[...a.querySelectorAll('button')].some(b=>b.textContent.trim()==='Sample Study Activity'&&!b.disabled);"),'Public Adventure Live Test ready: '+source.framework);
+    await verifyPersistentIdeOrientation('Adventure',source);
+    await click('Sample Study Activity');await visible('Activity Item 1 of 1');
+    await click('Cancel Activity');
+    await wait(()=>execute("const a=[...document.querySelectorAll('aside')].find(e=>e.getAttribute('aria-label')==='Adventure Live Test');return a&&[...a.querySelectorAll('button')].some(b=>b.textContent.trim()==='Sample Study Activity'&&!b.disabled);"),'Public preview cancellation: '+source.framework);
+    check(await execute("return document.querySelector('aside[aria-label=\"Adventure Live Test\"] iframe')===window.__p07aIdeFrame;"),'Preview activity cancellation replaced world: '+source.framework);
+    await click('Installed Modules');await cardInstalled(source);
+  }
   await click('Standard Study Games');await visible('Standard Study Games');
-  check(!await contains(source.name),'Adventure project leaked into Standard library');
+  for(const source of sources)check(!await contains(source.name),'Adventure project leaked into Standard library');
   console.log('PASS: Adventure candidate actual AppShell, category library, source/compiled actions and isolated offline IDE Live Test.');
   await openSessionFixture();
 }
@@ -839,27 +866,41 @@ async function verifyAdventureFile(mod,path){
   // Exercise both modes across source and compiled files, each with the
   // generated sample deck instead of the synthetic account's real deck.
   await ready();
-  if(adventureCandidate&&mod.framework==='vanilla'){
+  if(adventureCandidate){
+    const format=mod.compiled?'compiled':'source',key='adventure-'+mod.framework+'-'+format;
+    check(p07aLiveFrameworks.includes(mod.framework)&&!p07aAdventureFileMatrix.has(key),'Invalid or duplicate Adventure file case '+key);
+    const samples=[];
+    let native='unsupported';
     await execute("window.__p07aStandaloneFrame=document.querySelector('iframe');");
     try{
-      for(const [width,height] of [[390,844],[844,390],[390,844]]){
+      for(const [width,height] of [[390,844],[844,390],[390,844],[320,568],[568,320],[320,568],[430,932],[932,430],[430,932],[768,1024],[1024,768],[768,1024]]){
         await emulateMobile(width,height);
         await asyncExecute("const done=arguments[arguments.length-1];requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)));");
         const sample=await execute("const f=document.querySelector('iframe'),r=f.getBoundingClientRect(),b=document.getElementById('sv-standalone-menu-open'),q=b.getBoundingClientRect();return {width:innerWidth,height:innerHeight,stage:{x:r.x,y:r.y,width:r.width,height:r.height},sameFrame:f===window.__p07aStandaloneFrame,opaque:f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null,menuHit:b.contains(document.elementFromPoint(q.x+q.width/2,q.y+q.height/2))};");
-        console.log('P07A ADVENTURE FILE ORIENTATION '+JSON.stringify({compiled:mod.compiled,...sample}));
-        check(sample.sameFrame&&sample.opaque&&sample.menuHit&&Math.abs(sample.stage.x)<=1&&Math.abs(sample.stage.y)<=1&&Math.abs(sample.stage.width-width)<=1&&Math.abs(sample.stage.height-height)<=1,'Standalone Adventure viewport mismatch');
+        samples.push(sample);
+        console.log('P07A ADVENTURE FILE ORIENTATION '+JSON.stringify({framework:mod.framework,compiled:mod.compiled,...sample}));
+        check(sample.width===width&&sample.height===height&&sample.sameFrame&&sample.opaque&&sample.menuHit&&Math.abs(sample.stage.x)<=1&&Math.abs(sample.stage.y)<=1&&Math.abs(sample.stage.width-width)<=1&&Math.abs(sample.stage.height-height)<=1,'Standalone Adventure viewport mismatch: '+key);
+        check(await execute('return document.documentElement.scrollWidth<=innerWidth+1;'),'Standalone Adventure horizontal overflow: '+key);
       }
+      await emulateMobile(390,844);
       await click('Game menu');
       await wait(()=>execute("return document.getElementById('sv-standalone-menu').open;"),'Standalone Adventure menu opened');
       if(await execute('return document.fullscreenEnabled')){
         await click('Device fullscreen');
         await wait(()=>execute("return document.fullscreenElement===document.getElementById('sv-standalone-root')||!document.getElementById('sv-standalone-fullscreen-notice').hidden;"),'Standalone Adventure native or fallback');
-        const native=await execute("return document.fullscreenElement===document.getElementById('sv-standalone-root');");
-        console.log('P07A ADVENTURE FILE NATIVE '+JSON.stringify({compiled:mod.compiled,native}));
-        if(native){await click('Game menu');await click('Exit device fullscreen');await wait(()=>execute('return !document.fullscreenElement'),'Standalone Adventure native exit');}
+        const entered=await execute("return document.fullscreenElement===document.getElementById('sv-standalone-root');");
+        native=entered?'entered':'fallback';
+        console.log('P07A ADVENTURE FILE NATIVE '+JSON.stringify({framework:mod.framework,compiled:mod.compiled,native:entered}));
+        if(entered){await click('Game menu');await click('Exit device fullscreen');await wait(()=>execute('return !document.fullscreenElement'),'Standalone Adventure native exit');}
       }
       check(await execute("return document.querySelector('iframe')===window.__p07aStandaloneFrame;"),'Standalone Adventure fullscreen remounted world');
       if(await execute("return document.getElementById('sv-standalone-menu').open;"))await click('Resume Game');
+      const sizes=[...new Set(samples.map(s=>s.width+'x'+s.height))].sort();
+      check(sizes.length===8,'Incomplete Adventure standalone device matrix: '+key);
+      const evidence={category:'adventure',framework:mod.framework,format,samples,native,sizes};
+      await mkdir(orientationBaselineDir,{recursive:true});
+      await writeFile(resolve(orientationBaselineDir,'file-'+key+'.json'),JSON.stringify(evidence,null,2)+'\n');
+      p07aAdventureFileMatrix.set(key,evidence);
     }finally{await restoreDesktop();}
   }
   if(!mod.compiled){
@@ -977,16 +1018,17 @@ async function inspectPublicSessionLibrary(modules){
   }
   check(!await contains('P05 restart Three')&&!await contains('P05 restart Babylon'),'Standard modules leaked into public session library.');
   check(Boolean(await contains('Study Adventure / RPG'))===adventureCandidate&&!await contains('Independent Games'),'Unexpected future category visibility.');
-  const source=modules.find(m=>!m.compiled&&m.framework==='vanilla');
-  check(source,'Vanilla source fixture missing.');
-  await cardAction(source,'Edit in IDE');
-  await visible('Session Live Test');
-  await wait(()=>execute("const f=document.querySelector('iframe');return f&&f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null&&[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Next'&&!b.disabled);"),'Public source Live Test stage');
-  await verifyPersistentIdeOrientation('Session');
-  await click('Installed Modules');await cardInstalled(source);
+  const sources=persistentIdeSources(modules);
+  for(const source of sources){
+    await cardAction(source,'Edit in IDE');
+    await visible('Session Live Test');
+    await wait(()=>execute("const f=document.querySelector('aside[aria-label=\"Session Live Test\"] iframe');return f&&f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null&&[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Next'&&!b.disabled);"),'Public source Live Test stage: '+source.framework);
+    await verifyPersistentIdeOrientation('Session',source);
+    await click('Installed Modules');await cardInstalled(source);
+  }
   await click('Standard Study Games');
   await wait(()=>execute("return [...document.querySelectorAll('h1')].some(h=>h.textContent.trim()==='Standard Study Games');"),'Standard category return');
-  check(!await contains(source.name),'Session project leaked into Standard library.');
+  for(const source of sources)check(!await contains(source.name),'Session project leaked into Standard library.');
   console.log('PASS: release-candidate real AppShell session category, source/compiled cards, source-only actions, offline shared IDE Live Test and Standard isolation.');
 }
 async function openSessionGameMenu(){
@@ -1195,6 +1237,11 @@ try{
     const files=[];
     for(const mod of completedAdventures)files.push({mod,path:await downloadAdventure(mod)});
     for(const {mod,path} of files)await verifyAdventureFile(mod,path);
+    assertFrameworkCoverage(p07aIdeMatrix,['session','adventure'],['source'],3,'Persistent IDE');
+    assertFrameworkCoverage(p07aAdventureFileMatrix,['adventure'],['source','compiled'],12,'Adventure standalone');
+    const matrix={ide:[...p07aIdeMatrix.values()].map(({category,framework,format,samples,native,exactPortraitPreset,dockedSameFrame})=>({category,framework,format,sampleCount:samples.length,native,exactPortraitPreset,dockedSameFrame})),adventureFiles:[...p07aAdventureFileMatrix.values()].map(({category,framework,format,samples,native,sizes})=>({category,framework,format,sampleCount:samples.length,native,sizes}))};
+    console.log('P07A IDE AND ADVENTURE FILE MATRIX '+JSON.stringify(matrix));
+    await writeFile(resolve(orientationBaselineDir,'ide-adventure-file-matrix.json'),JSON.stringify({scope:'Synthetic offline Chrome; preview and standalone host geometry, not arbitrary guest or physical-device acceptance',...matrix},null,2)+'\n');
     await openSessionFixture();
     check(JSON.stringify(await adventureSnapshot())===JSON.stringify(completedAdventures),'Standalone sample gameplay modified account world or receipts');
     check(JSON.stringify(await sessionSnapshot())===JSON.stringify(completedHistory),'Standalone sample gameplay modified account study history');
