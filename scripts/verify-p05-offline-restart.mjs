@@ -116,6 +116,48 @@ const p07aLiveMatrix=new Map();
 const p07aIdeMatrix=new Map();
 const p07aAdventureFileMatrix=new Map();
 const p07aFullscreenFallbacks=new Map();
+const p07aDisabledCapability=new Map();
+// The capability is overridden only on a disposable top-level document.
+// Live launch uses its current document; a standalone file uses a one-shot
+// pre-start script removed immediately after navigation. Neither changes policy.
+async function verifyDisabledPresentation({key,root,stage,openMenu,resume,menu,fullscreenSelector,fullRoot=false}){
+  check(adventureCandidate&&!p07aDisabledCapability.has(key),'Invalid native-disabled case '+key);
+  const original=mobileViewport?{...mobileViewport}:null;
+  const samples=[];
+  await wait(()=>execute("const r=document.querySelector(arguments[0]),s=document.querySelector(arguments[1]);if(!r||!s||document.fullscreenEnabled!==false||document.fullscreenElement)return false;window.__p07aDisabled={r,s};return true;",[root,stage]),key+' native-disabled stage ready');
+  try{
+    for(const [width,height] of [[390,844],[844,390]]){
+      await emulateMobile(width,height);
+      await openMenu();
+      const sample=await execute("const r=document.querySelector(arguments[0]),s=document.querySelector(arguments[1]),m=document.querySelector(arguments[2]),q=r?.getBoundingClientRect(),g=s?.getBoundingClientRect(),buttons=m?[...m.querySelectorAll('button')]:[],native=arguments[3]?document.querySelector(arguments[3]):buttons.find(b=>/^(Exit )?Device fullscreen$/i.test(b.textContent.trim()));return {viewport:{width:innerWidth,height:innerHeight},root:{x:q?.x,y:q?.y,width:q?.width,height:q?.height},stage:{width:g?.width,height:g?.height},sameRoot:r===window.__p07aDisabled.r,sameStage:s===window.__p07aDisabled.s,opaque:s?.tagName==='IFRAME'?s.getAttribute('sandbox')==='allow-scripts'&&s.contentDocument===null:null,menuOpen:!!m?.open,nativeHidden:!native||!native.getClientRects().length,fullscreenEnabled:document.fullscreenEnabled,fullscreen:!!document.fullscreenElement,scrollWidth:document.documentElement.scrollWidth};",[root,stage,menu,fullscreenSelector??null]);
+      check(sample.sameRoot&&sample.sameStage&&sample.opaque!==false&&sample.menuOpen&&sample.nativeHidden&&sample.fullscreenEnabled===false&&!sample.fullscreen&&sample.stage.width>0&&sample.stage.height>0&&sample.scrollWidth<=width+1,key+' native-disabled presentation lost');
+      if(fullRoot)check(Math.abs(sample.root.x)<=1&&Math.abs(sample.root.y)<=1&&Math.abs(sample.root.width-width)<=1&&Math.abs(sample.root.height-height)<=1,key+' native-disabled root clipped');
+      await resume();
+      check(await execute("return !document.querySelector(arguments[0])?.open&&document.querySelector(arguments[1])===window.__p07aDisabled.s;",[menu,stage]),key+' resume lost stage');
+      samples.push(sample);console.log('P07A NATIVE DISABLED '+JSON.stringify({key,...sample}));
+    }
+  }finally{
+    await execute("delete window.__p07aDisabled;");
+    if(original)await emulateMobile(original.width,original.height);else await restoreDesktop();
+  }
+  p07aDisabledCapability.set(key,{key,samples});
+}
+async function withDisabledLiveCapability(action){
+  check(await execute("if(document.fullscreenEnabled!==true||document.fullscreenElement)return false;window.__p07aCapabilityDescriptor=Object.getOwnPropertyDescriptor(document,'fullscreenEnabled');Object.defineProperty(document,'fullscreenEnabled',{configurable:true,get:()=>false});return document.fullscreenEnabled===false;"),'Normal live fullscreen capability required');
+  try{await action();}
+  finally{
+    check(await execute("const d=window.__p07aCapabilityDescriptor;if(d)Object.defineProperty(document,'fullscreenEnabled',d);else delete document.fullscreenEnabled;delete window.__p07aCapabilityDescriptor;return document.fullscreenEnabled===true;"),'Live fullscreen capability restoration failed');
+  }
+}
+async function verifyDisabledFileCapability(path,ready,options){
+  const preload=await cdp('Page.addScriptToEvaluateOnNewDocument',{source:"if(window===window.top&&location.protocol==='file:')Object.defineProperty(document,'fullscreenEnabled',{configurable:true,get:()=>false});"});
+  try{await command('POST',route()+'/url',{url:pathToFileURL(path).href});}
+  finally{await cdp('Page.removeScriptToEvaluateOnNewDocument',{identifier:preload.identifier});}
+  await ready();
+  await verifyDisabledPresentation(options);
+  await command('POST',route()+'/url',{url:pathToFileURL(path).href});await ready();
+  check(await execute("const b=document.querySelector(arguments[0]);return document.fullscreenEnabled===true&&b&&!b.hidden;",[options.fullscreenSelector]),options.key+' normal file capability not restored');
+}
 // Only the disposable browser's trusted root is temporarily overridden.
 // Restore its original own descriptor (or inherited method) even on failure.
 async function verifyFullscreenFallback({key,root,stage,request,openMenu,resume,fullRoot=false}){
@@ -624,6 +666,7 @@ async function downloadStandalone(project){
 async function verifyStandalone(project,path){
   await command('POST',route()+'/url',{url:pathToFileURL(path).href});
   const getStage=()=>execute("const root=document.getElementById('game-root'),canvas=root?.querySelector('canvas'),button=root?.querySelector('.sv-grid button'),banner=document.getElementById('sv-standalone-banner'),text=document.getElementById('sv-standalone-text');if(banner?.classList.contains('visible')&&text?.textContent.startsWith('Error:'))throw Error(text.textContent);const gl=canvas?.getContext('webgl2');if(!canvas||!canvas.width||!canvas.height||!gl||gl.isContextLost()||!button||!window.StudyVerseAssets)return null;return {texture:window.StudyVerseAssets.getImageUrl('assets/texture.png'),buttonCount:root.querySelectorAll('.sv-grid button').length,offline:!navigator.onLine,file:location.protocol==='file:'};");
+  if(adventureCandidate)await verifyDisabledFileCapability(path,()=>wait(getStage,project.name+' native-disabled WebGL stage'),{key:'standard-file-'+project.label,root:'html',stage:'#game-root canvas',menu:'#sv-standard-menu',fullscreenSelector:'#sv-standard-fullscreen',openMenu:()=>click('Game menu'),resume:()=>click('Resume Game','#sv-standard-menu')});
   const state=await wait(getStage,project.name+' standalone game stage');
   check(state.file&&state.offline&&state.buttonCount>0&&state.texture==='data:image/png;base64,'+project.textureBase64,'Standalone file recovery mismatch.');
   if(adventureCandidate){
@@ -715,8 +758,14 @@ async function openAdventure(mod,mode){
   }
   await assertMobileLayout('Adventure launch setup');
   if(mode==='review_at_end')await wait(()=>execute("const el=document.querySelector('input[name=\\\"adventure-check-mode\\\"][value=\\\"review_at_end\\\"]');if(!el)return false;el.click();return el.checked;"),'Deferred Adventure checking');
-  await click('Continue Adventure');
-  await wait(()=>execute("const f=document.querySelector('[aria-label=\\\"Adventure world stage\\\"] iframe');if(!f)return false;window.__p07Frame=f;return f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null;"),'Opaque Adventure world');
+  const launch=async()=>{
+    await click('Continue Adventure');
+    await wait(()=>execute("const f=document.querySelector('[aria-label=\\\"Adventure world stage\\\"] iframe');if(!f)return false;window.__p07Frame=f;return f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null;"),'Opaque Adventure world');
+  };
+  const key='live-adventure-'+mod.framework+'-compiled';
+  if(adventureCandidate&&mobileViewport&&mod.compiled&&!p07aDisabledCapability.has(key)){
+    await withDisabledLiveCapability(async()=>{await launch();await verifyDisabledPresentation({key,root:'.adventure-immersive-host',stage:'[aria-label="Adventure world stage"] iframe',menu:'dialog.adventure-immersive-dialog',openMenu:openAdventureGameMenu,resume:()=>click('Resume Game'),fullRoot:true});});
+  }else await launch();
 }
 async function openPublicAdventureLibrary(){
   await navigate();await visible('Local Offline Workspace');
@@ -896,6 +945,7 @@ async function verifyAdventureFile(mod,path){
   }
   // Exercise both modes across source and compiled files, each with the
   // generated sample deck instead of the synthetic account's real deck.
+  if(adventureCandidate)await verifyDisabledFileCapability(path,ready,{key:'file-adventure-'+mod.framework+'-'+(mod.compiled?'compiled':'source'),root:'#sv-standalone-root',stage:'#sv-standalone-root iframe',menu:'#sv-standalone-menu',fullscreenSelector:'#sv-standalone-fullscreen',openMenu:()=>click('Game menu'),resume:()=>click('Resume Game','#sv-standalone-menu'),fullRoot:true});
   await ready();
   if(adventureCandidate){
     const format=mod.compiled?'compiled':'source',key='adventure-'+mod.framework+'-'+format;
@@ -1089,8 +1139,13 @@ async function verifyRestartSession(mod,count){
   }
   const mode=mod.compiled?'review_at_end':'after_answering';
   await wait(()=>execute("const r=document.querySelector('input[type=radio][value='+arguments[0]+']');if(!r)return false;r.click();return true;",[mode]),'Set answer checking mode');
-  await click('Start Study Session');await visible(mod.name);await visible('Item 1 of 2');
-  await wait(()=>execute("const f=document.querySelector('iframe');const next=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Next');if(!f||!next||next.disabled)return false;window.__p06RestartFrame=f;return f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null;"),'Trusted isolated practice stage');
+  const launch=async()=>{
+    await click('Start Study Session');await visible(mod.name);await visible('Item 1 of 2');
+    await wait(()=>execute("const f=document.querySelector('iframe');const next=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Next');if(!f||!next||next.disabled)return false;window.__p06RestartFrame=f;return f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null;"),'Trusted isolated practice stage');
+  };
+  if(adventureCandidate&&mobileViewport&&mod.compiled){
+    await withDisabledLiveCapability(async()=>{await launch();await verifyDisabledPresentation({key:'live-session-'+mod.framework+'-compiled',root:'.session-immersive-host',stage:'.session-immersive-host iframe',menu:'dialog.session-immersive-dialog',openMenu:openSessionGameMenu,resume:()=>click('Resume Game'),fullRoot:true});});
+  }else await launch();
   await assertMobileLayout('Practice player');
   await captureOrientationBaseline('session',mod,'iframe','__p06RestartFrame');
   if(adventureCandidate&&mobileViewport&&mod.framework==='vanilla'&&!mod.compiled){
@@ -1351,6 +1406,11 @@ try{
     check(expected.length===22&&JSON.stringify([...p07aFullscreenFallbacks.keys()].sort())===JSON.stringify(expected)&&cases.every(c=>c.trials.length===2),'Incomplete synthetic fullscreen fallback matrix');
     await writeFile(resolve(orientationBaselineDir,'fullscreen-fallback-matrix.json'),JSON.stringify({scope:'Synthetic missing requestFullscreen method and rejected requests in supported Chrome; not actual unsupported browser acceptance',cases},null,2)+'\n');
     console.log('PASS: 22 trusted fullscreen hosts, 44 synthetic missing/rejected requests, same stages and restored methods; existing native and gameplay checks retained.');
+    const disabledExpected=[...['session','adventure'].flatMap(c=>p07aLiveFrameworks.map(f=>'live-'+c+'-'+f+'-compiled')),...p07aLiveFrameworks.flatMap(f=>['source','compiled'].map(m=>'file-adventure-'+f+'-'+m)),...projects.map(p=>'standard-file-'+p.label)].sort();
+    const disabledCases=[...p07aDisabledCapability.values()];
+    check(disabledExpected.length===18&&JSON.stringify([...p07aDisabledCapability.keys()].sort())===JSON.stringify(disabledExpected)&&disabledCases.every(c=>c.samples.length===2),'Incomplete native-disabled capability matrix');
+    await writeFile(resolve(orientationBaselineDir,'native-disabled-matrix.json'),JSON.stringify({scope:'Synthetic Chrome document.fullscreenEnabled=false, not actual unsupported-browser or physical-device acceptance',cases:disabledCases},null,2)+'\n');
+    console.log('PASS: 18 native-disabled live/file cases, 36 orientation observations, hidden native control, reachable trusted menu and Resume, preserved stage and restored capability.');
   }
   // Test the signed-out profile with its own complete public shell and no
   // network. Do not clear the authenticated profile or inspect credentials.
