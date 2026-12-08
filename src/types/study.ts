@@ -349,6 +349,10 @@ export type StudyLayoutMode = 'one_at_a_time' | 'paper_mode';
 export type AnswerCheckMode = 'after_answering' | 'review_at_end';
 
 export interface PracticeLaunchConfig {
+  /** Reveal expected answers and explanations when grading is visible. */
+  showCorrectAnswer?: boolean;
+  /** Offer another round of valid submitted incorrect/partial responses. */
+  repeatIncorrect?: boolean;
   /** Session-level choice; inactive until the session registry is ready. */
   sessionModuleId?:string;
   mode: StudyModeType;

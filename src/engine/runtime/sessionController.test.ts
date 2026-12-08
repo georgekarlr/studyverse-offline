@@ -122,3 +122,21 @@ test('trusted edit/retry rotates revision and preserves last accepted answer unt
     assert.deepEqual(unfinished.finish('completed')?.attempts[0].answer,first);
   }
 });
+
+test('results-only session feedback redacts answer-bearing text from guest state while retaining the full trusted evaluation',()=>{
+  if(mc.item_type!=='multiple_choice')throw Error('Missing fixture');
+  const wrong=mc.content.options.find(o=>o.id!==mc.answer_key.evaluator.correct_choice_id)!;
+  const c=make(queueFor([mc]),'after_answering',{showCorrectAnswer:false});
+  assert.equal(send(c,'STUDYVERSE_SESSION_SUBMIT',{answer:{kind:'single_choice',choiceId:wrong.id}}).accepted,true);
+  const feedback=c.getState().feedback!;
+  assert.equal(feedback.feedback,'Incorrect.');
+  assert.equal(feedback.correctAnswerDisplay,'');
+  assert.equal(feedback.explanation,undefined);
+  assert.equal(feedback.score,0);
+  const finished=c.finish('completed')!;
+  assert.equal(finished.attempts[0].result.score,0);
+  assert.ok(finished.attempts[0].result.correctAnswerDisplay);
+  const deferred=make(queueFor([mc]),'review_at_end',{showCorrectAnswer:true});
+  send(deferred,'STUDYVERSE_SESSION_SUBMIT',{answer:{kind:'single_choice',choiceId:wrong.id}});
+  assert.equal(deferred.getState().feedback,null);
+});

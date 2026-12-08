@@ -4,10 +4,10 @@ import type {PreparedSessionSandboxOptions} from '../../engine/runtime/preparedS
 import {prepareLocalEngineSource} from '../../engine/runtime/localEngineProject';
 import {sessionGameEligibility} from '../../engine/runtime/sessionEligibility';
 import type {PublicSessionState,SessionCompletion} from '../../engine/runtime/sessionController';
-import {buildSessionQueue,formatRemainingTime,summarizeSessionAttempts} from '../../engine/studySessionHelpers';
+import {buildSessionQueue,buildIncorrectReviewQueue,formatRemainingTime,projectAnswerFeedback,summarizeSessionAttempts} from '../../engine/studySessionHelpers';
 import {createSessionCompletionRecorder} from '../../services/sessionCompletionRecorder';
 import type {StudyRepository} from '../../persistence/repository';
-import type {GameModuleRecord,PracticeLaunchConfig} from '../../types/study';
+import type {GameModuleRecord,PracticeLaunchConfig,StudyQueueItem} from '../../types/study';
 import {ConfirmDialog} from '../ui/ConfirmDialog';
 import {useImmersivePresentation} from '../games/useImmersivePresentation';
 import {Menu,Maximize2} from 'lucide-react';
@@ -15,16 +15,28 @@ import {getItemSummaryText} from '../ui/ItemTypeIcon';
 
 interface Props{
   config:PracticeLaunchConfig;module:GameModuleRecord;repo:StudyRepository;
-  onExit:()=>void;onSessionRecorded:()=>void;onRestartStandard:()=>void;
+  onExit:()=>void;onSessionRecorded:()=>void;onRestartStandard:(queue?:StudyQueueItem[])=>void;
 }
 type Confirm='finish'|'exit'|'standard'|null;
 type SaveStatus='idle'|'saving'|'saved'|'error';
 const secondary='holo-btn-secondary rounded-xl px-4 py-2 text-sm font-medium disabled:opacity-50';
 const primary='holo-btn-primary rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-50';
 
-/** One mount for a configured session; never keyed by current item or layout.
- * The production route remains behind the integration registry readiness gate. */
+/** One mount per review round; never keyed by current item or layout. */
 export function SessionGamePracticeView(p:Props){
+  const [round,setRound]=useState(1);
+  const [config,setConfig]=useState(p.config);
+  function nextReview(entries:StudyQueueItem[]){
+    const original=new Map(config.queue.map(e=>[e.queueKey,e]));
+    // Completion's moduleId is a grading label; retain original assignments and review order.
+    const queue=entries.flatMap(e=>{const entry=original.get(e.queueKey);return entry?[entry]:[];});
+    if(!queue.length)return;
+    setConfig({...config,queue,shuffle:false});setRound(n=>n+1);
+  }
+  return <SessionGameRound key={round} {...p} config={config} round={round} onNextReview={nextReview} onRestartStandard={()=>p.onRestartStandard(config.queue)}/>;
+}
+
+function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueueItem[])=>void}){
   const [launch]=useState(()=>({config:structuredClone(p.config),module:structuredClone(p.module),queue:buildSessionQueue(p.config.queue,p.config.shuffle)}));
   const host=useRef<HTMLDivElement>(null),mounted=useRef<MountedSessionSandbox|null>(null);
   const alive=useRef(false),callbacks=useRef(p);callbacks.current=p;
@@ -87,7 +99,7 @@ export function SessionGamePracticeView(p:Props){
         const current=p.repo.getProjectAssetSaveToken(m.id);
         if(!current||current.sourceSignature!==expected.sourceSignature||current.assetRevision!==expected.assetRevision)throw Error('The saved session project changed while preparing. Reopen Practice Setup.');
         startedAt.current=new Date().toISOString();
-        const options:Omit<PreparedSessionSandboxOptions,'srcdoc'|'token'>={session:{queue:launch.queue,supportedTypes:m.supported_types,moduleName:m.name,checkMode:config.checkMode,timerSeconds:config.timerEnabled?config.timerSeconds:undefined},
+        const options:Omit<PreparedSessionSandboxOptions,'srcdoc'|'token'>={session:{queue:launch.queue,supportedTypes:m.supported_types,moduleName:m.name,checkMode:config.checkMode,showCorrectAnswer:config.showCorrectAnswer,timerSeconds:config.timerEnabled?config.timerSeconds:undefined},
           onState:s=>{if(!cancelled)setState(s);},
           onStarted:()=>{if(!cancelled)setActive(true);},
           onRequest:k=>{if(!cancelled){closeMenu();setConfirm(k==='finish_requested'?'finish':'exit');}},
@@ -112,6 +124,7 @@ export function SessionGamePracticeView(p:Props){
     }
   }
   const summary=completion?summarizeSessionAttempts(completion.attempts):null;
+  const reviewQueue=completion&&launch.config.repeatIncorrect?buildIncorrectReviewQueue(completion.attempts):[];
   const controls=<div className="flex flex-wrap gap-2">
         <button type="button" className={secondary} disabled={!active||!state||state.index===0} onClick={()=>{closeMenu();mounted.current?.navigate((state?.index??0)-1);}}>Previous</button>
         <button type="button" className={secondary} disabled={!active||!state||state.index>=state.total-1} onClick={()=>{closeMenu();mounted.current?.navigate((state?.index??0)+1);}}>Next</button>
@@ -119,8 +132,8 @@ export function SessionGamePracticeView(p:Props){
         <button type="button" className={primary} disabled={!active&&!recovery} onClick={()=>{closeMenu();setConfirm('finish');}}>Finish &amp; Review</button>
         <button type="button" className={secondary} onClick={()=>{closeMenu();setConfirm('exit');}}>Exit Session</button>
       </div>;
-  const feedback=!completion&&state?.feedback&&<div className="holo-card rounded-xl p-3 text-sm"><p role="status">{state.feedback.feedback}</p>{!state.feedback.isCompletionOnly&&<p>Expected: {state.feedback.correctAnswerDisplay}</p>}</div>;
-  const status=state?'Item '+(state.index+1)+' of '+state.total:'Preparing session game';
+  const feedback=!completion&&state?.feedback&&<div className="holo-card rounded-xl p-3 text-sm"><p role="status">{state.feedback.feedback}</p>{launch.config.showCorrectAnswer!==false&&!state.feedback.isCompletionOnly&&<p>Expected: {state.feedback.correctAnswerDisplay}</p>}{launch.config.showCorrectAnswer!==false&&state.feedback.explanation&&<p>Explanation: {state.feedback.explanation}</p>}</div>;
+  const status=(state?'Item '+(state.index+1)+' of '+state.total:'Preparing session game')+(launch.config.repeatIncorrect?' · Round '+p.round:'');
   return <div ref={root} className={immersive?'immersive-game-host session-immersive-host':'mx-auto max-w-5xl px-4 py-6 space-y-4'} aria-label={launch.module.name+' session game'}>
     {!immersive&&<div className="holo-card rounded-2xl p-4 space-y-3">
       <h1 className="text-lg font-bold">{launch.module.name}</h1>
@@ -153,11 +166,13 @@ export function SessionGamePracticeView(p:Props){
     {completion&&summary&&<div className="holo-card rounded-2xl p-5 space-y-4">
       <h2 className="font-bold text-xl">{completion.reason==='timeout'?'Time Expired · Session Complete':'Session Complete'}</h2>
       <p>{summary.gradedCount?summary.avgAccuracy+'% graded accuracy':'Review complete'} · {summary.missedCount} need review</p>
-      <div className="divide-y divide-slate-200 dark:divide-slate-700">{completion.attempts.map(a=><div key={a.entry.queueKey} className="py-3"><p className="font-medium">{getItemSummaryText(a.entry.item.data)}</p><p className="text-sm">{a.result.feedback}</p>{!a.result.isCorrect&&!a.result.isCompletionOnly&&<p className="text-sm">Expected: {a.result.correctAnswerDisplay}</p>}</div>)}</div>
+      <div className="divide-y divide-slate-200 dark:divide-slate-700">{completion.attempts.map(a=><div key={a.entry.queueKey} className="py-3"><p className="font-medium">{getItemSummaryText(a.entry.item.data)}</p><p className="text-sm">{projectAnswerFeedback(a.result,launch.config.showCorrectAnswer).feedback}</p>{launch.config.showCorrectAnswer!==false&&!a.result.isCompletionOnly&&<p className="text-sm">Expected: {a.result.correctAnswerDisplay}</p>}{launch.config.showCorrectAnswer!==false&&a.result.explanation&&<p className="text-sm">Explanation: {a.result.explanation}</p>}</div>)}</div>
       {busy&&<p role="status">Saving study results…</p>}
       {saveStatus==='saved'&&<p role="status">{completion.recordable.length?'Study results saved.':'No submitted responses to record.'}</p>}
       {needsSave&&<><p role="alert">{saveError}</p><button type="button" className={primary} onClick={()=>void save()}>Retry Saving Results</button></>}
-      <button type="button" className={secondary} disabled={busy||needsSave} onClick={p.onExit}>Back to Library</button>
+      {launch.config.repeatIncorrect&&<p role="status" className="text-sm">{reviewQueue.length?reviewQueue.length+' incorrect or partially correct submitted item(s) queued for the next review round.':summary.missedCount?'No submitted incorrect answers to repeat. Skipped or incomplete items remain in the results.':'No incorrect answers remain.'}</p>}
+      {reviewQueue.length>0&&<button type="button" className={primary} disabled={saveStatus!=='saved'} onClick={()=>p.onNextReview(reviewQueue)}>Continue Review ({reviewQueue.length})</button>}
+      <button type="button" className={secondary} disabled={saveStatus!=='saved'} onClick={p.onExit}>Back to Library</button>
     </div>}
     <ConfirmDialog open={confirm!==null} title={confirm==='finish'?'Finish study session?':confirm==='standard'?'Restart with Study Standard?':'Exit study session?'} description={confirm==='finish'?'Review and save the accepted responses using StudyVerse grading.':'Current session responses will be discarded if you continue.'} confirmLabel={confirm==='finish'?'Finish & Review':confirm==='standard'?'Discard and Restart':'Discard and Exit'} destructive={confirm!=='finish'} onConfirm={confirmAction} onCancel={()=>setConfirm(null)}/>
   </div>;

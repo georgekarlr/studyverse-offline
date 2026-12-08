@@ -2,13 +2,13 @@ import React,{useEffect,useRef,useState} from 'react';
 import {ArrowLeft,ArrowRight,CheckCircle2,Clock,HelpCircle,Maximize2,Menu,RotateCcw,XCircle} from 'lucide-react';
 import {normalizeGameAnswer} from '../../engine/localHtmlModuleSdk';
 import {evaluateStudyItem} from '../../engine/evaluator';
-import {formatRemainingTime} from '../../engine/studySessionHelpers';
+import {formatRemainingTime,projectAnswerFeedback} from '../../engine/studySessionHelpers';
 import type {AnswerCheckMode,CanonicalStudyItem,EvaluationResult,GameModuleRecord,LearnerAnswer} from '../../types/study';
 import {CustomIdeGameRunner} from './GeneralModuleGames';
 import {useImmersivePresentation} from './useImmersivePresentation';
 
 interface Props {
-  item:CanonicalStudyItem; module:GameModuleRecord; checkMode:AnswerCheckMode;
+  item:CanonicalStudyItem; module:GameModuleRecord; checkMode:AnswerCheckMode; showCorrectAnswer?:boolean;
   nativeWebGlPreview?: import('../../engine/runtime/nativeWebGlPreview').NativeWebGlPreviewAssets;
   initialAnswer?:LearnerAnswer; savedResult:EvaluationResult|null;
   index:number; total:number; answeredCount:number; remainingSeconds?:number;
@@ -92,9 +92,9 @@ export function ImmersiveGameHost(p:Props){
               {result.isCorrect?<CheckCircle2 className="h-8 w-8 shrink-0 text-emerald-400"/>:<XCircle className="h-8 w-8 shrink-0 text-rose-400"/>}
               <h2 className="text-xl font-bold">{result.isCompletionOnly?'Reviewed':result.isCorrect?'Correct!':result.score>0?'Partial credit ('+Math.round(result.score*100)+'%)':'Incorrect'}</h2>
             </div>
-            <p className="text-sm break-words">{result.feedback}</p>
-            {!result.isCorrect&&!result.isCompletionOnly&&<p className="text-sm break-words"><strong>Expected answer: </strong>{result.correctAnswerDisplay}</p>}
-            {result.explanation&&<p className="text-sm break-words"><strong>Explanation: </strong>{result.explanation}</p>}
+            <p className="text-sm break-words">{projectAnswerFeedback(result,p.showCorrectAnswer).feedback}</p>
+            {p.showCorrectAnswer!==false&&!result.isCompletionOnly&&<p className="text-sm break-words"><strong>Expected answer: </strong>{result.correctAnswerDisplay}</p>}
+            {p.showCorrectAnswer!==false&&result.explanation&&<p className="text-sm break-words"><strong>Explanation: </strong>{result.explanation}</p>}
           </>}
           <button type="button" className={primary} onClick={advance}>{last?(deferred?'Finish & Review':'View Results'):'Next Item'}<ArrowRight size={17}/></button>
           {(deferred||Boolean(result&&!result.isCorrect&&!result.isCompletionOnly))&&<button type="button" className={secondary} onClick={restart}><RotateCcw size={17}/>{deferred?'Change Answer':'Retry Question'}</button>}

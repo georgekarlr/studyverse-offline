@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { projectPublicGameItem } from '../../engine/localHtmlModuleSdk';
 import { evaluateStudyItem } from '../../engine/evaluator';
+import { projectAnswerFeedback } from '../../engine/studySessionHelpers';
 import { getFrameworkInfo } from '../../engine/frameworkCompiler';
 import { isIntegrationTypeEnabled } from '../../engine/gameIntegrationTypes';
 import { type PortableGamePackage } from '../../engine/portableGamePackage';
@@ -44,6 +45,7 @@ interface GeneralModulePlayerProps {
   module: GameModuleRecord;
   mode?: 'practice' | 'preview';
   checkMode?: AnswerCheckMode;
+  showCorrectAnswer?: boolean;
   initialAnswer?: LearnerAnswer;
   savedResult?: EvaluationResult | null;
   hideSubmitButton?: boolean;
@@ -62,6 +64,7 @@ export function GeneralModulePlayer({
   mode = 'practice',
   nativeWebGlPreview,
   checkMode = 'after_answering',
+  showCorrectAnswer = true,
   initialAnswer,
   savedResult = null,
   hideSubmitButton = false,
@@ -106,6 +109,7 @@ export function GeneralModulePlayer({
         itemKey={itemKey}
         mode={mode}
         checkMode={checkMode}
+        showCorrectAnswer={showCorrectAnswer}
         initialAnswer={initialAnswer}
         savedResult={savedResult}
         hideSubmitButton={hideSubmitButton}
@@ -228,14 +232,14 @@ export function GeneralModulePlayer({
                   ? `Partial Credit (${Math.round(result.score * 100)}%)`
                   : 'Incorrect'}
               </div>
-              <p>{result.feedback}</p>
-              {!result.isCorrect && !result.isCompletionOnly && (
+              <p>{projectAnswerFeedback(result,showCorrectAnswer).feedback}</p>
+              {showCorrectAnswer && !result.isCompletionOnly && (
                 <p className="text-xs opacity-90">
                   <span className="font-semibold">Expected answer: </span>
                   {result.correctAnswerDisplay}
                 </p>
               )}
-              {result.explanation && (
+              {showCorrectAnswer && result.explanation && (
                 <p className="pt-1 text-xs opacity-90 border-t border-current/15">
                   <span className="font-semibold">Explanation: </span>
                   {result.explanation}

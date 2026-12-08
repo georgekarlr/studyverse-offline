@@ -12,6 +12,7 @@ import {
 import { isModuleCompatibleWithItem } from '../../engine/gameRegistry';
 import {
   buildSessionQueue,
+  buildIncorrectReviewQueue,
   evaluateSessionResponses,
   formatRemainingTime,
   paginateQueue,
@@ -19,6 +20,7 @@ import {
   type EvaluatedSessionAttempt,
 } from '../../engine/studySessionHelpers';
 import type { StudyRepository } from '../../persistence/repository';
+import { createSessionCompletionRecorder } from '../../services/sessionCompletionRecorder';
 import { playFeedbackTone } from '../../services/soundService';
 import type {
   EvaluationResult,
@@ -48,24 +50,24 @@ interface PracticePlayerViewProps {
 }
 
 export function PracticePlayerView(props:PracticePlayerViewProps){
-  const [standardFallback,setStandardFallback]=useState(false);
-  const fallbackConfig=useMemo(()=>({...props.config,sessionModuleId:undefined,queue:props.config.queue.map(q=>({...q,moduleId:'standard'}))}),[props.config]);
-  if(!standardFallback&&props.config.sessionModuleId){
-    return <SessionPracticeLaunchView {...props} sessionEnabled={isIntegrationTypeEnabled('study_session')} onRestartStandard={()=>setStandardFallback(true)}/>;
+  const [fallbackQueue,setFallbackQueue]=useState<StudyQueueItem[]|null>(null);
+  const fallbackConfig=useMemo(()=>({...props.config,sessionModuleId:undefined,queue:(fallbackQueue??props.config.queue).map(q=>({...q,moduleId:'standard'}))}),[props.config,fallbackQueue]);
+  if(!fallbackQueue&&props.config.sessionModuleId){
+    return <SessionPracticeLaunchView {...props} sessionEnabled={isIntegrationTypeEnabled('study_session')} onRestartStandard={queue=>setFallbackQueue(queue??props.config.queue)}/>;
   }
-  return <StandardPracticePlayerView {...props} config={standardFallback?fallbackConfig:props.config}/>;
+  return <StandardPracticePlayerView {...props} config={fallbackQueue?fallbackConfig:props.config}/>;
 }
 
 /** Shared production launch boundary, also exercised with internal fixtures.
  * A missing or invalid session game never silently becomes a Standard game. */
-export function SessionPracticeLaunchView(props:PracticePlayerViewProps&{sessionEnabled:boolean;onRestartStandard:()=>void}){
+export function SessionPracticeLaunchView(props:PracticePlayerViewProps&{sessionEnabled:boolean;onRestartStandard:(queue?:StudyQueueItem[])=>void}){
   const [launch]=useState(()=>{
     const selected=props.sessionEnabled?props.repo.getSavedSessionProject(props.config.sessionModuleId):undefined;
     const result=sessionGameEligibility(selected,props.config.queue,props.config.layout,props.repo.listAssetBearingModuleIds());
     return {selected,error:result.ok?null:props.sessionEnabled?result.reason:'Study Session Games are not enabled.'};
   });
   if(launch.selected&&!launch.error)return <SessionGamePracticeView config={props.config} module={launch.selected} repo={props.repo} onExit={props.onExit} onSessionRecorded={props.onSessionRecorded} onRestartStandard={props.onRestartStandard}/>;
-  return <div className="holo-card mx-auto max-w-xl rounded-2xl p-6 space-y-4"><h1 className="text-lg font-bold">Unable to start session game</h1><p role="alert">{launch.error}</p><button type="button" className="holo-btn-primary rounded-xl px-4 py-2" onClick={props.onRestartStandard}>Start with Study Standard</button> <button type="button" className="holo-btn-secondary rounded-xl px-4 py-2" onClick={props.onExit}>Back to Library</button></div>;
+  return <div className="holo-card mx-auto max-w-xl rounded-2xl p-6 space-y-4"><h1 className="text-lg font-bold">Unable to start session game</h1><p role="alert">{launch.error}</p><button type="button" className="holo-btn-primary rounded-xl px-4 py-2" onClick={()=>props.onRestartStandard()}>Start with Study Standard</button> <button type="button" className="holo-btn-secondary rounded-xl px-4 py-2" onClick={props.onExit}>Back to Library</button></div>;
 }
 
 function StandardPracticePlayerView({
@@ -89,6 +91,19 @@ function StandardPracticePlayerView({
   const [retryCounts, setRetryCounts] = useState<Record<string, number>>({});
   const [finalAttempts, setFinalAttempts] = useState<EvaluatedSessionAttempt[]>([]);
   const [finished, setFinished] = useState(false);
+  const [reviewQueue,setReviewQueue]=useState<StudyQueueItem[]>([]);
+  const [round,setRound]=useState(1);
+  const [saveState,setSaveState]=useState<'idle'|'saving'|'saved'|'error'>('idle');
+  const [saveError,setSaveError]=useState('');
+  const recorder=useRef<ReturnType<typeof createSessionCompletionRecorder>|null>(null);
+  const saving=useRef(false);
+  const saveRound=useCallback(async()=>{
+    if(!recorder.current||saving.current)return;
+    saving.current=true;setSaveState('saving');setSaveError('');
+    try{const saved=await recorder.current.save();setSaveState('saved');if(saved)onSessionRecorded();}
+    catch(e){setSaveState('error');setSaveError(e instanceof Error?e.message:'Unable to save study results.');}
+    finally{saving.current=false;}
+  },[onSessionRecorded]);
   const finishingRef=useRef(false);
   const studyContentRef=useRef<HTMLDivElement>(null);
   const [timedOut, setTimedOut] = useState(false);
@@ -147,6 +162,7 @@ function StandardPracticePlayerView({
         isReviewAtEnd ? undefined : resultsSnapshot
       );
       setFinalAttempts(computed);
+      setReviewQueue(buildIncorrectReviewQueue(computed.filter(a=>isReviewAtEnd||Boolean(resultsSnapshot[a.entry.queueKey]))));
       setTimedOut(wasTimeout);
       setFinished(true);
       playFeedbackTone('complete', prefs.sound_enabled);
@@ -155,27 +171,8 @@ function StandardPracticePlayerView({
         ? computed
         : computed.filter((a) => Boolean(resultsSnapshot[a.entry.queueKey] || a.answer));
 
-      if (recordable.length > 0) {
-        await repo.recordStudySession({
-          studySetId: recordable[0].entry.studySetId,
-          mode: config.mode,
-          startedAt,
-          attempts: recordable.map((a) => ({
-            studySetId: a.entry.studySetId,
-            studyItemId: a.entry.item.id,
-            itemType: a.entry.item.item_type,
-            strategy:
-              a.entry.item.data.answer_key.grading_policy === 'completion'
-                ? 'completion'
-                : a.entry.item.data.answer_key.evaluator.strategy,
-            userResponse: a.answer ?? {},
-            isCorrect: a.result.isCorrect,
-            isCompletionOnly: a.result.isCompletionOnly,
-            score: a.result.score,
-          })),
-        });
-        onSessionRecorded();
-      }
+      recorder.current=createSessionCompletionRecorder(repo,{reason:wasTimeout?'timeout':'completed',attempts:computed,recordable},config.mode,startedAt);
+      await saveRound();
     },
     [
       finished,
@@ -187,7 +184,7 @@ function StandardPracticePlayerView({
       repo,
       config.mode,
       startedAt,
-      onSessionRecorded,
+      saveRound,
     ]
   );
 
@@ -253,7 +250,9 @@ function StandardPracticePlayerView({
     );
   };
 
-  const handleResetSession = (nextQueue: StudyQueueItem[]) => {
+  const handleResetSession = (nextQueue: StudyQueueItem[],nextRound=1) => {
+    if(saving.current||saveState!=='saved')return;
+    setRound(nextRound);setReviewQueue([]);setSaveState('idle');setSaveError('');recorder.current=null;
     setQueue(nextQueue);
     setCurrentIdx(0);
     setPageIdx(0);
@@ -270,11 +269,11 @@ function StandardPracticePlayerView({
   };
 
   const handleRetryMissed = () => {
-    const missed = finalAttempts
+    const missed = config.repeatIncorrect?reviewQueue:finalAttempts
       .filter((a) => !a.result.isCompletionOnly && a.result.score < 1)
       .map((a) => a.entry);
     if (missed.length === 0) return;
-    handleResetSession(missed);
+    handleResetSession(missed,config.repeatIncorrect?round+1:1);
   };
 
   if (queue.length === 0) {
@@ -301,6 +300,7 @@ function StandardPracticePlayerView({
 
   if (finished) {
     const summary = summarizeSessionAttempts(finalAttempts);
+    const retryCount=config.repeatIncorrect?reviewQueue.length:summary.missedCount;
 
     return (
       <div className="mx-auto max-w-3xl px-4 py-8 space-y-6">
@@ -308,7 +308,7 @@ function StandardPracticePlayerView({
           <div className="flex items-start justify-between gap-4">
             <div>
               <span className="text-xs font-semibold text-indigo-600 dark:text-sky-300">
-                {timedOut ? 'Time Expired · Session Complete' : 'Session Complete'}
+                {timedOut ? 'Time Expired · Session Complete' : 'Session Complete'}{config.repeatIncorrect?' · Round '+round:''}
               </span>
               <h1 className="mt-1 text-2xl font-bold text-slate-900 dark:text-slate-100">
                 {sessionTitle}
@@ -360,11 +360,11 @@ function StandardPracticePlayerView({
                     <div className="text-xs text-slate-500 dark:text-slate-400">
                       {getItemTypeLabel(a.entry.item.item_type)} · {a.usedModuleName} ·{' '}
                       {a.entry.studySetTitle}
-                      {!a.result.isCorrect &&
+                      {config.showCorrectAnswer!==false &&
                         !a.result.isCompletionOnly &&
                         ` · Expected: ${a.result.correctAnswerDisplay}`}
                     </div>
-                    {a.result.explanation && (
+                    {config.showCorrectAnswer!==false && a.result.explanation && (
                       <div className="text-xs text-slate-600 dark:text-slate-300">
                         Explanation: {a.result.explanation}
                       </div>
@@ -394,19 +394,24 @@ function StandardPracticePlayerView({
             </div>
           </div>
 
+          {saveState==='saving'&&<p role="status" className="text-sm">Saving study results…</p>}
+          {saveState==='error'&&<div role="alert" className="text-sm space-y-2"><p>{saveError}</p><button type="button" className="holo-btn-primary rounded-xl px-4 py-2" onClick={()=>void saveRound()}>Retry Saving Results</button></div>}
+          {config.repeatIncorrect&&<p role="status" className="text-sm">{retryCount?retryCount+' incorrect or partially correct submitted item(s) queued for the next review round.':summary.missedCount?'No submitted incorrect answers to repeat. Skipped or incomplete items remain in the results.':'No incorrect answers remain.'}</p>}
           <div className="flex flex-wrap items-center gap-3 pt-2">
-            {summary.missedCount > 0 && (
+            {retryCount > 0 && (
               <button
                 type="button"
+                disabled={saveState!=='saved'}
                 onClick={handleRetryMissed}
                 className="holo-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-semibold"
               >
                 <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                <span>Retry Missed ({summary.missedCount})</span>
+                <span>{config.repeatIncorrect?'Continue Review':'Retry Missed'} ({retryCount})</span>
               </button>
             )}
             <button
               type="button"
+              disabled={saveState!=='saved'}
               onClick={() => handleResetSession(initialQueue)}
               className="holo-btn-secondary rounded-xl px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200"
             >
@@ -414,8 +419,9 @@ function StandardPracticePlayerView({
             </button>
             <button
               type="button"
+              disabled={saveState==='saving'||saveState==='error'}
               onClick={onExit}
-              className="holo-btn-secondary rounded-xl px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200"
+              className="holo-btn-secondary rounded-xl px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 disabled:opacity-40"
             >
               Back to Library
             </button>
@@ -483,7 +489,7 @@ function StandardPracticePlayerView({
   const textureBundle=savedAssets.kind==='ready'?savedAssets.value.bundle:undefined;
   if(!isPaperMode&&currentEntry&&runtimeModule&&runtimeModule.id!=='standard'&&!runtimeModule.is_builtin){
     return <ImmersiveGameHost key={currentEntry.queueKey+'_'+runtimeModule.id+'_'+currentIdx}
-      item={currentEntry.item.data} module={runtimeModule} nativeWebGlPreview={textureBundle} checkMode={config.checkMode}
+      item={currentEntry.item.data} module={runtimeModule} nativeWebGlPreview={textureBundle} checkMode={config.checkMode} showCorrectAnswer={config.showCorrectAnswer}
       initialAnswer={savedAnswers[currentEntry.queueKey]} savedResult={currentItemResult}
       index={currentIdx} total={queue.length} answeredCount={answeredCount} remainingSeconds={config.timerEnabled?remainingSeconds:undefined}
       onEvaluated={(res,ans)=>handleItemEvaluated(currentEntry,res,ans)} onRetry={()=>handleRetryItem(currentEntry.queueKey)}
@@ -507,7 +513,7 @@ function StandardPracticePlayerView({
 
           <div className="order-last w-full min-w-0 text-center sm:order-none sm:w-auto sm:flex-1">
             <div className="text-xs font-semibold text-indigo-600 dark:text-sky-300 truncate">
-              Focus Study · {sessionTitle}
+              Focus Study · {sessionTitle}{config.repeatIncorrect?' · Round '+round:''}
             </div>
             <div className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-300">
               {isPaperMode
@@ -585,7 +591,7 @@ function StandardPracticePlayerView({
                 item={currentEntry.item.data}
                 itemKey={`${currentEntry.queueKey}_${currentIdx}_${retryCounts[currentEntry.queueKey] ?? 0}`}
                 mode="practice"
-                checkMode={config.checkMode}
+                checkMode={config.checkMode} showCorrectAnswer={config.showCorrectAnswer}
                 initialAnswer={savedAnswers[currentEntry.queueKey]}
                 savedResult={currentItemResult}
                 onAnswerChange={(ans) => handleAnswerChange(currentEntry.queueKey, ans)}
@@ -598,7 +604,7 @@ function StandardPracticePlayerView({
                 module={runtimeModule??activeModule}
                 nativeWebGlPreview={textureBundle}
                 mode="practice"
-                checkMode={config.checkMode}
+                checkMode={config.checkMode} showCorrectAnswer={config.showCorrectAnswer}
                 initialAnswer={savedAnswers[currentEntry.queueKey]}
                 savedResult={currentItemResult}
                 onAnswerChange={(ans) => handleAnswerChange(currentEntry.queueKey, ans)}
@@ -681,7 +687,7 @@ function StandardPracticePlayerView({
                     item={entry.item.data}
                     itemKey={`${entry.queueKey}_paper_${retryCounts[entry.queueKey] ?? 0}`}
                     mode="practice"
-                    checkMode={config.checkMode}
+                    checkMode={config.checkMode} showCorrectAnswer={config.showCorrectAnswer}
                     initialAnswer={savedAnswers[entry.queueKey]}
                     savedResult={itemResult}
                     onAnswerChange={(ans) => handleAnswerChange(entry.queueKey, ans)}
@@ -739,7 +745,7 @@ function StandardPracticePlayerView({
             {(isLastStep || (isReviewAtEnd && (isPaperMode || answeredCount === queue.length))) && (
               <button
                 type="button"
-                onClick={() => void finishSession(savedAnswers, checkedResults, false)}
+                onClick={() => void finishSession(latestAnswersRef.current, latestResultsRef.current, false)}
                 className="holo-btn-primary inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-sm font-semibold"
               >
                 <CheckCircle2 className="h-4 w-4" aria-hidden="true" />

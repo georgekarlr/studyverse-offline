@@ -152,3 +152,25 @@ export function summarizeSessionAttempts(attempts: EvaluatedSessionAttempt[]): {
     missedCount,
   };
 }
+
+/** Display-only projection; never alter trusted grading or persistence. */
+export function projectAnswerFeedback(result: EvaluationResult, showCorrectAnswer = true): EvaluationResult {
+  if (showCorrectAnswer) return result;
+  return {
+    valid:result.valid,isCorrect:result.isCorrect,isCompletionOnly:result.isCompletionOnly,
+    score:result.score,correctAnswerDisplay:'',
+    feedback:!result.valid?'Complete your response before submitting.'
+      :result.isCompletionOnly?(result.isCorrect?'Reviewed.':'Not reviewed.')
+      :result.isCorrect?'Correct.':result.score>0?'Partial credit.':'Incorrect.',
+  };
+}
+
+/** Only unique, valid graded misses with a submitted response enter a fresh round. */
+export function buildIncorrectReviewQueue(attempts: readonly EvaluatedSessionAttempt[]): StudyQueueItem[] {
+  const seen = new Set<string>();
+  return attempts.filter(a=>{
+    if (!a.answer || !a.result.valid || a.result.isCompletionOnly || a.result.score >= 1 || seen.has(a.entry.queueKey)) return false;
+    seen.add(a.entry.queueKey);
+    return true;
+  }).map(a=>({...a.entry,included:true}));
+}

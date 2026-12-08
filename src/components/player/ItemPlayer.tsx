@@ -9,6 +9,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { evaluateStudyItem } from '../../engine/evaluator';
+import { projectAnswerFeedback } from '../../engine/studySessionHelpers';
 import { deterministicShuffle } from '../../engine/gameRegistry';
 import type {
   AnswerCheckMode,
@@ -29,6 +30,7 @@ interface ItemPlayerProps {
   itemKey: string;
   mode?: 'practice' | 'preview';
   checkMode?: AnswerCheckMode;
+  showCorrectAnswer?: boolean;
   initialAnswer?: LearnerAnswer;
   savedResult?: EvaluationResult | null;
   hideSubmitButton?: boolean;
@@ -42,6 +44,7 @@ export function ItemPlayer({
   itemKey,
   mode = 'practice',
   checkMode = 'after_answering',
+  showCorrectAnswer = true,
   initialAnswer,
   savedResult = null,
   hideSubmitButton = false,
@@ -74,7 +77,7 @@ export function ItemPlayer({
     onEvaluated?.(res, answer);
   };
 
-  const lockedResult = checkMode === 'after_answering' ? result : null;
+  const lockedResult = checkMode === 'after_answering' && result ? projectAnswerFeedback(result,showCorrectAnswer) : null;
   // All graded Study Standard inputs already record changes as the learner answers.
   // Review-at-end uses those responses directly when the session finishes.
   const hideGradedSubmit = hideSubmitButton || checkMode === 'review_at_end';
@@ -123,6 +126,7 @@ export function ItemPlayer({
           item={item}
           itemKey={itemKey}
           result={lockedResult}
+          revealAnswer={showCorrectAnswer}
           initialSelected={
             initialAnswer?.kind === 'single_choice' ? initialAnswer.choiceId : ''
           }
@@ -137,6 +141,7 @@ export function ItemPlayer({
           key={itemKey}
           item={item}
           result={lockedResult}
+          revealAnswer={showCorrectAnswer}
           initialSelectedIds={
             initialAnswer?.kind === 'multiple_select' ? initialAnswer.choiceIds : []
           }
@@ -185,6 +190,7 @@ export function ItemPlayer({
           key={itemKey}
           item={item}
           result={lockedResult}
+          revealAnswer={showCorrectAnswer}
           initialOrder={
             initialAnswer?.kind === 'sequence_order' ? initialAnswer.order : undefined
           }
@@ -236,13 +242,13 @@ export function ItemPlayer({
                 </span>
               </div>
               <p>{lockedResult.feedback}</p>
-              {!lockedResult.isCorrect && !lockedResult.isCompletionOnly && (
+              {showCorrectAnswer && !lockedResult.isCompletionOnly && (
                 <p className="text-xs opacity-90">
                   <span className="font-semibold">Expected answer: </span>
                   {lockedResult.correctAnswerDisplay}
                 </p>
               )}
-              {lockedResult.explanation && (
+              {showCorrectAnswer && lockedResult.explanation && (
                 <p className="pt-1 text-xs opacity-90 border-t border-current/15">
                   <span className="font-semibold">Explanation: </span>
                   {lockedResult.explanation}
@@ -345,6 +351,7 @@ function MultipleChoicePlayer({
   item,
   itemKey,
   result,
+  revealAnswer,
   initialSelected = '',
   hideSubmitButton = false,
   onAnswerChange,
@@ -353,6 +360,7 @@ function MultipleChoicePlayer({
   item: MultipleChoiceItem;
   itemKey: string;
   result: EvaluationResult | null;
+  revealAnswer: boolean;
   initialSelected?: string;
   hideSubmitButton?: boolean;
   onAnswerChange?: (a: LearnerAnswer) => void;
@@ -372,7 +380,7 @@ function MultipleChoicePlayer({
           const isSelected = selected === opt.id;
           const isCorrectChoice = opt.id === correctId;
           let borderClass = 'border-slate-200/80 dark:border-slate-700/60 hover:border-sky-400/70';
-          if (result) {
+          if (result && revealAnswer) {
             if (isCorrectChoice) {
               borderClass = 'border-emerald-500 bg-emerald-500/10';
             } else if (isSelected && !isCorrectChoice) {
@@ -421,6 +429,7 @@ function MultipleChoicePlayer({
 function MultipleSelectPlayer({
   item,
   result,
+  revealAnswer,
   initialSelectedIds = [],
   hideSubmitButton = false,
   onAnswerChange,
@@ -428,6 +437,7 @@ function MultipleSelectPlayer({
 }: {
   item: MultipleSelectItem;
   result: EvaluationResult | null;
+  revealAnswer: boolean;
   initialSelectedIds?: string[];
   hideSubmitButton?: boolean;
   onAnswerChange?: (a: LearnerAnswer) => void;
@@ -462,7 +472,7 @@ function MultipleSelectPlayer({
           let borderClass = 'border-slate-200/80 dark:border-slate-700/60 hover:border-sky-400/70';
           let statusLabel: string | null = null;
 
-          if (result) {
+          if (result && revealAnswer) {
             if (isExpected && checked) {
               borderClass = 'border-emerald-500 bg-emerald-500/10';
               statusLabel = 'Correct';
@@ -803,6 +813,7 @@ function MatchingPlayer({
 function OrderingPlayer({
   item,
   result,
+  revealAnswer,
   initialOrder,
   hideSubmitButton = false,
   onAnswerChange,
@@ -810,6 +821,7 @@ function OrderingPlayer({
 }: {
   item: OrderingItem;
   result: EvaluationResult | null;
+  revealAnswer: boolean;
   initialOrder?: string[];
   hideSubmitButton?: boolean;
   onAnswerChange?: (a: LearnerAnswer) => void;
@@ -855,7 +867,7 @@ function OrderingPlayer({
       <ol className="space-y-2">
         {order.map((id, idx) => {
           const isExactPos =
-            result && item.answer_key.evaluator.correct_order[idx] === id;
+            revealAnswer && result && item.answer_key.evaluator.correct_order[idx] === id;
           return (
             <li
               key={id}
@@ -871,7 +883,7 @@ function OrderingPlayer({
                 setDragIdx(null);
               }}
               className={`holo-card-subtle flex items-center justify-between gap-3 rounded-xl border px-4 py-3 ${
-                result
+                result && revealAnswer
                   ? isExactPos
                     ? 'border-emerald-500 bg-emerald-500/10'
                     : 'border-rose-500 bg-rose-500/10'

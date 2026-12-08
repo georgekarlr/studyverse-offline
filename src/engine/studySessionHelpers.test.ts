@@ -4,6 +4,8 @@ import { CANONICAL_SEED_FIXTURE } from '../data/seedStudySet';
 import type { LearnerAnswer, StudyQueueItem } from '../types/study';
 import {
   buildSessionQueue,
+  buildIncorrectReviewQueue,
+  projectAnswerFeedback,
   evaluateSessionResponses,
   formatRemainingTime,
   paginateQueue,
@@ -103,4 +105,31 @@ test('formatRemainingTime formats mm:ss with zero padding and clamps negatives',
   assert.equal(formatRemainingTime(60), '01:00');
   assert.equal(formatRemainingTime(9), '00:09');
   assert.equal(formatRemainingTime(-4), '00:00');
+});
+
+test('results-only projection removes answer-bearing feedback, explanation and per-answer details without changing the grade',()=>{
+  const grade={valid:true,isCorrect:false,isCompletionOnly:false,score:.5,feedback:'Correct answer: secret',correctAnswerDisplay:'secret',explanation:'secret',details:{correctCount:1,missedIds:['secret']}};
+  assert.deepEqual(projectAnswerFeedback(grade,false),{valid:true,isCorrect:false,isCompletionOnly:false,score:.5,feedback:'Partial credit.',correctAnswerDisplay:''});
+  assert.equal(projectAnswerFeedback(grade),grade);
+  assert.equal(projectAnswerFeedback({...grade,score:0},false).feedback,'Incorrect.');
+  assert.equal(projectAnswerFeedback({...grade,score:1,isCorrect:true},false).feedback,'Correct.');
+  assert.equal(grade.correctAnswerDisplay,'secret');
+});
+
+test('incorrect review rounds preserve order and module assignments, exclude completion, correct, skipped and invalid items, and deduplicate',()=>{
+  const queue=makeQueue();
+  queue[2].moduleId='custom-module';
+  const answers:Record<string,LearnerAnswer>={
+    [queue[0].queueKey]:{kind:'flashcard',reviewed:true},
+    [queue[1].queueKey]:{kind:'single_choice',choiceId:'b'},
+    [queue[2].queueKey]:{kind:'multiple_select',choiceIds:['a']},
+    [queue[3].queueKey]:{kind:'exact_text',answers:['oxygen']},
+  };
+  const attempts=evaluateSessionResponses(queue,answers,new Map());
+  const next=buildIncorrectReviewQueue([...attempts,attempts[2]]);
+  assert.deepEqual(next.map(q=>q.queueKey),[queue[2].queueKey,queue[3].queueKey]);
+  assert.equal(next[0].moduleId,'custom-module');
+  assert.equal(next[0].included,true);
+  assert.equal(buildIncorrectReviewQueue(attempts.map(a=>({...a,result:{...a.result,valid:false}}))).length,0);
+  assert.equal(buildIncorrectReviewQueue(attempts.map(a=>({...a,result:{...a.result,score:1}}))).length,0);
 });

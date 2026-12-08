@@ -88,6 +88,8 @@ export function PracticeSetupModal({
   const [layout, setLayout] = useState<StudyLayoutMode>('one_at_a_time');
   const [itemsPerPage, setItemsPerPage] = useState<number>(5);
   const [checkMode, setCheckMode] = useState<AnswerCheckMode>('after_answering');
+  const [showCorrectAnswer,setShowCorrectAnswer]=useState(false);
+  const [repeatIncorrect,setRepeatIncorrect]=useState(false);
   const [timerEnabled, setTimerEnabled] = useState<boolean>(defaultTimerEnabled);
   const [timerMinutes, setTimerMinutes] = useState<number>(
     Math.max(1, Math.round(defaultTimerSeconds / 60) || 5)
@@ -598,6 +600,16 @@ export function PracticeSetupModal({
                 </label>
               </div>
             </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="flex items-start gap-3 rounded-xl border border-slate-200/70 dark:border-slate-700/50 p-3.5 cursor-pointer">
+                <input type="checkbox" checked={showCorrectAnswer} onChange={e=>setShowCorrectAnswer(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-indigo-600" />
+                <div className="space-y-1"><span className="text-xs font-semibold">Show correct answer</span><p className="text-[11px] text-slate-500 dark:text-slate-400">{checkMode==='review_at_end'?'Reveal answers and explanations only in the final review.':'Reveal answers and explanations after submission; otherwise show only the result.'} Flashcards still flip normally.</p></div>
+              </label>
+              <label className="flex items-start gap-3 rounded-xl border border-slate-200/70 dark:border-slate-700/50 p-3.5 cursor-pointer">
+                <input type="checkbox" checked={repeatIncorrect} onChange={e=>setRepeatIncorrect(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-indigo-600" />
+                <div className="space-y-1"><span className="text-xs font-semibold">Repeat incorrect answers</span><p className="text-[11px] text-slate-500 dark:text-slate-400">Prepare another review round of submitted incorrect or partially correct items. Continue from results until no incorrect answers remain, or stop at any round. Each round is saved separately with a fresh timer if enabled.</p></div>
+              </label>
+            </div>
           </section>
 
           {(sessionProjects.length>0||sessionSelected)&&<section className="holo-card-subtle rounded-2xl p-4 space-y-3">
@@ -850,7 +862,7 @@ export function PracticeSetupModal({
           <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
             Ready: {includedEntries.length} item(s) ·{' '}
             {layout === 'paper_mode' ? `Paper Mode (${itemsPerPage}/page)` : 'One item at a time'} ·{' '}
-            {checkMode === 'review_at_end' ? 'Review at end' : 'Check after answering'}
+            {checkMode === 'review_at_end' ? 'Review at end' : 'Check after answering'} · {showCorrectAnswer?'Show answers':'Results only'}{repeatIncorrect?' · Repeat incorrect':''}
           </span>
           <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 sm:gap-3">
             <button
@@ -873,6 +885,8 @@ export function PracticeSetupModal({
                   layout,
                   itemsPerPage,
                   checkMode,
+                  showCorrectAnswer,
+                  repeatIncorrect,
                   timerEnabled,
                   timerSeconds: Math.max(60, timerMinutes * 60),
                 });

@@ -1,7 +1,7 @@
 import type {AnswerCheckMode,EvaluationResult,LearnerAnswer,StudyItemType,StudyQueueItem} from '../../types/study';
 import {normalizeGameAnswer,projectPublicGameItem} from '../localHtmlModuleSdk';
 import {evaluateStudyItem} from '../evaluator';
-import {evaluateSessionResponses,type EvaluatedSessionAttempt} from '../studySessionHelpers';
+import {evaluateSessionResponses,projectAnswerFeedback,type EvaluatedSessionAttempt} from '../studySessionHelpers';
 
 export const SESSION_PROTOCOL_VERSION=1 as const;
 export type SessionFinishReason='completed'|'timeout';
@@ -41,6 +41,7 @@ interface Options{
   moduleName:string;
   token:string;
   checkMode:AnswerCheckMode;
+  showCorrectAnswer?:boolean;
   timerSeconds?:number;
   /** Trusted monotonic milliseconds; browser integration supplies performance.now. */
   now:()=>number;
@@ -78,7 +79,8 @@ export function createSessionController(options:Options):SessionController{
   }
   const active=()=>phase==='active'&&remaining()!==0;
   function getState():PublicSessionState{
-    const entry=queue[index],result=checkMode==='after_answering'&&!reopened.has(entry.queueKey)?results[entry.queueKey]:undefined;
+    const entry=queue[index],evaluated=checkMode==='after_answering'&&!reopened.has(entry.queueKey)?results[entry.queueKey]:undefined;
+    const result=evaluated?projectAnswerFeedback(evaluated,options.showCorrectAnswer):undefined;
     // No future items, queue/database IDs, grading keys or aggregate correctness.
     return structuredClone({
       version:SESSION_PROTOCOL_VERSION,revision,index,total:queue.length,
