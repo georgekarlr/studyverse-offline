@@ -1,3 +1,4 @@
+import {inspectStaticPng as pngSize,decodeStaticPng as decodeImage} from './staticPngDecode.js';
 import type { GameModuleRecord } from '../../types/study';
 import { normalizeProjectFiles } from '../multiFileBundler';
 import { encodeAssetBackupEntries,type AssetBackupEntry } from './assetBackupEntries';
@@ -34,29 +35,6 @@ function identity(module:GameModuleRecord,project:ReturnType<typeof sourceProjec
 function checkLimits(limits:NativeWebGlPreviewLimits) {
   assertAssetBudget(limits.assets);
   if(![limits.maxDimension,limits.maxTotalPixels,limits.maxDocumentBytes].every(n=>Number.isSafeInteger(n)&&n>0)) throw new Error('Invalid WebGL preview limits.');
-}
-function pngSize(bytes:Uint8Array):{width:number;height:number} {
-  if(bytes.byteLength<33) throw new Error('Invalid PNG texture header.');
-  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
-  const width=view.getUint32(16),height=view.getUint32(20);
-  // Bound dimensions before invoking the image decoder. Also reject animated
-  // PNGs and truncated chunks; this first path only supports static textures.
-  let offset=8,ended=false;
-  while(offset+12<=bytes.length){
-    const size=view.getUint32(offset);
-    if(size>bytes.length-offset-12) throw new Error('Truncated PNG texture.');
-    const kind=view.getUint32(offset+4);
-    if(kind===0x6163544c||kind===0x6663544c||kind===0x66644154) throw new Error('Animated PNG textures are not supported.');
-    offset+=size+12;
-    if(kind===0x49454e44){ended=size===0&&offset===bytes.length;break;}
-  }
-  if(!ended||!width||!height) throw new Error('Invalid PNG texture dimensions or end marker.');
-  return {width,height};
-}
-async function decodeImage(bytes:Uint8Array):Promise<{width:number;height:number}> {
-  if(typeof createImageBitmap!=='function') throw new Error('This browser cannot validate PNG textures.');
-  const bitmap=await createImageBitmap(new Blob([Uint8Array.from(bytes)],{type:'image/png'}));
-  try{return {width:bitmap.width,height:bitmap.height};}finally{bitmap.close();}
 }
 
 /**
