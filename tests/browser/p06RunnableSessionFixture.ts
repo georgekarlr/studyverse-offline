@@ -1,6 +1,6 @@
 import {LEGACY_NORMAL_ONLY_SESSION_REQUIREMENTS} from '../../src/engine/runtime/sessionCompatibility';
 import {buildPreparedSessionRunnableApp} from '../../src/engine/runtime/sessionRunnableBuilder';
-import {mountImportedSessionSandbox} from '../../src/engine/runtime/sessionSandbox';
+import {mountImportedSessionSandbox,mountSessionSandbox} from '../../src/engine/runtime/sessionSandbox';
 import {createSessionSampleQueue} from '../../src/engine/runtime/sessionAuthoring';
 import {createSessionStarter} from '../../src/engine/runtime/sessionAuthoring';
 import {SESSION_FRAMEWORKS} from '../../src/engine/runtime/sessionFrameworkPolicy';
@@ -97,4 +97,33 @@ export async function verifySessionSourceConversionFixture(stage:HTMLElement){
     check(repo.listSessionSourceProjects().length===0&&repo.listSessionRunnableProjects().length===4&&repo.listSessionRunnableProjects().every(m=>!m.installed),'Converted backup lost records or failed to reset installation');
     check(repo.listGameModules({integrationType:'study_session'}).length===4&&repo.listGameModules({integrationType:'study_session'}).every(m=>!m.installed),'Public compiled catalog did not preserve uninstalled restored records');
   }finally{db.close();}
+}
+
+/** Exercise generated controls under the real trusted continuous controller. */
+export async function verifyContinuousStarterFixture(stage:HTMLElement){
+ for(const {id:framework} of SESSION_FRAMEWORKS){
+  for(const mode of ['completion','mastery'] as const){
+   const types=['flashcard'] as const,starter=createSessionStarter(types,framework);
+   // Test-only input driver, scoped to the opaque guest. No grading data or authority.
+   const probe="\nwindow.addEventListener('message',e=>{if(e.source!==parent||e.data?.type!=='P06_STARTER_CLICK')return;const root=document.querySelector('study-session-game')?.shadowRoot||document;const b=[...root.querySelectorAll('button')].find(b=>!b.disabled&&b.textContent===e.data.label);if(b)b.click();});";
+   const files=starter.files.map(f=>f.path===starter.entryFile?{...f,content:f.content+probe}:f);
+   let error='',requests=0;
+   const runtime=mountSessionSandbox(stage,{source:{framework,...starter,files,sourceCode:files.find(f=>f.path===starter.entryFile)!.content},session:{queue:createSessionSampleQueue(types),supportedTypes:types,moduleName:'Continuous starter',checkMode:'after_answering',encounterMode:mode,repeatIncorrect:mode==='completion'},onError:e=>{error=e;},onRequest:kind=>{if(kind==='finish_requested')requests++;}});
+   try{
+    const read=()=>{if(error)throw Error(error);return runtime.getState();};
+    await wait(()=>runtime.getPhase()==='active'||(error&&(()=>{throw Error(error);})()),framework+' '+mode+' startup');
+    check(!runtime.navigate(1)&&read().index===0,'Continuous host must not allow skipping');
+    const click=(label:string)=>runtime.frame.contentWindow?.postMessage({type:'P06_STARTER_CLICK',label},'*');
+    async function answer(count:number){
+     click('Reveal Answer');click('Mark as Reviewed');
+     await wait(()=>read().answeredCount===count,framework+' '+mode+' reviewed answer missing');
+    }
+    await answer(1);check(read().encounter?.canAdvance,'Trusted continuation missing');
+    click('Continue');await wait(()=>read().index===1,framework+' '+mode+' continuation missing');
+    await answer(2);check(read().encounter?.eligible,'Trusted eligibility missing');
+    click('Finish & Review');await wait(()=>requests===1,'Finish request missing');
+    const result=runtime.finish();check(result?.encounter?.eligible&&result.attempts.length===2,'Trusted final review missing');
+   }finally{await runtime.dispose();}
+  }
+ }
 }

@@ -3,7 +3,7 @@ import {verifyPersistentSessionFixture} from './p06SessionFixture';
 import {verifyReactSessionFixture} from './p06ReactSessionFixture';
 import {verifyCanvasSessionFixture} from './p06CanvasSessionFixture';
 import {verifyElementSessionFixture} from './p06ElementSessionFixture';
-import {verifyRunnableSessionFixture,verifySessionSourceConversionFixture} from './p06RunnableSessionFixture';
+import {verifyRunnableSessionFixture,verifySessionSourceConversionFixture,verifyContinuousStarterFixture} from './p06RunnableSessionFixture';
 import {verifySessionPracticeFixture,verifySessionSetupFixture} from './p06PracticeFixture';
 import {verifySessionAuthoringFixture,verifySessionDistributionFixture,verifySharedSessionIdeRoute} from './p06AuthoringFixture';
 import { CANONICAL_SEED_FIXTURE } from '../../src/data/seedStudySet';
@@ -1005,6 +1005,8 @@ async function run() {
     catch(error){failures++;log('FAIL: P06 Practice host: '+(error instanceof Error?error.message:String(error)));}
     try{await verifySessionPracticeFixture(stage,true,'review_at_end');await verifySessionPracticeFixture(stage,true,'after_answering');log('PASS: P06 saved compiled Practice in both grading modes, actual library queue, opaque guest, persistent frame, edit/retry and SQLite recording.');}
     catch(error){failures++;log('FAIL: P06 compiled Practice: '+(error instanceof Error?error.message:String(error)));}
+    try{await verifyContinuousStarterFixture(stage);log('PASS: P06 generated starter controls in Completion and Mastery across four frameworks, trusted continuation and finish.');}
+    catch(error){failures++;log('FAIL: P06 continuous starter: '+(error instanceof Error?error.message:String(error)));}
     try{await verifySessionAuthoringFixture(stage);log('PASS: P06 shared authoring picker, session starter, disposable mixed-type Live Test and persistent navigation; real CSS viewport sizing, rotation, custom clamp, floating/minimize/expanded/dock without remount.');}
     catch(error){failures++;log('FAIL: P06 authoring: '+(error instanceof Error?error.message:String(error)));}
     try{await verifySharedSessionIdeRoute(stage);log('PASS: P06 shared public IDE route, header, stepper, File Explorer create/duplicate/rename/delete, Quick Open, search shortcut, bounded preview console and recovery, dirty navigation, save/install and Standard isolation.');}
