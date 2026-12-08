@@ -1,3 +1,4 @@
+import {assertNoUnsupportedSessionAssets} from './runtime/sessionGlbPreflight.js';
 import {
   isActiveStudyItemType,
   type GameFrameworkId,
@@ -519,6 +520,7 @@ export async function saveCategorySourceModule(
   }
 ): Promise<{ module: GameModuleRecord; assets: readonly PreparedCandidateAsset[] }> {
   if (params.policyId === 'study_session') {
+    assertNoUnsupportedSessionAssets(params.draftTextures);
     const saved = await repo.saveSessionSourceProject(
       {
         id: params.editingId,
@@ -578,6 +580,7 @@ export async function buildCategorySampleRunnableHtml(
   }
 ): Promise<string> {
   if (policyId === 'study_session') {
+    assertNoUnsupportedSessionAssets(params.textures);
     return buildPreparedSessionRunnableApp({
       name: params.name,
       bundle_name: params.bundleName,
@@ -612,6 +615,7 @@ export async function buildSavedCategoryRunnableHtml(
   textures: readonly PreparedCandidateAsset[] = []
 ): Promise<string> {
   if (policyId === 'study_session') {
+    assertNoUnsupportedSessionAssets(textures);
     if (!mod.is_compiled_app && !mod.session_requirements) {
       return buildSavedSessionRunnableApp({
         ...mod,
