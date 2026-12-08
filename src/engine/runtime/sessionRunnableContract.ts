@@ -1,12 +1,12 @@
+import type {SessionRequirements} from './sessionRequirements';
 import type {GameFrameworkId,StudyItemType,StudyQueueItem} from '../../types/study';
 export const SESSION_RUNNABLE_FORMAT='studyverse-session-runnable-app' as const;
-export const SESSION_RUNNABLE_VERSION=1 as const;
+export const SESSION_RUNNABLE_VERSION=2 as const;
 export const SESSION_MANIFEST_TAG='<script id="sv-session-manifest" type="application/json">';
 export const SESSION_CONFIG_TAG='<script id="sv-session-config" type="application/json">';
 export const SESSION_GUEST_TOKEN_SLOT='__STUDYVERSE_SESSION_TOKEN_SLOT__';
-export interface SessionRunnableManifest{
+interface SessionRunnableManifestBase{
   format:typeof SESSION_RUNNABLE_FORMAT;
-  version:typeof SESSION_RUNNABLE_VERSION;
   game_type:'study_session';
   name:string;
   bundle_name:string|null;
@@ -15,6 +15,8 @@ export interface SessionRunnableManifest{
   supported_types:StudyItemType[];
   built_at:string;
 }
+/** Version 1 remains readable and has no declared requirements. Version 2 is strict. */
+export type SessionRunnableManifest=SessionRunnableManifestBase&({version:1;session_requirements?:never}|{version:2;session_requirements:SessionRequirements});
 export interface SessionStandaloneConfig{
   manifest:SessionRunnableManifest;
   guestDocument:string;

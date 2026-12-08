@@ -1,3 +1,4 @@
+import {assertSessionLaunchSelection} from './sessionRequirements';
 import {installStandalonePresentation} from './standalonePresentation';
 import {mountPreparedSessionSandbox,type MountedSessionSandbox} from './preparedSessionSandbox';
 import {instantiateSessionGuest,type SessionStandaloneConfig} from './sessionRunnableContract';
@@ -53,7 +54,9 @@ export function startStandaloneSession(){
       await runtime?.dispose();runtime=null;state=null;host.hidden=false;review.replaceChildren();feedback.textContent='';progress.textContent='Loading sample session…';
       // getRandomValues works for local files without requiring randomUUID.
       const token=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
-      runtime=mountPreparedSessionSandbox(host,{srcdoc:instantiateSessionGuest(config.guestDocument,token),token,session:{queue:config.queue,supportedTypes:config.manifest.supported_types,moduleName:config.manifest.name,checkMode:mode.value.startsWith('encounter_')?'after_answering':mode.value as AnswerCheckMode,encounterMode:mode.value==='encounter_completion'?'completion':mode.value==='encounter_mastery'?'mastery':undefined,repeatIncorrect:mode.value==='encounter_completion'},
+      const selection={checkMode:mode.value.startsWith('encounter_')?'after_answering' as const:mode.value as AnswerCheckMode,encounterMode:mode.value==='encounter_completion'?'completion' as const:mode.value==='encounter_mastery'?'mastery' as const:undefined};
+      assertSessionLaunchSelection(config.manifest.session_requirements,selection);
+      runtime=mountPreparedSessionSandbox(host,{srcdoc:instantiateSessionGuest(config.guestDocument,token),token,session:{queue:config.queue,supportedTypes:config.manifest.supported_types,moduleName:config.manifest.name,...selection,repeatIncorrect:mode.value==='encounter_completion'},
         onState:s=>{if(run===generation)onState(s);},
         onStarted:()=>{if(run===generation){active=true;refresh();}},
         onRequest:k=>{if(run===generation)request(k==='finish_requested'?'finish':'restart');},

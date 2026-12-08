@@ -84,3 +84,32 @@ test('session source deletion rejects stale tokens and non-session records befor
     assert.equal(repo.listSessionRunnableProjects().length,0);
   }finally{db.close();}
 });
+
+
+import {BOSS_ARENA_REQUIREMENTS} from '../engine/runtime/sessionRequirements';
+import {createBossArena3dStarter} from '../engine/runtime/bossArena3dStarter';
+import {createDraftSnapshotFromModule,isGameProjectDraftDirty} from '../engine/gameProjectDraft';
+import {FullLibraryBackupSchema} from '../engine/schemas';
+
+test('session requirements persist through edited source, CAS, reopen and validated backup restore',async()=>{
+  const backend=new MemoryPersistenceBackend(),db=await OfflineSqliteDatabase.open({backend}),repo=new StudyRepository(db);
+  try{
+    const starter=createBossArena3dStarter();
+    const saved=await repo.saveSessionSourceProject({name:'Renamed arena',description:'',framework:starter.framework,supported_types:starter.supportedTypes,installed:false,files:starter.files,entry_file:starter.entryFile,source_code:starter.files.find(f=>f.path===starter.entryFile)!.content},null);
+    assert.deepEqual(saved.session_requirements,BOSS_ARENA_REQUIREMENTS);
+    const token=repo.getProjectAssetSaveToken(saved.id)!;
+    const draft=createDraftSnapshotFromModule(saved);
+    assert.deepEqual(draft.sessionRequirements,BOSS_ARENA_REQUIREMENTS);
+    assert.ok(isGameProjectDraftDirty({...draft,sessionRequirements:{...BOSS_ARENA_REQUIREMENTS,defaultMode:'mastery'}},draft));
+    const files=starter.files.map(f=>f.path===starter.entryFile?{...f,content:f.content+'\n// edited'}:f);
+    const revised=await repo.saveSessionSourceProject({...saved,files,source_code:files.find(f=>f.path===starter.entryFile)!.content,session_requirements:{...BOSS_ARENA_REQUIREMENTS,defaultMode:'mastery'}},token);
+    assert.equal(revised.session_requirements?.defaultMode,'mastery');
+    await assert.rejects(repo.saveSessionSourceProject({...revised,name:'Stale'},token),LocalLibraryConflictError);
+    const reopened=await OfflineSqliteDatabase.open({backend});try{assert.deepEqual(new StudyRepository(reopened).getSavedSessionProject(saved.id)?.session_requirements,revised.session_requirements);}finally{reopened.close();}
+    const parsed=FullLibraryBackupSchema.parse(repo.exportFullBackup());
+    assert.deepEqual(parsed.game_modules?.find(m=>m.id===saved.id)?.session_requirements,revised.session_requirements);
+    const restored=await OfflineSqliteDatabase.open({backend:new MemoryPersistenceBackend()});try{const target=new StudyRepository(restored);await target.restoreFullBackup(parsed as ReturnType<typeof repo.exportFullBackup>);assert.deepEqual(target.getSavedSessionProject(saved.id)?.session_requirements,revised.session_requirements);assert.equal(target.getSavedSessionProject(saved.id)?.installed,false);}finally{restored.close();}
+    const cleared=await repo.saveSessionSourceProject({...revised,session_requirements:null},repo.getProjectAssetSaveToken(saved.id)!);
+    assert.equal(cleared.session_requirements,undefined);
+  }finally{db.close();}
+});

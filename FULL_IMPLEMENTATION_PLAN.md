@@ -70,7 +70,7 @@ Progress = completed phase exit gates / total; planning is not implementation. 0
 
 | Phase | Scope and ordered steps | Status |
 |---|---|---|
-| S01 — Configuration compatibility | Define validated requirements → persist/restore/export and legacy resolution → shared resolver → setup/launch, Live Test and standalone integration → tests/manual | Active · compatibility foundation and initial launch fix implemented; verification pending |
+| S01 — Configuration compatibility | Define validated requirements → persist/restore/export and legacy resolution → shared resolver → setup/launch, Live Test and standalone integration → tests/manual | Active · initial launch fix verified; persistent metadata and standalone implemented, verification pending |
 | S02 — Shared file and draft engine | Extract Standard file/draft logic → common empty editor state and guarded first/last-entry transitions → use one reducer/controller in both categories → explicit starter/import → parity tests | Pending |
 | S03 — Single Standard-derived IDE and renderer | Generalize Standard workbench/controller and presentation → narrow category adapters → route Standard and Session through one component → migrate obsolete Session UI callers → shared renderer lifecycle and browser parity | Pending |
 | S04 — Shared operations and transfer engine | Generalize Standard authorization/import/pull/push and save/install/export controllers → category validation adapters → source/runnable round trips and CAS → tests | Pending |

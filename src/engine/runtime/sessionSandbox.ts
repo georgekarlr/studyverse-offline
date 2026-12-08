@@ -1,3 +1,4 @@
+import {assertSessionLaunchSelection} from './sessionRequirements';
 import {buildSessionSandboxDocument,type SessionSourceOptions} from './sessionSandboxDocument';
 import {mountPreparedSessionSandbox,type PreparedSessionSandboxOptions,type MountedSessionSandbox} from './preparedSessionSandbox';
 import {parseSessionRunnableApp} from './sessionRunnableImport';
@@ -14,6 +15,7 @@ export function mountSessionSandbox(host:HTMLElement,options:SessionSandboxOptio
  * exact frame/source/token gates with only the bounded untrusted guest. */
 export function mountImportedSessionSandbox(host:HTMLElement,raw:string,options:Omit<PreparedSessionSandboxOptions,'srcdoc'|'token'>):MountedSessionSandbox{
   const parsed=parseSessionRunnableApp(raw);
+  assertSessionLaunchSelection(parsed.manifest.session_requirements,options.session);
   const declared=parsed.manifest.supported_types;
   if(options.session.supportedTypes.length!==declared.length||declared.some(t=>!options.session.supportedTypes.includes(t)))throw Error('Imported session game supported types do not match the saved manifest.');
   const token=crypto.randomUUID();

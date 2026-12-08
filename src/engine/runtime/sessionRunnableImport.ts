@@ -1,3 +1,4 @@
+import {validateSessionRequirements} from './sessionRequirements';
 import {MAX_RUNNABLE_APP_BYTES} from '../runnableAppBuilder';
 import {MAX_SESSION_DOCUMENT_BYTES,SESSION_DOCUMENT_PREFIX} from './sessionSandboxDocument';
 import {isSessionFrameworkSupported} from './sessionFrameworkPolicy';
@@ -23,13 +24,19 @@ function readBlock(raw:string,tag:string):unknown{
   try{return JSON.parse(raw.slice(start+tag.length,end));}catch{throw Error('Invalid session runnable JSON.');}
 }
 function parseManifest(value:unknown):SessionRunnableManifest{
-  if(!exact(value,['format','version','game_type','name','bundle_name','description','framework','supported_types','built_at'])||
-    value.format!==SESSION_RUNNABLE_FORMAT||value.version!==SESSION_RUNNABLE_VERSION||value.game_type!=='study_session'||
+  const keys=['format','version','game_type','name','bundle_name','description','framework','supported_types','built_at'];
+  if(!record(value)||(value.version!==1&&value.version!==SESSION_RUNNABLE_VERSION)||
+    !exact(value,value.version===1?keys:[...keys,'session_requirements'])||
+    value.format!==SESSION_RUNNABLE_FORMAT||value.game_type!=='study_session'||
     typeof value.name!=='string'||!value.name.trim()||value.name.length>256||
     !(value.bundle_name===null||typeof value.bundle_name==='string'&&value.bundle_name.length<=256)||
     typeof value.description!=='string'||value.description.length>16384||
     !isSessionFrameworkSupported(value.framework)||typeof value.built_at!=='string'||!Number.isFinite(Date.parse(value.built_at)))throw Error('Invalid or unsupported session runnable manifest.');
-  return {format:SESSION_RUNNABLE_FORMAT,version:SESSION_RUNNABLE_VERSION,game_type:'study_session',name:value.name,bundle_name:value.bundle_name,description:value.description,framework:value.framework,supported_types:validateSessionSupportedTypes(value.supported_types),built_at:value.built_at};
+  const base={format:SESSION_RUNNABLE_FORMAT as typeof SESSION_RUNNABLE_FORMAT,game_type:'study_session' as const,name:value.name,bundle_name:value.bundle_name,description:value.description,framework:value.framework,supported_types:validateSessionSupportedTypes(value.supported_types),built_at:value.built_at};
+  if(value.version===1)return {...base,version:1};
+  const requirements=validateSessionRequirements(value.session_requirements);
+  if(!requirements)throw Error('Version 2 session runnable requires session requirements.');
+  return {...base,version:SESSION_RUNNABLE_VERSION,session_requirements:requirements};
 }
 /** Parse as text only. The outer HTML, executable host, and sample queue are
  * never returned or mounted by the in-app runtime. The guest is untrusted;

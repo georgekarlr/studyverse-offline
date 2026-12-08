@@ -163,7 +163,7 @@ export function PracticeSetupModal({
   const sessionSelected=Boolean(sessionModuleId);
   const selectedSession=sessionProjects.find(m=>m.id===sessionModuleId);
   const eligibility=sessionSelected?sessionGameEligibility(selectedSession,includedEntries,layout,sessionAssetBearingIds):null;
-  const requirements=getSessionRecordRequirements(selectedSession);
+  const requirements=eligibility?.ok===false?undefined:getSessionRecordRequirements(selectedSession);
   const {checkMode,progression:encounterMode}=resolveSessionSelection(requirements,{checkMode:preferredCheckMode,progression:sessionSelected?preferredProgression:'standard'});
   const sessionInvalid=eligibility?.ok===false;
   const gameAssignedCount = sessionSelected?includedEntries.length:includedEntries.filter((e) => e.moduleId !== 'standard').length;

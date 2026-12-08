@@ -234,9 +234,12 @@ test('session compatibility resolves exact Boss Arena defaults before mounting a
   assert.deepEqual(requirements,BOSS_ARENA_REQUIREMENTS);
   const renamed={...starter,name:'Renamed game',files:[...starter.files].reverse()};
   assert.deepEqual(getSessionSourceRequirements(renamed),requirements);
-  assert.equal(getSessionSourceRequirements({...starter,files:starter.files.map((f,i)=>i?f:{...f,content:f.content+'\\n'})}),undefined);
-  assert.equal(getSessionSourceRequirements({...starter,entryFile:'other.js'}),undefined);
-  assert.equal(getSessionSourceRequirements({...starter,files:[]}),undefined);
+  const edited={...starter,files:starter.files.map((f,i)=>i?f:{...f,content:f.content+'\n'})};
+  assert.deepEqual(getSessionSourceRequirements(edited),requirements);
+  assert.equal(getSessionSourceRequirements({...edited,sessionRequirements:undefined}),undefined);
+  assert.deepEqual(getSessionSourceRequirements({...starter,sessionRequirements:undefined}),requirements);
+  assert.equal(getSessionSourceRequirements({...starter,sessionRequirements:undefined,entryFile:'other.js'}),undefined);
+  assert.equal(getSessionSourceRequirements({...starter,sessionRequirements:undefined,files:[]}),undefined);
   assert.deepEqual(resolveSessionSelection(requirements,{checkMode:'review_at_end',progression:'standard'}),{checkMode:'after_answering',progression:'completion'});
   assert.deepEqual(resolveSessionSelection(requirements,{checkMode:'review_at_end',progression:'mastery'}),{checkMode:'after_answering',progression:'mastery'});
   assert.deepEqual(resolveSessionSelection(undefined,{checkMode:'review_at_end',progression:'standard'}),{checkMode:'review_at_end',progression:'standard'});

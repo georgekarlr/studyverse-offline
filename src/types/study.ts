@@ -1,3 +1,4 @@
+import type {SessionRequirements} from '../engine/runtime/sessionRequirements';
 import type { GameIntegrationType } from '../engine/gameIntegrationTypes';
 
 export type { GameIntegrationType };
@@ -307,6 +308,7 @@ export interface GameModuleRecord {
   files?: GameModuleFile[];
   entry_file?: string;
   state_version?: number;
+  session_requirements?: SessionRequirements;
   created_at: string;
   updated_at: string;
 }

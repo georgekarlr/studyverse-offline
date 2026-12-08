@@ -46,3 +46,13 @@ test('rejects invalid session manifests, mismatched config, missing early CSP an
   assert.throws(()=>parseSessionRunnableApp(standard),/metadata/);
   assert.equal(parseRunnableAppHtml(standard).ok,true);
 });
+
+
+test('version 2 session requirements survive parse; v1 and mismatched requirements stay strict',()=>{
+  const guest=buildSessionSandboxDocument({framework:'vanilla',sourceCode:'export function renderSession(ctx){}'},SESSION_GUEST_TOKEN_SLOT);
+  const required={...manifest,version:2 as const,session_requirements:{version:1 as const,progression:'continuous_only' as const,defaultMode:'mastery' as const}};
+  assert.deepEqual(parseSessionRunnableApp(artifact(required,guest)).manifest,required);
+  assert.throws(()=>parseSessionRunnableApp(artifact({...required,version:1},guest)));
+  assert.throws(()=>parseSessionRunnableApp(artifact({...required,session_requirements:null},guest)));
+  assert.throws(()=>parseSessionRunnableApp(artifact(required,guest,{...required,session_requirements:{...required.session_requirements,defaultMode:'completion'}})),/match/);
+});

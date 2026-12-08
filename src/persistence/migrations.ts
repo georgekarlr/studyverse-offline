@@ -227,6 +227,10 @@ export const MIGRATIONS: Migration[] = [
         ON activity_completion_receipts(module_id, acknowledged_at, created_at);
     `,
   },
+  {
+    id: '014_session_requirements',
+    sql: `ALTER TABLE game_modules ADD COLUMN session_requirements_json TEXT;`,
+  },
 ];
 
 export function runMigrations(db: Database): string[] {

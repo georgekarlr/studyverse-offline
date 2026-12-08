@@ -286,10 +286,12 @@ export const GameModuleBackupSchema = z.object({
   files: z.array(GameModuleFileSchema).optional(),
   entry_file: z.string().min(1).optional(),
   state_version: z.number().int().min(1).max(1000000).optional(),
+  session_requirements: z.object({version:z.literal(1),progression:z.literal('continuous_only'),defaultMode:z.enum(['completion','mastery'])}).strict().optional(),
   created_at: z.string(),
   updated_at: z.string(),
 }).superRefine((mod, ctx) => {
   const gameType = mod.game_type ?? 'standard_study';
+  if(mod.session_requirements&&gameType!=='study_session')ctx.addIssue({code:z.ZodIssueCode.custom,message:'Session requirements belong only to session games.'});
   if (gameType === 'independent') {
     if (mod.supported_types.length > 0) {
       ctx.addIssue({

@@ -1,3 +1,4 @@
+import {getSessionRecordRequirements} from './sessionProjectRequirements';
 import type {GameModuleRecord,StudyLayoutMode,StudyQueueItem,StudyItemType} from '../../types/study';
 import {validateSessionSupportedTypes} from './sessionAuthoring';
 import {isSessionFrameworkSupported} from './sessionFrameworkPolicy';
@@ -7,6 +8,7 @@ export type SessionEligibility={ok:true}|{ok:false;reason:string;missingTypes?:S
 /** Shared setup and launch policy; public readiness is checked by the caller. */
 export function sessionGameEligibility(module:GameModuleRecord|undefined,queue:readonly StudyQueueItem[],layout:StudyLayoutMode,assetBearingIds:readonly string[]=[]):SessionEligibility{
   if(!module||module.id==='standard'||module.game_type!=='study_session'||module.is_builtin||!module.installed||!isSessionFrameworkSupported(module.framework)||module.portable_package!==undefined||assetBearingIds.includes(module.id))return {ok:false,reason:'Choose an installed, compatible session game.'};
+  try{getSessionRecordRequirements(module);}catch{return {ok:false,reason:'This game has invalid session requirements.'};}
   if(module.is_compiled_app){
     try{assertSessionRunnableRecord(module);}catch{return {ok:false,reason:'The compiled session game is invalid or its metadata does not match.'};}
   }else if(module.compiled_html!==undefined||!module.source_code.trim())return {ok:false,reason:'Choose an installed, compatible session game.'};

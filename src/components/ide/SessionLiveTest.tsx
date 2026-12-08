@@ -1,6 +1,6 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {getSessionSourceRequirements} from '../../engine/runtime/sessionProjectRequirements';
-import {resolveSessionSelection,type SessionProgression} from '../../engine/runtime/sessionRequirements';
+import {resolveSessionSelection,type SessionProgression,type SessionRequirements} from '../../engine/runtime/sessionRequirements';
 import {createSessionSampleQueue} from '../../engine/runtime/sessionAuthoring';
 import {mountSessionSandbox,type MountedSessionSandbox} from '../../engine/runtime/sessionSandbox';
 import {prepareLocalEngineSource,type LocalEngineSourceProject} from '../../engine/runtime/localEngineProject';
@@ -13,7 +13,7 @@ import {useImmersivePresentation} from '../games/useImmersivePresentation';
 import type {GameDevicePreset} from '../games/gameViewport';
 import {AppWindow,Maximize2,Minimize2,PanelRight} from 'lucide-react';
 
-interface Props{source:LocalEngineSourceProject;supportedTypes:readonly StudyItemType[];moduleName:string;runRequest?:number;onRunStart?:()=>void;onConsole?:(level:RuntimeConsoleLevel,text:string)=>void}
+interface Props{source:LocalEngineSourceProject;supportedTypes:readonly StudyItemType[];sessionRequirements?:SessionRequirements;moduleName:string;runRequest?:number;onRunStart?:()=>void;onConsole?:(level:RuntimeConsoleLevel,text:string)=>void}
 const secondary='holo-btn-secondary rounded-xl px-3 py-2 text-xs font-semibold disabled:opacity-50';
 /** Disposable sample-only Live Test; no repository or account access. */
 export function SessionLiveTest(props:Props){
@@ -21,7 +21,7 @@ export function SessionLiveTest(props:Props){
   const host=useRef<HTMLDivElement>(null),runtime=useRef<MountedSessionSandbox|null>(null),disposing=useRef<Promise<void>>(Promise.resolve());
   const [preferredCheckMode,setMode]=useState<AnswerCheckMode>('review_at_end'),[run,setRun]=useState(0);
   const [preferredProgression,setEncounter]=useState<SessionProgression>('standard');
-  const requirements=useMemo(()=>getSessionSourceRequirements(props.source),[props.source.framework,props.source.entryFile,props.source.files]);
+  const requirements=useMemo(()=>getSessionSourceRequirements({...props.source,sessionRequirements:props.sessionRequirements}),[props.source.framework,props.source.entryFile,props.source.files,props.sessionRequirements]);
   const {checkMode:mode,progression:encounter}=resolveSessionSelection(requirements,{checkMode:preferredCheckMode,progression:preferredProgression});
   const [preset,setPreset]=useState<GameDevicePreset>('full'),[customSize,setCustomSize]=useState({width:390,height:844});
   const [display,setDisplay]=useState<'docked'|'window'|'fullscreen'>('docked'),[minimized,setMinimized]=useState(false);
@@ -38,14 +38,14 @@ export function SessionLiveTest(props:Props){
   const [error,setError]=useState(''),[done,setDone]=useState<SessionCompletion|null>(null);
   const [request,setRequest]=useState<'finish_requested'|'exit_requested'|null>(null);
   const [runKey,setRunKey]=useState('');
-  const key=JSON.stringify([props.source,props.supportedTypes,props.moduleName]);
+  const key=JSON.stringify([props.source,props.supportedTypes,props.moduleName,props.sessionRequirements]);
   useEffect(()=>{
     let cancelled=false;setState(null);setActive(false);setError('');setDone(null);setRequest(null);
-    const {source,supportedTypes,moduleName}=latest.current;
-    const snapshot=structuredClone({source,supportedTypes,moduleName});
+    const {source,supportedTypes,moduleName,sessionRequirements}=latest.current;
+    const snapshot=structuredClone({source,supportedTypes,moduleName,sessionRequirements});
     latest.current.onRunStart?.();
     function fail(message:string){if(!cancelled){setActive(false);setError(message);setRequest(null);latest.current.onConsole?.('error',message);}}
-    setRunKey(JSON.stringify([snapshot.source,snapshot.supportedTypes,snapshot.moduleName]));
+    setRunKey(JSON.stringify([snapshot.source,snapshot.supportedTypes,snapshot.moduleName,snapshot.sessionRequirements]));
     async function start(){
       try{
         const [queue,bundles]=await Promise.all([Promise.resolve(createSessionSampleQueue(snapshot.supportedTypes)),prepareLocalEngineSource(snapshot.source),disposing.current]);

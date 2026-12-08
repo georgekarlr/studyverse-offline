@@ -1,3 +1,4 @@
+import {BOSS_ARENA_REQUIREMENTS} from './sessionRequirements';
 // Vendored editable source snapshot from studyverse-games, stage-1.
 // Upstream commit: 9e54fd135433f3a3f1684f3dbf928ca2762cf7a9
 // Offline compatibility patch: questions.js uses direct submit actions because the sandbox omits allow-forms.
@@ -38,7 +39,7 @@ const sourceFiles: readonly Readonly<GameModuleFile>[] = [
 
 /** A fresh, uninstalled editable project; uses the normal session save/install lifecycle. */
 export function createBossArena3dStarter():GameProjectDraftSnapshot {
-  return {integrationType:'study_session',projectId:undefined,name:'Boss Arena 3D',bundleName:'Boss Arena 3D',description:'Procedural fantasy arena · WebGL 2 · Continuous Completion or Mastery · Check after answering.',framework:'vanilla',supportedTypes:[...ACTIVE_STUDY_ITEM_TYPES],installed:false,entryFile:'src/main.js',files:sourceFiles.map(file=>({...file}))};
+  return {integrationType:'study_session',projectId:undefined,name:'Boss Arena 3D',bundleName:'Boss Arena 3D',description:'Procedural fantasy arena · WebGL 2 · Continuous Completion or Mastery · Check after answering.',framework:'vanilla',supportedTypes:[...ACTIVE_STUDY_ITEM_TYPES],installed:false,sessionRequirements:BOSS_ARENA_REQUIREMENTS,entryFile:'src/main.js',files:sourceFiles.map(file=>({...file}))};
 }
 
 /** Exact legacy source identity; names, descriptions and file order are irrelevant. */

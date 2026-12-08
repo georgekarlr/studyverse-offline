@@ -1,3 +1,4 @@
+import {validateSessionRequirements} from './sessionRequirements';
 import type {FullLibraryBackup,StoredGameModuleRecord,GameFrameworkId,GameModuleFile} from '../../types/study';
 import {normalizeFilePath,validateProjectFiles,projectUsesLocalThree,projectUsesLocalBabylon} from '../multiFileBundler';
 import {isSessionFrameworkSupported,isSessionEntryPath,isSessionSourcePath} from './sessionFrameworkPolicy';
@@ -27,11 +28,13 @@ export function assertSessionRunnableRecord(module:StoredGameModuleRecord):Parse
   const parsed=parseSessionRunnableApp(module.compiled_html),manifest=parsed.manifest;
   const types=validateSessionSupportedTypes(module.supported_types);
   if(module.name!==manifest.name||module.bundle_name!==manifest.bundle_name||module.description!==manifest.description||
-    module.framework!==manifest.framework||JSON.stringify(types)!==JSON.stringify(manifest.supported_types))throw Error('Saved session metadata does not match the runnable manifest.');
+    module.framework!==manifest.framework||JSON.stringify(types)!==JSON.stringify(manifest.supported_types)||
+    JSON.stringify(validateSessionRequirements(module.session_requirements))!==JSON.stringify(manifest.session_requirements))throw Error('Saved session metadata does not match the runnable manifest.');
   return parsed;
 }
 export function assertSessionBackupModule(module:StoredGameModuleRecord):void{
-  if(module.game_type!=='study_session')return;
+  const requirements=validateSessionRequirements(module.session_requirements);
+  if(module.game_type!=='study_session'){if(requirements)throw Error('Session requirements belong only to session games.');return;}
   if(module.is_compiled_app){assertSessionRunnableRecord(module);return;}
   if(module.id==='standard'||module.is_builtin||module.compiled_html!==undefined||module.portable_package!==undefined)throw Error('Invalid editable session backup record.');
   validateSessionSupportedTypes(module.supported_types);
