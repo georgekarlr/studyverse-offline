@@ -26,3 +26,11 @@ Previous completed cycle: [S01–S05 closure evidence](https://github.com/george
 
 ## Actual changes and blockers
 Planning documents only. No application code, game repository, manual, deployment settings or test changes. No new tests executed. Previous roadmap retained by pinned baseline links and Git history. Old PR #5 is superseded by main and is not a code source for this plan. Implementation next: C01 shared compatibility policy and regression tests. User-visible controls and installed behavior remain unverified. Overall progress 0/4 verified phases.
+
+## Separate workstream — Session Games binary asset foundation (A01)
+
+Owner approved proceeding from Boss Arena's source-authored assets. See [Session asset implementation plan](SESSION_ASSET_IMPLEMENTATION_PLAN.md). Main's earlier Completion-first implementation is present at f8470419e91853efd87dafd30728ab43013f43a5, while the C01–C04 plan status is stale; this increment does not close or regrade those prior verification gates.
+
+Added bounded conservative self-contained GLB 2.0 structural preflight, including exact chunk/buffer bounds, no external URIs/extensions/embedded images, bounded accessors and indices, node hierarchy, skin and animation reference checks. Added explicit rejection for supplied Session binary assets in shared save, draft runnable export and saved runnable export before persistence/build. Public policy and runtime eligibility remain disabled; this is staged infrastructure, not model import or a decoder. Existing PNG decoder is Standard-only. Full model semantic and decoder validation, atomic storage, asset delivery, backup, UI/export, actual host/device acceptance remain open.
+
+Exact preflight candidate a8cabe09d14740de36d8ff63936f21b8d780b702 passed 36 isolated browser fixture checks. Adapter tests added in f99fe68e6833ce3b95329935f1c9f28f5aa6bd6f but not run; no full Node suite, typecheck, production build or installed host verification. No CI invoked or deployment requested; no manual changes because workflow unchanged. No Games repository change. A01 source implemented, integration verification pending; A02–A06 pending.

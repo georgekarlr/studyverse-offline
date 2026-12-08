@@ -101,3 +101,7 @@ Run npm install --include=dev --no-package-lock; npm run typecheck; npm test; np
 
 ## 7. Planning lifecycle and invariants
 FULL_IMPLEMENTATION_PLAN.md is the cumulative roadmap. CURRENT_IMPLEMENTATION_PLAN.md is exactly one active phase. IMPLEMENTATION_PROGRESS.md records actual work/evidence for that phase only. On verified closure, update full ledger and rotate current/progress to the next phase in the same guarded commit; keep past versions in Git. On final closure, replace active docs with closure record. Do not copy or alter studyverse-games planning documents. No implementation completion based solely on a plan, no unverified result claimed, no sandbox relaxation, no duplicate IDE, no loss of existing source or study data.
+
+## Separate authorized asset workstream
+
+See [Session Games local binary assets — staged implementation plan](SESSION_ASSET_IMPLEMENTATION_PLAN.md). This workstream is distinct from C01–C04 and preserves the existing plan and verification history. Public binary assets remain disabled pending complete lifecycle gates.
