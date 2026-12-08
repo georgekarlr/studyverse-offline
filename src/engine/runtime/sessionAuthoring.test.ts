@@ -225,7 +225,7 @@ test('Boss Arena encounter follows the trusted Completion and Mastery controller
 });
 
 
-import {BOSS_ARENA_REQUIREMENTS,assertSessionSelection,resolveSessionSelection,validateSessionRequirements} from './sessionRequirements';
+import {BOSS_ARENA_REQUIREMENTS,assertSessionLaunchSelection,assertSessionSelection,resolveSessionSelection,validateSessionRequirements} from './sessionRequirements';
 import {getSessionSourceRequirements} from './sessionProjectRequirements';
 
 test('session compatibility resolves exact Boss Arena defaults before mounting and rejects invalid explicit launches',()=>{
@@ -251,4 +251,12 @@ test('session requirements declarations reject invalid or unknown metadata',()=>
   assert.equal(validateSessionRequirements(undefined),undefined);
   assert.deepEqual(validateSessionRequirements(BOSS_ARENA_REQUIREMENTS),BOSS_ARENA_REQUIREMENTS);
   for(const invalid of [null,[],{},'continuous_only',{...BOSS_ARENA_REQUIREMENTS,version:2},{...BOSS_ARENA_REQUIREMENTS,defaultMode:'standard'},{...BOSS_ARENA_REQUIREMENTS,extra:true},Object.create(BOSS_ARENA_REQUIREMENTS)])assert.throws(()=>validateSessionRequirements(invalid),/Invalid session requirements/);
+});
+
+
+test('host launch rejects malformed explicit encounter modes rather than coercing them to normal',()=>{
+  for(const mode of [null,'standard','unexpected'])assert.throws(()=>assertSessionLaunchSelection(undefined,{checkMode:'after_answering',encounterMode:mode as never}),/Invalid session progression/);
+  assert.throws(()=>assertSessionLaunchSelection(BOSS_ARENA_REQUIREMENTS,{checkMode:'after_answering'}),/requires Continuous/);
+  assert.doesNotThrow(()=>assertSessionLaunchSelection(undefined,{checkMode:'review_at_end'}));
+  assert.doesNotThrow(()=>assertSessionLaunchSelection(BOSS_ARENA_REQUIREMENTS,{checkMode:'after_answering',encounterMode:'completion'}));
 });

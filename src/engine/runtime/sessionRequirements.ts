@@ -44,3 +44,11 @@ export function assertSessionSelection(requirements:SessionRequirements|undefine
   if(required&&selection.progression==='standard')throw Error('This game requires Continuous Completion or Mastery. Reopen Configure Study Session.');
   if(selection.progression!=='standard'&&selection.checkMode!=='after_answering')throw Error('Continuous encounters require immediate checking.');
 }
+
+/** Host boundary: the absence of encounterMode represents normal; an explicit
+ * unknown, null or 'standard' encounterMode is malformed, not an alias. */
+export function assertSessionLaunchSelection(requirements:SessionRequirements|undefined,config:{checkMode:AnswerCheckMode;encounterMode?:'completion'|'mastery'}):void{
+  const mode=config.encounterMode;
+  if(mode!==undefined&&mode!=='completion'&&mode!=='mastery')throw Error('Invalid session progression.');
+  assertSessionSelection(requirements,{checkMode:config.checkMode,progression:mode===undefined?'standard':mode});
+}

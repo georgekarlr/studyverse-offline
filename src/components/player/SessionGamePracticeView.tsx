@@ -1,5 +1,5 @@
 import {getSessionRecordRequirements} from '../../engine/runtime/sessionProjectRequirements';
-import {assertSessionSelection} from '../../engine/runtime/sessionRequirements';
+import {assertSessionLaunchSelection} from '../../engine/runtime/sessionRequirements';
 import React,{useEffect,useRef,useState} from 'react';
 import {mountSessionSandbox,mountImportedSessionSandbox,type MountedSessionSandbox} from '../../engine/runtime/sessionSandbox';
 import type {PreparedSessionSandboxOptions} from '../../engine/runtime/preparedSessionSandbox';
@@ -91,7 +91,7 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
       try{
         const eligibility=sessionGameEligibility(m,launch.queue,config.layout,p.repo.listAssetBearingModuleIds());
         if(!eligibility.ok)throw Error(eligibility.reason);
-        assertSessionSelection(getSessionRecordRequirements(m),{checkMode:config.checkMode,progression:config.encounterMode??'standard'});
+        assertSessionLaunchSelection(getSessionRecordRequirements(m),config);
         const saved=p.repo.getSavedSessionProject(m.id);
         const expected=p.repo.getProjectAssetSaveToken(m.id);
         if(!saved||!expected||JSON.stringify(saved)!==JSON.stringify(m))throw Error('The saved session project changed. Reopen Practice Setup.');
