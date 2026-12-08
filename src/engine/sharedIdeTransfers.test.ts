@@ -457,3 +457,15 @@ test('category save enforces CAS tokens for Session and produces sample-only sta
     db.close();
   }
 });
+
+test('Session save and runnable export reject supplied binary assets before persistence or build', async () => {
+  const starter = getPolicy('study_session').buildStarterProject('vanilla', ['flashcard']);
+  const assets = [{ descriptor: { path: 'assets/hero.glb', mediaType: 'model/gltf-binary' as const, byteLength: 1, sha256: '0'.repeat(64) }, bytes: new Uint8Array([0]) }];
+  const base = { name: 'Asset candidate', bundleName: '', description: '', framework: 'vanilla' as const, supportedTypes: ['flashcard' as const], files: starter.files, entryFile: starter.entryFile };
+  let writes = 0;
+  const repo = { saveSessionSourceProject() { writes++; throw Error('Unexpected write'); } } as unknown as StudyRepository;
+  await assert.rejects(() => saveCategorySourceModule(repo, { ...base, policyId: 'study_session', installed: false, entryContent: starter.files[0].content, expectedToken: null, draftTextures: assets }), /binary assets are not enabled/i);
+  assert.equal(writes, 0);
+  await assert.rejects(() => buildCategorySampleRunnableHtml('study_session', { ...base, sourceCode: starter.files[0].content, textures: assets }), /binary assets are not enabled/i);
+  await assert.rejects(() => buildSavedCategoryRunnableHtml('study_session', {} as Parameters<typeof buildSavedCategoryRunnableHtml>[1], assets), /binary assets are not enabled/i);
+});
