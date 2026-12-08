@@ -84,3 +84,56 @@ test('session source deletion rejects stale tokens and non-session records befor
     assert.equal(repo.listSessionRunnableProjects().length,0);
   }finally{db.close();}
 });
+
+import {CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS} from '../engine/runtime/sessionCompatibility';
+import {buildSavedSessionRunnableApp} from '../engine/runtime/sessionRunnableBuilder';
+import {parseSessionRunnableApp} from '../engine/runtime/sessionRunnableImport';
+
+test('session_requirements persist across reopen, retain-as-runnable v2 conversion, and full library backup/restore',async()=>{
+  const prevFetch=globalThis.fetch;
+  globalThis.fetch=async(input:RequestInfo|URL)=>{
+    if(String(input)==='/assets/studyverse-session-host-v1.js'){
+      return new Response('/* stub */window.StudyVerseSessionStandalone={startStandaloneSession(){}};');
+    }
+    throw new Error('Unexpected fetch: '+String(input));
+  };
+  const backend=new MemoryPersistenceBackend(),db=await OfflineSqliteDatabase.open({backend});
+  try{
+    const repo=new StudyRepository(db);
+    await repo.ensureBuiltinGameModules();
+    const starter=createSessionStarter(['flashcard','multiple_choice']);
+    const saved=await repo.saveSessionSourceProject({
+      name:'Continuous Source',
+      description:'Requires continuous encounter',
+      framework:'vanilla',
+      supported_types:['flashcard','multiple_choice'],
+      installed:false,
+      session_requirements:CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS,
+      source_code:starter.files[0].content,
+      files:starter.files,
+      entry_file:starter.entryFile,
+    },null);
+    assert.deepEqual(saved.session_requirements,CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS);
+
+    const backup=repo.exportFullBackup();
+    const html=await buildSavedSessionRunnableApp(saved);
+    const parsed=parseSessionRunnableApp(html);
+    assert.equal(parsed.manifest.version,2);
+    assert.deepEqual(parsed.manifest.session_requirements,CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS);
+
+    const retained=await repo.retainSessionRunnableAndDeleteSource(repo.getProjectAssetSaveToken(saved.id)!);
+    assert.equal(retained.is_compiled_app,true);
+    assert.deepEqual(retained.session_requirements,CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS);
+
+    const restoredDb=await OfflineSqliteDatabase.open({backend:new MemoryPersistenceBackend()});
+    try{
+      const restoredRepo=new StudyRepository(restoredDb);
+      await restoredRepo.restoreFullBackup(backup);
+      const restored=restoredRepo.getSavedSessionProject(saved.id);
+      assert.deepEqual(restored?.session_requirements,CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS);
+    }finally{restoredDb.close();}
+  }finally{
+    globalThis.fetch=prevFetch;
+    db.close();
+  }
+});

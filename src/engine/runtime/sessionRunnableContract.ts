@@ -1,18 +1,20 @@
-import type {GameFrameworkId,StudyItemType,StudyQueueItem} from '../../types/study';
+import type {GameFrameworkId,SessionRequirements,StudyItemType,StudyQueueItem} from '../../types/study';
 export const SESSION_RUNNABLE_FORMAT='studyverse-session-runnable-app' as const;
 export const SESSION_RUNNABLE_VERSION=1 as const;
+export const SESSION_RUNNABLE_V2_VERSION=2 as const;
 export const SESSION_MANIFEST_TAG='<script id="sv-session-manifest" type="application/json">';
 export const SESSION_CONFIG_TAG='<script id="sv-session-config" type="application/json">';
 export const SESSION_GUEST_TOKEN_SLOT='__STUDYVERSE_SESSION_TOKEN_SLOT__';
 export interface SessionRunnableManifest{
   format:typeof SESSION_RUNNABLE_FORMAT;
-  version:typeof SESSION_RUNNABLE_VERSION;
+  version:typeof SESSION_RUNNABLE_VERSION|typeof SESSION_RUNNABLE_V2_VERSION;
   game_type:'study_session';
   name:string;
   bundle_name:string|null;
   description:string;
   framework:GameFrameworkId;
   supported_types:StudyItemType[];
+  session_requirements?:SessionRequirements;
   built_at:string;
 }
 export interface SessionStandaloneConfig{

@@ -1,0 +1,215 @@
+name: P05 browser verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, p07a/performance-evidence-validation, p07a/workload-identity-repair, p07a/route-timing-diagnostics]
+    paths:
+      - '.github/workflows/p05-browser-verification.yml'
+      - 'docs/P07A_*_VERIFICATION.json'
+      - 'scripts/verify-p05-browser.mjs'
+      - 'scripts/verify-p05-offline-restart.mjs'
+      - 'scripts/compare-p07a-performance.mjs'
+      - 'scripts/compare-p07a-performance.test.mjs'
+      - 'scripts/prepare-p07a-performance-baseline.mjs'
+      - 'scripts/p07a-workload-identity.test.mjs'
+      - 'scripts/verify-p06-release-candidate.mjs'
+      - 'scripts/report-dependency-audit.mjs'
+      - 'scripts/build-adventure-host-bundle.mjs'
+      - 'src/persistence/gameSaveService.ts'
+      - 'src/persistence/inMemoryGameSaveStore.ts'
+      - 'src/persistence/gameSaveService.test.ts'
+      - 'src/persistence/adventureReceipts.test.ts'
+      - 'src/index.css'
+      - 'src/engine/gameIntegrationTypes.ts'
+      - 'src/engine/gameIntegrationTypes.test.ts'
+      - 'src/engine/gameIdePolicy.ts'
+      - 'src/engine/gameIdePolicy.test.ts'
+      - 'src/persistence/sessionSourceProjects.test.ts'
+      - 'src/persistence/repository.test.ts'
+      - 'src/services/libraryBackupService.test.ts'
+      - 'src/components/ui/AppShell.tsx'
+      - 'src/components/ui/ConfirmDialog.tsx'
+      - 'src/components/views/ImportStudySetModal.tsx'
+      - 'src/components/ui/navigationState.ts'
+      - 'scripts/build-session-host-bundle.mjs'
+      - 'src/pwa/**'
+      - 'src/auth/**'
+      - 'src/security/encryptedStorage.ts'
+      - 'src/services/supabase.ts'
+      - 'src/services/billingService.ts'
+      - 'src/App.tsx'
+      - 'scripts/build-three-bundle.mjs'
+      - 'scripts/prepare-p05-babylon-probe.mjs'
+      - 'scripts/build-babylon-bundle.mjs'
+      - 'scripts/verify-pwa-build.mjs'
+      - 'scripts/build-offline-shell.mjs'
+      - 'scripts/build-offline-shell.test.mjs'
+      - 'public/manifest.webmanifest'
+      - 'index.html'
+      - 'tsconfig.json'
+      - 'vite.config.ts'
+      - 'package.json'
+      - '.npmrc'
+      - 'src/engine/multiFileBundler.ts'
+      - 'tests/browser/**'
+      - 'src/engine/runtime/**'
+      - 'src/engine/runnableTextureApp.ts'
+      - 'src/engine/runnableAppBuilder.ts'
+      - 'src/components/games/**'
+      - 'src/components/player/**'
+      - 'src/services/savedPracticeAssets.ts'
+      - 'src/components/ide/**'
+      - 'src/components/views/GameModulesIdeView.tsx'
+      - 'src/components/views/SettingsView.tsx'
+      - 'src/components/views/ManualView.tsx'
+      - 'src/components/billing/MembershipView.tsx'
+      - 'src/services/libraryBackupService.ts'
+      - 'src/persistence/atomicAssetWorkspace.ts'
+      - 'src/persistence/assetRevisionStore.ts'
+      - 'src/persistence/sqliteDatabase.ts'
+      - 'src/persistence/accountWorkspace.ts'
+      - 'src/engine/gameProjectDraft.ts'
+      - 'src/persistence/migrations.ts'
+      - 'src/persistence/repository.ts'
+      - 'src/persistence/projectAssetRecords.ts'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.ref == 'refs/heads/main' && 'p05-browser-verification' || format('p05-browser-verification-{0}', github.ref) }}
+  cancel-in-progress: true
+jobs:
+  disposable-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+      - name: Install project dependencies with npm
+        run: |
+          node --version
+          npm --version
+          npm install --include=dev --no-package-lock
+          test ! -e package-lock.json && test ! -e bun.lock && test ! -e bun.lockb
+      - name: Verify production typecheck, tests and PWA build
+        run: |
+          npm run typecheck
+          npm run test
+          node --test scripts/compare-p07a-performance.test.mjs scripts/p07a-workload-identity.test.mjs
+          npm run build
+      - name: Run disposable browser verification
+        run: |
+          node --version
+          google-chrome --version
+          chromedriver --version
+          node scripts/verify-p05-browser.mjs
+
+  offline-restart:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+      - name: Install project dependencies with npm
+        run: |
+          node --version
+          npm --version
+          npm install --include=dev --no-package-lock
+          test ! -e package-lock.json && test ! -e bun.lock && test ! -e bun.lockb
+      - name: Verify closed-gate rollback and offline restart in isolated fixture
+        env:
+          STUDYVERSE_P06_RESTART_FIXTURE: '1'
+          VITE_SUPABASE_URL: http://127.0.0.1:4175
+          VITE_SUPABASE_PUBLISHABLE_KEY: p05-disposable-public-fixture-key
+          VITE_STUDYVERSE_API_URL: http://127.0.0.1:4175
+        run: |
+          node scripts/verify-p06-release-candidate.mjs --closed-gate
+          git diff --exit-code -- src/engine/gameIntegrationTypes.ts
+
+  session-release-candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+      - name: Install project dependencies with npm
+        run: |
+          npm install --include=dev --no-package-lock
+          test ! -e package-lock.json && test ! -e bun.lock && test ! -e bun.lockb
+      - name: Verify Session-only rollback variant in disposable browser
+        env:
+          STUDYVERSE_P06_RESTART_FIXTURE: '1'
+          VITE_SUPABASE_URL: http://127.0.0.1:4175
+          VITE_SUPABASE_PUBLISHABLE_KEY: p05-disposable-public-fixture-key
+          VITE_STUDYVERSE_API_URL: http://127.0.0.1:4175
+        run: |
+          node scripts/verify-p06-release-candidate.mjs
+          git diff --exit-code -- src/engine/gameIntegrationTypes.ts
+
+  adventure-release-candidate:
+    runs-on: ubuntu-24.04
+    # Full regression plus matched baseline/candidate offline route rotations.
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+      - name: Install project dependencies with npm
+        run: |
+          npm install --include=dev --no-package-lock
+          test ! -e package-lock.json && test ! -e bun.lock && test ! -e bun.lockb
+      - name: Verify committed public Adventure routes in isolated browser
+        env:
+          STUDYVERSE_P06_RESTART_FIXTURE: '1'
+          VITE_SUPABASE_URL: http://127.0.0.1:4175
+          VITE_SUPABASE_PUBLISHABLE_KEY: p05-disposable-public-fixture-key
+          VITE_STUDYVERSE_API_URL: http://127.0.0.1:4175
+        run: |
+          node scripts/verify-p06-release-candidate.mjs --adventure-candidate
+          git diff --exit-code -- src/engine/gameIntegrationTypes.ts
+      - name: Check out pinned pre-P07A baseline
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          ref: f191ec3285845a63fbce853ea60bbed8f5532835
+          path: p07a-performance-baseline
+          persist-credentials: false
+      - name: Compare matched offline route rotation performance
+        env:
+          STUDYVERSE_P06_RESTART_FIXTURE: '1'
+          VITE_SUPABASE_URL: http://127.0.0.1:4175
+          VITE_SUPABASE_PUBLISHABLE_KEY: p05-disposable-public-fixture-key
+          VITE_STUDYVERSE_API_URL: http://127.0.0.1:4175
+        run: |
+          # Preserve exact manifest equality except the evolving test command.
+          node --input-type=module -e 'import assert from "node:assert/strict"; import {readFileSync} from "node:fs"; const read=p=>{const m=JSON.parse(readFileSync(p,"utf8")); delete m.scripts.test; return m}; assert.deepEqual(read("package.json"),read("p07a-performance-baseline/package.json"));'
+          ln -s "$PWD/node_modules" p07a-performance-baseline/node_modules
+          node scripts/prepare-p07a-performance-baseline.mjs p07a-performance-baseline
+          (cd p07a-performance-baseline && npm run build)
+          out="$RUNNER_TEMP/studyverse-p07a-orientation-baseline"
+          mkdir -p "$out"
+          P07A_PERFORMANCE_DIST="$PWD/p07a-performance-baseline/dist" P07A_PERFORMANCE_REVISION="f191ec3285845a63fbce853ea60bbed8f5532835" P07A_PERFORMANCE_OUTPUT="$out/performance-before.json" node scripts/verify-p05-offline-restart.mjs --p07a-performance-only
+          P07A_PERFORMANCE_DIST="$PWD/dist" P07A_PERFORMANCE_REVISION="$GITHUB_SHA" P07A_PERFORMANCE_OUTPUT="$out/performance-after.json" node scripts/verify-p05-offline-restart.mjs --p07a-performance-only
+          node scripts/compare-p07a-performance.mjs "$out/performance-before.json" "$out/performance-after.json" "$out/performance-comparison.json"
+          P07A_PERFORMANCE_DIST="$PWD/p07a-performance-baseline/dist" P07A_PERFORMANCE_REVISION="f191ec3285845a63fbce853ea60bbed8f5532835" P07A_PERFORMANCE_OUTPUT="$out/game-performance-before.json" node scripts/verify-p05-offline-restart.mjs --p07a-game-performance-only --session-release-candidate --adventure-release-candidate
+          P07A_PERFORMANCE_DIST="$PWD/dist" P07A_PERFORMANCE_REVISION="$GITHUB_SHA" P07A_PERFORMANCE_OUTPUT="$out/game-performance-after.json" node scripts/verify-p05-offline-restart.mjs --p07a-game-performance-only --session-release-candidate --adventure-release-candidate --independent-enabled
+          node scripts/compare-p07a-performance.mjs "$out/game-performance-before.json" "$out/game-performance-after.json" "$out/game-performance-comparison.json"
+      - name: Preserve synthetic P07A orientation baseline
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: p07a-orientation-baseline
+          path: ${{ runner.temp }}/studyverse-p07a-orientation-baseline/
+          if-no-files-found: warn
+          retention-days: 14
+
+  dependency-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+      - name: Resolve and report disposable npm dependency graph
+        run: node scripts/report-dependency-audit.mjs

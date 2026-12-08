@@ -52,6 +52,7 @@ const libraryPolicy = {
   inspectStoredModuleForEditing: (mod: Pick<GameModuleRecord, 'supported_types' | 'name'>) => ({
     compatible: true,
     primaryType: mod.supported_types[0] ?? ('multiple_choice' as const),
+    supportedTypes: [...mod.supported_types],
     warningMessage: null,
   }),
 };

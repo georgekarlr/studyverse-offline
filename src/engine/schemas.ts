@@ -269,6 +269,58 @@ export const RunnableAppManifestSchema = z.object({
 
 export const GameIntegrationTypeSchema = z.enum(GAME_INTEGRATION_TYPE_IDS);
 
+export const SessionEncounterOptionSchema = z.enum(['standard', 'completion', 'mastery']);
+
+export const SessionRequirementsSchema = z
+  .object({
+    progressionPolicy: z.enum(['any', 'continuous_only']),
+    allowedEncounterModes: z.array(SessionEncounterOptionSchema).min(1),
+    defaultEncounterMode: SessionEncounterOptionSchema,
+    requiredCheckMode: z.literal('after_answering').optional(),
+  })
+  .strict()
+  .superRefine((req, ctx) => {
+    if (new Set(req.allowedEncounterModes).size !== req.allowedEncounterModes.length) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'session_requirements.allowedEncounterModes cannot contain duplicates.',
+      });
+    }
+    if (!req.allowedEncounterModes.includes(req.defaultEncounterMode)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'session_requirements.defaultEncounterMode must be included in allowedEncounterModes.',
+      });
+    }
+    if (req.progressionPolicy === 'continuous_only') {
+      if (req.allowedEncounterModes.includes('standard')) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Continuous-only session requirements cannot allow "standard" progression.',
+        });
+      }
+      if (req.requiredCheckMode !== 'after_answering') {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Continuous-only session requirements must require "after_answering" checking.',
+        });
+      }
+    } else {
+      if (!req.allowedEncounterModes.includes('standard')) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Any-mode session requirements must allow "standard" progression.',
+        });
+      }
+      if (req.requiredCheckMode !== undefined) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Only continuous-only session modules may enforce requiredCheckMode.',
+        });
+      }
+    }
+  });
+
 export const GameModuleBackupSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
@@ -286,10 +338,17 @@ export const GameModuleBackupSchema = z.object({
   files: z.array(GameModuleFileSchema).optional(),
   entry_file: z.string().min(1).optional(),
   state_version: z.number().int().min(1).max(1000000).optional(),
+  session_requirements: SessionRequirementsSchema.optional(),
   created_at: z.string(),
   updated_at: z.string(),
 }).superRefine((mod, ctx) => {
   const gameType = mod.game_type ?? 'standard_study';
+  if (gameType !== 'study_session' && mod.session_requirements !== undefined) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Only Study Session game modules may declare session_requirements.',
+    });
+  }
   if (gameType === 'independent') {
     if (mod.supported_types.length > 0) {
       ctx.addIssue({

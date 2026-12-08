@@ -3,7 +3,8 @@ import {MAX_SESSION_DOCUMENT_BYTES,SESSION_DOCUMENT_PREFIX} from './sessionSandb
 import {isSessionFrameworkSupported} from './sessionFrameworkPolicy';
 import {validateSessionSupportedTypes} from './sessionAuthoring';
 import {detectCrossCategoryRunnableMismatch} from './runnableCrossCategoryGuard';
-import {SESSION_RUNNABLE_FORMAT,SESSION_RUNNABLE_VERSION,SESSION_MANIFEST_TAG,SESSION_CONFIG_TAG,instantiateSessionGuest,type SessionRunnableManifest} from './sessionRunnableContract';
+import {parseSessionRequirements} from './sessionCompatibility';
+import {SESSION_RUNNABLE_FORMAT,SESSION_RUNNABLE_VERSION,SESSION_RUNNABLE_V2_VERSION,SESSION_MANIFEST_TAG,SESSION_CONFIG_TAG,instantiateSessionGuest,type SessionRunnableManifest} from './sessionRunnableContract';
 
 export interface ParsedSessionRunnable{
   readonly manifest:Readonly<SessionRunnableManifest>;
@@ -23,13 +24,23 @@ function readBlock(raw:string,tag:string):unknown{
   try{return JSON.parse(raw.slice(start+tag.length,end));}catch{throw Error('Invalid session runnable JSON.');}
 }
 function parseManifest(value:unknown):SessionRunnableManifest{
-  if(!exact(value,['format','version','game_type','name','bundle_name','description','framework','supported_types','built_at'])||
-    value.format!==SESSION_RUNNABLE_FORMAT||value.version!==SESSION_RUNNABLE_VERSION||value.game_type!=='study_session'||
+  const baseKeys=['format','version','game_type','name','bundle_name','description','framework','supported_types','built_at'];
+  const v2Keys=['format','version','game_type','name','bundle_name','description','framework','supported_types','session_requirements','built_at'];
+  const isV1=record(value)&&value.version===SESSION_RUNNABLE_VERSION&&exact(value,baseKeys);
+  const isV2=record(value)&&value.version===SESSION_RUNNABLE_V2_VERSION&&exact(value,v2Keys);
+  if((!isV1&&!isV2)||
+    value.format!==SESSION_RUNNABLE_FORMAT||value.game_type!=='study_session'||
     typeof value.name!=='string'||!value.name.trim()||value.name.length>256||
     !(value.bundle_name===null||typeof value.bundle_name==='string'&&value.bundle_name.length<=256)||
     typeof value.description!=='string'||value.description.length>16384||
     !isSessionFrameworkSupported(value.framework)||typeof value.built_at!=='string'||!Number.isFinite(Date.parse(value.built_at)))throw Error('Invalid or unsupported session runnable manifest.');
-  return {format:SESSION_RUNNABLE_FORMAT,version:SESSION_RUNNABLE_VERSION,game_type:'study_session',name:value.name,bundle_name:value.bundle_name,description:value.description,framework:value.framework,supported_types:validateSessionSupportedTypes(value.supported_types),built_at:value.built_at};
+  const manifest:SessionRunnableManifest={format:SESSION_RUNNABLE_FORMAT,version:isV2?SESSION_RUNNABLE_V2_VERSION:SESSION_RUNNABLE_VERSION,game_type:'study_session',name:value.name,bundle_name:value.bundle_name,description:value.description,framework:value.framework,supported_types:validateSessionSupportedTypes(value.supported_types),built_at:value.built_at};
+  if(isV2){
+    const req=parseSessionRequirements(value.session_requirements);
+    if(!req)throw Error('Version 2 session runnable manifest must include valid session_requirements.');
+    manifest.session_requirements=req;
+  }
+  return manifest;
 }
 /** Parse as text only. The outer HTML, executable host, and sample queue are
  * never returned or mounted by the in-app runtime. The guest is untrusted;
@@ -46,7 +57,8 @@ export function parseSessionRunnableApp(raw:string):ParsedSessionRunnable{
     !guest.startsWith(SESSION_DOCUMENT_PREFIX)||!guest.endsWith('</script></body></html>'))throw Error('Invalid or oversized isolated session guest document.');
   // Check the token slot now; every launch replaces it with a fresh token.
   instantiateSessionGuest(guest,'session-import-validation');
-  return Object.freeze({manifest:Object.freeze({...manifest,supported_types:Object.freeze([...manifest.supported_types]) as unknown as SessionRunnableManifest['supported_types']}),guestDocument:guest});
+  const frozenRequirements=manifest.session_requirements?Object.freeze({...manifest.session_requirements,allowedEncounterModes:Object.freeze([...manifest.session_requirements.allowedEncounterModes]) as SessionRunnableManifest['session_requirements'] extends infer R?R extends {allowedEncounterModes:infer A}?A:never:never}):undefined;
+  return Object.freeze({manifest:Object.freeze({...manifest,supported_types:Object.freeze([...manifest.supported_types]) as unknown as SessionRunnableManifest['supported_types'],...(frozenRequirements?{session_requirements:frozenRequirements}:{})}),guestDocument:guest});
 }
 
 

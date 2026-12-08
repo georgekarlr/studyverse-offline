@@ -88,22 +88,39 @@ test('inspectStoredModuleForEditing warns clearly for legacy multi-type modules 
   assert.match(legacyMulti.warningMessage ?? '', /edits one item type at a time/i);
 });
 
-test('session authoring uses only verified framework metadata and persistent contract while public category is enabled',()=>{
-  const p=SESSION_STUDY_IDE_POLICY;
-  assert.equal(p.descriptor.ready,true);
-  assert.match((tryGetGameIdePolicy('study_session') as {ok:false;error:string}).error,/separate session authoring policy/);
-  assert.deepEqual(assertValidModuleAuthoringSupportedTypes('study_session',['flashcard','multiple_choice']),['flashcard','multiple_choice']);
-  assert.equal(validateModuleAuthoringSupportedTypes('study_session',['flashcard','flashcard']).ok,false);
-  assert.equal(p.wizardMode,'multiple_item_types');
-  assert.deepEqual(p.frameworks.map(f=>f.id),['vanilla','react','canvas2d','web_components']);
-  assert.match(p.frameworks[3].entrySignature,/StudySessionElement/);
-  assert.match(p.frameworks[2].entrySignature,/ctx.onFrame/);
-  assert.match(p.frameworks[1].entrySignature,/SessionGame/);
-  assert.match(p.frameworks[0].entrySignature,/renderSession/);
-  assert.doesNotMatch(p.frameworks[0].entrySignature,/renderGame/);
-  assert.equal(STANDARD_STUDY_IDE_POLICY.frameworks.length,4);
-  assert.match(STANDARD_STUDY_IDE_POLICY.frameworks[0].entrySignature,/renderGame/);
-  assert.deepEqual(p.validateSupportedTypes(['flashcard','multiple_choice']),['flashcard','multiple_choice']);
+test('session authoring uses verified shared policy contract and multi-type editing support', () => {
+  const p = SESSION_STUDY_IDE_POLICY;
+  assert.equal(p.descriptor.ready, true);
+  const resolved = tryGetGameIdePolicy('study_session');
+  assert.equal(resolved.ok, true);
+  if (resolved.ok) {
+    assert.equal(resolved.policy, SESSION_STUDY_IDE_POLICY);
+  }
+  assert.equal(p.capabilities.githubTransfer, true);
+  assert.equal(p.capabilities.sessionRequirements, true);
+  assert.equal(p.capabilities.binaryAssets, false);
+  assert.deepEqual(
+    assertValidModuleAuthoringSupportedTypes('study_session', ['flashcard', 'multiple_choice']),
+    ['flashcard', 'multiple_choice']
+  );
+  assert.equal(validateModuleAuthoringSupportedTypes('study_session', ['flashcard', 'flashcard']).ok, false);
+  assert.equal(p.wizardMode, 'multiple_item_types');
+  assert.deepEqual(p.frameworks.map((f) => f.id), ['vanilla', 'react', 'canvas2d', 'web_components']);
+  assert.match(p.frameworks[3].entrySignature, /StudySessionElement/);
+  assert.match(p.frameworks[2].entrySignature, /ctx.onFrame/);
+  assert.match(p.frameworks[1].entrySignature, /SessionGame/);
+  assert.match(p.frameworks[0].entrySignature, /renderSession/);
+  assert.doesNotMatch(p.frameworks[0].entrySignature, /renderGame/);
+  assert.equal(STANDARD_STUDY_IDE_POLICY.frameworks.length, 4);
+  assert.match(STANDARD_STUDY_IDE_POLICY.frameworks[0].entrySignature, /renderGame/);
+  assert.deepEqual(p.validateSupportedTypes(['flashcard', 'multiple_choice']), ['flashcard', 'multiple_choice']);
+  const inspected = p.inspectStoredModuleForEditing({
+    name: 'Session Mix',
+    supported_types: ['flashcard', 'ordering'],
+  });
+  assert.equal(inspected.compatible, true);
+  assert.deepEqual(inspected.supportedTypes, ['flashcard', 'ordering']);
+  assert.equal(inspected.warningMessage, null);
 });
 
 test('adventure authoring policy defines verified persistent contracts while public Adventure is enabled', () => {

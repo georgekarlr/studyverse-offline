@@ -142,3 +142,29 @@ test('asset descriptor changes participate in dirty detection without serializin
   assert.equal(isGameProjectDraftDirty({...withAsset,assets:[{...asset,sha256:'b'.repeat(64)}]},withAsset),true);
   assert.equal(isGameProjectDraftDirty({...withAsset,assets:[{...asset}]},withAsset),false);
 });
+
+import {CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS} from './runtime/sessionCompatibility';
+
+test('sessionRequirements participate in dirty detection and snapshot hydration for study_session', () => {
+  const sessionMod: GameModuleRecord = {
+    id: 'sess_1',
+    name: 'Continuous Game',
+    bundle_name: null,
+    description: 'Continuous encounter',
+    game_type: 'study_session',
+    framework: 'vanilla',
+    supported_types: ['multiple_choice'],
+    installed: false,
+    is_builtin: false,
+    source_code: 'export function renderSession(){}',
+    files: [{ path: 'src/main.js', content: 'export function renderSession(){}' }],
+    entry_file: 'src/main.js',
+    session_requirements: CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS,
+    created_at: '2026-12-08T00:00:00Z',
+    updated_at: '2026-12-08T00:00:00Z',
+  };
+  const snap = createDraftSnapshotFromModule(sessionMod);
+  assert.deepEqual(snap.sessionRequirements, CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS);
+  assert.equal(isGameProjectDraftDirty(snap, snap), false);
+  assert.equal(isGameProjectDraftDirty({ ...snap, sessionRequirements: undefined }, snap), true);
+});

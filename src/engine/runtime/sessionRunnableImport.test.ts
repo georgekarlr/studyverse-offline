@@ -46,3 +46,41 @@ test('rejects invalid session manifests, mismatched config, missing early CSP an
   assert.throws(()=>parseSessionRunnableApp(standard),/metadata/);
   assert.equal(parseRunnableAppHtml(standard).ok,true);
 });
+
+import {buildPreparedSessionRunnableApp} from './sessionRunnableBuilder';
+import {CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS} from './sessionCompatibility';
+
+test('v2 session runnable manifest preserves session_requirements and excludes incompatible standalone modes',async()=>{
+  const prevFetch=globalThis.fetch;
+  globalThis.fetch=async(input:RequestInfo|URL)=>{
+    if(String(input)==='/assets/studyverse-session-host-v1.js'){
+      return new Response('/* stub */window.StudyVerseSessionStandalone={startStandaloneSession(){}};');
+    }
+    throw new Error('Unexpected fetch: '+String(input));
+  };
+  try{
+    const starter=createSessionStarter(['flashcard','multiple_choice'],'vanilla');
+    const html=await buildPreparedSessionRunnableApp({
+      name:'Continuous Session',
+      framework:'vanilla',
+      supportedTypes:['flashcard','multiple_choice'],
+      sessionRequirements:CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS,
+      sourceCode:'',
+      ...starter,
+    });
+    const parsed=parseSessionRunnableApp(html);
+    assert.equal(parsed.manifest.version,2);
+    assert.deepEqual(parsed.manifest.session_requirements,CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS);
+    assert.equal(Object.isFrozen(parsed.manifest.session_requirements),true);
+    assert.doesNotMatch(html,/<option value="review_at_end"/);
+    assert.doesNotMatch(html,/<option value="after_answering"/);
+    assert.match(html,/<option value="encounter_completion" selected>/);
+    assert.match(html,/<option value="encounter_mastery">/);
+
+    const guest=buildSessionSandboxDocument({framework:'vanilla',sourceCode:'export function renderSession(ctx){}'},SESSION_GUEST_TOKEN_SLOT);
+    const badV2={...manifest,version:2 as const,session_requirements:{progressionPolicy:'continuous_only',allowedEncounterModes:['standard'],defaultEncounterMode:'standard'}};
+    assert.throws(()=>parseSessionRunnableApp(artifact(badV2,guest)));
+  }finally{
+    globalThis.fetch=prevFetch;
+  }
+});

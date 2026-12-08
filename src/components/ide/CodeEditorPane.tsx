@@ -37,6 +37,7 @@ interface CodeEditorPaneProps {
   dirtyPaths: Set<string>;
   diagnostics: ProjectDiagnostic[];
   jumpToLineRequest?: { filePath: string; line: number; tick: number } | null;
+  acceptsEntry?: (path: string) => boolean;
   onSelectTab: (path: string) => void;
   onCloseTab: (path: string) => void;
   onCloseOtherTabs: (keepPath: string) => void;
@@ -105,6 +106,7 @@ export function CodeEditorPane({
   dirtyPaths,
   diagnostics,
   jumpToLineRequest,
+  acceptsEntry = isScriptFile,
   onSelectTab,
   onCloseTab,
   onCloseOtherTabs,
@@ -445,7 +447,7 @@ export function CodeEditorPane({
             className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-sky-400 hover:bg-slate-800 hover:text-sky-300 transition-colors whitespace-nowrap"
           >
             <RotateCcw className="h-3 w-3" aria-hidden="true" />
-            <span>Reset Starter</span>
+            <span>{totalFilesCount === 0 ? 'Generate Starter' : 'Reset Starter'}</span>
           </button>
         </div>
 
@@ -457,7 +459,7 @@ export function CodeEditorPane({
             </h3>
             <p className="text-xs text-slate-400 leading-relaxed">
               {totalFilesCount === 0
-                ? 'Drop a folder or import files into the Explorer, create a new script file, or restore the starter template.'
+                ? 'Drop a folder or import files into the Explorer, create a new script file, or generate the starter template.'
                 : 'Select any file from the Explorer or press Ctrl/Cmd + P to open a file.'}
             </p>
           </div>
@@ -467,7 +469,7 @@ export function CodeEditorPane({
             className="holo-btn-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold"
           >
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Restore Starter Files</span>
+            <span>{totalFilesCount === 0 ? 'Generate Starter Files' : 'Reset Starter Files'}</span>
           </button>
         </div>
 
@@ -566,7 +568,7 @@ export function CodeEditorPane({
             <span className="ml-1.5 font-sans font-semibold text-indigo-400 shrink-0">
               · Entry Point
             </span>
-          ) : isScriptFile(activeFile.path) ? (
+          ) : acceptsEntry(activeFile.path) ? (
             <button
               type="button"
               onClick={() => onSetEntryFile(activeFile.path)}

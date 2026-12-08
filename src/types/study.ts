@@ -290,6 +290,17 @@ export interface GameModuleFile {
   content: string;
 }
 
+export type SessionEncounterOption = 'standard' | 'completion' | 'mastery';
+
+export type SessionProgressionPolicy = 'any' | 'continuous_only';
+
+export interface SessionRequirements {
+  progressionPolicy: SessionProgressionPolicy;
+  allowedEncounterModes: SessionEncounterOption[];
+  defaultEncounterMode: SessionEncounterOption;
+  requiredCheckMode?: 'after_answering';
+}
+
 export interface GameModuleRecord {
   id: string;
   name: string;
@@ -307,6 +318,7 @@ export interface GameModuleRecord {
   files?: GameModuleFile[];
   entry_file?: string;
   state_version?: number;
+  session_requirements?: SessionRequirements;
   created_at: string;
   updated_at: string;
 }

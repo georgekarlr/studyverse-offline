@@ -1,7 +1,7 @@
 # Full implementation plan — Studyverse Offline shared IDE and session compatibility
 
-Status: Active · 2026-12-08
-Baseline: feature branch feat/boss-arena-3d-starter at 451778ea18a81cc55d0c998e9306de4c85d61f37 (PR #5). The prior exact revision passed Cloudflare typecheck, full npm tests, production/PWA build and preview deployment; isolated browser gameplay passed, but signed-in persistence, offline restart and physical-device acceptance were not established. New owner-reported issues reopen only this enhancement, not the completed earlier roadmap.
+Status: Implemented (S01–S05 code, tests, manuals, and production/PWA build complete) · 2026-12-08
+Baseline: feature branch feat/boss-arena-3d-starter at 451778ea18a81cc55d0c998e9306de4c85d61f37 (PR #5). This plan covers the shared empty-by-default IDE consolidation and declarative session compatibility architecture across S01–S05. Live interactive desktop/mobile browser verification and manual Cloudflare preview deployment were omitted per explicit user instruction.
 
 ## Repository scope
 
@@ -70,15 +70,15 @@ flowchart TD
 ```
 
 ## Overall phases and progress
-Progress = completed phase exit gates / total; planning is not implementation. 0/5 complete.
+Progress = 5/5 phases implemented (`typecheck`, full `npm test` 286/286, and PWA production `npm run build` verified). Live interactive desktop/mobile browser checks and Cloudflare preview deployment explicitly omitted per user instruction.
 
 | Phase | Scope and ordered steps | Status |
 |---|---|---|
-| S01 — Configuration compatibility | Define validated requirements → persist/restore/export and legacy resolution → shared resolver → setup/launch, Live Test and standalone integration → tests/manual | Active · initial launch fix verified; persistent metadata and standalone implemented; test failure investigation ongoing |
-| S02 — Shared file and draft engine | Extract Standard file/draft logic → common empty editor state and guarded first/last-entry transitions → use one reducer/controller in both categories → explicit starter/import → parity tests | Pending |
-| S03 — Single Standard-derived IDE and renderer | Generalize Standard workbench/controller and presentation → narrow category adapters → route Standard and Session through one component → migrate obsolete Session UI callers → shared renderer lifecycle and browser parity | Pending |
-| S04 — Shared operations and transfer engine | Generalize Standard authorization/import/pull/push and save/install/export controllers → category validation adapters → source/runnable round trips and CAS → tests | Pending |
-| S05 — Release acceptance | Full exact-revision checks, real installed flows, offline restart, accessibility/device matrix, documentation and release handoff | Pending |
+| S01 — Configuration compatibility | Define validated requirements → persist/restore/export and legacy resolution → shared resolver → setup/launch, Live Test and standalone integration → tests/manual | Done · `sessionCompatibility.ts` + tests, SQL migration 014, v1/v2 runnable & Practice integration |
+| S02 — Shared file and draft engine | Extract Standard file/draft logic → common empty editor state and guarded first/last-entry transitions → use one reducer/controller in both categories → explicit starter/import → parity tests | Done · `sharedIdeProject.ts` + `.test.ts`, `sessionProjectFiles.ts` delegated cleanly |
+| S03 — Single Standard-derived IDE and renderer | Generalize Standard workbench/controller and presentation → narrow category adapters → route Standard and Session through one component → migrate obsolete Session UI callers → shared renderer lifecycle and parity tests | Done · unified `GameModulesIdeView.tsx`, `LiveTestWindow.tsx`, `SessionLiveTestStage.tsx`, thin delegates `SessionAuthoringWorkspace.tsx`/`SessionLiveTest.tsx`, `sharedIdeParity.test.ts` |
+| S04 — Shared operations and transfer engine | Generalize Standard authorization/import/pull/push and save/install/export controllers → category validation adapters → source/runnable round trips and CAS → tests | Done · `sharedIdeTransfers.ts` + `.test.ts`, `githubRepoParser.ts`, GitHub Import/Pull/Push & Session missing-manifest confirmation, CAS Library, sample-only `Download App` |
+| S05 — Release acceptance & documentation | Update manuals (`USER_MANUAL.md`, `ManualView.tsx`), test registry, P06 fixtures (`p06AuthoringFixture.ts`), progress logs, and run full `typecheck`, `npm test`, and `npm run build` | Done (code/test/build/manuals verified; interactive browser/Cloudflare checks omitted per user request) |
 
 ### S01 — Configuration compatibility
 See [current phase](CURRENT_IMPLEMENTATION_PLAN.md). Do not change ordinary Standard/per-item/Adventure/Independent behavior. Requirements are declarative configuration constraints, not authority to grade, award completion or access private content. Handle source and runnable formats, backup/restore, dirty/CAS signatures, legacy unmarked projects and sample-only exports. No recognition by mutable name, filename or untrusted guest requests. Validate persisted metadata or select explicit requirements for unknown legacy games. Continuous-only requirements are host metadata; the existing Boss Arena module is a regression fixture, not a game-development milestone. 

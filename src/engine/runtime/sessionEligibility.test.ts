@@ -35,3 +35,23 @@ test('compiled session eligibility validates manifest, rejects source contaminat
   assert.equal(sessionGameEligibility(compiled,queue,'one_at_a_time',[compiled.id]).ok,false);
   assert.equal(sessionGameEligibility(compiled,createSessionSampleQueue(['matching']),'one_at_a_time').ok,false);
 });
+
+import {CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS} from './sessionCompatibility';
+import {SESSION_RUNNABLE_V2_VERSION} from './sessionRunnableContract';
+
+test('session eligibility enforces declared session_requirements on launch options and compiled manifests',()=>{
+  const continuousGame:GameModuleRecord={...game,session_requirements:CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS};
+  const queue=createSessionSampleQueue(['multiple_choice']);
+  assert.equal(sessionGameEligibility(continuousGame,queue,'one_at_a_time',[],{checkMode:'after_answering',encounterMode:'completion'}).ok,true);
+  assert.equal(sessionGameEligibility(continuousGame,queue,'one_at_a_time',[],{checkMode:'after_answering',encounterMode:'mastery'}).ok,true);
+  assert.equal(sessionGameEligibility(continuousGame,queue,'one_at_a_time',[],{checkMode:'review_at_end',encounterMode:'completion'}).ok,false);
+  assert.equal(sessionGameEligibility(continuousGame,queue,'one_at_a_time',[],{checkMode:'after_answering',encounterMode:'standard'}).ok,false);
+
+  const v2Manifest:SessionRunnableManifest={format:'studyverse-session-runnable-app',version:SESSION_RUNNABLE_V2_VERSION,game_type:'study_session',name:game.name,bundle_name:null,description:'',framework:'vanilla',supported_types:['multiple_choice'],session_requirements:CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS,built_at:'2026-12-04T00:00:00Z'};
+  const guestDocument=buildSessionSandboxDocument({framework:'vanilla',sourceCode:'export function renderSession(ctx){}'},SESSION_GUEST_TOKEN_SLOT);
+  const json=(value:unknown)=>JSON.stringify(value).replace(/</g,'\\u003c');
+  const compiledHtml=SESSION_MANIFEST_TAG+json(v2Manifest)+'</script>'+SESSION_CONFIG_TAG+json({manifest:v2Manifest,guestDocument,queue:[]})+'</script>';
+  const compiledV2:GameModuleRecord={...continuousGame,supported_types:['multiple_choice'],is_compiled_app:true,compiled_html:compiledHtml,source_code:'',files:undefined,entry_file:undefined};
+  assert.equal(sessionGameEligibility(compiledV2,queue,'one_at_a_time',[],{checkMode:'after_answering',encounterMode:'mastery'}).ok,true);
+  assert.equal(sessionGameEligibility({...compiledV2,session_requirements:undefined},queue,'one_at_a_time').ok,false);
+});

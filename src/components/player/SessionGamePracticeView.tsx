@@ -87,7 +87,7 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
     const m=launch.module,config=launch.config;
     async function start(){
       try{
-        const eligibility=sessionGameEligibility(m,launch.queue,config.layout,p.repo.listAssetBearingModuleIds());
+        const eligibility=sessionGameEligibility(m,launch.queue,config.layout,p.repo.listAssetBearingModuleIds(),{checkMode:config.checkMode,encounterMode:config.encounterMode??'standard'});
         if(!eligibility.ok)throw Error(eligibility.reason);
         const saved=p.repo.getSavedSessionProject(m.id);
         const expected=p.repo.getProjectAssetSaveToken(m.id);
@@ -167,7 +167,7 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
     {completion&&summary&&<div className="holo-card rounded-2xl p-5 space-y-4">
       <h2 className="font-bold text-xl">{completion.reason==='timeout'?'Time Expired · Session Complete':'Session Complete'}</h2>
       <p>{summary.gradedCount?summary.avgAccuracy+'% graded accuracy':'Review complete'} · {summary.missedCount} need review</p>
-      {completion.encounter&&<p role="status" className="text-sm">{completion.encounter.eligible?'Study victory requirement satisfied.':'Session ended before the study victory requirement was satisfied.'} {completion.encounter.perfect?'Perfect first pass. ':''}{completion.encounter.attemptCount} accepted responses across {completion.encounter.pass} pass(es). Latest accepted result per item saved.</p>
+      {completion.encounter&&<p role="status" className="text-sm">{completion.encounter.eligible?'Study victory requirement satisfied.':'Session ended before the study victory requirement was satisfied.'} {completion.encounter.perfect?'Perfect first pass. ':''}{completion.encounter.attemptCount} accepted responses across {completion.encounter.pass} pass(es). Latest accepted result per item saved.</p>}
       <div className="divide-y divide-slate-200 dark:divide-slate-700">{completion.attempts.map(a=><div key={a.entry.queueKey} className="py-3"><p className="font-medium">{getItemSummaryText(a.entry.item.data)}</p><p className="text-sm">{projectAnswerFeedback(a.result,launch.config.showCorrectAnswer).feedback}</p>{launch.config.showCorrectAnswer!==false&&!a.result.isCompletionOnly&&<p className="text-sm">Expected: {a.result.correctAnswerDisplay}</p>}{launch.config.showCorrectAnswer!==false&&a.result.explanation&&<p className="text-sm">Explanation: {a.result.explanation}</p>}</div>)}</div>
       {busy&&<p role="status">Saving study results…</p>}
       {saveStatus==='saved'&&<p role="status">{completion.recordable.length?'Study results saved.':'No submitted responses to record.'}</p>}

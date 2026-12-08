@@ -1,4 +1,10 @@
-import type { GameFrameworkId, GameModuleFile, StudyItemType } from '../types/study';
+import type {
+  GameFrameworkId,
+  GameModuleFile,
+  SessionRequirements,
+  StudyItemType,
+} from '../types/study';
+import { isActiveStudyItemType } from '../types/study';
 import { ALL_ITEM_TYPES } from './gameRegistry';
 import {
   getDefaultEntryFilePath,
@@ -6,6 +12,7 @@ import {
   normalizeProjectFiles,
 } from './multiFileBundler';
 import { MANIFEST_START_MARKER, parseRunnableAppHtml } from './runnableAppBuilder';
+import { parseSessionRequirements } from './runtime/sessionCompatibility';
 
 export interface RepoRawFile {
   path: string;
@@ -21,6 +28,8 @@ export interface DiscoveredGithubGame {
   description: string;
   framework: GameFrameworkId;
   supportedType: StudyItemType;
+  supportedTypes?: StudyItemType[];
+  sessionRequirements?: SessionRequirements;
   entryFile?: string;
   files?: GameModuleFile[];
   sourceCode: string;
@@ -44,6 +53,7 @@ interface RepoManifestGameEntry {
   framework?: string;
   supported_types?: unknown;
   supported_type?: unknown;
+  session_requirements?: unknown;
   entry_file?: string;
 }
 
@@ -54,6 +64,7 @@ interface GameManifestJson {
   framework?: string;
   supported_types?: unknown;
   supported_type?: unknown;
+  session_requirements?: unknown;
   entry_file?: string;
 }
 
@@ -129,6 +140,28 @@ function normalizeSupportedTypeValue(
   return null;
 }
 
+function normalizeSupportedTypesList(
+  supportedTypes: unknown,
+  supportedTypeSingle?: unknown
+): StudyItemType[] | null {
+  const result: StudyItemType[] = [];
+  if (Array.isArray(supportedTypes)) {
+    for (const raw of supportedTypes) {
+      if (typeof raw !== 'string') continue;
+      const trimmed = raw.trim();
+      if (isActiveStudyItemType(trimmed) && !result.includes(trimmed)) {
+        result.push(trimmed);
+      }
+    }
+  }
+  if (result.length > 0) return result;
+  if (typeof supportedTypeSingle === 'string') {
+    const trimmed = supportedTypeSingle.trim();
+    if (isActiveStudyItemType(trimmed)) return [trimmed];
+  }
+  return null;
+}
+
 export function inferFrameworkFromFiles(files: GameModuleFile[]): GameFrameworkId {
   const scripts = files.filter((f) => isScriptPath(f.path));
   const combined = scripts.map((f) => f.content).join('\n');
@@ -140,7 +173,7 @@ export function inferFrameworkFromFiles(files: GameModuleFile[]): GameFrameworkI
     return 'react';
   }
   if (
-    /extends\s+HTMLElement\b|customElements\.define\b|StudyGameElement\b/.test(combined)
+    /extends\s+HTMLElement\b|customElements\.define\b|StudyGameElement\b|StudySessionElement\b/.test(combined)
   ) {
     return 'web_components';
   }
@@ -188,11 +221,13 @@ function selectEntryFile(
     'src/main.js',
     'src/Game.jsx',
     'src/StudyGameElement.js',
+    'src/StudySessionElement.js',
     'src/index.js',
     'src/index.jsx',
     'main.js',
     'Game.jsx',
     'StudyGameElement.js',
+    'StudySessionElement.js',
     'index.js',
     'index.jsx',
   ];
@@ -206,7 +241,7 @@ function selectEntryFile(
   const exportMatch = files.find(
     (f) =>
       isScriptPath(f.path) &&
-      /export\s+(?:default|function\s+(?:renderGame|Game)|class\s+StudyGameElement)/.test(
+      /export\s+(?:default|function\s+(?:renderGame|renderSession|Game|SessionGame)|class\s+(?:StudyGameElement|StudySessionElement))/.test(
         f.content
       )
   );
@@ -237,11 +272,23 @@ function buildSourceGameFromFiles(opts: {
     normalizeFrameworkValue(opts.manifest?.framework) ??
     inferFrameworkFromFiles(cleanFiles);
 
+  const explicitTypes = normalizeSupportedTypesList(
+    opts.manifest?.supported_types,
+    opts.manifest?.supported_type
+  );
   const supportedType =
     normalizeSupportedTypeValue(
       opts.manifest?.supported_types,
       opts.manifest?.supported_type
     ) ?? inferStudyItemTypeFromFiles(cleanFiles);
+  let parsedSessionReqs: SessionRequirements | undefined;
+  if (opts.manifest?.session_requirements !== undefined) {
+    try {
+      parsedSessionReqs = parseSessionRequirements(opts.manifest.session_requirements);
+    } catch {
+      parsedSessionReqs = undefined;
+    }
+  }
 
   const chosenEntry = selectEntryFile(cleanFiles, framework, opts.manifest?.entry_file);
   const normalized = normalizeProjectFiles(framework, cleanFiles, chosenEntry, '');
@@ -267,6 +314,8 @@ function buildSourceGameFromFiles(opts: {
       `Imported from ${opts.repoName || 'GitHub'}${opts.folderPath ? ` (${opts.folderPath})` : ''}.`,
     framework,
     supportedType,
+    ...(explicitTypes ? { supportedTypes: explicitTypes } : {}),
+    ...(parsedSessionReqs ? { sessionRequirements: parsedSessionReqs } : {}),
     entryFile: normalized.entryFile,
     files: normalized.files,
     sourceCode: entryContent,

@@ -18,6 +18,10 @@ import {
 } from 'lucide-react';
 import { ITEM_TYPE_CATALOG } from '../../data/seedStudySet';
 import {sessionGameEligibility} from '../../engine/runtime/sessionEligibility';
+import {
+  resolveModuleSessionRequirements,
+  resolveSessionSelectionDefaults,
+} from '../../engine/runtime/sessionCompatibility';
 import { filterModulesByIntegrationType } from '../../engine/gameIntegrationTypes';
 import {
   assignModuleToQueueItem,
@@ -160,9 +164,23 @@ export function PracticeSetupModal({
   const includedEntries = queue.filter((e) => e.included);
   const sessionSelected=Boolean(sessionModuleId);
   const selectedSession=sessionProjects.find(m=>m.id===sessionModuleId);
-  const eligibility=sessionSelected?sessionGameEligibility(selectedSession,includedEntries,layout,sessionAssetBearingIds):null;
+  let sessionRequirements: ReturnType<typeof resolveModuleSessionRequirements> = null;
+  let sessionRequirementsError = '';
+  try {
+    sessionRequirements = sessionSelected ? resolveModuleSessionRequirements(selectedSession) : null;
+  } catch (err) {
+    sessionRequirementsError = err instanceof Error ? err.message : 'Invalid session requirements metadata.';
+  }
+  const sessionCompatibility = sessionSelected
+    ? resolveSessionSelectionDefaults({
+        requirements: sessionRequirements,
+        currentCheckMode: checkMode,
+        currentEncounterMode: encounterMode,
+      })
+    : null;
+  const eligibility=sessionSelected?sessionGameEligibility(selectedSession,includedEntries,layout,sessionAssetBearingIds,{checkMode,encounterMode}):null;
   const encounterInvalid=sessionSelected&&encounterMode!=='standard'&&checkMode!=='after_answering';
-  const sessionInvalid=eligibility?.ok===false||encounterInvalid;
+  const sessionInvalid=Boolean(sessionRequirementsError)||eligibility?.ok===false||encounterInvalid;
   const gameAssignedCount = sessionSelected?includedEntries.length:includedEntries.filter((e) => e.moduleId !== 'standard').length;
   const effectiveShuffle = mode === 'mixed_practice' ? true : shuffle;
 
@@ -577,10 +595,12 @@ export function PracticeSetupModal({
                 </label>
 
                 <label
-                  className={`flex items-start gap-3 rounded-xl border p-3.5 cursor-pointer transition-colors ${
-                    checkMode === 'review_at_end'
-                      ? 'border-sky-400/80 bg-indigo-500/10 dark:bg-sky-500/10'
-                      : 'border-slate-200/80 dark:border-slate-700/60 hover:border-indigo-400/60'
+                  className={`flex items-start gap-3 rounded-xl border p-3.5 transition-colors ${
+                    sessionCompatibility?.lockedCheckMode === 'after_answering'
+                      ? 'opacity-50 cursor-not-allowed border-slate-200/60 dark:border-slate-700/40'
+                      : checkMode === 'review_at_end'
+                      ? 'cursor-pointer border-sky-400/80 bg-indigo-500/10 dark:bg-sky-500/10'
+                      : 'cursor-pointer border-slate-200/80 dark:border-slate-700/60 hover:border-indigo-400/60'
                   }`}
                 >
                   <input
@@ -588,6 +608,7 @@ export function PracticeSetupModal({
                     name="answer-checking-mode"
                     value="review_at_end"
                     checked={checkMode === 'review_at_end'}
+                    disabled={sessionCompatibility?.lockedCheckMode === 'after_answering'}
                     onChange={() => setCheckMode('review_at_end')}
                     className="mt-0.5 h-4 w-4 accent-indigo-600 shrink-0"
                   />
@@ -596,7 +617,9 @@ export function PracticeSetupModal({
                       Review answers at the end
                     </div>
                     <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-                      Keep results hidden until you finish. Download once while online to study and see device-calculated scores offline; sync later for official results.
+                      {sessionCompatibility?.lockedCheckMode === 'after_answering'
+                        ? 'Disabled for this continuous session game, which requires Check after answering.'
+                        : 'Keep results hidden until you finish. Download once while online to study and see device-calculated scores offline; sync later for official results.'}
                     </p>
                   </div>
                 </label>
@@ -617,14 +640,44 @@ export function PracticeSetupModal({
           {(sessionProjects.length>0||sessionSelected)&&<section className="holo-card-subtle rounded-2xl p-4 space-y-3">
             <h3 className="text-sm font-semibold">Session Game</h3>
             <label className="block text-xs">Game for entire study session
-              <select aria-label="Session game" className="holo-input mt-1 w-full rounded-xl p-2 text-sm" value={sessionModuleId} onChange={e=>{setSessionModuleId(e.target.value);setEncounterMode('standard');}}>
+              <select aria-label="Session game" className="holo-input mt-1 w-full rounded-xl p-2 text-sm" value={sessionModuleId} onChange={e=>{
+                const nextId = e.target.value;
+                setSessionModuleId(nextId);
+                if (!nextId) {
+                  setEncounterMode('standard');
+                  return;
+                }
+                const nextMod = sessionProjects.find((m) => m.id === nextId);
+                try {
+                  const req = resolveModuleSessionRequirements(nextMod);
+                  const resolved = resolveSessionSelectionDefaults({
+                    requirements: req,
+                    currentCheckMode: checkMode,
+                    preferDefault: true,
+                  });
+                  setEncounterMode(resolved.encounterMode);
+                  setCheckMode(resolved.checkMode);
+                } catch {
+                  setEncounterMode('standard');
+                }
+              }}>
                 <option value="">Study Standard / per-item modules</option>
                 {sessionSelected&&!selectedSession&&<option value={sessionModuleId}>Unavailable session game</option>}
                 {sessionProjects.map(m=>{const allowed=sessionGameEligibility(m,includedEntries,layout,sessionAssetBearingIds);return <option key={m.id} value={m.id} disabled={!allowed.ok&&m.id!==sessionModuleId}>{m.name}{!allowed.ok?' (incompatible)':''}</option>;})}
               </select>
             </label>
-            {sessionSelected&&<div className="space-y-2 rounded-xl border border-slate-200/70 dark:border-slate-700/50 p-3"><label className="block text-xs font-medium">Session progression<select aria-label="Session progression" className="holo-input mt-1 w-full rounded-xl p-2 text-sm" value={encounterMode} onChange={e=>setEncounterMode(e.target.value as typeof encounterMode)}><option value="standard">Normal session game</option><option value="completion">Continuous encounter · Completion</option><option value="mastery">Continuous encounter · Mastery</option></select></label><p className="text-xs text-slate-500 dark:text-slate-400">Choose a continuous encounter only for a compatible game such as Boss Arena 3D. Completion requires accepted responses to all items; repeat incorrect adds one in-session review pass. Mastery requires full credit and repeats misses until corrected. The same game stays mounted. Both require Check after answering. The study timer continues during questions.</p>{encounterInvalid&&<p role="alert" className="text-xs text-rose-600 dark:text-rose-300">Select Check after answering to use this progression.</p>}</div>}
-            {eligibility&&!eligibility.ok?<p role="alert" className="text-xs text-rose-600 dark:text-rose-300">{eligibility.reason}{eligibility.missingTypes?.length?' Missing: '+eligibility.missingTypes.map(getItemTypeLabel).join(', ')+'.':''} Choose another game or adjust the queue.</p>:sessionSelected?<p className="text-xs">One game instance handles all included items. Per-item assignments are preserved but not used.</p>:<p className="text-xs">Choose an installed session game that supports every included item, or retain Standard per-item assignments.</p>}
+            {sessionSelected&&<div className="space-y-2 rounded-xl border border-slate-200/70 dark:border-slate-700/50 p-3"><label className="block text-xs font-medium">Session progression<select aria-label="Session progression" className="holo-input mt-1 w-full rounded-xl p-2 text-sm" value={encounterMode} onChange={e=>{
+              const nextEncounter = e.target.value as typeof encounterMode;
+              setEncounterMode(nextEncounter);
+              if (nextEncounter !== 'standard' && checkMode !== 'after_answering') {
+                setCheckMode('after_answering');
+              }
+            }}>
+              {(!sessionCompatibility || sessionCompatibility.allowedEncounterModes.includes('standard')) && <option value="standard">Normal session game</option>}
+              {(!sessionCompatibility || sessionCompatibility.allowedEncounterModes.includes('completion')) && <option value="completion">Continuous encounter · Completion</option>}
+              {(!sessionCompatibility || sessionCompatibility.allowedEncounterModes.includes('mastery')) && <option value="mastery">Continuous encounter · Mastery</option>}
+            </select></label><p className="text-xs text-slate-500 dark:text-slate-400">{sessionCompatibility?.requiresContinuousEncounter ? 'This continuous session game requires Check after answering. Choose Completion (all items answered; repeat incorrect adds one review pass) or Mastery (full credit required; repeats misses until corrected). The study timer continues during questions.' : 'Choose a continuous encounter only for a compatible game such as Boss Arena 3D. Completion requires accepted responses to all items; repeat incorrect adds one in-session review pass. Mastery requires full credit and repeats misses until corrected. The same game stays mounted. Both require Check after answering. The study timer continues during questions.'}</p>{encounterInvalid&&<p role="alert" className="text-xs text-rose-600 dark:text-rose-300">Select Check after answering to use this progression.</p>}</div>}
+            {sessionRequirementsError?<p role="alert" className="text-xs text-rose-600 dark:text-rose-300">{sessionRequirementsError}</p>:eligibility&&!eligibility.ok?<p role="alert" className="text-xs text-rose-600 dark:text-rose-300">{eligibility.reason}{eligibility.missingTypes?.length?' Missing: '+eligibility.missingTypes.map(getItemTypeLabel).join(', ')+'.':''} Choose another game or adjust the queue.</p>:sessionSelected?<p className="text-xs">One game instance handles all included items. Per-item assignments are preserved but not used.</p>:<p className="text-xs">Choose an installed session game that supports every included item, or retain Standard per-item assignments.</p>}
           </section>}
           {/* 2. Installed Modules & Bulk Assign Toolbar */}
           <div className="holo-card-subtle rounded-2xl p-4 space-y-3">

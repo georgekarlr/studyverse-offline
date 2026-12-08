@@ -1,0 +1,415 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { createSessionSampleQueue } from '../../engine/runtime/sessionAuthoring';
+import { mountSessionSandbox, type MountedSessionSandbox } from '../../engine/runtime/sessionSandbox';
+import { prepareLocalEngineSource, type LocalEngineSourceProject } from '../../engine/runtime/localEngineProject';
+import type { PublicSessionState, SessionCompletion } from '../../engine/runtime/sessionController';
+import {
+  resolveSessionSelectionDefaults,
+  serializeSessionRequirements,
+} from '../../engine/runtime/sessionCompatibility';
+import { summarizeSessionAttempts } from '../../engine/studySessionHelpers';
+import type { RuntimeConsoleLevel } from '../../engine/runtime/runtimeTypes';
+import type {
+  AnswerCheckMode,
+  SessionEncounterOption,
+  SessionRequirements,
+  StudyItemType,
+} from '../../types/study';
+import { validateProjectTreeForSaveOrRun, SESSION_IDE_FILE_POLICY } from '../../engine/sharedIdeProject';
+
+interface SessionLiveTestStageProps {
+  source: LocalEngineSourceProject;
+  supportedTypes: readonly StudyItemType[];
+  moduleName: string;
+  sessionRequirements?: SessionRequirements | null;
+  runRequest: number;
+  expanded: boolean;
+  minimized: boolean;
+  stageSize: { width: number; height: number } | null;
+  hasPendingDraftChanges?: boolean;
+  onRunStart?: () => void;
+  onRequestRun?: () => void;
+  onConsole?: (level: RuntimeConsoleLevel, text: string) => void;
+}
+
+const controlBtn =
+  'holo-btn-secondary rounded-xl px-2.5 py-1.5 text-xs font-semibold disabled:opacity-50';
+
+/** Session runtime stage rendered inside the shared LiveTestWindow shell.
+ * Disposable sample-only execution; zero persistence or official history writes. */
+export function SessionLiveTestStage({
+  source,
+  supportedTypes,
+  moduleName,
+  sessionRequirements,
+  runRequest,
+  expanded,
+  minimized,
+  stageSize,
+  hasPendingDraftChanges = false,
+  onRunStart,
+  onRequestRun,
+  onConsole,
+}: SessionLiveTestStageProps) {
+  const latest = useRef({
+    source,
+    supportedTypes,
+    moduleName,
+    sessionRequirements,
+    onRunStart,
+    onConsole,
+  });
+  latest.current = {
+    source,
+    supportedTypes,
+    moduleName,
+    sessionRequirements,
+    onRunStart,
+    onConsole,
+  };
+
+  const hostRef = useRef<HTMLDivElement>(null);
+  const runtimeRef = useRef<MountedSessionSandbox | null>(null);
+  const disposingRef = useRef<Promise<void>>(Promise.resolve());
+
+  const initialDefaults = resolveSessionSelectionDefaults({
+    requirements: sessionRequirements,
+    currentCheckMode: 'review_at_end',
+    currentEncounterMode: 'standard',
+    preferDefault: true,
+  });
+  const [mode, setMode] = useState<AnswerCheckMode>(initialDefaults.checkMode);
+  const [encounter, setEncounter] = useState<SessionEncounterOption>(initialDefaults.encounterMode);
+  const [localRun, setLocalRun] = useState(0);
+
+  const reqKey = serializeSessionRequirements(sessionRequirements) ?? '';
+  const compatibility = resolveSessionSelectionDefaults({
+    requirements: sessionRequirements,
+    currentCheckMode: mode,
+    currentEncounterMode: encounter,
+  });
+
+  useEffect(() => {
+    const resolved = resolveSessionSelectionDefaults({
+      requirements: latest.current.sessionRequirements,
+      currentCheckMode: mode,
+      currentEncounterMode: encounter,
+      preferDefault: true,
+    });
+    setMode(resolved.checkMode);
+    setEncounter(resolved.encounterMode);
+  }, [reqKey]);
+
+  const [state, setState] = useState<PublicSessionState | null>(null);
+  const [active, setActive] = useState(false);
+  const [error, setError] = useState('');
+  const [done, setDone] = useState<SessionCompletion | null>(null);
+  const [request, setRequest] = useState<'finish_requested' | 'exit_requested' | null>(null);
+
+  const previewValidation = validateProjectTreeForSaveOrRun(
+    {
+      framework: source.framework,
+      files: source.files ?? [],
+      entryFile: source.entryFile ?? '',
+    },
+    SESSION_IDE_FILE_POLICY
+  );
+  const previewRunnable = previewValidation.ok;
+  const sourceKey = JSON.stringify([source, supportedTypes, moduleName, reqKey]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setState(null);
+    setActive(false);
+    setDone(null);
+    setRequest(null);
+
+    if (!previewRunnable) {
+      setError('');
+      const prior = runtimeRef.current;
+      runtimeRef.current = null;
+      if (prior) {
+        disposingRef.current = disposingRef.current
+          .then(() => prior.dispose())
+          .catch(() => undefined);
+      }
+      return;
+    }
+
+    setError('');
+    const snap = structuredClone({
+      source: latest.current.source,
+      supportedTypes: latest.current.supportedTypes,
+      moduleName: latest.current.moduleName,
+      sessionRequirements: latest.current.sessionRequirements,
+    });
+    const resolved = resolveSessionSelectionDefaults({
+      requirements: snap.sessionRequirements,
+      currentCheckMode: mode,
+      currentEncounterMode: encounter,
+    });
+
+    latest.current.onRunStart?.();
+
+    const fail = (message: string) => {
+      if (!cancelled) {
+        setActive(false);
+        setError(message);
+        setRequest(null);
+        latest.current.onConsole?.('error', message);
+      }
+    };
+
+    async function start() {
+      try {
+        const [queue, bundles] = await Promise.all([
+          Promise.resolve(createSessionSampleQueue(snap.supportedTypes)),
+          prepareLocalEngineSource(snap.source),
+          disposingRef.current,
+        ]);
+        if (cancelled || !hostRef.current) return;
+        runtimeRef.current = mountSessionSandbox(hostRef.current, {
+          source: { ...snap.source, ...bundles },
+          session: {
+            queue,
+            supportedTypes: snap.supportedTypes,
+            moduleName: snap.moduleName,
+            checkMode: resolved.checkMode,
+            encounterMode:
+              resolved.encounterMode === 'standard' ? undefined : resolved.encounterMode,
+            repeatIncorrect: resolved.encounterMode === 'completion',
+          },
+          onStarted: () => {
+            if (!cancelled) setActive(true);
+          },
+          onState: (nextState) => {
+            if (!cancelled) setState(nextState);
+          },
+          onRequest: (req) => {
+            if (!cancelled) setRequest(req);
+          },
+          onComplete: (result) => {
+            if (!cancelled) {
+              setActive(false);
+              setDone(result);
+              setRequest(null);
+            }
+          },
+          onConsole: latest.current.onConsole
+            ? (level, text) => {
+                if (!cancelled) latest.current.onConsole?.(level, text);
+              }
+            : undefined,
+          onError: fail,
+        });
+      } catch (err) {
+        fail(err instanceof Error ? err.message : 'Preview failed.');
+      }
+    }
+
+    void start();
+
+    return () => {
+      cancelled = true;
+      const prior = runtimeRef.current;
+      runtimeRef.current = null;
+      if (prior) {
+        disposingRef.current = disposingRef.current
+          .then(() => prior.dispose())
+          .catch(() => undefined);
+      }
+    };
+  }, [
+    previewRunnable,
+    sourceKey,
+    compatibility.checkMode,
+    compatibility.encounterMode,
+    runRequest,
+    localRun,
+  ]);
+
+  useEffect(() => {
+    if (active) {
+      runtimeRef.current?.setPaused(Boolean(request) || minimized);
+    }
+  }, [active, request, minimized]);
+
+  const summary = done ? summarizeSessionAttempts(done.attempts) : null;
+
+  return (
+    <div className="space-y-2.5 min-w-0">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+          Disposable sample session · No study history saved
+        </p>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="text-xs flex items-center gap-1.5">
+          <span className="text-slate-600 dark:text-slate-300">Answer checking</span>
+          <select
+            className="holo-input rounded-lg px-2 py-1 text-xs text-slate-900 dark:text-slate-100"
+            value={compatibility.checkMode}
+            disabled={compatibility.lockedCheckMode !== null}
+            onChange={(e) => setMode(e.target.value as AnswerCheckMode)}
+          >
+            {compatibility.allowedCheckModes.includes('review_at_end') && (
+              <option value="review_at_end">Review at End</option>
+            )}
+            <option value="after_answering">After Answering</option>
+          </select>
+        </label>
+
+        <label className="text-xs flex items-center gap-1.5">
+          <span className="text-slate-600 dark:text-slate-300">Progression</span>
+          <select
+            className="holo-input rounded-lg px-2 py-1 text-xs text-slate-900 dark:text-slate-100"
+            value={compatibility.encounterMode}
+            onChange={(e) => {
+              const next = e.target.value as SessionEncounterOption;
+              setEncounter(next);
+              if (next !== 'standard') setMode('after_answering');
+            }}
+          >
+            {compatibility.allowedEncounterModes.includes('standard') && (
+              <option value="standard">Normal</option>
+            )}
+            {compatibility.allowedEncounterModes.includes('completion') && (
+              <option value="completion">Continuous Completion</option>
+            )}
+            {compatibility.allowedEncounterModes.includes('mastery') && (
+              <option value="mastery">Continuous Mastery</option>
+            )}
+          </select>
+        </label>
+
+        <button
+          type="button"
+          className={controlBtn}
+          onClick={() => {
+            if (onRequestRun) onRequestRun();
+            else setLocalRun((v) => v + 1);
+          }}
+        >
+          Run Session
+        </button>
+      </div>
+
+      {hasPendingDraftChanges && (
+        <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
+          Draft changed. Click Run Stage or Run Session to test the current source.
+        </p>
+      )}
+
+      {state && !done && (
+        <p className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+          Item {state.index + 1} of {state.total} · {state.answeredCount} answered
+        </p>
+      )}
+
+      <div className="flex flex-wrap gap-1.5">
+        <button
+          type="button"
+          className={controlBtn}
+          disabled={!active || !state || Boolean(state.encounter) || state.index === 0}
+          onClick={() => runtimeRef.current?.navigate((state?.index ?? 0) - 1)}
+        >
+          Previous
+        </button>
+        <button
+          type="button"
+          className={controlBtn}
+          disabled={!active || !state || Boolean(state.encounter) || state.index >= state.total - 1}
+          onClick={() => runtimeRef.current?.navigate((state?.index ?? 0) + 1)}
+        >
+          Next
+        </button>
+        <button
+          type="button"
+          className={controlBtn}
+          disabled={!active || !state?.answer || Boolean(state.encounter) || state.editing}
+          onClick={() => runtimeRef.current?.reopenAnswer()}
+        >
+          {compatibility.checkMode === 'review_at_end' ? 'Edit Answer' : 'Retry Item'}
+        </button>
+        <button
+          type="button"
+          className={controlBtn}
+          disabled={!active}
+          onClick={() => setRequest('finish_requested')}
+        >
+          Finish Preview
+        </button>
+      </div>
+
+      {request && (
+        <div className="holo-card rounded-xl p-3 space-y-2">
+          <p className="text-xs">
+            {request === 'finish_requested'
+              ? 'Review sample results?'
+              : 'Exit sample session?'}
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              className={controlBtn}
+              onClick={() => setRequest(null)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className={controlBtn}
+              onClick={() => {
+                if (request === 'finish_requested') {
+                  runtimeRef.current?.finish();
+                } else {
+                  void runtimeRef.current?.dispose();
+                  setActive(false);
+                  setRequest(null);
+                }
+              }}
+            >
+              Confirm
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!previewRunnable ? (
+        <div className="rounded-xl border border-dashed border-slate-300/70 dark:border-slate-700/80 p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+          {(source.files?.length ?? 0) === 0
+            ? 'Project is empty. Add files, drop a folder, or click Generate Starter to preview this session game.'
+            : previewValidation.error}
+        </div>
+      ) : (
+        <div
+          hidden={Boolean(done || error)}
+          className="min-w-0 max-w-full overflow-auto rounded-xl border border-slate-200/70 dark:border-slate-800/80"
+        >
+          <div
+            ref={hostRef}
+            aria-label="Session game viewport"
+            style={
+              stageSize
+                ? { width: stageSize.width, height: stageSize.height, flexShrink: 0 }
+                : { width: '100%', height: expanded ? '100%' : 360 }
+            }
+            className="overflow-hidden rounded-xl bg-[#0f172a]"
+          />
+        </div>
+      )}
+
+      {error && (
+        <p role="alert" className="text-xs text-rose-600 dark:text-rose-300">
+          {error}
+        </p>
+      )}
+      {summary && (
+        <p role="status" className="text-xs text-emerald-700 dark:text-emerald-300">
+          Preview complete · {summary.avgAccuracy}% graded accuracy · no records saved.
+        </p>
+      )}
+    </div>
+  );
+}

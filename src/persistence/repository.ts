@@ -9,6 +9,7 @@ import {validateSessionSupportedTypes} from '../engine/runtime/sessionAuthoring'
 import {isSessionFrameworkSupported,isSessionEntryPath,isSessionSourcePath} from '../engine/runtime/sessionFrameworkPolicy';
 import {buildSessionSandboxDocument} from '../engine/runtime/sessionSandboxDocument';
 import {assertSessionSourceFiles,assertSessionBackupModule,assertSessionRunnableRecord,uninstalledSessionBackupLibrary} from '../engine/runtime/sessionSourceValidation';
+import {parseSessionRequirements,serializeSessionRequirements} from '../engine/runtime/sessionCompatibility';
 import {parseSessionRunnableApp} from '../engine/runtime/sessionRunnableImport';
 import {buildSavedSessionRunnableApp} from '../engine/runtime/sessionRunnableBuilder';
 import { isAdventureEntryPath, isAdventureFrameworkSupported, isAdventureSourcePath } from '../engine/runtime/adventureFrameworkPolicy';
@@ -61,6 +62,7 @@ import type {
   GameSessionRecord,
   ItemProgressSummary,
   ItemRevision,
+  SessionRequirements,
   SetProgressSummary,
   StudyAttemptRecord,
   StudyItemRecord,
@@ -126,6 +128,7 @@ export interface SaveCustomGameModuleInput {
     files?: Array<{ path: string; content: string }>;
     entry_file?: string;
     state_version?: number;
+    session_requirements?: SessionRequirements | null;
 }
 export interface ProjectAssetSaveToken {
   readonly moduleId:string;
@@ -299,6 +302,10 @@ function rowToGameModule(row: Record<string, unknown>): GameModuleRecord {
     row.state_version !== undefined && row.state_version !== null ? Number(row.state_version) : 1;
   const includeStateVersion =
     gameType === 'study_adventure' || gameType === 'independent' || rawStateVersion > 1;
+  let sessionRequirements: SessionRequirements | undefined;
+  if (gameType === 'study_session' && typeof row.session_requirements_json === 'string' && row.session_requirements_json.trim()) {
+    sessionRequirements = parseSessionRequirements(JSON.parse(row.session_requirements_json));
+  }
 
   return {
     id: String(row.id),
@@ -317,6 +324,7 @@ function rowToGameModule(row: Record<string, unknown>): GameModuleRecord {
     files: isBuiltin || isCompiledApp ? undefined : normalized.files,
     entry_file: normalized.entry_file,
     ...(includeStateVersion ? { state_version: rawStateVersion } : {}),
+    ...(sessionRequirements ? { session_requirements: sessionRequirements } : {}),
     created_at: String(row.created_at),
     updated_at: String(row.updated_at),
   };
@@ -543,12 +551,13 @@ export class StudyRepository {
   async saveSessionRunnableProject(raw:string):Promise<GameModuleRecord>{
     const {manifest}=parseSessionRunnableApp(raw);
     const id=generateId('gapp'),now=new Date().toISOString();
+    const requirementsJson=serializeSessionRequirements(manifest.session_requirements);
     return this.sqlite.runInTransaction(db=>{
       if(projectSaveToken(db,id))throw new LocalLibraryConflictError();
       db.run(`INSERT INTO game_modules
-        (id,name,bundle_name,description,game_type,framework,supported_types_json,installed,is_builtin,is_compiled_app,compiled_html,source_code,files_json,entry_file,created_at,updated_at)
-        VALUES (?,?,?,?,'study_session',?,?,0,0,1,?,'',NULL,NULL,?,?)`,
-        [id,manifest.name,manifest.bundle_name,manifest.description,manifest.framework,JSON.stringify(manifest.supported_types),raw,now,now]);
+        (id,name,bundle_name,description,game_type,framework,supported_types_json,installed,is_builtin,is_compiled_app,compiled_html,source_code,files_json,entry_file,session_requirements_json,created_at,updated_at)
+        VALUES (?,?,?,?,'study_session',?,?,0,0,1,?,'',NULL,NULL,?,?,?)`,
+        [id,manifest.name,manifest.bundle_name,manifest.description,manifest.framework,JSON.stringify(manifest.supported_types),raw,requirementsJson,now,now]);
       const saved=rowToGameModule(queryOne(db,'SELECT * FROM game_modules WHERE id=?',[id])!);
       assertSessionRunnableRecord(saved);
       return saved;
@@ -1304,6 +1313,10 @@ export class StudyRepository {
     if(localEngine==='mixed')throw Error('Choose one local 3D engine per project.');
     if(localEngine&&validateProjectFiles(framework,normalized.files,normalized.entry_file,true,true).some(d=>d.severity==='error'))throw Error('Fix local 3D project errors before saving.');
     const installed=!internalSession&&!internalAdventure&&!internalIndependent&&Boolean(input.installed)&&!localEngine;
+    if(!internalSession&&input.session_requirements!==undefined&&input.session_requirements!==null){
+      throw new Error('Only Study Session game modules can declare session_requirements.');
+    }
+    const sessionRequirementsJson=internalSession?serializeSessionRequirements(input.session_requirements):null;
     const supportedTypesJson=JSON.stringify(validatedSupportedTypes);
     const saveSource=(db:Database):GameModuleRecord=>{
       if(!sameProjectSaveToken(projectSaveToken(db,id),expected)) throw new LocalLibraryConflictError();
@@ -1311,8 +1324,8 @@ export class StudyRepository {
       if(Number(queryOne(db,'SELECT is_compiled_app FROM game_modules WHERE id=?',[id])?.is_compiled_app)===1) throw new Error('Choose an editable Game project.');
       db.run(
         `INSERT INTO game_modules (
-          id, name, bundle_name, description, game_type, framework, supported_types_json, installed, is_builtin, source_code, files_json, entry_file, state_version, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)
+          id, name, bundle_name, description, game_type, framework, supported_types_json, installed, is_builtin, source_code, files_json, entry_file, state_version, session_requirements_json, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           name = excluded.name,
           bundle_name = excluded.bundle_name,
@@ -1325,6 +1338,7 @@ export class StudyRepository {
           files_json = excluded.files_json,
           entry_file = excluded.entry_file,
           state_version = excluded.state_version,
+          session_requirements_json = excluded.session_requirements_json,
           updated_at = excluded.updated_at`,
         [
           id,
@@ -1339,6 +1353,7 @@ export class StudyRepository {
           JSON.stringify(normalized.files),
           normalized.entry_file,
           stateVersion,
+          sessionRequirementsJson,
           createdAt,
           now,
         ]
@@ -2720,9 +2735,13 @@ export class StudyRepository {
                   mod.files ? JSON.stringify(mod.files) : null,
                   mod.entry_file
                 );
+          const sessionReqJson =
+            gameType === 'study_session'
+              ? serializeSessionRequirements(mod.session_requirements)
+              : null;
           db.run(
-            `INSERT INTO game_modules (id, name, bundle_name, description, game_type, framework, supported_types_json, installed, is_builtin, is_compiled_app, compiled_html, portable_package, source_code, files_json, entry_file, state_version, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO game_modules (id, name, bundle_name, description, game_type, framework, supported_types_json, installed, is_builtin, is_compiled_app, compiled_html, portable_package, source_code, files_json, entry_file, state_version, session_requirements_json, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
               mod.id,
               mod.name,
@@ -2740,6 +2759,7 @@ export class StudyRepository {
               mod.is_builtin || isCompiled ? null : JSON.stringify(normalized.files),
               normalized.entry_file,
               mod.state_version??1,
+              sessionReqJson,
               mod.created_at,
               mod.updated_at,
             ]

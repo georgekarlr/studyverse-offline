@@ -1,7 +1,7 @@
 import {installStandalonePresentation} from './standalonePresentation';
 import {mountPreparedSessionSandbox,type MountedSessionSandbox} from './preparedSessionSandbox';
 import {instantiateSessionGuest,type SessionStandaloneConfig} from './sessionRunnableContract';
-import type {AnswerCheckMode} from '../../types/study';
+import {getStandaloneSessionModeOptions,resolveStandaloneSessionLaunchMode} from './sessionCompatibility';
 import type {PublicSessionState,SessionCompletion} from './sessionController';
 
 /** This entry is compiled from trusted app code. It never executes the
@@ -13,6 +13,11 @@ export function startStandaloneSession(){
   const host=byId<HTMLDivElement>('sv-session-stage'),progress=byId<HTMLParagraphElement>('sv-session-progress'),feedback=byId<HTMLParagraphElement>('sv-session-feedback'),review=byId<HTMLDivElement>('sv-session-review');
   const mode=byId<HTMLSelectElement>('sv-session-mode'),prev=byId<HTMLButtonElement>('sv-session-prev'),next=byId<HTMLButtonElement>('sv-session-next'),edit=byId<HTMLButtonElement>('sv-session-edit'),finish=byId<HTMLButtonElement>('sv-session-finish'),again=byId<HTMLButtonElement>('sv-session-again');
   const confirmation=byId<HTMLDivElement>('sv-session-confirm'),confirmText=byId<HTMLParagraphElement>('sv-session-confirm-text'),yes=byId<HTMLButtonElement>('sv-session-confirm-yes'),no=byId<HTMLButtonElement>('sv-session-confirm-no');
+  const modeSpec=getStandaloneSessionModeOptions(config.manifest.session_requirements);
+  if(Array.from(mode.options).some(o=>!modeSpec.options.some(opt=>opt.value===o.value))){
+    mode.replaceChildren(...modeSpec.options.map(opt=>{const o=document.createElement('option');o.value=opt.value;o.textContent=opt.label;return o;}));
+  }
+  if(!modeSpec.options.some(opt=>opt.value===mode.value))mode.value=modeSpec.defaultValue;
   let runtime:MountedSessionSandbox|null=null,state:PublicSessionState|null=null,active=false,busy=false,action:'finish'|'restart'|null=null,generation=0;
   function refresh(){
     prev.disabled=!active||!state||Boolean(state.encounter)||state.index===0;
@@ -51,9 +56,11 @@ export function startStandaloneSession(){
     const run=++generation;busy=true;active=false;action=null;refresh();
     try{
       await runtime?.dispose();runtime=null;state=null;host.hidden=false;review.replaceChildren();feedback.textContent='';progress.textContent='Loading sample session…';
+      const resolved=resolveStandaloneSessionLaunchMode(mode.value,config.manifest.session_requirements);
+      mode.value=resolved.value;
       // getRandomValues works for local files without requiring randomUUID.
       const token=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
-      runtime=mountPreparedSessionSandbox(host,{srcdoc:instantiateSessionGuest(config.guestDocument,token),token,session:{queue:config.queue,supportedTypes:config.manifest.supported_types,moduleName:config.manifest.name,checkMode:mode.value.startsWith('encounter_')?'after_answering':mode.value as AnswerCheckMode,encounterMode:mode.value==='encounter_completion'?'completion':mode.value==='encounter_mastery'?'mastery':undefined,repeatIncorrect:mode.value==='encounter_completion'},
+      runtime=mountPreparedSessionSandbox(host,{srcdoc:instantiateSessionGuest(config.guestDocument,token),token,session:{queue:config.queue,supportedTypes:config.manifest.supported_types,moduleName:config.manifest.name,checkMode:resolved.checkMode,encounterMode:resolved.encounterMode,repeatIncorrect:resolved.repeatIncorrect},
         onState:s=>{if(run===generation)onState(s);},
         onStarted:()=>{if(run===generation){active=true;refresh();}},
         onRequest:k=>{if(run===generation)request(k==='finish_requested'?'finish':'restart');},

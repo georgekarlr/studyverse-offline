@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AppWindow,
   GripHorizontal,
@@ -10,27 +10,38 @@ import {
   X,
 } from 'lucide-react';
 import { clampWindowRect, type FloatingWindowRect } from '../../engine/ideHelpers';
-import type { CanonicalStudyItem, GameModuleRecord, StudyItemType } from '../../types/study';
+import type {
+  CanonicalStudyItem,
+  GameModuleRecord,
+  SessionRequirements,
+  StudyItemType,
+} from '../../types/study';
 import type { IdeConsoleEntry } from '../games/GeneralModuleGames';
 import { LiveTestPlayer } from './LiveTestPlayer';
+import { SessionLiveTestStage } from './SessionLiveTestStage';
 import type { PreparedCandidateAsset } from '../../engine/runtime/assetPreflight';
 import { getItemTypeLabel } from '../ui/ItemTypeIcon';
-import type {GameDevicePreset} from '../games/gameViewport';
-import {LiveTestViewportControls,resolveLiveTestSize} from './LiveTestViewportControls';
-import {useImmersivePresentation} from '../games/useImmersivePresentation';
+import type { GameDevicePreset } from '../games/gameViewport';
+import { LiveTestViewportControls, resolveLiveTestSize } from './LiveTestViewportControls';
+import { useImmersivePresentation } from '../games/useImmersivePresentation';
 
 export type LiveTestMode = 'docked' | 'window' | 'fullscreen';
 
 interface LiveTestWindowProps {
+  integrationType?: 'standard_study' | 'study_session';
   mode: LiveTestMode;
   windowOpen: boolean;
   windowMinimized: boolean;
   entryFile: string;
   supportedType: StudyItemType;
+  supportedTypes?: readonly StudyItemType[];
+  sessionRequirements?: SessionRequirements | null;
   selectedTestSource: string;
   compatibleLibraryItems: Array<{ key: string; label: string; data: CanonicalStudyItem }>;
   activeTestItem: CanonicalStudyItem;
   itemKey: string;
+  runTick?: number;
+  hasPendingDraftChanges?: boolean;
   module: GameModuleRecord;
   textures?: readonly PreparedCandidateAsset[];
   autoRunLive: boolean;
@@ -48,15 +59,20 @@ interface LiveTestWindowProps {
 }
 
 export function LiveTestWindow({
+  integrationType = 'standard_study',
   mode,
   windowOpen,
   windowMinimized,
-  entryFile,
+  entryFile: _entryFile,
   supportedType,
+  supportedTypes,
+  sessionRequirements,
   selectedTestSource,
   compatibleLibraryItems,
   activeTestItem,
   itemKey,
+  runTick = 0,
+  hasPendingDraftChanges = false,
   module,
   textures,
   autoRunLive,
@@ -72,10 +88,21 @@ export function LiveTestWindow({
   onConsoleMessage,
   onClearConsole,
 }: LiveTestWindowProps) {
-  const {root:panelRef,nativeFullscreen,fullscreenSupported,fullscreenNotice,toggleFullscreen}=useImmersivePresentation<HTMLElement>(mode==='fullscreen');
+  const isSession = integrationType === 'study_session';
+  const sessionTypes: readonly StudyItemType[] =
+    supportedTypes && supportedTypes.length > 0 ? supportedTypes : [supportedType];
+  const logSequence = useRef(0);
+
+  const {
+    root: panelRef,
+    nativeFullscreen,
+    fullscreenSupported,
+    fullscreenNotice,
+    toggleFullscreen,
+  } = useImmersivePresentation<HTMLElement>(mode === 'fullscreen');
   const [showFullscreenConsole, setShowFullscreenConsole] = useState(false);
-  const [customSize,setCustomSize]=useState({width:390,height:844});
-  const stageSize=resolveLiveTestSize(stageViewport,customSize);
+  const [customSize, setCustomSize] = useState({ width: 390, height: 844 });
+  const stageSize = resolveLiveTestSize(stageViewport, customSize);
 
   const [windowRect, setWindowRect] = useState<FloatingWindowRect>(() => {
     const vw = typeof window !== 'undefined' ? window.innerWidth : 1440;
@@ -105,12 +132,12 @@ export function LiveTestWindow({
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  // Esc exits Full Screen back to Second Window
+  // Esc exits Full Screen cleanly
   useEffect(() => {
     if (mode !== 'fullscreen') return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (document.fullscreenElement===panelRef.current) {
+        if (document.fullscreenElement === panelRef.current) {
           void document.exitFullscreen().catch(() => {});
         }
         onChangeMode('window');
@@ -120,7 +147,7 @@ export function LiveTestWindow({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mode, onChangeMode, onSetWindowOpen, onSetWindowMinimized,panelRef]);
+  }, [mode, onChangeMode, onSetWindowOpen, onSetWindowMinimized, panelRef]);
 
   const handleStartDrag = (e: React.PointerEvent) => {
     if ((e.target as HTMLElement).closest('button')) return;
@@ -186,28 +213,37 @@ export function LiveTestWindow({
     window.addEventListener('pointerup', onUp);
   };
 
+  const handleRotateViewport = () => {
+    if (stageSize) {
+      setCustomSize({ width: stageSize.height, height: stageSize.width });
+      onChangeStageViewport('custom');
+    }
+  };
+
   const renderTestControls = (compact = false) => (
     <div className="flex flex-wrap items-center gap-2">
-      <div className="min-w-0 flex-[1_1_160px]">
-        <label htmlFor={`ide-test-item-${mode}`} className="sr-only">
-          Test Against Item
-        </label>
-        <select
-          id={`ide-test-item-${mode}`}
-          value={selectedTestSource}
-          onChange={(e) => onSelectTestSource(e.target.value)}
-          className="holo-input w-full min-w-0 max-w-full rounded-xl px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
-        >
-          <option value={`sample_${supportedType}`}>
-            Sample: {getItemTypeLabel(supportedType)}
-          </option>
-          {compatibleLibraryItems.map((it) => (
-            <option key={it.key} value={it.key}>
-              {it.label}
+      {!isSession && (
+        <div className="min-w-0 flex-[1_1_160px]">
+          <label htmlFor={`ide-test-item-${mode}`} className="sr-only">
+            Test Against Item
+          </label>
+          <select
+            id={`ide-test-item-${mode}`}
+            value={selectedTestSource}
+            onChange={(e) => onSelectTestSource(e.target.value)}
+            className="holo-input w-full min-w-0 max-w-full rounded-xl px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+          >
+            <option value={`sample_${supportedType}`}>
+              Sample: {getItemTypeLabel(supportedType)}
             </option>
-          ))}
-        </select>
-      </div>
+            {compatibleLibraryItems.map((it) => (
+              <option key={it.key} value={it.key}>
+                {it.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
         <button
@@ -235,69 +271,292 @@ export function LiveTestWindow({
           </button>
         )}
 
-        <LiveTestViewportControls id={`game-device-${mode}`} preset={stageViewport} customSize={customSize} onPreset={onChangeStageViewport} onCustomSize={setCustomSize}/>
+        <LiveTestViewportControls
+          id={`game-device-${mode}`}
+          preset={stageViewport}
+          customSize={customSize}
+          onPreset={onChangeStageViewport}
+          onCustomSize={setCustomSize}
+          onRotate={handleRotateViewport}
+        />
       </div>
     </div>
   );
 
   // One trusted preview root and one player across display-only changes.
-  // Only explicit Run/Reset/item/source changes control the game lifecycle.
-  const expanded=mode==='fullscreen',floating=mode==='window';
-  const minimized=floating&&windowMinimized;
-  const hidden=floating&&!windowOpen;
-  const panelClass=expanded
+  // Never portal or reparent a running iframe when changing display mode.
+  const expanded = mode === 'fullscreen';
+  const floating = mode === 'window';
+  const minimized = floating && windowMinimized;
+  const hidden = floating && !windowOpen;
+  const panelClass = expanded
     ? 'holo-canvas persistent-preview-expanded standard-preview-expanded'
     : floating
     ? 'holo-modal standard-preview-floating fixed z-40 flex flex-col rounded-2xl overflow-hidden'
     : 'holo-card min-w-0 rounded-2xl p-4 space-y-3.5';
-  const button='holo-btn-secondary inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium min-h-9';
-  function openWindow(){onChangeMode('window');onSetWindowOpen(true);onSetWindowMinimized(false);}
-  function expand(){onChangeMode('fullscreen');onSetWindowOpen(true);onSetWindowMinimized(false);}
-  const consoleVisible=expanded&&showFullscreenConsole;
-  return <aside ref={panelRef} aria-label="Standard Live Test" data-standard-preview-display={mode} hidden={hidden}
-    role={expanded?'dialog':undefined} aria-modal={expanded||undefined}
-    className={panelClass}
-    style={floating?(minimized?{right:12,bottom:12,width:'max-content',maxWidth:'calc(100vw - 24px)'}:{
-      left:windowRect.x,top:windowRect.y,width:windowRect.width,height:windowRect.height,maxWidth:'calc(100vw - 24px)',maxHeight:'calc(100dvh - 24px)'
-    }):undefined}>
-    <div className={'standard-preview-toolbar flex flex-wrap items-center justify-between gap-2 '+(floating?'px-3 py-2 border-b border-slate-200/70 dark:border-slate-800/80 cursor-move select-none touch-none':'')}
-      onPointerDown={floating&&!minimized?handleStartDrag:undefined}>
-      <div className="flex items-center gap-2 min-w-0">
-        {floating&&!minimized&&<GripHorizontal className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true"/>}
-        <AppWindow className="h-4 w-4 shrink-0 text-indigo-500" aria-hidden="true"/>
-        <h2 className="text-sm font-semibold truncate">{minimized?'Live Test Window':'Live Test Stage — '+module.name}</h2>
+  const button =
+    'holo-btn-secondary inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium min-h-9';
+
+  function openWindow() {
+    onChangeMode('window');
+    onSetWindowOpen(true);
+    onSetWindowMinimized(false);
+  }
+  function expand() {
+    onChangeMode('fullscreen');
+    onSetWindowOpen(true);
+    onSetWindowMinimized(false);
+  }
+
+  const consoleVisible = expanded && showFullscreenConsole;
+  const hasFiles = (module.files?.length ?? 0) > 0;
+
+  return (
+    <aside
+      ref={panelRef}
+      aria-label={isSession ? 'Session Live Test' : 'Standard Live Test'}
+      data-standard-preview-display={mode}
+      data-session-preview-display={isSession ? mode : undefined}
+      hidden={hidden}
+      role={expanded ? 'dialog' : undefined}
+      aria-modal={expanded || undefined}
+      className={panelClass}
+      style={
+        floating
+          ? minimized
+            ? {
+                right: 12,
+                bottom: 12,
+                width: 'max-content',
+                maxWidth: 'calc(100vw - 24px)',
+              }
+            : {
+                left: windowRect.x,
+                top: windowRect.y,
+                width: windowRect.width,
+                height: windowRect.height,
+                maxWidth: 'calc(100vw - 24px)',
+                maxHeight: 'calc(100dvh - 24px)',
+              }
+          : undefined
+      }
+    >
+      <div
+        className={
+          'standard-preview-toolbar flex flex-wrap items-center justify-between gap-2 ' +
+          (floating
+            ? 'px-3 py-2 border-b border-slate-200/70 dark:border-slate-800/80 cursor-move select-none touch-none'
+            : '')
+        }
+        onPointerDown={floating && !minimized ? handleStartDrag : undefined}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          {floating && !minimized && (
+            <GripHorizontal className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+          )}
+          <AppWindow className="h-4 w-4 shrink-0 text-indigo-500" aria-hidden="true" />
+          <h2 className="text-sm font-semibold truncate">
+            {minimized ? 'Live Test Window' : `Live Test Stage — ${module.name}`}
+          </h2>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1">
+          {expanded && (
+            <button
+              type="button"
+              className={button}
+              aria-pressed={showFullscreenConsole}
+              onClick={() => setShowFullscreenConsole((v) => !v)}
+            >
+              <Terminal size={15} /> Console ({consoleEntries.length})
+            </button>
+          )}
+          {expanded && fullscreenSupported && (
+            <button
+              type="button"
+              className={button}
+              onClick={() => void toggleFullscreen()}
+              aria-label={
+                nativeFullscreen
+                  ? 'Exit Standard device fullscreen'
+                  : 'Standard device fullscreen'
+              }
+            >
+              <Maximize2 size={15} />
+              {nativeFullscreen ? 'Exit Browser FS' : 'Browser Fullscreen'}
+            </button>
+          )}
+          {!floating && (
+            <button
+              type="button"
+              className={button}
+              aria-label="Open Live Test in Second Window"
+              onClick={openWindow}
+            >
+              <AppWindow size={15} /> Window
+            </button>
+          )}
+          {!expanded && (
+            <button
+              type="button"
+              className={button}
+              aria-label="Full Screen Live Test"
+              onClick={expand}
+            >
+              <Maximize2 size={15} /> Expand
+            </button>
+          )}
+          {mode !== 'docked' && !minimized && (
+            <button
+              type="button"
+              className={button}
+              aria-label="Dock Live Test to Sidebar"
+              onClick={() => onChangeMode('docked')}
+            >
+              <PanelRight size={15} /> Dock
+            </button>
+          )}
+          {expanded && (
+            <button type="button" className={button} onClick={openWindow}>
+              <Minimize2 size={15} /> Exit Full Screen
+            </button>
+          )}
+          {floating && (
+            <button
+              type="button"
+              className={button}
+              aria-label={
+                minimized ? 'Restore Live Test Window' : 'Minimize Live Test Window'
+              }
+              onClick={() => onSetWindowMinimized(!windowMinimized)}
+            >
+              {minimized ? 'Restore' : <Minimize2 size={15} />}
+            </button>
+          )}
+          {floating && (
+            <button
+              type="button"
+              className={button}
+              aria-label="Close Live Test Window"
+              onClick={() => onSetWindowOpen(false)}
+            >
+              <X size={15} />
+            </button>
+          )}
+        </div>
       </div>
-      <div className="flex flex-wrap items-center gap-1">
-        {expanded&&<button type="button" className={button} aria-pressed={showFullscreenConsole} onClick={()=>setShowFullscreenConsole(v=>!v)}><Terminal size={15}/> Console ({consoleEntries.length})</button>}
-        {expanded&&fullscreenSupported&&<button type="button" className={button} onClick={()=>void toggleFullscreen()} aria-label={nativeFullscreen?'Exit Standard device fullscreen':'Standard device fullscreen'}><Maximize2 size={15}/>{nativeFullscreen?'Exit Browser FS':'Browser Fullscreen'}</button>}
-        {!floating&&<button type="button" className={button} aria-label="Open Live Test in Second Window" onClick={openWindow}><AppWindow size={15}/> Window</button>}
-        {!expanded&&<button type="button" className={button} aria-label="Full Screen Live Test" onClick={expand}><Maximize2 size={15}/> Expand</button>}
-        {mode!=='docked'&&!minimized&&<button type="button" className={button} aria-label="Dock Live Test to Sidebar" onClick={()=>onChangeMode('docked')}><PanelRight size={15}/> Dock</button>}
-        {expanded&&<button type="button" className={button} onClick={openWindow}><Minimize2 size={15}/> Exit Full Screen</button>}
-        {floating&&<button type="button" className={button} aria-label={minimized?'Restore Live Test Window':'Minimize Live Test Window'} onClick={()=>onSetWindowMinimized(!windowMinimized)}>{minimized?'Restore':<Minimize2 size={15}/>}</button>}
-        {floating&&<button type="button" className={button} aria-label="Close Live Test Window" onClick={()=>onSetWindowOpen(false)}><X size={15}/></button>}
+
+      <div
+        hidden={minimized}
+        className={
+          'persistent-preview-body space-y-3 ' +
+          (floating ? 'standard-preview-window-body' : '')
+        }
+      >
+        <div
+          className="persistent-preview-tools space-y-2"
+          role="region"
+          aria-label={isSession ? 'Session preview controls' : 'Standard preview controls'}
+          tabIndex={0}
+        >
+          {renderTestControls(mode === 'docked')}
+          {fullscreenNotice && expanded && (
+            <p role="status" className="text-xs">
+              {fullscreenNotice}
+            </p>
+          )}
+        </div>
+
+        <div
+          className="persistent-preview-stage standard-preview-stage min-w-0 max-w-full overflow-auto"
+          data-size={stageSize ? 'device' : 'available'}
+        >
+          {isSession ? (
+            <SessionLiveTestStage
+              source={{
+                framework: module.framework,
+                files: module.files ?? [],
+                entryFile: module.entry_file ?? '',
+                sourceCode: module.source_code,
+              }}
+              supportedTypes={sessionTypes}
+              moduleName={module.name}
+              sessionRequirements={sessionRequirements ?? module.session_requirements}
+              runRequest={runTick}
+              expanded={expanded}
+              minimized={minimized}
+              stageSize={stageSize ?? null}
+              hasPendingDraftChanges={hasPendingDraftChanges}
+              onRunStart={onClearConsole}
+              onRequestRun={onRunStage}
+              onConsole={(level, text) =>
+                onConsoleMessage({
+                  id: `${Date.now()}_${++logSequence.current}`,
+                  level,
+                  text,
+                  timestamp: new Date().toLocaleTimeString(),
+                })
+              }
+            />
+          ) : !hasFiles ? (
+            <div className="rounded-xl border border-dashed border-slate-300/70 dark:border-slate-700/80 p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+              {hasPendingDraftChanges
+                ? 'Preview paused. Click Run Stage to execute the current source.'
+                : 'Project is empty. Drop files/folders, create a script file, or generate a starter to preview.'}
+            </div>
+          ) : (
+            <LiveTestPlayer
+              item={activeTestItem}
+              itemKey={itemKey}
+              module={module}
+              textures={textures}
+              mode="preview"
+              stageSize={stageSize}
+              stageHeightClass={expanded || floating ? 'h-full' : undefined}
+              onConsoleMessage={onConsoleMessage}
+            />
+          )}
+        </div>
+
+        <div className="persistent-preview-status" hidden={!consoleVisible}>
+          {consoleVisible && (
+            <div className="holo-card rounded-xl p-2">
+              <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+                <span>Console Output ({consoleEntries.length})</span>
+                {consoleEntries.length > 0 && (
+                  <button type="button" className={button} onClick={onClearConsole}>
+                    Clear
+                  </button>
+                )}
+              </div>
+              <div className="max-h-28 overflow-y-auto p-2 font-mono text-xs space-y-1">
+                {consoleEntries.length === 0 ? (
+                  <p>No console messages logged yet.</p>
+                ) : (
+                  consoleEntries.map((entry) => (
+                    <div key={entry.id} className="flex items-start gap-2">
+                      <span className="shrink-0">{entry.timestamp}</span>
+                      <span className="uppercase font-semibold shrink-0">
+                        {entry.level}
+                      </span>
+                      <span className="break-all">{entry.text}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
-    </div>
-    <div hidden={minimized} className={'persistent-preview-body space-y-3 '+(floating?'standard-preview-window-body':'')}>
-      <div className="persistent-preview-tools space-y-2" role="region" aria-label="Standard preview controls" tabIndex={0}>
-        {renderTestControls(mode==='docked')}
-        {fullscreenNotice&&expanded&&<p role="status" className="text-xs">{fullscreenNotice}</p>}
-      </div>
-      <div className="persistent-preview-stage standard-preview-stage min-w-0 max-w-full overflow-auto" data-size={stageSize?'device':'available'}>
-        <LiveTestPlayer item={activeTestItem} itemKey={itemKey} module={module} textures={textures}
-          mode="preview" stageSize={stageSize} stageHeightClass={expanded||floating?'h-full':undefined} onConsoleMessage={onConsoleMessage}/>
-      </div>
-      <div className="persistent-preview-status" hidden={!consoleVisible}>
-        {consoleVisible&&<div className="holo-card rounded-xl p-2">
-          <div className="flex items-center justify-between gap-2 text-xs font-semibold"><span>Console Output ({consoleEntries.length})</span>
-            {consoleEntries.length>0&&<button type="button" className={button} onClick={onClearConsole}>Clear</button>}
-          </div>
-          <div className="max-h-28 overflow-y-auto p-2 font-mono text-xs space-y-1">
-            {consoleEntries.length===0?<p>No console messages logged yet.</p>:consoleEntries.map(entry=><div key={entry.id} className="flex items-start gap-2"><span className="shrink-0">{entry.timestamp}</span><span className="uppercase font-semibold shrink-0">{entry.level}</span><span className="break-all">{entry.text}</span></div>)}
-          </div>
-        </div>}
-      </div>
-    </div>
-    {floating&&!minimized&&<div onPointerDown={handleStartResize} title="Drag to resize window" aria-hidden="true" className="hidden sm:block absolute right-1 bottom-1 h-3.5 w-3.5 cursor-nwse-resize touch-none border-r-2 border-b-2 border-slate-400/70 dark:border-slate-500/70 rounded-br-sm"/>}
-  </aside>;
+
+      {floating && !minimized && (
+        <div
+          onPointerDown={handleStartResize}
+          title="Drag to resize window"
+          aria-hidden="true"
+          className="hidden sm:block absolute right-1 bottom-1 h-3.5 w-3.5 cursor-nwse-resize touch-none border-r-2 border-b-2 border-slate-400/70 dark:border-slate-500/70 rounded-br-sm"
+        />
+      )}
+    </aside>
+  );
 }

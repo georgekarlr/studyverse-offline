@@ -51,6 +51,7 @@ const libraryPolicy = {
   inspectStoredModuleForEditing: () => ({
     compatible: true,
     primaryType: 'multiple_choice' as const,
+    supportedTypes: ['multiple_choice' as const],
     warningMessage: null,
   }),
 };

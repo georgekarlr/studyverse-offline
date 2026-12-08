@@ -19,49 +19,68 @@ import {
 import { ITEM_TYPE_CATALOG } from '../../data/seedStudySet';
 import { getFrameworkInfo } from '../../engine/frameworkCompiler';
 import {
-  assertValidModuleAuthoringSupportedTypes,
+  type GameIdePolicy,
   STANDARD_STUDY_IDE_POLICY,
   tryGetGameIdePolicy,
   validateModuleAuthoringSupportedTypes,
-  type GameIdePolicy,
 } from '../../engine/gameIdePolicy';
 import {
   filterModulesByIntegrationType,
-  isGameIntegrationType,
   isIntegrationTypeEnabled,
   type GameIntegrationType,
 } from '../../engine/gameIntegrationTypes';
 import {
   createDraftSnapshotFromModule,
   getDirtyFilePaths,
-  isGameProjectDraftDirty,
   isCurrentGameDraftOperation,
+  isGameProjectDraftDirty,
   serializeGameProjectDraft,
   type GameDraftOperationToken,
   type GameProjectDraftSnapshot,
 } from '../../engine/gameProjectDraft';
-import { inferFrameworkFromFiles, inferStudyItemTypeFromFiles } from '../../engine/githubRepoParser';
-import {
-  collectAllFolderPaths,
-  deleteFolderFromProject,
-  importDroppedEntriesIntoProject,
-  normalizeFolderPath,
-  renameFolderInProject,
-  type DroppedFolderEntryInput,
-} from '../../engine/ideHelpers';
+import { collectAllFolderPaths, type DroppedFolderEntryInput } from '../../engine/ideHelpers';
 import {
   getDefaultEntryFilePath,
-  getFileLanguage,
-  isEntryFile,
-  normalizeFilePath,
   normalizeProjectFiles,
   validateProjectFiles,
 } from '../../engine/multiFileBundler';
 import { MAX_PORTABLE_GAME_BYTES, PORTABLE_GAME_SUFFIX } from '../../engine/portableGamePackage';
-import {buildPreparedRunnableApp,createLocalEngineStarter,localEngineForProject,LOCAL_ENGINE_LABELS} from '../../engine/runtime/localEngineProject';
+import {
+  createLocalEngineStarter,
+  localEngineForProject,
+  LOCAL_ENGINE_LABELS,
+} from '../../engine/runtime/localEngineProject';
 import { validateRunnableTextureApp } from '../../engine/runnableTextureApp';
-import { parseRunnableAppHtml, MAX_RUNNABLE_APP_BYTES } from '../../engine/runnableAppBuilder';
-import { sameProjectSaveToken, type StudyRepository, type ProjectAssetSaveToken, type SaveCustomGameModuleInput } from '../../persistence/repository';
+import { MAX_RUNNABLE_APP_BYTES, parseRunnableAppHtml } from '../../engine/runnableAppBuilder';
+import { readSessionRunnableFile } from '../../engine/runtime/sessionRunnableImport';
+import {
+  parseSessionRequirements,
+  sessionRequirementsFromPresetId,
+  sessionRequirementsToPresetId,
+  type SessionProgressionPresetId,
+} from '../../engine/runtime/sessionCompatibility';
+import {
+  createEmptyIdeProjectTree,
+  mutateSharedIdeFileTree,
+  validateProjectTreeForSaveOrRun,
+  type SharedIdeProjectAction,
+} from '../../engine/sharedIdeProject';
+import {
+  buildCategorySampleRunnableHtml,
+  buildEditableModuleJsonPayload,
+  buildSavedCategoryRunnableHtml,
+  parseEditableModuleJsonImport,
+  prepareGithubFolderImport,
+  prepareGithubFolderPull,
+  saveCategorySourceModule,
+  type ParsedEditableModuleJson,
+  type PreparedGithubFolderImport,
+} from '../../engine/sharedIdeTransfers';
+import {
+  sameProjectSaveToken,
+  type ProjectAssetSaveToken,
+  type StudyRepository,
+} from '../../persistence/repository';
 import { LIBRARY_BACKUP_LIMITS } from '../../services/libraryBackupService';
 import { prepareNativeWebGlPreviewAssets } from '../../engine/runtime/nativeWebGlPreview';
 import type { FolderImport } from '../../services/githubFolderImport';
@@ -72,6 +91,7 @@ import {
   type GameFrameworkId,
   type GameModuleFile,
   type GameModuleRecord,
+  type SessionRequirements,
   type StudyItemType,
   type StudySetWithItems,
 } from '../../types/study';
@@ -81,14 +101,18 @@ import { AiPromptGuideModal } from '../ide/AiPromptGuideModal';
 import { CodeEditorPane } from '../ide/CodeEditorPane';
 import { FileExplorer } from '../ide/FileExplorer';
 import { DraftTexturePanel } from '../ide/DraftTexturePanel';
-import { DRAFT_TEXTURE_LIMITS,EMPTY_DRAFT_TEXTURES, readDraftTexture } from '../../engine/runtime/draftTextureAssets';
+import {
+  DRAFT_TEXTURE_LIMITS,
+  EMPTY_DRAFT_TEXTURES,
+  readDraftTexture,
+} from '../../engine/runtime/draftTextureAssets';
 import type { PreparedCandidateAsset } from '../../engine/runtime/assetPreflight';
 import { GameModuleLibrary } from '../ide/GameModuleLibrary';
 import { GameSetupStepper, GameSetupSteps, type IdeStep } from '../ide/GameSetupSteps';
 import { GameWorkspaceHeader } from '../ide/GameWorkspaceHeader';
-import {SessionAuthoringWorkspace} from '../ide/SessionAuthoringWorkspace';
-import {AdventureAuthoringWorkspace} from '../ide/AdventureAuthoringWorkspace';
-import {IndependentAuthoringWorkspace} from '../ide/IndependentAuthoringWorkspace';
+import { StudyItemSupportPicker } from '../ide/StudyItemSupportPicker';
+import { AdventureAuthoringWorkspace } from '../ide/AdventureAuthoringWorkspace';
+import { IndependentAuthoringWorkspace } from '../ide/IndependentAuthoringWorkspace';
 import { GithubPushModal } from '../ide/GithubPushModal';
 import { GithubRepoImportModal } from '../ide/GithubRepoImportModal';
 import { IdeConsolePanel } from '../ide/IdeConsolePanel';
@@ -98,7 +122,7 @@ import { LiveTestWindow, type LiveTestMode } from '../ide/LiveTestWindow';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { getItemSummaryText, getItemTypeLabel } from '../ui/ItemTypeIcon';
 
-interface GameModulesIdeViewProps {
+export interface GameModulesIdeViewProps {
   integrationType: GameIntegrationType;
   modules: GameModuleRecord[];
   sets: StudySetWithItems[];
@@ -111,54 +135,45 @@ interface GameModulesIdeViewProps {
   onPlayIndependent?: (mod: GameModuleRecord) => void;
 }
 
-interface ParsedModuleJsonImport {
-  name: string;
-  bundleName: string;
-  description: string;
-  framework: GameFrameworkId;
-  supportedType: StudyItemType;
-  entryFile: string;
-  files: GameModuleFile[];
-}
-
 type PendingTransition =
   | { type: 'load_module'; mod: GameModuleRecord }
   | { type: 'new_module' }
   | { type: 'reset_starter' }
   | { type: 'open_github_import' }
-  | { type: 'import_module_json'; parsed: ParsedModuleJsonImport }
+  | { type: 'import_module_json'; parsed: ParsedEditableModuleJson }
   | { type: 'workspace_callback'; callback: () => void };
 
-const ALLOWED_EXTENSIONS = ['.js', '.jsx', '.css', '.json'];
-
-function buildInitialProject(
+function buildInitialProjectFromStored(
   policy: GameIdePolicy,
-  mod?: GameModuleRecord,
-  preferredType?: StudyItemType
+  mod: GameModuleRecord,
+  supportedTypesOverride?: StudyItemType[]
 ): {
   framework: GameFrameworkId;
-  supportedType: StudyItemType;
+  supportedTypes: StudyItemType[];
   entryFile: string;
   files: GameModuleFile[];
 } {
-  if (!mod) {
-    const starter = policy.buildStarterProject(
-      policy.defaultFramework,
-      policy.defaultSupportedType
-    );
-    return {
-      framework: policy.defaultFramework,
-      supportedType: policy.defaultSupportedType,
-      entryFile: starter.entryFile,
-      files: starter.files,
-    };
-  }
-  const framework = mod.framework ?? policy.defaultFramework;
-  const supportedType =
-    preferredType ??
-    mod.supported_types.find(isActiveStudyItemType) ??
-    policy.defaultSupportedType;
+  const framework = policy.frameworks.some((fw) => fw.id === mod.framework)
+    ? mod.framework
+    : policy.defaultFramework;
+  const supportedTypes =
+    supportedTypesOverride && supportedTypesOverride.length > 0
+      ? [...supportedTypesOverride]
+      : policy.inspectStoredModuleForEditing(mod).supportedTypes;
+
   if (mod.files && mod.files.length > 0) {
+    if (policy.id === 'study_session') {
+      const entry =
+        mod.entry_file && mod.files.some((f) => f.path === mod.entry_file)
+          ? mod.entry_file
+          : mod.files[0].path;
+      return {
+        framework,
+        supportedTypes,
+        entryFile: entry,
+        files: mod.files.map((f) => ({ path: f.path, content: f.content })),
+      };
+    }
     const normalized = normalizeProjectFiles(
       framework,
       mod.files,
@@ -167,7 +182,7 @@ function buildInitialProject(
     );
     return {
       framework,
-      supportedType,
+      supportedTypes,
       entryFile: normalized.entryFile,
       files: normalized.files,
     };
@@ -176,35 +191,34 @@ function buildInitialProject(
     const defaultEntry = getDefaultEntryFilePath(framework);
     return {
       framework,
-      supportedType,
+      supportedTypes,
       entryFile: defaultEntry,
       files: [{ path: defaultEntry, content: mod.source_code }],
     };
   }
-  const starter = policy.buildStarterProject(framework, supportedType);
   return {
     framework,
-    supportedType,
-    entryFile: starter.entryFile,
-    files: starter.files,
+    supportedTypes,
+    entryFile: '',
+    files: [],
   };
 }
 
-function buildNewWizardBaseline(policy: GameIdePolicy): {
+function buildEmptyWizardBaseline(policy: GameIdePolicy): {
   framework: GameFrameworkId;
-  supportedType: StudyItemType;
+  supportedTypes: StudyItemType[];
   name: string;
   bundleName: string;
   description: string;
   installed: boolean;
   entryFile: string;
   files: GameModuleFile[];
+  sessionRequirements: SessionRequirements | undefined;
   snapshot: GameProjectDraftSnapshot;
 } {
-  const starter = policy.buildStarterProject(
-    policy.defaultFramework,
-    policy.defaultSupportedType
-  );
+  const defaultTypes = [...policy.defaultSupportedTypes];
+  const emptyTree = createEmptyIdeProjectTree(policy.defaultFramework);
+  const initialInstalled = policy.id === 'standard_study';
   const snapshot: GameProjectDraftSnapshot = {
     integrationType: policy.id,
     projectId: undefined,
@@ -212,62 +226,74 @@ function buildNewWizardBaseline(policy: GameIdePolicy): {
     bundleName: policy.defaultBundleName,
     description: policy.defaultDescription,
     framework: policy.defaultFramework,
-    supportedTypes: [policy.defaultSupportedType],
-    installed: true,
-    entryFile: starter.entryFile,
-    files: starter.files.map((f) => ({ path: f.path, content: f.content })),
+    supportedTypes: defaultTypes,
+    installed: initialInstalled,
+    entryFile: emptyTree.entryFile,
+    files: [],
+    ...(policy.id === 'study_session' ? { sessionRequirements: undefined } : {}),
   };
   return {
     framework: policy.defaultFramework,
-    supportedType: policy.defaultSupportedType,
+    supportedTypes: defaultTypes,
     name: policy.defaultModuleName,
     bundleName: policy.defaultBundleName,
     description: policy.defaultDescription,
-    installed: true,
-    entryFile: starter.entryFile,
-    files: starter.files,
+    installed: initialInstalled,
+    entryFile: emptyTree.entryFile,
+    files: [],
+    sessionRequirements: undefined,
     snapshot,
   };
 }
 
-function getNewFileBoilerplate(path: string): string {
-  const lang = getFileLanguage(path);
-  if (lang === 'json') {
-    return '{\n  "enabled": true\n}\n';
+export function GameModulesIdeView(props: GameModulesIdeViewProps) {
+  if (
+    props.integrationType === 'study_adventure' &&
+    isIntegrationTypeEnabled('study_adventure')
+  ) {
+    return <AdventureGameModulesIdeView {...props} />;
   }
-  if (lang === 'css') {
-    return `/* Styles in ${path} */\n.custom-panel {\n  padding: 12px;\n}\n`;
+  if (props.integrationType === 'independent' && isIntegrationTypeEnabled('independent')) {
+    return <IndependentGameModulesIdeView {...props} />;
   }
-  if (lang === 'jsx') {
-    const baseName = (path.split('/').pop() ?? 'Part').replace(/\.[^.]+$/, '');
-    const compName = baseName.replace(/[^A-Za-z0-9]/g, '') || 'SubComponent';
-    return `import React from 'react';\n\nexport function ${compName}({ label }) {\n  return <div>{label}</div>;\n}\n`;
-  }
-  return `// Helper module: ${path}\nexport function createLabel(text) {\n  return String(text || '');\n}\n`;
+  return <SharedGameModulesIdeView key={props.integrationType} {...props} />;
 }
 
-/** The production route uses only the registry readiness decision. The explicit
- * candidate component is also exercised by disposable browser verification. */
-export function GameModulesIdeView(props:GameModulesIdeViewProps){
-  if(props.integrationType==='study_session'&&isIntegrationTypeEnabled('study_session'))return <SessionGameModulesIdeView {...props}/>;
-  if(props.integrationType==='study_adventure'&&isIntegrationTypeEnabled('study_adventure'))return <AdventureGameModulesIdeView {...props}/>;
-  if(props.integrationType==='independent'&&isIntegrationTypeEnabled('independent'))return <IndependentGameModulesIdeView {...props}/>;
-  return <StandardGameModulesIdeView key={props.integrationType} {...props}/>;
+export function SessionGameModulesIdeView(props: GameModulesIdeViewProps) {
+  return <SharedGameModulesIdeView key="study_session" {...props} integrationType="study_session" />;
 }
 
-export function SessionGameModulesIdeView(props:GameModulesIdeViewProps){
-  return <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 space-y-4"><SessionAuthoringWorkspace key="study_session" repo={props.repo} onModulesChanged={props.onModulesChanged} registerNavigationGuard={props.registerNavigationGuard} onOpenStudyConfigurator={props.onOpenStudyConfigurator} canConfigureStudy={props.sets.some(set=>set.items.length>0)} sharedWorkspace/></div>;
+export function AdventureGameModulesIdeView(props: GameModulesIdeViewProps) {
+  return (
+    <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 space-y-4">
+      <AdventureAuthoringWorkspace
+        key="study_adventure"
+        repo={props.repo}
+        onModulesChanged={props.onModulesChanged}
+        registerNavigationGuard={props.registerNavigationGuard}
+        onPlayAdventure={props.onPlayAdventure}
+        sharedWorkspace
+      />
+    </div>
+  );
 }
 
-export function AdventureGameModulesIdeView(props:GameModulesIdeViewProps){
-  return <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 space-y-4"><AdventureAuthoringWorkspace key="study_adventure" repo={props.repo} onModulesChanged={props.onModulesChanged} registerNavigationGuard={props.registerNavigationGuard} onPlayAdventure={props.onPlayAdventure} sharedWorkspace/></div>;
+export function IndependentGameModulesIdeView(props: GameModulesIdeViewProps) {
+  return (
+    <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 space-y-4">
+      <IndependentAuthoringWorkspace
+        key="independent"
+        repo={props.repo}
+        onModulesChanged={props.onModulesChanged}
+        registerNavigationGuard={props.registerNavigationGuard}
+        onPlayIndependent={props.onPlayIndependent}
+        sharedWorkspace
+      />
+    </div>
+  );
 }
 
-export function IndependentGameModulesIdeView(props:GameModulesIdeViewProps){
-  return <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 space-y-4"><IndependentAuthoringWorkspace key="independent" repo={props.repo} onModulesChanged={props.onModulesChanged} registerNavigationGuard={props.registerNavigationGuard} onPlayIndependent={props.onPlayIndependent} sharedWorkspace/></div>;
-}
-
-function StandardGameModulesIdeView({
+function SharedGameModulesIdeView({
   integrationType,
   modules,
   sets,
@@ -280,18 +306,32 @@ function StandardGameModulesIdeView({
   const policyResult = useMemo(() => tryGetGameIdePolicy(integrationType), [integrationType]);
   const policy = policyResult.ok ? policyResult.policy : STANDARD_STUDY_IDE_POLICY;
 
-  const categoryModules = useMemo(
-    () =>
-      policyResult.ok
-        ? filterModulesByIntegrationType(modules, policyResult.policy.id)
-        : [],
-    [modules, policyResult]
-  );
+  const [repoRefreshTick, setRepoRefreshTick] = useState(0);
+  const bumpModulesRefresh = useCallback(() => {
+    setRepoRefreshTick((t) => t + 1);
+    onModulesChanged();
+  }, [onModulesChanged]);
+
+  const categoryModules = useMemo(() => {
+    if (!policyResult.ok) return [];
+    if (policyResult.policy.id === 'study_session') {
+      const fromRepo = [
+        ...repo.listSessionSourceProjects(),
+        ...repo.listSessionRunnableProjects(),
+      ];
+      if (fromRepo.length > 0) return fromRepo;
+    }
+    return filterModulesByIntegrationType(modules, policyResult.policy.id);
+  }, [modules, policyResult, repo, repoRefreshTick]);
+
   const customModules = useMemo(
     () => categoryModules.filter((m) => !m.is_builtin),
     [categoryModules]
   );
-  const protectedAssetIds=useMemo(()=>new Set(repo.listAssetBearingModuleIds()),[repo,modules]);
+  const protectedAssetIds = useMemo(
+    () => new Set(repo.listAssetBearingModuleIds()),
+    [repo, modules, repoRefreshTick]
+  );
   const editableSourceModules = useMemo(
     () => categoryModules.filter((m) => !m.is_builtin && !m.is_compiled_app),
     [categoryModules]
@@ -299,10 +339,11 @@ function StandardGameModulesIdeView({
 
   const initialBootstrap = useMemo(() => {
     const firstCompatible = editableSourceModules.find(
-      (mod) => !protectedAssetIds.has(mod.id)&&policy.inspectStoredModuleForEditing(mod).compatible
+      (mod) =>
+        !protectedAssetIds.has(mod.id) && policy.inspectStoredModuleForEditing(mod).compatible
     );
     if (firstCompatible) {
-      const proj = buildInitialProject(policy, firstCompatible);
+      const proj = buildInitialProjectFromStored(policy, firstCompatible);
       return {
         ideStep: 'code' as IdeStep,
         editingId: firstCompatible.id,
@@ -310,15 +351,15 @@ function StandardGameModulesIdeView({
         name: firstCompatible.name,
         bundleName: firstCompatible.bundle_name ?? '',
         description: firstCompatible.description,
-        supportedType: proj.supportedType,
+        supportedTypes: proj.supportedTypes,
+        sessionRequirements: firstCompatible.session_requirements,
         installed: firstCompatible.installed,
         entryFile: proj.entryFile,
         files: proj.files,
         persistedDraft: createDraftSnapshotFromModule(firstCompatible) as GameProjectDraftSnapshot | null,
-        hasStarterEdits: true,
       };
     }
-    const wizard = buildNewWizardBaseline(policy);
+    const wizard = buildEmptyWizardBaseline(policy);
     return {
       ideStep: 'framework' as IdeStep,
       editingId: undefined,
@@ -326,12 +367,12 @@ function StandardGameModulesIdeView({
       name: wizard.name,
       bundleName: wizard.bundleName,
       description: wizard.description,
-      supportedType: wizard.supportedType,
+      supportedTypes: wizard.supportedTypes,
+      sessionRequirements: wizard.sessionRequirements,
       installed: wizard.installed,
       entryFile: wizard.entryFile,
       files: wizard.files,
       persistedDraft: wizard.snapshot as GameProjectDraftSnapshot | null,
-      hasStarterEdits: false,
     };
   }, []);
 
@@ -342,17 +383,26 @@ function StandardGameModulesIdeView({
   const [name, setName] = useState<string>(initialBootstrap.name);
   const [bundleName, setBundleName] = useState<string>(initialBootstrap.bundleName);
   const [description, setDescription] = useState<string>(initialBootstrap.description);
-  const [supportedType, setSupportedType] = useState<StudyItemType>(initialBootstrap.supportedType);
+  const [supportedTypes, setSupportedTypes] = useState<StudyItemType[]>(
+    initialBootstrap.supportedTypes
+  );
+  const [sessionRequirements, setSessionRequirements] = useState<SessionRequirements | undefined>(
+    initialBootstrap.sessionRequirements
+  );
   const [installed, setInstalled] = useState<boolean>(initialBootstrap.installed);
 
   const [files, setFiles] = useState<GameModuleFile[]>(initialBootstrap.files);
-  const [draftTextures,setDraftTextures]=useState<readonly PreparedCandidateAsset[]>(EMPTY_DRAFT_TEXTURES);
-  const [textureBusy,setTextureBusy]=useState(false);
-  const textureReadRef=useRef<GameDraftOperationToken|null>(null);
-  const projectTokenRef=useRef<ProjectAssetSaveToken|null>(initialBootstrap.editingId?repo.getProjectAssetSaveToken(initialBootstrap.editingId):null);
-  const saveBusyRef=useRef(false);
-  const [saveBusy,setSaveBusy]=useState(false);
-  const deleteTokenRef=useRef<ProjectAssetSaveToken|null>(null);
+  const [draftTextures, setDraftTextures] = useState<readonly PreparedCandidateAsset[]>(
+    EMPTY_DRAFT_TEXTURES
+  );
+  const [textureBusy, setTextureBusy] = useState(false);
+  const textureReadRef = useRef<GameDraftOperationToken | null>(null);
+  const projectTokenRef = useRef<ProjectAssetSaveToken | null>(
+    initialBootstrap.editingId ? repo.getProjectAssetSaveToken(initialBootstrap.editingId) : null
+  );
+  const saveBusyRef = useRef(false);
+  const [saveBusy, setSaveBusy] = useState(false);
+  const deleteTokenRef = useRef<ProjectAssetSaveToken | null>(null);
   const [explicitFolders, setExplicitFolders] = useState<string[]>(() =>
     collectAllFolderPaths(initialBootstrap.files)
   );
@@ -364,7 +414,6 @@ function StandardGameModulesIdeView({
   const [persistedDraft, setPersistedDraft] = useState<GameProjectDraftSnapshot | null>(
     initialBootstrap.persistedDraft
   );
-  const [hasStarterEdits, setHasStarterEdits] = useState<boolean>(initialBootstrap.hasStarterEdits);
 
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [consoleTab, setConsoleTab] = useState<'problems' | 'console'>('problems');
@@ -400,14 +449,15 @@ function StandardGameModulesIdeView({
     tick: number;
   } | null>(null);
 
+  const primaryType: StudyItemType = supportedTypes[0] ?? policy.defaultSupportedType;
   const [testRunTick, setTestRunTick] = useState(0);
   const [selectedTestSource, setSelectedTestSource] = useState<string>(
-    () => `sample_${initialBootstrap.supportedType}`
+    () => `sample_${primaryType}`
   );
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<GameModuleRecord | null>(null);
-  const [retainRunnableOnDelete,setRetainRunnableOnDelete]=useState(false);
+  const [retainRunnableOnDelete, setRetainRunnableOnDelete] = useState(false);
   const [legacyEditTarget, setLegacyEditTarget] = useState<{
     mod: GameModuleRecord;
     warningMessage: string;
@@ -416,6 +466,13 @@ function StandardGameModulesIdeView({
   const [isSavingTransition, setIsSavingTransition] = useState(false);
   const [aiGuideOpen, setAiGuideOpen] = useState(false);
   const [githubModalOpen, setGithubModalOpen] = useState(false);
+  const [pendingGithubSessionConfirm, setPendingGithubSessionConfirm] = useState<{
+    prepared: PreparedGithubFolderImport;
+    name: string;
+    supportedTypes: StudyItemType[];
+    sessionRequirements: SessionRequirements | undefined;
+    error: string | null;
+  } | null>(null);
   const [githubPullTarget, setGithubPullTarget] = useState<{
     epoch: number;
     id: string | undefined;
@@ -448,46 +505,87 @@ function StandardGameModulesIdeView({
       bundleName,
       description,
       framework,
-      supportedTypes: [supportedType],
+      supportedTypes: [...supportedTypes],
       installed,
       entryFile,
       files: files.map((f) => ({ path: f.path, content: f.content })),
-      assets: draftTextures.map(a=>a.descriptor),
+      assets: draftTextures.map((a) => a.descriptor),
+      ...(policy.id === 'study_session' && sessionRequirements
+        ? { sessionRequirements: parseSessionRequirements(sessionRequirements) }
+        : {}),
     }),
-    [policy.id, editingId, name, bundleName, description, framework, supportedType, installed, entryFile, files,draftTextures]
+    [
+      policy.id,
+      editingId,
+      name,
+      bundleName,
+      description,
+      framework,
+      supportedTypes,
+      installed,
+      entryFile,
+      files,
+      draftTextures,
+      sessionRequirements,
+    ]
   );
 
-  const draftSignature = useMemo(() => serializeGameProjectDraft(currentDraftSnapshot), [currentDraftSnapshot]);
+  const draftSignature = useMemo(
+    () => serializeGameProjectDraft(currentDraftSnapshot),
+    [currentDraftSnapshot]
+  );
   const draftSignatureRef = useRef(draftSignature);
   draftSignatureRef.current = draftSignature;
+
   const beginFileImport = (): GameDraftOperationToken => ({
     epoch: contextEpochRef.current,
     request: ++fileImportRequestRef.current,
     draft: draftSignatureRef.current,
   });
+
   const isFileImportCurrent = (started: GameDraftOperationToken): boolean =>
-    mountedRef.current && isCurrentGameDraftOperation(started, {
+    mountedRef.current &&
+    isCurrentGameDraftOperation(started, {
       epoch: contextEpochRef.current,
       request: fileImportRequestRef.current,
       draft: draftSignatureRef.current,
     });
+
   const reportStaleFileImport = (started: GameDraftOperationToken) => {
     if (mountedRef.current && fileImportRequestRef.current === started.request) {
-      setErrorMessage('The editor changed while reading the file. Reopen the import to continue; your current project was not replaced.');
+      setErrorMessage(
+        'The editor changed while reading the file. Reopen the import to continue; your current project was not replaced.'
+      );
     }
   };
 
+  const beginExplorerDropImport = () => {
+    const started = beginFileImport();
+    return (entries: DroppedFolderEntryInput[]) => {
+      if (!isFileImportCurrent(started)) {
+        reportStaleFileImport(started);
+        return;
+      }
+      handleImportDroppedEntries(entries);
+    };
+  };
+
   const isDraftDirty = useMemo(
-    () => (policyResult.ok ? textureBusy || saveBusy || isGameProjectDraftDirty(currentDraftSnapshot, persistedDraft) : false),
-    [policyResult.ok, currentDraftSnapshot, persistedDraft,textureBusy,saveBusy]
+    () =>
+      policyResult.ok
+        ? textureBusy || saveBusy || isGameProjectDraftDirty(currentDraftSnapshot, persistedDraft)
+        : false,
+    [policyResult.ok, currentDraftSnapshot, persistedDraft, textureBusy, saveBusy]
   );
 
   const isDraftDirtyRef = useRef(isDraftDirty);
   isDraftDirtyRef.current = isDraftDirty;
 
-  // Guard parent Workspace route/category switches while editing an unsaved IDE draft
   const guardWorkspaceCallback = useCallback((onProceed: () => void) => {
-    if(saveBusyRef.current){setErrorMessage('A project save is in progress.');return;}
+    if (saveBusyRef.current) {
+      setErrorMessage('A project save is in progress.');
+      return;
+    }
     if (!isDraftDirtyRef.current) {
       onProceed();
       return;
@@ -504,7 +602,6 @@ function StandardGameModulesIdeView({
     return () => registerNavigationGuard?.(null);
   }, [policyResult.ok, registerNavigationGuard, guardWorkspaceCallback]);
 
-  // Warn browser tab close/reload when there are genuinely unsaved IDE edits
   useEffect(() => {
     if (!isDraftDirty) return;
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -523,15 +620,15 @@ function StandardGameModulesIdeView({
       },
       nextFramework: GameFrameworkId
     ) => {
-      textureReadRef.current=null;
-      fileImportRequestRef.current+=1;
+      textureReadRef.current = null;
+      fileImportRequestRef.current += 1;
       setTextureBusy(false);
       setDraftTextures(EMPTY_DRAFT_TEXTURES);
       setFiles(proj.files);
       setExplicitFolders(collectAllFolderPaths(proj.files));
       setEntryFile(proj.entryFile);
       setOpenTabs(proj.files.map((f) => f.path));
-      setActiveFilePath(proj.entryFile);
+      setActiveFilePath(proj.entryFile || proj.files[0]?.path || '');
       setCommittedPreview({
         files: proj.files,
         entryFile: proj.entryFile,
@@ -542,19 +639,20 @@ function StandardGameModulesIdeView({
     []
   );
 
-  // Re-initialize only on an actual integration category transition (never on sidebar/refresh)
+  // Re-initialize only on an actual integration category transition
   useEffect(() => {
     const nextPolicyId = policyResult.ok ? policyResult.policy.id : null;
     if (previousPolicyIdRef.current === nextPolicyId) return;
     previousPolicyIdRef.current = nextPolicyId;
     contextEpochRef.current += 1;
-    textureReadRef.current=null;
+    textureReadRef.current = null;
     setTextureBusy(false);
     setDraftTextures(EMPTY_DRAFT_TEXTURES);
     setPendingTransition(null);
     setLegacyEditTarget(null);
     setDeleteTarget(null);
     setGithubModalOpen(false);
+    setPendingGithubSessionConfirm(null);
     setGithubPullTarget(null);
     setGithubPushFiles(null);
     setStatusMessage(null);
@@ -563,41 +661,45 @@ function StandardGameModulesIdeView({
     if (!policyResult.ok) return;
     const nextPolicy = policyResult.policy;
     const firstCompatible = editableSourceModules.find(
-      (mod) => !protectedAssetIds.has(mod.id)&&nextPolicy.inspectStoredModuleForEditing(mod).compatible
+      (mod) =>
+        !protectedAssetIds.has(mod.id) &&
+        nextPolicy.inspectStoredModuleForEditing(mod).compatible
     );
     if (firstCompatible) {
-      const proj = buildInitialProject(nextPolicy, firstCompatible);
+      const proj = buildInitialProjectFromStored(nextPolicy, firstCompatible);
       setEditingId(firstCompatible.id);
-      projectTokenRef.current=repo.getProjectAssetSaveToken(firstCompatible.id);
+      projectTokenRef.current = repo.getProjectAssetSaveToken(firstCompatible.id);
       setFramework(proj.framework);
       setName(firstCompatible.name);
       setBundleName(firstCompatible.bundle_name ?? '');
       setDescription(firstCompatible.description);
-      setSupportedType(proj.supportedType);
+      setSupportedTypes(proj.supportedTypes);
+      setSessionRequirements(firstCompatible.session_requirements);
       setInstalled(firstCompatible.installed);
       applyProjectState({ entryFile: proj.entryFile, files: proj.files }, proj.framework);
       setPersistedDraft(createDraftSnapshotFromModule(firstCompatible));
-      setHasStarterEdits(true);
-      setSelectedTestSource(`sample_${proj.supportedType}`);
+      setSelectedTestSource(`sample_${proj.supportedTypes[0] ?? nextPolicy.defaultSupportedType}`);
       setIdeStep('code');
     } else {
-      const wizard = buildNewWizardBaseline(nextPolicy);
+      const wizard = buildEmptyWizardBaseline(nextPolicy);
       setEditingId(undefined);
-      projectTokenRef.current=null;
+      projectTokenRef.current = null;
       setFramework(wizard.framework);
       setName(wizard.name);
       setBundleName(wizard.bundleName);
       setDescription(wizard.description);
-      setSupportedType(wizard.supportedType);
+      setSupportedTypes(wizard.supportedTypes);
+      setSessionRequirements(wizard.sessionRequirements);
       setInstalled(wizard.installed);
       applyProjectState({ entryFile: wizard.entryFile, files: wizard.files }, wizard.framework);
       setPersistedDraft(wizard.snapshot);
-      setHasStarterEdits(false);
-      setSelectedTestSource(`sample_${wizard.supportedType}`);
+      setSelectedTestSource(
+        `sample_${wizard.supportedTypes[0] ?? nextPolicy.defaultSupportedType}`
+      );
       setIdeStep('framework');
     }
     setTab('modules');
-  }, [policyResult, editableSourceModules, applyProjectState,repo,protectedAssetIds]);
+  }, [policyResult, editableSourceModules, applyProjectState, repo, protectedAssetIds]);
 
   useEffect(() => {
     if (!policyResult.ok || tab !== 'ide' || ideStep !== 'code') return;
@@ -620,73 +722,127 @@ function StandardGameModulesIdeView({
 
   useEffect(() => {
     if (autoRunLive) {
-      setCommittedPreview({ files, entryFile, framework,textures:draftTextures });
+      setCommittedPreview({ files, entryFile, framework, textures: draftTextures });
     }
-  }, [autoRunLive, files, entryFile, framework,draftTextures]);
+  }, [autoRunLive, files, entryFile, framework, draftTextures]);
 
   const commitLoadModuleIntoIde = useCallback(
     (requested: GameModuleRecord) => {
-      if(requested.is_compiled_app||saveBusyRef.current)return;
-      const open=(mod:GameModuleRecord,token:ProjectAssetSaveToken|null,textures:readonly PreparedCandidateAsset[])=>{
-      contextEpochRef.current += 1;
-      projectTokenRef.current=token;
-      const compat = policy.inspectStoredModuleForEditing(mod);
-      const proj = buildInitialProject(policy, mod, compat.primaryType);
-      setEditingId(mod.id);
-      setFramework(proj.framework);
-      setName(mod.name);
-      setBundleName(mod.bundle_name ?? '');
-      setDescription(mod.description);
-      setSupportedType(proj.supportedType);
-      setInstalled(mod.installed);
-      applyProjectState(
-        {
-          entryFile: proj.entryFile,
+      if (requested.is_compiled_app || saveBusyRef.current) return;
+      const open = (
+        mod: GameModuleRecord,
+        token: ProjectAssetSaveToken | null,
+        textures: readonly PreparedCandidateAsset[]
+      ) => {
+        contextEpochRef.current += 1;
+        projectTokenRef.current = token;
+        const compat = policy.inspectStoredModuleForEditing(mod);
+        const proj = buildInitialProjectFromStored(policy, mod, compat.supportedTypes);
+        setEditingId(mod.id);
+        setFramework(proj.framework);
+        setName(mod.name);
+        setBundleName(mod.bundle_name ?? '');
+        setDescription(mod.description);
+        setSupportedTypes(proj.supportedTypes);
+        setSessionRequirements(mod.session_requirements);
+        setInstalled(mod.installed);
+        applyProjectState(
+          {
+            entryFile: proj.entryFile,
+            files: proj.files,
+          },
+          proj.framework
+        );
+        setDraftTextures(textures);
+        setCommittedPreview({
           files: proj.files,
-        },
-        proj.framework
-      );
-      setDraftTextures(textures);
-      setCommittedPreview({files:proj.files,entryFile:proj.entryFile,framework:proj.framework,textures});
-      setPersistedDraft({...createDraftSnapshotFromModule(mod),assets:textures.map(a=>a.descriptor)});
-      setHasStarterEdits(true);
-      setSelectedTestSource(`sample_${proj.supportedType}`);
-      setIdeStep('code');
-      if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
-        setLiveTestWindowOpen(true);
-        setLiveTestMinimized(false);
-      }
-      setTestRunTick((t) => t + 1);
-      setErrorMessage(null);
-      setStatusMessage(
-        compat.warningMessage
-          ? `Opened "${mod.name}" in the 1-type editor (${getItemTypeLabel(proj.supportedType)}). Saving will update its supported type; stored data is unchanged until you Save.`
-          : null
-      );
-      setTab('ide');
+          entryFile: proj.entryFile,
+          framework: proj.framework,
+          textures,
+        });
+        setPersistedDraft({
+          ...createDraftSnapshotFromModule(mod),
+          assets: textures.map((a) => a.descriptor),
+        });
+        setSelectedTestSource(`sample_${proj.supportedTypes[0] ?? policy.defaultSupportedType}`);
+        setIdeStep('code');
+        if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+          setLiveTestWindowOpen(true);
+          setLiveTestMinimized(false);
+        }
+        setTestRunTick((t) => t + 1);
+        setErrorMessage(null);
+        setStatusMessage(
+          compat.warningMessage
+            ? `Opened "${mod.name}" (${proj.supportedTypes
+                .map(getItemTypeLabel)
+                .join(', ')}). Stored data is unchanged until you Save.`
+            : null
+        );
+        setTab('ide');
       };
-      const token=repo.getProjectAssetSaveToken(requested.id);
-      if(!token){setErrorMessage('Saved project no longer exists.');return;}
-      if(!token.assetRevision){
-        const latest=repo.listGameModules().find(m=>m.id===requested.id);
-        if(latest)open(latest,token,EMPTY_DRAFT_TEXTURES);
+
+      const token = repo.getProjectAssetSaveToken(requested.id);
+      if (!token) {
+        setErrorMessage('Saved project no longer exists.');
         return;
       }
-      const started:GameDraftOperationToken={epoch:contextEpochRef.current,request:++fileImportRequestRef.current,draft:draftSignatureRef.current};
-      textureReadRef.current=started;setTextureBusy(true);setErrorMessage(null);
-      const current=()=>mountedRef.current&&textureReadRef.current===started&&isCurrentGameDraftOperation(started,{epoch:contextEpochRef.current,request:fileImportRequestRef.current,draft:draftSignatureRef.current});
-      void (async()=>{
-        try{
-          const loaded=await repo.readSavedProjectAssets(requested.id,DRAFT_TEXTURE_LIMITS.assets);
-          if(!loaded.revision)throw Error('Saved binary revision is missing. Reopen the project.');
-          await prepareNativeWebGlPreviewAssets(loaded.module,loaded.revision.assets,DRAFT_TEXTURE_LIMITS);
-          if(!current())return;
-          open(loaded.module,loaded.token,loaded.revision.assets);
-        }catch(error){if(current())setErrorMessage((error instanceof Error?error.message:'Unable to open saved textures.')+' Saved assets are preserved; use a complete library backup.');}
-        finally{if(textureReadRef.current===started){textureReadRef.current=null;if(mountedRef.current)setTextureBusy(false);}}
+      if (!token.assetRevision) {
+        const latest =
+          policy.id === 'study_session'
+            ? repo.getSavedSessionProject(requested.id)
+            : repo.listGameModules().find((m) => m.id === requested.id);
+        if (latest) open(latest, token, EMPTY_DRAFT_TEXTURES);
+        return;
+      }
+      const started: GameDraftOperationToken = {
+        epoch: contextEpochRef.current,
+        request: ++fileImportRequestRef.current,
+        draft: draftSignatureRef.current,
+      };
+      textureReadRef.current = started;
+      setTextureBusy(true);
+      setErrorMessage(null);
+      const current = () =>
+        mountedRef.current &&
+        textureReadRef.current === started &&
+        isCurrentGameDraftOperation(started, {
+          epoch: contextEpochRef.current,
+          request: fileImportRequestRef.current,
+          draft: draftSignatureRef.current,
+        });
+      void (async () => {
+        try {
+          const loaded = await repo.readSavedProjectAssets(
+            requested.id,
+            DRAFT_TEXTURE_LIMITS.assets
+          );
+          if (!loaded.revision) {
+            throw new Error('Saved binary revision is missing. Reopen the project.');
+          }
+          await prepareNativeWebGlPreviewAssets(
+            loaded.module,
+            loaded.revision.assets,
+            DRAFT_TEXTURE_LIMITS
+          );
+          if (!current()) return;
+          open(loaded.module, loaded.token, loaded.revision.assets);
+        } catch (error) {
+          if (current()) {
+            setErrorMessage(
+              (error instanceof Error ? error.message : 'Unable to open saved textures.') +
+                ' Saved assets are preserved; use a complete library backup.'
+            );
+          }
+        } finally {
+          if (textureReadRef.current === started) {
+            textureReadRef.current = null;
+            if (mountedRef.current) setTextureBusy(false);
+          }
+        }
       })();
     },
-    [policy, applyProjectState,repo]
+    [policy, applyProjectState, repo]
   );
 
   const openModuleCheckingLegacy = useCallback(
@@ -704,14 +860,15 @@ function StandardGameModulesIdeView({
 
   const commitStartNewGameWizard = useCallback(() => {
     contextEpochRef.current += 1;
-    const wizard = buildNewWizardBaseline(policy);
+    const wizard = buildEmptyWizardBaseline(policy);
     setEditingId(undefined);
-    projectTokenRef.current=null;
+    projectTokenRef.current = null;
     setFramework(wizard.framework);
     setName(wizard.name);
     setBundleName(wizard.bundleName);
     setDescription(wizard.description);
-    setSupportedType(wizard.supportedType);
+    setSupportedTypes(wizard.supportedTypes);
+    setSessionRequirements(wizard.sessionRequirements);
     setInstalled(wizard.installed);
     applyProjectState(
       {
@@ -721,8 +878,7 @@ function StandardGameModulesIdeView({
       wizard.framework
     );
     setPersistedDraft(wizard.snapshot);
-    setHasStarterEdits(false);
-    setSelectedTestSource(`sample_${wizard.supportedType}`);
+    setSelectedTestSource(`sample_${wizard.supportedTypes[0] ?? policy.defaultSupportedType}`);
     setIdeStep('framework');
     setTestRunTick((t) => t + 1);
     setErrorMessage(null);
@@ -732,7 +888,7 @@ function StandardGameModulesIdeView({
 
   const commitRegenerateProject = useCallback(() => {
     contextEpochRef.current += 1;
-    const starter = policy.buildStarterProject(framework, supportedType);
+    const starter = policy.buildStarterProject(framework, supportedTypes);
     applyProjectState(
       {
         entryFile: starter.entryFile,
@@ -740,39 +896,27 @@ function StandardGameModulesIdeView({
       },
       framework
     );
-    if (!editingId) {
-      setPersistedDraft({
-        integrationType: policy.id,
-        projectId: undefined,
-        name,
-        bundleName,
-        description,
-        framework,
-        supportedTypes: [supportedType],
-        installed,
-        entryFile: starter.entryFile,
-        files: starter.files.map((f) => ({ path: f.path, content: f.content })),
-      });
-    }
-    setHasStarterEdits(false);
     setTestRunTick((t) => t + 1);
     setErrorMessage(null);
     setStatusMessage(
-      `Reset starter project (${starter.files.length} files) for ${getFrameworkInfo(framework).name} · ${getItemTypeLabel(supportedType)}.`
+      `Generated starter project (${starter.files.length} files) for ${getFrameworkInfo(
+        framework
+      ).name} · ${supportedTypes.map(getItemTypeLabel).join(', ')}.`
     );
-  }, [policy, framework, supportedType, applyProjectState, editingId, name, bundleName, description, installed]);
+  }, [policy, framework, supportedTypes, applyProjectState]);
 
   const commitImportModuleJson = useCallback(
-    (parsed: ParsedModuleJsonImport) => {
+    (parsed: ParsedEditableModuleJson) => {
       contextEpochRef.current += 1;
       setEditingId(undefined);
-      projectTokenRef.current=null;
+      projectTokenRef.current = null;
       setFramework(parsed.framework);
       setName(parsed.name);
       setBundleName(parsed.bundleName);
       setDescription(parsed.description);
-      setSupportedType(parsed.supportedType);
-      setInstalled(true);
+      setSupportedTypes(parsed.supportedTypes);
+      setSessionRequirements(parsed.sessionRequirements);
+      setInstalled(policy.id === 'standard_study');
       applyProjectState(
         {
           entryFile: parsed.entryFile,
@@ -782,17 +926,16 @@ function StandardGameModulesIdeView({
       );
       // Imported JSON is not yet saved to SQLite; mark dirty until user saves.
       setPersistedDraft(null);
-      setHasStarterEdits(true);
-      setSelectedTestSource(`sample_${parsed.supportedType}`);
+      setSelectedTestSource(`sample_${parsed.supportedTypes[0] ?? policy.defaultSupportedType}`);
       setIdeStep('code');
       setTestRunTick((t) => t + 1);
       setErrorMessage(null);
       setStatusMessage(
-        `Imported "${parsed.name}" (${parsed.files.length} files) into IDE. Click Save Module to save and install.`
+        `Imported "${parsed.name}" (${parsed.files.length} files) into IDE. Click Save Module to save.`
       );
       setTab('ide');
     },
-    [applyProjectState]
+    [policy.id, policy.defaultSupportedType, applyProjectState]
   );
 
   const executeTransition = useCallback(
@@ -821,7 +964,10 @@ function StandardGameModulesIdeView({
 
   const requestGuardedTransition = useCallback(
     (transition: PendingTransition) => {
-      if(saveBusyRef.current){setErrorMessage('A project save is in progress.');return;}
+      if (saveBusyRef.current) {
+        setErrorMessage('A project save is in progress.');
+        return;
+      }
       if (!isDraftDirty) {
         executeTransition(transition);
         return;
@@ -848,60 +994,99 @@ function StandardGameModulesIdeView({
     requestGuardedTransition({ type: 'open_github_import' });
   };
 
-  const handleImportGithubFolder = async (result: FolderImport) => {
+  const completeGithubImportSave = async (params: {
+    prepared: PreparedGithubFolderImport;
+    finalName: string;
+    finalTypes: StudyItemType[];
+    finalSessionRequirements?: SessionRequirements;
+  }) => {
     const startEpoch = contextEpochRef.current;
-    const nextFramework = inferFrameworkFromFiles(result.files);
-    const nextType = inferStudyItemTypeFromFiles(result.files);
-    const validatedTypes = assertValidModuleAuthoringSupportedTypes(policy.id, [nextType]);
-    const project = normalizeProjectFiles(nextFramework, result.files, undefined, '');
-    const saved = await repo.saveCustomGameModule({
-      name: 'Imported project',
-      bundle_name: null,
-      description: 'Independent local project.',
-      game_type: policy.id,
-      framework: nextFramework,
-      supported_types: validatedTypes,
+    const entryContentText =
+      params.prepared.files.find((f) => f.path === params.prepared.entryFile)?.content ??
+      params.prepared.files[0]?.content ??
+      '';
+    const validatedTypes = policy.validateSupportedTypes(params.finalTypes);
+    const { module: saved } = await saveCategorySourceModule(repo, {
+      policyId: policy.id,
+      name: params.finalName.trim() || 'Imported project',
+      bundleName: params.prepared.bundleName ?? '',
+      description: params.prepared.description,
+      framework: params.prepared.framework,
+      supportedTypes: validatedTypes,
       installed: false,
-      source_code: project.files.find((f) => f.path === project.entryFile)?.content || '',
-      files: project.files,
-      entry_file: project.entryFile,
+      entryFile: params.prepared.entryFile,
+      files: params.prepared.files,
+      entryContent: entryContentText,
+      sessionRequirements: params.finalSessionRequirements,
+      expectedToken: null,
     });
-    onModulesChanged();
+    bumpModulesRefresh();
     if (!mountedRef.current || contextEpochRef.current !== startEpoch) {
       return;
     }
     contextEpochRef.current += 1;
     setEditingId(saved.id);
-    projectTokenRef.current=repo.getProjectAssetSaveToken(saved.id);
-    setFramework(nextFramework);
+    projectTokenRef.current = repo.getProjectAssetSaveToken(saved.id);
+    setFramework(saved.framework);
     setName(saved.name);
-    setBundleName('');
+    setBundleName(saved.bundle_name ?? '');
     setDescription(saved.description);
-    setSupportedType(validatedTypes[0]);
+    setSupportedTypes([...saved.supported_types]);
+    setSessionRequirements(saved.session_requirements);
     setInstalled(false);
     setAutoRunLive(false);
     setLiveTestMode('window');
     setLiveTestWindowOpen(false);
     setLiveTestMinimized(false);
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
-    applyProjectState(project, nextFramework);
+    applyProjectState(
+      { entryFile: params.prepared.entryFile, files: params.prepared.files },
+      saved.framework
+    );
+    setCommittedPreview({ files: [], entryFile: '', framework: saved.framework });
     setPersistedDraft(createDraftSnapshotFromModule(saved));
-    setHasStarterEdits(true);
-    setSelectedTestSource('sample_' + validatedTypes[0]);
+    setSelectedTestSource(`sample_${validatedTypes[0] ?? policy.defaultSupportedType}`);
     setIdeStep('code');
     setTab('ide');
     setErrorMessage(null);
     setStatusMessage(
-      'Imported ' +
-        result.files.length +
-        ' files into a new local project.' +
-        (result.skipped ? ' Skipped ' + result.skipped + ' unsupported entries.' : '') +
+      `Imported ${params.prepared.files.length} files into a new local project.` +
+        (params.prepared.skipped
+          ? ` Skipped ${params.prepared.skipped} unsupported entries.`
+          : '') +
         ' Preview is not started automatically.'
     );
   };
 
+  const handleImportGithubFolder = async (result: FolderImport) => {
+    const prepared = prepareGithubFolderImport(result, policy);
+    if (prepared.requiresSessionMetadataConfirmation) {
+      setPendingGithubSessionConfirm({
+        prepared,
+        name: prepared.name,
+        supportedTypes: [...prepared.supportedTypes],
+        sessionRequirements: prepared.sessionRequirements,
+        error: null,
+      });
+      return;
+    }
+    await completeGithubImportSave({
+      prepared,
+      finalName: prepared.name,
+      finalTypes: prepared.supportedTypes,
+      finalSessionRequirements: prepared.sessionRequirements,
+    });
+  };
+
   const handlePullGithubFolder = async (result: FolderImport) => {
-    if(draftTextures.length||textureReadRef.current||projectTokenRef.current?.assetRevision||saveBusyRef.current)throw Error('Remove and save texture changes before pulling source files.');
+    if (
+      draftTextures.length ||
+      textureReadRef.current ||
+      projectTokenRef.current?.assetRevision ||
+      saveBusyRef.current
+    ) {
+      throw new Error('Remove and save texture changes before pulling source files.');
+    }
     const target = githubPullTarget;
     if (
       !target ||
@@ -917,101 +1102,130 @@ function StandardGameModulesIdeView({
         'The editor changed while preparing this pull. Close and reopen Pull from GitHub.'
       );
     }
-    const project = normalizeProjectFiles(framework, result.files, entryFile, '');
-    if (
-      !project.files.length ||
-      !project.files.some((f) => f.path === project.entryFile && isEntryFile(f.path))
-    ) {
-      throw new Error(
-        'The selected folder has no valid entry. Choose the game source folder.'
-      );
-    }
-    // Preserve the local game's identity, metadata, framework, item type and saved snapshot.
-    // Never execute pulled code automatically or alter the installed copy before Save.
+    const pulled = prepareGithubFolderPull(
+      result,
+      { framework, entryFile },
+      policy
+    );
+    // Preserve local identity, metadata, framework, types, session requirements & saved baseline.
+    // Never execute pulled code automatically or alter stored copy before Save.
     setAutoRunLive(false);
     setLiveTestMode('window');
     setLiveTestWindowOpen(false);
     setLiveTestMinimized(false);
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
-    setFiles(project.files);
-    setExplicitFolders(collectAllFolderPaths(project.files));
-    setEntryFile(project.entryFile);
-    setOpenTabs([project.entryFile]);
-    setActiveFilePath(project.entryFile);
-    setHasStarterEdits(true);
+    setFiles(pulled.files);
+    setExplicitFolders(collectAllFolderPaths(pulled.files));
+    setEntryFile(pulled.entryFile);
+    setOpenTabs([pulled.entryFile]);
+    setActiveFilePath(pulled.entryFile);
     setCommittedPreview({ files: [], entryFile: '', framework });
     setConsoleEntries([]);
     setConsoleTab('problems');
     setErrorMessage(null);
     setStatusMessage(
-      'Pulled ' +
-        result.files.length +
-        ' files into the current editor. Review Problems, then Run and Save when ready. The saved game is unchanged.'
+      `Pulled ${pulled.files.length} files into the current editor.` +
+        (pulled.skipped ? ` Skipped ${pulled.skipped} unsupported entries.` : '') +
+        ' Review Problems, then Run Stage and Save when ready. The saved game is unchanged.'
     );
   };
 
   const handleToggleInstall = async (mod: GameModuleRecord) => {
-    if(saveBusyRef.current||textureReadRef.current)return;
-    const epoch=contextEpochRef.current;
-    const original=repo.getProjectAssetSaveToken(mod.id);
-    saveBusyRef.current=true;setSaveBusy(true);setErrorMessage(null);
+    if (saveBusyRef.current || textureReadRef.current) return;
+    if (editingId === mod.id && isDraftDirty) {
+      setErrorMessage('Save or discard the current draft before changing its installation.');
+      return;
+    }
+    const epoch = contextEpochRef.current;
+    const original = repo.getProjectAssetSaveToken(mod.id);
+    saveBusyRef.current = true;
+    setSaveBusy(true);
+    setErrorMessage(null);
     try {
-      const updated=await repo.setCatalogGameModuleInstalled(mod,!mod.installed,original??undefined);
-      if(mountedRef.current&&contextEpochRef.current===epoch){
-        const current=projectTokenRef.current;
-        if(editingId===mod.id&&current&&original&&current.sourceSignature===original.sourceSignature&&current.assetRevision===original.assetRevision){
-          projectTokenRef.current=repo.getProjectAssetSaveToken(mod.id);
+      const updated = await repo.setCatalogGameModuleInstalled(
+        mod,
+        !mod.installed,
+        original ?? undefined
+      );
+      if (mountedRef.current && contextEpochRef.current === epoch) {
+        const current = projectTokenRef.current;
+        if (
+          editingId === mod.id &&
+          current &&
+          original &&
+          current.sourceSignature === original.sourceSignature &&
+          current.assetRevision === original.assetRevision
+        ) {
+          projectTokenRef.current = repo.getProjectAssetSaveToken(mod.id);
           setInstalled(updated.installed);
-          setPersistedDraft(prev=>prev?{...prev,installed:updated.installed}:null);
+          setPersistedDraft((prev) => (prev ? { ...prev, installed: updated.installed } : null));
         }
-        setStatusMessage(mod.installed?'Module uninstalled. Saved project retained.':'Module installed into '+policy.installTargetLabel+'.');
+        setStatusMessage(
+          mod.installed
+            ? 'Module uninstalled. Saved project retained.'
+            : `Module installed into ${policy.installTargetLabel}.`
+        );
       }
-      onModulesChanged();
+      bumpModulesRefresh();
     } catch (err) {
-      if(mountedRef.current)setErrorMessage(err instanceof Error?err.message:'Unable to update game installation status.');
-    } finally {saveBusyRef.current=false;if(mountedRef.current)setSaveBusy(false);}
+      if (mountedRef.current) {
+        setErrorMessage(
+          err instanceof Error ? err.message : 'Unable to update game installation status.'
+        );
+      }
+    } finally {
+      saveBusyRef.current = false;
+      if (mountedRef.current) setSaveBusy(false);
+    }
   };
 
   const handleSelectFramework = (fw: GameFrameworkId) => {
-    if(saveBusyRef.current)return;
-    if(fw!==framework&&(draftTextures.length||textureReadRef.current||projectTokenRef.current?.assetRevision)){setErrorMessage('Remove and save texture changes before changing framework.');return;}
+    if (saveBusyRef.current) return;
+    if (!policy.frameworks.some((candidate) => candidate.id === fw)) return;
+    if (
+      fw !== framework &&
+      (draftTextures.length || textureReadRef.current || projectTokenRef.current?.assetRevision)
+    ) {
+      setErrorMessage('Remove and save texture changes before changing framework.');
+      return;
+    }
     setFramework(fw);
-    if (!editingId && !hasStarterEdits) {
-      const starter = policy.buildStarterProject(fw, supportedType);
-      applyProjectState({ entryFile: starter.entryFile, files: starter.files }, fw);
-      setPersistedDraft({
-        integrationType: policy.id,
-        projectId: undefined,
-        name,
-        bundleName,
-        description,
-        framework: fw,
-        supportedTypes: [supportedType],
-        installed,
-        entryFile: starter.entryFile,
-        files: starter.files.map((f) => ({ path: f.path, content: f.content })),
-      });
+    if (!editingId && files.length === 0) {
+      setPersistedDraft((prev) =>
+        prev
+          ? {
+              ...prev,
+              framework: fw,
+            }
+          : prev
+      );
     }
   };
 
   const handleSelectSupportedType = (t: StudyItemType) => {
-    setSupportedType(t);
-    setSelectedTestSource(`sample_${t}`);
-    if (!editingId && !hasStarterEdits) {
-      const starter = policy.buildStarterProject(framework, t);
-      applyProjectState({ entryFile: starter.entryFile, files: starter.files }, framework);
-      setPersistedDraft({
-        integrationType: policy.id,
-        projectId: undefined,
-        name,
-        bundleName,
-        description,
-        framework,
-        supportedTypes: [t],
-        installed,
-        entryFile: starter.entryFile,
-        files: starter.files.map((f) => ({ path: f.path, content: f.content })),
-      });
+    let nextTypes: StudyItemType[];
+    if (policy.wizardMode === 'single_item_type') {
+      nextTypes = [t];
+    } else {
+      const exists = supportedTypes.includes(t);
+      if (exists) {
+        if (supportedTypes.length === 1) return;
+        nextTypes = supportedTypes.filter((item) => item !== t);
+      } else {
+        nextTypes = policy.validateSupportedTypes([...supportedTypes, t]);
+      }
+    }
+    setSupportedTypes(nextTypes);
+    setSelectedTestSource(`sample_${nextTypes[0] ?? policy.defaultSupportedType}`);
+    if (!editingId && files.length === 0) {
+      setPersistedDraft((prev) =>
+        prev
+          ? {
+              ...prev,
+              supportedTypes: nextTypes,
+            }
+          : prev
+      );
     }
   };
 
@@ -1020,29 +1234,7 @@ function StandardGameModulesIdeView({
   };
 
   const handleProceedToCode = () => {
-    if (!hasStarterEdits && !editingId) {
-      const starter = policy.buildStarterProject(framework, supportedType);
-      applyProjectState(
-        {
-          entryFile: starter.entryFile,
-          files: starter.files,
-        },
-        framework
-      );
-      setPersistedDraft({
-        integrationType: policy.id,
-        projectId: undefined,
-        name,
-        bundleName,
-        description,
-        framework,
-        supportedTypes: [supportedType],
-        installed,
-        entryFile: starter.entryFile,
-        files: starter.files.map((f) => ({ path: f.path, content: f.content })),
-      });
-    }
-    setSelectedTestSource(`sample_${supportedType}`);
+    setSelectedTestSource(`sample_${supportedTypes[0] ?? policy.defaultSupportedType}`);
     setIdeStep('code');
     if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
       setLiveTestWindowOpen(true);
@@ -1052,252 +1244,194 @@ function StandardGameModulesIdeView({
   };
 
   const handleRegenerateProject = () => {
+    if (files.length === 0 && !editingId && !isDraftDirty) {
+      commitRegenerateProject();
+      return;
+    }
     requestGuardedTransition({ type: 'reset_starter' });
   };
 
+  const applyTreeMutation = useCallback(
+    (action: SharedIdeProjectAction): { ok: boolean; error?: string } => {
+      const res = mutateSharedIdeFileTree(
+        {
+          framework,
+          files,
+          folders: explicitFolders,
+          tabs: openTabs,
+          active: activeFilePath,
+          entryFile,
+        },
+        action,
+        policy.filePolicy
+      );
+      if (!res.ok) {
+        setErrorMessage(res.error);
+        return { ok: false, error: res.error };
+      }
+      setFiles(res.tree.files);
+      setExplicitFolders(res.tree.folders);
+      setOpenTabs(res.tree.tabs);
+      setActiveFilePath(res.tree.active);
+      setEntryFile(res.tree.entryFile);
+      setErrorMessage(null);
+      if (autoRunLive) {
+        setCommittedPreview({
+          files: res.tree.files,
+          entryFile: res.tree.entryFile,
+          framework,
+          textures: draftTextures,
+        });
+      }
+      return { ok: true };
+    },
+    [
+      framework,
+      files,
+      explicitFolders,
+      openTabs,
+      activeFilePath,
+      entryFile,
+      policy.filePolicy,
+      autoRunLive,
+      draftTextures,
+    ]
+  );
+
   const handleSelectFile = (path: string, line?: number) => {
     if (!files.some((f) => f.path === path)) return;
-    setOpenTabs((prev) => (prev.includes(path) ? prev : [...prev, path]));
-    setActiveFilePath(path);
+    applyTreeMutation({ kind: 'select', path });
     if (line && line > 0) {
       setJumpToLineRequest({ filePath: path, line, tick: Date.now() });
     }
   };
 
   const handleCloseTab = (path: string) => {
-    const idx = openTabs.indexOf(path);
-    const nextTabs = openTabs.filter((p) => p !== path);
-    setOpenTabs(nextTabs);
-    if (activeFilePath === path) {
-      const fallback = nextTabs[Math.max(0, idx - 1)] ?? nextTabs[0] ?? '';
-      setActiveFilePath(fallback);
-    }
+    applyTreeMutation({ kind: 'closeTab', path });
   };
 
   const handleCloseOtherTabs = (keepPath: string) => {
-    if (!files.some((f) => f.path === keepPath)) return;
-    setOpenTabs([keepPath]);
-    setActiveFilePath(keepPath);
+    applyTreeMutation({ kind: 'closeOtherTabs', path: keepPath });
   };
 
   const handleChangeFileContent = (path: string, nextContent: string) => {
-    setFiles((prev) => prev.map((f) => (f.path === path ? { ...f, content: nextContent } : f)));
-    setHasStarterEdits(true);
+    applyTreeMutation({ kind: 'changeContent', path, content: nextContent });
   };
 
-  const handleCreateFile = (rawPath: string): { ok: boolean; error?: string } => {
-    let norm = normalizeFilePath(rawPath);
-    if (!norm) return { ok: false, error: 'Enter a valid file path.' };
-    if (!norm.includes('.')) {
-      norm = `${norm}.js`;
-    }
-    const hasAllowedExt = ALLOWED_EXTENSIONS.some((ext) => norm.toLowerCase().endsWith(ext));
-    if (!hasAllowedExt) {
-      return { ok: false, error: 'Supported extensions: .js, .jsx, .css, .json' };
-    }
-    if (files.some((f) => f.path === norm)) {
-      return { ok: false, error: `"${norm}" already exists.` };
-    }
-    const created: GameModuleFile = {
-      path: norm,
-      content: getNewFileBoilerplate(norm),
-    };
-    const nextFiles = [...files, created];
-    setFiles(nextFiles);
-    setExplicitFolders((prev) => collectAllFolderPaths(nextFiles, prev));
-    setOpenTabs((prev) => [...prev, norm]);
-    setActiveFilePath(norm);
-    setHasStarterEdits(true);
-    return { ok: true };
-  };
+  const handleCreateFile = (rawPath: string) =>
+    applyTreeMutation({ kind: 'create', path: rawPath });
 
-  const handleDuplicateFile = (sourcePath: string): { ok: boolean; error?: string } => {
-    const sourceFile = files.find((f) => f.path === sourcePath);
-    if (!sourceFile) return { ok: false, error: 'Source file not found.' };
-    const dotIdx = sourcePath.lastIndexOf('.');
-    const base = dotIdx === -1 ? sourcePath : sourcePath.slice(0, dotIdx);
-    const ext = dotIdx === -1 ? '.js' : sourcePath.slice(dotIdx);
-    let candidate = `${base}.copy${ext}`;
-    let counter = 2;
-    while (files.some((f) => f.path === candidate)) {
-      candidate = `${base}.copy${counter}${ext}`;
-      counter++;
-    }
-    const nextFiles = [...files, { path: candidate, content: sourceFile.content }];
-    setFiles(nextFiles);
-    setOpenTabs((prev) => [...prev, candidate]);
-    setActiveFilePath(candidate);
-    setHasStarterEdits(true);
-    return { ok: true };
-  };
+  const handleDuplicateFile = (sourcePath: string) =>
+    applyTreeMutation({ kind: 'duplicate', path: sourcePath });
 
-  const handleRenameFile = (oldPath: string, rawNewPath: string): { ok: boolean; error?: string } => {
-    const norm = normalizeFilePath(rawNewPath);
-    if (!norm) return { ok: false, error: 'File path cannot be empty.' };
-    const hasAllowedExt = ALLOWED_EXTENSIONS.some((ext) => norm.toLowerCase().endsWith(ext));
-    if (!hasAllowedExt) {
-      return { ok: false, error: 'Supported extensions: .js, .jsx, .css, .json' };
-    }
-    if (norm !== oldPath && files.some((f) => f.path === norm)) {
-      return { ok: false, error: `"${norm}" already exists.` };
-    }
-    if (norm === oldPath) return { ok: true };
-
-    const nextFiles = files.map((f) => (f.path === oldPath ? { ...f, path: norm } : f));
-    setFiles(nextFiles);
-    setExplicitFolders((prev) => collectAllFolderPaths(nextFiles, prev));
-    setOpenTabs((prev) => prev.map((p) => (p === oldPath ? norm : p)));
-    if (activeFilePath === oldPath) setActiveFilePath(norm);
-    if (entryFile === oldPath) setEntryFile(norm);
-    setHasStarterEdits(true);
-    return { ok: true };
-  };
+  const handleRenameFile = (oldPath: string, rawNewPath: string) =>
+    applyTreeMutation({ kind: 'rename', path: oldPath, next: rawNewPath });
 
   const handleDeleteFile = (targetPath: string) => {
-    const nextFiles = files.filter((f) => f.path !== targetPath);
-    setFiles(nextFiles);
-
-    if (nextFiles.length === 0) {
-      setOpenTabs([]);
-      setActiveFilePath('');
-      setEntryFile('');
-      setHasStarterEdits(true);
-      setErrorMessage(null);
-      return;
-    }
-
-    const nextTabs = openTabs.filter((p) => p !== targetPath);
-    const safeTabs = nextTabs.length > 0 ? nextTabs : [nextFiles[0].path];
-    setOpenTabs(safeTabs);
-
-    if (activeFilePath === targetPath) {
-      setActiveFilePath(safeTabs[0] ?? '');
-    }
-    if (entryFile === targetPath) {
-      const nextEntry = nextFiles.find((f) => isEntryFile(f.path))?.path ?? '';
-      setEntryFile(nextEntry);
-    }
-    setHasStarterEdits(true);
+    applyTreeMutation({ kind: 'delete', path: targetPath });
   };
 
-  const handleCreateFolder = (rawFolderPath: string): { ok: boolean; error?: string } => {
-    const norm = normalizeFolderPath(rawFolderPath);
-    if (!norm) return { ok: false, error: 'Enter a valid folder path.' };
-    if (files.some((f) => f.path === norm)) {
-      return { ok: false, error: `"${norm}" matches an existing file.` };
-    }
-    if (explicitFolders.includes(norm)) {
-      return { ok: false, error: `Folder "${norm}" already exists.` };
-    }
-    setExplicitFolders((prev) => collectAllFolderPaths(files, [...prev, norm]));
-    setHasStarterEdits(true);
-    return { ok: true };
-  };
+  const handleCreateFolder = (rawFolderPath: string) =>
+    applyTreeMutation({ kind: 'createFolder', path: rawFolderPath });
 
-  const handleRenameFolder = (
-    oldFolderPath: string,
-    newFolderPath: string
-  ): { ok: boolean; error?: string } => {
-    const savedMap: Record<string, string> = {};
-    for (const f of persistedDraft?.files ?? []) savedMap[f.path] = f.content;
+  const handleRenameFolder = (oldFolderPath: string, newFolderPath: string) =>
+    applyTreeMutation({ kind: 'renameFolder', path: oldFolderPath, next: newFolderPath });
 
-    const res = renameFolderInProject({
-      files,
-      explicitFolders,
-      openTabs,
-      activeFilePath,
-      entryFile,
-      savedSnapshots: savedMap,
-      oldFolderPath,
-      rawNewFolderPath: newFolderPath,
-    });
+  const handleDeleteFolder = (folderPath: string) => {
+    const res = mutateSharedIdeFileTree(
+      {
+        framework,
+        files,
+        folders: explicitFolders,
+        tabs: openTabs,
+        active: activeFilePath,
+        entryFile,
+      },
+      { kind: 'deleteFolder', path: folderPath },
+      policy.filePolicy
+    );
     if (!res.ok) return { ok: false, error: res.error };
-
-    setFiles(res.files);
-    setExplicitFolders(collectAllFolderPaths(res.files, res.explicitFolders));
-    setOpenTabs(res.openTabs);
-    setActiveFilePath(res.activeFilePath);
-    setEntryFile(res.entryFile);
-    setHasStarterEdits(true);
-    return { ok: true };
-  };
-
-  const handleDeleteFolder = (folderPath: string): { ok: boolean; error?: string } => {
-    const savedMap: Record<string, string> = {};
-    for (const f of persistedDraft?.files ?? []) savedMap[f.path] = f.content;
-
-    const res = deleteFolderFromProject({
-      files,
-      explicitFolders,
-      openTabs,
-      activeFilePath,
-      entryFile,
-      savedSnapshots: savedMap,
-      targetFolderPath: folderPath,
-    });
-    if (!res.ok) return { ok: false, error: res.error };
-
-    setFiles(res.files);
-    setExplicitFolders(res.explicitFolders);
-    setOpenTabs(res.openTabs);
-    setActiveFilePath(res.activeFilePath);
-    setEntryFile(res.entryFile);
-    setHasStarterEdits(true);
+    setFiles(res.tree.files);
+    setExplicitFolders(res.tree.folders);
+    setOpenTabs(res.tree.tabs);
+    setActiveFilePath(res.tree.active);
+    setEntryFile(res.tree.entryFile);
     setErrorMessage(null);
-    if (res.files.length === 0) {
+    if (autoRunLive) {
+      setCommittedPreview({
+        files: res.tree.files,
+        entryFile: res.tree.entryFile,
+        framework,
+        textures: draftTextures,
+      });
+    }
+    if (res.tree.files.length === 0) {
       setStatusMessage(
-        `Deleted folder "${folderPath}". Project is now empty — drop a folder or create a script file to run.`
+        `Deleted folder "${folderPath}". Project is now empty — drop a folder, create a script file, or generate a starter.`
       );
     }
     return { ok: true };
   };
 
-  const handleImportDroppedEntries = (entries: DroppedFolderEntryInput[]) => {
+  const handleImportDroppedEntries = (entries: Parameters<typeof mutateSharedIdeFileTree>[1] extends infer A ? A extends { kind: 'import'; entries: infer E } ? E : never : never) => {
     setErrorMessage(null);
-    const res = importDroppedEntriesIntoProject({
-      files,
-      explicitFolders,
-      openTabs,
-      activeFilePath,
-      entryFile,
-      entries,
-    });
-
-    if (res.importedFilesCount === 0 && res.importedFoldersCount === 0) {
+    const res = mutateSharedIdeFileTree(
+      {
+        framework,
+        files,
+        folders: explicitFolders,
+        tabs: openTabs,
+        active: activeFilePath,
+        entryFile,
+      },
+      { kind: 'import', entries },
+      policy.filePolicy
+    );
+    if (!res.ok) {
+      setErrorMessage(res.error);
+      return;
+    }
+    if ((res.importedFilesCount ?? 0) === 0 && (res.importedFoldersCount ?? 0) === 0) {
       setErrorMessage(
-        res.skippedPaths.length > 0
-          ? `No supported IDE files (.js, .jsx, .css, .json) found in dropped folder. Skipped ${res.skippedPaths.length} unsupported file(s).`
+        (res.skippedPaths?.length ?? 0) > 0
+          ? `No supported IDE files (${policy.filePolicy.allowedCreateExtensionsLabel}) found in dropped folder. Skipped ${res.skippedPaths!.length} unsupported file(s).`
           : 'Dropped folder contained no supported files or folders.'
       );
       return;
     }
-
-    setFiles(res.files);
-    setExplicitFolders(res.explicitFolders);
-    setOpenTabs(res.openTabs);
-    setActiveFilePath(res.activeFilePath);
-    setEntryFile(res.entryFile);
-    setHasStarterEdits(true);
-    if(autoRunLive){setCommittedPreview({ files: res.files, entryFile: res.entryFile, framework,textures:draftTextures });setTestRunTick(t=>t+1);}
+    setFiles(res.tree.files);
+    setExplicitFolders(res.tree.folders);
+    setOpenTabs(res.tree.tabs);
+    setActiveFilePath(res.tree.active);
+    setEntryFile(res.tree.entryFile);
+    if (autoRunLive) {
+      setCommittedPreview({
+        files: res.tree.files,
+        entryFile: res.tree.entryFile,
+        framework,
+        textures: draftTextures,
+      });
+      setTestRunTick((t) => t + 1);
+    }
     const skippedNote =
-      res.skippedPaths.length > 0
-        ? ` (${res.skippedPaths.length} unsupported file(s) skipped)`
+      (res.skippedPaths?.length ?? 0) > 0
+        ? ` (${res.skippedPaths!.length} unsupported file(s) skipped)`
         : '';
     setStatusMessage(
-      `Imported ${res.importedFilesCount} file(s) across ${res.importedFoldersCount} folder(s)${skippedNote}.`
+      `Imported ${res.importedFilesCount ?? 0} file(s) across ${res.importedFoldersCount ?? 0} folder(s)${skippedNote}.`
     );
   };
 
   const handleSetEntryFile = (path: string) => {
-    if (!isEntryFile(path)) return;
-    setEntryFile(path);
-    setHasStarterEdits(true);
-    if(autoRunLive){setCommittedPreview({ files, entryFile: path, framework,textures:draftTextures });setTestRunTick(t=>t+1);}
-    setStatusMessage(`Entry file set to "${path}".`);
+    const res = applyTreeMutation({ kind: 'entry', path });
+    if (res.ok) {
+      if (autoRunLive) setTestRunTick((t) => t + 1);
+      setStatusMessage(`Entry file set to "${path}".`);
+    }
   };
 
   const handleRunStageNow = () => {
-    setCommittedPreview({ files, entryFile, framework,textures:draftTextures });
+    setCommittedPreview({ files, entryFile, framework, textures: draftTextures });
     setTestRunTick((t) => t + 1);
     if (liveTestMode === 'window') {
       setLiveTestWindowOpen(true);
@@ -1322,10 +1456,29 @@ function StandardGameModulesIdeView({
     [files, entryFile]
   );
 
-  const localEngine=useMemo(()=>localEngineForProject({framework,files,entryFile,sourceCode:entryContent}),[framework,files,entryFile,entryContent]);
+  const localEngine = useMemo(
+    () => localEngineForProject({ framework, files, entryFile, sourceCode: entryContent }),
+    [framework, files, entryFile, entryContent]
+  );
+
   const diagnostics = useMemo(
-    () => validateProjectFiles(framework, files, entryFile,true,true),
-    [framework, files, entryFile]
+    () =>
+      files.length === 0
+        ? []
+        : validateProjectFiles(
+            framework,
+            files,
+            entryFile,
+            policy.capabilities.localThreeStarter,
+            policy.capabilities.localBabylonStarter
+          ),
+    [
+      framework,
+      files,
+      entryFile,
+      policy.capabilities.localThreeStarter,
+      policy.capabilities.localBabylonStarter,
+    ]
   );
 
   const dirtyPaths = useMemo(
@@ -1339,29 +1492,41 @@ function StandardGameModulesIdeView({
 
   const handleSaveModule = useCallback(async (): Promise<boolean> => {
     setErrorMessage(null);
-    if(saveBusyRef.current||textureReadRef.current){setErrorMessage('Finish the current asset operation before saving.');return false;}
+    if (saveBusyRef.current || textureReadRef.current) {
+      setErrorMessage('Finish the current asset operation before saving.');
+      return false;
+    }
     if (!policyResult.ok) {
       setErrorMessage(policyResult.error);
       return false;
     }
-    if (files.length === 0 || !files.some((f) => isEntryFile(f.path))) {
-      setErrorMessage(
-        'Project is empty or missing an entry file. Add a JavaScript, JSX or supported HTML entry before saving.'
-      );
+    if (!name.trim()) {
+      setErrorMessage('Enter a game module name before saving.');
       return false;
     }
-    const typeCheck = validateModuleAuthoringSupportedTypes(policy.id, [supportedType]);
+    const saveReadyCheck = validateProjectTreeForSaveOrRun(
+      { framework, files, entryFile },
+      policy.filePolicy
+    );
+    if (!saveReadyCheck.ok) {
+      setErrorMessage(saveReadyCheck.error);
+      return false;
+    }
+    const typeCheck = validateModuleAuthoringSupportedTypes(policy.id, supportedTypes);
     if (!typeCheck.ok) {
       setErrorMessage(typeCheck.error);
       return false;
     }
     const saveEpoch = contextEpochRef.current;
-    const startSignature=draftSignatureRef.current;
-    const expected=projectTokenRef.current?.moduleId===editingId?projectTokenRef.current:null;
-    const coordinated=draftTextures.length>0||Boolean(expected?.assetRevision);
-    saveBusyRef.current=true;setSaveBusy(true);
+    const startSignature = draftSignatureRef.current;
+    const expected = projectTokenRef.current?.moduleId === editingId ? projectTokenRef.current : null;
+    const coordinated =
+      policy.capabilities.binaryAssets &&
+      (draftTextures.length > 0 || Boolean(expected?.assetRevision));
+    saveBusyRef.current = true;
+    setSaveBusy(true);
     try {
-      const input:SaveCustomGameModuleInput={
+      const saveInput = {
         id: editingId,
         name,
         bundle_name: bundleName || null,
@@ -1369,47 +1534,125 @@ function StandardGameModulesIdeView({
         game_type: policy.id,
         framework,
         supported_types: typeCheck.supportedTypes,
-        installed:draftTextures.length||localEngine?false:installed,
+        installed: draftTextures.length || localEngine ? false : installed,
         source_code: entryContent,
         files,
         entry_file: entryFile,
       };
-      if(coordinated&&editingId&&!expected)throw Error('Reopen the saved project before changing its assets.');
-      if(draftTextures.length)await prepareNativeWebGlPreviewAssets({id:editingId??'ide_preview',name,bundle_name:bundleName||null,description,game_type:policy.id,framework,supported_types:typeCheck.supportedTypes,installed:false,is_builtin:false,source_code:entryContent,files,entry_file:entryFile,created_at:'',updated_at:''},draftTextures,DRAFT_TEXTURE_LIMITS);
-      if(!mountedRef.current||contextEpochRef.current!==saveEpoch||draftSignatureRef.current!==startSignature)throw Error('The editor changed during texture validation. Save the current draft again.');
-      const result=coordinated?await repo.saveCustomGameModuleWithAssets(input,{expected,inputs:draftTextures.map(a=>({path:a.descriptor.path,bytes:a.bytes})),budget:DRAFT_TEXTURE_LIMITS.assets,backupLimits:LIBRARY_BACKUP_LIMITS}):{module:await repo.saveCustomGameModule(input),revision:null};
-      const saved=result.module;
+      if (coordinated && editingId && !expected) {
+        throw new Error('Reopen the saved project before changing its assets.');
+      }
+      if (draftTextures.length) {
+        await prepareNativeWebGlPreviewAssets(
+          {
+            id: editingId ?? 'ide_preview',
+            name,
+            bundle_name: bundleName || null,
+            description,
+            game_type: policy.id,
+            framework,
+            supported_types: typeCheck.supportedTypes,
+            installed: false,
+            is_builtin: false,
+            source_code: entryContent,
+            files,
+            entry_file: entryFile,
+            created_at: '',
+            updated_at: '',
+          },
+          draftTextures,
+          DRAFT_TEXTURE_LIMITS
+        );
+      }
+      if (
+        !mountedRef.current ||
+        contextEpochRef.current !== saveEpoch ||
+        draftSignatureRef.current !== startSignature
+      ) {
+        throw new Error('The editor changed during validation. Save the current draft again.');
+      }
+
+      const result = await saveCategorySourceModule(repo, {
+        policyId: policy.id,
+        editingId,
+        name,
+        bundleName,
+        description,
+        framework,
+        supportedTypes: typeCheck.supportedTypes,
+        installed: draftTextures.length || localEngine ? false : installed,
+        entryFile,
+        files,
+        entryContent,
+        sessionRequirements: policy.capabilities.sessionRequirements
+          ? sessionRequirements
+          : undefined,
+        expectedToken: expected,
+        draftTextures,
+        saveWithAssets: coordinated
+          ? () =>
+              repo.saveCustomGameModuleWithAssets(saveInput, {
+                expected,
+                inputs: draftTextures.map((a) => ({ path: a.descriptor.path, bytes: a.bytes })),
+                budget: DRAFT_TEXTURE_LIMITS.assets,
+                backupLimits: LIBRARY_BACKUP_LIMITS,
+              })
+          : undefined,
+      });
+
+      const saved = result.module;
       if (!mountedRef.current || contextEpochRef.current !== saveEpoch) {
-        onModulesChanged();
+        bumpModulesRefresh();
         return false;
       }
-      const unchanged=draftSignatureRef.current===startSignature;
-      projectTokenRef.current=repo.getProjectAssetSaveToken(saved.id);
+      const unchanged = draftSignatureRef.current === startSignature;
+      projectTokenRef.current = repo.getProjectAssetSaveToken(saved.id);
       setEditingId(saved.id);
-      setHasStarterEdits(true);
-      const savedTextures=result.revision?.assets??EMPTY_DRAFT_TEXTURES;
-      setPersistedDraft({...createDraftSnapshotFromModule(saved),assets:savedTextures.map(a=>a.descriptor)});
-      if(unchanged){setDraftTextures(savedTextures);setInstalled(saved.installed);if(autoRunLive)setCommittedPreview({files:saved.files??files,entryFile,framework,textures:savedTextures});}
-      onModulesChanged();
-      if(autoRunLive)setTestRunTick(t=>t+1);
+      const savedTextures = result.assets ?? EMPTY_DRAFT_TEXTURES;
+      setPersistedDraft({
+        ...createDraftSnapshotFromModule(saved),
+        assets: savedTextures.map((a) => a.descriptor),
+      });
+      if (unchanged) {
+        setDraftTextures(savedTextures);
+        setInstalled(saved.installed);
+        if (autoRunLive) {
+          setCommittedPreview({
+            files: saved.files ?? files,
+            entryFile,
+            framework,
+            textures: savedTextures,
+          });
+        }
+      }
+      bumpModulesRefresh();
+      if (autoRunLive) setTestRunTick((t) => t + 1);
       setStatusMessage(
         `"${saved.name}" (${(saved.files ?? files).length} files · ${getFrameworkInfo(
           saved.framework
-        ).name} · ${getItemTypeLabel(supportedType)}) saved${
+        ).name} · ${supportedTypes.map(getItemTypeLabel).join(', ')}) saved${
           saved.installed ? ` and installed into ${policy.installTargetLabel}` : ''
         }.`
       );
-      if(!unchanged)setStatusMessage('Earlier project snapshot saved; newer draft changes still need saving.');
+      if (!unchanged) {
+        setStatusMessage('Earlier project snapshot saved; newer draft changes still need saving.');
+      }
       return unchanged;
     } catch (err) {
-      if(mountedRef.current&&contextEpochRef.current===saveEpoch)setErrorMessage(err instanceof Error ? err.message : 'Unable to save game module.');
+      if (mountedRef.current && contextEpochRef.current === saveEpoch) {
+        setErrorMessage(err instanceof Error ? err.message : 'Unable to save game module.');
+      }
       return false;
-    } finally {saveBusyRef.current=false;if(mountedRef.current)setSaveBusy(false);}
+    } finally {
+      saveBusyRef.current = false;
+      if (mountedRef.current) setSaveBusy(false);
+    }
   }, [
     policyResult,
     policy,
     files,
-    supportedType,
+    supportedTypes,
+    sessionRequirements,
     repo,
     editingId,
     name,
@@ -1419,44 +1662,83 @@ function StandardGameModulesIdeView({
     installed,
     entryContent,
     entryFile,
-    onModulesChanged,
+    bumpModulesRefresh,
     draftTextures,
     autoRunLive,
     localEngine,
   ]);
 
   const handleDeleteConfirm = async () => {
-    if (!deleteTarget||saveBusyRef.current) return;
-    saveBusyRef.current=true;setSaveBusy(true);
-    try{
-      const token=deleteTokenRef.current;
-      if(!token||token.moduleId!==deleteTarget.id)throw Error('Project changed before deletion. Reopen the library and confirm again.');
-      if(retainRunnableOnDelete)await repo.retainRunnableAndDeleteSource(token);
-      else if(token.assetRevision)await repo.deleteCustomGameModuleWithAssets(token);
-      else await repo.deleteCustomGameModule(deleteTarget.id,token);
-      if(!mountedRef.current)return;
-      if(editingId===deleteTarget.id)commitStartNewGameWizard();
-      setDeleteTarget(null);onModulesChanged();
-      if(retainRunnableOnDelete){setTab('modules');setStatusMessage('Editable code deleted. Runnable application retained.');}
-    }catch(error){if(mountedRef.current){setDeleteTarget(null);setErrorMessage(error instanceof Error?error.message:'Unable to delete project.');}}
-    finally{saveBusyRef.current=false;if(mountedRef.current)setSaveBusy(false);}
+    if (!deleteTarget || saveBusyRef.current) return;
+    saveBusyRef.current = true;
+    setSaveBusy(true);
+    try {
+      const token = deleteTokenRef.current;
+      if (!token || token.moduleId !== deleteTarget.id) {
+        throw new Error('Project changed before deletion. Reopen the library and confirm again.');
+      }
+      if (policy.id === 'study_session') {
+        if (retainRunnableOnDelete) {
+          await repo.retainSessionRunnableAndDeleteSource(token);
+        } else {
+          await repo.deleteSessionProject(token);
+        }
+      } else {
+        if (retainRunnableOnDelete) {
+          await repo.retainRunnableAndDeleteSource(token);
+        } else if (token.assetRevision) {
+          await repo.deleteCustomGameModuleWithAssets(token);
+        } else {
+          await repo.deleteCustomGameModule(deleteTarget.id, token);
+        }
+      }
+      if (!mountedRef.current) return;
+      if (editingId === deleteTarget.id) commitStartNewGameWizard();
+      setDeleteTarget(null);
+      bumpModulesRefresh();
+      if (retainRunnableOnDelete) {
+        setTab('modules');
+        setStatusMessage('Editable code deleted. Runnable application retained.');
+      }
+    } catch (error) {
+      if (mountedRef.current) {
+        setDeleteTarget(null);
+        setErrorMessage(error instanceof Error ? error.message : 'Unable to delete project.');
+      }
+    } finally {
+      saveBusyRef.current = false;
+      if (mountedRef.current) setSaveBusy(false);
+    }
   };
 
   const handleExportModuleJson = () => {
     setErrorMessage(null);
-    if(draftTextures.length||textureReadRef.current||projectTokenRef.current?.assetRevision){setErrorMessage('Remove and save texture changes before exporting source. No incomplete project was exported.');return;}
-    const payload = {
+    if (
+      draftTextures.length ||
+      textureReadRef.current ||
+      projectTokenRef.current?.assetRevision
+    ) {
+      setErrorMessage(
+        'Remove and save texture changes before exporting source. No incomplete project was exported.'
+      );
+      return;
+    }
+    const payload = buildEditableModuleJsonPayload({
+      policyId: policy.id,
       name,
-      bundle_name: bundleName || null,
+      bundleName,
       description,
-      game_type: policy.id,
       framework,
-      supported_types: [supportedType],
-      entry_file: entryFile,
+      supportedTypes,
+      entryFile,
       files,
-      source_code: entryContent,
-    };
-    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) || 'game-module';
+      sourceCode: entryContent,
+      sessionRequirements: policy.capabilities.sessionRequirements
+        ? sessionRequirements
+        : undefined,
+    });
+    const slug =
+      name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) || 'game-module';
     triggerJsonDownload(`${slug}.studyverse-module.json`, payload);
   };
 
@@ -1464,7 +1746,7 @@ function StandardGameModulesIdeView({
     const items: Array<{ key: string; label: string; data: CanonicalStudyItem }> = [];
     for (const s of sets) {
       for (const it of s.items) {
-        if (it.item_type !== supportedType) continue;
+        if (it.item_type !== primaryType) continue;
         items.push({
           key: it.id,
           label: `${s.title} · ${getItemSummaryText(it.data).slice(0, 48)}`,
@@ -1473,59 +1755,88 @@ function StandardGameModulesIdeView({
       }
     }
     return items;
-  }, [sets, supportedType]);
+  }, [sets, primaryType]);
 
   const activeTestItem: CanonicalStudyItem = useMemo(() => {
     if (selectedTestSource.startsWith('sample_')) {
-      return policy.getSampleItem(supportedType);
+      return policy.getSampleItem(primaryType);
     }
     return (
       compatibleLibraryItems.find((i) => i.key === selectedTestSource)?.data ??
-      policy.getSampleItem(supportedType)
+      policy.getSampleItem(primaryType)
     );
-  }, [selectedTestSource, compatibleLibraryItems, policy, supportedType]);
+  }, [selectedTestSource, compatibleLibraryItems, policy, primaryType]);
 
   const handleDownloadRunnableAppFromIde = async () => {
     setErrorMessage(null);
-    if(textureReadRef.current||saveBusyRef.current)return;
-    const blockingErrors = diagnostics.filter((d) => d.severity === 'error');
-    if (blockingErrors.length > 0) {
-      setErrorMessage(
-        `Fix ${blockingErrors.length} error(s) in Problems before building the runnable application.`
-      );
+    if (textureReadRef.current || saveBusyRef.current) return;
+    const readyCheck = validateProjectTreeForSaveOrRun(
+      { framework, files, entryFile },
+      policy.filePolicy
+    );
+    if (!readyCheck.ok) {
+      setErrorMessage(readyCheck.error);
       setConsoleTab('problems');
       return;
     }
 
-    const started=beginFileImport();
-    const opts={name,bundle_name:bundleName||null,description,framework,supportedType,files,entryFile,sourceCode:entryContent};
-    saveBusyRef.current=true;setSaveBusy(true);
-    try{
-      // Use canonical sample content rather than exporting a private Live Test item.
-      const html=await buildPreparedRunnableApp(opts,draftTextures);
-      if(!isFileImportCurrent(started))return;
-      const slug=name.toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,40)||'game-app';
-      triggerHtmlDownload(slug+'.studyverse-app.html',html);
-      setStatusMessage('Downloaded runnable application for '+name+'.');
-    }catch(error){if(isFileImportCurrent(started))setErrorMessage(error instanceof Error?error.message:'Unable to build runnable application.');}
-    finally{saveBusyRef.current=false;if(mountedRef.current)setSaveBusy(false);}
+    const started = beginFileImport();
+    saveBusyRef.current = true;
+    setSaveBusy(true);
+    try {
+      // Sample content only — never export private user Study Set items.
+      const html = await buildCategorySampleRunnableHtml(policy.id, {
+        name,
+        bundleName: bundleName || null,
+        description,
+        framework,
+        supportedTypes,
+        files,
+        entryFile,
+        sourceCode: entryContent,
+        sessionRequirements: policy.capabilities.sessionRequirements
+          ? sessionRequirements
+          : undefined,
+        textures: draftTextures,
+      });
+      if (!isFileImportCurrent(started)) return;
+      const slug =
+        name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) || 'game-app';
+      triggerHtmlDownload(`${slug}.studyverse-app.html`, html);
+      setStatusMessage(
+        policy.id === 'study_session'
+          ? `${name} exported as a standalone sample session.`
+          : `Downloaded runnable application for ${name}.`
+      );
+    } catch (error) {
+      if (isFileImportCurrent(started)) {
+        setErrorMessage(
+          error instanceof Error ? error.message : 'Unable to build runnable application.'
+        );
+      }
+    } finally {
+      saveBusyRef.current = false;
+      if (mountedRef.current) setSaveBusy(false);
+    }
   };
 
   const handleDownloadRunnableAppFromCard = async (mod: GameModuleRecord) => {
-    if(saveBusyRef.current||textureReadRef.current)return;
+    if (saveBusyRef.current || textureReadRef.current) return;
     setErrorMessage(null);
     let cardToken: ProjectAssetSaveToken;
     try {
       cardToken = repo.verifyDisplayedModuleToken(mod);
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Saved project changed. Reopen the library.');
+      setErrorMessage(
+        error instanceof Error ? error.message : 'Saved project changed. Reopen the library.'
+      );
       return;
     }
     const slug =
       mod.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) || 'game-app';
     const filename = `${slug}.studyverse-app.html`;
 
-    if (mod.portable_package) {
+    if (policy.capabilities.portablePackages && mod.portable_package) {
       const url = URL.createObjectURL(
         new Blob([mod.portable_package], { type: 'application/json' })
       );
@@ -1539,28 +1850,71 @@ function StandardGameModulesIdeView({
       return;
     }
 
-    const started=beginFileImport();
-    saveBusyRef.current=true;setSaveBusy(true);
-    try{
-      let html:string;
-      if(mod.is_compiled_app&&mod.compiled_html){
+    const started = beginFileImport();
+    saveBusyRef.current = true;
+    setSaveBusy(true);
+    try {
+      let html: string;
+      if (policy.id === 'study_session') {
+        const savedProj = repo.getSavedSessionProject(mod.id);
+        if (!savedProj) throw new Error('Saved session project is no longer available.');
+        html = await buildSavedCategoryRunnableHtml('study_session', savedProj);
+      } else if (mod.is_compiled_app && mod.compiled_html) {
         await validateRunnableTextureApp(mod.compiled_html);
-        html=mod.compiled_html;
-      }else if(repo.listAssetBearingModuleIds().includes(mod.id)){
-        const loaded=await repo.readSavedProjectAssets(mod.id,DRAFT_TEXTURE_LIMITS.assets);
-        if(!loaded.revision||loaded.module.supported_types.length!==1)throw Error('Choose a compatible saved single-type PNG project.');
-        const m=loaded.module;
-        html=await buildPreparedRunnableApp({name:m.name,bundle_name:m.bundle_name,description:m.description,framework:m.framework??'vanilla',supportedType:m.supported_types[0],files:m.files,entryFile:m.entry_file,sourceCode:m.source_code},loaded.revision.assets);
-      }else{
-        const proj=buildInitialProject(policy,mod);
-        html=await buildPreparedRunnableApp({name:mod.name,bundle_name:mod.bundle_name,description:mod.description,framework:proj.framework,supportedType:proj.supportedType,files:proj.files,entryFile:proj.entryFile,sourceCode:mod.source_code});
+        html = mod.compiled_html;
+      } else if (repo.listAssetBearingModuleIds().includes(mod.id)) {
+        const loaded = await repo.readSavedProjectAssets(
+          mod.id,
+          DRAFT_TEXTURE_LIMITS.assets
+        );
+        if (!loaded.revision || loaded.module.supported_types.length !== 1) {
+          throw new Error('Choose a compatible saved single-type PNG project.');
+        }
+        const m = loaded.module;
+        html = await buildCategorySampleRunnableHtml('standard_study', {
+          name: m.name,
+          bundleName: m.bundle_name,
+          description: m.description,
+          framework: m.framework ?? 'vanilla',
+          supportedTypes: m.supported_types,
+          files: m.files,
+          entryFile: m.entry_file,
+          sourceCode: m.source_code,
+          textures: loaded.revision.assets,
+        });
+      } else {
+        const proj = buildInitialProjectFromStored(policy, mod);
+        html = await buildCategorySampleRunnableHtml('standard_study', {
+          name: mod.name,
+          bundleName: mod.bundle_name,
+          description: mod.description,
+          framework: proj.framework,
+          supportedTypes: proj.supportedTypes,
+          files: proj.files,
+          entryFile: proj.entryFile,
+          sourceCode: mod.source_code,
+        });
       }
-      if(!sameProjectSaveToken(repo.getProjectAssetSaveToken(mod.id),cardToken))throw Error('Saved project changed during export. Try again.');
-      if(!isFileImportCurrent(started))return;
-      triggerHtmlDownload(filename,html);
-      setStatusMessage('Downloaded runnable application for '+mod.name+'.');
-    }catch(error){if(isFileImportCurrent(started))setErrorMessage(error instanceof Error?error.message:'Unable to export runnable application.');}
-    finally{saveBusyRef.current=false;if(mountedRef.current)setSaveBusy(false);}
+      if (!sameProjectSaveToken(repo.getProjectAssetSaveToken(mod.id), cardToken)) {
+        throw new Error('Saved project changed during export. Try again.');
+      }
+      if (!isFileImportCurrent(started)) return;
+      triggerHtmlDownload(filename, html);
+      setStatusMessage(
+        policy.id === 'study_session'
+          ? `${mod.name} exported as a standalone sample session.`
+          : `Downloaded runnable application for ${mod.name}.`
+      );
+    } catch (error) {
+      if (isFileImportCurrent(started)) {
+        setErrorMessage(
+          error instanceof Error ? error.message : 'Unable to export runnable application.'
+        );
+      }
+    } finally {
+      saveBusyRef.current = false;
+      if (mountedRef.current) setSaveBusy(false);
+    }
   };
 
   const handleImportRunnableApp = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1571,15 +1925,23 @@ function StandardGameModulesIdeView({
     setStatusMessage(null);
     e.target.value = '';
 
-    if (file.name.toLowerCase().endsWith(PORTABLE_GAME_SUFFIX)) {
+    if (
+      policy.capabilities.portablePackages &&
+      file.name.toLowerCase().endsWith(PORTABLE_GAME_SUFFIX)
+    ) {
       try {
-        if (file.size > MAX_PORTABLE_GAME_BYTES) throw new Error('This Game package is too large.');
+        if (file.size > MAX_PORTABLE_GAME_BYTES) {
+          throw new Error('This Game package is too large.');
+        }
         const raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
           await file.arrayBuffer()
         );
-        if (!isFileImportCurrent(started)) { reportStaleFileImport(started); return; }
+        if (!isFileImportCurrent(started)) {
+          reportStaleFileImport(started);
+          return;
+        }
         const saved = await repo.installPortableGamePackage(raw);
-        onModulesChanged();
+        bumpModulesRefresh();
         if (!isFileImportCurrent(started)) return;
         setTab('modules');
         setStatusMessage(
@@ -1589,26 +1951,74 @@ function StandardGameModulesIdeView({
           } in ${policy.installTargetLabel}.`
         );
       } catch (error) {
-        if (isFileImportCurrent(started)) setErrorMessage(error instanceof Error ? error.message : 'Could not install this Game.');
+        if (isFileImportCurrent(started)) {
+          setErrorMessage(
+            error instanceof Error ? error.message : 'Could not install this Game.'
+          );
+        }
       }
       return;
     }
 
-    try{
-      if(file.size<=0||file.size>MAX_RUNNABLE_APP_BYTES)throw Error('Runnable application must fit 10 MiB of UTF-8 HTML.');
-      const bytes=await file.arrayBuffer();
-      if(bytes.byteLength!==file.size)throw Error('File changed during read.');
-      const raw=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
-      const parsed=parseRunnableAppHtml(raw);
-      if(!parsed.ok)throw Error(parsed.error);
+    if (policy.id === 'study_session') {
+      try {
+        const raw = await readSessionRunnableFile(file);
+        if (!isFileImportCurrent(started)) {
+          reportStaleFileImport(started);
+          return;
+        }
+        const saved = await repo.saveSessionRunnableProject(raw);
+        bumpModulesRefresh();
+        if (!isFileImportCurrent(started)) return;
+        setTab('modules');
+        setStatusMessage(`${saved.name} imported. Install the saved app when ready.`);
+      } catch (error) {
+        if (isFileImportCurrent(started)) {
+          setErrorMessage(
+            error instanceof Error ? error.message : 'Failed to import session application.'
+          );
+        }
+      }
+      return;
+    }
+
+    try {
+      if (file.size <= 0 || file.size > MAX_RUNNABLE_APP_BYTES) {
+        throw new Error('Runnable application must fit 10 MiB of UTF-8 HTML.');
+      }
+      const bytes = await file.arrayBuffer();
+      if (bytes.byteLength !== file.size) throw new Error('File changed during read.');
+      const raw = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      const parsed = parseRunnableAppHtml(raw);
+      if (!parsed.ok) throw new Error(parsed.error);
       await validateRunnableTextureApp(parsed.compiled_html);
-      if(!isFileImportCurrent(started)){reportStaleFileImport(started);return;}
-      const saved=await repo.installCompiledRunnableApp({name:parsed.manifest.name,bundle_name:parsed.manifest.bundle_name,description:parsed.manifest.description,game_type:policy.id,framework:parsed.manifest.framework,supported_types:parsed.manifest.supported_types,compiled_html:parsed.compiled_html,installed:true});
-      onModulesChanged();
-      if(!isFileImportCurrent(started))return;
+      if (!isFileImportCurrent(started)) {
+        reportStaleFileImport(started);
+        return;
+      }
+      const saved = await repo.installCompiledRunnableApp({
+        name: parsed.manifest.name,
+        bundle_name: parsed.manifest.bundle_name,
+        description: parsed.manifest.description,
+        game_type: policy.id,
+        framework: parsed.manifest.framework,
+        supported_types: parsed.manifest.supported_types,
+        compiled_html: parsed.compiled_html,
+        installed: true,
+      });
+      bumpModulesRefresh();
+      if (!isFileImportCurrent(started)) return;
       setTab('modules');
-      setStatusMessage('Imported and installed runnable application '+saved.name+'. Ready to use in '+policy.installTargetLabel+'.');
-    }catch(error){if(isFileImportCurrent(started))setErrorMessage(error instanceof Error?error.message:'Failed to install runnable application.');}
+      setStatusMessage(
+        `Imported and installed runnable application ${saved.name}. Ready to use in ${policy.installTargetLabel}.`
+      );
+    } catch (error) {
+      if (isFileImportCurrent(started)) {
+        setErrorMessage(
+          error instanceof Error ? error.message : 'Failed to install runnable application.'
+        );
+      }
+    }
   };
 
   const handleImportModuleJson = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1618,82 +2028,20 @@ function StandardGameModulesIdeView({
     e.target.value = '';
     const reader = new FileReader();
     reader.onload = () => {
-      if (!isFileImportCurrent(started)) { reportStaleFileImport(started); return; }
-      if (typeof reader.result !== 'string') return;
-      try {
-        const parsed = JSON.parse(reader.result) as {
-          name?: string;
-          bundle_name?: string | null;
-          description?: string;
-          game_type?: unknown;
-          framework?: GameFrameworkId;
-          supported_types?: unknown;
-          entry_file?: string;
-          files?: GameModuleFile[];
-          source_code?: string;
-        };
-
-        if (parsed.game_type !== undefined) {
-          if (!isGameIntegrationType(parsed.game_type) || parsed.game_type !== policy.id) {
-            setErrorMessage(
-              `This module file targets "${String(
-                parsed.game_type
-              )}" and cannot be opened in ${policy.descriptor.label}.`
-            );
-            return;
-          }
-        }
-
-        const fw: GameFrameworkId =
-          parsed.framework === 'react' ||
-          parsed.framework === 'canvas2d' ||
-          parsed.framework === 'web_components'
-            ? parsed.framework
-            : 'vanilla';
-
-        let importedType: StudyItemType = policy.defaultSupportedType;
-        if (parsed.supported_types !== undefined) {
-          const check = validateModuleAuthoringSupportedTypes(policy.id, parsed.supported_types);
-          if (!check.ok) {
-            setErrorMessage(check.error);
-            return;
-          }
-          importedType = check.supportedTypes[0];
-        }
-
-        let importedProj: { entryFile: string; files: GameModuleFile[] };
-        if (Array.isArray(parsed.files) && parsed.files.length > 0) {
-          importedProj = normalizeProjectFiles(
-            fw,
-            parsed.files,
-            parsed.entry_file,
-            parsed.source_code ?? ''
-          );
-        } else if (typeof parsed.source_code === 'string' && parsed.source_code.trim().length > 0) {
-          const defaultEntry = getDefaultEntryFilePath(fw);
-          importedProj = {
-            entryFile: defaultEntry,
-            files: [{ path: defaultEntry, content: parsed.source_code }],
-          };
-        } else {
-          importedProj = policy.buildStarterProject(fw, importedType);
-        }
-
-        requestGuardedTransition({
-          type: 'import_module_json',
-          parsed: {
-            name: parsed.name || 'Imported Game Module',
-            bundleName: parsed.bundle_name ?? '',
-            description: parsed.description ?? '',
-            framework: fw,
-            supportedType: importedType,
-            entryFile: importedProj.entryFile,
-            files: importedProj.files,
-          },
-        });
-      } catch {
-        setErrorMessage('Invalid module JSON file.');
+      if (!isFileImportCurrent(started)) {
+        reportStaleFileImport(started);
+        return;
       }
+      if (typeof reader.result !== 'string') return;
+      const result = parseEditableModuleJsonImport(reader.result, policy);
+      if (!result.ok) {
+        setErrorMessage(result.error);
+        return;
+      }
+      requestGuardedTransition({
+        type: 'import_module_json',
+        parsed: result.parsed,
+      });
     };
     reader.readAsText(file);
   };
@@ -1721,9 +2069,12 @@ function StandardGameModulesIdeView({
     );
   }
 
-  const activeFrameworkInfo = getFrameworkInfo(framework);
+  const activeFrameworkInfo =
+    policy.frameworks.find((fw) => fw.id === framework) ?? getFrameworkInfo(framework);
   const activeFile = files.find((f) => f.path === activeFilePath) ?? files[0] ?? null;
-  const previewTextures=autoRunLive?draftTextures:committedPreview.textures??EMPTY_DRAFT_TEXTURES;
+  const previewTextures = autoRunLive
+    ? draftTextures
+    : committedPreview.textures ?? EMPTY_DRAFT_TEXTURES;
   const previewFiles = autoRunLive ? files : committedPreview.files;
   const previewEntryFile = autoRunLive ? entryFile : committedPreview.entryFile;
   const previewFramework = autoRunLive ? framework : committedPreview.framework;
@@ -1732,6 +2083,12 @@ function StandardGameModulesIdeView({
     previewFiles[0]?.content ??
     '';
 
+  const hasPendingDraftChanges =
+    !autoRunLive &&
+    (files !== committedPreview.files ||
+      entryFile !== committedPreview.entryFile ||
+      framework !== committedPreview.framework);
+
   const draftPreviewModule: GameModuleRecord = {
     id: editingId ?? 'ide_preview',
     name: name || 'IDE Preview',
@@ -1739,7 +2096,10 @@ function StandardGameModulesIdeView({
     description,
     game_type: policy.id,
     framework: previewFramework,
-    supported_types: [supportedType],
+    supported_types: [...supportedTypes],
+    ...(policy.capabilities.sessionRequirements && sessionRequirements
+      ? { session_requirements: sessionRequirements }
+      : {}),
     installed: true,
     is_builtin: false,
     source_code: previewEntryContent,
@@ -1749,48 +2109,121 @@ function StandardGameModulesIdeView({
     updated_at: '',
   };
 
-  const handleImportTexture=async(path:string,file:File)=>{
-    if(framework!=='vanilla'||policy.id!=='standard_study'||textureReadRef.current||saveBusyRef.current)return;
-    const started=beginFileImport();textureReadRef.current=started;setTextureBusy(true);setErrorMessage(null);
-    const source:GameModuleRecord={...draftPreviewModule,framework,files,entry_file:entryFile,source_code:entryContent};
-    try{
-      const next=await readDraftTexture(source,draftTextures,path,file);
-      if(textureReadRef.current!==started||!isFileImportCurrent(started)){reportStaleFileImport(started);return;}
-      setDraftTextures(next);setInstalled(false);setHasStarterEdits(true);setStatusMessage('Texture ready. Save Module, then install the saved project from the module library.');
-      if(autoRunLive)setTestRunTick(t=>t+1);
-    }catch(error){if(textureReadRef.current===started&&isFileImportCurrent(started))setErrorMessage(error instanceof Error?error.message:'Unable to validate PNG texture.');}
-    finally{if(textureReadRef.current===started){textureReadRef.current=null;if(mountedRef.current)setTextureBusy(false);}}
+  const handleImportTexture = async (path: string, file: File) => {
+    if (
+      !policy.capabilities.binaryAssets ||
+      framework !== 'vanilla' ||
+      textureReadRef.current ||
+      saveBusyRef.current
+    ) {
+      return;
+    }
+    const started = beginFileImport();
+    textureReadRef.current = started;
+    setTextureBusy(true);
+    setErrorMessage(null);
+    const source: GameModuleRecord = {
+      ...draftPreviewModule,
+      framework,
+      files,
+      entry_file: entryFile,
+      source_code: entryContent,
+    };
+    try {
+      const next = await readDraftTexture(source, draftTextures, path, file);
+      if (textureReadRef.current !== started || !isFileImportCurrent(started)) {
+        reportStaleFileImport(started);
+        return;
+      }
+      setDraftTextures(next);
+      setInstalled(false);
+      setStatusMessage(
+        'Texture ready. Save Module, then install the saved project from the module library.'
+      );
+      if (autoRunLive) setTestRunTick((t) => t + 1);
+    } catch (error) {
+      if (textureReadRef.current === started && isFileImportCurrent(started)) {
+        setErrorMessage(
+          error instanceof Error ? error.message : 'Unable to validate PNG texture.'
+        );
+      }
+    } finally {
+      if (textureReadRef.current === started) {
+        textureReadRef.current = null;
+        if (mountedRef.current) setTextureBusy(false);
+      }
+    }
   };
-  const handleRemoveTexture=(path:string)=>{
-    if(saveBusyRef.current)return;
-    textureReadRef.current=null;fileImportRequestRef.current+=1;setTextureBusy(false);
-    setDraftTextures(prev=>prev.filter(asset=>asset.descriptor.path!==path));setErrorMessage(null);setStatusMessage('Texture removed from draft. Save Module to keep the change.');
-    if(autoRunLive)setTestRunTick(t=>t+1);
+
+  const handleRemoveTexture = (path: string) => {
+    if (saveBusyRef.current) return;
+    textureReadRef.current = null;
+    fileImportRequestRef.current += 1;
+    setTextureBusy(false);
+    setDraftTextures((prev) => prev.filter((asset) => asset.descriptor.path !== path));
+    setErrorMessage(null);
+    setStatusMessage('Texture removed from draft. Save Module to keep the change.');
+    if (autoRunLive) setTestRunTick((t) => t + 1);
   };
 
   return (
     <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 space-y-5">
       <GameWorkspaceHeader
         policy={policy}
+        busy={saveBusy || textureBusy}
         tab={tab}
         ideStep={ideStep}
         installedCount={categoryModules.filter((m) => m.installed).length}
         totalCount={categoryModules.length}
         canConfigureStudy={sets.some((s) => s.items.length > 0)}
-        canPushFiles={files.length > 0&&!draftTextures.length&&!textureBusy&&!saveBusy&&!projectTokenRef.current?.assetRevision}
+        canPushFiles={
+          policy.capabilities.githubTransfer &&
+          files.length > 0 &&
+          !draftTextures.length &&
+          !textureBusy &&
+          !saveBusy &&
+          !projectTokenRef.current?.assetRevision
+        }
         onChangeTab={setTab}
-        onOpenGithubImport={handleOpenGithubModal}
-        onOpenGithubPull={() => {
-          if(draftTextures.length||textureReadRef.current||projectTokenRef.current?.assetRevision){setErrorMessage('Remove and save texture changes before pulling source.');return;}
-          setGithubPullTarget({
-            epoch: contextEpochRef.current,
-            id: editingId,
-            files,
-            entryFile,
-            framework,
-          });
-        }}
-        onOpenGithubPush={() => {if(draftTextures.length||textureReadRef.current||projectTokenRef.current?.assetRevision){setErrorMessage('Remove and save texture changes before pushing source.');return;}setGithubPushFiles(files.map((f) => ({ ...f })));}}
+        onOpenGithubImport={
+          policy.capabilities.githubTransfer ? handleOpenGithubModal : undefined
+        }
+        onOpenGithubPull={
+          policy.capabilities.githubTransfer
+            ? () => {
+                if (
+                  draftTextures.length ||
+                  textureReadRef.current ||
+                  projectTokenRef.current?.assetRevision
+                ) {
+                  setErrorMessage('Remove and save texture changes before pulling source.');
+                  return;
+                }
+                setGithubPullTarget({
+                  epoch: contextEpochRef.current,
+                  id: editingId,
+                  files,
+                  entryFile,
+                  framework,
+                });
+              }
+            : undefined
+        }
+        onOpenGithubPush={
+          policy.capabilities.githubTransfer
+            ? () => {
+                if (
+                  draftTextures.length ||
+                  textureReadRef.current ||
+                  projectTokenRef.current?.assetRevision
+                ) {
+                  setErrorMessage('Remove and save texture changes before pushing source.');
+                  return;
+                }
+                setGithubPushFiles(files.map((f) => ({ ...f })));
+              }
+            : undefined
+        }
         onOpenAiGuide={() => setAiGuideOpen(true)}
         onStartNewGame={handleStartNewGameWizard}
         onOpenStudyConfigurator={onOpenStudyConfigurator}
@@ -1817,17 +2250,53 @@ function StandardGameModulesIdeView({
       {tab === 'modules' ? (
         <GameModuleLibrary
           policy={policy}
+          sessionLibrary={policy.id === 'study_session'}
           modules={categoryModules}
           customModulesCount={customModules.length}
           protectedAssetIds={protectedAssetIds}
-          installationBusy={saveBusy||textureBusy}
-          onOpenGithubImport={handleOpenGithubModal}
+          installationBusy={saveBusy || textureBusy}
+          onOpenGithubImport={
+            policy.capabilities.githubTransfer ? handleOpenGithubModal : undefined
+          }
           onImportRunnableApp={(event) => void handleImportRunnableApp(event)}
           onToggleInstall={(mod) => void handleToggleInstall(mod)}
           onDownloadApp={handleDownloadRunnableAppFromCard}
           onEditInIde={requestLoadModule}
-          onRequestDelete={mod=>{if(saveBusyRef.current)return;try{setRetainRunnableOnDelete(false);deleteTokenRef.current=repo.verifyDisplayedModuleToken(mod);setDeleteTarget(mod);}catch(error){setErrorMessage(error instanceof Error?error.message:'Project changed before deletion. Reopen the library.');}}}
-          onRequestDeleteCode={mod=>{if(saveBusyRef.current||textureReadRef.current)return;const open=()=>{try{setRetainRunnableOnDelete(true);deleteTokenRef.current=repo.verifyDisplayedModuleToken(mod);setDeleteTarget(mod);}catch(error){setErrorMessage(error instanceof Error?error.message:'Project changed before deletion. Reopen the library.');}};if(editingId===mod.id&&isDraftDirty)requestGuardedTransition({type:'workspace_callback',callback:open});else open();}}
+          onRequestDelete={(mod) => {
+            if (saveBusyRef.current) return;
+            try {
+              setRetainRunnableOnDelete(false);
+              deleteTokenRef.current = repo.verifyDisplayedModuleToken(mod);
+              setDeleteTarget(mod);
+            } catch (error) {
+              setErrorMessage(
+                error instanceof Error
+                  ? error.message
+                  : 'Project changed before deletion. Reopen the library.'
+              );
+            }
+          }}
+          onRequestDeleteCode={(mod) => {
+            if (saveBusyRef.current || textureReadRef.current) return;
+            const open = () => {
+              try {
+                setRetainRunnableOnDelete(true);
+                deleteTokenRef.current = repo.verifyDisplayedModuleToken(mod);
+                setDeleteTarget(mod);
+              } catch (error) {
+                setErrorMessage(
+                  error instanceof Error
+                    ? error.message
+                    : 'Project changed before deletion. Reopen the library.'
+                );
+              }
+            };
+            if (editingId === mod.id && isDraftDirty) {
+              requestGuardedTransition({ type: 'workspace_callback', callback: open });
+            } else {
+              open();
+            }
+          }}
           onStartNewGame={handleStartNewGameWizard}
         />
       ) : (
@@ -1835,7 +2304,8 @@ function StandardGameModulesIdeView({
           <GameSetupStepper
             ideStep={ideStep}
             framework={framework}
-            supportedType={supportedType}
+            frameworkLabel={activeFrameworkInfo.name}
+            supportedTypes={supportedTypes}
             filesCount={files.length}
             onSelectStep={(step) => {
               if (step === 'code') {
@@ -1852,7 +2322,7 @@ function StandardGameModulesIdeView({
               ideStep={ideStep}
               editingId={editingId}
               framework={framework}
-              supportedType={supportedType}
+              supportedTypes={supportedTypes}
               editableSourceModules={editableSourceModules}
               onStartNewGame={handleStartNewGameWizard}
               onLoadModule={requestLoadModule}
@@ -1864,9 +2334,8 @@ function StandardGameModulesIdeView({
               onProceedToCode={handleProceedToCode}
             />
           ) : (
-            /* Step 3: Full Multi-File IDE Workbench */
+            /* Step 3: Unified Shared IDE Workbench */
             <div className="space-y-3 min-w-0">
-              {/* IDE Top Command Bar */}
               <div className="holo-card rounded-2xl p-3.5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-3 min-w-0 flex-1">
@@ -1889,7 +2358,8 @@ function StandardGameModulesIdeView({
                           aria-hidden="true"
                         />
                         <span className="font-medium text-slate-800 dark:text-slate-200">
-                          {activeFrameworkInfo.name}{localEngine?' · '+LOCAL_ENGINE_LABELS[localEngine]:''}
+                          {activeFrameworkInfo.name}
+                          {localEngine ? ' · ' + LOCAL_ENGINE_LABELS[localEngine] : ''}
                         </span>
                       </span>
                       <button
@@ -1899,14 +2369,53 @@ function StandardGameModulesIdeView({
                       >
                         Change
                       </button>
-                      {framework==='vanilla'&&!editingId&&!localEngine&&!draftTextures.length&&(['three','babylon'] as const).map(engine=><button key={engine} type="button" disabled={saveBusy||textureBusy} className="holo-btn-secondary rounded-xl px-2.5 py-1.5 text-xs font-semibold" onClick={()=>requestGuardedTransition({type:'workspace_callback',callback:()=>{const starter=createLocalEngineStarter(engine,supportedType);applyProjectState(starter,'vanilla');setHasStarterEdits(true);setTestRunTick(t=>t+1);setStatusMessage(LOCAL_ENGINE_LABELS[engine]+' starter added. Save and install the game when ready.');}})}>Use {LOCAL_ENGINE_LABELS[engine]} Starter</button>)}
+
+                      <button
+                        type="button"
+                        onClick={handleRegenerateProject}
+                        className="holo-btn-secondary rounded-xl px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap"
+                      >
+                        {files.length === 0 ? 'Generate Starter' : 'Reset Starter'}
+                      </button>
+
+                      {policy.capabilities.localThreeStarter &&
+                        framework === 'vanilla' &&
+                        !editingId &&
+                        !localEngine &&
+                        !draftTextures.length &&
+                        (['three', 'babylon'] as const).map((engine) => (
+                          <button
+                            key={engine}
+                            type="button"
+                            disabled={saveBusy || textureBusy}
+                            className="holo-btn-secondary rounded-xl px-2.5 py-1.5 text-xs font-semibold"
+                            onClick={() =>
+                              requestGuardedTransition({
+                                type: 'workspace_callback',
+                                callback: () => {
+                                  const starter = createLocalEngineStarter(engine, primaryType);
+                                  applyProjectState(starter, 'vanilla');
+                                  setTestRunTick((t) => t + 1);
+                                  setStatusMessage(
+                                    `${LOCAL_ENGINE_LABELS[engine]} starter added. Save and install the game when ready.`
+                                  );
+                                },
+                              })
+                            }
+                          >
+                            Use {LOCAL_ENGINE_LABELS[engine]} Starter
+                          </button>
+                        ))}
+
                       <span aria-hidden="true" className="text-slate-400">
                         ·
                       </span>
                       <span className="whitespace-nowrap">
-                        Study Type:{' '}
+                        {policy.wizardMode === 'multiple_item_types'
+                          ? 'Study Item Support:'
+                          : 'Study Type:'}{' '}
                         <strong className="text-slate-800 dark:text-slate-200">
-                          {getItemTypeLabel(supportedType)}
+                          {supportedTypes.map(getItemTypeLabel).join(', ')}
                         </strong>
                       </span>
                       <button
@@ -1920,6 +2429,16 @@ function StandardGameModulesIdeView({
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-xs text-slate-500 dark:text-slate-400 hidden sm:inline">
+                      {isDraftDirty
+                        ? 'Unsaved changes'
+                        : editingId
+                        ? installed
+                          ? 'Saved · Installed'
+                          : 'Saved draft'
+                        : 'New project'}
+                    </span>
+
                     <button
                       type="button"
                       onClick={handleRunStageNow}
@@ -1931,7 +2450,7 @@ function StandardGameModulesIdeView({
 
                     <button
                       type="button"
-                      disabled={saveBusy||textureBusy}
+                      disabled={saveBusy || textureBusy}
                       onClick={() => void handleSaveModule()}
                       className="holo-btn-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap"
                     >
@@ -1943,7 +2462,6 @@ function StandardGameModulesIdeView({
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-200/70 dark:border-slate-800/80">
                   <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                    {/* Workspace Layout & Live Test Window Mode */}
                     <div
                       role="group"
                       aria-label="Workspace layout"
@@ -2058,7 +2576,9 @@ function StandardGameModulesIdeView({
                     <button
                       type="button"
                       onClick={handleOpenSecondWindow}
-                      aria-pressed={liveTestMode === 'window' && liveTestWindowOpen && !liveTestMinimized}
+                      aria-pressed={
+                        liveTestMode === 'window' && liveTestWindowOpen && !liveTestMinimized
+                      }
                       title="Open Live Test in floating Second Window"
                       className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                         liveTestMode === 'window' && liveTestWindowOpen && !liveTestMinimized
@@ -2115,22 +2635,86 @@ function StandardGameModulesIdeView({
                       />
                     </div>
                     <div className="md:col-span-3 flex items-end pb-1.5">
-                      <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
-                        <input
-                          type="checkbox"
-                          checked={installed}
-                          disabled={draftTextures.length>0||saveBusy||textureBusy}
-                          onChange={(e) => setInstalled(e.target.checked)}
-                          className="h-4 w-4 rounded accent-indigo-600"
-                        />
-                        <span>{draftTextures.length?'Install saved texture project from the module library':<>Install inside {policy.installTargetLabel}</>}</span>
-                      </label>
+                      {policy.id === 'study_session' ? (
+                        editingId ? (
+                          <button
+                            type="button"
+                            disabled={saveBusy || isDraftDirty}
+                            onClick={() => {
+                              const savedMod = categoryModules.find((m) => m.id === editingId);
+                              if (savedMod) void handleToggleInstall(savedMod);
+                            }}
+                            className="holo-btn-secondary rounded-xl px-3 py-1.5 text-xs font-semibold disabled:opacity-50"
+                          >
+                            {installed
+                              ? 'Uninstall Module'
+                              : `Install into ${policy.installTargetLabel}`}
+                          </button>
+                        ) : (
+                          <span className="text-xs text-slate-500 dark:text-slate-400">
+                            Save project first, then install into Study Session.
+                          </span>
+                        )
+                      ) : (
+                        <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
+                          <input
+                            type="checkbox"
+                            checked={installed}
+                            disabled={draftTextures.length > 0 || saveBusy || textureBusy}
+                            onChange={(e) => setInstalled(e.target.checked)}
+                            className="h-4 w-4 rounded accent-indigo-600"
+                          />
+                          <span>
+                            {draftTextures.length
+                              ? 'Install saved texture project from the module library'
+                              : `Install inside ${policy.installTargetLabel}`}
+                          </span>
+                        </label>
+                      )}
                     </div>
+
+                    {policy.capabilities.sessionRequirements && (
+                      <div className="md:col-span-12 flex flex-wrap items-center gap-3 pt-2 border-t border-slate-200/60 dark:border-slate-800/70">
+                        <div className="min-w-[260px]">
+                          <label
+                            htmlFor="ide-session-requirements"
+                            className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1"
+                          >
+                            Session Progression Requirements
+                          </label>
+                          <select
+                            id="ide-session-requirements"
+                            value={sessionRequirementsToPresetId(sessionRequirements)}
+                            onChange={(e) =>
+                              setSessionRequirements(
+                                sessionRequirementsFromPresetId(
+                                  e.target.value as SessionProgressionPresetId
+                                )
+                              )
+                            }
+                            className="holo-input w-full rounded-xl px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                          >
+                            <option value="default">Default (Normal + Continuous)</option>
+                            <option value="continuous_completion_and_mastery">
+                              Continuous only (Completion or Mastery)
+                            </option>
+                            <option value="continuous_completion_only">
+                              Continuous Completion only
+                            </option>
+                            <option value="continuous_mastery_only">
+                              Continuous Mastery only
+                            </option>
+                          </select>
+                        </div>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 flex-1 min-w-[220px]">
+                          Declares which progression modes this session game requires in Practice Setup, Live Test, and Standalone exports. Continuous-only games automatically lock Answer checking to After Answering.
+                        </p>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
 
-              {/* Adaptive Multi-Pane IDE Workbench */}
               <div
                 className={`grid grid-cols-1 gap-4 items-start min-w-0 ${
                   workbenchLayout === 'focus-code'
@@ -2140,11 +2724,19 @@ function StandardGameModulesIdeView({
                     : 'lg:grid-cols-[260px_minmax(0,1fr)] xl:grid-cols-[270px_minmax(0,1fr)]'
                 }`}
               >
-                {/* Pane 1: File Explorer & Search */}
                 {workbenchLayout !== 'focus-code' && (
                   <FileExplorer
                     projectName={name}
-                    assetPanel={framework==='vanilla'&&policy.id==='standard_study'?<DraftTexturePanel assets={draftTextures} busy={textureBusy||saveBusy} onImport={(path,file)=>void handleImportTexture(path,file)} onRemove={handleRemoveTexture}/>:undefined}
+                    assetPanel={
+                      policy.capabilities.binaryAssets && framework === 'vanilla' ? (
+                        <DraftTexturePanel
+                          assets={draftTextures}
+                          busy={textureBusy || saveBusy}
+                          onImport={(path, file) => void handleImportTexture(path, file)}
+                          onRemove={handleRemoveTexture}
+                        />
+                      ) : undefined
+                    }
                     files={files}
                     explicitFolders={explicitFolders}
                     activeFilePath={activeFile?.path ?? ''}
@@ -2155,6 +2747,16 @@ function StandardGameModulesIdeView({
                     editingModuleId={editingId}
                     sidebarTab={sidebarTab}
                     searchFocusTick={searchFocusTick}
+                    acceptsEntry={(path) => policy.filePolicy.isAllowedEntryPath(framework, path)}
+                    fileExtensionsLabel={
+                      policy.id === 'study_session' && framework === 'react'
+                        ? '.js, .jsx, .css, .json'
+                        : policy.id === 'study_session'
+                        ? '.js, .css, .json'
+                        : '.js, .jsx, .css, .json'
+                    }
+                    strictTextImport={policy.id === 'study_session'}
+                    beginFileImport={beginExplorerDropImport}
                     onChangeSidebarTab={setSidebarTab}
                     onSelectFile={handleSelectFile}
                     onCreateFile={handleCreateFile}
@@ -2172,7 +2774,6 @@ function StandardGameModulesIdeView({
                   />
                 )}
 
-                {/* Pane 2: Code Editor + Bottom Problems/Console */}
                 <div className="min-w-0 space-y-3">
                   <CodeEditorPane
                     openTabs={openTabs}
@@ -2182,6 +2783,7 @@ function StandardGameModulesIdeView({
                     dirtyPaths={dirtyPaths}
                     diagnostics={diagnostics}
                     jumpToLineRequest={jumpToLineRequest}
+                    acceptsEntry={(path) => policy.filePolicy.isAllowedEntryPath(framework, path)}
                     onSelectTab={(p) => handleSelectFile(p)}
                     onCloseTab={handleCloseTab}
                     onCloseOtherTabs={handleCloseOtherTabs}
@@ -2202,24 +2804,37 @@ function StandardGameModulesIdeView({
                   />
                 </div>
 
-                {/* One persistent preview: position changes, never reparent the iframe. */}
-                <div hidden={liveTestMode==='docked'&&workbenchLayout==='focus-code'} className={liveTestMode==='docked'?'min-w-0':'contents'}>
+                {/* One persistent preview: display changes never reparent the iframe. */}
+                <div
+                  hidden={liveTestMode === 'docked' && workbenchLayout === 'focus-code'}
+                  className={liveTestMode === 'docked' ? 'min-w-0' : 'contents'}
+                >
                   <LiveTestWindow
+                    integrationType={policy.id}
                     mode={liveTestMode}
                     windowOpen={liveTestWindowOpen}
                     windowMinimized={liveTestMinimized}
                     entryFile={previewEntryFile}
-                    supportedType={supportedType}
+                    supportedType={primaryType}
+                    supportedTypes={supportedTypes}
+                    sessionRequirements={sessionRequirements}
                     selectedTestSource={selectedTestSource}
                     compatibleLibraryItems={compatibleLibraryItems}
                     activeTestItem={activeTestItem}
-                    itemKey={`ide_test_${previewFramework}_${selectedTestSource}_${previewEntryFile}_${testRunTick}`}
+                    itemKey={`ide_test_${policy.id}_${previewFramework}_${selectedTestSource}_${previewEntryFile}_${testRunTick}`}
+                    runTick={testRunTick}
+                    hasPendingDraftChanges={hasPendingDraftChanges}
                     module={draftPreviewModule}
                     textures={previewTextures}
                     autoRunLive={autoRunLive}
                     stageViewport={stageViewport}
                     consoleEntries={consoleEntries}
-                    onChangeMode={(next) => {setLiveTestMode(next);if(next==='docked'&&workbenchLayout==='focus-code')setWorkbenchLayout('explorer-code');}}
+                    onChangeMode={(next) => {
+                      setLiveTestMode(next);
+                      if (next === 'docked' && workbenchLayout === 'focus-code') {
+                        setWorkbenchLayout('explorer-code');
+                      }
+                    }}
                     onSetWindowOpen={setLiveTestWindowOpen}
                     onSetWindowMinimized={setLiveTestMinimized}
                     onSelectTestSource={(src) => {
@@ -2248,15 +2863,14 @@ function StandardGameModulesIdeView({
         onClose={() => setQuickOpen(false)}
       />
 
-      <IdeShortcutsModal
-        open={shortcutsOpen}
-        onClose={() => setShortcutsOpen(false)}
-      />
+      <IdeShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
       <AiPromptGuideModal
         open={aiGuideOpen}
+        integrationType={policy.id}
         initialFramework={framework}
-        initialSupportedType={supportedType}
+        initialSupportedType={primaryType}
+        initialSupportedTypes={supportedTypes}
         onClose={() => setAiGuideOpen(false)}
       />
 
@@ -2283,15 +2897,154 @@ function StandardGameModulesIdeView({
         />
       )}
 
-      {/* Guarded Transition Dialog (3 actions) */}
+      {pendingGithubSessionConfirm && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="github-session-confirm-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4"
+        >
+          <div className="holo-modal w-full max-w-2xl max-h-[90dvh] overflow-y-auto rounded-2xl p-5 space-y-4">
+            <div className="space-y-1">
+              <h2
+                id="github-session-confirm-title"
+                className="text-lg font-bold text-slate-900 dark:text-slate-100"
+              >
+                Confirm Session Game Metadata
+              </h2>
+              <p className="text-xs text-slate-600 dark:text-slate-400">
+                This GitHub folder does not include a manifest declaring its supported item types or session progression requirements. Confirm them before saving the new local Session project.
+              </p>
+            </div>
+
+            {pendingGithubSessionConfirm.error && (
+              <p role="alert" className="text-xs text-rose-600 dark:text-rose-300">
+                {pendingGithubSessionConfirm.error}
+              </p>
+            )}
+
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 space-y-1">
+              <span>Project Name</span>
+              <input
+                type="text"
+                value={pendingGithubSessionConfirm.name}
+                onChange={(e) =>
+                  setPendingGithubSessionConfirm((prev) =>
+                    prev ? { ...prev, name: e.target.value, error: null } : null
+                  )
+                }
+                className="holo-input w-full rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+              />
+            </label>
+
+            <div className="space-y-1.5">
+              <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Supported Study Item Types
+              </div>
+              <StudyItemSupportPicker
+                selectedTypes={pendingGithubSessionConfirm.supportedTypes}
+                onSelectType={(type) =>
+                  setPendingGithubSessionConfirm((prev) => {
+                    if (!prev) return null;
+                    const exists = prev.supportedTypes.includes(type);
+                    const nextTypes = exists
+                      ? prev.supportedTypes.length > 1
+                        ? prev.supportedTypes.filter((t) => t !== type)
+                        : prev.supportedTypes
+                      : [...prev.supportedTypes, type];
+                    return { ...prev, supportedTypes: nextTypes, error: null };
+                  })
+                }
+              />
+            </div>
+
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 space-y-1">
+              <span>Session Progression Requirements</span>
+              <select
+                value={sessionRequirementsToPresetId(
+                  pendingGithubSessionConfirm.sessionRequirements
+                )}
+                onChange={(e) =>
+                  setPendingGithubSessionConfirm((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          sessionRequirements: sessionRequirementsFromPresetId(
+                            e.target.value as SessionProgressionPresetId
+                          ),
+                        }
+                      : null
+                  )
+                }
+                className="holo-input w-full rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
+              >
+                <option value="default">Default (Normal + Continuous)</option>
+                <option value="continuous_completion_and_mastery">
+                  Continuous only (Completion or Mastery)
+                </option>
+                <option value="continuous_completion_only">Continuous Completion only</option>
+                <option value="continuous_mastery_only">Continuous Mastery only</option>
+              </select>
+            </label>
+
+            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-800/80">
+              <button
+                type="button"
+                className="holo-btn-secondary rounded-xl px-4 py-2 text-xs font-semibold"
+                onClick={() => setPendingGithubSessionConfirm(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="holo-btn-primary rounded-xl px-4 py-2 text-xs font-semibold"
+                onClick={() => {
+                  const current = pendingGithubSessionConfirm;
+                  if (!current) return;
+                  void (async () => {
+                    try {
+                      await completeGithubImportSave({
+                        prepared: current.prepared,
+                        finalName: current.name,
+                        finalTypes: current.supportedTypes,
+                        finalSessionRequirements: current.sessionRequirements,
+                      });
+                      setPendingGithubSessionConfirm(null);
+                    } catch (err) {
+                      setPendingGithubSessionConfirm((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              error:
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Unable to save imported project.',
+                            }
+                          : null
+                      );
+                    }
+                  })();
+                }}
+              >
+                Save Imported Session Project
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <ConfirmDialog
         open={pendingTransition !== null}
         title="Unsaved game changes"
-        description="Save your source and texture changes before opening another project or leaving the editor. Saving a texture project uninstalls that revision; install the saved project from the module library."
+        description={
+          policy.id === 'study_session'
+            ? 'Save your session source changes before opening another project or leaving the editor. Saved library projects remain unchanged until you Save.'
+            : 'Save your source and texture changes before opening another project or leaving the editor. Saving a texture project uninstalls that revision; install the saved project from the module library.'
+        }
         cancelLabel="Cancel"
         discardLabel="Discard changes"
         confirmLabel={isSavingTransition ? 'Saving…' : 'Save and continue'}
-        confirmDisabled={isSavingTransition||saveBusy||textureBusy}
+        confirmDisabled={isSavingTransition || saveBusy || textureBusy}
         onCancel={() => {
           if (isSavingTransition) return;
           setPendingTransition(null);
@@ -2317,12 +3070,15 @@ function StandardGameModulesIdeView({
         }}
       />
 
-      {/* Explicit Legacy Multi-Type Editing Warning */}
       <ConfirmDialog
         open={legacyEditTarget !== null}
-        title="Edit legacy multi-type game module?"
+        title={
+          policy.id === 'study_session'
+            ? 'Edit session game module?'
+            : 'Edit legacy multi-type game module?'
+        }
         description={legacyEditTarget?.warningMessage ?? ''}
-        confirmLabel="Open in 1-type IDE"
+        confirmLabel={policy.id === 'study_session' ? 'Open in IDE' : 'Open in 1-type IDE'}
         cancelLabel="Cancel"
         onConfirm={() => {
           if (!legacyEditTarget) return;
@@ -2335,17 +3091,21 @@ function StandardGameModulesIdeView({
 
       <ConfirmDialog
         open={deleteTarget !== null}
-        title={retainRunnableOnDelete?"Delete Editable Code?":"Delete Custom Game Module?"}
+        title={retainRunnableOnDelete ? 'Delete Editable Code?' : 'Delete Custom Game Module?'}
         description={
           deleteTarget
-            ? retainRunnableOnDelete ? `Permanently remove editable code and separate saved assets for "${deleteTarget.name}"? A validated compiled runnable application will remain in your library with its current installation status. Test the saved project first and export a complete backup if you may need to edit it again. Compiled code remains inside the runnable HTML.` : `Permanently delete "${deleteTarget.name}" and its saved assets from your local library? Export a complete backup first if needed.`
+            ? retainRunnableOnDelete
+              ? `Permanently remove editable code and separate saved assets for "${deleteTarget.name}"? A validated compiled runnable application will remain in your library with its current installation status. Test the saved project first and export a complete backup if you may need to edit it again. Compiled code remains inside the runnable HTML.`
+              : `Permanently delete "${deleteTarget.name}" and its saved assets from your local library? Export a complete backup first if needed.`
             : ''
         }
-        confirmLabel={retainRunnableOnDelete?"Delete Code & Keep App":"Delete Module"}
+        confirmLabel={retainRunnableOnDelete ? 'Delete Code & Keep App' : 'Delete Module'}
         confirmDisabled={saveBusy}
         destructive
         onConfirm={() => void handleDeleteConfirm()}
-        onCancel={()=>{if(!saveBusyRef.current)setDeleteTarget(null);}}
+        onCancel={() => {
+          if (!saveBusyRef.current) setDeleteTarget(null);
+        }}
       />
     </div>
   );
