@@ -66,6 +66,14 @@ export function createDeviceFullscreenController(port: FullscreenPort) {
   };
 }
 
+/** Runtime feature detection: DOM typings declare these methods even on browsers
+ * that omit them. Check actual function types rather than function truthiness. */
+export function supportsDeviceFullscreen(d: { fullscreenEnabled?: unknown; documentElement?: { requestFullscreen?: unknown } | null; exitFullscreen?: unknown } | null): boolean {
+  return d?.fullscreenEnabled === true &&
+    typeof d.documentElement?.requestFullscreen === 'function' &&
+    typeof d.exitFullscreen === 'function';
+}
+
 const doc = () => typeof document === 'undefined' ? null : document;
 export const deviceFullscreenController = createDeviceFullscreenController({
   mode: () => {
@@ -74,17 +82,17 @@ export const deviceFullscreenController = createDeviceFullscreenController({
   },
   supported: () => {
     const d = doc();
-    return Boolean(d?.fullscreenEnabled && d.documentElement?.requestFullscreen && d.exitFullscreen);
+    return supportsDeviceFullscreen(d);
   },
   enter: async () => {
     const d = doc();
-    if (!d?.fullscreenEnabled || !d.documentElement.requestFullscreen) throw Error('Unavailable');
+    if (!d || !supportsDeviceFullscreen(d)) throw Error('Unavailable');
     await d.documentElement.requestFullscreen({navigationUI:'hide'});
   },
   exit: async () => {
     const d = doc();
     // Never take ownership of a game or other element's fullscreen session.
-    if (d && d.fullscreenElement === d.documentElement) await d.exitFullscreen();
+    if (d && d.fullscreenElement === d.documentElement && typeof d.exitFullscreen === 'function') await d.exitFullscreen();
   },
   listen: change => {
     const d = doc();

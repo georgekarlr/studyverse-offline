@@ -49,3 +49,7 @@ Adapt existing HoloSpace Settings cards/buttons/icons. Add Display section with 
 3. Document user workflow in both manuals; add state tests for entry/exit, external exit, unsupported/rejected calls, overlapping requests and other-owned fullscreen.
 4. Run exact main CI/typecheck/build and existing offline/game regressions (expected 256 application + 25 targeted tests).
 5. Verify actual Android Chrome, desktop, iPad/iPhone support and system-bar behavior, fullscreen navigation, dialogs, game exit, rotation, keyboard/gestures, offline and installed badge independently. No new P09 closure requirement.
+
+## Deployment correction
+
+The c74985f build failed TS2774 at the fullscreen capability check. Replaced function truthiness with explicit runtime function-type checks and covered missing/invalid API members. The user workflow and native fullscreen ownership behavior are unchanged. The corrected revision requires exact typecheck, tests, build and deployment verification; expected 282 combined tests.

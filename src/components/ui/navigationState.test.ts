@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createDeviceFullscreenController, type DeviceFullscreenMode} from './deviceFullscreenState';
+import {createDeviceFullscreenController, supportsDeviceFullscreen, type DeviceFullscreenMode} from './deviceFullscreenState';
 import {
   isGamesSubmenuItemActive,
   isNavigationActive,
@@ -113,4 +113,13 @@ test('app fullscreen does not claim unsupported, rejected or game-owned fullscre
   await fixture.controller.toggle();
   assert.deepEqual(fixture.counts(),{enters:1,exits:0});
   assert.equal(fixture.controller.getSnapshot().mode,'other');
+});
+
+test('fullscreen capability detection checks actual runtime methods rather than DOM declarations',()=>{
+  const request=()=>Promise.resolve(),exit=()=>Promise.resolve();
+  const enabled={fullscreenEnabled:true,documentElement:{requestFullscreen:request},exitFullscreen:exit};
+  assert.equal(supportsDeviceFullscreen(enabled),true);
+  for(const unsupported of [null,{}, {...enabled,fullscreenEnabled:false}, {...enabled,documentElement:null}, {...enabled,documentElement:{}}, {...enabled,exitFullscreen:undefined}, {...enabled,exitFullscreen:true}, {...enabled,documentElement:{requestFullscreen:'not a function'}}]){
+    assert.equal(supportsDeviceFullscreen(unsupported),false);
+  }
 });

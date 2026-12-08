@@ -33,7 +33,7 @@ export function useImmersivePresentation<T extends HTMLElement=HTMLDivElement>(e
       // unmount cleanup above still exits only a fullscreen element owned by this host.
       if(document.fullscreenElement===element || document.fullscreenElement===document.documentElement){await document.exitFullscreen();return;}
       if(document.fullscreenElement){setFullscreenNotice('Exit the other fullscreen view first.');return;}
-      if(!document.fullscreenEnabled||!element.requestFullscreen)throw Error('Unavailable');
+      if(!document.fullscreenEnabled||typeof element.requestFullscreen!=='function'||typeof document.exitFullscreen!=='function')throw Error('Unavailable');
       await element.requestFullscreen({navigationUI:'hide'});
       if(!element.isConnected&&document.fullscreenElement===element)await document.exitFullscreen();
     }catch{
