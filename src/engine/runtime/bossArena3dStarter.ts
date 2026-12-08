@@ -40,3 +40,9 @@ const sourceFiles: readonly Readonly<GameModuleFile>[] = [
 export function createBossArena3dStarter():GameProjectDraftSnapshot {
   return {integrationType:'study_session',projectId:undefined,name:'Boss Arena 3D',bundleName:'Boss Arena 3D',description:'Procedural fantasy arena · WebGL 2 · Continuous Completion or Mastery · Check after answering.',framework:'vanilla',supportedTypes:[...ACTIVE_STUDY_ITEM_TYPES],installed:false,entryFile:'src/main.js',files:sourceFiles.map(file=>({...file}))};
 }
+
+/** Exact legacy source identity; names, descriptions and file order are irrelevant. */
+export function isExactBossArena3dSource(project:{framework:string;entryFile?:string;files?:readonly Readonly<GameModuleFile>[]}):boolean{
+  const files=project.files;
+  return project.framework==='vanilla'&&project.entryFile==='src/main.js'&&!!files&&files.length===sourceFiles.length&&sourceFiles.every(expected=>files.some(file=>file.path===expected.path&&file.content===expected.content));
+}

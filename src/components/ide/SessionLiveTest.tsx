@@ -1,4 +1,6 @@
-import React,{useEffect,useRef,useState} from 'react';
+import React,{useEffect,useMemo,useRef,useState} from 'react';
+import {getSessionSourceRequirements} from '../../engine/runtime/sessionProjectRequirements';
+import {resolveSessionSelection,type SessionProgression} from '../../engine/runtime/sessionRequirements';
 import {createSessionSampleQueue} from '../../engine/runtime/sessionAuthoring';
 import {mountSessionSandbox,type MountedSessionSandbox} from '../../engine/runtime/sessionSandbox';
 import {prepareLocalEngineSource,type LocalEngineSourceProject} from '../../engine/runtime/localEngineProject';
@@ -17,8 +19,10 @@ const secondary='holo-btn-secondary rounded-xl px-3 py-2 text-xs font-semibold d
 export function SessionLiveTest(props:Props){
   const latest=useRef(props);latest.current=props;
   const host=useRef<HTMLDivElement>(null),runtime=useRef<MountedSessionSandbox|null>(null),disposing=useRef<Promise<void>>(Promise.resolve());
-  const [mode,setMode]=useState<AnswerCheckMode>('review_at_end'),[run,setRun]=useState(0);
-  const [encounter,setEncounter]=useState<'standard'|'completion'|'mastery'>('standard');
+  const [preferredCheckMode,setMode]=useState<AnswerCheckMode>('review_at_end'),[run,setRun]=useState(0);
+  const [preferredProgression,setEncounter]=useState<SessionProgression>('standard');
+  const requirements=useMemo(()=>getSessionSourceRequirements(props.source),[props.source.framework,props.source.entryFile,props.source.files]);
+  const {checkMode:mode,progression:encounter}=resolveSessionSelection(requirements,{checkMode:preferredCheckMode,progression:preferredProgression});
   const [preset,setPreset]=useState<GameDevicePreset>('full'),[customSize,setCustomSize]=useState({width:390,height:844});
   const [display,setDisplay]=useState<'docked'|'window'|'fullscreen'>('docked'),[minimized,setMinimized]=useState(false);
   const stageSize=resolveLiveTestSize(preset,customSize);
@@ -75,10 +79,11 @@ export function SessionLiveTest(props:Props){
           <div className="persistent-preview-tools space-y-3" role="region" aria-label="Session preview controls" tabIndex={0}>
     <p className="text-xs text-slate-500 dark:text-slate-400">Disposable sample session. No study history is saved.</p>
     <div className="flex flex-wrap gap-2">
-      <label className="text-xs">Answer checking <select className="holo-input rounded-lg p-2" value={mode} onChange={e=>setMode(e.target.value as AnswerCheckMode)}><option value="review_at_end">Review at End</option><option value="after_answering">After Answering</option></select></label>
-      <label className="text-xs">Progression <select className="holo-input rounded-lg p-2" value={encounter} onChange={e=>setEncounter(e.target.value as typeof encounter)}><option value="standard">Normal</option><option value="completion">Continuous Completion</option><option value="mastery">Continuous Mastery</option></select></label>
+      <label className="text-xs">Answer checking <select className="holo-input rounded-lg p-2" value={mode} onChange={e=>setMode(e.target.value as AnswerCheckMode)}><option value="review_at_end" disabled={encounter!=='standard'}>Review at End</option><option value="after_answering">After Answering</option></select></label>
+      <label className="text-xs">Progression <select className="holo-input rounded-lg p-2" value={encounter} onChange={e=>setEncounter(e.target.value as typeof encounter)}><option value="standard" disabled={Boolean(requirements)}>Normal</option><option value="completion">Continuous Completion</option><option value="mastery">Continuous Mastery</option></select></label>
       <button type="button" className={secondary} onClick={()=>setRun(v=>v+1)}>Run Session</button>
     </div>
+    {requirements&&<p className="text-xs">This game requires immediate checking and Continuous Completion or Mastery.</p>}
     <LiveTestViewportControls id="session-device-viewport" preset={preset} customSize={customSize} onPreset={setPreset} onCustomSize={setCustomSize} onRotate={()=>{if(stageSize){setCustomSize({width:stageSize.height,height:stageSize.width});setPreset('custom');}}}/>
     {stageSize&&<p className="text-xs text-slate-500 dark:text-slate-400">{stageSize.width} × {stageSize.height} CSS pixels · Scroll to view oversized previews.</p>}
     {runKey!==key&&<p role="status" className="text-xs">Draft changed. Run Session to test the current source.</p>}

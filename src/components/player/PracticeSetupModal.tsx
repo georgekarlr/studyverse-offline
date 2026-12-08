@@ -1,3 +1,5 @@
+import {getSessionRecordRequirements} from '../../engine/runtime/sessionProjectRequirements';
+import {resolveSessionSelection,type SessionProgression} from '../../engine/runtime/sessionRequirements';
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -85,10 +87,10 @@ export function PracticeSetupModal({
   const [mode, setMode] = useState<StudyModeType>('standard_practice');
   const [shuffle, setShuffle] = useState(false);
   const [sessionModuleId,setSessionModuleId]=useState('');
-  const [encounterMode,setEncounterMode]=useState<'standard'|'completion'|'mastery'>('standard');
+  const [preferredProgression,setEncounterMode]=useState<SessionProgression>('standard');
   const [layout, setLayout] = useState<StudyLayoutMode>('one_at_a_time');
   const [itemsPerPage, setItemsPerPage] = useState<number>(5);
-  const [checkMode, setCheckMode] = useState<AnswerCheckMode>('after_answering');
+  const [preferredCheckMode, setCheckMode] = useState<AnswerCheckMode>('after_answering');
   const [showCorrectAnswer,setShowCorrectAnswer]=useState(false);
   const [repeatIncorrect,setRepeatIncorrect]=useState(false);
   const [timerEnabled, setTimerEnabled] = useState<boolean>(defaultTimerEnabled);
@@ -161,8 +163,9 @@ export function PracticeSetupModal({
   const sessionSelected=Boolean(sessionModuleId);
   const selectedSession=sessionProjects.find(m=>m.id===sessionModuleId);
   const eligibility=sessionSelected?sessionGameEligibility(selectedSession,includedEntries,layout,sessionAssetBearingIds):null;
-  const encounterInvalid=sessionSelected&&encounterMode!=='standard'&&checkMode!=='after_answering';
-  const sessionInvalid=eligibility?.ok===false||encounterInvalid;
+  const requirements=getSessionRecordRequirements(selectedSession);
+  const {checkMode,progression:encounterMode}=resolveSessionSelection(requirements,{checkMode:preferredCheckMode,progression:sessionSelected?preferredProgression:'standard'});
+  const sessionInvalid=eligibility?.ok===false;
   const gameAssignedCount = sessionSelected?includedEntries.length:includedEntries.filter((e) => e.moduleId !== 'standard').length;
   const effectiveShuffle = mode === 'mixed_practice' ? true : shuffle;
 
@@ -588,6 +591,7 @@ export function PracticeSetupModal({
                     name="answer-checking-mode"
                     value="review_at_end"
                     checked={checkMode === 'review_at_end'}
+                    disabled={encounterMode!=='standard'}
                     onChange={() => setCheckMode('review_at_end')}
                     className="mt-0.5 h-4 w-4 accent-indigo-600 shrink-0"
                   />
@@ -623,7 +627,7 @@ export function PracticeSetupModal({
                 {sessionProjects.map(m=>{const allowed=sessionGameEligibility(m,includedEntries,layout,sessionAssetBearingIds);return <option key={m.id} value={m.id} disabled={!allowed.ok&&m.id!==sessionModuleId}>{m.name}{!allowed.ok?' (incompatible)':''}</option>;})}
               </select>
             </label>
-            {sessionSelected&&<div className="space-y-2 rounded-xl border border-slate-200/70 dark:border-slate-700/50 p-3"><label className="block text-xs font-medium">Session progression<select aria-label="Session progression" className="holo-input mt-1 w-full rounded-xl p-2 text-sm" value={encounterMode} onChange={e=>setEncounterMode(e.target.value as typeof encounterMode)}><option value="standard">Normal session game</option><option value="completion">Continuous encounter · Completion</option><option value="mastery">Continuous encounter · Mastery</option></select></label><p className="text-xs text-slate-500 dark:text-slate-400">Choose a continuous encounter only for a compatible game such as Boss Arena 3D. Completion requires accepted responses to all items; repeat incorrect adds one in-session review pass. Mastery requires full credit and repeats misses until corrected. The same game stays mounted. Both require Check after answering. The study timer continues during questions.</p>{encounterInvalid&&<p role="alert" className="text-xs text-rose-600 dark:text-rose-300">Select Check after answering to use this progression.</p>}</div>}
+            {sessionSelected&&<div className="space-y-2 rounded-xl border border-slate-200/70 dark:border-slate-700/50 p-3"><label className="block text-xs font-medium">Session progression<select aria-label="Session progression" className="holo-input mt-1 w-full rounded-xl p-2 text-sm" value={encounterMode} onChange={e=>setEncounterMode(e.target.value as typeof encounterMode)}><option value="standard" disabled={Boolean(requirements)}>Normal session game</option><option value="completion">Continuous encounter · Completion</option><option value="mastery">Continuous encounter · Mastery</option></select></label><p className="text-xs text-slate-500 dark:text-slate-400">Choose a continuous encounter only for a compatible game such as Boss Arena 3D. Completion requires accepted responses to all items; repeat incorrect adds one in-session review pass. Mastery requires full credit and repeats misses until corrected. The same game stays mounted. Both require Check after answering. The study timer continues during questions.</p>{requirements&&<p className="text-xs">This game requires continuous progression. Check after answering is selected automatically.</p>}</div>}
             {eligibility&&!eligibility.ok?<p role="alert" className="text-xs text-rose-600 dark:text-rose-300">{eligibility.reason}{eligibility.missingTypes?.length?' Missing: '+eligibility.missingTypes.map(getItemTypeLabel).join(', ')+'.':''} Choose another game or adjust the queue.</p>:sessionSelected?<p className="text-xs">One game instance handles all included items. Per-item assignments are preserved but not used.</p>:<p className="text-xs">Choose an installed session game that supports every included item, or retain Standard per-item assignments.</p>}
           </section>}
           {/* 2. Installed Modules & Bulk Assign Toolbar */}

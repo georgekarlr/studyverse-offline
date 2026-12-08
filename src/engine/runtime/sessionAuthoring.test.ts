@@ -223,3 +223,32 @@ test('Boss Arena encounter follows the trusted Completion and Mastery controller
     host.dispose();
   }
 });
+
+
+import {BOSS_ARENA_REQUIREMENTS,assertSessionSelection,resolveSessionSelection,validateSessionRequirements} from './sessionRequirements';
+import {getSessionSourceRequirements} from './sessionProjectRequirements';
+
+test('session compatibility resolves exact Boss Arena defaults before mounting and rejects invalid explicit launches',()=>{
+  const starter=createBossArena3dStarter();
+  const requirements=getSessionSourceRequirements(starter);
+  assert.deepEqual(requirements,BOSS_ARENA_REQUIREMENTS);
+  const renamed={...starter,name:'Renamed game',files:[...starter.files].reverse()};
+  assert.deepEqual(getSessionSourceRequirements(renamed),requirements);
+  assert.equal(getSessionSourceRequirements({...starter,files:starter.files.map((f,i)=>i?f:{...f,content:f.content+'\\n'})}),undefined);
+  assert.equal(getSessionSourceRequirements({...starter,entryFile:'other.js'}),undefined);
+  assert.equal(getSessionSourceRequirements({...starter,files:[]}),undefined);
+  assert.deepEqual(resolveSessionSelection(requirements,{checkMode:'review_at_end',progression:'standard'}),{checkMode:'after_answering',progression:'completion'});
+  assert.deepEqual(resolveSessionSelection(requirements,{checkMode:'review_at_end',progression:'mastery'}),{checkMode:'after_answering',progression:'mastery'});
+  assert.deepEqual(resolveSessionSelection(undefined,{checkMode:'review_at_end',progression:'standard'}),{checkMode:'review_at_end',progression:'standard'});
+  assert.deepEqual(resolveSessionSelection(undefined,{checkMode:'review_at_end',progression:'completion'}),{checkMode:'after_answering',progression:'completion'});
+  assert.throws(()=>assertSessionSelection(requirements,{checkMode:'after_answering',progression:'standard'}),/requires Continuous/);
+  assert.throws(()=>assertSessionSelection(requirements,{checkMode:'review_at_end',progression:'mastery'}),/immediate checking/);
+  assert.doesNotThrow(()=>assertSessionSelection(requirements,{checkMode:'after_answering',progression:'mastery'}));
+  assert.doesNotThrow(()=>assertSessionSelection(undefined,{checkMode:'review_at_end',progression:'standard'}));
+});
+
+test('session requirements declarations reject invalid or unknown metadata',()=>{
+  assert.equal(validateSessionRequirements(undefined),undefined);
+  assert.deepEqual(validateSessionRequirements(BOSS_ARENA_REQUIREMENTS),BOSS_ARENA_REQUIREMENTS);
+  for(const invalid of [null,[],{},'continuous_only',{...BOSS_ARENA_REQUIREMENTS,version:2},{...BOSS_ARENA_REQUIREMENTS,defaultMode:'standard'},{...BOSS_ARENA_REQUIREMENTS,extra:true},Object.create(BOSS_ARENA_REQUIREMENTS)])assert.throws(()=>validateSessionRequirements(invalid),/Invalid session requirements/);
+});

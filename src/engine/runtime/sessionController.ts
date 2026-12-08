@@ -1,3 +1,4 @@
+import {assertSessionSelection} from './sessionRequirements';
 import type {AnswerCheckMode,EvaluationResult,LearnerAnswer,StudyItemType,StudyQueueItem} from '../../types/study';
 import {normalizeGameAnswer,projectPublicGameItem} from '../localHtmlModuleSdk';
 import {evaluateStudyItem} from '../evaluator';
@@ -76,7 +77,7 @@ export function createSessionController(options:Options):SessionController{
   const results:Record<string,EvaluationResult>=Object.create(null);
   const reopened=new Set<string>();
   const mode=options.encounterMode;
-  if(mode!==undefined&&(mode!=='completion'&&mode!=='mastery'||checkMode!=='after_answering'))throw Error('Continuous encounters require immediate checking.');
+  assertSessionSelection(undefined,{checkMode,progression:mode??'standard'});
   const firstResults:Record<string,EvaluationResult>=Object.create(null);
   const gradedTotal=queue.filter(q=>q.item.item_type!=='flashcard').length;
   let pass=1,passQueue=queue.map((_,i)=>i),passPosition=0,currentAccepted=false,paused=false,attemptCount=0;

@@ -116,7 +116,7 @@ export function SessionAuthoringWorkspace({repo,onModulesChanged,registerNavigat
   function createBossArena(){
     guard(()=>{
       token.current=null;apply(createBossArena3dStarter(),true);setStep('code');setLibrary(false);
-      setStatus('Boss Arena 3D loaded. In Live Test choose After Answering and Continuous Completion or Mastery. Save and install to play with your Study Sets.');
+      setStatus('Boss Arena 3D loaded. Live Test defaults to After Answering and Continuous Completion. Mastery is available. Save and install to play with your Study Sets.');
     });
   }
   function toggle(type:StudyItemType){
