@@ -12,6 +12,11 @@ Historical archive: [IMPLEMENTATION_PROGRESS_ARCHIVE_2026-12-08.md](IMPLEMENTATI
 - Prior implementation revision 451778ea18a81cc55d0c998e9306de4c85d61f37: successful Cloudflare preview 6ddd641f-49cf-48bd-9209-58a58f9edcd6, full npm suite/typecheck/build; isolated browser 12 checks, seven question types, 3,382 draw calls. This is baseline evidence only, not S01 completion or authenticated persistence.
 - Full/current/progress plan files established. Previous progress preserved as the identical Git blob in dated archive. No application logic, schema, CI, deployment settings or user manual edits in this planning commit.
 
+## Owner clarification (planning update)
+- Owner requested one Standard-derived IDE implementation, including the file-management and rendering logic, not just identical styling. Full roadmap revised: share workbench/controller, draft/file reducer, preview renderer infrastructure, GitHub/export/save orchestration. Title/category context and necessary runtime/policy differences only.
+- Further inspected Standard buildNewWizardBaseline and framework/type/proceed handlers: Standard also generates starter files, despite supporting an empty tree after deletion. The shared empty-start rule is therefore an intentional workflow change in both categories; generated templates remain explicit actions.
+- S01 remains active; compatibility policy must be consumable by the future shared workbench without duplicating IDE state. S02–S04 implement consolidation. No code or acceptance changes.
+
 ## Active phase checklist
 - [ ] S01.1 Map all metadata, schema and launch callsites; write failing compatibility regressions.
 - [ ] S01.2 Implement requirements validator and shared resolver.
