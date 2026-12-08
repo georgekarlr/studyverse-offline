@@ -1,0 +1,42 @@
+# Boss Arena 3D — offline starter integration
+
+## Goal and decisions
+
+Make the existing procedural Boss Arena 3D source available as an editable, installable Study Session Game without requiring GitHub access at runtime. Upstream: [stage-1 snapshot](https://github.com/georgekarlr/studyverse-games/tree/9e54fd135433f3a3f1684f3dbf928ca2762cf7a9/study-session-games/boss-arena-3d). Keep the host's existing continuous encounter controller and current sandbox, project storage, export and installation lifecycle. No new privileged game interface, renderer dependency, binary asset support or global progression defaults.
+
+## Before / after and cause / solution
+
+| Before | After |
+| --- | --- |
+| Host already supports continuous encounter state, but users must acquire the source separately. Session IDE has no GitHub source import action. | A bundled starter opens a fresh editable seven-file Vanilla JS project, even offline. |
+| Normal mode is the default for generic games. | Normal mode remains unchanged; Boss Arena instructions explicitly require immediate checking and Completion or Mastery. |
+| No premium asset pipeline is implemented for this game. | Retain the original procedural WebGL 2 scene. Premium models, audio and large-asset installation remain separate. |
+
+## Architecture and logic
+
+```mermaid
+flowchart TD
+  A[Session library / framework picker] --> B[Fresh Boss Arena starter draft]
+  B --> C[Existing editor and sample Live Test]
+  B --> D[Existing validated save and install]
+  D --> E[Configure Study Session]
+  E --> F[Persistent opaque sandbox]
+  F --> G[Trusted session controller and evaluator]
+  G --> F
+  G --> H[Existing completion recorder]
+```
+
+General logic: use normal source project validation, account-local persistence and sandbox launch. Specific logic: copy each source file into a new draft; initialize Vanilla JS and every active study type; clear the prior saved-project token; respect the existing dirty-draft guard; do not auto-install or overwrite saved games. The upstream game consumes public encounter eligibility and feedback only. The host owns grading, timer, repeat scheduling, victory authorization and official records.
+
+## UI
+
+Adapt existing holo-card and button design for the starter in the library and framework picker. Keep the upstream original arena-specific HUD, touch controls, quality settings and question dialogs. Show a descriptive title rather than a source filename in the selection card. Preview and production session selection retain existing controls and explicitly documented progression settings.
+
+## Implementation and verification
+
+1. Vendor the pinned upstream virtual source modules as an immutable starter snapshot.
+2. Add a fresh draft factory and link it to the guarded authoring workflow.
+3. Reuse existing save, install, launch and completion routes; no automatic install.
+4. Update both manuals only for the new starter workflow.
+5. Add regression coverage to the existing session authoring test suite for source validation, sandbox compilation, clone isolation and trusted victory/feedback behavior.
+6. Run npm test, npm run typecheck and npm run build; manually verify WebGL 2 preview, all seven answer types, Completion/Mastery, offline restart, touch controls and saved results. Browser/device verification is required before release; no claim of premium asset completion.

@@ -19,6 +19,7 @@ import type {IdeConsoleEntry} from '../games/GeneralModuleGames';
 import {mutateSessionFileTree,type SessionFileAction,type SessionFileTree} from '../../engine/runtime/sessionProjectFiles';
 import type {DroppedFolderEntryInput} from '../../engine/ideHelpers';
 import {SessionLiveTest} from './SessionLiveTest';
+import {createBossArena3dStarter} from '../../engine/runtime/bossArena3dStarter';
 import {ConfirmDialog} from '../ui/ConfirmDialog';
 const sessionPolicy=SESSION_STUDY_IDE_POLICY;
 const libraryPolicy={installTargetLabel:'Study Session',emptyStateDescription:'Create a persistent multi-item game in the session IDE.',formatSupportedTypesSummary:formatActiveSupportedTypesSummary,inspectStoredModuleForEditing:(mod:Pick<GameModuleRecord,'supported_types'|'name'>)=>({compatible:true,primaryType:mod.supported_types[0]??'multiple_choice' as const,warningMessage:null})};
@@ -111,6 +112,12 @@ export function SessionAuthoringWorkspace({repo,onModulesChanged,registerNavigat
   }
   function create(){
     guard(()=>{token.current=null;apply(newDraft(),true);setStep('framework');setLibrary(false);setStatus('');});
+  }
+  function createBossArena(){
+    guard(()=>{
+      token.current=null;apply(createBossArena3dStarter(),true);setStep('code');setLibrary(false);
+      setStatus('Boss Arena 3D loaded. In Live Test choose After Answering and Continuous Completion or Mastery. Save and install to play with your Study Sets.');
+    });
   }
   function toggle(type:StudyItemType){
     setDraft(prev=>({...prev,supportedTypes:prev.supportedTypes.includes(type)?prev.supportedTypes.length===1?prev.supportedTypes:prev.supportedTypes.filter(t=>t!==type):sessionPolicy.validateSupportedTypes([...prev.supportedTypes,type])}));
@@ -246,6 +253,10 @@ export function SessionAuthoringWorkspace({repo,onModulesChanged,registerNavigat
       <div className="flex flex-wrap gap-2">{repo&&<><button type="button" className={primary} disabled={busy||!draft.name.trim()} onClick={()=>void save()}>Save Session Module</button><button type="button" className={secondary} disabled={busy||dirty||!draft.projectId} onClick={()=>void install()}>{draft.installed?'Uninstall Session Module':'Install Session Module'}</button></>}<span className="text-xs self-center">{dirty?'Unsaved changes':draft.projectId?'Saved project':'New project'}</span></div></>}
     </header>}
     {status&&<p role="status">{status}</p>}{error&&<p role="alert">{error}</p>}
+    {(library||step==='framework')&&<section className="holo-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3" aria-label="Session game starter">
+      <div className="min-w-0 space-y-1"><h2 className="font-semibold">Boss Arena 3D</h2><p className="text-sm text-slate-600 dark:text-slate-300">A procedural 3D fantasy study encounter for all seven item types. Requires WebGL 2, immediate checking and continuous progression. No separate downloads.</p></div>
+      <button type="button" className={secondary} disabled={busy} onClick={createBossArena}>Use Boss Arena 3D Starter</button>
+    </section>}
     {library?<GameModuleLibrary policy={libraryPolicy} sessionLibrary modules={catalog} customModulesCount={catalog.length} installationBusy={busy} onImportRunnableApp={importApp} onToggleInstall={toggleLibraryInstall} onDownloadApp={downloadApp} onEditInIde={open} onRequestDelete={mod=>requestDelete(mod)} onRequestDeleteCode={mod=>requestDelete(mod,true)} onStartNewGame={create}/>:<fieldset disabled={busy} className="min-w-0 space-y-4">
     {sharedWorkspace&&<GameSetupStepper ideStep={step} framework={draft.framework} frameworkLabel={sessionPolicy.frameworks.find(f=>f.id===draft.framework)?.name} supportedTypes={draft.supportedTypes} filesCount={draft.files.length} onSelectStep={setStep}/>}
     {step==='framework'?<div className="holo-card rounded-2xl p-4 space-y-4"><h2 className="font-semibold">Select Web Framework</h2><p className="text-sm">Choose a verified persistent session runtime. Each framework retains gameplay across the entire study session.</p><GameFrameworkPicker frameworks={sessionPolicy.frameworks} framework={draft.framework} onSelectFramework={selectFramework}/><button type="button" className={primary} onClick={()=>setStep('types')}>Next: Select Study Item Support</button></div>:step==='types'?<div className="holo-card rounded-2xl p-4 space-y-4"><h2 className="font-semibold">Select Study Item Support</h2><p className="text-sm">{sessionPolicy.step2Subtitle}</p><button type="button" className={secondary} onClick={()=>setStep('framework')}>Back to Framework</button><StudyItemSupportPicker selectedTypes={draft.supportedTypes} onSelectType={toggle}/><button type="button" className={primary} onClick={()=>setStep('code')}>Next: Code &amp; Live Test</button></div>:
