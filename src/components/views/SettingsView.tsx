@@ -243,7 +243,7 @@ export function SettingsView({
         )}
 
         <div className="flex flex-wrap items-center gap-3">
-          <PWAInstallButton variant="card" showInstalledBadge />
+          <PWAInstallButton variant="card" showInstalledBadge showInstallGuide />
           {pwa.swSupported && isOnline && !pwa.offlineReady && (
             <button type="button" onClick={() => void retryOfflinePreparation()} className="holo-btn-secondary rounded-xl px-4 py-2 text-sm font-semibold">Retry Offline Preparation</button>
           )}

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createPwaInstallStore } from './installState';
 import {
   isIOSUserAgent,
   isStandaloneDisplayMode,
@@ -118,4 +119,39 @@ test('resolveOfflineReadinessText reflects online, offline, update, and ready st
     resolveOfflineReadinessText({ isOnline: true, swReady: false, needRefresh: false }),
     /Preparing/i
   );
+});
+
+test('PWA install prompt is shared across subscribers, consumed once and awaits actual installed event', async () => {
+  const store = createPwaInstallStore();
+  let notifications = 0, prompts = 0;
+  const unsubscribe = store.subscribe(() => { notifications++; });
+  store.capture({ prompt: async () => { prompts++; }, userChoice: Promise.resolve({outcome:'accepted'}) });
+  assert.equal(store.getSnapshot().isInstallable, true);
+  unsubscribe(); // A route unmount must not lose the captured prompt.
+  assert.equal(store.getSnapshot().isInstallable, true);
+  const pending = store.install();
+  assert.equal(store.getSnapshot().installing, true);
+  assert.equal(await store.install(), 'unavailable');
+  assert.equal(await pending, 'accepted');
+  assert.equal(prompts, 1);
+  assert.equal(store.getSnapshot().isInstalled, false);
+  assert.equal(await store.install(), 'unavailable');
+  store.setInstalled(true);
+  assert.equal(store.getSnapshot().isInstalled, true);
+  assert.equal(store.getSnapshot().isInstallable, false);
+  assert.equal(notifications, 1);
+});
+
+test('dismissed and failed PWA prompts are not reused; a new event can be captured', async () => {
+  const store = createPwaInstallStore();
+  store.capture({ prompt: async () => {}, userChoice: Promise.resolve({outcome:'dismissed'}) });
+  assert.equal(await store.install(), 'dismissed');
+  assert.equal(await store.install(), 'unavailable');
+  store.capture({ prompt: async () => { throw Error('unsupported'); }, userChoice: Promise.resolve({outcome:'accepted'}) });
+  assert.equal(await store.install(), 'failed');
+  assert.equal(store.getSnapshot().installing, false);
+  assert.equal(store.getSnapshot().isInstallable, false);
+  store.capture({ prompt: async () => {}, userChoice: Promise.resolve({outcome:'accepted'}) });
+  store.setInstalled(true);
+  assert.equal(await store.install(), 'unavailable');
 });

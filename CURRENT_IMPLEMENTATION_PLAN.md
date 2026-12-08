@@ -50,3 +50,15 @@ One revision-bound library API, separate category validators, no guest execution
 5. P09.5: exact CI, canonical deployment, evidence and P09-specific acceptance. No inherited deferral.
 
 P09.1 implementation verification pending. No new dependencies, schema, UI layout or manual changes.
+
+## Follow-up — persistent PWA installation action
+
+Goal: make Settings → Offline App & Device Installation discoverable across supported environments while preserving the verified cache gate and browser-controlled install process.
+
+| Before | After |
+|---|---|
+| Route-local prompt could be missed or reused after dismissal | App-lifetime capture and one-use consumption with shared subscriptions |
+| Install button hidden during preparation or without a native prompt | Settings always offers Install App or a detected installed badge; inline manual guidance when needed |
+| Acceptance could mark installed before confirmation | Browser appinstalled event or standalone detection confirms installed state |
+
+Architecture: browser install events → app-lifetime install state → shared hook → Settings card / compact header control → native prompt or manual guide. Verified service-worker cache state remains separate. Existing HoloSpace design adapted, no new visual system. Steps: 1. Capture before rendering, retain across navigation. 2. Guard and consume prompts once, handle dismissal/failure. 3. Show responsive Settings guide and retain compact header modal. 4. Update both manuals and add deterministic tests. 5. Verify exact CI, production deployment, and actual supported-device installation separately. P09 previous exact automated evidence remains da780fd; no implicit P09 manual acceptance.
