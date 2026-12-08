@@ -5,6 +5,7 @@ import {createSessionSampleQueue,createSessionStarter,validateSessionSupportedTy
 import {buildSessionSandboxDocument} from './sessionSandboxDocument';
 import {createBossArena3dStarter} from './bossArena3dStarter';
 import {assertSessionSourceFiles} from './sessionSourceValidation';
+import {normalizeGameAnswer,projectPublicGameItem} from '../localHtmlModuleSdk';
 test('session authoring supports unique active types and deterministic disposable queues',()=>{
   assert.throws(()=>validateSessionSupportedTypes([]),/distinct/);
   assert.throws(()=>validateSessionSupportedTypes(['flashcard','flashcard']),/distinct/);
@@ -87,4 +88,50 @@ test('Boss Arena source gates victory on trusted eligibility and applies feedbac
   encounter.configure({eligible:true,perfect:true});
   assert.equal(encounter.finishPerfect(),true);
   assert.equal(encounter.view().phase,'victory');
+});
+
+
+// Minimal DOM doubles keep this test dependency-free. Actual focus, input and WebGL
+// behavior still require a real browser. Only test code executes the trusted fixture.
+test('Boss Arena question controls produce host-normalized answers for all seven public sample types',()=>{
+  class ElementDouble {
+    children:ElementDouble[]=[];
+    events:Record<string,(event:{preventDefault:()=>void})=>void>={};
+    value='';disabled=false;hidden=false;checked=false;
+    constructor(readonly tag:string){}
+    append(...nodes:ElementDouble[]){this.children.push(...nodes);}
+    replaceChildren(...nodes:ElementDouble[]){this.children=nodes;}
+    setAttribute(){}
+    addEventListener(type:string,fn:(event:{preventDefault:()=>void})=>void){this.events[type]=fn;}
+    fire(type:string){this.events[type]?.({preventDefault(){}});}
+  }
+  const descendants=(node:ElementDouble,tag:string):ElementDouble[]=>[
+    ...(node.tag===tag?[node]:[]),...node.children.flatMap(child=>descendants(child,tag)),
+  ];
+  const source=createBossArena3dStarter().files.find(f=>f.path==='src/questions.js')!.content;
+  const document={createElement:(tag:string)=>new ElementDouble(tag)};
+  const renderQuestion=new Function('document',source.replace(/^export function /gm,'function ')+'\nreturn renderQuestion;')(document);
+  const queue=createSessionSampleQueue(ACTIVE_STUDY_ITEM_TYPES);
+  for(const entry of queue){
+    const item=projectPublicGameItem(entry.item.data);
+    const root=new ElementDouble('div');
+    let submitted:ReturnType<typeof normalizeGameAnswer>|undefined;
+    renderQuestion(root,item,(answer:unknown)=>{submitted=normalizeGameAnswer(item,answer);});
+    const form=descendants(root,'form')[0];
+    assert.ok(form,item.item_type);
+    const inputs=descendants(form,'input');
+    const selects=descendants(form,'select');
+    switch(item.item_type){
+      case 'flashcard':descendants(form,'button')[0].fire('click');break;
+      case 'multiple_choice':inputs[0].checked=true;break;
+      case 'multiple_select':inputs.forEach(input=>{input.checked=true;});break;
+      case 'short_answer':case 'fill_blank':inputs.forEach(input=>{input.value='Sample answer';});break;
+      case 'matching':selects.forEach((select,index)=>{
+        // Each select contains a blank option followed by public right-side choices.
+        select.value=descendants(select,'option')[index+1].value;
+      });break;
+    }
+    form.fire('submit');
+    assert.ok(submitted,'Host normalizer must accept '+item.item_type);
+  }
 });

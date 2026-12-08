@@ -40,3 +40,10 @@ Adapt existing holo-card and button design for the starter in the library and fr
 4. Update both manuals only for the new starter workflow.
 5. Add regression coverage to the existing session authoring test suite for source validation, sandbox compilation, clone isolation and trusted victory/feedback behavior.
 6. Run npm test, npm run typecheck and npm run build; manually verify WebGL 2 preview, all seven answer types, Completion/Mastery, offline restart, touch controls and saved results. Browser/device verification is required before release; no claim of premium asset completion.
+
+## Verification evidence — 2026-12-08
+
+- Four upstream encounter/geometry test cases executed against the pinned vendored JavaScript: **34 assertions passed** using a dependency-free isolated JavaScript harness (not the application's npm test runner).
+- The host's actual module transformation and static validation functions were executed with TypeScript annotations removed: **zero diagnostics**, all seven module factories loaded, and the entry exported a callable renderSession. This is not a TypeScript check or complete sandbox document build.
+- Seven synthetic public-item question forms were exercised using a minimal mock DOM and the host's answer normalizer: all seven response shapes accepted. Added a regression test using the canonical sample queue to the application test suite; that suite remains unexecuted here.
+- The local environment could not resolve GitHub for a checkout and no CI workflow is active for the branch. Full npm tests, typecheck, build, GPU/shader compilation, real browser input, persistence and offline restart remain open. Do not treat isolated checks as a release acceptance result.
