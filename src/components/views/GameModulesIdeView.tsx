@@ -83,6 +83,8 @@ import {
 } from '../../persistence/repository';
 import { LIBRARY_BACKUP_LIMITS } from '../../services/libraryBackupService';
 import { prepareNativeWebGlPreviewAssets } from '../../engine/runtime/nativeWebGlPreview';
+import { prepareSessionAssetCandidate } from '../../engine/runtime/sessionAssetPreparation';
+import { SESSION_ASSET_LIMITS } from '../../engine/runtime/sessionAssetInspection.js';
 import type { FolderImport } from '../../services/githubFolderImport';
 import { triggerHtmlDownload, triggerJsonDownload } from '../../services/studyService';
 import {
@@ -104,7 +106,7 @@ import { DraftTexturePanel } from '../ide/DraftTexturePanel';
 import {
   DRAFT_TEXTURE_LIMITS,
   EMPTY_DRAFT_TEXTURES,
-  readDraftTexture,
+  readDraftCategoryAsset,
 } from '../../engine/runtime/draftTextureAssets';
 import type { PreparedCandidateAsset } from '../../engine/runtime/assetPreflight';
 import { GameModuleLibrary } from '../ide/GameModuleLibrary';
@@ -816,18 +818,30 @@ function SharedGameModulesIdeView({
         });
       void (async () => {
         try {
+          const assetBudget =
+            policy.id === 'study_session'
+              ? SESSION_ASSET_LIMITS.assets
+              : DRAFT_TEXTURE_LIMITS.assets;
           const loaded = await repo.readSavedProjectAssets(
             requested.id,
-            DRAFT_TEXTURE_LIMITS.assets
+            assetBudget
           );
           if (!loaded.revision) {
             throw new Error('Saved binary revision is missing. Reopen the project.');
           }
-          await prepareNativeWebGlPreviewAssets(
-            loaded.module,
-            loaded.revision.assets,
-            DRAFT_TEXTURE_LIMITS
-          );
+          if (policy.id === 'study_session') {
+            await prepareSessionAssetCandidate(
+              loaded.module,
+              loaded.revision.assets,
+              loaded.token.assetRevision
+            );
+          } else {
+            await prepareNativeWebGlPreviewAssets(
+              loaded.module,
+              loaded.revision.assets,
+              DRAFT_TEXTURE_LIMITS
+            );
+          }
           if (!current()) return;
           open(loaded.module, loaded.token, loaded.revision.assets);
         } catch (error) {
@@ -1092,7 +1106,7 @@ function SharedGameModulesIdeView({
       projectTokenRef.current?.assetRevision ||
       saveBusyRef.current
     ) {
-      throw new Error('Remove and save texture changes before pulling source files.');
+      throw new Error('Remove and save binary asset changes before pulling source files.');
     }
     const target = githubPullTarget;
     if (
@@ -1193,7 +1207,7 @@ function SharedGameModulesIdeView({
       fw !== framework &&
       (draftTextures.length || textureReadRef.current || projectTokenRef.current?.assetRevision)
     ) {
-      setErrorMessage('Remove and save texture changes before changing framework.');
+      setErrorMessage('Remove and save binary asset changes before changing framework.');
       return;
     }
     setFramework(fw);
@@ -1533,6 +1547,12 @@ function SharedGameModulesIdeView({
     saveBusyRef.current = true;
     setSaveBusy(true);
     try {
+      const parsedReqs =
+        policy.id === 'study_session' &&
+        policy.capabilities.sessionRequirements &&
+        sessionRequirements
+          ? parseSessionRequirements(sessionRequirements)
+          : undefined;
       const saveInput = {
         id: editingId,
         name,
@@ -1541,6 +1561,7 @@ function SharedGameModulesIdeView({
         game_type: policy.id,
         framework,
         supported_types: typeCheck.supportedTypes,
+        ...(parsedReqs ? { session_requirements: parsedReqs } : {}),
         installed: draftTextures.length || localEngine ? false : installed,
         source_code: entryContent,
         files,
@@ -1550,26 +1571,32 @@ function SharedGameModulesIdeView({
         throw new Error('Reopen the saved project before changing its assets.');
       }
       if (draftTextures.length) {
-        await prepareNativeWebGlPreviewAssets(
-          {
-            id: editingId ?? 'ide_preview',
-            name,
-            bundle_name: bundleName || null,
-            description,
-            game_type: policy.id,
-            framework,
-            supported_types: typeCheck.supportedTypes,
-            installed: false,
-            is_builtin: false,
-            source_code: entryContent,
-            files,
-            entry_file: entryFile,
-            created_at: '',
-            updated_at: '',
-          },
-          draftTextures,
-          DRAFT_TEXTURE_LIMITS
-        );
+        const candidateModule: GameModuleRecord = {
+          id: editingId ?? 'ide_preview',
+          name,
+          bundle_name: bundleName || null,
+          description,
+          game_type: policy.id,
+          framework,
+          supported_types: typeCheck.supportedTypes,
+          ...(parsedReqs ? { session_requirements: parsedReqs } : {}),
+          installed: false,
+          is_builtin: false,
+          source_code: entryContent,
+          files,
+          entry_file: entryFile,
+          created_at: '',
+          updated_at: '',
+        };
+        if (policy.id === 'study_session') {
+          await prepareSessionAssetCandidate(candidateModule, draftTextures, null);
+        } else {
+          await prepareNativeWebGlPreviewAssets(
+            candidateModule,
+            draftTextures,
+            DRAFT_TEXTURE_LIMITS
+          );
+        }
       }
       if (
         !mountedRef.current ||
@@ -1598,12 +1625,19 @@ function SharedGameModulesIdeView({
         draftTextures,
         saveWithAssets: coordinated
           ? () =>
-              repo.saveCustomGameModuleWithAssets(saveInput, {
-                expected,
-                inputs: draftTextures.map((a) => ({ path: a.descriptor.path, bytes: a.bytes })),
-                budget: DRAFT_TEXTURE_LIMITS.assets,
-                backupLimits: LIBRARY_BACKUP_LIMITS,
-              })
+              policy.id === 'study_session'
+                ? repo.saveSessionSourceProjectWithAssets(saveInput, {
+                    expected,
+                    inputs: draftTextures.map((a) => ({ path: a.descriptor.path, bytes: a.bytes })),
+                    budget: SESSION_ASSET_LIMITS.assets,
+                    backupLimits: LIBRARY_BACKUP_LIMITS,
+                  })
+                : repo.saveCustomGameModuleWithAssets(saveInput, {
+                    expected,
+                    inputs: draftTextures.map((a) => ({ path: a.descriptor.path, bytes: a.bytes })),
+                    budget: DRAFT_TEXTURE_LIMITS.assets,
+                    backupLimits: LIBRARY_BACKUP_LIMITS,
+                  })
           : undefined,
       });
 
@@ -1726,7 +1760,7 @@ function SharedGameModulesIdeView({
       projectTokenRef.current?.assetRevision
     ) {
       setErrorMessage(
-        'Remove and save texture changes before exporting source. No incomplete project was exported.'
+        'Remove and save binary asset changes before exporting source. No incomplete project was exported.'
       );
       return;
     }
@@ -1865,7 +1899,22 @@ function SharedGameModulesIdeView({
       if (policy.id === 'study_session') {
         const savedProj = repo.getSavedSessionProject(mod.id);
         if (!savedProj) throw new Error('Saved session project is no longer available.');
-        html = await buildSavedCategoryRunnableHtml('study_session', savedProj);
+        if (!savedProj.is_compiled_app && repo.listAssetBearingModuleIds().includes(mod.id)) {
+          const loaded = await repo.readSavedProjectAssets(
+            mod.id,
+            SESSION_ASSET_LIMITS.assets
+          );
+          if (!loaded.revision) {
+            throw new Error('Choose a compatible saved Vanilla Session asset project.');
+          }
+          html = await buildSavedCategoryRunnableHtml(
+            'study_session',
+            loaded.module,
+            loaded.revision.assets
+          );
+        } else {
+          html = await buildSavedCategoryRunnableHtml('study_session', savedProj);
+        }
       } else if (mod.is_compiled_app && mod.compiled_html) {
         await validateRunnableTextureApp(mod.compiled_html);
         html = mod.compiled_html;
@@ -2137,7 +2186,7 @@ function SharedGameModulesIdeView({
       source_code: entryContent,
     };
     try {
-      const next = await readDraftTexture(source, draftTextures, path, file);
+      const next = await readDraftCategoryAsset(source, draftTextures, path, file);
       if (textureReadRef.current !== started || !isFileImportCurrent(started)) {
         reportStaleFileImport(started);
         return;
@@ -2145,13 +2194,19 @@ function SharedGameModulesIdeView({
       setDraftTextures(next);
       setInstalled(false);
       setStatusMessage(
-        'Texture ready. Save Module, then install the saved project from the module library.'
+        policy.id === 'study_session'
+          ? 'Asset ready. Save Module, then install the saved project from the module library.'
+          : 'Texture ready. Save Module, then install the saved project from the module library.'
       );
       if (autoRunLive) setTestRunTick((t) => t + 1);
     } catch (error) {
       if (textureReadRef.current === started && isFileImportCurrent(started)) {
         setErrorMessage(
-          error instanceof Error ? error.message : 'Unable to validate PNG texture.'
+          error instanceof Error
+            ? error.message
+            : policy.id === 'study_session'
+            ? 'Unable to validate Session PNG or GLB asset.'
+            : 'Unable to validate PNG texture.'
         );
       }
     } finally {
@@ -2169,7 +2224,11 @@ function SharedGameModulesIdeView({
     setTextureBusy(false);
     setDraftTextures((prev) => prev.filter((asset) => asset.descriptor.path !== path));
     setErrorMessage(null);
-    setStatusMessage('Texture removed from draft. Save Module to keep the change.');
+    setStatusMessage(
+      policy.id === 'study_session'
+        ? 'Asset removed from draft. Save Module to keep the change.'
+        : 'Texture removed from draft. Save Module to keep the change.'
+    );
     if (autoRunLive) setTestRunTick((t) => t + 1);
   };
 
@@ -2203,7 +2262,7 @@ function SharedGameModulesIdeView({
                   textureReadRef.current ||
                   projectTokenRef.current?.assetRevision
                 ) {
-                  setErrorMessage('Remove and save texture changes before pulling source.');
+                  setErrorMessage('Remove and save binary asset changes before pulling source.');
                   return;
                 }
                 setGithubPullTarget({
@@ -2224,7 +2283,7 @@ function SharedGameModulesIdeView({
                   textureReadRef.current ||
                   projectTokenRef.current?.assetRevision
                 ) {
-                  setErrorMessage('Remove and save texture changes before pushing source.');
+                  setErrorMessage('Remove and save binary asset changes before pushing source.');
                   return;
                 }
                 setGithubPushFiles(files.map((f) => ({ ...f })));
@@ -2747,6 +2806,7 @@ function SharedGameModulesIdeView({
                         <DraftTexturePanel
                           assets={draftTextures}
                           busy={textureBusy || saveBusy}
+                          mode={policy.id === 'study_session' ? 'session' : 'standard'}
                           onImport={(path, file) => void handleImportTexture(path, file)}
                           onRemove={handleRemoveTexture}
                         />
@@ -3058,7 +3118,7 @@ function SharedGameModulesIdeView({
         title="Unsaved game changes"
         description={
           policy.id === 'study_session'
-            ? 'Save your session source changes before opening another project or leaving the editor. Saved library projects remain unchanged until you Save.'
+            ? 'Save your session source and asset changes before opening another project or leaving the editor. Saving a binary-asset revision uninstalls that revision; install the saved project from the module library.'
             : 'Save your source and texture changes before opening another project or leaving the editor. Saving a texture project uninstalls that revision; install the saved project from the module library.'
         }
         cancelLabel="Cancel"

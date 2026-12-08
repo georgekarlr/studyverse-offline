@@ -3,6 +3,10 @@ import {mountSessionSandbox,mountImportedSessionSandbox,type MountedSessionSandb
 import type {PreparedSessionSandboxOptions} from '../../engine/runtime/preparedSessionSandbox';
 import {prepareLocalEngineSource} from '../../engine/runtime/localEngineProject';
 import {sessionGameEligibility} from '../../engine/runtime/sessionEligibility';
+import {prepareSessionAssetCandidate,assertSessionAssetCandidate} from '../../engine/runtime/sessionAssetPreparation';
+import {SESSION_ASSET_LIMITS} from '../../engine/runtime/sessionAssetInspection.js';
+import type {AssetBackupEntry} from '../../engine/runtime/assetBackupEntries';
+import {sameProjectSaveToken} from '../../persistence/repository';
 import type {PublicSessionState,SessionCompletion} from '../../engine/runtime/sessionController';
 import {buildSessionQueue,buildIncorrectReviewQueue,formatRemainingTime,projectAnswerFeedback,summarizeSessionAttempts} from '../../engine/studySessionHelpers';
 import {createSessionCompletionRecorder} from '../../services/sessionCompletionRecorder';
@@ -92,6 +96,14 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
         const saved=p.repo.getSavedSessionProject(m.id);
         const expected=p.repo.getProjectAssetSaveToken(m.id);
         if(!saved||!expected||JSON.stringify(saved)!==JSON.stringify(m))throw Error('The saved session project changed. Reopen Practice Setup.');
+        let assets:readonly AssetBackupEntry[]|undefined;
+        if(!m.is_compiled_app&&expected.assetRevision){
+          const loaded=await p.repo.readSavedProjectAssets(m.id,SESSION_ASSET_LIMITS.assets);
+          if(!sameProjectSaveToken(loaded.token,expected)||!loaded.revision)throw Error('The saved session project changed. Reopen Practice Setup.');
+          const candidate=await prepareSessionAssetCandidate(loaded.module,loaded.revision.assets,expected.assetRevision);
+          assertSessionAssetCandidate(loaded.module,candidate,expected.assetRevision);
+          assets=candidate.entries.map(item=>item.entry);
+        }
         const source={framework:m.framework,files:m.files,entryFile:m.entry_file,sourceCode:m.source_code};
         // Compiled artifacts already contain their guest dependencies. Only
         // editable source may request a local engine bundle.
@@ -109,7 +121,7 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
         };
         mounted.current=m.is_compiled_app
           ?mountImportedSessionSandbox(host.current,m.compiled_html!,options)
-          :mountSessionSandbox(host.current,{...options,source:{...source,...bundles}});
+          :mountSessionSandbox(host.current,{...options,assets,source:{...source,...bundles}});
       }catch(e){if(!cancelled)setError(e instanceof Error?e.message:'Unable to start session game.');}
     }
     void start();

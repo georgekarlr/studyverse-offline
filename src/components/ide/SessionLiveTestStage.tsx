@@ -9,6 +9,9 @@ import {
 } from '../../engine/runtime/sessionCompatibility';
 import { summarizeSessionAttempts } from '../../engine/studySessionHelpers';
 import type { RuntimeConsoleLevel } from '../../engine/runtime/runtimeTypes';
+import type { PreparedCandidateAsset } from '../../engine/runtime/assetPreflight';
+import { encodeAssetBackupEntries } from '../../engine/runtime/assetBackupEntries';
+import { inspectSessionAssetEntries, SESSION_ASSET_LIMITS } from '../../engine/runtime/sessionAssetInspection.js';
 import type {
   AnswerCheckMode,
   SessionEncounterOption,
@@ -19,6 +22,7 @@ import { validateProjectTreeForSaveOrRun, SESSION_IDE_FILE_POLICY } from '../../
 
 interface SessionLiveTestStageProps {
   source: LocalEngineSourceProject;
+  textures?: readonly PreparedCandidateAsset[];
   supportedTypes: readonly StudyItemType[];
   moduleName: string;
   sessionRequirements?: SessionRequirements | null;
@@ -42,6 +46,7 @@ const controlBtn =
  * Disposable sample-only execution; zero persistence or official history writes. */
 export function SessionLiveTestStage({
   source,
+  textures = [],
   supportedTypes,
   moduleName,
   sessionRequirements,
@@ -61,6 +66,7 @@ export function SessionLiveTestStage({
     controlledCheckMode !== undefined && controlledEncounterMode !== undefined;
   const latest = useRef({
     source,
+    textures,
     supportedTypes,
     moduleName,
     sessionRequirements,
@@ -69,6 +75,7 @@ export function SessionLiveTestStage({
   });
   latest.current = {
     source,
+    textures,
     supportedTypes,
     moduleName,
     sessionRequirements,
@@ -126,7 +133,8 @@ export function SessionLiveTestStage({
     SESSION_IDE_FILE_POLICY
   );
   const previewRunnable = previewValidation.ok && !requirementsError;
-  const sourceKey = JSON.stringify([source, supportedTypes, moduleName, reqKey]);
+  const assetKey = textures.map((asset) => asset.descriptor.path + ':' + asset.descriptor.sha256).join('|');
+  const sourceKey = JSON.stringify([source, supportedTypes, moduleName, reqKey, assetKey]);
 
   useEffect(() => {
     let cancelled = false;
@@ -160,12 +168,18 @@ export function SessionLiveTestStage({
     }
 
     setError('');
-    const snap = structuredClone({
-      source: latest.current.source,
-      supportedTypes: latest.current.supportedTypes,
+    const snap = {
+      source: structuredClone(latest.current.source),
+      textures: latest.current.textures.map((asset) => ({
+        descriptor: { ...asset.descriptor },
+        bytes: Uint8Array.from(asset.bytes),
+      })),
+      supportedTypes: [...latest.current.supportedTypes],
       moduleName: latest.current.moduleName,
-      sessionRequirements: latest.current.sessionRequirements,
-    });
+      sessionRequirements: latest.current.sessionRequirements
+        ? structuredClone(latest.current.sessionRequirements)
+        : undefined,
+    };
     const resolved = resolveSessionSelectionDefaults({
       requirements: snap.sessionRequirements,
       context: 'selected_session',
@@ -186,14 +200,26 @@ export function SessionLiveTestStage({
 
     async function start() {
       try {
-        const [queue, bundles] = await Promise.all([
+        if (snap.textures.length > 0 && snap.source.framework !== 'vanilla') {
+          throw Error('Binary assets require a Vanilla JS session game.');
+        }
+        const preparedAssetsPromise = snap.textures.length
+          ? encodeAssetBackupEntries(
+              snap.textures,
+              (snap.source.files ?? []).map((f) => f.path),
+              SESSION_ASSET_LIMITS.assets
+            ).then((encoded) => inspectSessionAssetEntries(encoded))
+          : Promise.resolve(undefined);
+        const [queue, bundles, inspectedAssets] = await Promise.all([
           Promise.resolve(createSessionSampleQueue(snap.supportedTypes)),
           prepareLocalEngineSource(snap.source),
+          preparedAssetsPromise,
           disposingRef.current,
         ]);
         if (cancelled || !hostRef.current) return;
         runtimeRef.current = mountSessionSandbox(hostRef.current, {
           source: { ...snap.source, ...bundles },
+          assets: inspectedAssets?.map((item) => item.entry),
           session: {
             queue,
             supportedTypes: snap.supportedTypes,

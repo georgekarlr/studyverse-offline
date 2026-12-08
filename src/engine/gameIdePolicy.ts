@@ -294,7 +294,7 @@ export const SESSION_STUDY_IDE_POLICY: SharedGameIdePolicy = {
     'Import a GitHub folder or create a persistent multi-item game offline in the shared IDE.',
   installTargetLabel: 'Study Session',
   capabilities: {
-    binaryAssets: false,
+    binaryAssets: true,
     localThreeStarter: false,
     localBabylonStarter: false,
     portablePackages: false,

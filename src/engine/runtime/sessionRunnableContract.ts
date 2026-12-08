@@ -1,13 +1,15 @@
 import type {GameFrameworkId,SessionRequirements,StudyItemType,StudyQueueItem} from '../../types/study';
+import type {AssetBackupEntry} from './assetBackupEntries';
 export const SESSION_RUNNABLE_FORMAT='studyverse-session-runnable-app' as const;
 export const SESSION_RUNNABLE_VERSION=1 as const;
 export const SESSION_RUNNABLE_V2_VERSION=2 as const;
+export const SESSION_RUNNABLE_V3_VERSION=3 as const;
 export const SESSION_MANIFEST_TAG='<script id="sv-session-manifest" type="application/json">';
 export const SESSION_CONFIG_TAG='<script id="sv-session-config" type="application/json">';
 export const SESSION_GUEST_TOKEN_SLOT='__STUDYVERSE_SESSION_TOKEN_SLOT__';
 export interface SessionRunnableManifest{
   format:typeof SESSION_RUNNABLE_FORMAT;
-  version:typeof SESSION_RUNNABLE_VERSION|typeof SESSION_RUNNABLE_V2_VERSION;
+  version:typeof SESSION_RUNNABLE_VERSION|typeof SESSION_RUNNABLE_V2_VERSION|typeof SESSION_RUNNABLE_V3_VERSION;
   game_type:'study_session';
   name:string;
   bundle_name:string|null;
@@ -22,6 +24,7 @@ export interface SessionStandaloneConfig{
   guestDocument:string;
   // Canonical synthetic sample queue only; never copy a user's study library.
   queue:StudyQueueItem[];
+  assets?:readonly AssetBackupEntry[];
 }
 /** Replace just the trusted bootstrap declaration, before any guest factories.
  * Fresh tokens and exact frame-source checks apply on each Play Again. */

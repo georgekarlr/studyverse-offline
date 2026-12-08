@@ -17,7 +17,8 @@ test('session selection requires every included item, installed source and compa
   assert.equal(sessionGameEligibility({...game,game_type:'standard_study'},filtered,'one_at_a_time').ok,false);
   assert.equal(sessionGameEligibility({...game,is_compiled_app:true},filtered,'one_at_a_time').ok,false);
   assert.equal(sessionGameEligibility({...game,supported_types:['multiple_choice','multiple_choice']},filtered,'one_at_a_time').ok,false);
-  assert.equal(sessionGameEligibility(game,filtered,'one_at_a_time',['session']).ok,false);
+  assert.equal(sessionGameEligibility(game,filtered,'one_at_a_time',['session']).ok,true);
+  assert.equal(sessionGameEligibility({...game,framework:'react'},filtered,'one_at_a_time',['session']).ok,false);
   assert.equal(sessionGameEligibility(game,[],'one_at_a_time').ok,false);
 });
 

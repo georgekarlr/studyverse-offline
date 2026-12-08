@@ -5,9 +5,10 @@ import {instantiateSessionGuest} from './sessionRunnableContract';
 export type {MountedSessionSandbox} from './preparedSessionSandbox';
 export interface SessionSandboxOptions extends Omit<PreparedSessionSandboxOptions,'srcdoc'|'token'>{source:SessionSourceOptions}
 export function mountSessionSandbox(host:HTMLElement,options:SessionSandboxOptions):MountedSessionSandbox{
-  const {source,...rest}=options;
+  const {source,assets,...rest}=options;
+  if(assets?.length&&source.framework!=='vanilla')throw Error('Binary assets require a Vanilla JS session game.');
   const token=crypto.randomUUID();
-  return mountPreparedSessionSandbox(host,{...rest,token,srcdoc:buildSessionSandboxDocument(source,token,Boolean(rest.onConsole))});
+  return mountPreparedSessionSandbox(host,{...rest,assets,token,srcdoc:buildSessionSandboxDocument(source,token,Boolean(rest.onConsole))});
 }
 
 /** Imported outer HTML is never executed. Reuse the host controller and
@@ -17,5 +18,5 @@ export function mountImportedSessionSandbox(host:HTMLElement,raw:string,options:
   const declared=parsed.manifest.supported_types;
   if(options.session.supportedTypes.length!==declared.length||declared.some(t=>!options.session.supportedTypes.includes(t)))throw Error('Imported session game supported types do not match the saved manifest.');
   const token=crypto.randomUUID();
-  return mountPreparedSessionSandbox(host,{...options,token,srcdoc:instantiateSessionGuest(parsed.guestDocument,token)});
+  return mountPreparedSessionSandbox(host,{...options,assets:parsed.assets,token,srcdoc:instantiateSessionGuest(parsed.guestDocument,token)});
 }

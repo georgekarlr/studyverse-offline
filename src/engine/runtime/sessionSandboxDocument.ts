@@ -5,6 +5,7 @@ import {SANDBOX_CSP_POLICY} from './sandboxPolicy';
 import {isSessionRuntimeCandidate,isSessionEntryPath,isSessionSourcePath} from './sessionFrameworkPolicy';
 import {SESSION_CANVAS_GUEST_SOURCE} from './sessionCanvasGuest';
 import {SESSION_ELEMENT_GUEST_SOURCE} from './sessionElementGuest';
+import {SESSION_ASSET_GUEST_SOURCE} from './sessionAssetGuest';
 
 export const MAX_SESSION_DOCUMENT_BYTES=2*1024*1024;
 export const SESSION_DOCUMENT_PREFIX=`<!doctype html>\n<html><head><meta http-equiv="Content-Security-Policy" content="${SANDBOX_CSP_POLICY}">`;
@@ -31,7 +32,7 @@ const SESSION_PREVIEW_CONSOLE_SOURCE=`
  * an opaque-origin iframe executes it. No legacy item SDK or answer keys. */
 export function buildSessionSandboxDocument(source:SessionSourceOptions,token:string,captureConsole=false):string{
   if(!isSessionRuntimeCandidate(source.framework)||!token)throw Error('Unsupported session runtime framework or missing token.');
-  const react=source.framework==='react',canvas2d=source.framework==='canvas2d',webComponents=source.framework==='web_components';
+  const vanilla=source.framework==='vanilla',react=source.framework==='react',canvas2d=source.framework==='canvas2d',webComponents=source.framework==='web_components';
   const project=normalizeProjectFiles(source.framework,source.files,source.entryFile,source.sourceCode);
   if(!isSessionEntryPath(source.framework,project.entryFile)||project.files.some(f=>!isSessionSourcePath(source.framework,f.path)))throw Error('Invalid source files for the selected session runtime.');
   if(validateProjectFiles(source.framework,project.files,project.entryFile,Boolean(source.threeBundle),Boolean(source.babylonBundle)).some(d=>d.severity==='error'))throw Error('Fix session project diagnostics before preview.');
@@ -50,6 +51,7 @@ ${compiled.cssTags.join('\n')}
   'use strict';
   const token=${json(token)},version=${SESSION_PROTOCOL_VERSION},container=document.getElementById('game-root');
   let state=null,started=false,disposed=false,cleanup=null,renderUpdate=null,canvasRuntime=null;
+  ${vanilla?SESSION_ASSET_GUEST_SOURCE:''}
   ${canvas2d?SESSION_CANVAS_GUEST_SOURCE:''}
   ${webComponents?SESSION_ELEMENT_GUEST_SOURCE:''}
   ${compiled.reactHelpers}
@@ -65,7 +67,7 @@ ${compiled.cssTags.join('\n')}
     window.removeEventListener('unhandledrejection',onRejection);
     window.removeEventListener('pagehide',close);
     try{if(typeof cleanup==='function')cleanup();}catch(e){report(e);}
-    finally{canvasRuntime?.dispose();}
+    finally{canvasRuntime?.dispose();${vanilla?'disposeSessionAssets();':''}}
     container.replaceChildren();
     send('STUDYVERSE_SESSION_DISPOSED');
   }
@@ -103,11 +105,19 @@ ${compiled.cssTags.join('\n')}
     const d=event.data;
     if(event.source!==window.parent||!d||d.token!==token||d.version!==version||disposed)return;
     if(d.type==='STUDYVERSE_SESSION_DISPOSE'){close();return;}
+    if(d.type==='STUDYVERSE_SESSION_ASSETS'){
+      if(started)return;
+      try{
+        ${vanilla?'installSessionAssets(d.assets);':"report(Error('Binary assets require a Vanilla JS session game.'));close();"}
+      }catch(e){report(e);}
+      return;
+    }
     if(d.type!=='STUDYVERSE_SESSION_STATE'||!d.state||d.state.version!==version||!Number.isSafeInteger(d.state.revision)||state&&d.state.revision<state.revision)return;
     state=structuredClone(d.state);
     try{
       if(!started){
         started=true;
+        ${vanilla?'installSessionAssets([]);':''}
         const entry=load(${json(compiled.entryModuleId)});
         ${react?`if(typeof entry.SessionGame!=='function')throw Error('Export a named SessionGame component from the React session entry.');
         const root=ReactDOM.createRoot(container,{onUncaughtError:report});

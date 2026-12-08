@@ -458,14 +458,155 @@ test('category save enforces CAS tokens for Session and produces sample-only sta
   }
 });
 
-test('Session save and runnable export reject supplied binary assets before persistence or build', async () => {
-  const starter = getPolicy('study_session').buildStarterProject('vanilla', ['flashcard']);
-  const assets = [{ descriptor: { path: 'assets/hero.glb', mediaType: 'model/gltf-binary' as const, byteLength: 1, sha256: '0'.repeat(64) }, bytes: new Uint8Array([0]) }];
-  const base = { name: 'Asset candidate', bundleName: '', description: '', framework: 'vanilla' as const, supportedTypes: ['flashcard' as const], files: starter.files, entryFile: starter.entryFile };
-  let writes = 0;
-  const repo = { saveSessionSourceProject() { writes++; throw Error('Unexpected write'); } } as unknown as StudyRepository;
-  await assert.rejects(() => saveCategorySourceModule(repo, { ...base, policyId: 'study_session', installed: false, entryContent: starter.files[0].content, expectedToken: null, draftTextures: assets }), /binary assets are not enabled/i);
-  assert.equal(writes, 0);
-  await assert.rejects(() => buildCategorySampleRunnableHtml('study_session', { ...base, sourceCode: starter.files[0].content, textures: assets }), /binary assets are not enabled/i);
-  await assert.rejects(() => buildSavedCategoryRunnableHtml('study_session', {} as Parameters<typeof buildSavedCategoryRunnableHtml>[1], assets), /binary assets are not enabled/i);
+import { prepareCandidateAssetBytes } from './runtime/assetPreflight';
+import { SESSION_ASSET_LIMITS } from './runtime/sessionAssetInspection.js';
+
+function validTriangleGlbTransfer(): Uint8Array {
+  const doc = {
+    asset: { version: '2.0' },
+    buffers: [{ byteLength: 36 }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: 36 }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3' }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    nodes: [{ mesh: 0 }],
+    scenes: [{ nodes: [0] }],
+    scene: 0,
+  };
+  const bin = new Uint8Array(36);
+  new Float32Array(bin.buffer).set([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+  const json = new TextEncoder().encode(JSON.stringify(doc));
+  const j = Math.ceil(json.length / 4) * 4;
+  const out = new Uint8Array(28 + j + 36);
+  const view = new DataView(out.buffer);
+  view.setUint32(0, 0x46546c67, true);
+  view.setUint32(4, 2, true);
+  view.setUint32(8, out.length, true);
+  view.setUint32(12, j, true);
+  view.setUint32(16, 0x4e4f534a, true);
+  out.fill(32, 20, 20 + j);
+  out.set(json, 20);
+  view.setUint32(20 + j, 36, true);
+  view.setUint32(24 + j, 0x004e4942, true);
+  out.set(bin, 28 + j);
+  return out;
+}
+
+test('Session shared IDE transfers save Vanilla binary assets, build v3 runnables, reject non-Vanilla binaries, and block JSON asset embedding', async () => {
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = async (input: RequestInfo | URL) => {
+    if (String(input) === '/assets/studyverse-session-host-v1.js') {
+      return new Response('/* stub */window.StudyVerseSessionStandalone={startStandaloneSession(){}};');
+    }
+    throw new Error('Unexpected fetch: ' + String(input));
+  };
+  const db = await OfflineSqliteDatabase.open({ backend: new MemoryPersistenceBackend() });
+  try {
+    const repo = new StudyRepository(db);
+    await repo.ensureBuiltinGameModules();
+    const policy = getPolicy('study_session');
+    const starter = policy.buildStarterProject('vanilla', ['flashcard', 'multiple_choice']);
+    const assets = await prepareCandidateAssetBytes(
+      [{ path: 'assets/hero.glb', bytes: validTriangleGlbTransfer() }],
+      [],
+      SESSION_ASSET_LIMITS.assets
+    );
+
+    // Non-Vanilla with binary assets is rejected before persistence or runnable build
+    let writes = 0;
+    const mockRepo = {
+      saveSessionSourceProject() { writes++; throw Error('Unexpected write'); },
+      saveSessionSourceProjectWithAssets() { writes++; throw Error('Unexpected write'); },
+    } as unknown as StudyRepository;
+    await assert.rejects(
+      () =>
+        saveCategorySourceModule(mockRepo, {
+          policyId: 'study_session',
+          name: 'React Invalid',
+          bundleName: '',
+          description: '',
+          framework: 'react',
+          supportedTypes: ['flashcard'],
+          installed: false,
+          entryFile: 'src/SessionGame.jsx',
+          files: [{ path: 'src/SessionGame.jsx', content: 'export function SessionGame(){return null;}' }],
+          entryContent: 'export function SessionGame(){return null;}',
+          expectedToken: null,
+          draftTextures: assets,
+        }),
+      /Vanilla Session/i
+    );
+    assert.equal(writes, 0);
+    await assert.rejects(
+      () =>
+        buildCategorySampleRunnableHtml('study_session', {
+          name: 'React Invalid Runnable',
+          bundleName: null,
+          description: '',
+          framework: 'react',
+          supportedTypes: ['flashcard'],
+          files: [{ path: 'src/SessionGame.jsx', content: 'export function SessionGame(){return null;}' }],
+          entryFile: 'src/SessionGame.jsx',
+          sourceCode: 'export function SessionGame(){return null;}',
+          textures: assets,
+        }),
+      /Vanilla JS/i
+    );
+
+    // Coordinated Vanilla save preserves binary assets and clears them when updated empty
+    const saved = await saveCategorySourceModule(repo, {
+      policyId: 'study_session',
+      name: 'Vanilla GLB Transfer',
+      bundleName: 'Pack',
+      description: 'Has GLB',
+      framework: 'vanilla',
+      supportedTypes: ['flashcard', 'multiple_choice'],
+      installed: false,
+      entryFile: starter.entryFile,
+      files: starter.files,
+      entryContent: starter.files[0].content,
+      expectedToken: null,
+      draftTextures: assets,
+    });
+    assert.equal(saved.assets.length, 1);
+    assert.equal(saved.module.installed, false);
+    assert.deepEqual(repo.listAssetBearingModuleIds(), [saved.module.id]);
+
+    const sampleHtml = await buildCategorySampleRunnableHtml('study_session', {
+      name: 'Sample With GLB',
+      bundleName: null,
+      description: '',
+      framework: 'vanilla',
+      supportedTypes: ['flashcard', 'multiple_choice'],
+      files: starter.files,
+      entryFile: starter.entryFile,
+      sourceCode: starter.files[0].content,
+      textures: saved.assets,
+    });
+    const parsedSample = parseSessionRunnableApp(sampleHtml);
+    assert.equal(parsedSample.manifest.version, 3);
+    assert.equal(parsedSample.assets?.length, 1);
+
+    const savedHtml = await buildSavedCategoryRunnableHtml('study_session', saved.module, saved.assets);
+    const parsedSaved = parseSessionRunnableApp(savedHtml);
+    assert.equal(parsedSaved.manifest.version, 3);
+    assert.equal(parsedSaved.assets?.[0].path, 'assets/hero.glb');
+
+    // Editable JSON rejects embedded binary assets explicitly
+    const jsonWithAssets = parseEditableModuleJsonImport(
+      JSON.stringify({
+        game_type: 'study_session',
+        name: 'Bad Json',
+        framework: 'vanilla',
+        entry_file: starter.entryFile,
+        files: starter.files,
+        assets: [{ path: 'assets/hero.glb' }],
+      }),
+      policy
+    );
+    assert.equal(jsonWithAssets.ok, false);
+  } finally {
+    globalThis.fetch = prevFetch;
+    db.close();
+  }
 });
+

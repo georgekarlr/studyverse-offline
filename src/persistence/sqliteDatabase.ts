@@ -419,13 +419,17 @@ export class OfflineSqliteDatabase {
     if(refs.length>limits.maxProjects)throw Error('Library asset project limit exceeded. Remove an asset project before saving.');
     if(!this.baseline||!this.backend.readProjectAssetRevision)throw Error('Binary backup storage unavailable.');
     const projects:AssetBackupProject[]=[];
+    const budgetsByModule=new Map<string,AssetBudget>();
     for(const row of refs) {
       const moduleId=String(row[0]),revision=String(row[1]);
       const saved=moduleId===change.moduleId?change.next:await this.backend.readProjectAssetRevision(this.baseline,moduleId);
       if(!saved||saved.revision!==revision)throw Error('Saved asset reference mismatch.');
-      const entries=await encodeAssetBackupEntries(saved.assets,this.projectTextPaths(staged,moduleId),limits.project);
+      const paths=this.projectTextPaths(staged,moduleId);
+      const budget=this.projectAssetBudget(staged,moduleId,limits);
+      budgetsByModule.set(moduleId,budget);
+      const entries=await encodeAssetBackupEntries(saved.assets,paths,budget);
       projects.push({moduleId,entries});
-      assertLibraryAssetTotals(projects,limits);
+      assertLibraryAssetTotals(projects,limits,budgetsByModule);
     }
     const library=policy.buildLibrary(staged),saveRecords=policy.buildSaveRecords?.(staged);
     if(saveRecords){await serializeSaveLibraryBackup({backup_version:3,app:'StudyVerse Offline',library,game_assets:projects,...saveRecords},limits);return;}
@@ -442,15 +446,18 @@ export class OfflineSqliteDatabase {
       const refs=this.db.exec('SELECT module_id,revision FROM game_asset_refs ORDER BY module_id')[0]?.values??[];
       if(refs.length>limits.maxProjects) throw new Error('Library asset project limit exceeded.');
       const projects:AssetBackupProject[]=[];
+      const budgetsByModule=new Map<string,AssetBudget>();
       for(const row of refs) {
         this.assertOpen();
         const moduleId=String(row[0]),revision=String(row[1]);
         const paths=this.projectTextPaths(this.db,moduleId);
+        const budget=this.projectAssetBudget(this.db,moduleId,limits);
+        budgetsByModule.set(moduleId,budget);
         const saved=await this.backend.readProjectAssetRevision(this.baseline,moduleId);
         if(!saved||saved.revision!==revision) throw new Error('Saved asset reference mismatch.');
-        const entries=await encodeAssetBackupEntries(saved.assets,paths,limits.project);
+        const entries=await encodeAssetBackupEntries(saved.assets,paths,budget);
         projects.push({moduleId,entries});
-        assertLibraryAssetTotals(projects,limits);
+        assertLibraryAssetTotals(projects,limits,budgetsByModule);
       }
       this.assertOpen();
       return {library,projects};
@@ -477,9 +484,22 @@ export class OfflineSqliteDatabase {
     });
   }
 
+  private projectAssetBudget(db: Database, moduleId: string, limits: AssetLibraryBackupLimits): AssetBudget {
+    const row=db.exec('SELECT game_type FROM game_modules WHERE id = ?', [moduleId])[0]?.values[0];
+    return row && String(row[0] ?? '') === 'study_session' && limits.sessionProject
+      ? limits.sessionProject
+      : limits.project;
+  }
+
   private projectTextPaths(db: Database,moduleId: string): string[] {
-    const row=db.exec('SELECT is_builtin, is_compiled_app, game_type, files_json, entry_file FROM game_modules WHERE id = ?', [moduleId])[0]?.values[0];
-    if (!row || row[0] || row[1] || row[2]!=='standard_study') throw new Error('Assets require an editable Standard project.');
+    const row=db.exec('SELECT is_builtin, is_compiled_app, game_type, files_json, entry_file, framework, portable_package FROM game_modules WHERE id = ?', [moduleId])[0]?.values[0];
+    const gameType=row?String(row[2]??''):'';
+    const framework=row?String(row[5]??''):'';
+    const standardAllowed=gameType==='standard_study';
+    const sessionAllowed=gameType==='study_session'&&framework==='vanilla';
+    if (!row || row[0] || row[1] || row[6]!=null || (!standardAllowed && !sessionAllowed)) {
+      throw new Error('Assets require an editable Standard or Vanilla Session project.');
+    }
     const files:unknown=row[3] ? JSON.parse(String(row[3])) : [];
     if (!Array.isArray(files) || files.some(file=>!file || typeof file.path!=='string')) throw new Error('Invalid project source paths.');
     return [...files.map(file=>String(file.path)),...(typeof row[4]==='string'?[row[4]]:[])];

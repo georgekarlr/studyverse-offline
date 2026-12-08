@@ -98,7 +98,7 @@ test('session authoring uses verified shared policy contract and multi-type edit
   }
   assert.equal(p.capabilities.githubTransfer, true);
   assert.equal(p.capabilities.sessionRequirements, true);
-  assert.equal(p.capabilities.binaryAssets, false);
+  assert.equal(p.capabilities.binaryAssets, true);
   assert.deepEqual(
     assertValidModuleAuthoringSupportedTypes('study_session', ['flashcard', 'multiple_choice']),
     ['flashcard', 'multiple_choice']

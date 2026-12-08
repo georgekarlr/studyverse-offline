@@ -10,7 +10,7 @@ import {isSessionFrameworkSupported,isSessionEntryPath,isSessionSourcePath} from
 import {buildSessionSandboxDocument} from '../engine/runtime/sessionSandboxDocument';
 import {assertSessionSourceFiles,assertSessionBackupModule,assertSessionRunnableRecord,uninstalledSessionBackupLibrary} from '../engine/runtime/sessionSourceValidation';
 import {parseSessionRequirements,serializeSessionRequirements} from '../engine/runtime/sessionCompatibility';
-import {parseSessionRunnableApp} from '../engine/runtime/sessionRunnableImport';
+import {parseSessionRunnableApp,verifyParsedSessionRunnableAssets} from '../engine/runtime/sessionRunnableImport';
 import {buildSavedSessionRunnableApp} from '../engine/runtime/sessionRunnableBuilder';
 import { isAdventureEntryPath, isAdventureFrameworkSupported, isAdventureSourcePath } from '../engine/runtime/adventureFrameworkPolicy';
 import { validateAdventureSupportedTypes } from '../engine/runtime/adventureAuthoring';
@@ -90,7 +90,11 @@ import { normalizeProjectFiles, validateProjectFiles } from '../engine/multiFile
 import { CANONICAL_SEED_FIXTURE } from '../data/seedStudySet';
 import type { AssetRevision } from './assetRevisionStore';
 import type { AssetBudget, CandidateAssetInput } from '../engine/runtime/assetPreflight';
+import { prepareCandidateAssetBytes } from '../engine/runtime/assetPreflight';
 import { decodeAssetLibraryBackup, serializeAssetLibraryBackup, uninstalledAssetBackupLibrary, type AssetLibraryBackupLimits, type RestoredAssetProject } from '../engine/runtime/assetLibraryBackup';
+import { prepareSessionAssetCandidate, assertSessionAssetCandidate } from '../engine/runtime/sessionAssetPreparation';
+import { SESSION_ASSET_LIMITS } from '../engine/runtime/sessionAssetInspection.js';
+import { decodeStaticPng } from '../engine/runtime/staticPngDecode.js';
 
 import {assertAdventureBackupModule,assertIndependentBackupModule,decodeSaveLibraryBackup,serializeSaveLibraryBackup,type SaveLibraryRecords} from '../engine/runtime/gameSaveLibraryBackup';
 
@@ -382,7 +386,10 @@ export class StudyRepository {
         }
         if (mod.is_builtin) throw new Error('Unrecognized built-in game.');
         if(mod.game_type==='study_session'){
-          if(getAssetReference(this.sqlite.raw,mod.id))throw Error('Session games cannot reference separate binary assets.');
+          const hasAssets=Boolean(getAssetReference(this.sqlite.raw,mod.id));
+          if(hasAssets&&(mod.is_builtin||mod.is_compiled_app||mod.portable_package!==undefined||mod.framework!=='vanilla')){
+            throw Error('Only editable Vanilla Session games can reference separate binary assets.');
+          }
           assertSessionBackupModule(mod);
           modules.push(mod);continue;
         }
@@ -512,14 +519,101 @@ export class StudyRepository {
     return (await this.saveEditableProject({...input,game_type:'study_session',installed:false},undefined,{expected})).module;
   }
 
-  async setSessionSourceProjectInstalled(expected:ProjectAssetSaveToken,installed:boolean):Promise<GameModuleRecord>{
+  async saveSessionSourceProjectWithAssets(
+    input: SaveCustomGameModuleInput,
+    options: {
+      expected: ProjectAssetSaveToken | null;
+      inputs: readonly CandidateAssetInput[];
+      budget?: AssetBudget;
+      backupLimits?: AssetLibraryBackupLimits;
+      decoder?: typeof decodeStaticPng;
+    }
+  ): Promise<{ module: GameModuleRecord; revision: AssetRevision | null }> {
+    if (input.game_type !== undefined && input.game_type !== 'study_session') {
+      throw new Error('Choose a session source project.');
+    }
+    const framework = normalizeFramework(input.framework);
+    const normalizedInput: SaveCustomGameModuleInput = {
+      ...input,
+      id: input.id?.trim() || generateId('gmod'),
+      game_type: 'study_session',
+      installed: false,
+    };
+    const budget = options.budget ?? SESSION_ASSET_LIMITS.assets;
+    if (options.inputs.length > 0) {
+      if (!isSessionFrameworkSupported(normalizedInput.framework) || framework !== 'vanilla') {
+        throw new Error('Binary assets are only supported for editable Vanilla Session Games.');
+      }
+      const validatedSupportedTypes = validateSessionSupportedTypes(normalizedInput.supported_types);
+      const normalizedFiles = normalizeModuleFiles(
+        framework,
+        normalizedInput.source_code,
+        normalizedInput.files ? JSON.stringify(normalizedInput.files) : null,
+        normalizedInput.entry_file
+      );
+      if (
+        !isSessionEntryPath(framework, normalizedFiles.entry_file) ||
+        !normalizedFiles.files.length ||
+        normalizedFiles.files.some((file) => !isSessionSourcePath(framework, file.path)) ||
+        !normalizedFiles.source_code.trim()
+      ) {
+        throw new Error('Session projects require nonempty supported framework source.');
+      }
+      assertSessionSourceFiles(framework, normalizedFiles.files, normalizedFiles.entry_file, normalizedFiles.source_code);
+      const textPaths = [...normalizedFiles.files.map((file) => file.path), normalizedFiles.entry_file];
+      const preparedBytes = await prepareCandidateAssetBytes(options.inputs, textPaths, budget);
+      const now = new Date().toISOString();
+      const candidateModule: GameModuleRecord = {
+        id: normalizedInput.id!,
+        name: normalizedInput.name.trim() || 'Custom Game Module',
+        bundle_name: normalizedInput.bundle_name?.trim() || null,
+        description: normalizedInput.description.trim(),
+        game_type: 'study_session',
+        framework,
+        supported_types: validatedSupportedTypes,
+        installed: false,
+        is_builtin: false,
+        is_compiled_app: false,
+        source_code: normalizedFiles.source_code,
+        files: normalizedFiles.files,
+        entry_file: normalizedFiles.entry_file,
+        session_requirements: normalizedInput.session_requirements
+          ? parseSessionRequirements(normalizedInput.session_requirements)
+          : undefined,
+        created_at: now,
+        updated_at: now,
+      };
+      const expectedRev = options.expected?.assetRevision ?? null;
+      const candidate = await prepareSessionAssetCandidate(candidateModule, preparedBytes, expectedRev, options.decoder);
+      assertSessionAssetCandidate(candidateModule, candidate, expectedRev);
+    }
+    return this.saveEditableProject(
+      normalizedInput,
+      {
+        expected: options.expected,
+        inputs: options.inputs,
+        budget,
+        backupLimits: options.backupLimits,
+      },
+      { expected: options.expected }
+    );
+  }
+
+  async setSessionSourceProjectInstalled(expected:ProjectAssetSaveToken,installed:boolean,decoder?:typeof decodeStaticPng):Promise<GameModuleRecord>{
     if(!sameProjectSaveToken(this.getProjectAssetSaveToken(expected.moduleId),expected))throw new LocalLibraryConflictError();
     const row=queryOne(this.sqlite.raw,'SELECT * FROM game_modules WHERE id=?',[expected.moduleId]);
     if(!row)throw new LocalLibraryConflictError();
     const module=rowToGameModule(row);
-    if(module.game_type!=='study_session'||module.is_builtin||module.is_compiled_app||module.portable_package||!isSessionFrameworkSupported(module.framework)||expected.assetRevision)throw Error('Choose an editable session source project without binary assets.');
+    if(module.game_type!=='study_session'||module.is_builtin||module.is_compiled_app||module.portable_package||!isSessionFrameworkSupported(module.framework))throw Error('Choose an editable session source project.');
+    if(expected.assetRevision&&module.framework!=='vanilla')throw Error('Only editable Vanilla Session Games support binary assets.');
     if(installed){
       validateSessionSupportedTypes(module.supported_types);
+      if(expected.assetRevision){
+        const loaded=await this.readSavedProjectAssets(expected.moduleId,SESSION_ASSET_LIMITS.assets);
+        if(!sameProjectSaveToken(loaded.token,expected)||!loaded.revision)throw new LocalLibraryConflictError();
+        const candidate=await prepareSessionAssetCandidate(loaded.module,loaded.revision.assets,expected.assetRevision,decoder);
+        assertSessionAssetCandidate(loaded.module,candidate,expected.assetRevision);
+      }
       const source={framework:module.framework,files:module.files,entryFile:module.entry_file,sourceCode:module.source_code};
       const bundles=await prepareLocalEngineSource(source);
       // Validate source compilation using the session contract, not a legacy
@@ -548,8 +642,10 @@ export class StudyRepository {
     return row?rowToGameModule(row):undefined;
   }
 
-  async saveSessionRunnableProject(raw:string):Promise<GameModuleRecord>{
-    const {manifest}=parseSessionRunnableApp(raw);
+  async saveSessionRunnableProject(raw:string,decoder?:typeof decodeStaticPng):Promise<GameModuleRecord>{
+    const parsed=parseSessionRunnableApp(raw);
+    if(parsed.assets?.length)await verifyParsedSessionRunnableAssets(parsed.assets,decoder);
+    const {manifest}=parsed;
     const id=generateId('gapp'),now=new Date().toISOString();
     const requirementsJson=serializeSessionRequirements(manifest.session_requirements);
     return this.sqlite.runInTransaction(db=>{
@@ -581,48 +677,85 @@ export class StudyRepository {
 
   /** Convert only the exact saved editable session revision. Compile and
    * validate before staging any mutation; the existing durable CAS publishes
-   * the compiled artifact and clears editable source together. */
-  async retainSessionRunnableAndDeleteSource(expected:ProjectAssetSaveToken):Promise<GameModuleRecord>{
+   * the compiled artifact and clears editable source/asset refs together. */
+  async retainSessionRunnableAndDeleteSource(expected:ProjectAssetSaveToken,decoder?:typeof decodeStaticPng):Promise<GameModuleRecord>{
     expected={...expected};
-    const {moduleId}=expected;
+    const {moduleId,assetRevision}=expected;
     if(!sameProjectSaveToken(this.getProjectAssetSaveToken(moduleId),expected))throw new LocalLibraryConflictError();
-    const row=queryOne(this.sqlite.raw,'SELECT * FROM game_modules WHERE id=?',[moduleId]);
-    if(!row)throw new LocalLibraryConflictError();
-    const mod=rowToGameModule(row);
+    const rawRow=queryOne(this.sqlite.raw,'SELECT * FROM game_modules WHERE id=?',[moduleId]);
+    if(!rawRow)throw new LocalLibraryConflictError();
+    const mod=rowToGameModule(rawRow);
     if(mod.game_type!=='study_session'||mod.id==='standard'||mod.is_builtin||mod.is_compiled_app||
-      row.compiled_html!=null||row.portable_package!=null||expected.assetRevision)throw Error('Choose a saved editable session project without binary assets.');
+      rawRow.compiled_html!=null||rawRow.portable_package!=null)throw Error('Choose a saved editable session project.');
+    if(assetRevision&&mod.framework!=='vanilla')throw Error('Only editable Vanilla Session Games support binary assets.');
+    let savedAssets:Awaited<ReturnType<StudyRepository['readSavedProjectAssets']>>['revision']=null;
+    if(assetRevision){
+      const loaded=await this.readSavedProjectAssets(moduleId,SESSION_ASSET_LIMITS.assets);
+      if(!sameProjectSaveToken(loaded.token,expected)||!loaded.revision)throw new LocalLibraryConflictError();
+      const candidate=await prepareSessionAssetCandidate(loaded.module,loaded.revision.assets,assetRevision,decoder);
+      assertSessionAssetCandidate(loaded.module,candidate,assetRevision);
+      savedAssets=loaded.revision;
+    }
     assertSessionBackupModule(mod);
-    const html=await buildSavedSessionRunnableApp(mod);
+    const html=await buildSavedSessionRunnableApp(mod,savedAssets?.assets,decoder);
     const compiled:GameModuleRecord={...mod,is_compiled_app:true,compiled_html:html,source_code:'',files:undefined,entry_file:undefined};
     // Exact manifest metadata, bounded guest and token slot. This is static
     // validation, not proof of arbitrary guest behavior.
     assertSessionRunnableRecord(compiled);
-    return this.sqlite.runInTransaction(db=>{
-      if(!sameProjectSaveToken(projectSaveToken(db,moduleId),expected))throw new LocalLibraryConflictError();
+    let retained:GameModuleRecord|undefined;
+    const convert=(db:Database)=>{
+      const current=queryOne(db,'SELECT * FROM game_modules WHERE id=?',[moduleId]);
+      if(!current||Number(current.is_builtin)||Number(current.is_compiled_app)||JSON.stringify(current)!==expected.sourceSignature)throw new LocalLibraryConflictError();
       db.run("UPDATE game_modules SET is_compiled_app=1,compiled_html=?,source_code='',files_json=NULL,entry_file=NULL,updated_at=? WHERE id=?",[html,new Date().toISOString(),moduleId]);
       const saved=rowToGameModule(queryOne(db,'SELECT * FROM game_modules WHERE id=?',[moduleId])!);
       assertSessionRunnableRecord(saved);
-      return saved;
+      retained=saved;
+    };
+    if(assetRevision)await this.sqlite.deleteProjectWithAssets(moduleId,assetRevision,convert);
+    else await this.sqlite.runInTransaction(db=>{
+      if(!sameProjectSaveToken(projectSaveToken(db,moduleId),expected))throw new LocalLibraryConflictError();
+      convert(db);
     });
+    if(!retained)throw new LocalLibraryConflictError();
+    return retained;
   }
 
   async deleteSessionProject(expected: ProjectAssetSaveToken): Promise<void> {
-    await this.sqlite.runInTransaction((db) => {
-      if (!sameProjectSaveToken(projectSaveToken(db, expected.moduleId), expected)) {
+    if (!sameProjectSaveToken(this.getProjectAssetSaveToken(expected.moduleId), expected)) {
+      throw new LocalLibraryConflictError();
+    }
+    const row = queryOne(this.sqlite.raw, 'SELECT id, game_type, is_builtin FROM game_modules WHERE id=?', [
+      expected.moduleId,
+    ]);
+    if (!row || Number(row.is_builtin) === 1 || resolveStoredGameIntegrationType(row.game_type) !== 'study_session') {
+      throw new Error('Choose a Study Session game module to delete.');
+    }
+    const deleteRow = (db: Database) => {
+      const current = queryOne(db, 'SELECT * FROM game_modules WHERE id=?', [expected.moduleId]);
+      if (
+        !current ||
+        Number(current.is_builtin) === 1 ||
+        resolveStoredGameIntegrationType(current.game_type) !== 'study_session' ||
+        JSON.stringify(current) !== expected.sourceSignature
+      ) {
         throw new LocalLibraryConflictError();
-      }
-      const row = queryOne(db, 'SELECT id, game_type, is_builtin FROM game_modules WHERE id=?', [
-        expected.moduleId,
-      ]);
-      if (!row || Number(row.is_builtin) === 1 || resolveStoredGameIntegrationType(row.game_type) !== 'study_session') {
-        throw new Error('Choose a Study Session game module to delete.');
-      }
-      if (getAssetReference(db, expected.moduleId)) {
-        throw new Error('FOREIGN KEY protection: use coordinated project and asset deletion.');
       }
       db.run('DELETE FROM activity_completion_receipts WHERE module_id = ?', [expected.moduleId]);
       db.run('DELETE FROM game_saves WHERE module_id = ?', [expected.moduleId]);
       db.run('DELETE FROM game_modules WHERE id = ? AND is_builtin = 0', [expected.moduleId]);
+    };
+    if (expected.assetRevision) {
+      await this.sqlite.deleteProjectWithAssets(expected.moduleId, expected.assetRevision, deleteRow);
+      return;
+    }
+    await this.sqlite.runInTransaction((db) => {
+      if (!sameProjectSaveToken(projectSaveToken(db, expected.moduleId), expected)) {
+        throw new LocalLibraryConflictError();
+      }
+      if (getAssetReference(db, expected.moduleId)) {
+        throw new Error('FOREIGN KEY protection: use coordinated project and asset deletion.');
+      }
+      deleteRow(db);
     });
   }
 
@@ -1241,7 +1374,7 @@ export class StudyRepository {
   },sessionSource?:{expected:ProjectAssetSaveToken|null},adventureSource?:{expected:ProjectAssetSaveToken|null},independentSource?:{expected:ProjectAssetSaveToken|null}):Promise<{module:GameModuleRecord;revision:AssetRevision|null}> {
     const gameType =
       input.game_type !== undefined ? parseGameIntegrationType(input.game_type) : 'standard_study';
-    const internalSession=gameType==='study_session'&&sessionSource!==undefined&&!coordinated;
+    const internalSession=gameType==='study_session'&&sessionSource!==undefined;
     const internalAdventure=gameType==='study_adventure'&&adventureSource!==undefined&&!coordinated;
     const internalIndependent=gameType==='independent'&&independentSource!==undefined&&!coordinated;
     if (!internalSession&&!internalAdventure&&!internalIndependent&&(!isIntegrationTypeEnabled(gameType) || gameType !== 'standard_study')) {
@@ -1294,7 +1427,8 @@ export class StudyRepository {
     );
 
     if(internalSession){
-      if(!isSessionFrameworkSupported(input.framework)||!isSessionFrameworkSupported(framework)||original?.assetRevision||!isSessionEntryPath(framework,normalized.entry_file)||!normalized.files.length||normalized.files.some(file=>!isSessionSourcePath(framework,file.path))||!normalized.source_code.trim())throw Error('Session projects require nonempty supported framework source without binary assets.');
+      if(!isSessionFrameworkSupported(input.framework)||!isSessionFrameworkSupported(framework)||(!coordinated&&original?.assetRevision)||!isSessionEntryPath(framework,normalized.entry_file)||!normalized.files.length||normalized.files.some(file=>!isSessionSourcePath(framework,file.path))||!normalized.source_code.trim())throw Error('Session projects require nonempty supported framework source without binary assets.');
+      if(coordinated&&coordinated.inputs.length>0&&framework!=='vanilla')throw Error('Binary assets are only supported for editable Vanilla Session Games.');
       assertSessionSourceFiles(framework,normalized.files,normalized.entry_file,normalized.source_code);
     }
     if(internalAdventure){

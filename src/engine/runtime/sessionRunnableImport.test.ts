@@ -98,3 +98,106 @@ test('v2 session runnable manifest preserves session_requirements and excludes i
     globalThis.fetch=prevFetch;
   }
 });
+
+import {verifyParsedSessionRunnableAssets} from './sessionRunnableImport';
+import {prepareCandidateAssetBytes} from './assetPreflight';
+import {SESSION_ASSET_LIMITS} from './sessionAssetInspection.js';
+
+function validTriangleGlbForImport():Uint8Array{
+  const doc={
+    asset:{version:'2.0'},
+    buffers:[{byteLength:36}],
+    bufferViews:[{buffer:0,byteOffset:0,byteLength:36}],
+    accessors:[{bufferView:0,componentType:5126,count:3,type:'VEC3'}],
+    meshes:[{primitives:[{attributes:{POSITION:0}}]}],
+    nodes:[{mesh:0}],
+    scenes:[{nodes:[0]}],
+    scene:0,
+  };
+  const bin=new Uint8Array(36);
+  new Float32Array(bin.buffer).set([0,0,0,1,0,0,0,1,0]);
+  const json=new TextEncoder().encode(JSON.stringify(doc));
+  const j=Math.ceil(json.length/4)*4;
+  const out=new Uint8Array(28+j+36);
+  const view=new DataView(out.buffer);
+  view.setUint32(0,0x46546c67,true);
+  view.setUint32(4,2,true);
+  view.setUint32(8,out.length,true);
+  view.setUint32(12,j,true);
+  view.setUint32(16,0x4e4f534a,true);
+  out.fill(32,20,20+j);
+  out.set(json,20);
+  view.setUint32(20+j,36,true);
+  view.setUint32(24+j,0x004e4942,true);
+  out.set(bin,28+j);
+  return out;
+}
+
+const VALID_PNG_1X1_IMPORT=Uint8Array.from(
+  atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='),
+  c=>c.charCodeAt(0)
+);
+
+test('v3 Vanilla session runnable preserves PNG+GLB assets and optional session_requirements, and rejects corrupt or non-Vanilla v3 bundles',async()=>{
+  const prevFetch=globalThis.fetch;
+  globalThis.fetch=async(input:RequestInfo|URL)=>{
+    if(String(input)==='/assets/studyverse-session-host-v1.js'){
+      return new Response('/* stub */window.StudyVerseSessionStandalone={startStandaloneSession(){}};');
+    }
+    throw new Error('Unexpected fetch: '+String(input));
+  };
+  try{
+    const decoder=async()=>({width:1,height:1});
+    const prepared=await prepareCandidateAssetBytes([
+      {path:'assets/sprite.png',bytes:VALID_PNG_1X1_IMPORT},
+      {path:'assets/mesh.glb',bytes:validTriangleGlbForImport()},
+    ],[],SESSION_ASSET_LIMITS.assets);
+    const starter=createSessionStarter(['flashcard','multiple_choice'],'vanilla');
+    const html=await buildPreparedSessionRunnableApp({
+      name:'Vanilla 3D Session',
+      framework:'vanilla',
+      supportedTypes:['flashcard','multiple_choice'],
+      sessionRequirements:CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS,
+      sourceCode:'',
+      ...starter,
+      assets:prepared,
+      decoder,
+    });
+    const parsed=parseSessionRunnableApp(html);
+    assert.equal(parsed.manifest.version,3);
+    assert.deepEqual(parsed.manifest.session_requirements,CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS);
+    assert.equal(parsed.assets?.length,2);
+    assert.deepEqual(parsed.assets?.map(a=>a.path),['assets/sprite.png','assets/mesh.glb']);
+    await verifyParsedSessionRunnableAssets(parsed.assets!,decoder);
+
+    // Non-Vanilla v3 rejected synchronously
+    const badFwHtml=html.replace(/"framework":"vanilla"/g,'"framework":"react"');
+    assert.throws(()=>parseSessionRunnableApp(badFwHtml),/Invalid or unsupported session runnable manifest/);
+
+    // Tampered digest rejected on async verification
+    const tampered=parsed.assets!.map((a,i)=>i===0?{...a,sha256:'0'.repeat(64)}:a);
+    await assert.rejects(()=>verifyParsedSessionRunnableAssets(tampered,decoder),/digest|integrity/i);
+
+    // Corrupt GLB payload rejected synchronously
+    const glbEntry=parsed.assets![1];
+    const corruptBin=btoa('not-a-valid-glb');
+    const corruptGlbHtml=html.replace(glbEntry.dataBase64,corruptBin).replace(String(glbEntry.byteLength),String(atob(corruptBin).length));
+    assert.throws(()=>parseSessionRunnableApp(corruptGlbHtml));
+
+    // Rejects passing assets for non-Vanilla frameworks when building runnable
+    await assert.rejects(
+      ()=>buildPreparedSessionRunnableApp({
+        name:'React With Assets',
+        framework:'react',
+        supportedTypes:['flashcard'],
+        sourceCode:'export function SessionGame(){return null;}',
+        assets:prepared,
+        decoder,
+      }),
+      /Vanilla/i
+    );
+  }finally{
+    globalThis.fetch=prevFetch;
+  }
+});
+

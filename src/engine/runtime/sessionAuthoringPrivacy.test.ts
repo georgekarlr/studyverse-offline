@@ -28,6 +28,8 @@ test('all active types project public-only payloads; session starter and game pr
   assert.doesNotMatch(JSON.stringify(starter),/answer_key|PRIVATE_KEY_SENTINEL/);
   const prompt=buildSessionGameAiPrompt({framework:'vanilla',supportedTypes:ACTIVE_STUDY_ITEM_TYPES});
   assert.match(prompt,/renderSession\(ctx\)/);
+  assert.match(prompt,/window\.StudyVerseAssets/);
+  assert.match(prompt,/getModelData/);
   assert.match(prompt,/ctx\.submit\(answer, state\.revision\)/);
   assert.match(prompt,/Review at End: feedback remains null/);
   assert.match(prompt,/Never request, embed, reconstruct or forward answer_key/);

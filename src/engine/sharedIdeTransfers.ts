@@ -1,4 +1,4 @@
-import {assertNoUnsupportedSessionAssets} from './runtime/sessionGlbPreflight.js';
+import {SESSION_ASSET_LIMITS} from './runtime/sessionAssetInspection.js';
 import {
   isActiveStudyItemType,
   type GameFrameworkId,
@@ -109,6 +109,13 @@ export function parseEditableModuleJsonImport(
     return { ok: false, error: 'Invalid module JSON file.' };
   }
 
+  if (parsed.assets !== undefined || parsed.binary_assets !== undefined) {
+    return {
+      ok: false,
+      error:
+        'Editable module JSON transfers source files only and cannot embed binary assets. Use Download App (.studyverse-app.html) or Full Library Backup for binary assets.',
+    };
+  }
   if (parsed.game_type !== undefined) {
     if (!isGameIntegrationType(parsed.game_type) || parsed.game_type !== targetPolicy.id) {
       return {
@@ -520,7 +527,46 @@ export async function saveCategorySourceModule(
   }
 ): Promise<{ module: GameModuleRecord; assets: readonly PreparedCandidateAsset[] }> {
   if (params.policyId === 'study_session') {
-    assertNoUnsupportedSessionAssets(params.draftTextures);
+    const hasAssetWork =
+      (params.draftTextures?.length ?? 0) > 0 ||
+      Boolean(params.expectedToken?.assetRevision) ||
+      Boolean(params.saveWithAssets);
+    if (hasAssetWork) {
+      if (params.framework !== 'vanilla') {
+        throw new Error('Only editable Vanilla Session Games support binary assets.');
+      }
+      if (params.saveWithAssets) {
+        const res = await params.saveWithAssets();
+        return { module: res.module, assets: res.revision?.assets ?? [] };
+      }
+      const res = await repo.saveSessionSourceProjectWithAssets(
+        {
+          id: params.editingId,
+          name: params.name,
+          bundle_name: params.bundleName || null,
+          description: params.description,
+          game_type: 'study_session',
+          framework: params.framework,
+          supported_types: params.supportedTypes,
+          session_requirements: params.sessionRequirements
+            ? parseSessionRequirements(params.sessionRequirements)
+            : undefined,
+          installed: false,
+          source_code: params.entryContent,
+          files: params.files,
+          entry_file: params.entryFile,
+        },
+        {
+          expected: params.expectedToken,
+          inputs: (params.draftTextures ?? []).map((a) => ({
+            path: a.descriptor.path,
+            bytes: a.bytes,
+          })),
+          budget: SESSION_ASSET_LIMITS.assets,
+        }
+      );
+      return { module: res.module, assets: res.revision?.assets ?? [] };
+    }
     const saved = await repo.saveSessionSourceProject(
       {
         id: params.editingId,
@@ -580,7 +626,6 @@ export async function buildCategorySampleRunnableHtml(
   }
 ): Promise<string> {
   if (policyId === 'study_session') {
-    assertNoUnsupportedSessionAssets(params.textures);
     return buildPreparedSessionRunnableApp({
       name: params.name,
       bundle_name: params.bundleName,
@@ -592,6 +637,7 @@ export async function buildCategorySampleRunnableHtml(
       files: params.files ?? [],
       entryFile: params.entryFile ?? getDefaultEntryFilePath(params.framework),
       sourceCode: params.sourceCode,
+      assets: params.textures,
     });
   }
   return buildPreparedRunnableApp(
@@ -615,14 +661,16 @@ export async function buildSavedCategoryRunnableHtml(
   textures: readonly PreparedCandidateAsset[] = []
 ): Promise<string> {
   if (policyId === 'study_session') {
-    assertNoUnsupportedSessionAssets(textures);
     if (!mod.is_compiled_app && !mod.session_requirements) {
-      return buildSavedSessionRunnableApp({
-        ...mod,
-        session_requirements: CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS,
-      });
+      return buildSavedSessionRunnableApp(
+        {
+          ...mod,
+          session_requirements: CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS,
+        },
+        textures
+      );
     }
-    return buildSavedSessionRunnableApp(mod);
+    return buildSavedSessionRunnableApp(mod, textures);
   }
   return buildCategorySampleRunnableHtml('standard_study', {
     name: mod.name,

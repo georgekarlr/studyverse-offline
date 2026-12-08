@@ -18,9 +18,12 @@ const REJECTION_DIAGNOSTICS:Partial<Record<string,string>>={
 export function formatSessionRejectionDiagnostic(reason:string):string{
   return REJECTION_DIAGNOSTICS[reason]??'Host rejected a session game request.';
 }
+import type {AssetBackupEntry} from './assetBackupEntries';
+
 export interface PreparedSessionSandboxOptions{
   srcdoc:string;
   token:string;
+  assets?:readonly AssetBackupEntry[];
   session:Omit<ControllerOptions,'token'|'now'>;
   onState?:(state:PublicSessionState)=>void;
   onStarted?:()=>void;
@@ -45,6 +48,8 @@ export interface MountedSessionSandbox{
 export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSessionSandboxOptions):MountedSessionSandbox{
   const {token,srcdoc}=options;
   if(!token||!srcdoc)throw Error('Missing prepared session document.');
+  if(options.assets&&(!Array.isArray(options.assets)||options.assets.length>4))throw Error('Invalid prepared session assets.');
+  const scopedAssets=options.assets?.length?options.assets.map(entry=>({...entry})):undefined;
   const controller=createSessionController({...options.session,token,now:()=>performance.now()});
   const frame=document.createElement('iframe');
   frame.setAttribute('sandbox','allow-scripts');
@@ -125,7 +130,9 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
       return;
     }
     if(d.type==='STUDYVERSE_SESSION_READY'&&phase==='loading'&&exact(common)){
-      phase='starting';publish();return;
+      phase='starting';
+      if(scopedAssets)post('STUDYVERSE_SESSION_ASSETS',{assets:scopedAssets});
+      publish();return;
     }
     if(d.type==='STUDYVERSE_SESSION_STARTED'&&phase==='starting'&&exact(common)){
       phase='active';window.clearTimeout(startupTimeout);options.onStarted?.();tick();return;

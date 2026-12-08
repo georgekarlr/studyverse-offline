@@ -13,7 +13,9 @@ export function sessionGameEligibility(
   assetBearingIds:readonly string[]=[],
   launchOptions?:{checkMode?:AnswerCheckMode;encounterMode?:SessionEncounterOption}
 ):SessionEligibility{
-  if(!module||module.id==='standard'||module.game_type!=='study_session'||module.is_builtin||!module.installed||!isSessionFrameworkSupported(module.framework)||module.portable_package!==undefined||assetBearingIds.includes(module.id))return {ok:false,reason:'Choose an installed, compatible session game.'};
+  const hasAssets=assetBearingIds.includes(module?.id??'');
+  if(!module||module.id==='standard'||module.game_type!=='study_session'||module.is_builtin||!module.installed||!isSessionFrameworkSupported(module.framework)||module.portable_package!==undefined)return {ok:false,reason:'Choose an installed, compatible session game.'};
+  if(hasAssets&&(module.is_compiled_app||module.framework!=='vanilla'))return {ok:false,reason:'Choose an installed, compatible session game.'};
   try{parseSessionRequirements(module.session_requirements);}catch{return {ok:false,reason:'The session game has invalid progression requirements metadata.'};}
   if(module.is_compiled_app){
     try{assertSessionRunnableRecord(module);}catch{return {ok:false,reason:'The compiled session game is invalid or its metadata does not match.'};}

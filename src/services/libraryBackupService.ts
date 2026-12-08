@@ -2,6 +2,7 @@ import { FullLibraryBackupSchema } from '../engine/schemas';
 import {validateSessionBackupLibrary} from '../engine/runtime/sessionSourceValidation';
 import { assertBackupJsonSize,decodeAssetLibraryBackup,type AssetLibraryBackupLimits } from '../engine/runtime/assetLibraryBackup';
 import {decodeSaveLibraryBackup} from '../engine/runtime/gameSaveLibraryBackup';
+import { SESSION_ASSET_LIMITS } from '../engine/runtime/sessionAssetInspection.js';
 import type { StudyRepository } from '../persistence/repository';
 import type { FullLibraryBackup } from '../types/study';
 
@@ -10,6 +11,7 @@ import type { FullLibraryBackup } from '../types/study';
 export const LIBRARY_BACKUP_LIMITS:AssetLibraryBackupLimits=Object.freeze({
   maxJsonBytes:20*1024*1024,maxProjects:16,maxAssets:64,maxAssetBytes:8*1024*1024,
   project:Object.freeze({maxFiles:4,maxFileBytes:256*1024,maxTotalBytes:512*1024}),
+  sessionProject:SESSION_ASSET_LIMITS.assets,
 });
 export interface LibraryBackupReview {
   readonly version:1|2|3;

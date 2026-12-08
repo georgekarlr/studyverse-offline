@@ -577,6 +577,7 @@ export function LiveTestWindow({
               }}
               supportedTypes={sessionTypes}
               moduleName={module.name}
+              textures={textures}
               sessionRequirements={parsedSessionRequirements}
               requirementsError={sessionRequirementsError}
               checkMode={sessionCompatibility.checkMode}

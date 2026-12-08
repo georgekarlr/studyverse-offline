@@ -169,7 +169,7 @@ test('session capability, multi-type metadata, dirty sessionRequirements trackin
   assert.equal(stdRes.policy.wizardMode, 'single_item_type');
   assert.equal(sesRes.policy.wizardMode, 'multiple_item_types');
   assert.equal(stdRes.policy.capabilities.binaryAssets, true);
-  assert.equal(sesRes.policy.capabilities.binaryAssets, false);
+  assert.equal(sesRes.policy.capabilities.binaryAssets, true);
   assert.equal(sesRes.policy.capabilities.sessionRequirements, true);
   assert.equal(stdRes.policy.capabilities.sessionRequirements, false);
   assert.equal(sesRes.policy.capabilities.githubTransfer, true);

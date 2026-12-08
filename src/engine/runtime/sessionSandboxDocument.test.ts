@@ -51,3 +51,22 @@ test('Web Components candidate uses a named persistent element with SDK assigned
   assert.ok(html.indexOf(SANDBOX_CSP_POLICY)<html.indexOf('<script>'));
   assert.doesNotMatch(html,/answer_key|STUDYVERSE_SUBMIT['"]/);
 });
+
+test('Vanilla session sandbox injects project-local StudyVerseAssets API and disposal without embedding binaries',()=>{
+  const vanilla=buildSessionSandboxDocument(source,'t');
+  assert.match(vanilla,/Object\.defineProperty\(window,'StudyVerseAssets'/);
+  assert.match(vanilla,/STUDYVERSE_SESSION_ASSETS/);
+  assert.match(vanilla,/disposeSessionAssets\(\)/);
+  assert.match(vanilla,/getModelData/);
+  assert.match(vanilla,/getGlbBytes/);
+  assert.ok(vanilla.indexOf(SANDBOX_CSP_POLICY)<vanilla.indexOf('<script>'));
+  assert.doesNotMatch(vanilla,/"dataBase64"|iVBORw0KGgo/);
+
+  for(const fw of ['react','canvas2d','web_components'] as const){
+    const code=fw==='react'?'export function SessionGame(){return null;}':fw==='canvas2d'?'export function renderSession(){}':'export class StudySessionElement extends HTMLElement{}';
+    const other=buildSessionSandboxDocument({framework:fw,sourceCode:code},'t');
+    assert.doesNotMatch(other,/Object\.defineProperty\(window,'StudyVerseAssets'/);
+    assert.doesNotMatch(other,/disposeSessionAssets\(\)/);
+  }
+});
+

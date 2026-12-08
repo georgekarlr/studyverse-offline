@@ -3,6 +3,7 @@ import type { FullLibraryBackup } from '../../types/study';
 import {validateSessionBackupLibrary,uninstalledSessionBackupLibrary} from './sessionSourceValidation';
 import { assertAssetBudget, type AssetBudget, type PreparedCandidateAsset } from './assetPreflight';
 import { decodeAssetBackupEntries, type AssetBackupEntry } from './assetBackupEntries';
+import { decodeSessionGlb } from './sessionGlbDecode.js';
 
 export interface AssetLibraryBackupLimits {
   readonly maxJsonBytes: number;
@@ -10,6 +11,7 @@ export interface AssetLibraryBackupLimits {
   readonly maxAssets: number;
   readonly maxAssetBytes: number;
   readonly project: AssetBudget;
+  readonly sessionProject?: AssetBudget;
 }
 export interface AssetBackupProject {
   readonly moduleId: string;
@@ -28,6 +30,7 @@ export interface RestoredAssetProject {
 
 export function assertAssetLibraryLimits(limits: AssetLibraryBackupLimits): void {
   assertAssetBudget(limits.project);
+  if (limits.sessionProject !== undefined) assertAssetBudget(limits.sessionProject);
   if (![limits.maxJsonBytes,limits.maxProjects,limits.maxAssets,limits.maxAssetBytes].every(n=>Number.isSafeInteger(n)&&n>0)) {
     throw new Error('Invalid library backup limits.');
   }
@@ -45,19 +48,24 @@ function exactKeys(value: unknown, keys: readonly string[]): value is Record<str
     Object.keys(value).length===keys.length && keys.every(k=>Object.hasOwn(value as object,k)));
 }
 
-export function assertLibraryAssetTotals(projects: readonly {entries: readonly {byteLength:number}[]}[], limits: AssetLibraryBackupLimits): void {
+export function assertLibraryAssetTotals(
+  projects: readonly {readonly moduleId?:string; entries: readonly {byteLength:number}[]}[],
+  limits: AssetLibraryBackupLimits,
+  budgetsByModule?: ReadonlyMap<string, AssetBudget>
+): void {
   assertAssetLibraryLimits(limits);
   if (projects.length>limits.maxProjects) throw new Error('Library asset project limit exceeded.');
   let count=0,bytes=0;
   for (const project of projects) {
-    if (!Array.isArray(project.entries)||!project.entries.length||project.entries.length>limits.project.maxFiles) throw new Error('Invalid asset project entries.');
+    const budget=(project.moduleId!==undefined?budgetsByModule?.get(project.moduleId):undefined)??limits.project;
+    if (!Array.isArray(project.entries)||!project.entries.length||project.entries.length>budget.maxFiles) throw new Error('Invalid asset project entries.');
     if (project.entries.length>limits.maxAssets-count) throw new Error('Library asset count exceeded.');
     count+=project.entries.length;
     let projectBytes=0;
     for(const entry of project.entries) {
       const n=entry?.byteLength;
-      if (!Number.isSafeInteger(n)||n<=0||n>limits.project.maxFileBytes||
-        n>limits.project.maxTotalBytes-projectBytes||n>limits.maxAssetBytes-bytes) throw new Error('Library asset byte budget exceeded.');
+      if (!Number.isSafeInteger(n)||n<=0||n>budget.maxFileBytes||
+        n>budget.maxTotalBytes-projectBytes||n>limits.maxAssetBytes-bytes) throw new Error('Library asset byte budget exceeded.');
       bytes+=n;projectBytes+=n;
     }
   }
@@ -81,21 +89,38 @@ export async function decodeAssetLibraryBackup(raw:string,limits:AssetLibraryBac
   if(modules.size!==library.game_modules!.length) throw new Error('Duplicate game module in backup.');
   const seen=new Set<string>();
   const projects:AssetBackupProject[]=[];
+  const budgetsByModule=new Map<string,AssetBudget>();
   for(const entry of parsed.game_assets) {
     if(!exactKeys(entry,['moduleId','entries'])||typeof entry.moduleId!=='string'||!Array.isArray(entry.entries)||
        seen.has(entry.moduleId)) throw new Error('Invalid or duplicate asset project in backup.');
     const module=modules.get(entry.moduleId);
+    const gameType=module?.game_type??'standard_study';
+    const standardAllowed=gameType==='standard_study';
+    const sessionAllowed=gameType==='study_session'&&module?.framework==='vanilla';
     if(!module||module.is_builtin||module.is_compiled_app||module.compiled_html!==undefined||module.portable_package!==undefined||
-       (module.game_type??'standard_study')!=='standard_study') throw new Error('Assets require an editable Standard project in the backup.');
+       (!standardAllowed&&!sessionAllowed)) throw new Error('Assets require an editable Standard or Vanilla Session project in the backup.');
     seen.add(entry.moduleId);
+    budgetsByModule.set(entry.moduleId,sessionAllowed&&limits.sessionProject?limits.sessionProject:limits.project);
     projects.push({moduleId:entry.moduleId,entries:entry.entries as AssetBackupEntry[]});
   }
-  assertLibraryAssetTotals(projects,limits);
+  assertLibraryAssetTotals(projects,limits,budgetsByModule);
   const restored:RestoredAssetProject[]=[];
   for(const project of projects) {
     const module=modules.get(project.moduleId)!;
     const paths=[...(module.files??[]).map(file=>file.path),...(module.entry_file?[module.entry_file]:[])];
-    restored.push({moduleId:project.moduleId,assets:await decodeAssetBackupEntries(project.entries,paths,limits.project)});
+    const budget=budgetsByModule.get(project.moduleId)??limits.project;
+    const assets=await decodeAssetBackupEntries(project.entries,paths,budget);
+    if(module.game_type==='study_session'){
+      for(const asset of assets){
+        if(asset.descriptor.mediaType!=='image/png'&&asset.descriptor.mediaType!=='model/gltf-binary'){
+          throw new Error('Only static PNG and self-contained GLB candidates are supported for Session games.');
+        }
+        if(asset.descriptor.mediaType==='model/gltf-binary'){
+          decodeSessionGlb(asset.bytes);
+        }
+      }
+    }
+    restored.push({moduleId:project.moduleId,assets});
   }
   return {library,projects:restored};
 }
@@ -108,7 +133,15 @@ export function uninstalledAssetBackupLibrary(library:FullLibraryBackup,projects
 }
 
 export function serializeAssetLibraryBackup(backup:AssetLibraryBackup,limits:AssetLibraryBackupLimits):string {
-  assertLibraryAssetTotals(backup.game_assets,limits);
+  const budgetsByModule=new Map<string,AssetBudget>();
+  if(limits.sessionProject&&backup.library.game_modules){
+    for(const module of backup.library.game_modules){
+      if(module.game_type==='study_session'){
+        budgetsByModule.set(module.id,limits.sessionProject);
+      }
+    }
+  }
+  assertLibraryAssetTotals(backup.game_assets,limits,budgetsByModule);
   const raw=JSON.stringify({...backup,library:uninstalledAssetBackupLibrary(backup.library,backup.game_assets)});
   assertBackupJsonSize(raw,limits);
   return raw;

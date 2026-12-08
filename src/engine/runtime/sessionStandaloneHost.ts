@@ -60,7 +60,7 @@ export function startStandaloneSession(){
       mode.value=resolved.value;
       // getRandomValues works for local files without requiring randomUUID.
       const token=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
-      runtime=mountPreparedSessionSandbox(host,{srcdoc:instantiateSessionGuest(config.guestDocument,token),token,session:{queue:config.queue,supportedTypes:config.manifest.supported_types,moduleName:config.manifest.name,checkMode:resolved.checkMode,encounterMode:resolved.encounterMode,repeatIncorrect:resolved.repeatIncorrect},
+      runtime=mountPreparedSessionSandbox(host,{srcdoc:instantiateSessionGuest(config.guestDocument,token),token,assets:config.assets,session:{queue:config.queue,supportedTypes:config.manifest.supported_types,moduleName:config.manifest.name,checkMode:resolved.checkMode,encounterMode:resolved.encounterMode,repeatIncorrect:resolved.repeatIncorrect},
         onState:s=>{if(run===generation)onState(s);},
         onStarted:()=>{if(run===generation){active=true;refresh();}},
         onRequest:k=>{if(run===generation)request(k==='finish_requested'?'finish':'restart');},

@@ -149,9 +149,11 @@ test('malformed session backup is rejected in review and direct restore before e
       await assert.rejects(()=>target.repo.restoreFullBackup(backup,{replaceAssetProjects:true}));
       assert.equal(target.repo.listSessionSourceProjects()[0].id,old.id);
     }
+    const reactStarter=createSessionStarter(['flashcard','multiple_choice'],'react');
+    const reactGame=await source.repo.saveSessionSourceProject({name:'Session React',description:'',framework:'react',supported_types:['flashcard','multiple_choice'],installed:false,source_code:reactStarter.files[0].content,files:reactStarter.files,entry_file:reactStarter.entryFile},null);
     const asset=await addAsset(source.repo),v2=JSON.parse(await exportLibraryBackupJson(source.repo));
-    v2.game_assets.find((p:{moduleId:string})=>p.moduleId===asset.module.id).moduleId=game.id;
-    await assert.rejects(()=>prepareLibraryBackup(JSON.stringify(v2)),/editable Standard project/);
+    v2.game_assets.find((p:{moduleId:string})=>p.moduleId===asset.module.id).moduleId=reactGame.id;
+    await assert.rejects(()=>prepareLibraryBackup(JSON.stringify(v2)),/editable Standard or Vanilla Session project/);
     assert.equal(target.repo.listSessionSourceProjects()[0].id,old.id);
   }finally{source.db.close();target.db.close();}
 });
@@ -636,4 +638,122 @@ test('P09.3 mixed 4-category v3 backup round-trip preserves PNG assets, legacy m
     target.db.close();
   }
 });
+
+function makeValidGlbBytes(): Uint8Array {
+  const doc = {
+    asset: { version: '2.0' },
+    buffers: [{ byteLength: 36 }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: 36 }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3' }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    nodes: [{ mesh: 0 }],
+    scenes: [{ nodes: [0] }],
+    scene: 0,
+  };
+  const bin = new Uint8Array(36);
+  const f32 = new Float32Array(bin.buffer);
+  f32.set([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+  const json = new TextEncoder().encode(JSON.stringify(doc));
+  const j = Math.ceil(json.length / 4) * 4;
+  const out = new Uint8Array(28 + j + 36);
+  const view = new DataView(out.buffer);
+  view.setUint32(0, 0x46546c67, true);
+  view.setUint32(4, 2, true);
+  view.setUint32(8, out.length, true);
+  view.setUint32(12, j, true);
+  view.setUint32(16, 0x4e4f534a, true);
+  out.fill(32, 20, 20 + j);
+  out.set(json, 20);
+  view.setUint32(20 + j, 36, true);
+  view.setUint32(24 + j, 0x004e4942, true);
+  out.set(bin, 28 + j);
+  return out;
+}
+
+const PNG_1X1 = Uint8Array.from(
+  atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='),
+  (c) => c.charCodeAt(0)
+);
+
+test('v2 and v3 backups roundtrip Vanilla Session PNG + GLB assets, preserve 1.5 MiB Session budget, reset install flags, and reject corrupt GLB', async () => {
+  const source = await setup();
+  const target = await setup();
+  const prevBitmap = globalThis.createImageBitmap;
+  (globalThis as unknown as { createImageBitmap?: unknown }).createImageBitmap = async () => ({ width: 1, height: 1, close() {} });
+  try {
+    const starter = createSessionStarter(['flashcard', 'multiple_choice'], 'vanilla');
+    const saved = await source.repo.saveSessionSourceProjectWithAssets(
+      {
+        name: 'Session 3D Asset Pack',
+        description: 'PNG + GLB backup test',
+        framework: 'vanilla',
+        supported_types: ['flashcard', 'multiple_choice'],
+        installed: false,
+        source_code: starter.files[0].content,
+        files: starter.files,
+        entry_file: starter.entryFile,
+      },
+      {
+        expected: null,
+        inputs: [
+          { path: 'assets/tile.png', bytes: PNG_1X1 },
+          { path: 'assets/trophy.glb', bytes: makeValidGlbBytes() },
+        ],
+        budget: LIBRARY_BACKUP_LIMITS.sessionProject!,
+        backupLimits: LIBRARY_BACKUP_LIMITS,
+      }
+    );
+    await source.repo.setSessionSourceProjectInstalled(source.repo.getProjectAssetSaveToken(saved.module.id)!, true);
+
+    const v2Raw = await exportLibraryBackupJson(source.repo);
+    const v2Parsed = JSON.parse(v2Raw);
+    assert.equal(v2Parsed.backup_version, 2);
+    const v2Reviewed = await prepareLibraryBackup(v2Raw);
+    assert.equal(v2Reviewed.review.assetProjects, 1);
+    assert.equal(v2Reviewed.review.assetFiles, 2);
+
+    // Corrupt GLB in backup must fail during review
+    const corruptBackup = JSON.parse(v2Raw);
+    corruptBackup.game_assets[0].entries[1].dataBase64 = btoa('not-a-glb-bytes!');
+    await assert.rejects(() => prepareLibraryBackup(JSON.stringify(corruptBackup)));
+
+    // Restore v2 into clean target DB
+    await restoreReviewedLibraryBackup(target.repo, v2Reviewed);
+    const restoredSession = target.repo.getSavedSessionProject(saved.module.id)!;
+    assert.equal(restoredSession.installed, false);
+    const loadedAssets = await target.repo.readSavedProjectAssets(saved.module.id, LIBRARY_BACKUP_LIMITS.sessionProject!);
+    assert.deepEqual(loadedAssets.revision?.assets, saved.revision?.assets);
+
+    // Add an adventure project to trigger v3 backup envelope and roundtrip again
+    const advStarter = createAdventureStarter(['multiple_choice']);
+    await source.repo.saveAdventureSourceProject({
+      name: 'Adv v3 Coexist',
+      description: '',
+      framework: 'vanilla',
+      supported_types: ['multiple_choice'],
+      installed: false,
+      state_version: 1,
+      source_code: advStarter.files[0].content,
+      files: advStarter.files,
+      entry_file: advStarter.entryFile,
+    }, null);
+    const v3Raw = await exportLibraryBackupJson(source.repo);
+    assert.equal(JSON.parse(v3Raw).backup_version, 3);
+    const v3Reviewed = await prepareLibraryBackup(v3Raw);
+    assert.equal(v3Reviewed.review.version, 3);
+    assert.equal(v3Reviewed.review.assetFiles, 2);
+    await restoreReviewedLibraryBackup(target.repo, v3Reviewed);
+    assert.equal(target.repo.getSavedSessionProject(saved.module.id)?.installed, false);
+    assert.deepEqual(
+      (await target.repo.readSavedProjectAssets(saved.module.id, LIBRARY_BACKUP_LIMITS.sessionProject!)).revision?.assets,
+      saved.revision?.assets
+    );
+  } finally {
+    if (prevBitmap === undefined) delete (globalThis as unknown as { createImageBitmap?: unknown }).createImageBitmap;
+    else (globalThis as unknown as { createImageBitmap?: unknown }).createImageBitmap = prevBitmap;
+    source.db.close();
+    target.db.close();
+  }
+});
+
 

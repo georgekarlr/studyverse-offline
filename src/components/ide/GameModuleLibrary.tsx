@@ -183,7 +183,7 @@ export function GameModuleLibrary({
                       )}
                     </div>
                   )}
-                  {protectedAsset&&<p className="text-xs text-amber-700 dark:text-amber-300">Saved binary assets. Compatible PNG projects can be edited, previewed and installed into Practice after validation. Saving a new revision requires reinstalling. Download App includes compatible PNG textures; use Settings for an editable library backup.</p>}
+                  {protectedAsset&&<p className="text-xs text-amber-700 dark:text-amber-300">{sessionLibrary?'Saved binary assets. Editable Vanilla Session PNG/GLB projects can be edited, previewed and installed into Practice after validation. Saving a new revision requires reinstalling. Download App includes local PNG/GLB assets; use Settings for an editable library backup.':'Saved binary assets. Compatible PNG projects can be edited, previewed and installed into Practice after validation. Saving a new revision requires reinstalling. Download App includes compatible PNG textures; use Settings for an editable library backup.'}</p>}
                   {!protectedAsset && compatibility && !compatibility.compatible && (
                     <p className="text-[11px] text-amber-700 dark:text-amber-300">
                       Legacy multi-type metadata stored intact; single-type IDE editing will prompt before changing.
