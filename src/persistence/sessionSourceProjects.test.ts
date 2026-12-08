@@ -113,3 +113,44 @@ test('session requirements persist through edited source, CAS, reopen and valida
     assert.equal(cleared.session_requirements,undefined);
   }finally{db.close();}
 });
+
+
+import {SESSION_MANIFEST_TAG,SESSION_CONFIG_TAG,SESSION_GUEST_TOKEN_SLOT,type SessionRunnableManifest} from '../engine/runtime/sessionRunnableContract';
+import {buildSessionSandboxDocument} from '../engine/runtime/sessionSandboxDocument';
+import {assertSessionRunnableRecord} from '../engine/runtime/sessionSourceValidation';
+import {getSessionRecordRequirements} from '../engine/runtime/sessionProjectRequirements';
+
+test('compiled version 2 import persists validated requirements and legacy version 1 stays compatible',async()=>{
+  const backend=new MemoryPersistenceBackend(),db=await OfflineSqliteDatabase.open({backend}),repo=new StudyRepository(db);
+  try{
+    const source=createSessionStarter(['flashcard','multiple_choice']);
+    const guestDocument=buildSessionSandboxDocument({framework:'vanilla',...source,sourceCode:source.files.find(f=>f.path===source.entryFile)!.content},SESSION_GUEST_TOKEN_SLOT);
+    const base={format:'studyverse-session-runnable-app' as const,game_type:'study_session' as const,name:'Compiled requirements fixture',bundle_name:null,description:'',framework:'vanilla' as const,supported_types:['flashcard','multiple_choice'] as ('flashcard'|'multiple_choice')[],built_at:'2026-12-08T00:00:00Z'};
+    const manifest:SessionRunnableManifest={...base,version:2,session_requirements:BOSS_ARENA_REQUIREMENTS};
+    const rawFor=(m:SessionRunnableManifest)=>SESSION_MANIFEST_TAG+JSON.stringify(m)+'</script>'+SESSION_CONFIG_TAG+JSON.stringify({manifest:m,guestDocument,queue:[]})+'</script>';
+    const saved=await repo.saveSessionRunnableProject(rawFor(manifest));
+    assert.equal(saved.installed,false);
+    assert.deepEqual(saved.session_requirements,BOSS_ARENA_REQUIREMENTS);
+    assert.deepEqual(getSessionRecordRequirements(saved),BOSS_ARENA_REQUIREMENTS);
+    assert.deepEqual(assertSessionRunnableRecord(saved).manifest,manifest);
+    assert.throws(()=>assertSessionRunnableRecord({...saved,session_requirements:undefined}),/metadata/);
+    assert.throws(()=>assertSessionRunnableRecord({...saved,session_requirements:{...BOSS_ARENA_REQUIREMENTS,defaultMode:'mastery'}}),/metadata/);
+    const installed=await repo.setSessionRunnableProjectInstalled(repo.getProjectAssetSaveToken(saved.id)!,true);
+    assert.equal(installed.installed,true);
+    const legacy=await repo.saveSessionRunnableProject(rawFor({...base,version:1}));
+    assert.equal(legacy.session_requirements,undefined);
+    assert.equal(getSessionRecordRequirements(legacy),undefined);
+    assert.equal(assertSessionRunnableRecord(legacy).manifest.version,1);
+    const reopened=await OfflineSqliteDatabase.open({backend});
+    try{
+      const fresh=new StudyRepository(reopened);
+      assert.deepEqual(fresh.getSavedSessionProject(saved.id)?.session_requirements,BOSS_ARENA_REQUIREMENTS);
+      assert.equal(fresh.getSavedSessionProject(legacy.id)?.session_requirements,undefined);
+    }finally{reopened.close();}
+    const backup=FullLibraryBackupSchema.parse(repo.exportFullBackup());
+    await repo.restoreFullBackup(backup as ReturnType<typeof repo.exportFullBackup>);
+    const restored=repo.getSavedSessionProject(saved.id)!;
+    assert.equal(restored.installed,false);
+    assert.deepEqual(assertSessionRunnableRecord(restored).manifest,manifest);
+  }finally{db.close();}
+});

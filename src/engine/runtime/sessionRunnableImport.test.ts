@@ -16,7 +16,7 @@ test('session import accepts each generated guest, drops outer host and sample q
   for(const {id:framework} of SESSION_FRAMEWORKS){
     const starter=createSessionStarter(manifest.supported_types,framework);
     const guest=buildSessionSandboxDocument({framework,sourceCode:'',...starter},SESSION_GUEST_TOKEN_SLOT);
-    const info={...manifest,framework};
+    const info:SessionRunnableManifest={...manifest,framework};
     const raw=artifact(info,guest,info,[{private_probe:'IGNORED_QUEUE'}]);
     const parsed=parseSessionRunnableApp(raw);
     assert.deepEqual(parsed.manifest,info);
