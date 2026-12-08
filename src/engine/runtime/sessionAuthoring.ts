@@ -26,7 +26,7 @@ export function createSessionStarter(types:readonly StudyItemType[],framework:Ga
   const controls=STARTER_ANSWER_CONTROLS+'\n' + `
 // Continuous progression is driven by the trusted public encounter snapshot.
 export function mountContinuation(root,state,next,finish){
-  if(!state.encounter||state.encounter.paused||!state.answer)return;
+  if(!state.encounter||!state.answer)return; // Pause-only updates keep the revision; the host rejects paused requests.
   const action=state.encounter.eligible?finish:state.encounter.canAdvance?next:null;
   if(!action)return;
   const b=document.createElement('button');b.type='button';

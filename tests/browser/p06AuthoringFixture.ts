@@ -82,12 +82,14 @@ export async function verifySessionAuthoringFixture(stage: HTMLElement) {
     await wait(()=>progression()?.value==='completion'&&host.querySelector('iframe'),'Completion-first preview missing');
     const checking=host.querySelector<HTMLSelectElement>('select[id^="ide-session-checking-"]');
     if(!checking?.disabled||checking.value!=='after_answering')throw Error('Continuous checking must be locked');
-    const chooseLegacy=async()=>{
+    const chooseLegacy=async(keepDetails=false)=>{
       if(!host.querySelector('#ide-session-requirements'))await click('Details');
       const req=await wait(()=>host.querySelector<HTMLSelectElement>('#ide-session-requirements'),'Progression requirements missing');
       req.value='legacy_normal_only';req.dispatchEvent(new Event('change',{bubbles:true}));
       await wait(()=>progression()?.value==='standard','Explicit legacy mode missing');
-      if(host.querySelector('#ide-session-requirements'))await click('Details');
+      const checkMode=await wait(()=>host.querySelector<HTMLSelectElement>('select[id^="ide-session-checking-"]'),'Legacy checking missing');
+      checkMode.value='review_at_end';checkMode.dispatchEvent(new Event('change',{bubbles:true}));
+      if(!keepDetails&&host.querySelector('#ide-session-requirements'))await click('Details');
     };
     await chooseLegacy();
     const frame = await wait(() => host.querySelector('iframe'), 'Preview missing');
@@ -322,7 +324,7 @@ export async function verifySessionAuthoringFixture(stage: HTMLElement) {
     document.querySelector<HTMLButtonElement>('button[aria-label="Close AI Prompt Guide"]')!.click();
     await click('Next: Code & Live Test');
     await click('Generate Starter');
-    await chooseLegacy();
+    await chooseLegacy(true);
     await wait(() => button('Next') && host.textContent?.includes('Item 1 of 2'), 'React starter not active');
     const reactFrame = host.querySelector('iframe');
     await click('Next');
@@ -358,7 +360,7 @@ export async function verifySessionAuthoringFixture(stage: HTMLElement) {
     document.querySelector<HTMLButtonElement>('button[aria-label="Close AI Prompt Guide"]')!.click();
     await click('Next: Code & Live Test');
     await click('Generate Starter');
-    await chooseLegacy();
+    await chooseLegacy(true);
     await wait(() => button('Next') && host.textContent?.includes('Item 1 of 2'), 'Canvas starter not active');
     const canvasFrame = host.querySelector('iframe');
     await click('Next');
@@ -394,7 +396,7 @@ export async function verifySessionAuthoringFixture(stage: HTMLElement) {
     document.querySelector<HTMLButtonElement>('button[aria-label="Close AI Prompt Guide"]')!.click();
     await click('Next: Code & Live Test');
     await click('Generate Starter');
-    await chooseLegacy();
+    await chooseLegacy(true);
     await wait(
       () => button('Next') && host.textContent?.includes('Item 1 of 2'),
       'Web Components starter not active'
