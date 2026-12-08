@@ -27,7 +27,10 @@ import {
   buildPreparedSessionRunnableApp,
   buildSavedSessionRunnableApp,
 } from './runtime/sessionRunnableBuilder';
-import { parseSessionRequirements } from './runtime/sessionCompatibility';
+import {
+  CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS,
+  parseSessionRequirements,
+} from './runtime/sessionCompatibility';
 import { buildPreparedRunnableApp } from './runtime/localEngineProject';
 import type { PreparedCandidateAsset } from './runtime/assetPreflight';
 import {
@@ -434,7 +437,8 @@ export function prepareGithubFolderImport(
       ? { sessionRequirements: manifest.sessionRequirements }
       : {}),
     requiresSessionMetadataConfirmation:
-      policy.id === 'study_session' && !manifest.declaredSupportedTypes,
+      policy.id === 'study_session' &&
+      (!manifest.declaredSupportedTypes || !manifest.declaredSessionRequirements),
   };
 }
 
@@ -580,7 +584,8 @@ export async function buildCategorySampleRunnableHtml(
       description: params.description,
       framework: params.framework,
       supportedTypes: [...params.supportedTypes],
-      sessionRequirements: params.sessionRequirements,
+      sessionRequirements:
+        params.sessionRequirements ?? CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS,
       files: params.files ?? [],
       entryFile: params.entryFile ?? getDefaultEntryFilePath(params.framework),
       sourceCode: params.sourceCode,
@@ -607,6 +612,12 @@ export async function buildSavedCategoryRunnableHtml(
   textures: readonly PreparedCandidateAsset[] = []
 ): Promise<string> {
   if (policyId === 'study_session') {
+    if (!mod.is_compiled_app && !mod.session_requirements) {
+      return buildSavedSessionRunnableApp({
+        ...mod,
+        session_requirements: CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS,
+      });
+    }
     return buildSavedSessionRunnableApp(mod);
   }
   return buildCategorySampleRunnableHtml('standard_study', {

@@ -211,7 +211,7 @@ test('session capability, multi-type metadata, dirty sessionRequirements trackin
   );
   assert.equal(isGameProjectDraftDirty(changedReq, baseModSnapshot), true);
 
-  // Live Test compatibility defaults resolve continuous-only vs normal cleanly.
+  // Live Test compatibility defaults resolve continuous Completion-first cleanly for unmarked and explicit continuous games.
   const lockedDefaults = resolveSessionSelectionDefaults({
     requirements: CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS,
     currentCheckMode: 'review_at_end',
@@ -223,12 +223,14 @@ test('session capability, multi-type metadata, dirty sessionRequirements trackin
   assert.equal(lockedDefaults.lockedCheckMode, 'after_answering');
   assert.deepEqual(lockedDefaults.allowedEncounterModes, ['completion', 'mastery']);
 
-  const flexibleDefaults = resolveSessionSelectionDefaults({
+  const unmarkedDefaults = resolveSessionSelectionDefaults({
     requirements: undefined,
     currentCheckMode: 'review_at_end',
     currentEncounterMode: 'standard',
+    preferDefault: true,
   });
-  assert.equal(flexibleDefaults.checkMode, 'review_at_end');
-  assert.equal(flexibleDefaults.encounterMode, 'standard');
-  assert.equal(flexibleDefaults.lockedCheckMode, null);
+  assert.equal(unmarkedDefaults.checkMode, 'after_answering');
+  assert.equal(unmarkedDefaults.encounterMode, 'completion');
+  assert.equal(unmarkedDefaults.lockedCheckMode, 'after_answering');
+  assert.deepEqual(unmarkedDefaults.allowedEncounterModes, ['completion', 'mastery']);
 });

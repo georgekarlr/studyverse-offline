@@ -12,6 +12,7 @@ import {
 } from './sharedIdeTransfers';
 import {
   CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS,
+  LEGACY_NORMAL_ONLY_SESSION_REQUIREMENTS,
   getStandaloneSessionModeOptions,
 } from './runtime/sessionCompatibility';
 import { parseSessionRunnableApp } from './runtime/sessionRunnableImport';
@@ -164,6 +165,28 @@ test('GitHub folder import & pull validate category manifests, confirm missing S
     ses
   );
   assert.equal(withoutManifest.requiresSessionMetadataConfirmation, true);
+
+  // Session folder declaring supported_types ONLY (missing session_requirements) also requests confirmation.
+  const missingRequirementsManifest = prepareGithubFolderImport(
+    {
+      skipped: 0,
+      files: [
+        {
+          path: 'studyverse.game.json',
+          content: JSON.stringify({
+            game_type: 'study_session',
+            name: 'Unmarked Session Repo',
+            framework: 'vanilla',
+            supported_types: ['multiple_choice'],
+            entry_file: 'src/main.js',
+          }),
+        },
+        { path: 'src/main.js', content: 'export function renderSession(ctx) {}' },
+      ],
+    },
+    ses
+  );
+  assert.equal(missingRequirementsManifest.requiresSessionMetadataConfirmation, true);
 
   // Cross-category manifest fails closed.
   assert.throws(() =>
@@ -367,6 +390,66 @@ test('category save enforces CAS tokens for Session and produces sample-only sta
       const savedHtml = await buildSavedCategoryRunnableHtml('study_session', latestMod);
       assert.equal(savedHtml.includes('SECRET_PRIVATE_USER_QUESTION_DO_NOT_EXPORT'), false);
       assert.equal(parseSessionRunnableApp(savedHtml).manifest.name, 'Session Parity Export v2');
+
+      // Unmarked draft/saved editable Session Games export with v2 continuous default while stored record stays unmarked.
+      const unmarkedDraftHtml = await buildCategorySampleRunnableHtml('study_session', {
+        name: 'Unmarked Session Draft',
+        bundleName: null,
+        description: '',
+        framework: 'vanilla',
+        supportedTypes: ['flashcard', 'multiple_choice'],
+        files: starter.files,
+        entryFile: starter.entryFile,
+        sourceCode: starter.files[0].content,
+      });
+      assert.deepEqual(
+        parseSessionRunnableApp(unmarkedDraftHtml).manifest.session_requirements,
+        CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS
+      );
+
+      const unmarkedSaved = await saveCategorySourceModule(repo, {
+        policyId: 'study_session',
+        name: 'Unmarked Saved Session',
+        bundleName: '',
+        description: '',
+        framework: 'vanilla',
+        supportedTypes: ['multiple_choice'],
+        installed: false,
+        entryFile: starter.entryFile,
+        files: starter.files,
+        entryContent: starter.files[0].content,
+        expectedToken: null,
+      });
+      assert.equal(unmarkedSaved.module.session_requirements, undefined);
+      const unmarkedSavedHtml = await buildSavedCategoryRunnableHtml(
+        'study_session',
+        repo.getSavedSessionProject(unmarkedSaved.module.id)!
+      );
+      assert.deepEqual(
+        parseSessionRunnableApp(unmarkedSavedHtml).manifest.session_requirements,
+        CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS
+      );
+      assert.equal(
+        repo.getSavedSessionProject(unmarkedSaved.module.id)?.session_requirements,
+        undefined
+      );
+
+      // Explicit Legacy Normal-only requirement is preserved in standalone export.
+      const legacyNormalHtml = await buildCategorySampleRunnableHtml('study_session', {
+        name: 'Legacy Normal Session',
+        bundleName: null,
+        description: '',
+        framework: 'vanilla',
+        supportedTypes: ['multiple_choice'],
+        files: starter.files,
+        entryFile: starter.entryFile,
+        sourceCode: starter.files[0].content,
+        sessionRequirements: LEGACY_NORMAL_ONLY_SESSION_REQUIREMENTS,
+      });
+      assert.deepEqual(
+        parseSessionRunnableApp(legacyNormalHtml).manifest.session_requirements,
+        LEGACY_NORMAL_ONLY_SESSION_REQUIREMENTS
+      );
     } finally {
       globalThis.fetch = prevFetch;
     }

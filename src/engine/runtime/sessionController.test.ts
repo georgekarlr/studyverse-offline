@@ -198,3 +198,34 @@ test('continuous completion allows wrong answers and optional single repeat pass
   assert.throws(()=>make(queueFor([mc]),'review_at_end',{encounterMode:'mastery'}),/immediate/);
   assert.equal(make().getState().encounter,undefined);
 });
+
+import {formatSessionRejectionDiagnostic} from './preparedSessionSandbox';
+
+test('all seven active item types complete continuous Completion & Mastery submit/feedback/next lifecycle cleanly',()=>{
+  const items=[...new Map(fixture.map(i=>[i.item_type,i])).values()];
+  for(const mode of ['completion','mastery'] as const){
+    const c=make(queueFor(items),'after_answering',{encounterMode:mode});
+    assert.equal(c.getState().encounter?.mode,mode);
+    items.forEach((item,i)=>{
+      assert.equal(c.getState().index,i);
+      const res=send(c,'STUDYVERSE_SESSION_SUBMIT',{answer:answerFor(item)});
+      assert.equal(res.accepted,true);
+      assert.ok(c.getState().feedback,'immediate feedback available for '+item.item_type);
+      assert.equal(c.getState().encounter?.canAdvance,i<items.length-1||mode==='mastery');
+      if(i<items.length-1){
+        assert.equal(send(c,'STUDYVERSE_SESSION_NEXT').accepted,true);
+      }
+    });
+    if(mode==='completion'){
+      assert.equal(c.getState().encounter?.eligible,true);
+    }
+  }
+});
+
+test('host rejection diagnostic formatter returns bounded secret-free warnings',()=>{
+  for(const reason of ['stale_revision','invalid_answer','already_answered','out_of_bounds','inactive','invalid_envelope','unknown_type','unexpected']){
+    const msg=formatSessionRejectionDiagnostic(reason);
+    assert.ok(msg.length>0&&msg.length<=160);
+    assert.doesNotMatch(msg,/test-token|answer_key|private-set|private-item/);
+  }
+});

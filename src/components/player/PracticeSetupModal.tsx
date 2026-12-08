@@ -93,6 +93,7 @@ export function PracticeSetupModal({
   const [layout, setLayout] = useState<StudyLayoutMode>('one_at_a_time');
   const [itemsPerPage, setItemsPerPage] = useState<number>(5);
   const [checkMode, setCheckMode] = useState<AnswerCheckMode>('after_answering');
+  const [ordinaryCheckMode, setOrdinaryCheckMode] = useState<AnswerCheckMode>('after_answering');
   const [showCorrectAnswer,setShowCorrectAnswer]=useState(false);
   const [repeatIncorrect,setRepeatIncorrect]=useState(false);
   const [timerEnabled, setTimerEnabled] = useState<boolean>(defaultTimerEnabled);
@@ -174,13 +175,29 @@ export function PracticeSetupModal({
   const sessionCompatibility = sessionSelected
     ? resolveSessionSelectionDefaults({
         requirements: sessionRequirements,
+        context: 'selected_session',
         currentCheckMode: checkMode,
         currentEncounterMode: encounterMode,
       })
     : null;
-  const eligibility=sessionSelected?sessionGameEligibility(selectedSession,includedEntries,layout,sessionAssetBearingIds,{checkMode,encounterMode}):null;
-  const encounterInvalid=sessionSelected&&encounterMode!=='standard'&&checkMode!=='after_answering';
-  const sessionInvalid=Boolean(sessionRequirementsError)||eligibility?.ok===false||encounterInvalid;
+  const effectiveCheckMode: AnswerCheckMode = sessionSelected
+    ? sessionCompatibility?.checkMode ?? 'after_answering'
+    : checkMode;
+  const effectiveEncounterMode = sessionSelected
+    ? sessionCompatibility?.encounterMode ?? 'completion'
+    : 'standard';
+  const eligibility = sessionSelected
+    ? sessionGameEligibility(
+        selectedSession,
+        includedEntries,
+        layout,
+        sessionAssetBearingIds,
+        { checkMode: effectiveCheckMode, encounterMode: effectiveEncounterMode }
+      )
+    : null;
+  const encounterInvalid =
+    sessionSelected && effectiveEncounterMode !== 'standard' && effectiveCheckMode !== 'after_answering';
+  const sessionInvalid = Boolean(sessionRequirementsError) || eligibility?.ok === false || encounterInvalid;
   const gameAssignedCount = sessionSelected?includedEntries.length:includedEntries.filter((e) => e.moduleId !== 'standard').length;
   const effectiveShuffle = mode === 'mixed_practice' ? true : shuffle;
 
@@ -570,7 +587,7 @@ export function PracticeSetupModal({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label
                   className={`flex items-start gap-3 rounded-xl border p-3.5 cursor-pointer transition-colors ${
-                    checkMode === 'after_answering'
+                    effectiveCheckMode === 'after_answering'
                       ? 'border-sky-400/80 bg-indigo-500/10 dark:bg-sky-500/10'
                       : 'border-slate-200/80 dark:border-slate-700/60 hover:border-indigo-400/60'
                   }`}
@@ -579,8 +596,11 @@ export function PracticeSetupModal({
                     type="radio"
                     name="answer-checking-mode"
                     value="after_answering"
-                    checked={checkMode === 'after_answering'}
-                    onChange={() => setCheckMode('after_answering')}
+                    checked={effectiveCheckMode === 'after_answering'}
+                    onChange={() => {
+                      setCheckMode('after_answering');
+                      if (!sessionSelected) setOrdinaryCheckMode('after_answering');
+                    }}
                     className="mt-0.5 h-4 w-4 accent-indigo-600 shrink-0"
                   />
                   <div className="space-y-1">
@@ -598,7 +618,7 @@ export function PracticeSetupModal({
                   className={`flex items-start gap-3 rounded-xl border p-3.5 transition-colors ${
                     sessionCompatibility?.lockedCheckMode === 'after_answering'
                       ? 'opacity-50 cursor-not-allowed border-slate-200/60 dark:border-slate-700/40'
-                      : checkMode === 'review_at_end'
+                      : effectiveCheckMode === 'review_at_end'
                       ? 'cursor-pointer border-sky-400/80 bg-indigo-500/10 dark:bg-sky-500/10'
                       : 'cursor-pointer border-slate-200/80 dark:border-slate-700/60 hover:border-indigo-400/60'
                   }`}
@@ -607,9 +627,12 @@ export function PracticeSetupModal({
                     type="radio"
                     name="answer-checking-mode"
                     value="review_at_end"
-                    checked={checkMode === 'review_at_end'}
+                    checked={effectiveCheckMode === 'review_at_end'}
                     disabled={sessionCompatibility?.lockedCheckMode === 'after_answering'}
-                    onChange={() => setCheckMode('review_at_end')}
+                    onChange={() => {
+                      setCheckMode('review_at_end');
+                      if (!sessionSelected) setOrdinaryCheckMode('review_at_end');
+                    }}
                     className="mt-0.5 h-4 w-4 accent-indigo-600 shrink-0"
                   />
                   <div className="space-y-1">
@@ -628,7 +651,7 @@ export function PracticeSetupModal({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="flex items-start gap-3 rounded-xl border border-slate-200/70 dark:border-slate-700/50 p-3.5 cursor-pointer">
                 <input type="checkbox" checked={showCorrectAnswer} onChange={e=>setShowCorrectAnswer(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-indigo-600" />
-                <div className="space-y-1"><span className="text-xs font-semibold">Show correct answer</span><p className="text-[11px] text-slate-500 dark:text-slate-400">{checkMode==='review_at_end'?'Reveal answers and explanations only in the final review.':'Reveal answers and explanations after submission; otherwise show only the result.'} Flashcards still flip normally.</p></div>
+                <div className="space-y-1"><span className="text-xs font-semibold">Show correct answer</span><p className="text-[11px] text-slate-500 dark:text-slate-400">{effectiveCheckMode==='review_at_end'?'Reveal answers and explanations only in the final review.':'Reveal answers and explanations after submission; otherwise show only the result.'} Flashcards still flip normally.</p></div>
               </label>
               <label className="flex items-start gap-3 rounded-xl border border-slate-200/70 dark:border-slate-700/50 p-3.5 cursor-pointer">
                 <input type="checkbox" checked={repeatIncorrect} onChange={e=>setRepeatIncorrect(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-indigo-600" />
@@ -645,6 +668,7 @@ export function PracticeSetupModal({
                 setSessionModuleId(nextId);
                 if (!nextId) {
                   setEncounterMode('standard');
+                  setCheckMode(ordinaryCheckMode);
                   return;
                 }
                 const nextMod = sessionProjects.find((m) => m.id === nextId);
@@ -652,13 +676,15 @@ export function PracticeSetupModal({
                   const req = resolveModuleSessionRequirements(nextMod);
                   const resolved = resolveSessionSelectionDefaults({
                     requirements: req,
-                    currentCheckMode: checkMode,
+                    context: 'selected_session',
+                    currentCheckMode: ordinaryCheckMode,
                     preferDefault: true,
                   });
                   setEncounterMode(resolved.encounterMode);
                   setCheckMode(resolved.checkMode);
                 } catch {
-                  setEncounterMode('standard');
+                  setEncounterMode('completion');
+                  setCheckMode('after_answering');
                 }
               }}>
                 <option value="">Study Standard / per-item modules</option>
@@ -666,17 +692,17 @@ export function PracticeSetupModal({
                 {sessionProjects.map(m=>{const allowed=sessionGameEligibility(m,includedEntries,layout,sessionAssetBearingIds);return <option key={m.id} value={m.id} disabled={!allowed.ok&&m.id!==sessionModuleId}>{m.name}{!allowed.ok?' (incompatible)':''}</option>;})}
               </select>
             </label>
-            {sessionSelected&&<div className="space-y-2 rounded-xl border border-slate-200/70 dark:border-slate-700/50 p-3"><label className="block text-xs font-medium">Session progression<select aria-label="Session progression" className="holo-input mt-1 w-full rounded-xl p-2 text-sm" value={encounterMode} onChange={e=>{
+            {sessionSelected&&<div className="space-y-2 rounded-xl border border-slate-200/70 dark:border-slate-700/50 p-3"><label className="block text-xs font-medium">Session progression<select aria-label="Session progression" className="holo-input mt-1 w-full rounded-xl p-2 text-sm" value={effectiveEncounterMode} onChange={e=>{
               const nextEncounter = e.target.value as typeof encounterMode;
               setEncounterMode(nextEncounter);
-              if (nextEncounter !== 'standard' && checkMode !== 'after_answering') {
+              if (nextEncounter !== 'standard') {
                 setCheckMode('after_answering');
               }
             }}>
-              {(!sessionCompatibility || sessionCompatibility.allowedEncounterModes.includes('standard')) && <option value="standard">Normal session game</option>}
-              {(!sessionCompatibility || sessionCompatibility.allowedEncounterModes.includes('completion')) && <option value="completion">Continuous encounter · Completion</option>}
-              {(!sessionCompatibility || sessionCompatibility.allowedEncounterModes.includes('mastery')) && <option value="mastery">Continuous encounter · Mastery</option>}
-            </select></label><p className="text-xs text-slate-500 dark:text-slate-400">{sessionCompatibility?.requiresContinuousEncounter ? 'This continuous session game requires Check after answering. Choose Completion (all items answered; repeat incorrect adds one review pass) or Mastery (full credit required; repeats misses until corrected). The study timer continues during questions.' : 'Choose a continuous encounter only for a compatible game such as Boss Arena 3D. Completion requires accepted responses to all items; repeat incorrect adds one in-session review pass. Mastery requires full credit and repeats misses until corrected. The same game stays mounted. Both require Check after answering. The study timer continues during questions.'}</p>{encounterInvalid&&<p role="alert" className="text-xs text-rose-600 dark:text-rose-300">Select Check after answering to use this progression.</p>}</div>}
+              {sessionCompatibility?.allowedEncounterModes.includes('completion') && <option value="completion">Continuous encounter · Completion</option>}
+              {sessionCompatibility?.allowedEncounterModes.includes('mastery') && <option value="mastery">Continuous encounter · Mastery</option>}
+              {sessionCompatibility?.allowedEncounterModes.includes('standard') && <option value="standard">Normal session game (legacy compatible)</option>}
+            </select></label><p className="text-xs text-slate-500 dark:text-slate-400">{sessionCompatibility?.requiresContinuousEncounter ? 'Continuous Session Games default to Completion and require Check after answering. Completion advances once across all items (repeat incorrect adds one review pass). Mastery requires full credit and repeats misses until corrected. The same game stays mounted; the study timer continues during questions.' : 'This session game explicitly declares legacy Normal support alongside any listed continuous options. Completion advances across all items; Mastery requires full credit until corrected. Continuous modes require Check after answering. The study timer continues during questions.'}</p>{encounterInvalid&&<p role="alert" className="text-xs text-rose-600 dark:text-rose-300">Select Check after answering to use this progression.</p>}</div>}
             {sessionRequirementsError?<p role="alert" className="text-xs text-rose-600 dark:text-rose-300">{sessionRequirementsError}</p>:eligibility&&!eligibility.ok?<p role="alert" className="text-xs text-rose-600 dark:text-rose-300">{eligibility.reason}{eligibility.missingTypes?.length?' Missing: '+eligibility.missingTypes.map(getItemTypeLabel).join(', ')+'.':''} Choose another game or adjust the queue.</p>:sessionSelected?<p className="text-xs">One game instance handles all included items. Per-item assignments are preserved but not used.</p>:<p className="text-xs">Choose an installed session game that supports every included item, or retain Standard per-item assignments.</p>}
           </section>}
           {/* 2. Installed Modules & Bulk Assign Toolbar */}
@@ -918,7 +944,10 @@ export function PracticeSetupModal({
           <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
             Ready: {includedEntries.length} item(s) ·{' '}
             {layout === 'paper_mode' ? `Paper Mode (${itemsPerPage}/page)` : 'One item at a time'} ·{' '}
-            {checkMode === 'review_at_end' ? 'Review at end' : 'Check after answering'} · {showCorrectAnswer?'Show answers':'Results only'}{repeatIncorrect?' · Repeat incorrect':''}
+            {sessionSelected && effectiveEncounterMode !== 'standard'
+              ? `Continuous ${effectiveEncounterMode === 'mastery' ? 'Mastery' : 'Completion'} · `
+              : ''}
+            {effectiveCheckMode === 'review_at_end' ? 'Review at end' : 'Check after answering'} · {showCorrectAnswer?'Show answers':'Results only'}{repeatIncorrect?' · Repeat incorrect':''}
           </span>
           <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 sm:gap-3">
             <button
@@ -935,13 +964,13 @@ export function PracticeSetupModal({
                 if(!includedEntries.length||sessionInvalid)return;
                 onLaunch({
                   sessionModuleId:sessionModuleId||undefined,
-                  encounterMode:sessionSelected&&encounterMode!=='standard'?encounterMode:undefined,
+                  encounterMode:sessionSelected&&effectiveEncounterMode!=='standard'?effectiveEncounterMode:undefined,
                   mode,
                   queue: includedEntries,
                   shuffle: effectiveShuffle,
                   layout,
                   itemsPerPage,
-                  checkMode,
+                  checkMode: effectiveCheckMode,
                   showCorrectAnswer,
                   repeatIncorrect,
                   timerEnabled,

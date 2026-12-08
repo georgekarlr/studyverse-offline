@@ -483,6 +483,7 @@ function SharedGameModulesIdeView({
   const [githubPushFiles, setGithubPushFiles] = useState<GameModuleFile[] | null>(null);
 
   const contextEpochRef = useRef(0);
+  const [projectEpoch, setProjectEpoch] = useState(0);
   const fileImportRequestRef = useRef(0);
   const mountedRef = useRef(false);
   useEffect(() => {
@@ -645,6 +646,7 @@ function SharedGameModulesIdeView({
     if (previousPolicyIdRef.current === nextPolicyId) return;
     previousPolicyIdRef.current = nextPolicyId;
     contextEpochRef.current += 1;
+    setProjectEpoch(contextEpochRef.current);
     textureReadRef.current = null;
     setTextureBusy(false);
     setDraftTextures(EMPTY_DRAFT_TEXTURES);
@@ -735,6 +737,7 @@ function SharedGameModulesIdeView({
         textures: readonly PreparedCandidateAsset[]
       ) => {
         contextEpochRef.current += 1;
+        setProjectEpoch(contextEpochRef.current);
         projectTokenRef.current = token;
         const compat = policy.inspectStoredModuleForEditing(mod);
         const proj = buildInitialProjectFromStored(policy, mod, compat.supportedTypes);
@@ -860,6 +863,7 @@ function SharedGameModulesIdeView({
 
   const commitStartNewGameWizard = useCallback(() => {
     contextEpochRef.current += 1;
+    setProjectEpoch(contextEpochRef.current);
     const wizard = buildEmptyWizardBaseline(policy);
     setEditingId(undefined);
     projectTokenRef.current = null;
@@ -888,6 +892,7 @@ function SharedGameModulesIdeView({
 
   const commitRegenerateProject = useCallback(() => {
     contextEpochRef.current += 1;
+    setProjectEpoch(contextEpochRef.current);
     const starter = policy.buildStarterProject(framework, supportedTypes);
     applyProjectState(
       {
@@ -908,6 +913,7 @@ function SharedGameModulesIdeView({
   const commitImportModuleJson = useCallback(
     (parsed: ParsedEditableModuleJson) => {
       contextEpochRef.current += 1;
+      setProjectEpoch(contextEpochRef.current);
       setEditingId(undefined);
       projectTokenRef.current = null;
       setFramework(parsed.framework);
@@ -1025,6 +1031,7 @@ function SharedGameModulesIdeView({
       return;
     }
     contextEpochRef.current += 1;
+    setProjectEpoch(contextEpochRef.current);
     setEditingId(saved.id);
     projectTokenRef.current = repo.getProjectAssetSaveToken(saved.id);
     setFramework(saved.framework);
@@ -2694,7 +2701,9 @@ function SharedGameModulesIdeView({
                             }
                             className="holo-input w-full rounded-xl px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100"
                           >
-                            <option value="default">Default (Normal + Continuous)</option>
+                            <option value="default">
+                              Default (Continuous Completion or Mastery)
+                            </option>
                             <option value="continuous_completion_and_mastery">
                               Continuous only (Completion or Mastery)
                             </option>
@@ -2704,10 +2713,16 @@ function SharedGameModulesIdeView({
                             <option value="continuous_mastery_only">
                               Continuous Mastery only
                             </option>
+                            <option value="legacy_normal_compatible">
+                              Legacy Normal-compatible (allows Normal, Completion, Mastery)
+                            </option>
+                            <option value="legacy_normal_only">
+                              Legacy Normal only
+                            </option>
                           </select>
                         </div>
                         <p className="text-xs text-slate-500 dark:text-slate-400 flex-1 min-w-[220px]">
-                          Declares which progression modes this session game requires in Practice Setup, Live Test, and Standalone exports. Continuous-only games automatically lock Answer checking to After Answering.
+                          Unmarked Session Games default to Continuous Completion with After Answering. Choose an option here for Mastery-only games or explicitly compatible legacy Normal modules.
                         </p>
                       </div>
                     )}
@@ -2811,6 +2826,7 @@ function SharedGameModulesIdeView({
                 >
                   <LiveTestWindow
                     integrationType={policy.id}
+                    projectEpoch={projectEpoch}
                     mode={liveTestMode}
                     windowOpen={liveTestWindowOpen}
                     windowMinimized={liveTestMinimized}
@@ -2978,12 +2994,16 @@ function SharedGameModulesIdeView({
                 }
                 className="holo-input w-full rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-slate-100"
               >
-                <option value="default">Default (Normal + Continuous)</option>
+                <option value="default">Default (Continuous Completion or Mastery)</option>
                 <option value="continuous_completion_and_mastery">
                   Continuous only (Completion or Mastery)
                 </option>
                 <option value="continuous_completion_only">Continuous Completion only</option>
                 <option value="continuous_mastery_only">Continuous Mastery only</option>
+                <option value="legacy_normal_compatible">
+                  Legacy Normal-compatible (allows Normal, Completion, Mastery)
+                </option>
+                <option value="legacy_normal_only">Legacy Normal only</option>
               </select>
             </label>
 

@@ -11,8 +11,10 @@ import {
 } from 'lucide-react';
 import { clampWindowRect, type FloatingWindowRect } from '../../engine/ideHelpers';
 import type {
+  AnswerCheckMode,
   CanonicalStudyItem,
   GameModuleRecord,
+  SessionEncounterOption,
   SessionRequirements,
   StudyItemType,
 } from '../../types/study';
@@ -24,11 +26,17 @@ import { getItemTypeLabel } from '../ui/ItemTypeIcon';
 import type { GameDevicePreset } from '../games/gameViewport';
 import { LiveTestViewportControls, resolveLiveTestSize } from './LiveTestViewportControls';
 import { useImmersivePresentation } from '../games/useImmersivePresentation';
+import {
+  parseSessionRequirements,
+  resolveSessionSelectionDefaults,
+  serializeSessionRequirements,
+} from '../../engine/runtime/sessionCompatibility';
 
 export type LiveTestMode = 'docked' | 'window' | 'fullscreen';
 
 interface LiveTestWindowProps {
   integrationType?: 'standard_study' | 'study_session';
+  projectEpoch?: number;
   mode: LiveTestMode;
   windowOpen: boolean;
   windowMinimized: boolean;
@@ -60,6 +68,7 @@ interface LiveTestWindowProps {
 
 export function LiveTestWindow({
   integrationType = 'standard_study',
+  projectEpoch,
   mode,
   windowOpen,
   windowMinimized,
@@ -92,6 +101,35 @@ export function LiveTestWindow({
   const sessionTypes: readonly StudyItemType[] =
     supportedTypes && supportedTypes.length > 0 ? supportedTypes : [supportedType];
   const logSequence = useRef(0);
+
+  const rawSessionRequirements = sessionRequirements ?? module.session_requirements;
+  let parsedSessionRequirements: SessionRequirements | null = null;
+  let sessionRequirementsError = '';
+  if (isSession) {
+    try {
+      parsedSessionRequirements = parseSessionRequirements(rawSessionRequirements) ?? null;
+    } catch (err) {
+      sessionRequirementsError =
+        err instanceof Error ? err.message : 'Invalid session requirements metadata.';
+    }
+  }
+  const reqKey = parsedSessionRequirements
+    ? serializeSessionRequirements(parsedSessionRequirements) ?? ''
+    : '';
+  const sessionIdentityKey = `${projectEpoch ?? module.id}:${reqKey}`;
+  const [sessionOverride, setSessionOverride] = useState<{
+    identityKey: string;
+    checkMode: AnswerCheckMode;
+    encounterMode: SessionEncounterOption;
+  } | null>(null);
+  const sameSessionIdentity = sessionOverride?.identityKey === sessionIdentityKey;
+  const sessionCompatibility = resolveSessionSelectionDefaults({
+    requirements: parsedSessionRequirements,
+    context: 'selected_session',
+    currentCheckMode: sameSessionIdentity ? sessionOverride.checkMode : 'after_answering',
+    currentEncounterMode: sameSessionIdentity ? sessionOverride.encounterMode : undefined,
+    preferDefault: !sameSessionIdentity,
+  });
 
   const {
     root: panelRef,
@@ -245,6 +283,64 @@ export function LiveTestWindow({
         </div>
       )}
 
+      {isSession && (
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
+          <label className="inline-flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+            <span className="shrink-0">Progression</span>
+            <select
+              id={`ide-session-progression-${mode}`}
+              aria-label="Session Progression"
+              value={sessionCompatibility.encounterMode}
+              onChange={(e) => {
+                const nextEncounter = e.target.value as SessionEncounterOption;
+                setSessionOverride({
+                  identityKey: sessionIdentityKey,
+                  encounterMode: nextEncounter,
+                  checkMode:
+                    nextEncounter !== 'standard'
+                      ? 'after_answering'
+                      : sessionCompatibility.checkMode,
+                });
+              }}
+              className="holo-input min-w-0 max-w-full rounded-xl px-2 py-1 text-xs text-slate-900 dark:text-slate-100"
+            >
+              {sessionCompatibility.allowedEncounterModes.includes('completion') && (
+                <option value="completion">Continuous Completion</option>
+              )}
+              {sessionCompatibility.allowedEncounterModes.includes('mastery') && (
+                <option value="mastery">Continuous Mastery</option>
+              )}
+              {sessionCompatibility.allowedEncounterModes.includes('standard') && (
+                <option value="standard">Normal (legacy compatible)</option>
+              )}
+            </select>
+          </label>
+
+          <label className="inline-flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+            <span className="shrink-0">Checking</span>
+            <select
+              id={`ide-session-checking-${mode}`}
+              aria-label="Session Answer checking"
+              value={sessionCompatibility.checkMode}
+              disabled={sessionCompatibility.lockedCheckMode !== null}
+              onChange={(e) =>
+                setSessionOverride({
+                  identityKey: sessionIdentityKey,
+                  encounterMode: sessionCompatibility.encounterMode,
+                  checkMode: e.target.value as AnswerCheckMode,
+                })
+              }
+              className="holo-input min-w-0 max-w-full rounded-xl px-2 py-1 text-xs text-slate-900 dark:text-slate-100 disabled:opacity-70"
+            >
+              <option value="after_answering">After Answering</option>
+              {sessionCompatibility.allowedCheckModes.includes('review_at_end') && (
+                <option value="review_at_end">Review at End</option>
+              )}
+            </select>
+          </label>
+        </div>
+      )}
+
       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
         <button
           type="button"
@@ -260,7 +356,7 @@ export function LiveTestWindow({
           {autoRunLive ? 'Auto-Run' : 'Manual'}
         </button>
 
-        {!compact && (
+        {(!compact || isSession) && (
           <button
             type="button"
             onClick={onRunStage}
@@ -481,7 +577,10 @@ export function LiveTestWindow({
               }}
               supportedTypes={sessionTypes}
               moduleName={module.name}
-              sessionRequirements={sessionRequirements ?? module.session_requirements}
+              sessionRequirements={parsedSessionRequirements}
+              requirementsError={sessionRequirementsError}
+              checkMode={sessionCompatibility.checkMode}
+              encounterMode={sessionCompatibility.encounterMode}
               runRequest={runTick}
               expanded={expanded}
               minimized={minimized}

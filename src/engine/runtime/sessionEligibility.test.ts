@@ -36,12 +36,24 @@ test('compiled session eligibility validates manifest, rejects source contaminat
   assert.equal(sessionGameEligibility(compiled,createSessionSampleQueue(['matching']),'one_at_a_time').ok,false);
 });
 
-import {CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS} from './sessionCompatibility';
+import {CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS,LEGACY_NORMAL_COMPATIBLE_SESSION_REQUIREMENTS} from './sessionCompatibility';
 import {SESSION_RUNNABLE_V2_VERSION} from './sessionRunnableContract';
 
-test('session eligibility enforces declared session_requirements on launch options and compiled manifests',()=>{
-  const continuousGame:GameModuleRecord={...game,session_requirements:CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS};
+test('session eligibility enforces declared and unmarked session_requirements on launch options and compiled manifests',()=>{
   const queue=createSessionSampleQueue(['multiple_choice']);
+  // Unmarked Session Games default to continuous progression and reject standard/review_at_end launches.
+  assert.equal(sessionGameEligibility(game,queue,'one_at_a_time',[],{checkMode:'after_answering',encounterMode:'completion'}).ok,true);
+  assert.equal(sessionGameEligibility(game,queue,'one_at_a_time',[],{checkMode:'after_answering',encounterMode:'mastery'}).ok,true);
+  assert.equal(sessionGameEligibility(game,queue,'one_at_a_time',[],{checkMode:'after_answering',encounterMode:'standard'}).ok,false);
+  assert.equal(sessionGameEligibility(game,queue,'one_at_a_time',[],{checkMode:'review_at_end',encounterMode:'completion'}).ok,false);
+
+  const legacyGame:GameModuleRecord={...game,session_requirements:LEGACY_NORMAL_COMPATIBLE_SESSION_REQUIREMENTS};
+  assert.equal(sessionGameEligibility(legacyGame,queue,'one_at_a_time',[],{checkMode:'review_at_end',encounterMode:'standard'}).ok,true);
+
+  const malformedGame={...game,session_requirements:{progressionPolicy:'continuous_only',allowedEncounterModes:['standard'],defaultEncounterMode:'standard'}} as unknown as GameModuleRecord;
+  assert.equal(sessionGameEligibility(malformedGame,queue,'one_at_a_time',[],{checkMode:'after_answering',encounterMode:'completion'}).ok,false);
+
+  const continuousGame:GameModuleRecord={...game,session_requirements:CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS};
   assert.equal(sessionGameEligibility(continuousGame,queue,'one_at_a_time',[],{checkMode:'after_answering',encounterMode:'completion'}).ok,true);
   assert.equal(sessionGameEligibility(continuousGame,queue,'one_at_a_time',[],{checkMode:'after_answering',encounterMode:'mastery'}).ok,true);
   assert.equal(sessionGameEligibility(continuousGame,queue,'one_at_a_time',[],{checkMode:'review_at_end',encounterMode:'completion'}).ok,false);

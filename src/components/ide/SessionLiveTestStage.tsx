@@ -22,6 +22,9 @@ interface SessionLiveTestStageProps {
   supportedTypes: readonly StudyItemType[];
   moduleName: string;
   sessionRequirements?: SessionRequirements | null;
+  requirementsError?: string;
+  checkMode?: AnswerCheckMode;
+  encounterMode?: SessionEncounterOption;
   runRequest: number;
   expanded: boolean;
   minimized: boolean;
@@ -42,6 +45,9 @@ export function SessionLiveTestStage({
   supportedTypes,
   moduleName,
   sessionRequirements,
+  requirementsError = '',
+  checkMode: controlledCheckMode,
+  encounterMode: controlledEncounterMode,
   runRequest,
   expanded,
   minimized,
@@ -51,6 +57,8 @@ export function SessionLiveTestStage({
   onRequestRun,
   onConsole,
 }: SessionLiveTestStageProps) {
+  const controlledMode =
+    controlledCheckMode !== undefined && controlledEncounterMode !== undefined;
   const latest = useRef({
     source,
     supportedTypes,
@@ -74,8 +82,8 @@ export function SessionLiveTestStage({
 
   const initialDefaults = resolveSessionSelectionDefaults({
     requirements: sessionRequirements,
-    currentCheckMode: 'review_at_end',
-    currentEncounterMode: 'standard',
+    context: 'selected_session',
+    currentCheckMode: 'after_answering',
     preferDefault: true,
   });
   const [mode, setMode] = useState<AnswerCheckMode>(initialDefaults.checkMode);
@@ -85,20 +93,23 @@ export function SessionLiveTestStage({
   const reqKey = serializeSessionRequirements(sessionRequirements) ?? '';
   const compatibility = resolveSessionSelectionDefaults({
     requirements: sessionRequirements,
-    currentCheckMode: mode,
-    currentEncounterMode: encounter,
+    context: 'selected_session',
+    currentCheckMode: controlledCheckMode ?? mode,
+    currentEncounterMode: controlledEncounterMode ?? encounter,
   });
 
   useEffect(() => {
+    if (controlledMode) return;
     const resolved = resolveSessionSelectionDefaults({
       requirements: latest.current.sessionRequirements,
+      context: 'selected_session',
       currentCheckMode: mode,
       currentEncounterMode: encounter,
       preferDefault: true,
     });
     setMode(resolved.checkMode);
     setEncounter(resolved.encounterMode);
-  }, [reqKey]);
+  }, [controlledMode, reqKey]);
 
   const [state, setState] = useState<PublicSessionState | null>(null);
   const [active, setActive] = useState(false);
@@ -114,7 +125,7 @@ export function SessionLiveTestStage({
     },
     SESSION_IDE_FILE_POLICY
   );
-  const previewRunnable = previewValidation.ok;
+  const previewRunnable = previewValidation.ok && !requirementsError;
   const sourceKey = JSON.stringify([source, supportedTypes, moduleName, reqKey]);
 
   useEffect(() => {
@@ -123,6 +134,18 @@ export function SessionLiveTestStage({
     setActive(false);
     setDone(null);
     setRequest(null);
+
+    if (requirementsError) {
+      setError(requirementsError);
+      const prior = runtimeRef.current;
+      runtimeRef.current = null;
+      if (prior) {
+        disposingRef.current = disposingRef.current
+          .then(() => prior.dispose())
+          .catch(() => undefined);
+      }
+      return;
+    }
 
     if (!previewRunnable) {
       setError('');
@@ -145,8 +168,9 @@ export function SessionLiveTestStage({
     });
     const resolved = resolveSessionSelectionDefaults({
       requirements: snap.sessionRequirements,
-      currentCheckMode: mode,
-      currentEncounterMode: encounter,
+      context: 'selected_session',
+      currentCheckMode: compatibility.checkMode,
+      currentEncounterMode: compatibility.encounterMode,
     });
 
     latest.current.onRunStart?.();
@@ -221,6 +245,7 @@ export function SessionLiveTestStage({
     };
   }, [
     previewRunnable,
+    requirementsError,
     sourceKey,
     compatibility.checkMode,
     compatibility.encounterMode,
@@ -244,56 +269,58 @@ export function SessionLiveTestStage({
         </p>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="text-xs flex items-center gap-1.5">
-          <span className="text-slate-600 dark:text-slate-300">Answer checking</span>
-          <select
-            className="holo-input rounded-lg px-2 py-1 text-xs text-slate-900 dark:text-slate-100"
-            value={compatibility.checkMode}
-            disabled={compatibility.lockedCheckMode !== null}
-            onChange={(e) => setMode(e.target.value as AnswerCheckMode)}
-          >
-            {compatibility.allowedCheckModes.includes('review_at_end') && (
-              <option value="review_at_end">Review at End</option>
-            )}
-            <option value="after_answering">After Answering</option>
-          </select>
-        </label>
+      {!controlledMode && (
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="text-xs flex items-center gap-1.5">
+            <span className="text-slate-600 dark:text-slate-300">Answer checking</span>
+            <select
+              className="holo-input rounded-lg px-2 py-1 text-xs text-slate-900 dark:text-slate-100"
+              value={compatibility.checkMode}
+              disabled={compatibility.lockedCheckMode !== null}
+              onChange={(e) => setMode(e.target.value as AnswerCheckMode)}
+            >
+              {compatibility.allowedCheckModes.includes('review_at_end') && (
+                <option value="review_at_end">Review at End</option>
+              )}
+              <option value="after_answering">After Answering</option>
+            </select>
+          </label>
 
-        <label className="text-xs flex items-center gap-1.5">
-          <span className="text-slate-600 dark:text-slate-300">Progression</span>
-          <select
-            className="holo-input rounded-lg px-2 py-1 text-xs text-slate-900 dark:text-slate-100"
-            value={compatibility.encounterMode}
-            onChange={(e) => {
-              const next = e.target.value as SessionEncounterOption;
-              setEncounter(next);
-              if (next !== 'standard') setMode('after_answering');
+          <label className="text-xs flex items-center gap-1.5">
+            <span className="text-slate-600 dark:text-slate-300">Progression</span>
+            <select
+              className="holo-input rounded-lg px-2 py-1 text-xs text-slate-900 dark:text-slate-100"
+              value={compatibility.encounterMode}
+              onChange={(e) => {
+                const next = e.target.value as SessionEncounterOption;
+                setEncounter(next);
+                if (next !== 'standard') setMode('after_answering');
+              }}
+            >
+              {compatibility.allowedEncounterModes.includes('completion') && (
+                <option value="completion">Continuous Completion</option>
+              )}
+              {compatibility.allowedEncounterModes.includes('mastery') && (
+                <option value="mastery">Continuous Mastery</option>
+              )}
+              {compatibility.allowedEncounterModes.includes('standard') && (
+                <option value="standard">Normal (legacy compatible)</option>
+              )}
+            </select>
+          </label>
+
+          <button
+            type="button"
+            className={controlBtn}
+            onClick={() => {
+              if (onRequestRun) onRequestRun();
+              else setLocalRun((v) => v + 1);
             }}
           >
-            {compatibility.allowedEncounterModes.includes('standard') && (
-              <option value="standard">Normal</option>
-            )}
-            {compatibility.allowedEncounterModes.includes('completion') && (
-              <option value="completion">Continuous Completion</option>
-            )}
-            {compatibility.allowedEncounterModes.includes('mastery') && (
-              <option value="mastery">Continuous Mastery</option>
-            )}
-          </select>
-        </label>
-
-        <button
-          type="button"
-          className={controlBtn}
-          onClick={() => {
-            if (onRequestRun) onRequestRun();
-            else setLocalRun((v) => v + 1);
-          }}
-        >
-          Run Session
-        </button>
-      </div>
+            Run Session
+          </button>
+        </div>
+      )}
 
       {hasPendingDraftChanges && (
         <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
@@ -376,11 +403,15 @@ export function SessionLiveTestStage({
         </div>
       )}
 
-      {!previewRunnable ? (
+      {requirementsError || !previewValidation.ok ? (
         <div className="rounded-xl border border-dashed border-slate-300/70 dark:border-slate-700/80 p-6 text-center text-xs text-slate-500 dark:text-slate-400">
-          {(source.files?.length ?? 0) === 0
+          {requirementsError
+            ? requirementsError
+            : (source.files?.length ?? 0) === 0
             ? 'Project is empty. Add files, drop a folder, or click Generate Starter to preview this session game.'
-            : previewValidation.error}
+            : !previewValidation.ok
+            ? previewValidation.error
+            : ''}
         </div>
       ) : (
         <div

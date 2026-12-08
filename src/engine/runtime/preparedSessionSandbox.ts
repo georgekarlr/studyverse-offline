@@ -4,6 +4,20 @@ import type {RuntimeConsoleLevel} from './runtimeTypes';
 
 type ControllerOptions=Parameters<typeof createSessionController>[0];
 type Phase='loading'|'starting'|'active'|'disposing'|'disposed';
+
+const REJECTION_DIAGNOSTICS:Partial<Record<string,string>>={
+  stale_revision:'Host ignored a stale revision request from the session game.',
+  invalid_answer:'Host rejected an invalid or incomplete learner answer payload.',
+  already_answered:'Host ignored a duplicate submission for the already answered item.',
+  out_of_bounds:'Host ignored an out-of-range item navigation request.',
+  inactive:'Host ignored a game request because the session is paused, complete, or inactive.',
+  invalid_envelope:'Host rejected a malformed session protocol message.',
+  unknown_type:'Host ignored an unknown session protocol message type.',
+};
+
+export function formatSessionRejectionDiagnostic(reason:string):string{
+  return REJECTION_DIAGNOSTICS[reason]??'Host rejected a session game request.';
+}
 export interface PreparedSessionSandboxOptions{
   srcdoc:string;
   token:string;
@@ -37,7 +51,7 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
   frame.title=options.session.moduleName;
   frame.style.cssText='display:block;width:100%;height:100%;min-height:240px;border:0';
   frame.srcdoc=srcdoc;
-  let phase:Phase='loading',lastSecond:number|null=null,loads=0,consoleCount=0;
+  let phase:Phase='loading',lastSecond:number|null=null,loads=0,consoleCount=0,rejectionConsoleCount=0;
   let disposal:Promise<void>|undefined,resolveDisposal:(()=>void)|undefined;
   let disposalTimeout:number|undefined,interval:number|undefined,startupTimeout:number|undefined;
   const post=(type:string,fields:Record<string,unknown>={})=>frame.contentWindow?.postMessage({version:SESSION_PROTOCOL_VERSION,token,type,...fields},'*');
@@ -118,7 +132,13 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
     }
     if(phase!=='active')return;
     const decision=controller.handleMessage({source:event.source,expectedSource:frame.contentWindow,data:d});
-    if(!decision.accepted)return;
+    if(!decision.accepted){
+      if(options.onConsole&&consoleCount<200&&rejectionConsoleCount<50){
+        consoleCount++;rejectionConsoleCount++;
+        options.onConsole('warn',formatSessionRejectionDiagnostic(decision.reason));
+      }
+      return;
+    }
     publish(decision.state);
     if(decision.kind!=='state')options.onRequest?.(decision.kind);
   }

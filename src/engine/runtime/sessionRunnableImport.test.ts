@@ -48,7 +48,7 @@ test('rejects invalid session manifests, mismatched config, missing early CSP an
 });
 
 import {buildPreparedSessionRunnableApp} from './sessionRunnableBuilder';
-import {CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS} from './sessionCompatibility';
+import {CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS,LEGACY_NORMAL_ONLY_SESSION_REQUIREMENTS} from './sessionCompatibility';
 
 test('v2 session runnable manifest preserves session_requirements and excludes incompatible standalone modes',async()=>{
   const prevFetch=globalThis.fetch;
@@ -76,6 +76,20 @@ test('v2 session runnable manifest preserves session_requirements and excludes i
     assert.doesNotMatch(html,/<option value="after_answering"/);
     assert.match(html,/<option value="encounter_completion" selected>/);
     assert.match(html,/<option value="encounter_mastery">/);
+
+    const legacyHtml=await buildPreparedSessionRunnableApp({
+      name:'Legacy Normal Only Session',
+      framework:'vanilla',
+      supportedTypes:['flashcard','multiple_choice'],
+      sessionRequirements:LEGACY_NORMAL_ONLY_SESSION_REQUIREMENTS,
+      sourceCode:'',
+      ...starter,
+    });
+    const parsedLegacy=parseSessionRunnableApp(legacyHtml);
+    assert.deepEqual(parsedLegacy.manifest.session_requirements,LEGACY_NORMAL_ONLY_SESSION_REQUIREMENTS);
+    assert.match(legacyHtml,/<option value="review_at_end" selected>/);
+    assert.match(legacyHtml,/<option value="after_answering">/);
+    assert.doesNotMatch(legacyHtml,/<option value="encounter_completion"/);
 
     const guest=buildSessionSandboxDocument({framework:'vanilla',sourceCode:'export function renderSession(ctx){}'},SESSION_GUEST_TOKEN_SLOT);
     const badV2={...manifest,version:2 as const,session_requirements:{progressionPolicy:'continuous_only',allowedEncounterModes:['standard'],defaultEncounterMode:'standard'}};
