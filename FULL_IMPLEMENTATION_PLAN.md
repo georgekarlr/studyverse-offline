@@ -1,6 +1,6 @@
 # Full implementation plan — Offline Session Games default continuous progression
 
-Status: Planned · 2026-12-08
+Status: C01–C03 implementation present; C02–C04 verification remains open. A06 integration repair is active (2026-12-09). Historical planning sections retained.
 Repository: studyverse-offline only
 Baseline: main at 7c1724ea9857692c4630e0bccc89da327e7fd04e
 Previous completed S01–S05 roadmap: [full plan](https://github.com/georgekarlr/studyverse-offline/blob/7c1724ea9857692c4630e0bccc89da327e7fd04e/FULL_IMPLEMENTATION_PLAN.md), [closure record](https://github.com/georgekarlr/studyverse-offline/blob/7c1724ea9857692c4630e0bccc89da327e7fd04e/CURRENT_IMPLEMENTATION_PLAN.md), [progress evidence](https://github.com/georgekarlr/studyverse-offline/blob/7c1724ea9857692c4630e0bccc89da327e7fd04e/IMPLEMENTATION_PROGRESS.md). Preserve these records in Git; do not reopen the entire shared IDE consolidation.
@@ -70,14 +70,14 @@ Configure Study Session: when a game is selected, show Session Progression direc
 
 ## 6. Overall ordered implementation plan and progress
 
-Progress: 0/4 phase exit gates completed. Source audit completed during planning only; no runtime change or new test pass claimed.
+Progress: C01 shared policy implemented at f8470419; current baseline db97c08 passed full unit tests/typecheck/build. C02 and C03 source implementation present; browser/restart failures keep C02–C04 acceptance open. A06 repair active; see asset plan and current evidence.
 
 | Phase | Scope | Status |
 |---|---|---|
-| C01 — Effective Completion-first policy | Shared default resolver, mode matrix, legacy/invalid declarations, preview and launch contract unit tests | Active · planned |
-| C02 — IDE and study configuration integration | Visible shared controls, atomic defaults, module transitions, launch preflight, no duplicate workbench, real browser regression | Pending |
-| C03 — Persistence, transfers and submission-path verification | Import/save/reopen/backup/runnable compatibility, fixture answer/feedback/next verification and bounded diagnostics; separate external dependency reporting | Pending |
-| C04 — Acceptance and documentation | Full exact tests/typecheck/build, focused browser and deployed-version verification, update manuals and close ledger | Pending |
+| C01 — Effective Completion-first policy | Shared default resolver, mode matrix, legacy/invalid declarations, preview and launch contract unit tests | Implemented; owner baseline tests/typecheck passed |
+| C02 — IDE and study configuration integration | Visible shared controls, atomic defaults, module transitions, launch preflight, no duplicate workbench, real browser regression | Implemented; browser integration repair/verification open |
+| C03 — Persistence, transfers and submission-path verification | Import/save/reopen/backup/runnable compatibility, fixture answer/feedback/next verification and bounded diagnostics; separate external dependency reporting | Implementation present; continuous starter repaired; full exact verification open |
+| C04 — Acceptance and documentation | Full exact tests/typecheck/build, focused browser and deployed-version verification, update manuals and close ledger | Manual updated; acceptance open |
 
 ### C01 — Effective Completion-first policy
 1. Inventory resolver call sites and actual stored requirements representations; establish baseline tests for missing, valid explicit, invalid and legacy requirements, no-session vs Session Game contexts.
@@ -105,3 +105,7 @@ FULL_IMPLEMENTATION_PLAN.md is the cumulative roadmap. CURRENT_IMPLEMENTATION_PL
 ## Separate authorized asset workstream
 
 See [Session Games local binary assets — staged implementation plan](SESSION_ASSET_IMPLEMENTATION_PLAN.md). This workstream is distinct from C01–C04 and preserves the existing plan and verification history. Public binary assets remain disabled pending complete lifecycle gates.
+
+## Latest integrated checkpoint
+
+Owner db97c08 implemented the restricted Session PNG/GLB lifecycle. A06 repair is now the active cross-cutting verification increment; see [asset roadmap](SESSION_ASSET_IMPLEMENTATION_PLAN.md) and [current plan](CURRENT_IMPLEMENTATION_PLAN.md). Earlier C01–C03 source work is retained. No phase with failed or unrun integration gates is marked fully verified.

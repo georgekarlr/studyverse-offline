@@ -1,48 +1,33 @@
-# Current implementation plan — C01: Shared Completion-first session policy
+# Current implementation plan — A06: Session asset and continuous IDE integration repair
 
-Status: Planned · 2026-12-08
-Parent: [Full implementation plan](FULL_IMPLEMENTATION_PLAN.md) · Phase 1 of 4
-Repository: studyverse-offline only
-Baseline: main 7c1724ea9857692c4630e0bccc89da327e7fd04e
+Status: Targeted source repair implemented; isolated starter fixture passed; full integration verification open.
+Baseline owner revision: db97c084724e552374a42ac05741942b0f5ace88
+Prior C01 plan and history: [pinned plan](https://github.com/georgekarlr/studyverse-offline/blob/db97c084724e552374a42ac05741942b0f5ace88/CURRENT_IMPLEMENTATION_PLAN.md).
+Parent: [full roadmap](FULL_IMPLEMENTATION_PLAN.md) · [asset roadmap](SESSION_ASSET_IMPLEMENTATION_PLAN.md).
+Scope: Studyverse Offline only; preserve owner PNG/GLB capability and C01 Completion-first policy. No Boss Arena changes.
 
 ## Goals and decisions
-Make the first Session Game selection in both IDE and Configure Study Session resolve to Continuous Completion + After Answering, with Mastery available. Unmarked Session Games must not default to Normal. Preserve explicitly declared compatibility restrictions; a Normal-only or Mastery-only declaration is a safe exception rather than an unsupported launch. Normal remains an explicit legacy-compatible authoring path, not a default continuous option. Standard per-item practice is unchanged. C01 implements pure shared policy and tests; visible UI integration is C02. Do not create another IDE or change game source.
+Resolve actual shared validation and continuous starter defects, align old explicit Normal fixtures with the current contract, retain existing shared HoloSpace design and asset workflow. Preserve source, saved assets, authoritative study grading, opaque sandbox, revision gates, exact engine selection and offline limits. Do not add a new engine or bypass validation. Public capability is already enabled by the owner; do not call it release-verified.
 
-## Specific cause and solution
-sessionCompatibility.ts currently gives absent requirements all three modes and fallback standard; preferDefault therefore resolves Normal even when the imported game needs continuous mode. SessionLiveTestStage initializes review_at_end + standard; PracticeSetupModal uses standard state and resolver defaults. The code contains conditional Completion/Mastery options, but the owner's missing-controls report needs actual browser reproduction in C02. The new default must be explicit application policy rather than name/source guessing.
+## Causes, logic and UI
+Before: engine diagnostics and save/export differed; New Game was disabled during an unfinished draft read; generated continuous starters lacked guest continuation; browser fixtures assumed unrestricted host Next. After: shared local-engine diagnostics, guarded discard while pending (actual saves stay locked), shared starter continuation bound to accepted answer and eligible/canAdvance, legacy-only fixture metadata and separate continuous tests. No saved authored source is silently regenerated. General UI and specific actions remain within existing header, wizard, Live Test and starter answer controls. See detailed before/after table and architecture in the asset roadmap A06 checkpoint.
 
-| Before | After |
-|---|---|
-| Missing requirements -> standard | Missing requirements in selected Session Game -> completion |
-| Normal, Completion, Mastery by default | Completion and Mastery by default |
-| Immediate checking depends on later user selection | Immediate checking derives from effective continuous mode |
-| Stored declaration and fallback treated interchangeably | Effective launch policy derived without rewriting persisted metadata |
-| Raw state may differ from resolved configuration | One resolved selection and one strict launch validator |
-
-## Architecture and logic
 ```mermaid
 flowchart LR
-  A[Session Game context + optional stored declaration] --> B[Validated effective policy]
-  B --> C[Resolve new selection or retain valid explicit mode]
-  C --> D[Completion / Mastery + After Answering]
-  D --> E[Preview / practice adapter in C02]
-  B --> F[Strict launch preflight]
+ A[IDE source] --> B[Shared local-engine diagnostics]
+ B --> C[Save / export]
+ D[Current public encounter] --> E[Starter Continue / Finish]
+ E -->|Current revision| F[Trusted session controller]
+ G[Pending draft asset read] --> H[Guarded discard and epoch invalidation]
 ```
 
-General: use existing SessionRequirements type and parser. Separate effective default from stored metadata; no migration for this policy. Specific: absent declaration -> allowed completion/mastery, prefer completion, lock after_answering. Valid explicit declarations remain authoritative; prefer completion if supported, otherwise safe declared default. Preserve a deliberate Mastery choice within same module; reset on new module/draft identity. Explicit normal-compatible modules may offer Normal; only fall back to it when explicitly supported and continuous completion is unavailable. Invalid declarations fail clearly, never silently normalize to unmarked. Explicit invalid final launch (Normal for continuous-only/default continuous, Review at End for continuous) rejects. No-session Study Standard keeps its existing ordinary preferences. Do not alter standalone manifest parsing or guest scheduler; audit those callers and plan C03 integration separately.
+## Steps and exit criteria
+- [x] Inspect exact owner commit and failed workflow; distinguish source bugs from legacy fixtures.
+- [x] Implement common diagnostics, guarded new-project transition and continuous starter controls; update legacy fixtures and manuals.
+- [x] Add real-host continuous fixture across frameworks and modes; run isolated exact Vanilla templates (26 assertions passed).
+- [ ] Run full exact-current typecheck/test/build and browser suite.
+- [ ] Verify offline restart and release variants; repair remaining failures.
+- [ ] Verify actual asset-bearing Session save/install/Practice/runnable/backup/offline restart with validated model and PNG, quota/rollback and disposal.
+- [ ] Real installed account, devices, model rendering and privacy/resource acceptance; update ledgers only with exact evidence.
 
-## UI design decisions for downstream integration
-Reuse HoloSpace existing shared preview toolbar and practice configuration controls. C01 returns allowed modes, resolved selection, lock state and useful rejection reason so C02 can show the selector visibly without duplicating policy or JSX workbench. Completion default, Mastery selectable; hide incompatible Normal. After Answering locked while continuous. No new theme, no additional filename in game title. No actual UI change in C01 unless necessary for type-safe policy call sites.
-
-## Step-by-step implementation
-1. Trace all uses of resolveSessionSelectionDefaults, resolveModuleSessionRequirements, validateSessionLaunchConfiguration, getStandaloneSessionModeOptions and sessionGameEligibility; separate selected-session and no-session contexts. Reproduce old resolver output in regression.
-2. Add reusable effective policy and default-selection function; normalize validated declarations using existing parser, avoid implicit normal on missing metadata. Define explicit legacy declaration semantics and test restrictions; no migration or destructive metadata writes.
-3. Add atomic selection contract for new selection vs retain valid current choice and strict launch validation using same effective policy. Keep source/compiled manifest matching and existing grading, timing, repeat, reveal and layout checks untouched.
-4. Parameterized tests: unmarked first selection, explicit Completion/Mastery, Mastery-only, Normal-compatible and Normal-only, malformed metadata, Normal/review-at-end rejection, no-session ordinary mode, module-change and same-selection retention. Verify compatibility fixtures and avoid altering Standard/Adventure/Independent behavior.
-5. Execute targeted tests and typecheck (full suite if available); record exact command/revision/results. Do not mark phase complete before gates pass. Update full ledger and replace current/progress with C02 on closure.
-
-## Exit criteria
-- One composable policy with deterministic default Completion and After Answering for unmarked Session Games.
-- Existing declarations validated, allowed modes honored, invalid final requests rejected, no accidental Normal launch in default continuous workflow.
-- Tests demonstrate before/after and safe exceptions; targeted tests and typecheck actually pass.
-- No new independent IDE, no guest changes, no weakened sandbox. Current progress records remaining C02 UI/real browser verification and C03 data/answer integration separately.
+Existing workflow 48150969620 passed 323 unit tests and build at the previous owner revision, not this repair. It failed nine browser checks and Three durable-save restart. Candidate 002e141a62bd98cdbc7b0305b6eb4cf2fde6fa23 isolated tests use synthetic host; all new TypeScript and four-framework full integration tests remain unexecuted. No manual CI rerun/deployment.

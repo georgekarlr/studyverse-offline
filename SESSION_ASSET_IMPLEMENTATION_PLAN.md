@@ -1,6 +1,6 @@
 # Session Games local binary assets — staged implementation plan
 
-Status: A01–A02 staged preparation source implemented; isolated fixtures passed; full adapter verification and public asset lifecycle pending.
+Status: A01–A05 source implemented at the restricted local PNG/GLB scope (A05 source/GitHub binary transfer remains intentionally unsupported); public capability enabled by owner revision db97c08; A06 integration repair and verification active. Historical audit sections below describe their original baseline, not current capability.
 Baseline: f8470419e91853efd87dafd30728ab43013f43a5. Scope: Studyverse Offline, not Boss Arena gameplay.
 Existing Completion-first C01–C04 roadmap retained; this is a separate workstream. The owner approved proceeding with binary asset support after the Boss Arena source-authored mesh milestone.
 
@@ -41,12 +41,12 @@ Use existing HoloSpace workbench and project explorer, asset panel, Live Test sh
 ## Implementation order and gates
 | Phase | Work | Current status |
 |---|---|---|
-| A01 | Audit gates, conservative GLB structural preflight, fail-closed save/export, candidate fixture | Source implemented; 36 isolated checks passed. Full adapter tests/typecheck pending |
-| A02 | Unified prepared asset revision, actual PNG decoder and bounded model decoding/validation, framework selection | Staged source implemented; 36 new decoding checks and 36 A01 checks passed. TypeScript integration, engine loading and full verification pending |
-| A03 | Atomic repository save/read/install/uninstall/delete, backup/restore and revision conflict handling | Pending |
-| A04 | Scoped Session guest asset delivery, preview/runtime lifecycle and disposal, local engine model loading | Pending |
-| A05 | Shared IDE asset import/preview/manage, GitHub and source transfer policy, runnable export/import and offline verification | Pending |
-| A06 | Full integration, privacy/security, real-device/offline tests, docs/manual, activate capability only after gates pass | Pending |
+| A01 | Audit gates, conservative GLB structural preflight and candidate fixture | Implemented; 36 isolated checks passed; owner baseline typecheck/tests/build passed |
+| A02 | Unified prepared asset revision, actual PNG decoder and bounded model decoding/validation, framework selection | Implemented at restricted subset; 72 combined isolated checks; owner baseline full tests passed |
+| A03 | Atomic repository save/read/install/uninstall/delete, backup/restore and revision conflict handling | Owner implementation present; unit tests passed at db97c08; binary restart acceptance pending |
+| A04 | Scoped Session guest asset delivery, preview/runtime lifecycle and disposal, local engine model loading | Owner guest API and delivery implemented; actual asset-bearing session/browser and model-renderer acceptance pending |
+| A05 | Shared IDE asset import/preview/manage, transfer policy, runnable export/import and offline verification | Owner PNG/GLB panel, backup and v3 runnable path implemented; source/GitHub transfer requires saved asset removal; full browser verification pending |
+| A06 | Integration repair, privacy/security, real-device/offline tests and docs/manual | Active; capability already enabled by owner; previous browser/restart run failed; targeted repair candidate checks passed, full rerun outstanding |
 
 A01 accepts only a narrow uncompressed, self-contained GLB subset: one JSON chunk and embedded BIN, bounded references and accessors, triangle primitives, node hierarchy, skin/animation structural checks. Embedded images, external URIs, extensions, morph targets, sparse accessors, CUBICSPLINE and other unsupported cases are rejected. The default 1 MiB model / 256 KiB JSON bounds are candidate-test limits, not a production quota. Preflight is not a full schema/semantic decoder, GPU safety proof or runtime loader. Existing shared PNG validation remains Standard-only until A02/A04. Do not advertise GLTF/GLB import yet. A01 helper is staged, not invoked by a public import flow; only the reject guard is connected to current save/export adapters. Separate review of model decoding, animation values, material/attribute semantics, aggregate resources and actual renderer support is mandatory before activation.
 
@@ -75,3 +75,42 @@ flowchart LR
 ```
 
 Steps completed: (1) extract shared PNG decoder, (2) add bounded GLB semantic decoder, (3) validate mixed-media aggregate budgets, (4) bind staged candidate to exact source and asset revision, (5) add fixture and typed adapter tests. Exact candidate aba936b15163756634cb22abb1bc650d9530bb0e passed 36 prior structural and 36 new decoding checks in Browser Rendering using JavaScript module factories and a real canvas-generated PNG / createImageBitmap decode. Checks cover finite/bounded geometry, valid and invalid animation/skin fixtures, material and attribute rejection, mixed entries, decoder dimension mismatch, aggregate pixel/scalar caps, immutable metadata and async mutation isolation. TypeScript adapter tests, Node wrapper, existing Standard regression suite, typecheck and build were not run. No engine/model rendering, real Offline account storage, device measurement or deployed acceptance. A01–A02 verification remains partial; next implementation A03 atomic persistence, without enabling the public capability. Full acceptance A06 is required. User manual unchanged because workflow unchanged.
+
+
+## Current owner implementation and A06 repair checkpoint
+
+Owner revision [db97c08](https://github.com/georgekarlr/studyverse-offline/commit/db97c084724e552374a42ac05741942b0f5ace88) adds the restricted PNG/GLB lifecycle across 35 files: shared DraftTexturePanel, category policy, atomic source/asset persistence, install/read/delete, backup restore, Live Test and saved Practice asset delivery, asset-bearing Session runnable v3 with trusted re-export, and guest-local StudyVerseAssets list/has/getMediaType/getImageUrl/getGlbBytes/getModelData. The opaque allow-scripts isolation and existing study protocol remain. Asset-bearing editable projects require Vanilla; source JSON/GitHub transfers still require removing and saving assets. No general glTF loader, embedded textures/extensions, automatic rig rendering or imported Boss Arena assets are claimed. The owner enabled the capability before all A06 gates passed; preserve their implementation and report the open acceptance risk.
+
+Existing workflow [48150969620](https://github.com/georgekarlr/studyverse-offline/actions/runs/48150969620) on db97c08: dependency install, production typecheck, 298 + 25 tests (323 total), production build and offline PWA build passed. Development browser job reported nine failures; three restart/release variant jobs timed out at Three durable save. Exact failures: Draft texture editor disabled New Game action; Three and Babylon starter save reported unresolved bundled imports; editable and compiled P06 Practice rejected Normal-default fixtures; AI Prompt Guide expectation outdated; shared Session preview expected enabled Normal navigation; conversion expected old draft label; standalone startup expected enabled host Next. Some are fixture mismatches, not evidence of broken host runtime. Do not declare a fix from a changed assertion alone.
+
+### Repair decisions and implementation
+
+| Before / specific cause | After / specific solution |
+|---|---|
+| Shared save/run validation omitted the bundled local engine allowances; IDE diagnostics depended on starter-button visibility | One composable shared diagnostics helper for both categories; existing bundler enforces Vanilla JS, exact local modules and single engine; unknown/mixed imports remain rejected |
+| Header disabled New Game while a draft asset read was pending, preventing guarded discard | Separate new-project busy flag for actual saves; existing dirty-confirmation and import epoch/ref cancellation handles unfinished reads; other asset-sensitive controls stay blocked |
+| Generated Session starter instructed host navigation, which is disabled in default continuous modes | Shared generated mountContinuation uses only trusted state.answer, encounter.canAdvance and eligible, with rendered revision in next/finish; all four frameworks reuse it; no grading or host gate change |
+| Legacy Normal browser fixtures assumed unmarked projects allowed Normal | Explicit legacy-only metadata/selection for old navigation/edit/deferred tests; separate default Completion/locked checking assertions and real-host continuous starter fixture for all four frameworks in both modes |
+| Old Run Session button / draft-label assumptions | Use shared Run Stage and structural reset assertion; retain no-remount, history and isolation checks |
+
+UI: retain the existing HoloSpace IDE, same asset panel, Progression and Checking controls. Generated starter adds a normal Continue or Finish & Review button after a host-accepted answer; existing authored games are not rewritten. No filenames introduced in application chrome. No new engine, dependency, CSP change, deployment config or Games repository change.
+
+```mermaid
+flowchart LR
+ A[Shared IDE project tree] --> B[Shared diagnostics]
+ B --> C[Existing bounded save / export]
+ D[Validated project assets] --> E[Atomic persistence and local guest delivery]
+ E --> F[Session renderer]
+ G[Trusted public encounter snapshot] --> H[Starter continuation controls]
+ H -->|Revision-bound request| G
+```
+
+Steps completed: audit actual workflow and implementation; unify validator; allow guarded discard; repair generated starter; align legacy fixtures and add continuous integration fixture; update manuals and plans. Exact candidate 002e141a62bd98cdbc7b0305b6eb4cf2fde6fa23: 26 isolated browser assertions passed against the extracted exact Vanilla starter JavaScript templates with a synthetic public host, in an opaque allow-scripts iframe. They cover both modes, no skip, reveal/review, revision binding, pause-only/timer updates, continuation, finish eligibility and cleanup. These are not full compiler/React/Canvas/Web Components or persistence checks. Added shared-validator unit cases and four-framework real-host continuous browser regression; not executed. Previous full test/build pass applies only to db97c08; do not transfer that result to this candidate.
+
+### Open A06 exit gates
+
+1. Run exact current full typecheck, Node tests and PWA build.
+2. Run full development browser suite and all restart/release variants; investigate any remaining failures rather than relax assertions.
+3. Add/execute real mixed PNG/GLB Session IDE -> save -> install -> Practice -> offline reopen -> runnable v3 -> backup/restore fixture, including rollback, quota, stale revision, guest path isolation, resource bounds and disposal.
+4. Verify actual renderer consumption of decoded model geometry, skin/animation data and texture resources, and real installed account/device acceptance; Boss Arena remains separate.
+5. Close C02–C04 and A03–A06 verification only on exact evidence. No manual CI rerun/deployment initiated in this repair; repository-configured triggers may run on push.
