@@ -97,13 +97,13 @@ test('Boss Arena question controls produce host-normalized answers for all seven
   class ElementDouble {
     children:ElementDouble[]=[];
     events:Record<string,(event:{preventDefault:()=>void})=>void>={};
-    value='';disabled=false;hidden=false;checked=false;
+    value='';type='';disabled=false;hidden=false;checked=false;
     constructor(readonly tag:string){}
     append(...nodes:ElementDouble[]){this.children.push(...nodes);}
     replaceChildren(...nodes:ElementDouble[]){this.children=nodes;}
     setAttribute(){}
     addEventListener(type:string,fn:(event:{preventDefault:()=>void})=>void){this.events[type]=fn;}
-    fire(type:string){this.events[type]?.({preventDefault(){}});}
+    fire(type:string){if(type==='click'&&this.disabled)return;this.events[type]?.({preventDefault(){}});}
   }
   const descendants=(node:ElementDouble,tag:string):ElementDouble[]=>[
     ...(node.tag===tag?[node]:[]),...node.children.flatMap(child=>descendants(child,tag)),
@@ -131,7 +131,11 @@ test('Boss Arena question controls produce host-normalized answers for all seven
         select.value=descendants(select,'option')[index+1].value;
       });break;
     }
-    form.fire('submit');
-    assert.ok(submitted,'Host normalizer must accept '+item.item_type);
+    // The production opaque iframe has allow-scripts but not allow-forms.
+    // Clicking the explicit action must submit without any native submit event.
+    const submitButton=descendants(form,'button').at(-1)!;
+    assert.equal(submitButton.type,'button');
+    submitButton.fire('click');
+    assert.ok(submitted,'Host normalizer must accept '+item.item_type+' through a direct button action');
   }
 });
