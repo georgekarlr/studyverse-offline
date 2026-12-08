@@ -1,6 +1,6 @@
 # P09 — Consolidated Release Matrix & Verification Record
 
-Status: **Implemented locally (`P09.1`–`P09.4`); post-P09 CI, canonical deployment, skipped browser flows, and physical/live-account checks remain open.**
+Status: **CLOSED — P09 implemented, exact automated CI and canonical deployment verified; owner browser testing reported; remaining acceptance checks explicitly deferred.** [Final acceptance](P09_RELEASE_ACCEPTANCE.md).
 
 This matrix consolidates cross-category readiness, supported runtime environments, persistence/backup guarantees, orientation/fullscreen/accessibility/performance evidence, and explicit verification boundaries across all four StudyVerse Offline game categories (`standard_study`, `study_session`, `study_adventure`, `independent`). P07A/P08 historical deferrals are **not** treated as P09 passes.
 
@@ -63,9 +63,21 @@ Inspected `USER_MANUAL.md` and `src/components/views/ManualView.tsx` against cur
 
 ---
 
-## 6. Consolidated Open Gaps Required Before Full Production Sign-Off
+## 6. Final acceptance and remaining deferred backlog
 
-1. **Git commit & CI workflow execution**: Run `.github/workflows/p05-browser-verification.yml` (`disposable-browser`, `offline-restart`, `session-release-candidate`, `adventure-release-candidate`, `dependency-audit`) against the committed P09 revision and verify all 5 jobs pass.
-2. **Canonical Cloudflare Pages deployment**: Deploy committed P09 revision to `studyverse-offline` without `STUDYVERSE_P06_RESTART_FIXTURE` and verify live assets/service-worker registration.
-3. **Interactive browser verification (deferred/skipped here)**: Execute desktop + mobile `playwright-cli` end-to-end flows (especially P08 Independent interactive play/save/standalone HTML + P09 unified card toggles/cross-category import rejection UI) when browser verification is next scheduled.
-4. **Physical & live-account checklist (`PHY-01`–`PHY-12`)**: Execute [P07A Physical Acceptance Runbook](P07A_PHYSICAL_ACCEPTANCE_RUNBOOK.md) across Android Chrome, iOS Safari (browser + Home Screen PWA), tablet, and desktop with real auth, assistive tech, native zoom, and offline reconnect.
+Owner decision, 2026-12-08 (Asia/Manila):
+
+> I explicitly defer the remaining P09 interactive browser, offline standalone, physical-device, actual accessibility, physical performance, deployed-browser smoke and live-account acceptance checks. Record the decision, finalize all implementation documentation, close P09 and conclude the full implementation roadmap.
+
+Subsequent owner report and closure authorization:
+
+> I've done testing the browser you can now close the implementation
+
+Record the latter as **owner-reported browser testing completed and acceptance authorized**. No exact tested browser/device/version, build revision, individual scenario results or independent artifacts were supplied. It supersedes the interactive browser skip only to that extent; do not assert that every originally deferred browser scenario passed. Any remaining unrecorded interactive coverage, offline standalone, physical devices, actual accessibility, physical performance, deployed-browser smoke and live-account acceptance remain explicitly deferred, not passed. Earlier P07A/P08 deferrals and historical gaps remain accurately recorded. No claim of universal device compatibility.
+
+- P09 code release: [da780fd](https://github.com/georgekarlr/studyverse-offline/commit/da780fd4123d447286953f31627fd73f6b4466b0), [CI 47980125879](https://github.com/georgekarlr/studyverse-offline/actions/runs/47980125879), five of five jobs passed; 248 application and 25 targeted tests (273/273), typecheck and PWA build; [matched evidence artifact](https://github.com/georgekarlr/studyverse-offline/actions/runs/47980125879/artifacts/16133215601). Canonical Pages deployment c177a76b-ca25-44c3-a83e-6abde0abe0df succeeded 2026-12-08 03:37:06 UTC, exact main SHA, fixture flag absent.
+- Latest functional release (includes subsequent Settings Install App enhancement): [107276e](https://github.com/georgekarlr/studyverse-offline/commit/107276e91768e3eca8ae8827d0810c19d141c4a5), [CI 47988263094](https://github.com/georgekarlr/studyverse-offline/actions/runs/47988263094), five of five jobs passed (offline-restart, dependency-audit, session-release-candidate, disposable-browser, adventure-release-candidate); 250/250 application + 25/25 targeted = **275/275**, typecheck and production PWA build passed. [Matched evidence artifact](https://github.com/georgekarlr/studyverse-offline/actions/runs/47988263094/artifacts/16137065126). Canonical Cloudflare Pages studyverse-offline (repo ID 1482519509) deployment 06ca968c-0812-4e14-aaee-4508e63fa908 succeeded 2026-12-08 04:40:59 UTC, exact main SHA, fixture flag absent.
+- P09 matched synthetic baseline→candidate game rotation medians (ms, pinned f191ec3): Session landscape 105.3→61.3, portrait 118.7→62.1; Adventure landscape 112.6→56.6, portrait 109.6→56.4; full candidate viewport coverage and zero overflow for these four groups. Small synthetic samples; no physical or Independent performance conclusion. Route medians mixed.
+- [Final acceptance issue #4](https://github.com/georgekarlr/studyverse-offline/issues/4). This closure is documentation-only; the exact verified functional release remains 107276e. Any later documentation-triggered build is not automatically verified by these results.
+
+The historical Tier A/B/C columns above describe the evidence at the original matrix preparation; post-P09 CI and canonical deployment items are now verified as specified here. Actual device/assistive-technology/standalone/live-account and any undocumented browser scenarios remain deferred, not passed. The remaining checklist in [Physical Acceptance Runbook](P07A_PHYSICAL_ACCEPTANCE_RUNBOOK.md) may be revisited as maintenance, not as a roadmap closure prerequisite. Both manuals were subsequently updated for Settings Install App at 107276e; this documentation-only closure does not change their workflow.

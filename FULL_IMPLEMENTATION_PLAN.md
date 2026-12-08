@@ -1,5 +1,7 @@
 # StudyVerse Offline — Full Implementation Plan
 
+**Final status (2026-12-08): CLOSED — P01–P09 including P07A implemented and accepted for roadmap closure with explicit owner deferrals.** See [final acceptance](docs/P09_RELEASE_ACCEPTANCE.md), [release matrix](docs/P09_RELEASE_MATRIX.md), and [progress](IMPLEMENTATION_PROGRESS.md). This document retains the original scope and acceptance criteria as historical requirements; it is not a claim that deferred checks passed. No active roadmap phase remains. New requests are separate maintenance/enhancements.
+
 Status: approved design direction; implementation is tracked separately. Baseline: main at 15d3ff515c6a596160a4043e351b32325ebeba6a (sidebar merge, PR #4).
 
 ## 1. Planning workflow and document authority
