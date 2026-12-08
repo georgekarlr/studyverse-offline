@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ACTIVE_STUDY_ITEM_TYPES} from '../../types/study';
+import {ACTIVE_STUDY_ITEM_TYPES,type CanonicalStudyItem,type LearnerAnswer} from '../../types/study';
+import {createSessionController,SESSION_PROTOCOL_VERSION} from './sessionController';
 import {createSessionSampleQueue,createSessionStarter,validateSessionSupportedTypes} from './sessionAuthoring';
 import {buildSessionSandboxDocument} from './sessionSandboxDocument';
 import {createBossArena3dStarter} from './bossArena3dStarter';
@@ -137,5 +138,88 @@ test('Boss Arena question controls produce host-normalized answers for all seven
     assert.equal(submitButton.type,'button');
     submitButton.fire('click');
     assert.ok(submitted,'Host normalizer must accept '+item.item_type+' through a direct button action');
+  }
+});
+
+
+// Only the trusted test fixture reads its answer keys. The vendored guest
+// receives public host snapshots and cannot determine its own eligibility.
+function correctBossArenaSampleAnswer(item:CanonicalStudyItem):LearnerAnswer{
+  switch(item.item_type){
+    case 'flashcard':return {kind:'flashcard',reviewed:true};
+    case 'multiple_choice':return {kind:'single_choice',choiceId:item.answer_key.evaluator.correct_choice_id};
+    case 'multiple_select':return {kind:'multiple_select',choiceIds:[...item.answer_key.evaluator.correct_choice_ids]};
+    case 'short_answer':return {kind:'exact_text',answers:[item.answer_key.evaluator.expected]};
+    case 'fill_blank':return {kind:'exact_text',answers:item.content.blanks.length===1
+      ?[item.answer_key.evaluator.expected]
+      :item.content.blanks.map(blank=>item.answer_key.blanks_answers!.find(config=>config.blank_id===blank.id)!.expected)};
+    case 'matching':return {kind:'matching_pairs',pairs:item.answer_key.evaluator.correct_pairs.map(pair=>({...pair}))};
+    case 'ordering':return {kind:'sequence_order',order:[...item.answer_key.evaluator.correct_order]};
+  }
+}
+
+test('Boss Arena encounter follows the trusted Completion and Mastery controller through a mixed sample queue',async()=>{
+  const source=createBossArena3dStarter().files.find(f=>f.path==='src/encounter-state.js')!.content;
+  const {createEncounter}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+  for(const mode of ['completion','mastery'] as const){
+    const queue=createSessionSampleQueue(ACTIVE_STUDY_ITEM_TYPES);
+    const host=createSessionController({queue,supportedTypes:ACTIVE_STUDY_ITEM_TYPES,moduleName:'Boss Arena',token:'boss-arena-protocol-test',
+      checkMode:'after_answering',encounterMode:mode,repeatIncorrect:true,showCorrectAnswer:false,now:()=>0});
+    const guest=createEncounter(),origin={};
+    const send=(type:string,fields:Record<string,unknown>={},revision=host.getState().revision)=>host.handleMessage({
+      source:origin,expectedSource:origin,data:{version:SESSION_PROTOCOL_VERSION,token:'boss-arena-protocol-test',type,revision,...fields},
+    });
+    let attempts=0,finished=false;
+    for(let step=0;step<10;step++){
+      const state=host.getState();
+      guest.configure(state.encounter);
+      assert.doesNotMatch(JSON.stringify(state),/answer_key/);
+      assert.equal(guest.finishPerfect(),false);
+      assert.equal(send('STUDYVERSE_SESSION_REQUEST_FINISH').accepted,false);
+      for(let charge=0;charge<3;charge++)assert.equal(guest.hit(),true);
+      assert.equal(guest.view().phase,'question');
+      const item=queue[state.index].item.data;
+      let answer=correctBossArenaSampleAnswer(item);
+      if(mode==='mastery'&&state.encounter?.pass===1&&item.item_type==='multiple_choice'){
+        const correctId=item.answer_key.evaluator.correct_choice_id;
+        answer={kind:'single_choice',choiceId:item.content.options.find(option=>option.id!==correctId)!.id};
+      }
+      if(attempts===0){
+        host.setPaused(true);
+        assert.equal(send('STUDYVERSE_SESSION_SUBMIT',{answer}).accepted,false);
+        host.setPaused(false);
+      }
+      const result=send('STUDYVERSE_SESSION_SUBMIT',{answer});
+      assert.ok(result.accepted);
+      attempts++;
+      assert.equal(send('STUDYVERSE_SESSION_SUBMIT',{answer},state.revision).accepted,false);
+      const next=result.state;
+      assert.ok(next.encounter&&next.feedback);
+      guest.configure(next.encounter);
+      assert.equal(guest.outcome(next.feedback),true);
+      assert.equal(guest.outcome(next.feedback),false);
+      assert.equal(next.feedback.correctAnswerDisplay,'');
+      assert.equal(guest.advance(),true);
+      if(!next.encounter.eligible){
+        assert.equal(send('STUDYVERSE_SESSION_NEXT').accepted,true);
+        continue;
+      }
+      assert.equal(next.encounter.perfect,mode==='completion');
+      if(mode==='completion')assert.equal(guest.finishPerfect(),true);
+      else{
+        for(let charge=0;charge<100&&guest.view().phase==='arena';charge++)guest.hit();
+        assert.equal(guest.view().phase,'victory');
+      }
+      assert.equal(send('STUDYVERSE_SESSION_REQUEST_FINISH').accepted,true);
+      const done=host.finish('completed');
+      assert.ok(done?.encounter);
+      assert.equal(done.recordable.length,queue.length);
+      assert.equal(done.encounter.attemptCount,attempts);
+      assert.equal(done.encounter.pass,mode==='completion'?1:2);
+      assert.equal(attempts,mode==='completion'?7:8);
+      finished=true;break;
+    }
+    assert.equal(finished,true);
+    host.dispose();
   }
 });
