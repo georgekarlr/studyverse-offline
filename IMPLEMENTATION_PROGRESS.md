@@ -37,3 +37,5 @@ S01.1 traced SQL row mapping/migration 013, saveEditableProject, compiled import
 
 ## Verification repair
 - Preview 394fa762-9e32-4eef-97b1-487c4eae63c5 for f803ee6 failed at typecheck: TS7022, sessionRunnableImport.test.ts line 19 (`info` inferred from spread of discriminated manifest union). Explicitly annotated the fixture as SessionRunnableManifest. Tests/build did not run on failed revision. Added compiled v2 storage/install/reopen/backup regression, mismatched metadata rejection and v1 legacy compatibility. New exact-revision verification pending; no phase closure claimed.
+
+- Preview 72298a95 failed immediately after checkout without command output; same-revision retry e709d34d reached npm tests (typecheck passed) but build failed. Logs stop at successful test 161 (1,000-line API limit); no failing test is visible, and pagination queries return the same log window. Set the npm test reporter to spec to make the complete suite results visible within the diagnostic budget, without changing the test list, coverage, or CI/deployment settings. Failure cause remains unconfirmed; next exact preview must expose the remaining diagnostics.
