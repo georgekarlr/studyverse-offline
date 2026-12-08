@@ -88,6 +88,7 @@ import { GameSetupStepper, GameSetupSteps, type IdeStep } from '../ide/GameSetup
 import { GameWorkspaceHeader } from '../ide/GameWorkspaceHeader';
 import {SessionAuthoringWorkspace} from '../ide/SessionAuthoringWorkspace';
 import {AdventureAuthoringWorkspace} from '../ide/AdventureAuthoringWorkspace';
+import {IndependentAuthoringWorkspace} from '../ide/IndependentAuthoringWorkspace';
 import { GithubPushModal } from '../ide/GithubPushModal';
 import { GithubRepoImportModal } from '../ide/GithubRepoImportModal';
 import { IdeConsolePanel } from '../ide/IdeConsolePanel';
@@ -107,6 +108,7 @@ interface GameModulesIdeViewProps {
   registerNavigationGuard?: (guard: ((onProceed: () => void) => void) | null) => void;
   onReturnToSafeCategory?: () => void;
   onPlayAdventure?: (mod: GameModuleRecord) => void;
+  onPlayIndependent?: (mod: GameModuleRecord) => void;
 }
 
 interface ParsedModuleJsonImport {
@@ -249,6 +251,7 @@ function getNewFileBoilerplate(path: string): string {
 export function GameModulesIdeView(props:GameModulesIdeViewProps){
   if(props.integrationType==='study_session'&&isIntegrationTypeEnabled('study_session'))return <SessionGameModulesIdeView {...props}/>;
   if(props.integrationType==='study_adventure'&&isIntegrationTypeEnabled('study_adventure'))return <AdventureGameModulesIdeView {...props}/>;
+  if(props.integrationType==='independent'&&isIntegrationTypeEnabled('independent'))return <IndependentGameModulesIdeView {...props}/>;
   return <StandardGameModulesIdeView key={props.integrationType} {...props}/>;
 }
 
@@ -258,6 +261,10 @@ export function SessionGameModulesIdeView(props:GameModulesIdeViewProps){
 
 export function AdventureGameModulesIdeView(props:GameModulesIdeViewProps){
   return <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 space-y-4"><AdventureAuthoringWorkspace key="study_adventure" repo={props.repo} onModulesChanged={props.onModulesChanged} registerNavigationGuard={props.registerNavigationGuard} onPlayAdventure={props.onPlayAdventure} sharedWorkspace/></div>;
+}
+
+export function IndependentGameModulesIdeView(props:GameModulesIdeViewProps){
+  return <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 space-y-4"><IndependentAuthoringWorkspace key="independent" repo={props.repo} onModulesChanged={props.onModulesChanged} registerNavigationGuard={props.registerNavigationGuard} onPlayIndependent={props.onPlayIndependent} sharedWorkspace/></div>;
 }
 
 function StandardGameModulesIdeView({

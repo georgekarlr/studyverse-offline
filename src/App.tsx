@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StudySetEditorView } from './components/editor/StudySetEditorView';
 import { AdventureLaunchModal } from './components/player/AdventureLaunchModal';
 import { AdventurePlayView } from './components/player/AdventurePlayView';
+import { IndependentLaunchModal } from './components/player/IndependentLaunchModal';
+import { IndependentPlayView } from './components/player/IndependentPlayView';
 import { PracticePlayerView } from './components/player/PracticePlayerView';
 import {
   PracticeSetupModal,
@@ -34,6 +36,7 @@ import type { GameSaveSummary } from './engine/runtime/gameSaveTypes';
 import type {
   AdventureLaunchConfig,
   GameModuleRecord,
+  IndependentLaunchConfig,
   ItemProgressSummary,
   StudySetWithItems,
   UserPreferences,
@@ -79,6 +82,14 @@ function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
   } | null>(null);
   const [activeAdventureConfig, setActiveAdventureConfig] = useState<{
     config: AdventureLaunchConfig;
+    module: GameModuleRecord;
+  } | null>(null);
+  const [independentLaunchTarget, setIndependentLaunchTarget] = useState<{
+    mod: GameModuleRecord;
+    saveSummary: GameSaveSummary | null;
+  } | null>(null);
+  const [activeIndependentConfig, setActiveIndependentConfig] = useState<{
+    config: IndependentLaunchConfig;
     module: GameModuleRecord;
   } | null>(null);
 
@@ -187,7 +198,7 @@ function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
       if (!enabledCategory) {
         onAccepted?.();
         setNavigationNotice(
-          `The "${String(categoryId)}" game category is not enabled in this version of StudyVerse. Standard Study Games and Study Session Games are available.`
+          `The "${String(categoryId)}" game category is not enabled in this version of StudyVerse.`
         );
         return;
       }
@@ -301,9 +312,11 @@ function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
   }
 
   const adventureEnabled = isIntegrationTypeEnabled('study_adventure');
+  const independentEnabled = isIntegrationTypeEnabled('independent');
   const isFocusStudy =
     (route === 'practice' && activePracticeConfig !== null) ||
-    (route === 'adventure_play' && activeAdventureConfig !== null && adventureEnabled);
+    (route === 'adventure_play' && activeAdventureConfig !== null && adventureEnabled) ||
+    (route === 'independent_play' && activeIndependentConfig !== null && independentEnabled);
 
   return (
     <div className="holo-canvas app-viewport-min w-full min-w-0 max-w-full flex flex-col text-slate-900 dark:text-slate-100">
@@ -422,6 +435,19 @@ function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
           />
         )}
 
+        {route === 'independent_play' && activeIndependentConfig && independentEnabled && (
+          <IndependentPlayView
+            config={activeIndependentConfig.config}
+            module={activeIndependentConfig.module}
+            repo={repo}
+            onExit={() => {
+              setActiveIndependentConfig(null);
+              triggerRefresh();
+              setRoute('games');
+            }}
+          />
+        )}
+
         {route === 'games' && (
           <GameModulesIdeView
             integrationType={selectedGameType}
@@ -444,6 +470,19 @@ function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
                           .listGameSaveSummaries('study_adventure')
                           .find((s) => s.moduleId === mod.id) ?? null;
                       setAdventureLaunchTarget({ mod, saveSummary: summary });
+                    });
+                  }
+                : undefined
+            }
+            onPlayIndependent={
+              independentEnabled
+                ? (mod) => {
+                    runWithGamesGuard(() => {
+                      const summary =
+                        repo
+                          .listGameSaveSummaries('independent')
+                          .find((s) => s.moduleId === mod.id) ?? null;
+                      setIndependentLaunchTarget({ mod, saveSummary: summary });
                     });
                   }
                 : undefined
@@ -517,6 +556,23 @@ function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
             setRoute('adventure_play');
           }}
           onClose={() => setAdventureLaunchTarget(null)}
+        />
+      )}
+      {independentLaunchTarget && independentEnabled && (
+        <IndependentLaunchModal
+          open={true}
+          module={independentLaunchTarget.mod}
+          saveSummary={independentLaunchTarget.saveSummary}
+          onLaunch={(cfg) => {
+            const latestMod =
+              repo
+                .listGameModules({ integrationType: 'independent' })
+                .find((m) => m.id === cfg.moduleId) ?? independentLaunchTarget.mod;
+            setActiveIndependentConfig({ config: cfg, module: latestMod });
+            setIndependentLaunchTarget(null);
+            setRoute('independent_play');
+          }}
+          onClose={() => setIndependentLaunchTarget(null)}
         />
       )}
     </div>

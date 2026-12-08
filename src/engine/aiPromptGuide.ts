@@ -6,6 +6,7 @@ import {getSessionFrameworkContract} from './runtime/sessionFrameworkPolicy';
 import {validateSessionSupportedTypes} from './runtime/sessionAuthoring';
 import { getAdventureFrameworkContract } from './runtime/adventureFrameworkPolicy';
 import { validateAdventureSupportedTypes } from './runtime/adventureAuthoring';
+import { getIndependentFrameworkContract } from './runtime/independentFrameworkPolicy';
 
 export interface ItemContractSpec {
   itemType: StudyItemType;
@@ -503,5 +504,35 @@ export function buildAdventureGameAiPrompt(opts: {
     'When a receipt arrives in state.pendingReceipts, track applied activityId entries (bounded recent list) in world state, present the visual reward, save a checkpoint, and acknowledge with acknowledgeReceipt(receipt.activityId).',
     `Supported item schemas and exact response proposals:\n${schemas}`,
     'Return the complete local source tree ready for the Adventure Game IDE.',
+  ].join('\n\n');
+}
+
+export function buildIndependentGameAiPrompt(opts: {
+  framework: GameFrameworkId;
+  stateVersion?: number;
+  gameConcept?: string;
+}): string {
+  const stateVersion = opts.stateVersion ?? 1;
+  const contract = getIndependentFrameworkContract(opts.framework);
+  return [
+    '# StudyVerse Independent Game (Study-Free)',
+    `Build a multi-file offline ${
+      opts.framework === 'react'
+        ? 'React 19 JSX'
+        : opts.framework === 'canvas2d'
+        ? 'Canvas 2D'
+        : opts.framework === 'web_components'
+        ? 'Web Components'
+        : 'Vanilla JavaScript'
+    } standalone game project (Save Schema v${stateVersion}). Concept: ${
+      opts.gameConcept?.trim() || 'An atmospheric self-contained arcade, puzzle, or simulation game with optional local save checkpoints.'
+    }`,
+    `Export ${contract.signature}.`,
+    ...contract.runtimeNotes,
+    'Strict study isolation: Independent games have ZERO Study Set, question, answer, grading, or reward APIs. Do not import study schemas or assume any study items exist.',
+    'Public state includes: version, worldRevision, phase (loading | playing | exit_confirm | saving | disposed), allowSave (boolean), resumedFromSave, stateVersion, savedState, saveRevision, saveStatus (new | disabled | saving | saved | error), and saveError.',
+    'Optional persistence rules: only call requestSaveCheckpoint(gameState) when state.allowSave is true; hide or disable save buttons when state.allowSave is false. Keep saved JSON under 64 KiB UTF-8, max depth 16, max 4096 nodes, plain JSON values only.',
+    'Keep gameplay responsive across phone, landscape, tablet, and desktop viewports with keyboard + pointer/touch support, pausing active motion whenever phase !== "playing".',
+    'Return the complete local source tree ready for the Independent Games IDE.',
   ].join('\n\n');
 }

@@ -1,9 +1,12 @@
 import type {ActivityCompletionReceipt,FullLibraryBackup,StoredGameModuleRecord} from '../../types/study';
 import {assertAdventureRunnableRecord} from './adventureRunnableImport';
+import {assertIndependentRunnableRecord} from './independentRunnableImport';
 import type {GameSaveRecord} from './gameSaveTypes';
 import {encodeGameSaveState,GAME_SAVE_LIMITS,normalizeGameSaveScope,normalizeSaveStateVersion,utf8ByteLength} from './gameSaveCodec';
 import {isAdventureFrameworkSupported,isAdventureEntryPath,isAdventureSourcePath} from './adventureFrameworkPolicy';
 import {validateAdventureSupportedTypes} from './adventureAuthoring';
+import {isIndependentFrameworkSupported,isIndependentEntryPath,isIndependentSourcePath} from './independentFrameworkPolicy';
+import {validateIndependentSupportedTypes} from './independentAuthoring';
 import {normalizeFilePath,validateProjectFiles} from '../multiFileBundler';
 import {assertBackupJsonSize,decodeAssetLibraryBackup,uninstalledAssetBackupLibrary,type AssetBackupProject,type AssetLibraryBackupLimits,type RestoredAssetProject} from './assetLibraryBackup';
 
@@ -46,12 +49,29 @@ export function assertAdventureBackupModule(module:StoredGameModuleRecord):void{
      validateProjectFiles(module.framework,module.files,module.entry_file,false,false).some(d=>d.severity==='error'))throw Error('Invalid Adventure source backup entry or diagnostics.');
 }
 
+/** Independent game source and compiled record validation, without executing guest code. */
+export function assertIndependentBackupModule(module:StoredGameModuleRecord):void{
+  if(module.game_type!=='independent')return;
+  if(module.is_compiled_app){assertIndependentRunnableRecord(module);return;}
+  if(!id(module.id)||module.id==='standard'||module.is_builtin||module.is_compiled_app||module.compiled_html!==undefined||module.portable_package!==undefined||
+      !isIndependentFrameworkSupported(module.framework)||!module.files?.length||!module.entry_file||!isIndependentEntryPath(module.framework,module.entry_file)||!module.source_code.trim())throw Error('Invalid or unsupported Independent game source backup.');
+  normalizeSaveStateVersion(module.state_version??1);
+  validateIndependentSupportedTypes(module.supported_types);
+  const seen=new Set<string>();
+  for(const file of module.files){
+    if(!file.path||normalizeFilePath(file.path)!==file.path||seen.has(file.path.toLowerCase())||!isIndependentSourcePath(module.framework,file.path))throw Error('Invalid Independent game source path.');
+    seen.add(file.path.toLowerCase());
+  }
+  if(module.files.find(f=>f.path===module.entry_file)?.content!==module.source_code||
+     validateProjectFiles(module.framework,module.files,module.entry_file,false,false).some(d=>d.severity==='error'))throw Error('Invalid Independent game source backup entry or diagnostics.');
+}
+
 export function validateSaveLibraryRecords(library:FullLibraryBackup,saves:unknown,receipts:unknown):SaveLibraryRecords{
   if(!library.game_modules?.length||!Array.isArray(saves)||!Array.isArray(receipts)||saves.length>GAME_SAVE_LIMITS.maxSavesPerAccount||receipts.length>SAVE_BACKUP_RECEIPT_LIMITS.count)throw Error('Invalid complete save library or record count.');
   const modules=new Map(library.game_modules.map(m=>[m.id,m]));
   if(modules.size!==library.game_modules.length)throw Error('Duplicate module in save backup.');
   for(const m of modules.values()){
-    if(m.game_type==='independent')throw Error('Independent games are not supported by this backup reader.');
+    if(m.game_type==='independent')assertIndependentBackupModule(m);
     if(m.game_type==='study_adventure')assertAdventureBackupModule(m);
   }
   const game_saves:GameSaveRecord[]=[],activity_receipts:ActivityCompletionReceipt[]=[];
@@ -100,11 +120,11 @@ export async function decodeSaveLibraryBackup(raw:string,limits:AssetLibraryBack
   const {library,projects}=await decodeAssetLibraryBackup(JSON.stringify({backup_version:2,app:parsed.app,library:parsed.library,game_assets:parsed.game_assets}),limits,{allowSaveModules:true});
   const records=validateSaveLibraryRecords(library,parsed.game_saves,parsed.activity_receipts);
   const normalized=uninstalledAssetBackupLibrary(library,projects);
-  return {...records,projects,library:{...normalized,game_modules:normalized.game_modules?.map(m=>m.game_type==='study_adventure'?{...m,installed:false}:m)}};
+  return {...records,projects,library:{...normalized,game_modules:normalized.game_modules?.map(m=>(m.game_type==='study_adventure'||m.game_type==='independent')?{...m,installed:false}:m)}};
 }
 export async function serializeSaveLibraryBackup(backup:SaveLibraryBackup,limits:AssetLibraryBackupLimits):Promise<string>{
   const normalized=uninstalledAssetBackupLibrary(backup.library,backup.game_assets);
-  const raw=JSON.stringify({...backup,library:{...normalized,game_modules:normalized.game_modules?.map(m=>m.game_type==='study_adventure'?{...m,installed:false}:m)}});
+  const raw=JSON.stringify({...backup,library:{...normalized,game_modules:normalized.game_modules?.map(m=>(m.game_type==='study_adventure'||m.game_type==='independent')?{...m,installed:false}:m)}});
   await decodeSaveLibraryBackup(raw,limits);
   return raw;
 }

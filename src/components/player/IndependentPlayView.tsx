@@ -1,0 +1,558 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { LogOut, Maximize2, Menu, Save, ShieldAlert } from 'lucide-react';
+import { independentGameLaunchEligibility } from '../../engine/runtime/independentEligibility';
+import {
+  mountImportedIndependentSandbox,
+  mountIndependentSandbox,
+  type IndependentSandboxOptions,
+  type MountedIndependentSandbox,
+} from '../../engine/runtime/independentSandbox';
+import type { PublicIndependentState } from '../../engine/runtime/independentTypes';
+import { prepareLocalEngineSource } from '../../engine/runtime/localEngineProject';
+import type { StudyRepository } from '../../persistence/repository';
+import type { GameModuleRecord, IndependentLaunchConfig } from '../../types/study';
+import { useImmersivePresentation } from '../games/useImmersivePresentation';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
+
+interface IndependentPlayViewProps {
+  config: IndependentLaunchConfig;
+  module: GameModuleRecord;
+  repo: StudyRepository;
+  onExit: () => void;
+}
+
+const secondary =
+  'holo-btn-secondary rounded-xl px-3.5 py-2 text-xs sm:text-sm font-medium disabled:opacity-50';
+const primary =
+  'holo-btn-primary rounded-xl px-3.5 py-2 text-xs sm:text-sm font-semibold disabled:opacity-50';
+
+/**
+ * Trusted study-free host view for Independent Games.
+ * Keeps the sandboxed iframe mounted continuously across menus, optional saves, and viewport changes
+ * with zero access to Study Sets, queues, grading, or official learning records.
+ */
+export function IndependentPlayView(props: IndependentPlayViewProps) {
+  const [launch] = useState(() => ({
+    config: structuredClone(props.config),
+    module: structuredClone(props.module),
+  }));
+
+  const host = useRef<HTMLDivElement>(null);
+  const mounted = useRef<MountedIndependentSandbox | null>(null);
+  const alive = useRef(false);
+  const disposing = useRef<Promise<void>>(Promise.resolve());
+  const resetOnce = useRef<ReturnType<StudyRepository['resetGameSave']> | null>(null);
+  const callbacks = useRef(props);
+  callbacks.current = props;
+
+  const [state, setState] = useState<PublicIndependentState | null>(null);
+  const [active, setActive] = useState(false);
+  const [mountError, setMountError] = useState<string | null>(null);
+  const [confirmExitNoSave, setConfirmExitNoSave] = useState(false);
+  const [saveAndExitBusy, setSaveAndExitBusy] = useState(false);
+  const [hostNotice, setHostNotice] = useState<string | null>(null);
+  const [retryCounter, setRetryCounter] = useState(0);
+
+  const immersive = !mountError;
+  const { root, nativeFullscreen, fullscreenSupported, fullscreenNotice, toggleFullscreen } =
+    useImmersivePresentation(immersive);
+  const menuRef = useRef<HTMLDialogElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const closeMenu = () => {
+    if (menuRef.current?.open) menuRef.current.close();
+  };
+  const openMenu = () => {
+    const d = menuRef.current;
+    if (d && !d.open) d.showModal();
+  };
+  const overlayOpen = state?.phase === 'exit_confirm';
+
+  useEffect(() => {
+    if (overlayOpen || confirmExitNoSave || !immersive) closeMenu();
+  }, [overlayOpen, confirmExitNoSave, immersive]);
+
+  useEffect(() => {
+    if (!overlayOpen || !immersive) return;
+    const panel = overlayRef.current?.querySelector<HTMLElement>('[role="dialog"]');
+    if (!panel) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    panel.focus({ preventScroll: true });
+    const trap = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab') return;
+      const controls = Array.from(
+        panel.querySelectorAll<HTMLElement>(
+          'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [href], [tabindex="0"]'
+        )
+      ).filter((e) => e.getClientRects().length);
+      if (!controls.length) {
+        event.preventDefault();
+        return;
+      }
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === panel)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || document.activeElement === panel)) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener('keydown', trap);
+    return () => {
+      window.removeEventListener('keydown', trap);
+      if (previous?.isConnected && previous.getClientRects().length) {
+        previous.focus({ preventScroll: true });
+      } else {
+        menuButtonRef.current?.focus({ preventScroll: true });
+      }
+    };
+  }, [overlayOpen, immersive, state?.phase]);
+
+  useEffect(() => {
+    let cancelled = false;
+    alive.current = true;
+    setMountError(null);
+    setActive(false);
+    setState(null);
+    setHostNotice(null);
+
+    async function start() {
+      try {
+        await disposing.current;
+        if (cancelled) return;
+        const modId = launch.module.id;
+        const latest = props.repo.getSavedIndependentProject(modId);
+        const launchToken = props.repo.getAdventureLaunchToken(modId);
+        if (!latest || !launchToken || !latest.installed || JSON.stringify(latest) !== JSON.stringify(launch.module)) {
+          throw new Error('The selected independent game is no longer available.');
+        }
+
+        const existingSummary = await props.repo.readGameSaveSummary({
+          moduleId: modId,
+          integrationType: 'independent',
+        });
+        if (cancelled) return;
+
+        if (launch.config.allowSave && launch.config.resetExistingSave && retryCounter === 0) {
+          if (!resetOnce.current) {
+            if (!existingSummary || existingSummary.revision !== launch.config.expectedSaveRevision) {
+              throw Error('Saved state changed since confirmation. Return to the Library.');
+            }
+            resetOnce.current = props.repo.resetGameSave({
+              scope: { moduleId: modId, integrationType: 'independent' },
+              expectedRevision: existingSummary.revision,
+              expectedLaunchToken: launchToken,
+            });
+          }
+          const resetRes = await resetOnce.current;
+          if (!resetRes.ok) {
+            throw new Error(resetRes.error);
+          }
+          if (cancelled) return;
+        }
+
+        const currentSummary = await props.repo.readGameSaveSummary({
+          moduleId: modId,
+          integrationType: 'independent',
+        });
+        if (cancelled) return;
+
+        const eligibility = independentGameLaunchEligibility(
+          latest,
+          currentSummary,
+          props.repo.listAssetBearingModuleIds()
+        );
+        if (!eligibility.ok && launch.config.allowSave) {
+          throw new Error(eligibility.reason ?? 'Independent game cannot be launched right now.');
+        }
+        if (!launch.config.allowSave && (!latest.installed || latest.game_type !== 'independent')) {
+          throw new Error('Independent game cannot be launched right now.');
+        }
+
+        if (
+          launch.config.allowSave &&
+          retryCounter === 0 &&
+          !launch.config.resetExistingSave &&
+          (currentSummary?.revision ?? null) !== (launch.config.expectedSaveRevision ?? null)
+        ) {
+          throw Error('Saved state changed since launch setup. Return to Library.');
+        }
+
+        const initialRecord =
+          launch.config.allowSave && (launch.config.resumeFromSave || retryCounter > 0)
+            ? await props.repo.readGameSave({
+                moduleId: modId,
+                integrationType: 'independent',
+              })
+            : null;
+        if (cancelled || !host.current) return;
+
+        if (initialRecord && initialRecord.stateVersion !== (latest.state_version ?? 1)) {
+          throw new Error(
+            `Saved state schema v${initialRecord.stateVersion} is incompatible with game v${latest.state_version ?? 1}.`
+          );
+        }
+
+        const source = {
+          framework: latest.framework,
+          files: latest.files,
+          entryFile: latest.entry_file,
+          sourceCode: latest.source_code,
+        };
+        const bundles = latest.is_compiled_app
+          ? undefined
+          : await prepareLocalEngineSource(source);
+        if (cancelled || !host.current) return;
+
+        if (props.repo.getAdventureLaunchToken(modId) !== launchToken) {
+          throw new Error('The independent game changed while preparing. Return to Library and relaunch.');
+        }
+
+        const savePort = launch.config.allowSave
+          ? props.repo.createScopedGameSavePort(launchToken)
+          : null;
+
+        const mountOptions: IndependentSandboxOptions = {
+          source: { ...source, ...bundles },
+          launchToken,
+          savePort,
+          independent: {
+            moduleId: latest.id,
+            moduleName: latest.name,
+            allowSave: launch.config.allowSave,
+            stateVersion: latest.state_version ?? 1,
+            resumedFromSave: Boolean(initialRecord),
+            initialSavedState: initialRecord?.state ?? null,
+            initialSaveRevision: initialRecord?.revision ?? null,
+          },
+          onStarted: () => {
+            if (!cancelled) setActive(true);
+          },
+          onState: (nextState) => {
+            if (!cancelled) setState(nextState);
+          },
+          onCapabilityDenied: (msg) => {
+            if (!cancelled) setHostNotice(msg);
+          },
+          onSaveResult: (res) => {
+            if (cancelled) return;
+            if (!res.ok) {
+              setHostNotice(res.error);
+            } else {
+              setHostNotice(null);
+            }
+          },
+          onError: (msg) => {
+            if (!cancelled) {
+              setActive(false);
+              setMountError(msg);
+            }
+          },
+        };
+        const { source: preparedSource, ...trustedOptions } = mountOptions;
+        mounted.current = latest.is_compiled_app
+          ? mountImportedIndependentSandbox(host.current, latest.compiled_html!, trustedOptions)
+          : mountIndependentSandbox(host.current, { ...trustedOptions, source: preparedSource });
+      } catch (err) {
+        if (!cancelled) {
+          setMountError(err instanceof Error ? err.message : 'Unable to start independent game.');
+        }
+      }
+    }
+
+    void start();
+    return () => {
+      cancelled = true;
+      alive.current = false;
+      const prior = mounted.current;
+      mounted.current = null;
+      if (prior) disposing.current = disposing.current.then(() => prior.dispose()).catch(() => undefined);
+    };
+  }, [launch, props.repo, retryCounter]);
+
+  async function handleSaveCheckpoint() {
+    if (!mounted.current || !launch.config.allowSave) return;
+    const res = await mounted.current.saveNow();
+    if (!alive.current) return;
+    setHostNotice(res.ok ? `Progress saved (revision ${res.record.revision}).` : res.error);
+  }
+
+  async function handleSaveAndExit() {
+    if (saveAndExitBusy) return;
+    const sb = mounted.current;
+    if (!sb) {
+      callbacks.current.onExit();
+      return;
+    }
+    closeMenu();
+    setSaveAndExitBusy(true);
+    setHostNotice(null);
+    try {
+      if (launch.config.allowSave && sb.getLatestGuestState() !== null) {
+        const res = await sb.saveNow();
+        if (!res.ok) {
+          if (alive.current) {
+            setHostNotice(res.error);
+            setSaveAndExitBusy(false);
+          }
+          return;
+        }
+      }
+      await sb.dispose();
+      if (alive.current) callbacks.current.onExit();
+    } catch (err) {
+      if (alive.current) {
+        setHostNotice(err instanceof Error ? err.message : 'Unable to save before exiting.');
+        setSaveAndExitBusy(false);
+      }
+    }
+  }
+
+  async function handleConfirmExitWithoutSaving() {
+    setConfirmExitNoSave(false);
+    await mounted.current?.dispose();
+    if (alive.current) callbacks.current.onExit();
+  }
+
+  const saveLabel = !launch.config.allowSave
+    ? 'Saves Off'
+    : !state
+    ? 'Preparing'
+    : state.saveStatus === 'saving'
+    ? 'Saving…'
+    : state.saveStatus === 'error'
+    ? 'Save Error'
+    : state.saveRevision !== null
+    ? `Saved · rev ${state.saveRevision}`
+    : 'Unsaved';
+
+  return (
+    <div
+      ref={root}
+      className={
+        immersive
+          ? 'immersive-game-host independent-immersive-host'
+          : 'mx-auto max-w-6xl px-3 sm:px-6 py-4 sm:py-6 space-y-4'
+      }
+      aria-label={launch.module.name + ' independent game'}
+    >
+      <div
+        ref={host}
+        hidden={!immersive}
+        inert={overlayOpen || confirmExitNoSave}
+        aria-label="Independent game stage"
+        className="immersive-game-stage independent-immersive-stage"
+      />
+      {immersive && (
+        <>
+          <button
+            ref={menuButtonRef}
+            type="button"
+            className="immersive-game-menu independent-immersive-menu"
+            aria-label="Independent game menu"
+            onClick={openMenu}
+            disabled={overlayOpen || confirmExitNoSave || saveAndExitBusy}
+          >
+            <Menu size={19} aria-hidden="true" />
+            <span className="session-immersive-title">{launch.module.name}</span>
+            <span>{saveLabel}</span>
+          </button>
+          {!active && (
+            <p role="status" className="session-immersive-loading">
+              Loading independent game…
+            </p>
+          )}
+          {hostNotice && (
+            <p role="status" className="independent-immersive-notice">
+              {hostNotice}
+            </p>
+          )}
+          <dialog
+            ref={menuRef}
+            aria-label="Independent game controls"
+            className="adventure-immersive-dialog app-confirm-dialog m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border-0 bg-transparent p-0 backdrop:bg-slate-950/60"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) closeMenu();
+            }}
+          >
+            <div className="holo-modal rounded-2xl p-4 space-y-3 text-slate-900 dark:text-slate-100">
+              <div className="min-w-0 space-y-1">
+                {hostNotice && (
+                  <p role="status" className="text-sm break-words">
+                    {hostNotice}
+                  </p>
+                )}
+                <button type="button" className={primary + ' w-full'} onClick={closeMenu}>
+                  Resume Game
+                </button>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <h1 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 truncate">
+                    {launch.module.name}
+                  </h1>
+                  <span
+                    className={`rounded-lg px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+                      !launch.config.allowSave
+                        ? 'bg-slate-500/15 text-slate-600 dark:text-slate-300'
+                        : state?.saveStatus === 'error'
+                        ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300'
+                        : state?.saveStatus === 'saving'
+                        ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                        : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                    }`}
+                  >
+                    {saveLabel}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Schema v{launch.module.state_version ?? 1} · Study-free independent game
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {launch.config.allowSave && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={!active}
+                      onClick={() => void handleSaveCheckpoint()}
+                      className={secondary}
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        <Save className="h-4 w-4" aria-hidden="true" />
+                        <span>Save</span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={saveAndExitBusy}
+                      onClick={() => void handleSaveAndExit()}
+                      className={secondary}
+                    >
+                      {saveAndExitBusy ? 'Saving…' : 'Save & Exit'}
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  disabled={saveAndExitBusy}
+                  onClick={() => {
+                    closeMenu();
+                    if (launch.config.allowSave) {
+                      setConfirmExitNoSave(true);
+                    } else {
+                      void handleConfirmExitWithoutSaving();
+                    }
+                  }}
+                  className={secondary}
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <LogOut className="h-4 w-4" aria-hidden="true" />
+                    <span>Exit</span>
+                  </span>
+                </button>
+              </div>
+              {fullscreenSupported && (
+                <button
+                  type="button"
+                  className={secondary + ' w-full flex items-center justify-center gap-2'}
+                  onClick={() => {
+                    closeMenu();
+                    void toggleFullscreen();
+                  }}
+                >
+                  <Maximize2 size={17} />
+                  {nativeFullscreen ? 'Exit device fullscreen' : 'Device fullscreen'}
+                </button>
+              )}
+              {fullscreenNotice && (
+                <p role="status" className="text-xs">
+                  {fullscreenNotice}
+                </p>
+              )}
+            </div>
+          </dialog>
+        </>
+      )}
+
+      <div ref={overlayRef} className="independent-immersive-overlays">
+        {state?.phase === 'exit_confirm' && (
+          <div
+            role="dialog"
+            tabIndex={-1}
+            aria-modal="true"
+            aria-labelledby="independent-exit-req-title"
+            className="independent-immersive-overlay absolute inset-0 z-40 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4"
+          >
+            <div className="independent-overlay-panel holo-modal w-full max-w-md rounded-2xl p-5 space-y-4">
+              <h2 id="independent-exit-req-title" className="text-base font-bold">
+                Leave independent game?
+              </h2>
+              <p className="text-sm text-slate-600 dark:text-slate-300">
+                {launch.config.allowSave
+                  ? 'Save your current progress before returning to the Independent Games Library.'
+                  : 'Return to the Independent Games Library.'}
+              </p>
+              <div className="flex flex-wrap justify-end gap-2">
+                <button
+                  type="button"
+                  className={secondary}
+                  onClick={() => mounted.current?.cancelExitConfirm()}
+                >
+                  Continue Playing
+                </button>
+                <button
+                  type="button"
+                  className={primary}
+                  onClick={() => void handleSaveAndExit()}
+                >
+                  {launch.config.allowSave ? 'Save & Exit' : 'Exit Game'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {mountError && (
+        <div className="holo-card rounded-2xl p-6 space-y-4">
+          <div className="flex items-center gap-2.5 text-rose-600 dark:text-rose-300">
+            <ShieldAlert className="h-5 w-5 shrink-0" aria-hidden="true" />
+            <h2 className="text-base font-bold">Unable to continue game</h2>
+          </div>
+          <p role="alert" className="text-sm">
+            {mountError}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {launch.config.allowSave && (
+              <button
+                type="button"
+                className={primary}
+                onClick={() => {
+                  setMountError(null);
+                  setRetryCounter((c) => c + 1);
+                }}
+              >
+                Reload Last Saved State
+              </button>
+            )}
+            <button type="button" className={secondary} onClick={callbacks.current.onExit}>
+              Return to Independent Games Library
+            </button>
+          </div>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={confirmExitNoSave}
+        title="Exit without saving recent changes?"
+        description="Any progress since your last saved checkpoint will not be preserved."
+        confirmLabel="Exit Without Saving"
+        destructive
+        onConfirm={() => void handleConfirmExitWithoutSaving()}
+        onCancel={() => setConfirmExitNoSave(false)}
+      />
+    </div>
+  );
+}

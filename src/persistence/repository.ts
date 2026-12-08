@@ -14,6 +14,11 @@ import {buildSavedSessionRunnableApp} from '../engine/runtime/sessionRunnableBui
 import { isAdventureEntryPath, isAdventureFrameworkSupported, isAdventureSourcePath } from '../engine/runtime/adventureFrameworkPolicy';
 import { validateAdventureSupportedTypes } from '../engine/runtime/adventureAuthoring';
 import { buildAdventureSandboxDocument } from '../engine/runtime/adventureSandboxDocument';
+import { assertIndependentRunnableRecord, parseIndependentRunnableApp } from '../engine/runtime/independentRunnableImport';
+import { buildSavedIndependentRunnableApp } from '../engine/runtime/independentRunnableBuilder';
+import { isIndependentEntryPath, isIndependentFrameworkSupported, isIndependentSourcePath } from '../engine/runtime/independentFrameworkPolicy';
+import { validateIndependentSupportedTypes } from '../engine/runtime/independentAuthoring';
+import { buildIndependentSandboxDocument } from '../engine/runtime/independentSandboxDocument';
 import {
   encodeGameSaveState,
   GAME_SAVE_LIMITS,
@@ -85,7 +90,7 @@ import type { AssetRevision } from './assetRevisionStore';
 import type { AssetBudget, CandidateAssetInput } from '../engine/runtime/assetPreflight';
 import { decodeAssetLibraryBackup, serializeAssetLibraryBackup, uninstalledAssetBackupLibrary, type AssetLibraryBackupLimits, type RestoredAssetProject } from '../engine/runtime/assetLibraryBackup';
 
-import {assertAdventureBackupModule,decodeSaveLibraryBackup,serializeSaveLibraryBackup,type SaveLibraryRecords} from '../engine/runtime/gameSaveLibraryBackup';
+import {assertAdventureBackupModule,assertIndependentBackupModule,decodeSaveLibraryBackup,serializeSaveLibraryBackup,type SaveLibraryRecords} from '../engine/runtime/gameSaveLibraryBackup';
 
 export interface RecordAdventureActivityCompletionInput {
   readonly activityId: string;
@@ -377,6 +382,10 @@ export class StudyRepository {
           if(getAssetReference(this.sqlite.raw,mod.id))throw Error('Adventure games cannot reference separate binary assets.');
           assertAdventureBackupModule(mod);modules.push(mod);continue;
         }
+        if(mod.game_type==='independent'){
+          if(getAssetReference(this.sqlite.raw,mod.id))throw Error('Independent games cannot reference separate binary assets.');
+          assertIndependentBackupModule(mod);modules.push(mod);continue;
+        }
         const descriptor = getGameIntegrationDescriptor(mod.game_type);
         // Preserve existing legacy Standard modules, including multi-type records.
         // Future authoring adapters must enforce their full descriptor policy.
@@ -420,6 +429,9 @@ export class StudyRepository {
     }
     if(existing&&resolveStoredGameIntegrationType(existing.game_type)==='study_adventure'){
       if(!expected)throw new LocalLibraryConflictError();await this.setAdventureProjectInstalled(expected,installed);return;
+    }
+    if(existing&&resolveStoredGameIntegrationType(existing.game_type)==='independent'){
+      if(!expected)throw new LocalLibraryConflictError();await this.setIndependentProjectInstalled(expected,installed);return;
     }
     const localEngine=existing?localEngineForModule(rowToGameModule(existing)):undefined;
     if(installed&&expected&&(expected.assetRevision||localEngine)){
@@ -697,6 +709,180 @@ export class StudyRepository {
         throw new Error('FOREIGN KEY protection: use coordinated project and asset deletion.');
       }
       db.run('DELETE FROM activity_completion_receipts WHERE module_id = ?', [expected.moduleId]);
+      db.run('DELETE FROM game_saves WHERE module_id = ?', [expected.moduleId]);
+      db.run('DELETE FROM game_modules WHERE id = ? AND is_builtin = 0', [expected.moduleId]);
+    });
+  }
+
+  /** Independent game project catalog & lifecycle (study-free). */
+  listIndependentProjects(): GameModuleRecord[] {
+    return queryAll(
+      this.sqlite.raw,
+      "SELECT * FROM game_modules WHERE game_type='independent' AND is_builtin=0 ORDER BY created_at ASC"
+    ).map((row) => {
+      const mod = rowToGameModule(row);
+      normalizeSaveStateVersion(mod.state_version ?? 1);
+      return mod;
+    });
+  }
+
+  listIndependentSourceProjects(): GameModuleRecord[] {
+    return this.listIndependentProjects().filter((m) => !m.is_compiled_app);
+  }
+
+  listIndependentRunnableProjects(): GameModuleRecord[] {
+    return this.listIndependentProjects().filter((m) => Boolean(m.is_compiled_app));
+  }
+
+  getSavedIndependentProject(moduleId: string | undefined): GameModuleRecord | undefined {
+    if (!moduleId) return undefined;
+    const row = queryOne(
+      this.sqlite.raw,
+      "SELECT * FROM game_modules WHERE id=? AND game_type='independent' AND is_builtin=0",
+      [moduleId]
+    );
+    return row ? rowToGameModule(row) : undefined;
+  }
+
+  async saveIndependentSourceProject(
+    input: SaveCustomGameModuleInput,
+    expected: ProjectAssetSaveToken | null
+  ): Promise<GameModuleRecord> {
+    if (input.game_type !== undefined && input.game_type !== 'independent') {
+      throw new Error('Choose an Independent game source project.');
+    }
+    normalizeSaveStateVersion(input.state_version ?? 1);
+    return (
+      await this.saveEditableProject(
+        { ...input, game_type: 'independent', supported_types: [], installed: false },
+        undefined,
+        undefined,
+        undefined,
+        { expected }
+      )
+    ).module;
+  }
+
+  async setIndependentProjectInstalled(
+    expected: ProjectAssetSaveToken,
+    installed: boolean
+  ): Promise<GameModuleRecord> {
+    if (!sameProjectSaveToken(this.getProjectAssetSaveToken(expected.moduleId), expected)) {
+      throw new LocalLibraryConflictError();
+    }
+    const row = queryOne(this.sqlite.raw, 'SELECT * FROM game_modules WHERE id=?', [expected.moduleId]);
+    if (!row) throw new LocalLibraryConflictError();
+    const mod = rowToGameModule(row);
+    if (mod.game_type !== 'independent' || mod.is_builtin || mod.portable_package || expected.assetRevision) {
+      throw new Error('Choose a saved Independent game project without separate binary assets.');
+    }
+    if (installed) {
+      validateIndependentSupportedTypes(mod.supported_types);
+      normalizeSaveStateVersion(mod.state_version ?? 1);
+      if (mod.is_compiled_app) {
+        if (
+          String(row.source_code ?? '') !== '' ||
+          row.files_json != null ||
+          row.entry_file != null ||
+          row.portable_package != null
+        ) {
+          throw Error('Compiled Independent game record contains editable or portable data.');
+        }
+        assertIndependentRunnableRecord(mod);
+      } else {
+        if (!isIndependentFrameworkSupported(mod.framework)) {
+          throw new Error('Unsupported independent game framework.');
+        }
+        const source = {
+          framework: mod.framework,
+          files: mod.files,
+          entryFile: mod.entry_file,
+          sourceCode: mod.source_code,
+        };
+        const bundles = await prepareLocalEngineSource(source);
+        buildIndependentSandboxDocument({ ...source, ...bundles }, 'independent-install-validation');
+      }
+    }
+    return this.sqlite.runInTransaction((db) => {
+      if (!sameProjectSaveToken(projectSaveToken(db, expected.moduleId), expected)) {
+        throw new LocalLibraryConflictError();
+      }
+      db.run('UPDATE game_modules SET installed=?, updated_at=? WHERE id=?', [
+        installed ? 1 : 0,
+        new Date().toISOString(),
+        expected.moduleId,
+      ]);
+      return rowToGameModule(queryOne(db, 'SELECT * FROM game_modules WHERE id=?', [expected.moduleId])!);
+    });
+  }
+
+  async saveIndependentRunnableProject(raw: string): Promise<GameModuleRecord> {
+    const { manifest: m } = parseIndependentRunnableApp(raw);
+    const id = generateId('gapp');
+    const now = new Date().toISOString();
+    return this.sqlite.runInTransaction((db) => {
+      if (projectSaveToken(db, id)) throw new LocalLibraryConflictError();
+      db.run(
+        `INSERT INTO game_modules (id,name,bundle_name,description,game_type,framework,supported_types_json,installed,is_builtin,is_compiled_app,compiled_html,source_code,files_json,entry_file,state_version,created_at,updated_at) VALUES (?,?,?,?,'independent',?,?,0,0,1,?,'',NULL,NULL,?,?,?)`,
+        [id, m.name, m.bundle_name, m.description, m.framework, JSON.stringify(m.supported_types), raw, m.state_version, now, now]
+      );
+      const mod = rowToGameModule(queryOne(db, 'SELECT * FROM game_modules WHERE id=?', [id])!);
+      assertIndependentRunnableRecord(mod);
+      return mod;
+    });
+  }
+
+  async retainIndependentRunnableAndDeleteSource(
+    expected: ProjectAssetSaveToken
+  ): Promise<GameModuleRecord> {
+    expected = { ...expected };
+    const mod = this.getSavedIndependentProject(expected.moduleId);
+    if (
+      !mod ||
+      mod.is_compiled_app ||
+      expected.assetRevision ||
+      !sameProjectSaveToken(this.getProjectAssetSaveToken(expected.moduleId), expected)
+    ) {
+      throw new LocalLibraryConflictError();
+    }
+    assertIndependentBackupModule(mod);
+    const html = await buildSavedIndependentRunnableApp(mod);
+    assertIndependentRunnableRecord({
+      ...mod,
+      is_compiled_app: true,
+      compiled_html: html,
+      source_code: '',
+      files: undefined,
+      entry_file: undefined,
+    });
+    return this.sqlite.runInTransaction((db) => {
+      if (!sameProjectSaveToken(projectSaveToken(db, mod.id), expected)) {
+        throw new LocalLibraryConflictError();
+      }
+      db.run(
+        "UPDATE game_modules SET is_compiled_app=1,compiled_html=?,source_code='',files_json=NULL,entry_file=NULL,updated_at=? WHERE id=?",
+        [html, new Date().toISOString(), mod.id]
+      );
+      const saved = rowToGameModule(queryOne(db, 'SELECT * FROM game_modules WHERE id=?', [mod.id])!);
+      assertIndependentRunnableRecord(saved);
+      return saved;
+    });
+  }
+
+  async deleteIndependentProject(expected: ProjectAssetSaveToken): Promise<void> {
+    await this.sqlite.runInTransaction((db) => {
+      if (!sameProjectSaveToken(projectSaveToken(db, expected.moduleId), expected)) {
+        throw new LocalLibraryConflictError();
+      }
+      const row = queryOne(db, 'SELECT id, game_type, is_builtin FROM game_modules WHERE id=?', [
+        expected.moduleId,
+      ]);
+      if (!row || Number(row.is_builtin) === 1 || resolveStoredGameIntegrationType(row.game_type) !== 'independent') {
+        throw new Error('Choose an Independent game module to delete.');
+      }
+      if (getAssetReference(db, expected.moduleId)) {
+        throw new Error('FOREIGN KEY protection: use coordinated project and asset deletion.');
+      }
       db.run('DELETE FROM game_saves WHERE module_id = ?', [expected.moduleId]);
       db.run('DELETE FROM game_modules WHERE id = ? AND is_builtin = 0', [expected.moduleId]);
     });
@@ -999,14 +1185,15 @@ export class StudyRepository {
     inputs:readonly CandidateAssetInput[];
     budget:AssetBudget;
     backupLimits?:AssetLibraryBackupLimits;
-  },sessionSource?:{expected:ProjectAssetSaveToken|null},adventureSource?:{expected:ProjectAssetSaveToken|null}):Promise<{module:GameModuleRecord;revision:AssetRevision|null}> {
+  },sessionSource?:{expected:ProjectAssetSaveToken|null},adventureSource?:{expected:ProjectAssetSaveToken|null},independentSource?:{expected:ProjectAssetSaveToken|null}):Promise<{module:GameModuleRecord;revision:AssetRevision|null}> {
     const gameType =
       input.game_type !== undefined ? parseGameIntegrationType(input.game_type) : 'standard_study';
     const internalSession=gameType==='study_session'&&sessionSource!==undefined&&!coordinated;
     const internalAdventure=gameType==='study_adventure'&&adventureSource!==undefined&&!coordinated;
-    if (!internalSession&&!internalAdventure&&(!isIntegrationTypeEnabled(gameType) || gameType !== 'standard_study')) {
+    const internalIndependent=gameType==='independent'&&independentSource!==undefined&&!coordinated;
+    if (!internalSession&&!internalAdventure&&!internalIndependent&&(!isIntegrationTypeEnabled(gameType) || gameType !== 'standard_study')) {
       throw new Error(
-        `Unsupported game integration type "${gameType}". Use the dedicated project save/import operations for Session or Adventure games.`
+        `Unsupported game integration type "${gameType}". Use the dedicated project save/import operations for Session, Adventure, or Independent games.`
       );
     }
     const now = new Date().toISOString();
@@ -1029,13 +1216,15 @@ export class StudyRepository {
     }
     if (existing?.portable_package || Number(existing?.is_compiled_app) === 1) throw new Error('Choose an editable Game project.');
     const original=projectSaveToken(this.sqlite.raw,id);
-    const expected=adventureSource?adventureSource.expected:sessionSource?sessionSource.expected:coordinated?coordinated.expected:original;
+    const expected=independentSource?independentSource.expected:adventureSource?adventureSource.expected:sessionSource?sessionSource.expected:coordinated?coordinated.expected:original;
     if(!sameProjectSaveToken(original,expected)) throw new LocalLibraryConflictError();
     if(!coordinated&&original?.assetRevision) throw new Error('This project requires a coordinated source and asset save.');
     const createdAt = existing?.created_at ? String(existing.created_at) : now;
     const framework = normalizeFramework(input.framework);
-    const stateVersion = internalAdventure ? normalizeSaveStateVersion(input.state_version ?? 1) : 1;
-    const validatedSupportedTypes = internalAdventure
+    const stateVersion = (internalAdventure || internalIndependent) ? normalizeSaveStateVersion(input.state_version ?? 1) : 1;
+    const validatedSupportedTypes = internalIndependent
+      ? validateIndependentSupportedTypes(input.supported_types)
+      : internalAdventure
       ? validateAdventureSupportedTypes(input.supported_types)
       : internalSession
       ? validateSessionSupportedTypes(input.supported_types)
@@ -1059,6 +1248,10 @@ export class StudyRepository {
       if(!isAdventureFrameworkSupported(input.framework)||!isAdventureFrameworkSupported(framework)||original?.assetRevision||!isAdventureEntryPath(framework,normalized.entry_file)||!normalized.files.length||normalized.files.some(file=>!isAdventureSourcePath(framework,file.path))||!normalized.source_code.trim())throw Error('Adventure projects require nonempty supported framework source without binary assets.');
       if(validateProjectFiles(framework,normalized.files,normalized.entry_file,false,false).some(d=>d.severity==='error'))throw Error('Fix adventure project diagnostics before saving.');
     }
+    if(internalIndependent){
+      if(!isIndependentFrameworkSupported(input.framework)||!isIndependentFrameworkSupported(framework)||original?.assetRevision||!isIndependentEntryPath(framework,normalized.entry_file)||!normalized.files.length||normalized.files.some(file=>!isIndependentSourcePath(framework,file.path))||!normalized.source_code.trim())throw Error('Independent games require nonempty supported framework source without binary assets.');
+      if(validateProjectFiles(framework,normalized.files,normalized.entry_file,false,false).some(d=>d.severity==='error'))throw Error('Fix independent game project diagnostics before saving.');
+    }
     // Snapshot source fields before hashing assets or waiting for the queue.
     const name=input.name.trim()||'Custom Game Module';
     const bundleName=input.bundle_name?.trim()||null;
@@ -1066,7 +1259,7 @@ export class StudyRepository {
     const localEngine=localEngineForProject({framework,files:normalized.files,entryFile:normalized.entry_file,sourceCode:normalized.source_code});
     if(localEngine==='mixed')throw Error('Choose one local 3D engine per project.');
     if(localEngine&&validateProjectFiles(framework,normalized.files,normalized.entry_file,true,true).some(d=>d.severity==='error'))throw Error('Fix local 3D project errors before saving.');
-    const installed=!internalSession&&!internalAdventure&&Boolean(input.installed)&&!localEngine;
+    const installed=!internalSession&&!internalAdventure&&!internalIndependent&&Boolean(input.installed)&&!localEngine;
     const supportedTypesJson=JSON.stringify(validatedSupportedTypes);
     const saveSource=(db:Database):GameModuleRecord=>{
       if(!sameProjectSaveToken(projectSaveToken(db,id),expected)) throw new LocalLibraryConflictError();
@@ -2292,6 +2485,7 @@ export class StudyRepository {
       const gameType = resolveStoredGameIntegrationType(mod.game_type);
       if (gameType==='study_session')assertSessionBackupModule(mod);
       else if(gameType==='study_adventure'&&saveRecords)assertAdventureBackupModule(mod);
+      else if(gameType==='independent'&&saveRecords)assertIndependentBackupModule(mod);
       else if (gameType==='study_adventure'||gameType==='independent'||!isIntegrationTypeEnabled(gameType)) {
         throw new Error(
           `Unsupported game integration type "${gameType}" for "${mod.name}". Use a compatible app version. Existing data was preserved.`
@@ -2316,7 +2510,7 @@ export class StudyRepository {
           );
         }
       }
-      if(gameType!=='study_session'&&gameType!=='study_adventure'&&mod.compiled_html!==undefined)await validateRunnableTextureApp(mod.compiled_html);
+      if(gameType!=='study_session'&&gameType!=='study_adventure'&&gameType!=='independent'&&mod.compiled_html!==undefined)await validateRunnableTextureApp(mod.compiled_html);
       if (mod.portable_package !== undefined) {
         const game = await parsePortableGamePackage(mod.portable_package);
         if (

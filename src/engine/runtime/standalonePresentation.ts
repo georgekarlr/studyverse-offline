@@ -4,8 +4,8 @@ export const STANDALONE_PRESENTATION_CSS=`
 body{font:16px system-ui,sans-serif;background:#0f172a;color:#f8fafc}
 #sv-standalone-root{position:fixed;inset:0;width:100%;height:100vh;height:100dvh;overflow:hidden;background:#081121;color:#f8fafc}
 #sv-standalone-root:fullscreen{width:100%;height:100%}
-#sv-session-stage,#sv-adv-stage{position:absolute;inset:0;width:100%;height:100%;min-width:0;min-height:0;overflow:hidden}
-#sv-session-stage iframe,#sv-adv-stage iframe{min-height:0!important;display:block;width:100%;height:100%;border:0}
+#sv-session-stage,#sv-adv-stage,#sv-ind-stage{position:absolute;inset:0;width:100%;height:100%;min-width:0;min-height:0;overflow:hidden}
+#sv-session-stage iframe,#sv-adv-stage iframe,#sv-ind-stage iframe{min-height:0!important;display:block;width:100%;height:100%;border:0}
 h1,h2,p{margin:0;overflow-wrap:anywhere}h1{font-size:1.1rem}
 button,select{font:inherit;color:inherit;background:#1e293b;border:1px solid #64748b;border-radius:8px;padding:.55rem .7rem;max-width:100%;min-height:44px}
 button:disabled{opacity:.45}button:focus-visible,select:focus-visible{outline:2px solid #818cf8;outline-offset:2px}
@@ -16,7 +16,7 @@ button:disabled{opacity:.45}button:focus-visible,select:focus-visible{outline:2p
 #sv-standalone-menu p{font-size:.875rem}#sv-session-confirm,#sv-session-review,#sv-adv-review{display:grid;gap:8px}[hidden]{display:none!important}
 @media(orientation:landscape) and (max-height:500px){#sv-standalone-menu{width:min(720px,calc(100% - 24px));gap:6px}#sv-standalone-menu h1{font-size:1rem}}
 `;
-export function standalonePresentationMarkup(stageId:'sv-session-stage'|'sv-adv-stage',trustedMenuMarkup:string){
+export function standalonePresentationMarkup(stageId:'sv-session-stage'|'sv-adv-stage'|'sv-ind-stage',trustedMenuMarkup:string){
   return '<main id="sv-standalone-root"><div id="'+stageId+'"></div><button id="sv-standalone-menu-open" type="button" aria-label="Game menu" aria-haspopup="dialog">Game menu</button><dialog id="sv-standalone-menu" aria-label="Game controls"><div class="controls"><button type="button" id="sv-standalone-resume">Resume Game</button><button type="button" id="sv-standalone-fullscreen">Device fullscreen</button></div><p id="sv-standalone-fullscreen-notice" role="status" hidden></p>'+trustedMenuMarkup+'</dialog></main>';
 }
 export function installStandalonePresentation(){

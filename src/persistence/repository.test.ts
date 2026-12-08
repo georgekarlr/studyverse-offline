@@ -401,7 +401,12 @@ test('game_type validation rejects unknown/unsupported backups, protects cross-t
       study_items: [],
       game_modules: [
         ...(exportedBackup.game_modules ?? []),
-        { ...savedCustom, id: `future_${futureType}`, game_type: futureType },
+        {
+          ...savedCustom,
+          id: `future_${futureType}`,
+          game_type: futureType,
+          supported_types: futureType === 'independent' ? [] : savedCustom.supported_types,
+        },
       ],
     };
     const res = await restoreLibraryFromBackupJson(repo, JSON.stringify(unsupportedBackup));
@@ -424,34 +429,30 @@ test('game_type validation rejects unknown/unsupported backups, protects cross-t
   assert.equal(badBuiltinRes.ok, false);
   assert.equal(repo.listStudySets().length, 1);
 
-  // Database row with unsupported future type is not exposed to listGameModules/listInstalledGameModules and cannot be overwritten
-  const now = new Date().toISOString();
-  sqlite.raw.run(
-    `INSERT INTO game_modules (
-      id, name, bundle_name, description, game_type, framework, supported_types_json, installed, is_builtin, source_code, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      'future_independent_row',
-      'Future Independent Mod',
-      null,
-      'Future category remains gated',
-      'independent',
-      'vanilla',
-      JSON.stringify(['multiple_choice']),
-      1,
-      0,
-      'export function renderGame() {}',
-      now,
-      now,
-    ]
+  // Valid independent project is excluded from standard_study queries and rejects cross-type overwrite
+  const validIndependent = await repo.saveIndependentSourceProject(
+    {
+      name: 'Valid Independent Mod',
+      description: 'Standalone study-free game',
+      framework: 'vanilla',
+      supported_types: [],
+      installed: false,
+      state_version: 1,
+      source_code: 'export function renderIndependent(ctx) { ctx.root.textContent = "ok"; }',
+      files: [{ path: 'src/main.js', content: 'export function renderIndependent(ctx) { ctx.root.textContent = "ok"; }' }],
+      entry_file: 'src/main.js',
+    },
+    null
   );
-  assert.equal(repo.listGameModules().some((m) => m.id === 'future_independent_row'), false);
-  assert.equal(repo.listInstalledGameModules().some((m) => m.id === 'future_independent_row'), false);
+  await repo.setIndependentProjectInstalled(repo.getProjectAssetSaveToken(validIndependent.id)!, true);
+  assert.equal(repo.listIndependentProjects().some((m) => m.id === validIndependent.id), true);
+  assert.equal(repo.listGameModules({ integrationType: 'standard_study' }).some((m) => m.id === validIndependent.id), false);
+  assert.equal(repo.listInstalledGameModules().some((m) => m.id === validIndependent.id), false);
 
   await assert.rejects(
     () =>
       repo.saveCustomGameModule({
-        id: 'future_independent_row',
+        id: validIndependent.id,
         name: 'Hijack Attempt',
         description: 'Should fail',
         framework: 'vanilla',
@@ -461,6 +462,32 @@ test('game_type validation rejects unknown/unsupported backups, protects cross-t
       }),
     /different game integration type/i
   );
+
+  // Invalid independent row with non-empty study types fails cleanly in catalog diagnostics without breaking other rows
+  const now = new Date().toISOString();
+  sqlite.raw.run(
+    `INSERT INTO game_modules (
+      id, name, bundle_name, description, game_type, framework, supported_types_json, installed, is_builtin, source_code, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      'invalid_independent_row',
+      'Bad Independent Mod',
+      null,
+      'Must not have study types',
+      'independent',
+      'vanilla',
+      JSON.stringify(['multiple_choice']),
+      1,
+      0,
+      'export function renderIndependent() {}',
+      now,
+      now,
+    ]
+  );
+  const catalogWithIssue = repo.getGameModuleCatalog();
+  assert.equal(catalogWithIssue.modules.some((m) => m.id === 'invalid_independent_row'), false);
+  assert.ok(catalogWithIssue.issues.some((issue) => issue.includes('Bad Independent Mod')));
+  sqlite.raw.run(`DELETE FROM game_modules WHERE id = 'invalid_independent_row'`);
 
   // Built-in standard cannot be overwritten by custom save or compiled install
   await assert.rejects(

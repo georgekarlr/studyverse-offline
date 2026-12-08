@@ -13,7 +13,7 @@ import {
   type GameIntegrationType,
 } from './gameIntegrationTypes';
 
-test('registry defines canonical IDs and descriptors with Standard, Session and Adventure enabled and Independent gated', () => {
+test('registry defines canonical IDs and descriptors with all four categories enabled', () => {
   assert.deepEqual(GAME_INTEGRATION_TYPE_IDS, [
     'standard_study',
     'study_session',
@@ -32,15 +32,16 @@ test('registry defines canonical IDs and descriptors with Standard, Session and 
         studyContext: 'item',
         ready: true,
       },
-      {id:'study_session',label:'Study Session Games',studyContext:'session',ready:true},
-      {id:'study_adventure',label:'Study Adventure / RPG',studyContext:'activity',ready:true},
+      { id: 'study_session', label: 'Study Session Games', studyContext: 'session', ready: true },
+      { id: 'study_adventure', label: 'Study Adventure / RPG', studyContext: 'activity', ready: true },
+      { id: 'independent', label: 'Independent Games', studyContext: 'none', ready: true },
     ]
   );
 
   assert.equal(isIntegrationTypeEnabled('standard_study'), true);
   assert.equal(isIntegrationTypeEnabled('study_session'), true);
   assert.equal(isIntegrationTypeEnabled('study_adventure'), true);
-  assert.equal(isIntegrationTypeEnabled('independent'), false);
+  assert.equal(isIntegrationTypeEnabled('independent'), true);
   assert.equal(isIntegrationTypeEnabled('unknown'), false);
 
   assert.equal(getGameIntegrationDescriptor('study_session').studyContext, 'session');

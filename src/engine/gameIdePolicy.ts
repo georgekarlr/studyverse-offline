@@ -12,6 +12,8 @@ import {SESSION_FRAMEWORKS} from './runtime/sessionFrameworkPolicy';
 import {createSessionStarter,validateSessionSupportedTypes} from './runtime/sessionAuthoring';
 import {ADVENTURE_FRAMEWORKS} from './runtime/adventureFrameworkPolicy';
 import {createAdventureStarter,validateAdventureSupportedTypes} from './runtime/adventureAuthoring';
+import {INDEPENDENT_FRAMEWORKS} from './runtime/independentFrameworkPolicy';
+import {createIndependentStarter,validateIndependentSupportedTypes} from './runtime/independentAuthoring';
 import {
   ACTIVE_STUDY_ITEM_TYPES,
   isActiveStudyItemType,
@@ -90,6 +92,24 @@ export const ADVENTURE_STUDY_IDE_POLICY = {
   buildStarterProject: createAdventureStarter,
 };
 
+/** Study-free authoring policy for self-contained Independent games. */
+export const INDEPENDENT_STUDY_IDE_POLICY = {
+  id: 'independent' as const,
+  descriptor: getGameIntegrationDescriptor('independent'),
+  headerSubtitle:
+    'Build self-contained, study-free offline games with optional versioned local save checkpoints.',
+  wizardMode: 'no_study_items' as const,
+  frameworks: INDEPENDENT_FRAMEWORKS,
+  defaultFramework: 'vanilla' as const,
+  defaultSupportedTypes: [] as readonly StudyItemType[],
+  defaultModuleName: 'Custom Independent Game',
+  defaultStateVersion: 1,
+  step2Subtitle:
+    'Independent games run without any study set or item types. Optionally configure your local save schema version.',
+  validateSupportedTypes: validateIndependentSupportedTypes,
+  buildStarterProject: createIndependentStarter,
+};
+
 const CANONICAL_SAMPLE_MAP = new Map<StudyItemType, CanonicalStudyItem>(
   CANONICAL_SEED_FIXTURE.items.map((item) => [item.item_type, item])
 );
@@ -119,6 +139,16 @@ export function validateModuleAuthoringSupportedTypes(
       return {
         ok: false,
         error: error instanceof Error ? error.message : 'Invalid adventure supported types.',
+      };
+    }
+  }
+  if (integrationType === 'independent') {
+    try {
+      return { ok: true, supportedTypes: validateIndependentSupportedTypes(supportedTypes) };
+    } catch (error) {
+      return {
+        ok: false,
+        error: error instanceof Error ? error.message : 'Invalid independent supported types.',
       };
     }
   }
@@ -255,6 +285,7 @@ export function tryGetGameIdePolicy(
   // The Standard IDE accessor stays typed to the single-item contract.
   if(integrationType==='study_session'&&isIntegrationTypeEnabled(integrationType))return {ok:false,error:'Study Session Games use the separate session authoring policy.'};
   if(integrationType==='study_adventure'&&isIntegrationTypeEnabled(integrationType))return {ok:false,error:'Study Adventure / RPG uses the separate adventure authoring policy.'};
+  if(integrationType==='independent'&&isIntegrationTypeEnabled(integrationType))return {ok:false,error:'Independent Games use the separate independent authoring policy.'};
   if (!isIntegrationTypeEnabled(integrationType) || integrationType !== 'standard_study') {
     const descriptor = getGameIntegrationDescriptor(integrationType);
     return {

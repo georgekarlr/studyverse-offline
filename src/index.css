@@ -502,21 +502,32 @@ body:has(.standard-study-layout:not([hidden] *)) .offline-indicator-floating { d
 .session-immersive-dialog { color-scheme: light; }
 .dark .session-immersive-dialog { color-scheme: dark; }
 
-/* Adventure uses the same viewport and trusted fullscreen lifecycle as Session.
-   Its world stage is never reparented during menu/activity/reward transitions. */
-.adventure-immersive-host.immersive-game-host { position: fixed; inset: 0; z-index: 40; width: 100%; height: var(--app-viewport-height); }
-.adventure-immersive-host:fullscreen { height: 100%; }
-.adventure-immersive-stage[hidden] { display: none; }
-.adventure-immersive-stage iframe { min-height: 0 !important; }
-.adventure-immersive-menu { max-width: min(10rem, 38vw); overflow-wrap: anywhere; }
-.adventure-immersive-notice { position: absolute; z-index: 11; top: max(.5rem, var(--app-safe-top)); left: 50%; transform: translateX(-50%); width: max-content; max-width: 85%; padding: .5rem .75rem; border-radius: .75rem; background: #0b172bea; color: #fff; overflow-wrap: anywhere; pointer-events: none; }
-.adventure-immersive-overlays { display: contents; }
-.adventure-immersive-overlay { padding-top: max(.75rem, var(--app-safe-top)); padding-right: max(.75rem, var(--app-safe-right)); padding-bottom: max(.75rem, var(--app-safe-bottom)); padding-left: max(.75rem, var(--app-safe-left)); overflow: auto; overscroll-behavior: contain; color: #0f172a; }
-.dark .adventure-immersive-overlay { color: #f8fafc; }
-.adventure-overlay-panel { max-height: 100%; overflow-y: auto; overscroll-behavior: contain; }
+/* Adventure & Independent games use the same viewport and trusted fullscreen lifecycle as Session.
+   Their stage is never reparented during menu/overlay transitions. */
+.adventure-immersive-host.immersive-game-host,
+.independent-immersive-host.immersive-game-host { position: fixed; inset: 0; z-index: 40; width: 100%; height: var(--app-viewport-height); }
+.adventure-immersive-host:fullscreen,
+.independent-immersive-host:fullscreen { height: 100%; }
+.adventure-immersive-stage[hidden],
+.independent-immersive-stage[hidden] { display: none; }
+.adventure-immersive-stage iframe,
+.independent-immersive-stage iframe { min-height: 0 !important; }
+.adventure-immersive-menu,
+.independent-immersive-menu { max-width: min(10rem, 38vw); overflow-wrap: anywhere; }
+.adventure-immersive-notice,
+.independent-immersive-notice { position: absolute; z-index: 11; top: max(.5rem, var(--app-safe-top)); left: 50%; transform: translateX(-50%); width: max-content; max-width: 85%; padding: .5rem .75rem; border-radius: .75rem; background: #0b172bea; color: #fff; overflow-wrap: anywhere; pointer-events: none; }
+.adventure-immersive-overlays,
+.independent-immersive-overlays { display: contents; }
+.adventure-immersive-overlay,
+.independent-immersive-overlay { padding-top: max(.75rem, var(--app-safe-top)); padding-right: max(.75rem, var(--app-safe-right)); padding-bottom: max(.75rem, var(--app-safe-bottom)); padding-left: max(.75rem, var(--app-safe-left)); overflow: auto; overscroll-behavior: contain; color: #0f172a; }
+.dark .adventure-immersive-overlay,
+.dark .independent-immersive-overlay { color: #f8fafc; }
+.adventure-overlay-panel,
+.independent-overlay-panel { max-height: 100%; overflow-y: auto; overscroll-behavior: contain; }
 .adventure-activity-panel { max-height: 100%; min-height: 0; }
 @media (orientation: landscape) and (max-height: 500px) {
-  .adventure-overlay-panel { padding: .75rem; }
+  .adventure-overlay-panel,
+  .independent-overlay-panel { padding: .75rem; }
   .adventure-activity-panel > div:first-child, .adventure-activity-panel > div:last-child { padding-block: .5rem; }
   .adventure-activity-panel > div:nth-child(2) { padding-block: .5rem; }
 }

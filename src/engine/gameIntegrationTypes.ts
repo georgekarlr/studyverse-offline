@@ -54,7 +54,7 @@ export const GAME_INTEGRATION_DESCRIPTORS: readonly GameIntegrationDescriptor[] 
     minSupportedTypes: 0,
     maxSupportedTypes: 0,
     supportedTypePolicySummary: 'Requires no study item types.',
-    ready: false,
+    ready: true,
   }),
 ]);
 

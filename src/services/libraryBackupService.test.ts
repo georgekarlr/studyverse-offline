@@ -8,6 +8,14 @@ import {buildSessionSandboxDocument} from '../engine/runtime/sessionSandboxDocum
 import {SESSION_MANIFEST_TAG,SESSION_CONFIG_TAG,SESSION_GUEST_TOKEN_SLOT,type SessionRunnableManifest} from '../engine/runtime/sessionRunnableContract';
 import {LocalLibraryConflictError} from '../persistence/sqliteDatabase';
 import { createAdventureStarter } from '../engine/runtime/adventureAuthoring';
+import { createIndependentStarter } from '../engine/runtime/independentAuthoring';
+import { buildIndependentSandboxDocument } from '../engine/runtime/independentSandboxDocument';
+import {
+  INDEPENDENT_CONFIG_TAG,
+  INDEPENDENT_TOKEN_SLOT,
+  INDEPENDENT_MANIFEST_TAG,
+  type IndependentRunnableManifest,
+} from '../engine/runtime/independentRunnableContract';
 import type {FullLibraryBackup,GameModuleRecord} from '../types/study';
 import { exportLibraryBackupJson,prepareLibraryBackup,readLibraryBackupFile,restoreReviewedLibraryBackup,LIBRARY_BACKUP_LIMITS } from './libraryBackupService';
 async function setup(){
@@ -319,4 +327,101 @@ test('v3 source/save/receipt roundtrip and v1/v2 protection against silent save 
     assert.deepEqual(preservedSave?.state,{xp:15});
     assert.equal(target.repo.listActivityReceipts(adv.id).length,1);
   }finally{source.db.close();target.db.close();}
+});
+
+test('v3 backup preserves independent source, compiled apps, and saves with zero study sets and rejects malformed independent entries', async () => {
+  const source = await setup();
+  const target = await setup();
+  try {
+    assert.equal(source.repo.listStudySets().length, 0);
+    const starter = createIndependentStarter('vanilla');
+    const srcGame = await source.repo.saveIndependentSourceProject(
+      {
+        name: 'Independent Source',
+        description: 'Zero-study game',
+        framework: 'vanilla',
+        supported_types: [],
+        installed: false,
+        state_version: 3,
+        source_code: starter.files.find((f) => f.path === starter.entryFile)?.content || '',
+        files: starter.files,
+        entry_file: starter.entryFile,
+      },
+      null
+    );
+    await source.repo.setIndependentProjectInstalled(source.repo.getProjectAssetSaveToken(srcGame.id)!, true);
+
+    const manifest: IndependentRunnableManifest = {
+      format: 'studyverse-independent-runnable-app',
+      version: 1,
+      game_type: 'independent',
+      name: 'Compiled Independent',
+      bundle_name: 'Standalone bundle',
+      description: 'Compiled arcade',
+      framework: 'vanilla',
+      supported_types: [],
+      state_version: 2,
+      built_at: '2026-12-08T00:00:00Z',
+    };
+    const guestDoc = buildIndependentSandboxDocument({ framework: 'vanilla', sourceCode: '', ...starter }, INDEPENDENT_TOKEN_SLOT);
+    const escapeScriptJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
+    const compiledRaw =
+      INDEPENDENT_MANIFEST_TAG +
+      escapeScriptJson(manifest) +
+      '</script>' +
+      INDEPENDENT_CONFIG_TAG +
+      escapeScriptJson({ manifest, guestDocument: guestDoc }) +
+      '</script><script>throw Error("Untrusted outer host");</script>';
+    const compiledGame = await source.repo.saveIndependentRunnableProject(compiledRaw);
+    await source.repo.setIndependentProjectInstalled(source.repo.getProjectAssetSaveToken(compiledGame.id)!, true);
+
+    const token = source.repo.getAdventureLaunchToken(srcGame.id);
+    const saveRes = await source.repo.createScopedGameSavePort(token).write({
+      scope: { moduleId: srcGame.id, integrationType: 'independent' },
+      expectedRevision: null,
+      stateVersion: 3,
+      state: { highScore: 777 },
+      expectedLaunchToken: token ?? undefined,
+    });
+    assert.equal(saveRes.ok, true);
+
+    const raw = await exportLibraryBackupJson(source.repo);
+    const reviewed = await prepareLibraryBackup(raw);
+    assert.equal(reviewed.review.version, 3);
+    assert.equal(reviewed.review.gameSaves, 1);
+    assert.equal(reviewed.review.studySets, 0);
+
+    await restoreReviewedLibraryBackup(target.repo, reviewed);
+    assert.equal(target.repo.listStudySets().length, 0);
+    assert.equal(target.repo.listIndependentSourceProjects().length, 1);
+    assert.equal(target.repo.listIndependentRunnableProjects().length, 1);
+    assert.equal(target.repo.getSavedIndependentProject(srcGame.id)?.installed, false);
+    assert.equal(target.repo.getSavedIndependentProject(srcGame.id)?.state_version, 3);
+    assert.equal(target.repo.getSavedIndependentProject(compiledGame.id)?.installed, false);
+    assert.deepEqual(
+      (await target.repo.readGameSave({ moduleId: srcGame.id, integrationType: 'independent' }))?.state,
+      { highScore: 777 }
+    );
+
+    const invalidMutations: Array<(b: any) => void> = [
+      (b) => {
+        b.library.game_modules.find((m: any) => m.id === srcGame.id).supported_types = ['multiple_choice'];
+      },
+      (b) => {
+        b.library.game_modules.find((m: any) => m.id === compiledGame.id).source_code = 'extra';
+      },
+      (b) => {
+        b.game_saves[0].integrationType = 'study_adventure';
+      },
+    ];
+    for (const mutate of invalidMutations) {
+      const broken = JSON.parse(raw);
+      mutate(broken);
+      await assert.rejects(() => prepareLibraryBackup(JSON.stringify(broken)));
+      await assert.rejects(() => target.repo.restoreSaveLibraryBackupJson(JSON.stringify(broken), LIBRARY_BACKUP_LIMITS));
+    }
+  } finally {
+    source.db.close();
+    target.db.close();
+  }
 });

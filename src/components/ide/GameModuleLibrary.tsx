@@ -7,12 +7,14 @@ import { PORTABLE_GAME_SUFFIX } from '../../engine/portableGamePackage';
 import type { GameModuleRecord } from '../../types/study';
 import type { GameSaveSummary } from '../../engine/runtime/gameSaveTypes';
 import { adventureGameLaunchEligibility } from '../../engine/runtime/adventureEligibility';
+import { independentGameLaunchEligibility } from '../../engine/runtime/independentEligibility';
 import { getItemTypeLabel } from '../ui/ItemTypeIcon';
 
 interface GameModuleLibraryProps {
   policy: Pick<GameIdePolicy,'formatSupportedTypesSummary'|'inspectStoredModuleForEditing'|'emptyStateDescription'|'installTargetLabel'>;
   sessionLibrary?:boolean;
   adventureLibrary?: boolean;
+  independentLibrary?: boolean;
   modules: GameModuleRecord[];
   saveSummariesByModuleId?: ReadonlyMap<string, GameSaveSummary>;
   customModulesCount: number;
@@ -23,6 +25,8 @@ interface GameModuleLibraryProps {
   onToggleInstall: (mod: GameModuleRecord) => void;
   onPlayAdventure?: (mod: GameModuleRecord) => void;
   onResetAdventureSave?: (mod: GameModuleRecord) => void;
+  onPlayIndependent?: (mod: GameModuleRecord) => void;
+  onResetIndependentSave?: (mod: GameModuleRecord) => void;
   onDownloadApp?: (mod: GameModuleRecord) => void;
   onEditInIde: (mod: GameModuleRecord) => void;
   onRequestDelete: (mod: GameModuleRecord) => void;
@@ -34,6 +38,7 @@ export function GameModuleLibrary({
   policy,
   sessionLibrary=false,
   adventureLibrary=false,
+  independentLibrary=false,
   modules,
   saveSummariesByModuleId,
   customModulesCount,
@@ -44,6 +49,8 @@ export function GameModuleLibrary({
   onToggleInstall,
   onPlayAdventure,
   onResetAdventureSave,
+  onPlayIndependent,
+  onResetIndependentSave,
   onDownloadApp,
   onEditInIde,
   onRequestDelete,
@@ -54,7 +61,9 @@ export function GameModuleLibrary({
     <div className="space-y-4">
       <div className="holo-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3.5">
         <div className="text-xs text-slate-600 dark:text-slate-300">
-          {adventureLibrary
+          {independentLibrary
+            ? 'Install an independent game to play standalone outside Study Sets, with optional versioned local saves.'
+            : adventureLibrary
             ? 'Install an adventure game to launch a persistent world with versioned local saves and optional Study Sets.'
             : sessionLibrary
             ? 'Import a downloaded session game, then install it for Practice. Standalone exports use sample items only.'
@@ -76,7 +85,7 @@ export function GameModuleLibrary({
                 <span>Import Runnable App</span>
                 <input
                   type="file"
-                  accept={sessionLibrary||adventureLibrary?'.html,.htm,text/html':`.html,.htm,text/html,${PORTABLE_GAME_SUFFIX},application/json`}
+                  accept={sessionLibrary||adventureLibrary||independentLibrary?'.html,.htm,text/html':`.html,.htm,text/html,${PORTABLE_GAME_SUFFIX},application/json`}
                   disabled={installationBusy}
                   onChange={onImportRunnableApp}
                   className="sr-only"
@@ -94,10 +103,17 @@ export function GameModuleLibrary({
           const compatibility = !mod.is_builtin && !mod.is_compiled_app
             ? policy.inspectStoredModuleForEditing(mod)
             : null;
-          const saveSummary = adventureLibrary ? saveSummariesByModuleId?.get(mod.id) ?? null : null;
+          const saveSummary =
+            adventureLibrary || independentLibrary
+              ? saveSummariesByModuleId?.get(mod.id) ?? null
+              : null;
           const adventureEligibility = adventureLibrary
             ? adventureGameLaunchEligibility(mod, saveSummary)
             : null;
+          const independentEligibility = independentLibrary
+            ? independentGameLaunchEligibility(mod, saveSummary)
+            : null;
+          const activeSaveEligibility = adventureEligibility ?? independentEligibility;
           return (
             <article
               key={mod.id}
@@ -146,21 +162,23 @@ export function GameModuleLibrary({
                     </span>
                     {policy.formatSupportedTypesSummary(mod.supported_types, getItemTypeLabel)}
                   </div>
-                  {adventureLibrary && adventureEligibility && (
+                  {(adventureLibrary || independentLibrary) && activeSaveEligibility && (
                     <div className="pt-1 space-y-0.5">
                       <div className="tabular-nums">
                         <span className="font-semibold text-slate-700 dark:text-slate-300">
                           Save:{' '}
                         </span>
                         {saveSummary
-                          ? adventureEligibility.saveCompatibility === 'compatible'
+                          ? activeSaveEligibility.saveCompatibility === 'compatible'
                             ? `Saved · rev ${saveSummary.revision} · v${saveSummary.stateVersion}`
                             : `Incompatible save v${saveSummary.stateVersion} (game expects v${mod.state_version ?? 1})`
                           : `New · Schema v${mod.state_version ?? 1}`}
                       </div>
-                      {adventureEligibility.saveCompatibility === 'incompatible' && (
+                      {activeSaveEligibility.saveCompatibility === 'incompatible' && (
                         <p className="text-[11px] text-amber-700 dark:text-amber-300">
-                          Reset saved world before starting a new game, or restore a matching game version.
+                          {independentLibrary
+                            ? 'Reset saved state before starting a new game, or restore a matching game version.'
+                            : 'Reset saved world before starting a new game, or restore a matching game version.'}
                         </p>
                       )}
                     </div>
@@ -191,12 +209,22 @@ export function GameModuleLibrary({
                         {adventureEligibility?.canContinue ? 'Continue' : 'Play'}
                       </button>
                     )}
+                    {independentLibrary && onPlayIndependent && (
+                      <button
+                        type="button"
+                        disabled={installationBusy || !independentEligibility?.ok}
+                        onClick={() => onPlayIndependent(mod)}
+                        className="holo-btn-primary rounded-xl px-3.5 py-1.5 text-xs font-semibold disabled:opacity-40"
+                      >
+                        {independentEligibility?.canContinue ? 'Continue' : 'Play'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={installationBusy}
                       onClick={() => onToggleInstall(mod)}
                       className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                        mod.installed || adventureLibrary
+                        mod.installed || adventureLibrary || independentLibrary
                           ? 'holo-btn-secondary text-slate-700 dark:text-slate-200'
                           : 'holo-btn-primary'
                       }`}
@@ -234,6 +262,16 @@ export function GameModuleLibrary({
                         Reset Game
                       </button>
                     )}
+                    {independentLibrary && saveSummary && onResetIndependentSave && (
+                      <button
+                        type="button"
+                        disabled={installationBusy}
+                        onClick={() => onResetIndependentSave(mod)}
+                        className="holo-btn-secondary rounded-xl px-2.5 py-1.5 text-xs font-medium text-amber-700 dark:text-amber-300"
+                      >
+                        Reset Game
+                      </button>
+                    )}
                     {!mod.is_compiled_app && (
                       <button
                         type="button"
@@ -244,7 +282,7 @@ export function GameModuleLibrary({
                         Edit in IDE
                       </button>
                     )}
-                    {onRequestDeleteCode && !mod.is_compiled_app && (sessionLibrary||adventureLibrary||mod.supported_types.length===1) && (
+                    {onRequestDeleteCode && !mod.is_compiled_app && (sessionLibrary||adventureLibrary||independentLibrary||mod.supported_types.length===1) && (
                       <button type="button" disabled={installationBusy} onClick={()=>onRequestDeleteCode(mod)} className="holo-btn-secondary rounded-xl px-2.5 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-300" title="Remove editable project and retain compiled runnable application">Delete Code</button>
                     )}
                     <button

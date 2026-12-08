@@ -370,6 +370,15 @@ export interface AdventureLaunchConfig {
   readonly checkMode: AnswerCheckMode;
 }
 
+export interface IndependentLaunchConfig {
+  readonly moduleId: string;
+  readonly integrationType: 'independent';
+  readonly allowSave: boolean;
+  readonly resumeFromSave: boolean;
+  readonly resetExistingSave: boolean;
+  readonly expectedSaveRevision?: number | null;
+}
+
 export interface AdventureRewardSummary {
   readonly completedCount: number;
   readonly gradedCount: number;

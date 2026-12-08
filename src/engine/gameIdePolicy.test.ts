@@ -7,6 +7,7 @@ import {
   STANDARD_STUDY_IDE_POLICY,
   SESSION_STUDY_IDE_POLICY,
   ADVENTURE_STUDY_IDE_POLICY,
+  INDEPENDENT_STUDY_IDE_POLICY,
   tryGetGameIdePolicy,
   validateModuleAuthoringSupportedTypes,
 } from './gameIdePolicy';
@@ -18,10 +19,10 @@ test('getGameIdePolicy returns standard_study policy and fails closed for disabl
   assert.equal(policy.wizardMode, 'single_item_type');
   assert.equal(policy.frameworks.length, 4);
 
-  for (const disabledOrUnknown of ['independent', 'unknown', '', null]) {
-    const res = tryGetGameIdePolicy(disabledOrUnknown);
+  for (const unknown of ['unknown', '', null]) {
+    const res = tryGetGameIdePolicy(unknown);
     assert.equal(res.ok, false);
-    assert.throws(() => getGameIdePolicy(disabledOrUnknown), /not implemented|Unsupported game integration type/i);
+    assert.throws(() => getGameIdePolicy(unknown), /Unsupported game integration type/i);
   }
 });
 
@@ -63,8 +64,10 @@ test('validateModuleAuthoringSupportedTypes enforces bounds without silent trunc
   ]);
   assert.equal(retiredRes.ok, false);
 
-  const disabledRes = validateModuleAuthoringSupportedTypes('independent', []);
-  assert.equal(disabledRes.ok, false);
+  const independentEmptyRes = validateModuleAuthoringSupportedTypes('independent', []);
+  assert.equal(independentEmptyRes.ok, true);
+  const independentNonEmptyRes = validateModuleAuthoringSupportedTypes('independent', ['multiple_choice']);
+  assert.equal(independentNonEmptyRes.ok, false);
 });
 
 test('inspectStoredModuleForEditing warns clearly for legacy multi-type modules without mutating them', () => {
@@ -119,5 +122,23 @@ test('adventure authoring policy defines verified persistent contracts while pub
   assert.deepEqual(assertValidModuleAuthoringSupportedTypes('study_adventure', ['flashcard']), ['flashcard']);
   assert.equal(validateModuleAuthoringSupportedTypes('study_adventure', []).ok, false);
   assert.equal(validateModuleAuthoringSupportedTypes('study_adventure', ['flashcard','flashcard']).ok, false);
+});
+
+test('independent authoring policy defines verified study-free persistent contracts while enabled', () => {
+  const p = INDEPENDENT_STUDY_IDE_POLICY;
+  assert.equal(p.id, 'independent');
+  assert.equal(p.descriptor.ready, true);
+  assert.equal(p.descriptor.studyContext, 'none');
+  assert.match((tryGetGameIdePolicy('independent') as { ok: false; error: string }).error, /separate independent authoring policy/);
+  assert.equal(p.wizardMode, 'no_study_items');
+  assert.equal(p.defaultStateVersion, 1);
+  assert.deepEqual(p.frameworks.map((f) => f.id), ['vanilla', 'react', 'canvas2d', 'web_components']);
+  assert.match(p.frameworks[0].entrySignature, /renderIndependent/);
+  assert.match(p.frameworks[1].entrySignature, /IndependentGame/);
+  assert.match(p.frameworks[2].entrySignature, /ctx\.onFrame/);
+  assert.match(p.frameworks[3].entrySignature, /StudyIndependentElement/);
+  assert.deepEqual(p.validateSupportedTypes([]), []);
+  assert.deepEqual(assertValidModuleAuthoringSupportedTypes('independent', []), []);
+  assert.equal(validateModuleAuthoringSupportedTypes('independent', ['flashcard']).ok, false);
 });
 

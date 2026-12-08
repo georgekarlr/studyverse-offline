@@ -6,6 +6,7 @@ import { MIGRATIONS } from './migrations';
 import { StudyRepository } from './repository';
 import { InMemoryGameSaveStore } from './gameSaveService';
 import { createAdventureStarter } from '../engine/runtime/adventureAuthoring';
+import { createIndependentStarter } from '../engine/runtime/independentAuthoring';
 import { GAME_SAVE_LIMITS } from '../engine/runtime/gameSaveCodec';
 
 test('database migrations upgrade cleanly from 011 to 013 preserving all prior data', async () => {
@@ -373,4 +374,103 @@ test('in-memory save store enforces 128-record and 4 MiB account quotas and CAS'
   });
   assert.equal(overBytes.ok, false);
   if (!overBytes.ok) assert.equal(overBytes.reason, 'quota_exceeded');
+});
+
+test('independent game persistence works with zero study sets, enforces state_version and launch token, and cleans up on delete', async () => {
+  const backend = new MemoryPersistenceBackend();
+  const db = await OfflineSqliteDatabase.open({ backend });
+  try {
+    const repo = new StudyRepository(db);
+    await repo.ensureBuiltinGameModules();
+    assert.equal(repo.listStudySets().length, 0);
+
+    const starter = createIndependentStarter('vanilla');
+    const mod = await repo.saveIndependentSourceProject(
+      {
+        name: 'Starlight Arcade',
+        description: 'Study-free arcade',
+        framework: 'vanilla',
+        supported_types: [],
+        installed: false,
+        source_code: starter.files[0].content,
+        files: starter.files,
+        entry_file: starter.entryFile,
+        state_version: 2,
+      },
+      null
+    );
+    const installed = await repo.setIndependentProjectInstalled(
+      repo.getProjectAssetSaveToken(mod.id)!,
+      true
+    );
+    assert.deepEqual(installed.supported_types, []);
+    assert.equal(installed.state_version, 2);
+
+    const launchToken = repo.getAdventureLaunchToken(installed.id)!;
+    assert.ok(launchToken);
+    const port = repo.createScopedGameSavePort(launchToken);
+
+    const wrongCat = await port.write({
+      scope: { moduleId: installed.id, integrationType: 'study_adventure' },
+      expectedRevision: null,
+      stateVersion: 2,
+      state: { bestScore: 10 },
+    });
+    assert.equal(wrongCat.ok, false);
+    if (!wrongCat.ok) assert.equal(wrongCat.reason, 'wrong_category');
+
+    const badVer = await port.write({
+      scope: { moduleId: installed.id, integrationType: 'independent' },
+      expectedRevision: null,
+      stateVersion: 1,
+      state: { bestScore: 10 },
+    });
+    assert.equal(badVer.ok, false);
+    if (!badVer.ok) assert.equal(badVer.reason, 'version_mismatch');
+
+    const saved = await port.write({
+      scope: { moduleId: installed.id, integrationType: 'independent' },
+      expectedRevision: null,
+      stateVersion: 2,
+      state: { bestScore: 120, level: 4 },
+      expectedLaunchToken: launchToken,
+    });
+    assert.equal(saved.ok, true);
+    if (saved.ok) assert.equal(saved.record.revision, 1);
+
+    // Uninstall keeps saved progress while invalidating previous launch token
+    await repo.setIndependentProjectInstalled(repo.getProjectAssetSaveToken(installed.id)!, false);
+    const staleWrite = await port.write({
+      scope: { moduleId: installed.id, integrationType: 'independent' },
+      expectedRevision: 1,
+      stateVersion: 2,
+      state: { bestScore: 200 },
+      expectedLaunchToken: launchToken,
+    });
+    assert.equal(staleWrite.ok, false);
+    if (!staleWrite.ok) assert.equal(staleWrite.reason, 'stale_launch');
+
+    const preserved = await repo.readGameSave({ moduleId: installed.id, integrationType: 'independent' });
+    assert.deepEqual(preserved?.state, { bestScore: 120, level: 4 });
+
+    // resetGameSave deletes save without requiring or affecting any study history
+    const resetRes = await repo.resetGameSave({
+      scope: { moduleId: installed.id, integrationType: 'independent' },
+      expectedRevision: 1,
+    });
+    assert.deepEqual(resetRes, { ok: true, deleted: true });
+    assert.equal(await repo.readGameSave({ moduleId: installed.id, integrationType: 'independent' }), null);
+
+    await repo.writeGameSave({
+      scope: { moduleId: installed.id, integrationType: 'independent' },
+      expectedRevision: null,
+      stateVersion: 2,
+      state: { bestScore: 50 },
+    });
+    await repo.deleteIndependentProject(repo.getProjectAssetSaveToken(installed.id)!);
+    assert.equal(repo.getSavedIndependentProject(installed.id), undefined);
+    assert.equal(repo.listGameSaveSummaries('independent').length, 0);
+  } finally {
+    db.close();
+  }
 });

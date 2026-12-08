@@ -15,6 +15,7 @@ interface GameSetupStepperProps {
   supportedType?: StudyItemType;
   supportedTypes?: readonly StudyItemType[];
   frameworkLabel?:string;
+  step2Label?: string;
   filesCount: number;
   onSelectStep: (step: IdeStep) => void;
 }
@@ -25,6 +26,7 @@ export function GameSetupStepper({
   supportedType,
   supportedTypes,
   frameworkLabel,
+  step2Label = 'Study Item Support',
   filesCount,
   onSelectStep,
 }: GameSetupStepperProps) {
@@ -40,7 +42,7 @@ export function GameSetupStepper({
         {(
           [
             { id: 'framework', num: 1, label: 'Web Framework' },
-            { id: 'types', num: 2, label: 'Study Item Support' },
+            { id: 'types', num: 2, label: step2Label },
             { id: 'code', num: 3, label: 'Code & Live Test' },
           ] as const
         ).map((step, index) => {
@@ -73,8 +75,15 @@ export function GameSetupStepper({
       </div>
 
       <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-        {frameworkLabel??activeFrameworkInfo.name} · {supportedTypes?supportedTypes.map(getItemTypeLabel).join(', '):supportedType?getItemTypeLabel(supportedType):'No supported types'} · {filesCount}{' '}
-        {filesCount === 1 ? 'file' : 'files'}
+        {frameworkLabel??activeFrameworkInfo.name} ·{' '}
+        {supportedTypes
+          ? supportedTypes.length === 0
+            ? 'No study items'
+            : supportedTypes.map(getItemTypeLabel).join(', ')
+          : supportedType
+          ? getItemTypeLabel(supportedType)
+          : 'No supported types'}{' '}
+        · {filesCount} {filesCount === 1 ? 'file' : 'files'}
       </div>
     </nav>
   );

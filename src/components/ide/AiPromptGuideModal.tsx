@@ -2,10 +2,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Copy, Download, Sparkles, X } from 'lucide-react';
 import { ITEM_TYPE_CATALOG } from '../../data/seedStudySet';
-import { buildStudyVerseAiPrompt, buildSessionGameAiPrompt, buildAdventureGameAiPrompt, getFrameworkContractSummary, ITEM_CONTRACT_SPECS, resolveGamePromptProfile, type GamePromptProfile } from '../../engine/aiPromptGuide';
+import { buildStudyVerseAiPrompt, buildSessionGameAiPrompt, buildAdventureGameAiPrompt, buildIndependentGameAiPrompt, getFrameworkContractSummary, ITEM_CONTRACT_SPECS, resolveGamePromptProfile, type GamePromptProfile } from '../../engine/aiPromptGuide';
 import { GAME_FRAMEWORKS } from '../../engine/frameworkCompiler';
 import { SESSION_FRAMEWORKS, getSessionFrameworkContract, isSessionFrameworkSupported } from '../../engine/runtime/sessionFrameworkPolicy';
 import { ADVENTURE_FRAMEWORKS, getAdventureFrameworkContract, isAdventureFrameworkSupported } from '../../engine/runtime/adventureFrameworkPolicy';
+import { INDEPENDENT_FRAMEWORKS, getIndependentFrameworkContract, isIndependentFrameworkSupported } from '../../engine/runtime/independentFrameworkPolicy';
 import { StudyItemSupportPicker } from './StudyItemSupportPicker';
 import type { GameFrameworkId, StudyItemType } from '../../types/study';
 
@@ -13,7 +14,7 @@ interface AiPromptGuideModalProps {
   open: boolean;
   initialFramework: GameFrameworkId;
   initialSupportedType: StudyItemType;
-  integrationType?: 'standard_study' | 'study_session' | 'study_adventure';
+  integrationType?: 'standard_study' | 'study_session' | 'study_adventure' | 'independent';
   initialSupportedTypes?: readonly StudyItemType[];
   onClose: () => void;
 }
@@ -28,9 +29,14 @@ export function AiPromptGuideModal({
 }: AiPromptGuideModalProps) {
   const session = integrationType === 'study_session';
   const adventure = integrationType === 'study_adventure';
+  const independent = integrationType === 'independent';
   const multiType = session || adventure;
   const resolveFramework = (fw: GameFrameworkId) =>
-    adventure
+    independent
+      ? isIndependentFrameworkSupported(fw)
+        ? fw
+        : 'vanilla'
+      : adventure
       ? isAdventureFrameworkSupported(fw)
         ? fw
         : 'vanilla'
@@ -46,7 +52,7 @@ export function AiPromptGuideModal({
   const [supportedType, setSupportedType] = useState<StudyItemType>(initialSupportedType);
   const [gameConcept, setGameConcept] = useState('');
   const [requestedProfile, setRequestedProfile] = useState<GamePromptProfile>('framework');
-  const profile = resolveGamePromptProfile(framework, supportedType, multiType ? 'framework' : requestedProfile);
+  const profile = resolveGamePromptProfile(framework, supportedType, multiType || independent ? 'framework' : requestedProfile);
   const htmlAvailable = framework === 'vanilla';
   const [copied, setCopied] = useState(false);
 
@@ -57,7 +63,7 @@ export function AiPromptGuideModal({
       setSessionTypes([...(initialSupportedTypes?.length ? initialSupportedTypes : [initialSupportedType])]);
       setCopied(false);
     }
-  }, [open, initialFramework, initialSupportedType, initialSupportedTypes, session, adventure]);
+  }, [open, initialFramework, initialSupportedType, initialSupportedTypes, session, adventure, independent]);
 
   useEffect(() => {
     if (!open) return;
@@ -73,7 +79,9 @@ export function AiPromptGuideModal({
 
   const promptText = useMemo(
     () =>
-      adventure
+      independent
+        ? buildIndependentGameAiPrompt({ framework, gameConcept })
+        : adventure
         ? buildAdventureGameAiPrompt({ framework, supportedTypes: sessionTypes, gameConcept })
         : session
         ? buildSessionGameAiPrompt({ framework, supportedTypes: sessionTypes, gameConcept })
@@ -83,17 +91,19 @@ export function AiPromptGuideModal({
             gameConcept,
             profile,
           }),
-    [framework, supportedType, gameConcept, profile, session, adventure, sessionTypes]
+    [framework, supportedType, gameConcept, profile, session, adventure, independent, sessionTypes]
   );
 
   const fwContract = useMemo(
     () =>
-      adventure
+      independent
+        ? getIndependentFrameworkContract(framework)
+        : adventure
         ? getAdventureFrameworkContract(framework)
         : session
         ? getSessionFrameworkContract(framework)
         : getFrameworkContractSummary(framework),
-    [framework, session, adventure]
+    [framework, session, adventure, independent]
   );
   const itemSpec = ITEM_CONTRACT_SPECS[supportedType];
 
@@ -139,7 +149,9 @@ export function AiPromptGuideModal({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = adventure
+    a.download = independent
+      ? 'studyverse-independent-ai-prompt.md'
+      : adventure
       ? 'studyverse-adventure-ai-prompt.md'
       : session
       ? 'studyverse-session-ai-prompt.md'
@@ -174,14 +186,18 @@ export function AiPromptGuideModal({
                 className="text-base font-bold text-slate-900 dark:text-slate-100 truncate"
               >
                 AI Prompt Guide —{' '}
-                {adventure
+                {independent
+                  ? 'Independent Games (Study-Free)'
+                  : adventure
                   ? 'Study Adventure / RPG'
                   : session
                   ? 'Study Session Games'
                   : 'StudyVerse Game Compatibility'}
               </h2>
               <p className="text-xs text-slate-600 dark:text-slate-400">
-                Generate adaptive fullscreen games with the correct StudyVerse runtime contract.
+                {independent
+                  ? 'Generate standalone fullscreen games with optional local checkpoints and zero Study Set coupling.'
+                  : 'Generate adaptive fullscreen games with the correct StudyVerse runtime contract.'}
               </p>
             </div>
           </div>
@@ -212,7 +228,7 @@ export function AiPromptGuideModal({
               onChange={(e) => setFramework(e.target.value as GameFrameworkId)}
               className="holo-input w-full rounded-xl px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100"
             >
-              {(adventure ? ADVENTURE_FRAMEWORKS : session ? SESSION_FRAMEWORKS : GAME_FRAMEWORKS).map((fw) => (
+              {(independent ? INDEPENDENT_FRAMEWORKS : adventure ? ADVENTURE_FRAMEWORKS : session ? SESSION_FRAMEWORKS : GAME_FRAMEWORKS).map((fw) => (
                 <option key={fw.id} value={fw.id}>
                   {fw.name}
                 </option>
@@ -220,26 +236,35 @@ export function AiPromptGuideModal({
             </select>
           </div>
 
-          {multiType?<div className="md:col-span-4 text-xs space-y-1"><span className="font-semibold">Supported study item types</span><p>{sessionTypes.map(t=>ITEM_CONTRACT_SPECS[t].label).join(', ')}</p></div>:<div className="md:col-span-4">
-            <label
-              htmlFor="ai-guide-item-type"
-              className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
-            >
-              Study Item Type (1 per game)
-            </label>
-            <select
-              id="ai-guide-item-type"
-              value={supportedType}
-              onChange={(e) => setSupportedType(e.target.value as StudyItemType)}
-              className="holo-input w-full rounded-xl px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100"
-            >
-              {ITEM_TYPE_CATALOG.map((item) => (
-                <option key={item.type} value={item.type}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </div>}
+          {independent ? (
+            <div className="md:col-span-4 text-xs space-y-1">
+              <span className="font-semibold">Study item coupling</span>
+              <p>No study items (study-free)</p>
+            </div>
+          ) : multiType ? (
+            <div className="md:col-span-4 text-xs space-y-1"><span className="font-semibold">Supported study item types</span><p>{sessionTypes.map(t=>ITEM_CONTRACT_SPECS[t].label).join(', ')}</p></div>
+          ) : (
+            <div className="md:col-span-4">
+              <label
+                htmlFor="ai-guide-item-type"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
+              >
+                Study Item Type (1 per game)
+              </label>
+              <select
+                id="ai-guide-item-type"
+                value={supportedType}
+                onChange={(e) => setSupportedType(e.target.value as StudyItemType)}
+                className="holo-input w-full rounded-xl px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+              >
+                {ITEM_TYPE_CATALOG.map((item) => (
+                  <option key={item.type} value={item.type}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div className="md:col-span-4">
             <label
@@ -259,7 +284,11 @@ export function AiPromptGuideModal({
           </div>
         </div>
 
-        {multiType?<div className="px-5 py-3 space-y-2 border-b border-slate-200/70 dark:border-slate-800/80"><p className="text-xs font-semibold">Select supported item types</p><StudyItemSupportPicker selectedTypes={sessionTypes} onSelectType={type=>setSessionTypes(prev=>prev.includes(type)?prev.length===1?prev:prev.filter(t=>t!==type):[...prev,type])}/><p className="text-xs">{adventure ? 'Adventure runtime only. Private grading keys and durable saves stay owned by StudyVerse.' : 'Session runtime only. Private grading keys stay in StudyVerse.'}</p></div>:<div className="border-b border-slate-200/70 dark:border-slate-800/80 px-5 py-3 space-y-1.5">
+        {independent ? (
+          <div className="px-5 py-3 border-b border-slate-200/70 dark:border-slate-800/80 text-xs text-slate-600 dark:text-slate-400">
+            Independent runtime only. Runs without Study Sets, queues, answers, grading, or official learning records; optional checkpoints are persisted locally when allowed by the host.
+          </div>
+        ) : multiType?<div className="px-5 py-3 space-y-2 border-b border-slate-200/70 dark:border-slate-800/80"><p className="text-xs font-semibold">Select supported item types</p><StudyItemSupportPicker selectedTypes={sessionTypes} onSelectType={type=>setSessionTypes(prev=>prev.includes(type)?prev.length===1?prev:prev.filter(t=>t!==type):[...prev,type])}/><p className="text-xs">{adventure ? 'Adventure runtime only. Private grading keys and durable saves stay owned by StudyVerse.' : 'Session runtime only. Private grading keys stay in StudyVerse.'}</p></div>:<div className="border-b border-slate-200/70 dark:border-slate-800/80 px-5 py-3 space-y-1.5">
           <label htmlFor="ai-guide-profile" className="block text-xs font-semibold">Entry / Runtime Profile</label>
           <select id="ai-guide-profile" value={profile} onChange={e=>setRequestedProfile(e.target.value as GamePromptProfile)} className="holo-input w-full rounded-xl px-3 py-2 text-xs">
             <option value="framework">Offline framework entry</option>
@@ -279,10 +308,16 @@ export function AiPromptGuideModal({
           </div>
           <div className="space-y-0.5 min-w-0">
             <div className="font-semibold text-slate-700 dark:text-slate-300">
-              Exact {adventure ? 'Bridge' : 'Submit'} Contract ({adventure ? 'Adventure' : session ? 'Session' : itemSpec.label})
+              Exact {independent || adventure ? 'Bridge' : 'Submit'} Contract ({independent ? 'Independent' : adventure ? 'Adventure' : session ? 'Session' : itemSpec.label})
             </div>
             <code className="block break-words rounded-xl bg-slate-950/90 border border-slate-800 px-2.5 py-1.5 font-mono text-[11px] text-sky-300">
-              {adventure
+              {independent
+                ? framework === 'react'
+                  ? 'actions.requestSaveCheckpoint(state) / actions.requestExit()'
+                  : framework === 'web_components'
+                  ? 'this.ctx.requestSaveCheckpoint(state) / this.ctx.requestExit()'
+                  : 'ctx.requestSaveCheckpoint(state) / ctx.requestExit()'
+                : adventure
                 ? framework === 'react'
                   ? 'actions.requestSaveCheckpoint(world) / actions.requestActivity()'
                   : framework === 'web_components'

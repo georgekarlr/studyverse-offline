@@ -276,7 +276,7 @@ export const GameModuleBackupSchema = z.object({
   description: z.string(),
   game_type: GameIntegrationTypeSchema.optional(),
   framework: GameFrameworkIdSchema.optional().default('vanilla'),
-  supported_types: z.array(StoredStudyItemTypeSchema).min(1),
+  supported_types: z.array(StoredStudyItemTypeSchema),
   installed: z.boolean(),
   is_builtin: z.boolean(),
   is_compiled_app: z.boolean().optional(),
@@ -288,6 +288,21 @@ export const GameModuleBackupSchema = z.object({
   state_version: z.number().int().min(1).max(1000000).optional(),
   created_at: z.string(),
   updated_at: z.string(),
+}).superRefine((mod, ctx) => {
+  const gameType = mod.game_type ?? 'standard_study';
+  if (gameType === 'independent') {
+    if (mod.supported_types.length > 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Independent games cannot declare supported study item types.',
+      });
+    }
+  } else if (mod.supported_types.length < 1) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Study game modules must support at least one study item type.',
+    });
+  }
 });
 
 export const FullLibraryBackupSchema = z.object({

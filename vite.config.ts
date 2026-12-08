@@ -10,7 +10,8 @@ import {buildLocalBabylonBundle,BABYLON_ASSET_PATH} from './scripts/build-babylo
 import {buildLocalSessionHostBundle,SESSION_HOST_ASSET_PATH} from './scripts/build-session-host-bundle.mjs';
 
 import {buildLocalAdventureHostBundle,ADVENTURE_HOST_ASSET_PATH} from './scripts/build-adventure-host-bundle.mjs';
-const localEngineAssets=[{path:THREE_ASSET_PATH,build:buildLocalThreeBundle},{path:BABYLON_ASSET_PATH,build:buildLocalBabylonBundle},{path:SESSION_HOST_ASSET_PATH,build:buildLocalSessionHostBundle},{path:ADVENTURE_HOST_ASSET_PATH,build:buildLocalAdventureHostBundle}];
+import {buildLocalIndependentHostBundle,INDEPENDENT_HOST_ASSET_PATH} from './scripts/build-independent-host-bundle.mjs';
+const localEngineAssets=[{path:THREE_ASSET_PATH,build:buildLocalThreeBundle},{path:BABYLON_ASSET_PATH,build:buildLocalBabylonBundle},{path:SESSION_HOST_ASSET_PATH,build:buildLocalSessionHostBundle},{path:ADVENTURE_HOST_ASSET_PATH,build:buildLocalAdventureHostBundle},{path:INDEPENDENT_HOST_ASSET_PATH,build:buildLocalIndependentHostBundle}];
 
 export default defineConfig(() => {
   // Only the explicitly isolated loopback build may include the acceptance page.
