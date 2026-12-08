@@ -75,3 +75,7 @@ WebGL 2 context creation failed even on a blank canvas in this container across 
 ## Release command correction and build availability
 
 The repository intentionally omits a committed lockfile; follow README and `.npmrc`, not `npm ci`. Cloudflare Pages production build uses `npm install --include=dev --no-package-lock && npm run typecheck && npm run test && npm run build`. The preview for commit 13ff2d6 (deployment 6804e966-8617-4667-8536-a86bfb74806e) is queued/idle with all build stages unstarted; project preview branch builds are disabled. No CI or production configuration changes. Manual browser rendering and persistence acceptance remain open.
+
+## Preview build correction — 2026-12-08
+
+Cloudflare preview `906a4ed2-002a-4903-807e-b88039a48eaa` cloned exact revision `5ae8636` and installed dependencies successfully. Typecheck failed with TS2657 and TS1005 at lines 170 and 172 of SessionGamePracticeView.tsx. The same blob exists on main: the conditional encounter summary paragraph lacks its closing JSX expression brace. Add the missing brace; retain the existing conditional rendering, text, layout, grading and workflow. No manual changes. Full checks must rerun on the corrected revision.
