@@ -353,6 +353,8 @@ export interface PracticeLaunchConfig {
   showCorrectAnswer?: boolean;
   /** Offer another round of valid submitted incorrect/partial responses. */
   repeatIncorrect?: boolean;
+  /** Opt-in continuous study progression for compatible session games. */
+  encounterMode?: 'completion' | 'mastery';
   /** Session-level choice; inactive until the session registry is ready. */
   sessionModuleId?:string;
   mode: StudyModeType;

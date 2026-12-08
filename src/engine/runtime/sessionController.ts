@@ -16,6 +16,7 @@ export interface PublicSessionState{
   readonly item:ReturnType<typeof projectPublicGameItem>;
   readonly answer:LearnerAnswer|null;
   readonly editing:boolean;
+  readonly encounter?:{mode:'completion'|'mastery';pass:number;mastered:number;gradedTotal:number;pending:number;eligible:boolean;perfect:boolean;canAdvance:boolean;paused:boolean;limitReached:boolean};
   readonly feedback:Pick<EvaluationResult,'isCorrect'|'isCompletionOnly'|'score'|'feedback'|'correctAnswerDisplay'|'explanation'>|null;
 }
 export type SessionRequestDecision=
@@ -25,12 +26,14 @@ export interface SessionCompletion{
   readonly reason:SessionFinishReason;
   readonly attempts:EvaluatedSessionAttempt[];
   readonly recordable:EvaluatedSessionAttempt[];
+  readonly encounter?:{mode:'completion'|'mastery';eligible:boolean;perfect:boolean;pass:number;attemptCount:number};
 }
 export interface SessionController{
   getState():PublicSessionState;
   handleMessage(input:{source:unknown;expectedSource:unknown;data:unknown}):SessionRequestDecision;
   navigate(index:number):boolean;
   reopenAnswer():boolean;
+  setPaused(paused:boolean):boolean;
   finish(reason:SessionFinishReason):SessionCompletion|null;
   expireIfDue():SessionCompletion|null;
   dispose():void;
@@ -42,6 +45,8 @@ interface Options{
   token:string;
   checkMode:AnswerCheckMode;
   showCorrectAnswer?:boolean;
+  encounterMode?:'completion'|'mastery';
+  repeatIncorrect?:boolean;
   timerSeconds?:number;
   /** Trusted monotonic milliseconds; browser integration supplies performance.now. */
   now:()=>number;
@@ -70,6 +75,23 @@ export function createSessionController(options:Options):SessionController{
   const answers:Record<string,LearnerAnswer>=Object.create(null);
   const results:Record<string,EvaluationResult>=Object.create(null);
   const reopened=new Set<string>();
+  const mode=options.encounterMode;
+  if(mode!==undefined&&(mode!=='completion'&&mode!=='mastery'||checkMode!=='after_answering'))throw Error('Continuous encounters require immediate checking.');
+  const firstResults:Record<string,EvaluationResult>=Object.create(null);
+  const gradedTotal=queue.filter(q=>q.item.item_type!=='flashcard').length;
+  let pass=1,passQueue=queue.map((_,i)=>i),passPosition=0,currentAccepted=false,paused=false,attemptCount=0;
+  const attemptLimit=Math.max(1000,queue.length*20);
+  const missIndices=()=>queue.flatMap((q,i)=>results[q.queueKey]&&!results[q.queueKey].isCompletionOnly&&results[q.queueKey].score<1?[i]:[]);
+  function encounterStatus(){
+    const misses=missIndices();
+    const complete=Object.keys(answers).length===queue.length;
+    const reviewRequired=mode==='mastery'||(mode==='completion'&&Boolean(options.repeatIncorrect)&&pass===1);
+    const remainingInPass=passPosition<passQueue.length-1;
+    const eligible=complete&&!remainingInPass&&currentAccepted&&(!reviewRequired||!misses.length);
+    const perfect=eligible&&gradedTotal>0&&queue.every(q=>firstResults[q.queueKey]?.isCorrect);
+    const limitReached=attemptCount>=attemptLimit;
+    return {mode:mode!,pass,mastered:queue.filter(q=>results[q.queueKey]&&!results[q.queueKey].isCompletionOnly&&results[q.queueKey].score===1).length,gradedTotal,pending:misses.length,eligible,perfect,canAdvance:currentAccepted&&!eligible&&!limitReached&&(remainingInPass||reviewRequired&&misses.length>0),paused,limitReached};
+  }
   let index=0,revision=0,phase:'active'|'finished'|'disposed'='active';
   function remaining(){
     if(deadline===null)return null;
@@ -79,24 +101,25 @@ export function createSessionController(options:Options):SessionController{
   }
   const active=()=>phase==='active'&&remaining()!==0;
   function getState():PublicSessionState{
-    const entry=queue[index],evaluated=checkMode==='after_answering'&&!reopened.has(entry.queueKey)?results[entry.queueKey]:undefined;
+    const entry=queue[index],evaluated=checkMode==='after_answering'&&!reopened.has(entry.queueKey)&&(!mode||currentAccepted)?results[entry.queueKey]:undefined;
     const result=evaluated?projectAnswerFeedback(evaluated,options.showCorrectAnswer):undefined;
     // No future items, queue/database IDs, grading keys or aggregate correctness.
     return structuredClone({
       version:SESSION_PROTOCOL_VERSION,revision,index,total:queue.length,
       answeredCount:Object.keys(answers).length,remainingSeconds:remaining(),checkMode,
-      item:projectPublicGameItem(entry.item.data),answer:answers[entry.queueKey]??null,editing:reopened.has(entry.queueKey),
+      item:projectPublicGameItem(entry.item.data),answer:mode&&!currentAccepted?null:answers[entry.queueKey]??null,editing:!mode&&reopened.has(entry.queueKey),
+      ...(mode?{encounter:encounterStatus()}:{}),
       feedback:result?{isCorrect:result.isCorrect,isCompletionOnly:result.isCompletionOnly,score:result.score,feedback:result.feedback,correctAnswerDisplay:result.correctAnswerDisplay,explanation:result.explanation}:null,
     });
   }
   function navigate(next:number){
-    if(!active()||!Number.isSafeInteger(next)||next<0||next>=queue.length)return false;
+    if(mode||!active()||!Number.isSafeInteger(next)||next<0||next>=queue.length)return false;
     if(next!==index){index=next;revision++;}
     return true;
   }
   function reopenAnswer(){
     const key=queue[index].queueKey;
-    if(!active()||!Object.hasOwn(answers,key)||reopened.has(key))return false;
+    if(mode||!active()||!Object.hasOwn(answers,key)||reopened.has(key))return false;
     reopened.add(key);revision++;return true;
   }
   function finish(reason:SessionFinishReason):SessionCompletion|null{
@@ -106,13 +129,14 @@ export function createSessionController(options:Options):SessionController{
     const sessionQueue=queue.map(q=>({...q,moduleId:'session'}));
     const attempts=evaluateSessionResponses(sessionQueue,answers,new Map([['session',moduleName]]),false,checkMode==='after_answering'?results:undefined);
     const recordable=checkMode==='review_at_end'?attempts:attempts.filter(a=>a.answer!==null);
-    const completion=structuredClone({reason:expired?'timeout' as const:reason,attempts,recordable});
+    const status=mode?encounterStatus():undefined;
+    const completion=structuredClone({reason:expired?'timeout' as const:reason,attempts,recordable,...(status?{encounter:{mode:status.mode,eligible:status.eligible,perfect:status.perfect,pass:status.pass,attemptCount}}:{})});
     phase='finished';revision++;
     return completion;
   }
   function handleMessage({source,expectedSource,data}:Parameters<SessionController['handleMessage']>[0]):SessionRequestDecision{
     if(!expectedSource||source!==expectedSource)return {accepted:false,reason:'invalid_source'};
-    if(!active())return {accepted:false,reason:'inactive'};
+    if(!active()||mode&&paused)return {accepted:false,reason:'inactive'};
     if(!plain(data)||data.version!==SESSION_PROTOCOL_VERSION||typeof data.type!=='string')return {accepted:false,reason:'invalid_envelope'};
     if(data.token!==token)return {accepted:false,reason:'invalid_token'};
     if(data.revision!==revision)return {accepted:false,reason:'stale_revision'};
@@ -122,7 +146,7 @@ export function createSessionController(options:Options):SessionController{
       case 'STUDYVERSE_SESSION_SUBMIT':{
         if(!exactKeys(data,[...common,'answer']))return {accepted:false,reason:'invalid_envelope'};
         const entry=queue[index],key=entry.queueKey;
-        if(Object.hasOwn(answers,key)&&!reopened.has(key))return {accepted:false,reason:'already_answered'};
+        if(mode?(currentAccepted||attemptCount>=attemptLimit):(Object.hasOwn(answers,key)&&!reopened.has(key)))return {accepted:false,reason:'already_answered'};
         let answer:LearnerAnswer;
         try{answer=normalizeGameAnswer(projectPublicGameItem(entry.item.data),data.answer);}
         catch{return {accepted:false,reason:'invalid_answer'};}
@@ -131,6 +155,7 @@ export function createSessionController(options:Options):SessionController{
           const result=evaluateStudyItem(entry.item.data,answer);
           if(!result.valid)return {accepted:false,reason:'invalid_answer'};
           results[key]=result;
+          if(mode){if(!Object.hasOwn(firstResults,key))firstResults[key]=result;currentAccepted=true;attemptCount++;}
         }
         answers[key]=answer;reopened.delete(key);revision++;
         return state();
@@ -138,14 +163,21 @@ export function createSessionController(options:Options):SessionController{
       case 'STUDYVERSE_SESSION_PREVIOUS':
       case 'STUDYVERSE_SESSION_NEXT':
         if(!exactKeys(data,common))return {accepted:false,reason:'invalid_envelope'};
+        if(mode){
+          if(data.type!=='STUDYVERSE_SESSION_NEXT'||!encounterStatus().canAdvance)return {accepted:false,reason:'out_of_bounds'};
+          if(passPosition+1<passQueue.length)passPosition++;
+          else{passQueue=missIndices();passPosition=0;pass++;}
+          index=passQueue[passPosition];currentAccepted=false;revision++;return state();
+        }
         return navigate(index+(data.type==='STUDYVERSE_SESSION_NEXT'?1:-1))?state():{accepted:false,reason:'out_of_bounds'};
       case 'STUDYVERSE_SESSION_REQUEST_FINISH':
       case 'STUDYVERSE_SESSION_REQUEST_EXIT':
         if(!exactKeys(data,common))return {accepted:false,reason:'invalid_envelope'};
+        if(mode&&data.type==='STUDYVERSE_SESSION_REQUEST_FINISH'&&!encounterStatus().eligible)return {accepted:false,reason:'out_of_bounds'};
         revision++;
         return {accepted:true,kind:data.type==='STUDYVERSE_SESSION_REQUEST_FINISH'?'finish_requested':'exit_requested',state:getState()};
       default:return {accepted:false,reason:'unknown_type'};
     }
   }
-  return {getState,handleMessage,navigate,reopenAnswer,finish,expireIfDue:()=>remaining()===0?finish('timeout'):null,dispose(){phase='disposed';revision++;}};
+  return {getState,handleMessage,navigate,reopenAnswer,setPaused(value){if(!mode||phase!=='active'||paused===value)return false;paused=value;return true;},finish,expireIfDue:()=>remaining()===0?finish('timeout'):null,dispose(){phase='disposed';revision++;}};
 }

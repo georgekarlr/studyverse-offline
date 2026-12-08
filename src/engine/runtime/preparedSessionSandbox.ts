@@ -22,6 +22,7 @@ export interface MountedSessionSandbox{
   getState():PublicSessionState;
   navigate(index:number):boolean;
   reopenAnswer():boolean;
+  setPaused(paused:boolean):void;
   finish():SessionCompletion|null;
   dispose():Promise<void>;
 }
@@ -129,5 +130,6 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
   return {frame,getPhase:()=>phase,getState:controller.getState,
     navigate(index){if(phase!=='active'||!controller.navigate(index))return false;publish();return true;},
     reopenAnswer(){if(phase!=='active'||!controller.reopenAnswer())return false;publish();return true;},
+    setPaused(paused){if(phase==='active'&&controller.setPaused(paused))publish();},
     finish:()=>complete('completed'),dispose};
 }

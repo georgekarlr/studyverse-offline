@@ -15,13 +15,14 @@ export function startStandaloneSession(){
   const confirmation=byId<HTMLDivElement>('sv-session-confirm'),confirmText=byId<HTMLParagraphElement>('sv-session-confirm-text'),yes=byId<HTMLButtonElement>('sv-session-confirm-yes'),no=byId<HTMLButtonElement>('sv-session-confirm-no');
   let runtime:MountedSessionSandbox|null=null,state:PublicSessionState|null=null,active=false,busy=false,action:'finish'|'restart'|null=null,generation=0;
   function refresh(){
-    prev.disabled=!active||!state||state.index===0;
-    next.disabled=!active||!state||state.index>=state.total-1;
-    edit.disabled=!active||!state?.answer||state.editing;
+    prev.disabled=!active||!state||Boolean(state.encounter)||state.index===0;
+    next.disabled=!active||!state||Boolean(state.encounter)||state.index>=state.total-1;
+    edit.disabled=!active||!state?.answer||Boolean(state.encounter)||state.editing;
     finish.disabled=!active;
     again.disabled=busy||runtime?.getPhase()==='loading'||runtime?.getPhase()==='starting';
     mode.disabled=active||busy||runtime?.getPhase()==='loading'||runtime?.getPhase()==='starting';
     confirmation.hidden=action===null;
+    runtime?.setPaused(Boolean(document.getElementById('sv-standalone-menu')?.hasAttribute('open')));
   }
   function request(kind:'finish'|'restart'){
     action=kind;confirmText.textContent=kind==='finish'?'Finish and review the sample session?':'Discard this sample session and start again?';refresh();menu.open();
@@ -32,7 +33,7 @@ export function startStandaloneSession(){
     feedback.textContent=s.feedback?.feedback??'';
     edit.textContent=s.checkMode==='review_at_end'?'Edit Answer':'Retry Item';
     refresh();
-    if(s.feedback&&before&&before.index===s.index&&(!before.answer||before.editing)&&!s.editing)menu.open();
+    if(!s.encounter&&s.feedback&&before&&before.index===s.index&&(!before.answer||before.editing)&&!s.editing)menu.open();
   }
   function onComplete(result:SessionCompletion){
     active=false;action=null;host.hidden=true;feedback.textContent='';progress.textContent='Sample session complete';review.replaceChildren();
@@ -52,7 +53,7 @@ export function startStandaloneSession(){
       await runtime?.dispose();runtime=null;state=null;host.hidden=false;review.replaceChildren();feedback.textContent='';progress.textContent='Loading sample session…';
       // getRandomValues works for local files without requiring randomUUID.
       const token=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
-      runtime=mountPreparedSessionSandbox(host,{srcdoc:instantiateSessionGuest(config.guestDocument,token),token,session:{queue:config.queue,supportedTypes:config.manifest.supported_types,moduleName:config.manifest.name,checkMode:mode.value as AnswerCheckMode},
+      runtime=mountPreparedSessionSandbox(host,{srcdoc:instantiateSessionGuest(config.guestDocument,token),token,session:{queue:config.queue,supportedTypes:config.manifest.supported_types,moduleName:config.manifest.name,checkMode:mode.value.startsWith('encounter_')?'after_answering':mode.value as AnswerCheckMode,encounterMode:mode.value==='encounter_completion'?'completion':mode.value==='encounter_mastery'?'mastery':undefined,repeatIncorrect:mode.value==='encounter_completion'},
         onState:s=>{if(run===generation)onState(s);},
         onStarted:()=>{if(run===generation){active=true;refresh();}},
         onRequest:k=>{if(run===generation)request(k==='finish_requested'?'finish':'restart');},
@@ -70,6 +71,9 @@ export function startStandaloneSession(){
   no.onclick=()=>{action=null;refresh();menu.close();};
   yes.onclick=()=>{const pending=action;action=null;refresh();if(pending==='finish')runtime?.finish();else if(pending==='restart')void start();};
   mode.onchange=()=>{if(!active)void start();};
-  window.addEventListener('pagehide',()=>{generation++;void runtime?.dispose();},{once:true});
+  const dialog=document.getElementById('sv-standalone-menu');
+  const observer=new MutationObserver(()=>{runtime?.setPaused(Boolean(dialog?.hasAttribute('open')));});
+  if(dialog)observer.observe(dialog,{attributes:true,attributeFilter:['open']});
+  window.addEventListener('pagehide',()=>{observer.disconnect();generation++;void runtime?.dispose();},{once:true});
   void start();
 }

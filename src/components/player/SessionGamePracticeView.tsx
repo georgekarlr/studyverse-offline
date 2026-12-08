@@ -55,13 +55,14 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
   const {root,nativeFullscreen,fullscreenSupported,fullscreenNotice,toggleFullscreen}=useImmersivePresentation(immersive);
   const menu=useRef<HTMLDialogElement>(null);
   const previousState=useRef<PublicSessionState|null>(null);
-  const openMenu=()=>{const d=menu.current;if(d&&!d.open)d.showModal();};
+  const openMenu=()=>{const d=menu.current;if(d&&!d.open){mounted.current?.setPaused(true);d.showModal();}};
   const closeMenu=()=>{if(menu.current?.open)menu.current.close();};
+  useEffect(()=>{if(confirm)mounted.current?.setPaused(true);else if(!menu.current?.open)mounted.current?.setPaused(false);},[confirm]);
   useEffect(()=>{
     const before=previousState.current;previousState.current=state;
     // Immediate grading stays visible after a new/replacement response.
     // Merely navigating to a previously answered item does not open a panel.
-    if(immersive&&!confirm&&state?.feedback&&before?.index===state.index&&(!before.answer||before.editing)&&!state.editing)openMenu();
+    if(!launch.config.encounterMode&&immersive&&!confirm&&state?.feedback&&before?.index===state.index&&(!before.answer||before.editing)&&!state.editing)openMenu();
   },[state,immersive,confirm]);
   useEffect(()=>{if(confirm||!immersive)closeMenu();},[confirm,immersive]);
   async function save(){
@@ -99,7 +100,7 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
         const current=p.repo.getProjectAssetSaveToken(m.id);
         if(!current||current.sourceSignature!==expected.sourceSignature||current.assetRevision!==expected.assetRevision)throw Error('The saved session project changed while preparing. Reopen Practice Setup.');
         startedAt.current=new Date().toISOString();
-        const options:Omit<PreparedSessionSandboxOptions,'srcdoc'|'token'>={session:{queue:launch.queue,supportedTypes:m.supported_types,moduleName:m.name,checkMode:config.checkMode,showCorrectAnswer:config.showCorrectAnswer,timerSeconds:config.timerEnabled?config.timerSeconds:undefined},
+        const options:Omit<PreparedSessionSandboxOptions,'srcdoc'|'token'>={session:{queue:launch.queue,supportedTypes:m.supported_types,moduleName:m.name,checkMode:config.checkMode,showCorrectAnswer:config.showCorrectAnswer,encounterMode:config.encounterMode,repeatIncorrect:config.repeatIncorrect,timerSeconds:config.timerEnabled?config.timerSeconds:undefined},
           onState:s=>{if(!cancelled)setState(s);},
           onStarted:()=>{if(!cancelled)setActive(true);},
           onRequest:k=>{if(!cancelled){closeMenu();setConfirm(k==='finish_requested'?'finish':'exit');}},
@@ -124,16 +125,16 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
     }
   }
   const summary=completion?summarizeSessionAttempts(completion.attempts):null;
-  const reviewQueue=completion&&launch.config.repeatIncorrect?buildIncorrectReviewQueue(completion.attempts):[];
+  const reviewQueue=completion&&launch.config.repeatIncorrect&&!launch.config.encounterMode?buildIncorrectReviewQueue(completion.attempts):[];
   const controls=<div className="flex flex-wrap gap-2">
-        <button type="button" className={secondary} disabled={!active||!state||state.index===0} onClick={()=>{closeMenu();mounted.current?.navigate((state?.index??0)-1);}}>Previous</button>
+        {!launch.config.encounterMode&&<><button type="button" className={secondary} disabled={!active||!state||state.index===0} onClick={()=>{closeMenu();mounted.current?.navigate((state?.index??0)-1);}}>Previous</button>
         <button type="button" className={secondary} disabled={!active||!state||state.index>=state.total-1} onClick={()=>{closeMenu();mounted.current?.navigate((state?.index??0)+1);}}>Next</button>
-        <button type="button" className={secondary} disabled={!active||!state?.answer||state.editing} onClick={()=>{closeMenu();mounted.current?.reopenAnswer();}}>{launch.config.checkMode==='review_at_end'?'Edit Answer':'Retry Item'}</button>
+        <button type="button" className={secondary} disabled={!active||!state?.answer||state.editing} onClick={()=>{closeMenu();mounted.current?.reopenAnswer();}}>{launch.config.checkMode==='review_at_end'?'Edit Answer':'Retry Item'}</button></>}
         <button type="button" className={primary} disabled={!active&&!recovery} onClick={()=>{closeMenu();setConfirm('finish');}}>Finish &amp; Review</button>
         <button type="button" className={secondary} onClick={()=>{closeMenu();setConfirm('exit');}}>Exit Session</button>
       </div>;
   const feedback=!completion&&state?.feedback&&<div className="holo-card rounded-xl p-3 text-sm"><p role="status">{state.feedback.feedback}</p>{launch.config.showCorrectAnswer!==false&&!state.feedback.isCompletionOnly&&<p>Expected: {state.feedback.correctAnswerDisplay}</p>}{launch.config.showCorrectAnswer!==false&&state.feedback.explanation&&<p>Explanation: {state.feedback.explanation}</p>}</div>;
-  const status=(state?'Item '+(state.index+1)+' of '+state.total:'Preparing session game')+(launch.config.repeatIncorrect?' · Round '+p.round:'');
+  const status=(state?'Item '+(state.index+1)+' of '+state.total:'Preparing session game')+(state?.encounter?' · Pass '+state.encounter.pass:launch.config.repeatIncorrect?' · Round '+p.round:'');
   return <div ref={root} className={immersive?'immersive-game-host session-immersive-host':'mx-auto max-w-5xl px-4 py-6 space-y-4'} aria-label={launch.module.name+' session game'}>
     {!immersive&&<div className="holo-card rounded-2xl p-4 space-y-3">
       <h1 className="text-lg font-bold">{launch.module.name}</h1>
@@ -150,7 +151,7 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
       </button>
       {!active&&<p role="status" className="session-immersive-loading">Loading game…</p>}
       <dialog ref={menu} aria-label="Session game controls" className="session-immersive-dialog app-confirm-dialog m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border-0 bg-transparent p-0 backdrop:bg-slate-950/60"
-        onClick={e=>{if(e.target===e.currentTarget)closeMenu();}}>
+        onClose={()=>{if(!confirm)mounted.current?.setPaused(false);}} onClick={e=>{if(e.target===e.currentTarget)closeMenu();}}>
         <div className="holo-modal rounded-2xl p-4 space-y-3 text-slate-900 dark:text-slate-100">
           <h1 className="text-lg font-bold">{launch.module.name}</h1><p className="text-sm">{status}</p>
           {feedback}
@@ -166,14 +167,15 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
     {completion&&summary&&<div className="holo-card rounded-2xl p-5 space-y-4">
       <h2 className="font-bold text-xl">{completion.reason==='timeout'?'Time Expired · Session Complete':'Session Complete'}</h2>
       <p>{summary.gradedCount?summary.avgAccuracy+'% graded accuracy':'Review complete'} · {summary.missedCount} need review</p>
+      {completion.encounter&&<p role="status" className="text-sm">{completion.encounter.eligible?'Study victory requirement satisfied.':'Session ended before the study victory requirement was satisfied.'} {completion.encounter.perfect?'Perfect first pass. ':''}{completion.encounter.attemptCount} accepted responses across {completion.encounter.pass} pass(es). Latest accepted result per item saved.</p>
       <div className="divide-y divide-slate-200 dark:divide-slate-700">{completion.attempts.map(a=><div key={a.entry.queueKey} className="py-3"><p className="font-medium">{getItemSummaryText(a.entry.item.data)}</p><p className="text-sm">{projectAnswerFeedback(a.result,launch.config.showCorrectAnswer).feedback}</p>{launch.config.showCorrectAnswer!==false&&!a.result.isCompletionOnly&&<p className="text-sm">Expected: {a.result.correctAnswerDisplay}</p>}{launch.config.showCorrectAnswer!==false&&a.result.explanation&&<p className="text-sm">Explanation: {a.result.explanation}</p>}</div>)}</div>
       {busy&&<p role="status">Saving study results…</p>}
       {saveStatus==='saved'&&<p role="status">{completion.recordable.length?'Study results saved.':'No submitted responses to record.'}</p>}
       {needsSave&&<><p role="alert">{saveError}</p><button type="button" className={primary} onClick={()=>void save()}>Retry Saving Results</button></>}
-      {launch.config.repeatIncorrect&&<p role="status" className="text-sm">{reviewQueue.length?reviewQueue.length+' incorrect or partially correct submitted item(s) queued for the next review round.':summary.missedCount?'No submitted incorrect answers to repeat. Skipped or incomplete items remain in the results.':'No incorrect answers remain.'}</p>}
+      {launch.config.repeatIncorrect&&!launch.config.encounterMode&&<p role="status" className="text-sm">{reviewQueue.length?reviewQueue.length+' incorrect or partially correct submitted item(s) queued for the next review round.':summary.missedCount?'No submitted incorrect answers to repeat. Skipped or incomplete items remain in the results.':'No incorrect answers remain.'}</p>}
       {reviewQueue.length>0&&<button type="button" className={primary} disabled={saveStatus!=='saved'} onClick={()=>p.onNextReview(reviewQueue)}>Continue Review ({reviewQueue.length})</button>}
       <button type="button" className={secondary} disabled={saveStatus!=='saved'} onClick={p.onExit}>Back to Library</button>
     </div>}
-    <ConfirmDialog open={confirm!==null} title={confirm==='finish'?'Finish study session?':confirm==='standard'?'Restart with Study Standard?':'Exit study session?'} description={confirm==='finish'?'Review and save the accepted responses using StudyVerse grading.':'Current session responses will be discarded if you continue.'} confirmLabel={confirm==='finish'?'Finish & Review':confirm==='standard'?'Discard and Restart':'Discard and Exit'} destructive={confirm!=='finish'} onConfirm={confirmAction} onCancel={()=>setConfirm(null)}/>
+    <ConfirmDialog open={confirm!==null} title={confirm==='finish'?'Finish study session?':confirm==='standard'?'Restart with Study Standard?':'Exit study session?'} description={confirm==='finish'?(state?.encounter&&!state.encounter.eligible?'End the encounter early and save accepted responses without completing its study victory requirement.':'Review and save the accepted responses using StudyVerse grading.'):'Current session responses will be discarded if you continue.'} confirmLabel={confirm==='finish'?'Finish & Review':confirm==='standard'?'Discard and Restart':'Discard and Exit'} destructive={confirm!=='finish'} onConfirm={confirmAction} onCancel={()=>setConfirm(null)}/>
   </div>;
 }

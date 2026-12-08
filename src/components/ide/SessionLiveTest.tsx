@@ -18,6 +18,7 @@ export function SessionLiveTest(props:Props){
   const latest=useRef(props);latest.current=props;
   const host=useRef<HTMLDivElement>(null),runtime=useRef<MountedSessionSandbox|null>(null),disposing=useRef<Promise<void>>(Promise.resolve());
   const [mode,setMode]=useState<AnswerCheckMode>('review_at_end'),[run,setRun]=useState(0);
+  const [encounter,setEncounter]=useState<'standard'|'completion'|'mastery'>('standard');
   const [preset,setPreset]=useState<GameDevicePreset>('full'),[customSize,setCustomSize]=useState({width:390,height:844});
   const [display,setDisplay]=useState<'docked'|'window'|'fullscreen'>('docked'),[minimized,setMinimized]=useState(false);
   const stageSize=resolveLiveTestSize(preset,customSize);
@@ -45,7 +46,7 @@ export function SessionLiveTest(props:Props){
       try{
         const [queue,bundles]=await Promise.all([Promise.resolve(createSessionSampleQueue(snapshot.supportedTypes)),prepareLocalEngineSource(snapshot.source),disposing.current]);
         if(cancelled||!host.current)return;
-        runtime.current=mountSessionSandbox(host.current,{source:{...snapshot.source,...bundles},session:{queue,supportedTypes:snapshot.supportedTypes,moduleName:snapshot.moduleName,checkMode:mode},onStarted:()=>{if(!cancelled)setActive(true);},onState:s=>{if(!cancelled)setState(s);},onRequest:k=>{if(!cancelled)setRequest(k);},onComplete:r=>{if(!cancelled){setActive(false);setDone(r);setRequest(null);}},onConsole:latest.current.onConsole?(level,text)=>{if(!cancelled)latest.current.onConsole?.(level,text);}:undefined,onError:fail});
+        runtime.current=mountSessionSandbox(host.current,{source:{...snapshot.source,...bundles},session:{queue,supportedTypes:snapshot.supportedTypes,moduleName:snapshot.moduleName,checkMode:mode,encounterMode:encounter==='standard'?undefined:encounter,repeatIncorrect:encounter==='completion'},onStarted:()=>{if(!cancelled)setActive(true);},onState:s=>{if(!cancelled)setState(s);},onRequest:k=>{if(!cancelled)setRequest(k);},onComplete:r=>{if(!cancelled){setActive(false);setDone(r);setRequest(null);}},onConsole:latest.current.onConsole?(level,text)=>{if(!cancelled)latest.current.onConsole?.(level,text);}:undefined,onError:fail});
       }catch(e){fail(e instanceof Error?e.message:'Preview failed.');}
     }
     void start();
@@ -54,7 +55,8 @@ export function SessionLiveTest(props:Props){
       const prior=runtime.current;runtime.current=null;
       if(prior)disposing.current=disposing.current.then(()=>prior.dispose()).catch(()=>undefined);
     };
-  },[run,mode,props.runRequest]);
+  },[run,mode,encounter,props.runRequest]);
+  useEffect(()=>{if(active)runtime.current?.setPaused(Boolean(request)||minimized);},[active,request,minimized]);
   const summary=done?summarizeSessionAttempts(done.attempts):null;
   // The host and iframe always stay at the same DOM position. In particular,
   // do not portal or reparent a running iframe when changing display mode.
@@ -74,6 +76,7 @@ export function SessionLiveTest(props:Props){
     <p className="text-xs text-slate-500 dark:text-slate-400">Disposable sample session. No study history is saved.</p>
     <div className="flex flex-wrap gap-2">
       <label className="text-xs">Answer checking <select className="holo-input rounded-lg p-2" value={mode} onChange={e=>setMode(e.target.value as AnswerCheckMode)}><option value="review_at_end">Review at End</option><option value="after_answering">After Answering</option></select></label>
+      <label className="text-xs">Progression <select className="holo-input rounded-lg p-2" value={encounter} onChange={e=>setEncounter(e.target.value as typeof encounter)}><option value="standard">Normal</option><option value="completion">Continuous Completion</option><option value="mastery">Continuous Mastery</option></select></label>
       <button type="button" className={secondary} onClick={()=>setRun(v=>v+1)}>Run Session</button>
     </div>
     <LiveTestViewportControls id="session-device-viewport" preset={preset} customSize={customSize} onPreset={setPreset} onCustomSize={setCustomSize} onRotate={()=>{if(stageSize){setCustomSize({width:stageSize.height,height:stageSize.width});setPreset('custom');}}}/>
@@ -81,9 +84,9 @@ export function SessionLiveTest(props:Props){
     {runKey!==key&&<p role="status" className="text-xs">Draft changed. Run Session to test the current source.</p>}
     {state&&!done&&<p className="text-xs">Item {state.index+1} of {state.total} · {state.answeredCount} answered</p>}
     <div className="flex flex-wrap gap-2">
-      <button type="button" className={secondary} disabled={!active||!state||state.index===0} onClick={()=>runtime.current?.navigate((state?.index??0)-1)}>Previous</button>
-      <button type="button" className={secondary} disabled={!active||!state||state.index>=state.total-1} onClick={()=>runtime.current?.navigate((state?.index??0)+1)}>Next</button>
-      <button type="button" className={secondary} disabled={!active||!state?.answer||state.editing} onClick={()=>runtime.current?.reopenAnswer()}>{mode==='review_at_end'?'Edit Answer':'Retry Item'}</button>
+      <button type="button" className={secondary} disabled={!active||!state||Boolean(state.encounter)||state.index===0} onClick={()=>runtime.current?.navigate((state?.index??0)-1)}>Previous</button>
+      <button type="button" className={secondary} disabled={!active||!state||Boolean(state.encounter)||state.index>=state.total-1} onClick={()=>runtime.current?.navigate((state?.index??0)+1)}>Next</button>
+      <button type="button" className={secondary} disabled={!active||!state?.answer||Boolean(state.encounter)||state.editing} onClick={()=>runtime.current?.reopenAnswer()}>{mode==='review_at_end'?'Edit Answer':'Retry Item'}</button>
       <button type="button" className={secondary} disabled={!active} onClick={()=>setRequest('finish_requested')}>Finish Preview</button>
     </div>
     {request&&<div className="holo-card rounded-xl p-3 space-y-2"><p>{request==='finish_requested'?'Review sample results?':'Exit sample session?'}</p><button type="button" className={secondary} onClick={()=>setRequest(null)}>Cancel</button> <button type="button" className={secondary} onClick={()=>{if(request==='finish_requested')runtime.current?.finish();else{void runtime.current?.dispose();setActive(false);setRequest(null);}}}>Confirm</button></div>}
