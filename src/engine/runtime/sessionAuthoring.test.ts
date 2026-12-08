@@ -47,3 +47,11 @@ test('Web Components session starter compiles all active types and shared public
     assert.match(starter.files[0].content,/StudySessionElement extends HTMLElement/);assert.match(starter.files[0].content,/disconnectedCallback/);assert.match(html,/mountSessionElement/);assert.doesNotMatch(html,/answer_key/);
   }
 });
+
+test('all generated starters offer revision-bound continuous continuation without changing grading',()=>{
+ for(const framework of ['vanilla','react','canvas2d','web_components'] as const){
+  const starter=createSessionStarter(['flashcard','multiple_choice'],framework);
+  const source=starter.files.map(f=>f.content).join('\n');
+  assert.match(source,/mountContinuation/);assert.match(source,/state\.encounter\.canAdvance/);assert.match(source,/state\.encounter\.eligible/);assert.match(source,/action\(state\.revision\)/);
+ }
+});

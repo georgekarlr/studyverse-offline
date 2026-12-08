@@ -1,3 +1,4 @@
+import {LEGACY_NORMAL_ONLY_SESSION_REQUIREMENTS} from '../../src/engine/runtime/sessionCompatibility';
 import {createElement} from 'react';
 import {createRoot} from 'react-dom/client';
 import {CANONICAL_SEED_FIXTURE} from '../../src/data/seedStudySet';
@@ -10,7 +11,7 @@ import {buildPreparedSessionRunnableApp} from '../../src/engine/runtime/sessionR
 function check(c:unknown,m:string):asserts c{if(!c)throw Error(m);}
 async function installFixture(repo:StudyRepository,draft:GameModuleRecord,compiled:boolean):Promise<GameModuleRecord>{
   if(compiled){
-    const html=await buildPreparedSessionRunnableApp({name:draft.name,description:draft.description,framework:draft.framework,supportedTypes:draft.supported_types,sourceCode:draft.source_code});
+    const html=await buildPreparedSessionRunnableApp({name:draft.name,description:draft.description,framework:draft.framework,supportedTypes:draft.supported_types,sourceCode:draft.source_code,sessionRequirements:draft.session_requirements});
     const poisoned=html.replace('StudyVerseSessionStandalone.startStandaloneSession();','throw Error("Untrusted outer host executed");');
     check(poisoned!==html,'Fixture outer host was not replaced');
     const saved=await repo.saveSessionRunnableProject(poisoned);
@@ -41,7 +42,7 @@ export async function verifySessionPracticeFixture(stage:HTMLElement,compiled=fa
     if(item.item_type!=='multiple_choice')throw Error('Missing sample');
     const actual={...item,content:{...item.content,question:'Actual library question, not the runnable sample'}};
     const set=await repo.createStudySet({title:'Session Practice fixture',items:[actual,actual]});
-    const draftModule:GameModuleRecord={id:'p06-fixture',name:'Persistent Practice Fixture',bundle_name:null,description:'',game_type:'study_session',framework:'vanilla',supported_types:['multiple_choice'],installed:true,is_builtin:false,source_code:
+    const draftModule:GameModuleRecord={id:'p06-fixture',name:'Persistent Practice Fixture',bundle_name:null,description:'',game_type:'study_session',framework:'vanilla',supported_types:['multiple_choice'],session_requirements:LEGACY_NORMAL_ONLY_SESSION_REQUIREMENTS,installed:true,is_builtin:false,source_code:
       "export function renderSession(ctx){let state;let identity=Math.random();const unsub=ctx.subscribe(s=>{state=s;parent.postMessage({type:'P06_PRACTICE_STATE',identity,state:s},'*');});const receive=e=>{if(e.source!==parent)return;if(e.data?.type==='P06_PRACTICE_ANSWER')ctx.submit({kind:'single_choice',choiceId:state.item.content.options[e.data.index].id},state.revision);if(e.data?.type==='P06_PRACTICE_FINISH')ctx.requestFinish(state.revision);};window.addEventListener('message',receive);return ()=>{unsub();window.removeEventListener('message',receive);};}",
       created_at:'',updated_at:''};
     const module=await installFixture(repo,draftModule,compiled);

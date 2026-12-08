@@ -24,6 +24,15 @@ export function createSessionStarter(types:readonly StudyItemType[],framework:Ga
   validateSessionSupportedTypes(types);
   if(!isSessionFrameworkSupported(framework))throw Error('Unsupported session starter framework.');
   const controls=STARTER_ANSWER_CONTROLS+'\n' + `
+// Continuous progression is driven by the trusted public encounter snapshot.
+export function mountContinuation(root,state,next,finish){
+  if(!state.encounter||state.encounter.paused||!state.answer)return;
+  const action=state.encounter.eligible?finish:state.encounter.canAdvance?next:null;
+  if(!action)return;
+  const b=document.createElement('button');b.type='button';
+  b.textContent=state.encounter.eligible?'Finish & Review':'Continue';
+  b.onclick=()=>action(state.revision);root.append(b);
+}
 export function mountAnswer(item,root,submit,previous){
   const c=item.content;
   const button=(text,action)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.onclick=action;root.append(b);return b;};
@@ -43,7 +52,7 @@ export function mountAnswer(item,root,submit,previous){
 }
 `;
   const main=`
-import {mountAnswer} from './answer-controls.js';
+import {mountAnswer,mountContinuation} from './answer-controls.js';
 export function renderSession(ctx){
   const stage=document.createElement('section');stage.className='session-stage';
   const title=document.createElement('h2'),progress=document.createElement('p'),panel=document.createElement('div'),feedback=document.createElement('p');
@@ -57,17 +66,17 @@ export function renderSession(ctx){
     // Timer ticks must not destroy the learner's unsubmitted input.
     if(lastRevision===state.revision)return;
     lastRevision=state.revision;panel.replaceChildren();
-    feedback.textContent=state.feedback?.feedback||(state.answer&&!state.editing?'Response recorded. Use host navigation to continue.':'');
+    feedback.textContent=state.feedback?.feedback||(state.answer&&!state.editing?(state.encounter?'Response recorded.':'Response recorded. Use host navigation to continue.'):'');
     if(!state.answer||state.editing){
       const revision=state.revision;
       mountAnswer(state.item,panel,answer=>ctx.submit(answer,revision),state.answer);
-    }
+    }else mountContinuation(panel,state,ctx.next,ctx.requestFinish);
   });
   return ()=>{unsubscribe();stage.remove();};
 }
 `;
   const css='.session-stage{padding:16px;display:grid;gap:12px}.session-stage h2,.session-stage p{margin:0}.session-controls{display:grid;gap:10px}.session-controls button{min-height:44px;padding:10px;border:1px solid #64748b;border-radius:8px;background:#312e81;color:white;cursor:pointer}.session-controls label{display:flex;align-items:center;gap:8px}';
-  if(framework==='react')return {entryFile:'src/SessionGame.jsx',files:[{path:'src/SessionGame.jsx',content:"import React, {useEffect,useRef} from 'react';\nimport {mountAnswer} from './answer-controls.js';\nexport function SessionGame({state,submit}){\n  const panel=useRef(null);\n  useEffect(()=>{\n    const node=panel.current;\n    node.replaceChildren();\n    if(!state.answer||state.editing){\n      const revision=state.revision;\n      mountAnswer(state.item,node,answer=>submit(answer,revision),state.answer);\n    }\n    return ()=>node.replaceChildren();\n  },[state.revision]);\n  const feedback=state.feedback?.feedback||(state.answer&&!state.editing?'Response recorded. Use host navigation to continue.':'');\n  return <section className=\"session-stage\">\n    <h2>Study Session</h2>\n    <p>Item {state.index+1} of {state.total} · {state.answeredCount} answered</p>\n    <p>{state.remainingSeconds===null?'':state.remainingSeconds+'s remaining'}</p>\n    <div ref={panel} className=\"session-controls\"></div>\n    <p role=\"status\">{feedback}</p>\n  </section>;\n}"},{path:'src/answer-controls.js',content:controls},{path:'src/styles.css',content:css}]};
+  if(framework==='react')return {entryFile:'src/SessionGame.jsx',files:[{path:'src/SessionGame.jsx',content:"import React, {useEffect,useRef} from 'react';\nimport {mountAnswer,mountContinuation} from './answer-controls.js';\nexport function SessionGame({state,submit,next,requestFinish}){\n  const panel=useRef(null);\n  useEffect(()=>{\n    const node=panel.current;\n    node.replaceChildren();\n    if(!state.answer||state.editing){\n      const revision=state.revision;\n      mountAnswer(state.item,node,answer=>submit(answer,revision),state.answer);\n    }else mountContinuation(node,state,next,requestFinish);\n    return ()=>node.replaceChildren();\n  },[state.revision]);\n  const feedback=state.feedback?.feedback||(state.answer&&!state.editing?(state.encounter?'Response recorded.':'Response recorded. Use host navigation to continue.'):'');\n  return <section className=\"session-stage\">\n    <h2>Study Session</h2>\n    <p>Item {state.index+1} of {state.total} · {state.answeredCount} answered</p>\n    <p>{state.remainingSeconds===null?'':state.remainingSeconds+'s remaining'}</p>\n    <div ref={panel} className=\"session-controls\"></div>\n    <p role=\"status\">{feedback}</p>\n  </section>;\n}"},{path:'src/answer-controls.js',content:controls},{path:'src/styles.css',content:css}]};
   if(framework==='web_components')return {entryFile:'src/StudySessionElement.js',files:[{path:'src/StudySessionElement.js',content:"import {renderSession} from './session-controls.js';\nimport css from './styles.css';\nexport class StudySessionElement extends HTMLElement {\n  connectedCallback(){\n    if(this.cleanup)return;\n    const root=this.shadowRoot||this.attachShadow({mode:'open'});\n    const style=document.createElement('style');\n    style.textContent=':host{display:block;color:inherit;font:inherit}'+css;\n    const stage=document.createElement('div');\n    root.replaceChildren(style,stage);\n    const stop=renderSession({...this.ctx,container:stage});\n    this.cleanup=()=>{stop();root.replaceChildren();};\n  }\n  disconnectedCallback(){\n    const cleanup=this.cleanup;\n    this.cleanup=null;\n    cleanup?.();\n  }\n}"},{path:'src/session-controls.js',content:main},{path:'src/answer-controls.js',content:controls},{path:'src/styles.css',content:css}]};
   if(framework==='canvas2d'){
     const canvasMain=main.replace('  let latest=null,lastRevision=-1;','  let latest=null,lastRevision=-1;\n  const stopDrawing=ctx.onFrame((dt,elapsed)=>{\n    const {width,height}=ctx.getViewport();\n    const g=ctx.g;\n    g.clearRect(0,0,width,height);\n    g.fillStyle=\"#172554\";g.fillRect(0,0,width,height);\n    const progress=latest?latest.answeredCount/Math.max(1,latest.total):0;\n    g.fillStyle=\"#38bdf8\";g.fillRect(12,height/2,Math.max(0,width-24)*progress,12);\n    g.fillStyle=\"#e2e8f0\";g.font=\"16px system-ui\";\n    g.fillText(\"Study progress\",12,height/2-12);\n  });').replace('unsubscribe();stage.remove();','stopDrawing();unsubscribe();stage.remove();');

@@ -15,6 +15,7 @@ import type { GameIdePolicy } from '../../engine/gameIdePolicy';
 interface GameWorkspaceHeaderProps {
   policy: Pick<GameIdePolicy,'descriptor'|'headerSubtitle'>;
   busy?:boolean;
+  newProjectBusy?:boolean;
   tab: 'modules' | 'ide';
   ideStep: 'framework' | 'types' | 'code';
   installedCount: number;
@@ -33,6 +34,7 @@ interface GameWorkspaceHeaderProps {
 export function GameWorkspaceHeader({
   policy,
   busy=false,
+  newProjectBusy=busy,
   tab,
   ideStep,
   installedCount,
@@ -124,7 +126,7 @@ export function GameWorkspaceHeader({
 
           <button
             type="button"
-            disabled={busy}
+            disabled={newProjectBusy}
             onClick={onStartNewGame}
             className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
           >

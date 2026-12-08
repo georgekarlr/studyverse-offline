@@ -559,7 +559,7 @@ export function validateProjectTreeForSaveOrRun(
     };
   }
 
-  const diagnostics = validateProjectFiles(tree.framework, tree.files, tree.entryFile);
+  const diagnostics = validateSharedIdeProjectDiagnostics(tree);
   const errors = diagnostics.filter((d) => d.severity === 'error');
   if (errors.length > 0) {
     return {
@@ -569,4 +569,11 @@ export function validateProjectTreeForSaveOrRun(
   }
 
   return { ok: true };
+}
+
+/** Local engine availability is a runtime capability, not whether this category
+ * exposes a starter button. The bundler restricts imports to Vanilla JS,
+ * exact bundled module names, and a single local engine. */
+export function validateSharedIdeProjectDiagnostics(tree: Pick<SharedIdeProjectTree,'framework'|'files'|'entryFile'>) {
+  return validateProjectFiles(tree.framework, tree.files, tree.entryFile, true, true);
 }

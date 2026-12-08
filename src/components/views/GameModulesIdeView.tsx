@@ -42,7 +42,6 @@ import { collectAllFolderPaths, type DroppedFolderEntryInput } from '../../engin
 import {
   getDefaultEntryFilePath,
   normalizeProjectFiles,
-  validateProjectFiles,
 } from '../../engine/multiFileBundler';
 import { MAX_PORTABLE_GAME_BYTES, PORTABLE_GAME_SUFFIX } from '../../engine/portableGamePackage';
 import {
@@ -63,6 +62,7 @@ import {
   createEmptyIdeProjectTree,
   mutateSharedIdeFileTree,
   validateProjectTreeForSaveOrRun,
+  validateSharedIdeProjectDiagnostics,
   type SharedIdeProjectAction,
 } from '../../engine/sharedIdeProject';
 import {
@@ -1486,20 +1486,8 @@ function SharedGameModulesIdeView({
     () =>
       files.length === 0
         ? []
-        : validateProjectFiles(
-            framework,
-            files,
-            entryFile,
-            policy.capabilities.localThreeStarter,
-            policy.capabilities.localBabylonStarter
-          ),
-    [
-      framework,
-      files,
-      entryFile,
-      policy.capabilities.localThreeStarter,
-      policy.capabilities.localBabylonStarter,
-    ]
+        : validateSharedIdeProjectDiagnostics({framework,files,entryFile}),
+    [framework,files,entryFile]
   );
 
   const dirtyPaths = useMemo(
@@ -2237,6 +2225,7 @@ function SharedGameModulesIdeView({
       <GameWorkspaceHeader
         policy={policy}
         busy={saveBusy || textureBusy}
+        newProjectBusy={saveBusy}
         tab={tab}
         ideStep={ideStep}
         installedCount={categoryModules.filter((m) => m.installed).length}

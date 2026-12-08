@@ -129,3 +129,15 @@ test('standard_study allows HTML drops while study_session rejects unsupported H
   );
   assert.equal(sessRes.ok, false);
 });
+
+for (const category of ['standard_study','study_session'] as const) {
+  test(category+' shared save/run permits one bundled local engine but rejects mixed and remote imports',()=>{
+    const policy=getSharedIdeFilePolicy(category);
+    const tree=(imports:string)=>({framework:'vanilla' as const,entryFile:'src/main.js',files:[{path:'src/main.js',content:imports+'\nexport function renderSession(ctx){}'}]});
+    assert.equal(validateProjectTreeForSaveOrRun(tree("import * as THREE from 'three';"),policy).ok,true);
+    assert.equal(validateProjectTreeForSaveOrRun(tree("import * as BABYLON from '@babylonjs/core';"),policy).ok,true);
+    assert.equal(validateProjectTreeForSaveOrRun(tree("import * as THREE from 'three';\nimport * as BABYLON from '@babylonjs/core';"),policy).ok,false);
+    assert.equal(validateProjectTreeForSaveOrRun(tree("import * as other from 'unbundled-engine';"),policy).ok,false);
+    assert.equal(validateProjectTreeForSaveOrRun({...tree("import * as THREE from 'three';"),framework:'react'},policy).ok,false);
+  });
+}

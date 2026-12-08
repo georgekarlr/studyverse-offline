@@ -64,7 +64,8 @@ export async function verifySessionAuthoringFixture(stage: HTMLElement) {
       !prompt.value.includes('renderSession(ctx)') ||
       !prompt.value.includes('Flashcard (flashcard)') ||
       !prompt.value.includes('Multiple Choice (multiple_choice)') ||
-      !prompt.value.includes('Review at End')
+      !prompt.value.includes('Continuous Completion') ||
+      !prompt.value.includes('Continuous Mastery')
     ) {
       throw Error('Wrong session AI contract');
     }
@@ -75,7 +76,20 @@ export async function verifySessionAuthoringFixture(stage: HTMLElement) {
       throw Error('New empty draft auto-generated starter preview');
     }
     await click('Generate Starter');
-
+    // Legacy navigation/viewport checks intentionally use the explicit legacy policy.
+    // First verify unmarked drafts really default to Completion.
+    const progression=()=>host.querySelector<HTMLSelectElement>('select[id^="ide-session-progression-"]');
+    await wait(()=>progression()?.value==='completion'&&host.querySelector('iframe'),'Completion-first preview missing');
+    const checking=host.querySelector<HTMLSelectElement>('select[id^="ide-session-checking-"]');
+    if(!checking?.disabled||checking.value!=='after_answering')throw Error('Continuous checking must be locked');
+    const chooseLegacy=async()=>{
+      if(!host.querySelector('#ide-session-requirements'))await click('Details');
+      const req=await wait(()=>host.querySelector<HTMLSelectElement>('#ide-session-requirements'),'Progression requirements missing');
+      req.value='legacy_normal_only';req.dispatchEvent(new Event('change',{bubbles:true}));
+      await wait(()=>progression()?.value==='standard','Explicit legacy mode missing');
+      if(host.querySelector('#ide-session-requirements'))await click('Details');
+    };
+    await chooseLegacy();
     const frame = await wait(() => host.querySelector('iframe'), 'Preview missing');
     await wait(() => button('Next') && host.textContent?.includes('Item 1 of 2'), 'Preview not active');
     await click('Next');
@@ -206,13 +220,13 @@ export async function verifySessionAuthoringFixture(stage: HTMLElement) {
     const observer = new MutationObserver(observe);
     observer.observe(viewport, { childList: true });
     try {
-      await click('Run Session');
+      await click('Run Stage');
       await wait(
         () => !outgoing.isConnected || outgoing.style.display === 'none',
         'Outgoing preview remained visible during disposal'
       );
       for (let i = 0; i < 5; i++) {
-        await click('Run Session');
+        await click('Run Stage');
         await new Promise((resolve) => setTimeout(resolve, 12));
       }
       await wait(
@@ -232,7 +246,7 @@ export async function verifySessionAuthoringFixture(stage: HTMLElement) {
       await click('Next');
       await wait(() => host.textContent?.includes('Item 2 of 2'), 'Replacement preview not interactive');
       if (viewport.querySelector('iframe') !== replacement) throw Error('Replacement remounted on navigation');
-      await click('Run Session');
+      await click('Run Stage');
       await wait(
         () =>
           button('Next') &&
@@ -308,6 +322,7 @@ export async function verifySessionAuthoringFixture(stage: HTMLElement) {
     document.querySelector<HTMLButtonElement>('button[aria-label="Close AI Prompt Guide"]')!.click();
     await click('Next: Code & Live Test');
     await click('Generate Starter');
+    await chooseLegacy();
     await wait(() => button('Next') && host.textContent?.includes('Item 1 of 2'), 'React starter not active');
     const reactFrame = host.querySelector('iframe');
     await click('Next');
@@ -343,6 +358,7 @@ export async function verifySessionAuthoringFixture(stage: HTMLElement) {
     document.querySelector<HTMLButtonElement>('button[aria-label="Close AI Prompt Guide"]')!.click();
     await click('Next: Code & Live Test');
     await click('Generate Starter');
+    await chooseLegacy();
     await wait(() => button('Next') && host.textContent?.includes('Item 1 of 2'), 'Canvas starter not active');
     const canvasFrame = host.querySelector('iframe');
     await click('Next');
@@ -378,6 +394,7 @@ export async function verifySessionAuthoringFixture(stage: HTMLElement) {
     document.querySelector<HTMLButtonElement>('button[aria-label="Close AI Prompt Guide"]')!.click();
     await click('Next: Code & Live Test');
     await click('Generate Starter');
+    await chooseLegacy();
     await wait(
       () => button('Next') && host.textContent?.includes('Item 1 of 2'),
       'Web Components starter not active'
@@ -612,7 +629,7 @@ export async function verifySessionDistributionFixture(stage: HTMLElement) {
     if (!rejected) throw Error('Stale source token was accepted');
 
     await click('Game Module IDE');
-    await wait(() => host.textContent?.includes('New project'), 'Converted editor draft was not cleared');
+    await wait(() => !host.querySelector('iframe') && !host.querySelector('#ide-mod-name') && host.querySelector('nav[aria-label="Game creation steps"]'), 'Converted editor draft was not cleared');
   } finally {
     URL.createObjectURL = originalURL;
     HTMLAnchorElement.prototype.click = originalClick;
@@ -697,7 +714,9 @@ export async function verifySharedSessionIdeRoute(stage: HTMLElement) {
       throw Error('Empty-by-default Session IDE auto-generated starter preview');
     }
     await click('Generate Starter');
-    await wait(() => host.querySelector('iframe') && button('Next'), 'Session preview not mounted');
+    await wait(() => host.querySelector('iframe') && button('Finish Preview'), 'Session preview not mounted');
+    const modeControl=host.querySelector<HTMLSelectElement>('select[id^="ide-session-progression-"]');
+    if(modeControl?.value!=='completion'||[...modeControl.options].some(o=>o.value==='standard'))throw Error('Unmarked Session must default to Completion without Normal');
 
     const explorer = await wait(
       () => host.querySelector('[aria-label="Project Explorer"]'),
@@ -787,7 +806,7 @@ export async function verifySharedSessionIdeRoute(stage: HTMLElement) {
       () => host.textContent?.includes('Draft changed. Click Run Stage or Run Session'),
       'Preview did not retain committed revision'
     );
-    await click('Run Session');
+    await click('Run Stage');
     const consolePanel = host.querySelector('[aria-label="IDE Problems and Console"]')!;
     await click('Console', consolePanel);
     await wait(
@@ -802,7 +821,7 @@ export async function verifySharedSessionIdeRoute(stage: HTMLElement) {
     ) {
       throw Error('Console payload or object boundary mismatch');
     }
-    await wait(() => button('Next'), 'console.error incorrectly stopped preview');
+    await wait(() => button('Finish Preview'), 'console.error incorrectly stopped preview');
 
     const frame = host.querySelector('iframe')!;
     const token = frame.srcdoc.match(/const token="([^"]+)"/)?.[1];
@@ -829,12 +848,12 @@ export async function verifySharedSessionIdeRoute(stage: HTMLElement) {
     await wait(() => consolePanel.textContent?.includes('Console (0)'), 'Clear console failed');
 
     update("throw Error('SESSION_FATAL_FIXTURE');\n" + original);
-    await click('Run Session');
+    await click('Run Stage');
     await wait(() => consolePanel.textContent?.includes('SESSION_FATAL_FIXTURE'), 'Fatal preview error missing in console');
 
     update(original);
-    await click('Run Session');
-    await wait(() => button('Next') && consolePanel.textContent?.includes('Console (0)'), 'Preview recovery or console reset missing');
+    await click('Run Stage');
+    await wait(() => button('Finish Preview') && consolePanel.textContent?.includes('Console (0)'), 'Preview recovery or console reset missing');
 
     const name = await wait(() => host.querySelector<HTMLInputElement>('#ide-mod-name'), 'Game name missing');
     fill(name, 'Shared route session');

@@ -1,3 +1,4 @@
+import {LEGACY_NORMAL_ONLY_SESSION_REQUIREMENTS} from '../../src/engine/runtime/sessionCompatibility';
 import {buildPreparedSessionRunnableApp} from '../../src/engine/runtime/sessionRunnableBuilder';
 import {mountImportedSessionSandbox} from '../../src/engine/runtime/sessionSandbox';
 import {createSessionSampleQueue} from '../../src/engine/runtime/sessionAuthoring';
@@ -15,7 +16,7 @@ async function wait<T>(read:()=>T|undefined|null|false,label:string):Promise<T>{
 export async function verifyRunnableSessionFixture(stage:HTMLElement){
   for(const {id:framework} of SESSION_FRAMEWORKS){
     const types=['flashcard','multiple_choice'] as const,starter=createSessionStarter(types,framework);
-    const html=await buildPreparedSessionRunnableApp({name:'Session '+framework,framework,supportedTypes:types,sourceCode:starter.files[0].content,...starter});
+    const html=await buildPreparedSessionRunnableApp({name:'Session '+framework,framework,supportedTypes:types,sourceCode:starter.files[0].content,...starter,sessionRequirements:LEGACY_NORMAL_ONLY_SESSION_REQUIREMENTS});
     check(!parseRunnableAppHtml(html).ok,'Session artifact accepted as Standard');
     const outer=document.createElement('iframe');
     // Only the exact locally generated trusted document is loaded here.
