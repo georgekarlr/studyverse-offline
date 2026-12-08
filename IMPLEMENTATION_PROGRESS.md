@@ -1,19 +1,28 @@
-# Implementation progress — Full Plan S01–S05 Closure Log
+# Implementation progress — C01: Shared Completion-first session policy
 
-Status: S01–S05 implemented and verified via typecheck, unit/parity test suite, and production/PWA build · 2026-12-08
+Status: Planning and baseline source audit complete; implementation not started · 2026-12-08
+Repository: studyverse-offline only
+Baseline: 7c1724ea9857692c4630e0bccc89da327e7fd04e
 Active plan: [CURRENT_IMPLEMENTATION_PLAN.md](CURRENT_IMPLEMENTATION_PLAN.md)
-Overall ledger: [FULL_IMPLEMENTATION_PLAN.md](FULL_IMPLEMENTATION_PLAN.md)
-Historical archive: [IMPLEMENTATION_PROGRESS_ARCHIVE_2026-12-08.md](IMPLEMENTATION_PROGRESS_ARCHIVE_2026-12-08.md)
+Overall roadmap: [FULL_IMPLEMENTATION_PLAN.md](FULL_IMPLEMENTATION_PLAN.md)
+Previous completed cycle: [S01–S05 closure evidence](https://github.com/georgekarlr/studyverse-offline/blob/7c1724ea9857692c4630e0bccc89da327e7fd04e/IMPLEMENTATION_PROGRESS.md)
 
-## Phase completion checklist
-- [x] **S01 — Session configuration compatibility:** Declarative `session_requirements` validated in `src/engine/runtime/sessionCompatibility.ts`, persisted across SQLite/repository/backups/v2 standalone HTML, and enforced before mount in Live Test and Practice Setup/Launch.
-- [x] **S02 — Shared file and draft engine:** `src/engine/sharedIdeProject.ts` (`sharedIdeProject.test.ts`) unifies empty-by-default baselines, folder/file mutations, delete-to-empty transitions, and category extension/entry validation; `sessionProjectFiles.ts` delegates completely.
-- [x] **S03 — Unified Standard-derived IDE and Live Test shell:** `GameModulesIdeView.tsx`, `GameSetupSteps.tsx`, `CodeEditorPane.tsx`, `LiveTestWindow.tsx`, and `SessionLiveTestStage.tsx` serve both `standard_study` and `study_session` through one codebase; `SessionAuthoringWorkspace.tsx` and `SessionLiveTest.tsx` are thin delegation wrappers. Covered by parameterized parity tests (`src/engine/sharedIdeParity.test.ts`).
-- [x] **S04 — Shared transfers, GitHub, CAS Library & standalone exports:** `src/engine/sharedIdeTransfers.ts` (`sharedIdeTransfers.test.ts`) and `src/engine/githubRepoParser.ts` provide category-tagged JSON round-trips with cross-category rejection, path-traversal protection (`canonicalIdePath`), GitHub Import/Pull/Push (plus Session missing-manifest confirmation modal), CAS-guarded Library transactions, and sample-only `Download App`.
-- [x] **S05 — Documentation, fixture updates & build verification:** Updated `USER_MANUAL.md`, `src/components/views/ManualView.tsx`, `tests/browser/p06AuthoringFixture.ts`, and `package.json` test scripts.
+## Confirmed baseline and owner request
+- Owner requests default Continuous Completion in both Session Games IDE and Configure Study Session; Mastery available, incompatible Normal option removed from the default continuous workflow. Reports progression controls missing in IDE and incorrect Normal choice in study configuration. Earlier reported submit/continue issue remains a separate integration verification item.
+- Inspected actual main sessionCompatibility.ts: absent declaration allows standard/completion/mastery and defaults standard; preferDefault takes that fallback. SessionLiveTestStage initializes review_at_end/standard. PracticeSetupModal starts encounterMode standard and resolves new selection using preferDefault, then uses raw state for launch.
+- Actual main includes conditional Completion/Mastery options in SessionLiveTestStage and LiveTestWindow delegates to this stage. The reported missing visible controls are not yet reproduced in browser; do not claim source lacks options altogether. C02 will verify exact deployed build and UI visibility, then adapt shared controls.
+- Shared IDE Details and missing-metadata import modal already have continuous presets. Folder transfer confirmation currently tests missing supported types, not missing progression metadata alone. Default policy must cover old unmarked projects and imports without guessing from name or source.
+- Existing main's prior S01–S05 closure records 286 tests passed, typecheck and production/PWA build passed. Browser/Cloudflare preview omitted for that previous cycle. These are historical results, not verification of this new correction.
+- Existing Boss Arena guest source uses native form submit in allow-scripts-only opaque iframe; separate game-side issue, not permission to modify sandbox. New Offline plan verifies ctx.submit/feedback/next via trusted host and records upstream dependencies separately.
 
-## Executed verification evidence
-- `npm run typecheck` (`tsc --noEmit`): passed cleanly (exit code 0).
-- `npm test`: **286 tests, 286 passed, 0 failed** (including `sessionCompatibility.test.ts`, `sharedIdeProject.test.ts`, `sharedIdeParity.test.ts`, `sharedIdeTransfers.test.ts`, `sessionProjectFiles.test.ts`, `gameIdePolicy.test.ts`, `githubRepoParser.test.ts`, `repository.test.ts`, and all existing runtime/persistence suites).
-- `npm run build` (`vite build && node scripts/verify-pwa-build.mjs`): passed cleanly; generated 68 revisioned static assets and verified offline PWA shell, standalone host bundles, and SQLite WASM assets.
-- **Explicitly omitted per user instruction:** Interactive desktop/mobile browser automation (`playwright-cli`) and Cloudflare preview deployment were not executed in this turn.
+## C01 active checklist
+- [x] Baseline source inspection and owner-requested policy/roadmap decisions.
+- [ ] Complete callsite audit and add reproducing regression.
+- [ ] Implement effective Completion-first policy in shared resolver.
+- [ ] Implement strict selected-session launch validation and explicit compatibility exceptions.
+- [ ] Add and run default/invalid/legacy/transition/Standard non-regression tests.
+- [ ] Run typecheck and record exact test evidence.
+- [ ] Close C01 only after verified gates; rotate current/progress to C02.
+
+## Actual changes and blockers
+Planning documents only. No application code, game repository, manual, deployment settings or test changes. No new tests executed. Previous roadmap retained by pinned baseline links and Git history. Old PR #5 is superseded by main and is not a code source for this plan. Implementation next: C01 shared compatibility policy and regression tests. User-visible controls and installed behavior remain unverified. Overall progress 0/4 verified phases.
