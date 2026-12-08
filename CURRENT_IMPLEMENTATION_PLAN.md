@@ -1,8 +1,12 @@
-# Current implementation plan — S01: Boss Arena configuration compatibility
+# Current implementation plan — S01: Offline session configuration compatibility
 
-Status: Ready to implement · 2026-12-08
+Status: Implemented in feature branch; verification and failure investigation ongoing · 2026-12-08
 Parent: [Full implementation plan](FULL_IMPLEMENTATION_PLAN.md) · Phase 1 of 5.
-Baseline: PR #5, code revision 451778e. Initial resolver and exact-source launch correction verified at 346d595. Durable metadata and standalone compatibility implemented in the next slice; exact verification and phase acceptance remain open. See active progress for evidence.
+Baseline: PR #5, code revision 451778e. Initial host resolver and exact-source launch correction verified at 346d595. Durable metadata and standalone compatibility implemented in the feature branch; typecheck passed at 908a314, subsequent tests failed beyond the available log window. Compact test-reporting revision db13174 is undergoing verification; phase acceptance remains open. See active progress for evidence.
+
+## Repository scope
+
+These documents govern only [studyverse-offline](https://github.com/georgekarlr/studyverse-offline): the application IDE, file/draft engine, sandbox and preview integration, study configuration, persistence, transfers, and release verification. [studyverse-games](https://github.com/georgekarlr/studyverse-games) is a separate repository with its own game-development roadmap and progress. No game content, gameplay design, level, asset, boss, or upstream game-development implementation tasks belong here. Boss Arena is referenced solely as an existing compatibility fixture for the Offline host; any upstream game changes belong in the separate games repository.
 
 ## 1. Goal, scope and decisions
 Remove the configuration dead end in both Live Test and real practice. Selecting Boss Arena should immediately create a valid session: Check after answering + Continuous Completion by default; user can switch to Mastery. Keep the existing guest warning only as a defensive fallback for malformed/external launches. Ordinary unmarked Session games retain current normal defaults and explicit compatible continuous options. Do not change the trusted study evaluator, attempt scheduling, correct-answer visibility, repeat policy, time limit, or official recorder. Use existing Holo UI, not a new visual theme. Empty workspace and complete IDE consolidation belong to S02–S04, not this phase. Owner clarified that both categories must use the actual Standard-derived IDE design AND logic (files, draft, rendering, run and transfer), not just matching visuals. S01 must expose the compatibility resolver as a narrow policy reusable by that future single workbench, not create additional Session-only editor state or presentation. Keep the current SessionLiveTest patch limited to configuration integration so S03 can replace its presentation with the shared renderer.

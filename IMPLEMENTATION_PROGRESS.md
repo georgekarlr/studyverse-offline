@@ -1,9 +1,13 @@
-# Implementation progress — S01: Boss Arena configuration compatibility
+# Implementation progress — S01: Offline session configuration compatibility
 
-Status: S01 compatibility and persistent requirements implemented; new exact-revision verification pending · 2026-12-08
+Status: Host compatibility and persistent requirements implemented in feature branch; test failure investigation ongoing · 2026-12-08
 Active plan: [CURRENT_IMPLEMENTATION_PLAN.md](CURRENT_IMPLEMENTATION_PLAN.md)
 Overall ledger: [FULL_IMPLEMENTATION_PLAN.md](FULL_IMPLEMENTATION_PLAN.md)
 Historical archive: [IMPLEMENTATION_PROGRESS_ARCHIVE_2026-12-08.md](IMPLEMENTATION_PROGRESS_ARCHIVE_2026-12-08.md)
+
+## Repository scope
+
+These documents govern only [studyverse-offline](https://github.com/georgekarlr/studyverse-offline): the application IDE, file/draft engine, sandbox and preview integration, study configuration, persistence, transfers, and release verification. [studyverse-games](https://github.com/georgekarlr/studyverse-games) is a separate repository with its own game-development roadmap and progress. No game content, gameplay design, level, asset, boss, or upstream game-development implementation tasks belong here. Boss Arena is referenced solely as an existing compatibility fixture for the Offline host; any upstream game changes belong in the separate games repository.
 
 ## Baseline and findings (completed investigation)
 - Owner reported Boss Arena warning about immediate checking and continuous encounter; Session IDE differs from Standard and generic project tree/preview should start empty.
@@ -39,3 +43,8 @@ S01.1 traced SQL row mapping/migration 013, saveEditableProject, compiled import
 - Preview 394fa762-9e32-4eef-97b1-487c4eae63c5 for f803ee6 failed at typecheck: TS7022, sessionRunnableImport.test.ts line 19 (`info` inferred from spread of discriminated manifest union). Explicitly annotated the fixture as SessionRunnableManifest. Tests/build did not run on failed revision. Added compiled v2 storage/install/reopen/backup regression, mismatched metadata rejection and v1 legacy compatibility. New exact-revision verification pending; no phase closure claimed.
 
 - Preview 72298a95 failed immediately after checkout without command output; same-revision retry e709d34d reached npm tests (typecheck passed) but build failed. Logs stop at successful test 161 (1,000-line API limit); no failing test is visible, and pagination queries return the same log window. Set the npm test reporter to spec to make the complete suite results visible within the diagnostic budget, without changing the test list, coverage, or CI/deployment settings. Failure cause remains unconfirmed; next exact preview must expose the remaining diagnostics.
+
+## Repository separation and publication
+- Scope restricted to Offline application development. The existing game is an integration fixture only. No upstream game roadmap, source changes, or game-development phase is included.
+- Latest diagnostic code revision: db131741d0b7eb8ac2bf00729020c1c5660e440a; Cloudflare preview 4daf0485-6d67-4cf5-a991-0398b415d1ea last observed active at build. No new test pass or phase closure claimed.
+- Publish these three planning documents on Offline main independently of PR #5's unverified code. The main branch document publication does not mean feature code is merged or deployed. Keep phase plan and progress synchronized with the development branch while work continues.
