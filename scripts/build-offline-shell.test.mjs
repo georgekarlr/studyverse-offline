@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import vm from 'node:vm';
+import {webcrypto} from 'node:crypto';
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,symlinkSync,truncateSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
@@ -52,4 +54,69 @@ test('injects exactly one marker, keeps worker behavior and excludes generated w
   assert.ok(!worker.includes('__STUDYVERSE_PRECACHE_MANIFEST'));
   assert.deepEqual(writeOfflineShell(dist,source),entries);
   writeFileSync(source,'no marker');assert.throws(()=>writeOfflineShell(dist,source),/exactly one/);
+});
+
+// Exercise the real worker source with an isolated cache and client transport.
+function workerFixture({failPath = null} = {}) {
+  const origin='https://offline.example', handlers=new Map(), notices=[], stores=new Map();
+  const paths=['/index.html','/sql-wasm.wasm','/sql-wasm-browser.wasm','/assets/main.js','/assets/main.css'];
+  const self={location:{origin},__STUDYVERSE_PRECACHE_MANIFEST:paths.map(url=>({url,revision:'test'})),
+    addEventListener:(name,fn)=>handlers.set(name,fn),skipWaiting:async()=>{},
+    clients:{matchAll:async()=>[{postMessage:value=>notices.push(value)}],claim:async()=>{}}};
+  const caches={
+    async open(name){
+      if(!stores.has(name))stores.set(name,new Map());
+      const entries=stores.get(name);
+      return {keys:async()=>[...entries.keys()].map(path=>({url:origin+path})),
+        put:async(path,value)=>{entries.set(path,value);}};
+    },
+    async has(name){return stores.has(name);},
+    async delete(name){return stores.delete(name);},
+    async keys(){return [...stores.keys()];}
+  };
+  const fetch=async url=>{
+    const path=new URL(url).pathname;
+    if(path===failPath)throw Error('network interrupted');
+    const type=path==='/'||path.endsWith('.html')?'text/html':path.endsWith('.wasm')?'application/wasm':path.endsWith('.css')?'text/css':'application/javascript';
+    return {ok:true,type:'basic',url,headers:{get:()=>type},clone(){return this;}};
+  };
+  vm.runInNewContext(readFileSync(new URL('../src/pwa/sw.js',import.meta.url),'utf8'),{self,caches,fetch,crypto:webcrypto,TextEncoder,URL});
+  const dispatch=(name,extras={})=>new Promise((resolve,reject)=>{
+    handlers.get(name)({...extras,waitUntil:task=>Promise.resolve(task).then(resolve,reject)});
+  });
+  async function status(){
+    const replies=[];
+    await dispatch('message',{data:{type:'STUDYVERSE_OFFLINE_STATUS'},ports:[{postMessage:message=>replies.push(message)}]});
+    assert.equal(replies.length,1);
+    return replies[0];
+  }
+  return {install:()=>dispatch('install'),status,notices,stores,total:paths.length+1};
+}
+test('worker reports actual aggregate cached assets, then verifies readiness using the original status contract',async()=>{
+  const worker=workerFixture();
+  const initial=await worker.status();
+  assert.equal(initial.ready,false);assert.equal(initial.cached,0);
+  await worker.install();
+  assert.equal(worker.notices[0].cached,0);
+  assert.equal(worker.notices[1].cached,2); // Launch and index aliases.
+  assert.ok(worker.notices.every(message=>message.total===worker.total&&message.cached<=message.total));
+  assert.equal(worker.notices.at(-1).phase,'verifying');
+  assert.equal(worker.notices.at(-1).cached,worker.total);
+  const final=await worker.status();
+  assert.equal(final.type,'STUDYVERSE_OFFLINE_STATUS');
+  assert.equal(final.ready,true);
+  assert.equal(final.cached,final.total);
+  const entries=[...worker.stores.values()][0];
+  entries.delete('/sql-wasm.wasm');
+  const partial=await worker.status();
+  assert.equal(partial.ready,false);assert.equal(partial.cached,worker.total-1);
+});
+test('failed asset batch drains writes, deletes incomplete cache and reports failure rather than ready',async()=>{
+  const worker=workerFixture({failPath:'/assets/main.js'});
+  await assert.rejects(worker.install(),/network interrupted/);
+  assert.equal(worker.stores.size,0);
+  assert.equal(worker.notices.at(-1).phase,'failed');
+  assert.equal(worker.notices.at(-1).cached,0);
+  const final=await worker.status();
+  assert.equal(final.ready,false);assert.equal(final.cached,0);
 });

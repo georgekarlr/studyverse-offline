@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Download, Moon, RefreshCw, RotateCcw, Sun, Upload, Wifi, WifiOff } from 'lucide-react';
 import { useOnlineStatus, usePwaStatus } from '../../hooks/useOnlineStatus';
 import { resolveOfflineReadinessText } from '../../pwa/offlineState';
+import { OfflinePreparationProgressBar } from '../pwa/OfflinePreparationProgressBar';
 import { applyPwaUpdate, retryOfflinePreparation } from '../../pwa/pwaRegistration';
 import type { StudyRepository } from '../../persistence/repository';
 import { downloadLibraryBackupJson,exportLibraryBackupJson,readLibraryBackupFile,restoreReviewedLibraryBackup,type PreparedLibraryBackup } from '../../services/libraryBackupService';
@@ -238,6 +239,8 @@ export function SettingsView({
           </span>
         </div>
 
+        <OfflinePreparationProgressBar state={pwa} isOnline={isOnline} />
+
         {pwa.registrationError && (
           <p className="text-xs text-rose-500">{pwa.registrationError}</p>
         )}
@@ -245,7 +248,7 @@ export function SettingsView({
         <div className="flex flex-wrap items-center gap-3">
           <PWAInstallButton variant="card" showInstalledBadge showInstallGuide />
           {pwa.swSupported && isOnline && !pwa.offlineReady && (
-            <button type="button" onClick={() => void retryOfflinePreparation()} className="holo-btn-secondary rounded-xl px-4 py-2 text-sm font-semibold">Retry Offline Preparation</button>
+            <button type="button" disabled={pwa.retrying} onClick={() => void retryOfflinePreparation()} className="holo-btn-secondary rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-50">{pwa.retrying ? 'Retrying…' : 'Retry Offline Preparation'}</button>
           )}
           {pwa.needRefresh && (
             <button

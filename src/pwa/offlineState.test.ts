@@ -6,6 +6,9 @@ import {
   isStandaloneDisplayMode,
   resolveOfflineReadinessText,
   shouldCacheAppRequest,
+  readOfflineAssetCount,
+  readOfflinePreparationProgress,
+  resolveOfflineProgress,
 } from './offlineState';
 
 test('shouldCacheAppRequest allows same-origin GET app assets and excludes API, auth, and SW scripts', () => {
@@ -154,4 +157,29 @@ test('dismissed and failed PWA prompts are not reused; a new event can be captur
   store.capture({ prompt: async () => {}, userChoice: Promise.resolve({outcome:'accepted'}) });
   store.setInstalled(true);
   assert.equal(await store.install(), 'unavailable');
+});
+
+test('offline progress accepts bounded real counts and rejects malformed messages', () => {
+  assert.deepEqual(readOfflineAssetCount({cached:12,total:69}), {cached:12,total:69});
+  for (const value of [null,{}, {cached:-1,total:69},{cached:70,total:69},{cached:1.5,total:69},{cached:0,total:0},{cached:'4',total:69},{cached:0,total:Infinity}]) {
+    assert.equal(readOfflineAssetCount(value),null);
+  }
+  assert.equal(readOfflinePreparationProgress({type:'other',phase:'caching',cached:2,total:69}),null);
+  assert.equal(readOfflinePreparationProgress({type:'STUDYVERSE_OFFLINE_PROGRESS',phase:'ready',cached:69,total:69}),null);
+  assert.deepEqual(readOfflinePreparationProgress({type:'STUDYVERSE_OFFLINE_PROGRESS',phase:'caching',cached:2,total:69}),{phase:'caching',cached:2,total:69});
+});
+
+test('offline progress distinguishes preparation, verification, readiness, failure and old workers', () => {
+  const base = {swSupported:true,offlineReady:false,isOnline:true,progress:null,registrationError:null};
+  assert.equal(resolveOfflineProgress(base).percent,null);
+  assert.equal(resolveOfflineProgress({...base,progress:{phase:'caching',cached:24,total:69}}).percent,34);
+  const full = {phase:'verifying',cached:69,total:69} as const;
+  assert.equal(resolveOfflineProgress({...base,progress:full}).percent,null);
+  assert.match(resolveOfflineProgress({...base,progress:full}).label,/Verifying/);
+  assert.equal(resolveOfflineProgress({...base,offlineReady:true,progress:full}).percent,100);
+  assert.equal(resolveOfflineProgress({...base,offlineReady:true}).percent,100);
+  assert.equal(resolveOfflineProgress({...base,isOnline:false}).busy,false);
+  assert.equal(resolveOfflineProgress({...base,registrationError:'failed'}).busy,false);
+  assert.equal(resolveOfflineProgress({...base,swSupported:false}).busy,false);
+  assert.match(resolveOfflineReadinessText({isOnline:true,swReady:false,needRefresh:true}),/Preparing/);
 });

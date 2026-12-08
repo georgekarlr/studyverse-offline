@@ -1,8 +1,12 @@
+import { readOfflineAssetCount, readOfflinePreparationProgress, type OfflineAssetCount, type OfflinePreparationProgress } from './offlineState';
+
 export interface PwaRegistrationState {
   swSupported: boolean;
   offlineReady: boolean;
   needRefresh: boolean;
   registrationError: string | null;
+  progress: OfflinePreparationProgress | null;
+  retrying: boolean;
 }
 
 let state: PwaRegistrationState = {
@@ -10,6 +14,8 @@ let state: PwaRegistrationState = {
   offlineReady: false,
   needRefresh: false,
   registrationError: null,
+  progress: null,
+  retrying: false,
 };
 const listeners = new Set<() => void>();
 let registration: ServiceWorkerRegistration | null = null;
@@ -17,6 +23,8 @@ let initialized = false;
 let checking = 0;
 let observedController: ServiceWorker | null = null;
 let updateInFlight: Promise<void> | null = null;
+let retryInFlight: Promise<void> | null = null;
+const watched = new WeakSet<ServiceWorker>();
 
 function updateState(patch: Partial<PwaRegistrationState>) {
   const next = {...state, ...patch};
@@ -25,18 +33,23 @@ function updateState(patch: Partial<PwaRegistrationState>) {
   for (const listener of listeners) listener();
 }
 
-function verifyOfflineCache(worker: ServiceWorker, prepare = false): Promise<boolean> {
+type OfflineStatus = { ready: boolean; count: OfflineAssetCount | null };
+function verifyOfflineCache(worker: ServiceWorker, prepare = false): Promise<OfflineStatus> {
   return new Promise(resolve => {
     const channel = new MessageChannel();
-    const timer = window.setTimeout(() => finish(false), prepare ? 120000 : 5000);
-    function finish(ready: boolean) {
+    const unavailable = {ready:false, count:null};
+    const timer = window.setTimeout(() => finish(unavailable), prepare ? 120000 : 5000);
+    function finish(result: OfflineStatus) {
       window.clearTimeout(timer);
       channel.port1.close();
-      resolve(ready);
+      resolve(result);
     }
-    channel.port1.onmessage = event => finish(event.data?.type === 'STUDYVERSE_OFFLINE_STATUS' && event.data?.ready === true);
+    channel.port1.onmessage = event => {
+      if (event.data?.type !== 'STUDYVERSE_OFFLINE_STATUS') return;
+      finish({ready:event.data.ready === true, count:readOfflineAssetCount(event.data)});
+    };
     try { worker.postMessage({type:prepare ? 'STUDYVERSE_OFFLINE_PREPARE' : 'STUDYVERSE_OFFLINE_STATUS'}, [channel.port2]); }
-    catch { finish(false); }
+    catch { finish(unavailable); }
   });
 }
 async function checkReadiness() {
@@ -46,22 +59,37 @@ async function checkReadiness() {
     updateState({offlineReady:false});
     return;
   }
-  const ready = await verifyOfflineCache(worker);
+  const {ready, count} = await verifyOfflineCache(worker);
   if (generation !== checking || navigator.serviceWorker.controller !== worker) return;
+  // A candidate worker or in-flight repair has its own progress stream.
+  const pending = Boolean(registration?.installing || registration?.waiting || state.retrying);
   updateState({
     offlineReady: ready,
-    registrationError: ready ? null : registration?.installing || registration?.waiting ? null : 'Offline cache is incomplete or not yet verified. Stay connected and retry preparation.',
+    progress: ready ? (count ? {...count, phase:'verifying'} : null)
+      : pending ? state.progress : (count ? {...count, phase:'failed'} : null),
+    registrationError: ready || pending ? null : 'Offline cache is incomplete or not yet verified. Stay connected and retry preparation.',
   });
 }
 function watchInstalling(worker: ServiceWorker | null) {
-  if (!worker) return;
+  if (!worker || watched.has(worker)) return;
+  watched.add(worker);
+  if (!state.offlineReady) updateState({registrationError:null, progress:null});
   const inspect = () => {
     if (worker.state === 'redundant') {
-      if (!state.offlineReady) updateState({registrationError:'Offline preparation did not finish. Reconnect and retry preparation.'});
+      if (!state.offlineReady) updateState({progress:null, registrationError:'Offline preparation did not finish. Reconnect and retry preparation.'});
     } else if (worker.state === 'activated') {
       void checkReadiness();
     }
   };
+  // A newly opened tab may have missed the initial broadcast. A snapshot
+  // from an installing worker is only a count, never readiness authority.
+  if (worker.state === 'installing' && !state.offlineReady) {
+    void verifyOfflineCache(worker).then(({count}) => {
+      if (count && !state.offlineReady && !state.progress && registration?.installing === worker) {
+        updateState({progress:{...count, phase:'caching'}});
+      }
+    });
+  }
   worker.addEventListener('statechange', inspect);
   inspect();
 }
@@ -91,11 +119,23 @@ export function initOfflinePwa(): void {
     return;
   }
   observedController = navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('message', event => {
+    const worker = event.source;
+    if (state.offlineReady || !worker ||
+        (worker !== registration?.installing && worker !== registration?.waiting &&
+         worker !== navigator.serviceWorker.controller)) return;
+    // Do not let an older controller's repair overwrite a candidate's counts.
+    if (registration?.installing && worker !== registration.installing) return;
+    const progress = readOfflinePreparationProgress(event.data);
+    if (!progress) return;
+    updateState({progress, registrationError:progress.phase === 'failed'
+      ? 'Offline preparation did not finish. Reconnect and retry preparation.' : null});
+  });
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     const next = navigator.serviceWorker.controller;
     if (observedController && next && next !== observedController) updateState({needRefresh:true});
     observedController = next;
-    updateState({offlineReady:false});
+    updateState({offlineReady:false, progress:null, registrationError:null});
     void checkReadiness();
   });
   navigator.serviceWorker.ready.then(() => {void checkReadiness();}).catch(() => undefined);
@@ -114,13 +154,22 @@ export function subscribePwaRegistrationState(listener: () => void): () => void 
 }
 export async function retryOfflinePreparation(): Promise<void> {
   if (!state.swSupported || !navigator.onLine) return;
-  updateState({registrationError:null});
-  await registerOrUpdate();
-  const worker = navigator.serviceWorker.controller;
-  if (worker && !state.offlineReady && !registration?.installing && !registration?.waiting) {
-    await verifyOfflineCache(worker, true);
-  }
-  await checkReadiness();
+  if (retryInFlight) return retryInFlight;
+  updateState({registrationError:null, retrying:true, progress:null});
+  retryInFlight = (async () => {
+    try {
+      await registerOrUpdate();
+      const worker = navigator.serviceWorker.controller;
+      if (worker && !state.offlineReady && !registration?.installing && !registration?.waiting) {
+        await verifyOfflineCache(worker, true);
+      }
+    } finally {
+      updateState({retrying:false});
+      await checkReadiness();
+      retryInFlight = null;
+    }
+  })();
+  return retryInFlight;
 }
 export async function applyPwaUpdate(): Promise<void> {
   if (state.offlineReady && state.needRefresh) window.location.reload();

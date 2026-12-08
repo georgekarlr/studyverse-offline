@@ -26,10 +26,23 @@ async function fetchStatic(path) {
   if (!validResponse(response, path)) throw new Error('Invalid offline asset: ' + path);
   return response;
 }
-async function verifyCache(cache) {
-  if (!paths.has('/index.html') || !paths.has('/sql-wasm.wasm') || !paths.has('/sql-wasm-browser.wasm')) return false;
-  const keys = new Set((await cache.keys()).map(request => new URL(request.url).pathname));
-  return required.every(path => keys.has(path));
+async function inspectCache(cache) {
+  const keys = new Set(cache ? (await cache.keys()).map(request => new URL(request.url).pathname) : []);
+  const cached = required.filter(path => keys.has(path)).length;
+  const total = required.length;
+  const ready = paths.has('/index.html') && paths.has('/sql-wasm.wasm') &&
+    paths.has('/sql-wasm-browser.wasm') && cached === total;
+  return {cached, total, ready};
+}
+async function publishProgress(phase, cached) {
+  // Only aggregate static-cache counts; no filenames, account data or responses.
+  // A failed notification must never interfere with cache preparation.
+  try {
+    const clients = await self.clients.matchAll({type:'window', includeUncontrolled:true});
+    for (const client of clients) {
+      try { client.postMessage({type:'STUDYVERSE_OFFLINE_PROGRESS', phase, cached, total:required.length}); } catch {}
+    }
+  } catch {}
 }
 let preparation = null;
 function prepareShell() {
@@ -39,23 +52,33 @@ function prepareShell() {
 async function populateShell() {
   const name = await cacheName;
   const cache = await caches.open(name);
-  if (await verifyCache(cache)) return;
+  const initial = await inspectCache(cache);
+  if (initial.ready) return;
   try {
+    await publishProgress('caching', initial.cached);
     // Cache the actual launch URL, rather than depend on an index.html redirect.
     const home = await fetchStatic('/');
     await cache.put('/', home.clone());
     await cache.put('/index.html', home);
+    await publishProgress('caching', (await inspectCache(cache)).cached);
     const remaining = urls.filter(path => path !== '/' && path !== '/index.html');
     // Bounded batches keep installation responsive even on a slow connection.
     for (let offset = 0; offset < remaining.length; offset += 6) {
-      await Promise.all(remaining.slice(offset, offset + 6).map(async path => {
+      // Drain all writes before deleting a failed cache; do not race cleanup.
+      const results = await Promise.allSettled(remaining.slice(offset, offset + 6).map(async path => {
         const response = await fetchStatic(path);
         await cache.put(path, response);
       }));
+      const failure = results.find(result => result.status === 'rejected');
+      if (failure) throw failure.reason;
+      await publishProgress('caching', (await inspectCache(cache)).cached);
     }
-    if (!await verifyCache(cache)) throw new Error('Incomplete application cache');
+    const final = await inspectCache(cache);
+    await publishProgress('verifying', final.cached);
+    if (!final.ready) throw new Error('Incomplete application cache');
   } catch (error) {
     await caches.delete(name);
+    await publishProgress('failed', 0);
     throw error;
   }
 }
@@ -79,8 +102,9 @@ self.addEventListener('message', event => {
     try {
       if (event.data.type === 'STUDYVERSE_OFFLINE_PREPARE') await prepareShell();
       const name = await cacheName;
-      const ready = (await caches.has(name)) && await verifyCache(await caches.open(name));
-      port.postMessage({type: 'STUDYVERSE_OFFLINE_STATUS', ready});
+      const result = await inspectCache(await caches.has(name) ? await caches.open(name) : null);
+      // Preserve the original one-response status contract for existing clients.
+      port.postMessage({type: 'STUDYVERSE_OFFLINE_STATUS', ...result});
     } catch {
       port.postMessage({type: 'STUDYVERSE_OFFLINE_STATUS', ready: false});
     }
