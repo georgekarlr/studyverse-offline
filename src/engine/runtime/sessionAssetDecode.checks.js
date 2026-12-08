@@ -23,6 +23,13 @@ export async function runSessionAssetDecodeChecks(pngBytes,actualDecode){
  await reject(()=>inspectSessionAssetEntries([p,p,p,p,p],actualDecode),'Aggregate count');
  const big=pngBytes.slice();new DataView(big.buffer).setUint32(16,4096);await reject(()=>inspectSessionAssetEntries([entry('big.png','image/png',big)],async()=>{called++;return dims;}),'Pixel cap before decode');check(called===0,'Oversize decode not invoked');
  const truncated=pngBytes.slice(0,-4);await reject(()=>inspectSessionAssetEntries([entry('bad.png','image/png',truncated)],actualDecode),'Truncated PNG');
+ // Multiple individually valid resources may exceed the aggregate budget.
+ const heavy=model(),heavyBin=new Uint8Array(260036);heavyBin.set(triangle());heavy.buffers[0].byteLength=heavyBin.length;heavy.bufferViews.push({buffer:0,byteOffset:36,byteLength:260000});heavy.accessors.push({bufferView:1,count:260000,componentType:5121,type:'SCALAR'});
+ const heavyRaw=glb(heavy,heavyBin);check(decodeSessionGlb(heavyRaw).decodedScalars===260009,'Individually bounded model');
+ await reject(()=>inspectSessionAssetEntries([entry('a.glb','model/gltf-binary',heavyRaw),entry('b.glb','model/gltf-binary',heavyRaw)],actualDecode),'Combined model scalar budget');
+ const largePng=pngBytes.slice();const largeView=new DataView(largePng.buffer);largeView.setUint32(16,1024);largeView.setUint32(20,1024);
+ await reject(()=>inspectSessionAssetEntries(['a','b','c'].map(n=>entry(n+'.png','image/png',largePng)),async()=>{called++;return {width:1024,height:1024};}),'Combined decoded pixel budget');
+ check(called===0,'Combined budget checked before browser decode');
  // Ensure prepared snapshots are independent of later source mutation while awaiting decoder.
  let release;const pending=inspectSessionAssetEntries([p,m],()=>new Promise(r=>{release=r;}));p.path='changed.png';m.path='changed.glb';release(dims);const snap=await pending;check(snap[0].entry.path==='texture.png'&&snap[1].entry.path==='hero.glb','Async mutation isolation');
  return {checks};
