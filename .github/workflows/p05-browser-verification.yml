@@ -193,7 +193,7 @@ jobs:
           P07A_PERFORMANCE_DIST="$PWD/dist" P07A_PERFORMANCE_REVISION="$GITHUB_SHA" P07A_PERFORMANCE_OUTPUT="$out/performance-after.json" node scripts/verify-p05-offline-restart.mjs --p07a-performance-only
           node scripts/compare-p07a-performance.mjs "$out/performance-before.json" "$out/performance-after.json" "$out/performance-comparison.json"
           P07A_PERFORMANCE_DIST="$PWD/p07a-performance-baseline/dist" P07A_PERFORMANCE_REVISION="f191ec3285845a63fbce853ea60bbed8f5532835" P07A_PERFORMANCE_OUTPUT="$out/game-performance-before.json" node scripts/verify-p05-offline-restart.mjs --p07a-game-performance-only --session-release-candidate --adventure-release-candidate
-          P07A_PERFORMANCE_DIST="$PWD/dist" P07A_PERFORMANCE_REVISION="$GITHUB_SHA" P07A_PERFORMANCE_OUTPUT="$out/game-performance-after.json" node scripts/verify-p05-offline-restart.mjs --p07a-game-performance-only --session-release-candidate --adventure-release-candidate
+          P07A_PERFORMANCE_DIST="$PWD/dist" P07A_PERFORMANCE_REVISION="$GITHUB_SHA" P07A_PERFORMANCE_OUTPUT="$out/game-performance-after.json" node scripts/verify-p05-offline-restart.mjs --p07a-game-performance-only --session-release-candidate --adventure-release-candidate --independent-enabled
           node scripts/compare-p07a-performance.mjs "$out/game-performance-before.json" "$out/game-performance-after.json" "$out/game-performance-comparison.json"
       - name: Preserve synthetic P07A orientation baseline
         if: always()

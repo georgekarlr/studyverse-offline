@@ -18,6 +18,6 @@ test('item order is significant and invalid positions or types are rejected',()=
   assert.throws(()=>workload([...items].reverse()),/order or type/);assert.throws(()=>workload([]),/Missing workload/);assert.throws(()=>workload([{...items[0],item_type:'multiple_choice'}]),/order or type/);
 });
 test('baseline instrumentation retains full digest and fails closed on missing or duplicate anchors',()=>{
-  const src="import {CANONICAL_SEED_FIXTURE} from '../../src/data/seedStudySet';\nconst snapshot={itemDigest:set?await digest(set.items):null,};";
-  const out=instrumentFixture(src);assert(out.includes('itemDigest:set?await digest(set.items):null,'));assert(out.includes('workloadItemDigest:set?await digest(projectWorkloadItems(set.items)):null,'));assert(out.includes("import {projectWorkloadItems} from './p07aWorkloadIdentity.mjs';"));assert.throws(()=>instrumentFixture('wrong'),/Unexpected fixture anchor/);assert.throws(()=>instrumentFixture(src+src),/Unexpected fixture anchor/);
+  const src="import {CANONICAL_SEED_FIXTURE} from '../../src/data/seedStudySet';\nfunction snapshot(){return {publicEnabled,adventureEnabled,itemDigest:set?await digest(set.items):null,};}";
+  const out=instrumentFixture(src);assert(out.includes('itemDigest:set?await digest(set.items):null,'));assert(out.includes('workloadItemDigest:set?await digest(projectWorkloadItems(set.items)):null,'));assert(out.includes("independentEnabled:isIntegrationTypeEnabled('independent'),"));assert(out.includes("import {projectWorkloadItems} from './p07aWorkloadIdentity.mjs';"));assert.throws(()=>instrumentFixture('wrong'),/Unexpected fixture anchor/);assert.throws(()=>instrumentFixture(src+src),/Unexpected fixture anchor/);
 });

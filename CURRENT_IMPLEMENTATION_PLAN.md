@@ -1,58 +1,50 @@
 # P08 — Independent Games
 
-**Active increment:** P08.1 study-free protocol foundation; committed implementation requires CI. P07A closed on owner decision 2026-12-08 with physical/actual accessibility/live-account acceptance explicitly deferred, not passed. [P07A acceptance](docs/P07A_RELEASE_ACCEPTANCE.md). Scope authority: [Full plan](FULL_IMPLEMENTATION_PLAN.md), [progress](IMPLEMENTATION_PROGRESS.md). Independent registry readiness remains false until complete verified adapter/authoring/launch paths.
+**Active increment: P08.5 CI compatibility and final acceptance.** P07A accepted with its own explicit deferral. Owner implementation at 4b13d0b completes Independent runtime, authoring, standalone, optional saves, public navigation and both manuals. Independent ready=true. Owner progress records skipping new desktop/mobile Independent browser flow verification; this does not waive pre-existing automated regression jobs, exact CI, canonical deployment or unrelated P08 acceptance. P09 remains planned pending P08 acceptance.
 
 ## 1. Goals and decisions
 
-- Play independent local games without a Study Set, study queue, question, answer, grade, reward receipt or official learning record. Optional versioned local saves use the existing account-scoped service; no new database or backend.
-- Adapt shared HoloSpace Games workspace, IDE, runtime preparation, offline sandbox and P07A immersive presentation. No new editor, filename-derived app title or parallel shell. Framework options only after verified adapter support.
-- Keep existing Standard, Session and Adventure behavior, backups, offline access and gating. Start with Vanilla DOM, then evaluate React, Canvas2D and Web Components using existing supported patterns; no promise of unsupported engines.
-- Least privilege: independent guest protocol is separate, exact and typed, with no study capability. Host owns source/origin/instance token, lifecycle, save scope, CAS, launch token, rate limits and exit confirmation. Guest cannot choose account/module scope or bypass save policy. Live Test and downloaded sample state remain disposable.
+- Preserve study-free play, host-controlled optional bounded saves, shared immersive presentation, offline PWA and HoloSpace workspace. No Study Set, question, grading or official learning-record capability.
+- Preserve the owner's implementation and activation. No production runtime, UI, dependency, database, or manual change in this compatibility increment.
+- Maintain pre-existing CI rollback and public Session/Adventure regressions. Do not introduce new Independent interactive browser flows against the recorded skip. Do not mark skipped checks passed.
+- Keep pinned pre-P07A baseline and matched measurements, explicit expected readiness for each variant, and full existing workload/geometry/durability assertions.
 
-## 2. Specific causes, before and after
+## 2. Specific cause and solution
 
-| Existing gap | Target |
+Exact 4b13d0b run 47973632388: disposable-browser passed 240 application + 25 targeted tests, typecheck and production PWA build; dependency audit passed; closed-gate, Session-only and Adventure candidate jobs failed at the old source registry assertion (Unexpected committed release readiness registry). P06/P07 fixture and public-nav checks also encoded Independent=false. These are pre-P08 assumptions, not evidence that the new Independent runtime failed.
+
+| Before | After |
 |---|---|
-| Registry already knows independent but readiness is false | Keep disabled until verified public workflow |
-| Study adapters require study data and messages | Separate zero-study host/guest protocol and adapter |
-| Shared save scope already recognizes independent | Reuse versioned bounded JSON/CAS/coalescing; no study receipt dependency |
-| Shared IDE uses Standard/Session/Adventure-specific policy | Independent policy with no study fields and optional saves |
-| Public launch and standalone not available | Play/Continue, immersive fullscreen and sample-only export, tested offline |
+| Committed Independent=false required | Committed Independent=true required for this release |
+| Rollback variants assume future categories closed | Explicitly close Independent and Adventure, and Session for fully closed variant |
+| Fixture unconditionally rejects Independent | Snapshot actual readiness; driver asserts expected explicit variant |
+| Public library asserts Independent label absent | Assert navigation presence exactly matches variant; preserve module isolation |
+| Baseline has no Independent snapshot field | Instrument only disposable pinned baseline to report actual existing readiness, retaining its gated assertion |
 
-## 3. Architecture
+## 3. Architecture and logic
 
 ```mermaid
 flowchart TD
- A[Shared Games workspace and IDE] --> B[Independent authoring and preparation]
- B --> C[Independent launch host]
- C --> D[Shared immersive presentation]
- D --> E[Opaque sandbox guest]
- E --> F[Independent protocol gate]
- F --> G[Host lifecycle / diagnostics]
- F --> H[Optional scoped checkpoint coordinator]
- H --> I[Existing GameSavePort / account SQLite]
- J[Live Test and standalone] --> C
- J --> K[Disposable save port]
+ A[Committed registry: Session Adventure Independent enabled] --> B[Production candidate unchanged]
+ A --> C[Disposable Session-only / closed-gate builds]
+ C --> D[Restore original source before browser]
+ B --> E[Existing CI driver: expected readiness explicit]
+ D --> E
+ F[Pinned baseline fixture instrumentation] --> E
+ E --> G[Existing regression and matched performance assertions]
 ```
 
-No edges to study queue, evaluator, practice completion, official attempts or adventure receipts. Host selects persistent versus disposable save port; guest messages cannot select it.
+General/specific UI: no design change. Preserve existing HoloSpace Independent library and authoring from 4b13d0b, including display names, optional saves and immersive controls. Existing Session/Adventure checks verify readiness and prevent unrelated module leakage; no new Independent play interaction. General/specific logic: temporary rollback builds keep later categories disabled, restore original source in finally; committed candidate passes explicit Independent-enabled flag. Driver checks all three actual snapshot booleans and public navigation; baseline retains false and its original fail-closed assertion. Pinned baseline instrumentation uses guarded unique anchors, no app/runtime modifications. Existing report workload comparisons and package manifest equality except test command unchanged.
 
-## 4. General and specific logic and UI
+## 4. Step-by-step implementation
 
-- P08.1: pure Independent message gate accepts only ready/started/disposed, bounded console/error, monotonic exit and optional save checkpoint. Strict opaque origin, exact source/token/version and own data keys; deny cross-category commands and extra fields; clone bounded state with existing codec. It validates messages only; future host controls lifecycle and request counter. No public UI change in this increment.
-- P08.2: implement study-free controller and sandbox lifecycle, host-approved public projection (save status/version/state only), scoped compare-and-swap saves and coalescing, reset/exit decisions and cleanup; no repo or account handle in guest. Use existing CSP and offline asset preparation.
-- P08.3: independent authoring configuration, validated zero supported types, optional save capability and state version, starter templates, shared IDE Live Test and disposable port. Preserve source/runnable distinction and draft handling.
-- P08.4: game library installed Play/Continue, confirmed reset, noneditable runnable import/export, backup restore and independent saves. Display names, not file names. Existing HoloSpace surfaces, keyboard focus, safe areas and portrait/landscape controls; reuse shared immersive stage without remounting. No study picker or grading UI.
-- P08.5: public navigation enable only after candidate gate, complete offline empty-library source/compiled launches, security/privacy, version/restore, rotation/fullscreen, standalone and regression acceptance. Update USER_MANUAL.md and ManualView only for actual visible workflow changes. Exact main CI and canonical deployment; P08 physical/live-account acceptance separate from P07A.
+1. Confirm exact main and three CI failure logs.
+2. Update rollback script, snapshot, driver and candidate performance invocation.
+3. Extend baseline fixture instrumentation and existing targeted test to cover new snapshot field.
+4. Update active plan/progress to reflect owner implementation and outstanding verification.
+5. Guard direct main update. Verify all five jobs and canonical production deployment; expected 265 total (240 application + 25 targeted). Inspect remaining failures, if any.
+6. Record remaining P08 browser-flow skip and actual physical/live-account/accessibility status separately; no P08 deferral inferred from P07A. Do not claim P08 closure until requirements resolved or explicitly accepted. Then plan P09.
 
-## 5. Step-by-step P08.1 implementation and verification
+## 5. Acceptance status
 
-1. Add composable independentProtocol.ts, depending only on shared gameSaveCodec. Strict fail-closed discriminated message validation; no study imports.
-2. Add seven focused tests: lifecycle/diagnostics, source/origin/token/version, prohibited study/host operations, replay, optional save/clone, invalid state, malformed envelopes.
-3. Add the test to npm test for local, CI and Cloudflare build. Preserve the pinned P07A package comparison for every manifest field except the test script (which necessarily evolves); no dependency or build-script change.
-4. Guard direct main update, keep registry readiness false and all existing browser verification. Run typecheck, 253 expected combined tests (228 application + 25 targeted), PWA build and five jobs; inspect exact CI and deployment.
-5. Proceed to controller only after foundation verification; no user-facing workflow change yet, so manuals remain unchanged.
-
-## 6. Acceptance constraints
-
-P08 is in progress, not released. Existing P07A diagnostics remain bounded; recurring first-frame timing tails remain a performance follow-up, not a proven code bottleneck. No real-device or live-account evidence for P08; no P08 deferral. Preserve all earlier test and deployment requirements. Do not enable category until full implementation and acceptance.
+P08 implemented and enabled at 4b13d0b; reported local 240/240 tests confirmed by exact CI disposable job, plus 25 targeted tests. Final compatibility revision CI/deployment pending. Independent interactive browser flows intentionally not tested per recorded owner request. No new functionality or manual change in this increment.

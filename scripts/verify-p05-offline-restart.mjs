@@ -11,7 +11,9 @@ import {setTimeout as delay} from 'node:timers/promises';
 const origin='http://127.0.0.1:4175',driver='http://127.0.0.1:9516';
 const releaseCandidate=process.argv.includes('--session-release-candidate');
 const adventureCandidate=process.argv.includes('--adventure-release-candidate');
+const independentEnabled=process.argv.includes('--independent-enabled');
 if(adventureCandidate&&!releaseCandidate)throw Error('Adventure candidate requires the enabled Session baseline.');
+if(independentEnabled&&!adventureCandidate)throw Error('Independent-enabled verification requires the enabled Session and Adventure baseline.');
 const gamePerformance=process.argv.includes('--p07a-game-performance-only');
 const performanceOnly=gamePerformance||process.argv.includes('--p07a-performance-only');
 if(gamePerformance&&(!releaseCandidate||!adventureCandidate))throw Error('Game performance requires enabled public Session and Adventure.');
@@ -1146,7 +1148,7 @@ async function sessionSnapshot(predicate=()=>true){
 async function seedSessionProjects(){
   await openSessionFixture();
   const before=await sessionSnapshot();
-  check(before.publicEnabled===releaseCandidate&&before.adventureEnabled===adventureCandidate,'Unexpected registry readiness in disposable build.');
+  check(before.publicEnabled===releaseCandidate&&before.adventureEnabled===adventureCandidate&&before.independentEnabled===independentEnabled,'Unexpected registry readiness in disposable build.');
   check(before.modules.length===0&&before.sessions===0&&before.attempts===0,'Synthetic session workspace not empty.');
   await click('Seed restart projects');
   const seeded=await sessionSnapshot(s=>s.modules.length===8&&s.modules.every(m=>m.installed));
@@ -1316,7 +1318,7 @@ async function inspectPublicAdventureLibrary(modules){
     check(actions?.includes('Continue')&&actions.includes('Download App')&&actions.includes('Uninstall Module'),'Adventure card actions missing: '+mod.name);
     check(actions.includes('Edit in IDE')===!mod.compiled&&actions.includes('Delete Code')===!mod.compiled,'Adventure source actions incorrect: '+mod.name);
   }
-  check(!await contains('P05 restart Three')&&!await contains('P06 source vanilla')&&!await contains('Independent Games'),'Unrelated modules/category leaked into Adventure library');
+  check(!await contains('P05 restart Three')&&!await contains('P06 source vanilla')&&Boolean(await contains('Independent Games'))===independentEnabled,'Unrelated modules leaked or Independent navigation readiness mismatched in Adventure library');
   const sources=persistentIdeSources(modules);
   for(const source of sources){
     await cardAction(source,'Edit in IDE');await visible('Adventure Live Test');
@@ -1527,7 +1529,7 @@ async function inspectPublicSessionLibrary(modules){
     check(actions.includes('Edit in IDE')===!mod.compiled&&actions.includes('Delete Code')===!mod.compiled,'Source-only actions exposed incorrectly: '+mod.name);
   }
   check(!await contains('P05 restart Three')&&!await contains('P05 restart Babylon'),'Standard modules leaked into public session library.');
-  check(Boolean(await contains('Study Adventure / RPG'))===adventureCandidate&&!await contains('Independent Games'),'Unexpected future category visibility.');
+  check(Boolean(await contains('Study Adventure / RPG'))===adventureCandidate&&Boolean(await contains('Independent Games'))===independentEnabled,'Unexpected category visibility.');
   const sources=persistentIdeSources(modules);
   for(const source of sources){
     await cardAction(source,'Edit in IDE');

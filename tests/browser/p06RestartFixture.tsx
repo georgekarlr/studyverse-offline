@@ -34,7 +34,7 @@ async function snapshot(repo:StudyRepository,db:OfflineSqliteDatabase){
   const publicIds=repo.listGameModules().filter(m=>m.game_type==='study_session').map(m=>m.id).sort();
   requireCondition(JSON.stringify(publicIds)===JSON.stringify(publicEnabled?modules.map(m=>m.id).sort():[]),'Public catalog does not match registry readiness.');
   const adventureEnabled=isIntegrationTypeEnabled('study_adventure');
-  requireCondition(!isIntegrationTypeEnabled('independent'),'Independent Games must stay gated.');
+  const independentEnabled=isIntegrationTypeEnabled('independent');
   const orientationSet=repo.getStudySetWithItems(ORIENTATION_SET);
   // Read-only, synthetic-only snapshots: exact durable canonical records
   // and separate graded orientation rows, ordered by stable primary keys.
@@ -47,7 +47,7 @@ async function snapshot(repo:StudyRepository,db:OfflineSqliteDatabase){
     rows('SELECT * FROM study_sessions WHERE study_set_id<>? ORDER BY id',[ORIENTATION_SET]),
     rows('SELECT * FROM study_attempts WHERE study_set_id<>? ORDER BY id',[ORIENTATION_SET]),
   ]);
-  return {publicEnabled,adventureEnabled,orientationHistory,canonicalHistoryDigest,orientationItemDigest:orientationSet?await digest(orientationSet.items):null,modules:await Promise.all(modules.map(async m=>({id:m.id,name:m.name,framework:m.framework,compiled:!!m.is_compiled_app,installed:m.installed,digest:await digest(m)}))),setId:set?.id??null,itemDigest:set?await digest(set.items):null,workloadItemDigest:set?await digest(projectWorkloadItems(set.items)):null,
+  return {publicEnabled,adventureEnabled,independentEnabled,orientationHistory,canonicalHistoryDigest,orientationItemDigest:orientationSet?await digest(orientationSet.items):null,modules:await Promise.all(modules.map(async m=>({id:m.id,name:m.name,framework:m.framework,compiled:!!m.is_compiled_app,installed:m.installed,digest:await digest(m)}))),setId:set?.id??null,itemDigest:set?await digest(set.items):null,workloadItemDigest:set?await digest(projectWorkloadItems(set.items)):null,
     sessions:Number(db.raw.exec('SELECT COUNT(*) FROM study_sessions')[0].values[0][0]),attempts:Number(db.raw.exec('SELECT COUNT(*) FROM study_attempts')[0].values[0][0]),
     correct:Number(db.raw.exec('SELECT COUNT(*) FROM study_attempts WHERE study_set_id=? AND item_type=? AND score=1',[SET,'multiple_choice'])[0].values[0][0])};
 }
