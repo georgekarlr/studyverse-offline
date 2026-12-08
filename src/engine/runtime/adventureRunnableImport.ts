@@ -3,6 +3,7 @@ import {MAX_ADVENTURE_DOCUMENT_BYTES,ADVENTURE_DOCUMENT_PREFIX} from './adventur
 import {isAdventureFrameworkSupported} from './adventureFrameworkPolicy';
 import {validateAdventureSupportedTypes} from './adventureAuthoring';
 import {normalizeSaveStateVersion} from './gameSaveCodec';
+import {detectCrossCategoryRunnableMismatch} from './runnableCrossCategoryGuard';
 import {ADVENTURE_RUNNABLE_FORMAT,ADVENTURE_RUNNABLE_VERSION,ADVENTURE_MANIFEST_TAG,ADVENTURE_CONFIG_TAG,instantiateAdventureGuest,type AdventureRunnableManifest} from './adventureRunnableContract';
 import type {StoredGameModuleRecord} from '../../types/study';
 const exact=(v:unknown,keys:readonly string[]):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
@@ -22,6 +23,8 @@ function manifest(v:unknown):AdventureRunnableManifest{
 }
 export function parseAdventureRunnableApp(raw:string){
   if(typeof raw!=='string'||!raw.trim()||raw.length>MAX_RUNNABLE_APP_BYTES||new TextEncoder().encode(raw).byteLength>MAX_RUNNABLE_APP_BYTES)throw Error('Adventure runnable exceeds the 10 MiB limit or is empty.');
+  const crossCategoryError=detectCrossCategoryRunnableMismatch(raw,'study_adventure');
+  if(crossCategoryError)throw Error(crossCategoryError);
   const metadata=manifest(block(raw,ADVENTURE_MANIFEST_TAG)),config=block(raw,ADVENTURE_CONFIG_TAG);
   if(!exact(config,['manifest','guestDocument','queue'])||JSON.stringify(manifest(config.manifest))!==JSON.stringify(metadata)||!Array.isArray(config.queue))throw Error('Adventure runnable manifest and configuration do not match.');
   const guest=config.guestDocument;

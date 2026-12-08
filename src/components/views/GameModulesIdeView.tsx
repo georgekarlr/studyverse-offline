@@ -61,7 +61,7 @@ import { MAX_PORTABLE_GAME_BYTES, PORTABLE_GAME_SUFFIX } from '../../engine/port
 import {buildPreparedRunnableApp,createLocalEngineStarter,localEngineForProject,LOCAL_ENGINE_LABELS} from '../../engine/runtime/localEngineProject';
 import { validateRunnableTextureApp } from '../../engine/runnableTextureApp';
 import { parseRunnableAppHtml, MAX_RUNNABLE_APP_BYTES } from '../../engine/runnableAppBuilder';
-import type { StudyRepository,ProjectAssetSaveToken,SaveCustomGameModuleInput } from '../../persistence/repository';
+import { sameProjectSaveToken, type StudyRepository, type ProjectAssetSaveToken, type SaveCustomGameModuleInput } from '../../persistence/repository';
 import { LIBRARY_BACKUP_LIMITS } from '../../services/libraryBackupService';
 import { prepareNativeWebGlPreviewAssets } from '../../engine/runtime/nativeWebGlPreview';
 import type { FolderImport } from '../../services/githubFolderImport';
@@ -1514,6 +1514,13 @@ function StandardGameModulesIdeView({
   const handleDownloadRunnableAppFromCard = async (mod: GameModuleRecord) => {
     if(saveBusyRef.current||textureReadRef.current)return;
     setErrorMessage(null);
+    let cardToken: ProjectAssetSaveToken;
+    try {
+      cardToken = repo.verifyDisplayedModuleToken(mod);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Saved project changed. Reopen the library.');
+      return;
+    }
     const slug =
       mod.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) || 'game-app';
     const filename = `${slug}.studyverse-app.html`;
@@ -1544,12 +1551,11 @@ function StandardGameModulesIdeView({
         if(!loaded.revision||loaded.module.supported_types.length!==1)throw Error('Choose a compatible saved single-type PNG project.');
         const m=loaded.module;
         html=await buildPreparedRunnableApp({name:m.name,bundle_name:m.bundle_name,description:m.description,framework:m.framework??'vanilla',supportedType:m.supported_types[0],files:m.files,entryFile:m.entry_file,sourceCode:m.source_code},loaded.revision.assets);
-        const latest=repo.getProjectAssetSaveToken(mod.id);
-        if(latest?.sourceSignature!==loaded.token.sourceSignature||latest?.assetRevision!==loaded.token.assetRevision)throw Error('Saved project changed during export. Try again.');
       }else{
         const proj=buildInitialProject(policy,mod);
         html=await buildPreparedRunnableApp({name:mod.name,bundle_name:mod.bundle_name,description:mod.description,framework:proj.framework,supportedType:proj.supportedType,files:proj.files,entryFile:proj.entryFile,sourceCode:mod.source_code});
       }
+      if(!sameProjectSaveToken(repo.getProjectAssetSaveToken(mod.id),cardToken))throw Error('Saved project changed during export. Try again.');
       if(!isFileImportCurrent(started))return;
       triggerHtmlDownload(filename,html);
       setStatusMessage('Downloaded runnable application for '+mod.name+'.');
@@ -1820,8 +1826,8 @@ function StandardGameModulesIdeView({
           onToggleInstall={(mod) => void handleToggleInstall(mod)}
           onDownloadApp={handleDownloadRunnableAppFromCard}
           onEditInIde={requestLoadModule}
-          onRequestDelete={mod=>{if(saveBusyRef.current)return;setRetainRunnableOnDelete(false);deleteTokenRef.current=repo.getProjectAssetSaveToken(mod.id);setDeleteTarget(mod);}}
-          onRequestDeleteCode={mod=>{if(saveBusyRef.current||textureReadRef.current)return;const open=()=>{setRetainRunnableOnDelete(true);deleteTokenRef.current=repo.getProjectAssetSaveToken(mod.id);setDeleteTarget(mod);};if(editingId===mod.id&&isDraftDirty)requestGuardedTransition({type:'workspace_callback',callback:open});else open();}}
+          onRequestDelete={mod=>{if(saveBusyRef.current)return;try{setRetainRunnableOnDelete(false);deleteTokenRef.current=repo.verifyDisplayedModuleToken(mod);setDeleteTarget(mod);}catch(error){setErrorMessage(error instanceof Error?error.message:'Project changed before deletion. Reopen the library.');}}}
+          onRequestDeleteCode={mod=>{if(saveBusyRef.current||textureReadRef.current)return;const open=()=>{try{setRetainRunnableOnDelete(true);deleteTokenRef.current=repo.verifyDisplayedModuleToken(mod);setDeleteTarget(mod);}catch(error){setErrorMessage(error instanceof Error?error.message:'Project changed before deletion. Reopen the library.');}};if(editingId===mod.id&&isDraftDirty)requestGuardedTransition({type:'workspace_callback',callback:open});else open();}}
           onStartNewGame={handleStartNewGameWizard}
         />
       ) : (

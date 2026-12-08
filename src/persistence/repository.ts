@@ -137,7 +137,7 @@ function projectSaveToken(db:Database,moduleId:string):ProjectAssetSaveToken|nul
   const row=queryOne(db,'SELECT * FROM game_modules WHERE id=?',[moduleId]);
   return row?{moduleId,sourceSignature:JSON.stringify(row),assetRevision:getAssetReference(db,moduleId)}:null;
 }
-function sameProjectSaveToken(a:ProjectAssetSaveToken|null,b:ProjectAssetSaveToken|null):boolean {
+export function sameProjectSaveToken(a:ProjectAssetSaveToken|null,b:ProjectAssetSaveToken|null):boolean {
   return a===null||b===null?a===b:a.moduleId===b.moduleId&&a.sourceSignature===b.sourceSignature&&a.assetRevision===b.assetRevision;
 }
 function computeAdventureLaunchToken(row: Record<string, unknown>, assetRevision: string | null): string {
@@ -418,18 +418,25 @@ export class StudyRepository {
     await this.updateSavedGameInstallation(expected,installed);
   }
 
+  verifyDisplayedModuleToken(displayed: GameModuleRecord): ProjectAssetSaveToken {
+    const row = queryOne(this.sqlite.raw, 'SELECT * FROM game_modules WHERE id = ?', [displayed.id]);
+    const expected = this.getProjectAssetSaveToken(displayed.id);
+    if (!row || !expected || JSON.stringify(rowToGameModule(row)) !== JSON.stringify(displayed)) {
+      throw new LocalLibraryConflictError();
+    }
+    return expected;
+  }
+
   async setCatalogGameModuleInstalled(
     displayed: GameModuleRecord,
     installed: boolean,
     expectedRevision?: ProjectAssetSaveToken
   ): Promise<GameModuleRecord> {
-    const row=queryOne(this.sqlite.raw,'SELECT * FROM game_modules WHERE id=?',[displayed.id]);
-    const expected=this.getProjectAssetSaveToken(displayed.id);
-    if(!row||!expected||JSON.stringify(rowToGameModule(row))!==JSON.stringify(displayed)||
-      (expectedRevision!==undefined&&!sameProjectSaveToken(expected,expectedRevision))) {
+    const expected = this.verifyDisplayedModuleToken(displayed);
+    if (expectedRevision !== undefined && !sameProjectSaveToken(expected, expectedRevision)) {
       throw new LocalLibraryConflictError();
     }
-    return this.updateSavedGameInstallation(expected,installed);
+    return this.updateSavedGameInstallation(expected, installed);
   }
 
   private async updateSavedGameInstallation(expected:ProjectAssetSaveToken,installed:boolean):Promise<GameModuleRecord>{
@@ -587,6 +594,26 @@ export class StudyRepository {
       const saved=rowToGameModule(queryOne(db,'SELECT * FROM game_modules WHERE id=?',[moduleId])!);
       assertSessionRunnableRecord(saved);
       return saved;
+    });
+  }
+
+  async deleteSessionProject(expected: ProjectAssetSaveToken): Promise<void> {
+    await this.sqlite.runInTransaction((db) => {
+      if (!sameProjectSaveToken(projectSaveToken(db, expected.moduleId), expected)) {
+        throw new LocalLibraryConflictError();
+      }
+      const row = queryOne(db, 'SELECT id, game_type, is_builtin FROM game_modules WHERE id=?', [
+        expected.moduleId,
+      ]);
+      if (!row || Number(row.is_builtin) === 1 || resolveStoredGameIntegrationType(row.game_type) !== 'study_session') {
+        throw new Error('Choose a Study Session game module to delete.');
+      }
+      if (getAssetReference(db, expected.moduleId)) {
+        throw new Error('FOREIGN KEY protection: use coordinated project and asset deletion.');
+      }
+      db.run('DELETE FROM activity_completion_receipts WHERE module_id = ?', [expected.moduleId]);
+      db.run('DELETE FROM game_saves WHERE module_id = ?', [expected.moduleId]);
+      db.run('DELETE FROM game_modules WHERE id = ? AND is_builtin = 0', [expected.moduleId]);
     });
   }
 
@@ -1479,18 +1506,21 @@ export class StudyRepository {
     const compiled={...mod,is_compiled_app:true,compiled_html:html,source_code:'',files:undefined,entry_file:undefined};
     const prepared=prepareStandardStudyRuntime({module:compiled,item:sample,purpose:'practice'});
     if(!prepared.ok)throw Error(prepared.error);
+    let retained:GameModuleRecord|undefined;
     const convert=(db:Database)=>{
       const row=queryOne(db,'SELECT * FROM game_modules WHERE id=?',[moduleId]);
       // Coordinated deletion removes the asset reference before this callback.
       if(!row||Number(row.is_builtin)||Number(row.is_compiled_app)||JSON.stringify(row)!==expected.sourceSignature)throw new LocalLibraryConflictError();
       db.run("UPDATE game_modules SET is_compiled_app=1,compiled_html=?,source_code='',files_json=NULL,entry_file=NULL,updated_at=? WHERE id=?",[html,new Date().toISOString(),moduleId]);
+      retained=rowToGameModule(queryOne(db,'SELECT * FROM game_modules WHERE id=?',[moduleId])!);
     };
     if(assetRevision)await this.sqlite.deleteProjectWithAssets(moduleId,assetRevision,convert);
     else await this.sqlite.runInTransaction(db=>{
       if(!sameProjectSaveToken(projectSaveToken(db,moduleId),expected))throw new LocalLibraryConflictError();
       convert(db);
     });
-    return compiled;
+    if(!retained)throw new LocalLibraryConflictError();
+    return retained;
   }
 
   async deleteCustomGameModuleWithAssets(expected:ProjectAssetSaveToken):Promise<void> {

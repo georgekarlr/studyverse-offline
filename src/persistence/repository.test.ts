@@ -16,6 +16,7 @@ import {
   importStudySetTransactional,
   restoreLibraryFromBackupJson,
 } from '../services/studyService';
+import { LIBRARY_BACKUP_LIMITS } from '../services/libraryBackupService';
 
 test('SQLite repository boots with zero mock study sets, registers built-in game modules, and tracks custom sets/progress', async () => {
   const sqlite = await OfflineSqliteDatabase.open({
@@ -747,3 +748,260 @@ test('shared catalog installation dispatches each study-free or study-enabled so
     assert.equal(repo.listStudySets().length,0);
   }finally{db.close();}
 });
+
+test('P09.2 Standard retainRunnableAndDeleteSource embeds PNG assets, clears binary refs, and returns fresh committed row', async () => {
+  const backend = new MemoryPersistenceBackend();
+  const db = await OfflineSqliteDatabase.open({ backend });
+  const repo = new StudyRepository(db);
+  const originalCreateImageBitmap = globalThis.createImageBitmap;
+  (globalThis as unknown as { createImageBitmap: () => Promise<{ width: number; height: number; close: () => void }> }).createImageBitmap = async () => ({
+    width: 1,
+    height: 1,
+    close: () => {},
+  });
+  try {
+    await repo.ensureBuiltinGameModules();
+    const pngBytes = Uint8Array.from(
+      atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='),
+      (c) => c.charCodeAt(0)
+    );
+    const saved = await repo.saveCustomGameModuleWithAssets(
+      {
+        name: 'PNG Retained App',
+        description: 'Texture game',
+        framework: 'vanilla',
+        supported_types: ['multiple_choice'],
+        installed: false,
+        source_code: 'export function renderGame(ctx) { ctx.container.textContent = window.StudyVerseAssets.getImageUrl("assets/tile.png"); }',
+      },
+      {
+        expected: null,
+        inputs: [{ path: 'assets/tile.png', bytes: pngBytes }],
+        budget: LIBRARY_BACKUP_LIMITS.project,
+      }
+    );
+    assert.deepEqual(repo.listAssetBearingModuleIds(), [saved.module.id]);
+
+    const installed = await repo.setCatalogGameModuleInstalled(
+      saved.module,
+      true,
+      repo.getProjectAssetSaveToken(saved.module.id)!
+    );
+    assert.equal(installed.installed, true);
+
+    const retainToken = repo.verifyDisplayedModuleToken(installed);
+    const retained = await repo.retainRunnableAndDeleteSource(retainToken);
+    assert.equal(retained.is_compiled_app, true);
+    assert.equal(retained.installed, true);
+    assert.equal(retained.source_code, '');
+    assert.equal(retained.files, undefined);
+    assert.ok(retained.compiled_html?.includes('STUDYVERSE_PNG_ASSETS_START'));
+    assert.deepEqual(repo.listAssetBearingModuleIds(), []);
+
+    // Returned row must carry the fresh updated_at so immediate library toggle works
+    const toggled = await repo.setCatalogGameModuleInstalled(retained, false);
+    assert.equal(toggled.installed, false);
+    assert.equal(toggled.is_compiled_app, true);
+  } finally {
+    globalThis.createImageBitmap = originalCreateImageBitmap;
+    db.close();
+  }
+});
+
+test('P09.2 Session, Adventure, and Independent retain-runnable and delete enforce category and CAS boundaries while keeping study data safe', async () => {
+  const db = await OfflineSqliteDatabase.open({ backend: new MemoryPersistenceBackend() });
+  const repo = new StudyRepository(db);
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.includes('studyverse-adventure-host')) {
+      return new Response('/* adventure host test stub */ var StudyVerseAdventureStandalone={startStandaloneAdventure:function(){}};');
+    }
+    if (url.includes('studyverse-independent-host')) {
+      return new Response('/* independent host test stub */ var StudyVerseIndependentStandalone={startStandaloneIndependent:function(){}};');
+    }
+    return new Response('Not found', { status: 404 });
+  };
+  try {
+    await repo.ensureBuiltinGameModules();
+    const set = await repo.createStudySet({
+      title: 'Preserved Physics',
+      description: '',
+      subject: 'Physics',
+      tags: [],
+      items: [CANONICAL_SEED_FIXTURE.items[1]],
+    });
+    const officialSession = await repo.recordStudySession({
+      studySetId: set.id,
+      mode: 'standard_practice',
+      startedAt: '2026-12-07T00:00:00.000Z',
+      attempts: [{
+        studySetId: set.id,
+        studyItemId: set.items[0].id,
+        itemType: 'multiple_choice',
+        strategy: 'single_choice',
+        userResponse: { kind: 'single_choice', choiceId: 'b' },
+        isCorrect: true,
+        isCompletionOnly: false,
+        score: 1,
+      }],
+    });
+
+    const std = await repo.saveCustomGameModule({
+      name: 'Standard Only',
+      description: '',
+      framework: 'vanilla',
+      supported_types: ['multiple_choice'],
+      installed: false,
+      source_code: 'export function renderGame(ctx) {}',
+    });
+
+    const sessStarter = createSessionStarter(['flashcard', 'multiple_choice'], 'vanilla');
+    const sess = await repo.saveSessionSourceProject({
+      name: 'Session Project',
+      description: '',
+      framework: 'vanilla',
+      supported_types: ['flashcard', 'multiple_choice'],
+      installed: false,
+      source_code: sessStarter.files.find((f) => f.path === sessStarter.entryFile)!.content,
+      files: sessStarter.files,
+      entry_file: sessStarter.entryFile,
+    }, null);
+
+    const advStarter = createAdventureStarter(['multiple_choice'], 'vanilla');
+    const adv = await repo.saveAdventureSourceProject({
+      name: 'Adventure Project',
+      description: '',
+      framework: 'vanilla',
+      supported_types: ['multiple_choice'],
+      state_version: 3,
+      installed: false,
+      source_code: advStarter.files.find((f) => f.path === advStarter.entryFile)!.content,
+      files: advStarter.files,
+      entry_file: advStarter.entryFile,
+    }, null);
+    const advInstalled = await repo.setAdventureProjectInstalled(repo.getProjectAssetSaveToken(adv.id)!, true);
+    const advLaunchToken = repo.getAdventureLaunchToken(adv.id);
+    const advScope = { moduleId: adv.id, integrationType: 'study_adventure' as const };
+    assert.equal(
+      (await repo.createScopedGameSavePort(advLaunchToken).write({
+        scope: advScope,
+        expectedRevision: null,
+        stateVersion: 3,
+        state: { chapter: 2 },
+        expectedLaunchToken: advLaunchToken ?? undefined,
+      })).ok,
+      true
+    );
+    await repo.recordAdventureActivityCompletion({
+      activityId: 'act_keep_retain',
+      moduleId: adv.id,
+      studySetId: set.id,
+      completionFingerprint: 'fp_keep_retain',
+      startedAt: '2026-12-07T00:05:00.000Z',
+      attempts: [{
+        studySetId: set.id,
+        studyItemId: set.items[0].id,
+        itemType: 'multiple_choice',
+        strategy: 'single_choice',
+        userResponse: { kind: 'single_choice', choiceId: 'b' },
+        isCorrect: true,
+        isCompletionOnly: false,
+        score: 1,
+      }],
+      summary: {
+        completedCount: 1,
+        gradedCount: 1,
+        correctCount: 1,
+        avgAccuracy: 100,
+        completionUnits: 1,
+        gradedUnits: 1,
+      },
+    });
+
+    const indStarter = createIndependentStarter('vanilla');
+    const ind = await repo.saveIndependentSourceProject({
+      name: 'Independent Project',
+      description: '',
+      framework: 'vanilla',
+      supported_types: [],
+      state_version: 2,
+      installed: false,
+      source_code: indStarter.files.find((f) => f.path === indStarter.entryFile)!.content,
+      files: indStarter.files,
+      entry_file: indStarter.entryFile,
+    }, null);
+    const indInstalled = await repo.setIndependentProjectInstalled(repo.getProjectAssetSaveToken(ind.id)!, true);
+    const indLaunchToken = repo.getAdventureLaunchToken(ind.id);
+    const indScope = { moduleId: ind.id, integrationType: 'independent' as const };
+    assert.equal(
+      (await repo.createScopedGameSavePort(indLaunchToken).write({
+        scope: indScope,
+        expectedRevision: null,
+        stateVersion: 2,
+        state: { level: 5 },
+        expectedLaunchToken: indLaunchToken ?? undefined,
+      })).ok,
+      true
+    );
+
+    // Cross-category delete guards
+    await assert.rejects(() => repo.deleteSessionProject(repo.getProjectAssetSaveToken(std.id)!), /Study Session/i);
+    await assert.rejects(() => repo.deleteAdventureProject(repo.getProjectAssetSaveToken(sess.id)!), /Study Adventure/i);
+    await assert.rejects(() => repo.deleteIndependentProject(repo.getProjectAssetSaveToken(adv.id)!), /Independent/i);
+
+    // Session delete
+    const staleSess = repo.getProjectAssetSaveToken(sess.id)!;
+    await repo.setSessionSourceProjectInstalled(staleSess, true);
+    await assert.rejects(() => repo.deleteSessionProject(staleSess), LocalLibraryConflictError);
+    await repo.deleteSessionProject(repo.getProjectAssetSaveToken(sess.id)!);
+    assert.equal(repo.getSavedSessionProject(sess.id), undefined);
+
+    // Retain Adventure runnable preserves installed, state_version, save state, and receipts
+    const retainedAdv = await repo.retainAdventureRunnableAndDeleteSource(repo.verifyDisplayedModuleToken(advInstalled));
+    assert.equal(retainedAdv.is_compiled_app, true);
+    assert.equal(retainedAdv.installed, true);
+    assert.equal(retainedAdv.state_version, 3);
+    assert.equal(retainedAdv.source_code, '');
+    assert.equal(retainedAdv.files, undefined);
+    assert.deepEqual((await repo.readGameSave(advScope))?.state, { chapter: 2 });
+    assert.equal(repo.listActivityReceipts(adv.id).length, 1);
+
+    // Retain Independent runnable preserves installed, state_version, and save state
+    const retainedInd = await repo.retainIndependentRunnableAndDeleteSource(repo.verifyDisplayedModuleToken(indInstalled));
+    assert.equal(retainedInd.is_compiled_app, true);
+    assert.equal(retainedInd.installed, true);
+    assert.equal(retainedInd.state_version, 2);
+    assert.equal(retainedInd.source_code, '');
+    assert.deepEqual((await repo.readGameSave(indScope))?.state, { level: 5 });
+
+    // Full delete removes saves & receipts for deleted modules while preserving official study sets/sessions
+    await repo.deleteAdventureProject(repo.verifyDisplayedModuleToken(retainedAdv));
+    await repo.deleteIndependentProject(repo.verifyDisplayedModuleToken(retainedInd));
+    assert.equal(repo.getSavedAdventureProject(adv.id), undefined);
+    assert.equal(repo.getSavedIndependentProject(ind.id), undefined);
+    assert.equal(await repo.readGameSave(advScope), null);
+    assert.equal(await repo.readGameSave(indScope), null);
+    assert.equal(repo.listActivityReceipts(adv.id).length, 0);
+    assert.equal(repo.listStudySets().length, 1);
+    assert.ok(officialSession);
+    assert.equal(repo.getStorageStats().studySessions, 2);
+
+    // verifyDisplayedModuleToken rejects stale displayed module snapshot
+    const updatedStd = await repo.saveCustomGameModule({
+      id: std.id,
+      name: 'Standard Mutated',
+      description: '',
+      framework: 'vanilla',
+      supported_types: ['multiple_choice'],
+      installed: false,
+      source_code: 'export function renderGame(ctx) {}',
+    });
+    assert.throws(() => repo.verifyDisplayedModuleToken(std), LocalLibraryConflictError);
+    assert.equal(repo.verifyDisplayedModuleToken(updatedStd).moduleId, std.id);
+  } finally {
+    globalThis.fetch = originalFetch;
+    db.close();
+  }
+});
+

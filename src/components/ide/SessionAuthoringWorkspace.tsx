@@ -23,11 +23,10 @@ import {ConfirmDialog} from '../ui/ConfirmDialog';
 const sessionPolicy=SESSION_STUDY_IDE_POLICY;
 const libraryPolicy={installTargetLabel:'Study Session',emptyStateDescription:'Create a persistent multi-item game in the session IDE.',formatSupportedTypesSummary:formatActiveSupportedTypesSummary,inspectStoredModuleForEditing:(mod:Pick<GameModuleRecord,'supported_types'|'name'>)=>({compatible:true,primaryType:mod.supported_types[0]??'multiple_choice' as const,warningMessage:null})};
 function listProjects(repo?:StudyRepository){return repo?[...repo.listSessionSourceProjects(),...repo.listSessionRunnableProjects()]:[];}
-function sameToken(a:ProjectAssetSaveToken|null,b:ProjectAssetSaveToken|null){return !!a&&!!b&&a.moduleId===b.moduleId&&a.sourceSignature===b.sourceSignature&&a.assetRevision===b.assetRevision;}
 import {validateProjectFiles} from '../../engine/multiFileBundler';
 import {createDraftSnapshotFromModule,getDirtyFilePaths,isGameProjectDraftDirty,type GameProjectDraftSnapshot} from '../../engine/gameProjectDraft';
 import type {StudyItemType,GameModuleFile,GameModuleRecord,GameFrameworkId} from '../../types/study';
-import type {StudyRepository,ProjectAssetSaveToken} from '../../persistence/repository';
+import {sameProjectSaveToken as sameToken,type StudyRepository,type ProjectAssetSaveToken} from '../../persistence/repository';
 
 interface Props{repo?:StudyRepository;onModulesChanged?:()=>void;registerNavigationGuard?:(guard:((proceed:()=>void)=>void)|null)=>void;sharedWorkspace?:boolean;onOpenStudyConfigurator?:()=>void;canConfigureStudy?:boolean}
 const secondary='holo-btn-secondary rounded-xl px-3 py-2 text-sm font-medium disabled:opacity-50';
@@ -213,7 +212,7 @@ export function SessionAuthoringWorkspace({repo,onModulesChanged,registerNavigat
     const target=deleteTarget;setDeleteTarget(null);if(!target||!repo)return;
     void libraryAction(async()=>{
       if(target.retainRunnable)await repo.retainSessionRunnableAndDeleteSource(target.expected);
-      else await repo.deleteCustomGameModule(target.mod.id,target.expected);
+      else await repo.deleteSessionProject(target.expected);
       if(!alive.current)return;
       if(target.mod.id===draft.projectId){token.current=null;apply(newDraft(),true);setStep('framework');}
       updateCatalog();setStatus(target.mod.name+(target.retainRunnable?' retained as a compiled app. Editable code deleted.':' deleted.'));

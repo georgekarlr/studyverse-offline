@@ -33,7 +33,7 @@ import {
 } from '../../engine/runtime/independentProjectFiles';
 import { buildSavedIndependentRunnableApp } from '../../engine/runtime/independentRunnableBuilder';
 import { readIndependentRunnableFile } from '../../engine/runtime/independentRunnableImport';
-import type { ProjectAssetSaveToken, StudyRepository } from '../../persistence/repository';
+import { sameProjectSaveToken, type ProjectAssetSaveToken, type StudyRepository } from '../../persistence/repository';
 import { triggerHtmlDownload } from '../../services/studyService';
 import type {
   GameFrameworkId,
@@ -519,7 +519,7 @@ export function IndependentAuthoringWorkspace({
       const { latest, expected } = savedRecord(mod);
       const html = await buildSavedIndependentRunnableApp(latest);
       if (!alive.current) return;
-      if (JSON.stringify(repo!.getProjectAssetSaveToken(mod.id)) !== JSON.stringify(expected)) {
+      if (!sameProjectSaveToken(repo!.getProjectAssetSaveToken(mod.id), expected)) {
         throw Error('Saved Independent project changed during export.');
       }
       const slug =

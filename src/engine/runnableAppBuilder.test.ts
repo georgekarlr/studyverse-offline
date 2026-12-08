@@ -11,6 +11,33 @@ import {
   injectItemIntoCompiledAppHtml,
   parseRunnableAppHtml,
 } from './runnableAppBuilder';
+import { createSessionStarter } from './runtime/sessionAuthoring';
+import { buildSessionSandboxDocument } from './runtime/sessionSandboxDocument';
+import {
+  SESSION_CONFIG_TAG,
+  SESSION_GUEST_TOKEN_SLOT,
+  SESSION_MANIFEST_TAG,
+  type SessionRunnableManifest,
+} from './runtime/sessionRunnableContract';
+import { parseSessionRunnableApp } from './runtime/sessionRunnableImport';
+import { createAdventureStarter } from './runtime/adventureAuthoring';
+import { buildAdventureSandboxDocument } from './runtime/adventureSandboxDocument';
+import {
+  ADVENTURE_CONFIG_TAG,
+  ADVENTURE_MANIFEST_TAG,
+  ADVENTURE_TOKEN_SLOT,
+  type AdventureRunnableManifest,
+} from './runtime/adventureRunnableContract';
+import { parseAdventureRunnableApp } from './runtime/adventureRunnableImport';
+import { createIndependentStarter } from './runtime/independentAuthoring';
+import { buildIndependentSandboxDocument } from './runtime/independentSandboxDocument';
+import {
+  INDEPENDENT_CONFIG_TAG,
+  INDEPENDENT_MANIFEST_TAG,
+  INDEPENDENT_TOKEN_SLOT,
+  type IndependentRunnableManifest,
+} from './runtime/independentRunnableContract';
+import { parseIndependentRunnableApp } from './runtime/independentRunnableImport';
 
 test('buildRunnableAppHtml compiles opaque standalone runnable apps across all 4 frameworks without raw IDE file paths', () => {
   const frameworks: GameFrameworkId[] = ['vanilla', 'react', 'canvas2d', 'web_components'];
@@ -132,4 +159,116 @@ test('PNG runnable export is compatible v1 with bounded self-contained texture d
   await assert.rejects(()=>validateRunnableTextureApp(html.replace('<!--STUDYVERSE_PNG_ASSETS_END-->',''),decode),/block/i);
   await assert.rejects(()=>buildAssetRunnableAppHtml({...opts,framework:'react'},assets,decode),/Vanilla/i);
   await assert.rejects(()=>buildAssetRunnableAppHtml(opts,assets,async()=>({width:2,height:1})),/dimensions/i);
+});
+
+test('P09.2 4x4 cross-category runnable import matrix rejects mismatched HTML, polyglots, and JSON across all categories', () => {
+  const escJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
+  const starterStd = generateModuleStarterFiles('vanilla', 'multiple_choice');
+  const standardHtml = buildRunnableAppHtml({
+    name: 'Matrix Standard',
+    framework: 'vanilla',
+    supportedType: 'multiple_choice',
+    files: starterStd.files,
+    entryFile: starterStd.entryFile,
+    sourceCode: '',
+  });
+
+  const sessionManifest: SessionRunnableManifest = {
+    format: 'studyverse-session-runnable-app',
+    version: 1,
+    game_type: 'study_session',
+    name: 'Matrix Session',
+    bundle_name: null,
+    description: '',
+    framework: 'vanilla',
+    supported_types: ['flashcard', 'multiple_choice'],
+    built_at: '2026-12-07T00:00:00Z',
+  };
+  const sessionStarter = createSessionStarter(sessionManifest.supported_types, 'vanilla');
+  const sessionGuest = buildSessionSandboxDocument({ framework: 'vanilla', sourceCode: '', ...sessionStarter }, SESSION_GUEST_TOKEN_SLOT);
+  const sessionHtml = SESSION_MANIFEST_TAG + escJson(sessionManifest) + '</script>' + SESSION_CONFIG_TAG + escJson({ manifest: sessionManifest, guestDocument: sessionGuest, queue: [] }) + '</script>';
+
+  const advManifest: AdventureRunnableManifest = {
+    format: 'studyverse-adventure-runnable-app',
+    version: 1,
+    game_type: 'study_adventure',
+    name: 'Matrix Adventure',
+    bundle_name: null,
+    description: '',
+    framework: 'vanilla',
+    supported_types: ['multiple_choice'],
+    state_version: 1,
+    built_at: '2026-12-07T00:00:00Z',
+  };
+  const advStarter = createAdventureStarter(advManifest.supported_types, 'vanilla');
+  const advGuest = buildAdventureSandboxDocument({ framework: 'vanilla', sourceCode: '', ...advStarter }, ADVENTURE_TOKEN_SLOT);
+  const advHtml = ADVENTURE_MANIFEST_TAG + escJson(advManifest) + '</script>' + ADVENTURE_CONFIG_TAG + escJson({ manifest: advManifest, guestDocument: advGuest, queue: [] }) + '</script>';
+
+  const indManifest: IndependentRunnableManifest = {
+    format: 'studyverse-independent-runnable-app',
+    version: 1,
+    game_type: 'independent',
+    name: 'Matrix Independent',
+    bundle_name: null,
+    description: '',
+    framework: 'vanilla',
+    supported_types: [],
+    state_version: 1,
+    built_at: '2026-12-07T00:00:00Z',
+  };
+  const indStarter = createIndependentStarter('vanilla');
+  const indGuest = buildIndependentSandboxDocument({ framework: 'vanilla', sourceCode: '', ...indStarter }, INDEPENDENT_TOKEN_SLOT);
+  const indHtml = INDEPENDENT_MANIFEST_TAG + escJson(indManifest) + '</script>' + INDEPENDENT_CONFIG_TAG + escJson({ manifest: indManifest, guestDocument: indGuest }) + '</script>';
+
+  const samples = [
+    { category: 'standard_study', label: /Standard Study/i, html: standardHtml },
+    { category: 'study_session', label: /Study Session/i, html: sessionHtml },
+    { category: 'study_adventure', label: /Study Adventure/i, html: advHtml },
+    { category: 'independent', label: /Independent/i, html: indHtml },
+  ] as const;
+
+  const parsers: Array<{
+    category: string;
+    parse: (raw: string) => void;
+  }> = [
+    {
+      category: 'standard_study',
+      parse: (raw) => {
+        const res = parseRunnableAppHtml(raw);
+        if (!res.ok) throw new Error(res.error);
+      },
+    },
+    { category: 'study_session', parse: (raw) => { parseSessionRunnableApp(raw); } },
+    { category: 'study_adventure', parse: (raw) => { parseAdventureRunnableApp(raw); } },
+    { category: 'independent', parse: (raw) => { parseIndependentRunnableApp(raw); } },
+  ];
+
+  // 4x4 matrix
+  for (const parser of parsers) {
+    for (const sample of samples) {
+      if (parser.category === sample.category) {
+        assert.doesNotThrow(() => parser.parse(sample.html), `${parser.category} accepts own artifact`);
+      } else {
+        assert.throws(
+          () => parser.parse(sample.html),
+          sample.label,
+          `${parser.category} rejects ${sample.category} with explicit category message`
+        );
+      }
+    }
+  }
+
+  // Raw JSON rejected across all 4 parsers
+  const jsonPayload = JSON.stringify({ name: 'Not HTML', files: [] });
+  for (const parser of parsers) {
+    assert.throws(() => parser.parse(jsonPayload), /json/i, `${parser.category} rejects raw JSON`);
+  }
+
+  // Polyglot HTML combining markers from multiple categories rejected across all 4 parsers
+  const polyglotStdAdv = standardHtml + '\n' + advHtml;
+  const polyglotSessInd = sessionHtml + '\n' + indHtml;
+  for (const parser of parsers) {
+    assert.throws(() => parser.parse(polyglotStdAdv), /mixed category metadata/i);
+    assert.throws(() => parser.parse(polyglotSessInd), /mixed category metadata/i);
+  }
 });

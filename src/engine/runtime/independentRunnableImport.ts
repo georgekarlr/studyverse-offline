@@ -6,6 +6,7 @@ import {
 import { isIndependentFrameworkSupported } from './independentFrameworkPolicy';
 import { validateIndependentSupportedTypes } from './independentAuthoring';
 import { normalizeSaveStateVersion } from './gameSaveCodec';
+import { detectCrossCategoryRunnableMismatch } from './runnableCrossCategoryGuard';
 import {
   INDEPENDENT_RUNNABLE_FORMAT,
   INDEPENDENT_RUNNABLE_VERSION,
@@ -88,6 +89,10 @@ export function parseIndependentRunnableApp(raw: string) {
     new TextEncoder().encode(raw).byteLength > MAX_RUNNABLE_APP_BYTES
   ) {
     throw Error('Independent runnable exceeds the 10 MiB limit or is empty.');
+  }
+  const crossCategoryError = detectCrossCategoryRunnableMismatch(raw, 'independent');
+  if (crossCategoryError) {
+    throw Error(crossCategoryError);
   }
   const metadata = manifest(block(raw, INDEPENDENT_MANIFEST_TAG));
   const config = block(raw, INDEPENDENT_CONFIG_TAG);

@@ -42,7 +42,7 @@ import type {
   GameModuleRecord,
   StudyItemType,
 } from '../../types/study';
-import type { ProjectAssetSaveToken, StudyRepository } from '../../persistence/repository';
+import { sameProjectSaveToken, type ProjectAssetSaveToken, type StudyRepository } from '../../persistence/repository';
 
 const adventurePolicy = ADVENTURE_STUDY_IDE_POLICY;
 const libraryPolicy = {
@@ -509,7 +509,7 @@ export function AdventureAuthoringWorkspace({
     void libraryAction(async()=>{const raw=await readAdventureRunnableFile(file);if(!alive.current)return;const saved=await repo.saveAdventureRunnableProject(raw);refreshCatalogState();if(alive.current)setStatus(saved.name+' imported. Install the saved app when ready.');});
   }
   function downloadApp(mod:GameModuleRecord){
-    void libraryAction(async()=>{const {latest,expected}=savedRecord(mod);const html=await buildSavedAdventureRunnableApp(latest);if(!alive.current)return;if(JSON.stringify(repo!.getProjectAssetSaveToken(mod.id))!==JSON.stringify(expected))throw Error('Saved Adventure project changed during export.');const slug=latest.name.trim().replace(/[^a-zA-Z0-9_-]+/g,'-').slice(0,80)||'adventure-game';triggerHtmlDownload(slug+'.studyverse-app.html',html);setStatus(latest.name+' exported as a disposable sample adventure.');});
+    void libraryAction(async()=>{const {latest,expected}=savedRecord(mod);const html=await buildSavedAdventureRunnableApp(latest);if(!alive.current)return;if(!sameProjectSaveToken(repo!.getProjectAssetSaveToken(mod.id),expected))throw Error('Saved Adventure project changed during export.');const slug=latest.name.trim().replace(/[^a-zA-Z0-9_-]+/g,'-').slice(0,80)||'adventure-game';triggerHtmlDownload(slug+'.studyverse-app.html',html);setStatus(latest.name+' exported as a disposable sample adventure.');});
   }
   function requestDelete(mod: GameModuleRecord,retainRunnable=false) {
     if (inFlight.current) return;

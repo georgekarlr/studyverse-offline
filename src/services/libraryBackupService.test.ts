@@ -16,6 +16,13 @@ import {
   INDEPENDENT_MANIFEST_TAG,
   type IndependentRunnableManifest,
 } from '../engine/runtime/independentRunnableContract';
+import { buildAdventureSandboxDocument } from '../engine/runtime/adventureSandboxDocument';
+import {
+  ADVENTURE_CONFIG_TAG,
+  ADVENTURE_MANIFEST_TAG,
+  ADVENTURE_TOKEN_SLOT,
+  type AdventureRunnableManifest,
+} from '../engine/runtime/adventureRunnableContract';
 import type {FullLibraryBackup,GameModuleRecord} from '../types/study';
 import { exportLibraryBackupJson,prepareLibraryBackup,readLibraryBackupFile,restoreReviewedLibraryBackup,LIBRARY_BACKUP_LIMITS } from './libraryBackupService';
 async function setup(){
@@ -425,3 +432,208 @@ test('v3 backup preserves independent source, compiled apps, and saves with zero
     target.db.close();
   }
 });
+
+test('P09.3 mixed 4-category v3 backup round-trip preserves PNG assets, legacy multi-type, retired built-ins, saves, and pending/acked receipts across reopen', async () => {
+  const source = await setup();
+  const target = await setup();
+  try {
+    const studySet = await source.repo.createStudySet({
+      title: 'Unified Library Set',
+      description: 'Backup fidelity check',
+      subject: 'Science',
+      tags: ['p09'],
+      items: [{
+        item_type: 'multiple_choice',
+        content: { question: 'H2O is?', options: [{ id: 'a', text: 'Water' }, { id: 'b', text: 'Salt' }] },
+        answer_key: { grading_policy: 'auto', evaluator: { strategy: 'single_choice', correct_choice_id: 'a' } },
+      }],
+    });
+
+    // Legacy multi-type Standard module + retired built-in in SQLite
+    const now = '2026-12-07T00:00:00.000Z';
+    source.db.raw.run(
+      `INSERT INTO game_modules (
+        id, name, bundle_name, description, game_type, framework, supported_types_json,
+        installed, is_builtin, source_code, files_json, entry_file, created_at, updated_at
+      ) VALUES (?, ?, NULL, '', 'standard_study', 'vanilla', ?, 1, 0, ?, NULL, NULL, ?, ?)`,
+      ['legacy_std_multi', 'Legacy Std Multi', JSON.stringify(['flashcard', 'multiple_choice']), 'export function renderGame() {}', now, now]
+    );
+    source.db.raw.run(
+      `INSERT INTO game_modules (
+        id, name, bundle_name, description, game_type, framework, supported_types_json,
+        installed, is_builtin, source_code, files_json, entry_file, created_at, updated_at
+      ) VALUES (?, ?, NULL, '', 'standard_study', 'vanilla', ?, 0, 1, '', NULL, NULL, ?, ?)`,
+      ['car_parking', 'Archived Car Parking', JSON.stringify(['multiple_choice']), now, now]
+    );
+
+    // Binary PNG-asset Standard project
+    const pngMod = await addAsset(source.repo);
+
+    // Session source (react) + Session compiled (vanilla)
+    const sessReactStarter = createSessionStarter(['flashcard', 'multiple_choice'], 'react');
+    const sessSrc = await source.repo.saveSessionSourceProject({
+      name: 'Session React',
+      description: '',
+      framework: 'react',
+      supported_types: ['flashcard', 'multiple_choice'],
+      installed: false,
+      source_code: sessReactStarter.files[0].content,
+      files: sessReactStarter.files,
+      entry_file: sessReactStarter.entryFile,
+    }, null);
+    await source.repo.setSessionSourceProjectInstalled(source.repo.getProjectAssetSaveToken(sessSrc.id)!, true);
+    const sessCompiled = await source.repo.saveSessionRunnableProject(compiledSessionFixture('vanilla'));
+    await source.repo.setSessionRunnableProjectInstalled(source.repo.getProjectAssetSaveToken(sessCompiled.id)!, true);
+
+    // Adventure compiled with save + pending & acknowledged receipts
+    const advManifest: AdventureRunnableManifest = {
+      format: 'studyverse-adventure-runnable-app',
+      version: 1,
+      game_type: 'study_adventure',
+      name: 'Adventure Compiled',
+      bundle_name: null,
+      description: '',
+      framework: 'vanilla',
+      supported_types: ['multiple_choice'],
+      state_version: 2,
+      built_at: '2026-12-07T00:00:00Z',
+    };
+    const advStarter = createAdventureStarter(advManifest.supported_types, 'vanilla');
+    const advGuest = buildAdventureSandboxDocument({ framework: 'vanilla', sourceCode: '', ...advStarter }, ADVENTURE_TOKEN_SLOT);
+    const escJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
+    const advRaw = ADVENTURE_MANIFEST_TAG + escJson(advManifest) + '</script>' + ADVENTURE_CONFIG_TAG + escJson({ manifest: advManifest, guestDocument: advGuest, queue: [] }) + '</script>';
+    const advMod = await source.repo.saveAdventureRunnableProject(advRaw);
+    await source.repo.setAdventureProjectInstalled(source.repo.getProjectAssetSaveToken(advMod.id)!, true);
+    const advLaunch = source.repo.getAdventureLaunchToken(advMod.id)!;
+
+    await source.repo.recordAdventureActivityCompletion({
+      activityId: 'act_acked',
+      moduleId: advMod.id,
+      studySetId: studySet.id,
+      completionFingerprint: 'fp_acked',
+      startedAt: '2026-12-07T01:00:00.000Z',
+      attempts: [{
+        studySetId: studySet.id,
+        studyItemId: studySet.items[0].id,
+        itemType: 'multiple_choice',
+        strategy: 'single_choice',
+        userResponse: { kind: 'single_choice', choiceId: 'a' },
+        isCorrect: true,
+        isCompletionOnly: false,
+        score: 1,
+      }],
+      summary: { completedCount: 1, gradedCount: 1, correctCount: 1, avgAccuracy: 100, completionUnits: 1, gradedUnits: 1 },
+    });
+    const advSaveWrite = await source.repo.createScopedGameSavePort(advLaunch).write({
+      scope: { moduleId: advMod.id, integrationType: 'study_adventure' },
+      expectedRevision: null,
+      stateVersion: 2,
+      state: { appliedReceiptIds: ['act_acked'], coins: 40 },
+      expectedLaunchToken: advLaunch,
+    });
+    assert.equal(advSaveWrite.ok, true);
+    if (advSaveWrite.ok) {
+      const acked = await source.repo.acknowledgeActivityReceipt(advMod.id, 'act_acked', {
+        expectedLaunchToken: advLaunch,
+        committedRevision: advSaveWrite.record.revision,
+      });
+      assert.ok(acked?.acknowledgedAt);
+    }
+    await source.repo.recordAdventureActivityCompletion({
+      activityId: 'act_pending',
+      moduleId: advMod.id,
+      studySetId: studySet.id,
+      completionFingerprint: 'fp_pending',
+      startedAt: '2026-12-07T02:00:00.000Z',
+      attempts: [{
+        studySetId: studySet.id,
+        studyItemId: studySet.items[0].id,
+        itemType: 'multiple_choice',
+        strategy: 'single_choice',
+        userResponse: { kind: 'single_choice', choiceId: 'a' },
+        isCorrect: true,
+        isCompletionOnly: false,
+        score: 1,
+      }],
+      summary: { completedCount: 1, gradedCount: 1, correctCount: 1, avgAccuracy: 100, completionUnits: 1, gradedUnits: 1 },
+    });
+
+    // Independent source with save
+    const indStarter = createIndependentStarter('vanilla');
+    const indMod = await source.repo.saveIndependentSourceProject({
+      name: 'Independent Source',
+      description: '',
+      framework: 'vanilla',
+      supported_types: [],
+      state_version: 4,
+      installed: false,
+      source_code: indStarter.files.find((f) => f.path === indStarter.entryFile)!.content,
+      files: indStarter.files,
+      entry_file: indStarter.entryFile,
+    }, null);
+    await source.repo.setIndependentProjectInstalled(source.repo.getProjectAssetSaveToken(indMod.id)!, true);
+    const indLaunch = source.repo.getAdventureLaunchToken(indMod.id)!;
+    assert.equal(
+      (await source.repo.createScopedGameSavePort(indLaunch).write({
+        scope: { moduleId: indMod.id, integrationType: 'independent' },
+        expectedRevision: null,
+        stateVersion: 4,
+        state: { wave: 9 },
+        expectedLaunchToken: indLaunch,
+      })).ok,
+      true
+    );
+
+    const raw = await exportLibraryBackupJson(source.repo);
+    const prepared = await prepareLibraryBackup(raw);
+    assert.equal(prepared.review.version, 3);
+    assert.equal(prepared.review.studySets, 1);
+    assert.equal(prepared.review.assetProjects, 1);
+    assert.equal(prepared.review.assetFiles, 1);
+    assert.equal(prepared.review.gameSaves, 2);
+    assert.equal(prepared.review.activityReceipts, 2);
+
+    await restoreReviewedLibraryBackup(target.repo, prepared);
+
+    // Reopen durable backend and verify all 4 categories, retired built-in, legacy multi-type, saves, and receipt ack states
+    const reopened = await OfflineSqliteDatabase.open({ backend: target.backend });
+    try {
+      const fresh = new StudyRepository(reopened);
+      await fresh.ensureBuiltinGameModules();
+      assert.equal(fresh.listStudySets().length, 1);
+      const stdMods = fresh.listGameModules({ integrationType: 'standard_study' });
+      assert.ok(stdMods.some((m) => m.id === 'legacy_std_multi' && m.supported_types.length === 2 && m.installed));
+      assert.ok(stdMods.some((m) => m.id === pngMod.module.id && !m.installed));
+      assert.equal(stdMods.some((m) => m.id === 'car_parking'), false);
+
+      assert.equal(fresh.getSavedSessionProject(sessSrc.id)?.installed, false);
+      assert.equal(fresh.getSavedSessionProject(sessCompiled.id)?.installed, false);
+      assert.equal(fresh.getSavedAdventureProject(advMod.id)?.installed, false);
+      assert.equal(fresh.getSavedIndependentProject(indMod.id)?.installed, false);
+      assert.deepEqual(await fresh.readGameSave({ moduleId: advMod.id, integrationType: 'study_adventure' }), await source.repo.readGameSave({ moduleId: advMod.id, integrationType: 'study_adventure' }));
+      assert.deepEqual(await fresh.readGameSave({ moduleId: indMod.id, integrationType: 'independent' }), await source.repo.readGameSave({ moduleId: indMod.id, integrationType: 'independent' }));
+      assert.ok(fresh.getActivityReceipt('act_acked')?.acknowledgedAt);
+      assert.equal(fresh.getActivityReceipt('act_pending')?.acknowledgedAt, null);
+      assert.deepEqual((await reopened.readProjectAssets(pngMod.module.id, LIBRARY_BACKUP_LIMITS.project))?.assets, pngMod.revision?.assets);
+
+      // Build a v2-only library and verify it cannot overwrite existing save-bearing records
+      const v2Source = await setup();
+      try {
+        await addAsset(v2Source.repo);
+        const v2Raw = await exportLibraryBackupJson(v2Source.repo);
+        const v2Prepared = await prepareLibraryBackup(v2Raw);
+        assert.equal(v2Prepared.review.version, 2);
+        await assert.rejects(() => restoreReviewedLibraryBackup(fresh, v2Prepared), /discard existing game saves/i);
+        assert.equal(fresh.listIndependentSourceProjects().length, 1);
+      } finally {
+        v2Source.db.close();
+      }
+    } finally {
+      reopened.close();
+    }
+  } finally {
+    source.db.close();
+    target.db.close();
+  }
+});
+

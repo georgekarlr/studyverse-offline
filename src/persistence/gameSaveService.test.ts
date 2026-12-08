@@ -474,3 +474,206 @@ test('independent game persistence works with zero study sets, enforces state_ve
     db.close();
   }
 });
+
+test('P09.3 cross-category save and receipt isolation rejects wrong-category scopes, unapplied acks, and stale tokens', async () => {
+  const db = await OfflineSqliteDatabase.open({ backend: new MemoryPersistenceBackend() });
+  try {
+    const repo = new StudyRepository(db);
+    await repo.ensureBuiltinGameModules();
+    const set = await repo.createStudySet({ title: 'Isolation Set' });
+
+    const advStarter = createAdventureStarter(['multiple_choice'], 'vanilla');
+    const adv = await repo.saveAdventureSourceProject({
+      name: 'Adv Isolation',
+      description: '',
+      framework: 'vanilla',
+      supported_types: ['multiple_choice'],
+      installed: false,
+      state_version: 2,
+      source_code: advStarter.files[0].content,
+      files: advStarter.files,
+      entry_file: advStarter.entryFile,
+    }, null);
+    await repo.setAdventureProjectInstalled(repo.getProjectAssetSaveToken(adv.id)!, true);
+    const advToken = repo.getAdventureLaunchToken(adv.id)!;
+
+    const indStarter = createIndependentStarter('vanilla');
+    const ind = await repo.saveIndependentSourceProject({
+      name: 'Ind Isolation',
+      description: '',
+      framework: 'vanilla',
+      supported_types: [],
+      installed: false,
+      state_version: 2,
+      source_code: indStarter.files[0].content,
+      files: indStarter.files,
+      entry_file: indStarter.entryFile,
+    }, null);
+    await repo.setIndependentProjectInstalled(repo.getProjectAssetSaveToken(ind.id)!, true);
+    const indToken = repo.getAdventureLaunchToken(ind.id)!;
+
+    // Cross-read returns null
+    assert.equal(await repo.readGameSave({ moduleId: adv.id, integrationType: 'independent' }), null);
+    assert.equal(await repo.readGameSave({ moduleId: ind.id, integrationType: 'study_adventure' }), null);
+
+    // Independent port cannot write to Adventure or reset Adventure saves
+    const indPort = repo.createScopedGameSavePort(indToken);
+    const crossWrite = await indPort.write({
+      scope: { moduleId: adv.id, integrationType: 'study_adventure' },
+      expectedRevision: null,
+      stateVersion: 2,
+      state: { cheat: true },
+      expectedLaunchToken: indToken,
+    });
+    assert.equal(crossWrite.ok, false);
+
+    // Valid Adventure save + receipt, then test cross-reset & unapplied receipt ack rejection
+    const advPort = repo.createScopedGameSavePort(advToken);
+    const rev1 = await advPort.write({
+      scope: { moduleId: adv.id, integrationType: 'study_adventure' },
+      expectedRevision: null,
+      stateVersion: 2,
+      state: { gold: 10 },
+      expectedLaunchToken: advToken,
+    });
+    assert.equal(rev1.ok, true);
+
+    const wrongReset = await repo.resetGameSave({
+      scope: { moduleId: adv.id, integrationType: 'independent' },
+      expectedRevision: 1,
+    });
+    assert.equal(wrongReset.ok, false);
+    if (!wrongReset.ok) assert.equal(wrongReset.reason, 'wrong_category');
+
+    await repo.recordAdventureActivityCompletion({
+      activityId: 'act_isolation',
+      moduleId: adv.id,
+      studySetId: set.id,
+      completionFingerprint: 'fp_isolation',
+      startedAt: '2026-12-07T00:00:00.000Z',
+      summary: { completedCount: 1, gradedCount: 1, correctCount: 1, avgAccuracy: 100, completionUnits: 1, gradedUnits: 1 },
+      attempts: [{
+        studySetId: set.id,
+        studyItemId: 'item_x',
+        itemType: 'multiple_choice',
+        strategy: 'single_choice',
+        userResponse: { kind: 'single_choice', choiceId: 'a' },
+        isCorrect: true,
+        isCompletionOnly: false,
+        score: 1,
+      }],
+    });
+
+    // Receipt ack fails when committed save does not contain appliedReceipts or targets wrong module
+    await assert.rejects(
+      () => repo.acknowledgeActivityReceipt(ind.id, 'act_isolation', { expectedLaunchToken: indToken, committedRevision: 1 }),
+      /Adventure launch|checkpoint/i
+    );
+    await assert.rejects(
+      () => repo.acknowledgeActivityReceipt(adv.id, 'act_isolation', { expectedLaunchToken: advToken, committedRevision: 1 }),
+      /checkpoint containing this receipt/i
+    );
+    assert.equal(repo.listPendingActivityReceipts(adv.id).length, 1);
+
+    // Committing receipt inside Adventure save unlocks ack
+    const rev2 = await advPort.write({
+      scope: { moduleId: adv.id, integrationType: 'study_adventure' },
+      expectedRevision: 1,
+      stateVersion: 2,
+      state: { gold: 25, appliedReceiptIds: ['act_isolation'] },
+      expectedLaunchToken: advToken,
+    });
+    assert.equal(rev2.ok, true);
+    if (rev2.ok) {
+      const acked = await repo.acknowledgeActivityReceipt(adv.id, 'act_isolation', {
+        expectedLaunchToken: advToken,
+        committedRevision: rev2.record.revision,
+      });
+      assert.ok(acked?.acknowledgedAt);
+      assert.equal(repo.listPendingActivityReceipts(adv.id).length, 0);
+    }
+  } finally {
+    db.close();
+  }
+});
+
+test('P09.3 database migrations upgrade cleanly from pre-010 (009) to 013 preserving legacy multi-type modules and retired built-ins', async () => {
+  const SQL = await initSqlJs({
+    useOldExtensionFunctions: false,
+    locateFile: (file: string) => `node_modules/sql.js/dist/${file}`,
+  });
+  const legacyDb = new SQL.Database();
+  legacyDb.exec('PRAGMA foreign_keys = ON;');
+  legacyDb.exec('CREATE TABLE IF NOT EXISTS schema_migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL);');
+  const pre010 = MIGRATIONS.slice(0, MIGRATIONS.findIndex((m) => m.id === '010_game_integration_type'));
+  assert.equal(pre010[pre010.length - 1]?.id, '009_portable_game_packages');
+  for (const m of pre010) {
+    legacyDb.exec(m.sql);
+    legacyDb.run('INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)', [m.id, '2026-10-01T00:00:00.000Z']);
+  }
+  const ts = '2026-10-15T00:00:00.000Z';
+  legacyDb.run(
+    `INSERT INTO study_sets (id, title, description, subject, tags_json, created_at, updated_at, last_studied_at)
+     VALUES ('set_009', 'Pre-010 Set', '', 'General', '[]', ?, ?, NULL)`,
+    [ts, ts]
+  );
+  legacyDb.run(
+    `INSERT INTO game_modules (
+      id, name, bundle_name, description, framework, supported_types_json, installed, is_builtin,
+      is_compiled_app, compiled_html, portable_package, source_code, files_json, entry_file, created_at, updated_at
+    ) VALUES (?, ?, NULL, 'Legacy multi', 'vanilla', ?, 1, 0, 0, NULL, NULL, ?, NULL, NULL, ?, ?)`,
+    ['mod_009_multi', 'Legacy Pre-010 Multi', JSON.stringify(['flashcard', 'multiple_choice']), 'export function renderGame() {}', ts, ts]
+  );
+  legacyDb.run(
+    `INSERT INTO game_modules (
+      id, name, bundle_name, description, framework, supported_types_json, installed, is_builtin,
+      is_compiled_app, compiled_html, portable_package, source_code, files_json, entry_file, created_at, updated_at
+    ) VALUES ('car_parking', 'Archived Car Parking', NULL, '', 'vanilla', '["multiple_choice"]', 0, 1, 0, NULL, NULL, '', NULL, NULL, ?, ?)`,
+    [ts, ts]
+  );
+  const backend = new MemoryPersistenceBackend();
+  await backend.saveBytes(legacyDb.export());
+  legacyDb.close();
+
+  const upgraded = await OfflineSqliteDatabase.open({ backend });
+  try {
+    const repo = new StudyRepository(upgraded);
+    await repo.ensureBuiltinGameModules();
+    assert.equal(repo.listStudySets()[0]?.id, 'set_009');
+    const catalog = repo.listGameModules();
+    const legacyMulti = catalog.find((m) => m.id === 'mod_009_multi');
+    assert.ok(legacyMulti);
+    assert.equal(legacyMulti?.game_type, 'standard_study');
+    assert.deepEqual(legacyMulti?.supported_types, ['flashcard', 'multiple_choice']);
+    assert.equal(legacyMulti?.installed, true);
+    assert.equal(catalog.some((m) => m.id === 'car_parking'), false);
+
+    // Ensure post-migration Adventure save & receipt tables are operational
+    const advStarter = createAdventureStarter(['multiple_choice'], 'vanilla');
+    const adv = await repo.saveAdventureSourceProject({
+      name: 'Post-Migration Adventure',
+      description: '',
+      framework: 'vanilla',
+      supported_types: ['multiple_choice'],
+      installed: false,
+      state_version: 1,
+      source_code: advStarter.files[0].content,
+      files: advStarter.files,
+      entry_file: advStarter.entryFile,
+    }, null);
+    await repo.setAdventureProjectInstalled(repo.getProjectAssetSaveToken(adv.id)!, true);
+    const token = repo.getAdventureLaunchToken(adv.id)!;
+    assert.equal(
+      (await repo.writeGameSave({
+        scope: { moduleId: adv.id, integrationType: 'study_adventure' },
+        expectedRevision: null,
+        stateVersion: 1,
+        state: { migrated: true },
+        expectedLaunchToken: token,
+      })).ok,
+      true
+    );
+  } finally {
+    upgraded.close();
+  }
+});

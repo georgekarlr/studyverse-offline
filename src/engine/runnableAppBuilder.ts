@@ -1,4 +1,10 @@
-import { SESSION_MANIFEST_TAG,SESSION_CONFIG_TAG } from './runtime/sessionRunnableContract';
+import {
+  detectCrossCategoryRunnableMismatch,
+  STANDARD_MANIFEST_START_MARKER,
+  STANDARD_MANIFEST_END_MARKER,
+  STANDARD_CONFIG_START_MARKER,
+  STANDARD_CONFIG_END_MARKER,
+} from './runtime/runnableCrossCategoryGuard';
 import { LOCAL_GAME_RESPONSE_NORMALIZER } from './localHtmlModuleSdk';
 import { CANONICAL_SEED_FIXTURE } from '../data/seedStudySet';
 import type {
@@ -17,10 +23,10 @@ import { RunnableAppManifestSchema } from './schemas';
 
 export const MAX_RUNNABLE_APP_BYTES = 10 * 1024 * 1024;
 
-export const MANIFEST_START_MARKER = '<!--STUDYVERSE_MANIFEST_START-->';
-export const MANIFEST_END_MARKER = '<!--STUDYVERSE_MANIFEST_END-->';
-export const CONFIG_START_MARKER = '<!--STUDYVERSE_CONFIG_START-->';
-export const CONFIG_END_MARKER = '<!--STUDYVERSE_CONFIG_END-->';
+export const MANIFEST_START_MARKER = STANDARD_MANIFEST_START_MARKER;
+export const MANIFEST_END_MARKER = STANDARD_MANIFEST_END_MARKER;
+export const CONFIG_START_MARKER = STANDARD_CONFIG_START_MARKER;
+export const CONFIG_END_MARKER = STANDARD_CONFIG_END_MARKER;
 
 const SAMPLE_BY_TYPE = new Map<StudyItemType, CanonicalStudyItem>(
   CANONICAL_SEED_FIXTURE.items.map((item) => [item.item_type, item])
@@ -329,13 +335,11 @@ export function parseRunnableAppHtml(rawContent: string):
     };
   }
 
-  if(rawContent.includes(SESSION_MANIFEST_TAG)||rawContent.includes(SESSION_CONFIG_TAG))return {ok:false,error:'This is a Study Session runnable application, not a Standard Study game.'};
-  const trimmed = rawContent.trim();
-  if (trimmed.startsWith('{')) {
+  const crossCategoryError = detectCrossCategoryRunnableMismatch(rawContent, 'standard_study');
+  if (crossCategoryError) {
     return {
       ok: false,
-      error:
-        'This file appears to be an editable IDE source JSON rather than a compiled runnable application (.studyverse-app.html). Use Download App to build a runnable package, or import source JSON inside the Game Module IDE.',
+      error: crossCategoryError,
     };
   }
 
