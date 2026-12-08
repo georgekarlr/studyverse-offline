@@ -15,7 +15,9 @@ const SET='p06-restart-mixed';
 const scope=(id:string)=>({moduleId:id,integrationType:'study_adventure' as const});
 async function digest(value:unknown){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value)))),n=>n.toString(16).padStart(2,'0')).join('');}
 async function snapshot(repo:StudyRepository){
-  if(isIntegrationTypeEnabled('independent'))throw Error('Independent Games must remain gated.');
+  // The parent P06 snapshot and driver assert exact readiness of all three
+  // optional categories for each build variant. This fixture owns Adventure
+  // catalog isolation and save/receipt integrity, not Independent activation.
   const projects=repo.listAdventureProjects().sort((a,b)=>a.name.localeCompare(b.name));
   const publicIds=repo.listGameModules().filter(m=>m.game_type==='study_adventure').map(m=>m.id).sort();
   if(JSON.stringify(publicIds)!==JSON.stringify(isIntegrationTypeEnabled('study_adventure')?projects.map(m=>m.id).sort():[]))throw Error('Adventure public catalog differs from readiness.');
