@@ -1,54 +1,52 @@
-# P08 — Independent Games
+# P09 — Unified installation and release verification
 
-**Active increment: P08.5 CI compatibility and final acceptance.** P07A accepted with its own explicit deferral. Owner implementation at 4b13d0b completes Independent runtime, authoring, standalone, optional saves, public navigation and both manuals. Independent ready=true. Owner progress records skipping new desktop/mobile Independent browser flow verification; this does not waive pre-existing automated regression jobs, exact CI, canonical deployment or unrelated P08 acceptance. P09 remains planned pending P08 acceptance.
+**Active increment:** P09.1 shared catalog installation boundary. P08 accepted at 7ce726d with explicit P08-only deferral, not passed for deferred checks. [P08 acceptance](docs/P08_RELEASE_ACCEPTANCE.md). Scope authority: [Full plan](FULL_IMPLEMENTATION_PLAN.md), [progress](IMPLEMENTATION_PROGRESS.md).
 
 ## 1. Goals and decisions
 
-- Preserve study-free play, host-controlled optional bounded saves, shared immersive presentation, offline PWA and HoloSpace workspace. No Study Set, question, grading or official learning-record capability.
-- Preserve the owner's implementation and activation. No production runtime, UI, dependency, database, or manual change in this compatibility increment.
-- Maintain pre-existing CI rollback and public Session/Adventure regressions. Do not introduce new Independent interactive browser flows against the recorded skip. Do not mark skipped checks passed.
-- Keep pinned pre-P07A baseline and matched measurements, explicit expected readiness for each variant, and full existing workload/geometry/durability assertions.
+- Unify cross-category install/update/uninstall/import/export without merging incompatible game contracts. Preserve all four categories, local data, study records, saves, native runnable compatibility, legacy Standard and assets.
+- Adapt existing HoloSpace and shared library; no redesign or filename-derived display names. Preserve category-specific preparation, offline account scope, exact revision CAS and durable assets.
+- Re-evaluate P09 cross-category acceptance including Independent; P08 deferred checks are not P09 passes. Respect recorded skip of new Independent interactive flows unless revised; record gaps.
 
 ## 2. Specific cause and solution
 
-Exact 4b13d0b run 47973632388: disposable-browser passed 240 application + 25 targeted tests, typecheck and production PWA build; dependency audit passed; closed-gate, Session-only and Adventure candidate jobs failed at the old source registry assertion (Unexpected committed release readiness registry). P06/P07 fixture and public-nav checks also encoded Independent=false. These are pre-P08 assumptions, not evidence that the new Independent runtime failed.
-
 | Before | After |
 |---|---|
-| Committed Independent=false required | Committed Independent=true required for this release |
-| Rollback variants assume future categories closed | Explicitly close Independent and Adventure, and Session for fully closed variant |
-| Fixture unconditionally rejects Independent | Snapshot actual readiness; driver asserts expected explicit variant |
-| Public library asserts Independent label absent | Assert navigation presence exactly matches variant; preserve module isolation |
-| Baseline has no Independent snapshot field | Instrument only disposable pinned baseline to report actual existing readiness, retaining its gated assertion |
+| Standard library toggles by ID, acquiring current token without checking displayed record | Shared catalog API checks displayed row and exact token |
+| Other three library handlers dispatch separately | One entry point delegates to existing category validators |
+| Missing ID can silently update zero rows | Missing project rejects with conflict error |
+| CAS protects mutations after token acquisition | Stale card or supplied revision rejected before preparation; CAS retained |
 
-## 3. Architecture and logic
+Built-in Standard remains installed; legacy built-in ID path is a no-op. Catalog entry rejects built-ins and disabled types. Existing editor save/install paths retain their exact-token APIs. No new workflow, labels, layout or manual changes.
+
+## 3. Architecture
 
 ```mermaid
 flowchart TD
- A[Committed registry: Session Adventure Independent enabled] --> B[Production candidate unchanged]
- A --> C[Disposable Session-only / closed-gate builds]
- C --> D[Restore original source before browser]
- B --> E[Existing CI driver: expected readiness explicit]
- D --> E
- F[Pinned baseline fixture instrumentation] --> E
- E --> G[Existing regression and matched performance assertions]
+ A[Existing library cards] --> B[Shared catalog installation]
+ B --> C[Displayed record and revision validation]
+ C --> D[Category readiness and dispatch]
+ D --> E[Standard existing runtime / asset checks]
+ D --> F[Session source / runnable checks]
+ D --> G[Adventure checks]
+ D --> H[Independent checks]
+ E --> I[Transactional CAS]
+ F --> I
+ G --> I
+ H --> I
+ I --> J[Committed record and existing UI refresh]
 ```
 
-General/specific UI: no design change. Preserve existing HoloSpace Independent library and authoring from 4b13d0b, including display names, optional saves and immersive controls. Existing Session/Adventure checks verify readiness and prevent unrelated module leakage; no new Independent play interaction. General/specific logic: temporary rollback builds keep later categories disabled, restore original source in finally; committed candidate passes explicit Independent-enabled flag. Driver checks all three actual snapshot booleans and public navigation; baseline retains false and its original fail-closed assertion. Pinned baseline instrumentation uses guarded unique anchors, no app/runtime modifications. Existing report workload comparisons and package manifest equality except test command unchanged.
+## 4. General and specific logic / UI
 
-## 4. Step-by-step implementation
+One revision-bound library API, separate category validators, no guest execution during installation. Reject missing or mismatched records and optional supplied token, reject built-ins and disabled categories, dispatch by trusted saved metadata. Return committed record. Preserve draft guards, busy state, existing conflict message, installation status and refresh. Adapt existing design, no new UI or manual workflow.
 
-1. Confirm exact main and three CI failure logs.
-2. Update rollback script, snapshot, driver and candidate performance invocation.
-3. Extend baseline fixture instrumentation and existing targeted test to cover new snapshot field.
-4. Update active plan/progress to reflect owner implementation and outstanding verification.
-5. Guard direct main update. Verify all five jobs and canonical production deployment; expected 265 total (240 application + 25 targeted). Inspect remaining failures, if any.
-6. Record remaining P08 browser-flow skip and actual physical/live-account/accessibility status separately; no P08 deferral inferred from P07A. Do not claim P08 closure until requirements resolved or explicitly accepted. Then plan P09.
+## 5. Step-by-step implementation
 
-## 5. Acceptance status
+1. P09.1: shared repository method and four public library handlers; two tests for stale Standard card/token, built-in/missing protections and other category source installs/uninstalls in an empty Study Library. Expected 242 application + 25 targeted = 267. Verify exact CI and deployment.
+2. P09.2: inspect native runnable import/export and update/delete consistency; unify demonstrated gaps, preserve source/runnable and asset CAS, test malformed/cross-type artifacts and save retention.
+3. P09.3: backup/recovery, cross-category save isolation, migration/restore atomicity and legacy formats; target missing negative and round-trip cases.
+4. P09.4: consolidated release matrix for supported runtimes, offline, orientation, fullscreen, accessibility and performance; distinguish synthetic, physical and skipped checks. Preserve existing regression jobs and manual accuracy.
+5. P09.5: exact CI, canonical deployment, evidence and P09-specific acceptance. No inherited deferral.
 
-P08 implemented and enabled at 4b13d0b; reported local 240/240 tests confirmed by exact CI disposable job, plus 25 targeted tests. Final compatibility revision CI/deployment pending. Independent interactive browser flows intentionally not tested per recorded owner request. No new functionality or manual change in this increment.
-
-### P08.5 — Nested Adventure fixture compatibility (2026-12-08)
-
-Exact ffab615 [run 47974363604](https://github.com/georgekarlr/studyverse-offline/actions/runs/47974363604): four of five jobs passed (dependency audit, Session-only, closed-gate offline restart, disposable-browser). Adventure job 147167996686 passed production build, prepared Standard 3D and eight Session projects, then timed out waiting for Adventure snapshot. Synthetic UI alert identifies the remaining stale nested fixture assertion `Independent Games must remain gated.` Cause: P07 restart fixture duplicated the old global readiness requirement even after parent P06 snapshot/driver became variant-aware. Before → after: unconditional Independent=false inside Adventure snapshot → single explicit three-category readiness validation in parent snapshot/driver, retaining Adventure catalog, save and receipt assertions in nested fixture. Existing public navigation checks remain strict. No baseline edits, application/UI, dependency, schema, manual or runtime changes; no new Independent interactive browser tests. Steps: remove redundant stale assertion, guard direct main update, verify all five exact CI jobs and canonical deployment. P08 acceptance remains open. No P08 physical/live-account/actual accessibility deferral inferred.
+P09.1 implementation verification pending. No new dependencies, schema, UI layout or manual changes.

@@ -7,6 +7,10 @@ import { DEFAULT_IDE_MODULE_TEMPLATE } from '../engine/gameRegistry';
 import { MIGRATIONS } from './migrations';
 import { OfflineSqliteDatabase, MemoryPersistenceBackend } from './sqliteDatabase';
 import { StudyRepository } from './repository';
+import { LocalLibraryConflictError } from './sqliteDatabase';
+import { createSessionStarter } from '../engine/runtime/sessionAuthoring';
+import { createAdventureStarter } from '../engine/runtime/adventureAuthoring';
+import { createIndependentStarter } from '../engine/runtime/independentAuthoring';
 import {
   exportStudySetToBundle,
   importStudySetTransactional,
@@ -695,5 +699,51 @@ test('delete editable code retains runnable identity and installation; invalid o
     const invalid=await repo.saveCustomGameModule({...input,source_code:'export function renderGame( {'});
     await assert.rejects(()=>repo.retainRunnableAndDeleteSource(repo.getProjectAssetSaveToken(invalid.id)!),/project errors/i);
     assert.equal(repo.listGameModules().find(m=>m.id===invalid.id)?.source_code,invalid.source_code);
+  }finally{db.close();}
+});
+
+test('shared catalog installation rejects stale Standard card and exact revision, preserves built-in and rejects missing module',async()=>{
+  const db=await OfflineSqliteDatabase.open({backend:new MemoryPersistenceBackend()}),repo=new StudyRepository(db);
+  try{
+    await repo.ensureBuiltinGameModules();
+    const input={name:'Original',description:'',framework:'vanilla' as const,supported_types:['multiple_choice' as const],installed:false,source_code:'export function renderGame(ctx) {}'};
+    const saved=await repo.saveCustomGameModule(input),stale=repo.getProjectAssetSaveToken(saved.id)!;
+    const revised=await repo.saveCustomGameModule({...input,id:saved.id,name:'Revised'});
+    await assert.rejects(()=>repo.setCatalogGameModuleInstalled(saved,true),LocalLibraryConflictError);
+    await assert.rejects(()=>repo.setCatalogGameModuleInstalled(revised,true,stale),LocalLibraryConflictError);
+    assert.equal(repo.listGameModules().find(m=>m.id===saved.id)?.installed,false);
+    const installed=await repo.setCatalogGameModuleInstalled(revised,true);
+    assert.equal(installed.installed,true);assert.equal(installed.name,'Revised');
+    await assert.rejects(()=>repo.setCatalogGameModuleInstalled(revised,false),LocalLibraryConflictError);
+    assert.equal((await repo.setCatalogGameModuleInstalled(installed,false)).installed,false);
+    const builtin=repo.listGameModules().find(m=>m.id==='standard')!;
+    await assert.rejects(()=>repo.setCatalogGameModuleInstalled(builtin,false),/built-in/i);
+    await repo.setGameModuleInstalled('standard',false);
+    assert.equal(repo.listGameModules().find(m=>m.id==='standard')?.installed,true);
+    await assert.rejects(()=>repo.setGameModuleInstalled('missing',true),LocalLibraryConflictError);
+  }finally{db.close();}
+});
+
+test('shared catalog installation dispatches each study-free or study-enabled source through its own validator',async()=>{
+  const db=await OfflineSqliteDatabase.open({backend:new MemoryPersistenceBackend()}),repo=new StudyRepository(db);
+  try{
+    const session=createSessionStarter(['multiple_choice'],'vanilla');
+    const adventure=createAdventureStarter(['multiple_choice'],'vanilla');
+    const independent=createIndependentStarter('vanilla');
+    const base={description:'',framework:'vanilla' as const,installed:false};
+    const records=[
+      await repo.saveSessionSourceProject({...base,name:'Session',supported_types:['multiple_choice'],source_code:session.files.find(f=>f.path===session.entryFile)!.content,files:session.files,entry_file:session.entryFile},null),
+      await repo.saveAdventureSourceProject({...base,name:'Adventure',supported_types:['multiple_choice'],state_version:adventure.stateVersion,source_code:adventure.files.find(f=>f.path===adventure.entryFile)!.content,files:adventure.files,entry_file:adventure.entryFile},null),
+      await repo.saveIndependentSourceProject({...base,name:'Independent',supported_types:[],state_version:independent.stateVersion,source_code:independent.files.find(f=>f.path===independent.entryFile)!.content,files:independent.files,entry_file:independent.entryFile},null)
+    ];
+    for(const record of records){
+      const expected=repo.getProjectAssetSaveToken(record.id)!;
+      const installed=await repo.setCatalogGameModuleInstalled(record,true,expected);
+      assert.equal(installed.id,record.id);assert.equal(installed.game_type,record.game_type);assert.equal(installed.installed,true);
+      await assert.rejects(()=>repo.setCatalogGameModuleInstalled(record,false,expected),LocalLibraryConflictError);
+      const uninstalled=await repo.setCatalogGameModuleInstalled(installed,false);
+      assert.equal(uninstalled.installed,false);assert.deepEqual(uninstalled.files,record.files);
+    }
+    assert.equal(repo.listStudySets().length,0);
   }finally{db.close();}
 });

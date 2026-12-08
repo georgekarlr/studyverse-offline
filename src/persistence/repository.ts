@@ -409,32 +409,48 @@ export class StudyRepository {
     return this.listGameModules({ integrationType: 'standard_study' }).filter((m) => m.installed);
   }
 
+  /** Legacy ID-based callers use the current revision. Library cards must
+   * bind installation to the displayed record via the catalog API. */
   async setGameModuleInstalled(moduleId: string, installed: boolean): Promise<void> {
     if (moduleId === 'standard') return; // Study Standard is always installed
-    const existing = queryOne(this.sqlite.raw, 'SELECT * FROM game_modules WHERE id = ?', [moduleId]);
-    if (existing) {
-      const existingType = resolveStoredGameIntegrationType(existing.game_type);
-      if (!isIntegrationTypeEnabled(existingType)) {
-        throw new Error(
-          `Unsupported game integration type "${existingType}". Use a compatible StudyVerse version.`
-        );
-      }
-    }
     const expected=this.getProjectAssetSaveToken(moduleId);
-    if(existing&&resolveStoredGameIntegrationType(existing.game_type)==='study_session'){
-      if(!expected)throw new LocalLibraryConflictError();
-      if(Number(existing.is_compiled_app)===1)await this.setSessionRunnableProjectInstalled(expected,installed);
-      else await this.setSessionSourceProjectInstalled(expected,installed);
-      return;
+    if(!expected)throw new LocalLibraryConflictError();
+    await this.updateSavedGameInstallation(expected,installed);
+  }
+
+  async setCatalogGameModuleInstalled(
+    displayed: GameModuleRecord,
+    installed: boolean,
+    expectedRevision?: ProjectAssetSaveToken
+  ): Promise<GameModuleRecord> {
+    const row=queryOne(this.sqlite.raw,'SELECT * FROM game_modules WHERE id=?',[displayed.id]);
+    const expected=this.getProjectAssetSaveToken(displayed.id);
+    if(!row||!expected||JSON.stringify(rowToGameModule(row))!==JSON.stringify(displayed)||
+      (expectedRevision!==undefined&&!sameProjectSaveToken(expected,expectedRevision))) {
+      throw new LocalLibraryConflictError();
     }
-    if(existing&&resolveStoredGameIntegrationType(existing.game_type)==='study_adventure'){
-      if(!expected)throw new LocalLibraryConflictError();await this.setAdventureProjectInstalled(expected,installed);return;
+    return this.updateSavedGameInstallation(expected,installed);
+  }
+
+  private async updateSavedGameInstallation(expected:ProjectAssetSaveToken,installed:boolean):Promise<GameModuleRecord>{
+    const moduleId=expected.moduleId;
+    const existing=queryOne(this.sqlite.raw,'SELECT * FROM game_modules WHERE id=?',[moduleId]);
+    if(!existing||!sameProjectSaveToken(this.getProjectAssetSaveToken(moduleId),expected))throw new LocalLibraryConflictError();
+    const module=rowToGameModule(existing);
+    if(module.is_builtin)throw Error('Built-in games cannot change installation status.');
+    if(!isIntegrationTypeEnabled(module.game_type))throw Error(`Unsupported game integration type "${module.game_type}". Use a compatible StudyVerse version.`);
+    switch(module.game_type){
+      case 'study_session':
+        return module.is_compiled_app?this.setSessionRunnableProjectInstalled(expected,installed):this.setSessionSourceProjectInstalled(expected,installed);
+      case 'study_adventure':
+        return this.setAdventureProjectInstalled(expected,installed);
+      case 'independent':
+        return this.setIndependentProjectInstalled(expected,installed);
+      case 'standard_study':
+        break;
     }
-    if(existing&&resolveStoredGameIntegrationType(existing.game_type)==='independent'){
-      if(!expected)throw new LocalLibraryConflictError();await this.setIndependentProjectInstalled(expected,installed);return;
-    }
-    const localEngine=existing?localEngineForModule(rowToGameModule(existing)):undefined;
-    if(installed&&expected&&(expected.assetRevision||localEngine)){
+    const localEngine=localEngineForModule(module);
+    if(installed&&(expected.assetRevision||localEngine)){
       // Verify exact saved bytes and source. Compilation uses synthetic public
       // samples; never execute guest code as part of installation.
       try{
@@ -456,13 +472,14 @@ export class StudyRepository {
       }
     }
     const now = new Date().toISOString();
-    await this.sqlite.runInTransaction((db) => {
+    return this.sqlite.runInTransaction((db) => {
       if(!sameProjectSaveToken(projectSaveToken(db,moduleId),expected))throw new LocalLibraryConflictError();
       db.run('UPDATE game_modules SET installed = ?, updated_at = ? WHERE id = ?', [
         installed ? 1 : 0,
         now,
         moduleId,
       ]);
+      return rowToGameModule(queryOne(db,'SELECT * FROM game_modules WHERE id=?',[moduleId])!);
     });
   }
 

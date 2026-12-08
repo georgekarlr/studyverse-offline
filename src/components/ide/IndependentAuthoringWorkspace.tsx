@@ -492,7 +492,7 @@ export function IndependentAuthoringWorkspace({
     }
     void libraryAction(async () => {
       const { latest, expected } = savedRecord(mod);
-      const updated = await repo!.setIndependentProjectInstalled(expected, !latest.installed);
+      const updated = await repo!.setCatalogGameModuleInstalled(latest, !latest.installed, expected);
       if (updated.id === draft.projectId) refresh(updated);
       else refreshCatalogState();
       if (alive.current) {

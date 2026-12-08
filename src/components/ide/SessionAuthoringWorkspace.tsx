@@ -198,7 +198,7 @@ export function SessionAuthoringWorkspace({repo,onModulesChanged,registerNavigat
     if(mod.id===draft.projectId&&dirty){setError('Save or discard the current draft before changing its installation.');return;}
     void libraryAction(async()=>{
       const {latest,expected}=savedRecord(mod);
-      const updated=latest.is_compiled_app?await repo!.setSessionRunnableProjectInstalled(expected,!latest.installed):await repo!.setSessionSourceProjectInstalled(expected,!latest.installed);
+      const updated=await repo!.setCatalogGameModuleInstalled(latest,!latest.installed,expected);
       if(updated.id===draft.projectId)refresh(updated);else updateCatalog();
       if(alive.current)setStatus(updated.name+(updated.installed?' installed.':' uninstalled.'));
     });

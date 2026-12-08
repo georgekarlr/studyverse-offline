@@ -956,13 +956,13 @@ function StandardGameModulesIdeView({
     const original=repo.getProjectAssetSaveToken(mod.id);
     saveBusyRef.current=true;setSaveBusy(true);setErrorMessage(null);
     try {
-      await repo.setGameModuleInstalled(mod.id,!mod.installed);
+      const updated=await repo.setCatalogGameModuleInstalled(mod,!mod.installed,original??undefined);
       if(mountedRef.current&&contextEpochRef.current===epoch){
         const current=projectTokenRef.current;
         if(editingId===mod.id&&current&&original&&current.sourceSignature===original.sourceSignature&&current.assetRevision===original.assetRevision){
           projectTokenRef.current=repo.getProjectAssetSaveToken(mod.id);
-          setInstalled(!mod.installed);
-          setPersistedDraft(prev=>prev?{...prev,installed:!mod.installed}:null);
+          setInstalled(updated.installed);
+          setPersistedDraft(prev=>prev?{...prev,installed:updated.installed}:null);
         }
         setStatusMessage(mod.installed?'Module uninstalled. Saved project retained.':'Module installed into '+policy.installTargetLabel+'.');
       }
