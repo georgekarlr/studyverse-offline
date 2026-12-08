@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {createDeviceFullscreenController, type DeviceFullscreenMode} from './deviceFullscreenState';
 import {
   isGamesSubmenuItemActive,
   isNavigationActive,
@@ -69,3 +70,47 @@ test('game category resolution fails closed on unknown IDs and matches active su
   assert.equal(isGamesSubmenuItemActive('games', 'study_session', 'study_session'), true);
 });
 
+
+function fullscreenFixture(supported = true) {
+  let mode: DeviceFullscreenMode = 'windowed';
+  let listener: (() => void) | undefined;
+  let enters=0,exits=0,fail=false;
+  const setMode = (next: DeviceFullscreenMode) => {mode=next;listener?.();};
+  const controller = createDeviceFullscreenController({
+    mode:()=>mode,supported:()=>supported,
+    enter:async()=>{enters++;if(fail)throw Error('denied');setMode('app');},
+    exit:async()=>{exits++;setMode('windowed');},
+    listen:change=>{listener=change;return ()=>{listener=undefined;};},
+  });
+  return {controller,setMode,counts:()=>({enters,exits}),fail:()=>{fail=true;}};
+}
+test('app fullscreen is shared, uses a single explicit request and tracks external exits',async()=>{
+  const {controller,setMode,counts}=fullscreenFixture();
+  const unsub=controller.subscribe(()=>{});
+  const pending=controller.toggle();
+  assert.equal(controller.getSnapshot().pending,true);
+  assert.equal(counts().enters,1);
+  await controller.toggle();await pending;
+  assert.equal(controller.getSnapshot().mode,'app');
+  assert.equal(counts().enters,1);
+  setMode('windowed');
+  assert.equal(controller.getSnapshot().mode,'windowed');
+  await controller.toggle();await controller.toggle();
+  assert.deepEqual(counts(),{enters:2,exits:1});
+  assert.equal(controller.getSnapshot().mode,'windowed');
+  unsub();
+});
+test('app fullscreen does not claim unsupported, rejected or game-owned fullscreen',async()=>{
+  const unsupported=fullscreenFixture(false);
+  await unsupported.controller.toggle();
+  assert.equal(unsupported.counts().enters,0);
+  assert.match(unsupported.controller.getSnapshot().notice,/unavailable/i);
+  const fixture=fullscreenFixture();fixture.fail();
+  await fixture.controller.toggle();
+  assert.equal(fixture.controller.getSnapshot().mode,'windowed');
+  assert.equal(fixture.controller.getSnapshot().pending,false);
+  fixture.setMode('other');
+  await fixture.controller.toggle();
+  assert.deepEqual(fixture.counts(),{enters:1,exits:0});
+  assert.equal(fixture.controller.getSnapshot().mode,'other');
+});

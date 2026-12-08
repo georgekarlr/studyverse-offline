@@ -62,7 +62,12 @@ export function initPwaInstall() {
   initialized = true;
   const media = window.matchMedia('(display-mode: standalone)');
   const nav = window.navigator as Navigator & { standalone?: boolean };
-  const updateStandalone = () => pwaInstallStore.setInstalled(isStandaloneDisplayMode(media.matches, nav.standalone));
+  const updateStandalone = () => {
+    // Transient DOM fullscreen can override the display-mode media query.
+    // Do not lose a detected installation or infer one from browser fullscreen.
+    if (document.fullscreenElement || window.matchMedia('(display-mode: fullscreen)').matches) return;
+    pwaInstallStore.setInstalled(isStandaloneDisplayMode(media.matches, nav.standalone));
+  };
   updateStandalone();
   pwaInstallStore.setIOS(isIOSUserAgent(nav.userAgent) || (/Macintosh/i.test(nav.userAgent) && nav.maxTouchPoints > 1));
   window.addEventListener('beforeinstallprompt', event => {
@@ -70,6 +75,7 @@ export function initPwaInstall() {
     pwaInstallStore.capture(event as Event & InstallPrompt);
   });
   window.addEventListener('appinstalled', () => pwaInstallStore.setInstalled(true));
+  document.addEventListener('fullscreenchange', updateStandalone);
   if (typeof media.addEventListener === 'function') media.addEventListener('change', updateStandalone);
   else media.addListener?.(updateStandalone);
 }

@@ -5,6 +5,7 @@ const MANUAL_SECTIONS: Array<{ title: string; body: string[] }> = [
     title: 'Navigation',
     body: [
       'Use the sidebar for Dashboard, Library, Games, Manual and Settings. On desktop, collapse it to icons or hide/show it using the header menu. Showing it restores your previous visible mode; the desktop preference is saved in this browser.',
+      'Device Fullscreen: in Settings → Display, choose Enter Fullscreen to request native fullscreen for the entire app. Browser controls and system bars may be hidden where the device permits. To exit, use Exit Fullscreen in Settings, the header exit icon, the game fullscreen action when available, or your browser/device exit control (Escape on desktop). Device orientation is unchanged. Unsupported browsers keep their normal view, and the PWA installation state is separate from fullscreen. Fullscreen is not automatically restored on a new launch.',
       'On smaller screens, open the navigation drawer using the header menu. Choose a destination, click outside, use Close or press Escape to dismiss it. Study sessions retain their own navigation without the application sidebar. Account and available app-install actions remain in the header.',
       'Expand Games and choose Standard Study Games for item-level games, Study Session Games for continuous multi-item games, Study Adventure / RPG for persistent worlds, or Independent Games for study-free local games.',
     ],

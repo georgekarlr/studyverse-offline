@@ -14,7 +14,7 @@ export function useImmersivePresentation<T extends HTMLElement=HTMLDivElement>(e
     const x=window.scrollX,y=window.scrollY;
     html.classList.add('immersive-game-active');
     window.scrollTo(0,0);
-    const change=()=>setNativeFullscreen(document.fullscreenElement===element);
+    const change=()=>setNativeFullscreen(Boolean(document.fullscreenElement && (document.fullscreenElement===element || document.fullscreenElement===html)));
     document.addEventListener('fullscreenchange',change);
     change();
     return()=>{
@@ -29,9 +29,12 @@ export function useImmersivePresentation<T extends HTMLElement=HTMLDivElement>(e
     if(!enabled||!element)return;
     try{
       setFullscreenNotice('');
-      if(document.fullscreenElement===element){await document.exitFullscreen();return;}
+      // App fullscreen already covers this game. Exit it only on explicit user action;
+      // unmount cleanup above still exits only a fullscreen element owned by this host.
+      if(document.fullscreenElement===element || document.fullscreenElement===document.documentElement){await document.exitFullscreen();return;}
+      if(document.fullscreenElement){setFullscreenNotice('Exit the other fullscreen view first.');return;}
       if(!document.fullscreenEnabled||!element.requestFullscreen)throw Error('Unavailable');
-      await element.requestFullscreen();
+      await element.requestFullscreen({navigationUI:'hide'});
       if(!element.isConnected&&document.fullscreenElement===element)await document.exitFullscreen();
     }catch{
       setFullscreenNotice('Device fullscreen unavailable. The game still uses the available screen.');

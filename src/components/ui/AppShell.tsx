@@ -9,6 +9,7 @@ import {
   type GameIntegrationType,
 } from '../../engine/gameIntegrationTypes';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
+import { DeviceFullscreenExitButton } from './DeviceFullscreenSetting';
 import {
   isGamesSubmenuItemActive,
   isNavigationActive,
@@ -222,6 +223,7 @@ export function AppShell({
               StudyVerse Offline
             </span>
           </button>
+          <DeviceFullscreenExitButton />
           <PWAInstallButton variant="compact" />
           <button type="button" onClick={onOpenAccount} aria-label="Account and membership"
             title={auth.mode === 'online' ? 'Online · membership' : 'Offline · membership'}

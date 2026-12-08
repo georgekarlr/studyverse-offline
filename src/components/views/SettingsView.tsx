@@ -9,6 +9,7 @@ import { downloadLibraryBackupJson,exportLibraryBackupJson,readLibraryBackupFile
 import type { UserPreferences } from '../../types/study';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { DeviceFullscreenSetting } from '../ui/DeviceFullscreenSetting';
 
 interface SettingsViewProps {
   prefs: UserPreferences;
@@ -206,6 +207,12 @@ export function SettingsView({
             className="h-4 w-4 rounded accent-indigo-600"
           />
         </label>
+      </section>
+
+      {/* Device fullscreen is a presentation action, not an account preference. */}
+      <section className="holo-card rounded-2xl p-6 space-y-4">
+        <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">Display</h2>
+        <DeviceFullscreenSetting />
       </section>
 
       {/* Offline App & Device Installation */}
