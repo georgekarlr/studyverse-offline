@@ -3,6 +3,7 @@
 import React,{useEffect,useState,useRef} from 'react';
 import {createRoot} from 'react-dom/client';
 import {AdventureRestartFixture} from './p07RestartFixture';
+import {MixedAssetRestartFixture} from './p06MixedAssetRestartFixture';
 import {AuthProvider} from '../../src/auth/AuthProvider';
 import {AccessGate} from '../../src/auth/AccessGate';
 import {openAccountWorkspace} from '../../src/persistence/accountWorkspace';
@@ -112,5 +113,5 @@ function Fixture({owner}:{owner:string}){
     </>}
   </main>;
 }
-if(location.origin==='http://127.0.0.1:4175')createRoot(document.getElementById('root')!).render(<AuthProvider><AccessGate workspace={owner=><Fixture key={owner} owner={owner}/>}/></AuthProvider>);
+if(location.origin==='http://127.0.0.1:4175')createRoot(document.getElementById('root')!).render(<AuthProvider><AccessGate workspace={owner=>['#mixed-assets','#mixed-assets-public'].includes(location.hash)?<MixedAssetRestartFixture key={owner+location.hash} owner={owner} publicWorkspace={location.hash==='#mixed-assets-public'}/>:<Fixture key={owner} owner={owner}/>}/></AuthProvider>);
 else document.getElementById('root')!.textContent='Disposable fixture is not available on this origin.';

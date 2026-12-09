@@ -1,4 +1,5 @@
 import {SessionPracticeLaunchView} from '../../src/components/player/PracticePlayerView';
+import {createMixedSessionAssetFixture} from './p06MixedAssetFixture';
 import {SESSION_ASSET_LIMITS} from '../../src/engine/runtime/sessionAssetInspection.js';
 import {buildSavedSessionRunnableApp} from '../../src/engine/runtime/sessionRunnableBuilder';
 import {parseSessionRunnableApp} from '../../src/engine/runtime/sessionRunnableImport';
@@ -300,6 +301,29 @@ async function verifyAssetLibraryBackup() {
   } finally {for(const db of opened.reverse())db.close();await deleteExperimentDatabase(name);}
 }
 
+// Shared synthetic fixture controls. Only the WebDriver loop can acknowledge
+// quota overrides; neither helper is included in the production application.
+async function requestControlledQuota(request:'limit'|'reset'){
+  const marker=document.documentElement.dataset;
+  marker.p05Quota=request;
+  const deadline=Date.now()+10000;
+  while(marker.p05Quota!==request+'-ack'){
+    if(Date.now()>deadline)throw Error('CDP quota control not acknowledged.');
+    await new Promise(r=>setTimeout(r,50));
+  }
+}
+async function createQuotaProbePng():Promise<Uint8Array>{
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=192;
+  const ctx=canvas.getContext('2d');check(ctx,'Quota PNG canvas unavailable.');
+  const image=ctx.createImageData(192,192);
+  for(let i=0;i<image.data.length;i+=4){image.data[i]=Math.random()*256;image.data[i+1]=Math.random()*256;image.data[i+2]=Math.random()*256;image.data[i+3]=255;}
+  ctx.putImageData(image,0,0);
+  const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(v=>v?resolve(v):reject(Error('Quota PNG encode failed.')),'image/png'));
+  const replacement=new Uint8Array(await blob.arrayBuffer());
+  check(replacement.length>65536&&replacement.length<256*1024,'Quota PNG fixture outside intended bounds.');
+  return replacement;
+}
+
 async function verifyControlledQuotaFailure(){
   const name=SQLITE_VERIFICATION_DB_PREFIX+crypto.randomUUID();
   const backend=new IndexedDbPersistenceBackend('account:quota-probe',name);
@@ -307,14 +331,6 @@ async function verifyControlledQuotaFailure(){
   let reopened:OfflineSqliteDatabase|undefined;
   const repo=new StudyRepository(db);
   const marker=document.documentElement.dataset;
-  async function quota(request:'limit'|'reset'){
-    marker.p05Quota=request;
-    const deadline=Date.now()+10000;
-    while(marker.p05Quota!==request+'-ack'){
-      if(Date.now()>deadline)throw Error('CDP quota control not acknowledged.');
-      await new Promise(r=>setTimeout(r,50));
-    }
-  }
   try{
     await repo.ensureBuiltinGameModules();
     const input={name:'Quota baseline',description:'',framework:'vanilla' as const,supported_types:['multiple_choice' as const],installed:false,source_code:'export function renderGame() {}'};
@@ -323,23 +339,16 @@ async function verifyControlledQuotaFailure(){
     const expected=repo.getProjectAssetSaveToken(saved.module.id);
     const baseline=await backend.loadBytes();
     check(expected&&baseline&&saved.revision,'Quota baseline missing.');
-    const canvas=document.createElement('canvas');canvas.width=canvas.height=192;
-    const ctx=canvas.getContext('2d');check(ctx,'Quota PNG canvas unavailable.');
-    const image=ctx.createImageData(192,192);
-    for(let i=0;i<image.data.length;i+=4){image.data[i]=Math.random()*256;image.data[i+1]=Math.random()*256;image.data[i+2]=Math.random()*256;image.data[i+3]=255;}
-    ctx.putImageData(image,0,0);
-    const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(v=>v?resolve(v):reject(Error('Quota PNG encode failed.')),'image/png'));
-    const replacement=new Uint8Array(await blob.arrayBuffer());
-    check(replacement.length>65536&&replacement.length<256*1024,'Quota PNG fixture outside intended bounds.');
+    const replacement=await createQuotaProbePng();
     let error:unknown;
-    await quota('limit');
+    await requestControlledQuota('limit');
     try{
       // Chromium IndexedDB caches available bucket space for up to 30 seconds.
       // Leave the origin idle past that window so the next write consults quota.
       await new Promise(resolve=>setTimeout(resolve,32000));
       await repo.saveCustomGameModuleWithAssets({...input,id:saved.module.id,name:'Quota replacement'},{expected,inputs:[{path:'texture.png',bytes:replacement}],budget:LIBRARY_BACKUP_LIMITS.project,backupLimits:LIBRARY_BACKUP_LIMITS});
     }catch(e){error=e;}
-    finally{await quota('reset');}
+    finally{await requestControlledQuota('reset');}
     check(error instanceof DOMException&&error.name==='QuotaExceededError','Expected real IndexedDB QuotaExceededError, got '+String(error));
     const durable=await backend.loadBytes();
     check(durable?.length===baseline.length&&durable.every((v,i)=>v===baseline[i]),'Quota failure altered durable SQLite.');
@@ -747,36 +756,8 @@ async function verifySessionMixedAssetLifecycle(){
     throw Error(label+' '+host.textContent?.slice(0,350));
   };
   const same=(a:Uint8Array,b:Uint8Array)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
-  const texture=await pngBytes('#149460');
-  const doc={asset:{version:'2.0'},buffers:[{byteLength:36}],bufferViews:[{buffer:0,byteLength:36}],accessors:[{bufferView:0,componentType:5126,count:3,type:'VEC3'}],meshes:[{primitives:[{attributes:{POSITION:0}}]}],nodes:[{mesh:0}],scenes:[{nodes:[0]}],scene:0};
-  const json=new TextEncoder().encode(JSON.stringify(doc)),j=Math.ceil(json.length/4)*4;
-  const model=new Uint8Array(28+j+36),v=new DataView(model.buffer);
-  [0x46546c67,2,model.length,j,0x4e4f534a].forEach((n,i)=>v.setUint32(i*4,n,true));model.fill(32,20,20+j);model.set(json,20);v.setUint32(20+j,36,true);v.setUint32(24+j,0x004e4942,true);
-  [-.8,-.8,0,.8,-.8,0,0,.8,0].forEach((n,i)=>v.setFloat32(28+j+i*4,n,true));
-  const source=`export function renderSession(ctx){
-    let disposed=false,latest=null,identity=Math.random();
-    const api=window.StudyVerseAssets,paths=api.list();
-    const emit=(type,fields={})=>parent.postMessage({type,identity,...fields},'*');
-    if(paths.length!==2||!api.has('assets/color.png')||!api.has('assets/mesh.glb')||api.has('../mesh.glb'))throw Error('Unexpected asset scope');
-    let denied=false;try{api.getGlbBytes('assets/color.png');}catch{denied=true;}if(!denied)throw Error('Media gate missing');
-    const bytes=api.getGlbBytes('assets/mesh.glb');bytes[0]=0;if(api.getGlbBytes('assets/mesh.glb')[0]!==103)throw Error('Mutable asset store');
-    const positions=api.getModelData('assets/mesh.glb').meshes[0].primitives[0].attributes.POSITION;
-    if(positions.length!==9||Math.abs(positions[0]+.8)>.001)throw Error('Decoded model mismatch');
-    const canvas=document.createElement('canvas');canvas.width=32;canvas.height=32;ctx.container.append(canvas);
-    const g=canvas.getContext('webgl2',{preserveDrawingBuffer:true});if(!g)throw Error('WebGL2 missing');
-    const compile=(kind,code)=>{const s=g.createShader(kind);g.shaderSource(s,code);g.compileShader(s);if(!g.getShaderParameter(s,g.COMPILE_STATUS))throw Error('Probe shader');return s;};
-    const vs=compile(g.VERTEX_SHADER,'#version 300 es\\nin vec3 a;void main(){gl_Position=vec4(a,1.);}');
-    const fs=compile(g.FRAGMENT_SHADER,'#version 300 es\\nprecision mediump float;out vec4 color;uniform vec4 tint;void main(){color=tint;}');
-    const program=g.createProgram();g.attachShader(program,vs);g.attachShader(program,fs);g.linkProgram(program);if(!g.getProgramParameter(program,g.LINK_STATUS))throw Error('Probe link');
-    const buffer=g.createBuffer();g.bindBuffer(g.ARRAY_BUFFER,buffer);g.bufferData(g.ARRAY_BUFFER,positions,g.STATIC_DRAW);
-    g.useProgram(program);const loc=g.getAttribLocation(program,'a');g.enableVertexAttribArray(loc);g.vertexAttribPointer(loc,3,g.FLOAT,false,0,0);
-    const image=new Image();image.onload=()=>{if(disposed)return;const tex=document.createElement('canvas');tex.width=tex.height=1;const c=tex.getContext('2d');c.drawImage(image,0,0);const rgba=c.getImageData(0,0,1,1).data;g.viewport(0,0,32,32);g.clearColor(0,0,0,1);g.clear(g.COLOR_BUFFER_BIT);g.uniform4fv(g.getUniformLocation(program,'tint'),Array.from(rgba,x=>x/255));g.drawArrays(g.TRIANGLES,0,3);const pixel=new Uint8Array(4);g.readPixels(16,16,1,1,g.RGBA,g.UNSIGNED_BYTE,pixel);emit('P06_MIXED_ASSET_RENDER',{green:pixel[1],width:image.naturalWidth,paths,ok:g.getError()===g.NO_ERROR});};image.onerror=()=>{throw Error('Local PNG decode failed');};image.src=api.getImageUrl('assets/color.png');
-    const unsub=ctx.subscribe(state=>{latest=state;emit('P06_MIXED_ASSET_STATE',{state});});
-    const receive=e=>{if(e.source!==parent||!latest)return;if(e.data?.type==='P06_MIXED_ASSET_ANSWER')ctx.submit({kind:'flashcard',reviewed:true},latest.revision);if(e.data?.type==='P06_MIXED_ASSET_FINISH')ctx.requestFinish(latest.revision);};
-    window.addEventListener('message',receive);
-    return ()=>{disposed=true;unsub();window.removeEventListener('message',receive);image.onload=null;image.onerror=null;g.deleteBuffer(buffer);g.deleteProgram(program);g.deleteShader(vs);g.deleteShader(fs);canvas.remove();emit('P06_MIXED_ASSET_CLEANUP');};
-  }`;
-  const events:Array<{type:string;identity:number;green?:number;width?:number;ok?:boolean;state?:{answeredCount:number;encounter?:{eligible:boolean}}}>=[]; 
+  const {source,model,inputs}=await createMixedSessionAssetFixture();
+  const events:Array<{type:string;identity:number;green?:number;width?:number;ok?:boolean;animated?:boolean;state?:{answeredCount:number;encounter?:{eligible:boolean}}}>=[]; 
   const listener=(e:MessageEvent)=>{if(e.origin==='null'&&e.source===host.querySelector('iframe')?.contentWindow&&e.data?.type?.startsWith('P06_MIXED_ASSET_'))events.push(e.data);};
   window.addEventListener('message',listener);
   try{
@@ -785,12 +766,56 @@ async function verifySessionMixedAssetLifecycle(){
     const flash=CANONICAL_SEED_FIXTURE.items.find(i=>i.item_type==='flashcard')!;
     const set=await repo.createStudySet({title:'Mixed asset disposable study',items:[flash]});
     const input={name:'Mixed asset fixture',description:'',game_type:'study_session' as const,framework:'vanilla' as const,supported_types:['flashcard' as const],installed:false,source_code:source};
-    const inputs=[{path:'assets/color.png',bytes:texture},{path:'assets/mesh.glb',bytes:model}];
     const saved=await repo.saveSessionSourceProjectWithAssets(input,{expected:null,inputs});
     check(saved.revision?.assets.length===2&&!saved.module.installed,'Atomic mixed asset save missing');
-    const installed=await repo.setSessionSourceProjectInstalled(repo.getProjectAssetSaveToken(saved.module.id)!,true);
+    // Exercise the actual mixed source/asset transaction, not only Standard PNG.
+    // The original inputs are restored before the existing pixel assertions.
+    if(new URLSearchParams(location.search).get('quota')==='1'){
+      const expected=repo.getProjectAssetSaveToken(saved.module.id),baseline=await backend.loadBytes();
+      check(expected&&baseline,'Mixed quota baseline missing');
+      const replacement=await createQuotaProbePng();
+      const changedInputs=[{path:'assets/color.png',bytes:replacement},{path:'assets/mesh.glb',bytes:model}];
+      const changedInput={...input,id:saved.module.id,name:'Mixed quota replacement'};
+      let failure:unknown;
+      await requestControlledQuota('limit');
+      try{
+        await new Promise(resolve=>setTimeout(resolve,32000));
+        await repo.saveSessionSourceProjectWithAssets(changedInput,{expected,inputs:changedInputs});
+      }catch(error){failure=error;}
+      finally{await requestControlledQuota('reset');}
+      check(failure instanceof DOMException&&failure.name==='QuotaExceededError','Expected mixed IndexedDB quota failure, got '+String(failure));
+      const durable=await backend.loadBytes();
+      check(durable&&same(durable,baseline),'Mixed quota failure changed durable SQLite');
+      const prior=await repo.readSavedProjectAssets(saved.module.id,SESSION_ASSET_LIMITS.assets);
+      check(prior.module.name===input.name&&!prior.module.installed&&prior.revision?.revision===saved.revision.revision,'Mixed quota failure published source or revision');
+      for(const asset of inputs)check(prior.revision!.assets.some(a=>a.descriptor.path===asset.path&&same(a.bytes,asset.bytes)),'Mixed quota failure changed asset bytes');
+      const retryDb=await OfflineSqliteDatabase.open({backend});opened.push(retryDb);
+      const retryRepo=new StudyRepository(retryDb);
+      const retryRead=await retryRepo.readSavedProjectAssets(saved.module.id,SESSION_ASSET_LIMITS.assets);
+      check(retryRead.module.name===input.name&&retryRead.revision?.revision===saved.revision.revision,'Mixed quota failure did not reopen baseline');
+      for(const asset of inputs)check(retryRead.revision!.assets.some(a=>a.descriptor.path===asset.path&&same(a.bytes,asset.bytes)),'Mixed quota reopen changed bytes');
+      const retried=await retryRepo.saveSessionSourceProjectWithAssets(changedInput,{expected:retryRead.token,inputs:changedInputs});
+      check(retried.module.name===changedInput.name&&retried.revision?.assets.length===2,'Mixed quota retry failed');
+      for(const asset of changedInputs)check(retried.revision!.assets.some(a=>a.descriptor.path===asset.path&&same(a.bytes,asset.bytes)),'Mixed quota retry bytes mismatch');
+      const retryBaseline=await backend.loadBytes();
+      let stale:unknown;
+      try{await retryRepo.saveSessionSourceProjectWithAssets({...input,id:saved.module.id,name:'Stale mixed overwrite'},{expected:retryRead.token,inputs});}catch(error){stale=error;}
+      check(stale instanceof LocalLibraryConflictError,'Stale mixed revision was not rejected');
+      const afterStale=await backend.loadBytes();
+      check(retryBaseline&&afterStale&&same(retryBaseline,afterStale),'Stale mixed revision changed durable SQLite');
+      const restored=await retryRepo.saveSessionSourceProjectWithAssets({...input,id:saved.module.id},{expected:retryRepo.getProjectAssetSaveToken(saved.module.id),inputs});
+      check(restored.revision?.assets.length===2,'Mixed fixture restoration failed');
+      retryDb.close();opened.pop();
+      db.close();opened.pop();
+      log('PASS: controlled mixed PNG/GLB quota failure preserves exact source and assets, reopens, retries and rejects stale revision.');
+      delete document.documentElement.dataset.p05Quota;
+    }
+    const installDb=new URLSearchParams(location.search).get('quota')==='1'?await OfflineSqliteDatabase.open({backend}):db;
+    if(installDb!==db)opened.push(installDb);
+    const installRepo=installDb===db?repo:new StudyRepository(installDb);
+    const installed=await installRepo.setSessionSourceProjectInstalled(installRepo.getProjectAssetSaveToken(saved.module.id)!,true);
     check(installed.installed,'Mixed project installation missing');
-    db.close();opened.pop();
+    installDb.close();opened.pop();
     const reopened=await OfflineSqliteDatabase.open({backend});opened.push(reopened);
     const fresh=new StudyRepository(reopened);
     const loaded=await fresh.readSavedProjectAssets(installed.id,SESSION_ASSET_LIMITS.assets);
@@ -815,7 +840,7 @@ async function verifySessionMixedAssetLifecycle(){
       root.render(createElement(SessionPracticeLaunchView,{config,modules:[module],prefs:fresh.getPreferences(),repo:fresh,sessionEnabled:true,onExit:()=>{},onSessionRecorded:()=>{recorded++;},onRestartStandard:()=>{throw Error('Unexpected fallback');}}));
       const frame=await wait(()=>host.querySelector('iframe'),'Mixed asset Practice frame missing');
       frame.scrollIntoView({block:'center'});
-      await wait(()=>events.some(e=>e.type==='P06_MIXED_ASSET_RENDER'&&e.ok&&e.green===148&&e.width===1),'Decoded PNG and GLB did not render');
+      await wait(()=>events.some(e=>e.type==='P06_MIXED_ASSET_RENDER'&&e.ok&&e.animated===true&&e.green===148&&e.width===1),'Decoded PNG and GLB did not render');
       await wait(()=>events.some(e=>e.type==='P06_MIXED_ASSET_STATE'),'Practice state missing');
       check(frame.getAttribute('sandbox')==='allow-scripts'&&frame.contentDocument===null,'Mixed guest isolation missing');
       frame.contentWindow?.postMessage({type:'P06_MIXED_ASSET_ANSWER'},'*');
@@ -828,6 +853,7 @@ async function verifySessionMixedAssetLifecycle(){
       root.unmount();root=createRoot(host);
     }
     log('PASS: mixed PNG/GLB Session save/install, IndexedDB reopen, actual WebGL model pixels in source and v3 Practice, trusted grading, backup restore.');
+    log('PASS: mixed decoded single-joint skin, inverse bind, LINEAR keyframes and GPU PNG texture sampled across four poses in both source and compiled Practice.');
   }finally{window.removeEventListener('message',listener);root.unmount();host.remove();for(const db of opened.reverse())db.close();await deleteExperimentDatabase(name);}
 }
 

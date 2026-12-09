@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Copy, Download, Sparkles, X } from 'lucide-react';
 import { ITEM_TYPE_CATALOG } from '../../data/seedStudySet';
@@ -56,7 +56,9 @@ export function AiPromptGuideModal({
   const htmlAvailable = framework === 'vanilla';
   const [copied, setCopied] = useState(false);
 
-  useEffect(() => {
+  // Synchronize the newly opened guide before paint, while retaining the
+  // user's concept text and profile across close/reopen.
+  useLayoutEffect(() => {
     if (open) {
       setFramework(resolveFramework(initialFramework));
       setSupportedType(initialSupportedType);

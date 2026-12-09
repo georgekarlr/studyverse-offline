@@ -35,6 +35,14 @@ export async function verifySessionAuthoringFixture(stage: HTMLElement) {
   const click = async (label: string, scope: ParentNode = host) =>
     (await wait(() => button(label, scope), `${label} missing`)).click();
 
+  // Wait for the selected framework's complete public contract, not just a
+  // textarea that may have rendered before the guide synchronizes its inputs.
+  const verifyGuide = (label: string, required: readonly string[]) =>
+    wait(() => {
+      const prompt = document.querySelector<HTMLTextAreaElement>('#ai-prompt-preview');
+      return prompt && required.every((part) => prompt.value.includes(part));
+    }, label + ' guide contract missing: ' + required.join(' / '));
+
   const fillInput = (input: HTMLInputElement, value: string) => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -57,10 +65,7 @@ export async function verifySessionAuthoringFixture(stage: HTMLElement) {
 
     await click('AI Prompt Guide');
     const requiredGuideParts = ['renderSession(ctx)', 'Flashcard (flashcard)', 'Multiple Choice (multiple_choice)', 'Continuous Completion', 'Continuous Mastery'];
-    await wait(() => {
-      const prompt=document.querySelector<HTMLTextAreaElement>('#ai-prompt-preview');
-      return prompt && requiredGuideParts.every(part=>prompt.value.includes(part));
-    }, 'Wrong session AI contract (selected types and continuous defaults must appear)');
+    await verifyGuide('Vanilla selected types and continuous defaults', requiredGuideParts);
     document.querySelector<HTMLButtonElement>('button[aria-label="Close AI Prompt Guide"]')!.click();
 
     await click('Next: Code & Live Test');
@@ -302,16 +307,10 @@ export async function verifySessionAuthoringFixture(stage: HTMLElement) {
     await click('Next: Select Study Item Support');
     await click('Flashcard');
     await click('AI Prompt Guide');
-    const reactPrompt = await wait(
-      () => document.querySelector<HTMLTextAreaElement>('#ai-prompt-preview'),
-      'React guide missing'
-    );
-    if (
-      !reactPrompt.value.includes('SessionGame({ state, submit') ||
-      !reactPrompt.value.includes('submit(answer, state.revision)')
-    ) {
-      throw Error('React guide contract missing');
-    }
+    await verifyGuide('React', [
+      'SessionGame({ state, submit', 'submit(answer, state.revision)',
+      'Continuous Completion', 'Continuous Mastery',
+    ]);
     document.querySelector<HTMLButtonElement>('button[aria-label="Close AI Prompt Guide"]')!.click();
     await click('Next: Code & Live Test');
     await click('Generate Starter');
@@ -337,17 +336,10 @@ export async function verifySessionAuthoringFixture(stage: HTMLElement) {
     await click('Next: Select Study Item Support');
     await click('Flashcard');
     await click('AI Prompt Guide');
-    const canvasPrompt = await wait(
-      () => document.querySelector<HTMLTextAreaElement>('#ai-prompt-preview'),
-      'Canvas guide missing'
-    );
-    if (
-      !canvasPrompt.value.includes('ctx.onFrame') ||
-      !canvasPrompt.value.includes('ctx.getViewport') ||
-      !canvasPrompt.value.includes('ctx.submit(answer, state.revision)')
-    ) {
-      throw Error('Canvas guide contract missing');
-    }
+    await verifyGuide('Canvas', [
+      'ctx.onFrame', 'ctx.getViewport', 'ctx.submit(answer, state.revision)',
+      'Continuous Completion', 'Continuous Mastery',
+    ]);
     document.querySelector<HTMLButtonElement>('button[aria-label="Close AI Prompt Guide"]')!.click();
     await click('Next: Code & Live Test');
     await click('Generate Starter');
@@ -373,17 +365,11 @@ export async function verifySessionAuthoringFixture(stage: HTMLElement) {
     await click('Next: Select Study Item Support');
     await click('Flashcard');
     await click('AI Prompt Guide');
-    const elementPrompt = await wait(
-      () => document.querySelector<HTMLTextAreaElement>('#ai-prompt-preview'),
-      'Web Components guide missing'
-    );
-    if (
-      !elementPrompt.value.includes('StudySessionElement extends HTMLElement') ||
-      !elementPrompt.value.includes('this.ctx.submit(answer, state.revision)') ||
-      !elementPrompt.value.includes('disconnectedCallback')
-    ) {
-      throw Error('Web Components guide contract missing');
-    }
+    await verifyGuide('Web Components', [
+      'StudySessionElement extends HTMLElement',
+      'this.ctx.submit(answer, state.revision)', 'disconnectedCallback',
+      'Continuous Completion', 'Continuous Mastery',
+    ]);
     document.querySelector<HTMLButtonElement>('button[aria-label="Close AI Prompt Guide"]')!.click();
     await click('Next: Code & Live Test');
     await click('Generate Starter');

@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
-import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,readdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -210,6 +210,8 @@ try {
       !result.includes('PASS: P06 four-framework atomic source conversion') ||
       !result.includes('PASS: P07 four-framework source and compiled Adventure runtime') ||
       !result.includes('P07 PERFORMANCE ') ||
+      !result.includes('PASS: mixed decoded single-joint skin, inverse bind, LINEAR keyframes and GPU PNG texture') ||
+      !result.includes('PASS: controlled mixed PNG/GLB quota failure preserves exact source and assets') ||
       !result.includes('PASS: controlled Chrome quota failure rejects real IndexedDB write') ||
       !result.includes('All development browser checks passed.')) {
     throw new Error('One or more required browser verification checks failed.');
@@ -219,16 +221,28 @@ try {
   await command('POST',route()+'/url',{url:origin+'/tests/browser/p06-downloads.html'});
   await waitUntil(()=>execute("return document.getElementById('fixture-ready')?.textContent==='Ready';"),'Session export fixture');
   await cdp('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:downloads});
-  await waitUntil(()=>execute("const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Session Game Library'&&!b.disabled);if(!b)return false;b.click();return true;"),'Open session library');
+  // The shared workbench opens its library directly. Require all four actual
+  // source cards and their export actions before initiating any downloads.
+  await waitUntil(()=>execute("const cards=[...document.querySelectorAll('#stage article')];return arguments[0].every(name=>cards.some(card=>card.querySelector('h2')?.textContent.trim()===name&&[...card.querySelectorAll('button')].some(b=>b.textContent.trim()==='Download App'&&!b.disabled)));",[frameworks.map(f=>'P06-'+f)]),'Shared Session library source cards ready');
   const paths=[];
   for(const framework of frameworks){
     const name='P06-'+framework;
     await waitUntil(()=>execute("const card=[...document.querySelectorAll('article')].find(a=>a.querySelector('h2')?.textContent.trim()===arguments[0]);const b=card&&[...card.querySelectorAll('button')].find(b=>b.textContent.trim()==='Download App'&&!b.disabled);if(!b)return false;b.click();return true;",[name]),name+' Download App');
-    const path=resolve(downloads,name+'.studyverse-app.html');
-    await waitUntil(async()=>{
-      const bytes=await readFile(path),html=bytes.toString('utf8');
-      return bytes.byteLength<=10*1024*1024&&html.endsWith('</html>')&&html.includes('sv-session-config')&&html.includes('StudyVerseSessionStandalone');
-    },name+' complete downloaded file');
+    // The real library lowercases names and replaces punctuation with hyphens.
+    // Keep these expectations explicit, including the web_components case.
+    const slug={vanilla:'p06-vanilla',react:'p06-react',canvas2d:'p06-canvas2d',web_components:'p06-web-components'}[framework];
+    const path=resolve(downloads,slug+'.studyverse-app.html');
+    try{
+      await waitUntil(()=>execute("return [...document.querySelectorAll('#stage [role=status]')].some(n=>n.textContent.trim()===arguments[0]);",[name+' exported as a standalone sample session.']),name+' successful library export');
+      await waitUntil(async()=>{
+        const bytes=await readFile(path),html=bytes.toString('utf8');
+        return bytes.byteLength<=10*1024*1024&&html.endsWith('</html>')&&html.includes('sv-session-config')&&html.includes('StudyVerseSessionStandalone');
+      },name+' complete downloaded file');
+    }catch(error){
+      // Only this disposable download directory and synthetic fixture UI.
+      console.error('Synthetic Session download diagnostics:',JSON.stringify({name,expected:slug+'.studyverse-app.html',files:await readdir(downloads),ui:await execute("return {alerts:[...document.querySelectorAll('#stage [role=alert]')].map(n=>n.textContent.trim()),status:[...document.querySelectorAll('#stage [role=status]')].map(n=>n.textContent.trim())};")}));
+      throw error;
+    }
     paths.push(path);
   }
   const standardPaths=[];
@@ -270,7 +284,7 @@ async function verifyOfflineSessionFile(framework,path){
   const label='P06 '+framework;
   await command('POST',route()+'/url',{url:pathToFileURL(path).href});
   const outerText=(id,part)=>execute("return document.getElementById(arguments[0])?.textContent.includes(arguments[1])===true;",[id,part]);
-  const ready=()=>execute("return location.protocol==='file:'&&!navigator.onLine&&document.getElementById('sv-session-next')?.disabled===false&&document.querySelector('iframe')?.getAttribute('sandbox')==='allow-scripts'&&document.querySelector('iframe').contentDocument===null;");
+  const ready=()=>execute("const mode=document.getElementById('sv-session-mode');return location.protocol==='file:'&&!navigator.onLine&&mode&&Array.from(mode.options).map(o=>o.value).sort().join(',')==='after_answering,review_at_end'&&document.getElementById('sv-session-next')?.disabled===false&&document.querySelector('iframe')?.getAttribute('sandbox')==='allow-scripts'&&document.querySelector('iframe').contentDocument===null;");
   const press=async id=>waitUntil(()=>execute("if(!document.getElementById('sv-standalone-menu').open)document.getElementById('sv-standalone-menu-open').click();const b=document.getElementById(arguments[0]);if(!b||b.disabled||!b.getClientRects().length)return false;b.click();return true;",[id]),label+' '+id);
   const progress=part=>waitUntil(()=>outerText('sv-session-progress',part),label+' '+part);
   async function guestButton(text){
