@@ -16,7 +16,7 @@ export interface PublicSessionState{
   readonly item:ReturnType<typeof projectPublicGameItem>;
   readonly answer:LearnerAnswer|null;
   readonly editing:boolean;
-  readonly encounter?:{mode:'completion'|'mastery';pass:number;mastered:number;gradedTotal:number;pending:number;eligible:boolean;perfect:boolean;canAdvance:boolean;paused:boolean;limitReached:boolean};
+  readonly encounter?:{mode:'completion'|'mastery';pass:number;mastered:number;gradedTotal:number;pending:number;eligible:boolean;perfect:boolean;canAdvance:boolean;paused:boolean;limitReached:boolean;defeatPending?:boolean};
   readonly feedback:Pick<EvaluationResult,'isCorrect'|'isCompletionOnly'|'score'|'feedback'|'correctAnswerDisplay'|'explanation'>|null;
 }
 export type SessionRequestKind='finish_requested'|'exit_requested'|'defeat_requested';
@@ -80,7 +80,7 @@ export function createSessionController(options:Options):SessionController{
   if(mode!==undefined&&(mode!=='completion'&&mode!=='mastery'||checkMode!=='after_answering'))throw Error('Continuous encounters require immediate checking.');
   const firstResults:Record<string,EvaluationResult>=Object.create(null);
   const gradedTotal=queue.filter(q=>q.item.item_type!=='flashcard').length;
-  let pass=1,passQueue=queue.map((_,i)=>i),passPosition=0,currentAccepted=false,paused=false,attemptCount=0;
+  let pass=1,passQueue=queue.map((_,i)=>i),passPosition=0,currentAccepted=false,paused=false,defeatPending=false,attemptCount=0;
   const attemptLimit=Math.max(1000,queue.length*20);
   const missIndices=()=>queue.flatMap((q,i)=>results[q.queueKey]&&!results[q.queueKey].isCompletionOnly&&results[q.queueKey].score<1?[i]:[]);
   function encounterStatus(){
@@ -91,7 +91,7 @@ export function createSessionController(options:Options):SessionController{
     const eligible=complete&&!remainingInPass&&currentAccepted&&(!reviewRequired||!misses.length);
     const perfect=eligible&&gradedTotal>0&&queue.every(q=>firstResults[q.queueKey]?.isCorrect);
     const limitReached=attemptCount>=attemptLimit;
-    return {mode:mode!,pass,mastered:queue.filter(q=>results[q.queueKey]&&!results[q.queueKey].isCompletionOnly&&results[q.queueKey].score===1).length,gradedTotal,pending:misses.length,eligible,perfect,canAdvance:currentAccepted&&!eligible&&!limitReached&&(remainingInPass||reviewRequired&&misses.length>0),paused,limitReached};
+    return {mode:mode!,pass,mastered:queue.filter(q=>results[q.queueKey]&&!results[q.queueKey].isCompletionOnly&&results[q.queueKey].score===1).length,gradedTotal,pending:misses.length,eligible,perfect,canAdvance:!defeatPending&&currentAccepted&&!eligible&&!limitReached&&(remainingInPass||reviewRequired&&misses.length>0),paused,limitReached,...(defeatPending?{defeatPending:true}:{})};
   }
   let index=0,revision=0,phase:'active'|'finished'|'disposed'='active';
   function remaining(){
@@ -131,16 +131,19 @@ export function createSessionController(options:Options):SessionController{
     const attempts=evaluateSessionResponses(sessionQueue,answers,new Map([['session',moduleName]]),false,checkMode==='after_answering'?results:undefined);
     const recordable=checkMode==='review_at_end'?attempts:attempts.filter(a=>a.answer!==null);
     const status=mode?encounterStatus():undefined;
-    const completion=structuredClone({reason:expired?'timeout' as const:reason,attempts,recordable,...(status?{encounter:{mode:status.mode,eligible:status.eligible,perfect:status.perfect,pass:status.pass,attemptCount}}:{})});
+    const completion=structuredClone({reason:expired?'timeout' as const:defeatPending?'defeat' as const:reason,attempts,recordable,...(status?{encounter:{mode:status.mode,eligible:status.eligible,perfect:status.perfect,pass:status.pass,attemptCount}}:{})});
     phase='finished';revision++;
     return completion;
   }
   function handleMessage({source,expectedSource,data}:Parameters<SessionController['handleMessage']>[0]):SessionRequestDecision{
     if(!expectedSource||source!==expectedSource)return {accepted:false,reason:'invalid_source'};
-    if(!active()||mode&&paused)return {accepted:false,reason:'inactive'};
+    if(!active()||defeatPending)return {accepted:false,reason:'inactive'};
     if(!plain(data)||data.version!==SESSION_PROTOCOL_VERSION||typeof data.type!=='string')return {accepted:false,reason:'invalid_envelope'};
     if(data.token!==token)return {accepted:false,reason:'invalid_token'};
     if(data.revision!==revision)return {accepted:false,reason:'stale_revision'};
+    const defeat=data.type==='STUDYVERSE_SESSION_REQUEST_DEFEAT_EXIT'||data.type==='STUDYVERSE_SESSION_REQUEST_DEFEAT_REVIEW';
+    // A terminal report may cross a host menu's pause message; all other guest actions stay blocked.
+    if(mode&&paused&&!defeat)return {accepted:false,reason:'inactive'};
     const common=['version','type','token','revision'];
     const state=():SessionRequestDecision=>({accepted:true,kind:'state',state:getState()});
     switch(data.type){
@@ -177,12 +180,12 @@ export function createSessionController(options:Options):SessionController{
       case 'STUDYVERSE_SESSION_REQUEST_DEFEAT_REVIEW':
         if(!exactKeys(data,common))return {accepted:false,reason:'invalid_envelope'};
         if(mode&&data.type==='STUDYVERSE_SESSION_REQUEST_FINISH'&&!encounterStatus().eligible)return {accepted:false,reason:'out_of_bounds'};
-        const defeat=data.type==='STUDYVERSE_SESSION_REQUEST_DEFEAT_EXIT'||data.type==='STUDYVERSE_SESSION_REQUEST_DEFEAT_REVIEW';
         if(defeat&&!mode)return {accepted:false,reason:'out_of_bounds'};
+        if(defeat){defeatPending=true;paused=true;}
         revision++;
         return {accepted:true,kind:data.type==='STUDYVERSE_SESSION_REQUEST_FINISH'?'finish_requested':defeat?'defeat_requested':'exit_requested',state:getState()};
       default:return {accepted:false,reason:'unknown_type'};
     }
   }
-  return {getState,handleMessage,navigate,reopenAnswer,setPaused(value){if(!mode||phase!=='active'||paused===value)return false;paused=value;return true;},finish,expireIfDue:()=>remaining()===0?finish('timeout'):null,dispose(){phase='disposed';revision++;}};
+  return {getState,handleMessage,navigate,reopenAnswer,setPaused(value){if(!mode||phase!=='active'||defeatPending||paused===value)return false;paused=value;return true;},finish,expireIfDue:()=>remaining()===0?finish('timeout'):null,dispose(){phase='disposed';revision++;}};
 }

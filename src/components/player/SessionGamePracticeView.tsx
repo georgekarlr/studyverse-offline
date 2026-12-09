@@ -54,6 +54,9 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
   const [recovery,setRecovery]=useState<SessionCompletion|null>(null);
   const [completion,setCompletion]=useState<SessionCompletion|null>(null);
   const [confirm,setConfirm]=useState<Confirm>(null);
+  const hasTerminalDefeat=()=>Boolean(mounted.current?.getState().encounter?.defeatPending);
+  const defeatPending=!completion&&((active&&Boolean(state?.encounter?.defeatPending))||confirm==='defeat'||recovery?.reason==='defeat');
+  const currentConfirm:Confirm=defeatPending?'defeat':confirm;
   const [saveStatus,setSaveStatus]=useState<SaveStatus>('idle');
   const [saveError,setSaveError]=useState('');
   const notified=useRef(false),saving=useRef(false);
@@ -61,16 +64,16 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
   const {root,nativeFullscreen,fullscreenSupported,fullscreenNotice,toggleFullscreen}=useImmersivePresentation(immersive);
   const menu=useRef<HTMLDialogElement>(null);
   const previousState=useRef<PublicSessionState|null>(null);
-  const openMenu=()=>{const d=menu.current;if(d&&!d.open){mounted.current?.setPaused(true);d.showModal();}};
+  const openMenu=()=>{if(currentConfirm||hasTerminalDefeat())return;const d=menu.current;if(d&&!d.open){mounted.current?.setPaused(true);d.showModal();}};
   const closeMenu=()=>{if(menu.current?.open)menu.current.close();};
-  useEffect(()=>{if(confirm)mounted.current?.setPaused(true);else if(!menu.current?.open)mounted.current?.setPaused(false);},[confirm]);
+  useEffect(()=>{if(currentConfirm)mounted.current?.setPaused(true);else if(!menu.current?.open)mounted.current?.setPaused(false);},[currentConfirm]);
   useEffect(()=>{
     const before=previousState.current;previousState.current=state;
     // Immediate grading stays visible after a new/replacement response.
     // Merely navigating to a previously answered item does not open a panel.
-    if(!launch.config.encounterMode&&immersive&&!confirm&&state?.feedback&&before?.index===state.index&&(!before.answer||before.editing)&&!state.editing)openMenu();
-  },[state,immersive,confirm]);
-  useEffect(()=>{if(confirm||!immersive)closeMenu();},[confirm,immersive]);
+    if(!launch.config.encounterMode&&immersive&&!currentConfirm&&state?.feedback&&before?.index===state.index&&(!before.answer||before.editing)&&!state.editing)openMenu();
+  },[state,immersive,currentConfirm]);
+  useEffect(()=>{if(currentConfirm||!immersive)closeMenu();},[currentConfirm,immersive]);
   async function save(){
     if(!recorder.current||saving.current)return;
     saving.current=true;setSaveStatus('saving');setSaveError('');
@@ -117,7 +120,7 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
         const options:Omit<PreparedSessionSandboxOptions,'srcdoc'|'token'>={session:{queue:launch.queue,supportedTypes:m.supported_types,moduleName:m.name,checkMode:config.checkMode,showCorrectAnswer:config.showCorrectAnswer,encounterMode:config.encounterMode,repeatIncorrect:config.repeatIncorrect,timerSeconds:config.timerEnabled?config.timerSeconds:undefined},
           onState:s=>{if(!cancelled)setState(s);},
           onStarted:()=>{if(!cancelled)setActive(true);},
-          onRequest:k=>{if(!cancelled){closeMenu();setConfirm(k==='finish_requested'?'finish':k==='defeat_requested'?'defeat':'exit');}},
+          onRequest:k=>{if(!cancelled){mounted.current?.setPaused(true);closeMenu();setConfirm(previous=>previous==='defeat'?'defeat':k==='finish_requested'?'finish':k==='defeat_requested'?'defeat':'exit');}},
           onComplete:r=>{if(!cancelled)finish(r);},
           onError:(message,snapshot)=>{if(!cancelled){setActive(false);setConfirm(null);setError(message);setRecovery(snapshot);}},
         };
@@ -130,7 +133,7 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
     return()=>{cancelled=true;alive.current=false;void mounted.current?.dispose();mounted.current=null;};
   },[launch,p.repo]);
   function confirmAction(){
-    const action=confirm;setConfirm(null);
+    const action=hasTerminalDefeat()?'defeat':currentConfirm;setConfirm(null);
     if(action==='finish'||action==='defeat'){
       if(recovery)finish(recovery);else mounted.current?.finish(action==='defeat'?'defeat':'completed');
     }else if(action==='exit'||action==='standard'){
@@ -166,31 +169,31 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
     {!immersive&&<div className="holo-card rounded-2xl p-4 space-y-3">
       <h1 className="text-lg font-bold">{launch.module.name}</h1>
       <p className="text-sm">{completion?'Session Complete':status}</p>
-      {!completion&&controls}
+      {!completion&&!defeatPending&&controls}
       {feedback}
     </div>}
     <div ref={host} hidden={!immersive} className="immersive-game-stage session-immersive-stage" aria-label="Session game stage"/>
     {immersive&&<>
-      <button type="button" className="immersive-game-menu session-immersive-menu" aria-label="Session game menu" onClick={openMenu}>
+      {!currentConfirm&&<button type="button" className="immersive-game-menu session-immersive-menu" aria-label="Session game menu" onClick={openMenu}>
         <Menu size={19} aria-hidden="true"/><span className="session-immersive-title">{launch.module.name}</span>
         <span>{status}</span>{state&&<span>{state.answeredCount}/{state.total} answered</span>}
         {state?.remainingSeconds!=null&&<span aria-label="Time remaining" className="tabular-nums">{formatRemainingTime(state.remainingSeconds)}</span>}
-      </button>
+      </button>}
       {!active&&<p role="status" className="session-immersive-loading">Loading game…</p>}
       <dialog ref={menu} aria-label="Session game controls" className="session-immersive-dialog app-confirm-dialog m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border-0 bg-transparent p-0 backdrop:bg-slate-950/60"
-        onClose={()=>{if(!confirm)mounted.current?.setPaused(false);}} onClick={e=>{if(e.target===e.currentTarget)closeMenu();}}>
+        onClose={()=>{if(!currentConfirm&&!hasTerminalDefeat())mounted.current?.setPaused(false);}} onClick={e=>{if(e.target===e.currentTarget)closeMenu();}}>
         <div className="holo-modal rounded-2xl p-4 space-y-3 text-slate-900 dark:text-slate-100">
           <h1 className="text-lg font-bold">{launch.module.name}</h1><p className="text-sm">{status}</p>
           {feedback}
           {state?.editing&&<p className="text-sm">Your previous answer is retained until you submit a replacement.</p>}
-          <button type="button" className={primary+' w-full'} onClick={closeMenu}>Resume Game</button>
-          {controls}
-          {fullscreenSupported&&<button type="button" className={secondary+' w-full flex items-center justify-center gap-2'} onClick={()=>{closeMenu();void toggleFullscreen();}}><Maximize2 size={17}/>{nativeFullscreen?'Exit device fullscreen':'Device fullscreen'}</button>}
+          {!defeatPending&&<button type="button" className={primary+' w-full'} onClick={closeMenu}>Resume Game</button>}
+          {!defeatPending&&controls}
+          {!defeatPending&&fullscreenSupported&&<button type="button" className={secondary+' w-full flex items-center justify-center gap-2'} onClick={()=>{closeMenu();void toggleFullscreen();}}><Maximize2 size={17}/>{nativeFullscreen?'Exit device fullscreen':'Device fullscreen'}</button>}
           {fullscreenNotice&&<p role="status" className="text-xs">{fullscreenNotice}</p>}
         </div>
       </dialog>
     </>}
-    {!completion&&error&&<div className="holo-card rounded-2xl p-4 space-y-3"><h2 className="font-semibold">Unable to continue game</h2><p role="alert">{error}</p><p className="text-sm">Finish and review accepted responses, or discard this session and start Study Standard.</p><button type="button" className={secondary} onClick={()=>setConfirm('standard')}>Restart with Study Standard</button></div>}
+    {!completion&&error&&!defeatPending&&<div className="holo-card rounded-2xl p-4 space-y-3"><h2 className="font-semibold">Unable to continue game</h2><p role="alert">{error}</p><p className="text-sm">Finish and review accepted responses, or discard this session and start Study Standard.</p><button type="button" className={secondary} onClick={()=>setConfirm('standard')}>Restart with Study Standard</button></div>}
     {completion&&reviewModel&&<SessionResultsView
       model={reviewModel}
       retryCount={reviewQueue.length}
@@ -201,6 +204,6 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
       exitDisabled={saveStatus!=='saved'}
       onExit={p.onExit}
     />}
-    <ConfirmDialog open={confirm!==null} title={confirm==='defeat'?SESSION_DEFEAT_TITLE:confirm==='finish'?'Finish study session?':confirm==='standard'?'Restart with Study Standard?':'Exit study session?'} description={confirm==='defeat'?SESSION_DEFEAT_MESSAGE+' Your accepted responses will be saved.':confirm==='finish'?(state?.encounter&&!state.encounter.eligible?'End the encounter early and save accepted responses without completing its study victory requirement.':'Review and save the accepted responses using StudyVerse grading.'):'Current session responses will be discarded if you continue.'} confirmOnly={confirm==='defeat'} confirmLabel={confirm==='defeat'||confirm==='finish'?'Finish & Review':confirm==='standard'?'Discard and Restart':'Discard and Exit'} destructive={confirm==='exit'||confirm==='standard'} onConfirm={confirmAction} onCancel={()=>setConfirm(null)}/>
+    <ConfirmDialog open={currentConfirm!==null} title={currentConfirm==='defeat'?SESSION_DEFEAT_TITLE:currentConfirm==='finish'?'Finish study session?':currentConfirm==='standard'?'Restart with Study Standard?':'Exit study session?'} description={currentConfirm==='defeat'?SESSION_DEFEAT_MESSAGE+' Your accepted responses will be saved.':currentConfirm==='finish'?(state?.encounter&&!state.encounter.eligible?'End the encounter early and save accepted responses without completing its study victory requirement.':'Review and save the accepted responses using StudyVerse grading.'):'Current session responses will be discarded if you continue.'} confirmOnly={currentConfirm==='defeat'} confirmLabel={currentConfirm==='defeat'||currentConfirm==='finish'?'Finish & Review':currentConfirm==='standard'?'Discard and Restart':'Discard and Exit'} destructive={currentConfirm==='exit'||currentConfirm==='standard'} onConfirm={confirmAction} onCancel={()=>{if(!hasTerminalDefeat()&&!defeatPending)setConfirm(null);}}/>
   </div>;
 }

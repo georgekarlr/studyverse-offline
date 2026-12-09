@@ -130,13 +130,17 @@ export function SessionLiveTestStage({
   const [request, setRequest] = useState<SessionRequestKind | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuTitleId = useId();
+  const defeatPending = active && (request === 'defeat_requested' || Boolean(state?.encounter?.defeatPending));
+  const currentRequest = defeatPending ? 'defeat_requested' : request;
+  const hasTerminalDefeat = () => Boolean(runtimeRef.current?.getState().encounter?.defeatPending);
   const openMenu = () => {
-    if (!active || minimized || request) return;
+    if (!active || minimized || currentRequest || hasTerminalDefeat()) return;
     runtimeRef.current?.setPaused(true);
     setMenuOpen(true);
   };
   const closeMenu = () => setMenuOpen(false);
   const requestFinish = () => {
+    if (hasTerminalDefeat()) { setMenuOpen(false); setRequest('defeat_requested'); return; }
     runtimeRef.current?.setPaused(true);
     setMenuOpen(false);
     setRequest('finish_requested');
@@ -259,7 +263,7 @@ export function SessionLiveTestStage({
             if (!cancelled) {
               runtimeRef.current?.setPaused(true);
               setMenuOpen(false);
-              setRequest(req);
+              setRequest(previous => previous === 'defeat_requested' ? previous : req);
             }
           },
           onComplete: (result) => {
@@ -306,9 +310,9 @@ export function SessionLiveTestStage({
 
   useEffect(() => {
     if (active) {
-      runtimeRef.current?.setPaused(Boolean(request) || menuOpen || minimized);
+      runtimeRef.current?.setPaused(Boolean(currentRequest) || menuOpen || minimized);
     }
-  }, [active, request, menuOpen, minimized]);
+  }, [active, currentRequest, menuOpen, minimized]);
 
   useEffect(() => {
     if (minimized) setMenuOpen(false);
@@ -393,7 +397,7 @@ export function SessionLiveTestStage({
         </p>
       )}
 
-      {menuOpen && active && !minimized && !request && (
+      {menuOpen && active && !minimized && !currentRequest && (
         <TopLayerDialog titleId={menuTitleId} onCancel={closeMenu} compact>
           <section className="app-top-layer-panel holo-modal w-full rounded-2xl text-center">
             <header className="app-top-layer-heading px-4 py-3">
@@ -437,17 +441,19 @@ export function SessionLiveTestStage({
       )}
 
       <ConfirmDialog
-        open={request !== null}
-        title={request === 'defeat_requested' ? SESSION_DEFEAT_TITLE : request === 'finish_requested' ? 'Review sample results?' : 'Exit sample session?'}
-        description={request === 'defeat_requested' ? SESSION_DEFEAT_MESSAGE : request === 'finish_requested' ? 'Finish the preview and review accepted sample responses. No study history will be saved.' : 'The current sample session will end without saving study history.'}
-        confirmLabel={request === 'defeat_requested' ? 'Finish & Review' : 'Confirm'}
-        confirmOnly={request === 'defeat_requested'}
+        open={currentRequest !== null}
+        title={currentRequest === 'defeat_requested' ? SESSION_DEFEAT_TITLE : currentRequest === 'finish_requested' ? 'Review sample results?' : 'Exit sample session?'}
+        description={currentRequest === 'defeat_requested' ? SESSION_DEFEAT_MESSAGE : currentRequest === 'finish_requested' ? 'Finish the preview and review accepted sample responses. No study history will be saved.' : 'The current sample session will end without saving study history.'}
+        confirmLabel={currentRequest === 'defeat_requested' ? 'Finish & Review' : 'Confirm'}
+        confirmOnly={currentRequest === 'defeat_requested'}
         centered
-        onCancel={() => { if (request !== 'defeat_requested') setRequest(null); }}
+        onCancel={() => { if (currentRequest !== 'defeat_requested' && !hasTerminalDefeat()) setRequest(null); }}
         onConfirm={() => {
-          if (request === 'defeat_requested' || request === 'finish_requested') {
-            runtimeRef.current?.finish(request === 'defeat_requested' ? 'defeat' : 'completed');
-          } else if (request === 'exit_requested') {
+          if (hasTerminalDefeat() || currentRequest === 'defeat_requested') {
+            runtimeRef.current?.finish('defeat');
+          } else if (currentRequest === 'finish_requested') {
+            runtimeRef.current?.finish();
+          } else if (currentRequest === 'exit_requested') {
             void runtimeRef.current?.dispose();
             setActive(false);
             setRequest(null);
@@ -479,7 +485,7 @@ export function SessionLiveTestStage({
             }
           >
             <div ref={hostRef} aria-label="Session game viewport" className="h-full w-full min-h-[240px] overflow-hidden" />
-            {active && !done && !error && !minimized && (
+            {active && !done && !error && !minimized && !currentRequest && (
               <button
                 type="button"
                 className="immersive-game-menu"

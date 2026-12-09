@@ -29,7 +29,12 @@ export function startStandaloneSession(){
   }
   if(!modeSpec.options.some(opt=>opt.value===mode.value))mode.value=modeSpec.defaultValue;
   let runtime:MountedSessionSandbox|null=null,state:PublicSessionState|null=null,active=false,busy=false,action:'finish'|'restart'|null=null,generation=0;
+  const resumeButton=byId<HTMLButtonElement>('sv-standalone-resume');
+  const menuButton=byId<HTMLButtonElement>('sv-standalone-menu-open');
+  const defeatPending=()=>Boolean(active&&state?.encounter?.defeatPending);
   function refresh(){
+    resumeButton.hidden=!active||defeatPending();
+    menuButton.hidden=defeatPending();
     prev.disabled=!active||!state||Boolean(state.encounter)||state.index===0;
     next.disabled=!active||!state||Boolean(state.encounter)||state.index>=state.total-1;
     edit.disabled=!active||!state?.answer||Boolean(state.encounter)||state.editing;
@@ -40,6 +45,7 @@ export function startStandaloneSession(){
     runtime?.setPaused(defeatDialog.open||Boolean(document.getElementById('sv-standalone-menu')?.hasAttribute('open')));
   }
   function request(kind:'finish'|'restart'){
+    if(defeatPending()){requestDefeat();return;}
     action=kind;confirmText.textContent=kind==='finish'?'Finish and review the sample session?':'Discard this sample session and start again?';refresh();menu.open();
   }
   function requestDefeat(){
@@ -94,7 +100,7 @@ export function startStandaloneSession(){
     refresh();menu.open();
   }
   async function start(){
-    if(busy)return;
+    if(busy||defeatPending())return;
     menu.close();
     const run=++generation;busy=true;active=false;action=null;refresh();
     try{
@@ -118,8 +124,8 @@ export function startStandaloneSession(){
   edit.onclick=()=>{menu.close();runtime?.reopenAnswer();};
   finish.onclick=()=>request('finish');
   again.onclick=()=>{if(active)request('restart');else void start();};
-  no.onclick=()=>{action=null;menu.close();refresh();};
-  yes.onclick=()=>{const pending=action;action=null;menu.close();refresh();if(pending==='finish')runtime?.finish();else if(pending==='restart')void start();};
+  no.onclick=()=>{if(defeatPending()){requestDefeat();return;}action=null;menu.close();refresh();};
+  yes.onclick=()=>{if(defeatPending()){requestDefeat();return;}const pending=action;action=null;menu.close();refresh();if(pending==='finish')runtime?.finish();else if(pending==='restart')void start();};
   mode.onchange=()=>{if(!active)void start();};
   const dialog=document.getElementById('sv-standalone-menu');
   const observer=new MutationObserver(()=>{runtime?.setPaused(defeatDialog.open||Boolean(dialog?.hasAttribute('open')));});
