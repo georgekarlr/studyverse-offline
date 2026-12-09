@@ -8,14 +8,15 @@ import {SESSION_ASSET_LIMITS} from '../../engine/runtime/sessionAssetInspection.
 import type {AssetBackupEntry} from '../../engine/runtime/assetBackupEntries';
 import {sameProjectSaveToken} from '../../persistence/repository';
 import type {PublicSessionState,SessionCompletion} from '../../engine/runtime/sessionController';
-import {buildSessionQueue,buildIncorrectReviewQueue,formatRemainingTime,projectAnswerFeedback,summarizeSessionAttempts} from '../../engine/studySessionHelpers';
+import {buildSessionQueue,buildIncorrectReviewQueue,formatRemainingTime} from '../../engine/studySessionHelpers';
+import {buildSessionReviewPresentation} from '../../engine/sessionReviewModel';
 import {createSessionCompletionRecorder} from '../../services/sessionCompletionRecorder';
 import type {StudyRepository} from '../../persistence/repository';
 import type {GameModuleRecord,PracticeLaunchConfig,StudyQueueItem} from '../../types/study';
 import {ConfirmDialog} from '../ui/ConfirmDialog';
 import {useImmersivePresentation} from '../games/useImmersivePresentation';
 import {Menu,Maximize2} from 'lucide-react';
-import {getItemSummaryText} from '../ui/ItemTypeIcon';
+import {SessionResultsView} from './SessionResultsView';
 
 interface Props{
   config:PracticeLaunchConfig;module:GameModuleRecord;repo:StudyRepository;
@@ -127,7 +128,6 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
     void start();
     return()=>{cancelled=true;alive.current=false;void mounted.current?.dispose();mounted.current=null;};
   },[launch,p.repo]);
-  const busy=saveStatus==='saving',needsSave=saveStatus==='error';
   function confirmAction(){
     const action=confirm;setConfirm(null);
     if(action==='finish'){
@@ -136,8 +136,22 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
       void (async()=>{await mounted.current?.dispose();if(alive.current){if(action==='standard')callbacks.current.onRestartStandard();else callbacks.current.onExit();}})();
     }
   }
-  const summary=completion?summarizeSessionAttempts(completion.attempts):null;
   const reviewQueue=completion&&launch.config.repeatIncorrect&&!launch.config.encounterMode?buildIncorrectReviewQueue(completion.attempts):[];
+  const reviewModel=completion?buildSessionReviewPresentation({
+    title:launch.module.name,
+    reason:completion.reason,
+    attempts:completion.attempts,
+    recordableCount:completion.recordable.length,
+    showCorrectAnswer:launch.config.showCorrectAnswer,
+    gameName:launch.module.name,
+    encounter:completion.encounter,
+    isSample:false,
+    saveStatus,
+    saveError,
+    repeatIncorrect:Boolean(launch.config.repeatIncorrect&&!launch.config.encounterMode),
+    round:p.round,
+    retryCount:reviewQueue.length,
+  }):null;
   const controls=<div className="flex flex-wrap gap-2">
         {!launch.config.encounterMode&&<><button type="button" className={secondary} disabled={!active||!state||state.index===0} onClick={()=>{closeMenu();mounted.current?.navigate((state?.index??0)-1);}}>Previous</button>
         <button type="button" className={secondary} disabled={!active||!state||state.index>=state.total-1} onClick={()=>{closeMenu();mounted.current?.navigate((state?.index??0)+1);}}>Next</button>
@@ -176,18 +190,16 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
       </dialog>
     </>}
     {!completion&&error&&<div className="holo-card rounded-2xl p-4 space-y-3"><h2 className="font-semibold">Unable to continue game</h2><p role="alert">{error}</p><p className="text-sm">Finish and review accepted responses, or discard this session and start Study Standard.</p><button type="button" className={secondary} onClick={()=>setConfirm('standard')}>Restart with Study Standard</button></div>}
-    {completion&&summary&&<div className="holo-card rounded-2xl p-5 space-y-4">
-      <h2 className="font-bold text-xl">{completion.reason==='timeout'?'Time Expired · Session Complete':'Session Complete'}</h2>
-      <p>{summary.gradedCount?summary.avgAccuracy+'% graded accuracy':'Review complete'} · {summary.missedCount} need review</p>
-      {completion.encounter&&<p role="status" className="text-sm">{completion.encounter.eligible?'Study victory requirement satisfied.':'Session ended before the study victory requirement was satisfied.'} {completion.encounter.perfect?'Perfect first pass. ':''}{completion.encounter.attemptCount} accepted responses across {completion.encounter.pass} pass(es). Latest accepted result per item saved.</p>}
-      <div className="divide-y divide-slate-200 dark:divide-slate-700">{completion.attempts.map(a=><div key={a.entry.queueKey} className="py-3"><p className="font-medium">{getItemSummaryText(a.entry.item.data)}</p><p className="text-sm">{projectAnswerFeedback(a.result,launch.config.showCorrectAnswer).feedback}</p>{launch.config.showCorrectAnswer!==false&&!a.result.isCompletionOnly&&<p className="text-sm">Expected: {a.result.correctAnswerDisplay}</p>}{launch.config.showCorrectAnswer!==false&&a.result.explanation&&<p className="text-sm">Explanation: {a.result.explanation}</p>}</div>)}</div>
-      {busy&&<p role="status">Saving study results…</p>}
-      {saveStatus==='saved'&&<p role="status">{completion.recordable.length?'Study results saved.':'No submitted responses to record.'}</p>}
-      {needsSave&&<><p role="alert">{saveError}</p><button type="button" className={primary} onClick={()=>void save()}>Retry Saving Results</button></>}
-      {launch.config.repeatIncorrect&&!launch.config.encounterMode&&<p role="status" className="text-sm">{reviewQueue.length?reviewQueue.length+' incorrect or partially correct submitted item(s) queued for the next review round.':summary.missedCount?'No submitted incorrect answers to repeat. Skipped or incomplete items remain in the results.':'No incorrect answers remain.'}</p>}
-      {reviewQueue.length>0&&<button type="button" className={primary} disabled={saveStatus!=='saved'} onClick={()=>p.onNextReview(reviewQueue)}>Continue Review ({reviewQueue.length})</button>}
-      <button type="button" className={secondary} disabled={saveStatus!=='saved'} onClick={p.onExit}>Back to Library</button>
-    </div>}
+    {completion&&reviewModel&&<SessionResultsView
+      model={reviewModel}
+      retryCount={reviewQueue.length}
+      retryLabel={`Continue Review (${reviewQueue.length})`}
+      retryDisabled={saveStatus!=='saved'}
+      onRetryMissed={()=>p.onNextReview(reviewQueue)}
+      onRetrySave={()=>void save()}
+      exitDisabled={saveStatus!=='saved'}
+      onExit={p.onExit}
+    />}
     <ConfirmDialog open={confirm!==null} title={confirm==='finish'?'Finish study session?':confirm==='standard'?'Restart with Study Standard?':'Exit study session?'} description={confirm==='finish'?(state?.encounter&&!state.encounter.eligible?'End the encounter early and save accepted responses without completing its study victory requirement.':'Review and save the accepted responses using StudyVerse grading.'):'Current session responses will be discarded if you continue.'} confirmLabel={confirm==='finish'?'Finish & Review':confirm==='standard'?'Discard and Restart':'Discard and Exit'} destructive={confirm!=='finish'} onConfirm={confirmAction} onCancel={()=>setConfirm(null)}/>
   </div>;
 }

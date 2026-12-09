@@ -16,9 +16,10 @@ import {
   evaluateSessionResponses,
   formatRemainingTime,
   paginateQueue,
-  summarizeSessionAttempts,
   type EvaluatedSessionAttempt,
 } from '../../engine/studySessionHelpers';
+import { buildSessionReviewPresentation } from '../../engine/sessionReviewModel';
+import { SessionResultsView } from './SessionResultsView';
 import type { StudyRepository } from '../../persistence/repository';
 import { createSessionCompletionRecorder } from '../../services/sessionCompletionRecorder';
 import { playFeedbackTone } from '../../services/soundService';
@@ -63,7 +64,7 @@ export function PracticePlayerView(props:PracticePlayerViewProps){
 export function SessionPracticeLaunchView(props:PracticePlayerViewProps&{sessionEnabled:boolean;onRestartStandard:(queue?:StudyQueueItem[])=>void}){
   const [launch]=useState(()=>{
     const selected=props.sessionEnabled?props.repo.getSavedSessionProject(props.config.sessionModuleId):undefined;
-    const result=sessionGameEligibility(selected,props.config.queue,props.config.layout,props.repo.listAssetBearingModuleIds());
+    const result=sessionGameEligibility(selected,props.config.queue,props.config.layout,props.repo.listAssetBearingModuleIds(),{checkMode:props.config.checkMode,encounterMode:props.config.encounterMode??'standard'});
     return {selected,error:result.ok?null:props.sessionEnabled?result.reason:'Study Session Games are not enabled.'};
   });
   if(launch.selected&&!launch.error)return <SessionGamePracticeView config={props.config} module={launch.selected} repo={props.repo} onExit={props.onExit} onSessionRecorded={props.onSessionRecorded} onRestartStandard={props.onRestartStandard}/>;
@@ -299,135 +300,39 @@ function StandardPracticePlayerView({
   }
 
   if (finished) {
-    const summary = summarizeSessionAttempts(finalAttempts);
-    const retryCount=config.repeatIncorrect?reviewQueue.length:summary.missedCount;
+    const retryCount = config.repeatIncorrect ? reviewQueue.length : undefined;
+    const reviewModel = buildSessionReviewPresentation({
+      title: sessionTitle,
+      subtitle: isReviewAtEnd
+        ? 'Device-calculated scores revealed offline upon completion.'
+        : null,
+      reason: timedOut ? 'timeout' : 'completed',
+      attempts: finalAttempts,
+      showCorrectAnswer: config.showCorrectAnswer,
+      isSample: false,
+      saveStatus: saveState,
+      saveError,
+      repeatIncorrect: Boolean(config.repeatIncorrect),
+      round,
+      retryCount,
+    });
+    const resolvedRetryCount = config.repeatIncorrect
+      ? reviewQueue.length
+      : reviewModel.summary.missedCount;
 
     return (
-      <div className="mx-auto max-w-3xl px-4 py-8 space-y-6">
-        <div className="holo-hero rounded-2xl p-6 sm:p-8 space-y-6">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <span className="text-xs font-semibold text-indigo-600 dark:text-sky-300">
-                {timedOut ? 'Time Expired · Session Complete' : 'Session Complete'}{config.repeatIncorrect?' · Round '+round:''}
-              </span>
-              <h1 className="mt-1 text-2xl font-bold text-slate-900 dark:text-slate-100">
-                {sessionTitle}
-              </h1>
-              {isReviewAtEnd && (
-                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                  Device-calculated scores revealed offline upon completion.
-                </p>
-              )}
-            </div>
-            <CheckCircle2 className="h-8 w-8 text-emerald-500 shrink-0" aria-hidden="true" />
-          </div>
-
-          <div className="grid grid-cols-1 min-[360px]:grid-cols-3 gap-3 border-y border-slate-200/70 dark:border-slate-700/50 py-5">
-            <div>
-              <div className="text-xs text-slate-500 dark:text-slate-400">Items Completed</div>
-              <div className="mt-1 break-words text-xl sm:text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-                {summary.completedCount}
-              </div>
-            </div>
-            <div>
-              <div className="text-xs text-slate-500 dark:text-slate-400">Graded Accuracy</div>
-              <div className="mt-1 break-words text-xl sm:text-2xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
-                {summary.gradedCount > 0 ? `${summary.avgAccuracy}%` : 'Reviewed'}
-              </div>
-            </div>
-            <div>
-              <div className="text-xs text-slate-500 dark:text-slate-400">Needs Review</div>
-              <div className="mt-1 break-words text-xl sm:text-2xl font-bold font-mono tabular-nums text-amber-600 dark:text-amber-400">
-                {summary.missedCount}
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-2.5">
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Item Breakdown
-            </h2>
-            <div className="divide-y divide-slate-200/60 dark:divide-slate-700/50 rounded-xl border border-slate-200/70 dark:border-slate-700/50 overflow-hidden">
-              {finalAttempts.map((a, idx) => (
-                <div
-                  key={`${a.entry.queueKey}_${idx}`}
-                  className="flex items-start justify-between gap-3 px-4 py-3 text-sm"
-                >
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="font-medium text-slate-900 dark:text-slate-100">
-                      {idx + 1}. {getItemSummaryText(a.entry.item.data)}
-                    </div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400">
-                      {getItemTypeLabel(a.entry.item.item_type)} · {a.usedModuleName} ·{' '}
-                      {a.entry.studySetTitle}
-                      {config.showCorrectAnswer!==false &&
-                        !a.result.isCompletionOnly &&
-                        ` · Expected: ${a.result.correctAnswerDisplay}`}
-                    </div>
-                    {config.showCorrectAnswer!==false && a.result.explanation && (
-                      <div className="text-xs text-slate-600 dark:text-slate-300">
-                        Explanation: {a.result.explanation}
-                      </div>
-                    )}
-                  </div>
-                  <span
-                    className={`font-mono text-xs font-semibold tabular-nums shrink-0 ${
-                      a.result.isCompletionOnly
-                        ? a.result.isCorrect
-                          ? 'text-indigo-500 dark:text-sky-400'
-                          : 'text-slate-400'
-                        : a.result.isCorrect
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : a.result.score > 0
-                        ? 'text-amber-500'
-                        : 'text-rose-500'
-                    }`}
-                  >
-                    {a.result.isCompletionOnly
-                      ? a.result.isCorrect
-                        ? 'Reviewed'
-                        : 'Skipped'
-                      : `${Math.round(a.result.score * 100)}%`}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {saveState==='saving'&&<p role="status" className="text-sm">Saving study results…</p>}
-          {saveState==='error'&&<div role="alert" className="text-sm space-y-2"><p>{saveError}</p><button type="button" className="holo-btn-primary rounded-xl px-4 py-2" onClick={()=>void saveRound()}>Retry Saving Results</button></div>}
-          {config.repeatIncorrect&&<p role="status" className="text-sm">{retryCount?retryCount+' incorrect or partially correct submitted item(s) queued for the next review round.':summary.missedCount?'No submitted incorrect answers to repeat. Skipped or incomplete items remain in the results.':'No incorrect answers remain.'}</p>}
-          <div className="flex flex-wrap items-center gap-3 pt-2">
-            {retryCount > 0 && (
-              <button
-                type="button"
-                disabled={saveState!=='saved'}
-                onClick={handleRetryMissed}
-                className="holo-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-semibold"
-              >
-                <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                <span>{config.repeatIncorrect?'Continue Review':'Retry Missed'} ({retryCount})</span>
-              </button>
-            )}
-            <button
-              type="button"
-              disabled={saveState!=='saved'}
-              onClick={() => handleResetSession(initialQueue)}
-              className="holo-btn-secondary rounded-xl px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200"
-            >
-              Practice Again
-            </button>
-            <button
-              type="button"
-              disabled={saveState==='saving'||saveState==='error'}
-              onClick={onExit}
-              className="holo-btn-secondary rounded-xl px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 disabled:opacity-40"
-            >
-              Back to Library
-            </button>
-          </div>
-        </div>
-      </div>
+      <SessionResultsView
+        model={reviewModel}
+        retryCount={resolvedRetryCount}
+        retryLabel={`${config.repeatIncorrect ? 'Continue Review' : 'Retry Missed'} (${resolvedRetryCount})`}
+        retryDisabled={saveState !== 'saved'}
+        onRetryMissed={handleRetryMissed}
+        practiceAgainDisabled={saveState !== 'saved'}
+        onPracticeAgain={() => handleResetSession(initialQueue)}
+        onRetrySave={() => void saveRound()}
+        exitDisabled={saveState === 'saving' || saveState === 'error'}
+        onExit={onExit}
+      />
     );
   }
 

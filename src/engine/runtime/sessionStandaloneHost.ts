@@ -2,6 +2,7 @@ import {installStandalonePresentation} from './standalonePresentation';
 import {mountPreparedSessionSandbox,type MountedSessionSandbox} from './preparedSessionSandbox';
 import {instantiateSessionGuest,type SessionStandaloneConfig} from './sessionRunnableContract';
 import {getStandaloneSessionModeOptions,resolveStandaloneSessionLaunchMode} from './sessionCompatibility';
+import {buildSessionReviewPresentation} from '../sessionReviewModel';
 import type {PublicSessionState,SessionCompletion} from './sessionController';
 
 /** This entry is compiled from trusted app code. It never executes the
@@ -42,12 +43,35 @@ export function startStandaloneSession(){
   }
   function onComplete(result:SessionCompletion){
     active=false;action=null;host.hidden=true;feedback.textContent='';progress.textContent='Sample session complete';review.replaceChildren();
-    const heading=document.createElement('h2');heading.textContent='Sample session results';review.append(heading);
-    for(const attempt of result.attempts){
-      const row=document.createElement('p');
-      row.textContent=attempt.entry.item.item_type.replaceAll('_',' ')+': '+attempt.result.feedback+(attempt.result.isCompletionOnly?'':' · '+Math.round(attempt.result.score*100)+'%');
-      review.append(row);
+    const presentation=buildSessionReviewPresentation({
+      title:config.manifest.name,
+      reason:result.reason,
+      attempts:result.attempts,
+      showCorrectAnswer:true,
+      gameName:config.manifest.name,
+      encounter:result.encounter,
+      isSample:true,
+    });
+    const heading=document.createElement('h2');heading.textContent=presentation.kicker;review.append(heading);
+    const metrics=document.createElement('p');
+    metrics.textContent=`${presentation.summary.completedCount} completed · ${presentation.accuracyDisplay} graded accuracy · ${presentation.summary.missedCount} need review`;
+    review.append(metrics);
+    if(presentation.encounter){
+      const enc=document.createElement('p');
+      enc.textContent=`${presentation.encounter.headline} ${presentation.encounter.detail}`;
+      review.append(enc);
     }
+    const list=document.createElement('div');
+    for(const item of presentation.rows){
+      const row=document.createElement('p');
+      row.textContent=`${item.index}. ${item.itemSummary} (${item.itemTypeLabel}) — ${item.statusLabel}: ${item.feedback}${item.expectedAnswer?` · Expected: ${item.expectedAnswer}`:''}`;
+      list.append(row);
+    }
+    review.append(list);
+    if(presentation.saveStatusMessage){
+      const note=document.createElement('p');note.textContent=presentation.saveStatusMessage;review.append(note);
+    }
+    const replay=document.createElement('button');replay.type='button';replay.textContent='Play Again';replay.onclick=()=>void start();review.append(replay);
     refresh();menu.open();
   }
   async function start(){
@@ -75,8 +99,8 @@ export function startStandaloneSession(){
   edit.onclick=()=>{menu.close();runtime?.reopenAnswer();};
   finish.onclick=()=>request('finish');
   again.onclick=()=>{if(active)request('restart');else void start();};
-  no.onclick=()=>{action=null;refresh();menu.close();};
-  yes.onclick=()=>{const pending=action;action=null;refresh();if(pending==='finish')runtime?.finish();else if(pending==='restart')void start();};
+  no.onclick=()=>{action=null;menu.close();refresh();};
+  yes.onclick=()=>{const pending=action;action=null;menu.close();refresh();if(pending==='finish')runtime?.finish();else if(pending==='restart')void start();};
   mode.onchange=()=>{if(!active)void start();};
   const dialog=document.getElementById('sv-standalone-menu');
   const observer=new MutationObserver(()=>{runtime?.setPaused(Boolean(dialog?.hasAttribute('open')));});

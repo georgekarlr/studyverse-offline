@@ -7,7 +7,8 @@ import {
   resolveSessionSelectionDefaults,
   serializeSessionRequirements,
 } from '../../engine/runtime/sessionCompatibility';
-import { summarizeSessionAttempts } from '../../engine/studySessionHelpers';
+import { buildSessionReviewPresentation } from '../../engine/sessionReviewModel';
+import { SessionResultsView } from '../player/SessionResultsView';
 import type { RuntimeConsoleLevel } from '../../engine/runtime/runtimeTypes';
 import type { PreparedCandidateAsset } from '../../engine/runtime/assetPreflight';
 import { encodeAssetBackupEntries } from '../../engine/runtime/assetBackupEntries';
@@ -285,7 +286,17 @@ export function SessionLiveTestStage({
     }
   }, [active, request, minimized]);
 
-  const summary = done ? summarizeSessionAttempts(done.attempts) : null;
+  const sampleReview = done
+    ? buildSessionReviewPresentation({
+        title: moduleName,
+        reason: done.reason,
+        attempts: done.attempts,
+        showCorrectAnswer: true,
+        gameName: moduleName,
+        encounter: done.encounter,
+        isSample: true,
+      })
+    : null;
 
   return (
     <div className="space-y-2.5 min-w-0">
@@ -462,10 +473,16 @@ export function SessionLiveTestStage({
           {error}
         </p>
       )}
-      {summary && (
-        <p role="status" className="text-xs text-emerald-700 dark:text-emerald-300">
-          Preview complete · {summary.avgAccuracy}% graded accuracy · no records saved.
-        </p>
+      {sampleReview && (
+        <SessionResultsView
+          model={sampleReview}
+          compact={true}
+          practiceAgainLabel="Run Sample Again"
+          onPracticeAgain={() => {
+            if (onRequestRun) onRequestRun();
+            else setLocalRun((v) => v + 1);
+          }}
+        />
       )}
     </div>
   );

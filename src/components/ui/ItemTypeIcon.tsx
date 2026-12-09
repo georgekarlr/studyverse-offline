@@ -33,42 +33,5 @@ export function ItemTypeIcon({
   }
 }
 
-export function getItemTypeLabel(type: StudyItemType): string {
-  switch (type) {
-    case 'flashcard':
-      return 'Flashcard';
-    case 'multiple_choice':
-      return 'Multiple Choice';
-    case 'multiple_select':
-      return 'Multiple Select';
-    case 'short_answer':
-      return 'Question and Answer';
-    case 'fill_blank':
-      return 'Fill in the Blank';
-    case 'matching':
-      return 'Matching';
-    case 'ordering':
-      return 'Ordering';
-  }
-}
+export { getItemSummaryText, getItemTypeLabel } from '../../engine/studyItemLabels';
 
-export function getItemSummaryText(data: { item_type: StudyItemType; content: Record<string, unknown> }): string {
-  const c = data.content;
-  switch (data.item_type) {
-    case 'flashcard':
-      return String(c.front ?? 'Untitled flashcard');
-    case 'multiple_choice':
-    case 'multiple_select':
-    case 'short_answer':
-      return String(c.question ?? 'Untitled question');
-    case 'fill_blank':
-    case 'ordering':
-      return String(c.prompt ?? 'Untitled prompt');
-    case 'matching': {
-      const left = Array.isArray(c.left) ? c.left : [];
-      return left.length > 0
-        ? `Match ${left.length} pairs (${String((left[0] as { label?: string }).label ?? '')}…)`
-        : 'Matching pairs';
-    }
-  }
-}
