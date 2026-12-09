@@ -19,6 +19,7 @@
     --holo-surface: rgba(255, 255, 255, 0.78);
     --holo-surface-subtle: rgba(248, 250, 255, 0.65);
     --holo-surface-modal: rgba(255, 255, 255, 0.92);
+    --holo-surface-modal-solid: #ffffff;
     --holo-header-bg: rgba(247, 250, 255, 0.96);
     --holo-border: rgba(148, 163, 184, 0.28);
     --holo-border-strong: rgba(99, 102, 241, 0.34);
@@ -34,6 +35,7 @@
     --holo-surface: rgba(17, 26, 48, 0.68);
     --holo-surface-subtle: rgba(13, 20, 38, 0.58);
     --holo-surface-modal: rgba(14, 22, 42, 0.88);
+    --holo-surface-modal-solid: #0e162a;
     --holo-header-bg: rgba(9, 14, 30, 0.95);
     --holo-border: rgba(148, 163, 184, 0.16);
     --holo-border-strong: rgba(56, 189, 248, 0.36);
@@ -606,8 +608,29 @@ html.immersive-game-active main.holo-view-enter { animation:none; transform:none
 @media (orientation:landscape) and (max-height:500px){ .app-import-body { padding-block:.75rem; } }
 
 /* Native top-layer IDE import dialogs: shell navigation cannot cover these. */
-.app-top-layer-dialog{max-height:calc(var(--app-viewport-height,100dvh) - max(.75rem,var(--app-safe-top,0px)) - max(.75rem,var(--app-safe-bottom,0px)));overflow-y:auto;overscroll-behavior:contain}
-.app-top-layer-panel{display:flex;flex-direction:column;max-height:inherit;min-width:0;overflow:hidden}
+/* The native dialog is a transparent shell; its content must not depend on
+   backdrop compositing for readability, including on mobile browsers. */
+.app-top-layer-dialog {
+  max-height:calc(var(--app-viewport-height,100dvh) - max(.75rem,var(--app-safe-top,0px)) - max(.75rem,var(--app-safe-bottom,0px)));
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  color:#0f172a;
+  color-scheme:light;
+}
+.dark .app-top-layer-dialog {
+  color:#f1f5f9;
+  color-scheme:dark;
+}
+.app-top-layer-panel {
+  display:flex;
+  flex-direction:column;
+  max-height:inherit;
+  min-width:0;
+  overflow:hidden;
+  background-color:var(--holo-surface-modal-solid);
+  backdrop-filter:none;
+  -webkit-backdrop-filter:none;
+}
 .app-top-layer-heading,.app-top-layer-actions{flex:0 0 auto}
 .app-top-layer-heading{border-bottom:1px solid #94a3b833}
 .app-top-layer-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;overflow-wrap:anywhere}
