@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
-import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,readdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -226,11 +226,21 @@ try {
   for(const framework of frameworks){
     const name='P06-'+framework;
     await waitUntil(()=>execute("const card=[...document.querySelectorAll('article')].find(a=>a.querySelector('h2')?.textContent.trim()===arguments[0]);const b=card&&[...card.querySelectorAll('button')].find(b=>b.textContent.trim()==='Download App'&&!b.disabled);if(!b)return false;b.click();return true;",[name]),name+' Download App');
-    const path=resolve(downloads,name+'.studyverse-app.html');
-    await waitUntil(async()=>{
-      const bytes=await readFile(path),html=bytes.toString('utf8');
-      return bytes.byteLength<=10*1024*1024&&html.endsWith('</html>')&&html.includes('sv-session-config')&&html.includes('StudyVerseSessionStandalone');
-    },name+' complete downloaded file');
+    // The real library lowercases names and replaces punctuation with hyphens.
+    // Keep these expectations explicit, including the web_components case.
+    const slug={vanilla:'p06-vanilla',react:'p06-react',canvas2d:'p06-canvas2d',web_components:'p06-web-components'}[framework];
+    const path=resolve(downloads,slug+'.studyverse-app.html');
+    try{
+      await waitUntil(()=>execute("return [...document.querySelectorAll('#stage [role=status]')].some(n=>n.textContent.trim()===arguments[0]);",[name+' exported as a standalone sample session.']),name+' successful library export');
+      await waitUntil(async()=>{
+        const bytes=await readFile(path),html=bytes.toString('utf8');
+        return bytes.byteLength<=10*1024*1024&&html.endsWith('</html>')&&html.includes('sv-session-config')&&html.includes('StudyVerseSessionStandalone');
+      },name+' complete downloaded file');
+    }catch(error){
+      // Only this disposable download directory and synthetic fixture UI.
+      console.error('Synthetic Session download diagnostics:',JSON.stringify({name,expected:slug+'.studyverse-app.html',files:await readdir(downloads),ui:await execute("return {alerts:[...document.querySelectorAll('#stage [role=alert]')].map(n=>n.textContent.trim()),status:[...document.querySelectorAll('#stage [role=status]')].map(n=>n.textContent.trim())};")}));
+      throw error;
+    }
     paths.push(path);
   }
   const standardPaths=[];
