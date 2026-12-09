@@ -1,3 +1,7 @@
+import {SessionPracticeLaunchView} from '../../src/components/player/PracticePlayerView';
+import {SESSION_ASSET_LIMITS} from '../../src/engine/runtime/sessionAssetInspection.js';
+import {buildSavedSessionRunnableApp} from '../../src/engine/runtime/sessionRunnableBuilder';
+import {parseSessionRunnableApp} from '../../src/engine/runtime/sessionRunnableImport';
 import {verifyAdventureRuntimeFixture} from './p07AdventureFixture';
 import {verifyPersistentSessionFixture} from './p06SessionFixture';
 import {verifyReactSessionFixture} from './p06ReactSessionFixture';
@@ -727,6 +731,106 @@ async function verifyPublicBackupControls(){
   }finally{root.unmount();host.remove();for(const db of opened.reverse())db.close();await deleteExperimentDatabase(name);}
 }
 
+
+// Mixed local assets: real IndexedDB-backed SQLite save/reopen, actual Practice
+// launch, v3 export/import and library restore. Uses only disposable data.
+async function verifySessionMixedAssetLifecycle(){
+  const name=SQLITE_VERIFICATION_DB_PREFIX+crypto.randomUUID();
+  const backend=new IndexedDbPersistenceBackend('account:session-mixed-source',name);
+  const targetBackend=new IndexedDbPersistenceBackend('account:session-mixed-restore',name);
+  const opened:OfflineSqliteDatabase[]=[];
+  const host=document.createElement('div');stage.append(host);
+  let root=createRoot(host);
+  const wait=async<T>(read:()=>T|undefined|null|false,label:string):Promise<T>=>{
+    const deadline=Date.now()+12000;
+    while(Date.now()<deadline){const v=read();if(v)return v;await new Promise(r=>setTimeout(r,30));}
+    throw Error(label+' '+host.textContent?.slice(0,350));
+  };
+  const same=(a:Uint8Array,b:Uint8Array)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
+  const texture=await pngBytes('#149460');
+  const doc={asset:{version:'2.0'},buffers:[{byteLength:36}],bufferViews:[{buffer:0,byteLength:36}],accessors:[{bufferView:0,componentType:5126,count:3,type:'VEC3'}],meshes:[{primitives:[{attributes:{POSITION:0}}]}],nodes:[{mesh:0}],scenes:[{nodes:[0]}],scene:0};
+  const json=new TextEncoder().encode(JSON.stringify(doc)),j=Math.ceil(json.length/4)*4;
+  const model=new Uint8Array(28+j+36),v=new DataView(model.buffer);
+  [0x46546c67,2,model.length,j,0x4e4f534a].forEach((n,i)=>v.setUint32(i*4,n,true));model.fill(32,20,20+j);model.set(json,20);v.setUint32(20+j,36,true);v.setUint32(24+j,0x004e4942,true);
+  [-.8,-.8,0,.8,-.8,0,0,.8,0].forEach((n,i)=>v.setFloat32(28+j+i*4,n,true));
+  const source=`export function renderSession(ctx){
+    let disposed=false,latest=null,identity=Math.random();
+    const api=window.StudyVerseAssets,paths=api.list();
+    const emit=(type,fields={})=>parent.postMessage({type,identity,...fields},'*');
+    if(paths.length!==2||!api.has('assets/color.png')||!api.has('assets/mesh.glb')||api.has('../mesh.glb'))throw Error('Unexpected asset scope');
+    let denied=false;try{api.getGlbBytes('assets/color.png');}catch{denied=true;}if(!denied)throw Error('Media gate missing');
+    const bytes=api.getGlbBytes('assets/mesh.glb');bytes[0]=0;if(api.getGlbBytes('assets/mesh.glb')[0]!==103)throw Error('Mutable asset store');
+    const positions=api.getModelData('assets/mesh.glb').meshes[0].primitives[0].attributes.POSITION;
+    if(positions.length!==9||Math.abs(positions[0]+.8)>.001)throw Error('Decoded model mismatch');
+    const canvas=document.createElement('canvas');canvas.width=32;canvas.height=32;ctx.container.append(canvas);
+    const g=canvas.getContext('webgl2',{preserveDrawingBuffer:true});if(!g)throw Error('WebGL2 missing');
+    const compile=(kind,code)=>{const s=g.createShader(kind);g.shaderSource(s,code);g.compileShader(s);if(!g.getShaderParameter(s,g.COMPILE_STATUS))throw Error('Probe shader');return s;};
+    const vs=compile(g.VERTEX_SHADER,'#version 300 es\\nin vec3 a;void main(){gl_Position=vec4(a,1.);}');
+    const fs=compile(g.FRAGMENT_SHADER,'#version 300 es\\nprecision mediump float;out vec4 color;uniform vec4 tint;void main(){color=tint;}');
+    const program=g.createProgram();g.attachShader(program,vs);g.attachShader(program,fs);g.linkProgram(program);if(!g.getProgramParameter(program,g.LINK_STATUS))throw Error('Probe link');
+    const buffer=g.createBuffer();g.bindBuffer(g.ARRAY_BUFFER,buffer);g.bufferData(g.ARRAY_BUFFER,positions,g.STATIC_DRAW);
+    g.useProgram(program);const loc=g.getAttribLocation(program,'a');g.enableVertexAttribArray(loc);g.vertexAttribPointer(loc,3,g.FLOAT,false,0,0);
+    const image=new Image();image.onload=()=>{if(disposed)return;const tex=document.createElement('canvas');tex.width=tex.height=1;const c=tex.getContext('2d');c.drawImage(image,0,0);const rgba=c.getImageData(0,0,1,1).data;g.viewport(0,0,32,32);g.clearColor(0,0,0,1);g.clear(g.COLOR_BUFFER_BIT);g.uniform4fv(g.getUniformLocation(program,'tint'),Array.from(rgba,x=>x/255));g.drawArrays(g.TRIANGLES,0,3);const pixel=new Uint8Array(4);g.readPixels(16,16,1,1,g.RGBA,g.UNSIGNED_BYTE,pixel);emit('P06_MIXED_ASSET_RENDER',{green:pixel[1],width:image.naturalWidth,paths,ok:g.getError()===g.NO_ERROR});};image.onerror=()=>{throw Error('Local PNG decode failed');};image.src=api.getImageUrl('assets/color.png');
+    const unsub=ctx.subscribe(state=>{latest=state;emit('P06_MIXED_ASSET_STATE',{state});});
+    const receive=e=>{if(e.source!==parent||!latest)return;if(e.data?.type==='P06_MIXED_ASSET_ANSWER')ctx.submit({kind:'flashcard',reviewed:true},latest.revision);if(e.data?.type==='P06_MIXED_ASSET_FINISH')ctx.requestFinish(latest.revision);};
+    window.addEventListener('message',receive);
+    return ()=>{disposed=true;unsub();window.removeEventListener('message',receive);image.onload=null;image.onerror=null;g.deleteBuffer(buffer);g.deleteProgram(program);g.deleteShader(vs);g.deleteShader(fs);canvas.remove();emit('P06_MIXED_ASSET_CLEANUP');};
+  }`;
+  const events:Array<{type:string;identity:number;green?:number;width?:number;ok?:boolean;state?:{answeredCount:number;encounter?:{eligible:boolean}}}>=[]; 
+  const listener=(e:MessageEvent)=>{if(e.origin==='null'&&e.source===host.querySelector('iframe')?.contentWindow&&e.data?.type?.startsWith('P06_MIXED_ASSET_'))events.push(e.data);};
+  window.addEventListener('message',listener);
+  try{
+    const db=await OfflineSqliteDatabase.open({backend});opened.push(db);
+    const repo=new StudyRepository(db);await repo.ensureBuiltinGameModules();
+    const flash=CANONICAL_SEED_FIXTURE.items.find(i=>i.item_type==='flashcard')!;
+    const set=await repo.createStudySet({title:'Mixed asset disposable study',items:[flash]});
+    const input={name:'Mixed asset fixture',description:'',game_type:'study_session' as const,framework:'vanilla' as const,supported_types:['flashcard' as const],installed:false,source_code:source};
+    const inputs=[{path:'assets/color.png',bytes:texture},{path:'assets/mesh.glb',bytes:model}];
+    const saved=await repo.saveSessionSourceProjectWithAssets(input,{expected:null,inputs});
+    check(saved.revision?.assets.length===2&&!saved.module.installed,'Atomic mixed asset save missing');
+    const installed=await repo.setSessionSourceProjectInstalled(repo.getProjectAssetSaveToken(saved.module.id)!,true);
+    check(installed.installed,'Mixed project installation missing');
+    db.close();opened.pop();
+    const reopened=await OfflineSqliteDatabase.open({backend});opened.push(reopened);
+    const fresh=new StudyRepository(reopened);
+    const loaded=await fresh.readSavedProjectAssets(installed.id,SESSION_ASSET_LIMITS.assets);
+    check(loaded.module.installed&&loaded.revision?.assets.length===2,'Mixed revision did not reopen');
+    for(const asset of inputs)check(loaded.revision!.assets.some(a=>a.descriptor.path===asset.path&&same(a.bytes,asset.bytes)),'Mixed bytes changed on reopen');
+    const raw=await buildSavedSessionRunnableApp(loaded.module,loaded.revision!.assets);
+    const parsed=parseSessionRunnableApp(raw);
+    check(parsed.manifest.version===3&&parsed.assets?.length===2,'Mixed runnable v3 missing');
+    const imported=await fresh.saveSessionRunnableProject(raw);
+    check(!imported.installed,'Imported asset runnable installed without consent');
+    const compiled=await fresh.setSessionRunnableProjectInstalled(fresh.getProjectAssetSaveToken(imported.id)!,true);
+    const backup=await exportLibraryBackupJson(fresh);
+    const target=await OfflineSqliteDatabase.open({backend:targetBackend});opened.push(target);
+    const restored=new StudyRepository(target);
+    await restoreReviewedLibraryBackup(restored,await prepareLibraryBackup(backup));
+    const recovered=await restored.readSavedProjectAssets(installed.id,SESSION_ASSET_LIMITS.assets);
+    check(!recovered.module.installed&&!restored.getSavedSessionProject(compiled.id)?.installed,'Restored install flags were not reset');
+    for(const asset of inputs)check(recovered.revision?.assets.some(a=>a.descriptor.path===asset.path&&same(a.bytes,asset.bytes)),'Restored asset bytes changed');
+    for(const module of [loaded.module,compiled]){
+      events.length=0;let recorded=0;
+      const config:PracticeLaunchConfig={mode:'custom',queue:set.items.map(item=>({queueKey:item.id,studySetId:set.id,studySetTitle:set.title,item,moduleId:'standard',included:true})),shuffle:false,layout:'one_at_a_time',itemsPerPage:1,checkMode:'after_answering',encounterMode:'completion',timerEnabled:false,timerSeconds:60,sessionModuleId:module.id};
+      root.render(createElement(SessionPracticeLaunchView,{config,modules:[module],prefs:fresh.getPreferences(),repo:fresh,sessionEnabled:true,onExit:()=>{},onSessionRecorded:()=>{recorded++;},onRestartStandard:()=>{throw Error('Unexpected fallback');}}));
+      const frame=await wait(()=>host.querySelector('iframe'),'Mixed asset Practice frame missing');
+      frame.scrollIntoView({block:'center'});
+      await wait(()=>events.some(e=>e.type==='P06_MIXED_ASSET_RENDER'&&e.ok&&e.green===148&&e.width===1),'Decoded PNG and GLB did not render');
+      await wait(()=>events.some(e=>e.type==='P06_MIXED_ASSET_STATE'),'Practice state missing');
+      check(frame.getAttribute('sandbox')==='allow-scripts'&&frame.contentDocument===null,'Mixed guest isolation missing');
+      frame.contentWindow?.postMessage({type:'P06_MIXED_ASSET_ANSWER'},'*');
+      await wait(()=>events.some(e=>e.state?.answeredCount===1&&e.state.encounter?.eligible),'Trusted response missing');
+      frame.contentWindow?.postMessage({type:'P06_MIXED_ASSET_FINISH'},'*');
+      const dialog=await wait(()=>host.querySelector<HTMLDialogElement>('dialog[open]:not(.session-immersive-dialog)'),'Trusted finish confirmation missing');
+      const finish=await wait(()=>[...dialog.querySelectorAll('button')].find(b=>!b.disabled&&b.textContent?.trim()==='Finish & Review'),'Finish action missing');finish.click();
+      await wait(()=>recorded===1,'Practice recording missing');
+      check(new Set(events.map(e=>e.identity)).size===1,'Mixed guest remounted');
+      root.unmount();root=createRoot(host);
+    }
+    log('PASS: mixed PNG/GLB Session save/install, IndexedDB reopen, actual WebGL model pixels in source and v3 Practice, trusted grading, backup restore.');
+  }finally{window.removeEventListener('message',listener);root.unmount();host.remove();for(const db of opened.reverse())db.close();await deleteExperimentDatabase(name);}
+}
+
 async function verifySavedTexturePractice(){
   const name=SQLITE_VERIFICATION_DB_PREFIX+crypto.randomUUID();
   const backend=new IndexedDbPersistenceBackend('account:practice-texture-probe',name);
@@ -1005,6 +1109,8 @@ async function run() {
     catch(error){failures++;log('FAIL: P06 Practice host: '+(error instanceof Error?error.message:String(error)));}
     try{await verifySessionPracticeFixture(stage,true,'review_at_end');await verifySessionPracticeFixture(stage,true,'after_answering');log('PASS: P06 saved compiled Practice in both grading modes, actual library queue, opaque guest, persistent frame, edit/retry and SQLite recording.');}
     catch(error){failures++;log('FAIL: P06 compiled Practice: '+(error instanceof Error?error.message:String(error)));}
+    try{await verifySessionMixedAssetLifecycle();}
+    catch(error){failures++;log('FAIL: P06 mixed Session asset lifecycle: '+(error instanceof Error?error.message:String(error)));}
     try{await verifyContinuousStarterFixture(stage);log('PASS: P06 generated starter controls in Completion and Mastery across four frameworks, trusted continuation and finish.');}
     catch(error){failures++;log('FAIL: P06 continuous starter: '+(error instanceof Error?error.message:String(error)));}
     try{await verifySessionAuthoringFixture(stage);log('PASS: P06 shared authoring picker, session starter, disposable mixed-type Live Test and persistent navigation; real CSS viewport sizing, rotation, custom clamp, floating/minimize/expanded/dock without remount.');}
