@@ -5,6 +5,7 @@ import {MemoryPersistenceBackend,OfflineSqliteDatabase} from '../../src/persiste
 import {StudyRepository} from '../../src/persistence/repository';
 import {createSessionStarter} from '../../src/engine/runtime/sessionAuthoring';
 import {SESSION_FRAMEWORKS} from '../../src/engine/runtime/sessionFrameworkPolicy';
+import {LEGACY_NORMAL_ONLY_SESSION_REQUIREMENTS} from '../../src/engine/runtime/sessionCompatibility';
 import {generateModuleStarterFiles} from '../../src/engine/multiFileBundler';
 import {buildRunnableAppHtml,injectItemIntoCompiledAppHtml} from '../../src/engine/runnableAppBuilder';
 
@@ -14,7 +15,7 @@ async function start(){
   const db=await OfflineSqliteDatabase.open({backend:new MemoryPersistenceBackend()}),repo=new StudyRepository(db);
   for(const {id:framework} of SESSION_FRAMEWORKS){
     const starter=createSessionStarter(['flashcard','multiple_choice'],framework);
-    await repo.saveSessionSourceProject({name:'P06-'+framework,description:'Synthetic standalone file fixture',framework,supported_types:['flashcard','multiple_choice'],installed:false,source_code:starter.files[0].content,files:starter.files,entry_file:starter.entryFile},null);
+    await repo.saveSessionSourceProject({name:'P06-'+framework,description:'Synthetic standalone file fixture',framework,supported_types:['flashcard','multiple_choice'],session_requirements:LEGACY_NORMAL_ONLY_SESSION_REQUIREMENTS,installed:false,source_code:starter.files[0].content,files:starter.files,entry_file:starter.entryFile},null);
   }
   const root=createRoot(document.getElementById('stage')!);
   root.render(createElement(SessionAuthoringWorkspace,{repo}));

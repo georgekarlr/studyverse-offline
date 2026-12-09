@@ -219,7 +219,9 @@ try {
   await command('POST',route()+'/url',{url:origin+'/tests/browser/p06-downloads.html'});
   await waitUntil(()=>execute("return document.getElementById('fixture-ready')?.textContent==='Ready';"),'Session export fixture');
   await cdp('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:downloads});
-  await waitUntil(()=>execute("const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Session Game Library'&&!b.disabled);if(!b)return false;b.click();return true;"),'Open session library');
+  // The shared workbench opens its library directly. Require all four actual
+  // source cards and their export actions before initiating any downloads.
+  await waitUntil(()=>execute("const cards=[...document.querySelectorAll('#stage article')];return arguments[0].every(name=>cards.some(card=>card.querySelector('h2')?.textContent.trim()===name&&[...card.querySelectorAll('button')].some(b=>b.textContent.trim()==='Download App'&&!b.disabled)));",[frameworks.map(f=>'P06-'+f)]),'Shared Session library source cards ready');
   const paths=[];
   for(const framework of frameworks){
     const name='P06-'+framework;
@@ -270,7 +272,7 @@ async function verifyOfflineSessionFile(framework,path){
   const label='P06 '+framework;
   await command('POST',route()+'/url',{url:pathToFileURL(path).href});
   const outerText=(id,part)=>execute("return document.getElementById(arguments[0])?.textContent.includes(arguments[1])===true;",[id,part]);
-  const ready=()=>execute("return location.protocol==='file:'&&!navigator.onLine&&document.getElementById('sv-session-next')?.disabled===false&&document.querySelector('iframe')?.getAttribute('sandbox')==='allow-scripts'&&document.querySelector('iframe').contentDocument===null;");
+  const ready=()=>execute("const mode=document.getElementById('sv-session-mode');return location.protocol==='file:'&&!navigator.onLine&&mode&&Array.from(mode.options).map(o=>o.value).sort().join(',')==='after_answering,review_at_end'&&document.getElementById('sv-session-next')?.disabled===false&&document.querySelector('iframe')?.getAttribute('sandbox')==='allow-scripts'&&document.querySelector('iframe').contentDocument===null;");
   const press=async id=>waitUntil(()=>execute("if(!document.getElementById('sv-standalone-menu').open)document.getElementById('sv-standalone-menu-open').click();const b=document.getElementById(arguments[0]);if(!b||b.disabled||!b.getClientRects().length)return false;b.click();return true;",[id]),label+' '+id);
   const progress=part=>waitUntil(()=>outerText('sv-session-progress',part),label+' '+part);
   async function guestButton(text){
