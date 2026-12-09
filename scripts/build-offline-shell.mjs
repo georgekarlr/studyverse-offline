@@ -12,15 +12,15 @@ const required=['index.html','manifest.webmanifest','studyverse-icon.svg','apple
 const maxBytes=16*1024*1024;
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const order=(a,b)=>a<b?-1:a>b?1:0;
-function permitted(path,fixture){
+function permitted(path){
   const segments=path.split('/');
   if(segments.some(s=>s.startsWith('.')||s.startsWith('_')))return false;
   if(['api','auth','v1'].includes(segments[0]))return false;
-  if(segments[0]==='tests'&&!(fixture&&path===fixturePath))return false;
+  if(segments[0]==='tests')return false;
   if(path==='sw.js'||path==='dev-sw.js')return false;
   return allowedExtensions.has(extname(path).toLowerCase());
 }
-export function createPrecacheEntries(dist,fixture=false){
+export function createPrecacheEntries(dist){
   const paths=[];
   function scan(directory,prefix=''){
     for(const name of readdirSync(directory).sort(order)){
@@ -30,28 +30,27 @@ export function createPrecacheEntries(dist,fixture=false){
       if(stat.isSymbolicLink())throw Error('Unexpected symbolic link in offline build: '+path);
       if(name.startsWith('.')||name.startsWith('_'))continue;
       if(!prefix&&['api','auth','v1'].includes(name))continue;
-      if(!prefix&&name==='tests'&&!fixture)continue;
+      if(!prefix&&name==='tests')continue;
       if(stat.isDirectory()){scan(absolute,path+'/');continue;}
-      if(!stat.isFile()||!permitted(path,fixture))continue;
+      if(!stat.isFile()||!permitted(path))continue;
       if(stat.size>maxBytes)throw Error('Offline asset exceeds 16 MiB: '+path);
       paths.push(path);
     }
   }
   scan(dist);
   const present=new Set(paths);
-  for(const path of [...required,...(fixture?[fixturePath]:[])])if(!present.has(path))throw Error('Missing required offline asset: '+path);
-  if(!fixture){
+  for(const path of required)if(!present.has(path))throw Error('Missing required offline asset: '+path);
+  {
     // Fail closed even if a stale candidate page somehow exists in dist.
     try{lstatSync(join(dist,fixturePath));}catch(error){if(error?.code!=='ENOENT')throw error;return entries();}
     throw Error('Unexpected release-candidate fixture in normal build.');
   }
-  return entries();
   function entries(){return paths.sort(order).map(path=>({url:path.split('/').map(encodeURIComponent).join('/'),revision:digest(readFileSync(join(dist,path)))}));}
 }
-export function writeOfflineShell(dist,workerSource,fixture=false){
+export function writeOfflineShell(dist,workerSource){
   const source=readFileSync(workerSource,'utf8');
   if(source.split(marker).length!==2)throw Error('Expected exactly one offline worker manifest marker.');
-  const entries=createPrecacheEntries(dist,fixture);
+  const entries=createPrecacheEntries(dist);
   const output=source.replace(marker,JSON.stringify(entries));
   writeFileSync(join(dist,'sw.js'),output,'utf8');
   console.log('Offline shell generated: '+entries.length+' revisioned static assets.');

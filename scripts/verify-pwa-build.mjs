@@ -11,8 +11,7 @@ if(manifest.start_url!=='/'||manifest.scope!=='/'||manifest.display!=='standalon
 if(!/rel=["']manifest["']/i.test(index))throw Error('Missing manifest link');
 if(worker.includes('__WB_MANIFEST')||worker.includes('__STUDYVERSE_PRECACHE_MANIFEST'))throw Error('Service worker precache list was not injected');
 const fixturePath='tests/browser/p06-restart.html';
-const fixture=process.env.STUDYVERSE_P06_RESTART_FIXTURE==='1';
-if(fs.existsSync(path.join(dist,fixturePath))!==fixture||worker.includes(fixturePath)!==fixture)throw Error('P06 restart fixture inclusion does not match the isolated build flag.');
+if(fs.existsSync(path.join(dist,fixturePath))||worker.includes(fixturePath))throw Error('Unexpected test fixture in production build.');
 const assets=['index.html','sql-wasm.wasm','sql-wasm-browser.wasm','assets/studyverse-three-0.183.2.js','assets/studyverse-babylon-9.32.0.js','assets/studyverse-session-host-v1.js','assets/studyverse-adventure-host-v1.js','assets/studyverse-independent-host-v1.js',...Array.from(index.matchAll(/(?:src|href)=["']\/?(assets\/[^"']+)["']/g),match=>match[1])];
 if(!assets.some(asset=>/\.js$/.test(asset)))throw Error('Missing application script');
 for(const asset of new Set(assets)){

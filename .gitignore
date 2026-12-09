@@ -8,8 +8,6 @@ coverage/
 !.env.example
 
 dev-dist/
-/tests/browser/three-probe/engine.txt
-/tests/browser/babylon-probe/engine.txt
 
 # The project uses npm without a committed dependency lockfile.
 /package-lock.json
