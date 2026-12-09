@@ -3,6 +3,7 @@ import { ACTIVE_STUDY_ITEM_TYPES, type CanonicalStudyItem, type GameFrameworkId,
 import { getFrameworkInfo } from './frameworkCompiler';
 import { getDefaultEntryFilePath } from './multiFileBundler';
 import {getSessionFrameworkContract} from './runtime/sessionFrameworkPolicy';
+import {buildSessionArchitectureGuide,buildSessionFrameworkCapabilities} from './runtime/sessionAiPromptArchitecture';
 import {validateSessionSupportedTypes} from './runtime/sessionAuthoring';
 import { getAdventureFrameworkContract } from './runtime/adventureFrameworkPolicy';
 import { validateAdventureSupportedTypes } from './runtime/adventureAuthoring';
@@ -447,18 +448,42 @@ export function buildSessionGameAiPrompt(opts:{framework:GameFrameworkId;support
       spec.gameplayHint,
     ].join('\n');
   }).join('\n\n');
+  const manifest={
+    game_type:'study_session',
+    name:opts.gameConcept?.trim()||'My Study Session Game',
+    bundle_name:null,
+    description:'A continuous interactive study game.',
+    framework:opts.framework,
+    entry_file:contract.entryFile,
+    supported_types:types,
+    session_requirements:{
+      progressionPolicy:'continuous_only',
+      allowedEncounterModes:['completion','mastery'],
+      defaultEncounterMode:'completion',
+      requiredCheckMode:'after_answering',
+    },
+  };
   return [
-    '# StudyVerse Study Session Game',
-    'Build a multi-file offline '+(opts.framework==='react'?'React 19 JSX':opts.framework==='canvas2d'?'Canvas 2D':opts.framework==='web_components'?'Web Components':'Vanilla JavaScript')+' session source project. Concept: '+(opts.gameConcept?.trim()||'A continuous interactive study game.'),
-    'Export '+contract.signature+'. '+(opts.framework==='react'?'Use local JS/JSX, CSS and JSON, bundled React and the host-owned React root. Do not import local 3D engine bundles.':opts.framework==='canvas2d'?'Use local JS, CSS and JSON with the runtime-owned Canvas 2D adapter. Do not import local 3D engines or create another canvas.':opts.framework==='web_components'?'Use local JS, CSS and JSON with a named persistent custom element. Do not import local 3D engines or create a second session element.':'Use local JS, CSS and JSON. Native WebGL2 and optional project-local PNG/GLB binary assets are supported; read bundled assets via window.StudyVerseAssets (list(), has(path), getMediaType(path), getImageUrl(path), getGlbBytes(path), getModelData(path)) and dispose WebGL resources on cleanup.')+' Do not mix entry contracts, legacy per-item SDK or HTML Module SDK.',
-    ...contract.runtimeNotes,
-    'Public state: version, revision, index, total, answeredCount, remainingSeconds (number or null), checkMode, item, answer (normalized response or null), editing (boolean), feedback (host feedback or null), and encounter ({ mode, pass, mastered, gradedTotal, pending, eligible, perfect, canAdvance, paused, limitReached } when continuous). item has only item_type and content. No item database ID, future items or private answer keys.',
-    'Study Session Games default to Continuous Completion with Check after answering (and offer Continuous Mastery unless restricted in Details). Use the state revision from the rendered item in each submit handler. Re-render question controls only when revision changes; timer-only updates must preserve unsubmitted input. Use state.answer and state.editing to reflect host-approved edits. Do not assume submit returning true means grading or acceptance.',
-    'Review at End: feedback remains null until the trusted host completes the session (applicable when legacy Normal progression is enabled). Never infer or compute correctness, award correctness-dependent rewards, highlight correct choices, compare with expected answers, or expose explanations before host permission. After Answering: use only the host-provided feedback and advance via next(state.revision) (ctx.next for Vanilla/Canvas, this.ctx.next for Web Components) only when state.encounter?.canAdvance allows; request finish with the rendered revision when eligible. Flashcard back is intentionally public for reveal and completion.',
-    'Never request, embed, reconstruct or forward answer_key, evaluator rules, correct choice identifiers, accepted text, private explanations, actual study data, database IDs, credentials, or fake official scores. Do not read parent DOM/storage, use network/CDNs, eval, custom postMessage, external assets or new npm packages. Use only the session SDK.',
-    'Keep gameplay mounted across items, adapt to responsive viewport and touch/keyboard controls, stop animation/listeners/subscriptions on cleanup. Host finish/exit requests require confirmation; no duplicate navigation/official result flow. Keep any decorative gameplay score independent of correctness.',
-    'Supported item schemas and exact response proposals:\n'+schemas,
-    'Return the complete local source project with entry and supporting files. No real study items or grading keys in the game source. Verify every selected item type in Continuous Completion and Continuous Mastery.',
+    '# StudyVerse Study Session Game — implementation prompt',
+    'Build a complete multi-file offline Study Session Game. Target: '+opts.framework+'. Concept: '+(opts.gameConcept?.trim()||'A continuous interactive study game.')+'. This is a persistent whole-session game, not a per-item module, Adventure/RPG, Independent Game, or ordinary standalone web app. Adapt the architecture to the concept and framework; prioritize usable gameplay, accessible learning and maintainability.',
+    '## Entry and runtime contract (strict)',
+    'Entry: '+contract.entryFile+'. Export '+contract.signature+'. Use only local source files and the selected session entry contract. No legacy per-item SDK, HTML Module SDK, custom bridge, HTML entry, package installation or external dependencies.',
+    ...contract.runtimeNotes.map(note=>'- '+note),
+    buildSessionFrameworkCapabilities(opts.framework),
+    '## Host authority and public session state',
+    'Public snapshot: version, revision, index, total, answeredCount, remainingSeconds (number or null), checkMode, item, answer (normalized response or null), editing (boolean), feedback (host feedback or null), and encounter ({ mode, pass, mastered, gradedTotal, pending, eligible, perfect, canAdvance, paused, limitReached } when continuous). item exposes item_type and content only. Never assume access to a study-item ID, future items, private answers, or a full queue.',
+    'Continuous Completion with Check after answering is the default. Continuous Mastery may repeat missed items until host eligibility; Completion may also include host-configured review passes. Use host encounter flags, not locally inferred completion. Only explicitly declared Legacy Normal-compatible/Normal-only projects may use standard progression or Review at End. In Review at End feedback stays null until host completion; do not infer correctness or grant correctness-based rewards. In legacy Normal, use state.answer and state.editing for host-approved edits; leave official Previous/Next/Retry controls to the host.',
+    'StudyVerse owns queue selection, grading, correctness, partial credit, answer visibility, timer, progression, official attempts, review, saved history and exit/finish confirmation. The guest owns only its game state, rendering, input and local visual rewards. Never request, embed, reconstruct or forward answer_key, evaluator rules, correct choice identifiers, accepted text, private explanations, actual study data, database IDs, credentials or fake official scores. Do not read parent DOM/storage, use network/CDNs, eval, custom postMessage, external media or unsupported packages. The sandbox is the security boundary; never bypass it.',
+    buildSessionArchitectureGuide(opts.framework),
+    '## Selected study item contracts — implement every selected type',
+    schemas,
+    'Render only declared item types with complete normalized answer proposals. Use actual offered IDs and complete arrays; reject missing/duplicate/invalid selections locally for usability, not for grading. Flashcard back is intentionally public for reveal and completion. Never silently replace an incompatible item with demo data or submit fabricated responses.',
+    '## Import-ready project and metadata',
+    'Include studyverse.game.json at the complete game-folder root (metadata, not a runtime import). Example for the current selection; use an appropriate display name/description. Keep the default progression below unless the user explicitly requests another supported preset. If restricting to Completion or Mastery, list only the supported mode and set defaultEncounterMode accordingly. Legacy Normal-compatible requires progressionPolicy "any" and a standard mode; omit requiredCheckMode for that profile. Do not declare modes or item types not implemented.',
+    '\u0060\u0060\u0060json\n'+JSON.stringify(manifest,null,2)+'\n\u0060\u0060\u0060',
+    'Return a complete folder tree and every local source file in full (not excerpts, placeholders, pseudo-code or missing modules). Use relative imports and supported JS/JSX, CSS and JSON only. The compiled session guest limit is 2 MiB; standalone HTML limit is 10 MiB. Keep names as developer metadata, not learner-facing file paths. The user imports the complete folder, saves the module, then explicitly installs/reinstalls for official Study Session use. Live Test and standalone exports run disposable sample sessions, never real records; exported HTML must be rebuilt to receive host changes.',
+    '## Delivery checklist',
+    'Ensure persistent lifecycle, selected framework compatibility, every selected item response shape, both declared continuous modes, revision acknowledgment, pause/terminal behavior, centered readable overlays, responsive controls, graceful failure and cleanup. Keep source composable and the host boundaries intact. Include concise authoring/import instructions and known limitations. Do not add CI workflows, automated test infrastructure or deployment scripts to the generated game project.',
   ].join('\n\n');
 }
 

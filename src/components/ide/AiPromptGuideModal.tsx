@@ -5,6 +5,7 @@ import { ITEM_TYPE_CATALOG } from '../../data/seedStudySet';
 import { buildStudyVerseAiPrompt, buildSessionGameAiPrompt, buildAdventureGameAiPrompt, buildIndependentGameAiPrompt, getFrameworkContractSummary, ITEM_CONTRACT_SPECS, resolveGamePromptProfile, type GamePromptProfile } from '../../engine/aiPromptGuide';
 import { GAME_FRAMEWORKS } from '../../engine/frameworkCompiler';
 import { SESSION_FRAMEWORKS, getSessionFrameworkContract, isSessionFrameworkSupported } from '../../engine/runtime/sessionFrameworkPolicy';
+import { getSessionFrameworkGuide } from '../../engine/runtime/sessionAiPromptArchitecture';
 import { ADVENTURE_FRAMEWORKS, getAdventureFrameworkContract, isAdventureFrameworkSupported } from '../../engine/runtime/adventureFrameworkPolicy';
 import { INDEPENDENT_FRAMEWORKS, getIndependentFrameworkContract, isIndependentFrameworkSupported } from '../../engine/runtime/independentFrameworkPolicy';
 import { StudyItemSupportPicker } from './StudyItemSupportPicker';
@@ -108,6 +109,7 @@ export function AiPromptGuideModal({
     [framework, session, adventure, independent]
   );
   const itemSpec = ITEM_CONTRACT_SPECS[supportedType];
+  const sessionGuide = session ? getSessionFrameworkGuide(framework) : null;
 
   if (!open || typeof document === 'undefined') return null;
 
@@ -337,6 +339,15 @@ export function AiPromptGuideModal({
             </code>
           </div>
         </div>
+
+        {sessionGuide && (
+          <section className="px-5 py-3 space-y-2 border-b border-slate-200/70 dark:border-slate-800/80 text-xs" aria-label="Session framework capabilities">
+            <p className="font-semibold">Selected framework capabilities</p>
+            <p className="leading-relaxed"><span className="font-medium">Supports: </span>{sessionGuide.supports}</p>
+            <p className="leading-relaxed text-slate-600 dark:text-slate-300"><span className="font-medium">Limits: </span>{sessionGuide.restrictions}</p>
+            <p className="text-slate-500 dark:text-slate-400">The generated prompt includes all four framework profiles, Boss Arena-inspired modular architecture, controller layout and settings, rendering, study flow, and import metadata.</p>
+          </section>
+        )}
 
         {/* Prompt Body */}
         <div className="min-w-0 p-5">
