@@ -2930,14 +2930,16 @@ function SharedGameModulesIdeView({
 
       <IdeShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
-      <AiPromptGuideModal
-        open={aiGuideOpen}
-        integrationType={policy.id}
-        initialFramework={framework}
-        initialSupportedType={primaryType}
-        initialSupportedTypes={supportedTypes}
-        onClose={() => setAiGuideOpen(false)}
-      />
+      {aiGuideOpen && (
+        <AiPromptGuideModal
+          open
+          integrationType={policy.id}
+          initialFramework={framework}
+          initialSupportedType={primaryType}
+          initialSupportedTypes={supportedTypes}
+          onClose={() => setAiGuideOpen(false)}
+        />
+      )}
 
       {githubModalOpen && (
         <GithubRepoImportModal

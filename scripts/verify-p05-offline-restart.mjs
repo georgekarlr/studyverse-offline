@@ -1551,6 +1551,13 @@ async function openSessionGameMenu(){
   await wait(()=>execute("return Boolean(document.querySelector('dialog[open][aria-label=\\\"Session game controls\\\"]'));"),'Trusted session game menu');
 }
 async function sessionGameAction(label){await openSessionGameMenu();await click(label);}
+// Results-only feedback is intentionally projected by the trusted host:
+// exact status text, no private expected answer or explanation.
+async function verifySessionResultsOnlyFeedback(expected){
+  await openSessionGameMenu();
+  await wait(()=>execute("const d=document.querySelector('dialog[open][aria-label=\\\"Session game controls\\\"]');return !!d&&[...d.querySelectorAll('[role=status]')].some(p=>p.textContent.trim()===arguments[0]);",[expected]),'Trusted results-only feedback: '+expected);
+  check(await execute("const d=document.querySelector('dialog[open][aria-label=\\\"Session game controls\\\"]');return !!d&&![...d.querySelectorAll('p')].some(p=>/^(Expected|Explanation):/.test(p.textContent.trim()));"),'Results-only Session feedback disclosed expected answers or explanations.');
+}
 // Both public configurators default to all nonempty study sets. Explicitly
 // isolate the original canonical queue without weakening eligibility rules.
 async function selectCanonicalStudySet(titleId){
@@ -1571,6 +1578,9 @@ async function verifyRestartSession(mod,count){
   }
   const mode=mod.compiled?'review_at_end':'after_answering';
   await wait(()=>execute("const r=document.querySelector('input[type=radio][value='+arguments[0]+']');if(!r||r.disabled)return false;r.click();return r.checked;",[mode]),'Set explicit legacy answer checking mode');
+  // Explicitly assert the default policy instead of expecting detailed feedback
+  // from the results-only configuration. Do not enable answer disclosure.
+  await wait(()=>execute("const root=document.getElementById('practice-setup-title')?.closest('[role=dialog]');const label=root&&[...root.querySelectorAll('label')].find(l=>l.querySelector('span')?.textContent.trim()==='Show correct answer');const input=label?.querySelector('input[type=checkbox]');return !!input&&!input.checked;"),'Results-only Session configuration');
   const launch=async()=>{
     await click('Start Study Session');await visible(mod.name);await visible('Item 1 of 2');
     await wait(()=>execute("const f=document.querySelector('iframe');const next=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Next');if(!f||!next||next.disabled)return false;window.__p06RestartFrame=f;return f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null;"),'Trusted isolated practice stage');
@@ -1606,12 +1616,12 @@ async function verifyRestartSession(mod,count){
     await visible('2/2 answered');
     check(await execute("return document.querySelector('iframe')===window.__p06RestartFrame;"),'Session answer rotation return replaced guest');
   }
-  if(mode==='after_answering'){await openSessionGameMenu();await visible('Incorrect.');}
+  if(mode==='after_answering')await verifySessionResultsOnlyFeedback('Incorrect.');
   else check(!await contains('Incorrect.'),'Deferred grading leaked.');
   const editLabel=mode==='after_answering'?'Retry Item':'Edit Answer';
   await sessionGameAction(editLabel);await guestAction('9','P06 actual library question: 4 + 5?');
   await wait(()=>execute("return [...document.querySelectorAll('button')].some(b=>b.textContent.trim()===arguments[0]&&!b.disabled);",[editLabel]),'Replacement accepted by host');
-  if(mode==='after_answering'){await openSessionGameMenu();await visible('Correct answer.');}
+  if(mode==='after_answering')await verifySessionResultsOnlyFeedback('Correct.');
   await sessionGameAction('Previous');await visible('Item 1 of 2');await sessionGameAction('Next');await visible('Item 2 of 2');
   check(await execute("return document.querySelector('iframe')===window.__p06RestartFrame;"),'Practice guest remounted during navigation.');
   await sessionGameAction('Finish & Review');await wait(()=>execute("return Boolean(document.querySelector('dialog[open]:not(.session-immersive-dialog)'));"),'Trusted finish confirmation');
