@@ -300,6 +300,29 @@ async function verifyAssetLibraryBackup() {
   } finally {for(const db of opened.reverse())db.close();await deleteExperimentDatabase(name);}
 }
 
+// Shared synthetic fixture controls. Only the WebDriver loop can acknowledge
+// quota overrides; neither helper is included in the production application.
+async function requestControlledQuota(request:'limit'|'reset'){
+  const marker=document.documentElement.dataset;
+  marker.p05Quota=request;
+  const deadline=Date.now()+10000;
+  while(marker.p05Quota!==request+'-ack'){
+    if(Date.now()>deadline)throw Error('CDP quota control not acknowledged.');
+    await new Promise(r=>setTimeout(r,50));
+  }
+}
+async function createQuotaProbePng():Promise<Uint8Array>{
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=192;
+  const ctx=canvas.getContext('2d');check(ctx,'Quota PNG canvas unavailable.');
+  const image=ctx.createImageData(192,192);
+  for(let i=0;i<image.data.length;i+=4){image.data[i]=Math.random()*256;image.data[i+1]=Math.random()*256;image.data[i+2]=Math.random()*256;image.data[i+3]=255;}
+  ctx.putImageData(image,0,0);
+  const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(v=>v?resolve(v):reject(Error('Quota PNG encode failed.')),'image/png'));
+  const replacement=new Uint8Array(await blob.arrayBuffer());
+  check(replacement.length>65536&&replacement.length<256*1024,'Quota PNG fixture outside intended bounds.');
+  return replacement;
+}
+
 async function verifyControlledQuotaFailure(){
   const name=SQLITE_VERIFICATION_DB_PREFIX+crypto.randomUUID();
   const backend=new IndexedDbPersistenceBackend('account:quota-probe',name);
@@ -307,14 +330,6 @@ async function verifyControlledQuotaFailure(){
   let reopened:OfflineSqliteDatabase|undefined;
   const repo=new StudyRepository(db);
   const marker=document.documentElement.dataset;
-  async function quota(request:'limit'|'reset'){
-    marker.p05Quota=request;
-    const deadline=Date.now()+10000;
-    while(marker.p05Quota!==request+'-ack'){
-      if(Date.now()>deadline)throw Error('CDP quota control not acknowledged.');
-      await new Promise(r=>setTimeout(r,50));
-    }
-  }
   try{
     await repo.ensureBuiltinGameModules();
     const input={name:'Quota baseline',description:'',framework:'vanilla' as const,supported_types:['multiple_choice' as const],installed:false,source_code:'export function renderGame() {}'};
@@ -323,23 +338,16 @@ async function verifyControlledQuotaFailure(){
     const expected=repo.getProjectAssetSaveToken(saved.module.id);
     const baseline=await backend.loadBytes();
     check(expected&&baseline&&saved.revision,'Quota baseline missing.');
-    const canvas=document.createElement('canvas');canvas.width=canvas.height=192;
-    const ctx=canvas.getContext('2d');check(ctx,'Quota PNG canvas unavailable.');
-    const image=ctx.createImageData(192,192);
-    for(let i=0;i<image.data.length;i+=4){image.data[i]=Math.random()*256;image.data[i+1]=Math.random()*256;image.data[i+2]=Math.random()*256;image.data[i+3]=255;}
-    ctx.putImageData(image,0,0);
-    const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(v=>v?resolve(v):reject(Error('Quota PNG encode failed.')),'image/png'));
-    const replacement=new Uint8Array(await blob.arrayBuffer());
-    check(replacement.length>65536&&replacement.length<256*1024,'Quota PNG fixture outside intended bounds.');
+    const replacement=await createQuotaProbePng();
     let error:unknown;
-    await quota('limit');
+    await requestControlledQuota('limit');
     try{
       // Chromium IndexedDB caches available bucket space for up to 30 seconds.
       // Leave the origin idle past that window so the next write consults quota.
       await new Promise(resolve=>setTimeout(resolve,32000));
       await repo.saveCustomGameModuleWithAssets({...input,id:saved.module.id,name:'Quota replacement'},{expected,inputs:[{path:'texture.png',bytes:replacement}],budget:LIBRARY_BACKUP_LIMITS.project,backupLimits:LIBRARY_BACKUP_LIMITS});
     }catch(e){error=e;}
-    finally{await quota('reset');}
+    finally{await requestControlledQuota('reset');}
     check(error instanceof DOMException&&error.name==='QuotaExceededError','Expected real IndexedDB QuotaExceededError, got '+String(error));
     const durable=await backend.loadBytes();
     check(durable?.length===baseline.length&&durable.every((v,i)=>v===baseline[i]),'Quota failure altered durable SQLite.');
@@ -788,9 +796,54 @@ async function verifySessionMixedAssetLifecycle(){
     const inputs=[{path:'assets/color.png',bytes:texture},{path:'assets/mesh.glb',bytes:model}];
     const saved=await repo.saveSessionSourceProjectWithAssets(input,{expected:null,inputs});
     check(saved.revision?.assets.length===2&&!saved.module.installed,'Atomic mixed asset save missing');
-    const installed=await repo.setSessionSourceProjectInstalled(repo.getProjectAssetSaveToken(saved.module.id)!,true);
+    // Exercise the actual mixed source/asset transaction, not only Standard PNG.
+    // The original inputs are restored before the existing pixel assertions.
+    if(new URLSearchParams(location.search).get('quota')==='1'){
+      const expected=repo.getProjectAssetSaveToken(saved.module.id),baseline=await backend.loadBytes();
+      check(expected&&baseline,'Mixed quota baseline missing');
+      const replacement=await createQuotaProbePng();
+      const changedInputs=[{path:'assets/color.png',bytes:replacement},{path:'assets/mesh.glb',bytes:model}];
+      const changedInput={...input,id:saved.module.id,name:'Mixed quota replacement'};
+      let failure:unknown;
+      await requestControlledQuota('limit');
+      try{
+        await new Promise(resolve=>setTimeout(resolve,32000));
+        await repo.saveSessionSourceProjectWithAssets(changedInput,{expected,inputs:changedInputs});
+      }catch(error){failure=error;}
+      finally{await requestControlledQuota('reset');}
+      check(failure instanceof DOMException&&failure.name==='QuotaExceededError','Expected mixed IndexedDB quota failure, got '+String(failure));
+      const durable=await backend.loadBytes();
+      check(durable&&same(durable,baseline),'Mixed quota failure changed durable SQLite');
+      const prior=await repo.readSavedProjectAssets(saved.module.id,SESSION_ASSET_LIMITS.assets);
+      check(prior.module.name===input.name&&!prior.module.installed&&prior.revision?.revision===saved.revision.revision,'Mixed quota failure published source or revision');
+      for(const asset of inputs)check(prior.revision!.assets.some(a=>a.descriptor.path===asset.path&&same(a.bytes,asset.bytes)),'Mixed quota failure changed asset bytes');
+      const retryDb=await OfflineSqliteDatabase.open({backend});opened.push(retryDb);
+      const retryRepo=new StudyRepository(retryDb);
+      const retryRead=await retryRepo.readSavedProjectAssets(saved.module.id,SESSION_ASSET_LIMITS.assets);
+      check(retryRead.module.name===input.name&&retryRead.revision?.revision===saved.revision.revision,'Mixed quota failure did not reopen baseline');
+      for(const asset of inputs)check(retryRead.revision!.assets.some(a=>a.descriptor.path===asset.path&&same(a.bytes,asset.bytes)),'Mixed quota reopen changed bytes');
+      const retried=await retryRepo.saveSessionSourceProjectWithAssets(changedInput,{expected:retryRead.token,inputs:changedInputs});
+      check(retried.module.name===changedInput.name&&retried.revision?.assets.length===2,'Mixed quota retry failed');
+      for(const asset of changedInputs)check(retried.revision!.assets.some(a=>a.descriptor.path===asset.path&&same(a.bytes,asset.bytes)),'Mixed quota retry bytes mismatch');
+      const retryBaseline=await backend.loadBytes();
+      let stale:unknown;
+      try{await retryRepo.saveSessionSourceProjectWithAssets({...input,id:saved.module.id,name:'Stale mixed overwrite'},{expected:retryRead.token,inputs});}catch(error){stale=error;}
+      check(stale instanceof LocalLibraryConflictError,'Stale mixed revision was not rejected');
+      const afterStale=await backend.loadBytes();
+      check(retryBaseline&&afterStale&&same(retryBaseline,afterStale),'Stale mixed revision changed durable SQLite');
+      const restored=await retryRepo.saveSessionSourceProjectWithAssets({...input,id:saved.module.id},{expected:retryRepo.getProjectAssetSaveToken(saved.module.id),inputs});
+      check(restored.revision?.assets.length===2,'Mixed fixture restoration failed');
+      retryDb.close();opened.pop();
+      db.close();opened.pop();
+      log('PASS: controlled mixed PNG/GLB quota failure preserves exact source and assets, reopens, retries and rejects stale revision.');
+      delete document.documentElement.dataset.p05Quota;
+    }
+    const installDb=new URLSearchParams(location.search).get('quota')==='1'?await OfflineSqliteDatabase.open({backend}):db;
+    if(installDb!==db)opened.push(installDb);
+    const installRepo=installDb===db?repo:new StudyRepository(installDb);
+    const installed=await installRepo.setSessionSourceProjectInstalled(installRepo.getProjectAssetSaveToken(saved.module.id)!,true);
     check(installed.installed,'Mixed project installation missing');
-    db.close();opened.pop();
+    installDb.close();opened.pop();
     const reopened=await OfflineSqliteDatabase.open({backend});opened.push(reopened);
     const fresh=new StudyRepository(reopened);
     const loaded=await fresh.readSavedProjectAssets(installed.id,SESSION_ASSET_LIMITS.assets);
