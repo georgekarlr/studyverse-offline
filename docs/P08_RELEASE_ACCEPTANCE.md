@@ -1,7 +1,0 @@
-# P08 release acceptance — closed
-
-Owner decision, 2026-12-08 (Asia/Manila): "I explicitly defer the remaining P08 Independent end-to-end browser, offline standalone, physical-device, actual accessibility and live-account acceptance checks. Record the decision, close P08 and proceed with P09."
-
-Accepted exact main [7ce726d](https://github.com/georgekarlr/studyverse-offline/commit/7ce726d3f7cfbc8858fde4484e8d05f0423148fc): [CI run 47975010201](https://github.com/georgekarlr/studyverse-offline/actions/runs/47975010201), all five jobs passed, 240/240 application + 25/25 targeted tests, typecheck and PWA build. [Performance artifact](https://github.com/georgekarlr/studyverse-offline/actions/runs/47975010201/artifacts/16131310260). Canonical Cloudflare Pages studyverse-offline, repository ID 1482519509, main exact SHA, deployment d8e1f17f-1157-4e82-9c43-cc4ea5802a6b success 2026-12-08 02:58:47 UTC, disposable fixture flag absent. [Acceptance issue #3](https://github.com/georgekarlr/studyverse-offline/issues/3).
-
-Independent implemented and enabled at 4b13d0b; CI compatibility corrections ffab615 and 7ce726d. Existing category synthetic rotation results are not Independent or physical performance measurements. Independent end-to-end browser, offline standalone, physical-device, actual accessibility and live-account checks explicitly deferred, not passed. P08 closed; all categories remain enabled. No deferral of P09 acceptance.
