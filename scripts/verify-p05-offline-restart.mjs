@@ -1174,7 +1174,7 @@ async function verifyMixedAssetRestart(seeded,publicWorkspace=false){
     const frame=await wait(()=>execute("const f=document.querySelector('aside[aria-label=\"Session Live Test\"] iframe');if(!f||!f.getClientRects().length||f.getAttribute('sandbox')!=='allow-scripts'||f.contentDocument!==null)return null;f.scrollIntoView({block:'center'});return f;"),'Public mixed IDE opaque Live Test');
     await command('POST',route()+'/frame',{id:frame});
     try{
-      await wait(()=>execute("const c=document.querySelector('canvas'),api=window.StudyVerseAssets;if(!c||!api)return false;const g=c.getContext('webgl2');if(!g)return false;const p=new Uint8Array(4);g.readPixels(16,16,1,1,g.RGBA,g.UNSIGNED_BYTE,p);return p[1]===148&&g.getError()===g.NO_ERROR&&api.list().length===2&&api.getModelData('assets/mesh.glb').meshes[0].primitives[0].attributes.POSITION.length===9;"),'Public mixed IDE decoded PNG/GLB WebGL pixels');
+      await wait(()=>execute("const c=document.querySelector('canvas'),api=window.StudyVerseAssets;if(!c||!api)return false;const g=c.getContext('webgl2');if(!g)return false;const p=new Uint8Array(4);g.readPixels(16,16,1,1,g.RGBA,g.UNSIGNED_BYTE,p);return c.dataset.mixedAnimated==='true'&&p[1]===148&&g.getError()===g.NO_ERROR&&api.list().length===2&&api.getModelData('assets/mesh.glb').meshes[0].primitives[0].attributes.POSITION.length===9;"),'Public mixed IDE decoded PNG/GLB WebGL pixels');
     }finally{await command('POST',route()+'/frame',{id:null});}
     await click('Installed Modules');await cardInstalled(source);
     await openMixedAssetFixture(true);
@@ -1192,7 +1192,7 @@ async function verifyMixedAssetRestart(seeded,publicWorkspace=false){
     await execute("window.__mixedEvents=[];window.__mixedListener=e=>{const f=document.querySelector('.session-immersive-host iframe');if(f&&e.source===f.contentWindow&&e.origin==='null'&&e.data?.type?.startsWith('P06_MIXED_ASSET_'))window.__mixedEvents.push(e.data);};window.addEventListener('message',window.__mixedListener);");
     if(publicWorkspace)await click('Start Study Session');else await click('Launch mixed '+format+' offline');
     await wait(()=>execute("const f=document.querySelector('.session-immersive-host iframe');if(!f)return false;f.scrollIntoView({block:'center'});window.__mixedFrame=f;return f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null;"),'Opaque mixed '+format+' Practice frame');
-    await wait(()=>execute("return window.__mixedEvents.some(e=>e.type==='P06_MIXED_ASSET_RENDER'&&e.ok&&e.green===148&&e.width===1)&&window.__mixedEvents.some(e=>e.type==='P06_MIXED_ASSET_STATE');"),'Actual offline mixed '+format+' WebGL pixels and state');
+    await wait(()=>execute("return window.__mixedEvents.some(e=>e.type==='P06_MIXED_ASSET_RENDER'&&e.ok&&e.animated===true&&e.green===148&&e.width===1)&&window.__mixedEvents.some(e=>e.type==='P06_MIXED_ASSET_STATE');"),'Actual offline mixed '+format+' WebGL pixels and state');
     await execute("window.__mixedFrame.contentWindow.postMessage({type:'P06_MIXED_ASSET_ANSWER'},'*');");
     await wait(()=>execute("return window.__mixedEvents.some(e=>e.state?.answeredCount===1&&e.state.encounter?.eligible);"),'Trusted offline mixed completion');
     check(await execute("return document.querySelector('.session-immersive-host iframe')===window.__mixedFrame&&new Set(window.__mixedEvents.map(e=>e.identity)).size===1;"),'Mixed Practice guest remounted');

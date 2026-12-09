@@ -757,7 +757,7 @@ async function verifySessionMixedAssetLifecycle(){
   };
   const same=(a:Uint8Array,b:Uint8Array)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
   const {source,model,inputs}=await createMixedSessionAssetFixture();
-  const events:Array<{type:string;identity:number;green?:number;width?:number;ok?:boolean;state?:{answeredCount:number;encounter?:{eligible:boolean}}}>=[]; 
+  const events:Array<{type:string;identity:number;green?:number;width?:number;ok?:boolean;animated?:boolean;state?:{answeredCount:number;encounter?:{eligible:boolean}}}>=[]; 
   const listener=(e:MessageEvent)=>{if(e.origin==='null'&&e.source===host.querySelector('iframe')?.contentWindow&&e.data?.type?.startsWith('P06_MIXED_ASSET_'))events.push(e.data);};
   window.addEventListener('message',listener);
   try{
@@ -840,7 +840,7 @@ async function verifySessionMixedAssetLifecycle(){
       root.render(createElement(SessionPracticeLaunchView,{config,modules:[module],prefs:fresh.getPreferences(),repo:fresh,sessionEnabled:true,onExit:()=>{},onSessionRecorded:()=>{recorded++;},onRestartStandard:()=>{throw Error('Unexpected fallback');}}));
       const frame=await wait(()=>host.querySelector('iframe'),'Mixed asset Practice frame missing');
       frame.scrollIntoView({block:'center'});
-      await wait(()=>events.some(e=>e.type==='P06_MIXED_ASSET_RENDER'&&e.ok&&e.green===148&&e.width===1),'Decoded PNG and GLB did not render');
+      await wait(()=>events.some(e=>e.type==='P06_MIXED_ASSET_RENDER'&&e.ok&&e.animated===true&&e.green===148&&e.width===1),'Decoded PNG and GLB did not render');
       await wait(()=>events.some(e=>e.type==='P06_MIXED_ASSET_STATE'),'Practice state missing');
       check(frame.getAttribute('sandbox')==='allow-scripts'&&frame.contentDocument===null,'Mixed guest isolation missing');
       frame.contentWindow?.postMessage({type:'P06_MIXED_ASSET_ANSWER'},'*');
@@ -853,6 +853,7 @@ async function verifySessionMixedAssetLifecycle(){
       root.unmount();root=createRoot(host);
     }
     log('PASS: mixed PNG/GLB Session save/install, IndexedDB reopen, actual WebGL model pixels in source and v3 Practice, trusted grading, backup restore.');
+    log('PASS: mixed decoded single-joint skin, inverse bind, LINEAR keyframes and GPU PNG texture sampled across four poses in both source and compiled Practice.');
   }finally{window.removeEventListener('message',listener);root.unmount();host.remove();for(const db of opened.reverse())db.close();await deleteExperimentDatabase(name);}
 }
 
