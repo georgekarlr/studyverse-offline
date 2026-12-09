@@ -88,3 +88,9 @@ Baseline: StudyVerse Offline main dc2d671e137fce1a64bb83153f7014a7348c8bc4; Boss
 - Boss Arena entry source had an extra closing parenthesis in the victory announcement; fixed in external game commit [3f209a2](https://github.com/georgekarlr/studyverse-games/commit/3f209a27b3fca5b1ed8e18c258b683324b3c5391).
 - GitHub import/metadata confirmation now use native top-layer dialogs with independently scrolling content. Added parent-folder guidance, nested Session Game manifest rejection, pre-save diagnostic feedback and duplicate save guard. Kept metadata validation and trusted save boundaries intact.
 - Updated the in-app manual for full-folder import. No tests, CI or production build run in this follow-up; browser/mobile validation and deployment pending.
+
+### Standard Study Game keyboard controls — 2026-12-10
+
+- Car Parking, Cargo Crane and Maze keyboard actions and in-game help standardized in studyverse-games `stage-1` through commit `1738d558412430e7af6a27bdb48901d32e1a8a66`. Arrow/WASD support retained; Enter submits only through existing game readiness checks, R resets, I opens information, Escape closes it. Map and game-specific controls preserved.
+- Private Standard Game gateway/worker accepts trusted Enter events without overriding native focused controls. Key releases continue to be forwarded on focus/modifier changes; editing inputs and IME are excluded. No SDK permissions or grading behavior changed.
+- Updated the in-app manual. Source changes only; browser/embedded keyboard behavior and production deployment not verified. No tests or CI created or run.

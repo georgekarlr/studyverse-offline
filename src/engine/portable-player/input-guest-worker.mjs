@@ -18,7 +18,7 @@ const MAX_CLICKS = 2000;
 const MAX_INPUTS = 3000;
 const MAX_FRAME_TURNS = 3600;
 const MAX_LAYOUT_TURNS = 1200;
-const ALLOWED_KEY = /^(?:ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Escape| |[a-zA-Z])$/;
+const ALLOWED_KEY = /^(?:ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Escape|Enter| |[a-zA-Z])$/;
 const POINTER_KINDS = new Set(['pointerdown', 'pointerup', 'pointercancel',
   'lostpointercapture']);
 const encoder = new TextEncoder();

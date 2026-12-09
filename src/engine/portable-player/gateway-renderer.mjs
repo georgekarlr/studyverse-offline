@@ -519,7 +519,7 @@ export function startPortableRenderer({root, view, port, createWorker, logic, ma
     if (closed || !booted) return;
     containPrivateModalTab(view, event);
   }, {capture: true, signal});
-  const keyAllowed = key => /^(?:ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Escape| |[a-zA-Z])$/.test(key);
+  const keyAllowed = key => /^(?:ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Escape|Enter| |[a-zA-Z])$/.test(key);
   const nodeId = target => {
     for (let node = target; node && node !== view; node = node.parentElement) {
       const id = currentView?.idByElement.get(node);
@@ -535,15 +535,27 @@ export function startPortableRenderer({root, view, port, createWorker, logic, ma
     if (id !== null) queueInput({kind: 'focusin', id});
   }, {capture: true, signal});
   for (const kind of ['keydown', 'keyup']) view.addEventListener(kind, event => {
-    if (closed || !booted || !event.isTrusted || event.altKey || event.ctrlKey || event.metaKey ||
-        !keyAllowed(event.key)) return;
-    // Don't steal native Space-to-click from an accessible focused button.
-    if (event.key !== 'Escape' &&
-        !(event.key === ' ' && event.target instanceof HTMLButtonElement))
+    if (closed || !booted || !event.isTrusted || !keyAllowed(event.key)) return;
+    // A release for a previously forwarded press must survive focus/modifier changes.
+    if (kind === 'keyup' && heldKeys.has(event.key)) {
+      const id = heldKeys.get(event.key);
+      heldKeys.delete(event.key);
+      queueInput({kind, id, key: event.key, repeat: false});
+      return;
+    }
+    if (kind === 'keyup' || event.defaultPrevented || event.isComposing ||
+        event.altKey || event.ctrlKey || event.metaKey) return;
+    const target = event.target;
+    if (target instanceof HTMLElement && (target.isContentEditable ||
+        target.closest('input,textarea,select,[contenteditable="true"]'))) return;
+    // Native Enter activates the focused control; do not also send a guest action.
+    const nativeControl = target instanceof Element && target.closest('button,a,summary');
+    if (event.key === 'Enter' && nativeControl) return;
+    // Preserve the existing Space behavior for held brake and native button activation.
+    if (event.key !== 'Escape' && !(event.key === ' ' && nativeControl))
       event.preventDefault();
-    const id = nodeId(event.target) ?? 0;
-    if (kind === 'keydown') heldKeys.set(event.key, id);
-    else heldKeys.delete(event.key);
+    const id = nodeId(target) ?? 0;
+    heldKeys.set(event.key, id);
     queueInput({kind, id, key: event.key, repeat: event.repeat});
   }, {signal});
   view.addEventListener('pointerdown', event => {
