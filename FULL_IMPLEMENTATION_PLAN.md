@@ -109,3 +109,7 @@ See [Session Games local binary assets — staged implementation plan](SESSION_A
 ## Latest integrated checkpoint
 
 Owner db97c08 implemented the restricted Session PNG/GLB lifecycle. A06 repair is now the active cross-cutting verification increment; see [asset roadmap](SESSION_ASSET_IMPLEMENTATION_PLAN.md) and [current plan](CURRENT_IMPLEMENTATION_PLAN.md). Earlier C01–C03 source work is retained. No phase with failed or unrun integration gates is marked fully verified.
+
+## A06 follow-up verification checkpoint
+
+Prior revision 92967d0 passed 326/326 tests, typecheck, production/PWA builds and four-framework continuous host coverage. Browser failures decreased to three, but restart variants still failed. Follow-up repair and new mixed asset lifecycle fixture recorded in [current plan](CURRENT_IMPLEMENTATION_PLAN.md) and [asset roadmap](SESSION_ASSET_IMPLEMENTATION_PLAN.md). Isolated real WebGL/PNG and Canvas checks passed; exact-current full verification remains open. No phase marked release-verified.
