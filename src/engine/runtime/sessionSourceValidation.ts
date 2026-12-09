@@ -18,7 +18,8 @@ export function assertSessionSourceFiles(framework:GameFrameworkId,files:GameMod
   const source={framework,files,entryFile,sourceCode};
   const three=projectUsesLocalThree(source),babylon=projectUsesLocalBabylon(source);
   if(three&&babylon||(three||babylon)&&framework!=='vanilla')throw Error('Session source requires a supported local engine configuration.');
-  if(validateProjectFiles(framework,files,entryFile,three,babylon).some(d=>d.severity==='error'))throw Error('Fix session project diagnostics before saving or restoring.');
+  const diagnostic=validateProjectFiles(framework,files,entryFile,three,babylon).find(d=>d.severity==='error');
+  if(diagnostic)throw Error('Fix session project diagnostics before saving or restoring: '+diagnostic.message);
 }
 /** Compiled records use the immutable artifact manifest as their metadata authority. */
 export function assertSessionRunnableRecord(module:StoredGameModuleRecord):ParsedSessionRunnable{

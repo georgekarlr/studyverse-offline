@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
+import {TopLayerDialog} from '../ui/TopLayerDialog';
 import {Folder,FolderGit2,X,ArrowLeft,Download} from 'lucide-react';
 import type {GameModuleFile} from '../../types/study';
 import {reviewGithubPull} from '../../engine/githubPullReview';
@@ -29,6 +30,8 @@ export function GithubRepoImportModal({open,onClose,onImport,mode='import',local
   const browse=()=>{release();setRepo(null);setTrail([]);void run(async signal=>{const result=await browseRepository(url,branch,signal);if(signal.aborted)return;setRepo(result);setBranch(result.branch);setTrail([{name:'Repository root',sha:result.rootSha,tree:result.tree}]);});};
   const authorize=()=>{const owner=auth.record?.owner;if(!owner||auth.mode!=='online'){setError('Verify StudyVerse membership online before requesting private access.');return;}release();setRepo(null);setTrail([]);void run(async signal=>{setProgress('Complete GitHub authorization in the opened window. Return here if an error appears.');const parsed=parseRepository(url);const access=await requestPrivateGithubAccess(owner,parsed.owner+'/'+parsed.repo,signal);if(signal.aborted){void releasePrivateGithub(access);return;}grant.current=access;try{const result=await browseRepository(url,branch,signal,access);if(signal.aborted)return;setRepo(result);setBranch(result.branch);setTrail([{name:'Repository root',sha:result.rootSha,tree:result.tree}]);}catch(e){if(grant.current===access)release();throw e;}},true);};
   const current=trail[trail.length-1];
+  const declaresManifest=(location:Location|undefined)=>Boolean(location?.tree.some(e=>e.type==='blob'&&(e.path==='studyverse.game.json'||e.path.endsWith('.studyverse-module.json'))));
+  const parentHasManifest=trail.length>1&&declaresManifest(trail[trail.length-2])&&!declaresManifest(current);
   const enter=(entry:RepoTreeEntry)=>{if(!repo)return;void run(async signal=>{const tree=await browseFolder(repo,entry.sha,signal);if(!signal.aborted)setTrail(old=>[...old,{name:entry.path,sha:entry.sha,tree}]);});};
   const load=()=>{if(!repo||!current)return;void run(async signal=>{const result=await importFolder(repo,current.sha,signal,(done,total)=>setProgress(done+' of '+total+' files loaded'));if(signal.aborted)return;if(pulling){setPendingPull(result);setConfirmReplace(false);release();return;}setSaving(true);setProgress('Saving local project…');try{await onImport(result);if(!signal.aborted){release();onClose();}}finally{setSaving(false);}});};
   const applyPull=async()=>{
@@ -37,9 +40,10 @@ export function GithubRepoImportModal({open,onClose,onImport,mode='import',local
     try{await onImport(pendingPull);onClose();}catch(e){setError(e instanceof Error?e.message:'Could not apply pull.');}finally{setSaving(false);}
   };
   if(!open)return null;
-  return <div role="dialog" aria-modal="true" aria-labelledby="github-import-title" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4">
-    <section className="holo-modal w-full max-w-2xl max-h-[90dvh] min-w-0 overflow-y-auto rounded-2xl p-5 space-y-4">
-      <header className="flex items-center justify-between"><h2 id="github-import-title" className="flex gap-2 items-center text-lg font-bold">{pulling?<Download/>:<FolderGit2/>}{pulling?'Pull from GitHub':'Import from GitHub'}</h2><button aria-label="Close GitHub importer" disabled={saving} onClick={()=>{reset();onClose();}}><X/></button></header>
+  return <TopLayerDialog titleId="github-import-title" busy={saving} onCancel={()=>{reset();onClose();}}>
+    <section className="app-top-layer-panel holo-modal w-full min-w-0 rounded-2xl">
+      <header className="app-top-layer-heading p-4 sm:p-5 flex items-center justify-between"><h2 id="github-import-title" className="flex gap-2 items-center text-lg font-bold">{pulling?<Download/>:<FolderGit2/>}{pulling?'Pull from GitHub':'Import from GitHub'}</h2><button aria-label="Close GitHub importer" disabled={saving} onClick={()=>{reset();onClose();}}><X/></button></header>
+      <div className="app-top-layer-body p-4 sm:p-5 space-y-4">
       <p className="text-sm">{pulling?'Load a fresh folder snapshot into this editor. Review all differences before replacing the current files. Nothing is linked or synchronized.':'Browse a public repository without signing in. Imported projects are independent local copies.'}</p>
       {!pendingPull&&<form className="space-y-3" onSubmit={e=>{e.preventDefault();browse();}}>
         <label className="block text-sm">Repository URL<input required disabled={saving} value={url} onChange={e=>{reset();setUrl(e.target.value);setBranch('');}} placeholder="https://github.com/owner/repository" className="block w-full rounded-lg border border-slate-500/30 bg-transparent p-2"/></label>
@@ -56,7 +60,9 @@ export function GithubRepoImportModal({open,onClose,onImport,mode='import',local
         {current.tree.filter(e=>e.type==='tree').map(e=><button key={e.path} disabled={busy} onClick={()=>enter(e)} className="flex items-center gap-2 w-full text-left p-2 hover:bg-slate-500/10"><Folder size={16}/>{e.path}</button>)}
         {!current.tree.some(e=>e.type==='tree')&&<p className="p-2 text-sm">No nested folders.</p>}
         </div>
-        <p className="text-xs">Nested JavaScript, JSX, CSS, JSON and HTML files are included. Unsupported files are skipped. No remote reference is saved.</p>
+        {!pulling&&declaresManifest(current)&&<p className="text-xs text-emerald-700 dark:text-emerald-300">Game metadata found in this folder.</p>}
+        {!pulling&&parentHasManifest&&<div className="space-y-2 rounded-xl border border-amber-500/40 p-3 text-sm"><p>Game metadata is in the parent folder. Import the complete game folder to preserve its entry point and supported study settings.</p><button type="button" disabled={busy} className="holo-btn-secondary rounded-lg px-3 py-2" onClick={()=>setTrail(old=>old.slice(0,-1))}>Choose parent game folder</button></div>}
+        <p className="text-xs">Select the complete game folder, not just its source subfolder. Nested JavaScript, JSX, CSS, JSON and HTML files are included. Unsupported files are skipped. No remote reference is saved.</p>
         <button disabled={busy} onClick={load} className="holo-btn-primary w-full rounded-xl p-3 disabled:opacity-50">{pulling?'Review selected folder':'Load selected folder into IDE'}</button>
       </div>}
       {pendingPull&&<div className="space-y-3">
@@ -68,6 +74,7 @@ export function GithubRepoImportModal({open,onClose,onImport,mode='import',local
         <div className="flex flex-wrap gap-2"><button disabled={saving} onClick={()=>{reset();}} className="holo-btn-secondary rounded-xl px-4 py-2">Back to repository</button><button disabled={!confirmReplace||saving} onClick={()=>void applyPull()} className="holo-btn-primary rounded-xl px-4 py-2 disabled:opacity-50">{saving?'Applying…':'Apply pull to editor'}</button></div>
       </div>}
       {busy&&<p role="status" className="text-sm">{progress||'Loading GitHub…'}</p>}
+      </div>
     </section>
-  </div>;
+  </TopLayerDialog>;
 }

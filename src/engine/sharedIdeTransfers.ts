@@ -359,6 +359,9 @@ export function prepareGithubFolderImport(
     .map((f) => ({ path: normalizeFilePath(f.path), content: f.content }))
     .filter((f) => Boolean(f.path));
 
+  if(policy.id==='study_session'&&!normalizedRawFiles.some(f=>f.path==='studyverse.game.json'||(!f.path.includes('/')&&f.path.endsWith('.studyverse-module.json')))&&normalizedRawFiles.some(f=>f.path.includes('/')&&(f.path.endsWith('/studyverse.game.json')||f.path.endsWith('.studyverse-module.json')))){
+    throw new Error('The selected folder contains nested game metadata. Open the individual Session Game folder and import it directly.');
+  }
   const manifest = readOptionalFolderManifest(normalizedRawFiles, policy);
 
   const nonManifestFiles = normalizedRawFiles.filter(

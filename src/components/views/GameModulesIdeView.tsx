@@ -17,6 +17,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { ITEM_TYPE_CATALOG } from '../../data/seedStudySet';
+import { TopLayerDialog } from '../ui/TopLayerDialog';
 import { getFrameworkInfo } from '../../engine/frameworkCompiler';
 import {
   type GameIdePolicy,
@@ -475,6 +476,8 @@ function SharedGameModulesIdeView({
     sessionRequirements: SessionRequirements | undefined;
     error: string | null;
   } | null>(null);
+  const [githubConfirmSaving,setGithubConfirmSaving]=useState(false);
+  const githubConfirmSavingRef=useRef(false);
   const [githubPullTarget, setGithubPullTarget] = useState<{
     epoch: number;
     id: string | undefined;
@@ -1081,6 +1084,11 @@ function SharedGameModulesIdeView({
 
   const handleImportGithubFolder = async (result: FolderImport) => {
     const prepared = prepareGithubFolderImport(result, policy);
+    const readiness=validateProjectTreeForSaveOrRun(prepared,policy.filePolicy);
+    if (!readiness.ok) {
+      const first=validateSharedIdeProjectDiagnostics(prepared).find(d=>d.severity==='error');
+      throw new Error(first ? 'Imported project has a source problem: '+first.message+' Check the selected game folder and update the source before retrying.' : readiness.error);
+    }
     if (prepared.requiresSessionMetadataConfirmation) {
       setPendingGithubSessionConfirm({
         prepared,
@@ -2963,14 +2971,9 @@ function SharedGameModulesIdeView({
       )}
 
       {pendingGithubSessionConfirm && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="github-session-confirm-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4"
-        >
-          <div className="holo-modal w-full max-w-2xl max-h-[90dvh] overflow-y-auto rounded-2xl p-5 space-y-4">
-            <div className="space-y-1">
+        <TopLayerDialog titleId="github-session-confirm-title" busy={githubConfirmSaving} onCancel={()=>setPendingGithubSessionConfirm(null)}>
+          <div className="app-top-layer-panel holo-modal w-full rounded-2xl text-left">
+            <header className="app-top-layer-heading p-4 sm:p-5 space-y-1">
               <h2
                 id="github-session-confirm-title"
                 className="text-lg font-bold text-slate-900 dark:text-slate-100"
@@ -2978,10 +2981,10 @@ function SharedGameModulesIdeView({
                 Confirm Session Game Metadata
               </h2>
               <p className="text-xs text-slate-600 dark:text-slate-400">
-                This GitHub folder does not include a manifest declaring its supported item types or session progression requirements. Confirm them before saving the new local Session project.
+                The selected folder does not declare all Session Game metadata. If the game has a manifest, cancel and choose the complete game folder rather than its source subfolder. Otherwise, confirm the supported item types and progression.
               </p>
-            </div>
-
+            </header>
+            <div className="app-top-layer-body p-4 sm:px-5 space-y-4" aria-busy={githubConfirmSaving}>
             {pendingGithubSessionConfirm.error && (
               <p role="alert" className="text-xs text-rose-600 dark:text-rose-300">
                 {pendingGithubSessionConfirm.error}
@@ -2992,6 +2995,7 @@ function SharedGameModulesIdeView({
               <span>Project Name</span>
               <input
                 type="text"
+                disabled={githubConfirmSaving}
                 value={pendingGithubSessionConfirm.name}
                 onChange={(e) =>
                   setPendingGithubSessionConfirm((prev) =>
@@ -3009,7 +3013,7 @@ function SharedGameModulesIdeView({
               <StudyItemSupportPicker
                 selectedTypes={pendingGithubSessionConfirm.supportedTypes}
                 onSelectType={(type) =>
-                  setPendingGithubSessionConfirm((prev) => {
+                  !githubConfirmSavingRef.current && setPendingGithubSessionConfirm((prev) => {
                     if (!prev) return null;
                     const exists = prev.supportedTypes.includes(type);
                     const nextTypes = exists
@@ -3026,6 +3030,7 @@ function SharedGameModulesIdeView({
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 space-y-1">
               <span>Session Progression Requirements</span>
               <select
+                disabled={githubConfirmSaving}
                 value={sessionRequirementsToPresetId(
                   pendingGithubSessionConfirm.sessionRequirements
                 )}
@@ -3056,10 +3061,12 @@ function SharedGameModulesIdeView({
               </select>
             </label>
 
-            <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-800/80">
+            </div>
+            <footer className="app-top-layer-actions flex flex-wrap justify-end gap-2 p-4 sm:px-5 border-t border-slate-200/70 dark:border-slate-800/80">
               <button
                 type="button"
                 className="holo-btn-secondary rounded-xl px-4 py-2 text-xs font-semibold"
+                disabled={githubConfirmSaving}
                 onClick={() => setPendingGithubSessionConfirm(null)}
               >
                 Cancel
@@ -3067,9 +3074,11 @@ function SharedGameModulesIdeView({
               <button
                 type="button"
                 className="holo-btn-primary rounded-xl px-4 py-2 text-xs font-semibold"
+                disabled={githubConfirmSaving}
                 onClick={() => {
                   const current = pendingGithubSessionConfirm;
-                  if (!current) return;
+                  if (!current || githubConfirmSavingRef.current) return;
+                  githubConfirmSavingRef.current=true;setGithubConfirmSaving(true);
                   void (async () => {
                     try {
                       await completeGithubImportSave({
@@ -3091,15 +3100,15 @@ function SharedGameModulesIdeView({
                             }
                           : null
                       );
-                    }
+                    } finally {githubConfirmSavingRef.current=false;setGithubConfirmSaving(false);}
                   })();
                 }}
               >
-                Save Imported Session Project
+                {githubConfirmSaving?'Saving…':'Save Imported Session Project'}
               </button>
-            </div>
+            </footer>
           </div>
-        </div>
+        </TopLayerDialog>
       )}
 
       <ConfirmDialog

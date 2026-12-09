@@ -82,3 +82,9 @@ Baseline: StudyVerse Offline main dc2d671e137fce1a64bb83153f7014a7348c8bc4; Boss
 - Retained only IMPLEMENTATION_PLAN.md and IMPLEMENTATION_PROGRESS.md.
 - Removed dedicated GitHub Actions workflow, automated test files, browser fixtures, test commands and test-only diagnostic scripts. Production build tooling and offline build integrity safeguards remain.
 - No tests, build or CI launched. Existing remote branch deletion is not available through the connected repository tools; manual branch administration remains necessary.
+
+### Import and dialog follow-up — 2026-12-09
+
+- Boss Arena entry source had an extra closing parenthesis in the victory announcement; fixed in external game commit [3f209a2](https://github.com/georgekarlr/studyverse-games/commit/3f209a27b3fca5b1ed8e18c258b683324b3c5391).
+- GitHub import/metadata confirmation now use native top-layer dialogs with independently scrolling content. Added parent-folder guidance, nested Session Game manifest rejection, pre-save diagnostic feedback and duplicate save guard. Kept metadata validation and trusted save boundaries intact.
+- Updated the in-app manual for full-folder import. No tests, CI or production build run in this follow-up; browser/mobile validation and deployment pending.

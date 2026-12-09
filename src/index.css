@@ -604,3 +604,12 @@ html.immersive-game-active main.holo-view-enter { animation:none; transform:none
 .app-import-body { flex:1 1 auto; }
 .app-import-panel button { max-width:100%; overflow-wrap:anywhere; }
 @media (orientation:landscape) and (max-height:500px){ .app-import-body { padding-block:.75rem; } }
+
+/* Native top-layer IDE import dialogs: shell navigation cannot cover these. */
+.app-top-layer-dialog{max-height:calc(var(--app-viewport-height,100dvh) - max(.75rem,var(--app-safe-top,0px)) - max(.75rem,var(--app-safe-bottom,0px)));overflow-y:auto;overscroll-behavior:contain}
+.app-top-layer-panel{display:flex;flex-direction:column;max-height:inherit;min-width:0;overflow:hidden}
+.app-top-layer-heading,.app-top-layer-actions{flex:0 0 auto}
+.app-top-layer-heading{border-bottom:1px solid #94a3b833}
+.app-top-layer-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;overflow-wrap:anywhere}
+.app-top-layer-dialog button{max-width:100%;white-space:normal;min-height:44px}
+@media(max-height:300px){.app-top-layer-panel{max-height:none}.app-top-layer-body{overflow:visible}}
