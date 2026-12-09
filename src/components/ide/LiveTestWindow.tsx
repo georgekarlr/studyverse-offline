@@ -473,9 +473,7 @@ export function LiveTestWindow({
               className={button}
               onClick={() => void toggleFullscreen()}
               aria-label={
-                nativeFullscreen
-                  ? 'Exit Standard device fullscreen'
-                  : 'Standard device fullscreen'
+                (nativeFullscreen ? 'Exit ' : '') + (isSession ? 'Session' : 'Standard') + ' device fullscreen'
               }
             >
               <Maximize2 size={15} />

@@ -11,6 +11,7 @@ import {StudyRepository} from '../../src/persistence/repository';
 import {SessionPracticeLaunchView} from '../../src/components/player/PracticePlayerView';
 import {PracticeSetupModal} from '../../src/components/player/PracticeSetupModal';
 import {createSessionStarter} from '../../src/engine/runtime/sessionAuthoring';
+import {LEGACY_NORMAL_ONLY_SESSION_REQUIREMENTS} from '../../src/engine/runtime/sessionCompatibility';
 import {SESSION_FRAMEWORKS} from '../../src/engine/runtime/sessionFrameworkPolicy';
 import {buildPreparedSessionRunnableApp} from '../../src/engine/runtime/sessionRunnableBuilder';
 import {assertSessionBackupModule} from '../../src/engine/runtime/sessionSourceValidation';
@@ -86,9 +87,9 @@ function Fixture({owner}:{owner:string}){
       if(isIntegrationTypeEnabled('study_adventure'))await repo.createStudySet({id:ORIENTATION_SET,title:'P07A seven item orientation matrix',items:CANONICAL_SEED_FIXTURE.items});
       for(const {id:framework} of SESSION_FRAMEWORKS){
         const starter=createSessionStarter(types,framework),sourceCode=starter.files.find(f=>f.path===starter.entryFile)!.content;
-        const saved=await repo.saveSessionSourceProject({name:'P06 source '+framework,description:'Disposable restart fixture',framework,supported_types:types,installed:false,source_code:sourceCode,files:starter.files,entry_file:starter.entryFile},null);
+        const saved=await repo.saveSessionSourceProject({name:'P06 source '+framework,description:'Disposable restart fixture',framework,supported_types:types,session_requirements:LEGACY_NORMAL_ONLY_SESSION_REQUIREMENTS,installed:false,source_code:sourceCode,files:starter.files,entry_file:starter.entryFile},null);
         await repo.setSessionSourceProjectInstalled(repo.getProjectAssetSaveToken(saved.id)!,true);
-        const html=await buildPreparedSessionRunnableApp({name:'P06 compiled '+framework,framework,supportedTypes:types,sourceCode,files:starter.files,entryFile:starter.entryFile});
+        const html=await buildPreparedSessionRunnableApp({name:'P06 compiled '+framework,framework,supportedTypes:types,sessionRequirements:LEGACY_NORMAL_ONLY_SESSION_REQUIREMENTS,sourceCode,files:starter.files,entryFile:starter.entryFile});
         const poisoned=html.replace('StudyVerseSessionStandalone.startStandaloneSession();','document.body.textContent="'+marker+'";throw Error("'+marker+'");');
         requireCondition(poisoned!==html,'Outer-host marker not replaced.');
         const imported=await repo.saveSessionRunnableProject(poisoned);

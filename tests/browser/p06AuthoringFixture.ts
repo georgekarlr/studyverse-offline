@@ -56,19 +56,11 @@ export async function verifySessionAuthoringFixture(stage: HTMLElement) {
     );
 
     await click('AI Prompt Guide');
-    const prompt = await wait(
-      () => document.querySelector<HTMLTextAreaElement>('#ai-prompt-preview'),
-      'Session guide missing'
-    );
-    if (
-      !prompt.value.includes('renderSession(ctx)') ||
-      !prompt.value.includes('Flashcard (flashcard)') ||
-      !prompt.value.includes('Multiple Choice (multiple_choice)') ||
-      !prompt.value.includes('Continuous Completion') ||
-      !prompt.value.includes('Continuous Mastery')
-    ) {
-      throw Error('Wrong session AI contract');
-    }
+    const requiredGuideParts = ['renderSession(ctx)', 'Flashcard (flashcard)', 'Multiple Choice (multiple_choice)', 'Continuous Completion', 'Continuous Mastery'];
+    await wait(() => {
+      const prompt=document.querySelector<HTMLTextAreaElement>('#ai-prompt-preview');
+      return prompt && requiredGuideParts.every(part=>prompt.value.includes(part));
+    }, 'Wrong session AI contract (selected types and continuous defaults must appear)');
     document.querySelector<HTMLButtonElement>('button[aria-label="Close AI Prompt Guide"]')!.click();
 
     await click('Next: Code & Live Test');
@@ -92,8 +84,7 @@ export async function verifySessionAuthoringFixture(stage: HTMLElement) {
       if(!keepDetails&&host.querySelector('#ide-session-requirements'))await click('Details');
     };
     await chooseLegacy();
-    const frame = await wait(() => host.querySelector('iframe'), 'Preview missing');
-    await wait(() => button('Next') && host.textContent?.includes('Item 1 of 2'), 'Preview not active');
+    const frame = await wait(() => button('Next') && host.textContent?.includes('Item 1 of 2') && host.querySelector('iframe'), 'Preview not active');
     await click('Next');
     await wait(() => host.textContent?.includes('Item 2 of 2'), 'Navigation missing');
     if (host.querySelector('iframe') !== frame) throw Error('Preview remounted on navigation');
@@ -127,7 +118,7 @@ export async function verifySessionAuthoringFixture(stage: HTMLElement) {
 
     await click('Rotate viewport');
     await wait(
-      async () => size(844, 390) && (await activePreset()).value === 'custom',
+      () => size(844, 390) && host.querySelector<HTMLSelectElement>(`#game-device-${display()}`)?.value === 'custom',
       'Rotated viewport incorrect'
     );
     checkPersistent();
@@ -780,7 +771,7 @@ export async function verifySharedSessionIdeRoute(stage: HTMLElement) {
       () => document.activeElement?.id === 'ide-project-search-input',
       'Project search shortcut missing'
     );
-    await click('Keyboard Shortcuts');
+    (await wait(()=>host.querySelector<HTMLButtonElement>('button[aria-label="Keyboard Shortcuts"]:not(:disabled)'),'Keyboard Shortcuts control missing')).click();
     const keys = await wait(
       () => document.querySelector('[aria-label="IDE Keyboard Shortcuts"]'),
       'Shortcut guide missing'

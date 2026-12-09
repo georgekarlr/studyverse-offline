@@ -13,6 +13,10 @@ export async function verifyCanvasSessionFixture(host:HTMLElement){
     const mounted=mountSessionSandbox(host,{source,session:{queue,supportedTypes:['multiple_choice'],moduleName:'Canvas session fixture',checkMode:mode},onError:e=>{error=e;},onComplete:()=>{completed++;}});
     const frame=mounted.frame,original=frame.contentWindow;
     frame.style.width='480px';frame.style.height='360px';
+    // Chromium throttles animation in offscreen cross-origin frames. This is
+    // a rendering test, so expose the actual frame without changing its sandbox.
+    const previousScroll={x:window.scrollX,y:window.scrollY};
+    frame.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
     type Msg={type:string;identity:number;state?:PublicSessionState;frames?:number;green?:number;same?:boolean;dt?:number;elapsed?:number;viewport?:{width:number;height:number;pixelWidth:number;pixelHeight:number;scaleX:number;scaleY:number};x?:number;y?:number;eventType?:string;key?:string;pressed?:boolean;rejected?:boolean;blocked?:boolean};
     const messages:Msg[]=[];
     const listener=(e:MessageEvent)=>{if(e.source===frame.contentWindow&&e.origin==='null'&&e.data?.type?.startsWith('P06_CANVAS_'))messages.push(e.data);};
@@ -23,6 +27,7 @@ export async function verifyCanvasSessionFixture(host:HTMLElement){
     try{
       const initial=await until(()=>mounted.getPhase()==='active'&&state(0,0),'Canvas startup');
       const size=await until(()=>messages.find(m=>m.type==='P06_CANVAS_SIZE'&&(m.viewport?.width??0)>100),'Initial size');
+      await until(()=>{const r=frame.getBoundingClientRect();return r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight;},'Visible Canvas fixture');
       const draw=await until(()=>messages.find(m=>m.type==='P06_CANVAS_DRAW'&&m.green===255),'Actual canvas pixels');
       await until(()=>messages.some(m=>m.type==='P06_CANVAS_ISOLATION'&&m.blocked),'Isolation');
       send('P06_CANVAS_INPUT');
@@ -44,6 +49,6 @@ export async function verifyCanvasSessionFixture(host:HTMLElement){
       check(mounted.finish()?.attempts.length===2,'Trusted finish missing');
       await mounted.dispose();
       check(Number(completed)===1&&messages.filter(m=>m.type==='P06_CANVAS_CLEANUP').length===1&&!frame.isConnected,'Canvas cleanup missing');
-    }finally{await mounted.dispose();window.removeEventListener('message',listener);}
+    }finally{await mounted.dispose();window.removeEventListener('message',listener);window.scrollTo(previousScroll.x,previousScroll.y);}
   }
 }

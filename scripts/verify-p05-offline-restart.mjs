@@ -1260,12 +1260,15 @@ async function verifyPersistentIdeOrientation(category,mod){
   check(!p07aIdeMatrix.has(key),'Duplicate persistent IDE case '+key);
   const samples=[],headers=[];
   let native='unsupported';
-  const label=category+' Live Test',selector='aside[aria-label="'+label+'"]',deviceId=category.toLowerCase()+'-device-viewport';
-  await verifyDisabledIdeExpansion({key:'ide-'+key,selector,expand:'Full Screen '+label,dock:'Dock '+label,expandedSelector:'.persistent-preview-expanded',nativeLabel:category+' device fullscreen',toolbarSelector:':scope > div:first-child'});
+  const label=category+' Live Test',selector='aside[aria-label="'+label+'"]',sharedSession=category==='Session';
+  const expandLabel=sharedSession?'Full Screen Live Test':'Full Screen '+label;
+  const dockLabel=sharedSession?'Dock Live Test to Sidebar':'Dock '+label;
+  const deviceId=sharedSession?'game-device-fullscreen':category.toLowerCase()+'-device-viewport';
+  await verifyDisabledIdeExpansion({key:'ide-'+key,selector,expand:expandLabel,dock:dockLabel,expandedSelector:'.persistent-preview-expanded',nativeLabel:category+' device fullscreen',toolbarSelector:':scope > div:first-child'});
   await wait(()=>execute("const panel=document.querySelector(arguments[0]);const frame=panel?.querySelector('iframe');if(!frame)return false;window.__p07aIdeFrame=frame;return true;",[selector]),label+' frame marker');
   await emulateMobile(844,390);
   try{
-    await click('Full Screen '+label);
+    await click(expandLabel,selector);
     const measure=async(phase)=>{
       const data=await wait(()=>execute(`const p=document.querySelector(arguments[0]),f=p?.querySelector('iframe'),stage=p?.querySelector('.persistent-preview-stage'),tools=p?.querySelector('.persistent-preview-tools');if(!f||!stage||!tools||!p.classList.contains('persistent-preview-expanded'))return null;const r=e=>{const b=e.getBoundingClientRect();return{x:b.x,y:b.y,width:b.width,height:b.height,right:b.right,bottom:b.bottom};};return {viewport:{width:innerWidth,height:innerHeight},stage:r(stage),frame:r(f),tools:r(tools),sameFrame:f===window.__p07aIdeFrame,opaque:f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null};`,[selector]),label+' expanded stage');
       samples.push({phase,...data});
@@ -1296,7 +1299,7 @@ async function verifyPersistentIdeOrientation(category,mod){
       if(entered){await click('Exit '+category+' device fullscreen');await wait(()=>execute('return !document.fullscreenElement'),label+' native fullscreen exit');}
       await inspectHeader('after-fullscreen');
     }
-    await click('Dock '+label);
+    await click(dockLabel,selector);
     check(await execute("return document.querySelector(arguments[0])?.querySelector('iframe')===window.__p07aIdeFrame;",[selector]),label+' dock replaced frame');
     check(await execute("return !document.documentElement.classList.contains('immersive-game-active')&&!document.querySelector('.persistent-preview-expanded');"),label+' failed to restore editor presentation');
     const evidence={category,framework:mod.framework,format:'source',samples,headers,native,exactPortraitPreset:true,dockedSameFrame:true};
@@ -1533,7 +1536,7 @@ async function inspectPublicSessionLibrary(modules){
   const sources=persistentIdeSources(modules);
   for(const source of sources){
     await cardAction(source,'Edit in IDE');
-    await visible('Session Live Test');
+    await wait(()=>execute("return Boolean(document.querySelector('aside[aria-label=\\\"Session Live Test\\\"]:not([hidden])'));"),'Shared Session Live Test panel');
     await wait(()=>execute("const f=document.querySelector('aside[aria-label=\"Session Live Test\"] iframe');return f&&f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null&&[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Next'&&!b.disabled);"),'Public source Live Test stage: '+source.framework);
     await verifyPersistentIdeOrientation('Session',source);
     await click('Installed Modules');await cardInstalled(source);
@@ -1567,7 +1570,7 @@ async function verifyRestartSession(mod,count){
     check(fits,'Practice footer controls are clipped at mobile viewport.');
   }
   const mode=mod.compiled?'review_at_end':'after_answering';
-  await wait(()=>execute("const r=document.querySelector('input[type=radio][value='+arguments[0]+']');if(!r)return false;r.click();return true;",[mode]),'Set answer checking mode');
+  await wait(()=>execute("const r=document.querySelector('input[type=radio][value='+arguments[0]+']');if(!r||r.disabled)return false;r.click();return r.checked;",[mode]),'Set explicit legacy answer checking mode');
   const launch=async()=>{
     await click('Start Study Session');await visible(mod.name);await visible('Item 1 of 2');
     await wait(()=>execute("const f=document.querySelector('iframe');const next=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Next');if(!f||!next||next.disabled)return false;window.__p06RestartFrame=f;return f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null;"),'Trusted isolated practice stage');
