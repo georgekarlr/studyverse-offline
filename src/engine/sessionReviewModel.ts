@@ -95,6 +95,8 @@ export function buildSessionReviewPresentation(
       ? isSample
         ? 'Time Expired · Sample Complete'
         : 'Time Expired · Session Complete'
+      : input.reason === 'defeat'
+      ? isSample ? 'Hero Defeated · Sample Review' : 'Hero Defeated · Session Review'
       : isSample
       ? 'Sample Session Complete'
       : 'Session Complete') + roundSuffix;
@@ -106,7 +108,9 @@ export function buildSessionReviewPresentation(
         perfect: input.encounter.perfect,
         pass: input.encounter.pass,
         attemptCount: input.encounter.attemptCount,
-        headline: input.encounter.eligible
+        headline: input.reason === 'defeat'
+          ? (input.encounter.eligible ? 'Study requirement satisfied; game ended in defeat.' : 'Hero defeated before the study victory requirement was satisfied.')
+          : input.encounter.eligible
           ? 'Study victory requirement satisfied.'
           : 'Session ended before the study victory requirement was satisfied.',
         detail: [

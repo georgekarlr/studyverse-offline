@@ -20,7 +20,7 @@ export function startStandaloneSession(){
   defeatDialog.setAttribute('aria-labelledby','sv-session-defeat-title');defeatDialog.setAttribute('aria-describedby','sv-session-defeat-message');
   const defeatTitle=document.createElement('h2');defeatTitle.id='sv-session-defeat-title';defeatTitle.textContent=SESSION_DEFEAT_TITLE;
   const defeatMessage=document.createElement('p');defeatMessage.id='sv-session-defeat-message';defeatMessage.textContent=SESSION_DEFEAT_MESSAGE;
-  const defeatConfirm=document.createElement('button');defeatConfirm.type='button';defeatConfirm.textContent='Confirm';
+  const defeatConfirm=document.createElement('button');defeatConfirm.type='button';defeatConfirm.textContent='Finish & Review';
   defeatDialog.append(defeatTitle,defeatMessage,defeatConfirm);document.getElementById('sv-standalone-root')!.append(defeatDialog);
   defeatDialog.addEventListener('cancel',event=>event.preventDefault());
   const modeSpec=getStandaloneSessionModeOptions(config.manifest.session_requirements);
@@ -46,14 +46,10 @@ export function startStandaloneSession(){
     if(!active||defeatDialog.open)return;
     action=null;runtime?.setPaused(true);menu.close();defeatDialog.showModal();defeatConfirm.focus();refresh();
   }
-  defeatConfirm.onclick=async()=>{
+  defeatConfirm.onclick=()=>{
     if(!defeatDialog.open||defeatConfirm.disabled)return;
-    defeatConfirm.disabled=true;busy=true;active=false;generation++;
-    const ended=runtime;runtime=null;state=null;action=null;
-    try{await ended?.dispose();}finally{
-      host.hidden=true;feedback.textContent='';review.replaceChildren();progress.textContent='Sample session ended.';
-      defeatDialog.close();defeatConfirm.disabled=false;busy=false;refresh();menu.open();
-    }
+    defeatConfirm.disabled=true;
+    try{runtime?.finish('defeat');}finally{defeatConfirm.disabled=false;}
   };
   function onState(s:PublicSessionState){
     const before=state;
@@ -64,6 +60,7 @@ export function startStandaloneSession(){
     if(!s.encounter&&s.feedback&&before&&before.index===s.index&&(!before.answer||before.editing)&&!s.editing)menu.open();
   }
   function onComplete(result:SessionCompletion){
+    if(defeatDialog.open)defeatDialog.close();
     active=false;action=null;host.hidden=true;feedback.textContent='';progress.textContent='Sample session complete';review.replaceChildren();
     const presentation=buildSessionReviewPresentation({
       title:config.manifest.name,
@@ -111,7 +108,7 @@ export function startStandaloneSession(){
         onStarted:()=>{if(run===generation){active=true;refresh();}},
         onRequest:k=>{if(run===generation){if(k==='defeat_requested')requestDefeat();else request(k==='finish_requested'?'finish':'restart');}},
         onComplete:r=>{if(run===generation)onComplete(r);},
-        onError:e=>{if(run===generation){active=false;action=null;host.hidden=true;progress.textContent='Unable to start or continue sample session.';feedback.textContent=e;refresh();menu.open();}},
+        onError:e=>{if(run===generation){if(defeatDialog.open)defeatDialog.close();active=false;action=null;host.hidden=true;progress.textContent='Unable to start or continue sample session.';feedback.textContent=e;refresh();menu.open();}},
       });
     }catch(e){progress.textContent='Unable to start sample session.';feedback.textContent=e instanceof Error?e.message:String(e);menu.open();}
     finally{busy=false;refresh();}

@@ -91,7 +91,8 @@ ${compiled.cssTags.join('\n')}
     previous:revision=>request('STUDYVERSE_SESSION_PREVIOUS',revision),
     requestFinish:revision=>request('STUDYVERSE_SESSION_REQUEST_FINISH',revision),
     requestExit:revision=>request('STUDYVERSE_SESSION_REQUEST_EXIT',revision),
-    requestDefeatExit:revision=>request('STUDYVERSE_SESSION_REQUEST_DEFEAT_EXIT',revision),
+    requestDefeatReview:revision=>request('STUDYVERSE_SESSION_REQUEST_DEFEAT_REVIEW',revision),
+    requestDefeatExit:revision=>request('STUDYVERSE_SESSION_REQUEST_DEFEAT_EXIT',revision), // Legacy alias.
   });
   window.__STUDYVERSE_CSS__=${json(compiled.cssMap)};
   const modules={${factories}},cache=Object.create(null);
@@ -124,7 +125,7 @@ ${compiled.cssTags.join('\n')}
         const root=ReactDOM.createRoot(container,{onUncaughtError:report});
         cleanup=()=>root.unmount();
         let ready=false;
-        const actions=Object.freeze({submit:ctx.submit,next:ctx.next,previous:ctx.previous,requestFinish:ctx.requestFinish,requestExit:ctx.requestExit,requestDefeatExit:ctx.requestDefeatExit});
+        const actions=Object.freeze({submit:ctx.submit,next:ctx.next,previous:ctx.previous,requestFinish:ctx.requestFinish,requestExit:ctx.requestExit,requestDefeatReview:ctx.requestDefeatReview,requestDefeatExit:ctx.requestDefeatExit});
         function SessionRoot({snapshot}){
           React.useEffect(()=>{if(!ready&&!disposed){ready=true;send('STUDYVERSE_SESSION_STARTED');}},[]);
           return React.createElement(entry.SessionGame,{state:snapshot,...actions});

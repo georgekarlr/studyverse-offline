@@ -131,9 +131,9 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
   },[launch,p.repo]);
   function confirmAction(){
     const action=confirm;setConfirm(null);
-    if(action==='finish'){
-      if(recovery)finish(recovery);else mounted.current?.finish();
-    }else if(action==='exit'||action==='standard'||action==='defeat'){
+    if(action==='finish'||action==='defeat'){
+      if(recovery)finish(recovery);else mounted.current?.finish(action==='defeat'?'defeat':'completed');
+    }else if(action==='exit'||action==='standard'){
       void (async()=>{await mounted.current?.dispose();if(alive.current){if(action==='standard')callbacks.current.onRestartStandard();else callbacks.current.onExit();}})();
     }
   }
@@ -201,6 +201,6 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
       exitDisabled={saveStatus!=='saved'}
       onExit={p.onExit}
     />}
-    <ConfirmDialog open={confirm!==null} title={confirm==='defeat'?SESSION_DEFEAT_TITLE:confirm==='finish'?'Finish study session?':confirm==='standard'?'Restart with Study Standard?':'Exit study session?'} description={confirm==='defeat'?SESSION_DEFEAT_MESSAGE+' Current session responses will be discarded.':confirm==='finish'?(state?.encounter&&!state.encounter.eligible?'End the encounter early and save accepted responses without completing its study victory requirement.':'Review and save the accepted responses using StudyVerse grading.'):'Current session responses will be discarded if you continue.'} confirmOnly={confirm==='defeat'} confirmLabel={confirm==='defeat'?'Confirm':confirm==='finish'?'Finish & Review':confirm==='standard'?'Discard and Restart':'Discard and Exit'} destructive={confirm!=='finish'} onConfirm={confirmAction} onCancel={()=>setConfirm(null)}/>
+    <ConfirmDialog open={confirm!==null} title={confirm==='defeat'?SESSION_DEFEAT_TITLE:confirm==='finish'?'Finish study session?':confirm==='standard'?'Restart with Study Standard?':'Exit study session?'} description={confirm==='defeat'?SESSION_DEFEAT_MESSAGE+' Your accepted responses will be saved.':confirm==='finish'?(state?.encounter&&!state.encounter.eligible?'End the encounter early and save accepted responses without completing its study victory requirement.':'Review and save the accepted responses using StudyVerse grading.'):'Current session responses will be discarded if you continue.'} confirmOnly={confirm==='defeat'} confirmLabel={confirm==='defeat'||confirm==='finish'?'Finish & Review':confirm==='standard'?'Discard and Restart':'Discard and Exit'} destructive={confirm==='exit'||confirm==='standard'} onConfirm={confirmAction} onCancel={()=>setConfirm(null)}/>
   </div>;
 }

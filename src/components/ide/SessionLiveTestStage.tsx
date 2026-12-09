@@ -412,14 +412,10 @@ export function SessionLiveTestStage({
         open={request === 'defeat_requested'}
         title={SESSION_DEFEAT_TITLE}
         description={SESSION_DEFEAT_MESSAGE}
-        confirmLabel="Confirm"
+        confirmLabel="Finish & Review"
         confirmOnly
         onCancel={() => {}}
-        onConfirm={() => {
-          void runtimeRef.current?.dispose();
-          setActive(false);
-          setRequest(null);
-        }}
+        onConfirm={() => { runtimeRef.current?.finish('defeat'); }}
       />
       {request && request !== 'defeat_requested' && (
         <div className="holo-card rounded-xl p-3 space-y-2">

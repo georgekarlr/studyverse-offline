@@ -23,16 +23,16 @@ export function isSessionFrameworkSupported(framework:unknown):framework is Game
 }
 export function getSessionFrameworkContract(framework:GameFrameworkId){
   if(!isSessionFrameworkSupported(framework))throw Error('This framework does not have a verified session adapter.');
-  if(framework==='react')return {entryFile:'src/SessionGame.jsx',signature:'export function SessionGame({ state, submit, next, previous, requestFinish, requestExit, requestDefeatExit })',runtimeNotes:[
+  if(framework==='react')return {entryFile:'src/SessionGame.jsx',signature:'export function SessionGame({ state, submit, next, previous, requestFinish, requestExit, requestDefeatReview })',runtimeNotes:[
     'Import React and hooks from the existing bundled react runtime. Return JSX from the named SessionGame component; do not create a second React root.',
     'state is the current public snapshot. Keep gameplay hooks mounted across questions and use state.revision to update question controls without resetting timer-only updates.',
-    'Use submit(answer, state.revision), next(revision), previous(revision), requestFinish(revision), requestExit(revision). Continuous encounter games may use requestDefeatExit(revision) for terminal defeat; the host asks for acknowledgment before exiting. Capture the rendered revision in callbacks.',
+    'Use submit(answer, state.revision), next(revision), previous(revision), requestFinish(revision), requestExit(revision). Continuous encounter games may use requestDefeatReview(revision) for terminal defeat; the host confirms early Finish & Review without claiming a game victory. Capture the rendered revision in callbacks.',
     'Clean up effects, animation and listeners on unmount. StudyVerse owns grading, timing and records; no private keys or future items.',
   ]};
   if(framework==='web_components')return {entryFile:'src/StudySessionElement.js',signature:'export class StudySessionElement extends HTMLElement',runtimeNotes:[
     'Export the named class; StudyVerse registers the reserved study-session-game tag and creates one element for the session. Do not register that tag yourself or export the legacy StudyGameElement entry.',
     'The runtime assigns a read-only this.ctx before connectedCallback, not during the constructor. Use connectedCallback to attach Shadow DOM and subscribe to public session state with this.ctx.subscribe(listener). The subscription immediately receives current state and returns an unsubscribe function.',
-    'Use this.ctx.getState() for a cloned current snapshot; capture state.revision in response and navigation handlers. Call this.ctx.submit(answer, state.revision), this.ctx.next(revision), this.ctx.previous(revision), this.ctx.requestFinish(revision), this.ctx.requestExit(revision), or this.ctx.requestDefeatExit(revision) for terminal defeat in continuous modes.',
+    'Use this.ctx.getState() for a cloned current snapshot; capture state.revision in response and navigation handlers. Call this.ctx.submit(answer, state.revision), this.ctx.next(revision), this.ctx.previous(revision), this.ctx.requestFinish(revision), this.ctx.requestExit(revision), or this.ctx.requestDefeatReview(revision) for terminal defeat in continuous modes.',
     'Keep the element and gameplay state mounted across questions; update item controls only on revision changes. Preserve input on timer-only updates. Remove subscriptions, timers and listeners in disconnectedCallback.',
     'Use a style element in the shadow root or import a local CSS file as a string and assign it to style.textContent. Shadow DOM scopes styles, not security. The opaque iframe remains the security boundary; no private grading data, future items or storage.',
   ]};
@@ -40,7 +40,7 @@ export function getSessionFrameworkContract(framework:GameFrameworkId){
     'Mount the persistent game in ctx.container once; return a synchronous cleanup function.',
     'ctx.getState() and ctx.subscribe(listener) expose current-item public session state. subscribe immediately calls the listener and returns an unsubscribe function.',
     'Submit only normalized learner responses with ctx.submit(answer, state.revision). Keep the revision captured by each input handler.',
-    'ctx.previous(revision), ctx.next(revision), ctx.requestFinish(revision), ctx.requestExit(revision) and ctx.requestDefeatExit(revision) (continuous defeat only) propose host actions. The host confirms completion and exit.',
+    'ctx.previous(revision), ctx.next(revision), ctx.requestFinish(revision), ctx.requestExit(revision) and ctx.requestDefeatReview(revision) (continuous defeat review only) propose host actions. The host confirms completion and exit.',
     'StudyVerse owns the deadline, official grading and study records. No access to private grading keys, other queued items or storage.',
     ...(framework==='canvas2d'?[
       'The runtime owns ctx.canvas and ctx.g (CanvasRenderingContext2D); do not replace the canvas or start another animation loop.',

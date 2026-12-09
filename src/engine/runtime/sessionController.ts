@@ -4,7 +4,7 @@ import {evaluateStudyItem} from '../evaluator';
 import {evaluateSessionResponses,projectAnswerFeedback,type EvaluatedSessionAttempt} from '../studySessionHelpers';
 
 export const SESSION_PROTOCOL_VERSION=1 as const;
-export type SessionFinishReason='completed'|'timeout';
+export type SessionFinishReason='completed'|'timeout'|'defeat';
 export interface PublicSessionState{
   readonly version:typeof SESSION_PROTOCOL_VERSION;
   readonly revision:number;
@@ -173,12 +173,14 @@ export function createSessionController(options:Options):SessionController{
         return navigate(index+(data.type==='STUDYVERSE_SESSION_NEXT'?1:-1))?state():{accepted:false,reason:'out_of_bounds'};
       case 'STUDYVERSE_SESSION_REQUEST_FINISH':
       case 'STUDYVERSE_SESSION_REQUEST_EXIT':
-      case 'STUDYVERSE_SESSION_REQUEST_DEFEAT_EXIT':
+      case 'STUDYVERSE_SESSION_REQUEST_DEFEAT_EXIT': // Compatibility with previously imported games.
+      case 'STUDYVERSE_SESSION_REQUEST_DEFEAT_REVIEW':
         if(!exactKeys(data,common))return {accepted:false,reason:'invalid_envelope'};
         if(mode&&data.type==='STUDYVERSE_SESSION_REQUEST_FINISH'&&!encounterStatus().eligible)return {accepted:false,reason:'out_of_bounds'};
-        if(data.type==='STUDYVERSE_SESSION_REQUEST_DEFEAT_EXIT'&&!mode)return {accepted:false,reason:'out_of_bounds'};
+        const defeat=data.type==='STUDYVERSE_SESSION_REQUEST_DEFEAT_EXIT'||data.type==='STUDYVERSE_SESSION_REQUEST_DEFEAT_REVIEW';
+        if(defeat&&!mode)return {accepted:false,reason:'out_of_bounds'};
         revision++;
-        return {accepted:true,kind:data.type==='STUDYVERSE_SESSION_REQUEST_FINISH'?'finish_requested':data.type==='STUDYVERSE_SESSION_REQUEST_DEFEAT_EXIT'?'defeat_requested':'exit_requested',state:getState()};
+        return {accepted:true,kind:data.type==='STUDYVERSE_SESSION_REQUEST_FINISH'?'finish_requested':defeat?'defeat_requested':'exit_requested',state:getState()};
       default:return {accepted:false,reason:'unknown_type'};
     }
   }

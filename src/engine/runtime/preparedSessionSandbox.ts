@@ -40,7 +40,7 @@ export interface MountedSessionSandbox{
   navigate(index:number):boolean;
   reopenAnswer():boolean;
   setPaused(paused:boolean):void;
-  finish():SessionCompletion|null;
+  finish(reason?:'completed'|'defeat'):SessionCompletion|null;
   dispose():Promise<void>;
 }
 
@@ -158,5 +158,5 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
     navigate(index){if(phase!=='active'||!controller.navigate(index))return false;publish();return true;},
     reopenAnswer(){if(phase!=='active'||!controller.reopenAnswer())return false;publish();return true;},
     setPaused(paused){if(phase==='active'&&controller.setPaused(paused))publish();},
-    finish:()=>complete('completed'),dispose};
+    finish:(reason='completed')=>complete(reason),dispose};
 }

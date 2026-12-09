@@ -1,3 +1,3 @@
-/** Trusted host copy for an acknowledged terminal game exit. */
-export const SESSION_DEFEAT_TITLE='Session ended';
-export const SESSION_DEFEAT_MESSAGE='Your hero has run out of health. You will exit this session when you confirm.';
+/** Trusted host copy for a terminal game defeat and early review. */
+export const SESSION_DEFEAT_TITLE='Hero defeated';
+export const SESSION_DEFEAT_MESSAGE='Your hero has run out of health. Finish the session and review your study results.';
