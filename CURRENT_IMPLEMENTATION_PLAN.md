@@ -1,6 +1,6 @@
 # Current implementation plan — A06: Session asset and continuous IDE integration repair
 
-Status: Automated A06 acceptance passed on verified code revision e4a8efca; physical-device/live-account acceptance and explicit owner release decision remain open.
+Status: A06 automated acceptance passed at e4a8efca; owner explicitly deferred physical-device and live-account acceptance on 2026-12-09. Final merge/deployment review pending.
 Baseline owner revision: db97c084724e552374a42ac05741942b0f5ace88
 Prior C01 plan and history: [pinned plan](https://github.com/georgekarlr/studyverse-offline/blob/db97c084724e552374a42ac05741942b0f5ace88/CURRENT_IMPLEMENTATION_PLAN.md).
 Parent: [full roadmap](FULL_IMPLEMENTATION_PLAN.md) · [asset roadmap](SESSION_ASSET_IMPLEMENTATION_PLAN.md).
@@ -28,8 +28,9 @@ flowchart LR
 - [x] Run full typecheck/test/build and browser suite on code revision e4a8efca (see latest evidence below).
 - [x] Verify offline restart and release variants; all five CI jobs passed.
 - [x] Verify bounded synthetic mixed asset save/install/Practice/v3 import/backup/offline restart, quota rollback, stale rejection, skin/animation and texture rendering.
-- [ ] Actual mixed standalone file on supported physical device; do not infer from asset-free standalone matrix.
-- [ ] Execute [A06 physical and live-account runbook](docs/A06_PHYSICAL_ACCEPTANCE.md) or obtain explicit A06-specific owner deferral. No merge/deploy implied.
+- [ ] DEFERRED — actual mixed standalone file on supported physical device; not tested.
+- [x] Obtain explicit A06-specific owner deferral of [physical and live-account acceptance](docs/A06_PHYSICAL_ACCEPTANCE.md); D01–D11 remain not tested.
+- [ ] Final merge/deployment decision; no production publication implied.
 
 Existing workflow 48150969620 passed 323 unit tests and build at the previous owner revision, not this repair. It failed nine browser checks and Three durable-save restart. Candidate 002e141a62bd98cdbc7b0305b6eb4cf2fde6fa23 isolated tests use synthetic host; all new TypeScript and four-framework full integration tests remain unexecuted. No manual CI rerun/deployment.
 
@@ -100,3 +101,7 @@ A01–A05 bounded implementation and A06 automated regression acceptance are ver
 Owner selected physical-device and live-account acceptance, not deferral. Read-only Cloudflare Pages inspection: project source is canonical georgekarlr/studyverse-offline, production branch main, canonical successful production deployment d0a5894d-1acb-4ff8-89e0-6ba2a03e726a at baa7f109f0300465246042c575c8d0153ea99064 (older than A06 candidate). Preview deployment records 23ac9a0d-79d8-488f-aa94-91dc9b11cdba (e4a8efcadd9a41c5f21cedf1b3525470caf9d85e) and 6136c1e5-bf69-454c-960b-102c23b25804 (documentation-only head 91d55ffe7e619d829c3db93c4e51e4e2ddc5f70a) have every stage idle, no successful deployment. Project preview_deployment_setting=none. The synthetic CI fixture environment flag is absent from inspected preview configuration. No settings, deployments, entitlement or production changes were made.
 
 Blocker: no verified candidate preview; no physical device or authorized live account session available through this tool. All A06-D01–D11 physical observations remain not tested. Candidate environment preparation is blocked until an authorized isolated preview is built successfully (or equivalent exact-SHA test environment is provided); do not count tests of older production as candidate evidence. Next: owner authorizes branch-scoped preview or provides verified candidate test environment; use normal authorized test account, follow runbook on actual hardware, record results. A manual kit (small synthetic PNG, bounded one-joint GLB, adapted interactive guest, instructions and evidence template) was prepared separately for the owner; guest syntax and generated asset structure checked only, not physical/host verified. No credentials requested, no new application/manual changes, no deferral or closure.
+
+## A06 owner deferral — 2026-12-09
+
+The owner explicitly chose to defer manual acceptance ("ok defer manual acceptance") after the environment preflight. This applies only to the A06 physical-device/live-account checklist D01–D11, including actual mixed standalone HTML execution on supported devices, performance, accessibility and real membership/offline access. All manual observations remain NOT TESTED; no rows marked passed. Preview deployment remains unavailable as recorded above. The automated acceptance result is unchanged: all five jobs succeeded in run 48234957681 on verification revision 125623a002d97dfce5746e726502ddcb14e3ba7d, code-equivalent to e4a8efcadd9a41c5f21cedf1b3525470caf9d85e except branch trigger. Subsequent revisions are documentation only. Owner deferral satisfies the manual decision gate, not physical evidence, production deployment, or authorization to waive future phases' checks. Proceed to final merge review; preserve the runbook for later execution and disclose remaining risk. No preview configuration, dependency, user manual, application code, account entitlement or production change made by this checkpoint.
