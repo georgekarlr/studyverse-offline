@@ -1,6 +1,6 @@
 # A06 physical-device and live-account acceptance
 
-Status: NOT TESTED. Automated code candidate e4a8efcadd9a41c5f21cedf1b3525470caf9d85e passed all five jobs in [48234957681](https://github.com/georgekarlr/studyverse-offline/actions/runs/48234957681). PR #6 remains draft. This is a manual acceptance record, not a user manual update or authorization to deploy.
+Status: BLOCKED at environment preflight; physical/live-account checks NOT TESTED. Automated code candidate e4a8efcadd9a41c5f21cedf1b3525470caf9d85e passed all five jobs in [48234957681](https://github.com/georgekarlr/studyverse-offline/actions/runs/48234957681). PR #6 remains draft. This is a manual acceptance record, not a user manual update or authorization to deploy.
 
 ## Goals and decisions
 
@@ -38,3 +38,9 @@ The repository test renderer in tests/browser/p06MixedAssetFixture.ts demonstrat
 | — | — | — | Not tested | — | — |
 
 A06 closure requires actual observations or an explicit A06-specific owner decision identifying deferred rows and remaining risk. Separate merge/deployment decision; no automatic publication. No user workflow changed by this record.
+
+## Manual acceptance preflight — 2026-12-09 UTC
+
+Owner selected physical-device and live-account acceptance, not deferral. Read-only Cloudflare Pages inspection: project source is canonical georgekarlr/studyverse-offline, production branch main, canonical successful production deployment d0a5894d-1acb-4ff8-89e0-6ba2a03e726a at baa7f109f0300465246042c575c8d0153ea99064 (older than A06 candidate). Preview deployment records 23ac9a0d-79d8-488f-aa94-91dc9b11cdba (e4a8efcadd9a41c5f21cedf1b3525470caf9d85e) and 6136c1e5-bf69-454c-960b-102c23b25804 (documentation-only head 91d55ffe7e619d829c3db93c4e51e4e2ddc5f70a) have every stage idle, no successful deployment. Project preview_deployment_setting=none. The synthetic CI fixture environment flag is absent from inspected preview configuration. No settings, deployments, entitlement or production changes were made.
+
+Blocker: no verified candidate preview; no physical device or authorized live account session available through this tool. All A06-D01–D11 physical observations remain not tested. Candidate environment preparation is blocked until an authorized isolated preview is built successfully (or equivalent exact-SHA test environment is provided); do not count tests of older production as candidate evidence. Next: owner authorizes branch-scoped preview or provides verified candidate test environment; use normal authorized test account, follow runbook on actual hardware, record results. A manual kit (small synthetic PNG, bounded one-joint GLB, adapted interactive guest, instructions and evidence template) was prepared separately for the owner; guest syntax and generated asset structure checked only, not physical/host verified. No credentials requested, no new application/manual changes, no deferral or closure.
