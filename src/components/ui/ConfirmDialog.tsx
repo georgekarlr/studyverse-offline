@@ -10,6 +10,8 @@ interface ConfirmDialogProps {
   confirmDisabled?: boolean;
   /** Acknowledgment only: no Cancel, Escape, or backdrop dismissal. */
   confirmOnly?: boolean;
+  /** Center and use an opaque panel without changing dismissal behavior. */
+  centered?: boolean;
   destructive?: boolean;
   onConfirm: () => void;
   onDiscard?: () => void;
@@ -25,6 +27,7 @@ export function ConfirmDialog({
   discardLabel,
   confirmDisabled = false,
   confirmOnly = false,
+  centered = false,
   destructive = false,
   onConfirm,
   onDiscard,
@@ -78,7 +81,7 @@ export function ConfirmDialog({
       className="app-confirm-dialog m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border-0 bg-transparent p-0 backdrop:bg-slate-950/60 backdrop:backdrop-blur-sm"
     >
       {open && (
-        <div className={`app-confirm-panel holo-modal w-full rounded-2xl p-6 ${confirmOnly ? 'app-top-layer-panel text-center' : 'text-left'}`}>
+        <div className={`app-confirm-panel holo-modal w-full rounded-2xl p-6 ${confirmOnly || centered ? 'app-top-layer-panel text-center' : 'text-left'}`}>
           <h2
             id={titleId}
             className="text-lg font-semibold text-slate-900 dark:text-slate-100"
@@ -92,7 +95,7 @@ export function ConfirmDialog({
           >
             {description}
           </p>
-          <div className={`app-confirm-actions mt-6 flex flex-wrap items-center gap-2.5 ${confirmOnly ? 'justify-center' : 'justify-end'}`}>
+          <div className={`app-confirm-actions mt-6 flex flex-wrap items-center gap-2.5 ${confirmOnly || centered ? 'justify-center' : 'justify-end'}`}>
             {!confirmOnly && <button
               ref={cancelBtnRef}
               type="button"

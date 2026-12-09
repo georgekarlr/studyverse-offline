@@ -1,10 +1,12 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { Menu } from 'lucide-react';
 import { createSessionSampleQueue } from '../../engine/runtime/sessionAuthoring';
 import { mountSessionSandbox, type MountedSessionSandbox } from '../../engine/runtime/sessionSandbox';
 import { prepareLocalEngineSource, type LocalEngineSourceProject } from '../../engine/runtime/localEngineProject';
 import type { PublicSessionState, SessionCompletion, SessionRequestKind } from '../../engine/runtime/sessionController';
 import { SESSION_DEFEAT_TITLE, SESSION_DEFEAT_MESSAGE } from '../../engine/runtime/sessionDefeatPresentation';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { TopLayerDialog } from '../ui/TopLayerDialog';
 import {
   resolveSessionSelectionDefaults,
   serializeSessionRequirements,
@@ -126,6 +128,19 @@ export function SessionLiveTestStage({
   const [error, setError] = useState('');
   const [done, setDone] = useState<SessionCompletion | null>(null);
   const [request, setRequest] = useState<SessionRequestKind | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuTitleId = useId();
+  const openMenu = () => {
+    if (!active || minimized || request) return;
+    runtimeRef.current?.setPaused(true);
+    setMenuOpen(true);
+  };
+  const closeMenu = () => setMenuOpen(false);
+  const requestFinish = () => {
+    runtimeRef.current?.setPaused(true);
+    setMenuOpen(false);
+    setRequest('finish_requested');
+  };
 
   const previewValidation = validateProjectTreeForSaveOrRun(
     {
@@ -145,6 +160,7 @@ export function SessionLiveTestStage({
     setActive(false);
     setDone(null);
     setRequest(null);
+    setMenuOpen(false);
 
     if (requirementsError) {
       setError(requirementsError);
@@ -197,6 +213,7 @@ export function SessionLiveTestStage({
         setActive(false);
         setError(message);
         setRequest(null);
+        setMenuOpen(false);
         latest.current.onConsole?.('error', message);
       }
     };
@@ -239,13 +256,18 @@ export function SessionLiveTestStage({
             if (!cancelled) setState(nextState);
           },
           onRequest: (req) => {
-            if (!cancelled) setRequest(req);
+            if (!cancelled) {
+              runtimeRef.current?.setPaused(true);
+              setMenuOpen(false);
+              setRequest(req);
+            }
           },
           onComplete: (result) => {
             if (!cancelled) {
               setActive(false);
               setDone(result);
               setRequest(null);
+              setMenuOpen(false);
             }
           },
           onConsole: latest.current.onConsole
@@ -284,9 +306,13 @@ export function SessionLiveTestStage({
 
   useEffect(() => {
     if (active) {
-      runtimeRef.current?.setPaused(Boolean(request) || minimized);
+      runtimeRef.current?.setPaused(Boolean(request) || menuOpen || minimized);
     }
-  }, [active, request, minimized]);
+  }, [active, request, menuOpen, minimized]);
+
+  useEffect(() => {
+    if (minimized) setMenuOpen(false);
+  }, [minimized]);
 
   const sampleReview = done
     ? buildSessionReviewPresentation({
@@ -367,89 +393,67 @@ export function SessionLiveTestStage({
         </p>
       )}
 
-      {state && !done && (
-        <p className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
-          Item {state.index + 1} of {state.total} · {state.answeredCount} answered
-        </p>
+      {menuOpen && active && !minimized && !request && (
+        <TopLayerDialog titleId={menuTitleId} onCancel={closeMenu} compact>
+          <section className="app-top-layer-panel holo-modal w-full rounded-2xl text-center">
+            <header className="app-top-layer-heading px-4 py-3">
+              <h2 id={menuTitleId} className="text-lg font-semibold">Sample session</h2>
+              <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                Disposable sample · No study history saved
+              </p>
+            </header>
+            <div className="app-top-layer-body p-4 space-y-3">
+              {state && (
+                <p className="text-sm font-medium tabular-nums">
+                  Item {state.index + 1} of {state.total} · {state.answeredCount} answered
+                  {state.encounter && <span className="block text-xs text-slate-600 dark:text-slate-300">Pass {state.encounter.pass}</span>}
+                </p>
+              )}
+              <button type="button" autoFocus className="holo-btn-primary w-full rounded-xl px-4 py-2 text-sm font-semibold" onClick={closeMenu}>
+                Resume Game
+              </button>
+              {compatibility.encounterMode === 'standard' && (
+                <div className="grid grid-cols-2 gap-2">
+                  <button type="button" className={controlBtn} disabled={!active || !state || Boolean(state.encounter) || state.index === 0}
+                    onClick={() => { closeMenu(); runtimeRef.current?.navigate((state?.index ?? 0) - 1); }}>
+                    Previous
+                  </button>
+                  <button type="button" className={controlBtn} disabled={!active || !state || Boolean(state.encounter) || state.index >= state.total - 1}
+                    onClick={() => { closeMenu(); runtimeRef.current?.navigate((state?.index ?? 0) + 1); }}>
+                    Next
+                  </button>
+                  <button type="button" className={controlBtn + ' col-span-2'} disabled={!active || !state?.answer || Boolean(state.encounter) || state.editing}
+                    onClick={() => { closeMenu(); runtimeRef.current?.reopenAnswer(); }}>
+                    {compatibility.checkMode === 'review_at_end' ? 'Edit Answer' : 'Retry Item'}
+                  </button>
+                </div>
+              )}
+              <button type="button" className={controlBtn + ' w-full'} disabled={!active} onClick={requestFinish}>
+                Finish Preview
+              </button>
+            </div>
+          </section>
+        </TopLayerDialog>
       )}
-
-      <div className="flex flex-wrap gap-1.5">
-        <button
-          type="button"
-          className={controlBtn}
-          disabled={!active || !state || Boolean(state.encounter) || state.index === 0}
-          onClick={() => runtimeRef.current?.navigate((state?.index ?? 0) - 1)}
-        >
-          Previous
-        </button>
-        <button
-          type="button"
-          className={controlBtn}
-          disabled={!active || !state || Boolean(state.encounter) || state.index >= state.total - 1}
-          onClick={() => runtimeRef.current?.navigate((state?.index ?? 0) + 1)}
-        >
-          Next
-        </button>
-        <button
-          type="button"
-          className={controlBtn}
-          disabled={!active || !state?.answer || Boolean(state.encounter) || state.editing}
-          onClick={() => runtimeRef.current?.reopenAnswer()}
-        >
-          {compatibility.checkMode === 'review_at_end' ? 'Edit Answer' : 'Retry Item'}
-        </button>
-        <button
-          type="button"
-          className={controlBtn}
-          disabled={!active}
-          onClick={() => setRequest('finish_requested')}
-        >
-          Finish Preview
-        </button>
-      </div>
 
       <ConfirmDialog
-        open={request === 'defeat_requested'}
-        title={SESSION_DEFEAT_TITLE}
-        description={SESSION_DEFEAT_MESSAGE}
-        confirmLabel="Finish & Review"
-        confirmOnly
-        onCancel={() => {}}
-        onConfirm={() => { runtimeRef.current?.finish('defeat'); }}
+        open={request !== null}
+        title={request === 'defeat_requested' ? SESSION_DEFEAT_TITLE : request === 'finish_requested' ? 'Review sample results?' : 'Exit sample session?'}
+        description={request === 'defeat_requested' ? SESSION_DEFEAT_MESSAGE : request === 'finish_requested' ? 'Finish the preview and review accepted sample responses. No study history will be saved.' : 'The current sample session will end without saving study history.'}
+        confirmLabel={request === 'defeat_requested' ? 'Finish & Review' : 'Confirm'}
+        confirmOnly={request === 'defeat_requested'}
+        centered
+        onCancel={() => { if (request !== 'defeat_requested') setRequest(null); }}
+        onConfirm={() => {
+          if (request === 'defeat_requested' || request === 'finish_requested') {
+            runtimeRef.current?.finish(request === 'defeat_requested' ? 'defeat' : 'completed');
+          } else if (request === 'exit_requested') {
+            void runtimeRef.current?.dispose();
+            setActive(false);
+            setRequest(null);
+          }
+        }}
       />
-      {request && request !== 'defeat_requested' && (
-        <div className="holo-card rounded-xl p-3 space-y-2">
-          <p className="text-xs">
-            {request === 'finish_requested'
-              ? 'Review sample results?'
-              : 'Exit sample session?'}
-          </p>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              className={controlBtn}
-              onClick={() => setRequest(null)}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              className={controlBtn}
-              onClick={() => {
-                if (request === 'finish_requested') {
-                  runtimeRef.current?.finish();
-                } else {
-                  void runtimeRef.current?.dispose();
-                  setActive(false);
-                  setRequest(null);
-                }
-              }}
-            >
-              Confirm
-            </button>
-          </div>
-        </div>
-      )}
 
       {requirementsError || !previewValidation.ok ? (
         <div className="rounded-xl border border-dashed border-slate-300/70 dark:border-slate-700/80 p-6 text-center text-xs text-slate-500 dark:text-slate-400">
@@ -467,15 +471,28 @@ export function SessionLiveTestStage({
           className="min-w-0 max-w-full overflow-auto rounded-xl border border-slate-200/70 dark:border-slate-800/80"
         >
           <div
-            ref={hostRef}
-            aria-label="Session game viewport"
+            className="relative overflow-hidden rounded-xl bg-[#0f172a]"
             style={
               stageSize
                 ? { width: stageSize.width, height: stageSize.height, flexShrink: 0 }
                 : { width: '100%', height: expanded ? '100%' : 360 }
             }
-            className="overflow-hidden rounded-xl bg-[#0f172a]"
-          />
+          >
+            <div ref={hostRef} aria-label="Session game viewport" className="h-full w-full min-h-[240px] overflow-hidden" />
+            {active && !done && !error && !minimized && (
+              <button
+                type="button"
+                className="immersive-game-menu"
+                aria-label="Sample session game menu"
+                aria-haspopup="dialog"
+                aria-expanded={menuOpen}
+                onClick={openMenu}
+              >
+                <Menu size={19} aria-hidden="true" />
+                <span>Menu</span>
+              </button>
+            )}
+          </div>
         </div>
       )}
 
