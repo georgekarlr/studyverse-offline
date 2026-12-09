@@ -20,6 +20,7 @@ if(gamePerformance&&(!releaseCandidate||!adventureCandidate))throw Error('Game p
 if(performanceOnly&&(process.env.CI!=='true'||process.env.STUDYVERSE_P06_RESTART_FIXTURE!=='1'||process.env.VITE_SUPABASE_URL!==origin||process.env.VITE_STUDYVERSE_API_URL!==origin||process.env.VITE_SUPABASE_PUBLISHABLE_KEY!=='p05-disposable-public-fixture-key'||!process.env.P07A_PERFORMANCE_DIST||!process.env.P07A_PERFORMANCE_OUTPUT||!/^[0-9a-f]{40}$/.test(process.env.P07A_PERFORMANCE_REVISION??'')))throw Error('Matched performance requires explicit loopback CI and exact revision.');
 const dist=resolve(performanceOnly?process.env.P07A_PERFORMANCE_DIST:'dist'),profile=await mkdtemp(resolve(tmpdir(),'studyverse-p05-restart-'));
 const signedOutProfile=await mkdtemp(resolve(tmpdir(),'studyverse-p06-signed-out-'));
+const publicMixedProfile=await mkdtemp(resolve(tmpdir(),'studyverse-p06-public-mixed-'));
 const downloads=resolve(profile,'p05-downloads');
 await mkdir(downloads);
 const user={id:'00000000-0000-4000-8000-000000000005',aud:'authenticated',role:'authenticated',email:'p05@example.invalid',app_metadata:{provider:'email',providers:['email']},user_metadata:{},created_at:'2026-01-01T00:00:00Z'};
@@ -1141,17 +1142,17 @@ async function openSessionFixture(){
 }
 // Separate synthetic database/workload; the established eight-project and
 // matched performance matrices retain their original counts.
-async function openMixedAssetFixture(){
+async function openMixedAssetFixture(publicWorkspace=false){
   await navigate();
-  await command('POST',route()+'/url',{url:fixtureUrl+'#mixed-assets'});
+  await command('POST',route()+'/url',{url:fixtureUrl+(publicWorkspace?'#mixed-assets-public':'#mixed-assets')});
   await visible('Disposable mixed asset restart fixture');
   await wait(()=>execute("return document.getElementById('mixed-fixture-ready')?.getClientRects().length>0;"),'Authenticated mixed restart fixture');
 }
 async function mixedAssetSnapshot(predicate=()=>true){
   return wait(async()=>{const value=await execute("const p=document.getElementById('mixed-fixture-snapshot');return p?JSON.parse(p.textContent):null;");return value&&predicate(value)?value:null;},'Mixed asset durable snapshot');
 }
-async function seedMixedAssetRestart(){
-  await openMixedAssetFixture();
+async function seedMixedAssetRestart(publicWorkspace=false){
+  await openMixedAssetFixture(publicWorkspace);
   const empty=await mixedAssetSnapshot();
   check(empty.modules.length===0&&empty.sessions===0&&empty.attempts===0,'Mixed restart database not empty');
   await click('Seed mixed asset restart');
@@ -1159,13 +1160,37 @@ async function seedMixedAssetRestart(){
   check(seeded.modules.filter(m=>m.compiled).length===1&&seeded.revision&&seeded.version===3&&seeded.itemDigest&&seeded.assets.map(a=>a.path).join(',')==='assets/color.png,assets/mesh.glb'&&JSON.stringify(seeded.assets)===JSON.stringify(seeded.compiledAssets),'Mixed restart seed incomplete');
   return seeded;
 }
-async function verifyMixedAssetRestart(seeded){
-  await openMixedAssetFixture();
+async function verifyMixedAssetRestart(seeded,publicWorkspace=false){
+  await openMixedAssetFixture(publicWorkspace);
   check(await execute('return !navigator.onLine&&Boolean(navigator.serviceWorker.controller)'),'Mixed fixture did not restart offline under worker');
   check(JSON.stringify(await mixedAssetSnapshot())===JSON.stringify(seeded),'Mixed source, compiled artifact or asset bytes changed on Chrome restart');
+  if(publicWorkspace){
+    await openPublicSessionLibrary();
+    const source=seeded.modules.find(m=>!m.compiled);
+    const compiled=seeded.modules.find(m=>m.compiled);
+    await cardInstalled(source);await cardInstalled(compiled);
+    await cardAction(source,'Edit in IDE');
+    await visible('Local PNG & GLB assets (2/4)');
+    const frame=await wait(()=>execute("const f=document.querySelector('aside[aria-label=\"Session Live Test\"] iframe');if(!f||!f.getClientRects().length||f.getAttribute('sandbox')!=='allow-scripts'||f.contentDocument!==null)return null;f.scrollIntoView({block:'center'});return f;"),'Public mixed IDE opaque Live Test');
+    await command('POST',route()+'/frame',{id:frame});
+    try{
+      await wait(()=>execute("const c=document.querySelector('canvas'),api=window.StudyVerseAssets;if(!c||!api)return false;const g=c.getContext('webgl2');if(!g)return false;const p=new Uint8Array(4);g.readPixels(16,16,1,1,g.RGBA,g.UNSIGNED_BYTE,p);return p[1]===148&&g.getError()===g.NO_ERROR&&api.list().length===2&&api.getModelData('assets/mesh.glb').meshes[0].primitives[0].attributes.POSITION.length===9;"),'Public mixed IDE decoded PNG/GLB WebGL pixels');
+    }finally{await command('POST',route()+'/frame',{id:null});}
+    await click('Installed Modules');await cardInstalled(source);
+    await openMixedAssetFixture(true);
+    check(JSON.stringify(await mixedAssetSnapshot())===JSON.stringify(seeded),'Mixed IDE reopen changed saved project or official history');
+    console.log('PASS: public offline mixed source IDE reopens both assets and renders decoded PNG/GLB pixels in isolated Live Test.');
+  }
   for(const [index,format] of ['source','compiled'].entries()){
+    if(publicWorkspace){
+      const mod=seeded.modules.find(m=>m.compiled===(format==='compiled'));
+      await openPublicSessionLibrary();await cardInstalled(mod);await click('Configure Study Session');
+      await selectStudySet('practice-setup-title','Mixed restart study');
+      await wait(()=>execute("const s=document.querySelector('select[aria-label=\"Session game\"]');const o=s&&[...s.options].find(o=>o.value===arguments[0]&&!o.disabled);if(!o)return false;s.value=o.value;s.dispatchEvent(new Event('change',{bubbles:true}));return true;",[mod.id]),'Public mixed compatible module');
+      await wait(()=>execute("const d=document.getElementById('practice-setup-title')?.closest('[role=dialog]');if(!d)return false;const select=[...d.querySelectorAll('select')].find(s=>[...s.options].some(o=>o.value==='completion'));const immediate=d.querySelector('input[type=radio][value=after_answering]'),deferred=d.querySelector('input[type=radio][value=review_at_end]');return d.textContent.includes('1 set(s) · 1 of 1 items included')&&select?.value==='completion'&&![...select.options].some(o=>o.value==='standard')&&immediate?.checked&&deferred?.disabled;"),'Public mixed Completion default and locked checking');
+    }
     await execute("window.__mixedEvents=[];window.__mixedListener=e=>{const f=document.querySelector('.session-immersive-host iframe');if(f&&e.source===f.contentWindow&&e.origin==='null'&&e.data?.type?.startsWith('P06_MIXED_ASSET_'))window.__mixedEvents.push(e.data);};window.addEventListener('message',window.__mixedListener);");
-    await click('Launch mixed '+format+' offline');
+    if(publicWorkspace)await click('Start Study Session');else await click('Launch mixed '+format+' offline');
     await wait(()=>execute("const f=document.querySelector('.session-immersive-host iframe');if(!f)return false;f.scrollIntoView({block:'center'});window.__mixedFrame=f;return f.getAttribute('sandbox')==='allow-scripts'&&f.contentDocument===null;"),'Opaque mixed '+format+' Practice frame');
     await wait(()=>execute("return window.__mixedEvents.some(e=>e.type==='P06_MIXED_ASSET_RENDER'&&e.ok&&e.green===148&&e.width===1)&&window.__mixedEvents.some(e=>e.type==='P06_MIXED_ASSET_STATE');"),'Actual offline mixed '+format+' WebGL pixels and state');
     await execute("window.__mixedFrame.contentWindow.postMessage({type:'P06_MIXED_ASSET_ANSWER'},'*');");
@@ -1175,9 +1200,10 @@ async function verifyMixedAssetRestart(seeded){
     await wait(()=>execute("return !!document.querySelector('dialog[open]:not(.session-immersive-dialog)');"),'Mixed finish confirmation');
     await click('Finish & Review','dialog[open]:not(.session-immersive-dialog)');
     await visible('Study results saved.');
-    await mixedAssetSnapshot(x=>x.sessions===index+1&&x.attempts===index+1);
-    await click('Back to Library');await visible('Launch mixed source offline');
+    if(!publicWorkspace)await mixedAssetSnapshot(x=>x.sessions===index+1&&x.attempts===index+1);
+    await click('Back to Library');
     await execute("window.removeEventListener('message',window.__mixedListener);delete window.__mixedListener;delete window.__mixedEvents;delete window.__mixedFrame;");
+    if(publicWorkspace){await openMixedAssetFixture(true);await mixedAssetSnapshot(x=>x.sessions===index+1&&x.attempts===index+1);}else await visible('Launch mixed source offline');
     console.log('PASS: network-off built PWA mixed PNG/GLB '+format+' Practice, decoded WebGL pixels, opaque guest and trusted durable completion.');
   }
   const finished=await mixedAssetSnapshot(x=>x.sessions===2&&x.attempts===2);
@@ -1607,8 +1633,9 @@ async function verifySessionResultsOnlyFeedback(expected){
 }
 // Both public configurators default to all nonempty study sets. Explicitly
 // isolate the original canonical queue without weakening eligibility rules.
-async function selectCanonicalStudySet(titleId){
-  await wait(()=>execute("const title=document.getElementById(arguments[0]),root=title?.closest('[role=dialog]');if(!root)return false;const labels=[...root.querySelectorAll('label')].filter(l=>l.querySelector('input[type=checkbox]')&&l.querySelector('span.truncate'));const target=labels.find(l=>l.querySelector('span.truncate').textContent.trim()==='P06 restart library questions');if(!target)return false;const wrong=labels.find(l=>l!==target&&l.querySelector('input').checked);if(wrong){wrong.querySelector('input').click();return false;}const input=target.querySelector('input');if(!input.checked){input.click();return false;}return true;",[titleId]),'Select original two-item study set: '+titleId);
+async function selectCanonicalStudySet(titleId){return selectStudySet(titleId,'P06 restart library questions');}
+async function selectStudySet(titleId,setTitle){
+  await wait(()=>execute("const title=document.getElementById(arguments[0]),root=title?.closest('[role=dialog]');if(!root)return false;const labels=[...root.querySelectorAll('label')].filter(l=>l.querySelector('input[type=checkbox]')&&l.querySelector('span.truncate'));const target=labels.find(l=>l.querySelector('span.truncate').textContent.trim()===arguments[1]);if(!target)return false;const wrong=labels.find(l=>l!==target&&l.querySelector('input').checked);if(wrong){wrong.querySelector('input').click();return false;}const input=target.querySelector('input');if(!input.checked){input.click();return false;}return true;",[titleId,setTitle]),'Select study set '+setTitle+': '+titleId);
 }
 async function verifyRestartSession(mod,count){
   if(releaseCandidate){await openPublicSessionLibrary();await cardInstalled(mod);await click('Configure Study Session');}
@@ -1726,7 +1753,17 @@ try{
   // One closed-gate run covers this isolated additional workload; do not add
   // it to the public Adventure performance or eight-framework matrices.
   const seededMixed=!releaseCandidate?await seedMixedAssetRestart():null;
+  let seededPublicMixed=null;
   await close();
+  // The Session-only variant additionally exercises the real public workspace
+  // in a separate Chrome profile; no changes to canonical benchmark records.
+  if(releaseCandidate&&!adventureCandidate){
+    await open(publicMixedProfile);await navigate();await visible('Sign in to StudyVerse');
+    await fill('email',user.email);await fill('password','fixture-only-password');await click('Sign in');
+    await visible('Welcome to Your Offline Study Studio');await wait(cacheReady,'Public mixed profile precache',120000);
+    seededPublicMixed=await seedMixedAssetRestart(true);
+    await close();
+  }
   // Stop every HTTP response at this origin, not just a mocked fetch function.
   await new Promise(resolve=>{server.close(resolve);server.closeAllConnections();});
   await open();await cdp('Network.enable');await cdp('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
@@ -1941,6 +1978,15 @@ try{
     await writeFile(resolve(orientationBaselineDir,'text-resize-matrix.json'),JSON.stringify({scope:'Synthetic 200% root font size (including rem spacing), not native desktop zoom or complete WCAG acceptance',cases:textCases},null,2)+'\n');
     console.log('PASS: three root text-resize cases, 18 observations, two orientations, doubled heading text, horizontal bounds, navigation hit and original size restoration.');
   }
+  if(seededPublicMixed){
+    await close();await open(publicMixedProfile);await cdp('Network.enable');await cdp('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
+    await navigate();await visible('Local Offline Workspace');
+    const finishedPublicMixed=await verifyMixedAssetRestart(seededPublicMixed,true);
+    await close();await open(publicMixedProfile);await cdp('Network.enable');await cdp('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
+    await navigate();await visible('Local Offline Workspace');await openMixedAssetFixture(true);
+    check(JSON.stringify(await mixedAssetSnapshot())===JSON.stringify(finishedPublicMixed),'Public mixed history or assets changed on second offline restart');
+    console.log('PASS: real public mixed Session library, offline IDE, Practice Setup Completion default, source and compiled v3 Practice and exact second-restart history.');
+  }
   // Test the signed-out profile with its own complete public shell and no
   // network. Do not clear the authenticated profile or inspect credentials.
   const beforeDenied={authCalls,billingCalls};
@@ -1957,7 +2003,7 @@ try{
   await assertDenied();
   await command('POST',route()+'/url',{url:fixtureUrl});await visible('Sign in to StudyVerse');
   await visible('Connect and sign in to prepare offline access.');await assertDenied();
-  if(seededMixed){await navigate();await command('POST',route()+'/url',{url:fixtureUrl+'#mixed-assets'});await visible('Sign in to StudyVerse');await assertDenied();check(!await execute("return !!document.querySelector('#mixed-fixture-ready,#mixed-fixture-snapshot')"),'Signed-out profile mounted mixed workspace');}
+  if(seededMixed||seededPublicMixed){await navigate();await command('POST',route()+'/url',{url:fixtureUrl+(seededPublicMixed?'#mixed-assets-public':'#mixed-assets')});await visible('Sign in to StudyVerse');await assertDenied();check(!await execute("return !!document.querySelector('#mixed-fixture-ready,#mixed-fixture-snapshot')"),'Signed-out profile mounted mixed workspace');}
   check(authCalls===beforeDenied.authCalls&&billingCalls===beforeDenied.billingCalls,'Stopped server received unexpected account verification.');
   console.log('PASS: separate never-authenticated profile with a complete cached public shell is denied offline workspace and isolated fixture access after full Chrome restart, with sign-in disabled.');
   console.log('Scope: loopback synthetic account and software browser only, not real server entitlement or physical device; stage/canvas checks are not GPU performance or pixel benchmarks.');
@@ -1977,5 +2023,5 @@ try{
 finally{
   try{await close();}catch(error){console.error(error);process.exitCode=1;}
   if(server.listening){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
-  chromeDriver?.kill();await Promise.all([profile,signedOutProfile].map(path=>rm(path,{recursive:true,force:true,maxRetries:5,retryDelay:200})));
+  chromeDriver?.kill();await Promise.all([profile,signedOutProfile,publicMixedProfile].map(path=>rm(path,{recursive:true,force:true,maxRetries:5,retryDelay:200})));
 }

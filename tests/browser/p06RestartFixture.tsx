@@ -113,5 +113,5 @@ function Fixture({owner}:{owner:string}){
     </>}
   </main>;
 }
-if(location.origin==='http://127.0.0.1:4175')createRoot(document.getElementById('root')!).render(<AuthProvider><AccessGate workspace={owner=>location.hash==='#mixed-assets'?<MixedAssetRestartFixture key={owner} owner={owner}/>:<Fixture key={owner} owner={owner}/>}/></AuthProvider>);
+if(location.origin==='http://127.0.0.1:4175')createRoot(document.getElementById('root')!).render(<AuthProvider><AccessGate workspace={owner=>['#mixed-assets','#mixed-assets-public'].includes(location.hash)?<MixedAssetRestartFixture key={owner+location.hash} owner={owner} publicWorkspace={location.hash==='#mixed-assets-public'}/>:<Fixture key={owner} owner={owner}/>}/></AuthProvider>);
 else document.getElementById('root')!.textContent='Disposable fixture is not available on this origin.';

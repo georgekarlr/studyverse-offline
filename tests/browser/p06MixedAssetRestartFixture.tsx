@@ -4,6 +4,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {IndexedDbPersistenceBackend,OfflineSqliteDatabase,SQLITE_VERIFICATION_DB_PREFIX} from '../../src/persistence/sqliteDatabase';
 import {StudyRepository} from '../../src/persistence/repository';
+import {openAccountWorkspace} from '../../src/persistence/accountWorkspace';
 import {SESSION_ASSET_LIMITS} from '../../src/engine/runtime/sessionAssetInspection.js';
 import {buildSavedSessionRunnableApp} from '../../src/engine/runtime/sessionRunnableBuilder';
 import {parseSessionRunnableApp,verifyParsedSessionRunnableAssets} from '../../src/engine/runtime/sessionRunnableImport';
@@ -43,7 +44,7 @@ async function snapshot(repo:StudyRepository,db:OfflineSqliteDatabase){
     attempts:Number(db.raw.exec('SELECT COUNT(*) FROM study_attempts')[0].values[0][0]),
     historyDigest:await digest([db.raw.exec('SELECT * FROM study_sessions ORDER BY id')[0]?.values??[],db.raw.exec('SELECT * FROM study_attempts ORDER BY id')[0]?.values??[]])};
 }
-export function MixedAssetRestartFixture({owner}:{owner:string}){
+export function MixedAssetRestartFixture({owner,publicWorkspace=false}:{owner:string;publicWorkspace?:boolean}){
   const [workspace,setWorkspace]=useState<{repo:StudyRepository;db:OfflineSqliteDatabase}|null>(null);
   const [info,setInfo]=useState<Awaited<ReturnType<typeof snapshot>>|null>(null);
   const [error,setError]=useState(''),[busy,setBusy]=useState(false),[config,setConfig]=useState<PracticeLaunchConfig|null>(null);
@@ -53,7 +54,7 @@ export function MixedAssetRestartFixture({owner}:{owner:string}){
     void(async()=>{
       try{
         requireCondition(location.origin==='http://127.0.0.1:4175'&&owner==='00000000-0000-4000-8000-000000000005','Mixed restart requires synthetic loopback account');
-        db=await OfflineSqliteDatabase.open({backend:new IndexedDbPersistenceBackend('account:'+owner,DB)});
+        db=publicWorkspace?await openAccountWorkspace(owner):await OfflineSqliteDatabase.open({backend:new IndexedDbPersistenceBackend('account:'+owner,DB)});
         if(!active){db.close();return;}
         const repo=new StudyRepository(db);
         const data=await snapshot(repo,db);
@@ -61,7 +62,7 @@ export function MixedAssetRestartFixture({owner}:{owner:string}){
       }catch(e){if(active)setError(String(e));}
     })();
     return()=>{active=false;db?.close();};
-  },[owner]);
+  },[owner,publicWorkspace]);
   async function refresh(){if(workspace)setInfo(await snapshot(workspace.repo,workspace.db));}
   function report(e:unknown){setError(String(e));}
   async function seed(){
