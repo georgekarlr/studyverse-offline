@@ -4,6 +4,7 @@ import {instantiateSessionGuest,type SessionStandaloneConfig} from './sessionRun
 import {getStandaloneSessionModeOptions,resolveStandaloneSessionLaunchMode} from './sessionCompatibility';
 import {buildSessionReviewPresentation} from '../sessionReviewModel';
 import type {PublicSessionState,SessionCompletion} from './sessionController';
+import {SESSION_DEFEAT_TITLE,SESSION_DEFEAT_MESSAGE} from './sessionDefeatPresentation';
 
 /** This entry is compiled from trusted app code. It never executes the
  * embedded guest source in its own document or reads a user's library. */
@@ -14,6 +15,14 @@ export function startStandaloneSession(){
   const host=byId<HTMLDivElement>('sv-session-stage'),progress=byId<HTMLParagraphElement>('sv-session-progress'),feedback=byId<HTMLParagraphElement>('sv-session-feedback'),review=byId<HTMLDivElement>('sv-session-review');
   const mode=byId<HTMLSelectElement>('sv-session-mode'),prev=byId<HTMLButtonElement>('sv-session-prev'),next=byId<HTMLButtonElement>('sv-session-next'),edit=byId<HTMLButtonElement>('sv-session-edit'),finish=byId<HTMLButtonElement>('sv-session-finish'),again=byId<HTMLButtonElement>('sv-session-again');
   const confirmation=byId<HTMLDivElement>('sv-session-confirm'),confirmText=byId<HTMLParagraphElement>('sv-session-confirm-text'),yes=byId<HTMLButtonElement>('sv-session-confirm-yes'),no=byId<HTMLButtonElement>('sv-session-confirm-no');
+  // A dedicated trusted modal keeps defeat separate from voluntary replay.
+  const defeatDialog=document.createElement('dialog');defeatDialog.id='sv-session-defeat';
+  defeatDialog.setAttribute('aria-labelledby','sv-session-defeat-title');defeatDialog.setAttribute('aria-describedby','sv-session-defeat-message');
+  const defeatTitle=document.createElement('h2');defeatTitle.id='sv-session-defeat-title';defeatTitle.textContent=SESSION_DEFEAT_TITLE;
+  const defeatMessage=document.createElement('p');defeatMessage.id='sv-session-defeat-message';defeatMessage.textContent=SESSION_DEFEAT_MESSAGE;
+  const defeatConfirm=document.createElement('button');defeatConfirm.type='button';defeatConfirm.textContent='Confirm';
+  defeatDialog.append(defeatTitle,defeatMessage,defeatConfirm);document.getElementById('sv-standalone-root')!.append(defeatDialog);
+  defeatDialog.addEventListener('cancel',event=>event.preventDefault());
   const modeSpec=getStandaloneSessionModeOptions(config.manifest.session_requirements);
   if(Array.from(mode.options).some(o=>!modeSpec.options.some(opt=>opt.value===o.value))){
     mode.replaceChildren(...modeSpec.options.map(opt=>{const o=document.createElement('option');o.value=opt.value;o.textContent=opt.label;return o;}));
@@ -28,11 +37,24 @@ export function startStandaloneSession(){
     again.disabled=busy||runtime?.getPhase()==='loading'||runtime?.getPhase()==='starting';
     mode.disabled=active||busy||runtime?.getPhase()==='loading'||runtime?.getPhase()==='starting';
     confirmation.hidden=action===null;
-    runtime?.setPaused(Boolean(document.getElementById('sv-standalone-menu')?.hasAttribute('open')));
+    runtime?.setPaused(defeatDialog.open||Boolean(document.getElementById('sv-standalone-menu')?.hasAttribute('open')));
   }
   function request(kind:'finish'|'restart'){
     action=kind;confirmText.textContent=kind==='finish'?'Finish and review the sample session?':'Discard this sample session and start again?';refresh();menu.open();
   }
+  function requestDefeat(){
+    if(!active||defeatDialog.open)return;
+    action=null;runtime?.setPaused(true);menu.close();defeatDialog.showModal();defeatConfirm.focus();refresh();
+  }
+  defeatConfirm.onclick=async()=>{
+    if(!defeatDialog.open||defeatConfirm.disabled)return;
+    defeatConfirm.disabled=true;busy=true;active=false;generation++;
+    const ended=runtime;runtime=null;state=null;action=null;
+    try{await ended?.dispose();}finally{
+      host.hidden=true;feedback.textContent='';review.replaceChildren();progress.textContent='Sample session ended.';
+      defeatDialog.close();defeatConfirm.disabled=false;busy=false;refresh();menu.open();
+    }
+  };
   function onState(s:PublicSessionState){
     const before=state;
     state=s;progress.textContent='Item '+(s.index+1)+' of '+s.total+' · '+s.answeredCount+' answered';
@@ -87,7 +109,7 @@ export function startStandaloneSession(){
       runtime=mountPreparedSessionSandbox(host,{srcdoc:instantiateSessionGuest(config.guestDocument,token),token,assets:config.assets,session:{queue:config.queue,supportedTypes:config.manifest.supported_types,moduleName:config.manifest.name,checkMode:resolved.checkMode,encounterMode:resolved.encounterMode,repeatIncorrect:resolved.repeatIncorrect},
         onState:s=>{if(run===generation)onState(s);},
         onStarted:()=>{if(run===generation){active=true;refresh();}},
-        onRequest:k=>{if(run===generation)request(k==='finish_requested'?'finish':'restart');},
+        onRequest:k=>{if(run===generation){if(k==='defeat_requested')requestDefeat();else request(k==='finish_requested'?'finish':'restart');}},
         onComplete:r=>{if(run===generation)onComplete(r);},
         onError:e=>{if(run===generation){active=false;action=null;host.hidden=true;progress.textContent='Unable to start or continue sample session.';feedback.textContent=e;refresh();menu.open();}},
       });
@@ -103,7 +125,7 @@ export function startStandaloneSession(){
   yes.onclick=()=>{const pending=action;action=null;menu.close();refresh();if(pending==='finish')runtime?.finish();else if(pending==='restart')void start();};
   mode.onchange=()=>{if(!active)void start();};
   const dialog=document.getElementById('sv-standalone-menu');
-  const observer=new MutationObserver(()=>{runtime?.setPaused(Boolean(dialog?.hasAttribute('open')));});
+  const observer=new MutationObserver(()=>{runtime?.setPaused(defeatDialog.open||Boolean(dialog?.hasAttribute('open')));});
   if(dialog)observer.observe(dialog,{attributes:true,attributeFilter:['open']});
   window.addEventListener('pagehide',()=>{observer.disconnect();generation++;void runtime?.dispose();},{once:true});
   void start();

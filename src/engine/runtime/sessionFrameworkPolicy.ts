@@ -26,7 +26,7 @@ export function getSessionFrameworkContract(framework:GameFrameworkId){
   if(framework==='react')return {entryFile:'src/SessionGame.jsx',signature:'export function SessionGame({ state, submit, next, previous, requestFinish, requestExit })',runtimeNotes:[
     'Import React and hooks from the existing bundled react runtime. Return JSX from the named SessionGame component; do not create a second React root.',
     'state is the current public snapshot. Keep gameplay hooks mounted across questions and use state.revision to update question controls without resetting timer-only updates.',
-    'Use submit(answer, state.revision), next(revision), previous(revision), requestFinish(revision), requestExit(revision). Capture the rendered revision in callbacks.',
+    'Use submit(answer, state.revision), next(revision), previous(revision), requestFinish(revision), requestExit(revision). Continuous encounter games may use requestDefeatExit(revision) for terminal defeat; the host asks for acknowledgment before exiting. Capture the rendered revision in callbacks.',
     'Clean up effects, animation and listeners on unmount. StudyVerse owns grading, timing and records; no private keys or future items.',
   ]};
   if(framework==='web_components')return {entryFile:'src/StudySessionElement.js',signature:'export class StudySessionElement extends HTMLElement',runtimeNotes:[

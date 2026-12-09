@@ -2,7 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createSessionSampleQueue } from '../../engine/runtime/sessionAuthoring';
 import { mountSessionSandbox, type MountedSessionSandbox } from '../../engine/runtime/sessionSandbox';
 import { prepareLocalEngineSource, type LocalEngineSourceProject } from '../../engine/runtime/localEngineProject';
-import type { PublicSessionState, SessionCompletion } from '../../engine/runtime/sessionController';
+import type { PublicSessionState, SessionCompletion, SessionRequestKind } from '../../engine/runtime/sessionController';
+import { SESSION_DEFEAT_TITLE, SESSION_DEFEAT_MESSAGE } from '../../engine/runtime/sessionDefeatPresentation';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 import {
   resolveSessionSelectionDefaults,
   serializeSessionRequirements,
@@ -123,7 +125,7 @@ export function SessionLiveTestStage({
   const [active, setActive] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState<SessionCompletion | null>(null);
-  const [request, setRequest] = useState<'finish_requested' | 'exit_requested' | null>(null);
+  const [request, setRequest] = useState<SessionRequestKind | null>(null);
 
   const previewValidation = validateProjectTreeForSaveOrRun(
     {
@@ -406,7 +408,20 @@ export function SessionLiveTestStage({
         </button>
       </div>
 
-      {request && (
+      <ConfirmDialog
+        open={request === 'defeat_requested'}
+        title={SESSION_DEFEAT_TITLE}
+        description={SESSION_DEFEAT_MESSAGE}
+        confirmLabel="Confirm"
+        confirmOnly
+        onCancel={() => {}}
+        onConfirm={() => {
+          void runtimeRef.current?.dispose();
+          setActive(false);
+          setRequest(null);
+        }}
+      />
+      {request && request !== 'defeat_requested' && (
         <div className="holo-card rounded-xl p-3 space-y-2">
           <p className="text-xs">
             {request === 'finish_requested'

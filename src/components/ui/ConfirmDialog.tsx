@@ -8,6 +8,8 @@ interface ConfirmDialogProps {
   cancelLabel?: string;
   discardLabel?: string;
   confirmDisabled?: boolean;
+  /** Acknowledgment only: no Cancel, Escape, or backdrop dismissal. */
+  confirmOnly?: boolean;
   destructive?: boolean;
   onConfirm: () => void;
   onDiscard?: () => void;
@@ -22,6 +24,7 @@ export function ConfirmDialog({
   cancelLabel = 'Cancel',
   discardLabel,
   confirmDisabled = false,
+  confirmOnly = false,
   destructive = false,
   onConfirm,
   onDiscard,
@@ -29,6 +32,7 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const cancelBtnRef = useRef<HTMLButtonElement>(null);
+  const confirmBtnRef = useRef<HTMLButtonElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const titleId = useId();
   const descId = useId();
@@ -44,7 +48,7 @@ export function ConfirmDialog({
       if (!dialog.open) {
         dialog.showModal();
       }
-      cancelBtnRef.current?.focus();
+      (confirmOnly ? confirmBtnRef : cancelBtnRef).current?.focus();
     } else {
       if (dialog.open) {
         dialog.close();
@@ -55,7 +59,7 @@ export function ConfirmDialog({
         prev.focus();
       }
     }
-  }, [open]);
+  }, [open, confirmOnly]);
 
   return (
     <dialog
@@ -64,17 +68,17 @@ export function ConfirmDialog({
       aria-describedby={descId}
       onCancel={(event) => {
         event.preventDefault();
-        onCancel();
+        if (!confirmOnly) onCancel();
       }}
       onClick={(event) => {
-        if (event.target === event.currentTarget) {
+        if (!confirmOnly && event.target === event.currentTarget) {
           onCancel();
         }
       }}
       className="app-confirm-dialog m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border-0 bg-transparent p-0 backdrop:bg-slate-950/60 backdrop:backdrop-blur-sm"
     >
       {open && (
-        <div className="app-confirm-panel holo-modal w-full rounded-2xl p-6 text-left">
+        <div className={`app-confirm-panel holo-modal w-full rounded-2xl p-6 ${confirmOnly ? 'app-top-layer-panel text-center' : 'text-left'}`}>
           <h2
             id={titleId}
             className="text-lg font-semibold text-slate-900 dark:text-slate-100"
@@ -88,16 +92,16 @@ export function ConfirmDialog({
           >
             {description}
           </p>
-          <div className="app-confirm-actions mt-6 flex flex-wrap items-center justify-end gap-2.5">
-            <button
+          <div className={`app-confirm-actions mt-6 flex flex-wrap items-center gap-2.5 ${confirmOnly ? 'justify-center' : 'justify-end'}`}>
+            {!confirmOnly && <button
               ref={cancelBtnRef}
               type="button"
               onClick={onCancel}
               className="holo-btn-secondary px-4 py-2 text-sm font-medium rounded-xl text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-sky-500"
             >
               {cancelLabel}
-            </button>
-            {discardLabel && onDiscard && (
+            </button>}
+            {!confirmOnly && discardLabel && onDiscard && (
               <button
                 type="button"
                 onClick={onDiscard}
@@ -107,10 +111,11 @@ export function ConfirmDialog({
               </button>
             )}
             <button
+              ref={confirmBtnRef}
               type="button"
               disabled={confirmDisabled}
               onClick={onConfirm}
-              className={`px-4 py-2 text-sm font-semibold rounded-xl text-white transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-sky-500 ${
+              className={`px-4 py-2 text-sm font-semibold rounded-xl text-white transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-sky-500 ${confirmOnly ? 'min-h-11 min-w-28' : ''} ${
                 destructive
                   ? 'bg-rose-600 hover:bg-rose-500 shadow-sm'
                   : 'holo-btn-primary'

@@ -19,8 +19,9 @@ export interface PublicSessionState{
   readonly encounter?:{mode:'completion'|'mastery';pass:number;mastered:number;gradedTotal:number;pending:number;eligible:boolean;perfect:boolean;canAdvance:boolean;paused:boolean;limitReached:boolean};
   readonly feedback:Pick<EvaluationResult,'isCorrect'|'isCompletionOnly'|'score'|'feedback'|'correctAnswerDisplay'|'explanation'>|null;
 }
+export type SessionRequestKind='finish_requested'|'exit_requested'|'defeat_requested';
 export type SessionRequestDecision=
-  | {accepted:true;kind:'state'|'finish_requested'|'exit_requested';state:PublicSessionState}
+  | {accepted:true;kind:'state'|SessionRequestKind;state:PublicSessionState}
   | {accepted:false;reason:'invalid_source'|'inactive'|'invalid_envelope'|'invalid_token'|'stale_revision'|'invalid_answer'|'already_answered'|'out_of_bounds'|'unknown_type'};
 export interface SessionCompletion{
   readonly reason:SessionFinishReason;
@@ -172,10 +173,12 @@ export function createSessionController(options:Options):SessionController{
         return navigate(index+(data.type==='STUDYVERSE_SESSION_NEXT'?1:-1))?state():{accepted:false,reason:'out_of_bounds'};
       case 'STUDYVERSE_SESSION_REQUEST_FINISH':
       case 'STUDYVERSE_SESSION_REQUEST_EXIT':
+      case 'STUDYVERSE_SESSION_REQUEST_DEFEAT_EXIT':
         if(!exactKeys(data,common))return {accepted:false,reason:'invalid_envelope'};
         if(mode&&data.type==='STUDYVERSE_SESSION_REQUEST_FINISH'&&!encounterStatus().eligible)return {accepted:false,reason:'out_of_bounds'};
+        if(data.type==='STUDYVERSE_SESSION_REQUEST_DEFEAT_EXIT'&&!mode)return {accepted:false,reason:'out_of_bounds'};
         revision++;
-        return {accepted:true,kind:data.type==='STUDYVERSE_SESSION_REQUEST_FINISH'?'finish_requested':'exit_requested',state:getState()};
+        return {accepted:true,kind:data.type==='STUDYVERSE_SESSION_REQUEST_FINISH'?'finish_requested':data.type==='STUDYVERSE_SESSION_REQUEST_DEFEAT_EXIT'?'defeat_requested':'exit_requested',state:getState()};
       default:return {accepted:false,reason:'unknown_type'};
     }
   }

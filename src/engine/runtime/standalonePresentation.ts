@@ -12,6 +12,7 @@ button:disabled{opacity:.45}button:focus-visible,select:focus-visible{outline:2p
 .controls{display:flex;flex-wrap:wrap;gap:8px}
 #sv-standalone-menu-open{position:absolute;z-index:2;right:max(6px,env(safe-area-inset-right,0px));top:50%;transform:translateY(-50%);background:#0b172bea;font-size:.8rem}
 #sv-standalone-menu{position:fixed;inset:0;margin:auto;width:min(540px,calc(100% - 24px));max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);padding:max(12px,env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) max(12px,env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px));overflow:auto;overscroll-behavior:contain;color:#f8fafc;background:#0f172a;border:1px solid #64748b;border-radius:16px}
+#sv-session-defeat{position:fixed;inset:0;margin:auto;width:min(420px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:auto;padding:24px;color:#f8fafc;background:#0f172a;border:1px solid #64748b;border-radius:16px;text-align:center}#sv-session-defeat[open]{display:grid;justify-items:center;gap:16px}#sv-session-defeat button{min-width:112px;background:#4f46e5}#sv-session-defeat::backdrop{background:#020617b3}
 #sv-standalone-menu::backdrop{background:#020617a8}#sv-standalone-menu[open]{display:grid;gap:10px}
 #sv-standalone-menu p{font-size:.875rem}#sv-session-confirm,#sv-session-review,#sv-adv-review{display:grid;gap:8px}[hidden]{display:none!important}
 @media(orientation:landscape) and (max-height:500px){#sv-standalone-menu{width:min(720px,calc(100% - 24px));gap:6px}#sv-standalone-menu h1{font-size:1rem}}

@@ -1,4 +1,4 @@
-import {createSessionController,SESSION_PROTOCOL_VERSION,type PublicSessionState,type SessionCompletion,type SessionFinishReason} from './sessionController';
+import {createSessionController,SESSION_PROTOCOL_VERSION,type PublicSessionState,type SessionCompletion,type SessionFinishReason,type SessionRequestKind} from './sessionController';
 import {sanitizeRuntimeText,MAX_RUNTIME_ERROR_MESSAGE_LENGTH,MAX_RUNTIME_CONSOLE_TEXT_LENGTH} from './runtimeMessageGate';
 import type {RuntimeConsoleLevel} from './runtimeTypes';
 
@@ -27,7 +27,7 @@ export interface PreparedSessionSandboxOptions{
   session:Omit<ControllerOptions,'token'|'now'>;
   onState?:(state:PublicSessionState)=>void;
   onStarted?:()=>void;
-  onRequest?:(kind:'finish_requested'|'exit_requested')=>void;
+  onRequest?:(kind:SessionRequestKind)=>void;
   onComplete?:(completion:SessionCompletion)=>void;
   onError?:(message:string,recovery:SessionCompletion|null)=>void;
   /** Optional disposable preview diagnostic sink; never part of grading. */

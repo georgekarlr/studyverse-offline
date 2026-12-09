@@ -14,6 +14,7 @@ import {createSessionCompletionRecorder} from '../../services/sessionCompletionR
 import type {StudyRepository} from '../../persistence/repository';
 import type {GameModuleRecord,PracticeLaunchConfig,StudyQueueItem} from '../../types/study';
 import {ConfirmDialog} from '../ui/ConfirmDialog';
+import {SESSION_DEFEAT_TITLE,SESSION_DEFEAT_MESSAGE} from '../../engine/runtime/sessionDefeatPresentation';
 import {useImmersivePresentation} from '../games/useImmersivePresentation';
 import {Menu,Maximize2} from 'lucide-react';
 import {SessionResultsView} from './SessionResultsView';
@@ -22,7 +23,7 @@ interface Props{
   config:PracticeLaunchConfig;module:GameModuleRecord;repo:StudyRepository;
   onExit:()=>void;onSessionRecorded:()=>void;onRestartStandard:(queue?:StudyQueueItem[])=>void;
 }
-type Confirm='finish'|'exit'|'standard'|null;
+type Confirm='finish'|'exit'|'standard'|'defeat'|null;
 type SaveStatus='idle'|'saving'|'saved'|'error';
 const secondary='holo-btn-secondary rounded-xl px-4 py-2 text-sm font-medium disabled:opacity-50';
 const primary='holo-btn-primary rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-50';
@@ -116,7 +117,7 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
         const options:Omit<PreparedSessionSandboxOptions,'srcdoc'|'token'>={session:{queue:launch.queue,supportedTypes:m.supported_types,moduleName:m.name,checkMode:config.checkMode,showCorrectAnswer:config.showCorrectAnswer,encounterMode:config.encounterMode,repeatIncorrect:config.repeatIncorrect,timerSeconds:config.timerEnabled?config.timerSeconds:undefined},
           onState:s=>{if(!cancelled)setState(s);},
           onStarted:()=>{if(!cancelled)setActive(true);},
-          onRequest:k=>{if(!cancelled){closeMenu();setConfirm(k==='finish_requested'?'finish':'exit');}},
+          onRequest:k=>{if(!cancelled){closeMenu();setConfirm(k==='finish_requested'?'finish':k==='defeat_requested'?'defeat':'exit');}},
           onComplete:r=>{if(!cancelled)finish(r);},
           onError:(message,snapshot)=>{if(!cancelled){setActive(false);setConfirm(null);setError(message);setRecovery(snapshot);}},
         };
@@ -132,7 +133,7 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
     const action=confirm;setConfirm(null);
     if(action==='finish'){
       if(recovery)finish(recovery);else mounted.current?.finish();
-    }else if(action==='exit'||action==='standard'){
+    }else if(action==='exit'||action==='standard'||action==='defeat'){
       void (async()=>{await mounted.current?.dispose();if(alive.current){if(action==='standard')callbacks.current.onRestartStandard();else callbacks.current.onExit();}})();
     }
   }
@@ -200,6 +201,6 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
       exitDisabled={saveStatus!=='saved'}
       onExit={p.onExit}
     />}
-    <ConfirmDialog open={confirm!==null} title={confirm==='finish'?'Finish study session?':confirm==='standard'?'Restart with Study Standard?':'Exit study session?'} description={confirm==='finish'?(state?.encounter&&!state.encounter.eligible?'End the encounter early and save accepted responses without completing its study victory requirement.':'Review and save the accepted responses using StudyVerse grading.'):'Current session responses will be discarded if you continue.'} confirmLabel={confirm==='finish'?'Finish & Review':confirm==='standard'?'Discard and Restart':'Discard and Exit'} destructive={confirm!=='finish'} onConfirm={confirmAction} onCancel={()=>setConfirm(null)}/>
+    <ConfirmDialog open={confirm!==null} title={confirm==='defeat'?SESSION_DEFEAT_TITLE:confirm==='finish'?'Finish study session?':confirm==='standard'?'Restart with Study Standard?':'Exit study session?'} description={confirm==='defeat'?SESSION_DEFEAT_MESSAGE+' Current session responses will be discarded.':confirm==='finish'?(state?.encounter&&!state.encounter.eligible?'End the encounter early and save accepted responses without completing its study victory requirement.':'Review and save the accepted responses using StudyVerse grading.'):'Current session responses will be discarded if you continue.'} confirmOnly={confirm==='defeat'} confirmLabel={confirm==='defeat'?'Confirm':confirm==='finish'?'Finish & Review':confirm==='standard'?'Discard and Restart':'Discard and Exit'} destructive={confirm!=='finish'} onConfirm={confirmAction} onCancel={()=>setConfirm(null)}/>
   </div>;
 }
