@@ -420,6 +420,7 @@ export class StudyRepository {
     if (!row || Number(row.is_builtin) === 1 || Number(row.is_compiled_app) === 1) {
       throw new Error('Choose an editable saved project before saving binary assets.');
     }
+    if (getAssetReference(this.sqlite.raw,moduleId)) throw new Error('This project still has legacy attachments. Keep its existing saved revision until the coordinated universal asset cutover is available.');
     const framework = normalizeFramework(row.framework);
     const normalized = normalizeModuleFiles(
       framework,
@@ -2730,7 +2731,13 @@ export class StudyRepository {
     await this.restoreLibraryRecords(uninstalledAssetBackupLibrary(decoded.library,decoded.projects),decoded.projects);
   }
 
+  private assertLegacyBackupCanRepresentAssets(db:Database):void {
+    const missing = db.exec(`SELECT 1 FROM project_asset_manifests p LEFT JOIN game_asset_refs r ON r.module_id=p.module_id WHERE p.file_count>0 AND (r.revision IS NULL OR p.revision<>r.revision) AND NOT EXISTS (SELECT 1 FROM asset_migration_journal j WHERE j.module_id=p.module_id AND j.source_revision=j.target_revision AND j.target_revision=p.revision AND j.state IN ('verified','committed')) LIMIT 1`)[0]?.values.length;
+    if (missing) throw new Error('This library contains quota-backed assets not representable by the current backup format. No incomplete backup or replacement was performed.');
+  }
+
   private buildLibraryBackup(db:Database=this.sqlite.raw):FullLibraryBackup {
+    this.assertLegacyBackupCanRepresentAssets(db);
     const studySets = queryAll(db,'SELECT * FROM study_sets ORDER BY updated_at DESC').map(rowToStudySet);
     const itemRows = queryAll(
       db,
@@ -2833,6 +2840,8 @@ export class StudyRepository {
   }
 
   private async restoreLibraryRecords(backup: FullLibraryBackup, assets?:readonly RestoredAssetProject[], saveRecords?:SaveLibraryRecords): Promise<void> {
+    // Until the new backup format is wired, never overwrite quota-backed assets with an older backup.
+    this.assertLegacyBackupCanRepresentAssets(this.sqlite.raw);
     // Snapshot incoming records before any asynchronous validation or write.
     backup=uninstalledSessionBackupLibrary(structuredClone(backup));
     const seenModuleIds = new Set<string>();

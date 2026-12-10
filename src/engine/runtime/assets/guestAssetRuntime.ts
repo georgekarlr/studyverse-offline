@@ -306,23 +306,26 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     readJson: async (path, opts) => JSON.parse(await __studyVerseAssetsApi.readText(path, opts)),
     getObjectUrl: (path, opts) => {
       const clean = __normAssetPath(path);
+      if (__assetDisposed) return Promise.reject(Error('Asset runtime disposed.'));
+      if (opts && opts.signal && opts.signal.aborted) return Promise.reject(Error('Asset request aborted.'));
       if (__cachedAssetUrls.has(clean)) return Promise.resolve(__cachedAssetUrls.get(clean));
       if (__pendingUrlPromises.has(clean)) return __pendingUrlPromises.get(clean);
       const task = __requestFromHost(clean, 'bytes', opts).then(bytes => {
-        if (__assetDisposed) throw Error('Asset runtime disposed.');
+        if (__assetDisposed || __pendingUrlPromises.get(clean) !== task) throw Error('Asset URL request released.');
         const meta = __assetManifest.get(clean);
         const mime = (meta && (meta.mimeType || meta.mediaType)) || 'application/octet-stream';
         const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
         __cachedAssetUrls.set(clean, url);
         return url;
       }).finally(() => {
-        __pendingUrlPromises.delete(clean);
+        if (__pendingUrlPromises.get(clean) === task) __pendingUrlPromises.delete(clean);
       });
       __pendingUrlPromises.set(clean, task);
       return task;
     },
     release: path => {
       const clean = __normAssetPath(path);
+      __pendingUrlPromises.delete(clean);
       const url = __cachedAssetUrls.get(clean);
       if (typeof url === 'string' && url.startsWith('blob:') && typeof URL === 'function' && typeof URL.revokeObjectURL === 'function') {
         try { URL.revokeObjectURL(url); } catch {}

@@ -119,6 +119,7 @@ export function AdventureLiveTest(props: Props) {
       }
     })();
     const snapshot = structuredClone({ source, supportedTypes, moduleName, version });
+    const assetSource = latest.current.assetSource;
     latest.current.onRunStart?.();
     setRunKey(
       JSON.stringify([snapshot.source, snapshot.supportedTypes, snapshot.moduleName, snapshot.version])
@@ -158,7 +159,7 @@ export function AdventureLiveTest(props: Props) {
         runtime.current = mountAdventureSandbox(host.current, {
           source: { ...snapshot.source, ...bundles },
           savePort: saveStore,
-          assetSource: latest.current.assetSource,
+          assetSource,
           adventure: {
             moduleId: PREVIEW_MODULE_ID,
             moduleName: snapshot.moduleName || 'Adventure preview',

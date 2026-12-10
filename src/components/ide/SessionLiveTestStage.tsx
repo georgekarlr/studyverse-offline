@@ -198,6 +198,7 @@ export function SessionLiveTestStage({
     setError('');
     const snap = {
       source: structuredClone(latest.current.source),
+      assetSource: latest.current.assetSource,
       textures: latest.current.textures.map((asset) => ({
         descriptor: { ...asset.descriptor },
         bytes: Uint8Array.from(asset.bytes),

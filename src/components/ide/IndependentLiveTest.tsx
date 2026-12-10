@@ -115,6 +115,7 @@ export function IndependentLiveTest(props: Props) {
       }
     })();
     const snapshot = structuredClone({ source, moduleName, version });
+    const assetSource = latest.current.assetSource;
     latest.current.onRunStart?.();
     setRunKey(JSON.stringify([snapshot.source, snapshot.moduleName, snapshot.version]));
 
@@ -149,7 +150,7 @@ export function IndependentLiveTest(props: Props) {
         runtime.current = mountIndependentSandbox(host.current, {
           source: { ...snapshot.source, ...bundles },
           savePort: allowSave ? saveStore : null,
-          assetSource: latest.current.assetSource,
+          assetSource,
           independent: {
             moduleId: PREVIEW_MODULE_ID,
             moduleName: snapshot.moduleName || 'Independent preview',

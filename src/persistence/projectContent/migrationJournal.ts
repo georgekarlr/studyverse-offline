@@ -325,7 +325,11 @@ export async function migrateLegacyVanillaRevisions(options: {
      FROM game_asset_refs r
      JOIN game_modules m ON m.id = r.module_id
      LEFT JOIN project_asset_manifests pam ON pam.module_id = r.module_id
-     WHERE pam.module_id IS NULL
+     WHERE pam.module_id IS NULL OR (pam.revision <> r.revision AND EXISTS (
+       SELECT 1 FROM asset_migration_journal j WHERE j.module_id=r.module_id
+         AND j.target_revision=pam.revision AND j.source_revision=j.target_revision
+         AND j.state IN ('verified','committed')
+     ))
      ORDER BY r.module_id ASC`
   )[0]?.values ?? [];
 
@@ -361,7 +365,15 @@ export async function migrateLegacyVanillaRevisions(options: {
 
       await sqlite.runInTransaction((db) => {
         const currentLegacy = db.exec('SELECT revision FROM game_asset_refs WHERE module_id = ?', [moduleId])[0]?.values[0]?.[0];
-        if (currentLegacy !== legacyRevisionId || readUniversalAssetManifest(db,moduleId)) throw new LocalLibraryConflictError();
+        if (currentLegacy !== legacyRevisionId) throw new LocalLibraryConflictError();
+        const existing = readUniversalAssetManifest(db,moduleId);
+        if (existing) {
+          const isOldMirror = existing.revision !== legacyRevisionId && Boolean(db.exec(
+            "SELECT 1 FROM asset_migration_journal WHERE module_id=? AND source_revision=target_revision AND target_revision=? AND state IN ('verified','committed') LIMIT 1",
+            [moduleId,existing.revision]
+          )[0]?.values.length);
+          if (!isOldMirror) throw new LocalLibraryConflictError();
+        }
         db.run(
           `INSERT INTO asset_migration_journal
             (id, module_id, source_revision, target_revision, state, staged_digests_json, grace_until, error_text, created_at, updated_at)
@@ -400,7 +412,15 @@ export async function migrateLegacyVanillaRevisions(options: {
       await sqlite.runInTransaction((db) => {
         // Non-destructive: retain original game_asset_refs row while recording verified manifest & grace window.
         const currentLegacy = db.exec('SELECT revision FROM game_asset_refs WHERE module_id = ?', [moduleId])[0]?.values[0]?.[0];
-        if (currentLegacy !== legacyRevisionId || readUniversalAssetManifest(db,moduleId)) throw new LocalLibraryConflictError();
+        if (currentLegacy !== legacyRevisionId) throw new LocalLibraryConflictError();
+        const existing = readUniversalAssetManifest(db,moduleId);
+        if (existing) {
+          const isOldMirror = existing.revision !== legacyRevisionId && Boolean(db.exec(
+            "SELECT 1 FROM asset_migration_journal WHERE module_id=? AND source_revision=target_revision AND target_revision=? AND state IN ('verified','committed') LIMIT 1",
+            [moduleId,existing.revision]
+          )[0]?.values.length);
+          if (!isOldMirror) throw new LocalLibraryConflictError();
+        }
         db.run(
           `UPDATE asset_migration_journal
            SET state = 'verified', staged_digests_json = ?, grace_until = ?, updated_at = ?
@@ -408,7 +428,7 @@ export async function migrateLegacyVanillaRevisions(options: {
           [JSON.stringify(stagedDigests), graceUntilIso, verifiedIso, journalId]
         );
         db.run(
-          `INSERT OR IGNORE INTO project_asset_manifests
+          `INSERT OR REPLACE INTO project_asset_manifests
             (module_id, revision, manifest_json, total_bytes, file_count, storage_backend, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, ?)`,
           [
@@ -487,6 +507,9 @@ export async function recoverIncompleteAssetMigrations(options: {
             [nowIso, id]
           );
           finalizedCount++;
+        } else {
+          db.run("UPDATE asset_migration_journal SET state='rolled_back', error_text='Superseded migration mirror', updated_at=? WHERE id=?",[nowIso,id]);
+          rolledBackCount++;
         }
       }
     }
