@@ -3,6 +3,7 @@ import type { UniversalAssetManifest } from '../persistence/projectContent/migra
 import type { PreparedCandidateAsset } from '../engine/runtime/assetPreflight';
 import {
   canonicalizeAssetPath,
+  UNIVERSAL_ASSET_MAX_FILE_BYTES,
   validateAssetReferenceGraph,
   validateUniversalAssetBytes,
   type ValidatedUniversalAsset,
@@ -47,7 +48,8 @@ export function createRepositoryAssetByteSource(
       if (!desc) {
         throw new Error(`Asset "${cleanPath}" not found in project manifest.`);
       }
-      const bytes = await repo.readUniversalProjectAssetBytes(moduleId, desc.path);
+      if (!desc.digest) throw new Error('Missing asset digest in project manifest.');
+      const bytes = await repo.readUniversalProjectAssetBytes(moduleId, desc.path, { revision: manifest.revision, digest: desc.digest });
       if (signal?.aborted) {
         throw new Error('Asset read aborted.');
       }
@@ -140,6 +142,8 @@ export async function readAndValidateUniversalAssetFile(
   if (existing.some((item) => item.path.toLowerCase() === lower && item.path !== path)) {
     throw new Error(`Use the exact existing casing "${existing.find((i) => i.path.toLowerCase() === lower)?.path}" to replace this asset.`);
   }
+  const limit = Math.min(options.maxFileBytes ?? UNIVERSAL_ASSET_MAX_FILE_BYTES, UNIVERSAL_ASSET_MAX_FILE_BYTES);
+  if (!Number.isSafeInteger(file.size) || file.size <= 0 || file.size > limit) throw new Error(`Asset exceeds the single-file safety budget (${limit} bytes).`);
   const rawBytes = new Uint8Array(await file.arrayBuffer());
   if (rawBytes.byteLength !== file.size) {
     throw new Error(`Asset "${path}" changed on disk while reading.`);

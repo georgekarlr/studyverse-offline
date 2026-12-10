@@ -249,7 +249,7 @@ export function SessionLiveTestStage({
         runtimeRef.current = mountSessionSandbox(hostRef.current, {
           source: { ...snap.source, ...bundles },
           assets: inspectedAssets?.map((item) => item.entry),
-          assetSource: latest.current.assetSource,
+          assetSource: snap.assetSource,
           session: {
             queue,
             supportedTypes: snap.supportedTypes,

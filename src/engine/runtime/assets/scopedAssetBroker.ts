@@ -246,6 +246,10 @@ export function attachScopedAssetBroker(
         if (!currentExpected || currentExpected !== expectedWindow) {
           return;
         }
+        if (!(bytes instanceof Uint8Array) || bytes.byteLength !== descriptor.byteLength) {
+          sendErrorResponse(currentExpected, token, requestId, 'read_error', 'Asset does not match the launched manifest.');
+          return;
+        }
         if (bytes.byteLength > maxAssetBytes) {
           sendErrorResponse(
             currentExpected,

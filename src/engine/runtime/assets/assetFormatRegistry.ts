@@ -581,7 +581,8 @@ export function validateUniversalAssetBytes(
 ): ValidatedUniversalAsset {
   const path = canonicalizeAssetPath(rawPath);
   const spec = getUniversalAssetFormatSpec(path);
-  const maxFileBytes = options.maxFileBytes ?? UNIVERSAL_ASSET_MAX_FILE_BYTES;
+  const maxFileBytes = Math.min(options.maxFileBytes ?? UNIVERSAL_ASSET_MAX_FILE_BYTES, UNIVERSAL_ASSET_MAX_FILE_BYTES);
+  if (!Number.isSafeInteger(maxFileBytes) || maxFileBytes <= 0) throw new Error('Invalid asset byte budget.');
   if (!(rawBytes instanceof Uint8Array) || rawBytes.byteLength === 0) {
     throw new Error(`Asset "${path}" is empty or unreadable.`);
   }
@@ -757,10 +758,17 @@ export function validateUniversalAssetBytes(
 export function validateAssetReferenceGraph(
   validatedAssets: readonly ValidatedUniversalAsset[]
 ): void {
-  const byLowerPath = new Set(validatedAssets.map((a) => a.path.toLowerCase()));
+  const byLowerPath = new Set<string>();
+  const exactPaths = new Set<string>();
+  for (const asset of validatedAssets) {
+    const path = canonicalizeAssetPath(asset.path);
+    if (byLowerPath.has(path.toLowerCase())) throw new Error(`Duplicate asset path: ${path}.`);
+    byLowerPath.add(path.toLowerCase());
+    exactPaths.add(path);
+  }
   for (const asset of validatedAssets) {
     for (const ref of asset.referencedPaths) {
-      if (!byLowerPath.has(ref.toLowerCase())) {
+      if (!exactPaths.has(ref)) {
         throw new Error(
           `Asset "${asset.path}" references missing local resource "${ref}". Include "${ref}" in the project assets.`
         );

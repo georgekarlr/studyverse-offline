@@ -96,7 +96,8 @@ import { prepareSessionAssetCandidate, assertSessionAssetCandidate } from '../en
 import { SESSION_ASSET_LIMITS } from '../engine/runtime/sessionAssetInspection.js';
 import { decodeStaticPng } from '../engine/runtime/staticPngDecode.js';
 import { createDefaultContentObjectBackend, type ContentObjectBackend } from './projectContent/contentStore';
-import { requestPersistentStorage } from './projectContent/quotaManager';
+import { requestPersistentStorage, assertQuotaForStagedBytes } from './projectContent/quotaManager';
+import { validateUniversalAssetBytes, validateAssetReferenceGraph } from '../engine/runtime/assets/assetFormatRegistry';
 import {
   commitUniversalAssetManifest,
   getStorageQuotaReport,
@@ -380,6 +381,7 @@ export class StudyRepository {
 
   async initializeUniversalAssetStorage(): Promise<void> {
     const contentStore = await this.getContentObjectBackend();
+    if (!this.contentBackendOverride && contentStore.backendKind === 'memory') return;
     await recoverIncompleteAssetMigrations({ sqlite: this.sqlite, contentStore });
     const migration = await migrateLegacyVanillaRevisions({
       sqlite: this.sqlite,
@@ -409,7 +411,7 @@ export class StudyRepository {
   ): Promise<UniversalAssetManifest> {
     const row = queryOne(
       this.sqlite.raw,
-      'SELECT id, framework, files_json, entry_file, source_code, is_builtin, is_compiled_app FROM game_modules WHERE id = ?',
+      'SELECT id, game_type, framework, files_json, entry_file, source_code, is_builtin, is_compiled_app FROM game_modules WHERE id = ?',
       [moduleId]
     );
     if (!row || Number(row.is_builtin) === 1 || Number(row.is_compiled_app) === 1) {
@@ -427,20 +429,38 @@ export class StudyRepository {
         path.toLowerCase()
       )
     );
-    const validatedAssets = assets.map((asset) => {
+    const sourceToken = this.getProjectAssetSaveToken(moduleId);
+    if (!sourceToken) throw new LocalLibraryConflictError();
+    const totalBytes = assets.reduce((sum, asset) => sum + asset.bytes.byteLength, 0);
+    await assertQuotaForStagedBytes(totalBytes);
+    const checkedAssets = assets.map((asset) => {
       const normalizedPath = validateAssetPath(asset.path);
       if (textPaths.has(normalizedPath.toLowerCase())) {
         throw new Error(`Asset path "${normalizedPath}" collides with a project source file.`);
       }
-      return { ...asset, path: normalizedPath };
+      // Derive MIME, dimensions and sanitized content from bytes, not caller metadata.
+      return validateUniversalAssetBytes(normalizedPath, Uint8Array.from(asset.bytes), {
+        strictSessionGlb: row.game_type === 'study_session',
+      });
     });
+    validateAssetReferenceGraph(checkedAssets);
+    const validatedAssets = checkedAssets.map(asset => ({
+      path: asset.path, mimeType: asset.mimeType, bytes: asset.bytes,
+      width: asset.width, height: asset.height,
+    }));
     const contentStore = await this.getContentObjectBackend();
+    if (!this.contentBackendOverride && contentStore.backendKind === 'memory') {
+      throw new Error('Persistent binary storage is unavailable. Assets have not been saved.');
+    }
     const manifest = await commitUniversalAssetManifest({
       sqlite: this.sqlite,
       contentStore,
       moduleId,
       expectedRevision,
       assets: validatedAssets,
+      assertSourceCompatibility: (db) => {
+        if (!sameProjectSaveToken(projectSaveToken(db, moduleId), sourceToken)) throw new LocalLibraryConflictError();
+      },
     });
     if (validatedAssets.length > 0) {
       void requestPersistentStorage();
@@ -450,15 +470,24 @@ export class StudyRepository {
 
   async readUniversalProjectAssetBytes(
     moduleId: string,
-    assetPath: string
+    assetPath: string,
+    expected?: { revision: string; digest: string }
   ): Promise<Uint8Array | null> {
     const manifest = readUniversalAssetManifest(this.sqlite.raw, moduleId);
     if (!manifest) return null;
     const normalizedPath = assetPath.trim().replace(/^\/+/, '');
     const entry = manifest.entries.find((item) => item.path === normalizedPath);
     if (!entry) return null;
+    if (expected && (manifest.revision !== expected.revision || entry.digest !== expected.digest)) {
+      throw new LocalLibraryConflictError();
+    }
     const contentStore = await this.getContentObjectBackend();
-    return contentStore.getBytes(entry.digest);
+    const bytes = await contentStore.getBytes(entry.digest);
+    if (bytes && bytes.byteLength !== entry.byteLength) throw new Error('Stored asset byte length mismatch.');
+    if (expected && readUniversalAssetManifest(this.sqlite.raw, moduleId)?.revision !== expected.revision) {
+      throw new LocalLibraryConflictError();
+    }
+    return bytes;
   }
 
   async getStorageQuotaReport(): Promise<StorageQuotaReport> {
