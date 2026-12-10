@@ -78,6 +78,9 @@ interface FileExplorerProps {
   acceptsEntry?: (path:string)=>boolean;
   fileExtensionsLabel?:string;
   beginFileImport?:()=>((entries:DroppedFolderEntryInput[])=>void);
+  beginProjectImport?: () => (entries: DroppedFolderEntryInput[]) => Promise<string>;
+  projectImportBusy?: boolean;
+  projectImportEpoch?: number;
   strictTextImport?:boolean;
 }
 
@@ -130,6 +133,9 @@ export function FileExplorer({
   acceptsEntry=isEntryFile,
   fileExtensionsLabel='.js, .css, .json, .html',
   beginFileImport,
+  beginProjectImport,
+  projectImportBusy = false,
+  projectImportEpoch,
   strictTextImport=false,
 }: FileExplorerProps) {
   const [collapsedDirs, setCollapsedDirs] = useState<Set<string>>(() => new Set());
@@ -138,6 +144,13 @@ export function FileExplorer({
   const [formError, setFormError] = useState<string | null>(null);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const dragDepthRef = React.useRef(0);
+  const importingRef = React.useRef(false);
+  const importViewEpoch = React.useRef(0);
+  const [importStatus, setImportStatus] = useState<{ phase: 'reading' | 'validating' | 'done' | 'error'; message: string } | null>(null);
+  useEffect(() => {
+    importViewEpoch.current += 1;
+    setImportStatus(null);
+  }, [projectImportEpoch]);
 
   const [renamingNode, setRenamingNode] = useState<{ path: string; isDir: boolean } | null>(null);
   const [renameValue, setRenameValue] = useState('');
@@ -350,33 +363,50 @@ export function FileExplorer({
     }
   };
 
+  const importSelection = async (read: () => Promise<DroppedFolderEntryInput[]>) => {
+    if (importingRef.current || projectImportBusy) return;
+    importingRef.current = true;
+    const epoch = importViewEpoch.current;
+    const update = (status: typeof importStatus) => {
+      if (importViewEpoch.current === epoch) setImportStatus(status);
+    };
+    setFormError(null);
+    update({ phase: 'reading', message: 'Reading selected files…' });
+    try {
+      const acceptProject = beginProjectImport?.();
+      const acceptText = acceptProject ? undefined : beginFileImport?.() ?? onImportDroppedEntries;
+      const entries = await read();
+      if (importViewEpoch.current !== epoch) return;
+      if (acceptProject) {
+        update({ phase: 'validating', message: 'Validating source files and assets…' });
+        const message = await acceptProject(entries);
+        update({ phase: 'done', message });
+      } else if (acceptText) {
+        dispatchDroppedEntries(entries, acceptText);
+        update(null);
+      }
+    } catch (error) {
+      update({ phase: 'error', message: error instanceof Error ? error.message : 'Could not import selected files.' });
+    } finally {
+      importingRef.current = false;
+    }
+  };
+
   const handleExplorerDrop = async (e: React.DragEvent<HTMLElement>) => {
     e.preventDefault();
     e.stopPropagation();
     dragDepthRef.current = 0;
     setIsDraggingOver(false);
-    if (!e.dataTransfer) return;
-    try {
-      const accept=beginFileImport?.()??onImportDroppedEntries;
-      const entries = await readDroppedDataTransfer(e.dataTransfer,strictTextImport);
-      dispatchDroppedEntries(entries, accept);
-    } catch {
-      setFormError('Could not read dropped folder contents.');
-    }
+    const transfer = e.dataTransfer;
+    if (!transfer) return;
+    await importSelection(() => readDroppedDataTransfer(transfer, strictTextImport));
   };
 
   const handleFolderInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const fileList = e.target.files;
-    if (!fileList || fileList.length === 0) return;
-    try {
-      const accept=beginFileImport?.()??onImportDroppedEntries;
-      const entries = await readInputFileList(fileList,strictTextImport);
-      dispatchDroppedEntries(entries, accept);
-    } catch {
-      setFormError('Could not read selected folder.');
-    } finally {
-      e.target.value = '';
-    }
+    const input = e.currentTarget;
+    const files = Array.from(input.files ?? []);
+    input.value = '';
+    if (files.length) await importSelection(() => readInputFileList(files, strictTextImport));
   };
 
   const renderNode = (node: IdeTreeNode, depth: number): React.ReactNode => {
@@ -776,6 +806,16 @@ export function FileExplorer({
             </div>
           )}
 
+          {importStatus && (
+            <div className="px-3 py-2 text-[11px] border-b border-slate-200/70 dark:border-slate-800/80 flex items-start gap-2" role={importStatus.phase === 'error' ? 'alert' : 'status'} aria-live="polite">
+              {importStatus.phase === 'done' ? <Check className="h-3.5 w-3.5 shrink-0 text-emerald-500" aria-hidden="true" /> :
+                importStatus.phase === 'error' ? <AlertCircle className="h-3.5 w-3.5 shrink-0 text-rose-500" aria-hidden="true" /> :
+                <span className="h-3.5 w-3.5 shrink-0 rounded-full border-2 border-sky-500 border-t-transparent animate-spin" aria-hidden="true" />}
+              <span className="flex-1">{importStatus.message}</span>
+              {(importStatus.phase === 'done' || importStatus.phase === 'error') && <button type="button" aria-label="Dismiss import status" onClick={() => setImportStatus(null)}><X className="h-3 w-3" aria-hidden="true" /></button>}
+            </div>
+          )}
+
           {/* Recursive Multi-Nested File Tree or Empty Dropzone */}
           <div className="relative py-1.5 min-h-[210px] max-h-[340px] overflow-y-auto overflow-x-hidden">
             {tree.length === 0 ? (
@@ -811,6 +851,8 @@ export function FileExplorer({
             ) : (
               <>
                 {tree.map((node) => renderNode(node, 0))}
+              </>
+            )}
                 {resourceAssets && resourceAssets.length > 0 && (
                   <div className="mt-1.5 border-t border-slate-200/60 dark:border-slate-800/70 pt-1">
                     <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
@@ -853,8 +895,6 @@ export function FileExplorer({
                     })}
                   </div>
                 )}
-              </>
-            )}
 
             {isDraggingOver && (
               <div className="pointer-events-none absolute inset-1.5 z-20 flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-sky-400 bg-indigo-50/90 dark:bg-indigo-950/90 backdrop-blur-md px-3 text-center">

@@ -136,8 +136,7 @@ async function traverseEntry(
     const file = await readFileEntry(fileEntry);
     if (isLazyResourceDropPath(relPath)) {
       if (file.size <= 0 || file.size > UNIVERSAL_ASSET_MAX_FILE_BYTES) {
-        out.push({ path: relPath, content: '', isDir: false });
-        return;
+        throw Error('A selected asset is empty or exceeds the file size limit.');
       }
       // Keep binary/auxiliary assets lazy: do not decode into UTF-8 editor text.
       out.push({ path: relPath, content: '', isDir: false, file });
@@ -194,9 +193,10 @@ export async function readInputFileList(
     const path = cleanEntryPath(rel, file.name);
     if (!path) continue;
     if (isLazyResourceDropPath(path)) {
-      if (file.size > 0 && file.size <= UNIVERSAL_ASSET_MAX_FILE_BYTES) {
-        out.push({ path, content: '', isDir: false, file });
+      if (file.size <= 0 || file.size > UNIVERSAL_ASSET_MAX_FILE_BYTES) {
+        throw Error('A selected asset is empty or exceeds the file size limit.');
       }
+      out.push({ path, content: '', isDir: false, file });
       continue;
     }
     if (budget) {
