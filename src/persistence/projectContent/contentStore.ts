@@ -54,10 +54,16 @@ export async function computeContentDigest(bytes: Uint8Array): Promise<string> {
   return `${CONTENT_DIGEST_PREFIX}${hex}`;
 }
 
+function checkedStreamLimit(maxBytes: number): number {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) throw new Error('Invalid binary stream budget.');
+  return Math.min(maxBytes, QUOTA_AWARE_MAX_FILE_BYTES);
+}
+
 async function readStreamBounded(
   stream: ReadableStream<Uint8Array>,
   maxBytes = QUOTA_AWARE_MAX_FILE_BYTES
 ): Promise<Uint8Array> {
+  maxBytes = checkedStreamLimit(maxBytes);
   const reader = stream.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -65,13 +71,16 @@ async function readStreamBounded(
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
-      if (!value) continue;
+      if (!(value instanceof Uint8Array)) throw new Error('Invalid binary stream chunk.');
       total += value.byteLength;
       if (total > maxBytes) {
         throw new Error(`Streamed asset exceeds the single-file safety bound (${maxBytes} bytes).`);
       }
       chunks.push(Uint8Array.from(value));
     }
+  } catch (error) {
+    await reader.cancel(error).catch(() => {});
+    throw error;
   } finally {
     reader.releaseLock();
   }
@@ -296,6 +305,7 @@ export class IndexedDbChunkContentBackend implements ContentObjectBackend {
         tx.onabort = () => reject(normalizeStorageError(tx.error ?? req.error, 'reading chunk manifest'));
       });
       if (!manifest) return null;
+      if (manifest.digest !== digest || !Number.isSafeInteger(manifest.byteLength) || manifest.byteLength < 0 || manifest.byteLength > QUOTA_AWARE_MAX_FILE_BYTES || manifest.chunkSize !== DEFAULT_CHUNK_BYTES || manifest.chunkCount !== Math.max(1, Math.ceil(manifest.byteLength / DEFAULT_CHUNK_BYTES))) throw new Error('Invalid stored chunk manifest.');
 
       const chunks = await new Promise<Uint8Array[]>((resolve, reject) => {
         const tx = db.transaction(IDB_CHUNKS_STORE, 'readonly');
@@ -305,7 +315,9 @@ export class IndexedDbChunkContentBackend implements ContentObjectBackend {
           const req = store.get(`${digest}:${idx}`);
           req.onsuccess = () => {
             const val = req.result;
-            parts[idx] = val instanceof Uint8Array ? val : new Uint8Array(val ?? 0);
+            const expectedLength = Math.min(manifest.chunkSize, manifest.byteLength - idx * manifest.chunkSize);
+            if (!(val instanceof Uint8Array) || val.byteLength !== expectedLength) { tx.abort(); return; }
+            parts[idx] = val;
           };
         }
         tx.oncomplete = () => resolve(parts);
@@ -505,31 +517,85 @@ export class OpfsContentObjectBackend implements ContentObjectBackend {
     expectedDigest?: string,
     maxBytes = QUOTA_AWARE_MAX_FILE_BYTES
   ): Promise<PutContentResult> {
-    const bytes = await readStreamBounded(stream, maxBytes);
-    return this.putBytes(bytes, expectedDigest);
+    const limit = checkedStreamLimit(maxBytes);
+    if (expectedDigest !== undefined) assertValidContentDigest(expectedDigest);
+    const objects = await this.getObjectsDir();
+    const name = '.stream.' + crypto.randomUUID();
+    const handle = await objects.getFileHandle(name, { create: true });
+    const reader = stream.getReader();
+    let length = 0;
+    try {
+      const writable = await handle.createWritable();
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!(value instanceof Uint8Array)) throw new Error('Invalid binary stream chunk.');
+          length += value.byteLength;
+          if (length > limit) throw new Error('Streamed asset exceeds the single-file safety bound.');
+          await writable.write(new Uint8Array(value));
+        }
+        await writable.close();
+      } catch (error) {
+        await writable.abort().catch(() => {});
+        throw error;
+      }
+      const file = await handle.getFile();
+      if (file.size !== length) throw new Error('Staged asset size mismatch.');
+      // Web Crypto has no incremental digest API. Only one bounded file is read for hashing;
+      // incoming chunks are written directly to OPFS, not accumulated in JS.
+      const digest = await computeContentDigest(new Uint8Array(await file.arrayBuffer()));
+      if (expectedDigest && digest !== expectedDigest) throw new Error('Streamed asset integrity mismatch.');
+      const existing = await this.stat(digest);
+      if (existing && existing.byteLength === length && await this.getBytes(digest)) {
+        return { digest, byteLength: length, deduplicated: true };
+      }
+      const hex = opfsHexFromDigest(digest);
+      const bucket = await this.getBucketDir(hex, true);
+      const finalHandle = await bucket.getFileHandle(hex, { create: true });
+      const output = await finalHandle.createWritable();
+      try {
+        await file.stream().pipeTo(output);
+      } catch (error) {
+        await output.abort().catch(() => {});
+        throw error;
+      }
+      if (!(await this.getBytes(digest))) throw new Error('Stored streamed asset is missing.');
+      return { digest, byteLength: length, deduplicated: false };
+    } catch (error) {
+      await reader.cancel(error).catch(() => {});
+      throw normalizeStorageError(error, 'streaming asset to OPFS');
+    } finally {
+      reader.releaseLock();
+      await objects.removeEntry(name).catch(() => {});
+    }
   }
 
-  async getBytes(digest: string): Promise<Uint8Array | null> {
+  private async getVerifiedFile(digest: string): Promise<File | null> {
     const hex = opfsHexFromDigest(digest);
     let file: File;
     try {
       const bucket = await this.getBucketDir(hex, false);
       const handle = await bucket.getFileHandle(hex, { create: false });
       file = await handle.getFile();
-    } catch {
-      return null;
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'NotFoundError') return null;
+      throw error;
     }
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const actual = await computeContentDigest(bytes);
-    if (actual !== digest) {
-      throw new Error(`OPFS asset ${digest} failed integrity verification (${actual}).`);
-    }
-    return bytes;
+    if (file.size > QUOTA_AWARE_MAX_FILE_BYTES) throw new Error('Stored asset exceeds the single-file safety bound.');
+    const actual = await computeContentDigest(new Uint8Array(await file.arrayBuffer()));
+    if (actual !== digest) throw new Error('Stored asset failed integrity verification.');
+    return file;
+  }
+
+  async getBytes(digest: string): Promise<Uint8Array | null> {
+    const file = await this.getVerifiedFile(digest);
+    return file ? new Uint8Array(await file.arrayBuffer()) : null;
   }
 
   async getStream(digest: string): Promise<ReadableStream<Uint8Array> | null> {
-    const bytes = await this.getBytes(digest);
-    return bytes ? bytesToStream(bytes) : null;
+    const file = await this.getVerifiedFile(digest);
+    return file ? file.stream() : null;
   }
 
   async delete(digest: string): Promise<boolean> {

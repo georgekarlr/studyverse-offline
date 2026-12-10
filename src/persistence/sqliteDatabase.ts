@@ -384,6 +384,13 @@ export class OfflineSqliteDatabase {
         if (result && typeof (result as {then?: unknown}).then === 'function') {
           throw new Error('SQLite transaction callbacks must be synchronous.');
         }
+        // Legacy attachment revisions are authoritative until the universal editor cutover.
+        // Invalidate only migration mirrors when their corresponding legacy revision changes.
+        // The content objects are retained; a later migration can safely rebuild the mirror.
+        for (const change of libraryChanges ?? (assetChange ? [assetChange] : [])) {
+          if (change.expectedRevision === (change.next?.revision ?? null)) continue;
+          staged.run(`DELETE FROM project_asset_manifests WHERE module_id = ? AND revision = ?`, [change.moduleId, change.expectedRevision]);
+        }
         if(backupPolicy&&assetChange) await this.validateStagedAssetBackup(staged,assetChange,backupPolicy);
         staged.exec('COMMIT;');
         const next = exportWithForeignKeys(staged);

@@ -95,7 +95,7 @@ import { decodeAssetLibraryBackup, serializeAssetLibraryBackup, uninstalledAsset
 import { prepareSessionAssetCandidate, assertSessionAssetCandidate } from '../engine/runtime/sessionAssetPreparation';
 import { SESSION_ASSET_LIMITS } from '../engine/runtime/sessionAssetInspection.js';
 import { decodeStaticPng } from '../engine/runtime/staticPngDecode.js';
-import { createDefaultContentObjectBackend, type ContentObjectBackend } from './projectContent/contentStore';
+import { createDefaultContentObjectBackend, IndexedDbChunkContentBackend, OpfsContentObjectBackend, type ContentObjectBackend } from './projectContent/contentStore';
 import { requestPersistentStorage, assertQuotaForStagedBytes } from './projectContent/quotaManager';
 import { validateUniversalAssetBytes, validateAssetReferenceGraph } from '../engine/runtime/assets/assetFormatRegistry';
 import {
@@ -401,7 +401,10 @@ export class StudyRepository {
   }
 
   getUniversalAssetManifest(moduleId: string): UniversalAssetManifest | null {
-    return readUniversalAssetManifest(this.sqlite.raw, moduleId);
+    const manifest = readUniversalAssetManifest(this.sqlite.raw, moduleId);
+    const legacy = getAssetReference(this.sqlite.raw,moduleId);
+    // Never serve a stale migration mirror over a newer legacy revision.
+    return manifest && (!legacy || legacy === manifest.revision) ? manifest : null;
   }
 
   async saveUniversalProjectAssets(
@@ -473,7 +476,7 @@ export class StudyRepository {
     assetPath: string,
     expected?: { revision: string; digest: string }
   ): Promise<Uint8Array | null> {
-    const manifest = readUniversalAssetManifest(this.sqlite.raw, moduleId);
+    const manifest = this.getUniversalAssetManifest(moduleId);
     if (!manifest) return null;
     const normalizedPath = assetPath.trim().replace(/^\/+/, '');
     const entry = manifest.entries.find((item) => item.path === normalizedPath);
@@ -481,10 +484,17 @@ export class StudyRepository {
     if (expected && (manifest.revision !== expected.revision || entry.digest !== expected.digest)) {
       throw new LocalLibraryConflictError();
     }
-    const contentStore = await this.getContentObjectBackend();
+    let contentStore = await this.getContentObjectBackend();
+    // A browser may gain or lose OPFS access after the manifest was committed.
+    // Read from the recorded backend, never silently substitute a different store.
+    if (!this.contentBackendOverride && contentStore.backendKind !== manifest.storageBackend) {
+      if (manifest.storageBackend === 'indexeddb') contentStore = new IndexedDbChunkContentBackend();
+      else if (manifest.storageBackend === 'opfs') contentStore = new OpfsContentObjectBackend();
+      else throw new Error('Persistent asset backend is unavailable.');
+    }
     const bytes = await contentStore.getBytes(entry.digest);
     if (bytes && bytes.byteLength !== entry.byteLength) throw new Error('Stored asset byte length mismatch.');
-    if (expected && readUniversalAssetManifest(this.sqlite.raw, moduleId)?.revision !== expected.revision) {
+    if (expected && this.getUniversalAssetManifest(moduleId)?.revision !== expected.revision) {
       throw new LocalLibraryConflictError();
     }
     return bytes;
