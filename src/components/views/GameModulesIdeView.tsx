@@ -107,6 +107,7 @@ import type { GameDevicePreset } from '../games/gameViewport';
 import { AiPromptGuideModal } from '../ide/AiPromptGuideModal';
 import { CodeEditorPane } from '../ide/CodeEditorPane';
 import { FileExplorer } from '../ide/FileExplorer';
+import { splitLocalProjectEntries } from '../../engine/localProjectImport';
 import { DraftTexturePanel } from '../ide/DraftTexturePanel';
 import {
   DRAFT_TEXTURE_LIMITS,
@@ -627,12 +628,72 @@ function SharedGameModulesIdeView({
 
   const beginExplorerDropImport = () => {
     const started = beginFileImport();
-    return (entries: DroppedFolderEntryInput[]) => {
-      if (!isFileImportCurrent(started)) {
-        reportStaleFileImport(started);
-        return;
+    return async (entries: DroppedFolderEntryInput[]): Promise<string> => {
+      if (!isFileImportCurrent(started)) throw new Error('The editor changed during import. No files were applied.');
+      if (textureReadRef.current || saveBusyRef.current) throw new Error('Another project operation is in progress.');
+      const { textEntries, resourceItems, declaredEntry } = splitLocalProjectEntries(entries);
+      if (!textEntries.some(e => !e.isDir) && resourceItems.length === 0) throw new Error('No supported files were selected.');
+      textureReadRef.current = started;
+      setTextureBusy(true);
+      setErrorMessage(null);
+      setStatusMessage(null);
+      try {
+        const currentTree = { framework, files, folders: explicitFolders, tabs: openTabs, active: activeFilePath, entryFile };
+        const result = textEntries.some(e => !e.isDir)
+          ? mutateSharedIdeFileTree(currentTree, { kind: 'import', entries: textEntries }, policy.filePolicy)
+          : { ok: true as const, tree: currentTree, importedFilesCount: 0, skippedPaths: [] as string[] };
+        if (!result.ok) throw new Error(result.error);
+        const nextTree = result.tree;
+        if (!entryFile && declaredEntry) {
+          if (!nextTree.files.some(f => f.path === declaredEntry) || !policy.filePolicy.isAllowedEntryPath(framework, declaredEntry)) {
+            throw new Error('The declared game entry is missing or unsupported.');
+          }
+          nextTree.entryFile = declaredEntry;
+          nextTree.active = declaredEntry;
+          nextTree.tabs = Array.from(new Set([...nextTree.tabs, declaredEntry]));
+        }
+        let nextUniversal = universalDraftAssets;
+        let nextTextures = draftTextures;
+        const sourcePaths = nextTree.files.map(f => f.path);
+        const sourceLower = new Set(sourcePaths.map(p => p.toLowerCase()));
+        if ([...universalDraftAssets, ...draftTextures].some(a => sourceLower.has(a.descriptor.path.toLowerCase()))) {
+          throw new Error('A source file conflicts with an existing asset path.');
+        }
+        if (resourceItems.length) {
+          if (!policy.capabilities.binaryAssets || framework !== 'vanilla') throw new Error('This project does not support binary assets.');
+          if (useUniversalAssets) {
+            nextUniversal = await readUniversalProjectAssetFiles(sourcePaths, universalDraftAssets, resourceItems, { strictSessionGlb: policy.id === 'study_session' });
+          } else {
+            const source = { ...draftPreviewModule, files: nextTree.files, entry_file: nextTree.entryFile, source_code: nextTree.files.find(f => f.path === nextTree.entryFile)?.content ?? '' };
+            for (const item of resourceItems) nextTextures = await readDraftCategoryAsset(source, nextTextures, item.path, item.file);
+          }
+        }
+        if (textureReadRef.current !== started || !isFileImportCurrent(started)) throw new Error('The editor changed during import. No files were applied.');
+        const count = result.importedFilesCount ?? 0;
+        const skipped = result.skippedPaths?.length ?? 0;
+        if (!count && !resourceItems.length) throw new Error('No supported files were imported.');
+        setFiles(nextTree.files);
+        setExplicitFolders(nextTree.folders);
+        setOpenTabs(nextTree.tabs);
+        setActiveFilePath(nextTree.active);
+        setEntryFile(nextTree.entryFile);
+        setSelectedAssetPath(null);
+        setUniversalDraftAssets(nextUniversal);
+        setDraftTextures(nextTextures);
+        setInstalled(false);
+        if (autoRunLive) {
+          setCommittedPreview({ files: nextTree.files, entryFile: nextTree.entryFile, framework, textures: nextTextures, universalAssets: nextUniversal });
+          setTestRunTick(t => t + 1);
+        }
+        const message = `Imported ${count} source file(s) and ${resourceItems.length} asset(s).` + (skipped ? ` ${skipped} unsupported file(s) skipped.` : '') + ' Save Module to keep changes.';
+        setStatusMessage(message);
+        return message;
+      } finally {
+        if (textureReadRef.current === started) {
+          textureReadRef.current = null;
+          if (mountedRef.current) setTextureBusy(false);
+        }
       }
-      handleImportDroppedEntries(entries);
     };
   };
 
@@ -3299,7 +3360,9 @@ function SharedGameModulesIdeView({
                     acceptsEntry={(path) => policy.filePolicy.isAllowedEntryPath(framework, path)}
                     fileExtensionsLabel=".js, .css, .json"
                     strictTextImport={policy.id === 'study_session'}
-                    beginFileImport={beginExplorerDropImport}
+                    beginProjectImport={beginExplorerDropImport}
+                    projectImportBusy={textureBusy || saveBusy}
+                    projectImportEpoch={projectEpoch}
                     onChangeSidebarTab={setSidebarTab}
                     onSelectFile={handleSelectFile}
                     onCreateFile={handleCreateFile}
