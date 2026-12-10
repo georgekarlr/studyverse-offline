@@ -114,7 +114,7 @@ export function buildSessionFrameworkCapabilities(_framework: GameFrameworkId = 
     `**Lifecycle & rendering expectation:** ${selected.rendering}`,
     buildUniversalPackageCapabilityText({ isHtmlEntry: false }),
     buildUniversalAssetCapabilityText(),
-    'Notes: Native-only session bundles target a 2 MiB inline host doc budget while bundled engine/addon documents expand up to 12 MiB; larger projects transfer cleanly via `.studyverse-package.zip` (up to 512 MiB archive / 512 assets / 64 MiB per asset), bounded v2 JSON (64 MiB binary / 96 MiB JSON), or GitHub import/pull/push (4 MiB per binary asset, 24 MiB total push; Git LFS pointers rejected). Standalone `.html` export (10 MiB limit) remains available for compatible self-contained builds.',
+    'Notes: Native-only session bundles target a 2 MiB inline host doc budget while bundled engine/addon documents expand up to 12 MiB; larger projects transfer cleanly via `.studyverse-package.zip` (up to 512 MiB archive / 512 assets / 64 MiB per asset), bounded v2 JSON (64 MiB binary / 96 MiB JSON), or GitHub import/pull/push (4 MiB per binary asset, 24 MiB total push; Git LFS pointers rejected). Standalone `.html` export (14 MiB limit) remains available for compatible self-contained builds.',
   ].join('\n\n');
 }
 
