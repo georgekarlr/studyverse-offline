@@ -46,6 +46,14 @@
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
     "three": "0.183.2",
-    "@babylonjs/core": "9.32.0"
+    "@babylonjs/core": "9.32.0",
+    "@babylonjs/loaders": "9.32.0",
+    "@babylonjs/gui": "9.32.0",
+    "@babylonjs/materials": "9.32.0",
+    "pixi.js": "8.23.0",
+    "matter-js": "0.20.0",
+    "howler": "2.2.4",
+    "@dimforge/rapier2d-compat": "0.21.0",
+    "@dimforge/rapier3d-compat": "0.21.0"
   }
 }

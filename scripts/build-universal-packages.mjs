@@ -146,7 +146,6 @@ export function buildLocalPixiBundle() {
       "import 'pixi.js/unsafe-eval';",
       "export * from 'pixi.js';",
       "import * as _pixiNs from 'pixi.js';",
-      'export const __esModule = true;',
       'export default _pixiNs;',
     ].join('\n'),
     globalName: 'StudyVersePixiModule',
@@ -161,8 +160,7 @@ export function buildLocalMatterBundle() {
     license: 'MIT',
     contents: [
       "import Matter from 'matter-js';",
-      "export * from 'matter-js';",
-      'export const __esModule = true;',
+      'export const { Engine, World, Composite, Bodies, Body, Constraint, Events, Vector, Runner, Query } = Matter;',
       'export default Matter;',
     ].join('\n'),
     globalName: 'StudyVerseMatterModule',
@@ -178,7 +176,6 @@ export function buildLocalHowlerBundle() {
     contents: [
       "import { Howl, Howler } from 'howler';",
       'export { Howl, Howler };',
-      'export const __esModule = true;',
       'export default { Howl, Howler };',
     ].join('\n'),
     globalName: 'StudyVerseHowlerModule',
@@ -194,7 +191,6 @@ export function buildLocalRapier2dBundle() {
     contents: [
       "import RAPIER from '@dimforge/rapier2d-compat';",
       "export * from '@dimforge/rapier2d-compat';",
-      'export const __esModule = true;',
       'export default RAPIER;',
     ].join('\n'),
     globalName: 'StudyVerseRapier2DModule',
@@ -210,7 +206,6 @@ export function buildLocalRapier3dBundle() {
     contents: [
       "import RAPIER from '@dimforge/rapier3d-compat';",
       "export * from '@dimforge/rapier3d-compat';",
-      'export const __esModule = true;',
       'export default RAPIER;',
     ].join('\n'),
     globalName: 'StudyVerseRapier3DModule',

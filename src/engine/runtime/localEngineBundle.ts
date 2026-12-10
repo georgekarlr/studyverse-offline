@@ -81,7 +81,7 @@ export function createLocalEngineCapability<V extends string>(config: EngineConf
     const peerInit = (config.peerGlobals ?? [])
       .map(
         (peer) =>
-          `if(!globalThis[${JSON.stringify(peer.globalName)}])__require(${JSON.stringify(peer.moduleId)});\n`
+          `globalThis[${JSON.stringify(peer.globalName)}]=__require(${JSON.stringify(peer.moduleId)});\n`
       )
       .join('');
     return (

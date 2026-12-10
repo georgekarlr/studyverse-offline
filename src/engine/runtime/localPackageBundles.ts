@@ -202,6 +202,7 @@ const THREE_ADDON_EXPORTS: Readonly<Record<string, { symbol: string; isNamespace
   '__builtin:three/addons/loaders/FontLoader.js': { symbol: 'FontLoader' },
   '__builtin:three/addons/loaders/KTX2Loader.js': { symbol: 'KTX2Loader' },
   '__builtin:three/addons/geometries/TextGeometry.js': { symbol: 'TextGeometry' },
+  '__builtin:three/addons/utils/SkeletonUtils.js': { symbol: 'SkeletonUtils', isNamespace: true },
   '__builtin:three/addons/utils/BufferGeometryUtils.js': {
     symbol: 'BufferGeometryUtils',
     isNamespace: true,
