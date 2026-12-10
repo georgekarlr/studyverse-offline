@@ -97,7 +97,7 @@ export async function requestPrivateGithubAccess(owner:string,repo:string,signal
   }
 }
 
-export type GithubPushInput={branch:string;folder:string;message:string;files:Array<{path:string;content:string}>};
+export type GithubPushInput={branch:string;folder:string;message:string;files:Array<{path:string;content:string}>;assets?:Array<{path:string;contentBase64:string}>};
 export type GithubPushReview={plan:string;additions:string[];overwrites:string[];repo:string;branch:string;folder:string};
 export type GithubPushResult={commit:string;unchanged:boolean};
 export async function reviewGithubPush(owner:string,access:PrivateGithubAccess,input:GithubPushInput,signal:AbortSignal){

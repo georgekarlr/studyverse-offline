@@ -28,10 +28,14 @@ import {
   type ProjectDiagnostic,
 } from '../../engine/multiFileBundler';
 import type { GameModuleFile } from '../../types/study';
+import type { UniversalDraftAsset } from '../../engine/runtime/assets/universalSessionDraft';
+import { formatBytesCompact } from '../../persistence/projectContent/quotaManager';
 
 interface CodeEditorPaneProps {
   openTabs: string[];
   activeFile: GameModuleFile | null;
+  activeAsset?: UniversalDraftAsset | null;
+  onRemoveActiveAsset?: (path: string) => void;
   totalFilesCount: number;
   entryFilePath: string;
   dirtyPaths: Set<string>;
@@ -98,6 +102,8 @@ function getLineOffsetRange(content: string, targetLine: number): { start: numbe
 export function CodeEditorPane({
   openTabs,
   activeFile,
+  activeAsset,
+  onRemoveActiveAsset,
   totalFilesCount,
   entryFilePath,
   dirtyPaths,
@@ -739,92 +745,168 @@ export function CodeEditorPane({
         </div>
       )}
 
-      {/* Line-Numbered Syntax-Highlighted Editing Surface */}
-      <div className="relative flex h-[410px] min-w-0 bg-[#0B1120] overflow-hidden">
-        {/* Gutter with click-to-jump line numbers & error highlights */}
+      {/* Line-Numbered Syntax-Highlighted Editing Surface or Read-Only Resource Inspector */}
+      {activeAsset ? (
         <div
-          ref={gutterRef}
-          aria-hidden="true"
-          className="select-none overflow-hidden border-r border-slate-800/90 bg-[#0D1526] px-2 py-3 text-right font-mono text-xs leading-6 text-slate-500 tabular-nums shrink-0 min-w-[46px]"
+          aria-label={`Read-only inspector for ${activeAsset.descriptor.path}`}
+          className="relative flex flex-col justify-between h-[410px] min-w-0 bg-[#0B1120] p-5 text-slate-200 overflow-y-auto"
         >
-          {lines.map((_, idx) => {
-            const lineNumber = idx + 1;
-            const isCurrent = lineNumber === cursorPos.line;
-            const hasErr = diagLineSet.has(lineNumber);
-            return (
-              <div
-                key={idx}
-                onClick={() => jumpToLine(lineNumber)}
-                className={`cursor-pointer px-0.5 rounded-sm ${
-                  hasErr
-                    ? 'text-rose-400 font-semibold bg-rose-500/15'
-                    : isCurrent
-                    ? 'text-slate-200 font-medium'
-                    : 'text-slate-500 hover:text-slate-300'
-                }`}
-              >
-                {lineNumber}
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-3">
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-sky-400">
+                  Read-Only Resource Asset
+                </div>
+                <div className="mt-1 font-mono text-sm font-semibold text-white break-all">
+                  {activeAsset.descriptor.path}
+                </div>
               </div>
-            );
-          })}
+              {onRemoveActiveAsset && (
+                <button
+                  type="button"
+                  onClick={() => onRemoveActiveAsset(activeAsset.descriptor.path)}
+                  className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/20"
+                >
+                  Remove Resource
+                </button>
+              )}
+            </div>
+
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-3">
+                <dt className="text-[11px] text-slate-400">Media Type</dt>
+                <dd className="mt-0.5 font-mono text-slate-100">{activeAsset.descriptor.mimeType}</dd>
+              </div>
+              <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-3">
+                <dt className="text-[11px] text-slate-400">Category &amp; Size</dt>
+                <dd className="mt-0.5 font-mono text-slate-100 tabular-nums">
+                  {activeAsset.descriptor.category} · {formatBytesCompact(activeAsset.descriptor.byteLength)}
+                </dd>
+              </div>
+              <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-3 sm:col-span-2">
+                <dt className="text-[11px] text-slate-400">SHA-256 Digest</dt>
+                <dd className="mt-0.5 font-mono text-[11px] text-slate-200 break-all">
+                  {activeAsset.descriptor.sha256}
+                </dd>
+              </div>
+              {activeAsset.descriptor.width !== undefined &&
+                activeAsset.descriptor.height !== undefined && (
+                  <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-3">
+                    <dt className="text-[11px] text-slate-400">Dimensions</dt>
+                    <dd className="mt-0.5 font-mono text-slate-100 tabular-nums">
+                      {activeAsset.descriptor.width} × {activeAsset.descriptor.height}px
+                    </dd>
+                  </div>
+                )}
+              {activeAsset.descriptor.referencedPaths &&
+                activeAsset.descriptor.referencedPaths.length > 0 && (
+                  <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-3 sm:col-span-2">
+                    <dt className="text-[11px] text-slate-400">Referenced Relative Assets</dt>
+                    <dd className="mt-1 font-mono text-[11px] text-slate-300 space-y-0.5">
+                      {activeAsset.descriptor.referencedPaths.map((ref) => (
+                        <div key={ref}>{ref}</div>
+                      ))}
+                    </dd>
+                  </div>
+                )}
+            </dl>
+
+            <p className="text-xs leading-relaxed text-slate-400">
+              Binary and auxiliary resources are loaded lazily through the scoped runtime asset broker rather than opened as UTF-8 source text. Access from game code with{' '}
+              <code className="font-mono text-sky-300">
+                window.StudyVerse.assets.getObjectUrl(&apos;{activeAsset.descriptor.path}&apos;)
+              </code>{' '}
+              or <code className="font-mono text-sky-300">readArrayBuffer(...)</code>.
+            </p>
+          </div>
         </div>
-
-        {/* Overlay container for active-line tint + syntax highlight + transparent editable textarea */}
-        <div className="relative flex-1 min-w-0 h-full overflow-hidden">
-          {!wordWrap && (
-            <div
-              aria-hidden="true"
-              style={{ top: `${activeLineTopPx}px` }}
-              className="pointer-events-none absolute left-0 right-0 h-6 bg-slate-800/35"
-            />
-          )}
-
-          <pre
-            ref={highlightRef}
+      ) : (
+        <div className="relative flex h-[410px] min-w-0 bg-[#0B1120] overflow-hidden">
+          {/* Gutter with click-to-jump line numbers & error highlights */}
+          <div
+            ref={gutterRef}
             aria-hidden="true"
-            style={{ tabSize: 2 }}
-            className={`pointer-events-none absolute inset-0 m-0 px-3.5 py-3 font-mono text-xs leading-6 tracking-normal overflow-hidden ${
-              wordWrap ? 'whitespace-pre-wrap break-words' : 'whitespace-pre'
-            }`}
+            className="select-none overflow-hidden border-r border-slate-800/90 bg-[#0D1526] px-2 py-3 text-right font-mono text-xs leading-6 text-slate-500 tabular-nums shrink-0 min-w-[46px]"
           >
-            {highlightedLines.map((lineTokens, lineIdx) => (
-              <div key={lineIdx} className="min-h-6">
-                {lineTokens.length === 0
-                  ? '\u200B'
-                  : lineTokens.map((tok, tIdx) => (
-                      <span key={tIdx} className={TOKEN_CLASSES[tok.type]}>
-                        {tok.text}
-                      </span>
-                    ))}
-              </div>
-            ))}
-          </pre>
+            {lines.map((_, idx) => {
+              const lineNumber = idx + 1;
+              const isCurrent = lineNumber === cursorPos.line;
+              const hasErr = diagLineSet.has(lineNumber);
+              return (
+                <div
+                  key={idx}
+                  onClick={() => jumpToLine(lineNumber)}
+                  className={`cursor-pointer px-0.5 rounded-sm ${
+                    hasErr
+                      ? 'text-rose-400 font-semibold bg-rose-500/15'
+                      : isCurrent
+                      ? 'text-slate-200 font-medium'
+                      : 'text-slate-500 hover:text-slate-300'
+                  }`}
+                >
+                  {lineNumber}
+                </div>
+              );
+            })}
+          </div>
 
-          <textarea
-            ref={textareaRef}
-            id="ide-source-code"
-            aria-label={`Code editor for ${activeFile.path}`}
-            spellCheck={false}
-            autoCapitalize="off"
-            autoComplete="off"
-            autoCorrect="off"
-            wrap={wordWrap ? 'soft' : 'off'}
-            style={{ tabSize: 2 }}
-            value={activeFile.content}
-            onChange={(e) => {
-              onChangeContent(activeFile.path, e.target.value);
-              updateCursorFromElement(e.target);
-            }}
-            onScroll={syncAllScroll}
-            onClick={(e) => updateCursorFromElement(e.currentTarget)}
-            onKeyUp={(e) => updateCursorFromElement(e.currentTarget)}
-            onKeyDown={handleKeyDown}
-            className={`relative z-10 w-full h-full resize-none bg-transparent px-3.5 py-3 font-mono text-xs leading-6 tracking-normal text-transparent caret-white selection:bg-indigo-500/35 focus:outline-none ${
-              wordWrap ? 'overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words' : 'overflow-auto whitespace-pre'
-            }`}
-          />
+          {/* Overlay container for active-line tint + syntax highlight + transparent editable textarea */}
+          <div className="relative flex-1 min-w-0 h-full overflow-hidden">
+            {!wordWrap && (
+              <div
+                aria-hidden="true"
+                style={{ top: `${activeLineTopPx}px` }}
+                className="pointer-events-none absolute left-0 right-0 h-6 bg-slate-800/35"
+              />
+            )}
+
+            <pre
+              ref={highlightRef}
+              aria-hidden="true"
+              style={{ tabSize: 2 }}
+              className={`pointer-events-none absolute inset-0 m-0 px-3.5 py-3 font-mono text-xs leading-6 tracking-normal overflow-hidden ${
+                wordWrap ? 'whitespace-pre-wrap break-words' : 'whitespace-pre'
+              }`}
+            >
+              {highlightedLines.map((lineTokens, lineIdx) => (
+                <div key={lineIdx} className="min-h-6">
+                  {lineTokens.length === 0
+                    ? '\u200B'
+                    : lineTokens.map((tok, tIdx) => (
+                        <span key={tIdx} className={TOKEN_CLASSES[tok.type]}>
+                          {tok.text}
+                        </span>
+                      ))}
+                </div>
+              ))}
+            </pre>
+
+            <textarea
+              ref={textareaRef}
+              id="ide-source-code"
+              aria-label={`Code editor for ${activeFile.path}`}
+              spellCheck={false}
+              autoCapitalize="off"
+              autoComplete="off"
+              autoCorrect="off"
+              wrap={wordWrap ? 'soft' : 'off'}
+              style={{ tabSize: 2 }}
+              value={activeFile.content}
+              onChange={(e) => {
+                onChangeContent(activeFile.path, e.target.value);
+                updateCursorFromElement(e.target);
+              }}
+              onScroll={syncAllScroll}
+              onClick={(e) => updateCursorFromElement(e.currentTarget)}
+              onKeyUp={(e) => updateCursorFromElement(e.currentTarget)}
+              onKeyDown={handleKeyDown}
+              className={`relative z-10 w-full h-full resize-none bg-transparent px-3.5 py-3 font-mono text-xs leading-6 tracking-normal text-transparent caret-white selection:bg-indigo-500/35 focus:outline-none ${
+                wordWrap ? 'overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words' : 'overflow-auto whitespace-pre'
+              }`}
+            />
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Inline File Diagnostics Strip */}
       {activeDiagnostics.length > 0 && (
@@ -847,16 +929,24 @@ export function CodeEditorPane({
       {/* Clean Real Editor Status Strip */}
       <div className="border-t border-slate-800 bg-[#0F172A] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400 tabular-nums">
         <div className="flex items-center gap-3">
-          <span className="uppercase font-semibold text-slate-300">{fileLang}</span>
-          <span>2 Spaces</span>
-          <span>UTF-8</span>
+          <span className="uppercase font-semibold text-slate-300">
+            {activeAsset ? activeAsset.descriptor.category : fileLang}
+          </span>
+          <span>{activeAsset ? activeAsset.descriptor.mimeType : '2 Spaces'}</span>
+          <span>{activeAsset ? 'Binary / Scoped' : 'UTF-8'}</span>
         </div>
         <div className="flex items-center gap-3">
-          <span>
-            Ln {cursorPos.line}, Col {cursorPos.col}
-          </span>
-          <span>{lines.length} lines</span>
-          <span>{activeFile.content.length} chars</span>
+          {activeAsset ? (
+            <span>{formatBytesCompact(activeAsset.descriptor.byteLength)}</span>
+          ) : (
+            <>
+              <span>
+                Ln {cursorPos.line}, Col {cursorPos.col}
+              </span>
+              <span>{lines.length} lines</span>
+              <span>{activeFile.content.length} chars</span>
+            </>
+          )}
         </div>
       </div>
     </div>

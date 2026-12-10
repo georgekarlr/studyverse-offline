@@ -9,8 +9,10 @@ import {
 } from './ideHelpers';
 import { findHtmlEntry } from './localHtmlEntry';
 import { isSessionEntryPath, isSessionSourcePath } from './runtime/sessionFrameworkPolicy';
+import { isAdventureEntryPath, isAdventureSourcePath } from './runtime/adventureFrameworkPolicy';
+import { isIndependentEntryPath, isIndependentSourcePath } from './runtime/independentFrameworkPolicy';
 
-export type SharedIdeCategoryId = 'standard_study' | 'study_session';
+export type SharedIdeCategoryId = 'standard_study' | 'study_session' | 'study_adventure' | 'independent';
 
 export interface SharedIdeFilePolicy {
   readonly id: SharedIdeCategoryId;
@@ -114,8 +116,49 @@ export const SESSION_IDE_FILE_POLICY: SharedIdeFilePolicy = {
   },
 };
 
+export const ADVENTURE_IDE_FILE_POLICY: SharedIdeFilePolicy = {
+  id: 'study_adventure',
+  allowedCreateExtensionsLabel: '.js, .css, .json',
+  strictJsonOnImport: true,
+  isAllowedSourcePath(framework, path) {
+    return isAdventureSourcePath(framework, path);
+  },
+  isAllowedEntryPath(framework, path) {
+    return isAdventureEntryPath(framework, path);
+  },
+  createDefaultFileContent(path) {
+    return /\.json$/i.test(path)
+      ? '{}\n'
+      : /\.css$/i.test(path)
+      ? '/* Adventure styles */\n'
+      : '// Adventure module helper\n';
+  },
+};
+
+export const INDEPENDENT_IDE_FILE_POLICY: SharedIdeFilePolicy = {
+  id: 'independent',
+  allowedCreateExtensionsLabel: '.js, .css, .json',
+  strictJsonOnImport: true,
+  isAllowedSourcePath(framework, path) {
+    return isIndependentSourcePath(framework, path);
+  },
+  isAllowedEntryPath(framework, path) {
+    return isIndependentEntryPath(framework, path);
+  },
+  createDefaultFileContent(path) {
+    return /\.json$/i.test(path)
+      ? '{}\n'
+      : /\.css$/i.test(path)
+      ? '/* Game styles */\n'
+      : '// Game module helper\n';
+  },
+};
+
 export function getSharedIdeFilePolicy(category: SharedIdeCategoryId): SharedIdeFilePolicy {
-  return category === 'study_session' ? SESSION_IDE_FILE_POLICY : STANDARD_IDE_FILE_POLICY;
+  if (category === 'study_session') return SESSION_IDE_FILE_POLICY;
+  if (category === 'study_adventure') return ADVENTURE_IDE_FILE_POLICY;
+  if (category === 'independent') return INDEPENDENT_IDE_FILE_POLICY;
+  return STANDARD_IDE_FILE_POLICY;
 }
 
 export function createEmptyIdeProjectTree(framework: GameFrameworkId = 'vanilla'): SharedIdeProjectTree {

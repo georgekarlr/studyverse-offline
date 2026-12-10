@@ -159,7 +159,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
         const eligibility = adventureGameLaunchEligibility(
           latest,
           currentSummary,
-          props.repo.listAssetBearingModuleIds()
+          props.repo.listLegacyAssetBearingModuleIds()
         );
         if (!eligibility.ok) {
           throw new Error(eligibility.reason ?? 'Adventure game cannot be launched right now.');

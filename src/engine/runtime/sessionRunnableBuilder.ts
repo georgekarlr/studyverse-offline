@@ -127,7 +127,7 @@ async function buildTrustedStandaloneDocument(
     '<div id="sv-session-confirm" hidden><p id="sv-session-confirm-text"></p><div class="controls"><button id="sv-session-confirm-yes" type="button">Confirm</button><button id="sv-session-confirm-no" type="button">Cancel</button></div></div><p id="sv-session-feedback" role="status"></p><div id="sv-session-review"></div>';
   const html='<!doctype html>\n<html lang="en"><head><meta http-equiv="Content-Security-Policy" content="'+SANDBOX_CSP_POLICY+" frame-src 'self' about:;"+'"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+escapeHtml(manifest.name)+'</title><style>'+STANDALONE_PRESENTATION_CSS+'</style></head><body>'+
     standalonePresentationMarkup('sv-session-stage',menu)+SESSION_MANIFEST_TAG+scriptJson(manifest)+'</script>'+SESSION_CONFIG_TAG+scriptJson(config)+'</script><script>'+hostScript+'\nStudyVerseSessionStandalone.startStandaloneSession();</script></body></html>';
-  if(new TextEncoder().encode(html).byteLength>MAX_RUNNABLE_APP_BYTES)throw Error('Session runnable application exceeds the 10 MiB limit.');
+  if(new TextEncoder().encode(html).byteLength>MAX_RUNNABLE_APP_BYTES)throw Error('Session runnable application exceeds the 14 MiB HTML limit. Export a .studyverse-package.zip package for larger projects.');
   const parsed=parseSessionRunnableApp(html);
   if(parsed.assets?.length)await verifyParsedSessionRunnableAssets(parsed.assets,decoder);
   return html;

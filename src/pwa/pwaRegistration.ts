@@ -174,3 +174,51 @@ export async function retryOfflinePreparation(): Promise<void> {
 export async function applyPwaUpdate(): Promise<void> {
   if (state.offlineReady && state.needRefresh) window.location.reload();
 }
+
+export async function verifyOfflinePackageAssets(
+  assetPaths: readonly string[]
+): Promise<{ supported: boolean; ok: boolean; cached: string[]; missing: string[] }> {
+  const normalized = Array.from(new Set(assetPaths.filter((p) => p.startsWith('/'))));
+  if (
+    normalized.length === 0 ||
+    typeof window === 'undefined' ||
+    !('serviceWorker' in navigator) ||
+    !window.isSecureContext ||
+    !import.meta.env.PROD
+  ) {
+    return { supported: false, ok: false, cached: [], missing: normalized };
+  }
+  const worker = navigator.serviceWorker.controller;
+  if (!worker) {
+    return { supported: true, ok: false, cached: [], missing: normalized };
+  }
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    const fallback = { supported: true, ok: false, cached: [] as string[], missing: normalized };
+    const timer = window.setTimeout(() => finish(fallback), 5000);
+    function finish(result: typeof fallback) {
+      window.clearTimeout(timer);
+      channel.port1.close();
+      resolve(result);
+    }
+    channel.port1.onmessage = (event) => {
+      if (event.data?.type !== 'STUDYVERSE_OFFLINE_VERIFY_PACKAGES') return;
+      const cached = Array.isArray(event.data.cached) ? (event.data.cached as string[]) : [];
+      const missing = Array.isArray(event.data.missing) ? (event.data.missing as string[]) : normalized;
+      finish({
+        supported: true,
+        ok: event.data.ok === true && missing.length === 0,
+        cached,
+        missing,
+      });
+    };
+    try {
+      worker.postMessage(
+        { type: 'STUDYVERSE_OFFLINE_VERIFY_PACKAGES', paths: normalized },
+        [channel.port2]
+      );
+    } catch {
+      finish(fallback);
+    }
+  });
+}

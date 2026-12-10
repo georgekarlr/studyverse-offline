@@ -1,14 +1,42 @@
 import type { DroppedFolderEntryInput } from '../../engine/ideHelpers';
+import {
+  getUniversalAssetFormatCapability,
+  UNIVERSAL_ASSET_MAX_FILE_BYTES,
+} from '../../engine/runtime/assets/assetFormatRegistry';
 
 const MAX_DROPPED_FILE_BYTES = 2 * 1024 * 1024;
-const MAX_STRICT_IMPORT_BYTES=10*1024*1024;
-const MAX_STRICT_ENTRIES=256;
-type ReadBudget={bytes:number;entries:number};
-function claimEntry(budget?:ReadBudget){if(budget&&++budget.entries>MAX_STRICT_ENTRIES)throw Error('Too many imported entries.');}
-async function readStrictText(file:File,budget:ReadBudget){
-  if(file.size>MAX_DROPPED_FILE_BYTES||(budget.bytes+=file.size)>MAX_STRICT_IMPORT_BYTES)throw Error('Imported source exceeds the size limit.');
-  const bytes=await file.arrayBuffer();if(bytes.byteLength!==file.size)throw Error('File changed during read.');
-  return new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+const MAX_STRICT_IMPORT_BYTES = 10 * 1024 * 1024;
+const MAX_STRICT_ENTRIES = 256;
+const IDE_TEXT_EXTENSIONS = ['.js', '.css', '.json', '.html', '.htm'];
+
+type ReadBudget = { bytes: number; entries: number };
+
+function claimEntry(budget?: ReadBudget) {
+  if (budget && ++budget.entries > MAX_STRICT_ENTRIES) {
+    throw Error('Too many imported entries.');
+  }
+}
+
+function isEditableTextDropPath(path: string): boolean {
+  const lower = path.toLowerCase();
+  return IDE_TEXT_EXTENSIONS.some((ext) => lower.endsWith(ext));
+}
+
+function isLazyResourceDropPath(path: string): boolean {
+  if (isEditableTextDropPath(path)) return false;
+  return Boolean(getUniversalAssetFormatCapability(path));
+}
+
+async function readStrictText(file: File, budget: ReadBudget) {
+  if (
+    file.size > MAX_DROPPED_FILE_BYTES ||
+    (budget.bytes += file.size) > MAX_STRICT_IMPORT_BYTES
+  ) {
+    throw Error('Imported source exceeds the size limit.');
+  }
+  const bytes = await file.arrayBuffer();
+  if (bytes.byteLength !== file.size) throw Error('File changed during read.');
+  return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
 }
 
 interface FileSystemEntryLike {
@@ -79,7 +107,7 @@ async function traverseEntry(
   entry: FileSystemEntryLike,
   parentPath: string,
   out: DroppedFolderEntryInput[],
-  budget?:ReadBudget
+  budget?: ReadBudget
 ): Promise<void> {
   claimEntry(budget);
   const relPath = entry.fullPath
@@ -97,7 +125,7 @@ async function traverseEntry(
     if (typeof dirEntry.createReader === 'function') {
       const children = await readAllDirectoryEntries(dirEntry.createReader());
       for (const child of children) {
-        await traverseEntry(child, relPath, out,budget);
+        await traverseEntry(child, relPath, out, budget);
       }
     }
     return;
@@ -106,7 +134,19 @@ async function traverseEntry(
   if (entry.isFile) {
     const fileEntry = entry as FileSystemFileEntryLike;
     const file = await readFileEntry(fileEntry);
-    if(budget){out.push({path:relPath,content:await readStrictText(file,budget),isDir:false});return;}
+    if (isLazyResourceDropPath(relPath)) {
+      if (file.size <= 0 || file.size > UNIVERSAL_ASSET_MAX_FILE_BYTES) {
+        out.push({ path: relPath, content: '', isDir: false });
+        return;
+      }
+      // Keep binary/auxiliary assets lazy: do not decode into UTF-8 editor text.
+      out.push({ path: relPath, content: '', isDir: false, file });
+      return;
+    }
+    if (budget) {
+      out.push({ path: relPath, content: await readStrictText(file, budget), isDir: false });
+      return;
+    }
     if (file.size > MAX_DROPPED_FILE_BYTES) {
       out.push({ path: relPath, content: '', isDir: false });
       return;
@@ -118,9 +158,8 @@ async function traverseEntry(
 
 export async function readDroppedDataTransfer(
   dataTransfer: DataTransfer,
-  strict=false
+  strict = false
 ): Promise<DroppedFolderEntryInput[]> {
-  // Capture FileSystemEntry handles synchronously before any await clears dataTransfer.items
   const rawItems = Array.from(dataTransfer.items ?? []);
   const entries: FileSystemEntryLike[] = [];
   for (const item of rawItems) {
@@ -131,31 +170,39 @@ export async function readDroppedDataTransfer(
 
   if (entries.length > 0) {
     const out: DroppedFolderEntryInput[] = [];
-    const budget=strict?{bytes:0,entries:0}:undefined;
+    const budget = strict ? { bytes: 0, entries: 0 } : undefined;
     for (const entry of entries) {
-      await traverseEntry(entry, '', out,budget);
+      await traverseEntry(entry, '', out, budget);
     }
     return out;
   }
 
-  // Fallback for synthetic DragEvents / browsers without webkitGetAsEntry
-  return readInputFileList(dataTransfer.files,strict);
+  return readInputFileList(dataTransfer.files, strict);
 }
 
 export async function readInputFileList(
   fileList: FileList | File[] | null | undefined,
-  strict=false
+  strict = false
 ): Promise<DroppedFolderEntryInput[]> {
   if (!fileList || fileList.length === 0) return [];
   const files = Array.from(fileList);
   const out: DroppedFolderEntryInput[] = [];
-  const budget=strict?{bytes:0,entries:0}:undefined;
+  const budget = strict ? { bytes: 0, entries: 0 } : undefined;
   for (const file of files) {
     claimEntry(budget);
     const rel = (file as File & { webkitRelativePath?: string }).webkitRelativePath;
     const path = cleanEntryPath(rel, file.name);
     if (!path) continue;
-    if(budget){out.push({path,content:await readStrictText(file,budget),isDir:false});continue;}
+    if (isLazyResourceDropPath(path)) {
+      if (file.size > 0 && file.size <= UNIVERSAL_ASSET_MAX_FILE_BYTES) {
+        out.push({ path, content: '', isDir: false, file });
+      }
+      continue;
+    }
+    if (budget) {
+      out.push({ path, content: await readStrictText(file, budget), isDir: false });
+      continue;
+    }
     if (file.size > MAX_DROPPED_FILE_BYTES) continue;
     const content = await file.text();
     out.push({ path, content, isDir: false });

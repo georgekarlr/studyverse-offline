@@ -95,6 +95,15 @@ import { decodeAssetLibraryBackup, serializeAssetLibraryBackup, uninstalledAsset
 import { prepareSessionAssetCandidate, assertSessionAssetCandidate } from '../engine/runtime/sessionAssetPreparation';
 import { SESSION_ASSET_LIMITS } from '../engine/runtime/sessionAssetInspection.js';
 import { assertUniversalBackupSize, decodeUniversalLibraryBackup, encodeUniversalBackupProject, UNIVERSAL_LIBRARY_BACKUP_MAX_ASSET_BYTES } from '../engine/runtime/universalLibraryBackup';
+import {
+  buildBackupZipArchiveBlob,
+  buildOfflinePackageZipBlob,
+  readBackupZipArchive,
+  readOfflinePackageZip,
+  type BackupZipUniversalProject,
+  type OfflinePackageManifest,
+  type ZipReadableBlob,
+} from '../engine/runtime/offlinePackageArchive';
 import { UNIVERSAL_SESSION_DRAFT_BUDGET, type UniversalDraftAsset } from '../engine/runtime/assets/universalSessionDraft';
 import type { PreparedCandidateAsset } from '../engine/runtime/assetPreflight';
 import { decodeStaticPng } from '../engine/runtime/staticPngDecode.js';
@@ -3030,6 +3039,10 @@ export class StudyRepository {
     return queryAll(this.sqlite.raw,`SELECT module_id FROM game_asset_refs UNION SELECT p.module_id FROM project_asset_manifests p JOIN game_modules m ON m.id=p.module_id WHERE m.framework='vanilla' AND p.file_count>0 ORDER BY module_id`).map(row=>String(row.module_id));
   }
 
+  listLegacyAssetBearingModuleIds():string[] {
+    return queryAll(this.sqlite.raw,`SELECT module_id FROM game_asset_refs ORDER BY module_id`).map(row=>String(row.module_id));
+  }
+
   hasSaveBearingRecords(db: Database = this.sqlite.raw): boolean {
     return Boolean(
       db.exec('SELECT 1 FROM game_saves LIMIT 1')[0]?.values.length ||
@@ -3059,12 +3072,12 @@ export class StudyRepository {
       return {library:this.buildLibraryBackup(db),...this.buildSaveLibraryRecords(db),manifests,tokens:manifests.map(row=>projectSaveToken(db,String(row.module_id)))};
     },limits);
     const total=snapshot.manifests.reduce((n,row)=>n+Number(row.total_bytes),0),count=snapshot.manifests.reduce((n,row)=>n+Number(row.file_count),0);
-    if(!Number.isSafeInteger(total)||total>UNIVERSAL_LIBRARY_BACKUP_MAX_ASSET_BYTES||snapshot.manifests.length>16||count>128)throw Error('Quota-backed library exceeds the bounded version 4 backup transfer budget. No incomplete backup was exported.');
+    if(!Number.isSafeInteger(total)||total>UNIVERSAL_LIBRARY_BACKUP_MAX_ASSET_BYTES||snapshot.manifests.length>32||count>512)throw Error('Quota-backed library exceeds the bounded version 4 JSON backup transfer budget (64 MiB binary). Export a .studyverse-backup.zip archive instead.');
     const universal_assets=[];
     for(const [index,row] of snapshot.manifests.entries()){
       const moduleId=String(row.module_id),token=snapshot.tokens[index];
       if(!token?.universalRevision||token.universalRevision!==String(row.revision))throw new LocalLibraryConflictError();
-      const saved=await this.readSavedUniversalSessionAssets(moduleId);
+      const saved=await this.readSavedUniversalProjectAssets(moduleId);
       if(!sameProjectSaveToken(token,saved.token))throw new LocalLibraryConflictError();
       const mod=snapshot.library.game_modules?.find(m=>m.id===moduleId);
       if(!mod)throw Error('Missing asset project in backup snapshot.');
@@ -3093,13 +3106,261 @@ export class StudyRepository {
         const stored=await contentStore.putBytes(asset.bytes,digest);
         const verified=await contentStore.getBytes(digest);
         if(!verified||verified.byteLength!==asset.descriptor.byteLength||stored.digest!==digest)throw Error('Restored asset integrity verification failed. Existing library was preserved.');
-        entries.push({path:asset.descriptor.path,mimeType:asset.descriptor.mediaType,byteLength:verified.byteLength,digest});
+        entries.push({
+          path:asset.descriptor.path,
+          mimeType:asset.descriptor.mimeType,
+          byteLength:verified.byteLength,
+          digest,
+          ...(asset.descriptor.width!==undefined?{width:asset.descriptor.width}:{}),
+          ...(asset.descriptor.height!==undefined?{height:asset.descriptor.height}:{}),
+        });
       }
       manifests.push({schemaVersion:1,moduleId:project.moduleId,revision:crypto.randomUUID(),storageBackend:contentStore.backendKind,totalBytes:entries.reduce((n,e)=>n+e.byteLength,0),entries,updatedAt});
     }
     await this.restoreLibraryRecords(decoded.library,decoded.projects,decoded,manifests);
     await this.syncWorkspaceCasLeases();
     if(manifests.length)void requestPersistentStorage();
+  }
+
+  async exportProjectPackageZip(moduleId: string): Promise<{ blob: Blob; filename: string; manifest: OfflinePackageManifest }> {
+    const token = this.getProjectAssetSaveToken(moduleId);
+    const row = queryOne(this.sqlite.raw, 'SELECT * FROM game_modules WHERE id = ?', [moduleId]);
+    if (!token || !row) throw new Error('Saved project no longer exists.');
+    const mod = rowToGameModule(row);
+    if (mod.is_builtin || mod.is_compiled_app || mod.portable_package !== undefined) {
+      throw new Error('Offline source packages require an editable Vanilla JavaScript project.');
+    }
+    const assets: Array<{ path: string; bytes: Uint8Array }> = [];
+    if (token.universalRevision) {
+      const saved = await this.readSavedUniversalProjectAssets(moduleId);
+      if (!sameProjectSaveToken(token, saved.token)) throw new LocalLibraryConflictError();
+      for (const a of saved.assets) {
+        assets.push({ path: a.descriptor.path, bytes: a.bytes });
+      }
+    } else if (token.assetRevision) {
+      const budget = mod.game_type === 'study_session' ? SESSION_ASSET_LIMITS.assets : DRAFT_TEXTURE_LIMITS.assets;
+      const saved = await this.readSavedProjectAssets(moduleId, budget);
+      if (!sameProjectSaveToken(token, saved.token) || !saved.revision) throw new LocalLibraryConflictError();
+      for (const a of saved.revision.assets) {
+        assets.push({ path: a.descriptor.path, bytes: a.bytes });
+      }
+    }
+    return buildOfflinePackageZipBlob({
+      packageKind: 'source',
+      name: mod.name,
+      bundle_name: mod.bundle_name,
+      description: mod.description,
+      game_type: mod.game_type,
+      framework: mod.framework,
+      supported_types: mod.supported_types,
+      state_version: mod.state_version,
+      session_requirements: mod.session_requirements,
+      entry_file: mod.entry_file,
+      files: mod.files,
+      source_code: mod.source_code,
+      assets,
+    });
+  }
+
+  async importProjectPackageZip(
+    file: ZipReadableBlob,
+    targetCategory?: GameIntegrationType,
+  ): Promise<{ module: GameModuleRecord; universalAssets: readonly UniversalDraftAsset[]; manifest: OfflinePackageManifest }> {
+    const decoded = await readOfflinePackageZip(file);
+    const pkgType = decoded.manifest.module.game_type;
+    if (targetCategory && pkgType !== targetCategory) {
+      throw new Error(
+        `This offline package belongs to "${pkgType}", not "${targetCategory}". Open that category library to import it.`,
+      );
+    }
+    const result = await this.saveEditableProjectWithUniversalAssets(
+      {
+        name: decoded.manifest.module.name,
+        bundle_name: decoded.manifest.module.bundle_name,
+        description: decoded.manifest.module.description,
+        game_type: pkgType,
+        framework: 'vanilla',
+        supported_types: [...decoded.manifest.module.supported_types],
+        installed: false,
+        source_code:
+          decoded.sourceFiles.find((f) => f.path === decoded.entryFile)?.content ?? '',
+        files: [...decoded.sourceFiles],
+        entry_file: decoded.entryFile,
+        state_version: decoded.manifest.module.state_version,
+        ...(decoded.manifest.module.session_requirements
+          ? { session_requirements: decoded.manifest.module.session_requirements }
+          : {}),
+      },
+      {
+        expected: null,
+        inputs: decoded.assets.map((asset) => ({
+          path: asset.descriptor.path,
+          bytes: asset.bytes,
+        })),
+      },
+    );
+    return {
+      module: result.module,
+      universalAssets: result.universalAssets,
+      manifest: decoded.manifest,
+    };
+  }
+
+  async exportBackupArchiveBlob(): Promise<Blob> {
+    const db = this.sqlite.raw;
+    const library = this.buildLibraryBackup(db);
+    const saveRecords = this.buildSaveLibraryRecords(db);
+    const legacyRows = queryAll(db, 'SELECT module_id FROM game_asset_refs ORDER BY module_id');
+    const legacyProjects: RestoredAssetProject[] = [];
+    for (const row of legacyRows) {
+      const moduleId = String(row.module_id);
+      const mod = library.game_modules?.find((m) => m.id === moduleId);
+      const budget = mod?.game_type === 'study_session' ? SESSION_ASSET_LIMITS.assets : DRAFT_TEXTURE_LIMITS.assets;
+      const loaded = await this.readSavedProjectAssets(moduleId, budget);
+      if (loaded.revision) {
+        legacyProjects.push({ moduleId, assets: loaded.revision.assets });
+      }
+    }
+    const manifestRows = queryAll(
+      db,
+      'SELECT p.module_id, p.revision FROM project_asset_manifests p WHERE p.file_count > 0 AND NOT EXISTS (SELECT 1 FROM game_asset_refs r WHERE r.module_id = p.module_id AND r.revision = p.revision) ORDER BY p.module_id',
+    );
+    const universalProjects: BackupZipUniversalProject[] = [];
+    const casBlobs = new Map<string, Uint8Array>();
+    for (const row of manifestRows) {
+      const moduleId = String(row.module_id);
+      const token = projectSaveToken(db, moduleId);
+      if (!token?.universalRevision || token.universalRevision !== String(row.revision)) {
+        throw new LocalLibraryConflictError();
+      }
+      const manifest = this.getUniversalAssetManifest(moduleId);
+      if (!manifest) throw new LocalLibraryConflictError();
+      for (const entry of manifest.entries) {
+        if (!casBlobs.has(entry.digest)) {
+          const bytes = await this.readUniversalProjectAssetBytes(moduleId, entry.path, {
+            revision: manifest.revision,
+            digest: entry.digest,
+          });
+          if (!bytes) throw new Error(`Saved asset bytes for "${entry.path}" are unavailable.`);
+          casBlobs.set(entry.digest, bytes);
+        }
+      }
+      universalProjects.push({
+        moduleId,
+        storageBackend: manifest.storageBackend,
+        entries: manifest.entries.map((e) => ({
+          path: e.path,
+          mimeType: e.mimeType,
+          byteLength: e.byteLength,
+          digest: e.digest,
+          ...(e.width !== undefined ? { width: e.width } : {}),
+          ...(e.height !== undefined ? { height: e.height } : {}),
+        })),
+      });
+    }
+    return buildBackupZipArchiveBlob({
+      library,
+      saveRecords,
+      legacyProjects,
+      universalProjects,
+      casBlobs,
+    });
+  }
+
+  async restoreBackupArchiveFile(file: ZipReadableBlob): Promise<{
+    studySets: number;
+    gameModules: number | null;
+    assetProjects: number;
+    assetFiles: number;
+    gameSaves: number;
+    activityReceipts: number;
+    casObjects: number;
+  }> {
+    const decoded = await readBackupZipArchive(file);
+    const contentStore = await this.getContentObjectBackend();
+    if (!this.contentBackendOverride && contentStore.backendKind === 'memory') {
+      throw new Error('Persistent binary storage is unavailable. Existing library was preserved.');
+    }
+    const totalCasBytes = decoded.manifest.cas_objects.reduce((sum, obj) => sum + obj.byteLength, 0);
+    await assertQuotaForStagedBytes(totalCasBytes);
+
+    // Stage and verify EVERY deduplicated CAS blob before modifying any SQLite metadata.
+    const verifiedCasMap = new Map<string, Uint8Array>();
+    for (const obj of decoded.manifest.cas_objects) {
+      const bytes = await decoded.readCasObjectBytes(obj.digest, obj.byteLength);
+      const stored = await contentStore.putBytes(bytes, obj.digest);
+      const readBack = await contentStore.getBytes(obj.digest);
+      if (!readBack || readBack.byteLength !== obj.byteLength || stored.digest !== obj.digest) {
+        throw new Error('Restored backup CAS integrity check failed. Existing library was preserved.');
+      }
+      verifiedCasMap.set(obj.digest, bytes);
+    }
+
+    const legacyProjects: RestoredAssetProject[] = decoded.manifest.legacy_projects.map((p) => ({
+      moduleId: p.moduleId,
+      assets: p.assets.map((a) => {
+        const bytes = verifiedCasMap.get(`sha256:${a.sha256}`);
+        if (!bytes) throw new Error(`Missing legacy asset "${a.path}" during restore.`);
+        return {
+          descriptor: {
+            path: a.path,
+            mediaType: a.mediaType as PreparedCandidateAsset['descriptor']['mediaType'],
+            byteLength: a.byteLength,
+            sha256: a.sha256,
+          },
+          bytes,
+        };
+      }),
+    }));
+
+    const updatedAt = new Date().toISOString();
+    const universalManifests: UniversalAssetManifest[] = decoded.manifest.universal_projects.map((u) => {
+      const entries = u.entries.map((e) => ({
+        path: e.path,
+        mimeType: e.mimeType,
+        byteLength: e.byteLength,
+        digest: e.digest,
+        ...(e.width !== undefined ? { width: e.width } : {}),
+        ...(e.height !== undefined ? { height: e.height } : {}),
+      }));
+      return {
+        schemaVersion: 1,
+        moduleId: u.moduleId,
+        revision: crypto.randomUUID(),
+        storageBackend: contentStore.backendKind,
+        totalBytes: entries.reduce((sum, e) => sum + e.byteLength, 0),
+        entries,
+        updatedAt,
+      };
+    });
+
+    await this.restoreLibraryRecords(
+      decoded.manifest.library,
+      legacyProjects,
+      {
+        game_saves: decoded.manifest.game_saves,
+        activity_receipts: decoded.manifest.activity_receipts,
+      },
+      universalManifests,
+    );
+    await this.syncWorkspaceCasLeases();
+    if (universalManifests.length > 0) {
+      void requestPersistentStorage();
+    }
+
+    const totalAssetFiles =
+      legacyProjects.reduce((n, p) => n + p.assets.length, 0) +
+      universalManifests.reduce((n, m) => n + m.entries.length, 0);
+
+    return {
+      studySets: decoded.manifest.library.study_sets.length,
+      gameModules: decoded.manifest.library.game_modules?.length ?? null,
+      assetProjects: legacyProjects.length + universalManifests.length,
+      assetFiles: totalAssetFiles,
+      gameSaves: decoded.manifest.game_saves.length,
+      activityReceipts: decoded.manifest.activity_receipts.length,
+      casObjects: decoded.manifest.cas_objects.length,
+    };
   }
 
   async exportSaveLibraryBackupJson(limits:AssetLibraryBackupLimits):Promise<string>{

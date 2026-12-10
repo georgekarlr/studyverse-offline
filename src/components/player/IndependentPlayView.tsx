@@ -168,7 +168,7 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
         const eligibility = independentGameLaunchEligibility(
           latest,
           currentSummary,
-          props.repo.listAssetBearingModuleIds()
+          props.repo.listLegacyAssetBearingModuleIds()
         );
         if (!eligibility.ok && launch.config.allowSave) {
           throw new Error(eligibility.reason ?? 'Independent game cannot be launched right now.');

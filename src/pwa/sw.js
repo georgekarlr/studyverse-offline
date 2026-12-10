@@ -85,9 +85,25 @@ async function populateShell() {
 self.addEventListener('install', event => {
   event.waitUntil(prepareShell().then(() => self.skipWaiting()));
 });
+const PACKAGE_BUNDLE_CACHE = 'studyverse-package-bundles-v1';
+
+async function syncPackageBundles(shellCache) {
+  try {
+    const pkgCache = await caches.open(PACKAGE_BUNDLE_CACHE);
+    for (const path of urls) {
+      if (!/^\/assets\/studyverse-[^/]+\.js$/i.test(path)) continue;
+      const match = await shellCache.match(path);
+      if (match) await pkgCache.put(path, match.clone());
+    }
+  } catch {}
+}
+
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const name = await cacheName;
+    if (await caches.has(name)) {
+      await syncPackageBundles(await caches.open(name));
+    }
     // Retain at most one previous version for already-open tabs with hashed chunks.
     const names = await caches.keys();
     const previous = names.filter(key => key.startsWith(CACHE_PREFIX) && key !== name);
@@ -96,13 +112,40 @@ self.addEventListener('activate', event => {
   })());
 });
 self.addEventListener('message', event => {
-  if (!['STUDYVERSE_OFFLINE_STATUS', 'STUDYVERSE_OFFLINE_PREPARE'].includes(event.data?.type) || !event.ports[0]) return;
+  const type = event.data?.type;
+  if (!event.ports[0]) return;
   const port = event.ports[0];
+  if (type === 'STUDYVERSE_OFFLINE_VERIFY_PACKAGES') {
+    const requested = Array.isArray(event.data?.paths)
+      ? event.data.paths.filter(p => typeof p === 'string' && p.startsWith('/'))
+      : [];
+    event.waitUntil((async () => {
+      try {
+        const name = await cacheName;
+        const shellCache = await caches.has(name) ? await caches.open(name) : null;
+        const pkgCache = await caches.has(PACKAGE_BUNDLE_CACHE) ? await caches.open(PACKAGE_BUNDLE_CACHE) : null;
+        const cached = [];
+        const missing = [];
+        for (const p of requested) {
+          const hit = (shellCache && await shellCache.match(p)) || (pkgCache && await pkgCache.match(p));
+          if (hit) cached.push(p);
+          else missing.push(p);
+        }
+        port.postMessage({type: 'STUDYVERSE_OFFLINE_VERIFY_PACKAGES', ok: missing.length === 0, cached, missing});
+      } catch {
+        port.postMessage({type: 'STUDYVERSE_OFFLINE_VERIFY_PACKAGES', ok: false, cached: [], missing: requested});
+      }
+    })());
+    return;
+  }
+  if (!['STUDYVERSE_OFFLINE_STATUS', 'STUDYVERSE_OFFLINE_PREPARE'].includes(type)) return;
   event.waitUntil((async () => {
     try {
-      if (event.data.type === 'STUDYVERSE_OFFLINE_PREPARE') await prepareShell();
+      if (type === 'STUDYVERSE_OFFLINE_PREPARE') await prepareShell();
       const name = await cacheName;
-      const result = await inspectCache(await caches.has(name) ? await caches.open(name) : null);
+      const shellCache = await caches.has(name) ? await caches.open(name) : null;
+      if (shellCache) await syncPackageBundles(shellCache);
+      const result = await inspectCache(shellCache);
       // Preserve the original one-response status contract for existing clients.
       port.postMessage({type: 'STUDYVERSE_OFFLINE_STATUS', ...result});
     } catch {
@@ -128,10 +171,26 @@ self.addEventListener('fetch', event => {
     return;
   }
   if (url.search || url.pathname === '/sw.js') return;
-  if (paths.has(url.pathname)) {
+  if (paths.has(url.pathname) || /^\/assets\/studyverse-[^/]+\.js$/i.test(url.pathname)) {
     event.respondWith((async () => {
       const cache = await caches.open(await cacheName);
-      return await cache.match(url.pathname) || fetch(request);
+      const direct = await cache.match(url.pathname);
+      if (direct) return direct;
+      if (/^\/assets\/studyverse-[^/]+\.js$/i.test(url.pathname) && await caches.has(PACKAGE_BUNDLE_CACHE)) {
+        const pkgCache = await caches.open(PACKAGE_BUNDLE_CACHE);
+        const preserved = await pkgCache.match(url.pathname);
+        if (preserved) return preserved;
+      }
+      if (!paths.has(url.pathname)) {
+        return new Response('Missing offline package bundle.', {status: 503, statusText: 'Offline Package Missing'});
+      }
+      try {
+        const res = await fetch(request);
+        if (validResponse(res, url.pathname)) return res;
+        return new Response('Invalid offline asset response.', {status: 503, statusText: 'Offline Asset Invalid'});
+      } catch {
+        return new Response('Offline asset is unavailable in cache.', {status: 503, statusText: 'Offline Cache Miss'});
+      }
     })());
     return;
   }

@@ -46,7 +46,6 @@ import {
 } from '../../engine/multiFileBundler';
 import { MAX_PORTABLE_GAME_BYTES, PORTABLE_GAME_SUFFIX } from '../../engine/portableGamePackage';
 import {
-  createLocalEngineStarter,
   localEngineForProject,
   LOCAL_ENGINE_LABELS,
 } from '../../engine/runtime/localEngineProject';
@@ -72,23 +71,26 @@ import {
   buildSavedCategoryRunnableHtml,
   prepareGithubFolderImport,
   prepareGithubFolderPull,
+  prepareGithubImportedAssets,
   saveCategorySourceModule,
   type ParsedEditableModuleJson,
   type PreparedGithubFolderImport,
 } from '../../engine/sharedIdeTransfers';
+import { inspectLocalProjectDependencies } from '../../engine/runtime/localEngineProject';
+import type { PackageDependencyLock } from '../../engine/runtime/universal/moduleGraphResolver';
 import {
   sameProjectSaveToken,
   type ProjectAssetSaveToken,
   type StudyRepository,
 } from '../../persistence/repository';
 import { LIBRARY_BACKUP_LIMITS } from '../../services/libraryBackupService';
-import { formatBytesCompact } from '../../persistence/projectContent/quotaManager';
-import type { StorageQuotaReport } from '../../persistence/projectContent/migrationJournal';
+import { IdeDependencyDetailsBar } from '../ide/IdeDependencyDetailsBar';
 import { prepareNativeWebGlPreviewAssets } from '../../engine/runtime/nativeWebGlPreview';
 import { prepareSessionAssetCandidate } from '../../engine/runtime/sessionAssetPreparation';
 import { SESSION_ASSET_LIMITS } from '../../engine/runtime/sessionAssetInspection.js';
 import { evaluateProjectResourceDiagnostics } from '../../engine/runtime/universal/resourceBudget';
 import type { FolderImport } from '../../services/githubFolderImport';
+import { buildOfflinePackageZipBlob, triggerBlobDownload } from '../../engine/runtime/offlinePackageArchive';
 import { triggerHtmlDownload, triggerJsonDownload } from '../../services/studyService';
 import {
   isActiveStudyItemType,
@@ -118,14 +120,19 @@ import {
   readUniversalProjectAssetFiles,
   type UniversalDraftAsset,
 } from '../../engine/runtime/assets/universalSessionDraft';
-import { encodeSessionProjectTransfer, parseSessionProjectTransfer, MAX_SESSION_PROJECT_TRANSFER_BYTES } from '../../engine/runtime/sessionProjectTransfer';
+import {
+  encodeSessionProjectTransfer,
+  encodeUniversalProjectTransfer,
+  parseSessionProjectTransfer,
+  MAX_SESSION_PROJECT_TRANSFER_BYTES,
+} from '../../engine/runtime/sessionProjectTransfer';
 import { GameModuleLibrary } from '../ide/GameModuleLibrary';
 import { GameSetupStepper, GameSetupSteps, type IdeStep } from '../ide/GameSetupSteps';
 import { GameWorkspaceHeader } from '../ide/GameWorkspaceHeader';
 import { StudyItemSupportPicker } from '../ide/StudyItemSupportPicker';
 import { AdventureAuthoringWorkspace } from '../ide/AdventureAuthoringWorkspace';
 import { IndependentAuthoringWorkspace } from '../ide/IndependentAuthoringWorkspace';
-import { GithubPushModal } from '../ide/GithubPushModal';
+import { GithubPushModal, type GithubPushAsset } from '../ide/GithubPushModal';
 import { GithubRepoImportModal } from '../ide/GithubRepoImportModal';
 import { IdeConsolePanel } from '../ide/IdeConsolePanel';
 import { IdeQuickOpenModal } from '../ide/IdeQuickOpenModal';
@@ -428,6 +435,7 @@ function SharedGameModulesIdeView({
     initialBootstrap.files.map((f) => f.path)
   );
   const [activeFilePath, setActiveFilePath] = useState<string>(initialBootstrap.entryFile);
+  const [selectedAssetPath, setSelectedAssetPath] = useState<string | null>(null);
   const [persistedDraft, setPersistedDraft] = useState<GameProjectDraftSnapshot | null>(
     initialBootstrap.persistedDraft
   );
@@ -499,8 +507,13 @@ function SharedGameModulesIdeView({
     files: GameModuleFile[];
     entryFile: string;
     framework: GameFrameworkId;
+    assets: ReadonlyArray<{ path: string; sha256: string }>;
   } | null>(null);
-  const [githubPushFiles, setGithubPushFiles] = useState<GameModuleFile[] | null>(null);
+  const [githubPushFiles, setGithubPushFiles] = useState<{
+    files: GameModuleFile[];
+    assets: GithubPushAsset[];
+    dependencyLock?: PackageDependencyLock;
+  } | null>(null);
 
   const contextEpochRef = useRef(0);
   const [projectEpoch, setProjectEpoch] = useState(0);
@@ -552,6 +565,35 @@ function SharedGameModulesIdeView({
       universalDraftAssets,
       sessionRequirements,
     ]
+  );
+
+  const useUniversalAssets =
+    policy.capabilities.binaryAssets &&
+    framework === 'vanilla' &&
+    !projectTokenRef.current?.assetRevision;
+  const explorerResourceAssets = useMemo<readonly UniversalDraftAsset[]>(() => {
+    if (useUniversalAssets) return universalDraftAssets;
+    return draftTextures.map((asset) => {
+      const cap =
+        asset.descriptor.mediaType === 'model/gltf-binary'
+          ? { mimeType: 'model/gltf-binary', category: 'model' as const }
+          : { mimeType: asset.descriptor.mediaType, category: 'image' as const };
+      return {
+        descriptor: {
+          path: asset.descriptor.path,
+          mimeType: cap.mimeType,
+          category: cap.category,
+          byteLength: asset.descriptor.byteLength,
+          sha256: asset.descriptor.sha256,
+          referencedPaths: [],
+        },
+        bytes: asset.bytes,
+      };
+    });
+  }, [useUniversalAssets, universalDraftAssets, draftTextures]);
+  const selectedResourceAsset = useMemo(
+    () => explorerResourceAssets.find((a) => a.descriptor.path === selectedAssetPath) ?? null,
+    [explorerResourceAssets, selectedAssetPath]
   );
 
   const draftSignature = useMemo(
@@ -649,6 +691,7 @@ function SharedGameModulesIdeView({
       setTextureBusy(false);
       setDraftTextures(EMPTY_DRAFT_TEXTURES);
       setUniversalDraftAssets(EMPTY_UNIVERSAL_ASSETS);
+      setSelectedAssetPath(null);
       setFiles(proj.files);
       setExplicitFolders(collectAllFolderPaths(proj.files));
       setEntryFile(proj.entryFile);
@@ -982,31 +1025,33 @@ function SharedGameModulesIdeView({
         },
         parsed.framework
       );
-      if (parsed.assets?.length) {
-        const importedUniversal: UniversalDraftAsset[] = parsed.assets.map((a) => {
-          const checked = validateUniversalAssetBytes(a.descriptor.path, a.bytes, {
-            strictSessionGlb: policy.id === 'study_session',
-          });
-          return Object.freeze({
-            descriptor: Object.freeze({
-              path: checked.path,
-              mimeType: checked.mimeType,
-              category: checked.category,
-              byteLength: checked.byteLength,
-              sha256: a.descriptor.sha256,
-              ...(checked.width !== undefined ? { width: checked.width } : {}),
-              ...(checked.height !== undefined ? { height: checked.height } : {}),
-              referencedPaths: checked.referencedPaths,
-            }),
-            bytes: checked.bytes,
-          });
-        });
-        setUniversalDraftAssets(importedUniversal);
+      const importedUniversalSource = parsed.universalAssets ?? (parsed.assets?.length
+        ? parsed.assets.map((a) => {
+            const checked = validateUniversalAssetBytes(a.descriptor.path, a.bytes, {
+              strictSessionGlb: policy.id === 'study_session',
+            });
+            return Object.freeze({
+              descriptor: Object.freeze({
+                path: checked.path,
+                mimeType: checked.mimeType,
+                category: checked.category,
+                byteLength: checked.byteLength,
+                sha256: a.descriptor.sha256,
+                ...(checked.width !== undefined ? { width: checked.width } : {}),
+                ...(checked.height !== undefined ? { height: checked.height } : {}),
+                referencedPaths: checked.referencedPaths,
+              }),
+              bytes: checked.bytes,
+            });
+          })
+        : null);
+      if (importedUniversalSource?.length) {
+        setUniversalDraftAssets(importedUniversalSource);
         setCommittedPreview({
           files: parsed.files,
           entryFile: parsed.entryFile,
           framework: parsed.framework,
-          universalAssets: importedUniversal,
+          universalAssets: importedUniversalSource,
         });
       }
       // Imported JSON is not yet saved to SQLite; mark dirty until user saves.
@@ -1091,20 +1136,63 @@ function SharedGameModulesIdeView({
       params.prepared.files[0]?.content ??
       '';
     const validatedTypes = policy.validateSupportedTypes(params.finalTypes);
-    const { module: saved } = await saveCategorySourceModule(repo, {
-      policyId: policy.id,
-      name: params.finalName.trim() || 'Imported project',
-      bundleName: params.prepared.bundleName ?? '',
-      description: params.prepared.description,
-      framework: params.prepared.framework,
-      supportedTypes: validatedTypes,
-      installed: false,
-      entryFile: params.prepared.entryFile,
-      files: params.prepared.files,
-      entryContent: entryContentText,
-      sessionRequirements: params.finalSessionRequirements,
-      expectedToken: null,
-    });
+    const preparedAssets = await prepareGithubImportedAssets(
+      params.prepared.assets,
+      params.prepared.files.map((f) => f.path),
+      policy.id === 'study_session'
+    );
+    const moduleName = params.finalName.trim() || 'Imported project';
+    const { module: saved, universalAssets: savedUniversal } = await saveCategorySourceModule(
+      repo,
+      {
+        policyId: policy.id,
+        name: moduleName,
+        bundleName: params.prepared.bundleName ?? '',
+        description: params.prepared.description,
+        framework: params.prepared.framework,
+        supportedTypes: validatedTypes,
+        installed: false,
+        entryFile: params.prepared.entryFile,
+        files: params.prepared.files,
+        entryContent: entryContentText,
+        sessionRequirements: params.finalSessionRequirements,
+        expectedToken: null,
+        saveWithAssets:
+          preparedAssets.length > 0
+            ? async () => {
+                const res = await repo.saveEditableProjectWithUniversalAssets(
+                  {
+                    name: moduleName,
+                    bundle_name: params.prepared.bundleName ?? null,
+                    description: params.prepared.description,
+                    game_type: policy.id,
+                    framework: params.prepared.framework,
+                    supported_types: validatedTypes,
+                    session_requirements: params.finalSessionRequirements
+                      ? parseSessionRequirements(params.finalSessionRequirements)
+                      : undefined,
+                    installed: false,
+                    source_code: entryContentText,
+                    files: params.prepared.files,
+                    entry_file: params.prepared.entryFile,
+                  },
+                  {
+                    expected: null,
+                    inputs: preparedAssets.map((a) => ({
+                      path: a.descriptor.path,
+                      bytes: a.bytes,
+                    })),
+                  }
+                );
+                return {
+                  module: res.module,
+                  revision: null,
+                  universalAssets: res.universalAssets,
+                };
+              }
+            : undefined,
+      }
+    );
     bumpModulesRefresh();
     if (!mountedRef.current || contextEpochRef.current !== startEpoch) {
       return;
@@ -1129,14 +1217,26 @@ function SharedGameModulesIdeView({
       { entryFile: params.prepared.entryFile, files: params.prepared.files },
       saved.framework
     );
-    setCommittedPreview({ files: [], entryFile: '', framework: saved.framework });
-    setPersistedDraft(createDraftSnapshotFromModule(saved));
+    const loadedAssets = savedUniversal ?? EMPTY_UNIVERSAL_ASSETS;
+    setUniversalDraftAssets(loadedAssets);
+    setCommittedPreview({
+      files: [],
+      entryFile: '',
+      framework: saved.framework,
+      universalAssets: loadedAssets,
+    });
+    setPersistedDraft({
+      ...createDraftSnapshotFromModule(saved),
+      assets: loadedAssets.map((a) => a.descriptor),
+    });
     setSelectedTestSource(`sample_${validatedTypes[0] ?? policy.defaultSupportedType}`);
     setIdeStep('code');
     setTab('ide');
     setErrorMessage(null);
     setStatusMessage(
-      `Imported ${params.prepared.files.length} files into a new local project.` +
+      `Imported ${params.prepared.files.length} source file(s)` +
+        (loadedAssets.length ? ` and ${loadedAssets.length} asset(s)` : '') +
+        ` into a new local project.` +
         (params.prepared.skipped
           ? ` Skipped ${params.prepared.skipped} unsupported entries.`
           : '') +
@@ -1146,10 +1246,23 @@ function SharedGameModulesIdeView({
 
   const handleImportGithubFolder = async (result: FolderImport) => {
     const prepared = prepareGithubFolderImport(result, policy);
-    const readiness=validateProjectTreeForSaveOrRun(prepared,policy.filePolicy);
+    const readiness = validateProjectTreeForSaveOrRun(prepared, policy.filePolicy);
     if (!readiness.ok) {
-      const first=validateSharedIdeProjectDiagnostics(prepared).find(d=>d.severity==='error');
-      throw new Error(first ? 'Imported project has a source problem: '+first.message+' Check the selected game folder and update the source before retrying.' : readiness.error);
+      const first = validateSharedIdeProjectDiagnostics(prepared).find((d) => d.severity === 'error');
+      throw new Error(
+        first
+          ? 'Imported project has a source problem: ' +
+              first.message +
+              ' Check the selected game folder and update the source before retrying.'
+          : readiness.error
+      );
+    }
+    if (prepared.assets?.length) {
+      await prepareGithubImportedAssets(
+        prepared.assets,
+        prepared.files.map((f) => f.path),
+        policy.id === 'study_session'
+      );
     }
     if (prepared.requiresSessionMetadataConfirmation) {
       setPendingGithubSessionConfirm({
@@ -1170,14 +1283,8 @@ function SharedGameModulesIdeView({
   };
 
   const handlePullGithubFolder = async (result: FolderImport) => {
-    if (
-      draftTextures.length ||
-      universalDraftAssets.length ||
-      textureReadRef.current ||
-      (projectTokenRef.current?.assetRevision || projectTokenRef.current?.universalRevision) ||
-      saveBusyRef.current
-    ) {
-      throw new Error('Remove and save binary asset changes before pulling source files.');
+    if (textureReadRef.current || saveBusyRef.current) {
+      throw new Error('Wait for the current save or resource import operation to finish.');
     }
     const target = githubPullTarget;
     if (
@@ -1199,6 +1306,11 @@ function SharedGameModulesIdeView({
       { framework, entryFile },
       policy
     );
+    const nextUniversalAssets = await prepareGithubImportedAssets(
+      pulled.assets,
+      pulled.files.map((f) => f.path),
+      policy.id === 'study_session'
+    );
     // Preserve local identity, metadata, framework, types, session requirements & saved baseline.
     // Never execute pulled code automatically or alter stored copy before Save.
     setAutoRunLive(false);
@@ -1211,12 +1323,22 @@ function SharedGameModulesIdeView({
     setEntryFile(pulled.entryFile);
     setOpenTabs([pulled.entryFile]);
     setActiveFilePath(pulled.entryFile);
-    setCommittedPreview({ files: [], entryFile: '', framework });
+    setSelectedAssetPath(null);
+    setDraftTextures(EMPTY_DRAFT_TEXTURES);
+    setUniversalDraftAssets(nextUniversalAssets);
+    setCommittedPreview({
+      files: [],
+      entryFile: '',
+      framework,
+      universalAssets: nextUniversalAssets,
+    });
     setConsoleEntries([]);
     setConsoleTab('problems');
     setErrorMessage(null);
     setStatusMessage(
-      `Pulled ${pulled.files.length} files into the current editor.` +
+      `Pulled ${pulled.files.length} source file(s)` +
+        (nextUniversalAssets.length ? ` and ${nextUniversalAssets.length} asset(s)` : '') +
+        ` into the current editor.` +
         (pulled.skipped ? ` Skipped ${pulled.skipped} unsupported entries.` : '') +
         ' Review Problems, then Run Stage and Save when ready. The saved game is unchanged.'
     );
@@ -1368,6 +1490,7 @@ function SharedGameModulesIdeView({
 
   const handleSelectFile = (path: string, line?: number) => {
     if (!files.some((f) => f.path === path)) return;
+    setSelectedAssetPath(null);
     applyTreeMutation({ kind: 'select', path });
     if (line && line > 0) {
       setJumpToLineRequest({ filePath: path, line, tick: Date.now() });
@@ -1846,25 +1969,19 @@ function SharedGameModulesIdeView({
   const handleExportModuleJson = async () => {
     setErrorMessage(null);
     if (saveBusyRef.current || textureReadRef.current) return;
+    if (draftTextures.length > 0 || projectTokenRef.current?.assetRevision) {
+      setErrorMessage(
+        'Save or re-attach legacy slot assets under the universal workspace or export a .studyverse-package.zip.'
+      );
+      return;
+    }
     const canTransferLegacySessionAssets =
       policy.id === 'study_session' &&
-      !projectTokenRef.current?.assetRevision &&
       universalDraftAssets.length > 0 &&
       universalDraftAssets.every(
         (a) => a.descriptor.mimeType === 'image/png' || a.descriptor.mimeType === 'model/gltf-binary'
       );
-    const hasBinaryOrUniversal =
-      draftTextures.length > 0 ||
-      universalDraftAssets.length > 0 ||
-      Boolean(projectTokenRef.current?.assetRevision || projectTokenRef.current?.universalRevision);
-    if (hasBinaryOrUniversal && !canTransferLegacySessionAssets) {
-      setErrorMessage(
-        universalDraftAssets.length || projectTokenRef.current?.universalRevision
-          ? 'Editable module JSON transfer supports source-only or PNG/GLB Session assets; use Settings library backup or retain original files.'
-          : 'Remove and save binary asset changes before exporting source. No incomplete project was exported.'
-      );
-      return;
-    }
+    const hasUniversalAssets = universalDraftAssets.length > 0;
     const payload = buildEditableModuleJsonPayload({
       policyId: policy.id,
       name,
@@ -1885,27 +2002,28 @@ function SharedGameModulesIdeView({
     saveBusyRef.current = true;
     setSaveBusy(true);
     try {
-      const transferAssets: PreparedCandidateAsset[] = canTransferLegacySessionAssets
-        ? universalDraftAssets.map((a) => ({
-            descriptor: {
-              path: a.descriptor.path,
-              mediaType: a.descriptor.mimeType as 'image/png' | 'model/gltf-binary',
-              byteLength: a.descriptor.byteLength,
-              sha256: a.descriptor.sha256,
-            },
-            bytes: a.bytes,
-          }))
-        : [];
-      const output = canTransferLegacySessionAssets
-        ? await encodeSessionProjectTransfer(payload, transferAssets)
-        : payload;
+      let output: unknown = payload;
+      if (canTransferLegacySessionAssets) {
+        const transferAssets: PreparedCandidateAsset[] = universalDraftAssets.map((a) => ({
+          descriptor: {
+            path: a.descriptor.path,
+            mediaType: a.descriptor.mimeType as 'image/png' | 'model/gltf-binary',
+            byteLength: a.descriptor.byteLength,
+            sha256: a.descriptor.sha256,
+          },
+          bytes: a.bytes,
+        }));
+        output = await encodeSessionProjectTransfer(payload, transferAssets);
+      } else if (hasUniversalAssets) {
+        output = await encodeUniversalProjectTransfer(payload, universalDraftAssets);
+      }
       if (!isFileImportCurrent(started)) {
         reportStaleFileImport(started);
         return;
       }
       triggerJsonDownload(slug + '.studyverse-module.json', output);
-      if (canTransferLegacySessionAssets) {
-        setStatusMessage('Editable project and verified binary assets exported.');
+      if (hasUniversalAssets) {
+        setStatusMessage('Editable project, dependency lock, and verified binary assets exported.');
       }
     } catch (error) {
       if (isFileImportCurrent(started)) {
@@ -2001,13 +2119,109 @@ function SharedGameModulesIdeView({
     }
   };
 
+  const handleDownloadPackageFromIde = async () => {
+    setErrorMessage(null);
+    if (textureReadRef.current || saveBusyRef.current) return;
+    const readyCheck = validateProjectTreeForSaveOrRun(
+      { framework, files, entryFile },
+      policy.filePolicy
+    );
+    if (!readyCheck.ok) {
+      setErrorMessage(readyCheck.error);
+      setConsoleTab('problems');
+      return;
+    }
+    const assets: Array<{ path: string; bytes: Uint8Array }> = (
+      universalDraftAssets.length > 0 ? universalDraftAssets : draftTextures
+    ).map((a) => ({
+      path: a.descriptor.path,
+      bytes: a.bytes,
+    }));
+    const started = beginFileImport();
+    saveBusyRef.current = true;
+    setSaveBusy(true);
+    try {
+      const pkg = await buildOfflinePackageZipBlob({
+        packageKind: 'source',
+        name,
+        bundle_name: bundleName || null,
+        description,
+        game_type: policy.id,
+        framework,
+        supported_types: supportedTypes,
+        session_requirements: policy.capabilities.sessionRequirements
+          ? sessionRequirements
+          : undefined,
+        entry_file: entryFile,
+        files,
+        source_code: entryContent,
+        assets,
+      });
+      if (!isFileImportCurrent(started)) return;
+      triggerBlobDownload(pkg.blob, pkg.filename);
+      setStatusMessage(
+        `Downloaded verifiable offline package ${pkg.filename} (${pkg.manifest.assets.length} asset(s)).`
+      );
+    } catch (error) {
+      if (isFileImportCurrent(started)) {
+        setErrorMessage(
+          error instanceof Error ? error.message : 'Unable to export offline package.'
+        );
+      }
+    } finally {
+      saveBusyRef.current = false;
+      if (mountedRef.current) setSaveBusy(false);
+    }
+  };
+
+  const handleDownloadPackageFromCard = async (mod: GameModuleRecord) => {
+    if (saveBusyRef.current || textureReadRef.current) return;
+    setErrorMessage(null);
+    let cardToken: ProjectAssetSaveToken;
+    try {
+      cardToken = repo.verifyDisplayedModuleToken(mod);
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error ? error.message : 'Saved project changed. Reopen the library.'
+      );
+      return;
+    }
+    const started = beginFileImport();
+    saveBusyRef.current = true;
+    setSaveBusy(true);
+    try {
+      const pkg = await repo.exportProjectPackageZip(mod.id);
+      if (!sameProjectSaveToken(repo.getProjectAssetSaveToken(mod.id), cardToken)) {
+        throw new Error('Saved project changed during export. Try again.');
+      }
+      if (!isFileImportCurrent(started)) return;
+      triggerBlobDownload(pkg.blob, pkg.filename);
+      setStatusMessage(
+        `Downloaded verifiable offline package ${pkg.filename} (${pkg.manifest.assets.length} asset(s)).`
+      );
+    } catch (error) {
+      if (isFileImportCurrent(started)) {
+        setErrorMessage(
+          error instanceof Error ? error.message : 'Unable to export offline package.'
+        );
+      }
+    } finally {
+      saveBusyRef.current = false;
+      if (mountedRef.current) setSaveBusy(false);
+    }
+  };
+
   const handleDownloadRunnableAppFromCard = async (mod: GameModuleRecord) => {
     if (saveBusyRef.current || textureReadRef.current) return;
     setErrorMessage(null);
     let cardToken: ProjectAssetSaveToken;
     try {
       cardToken = repo.verifyDisplayedModuleToken(mod);
-      if(cardToken.universalRevision)throw Error('Standalone export of quota-backed assets is not available yet. Original source and assets are preserved.');
+      if (cardToken.universalRevision) {
+        throw Error(
+          'Standalone HTML export is unavailable for quota-backed assets. Use Download Package (.studyverse-package.zip) instead.'
+        );
+      }
     } catch (error) {
       setErrorMessage(
         error instanceof Error ? error.message : 'Saved project changed. Reopen the library.'
@@ -2114,6 +2328,38 @@ function SharedGameModulesIdeView({
     }
   };
 
+  const handleImportPackageZip = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || saveBusyRef.current || textureReadRef.current) return;
+    const started = beginFileImport();
+    saveBusyRef.current = true;
+    setSaveBusy(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const imported = await repo.importProjectPackageZip(file, policy.id);
+      if (!isFileImportCurrent(started)) {
+        reportStaleFileImport(started);
+        return;
+      }
+      bumpModulesRefresh();
+      setTab('modules');
+      setStatusMessage(
+        `Imported offline package "${imported.module.name}" (${imported.manifest.assets.length} asset(s)). Install when ready.`
+      );
+    } catch (error) {
+      if (isFileImportCurrent(started)) {
+        setErrorMessage(
+          error instanceof Error ? error.message : 'Failed to import offline package.'
+        );
+      }
+    } finally {
+      saveBusyRef.current = false;
+      if (mountedRef.current) setSaveBusy(false);
+    }
+  };
+
   const handleImportRunnableApp = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -2181,7 +2427,7 @@ function SharedGameModulesIdeView({
 
     try {
       if (file.size <= 0 || file.size > MAX_RUNNABLE_APP_BYTES) {
-        throw new Error('Runnable application must fit 10 MiB of UTF-8 HTML.');
+        throw new Error('Runnable application must fit 14 MiB of UTF-8 HTML. Use .studyverse-package.zip for larger games.');
       }
       const bytes = await file.arrayBuffer();
       if (bytes.byteLength !== file.size) throw new Error('File changed during read.');
@@ -2263,10 +2509,6 @@ function SharedGameModulesIdeView({
   const activeFrameworkInfo =
     policy.frameworks.find((fw) => fw.id === framework) ?? getFrameworkInfo(framework);
   const activeFile = files.find((f) => f.path === activeFilePath) ?? files[0] ?? null;
-  const useUniversalAssets =
-    policy.capabilities.binaryAssets &&
-    framework === 'vanilla' &&
-    !projectTokenRef.current?.assetRevision;
   const previewTextures = autoRunLive
     ? draftTextures
     : committedPreview.textures ?? EMPTY_DRAFT_TEXTURES;
@@ -2416,6 +2658,7 @@ function SharedGameModulesIdeView({
     textureReadRef.current = null;
     fileImportRequestRef.current += 1;
     setTextureBusy(false);
+    setSelectedAssetPath((curr) => (curr === path ? null : curr));
     if (useUniversalAssets) {
       setUniversalDraftAssets((prev) => prev.filter((asset) => asset.descriptor.path !== path));
       setErrorMessage(null);
@@ -2446,12 +2689,9 @@ function SharedGameModulesIdeView({
         canPushFiles={
           policy.capabilities.githubTransfer &&
           files.length > 0 &&
-          !draftTextures.length &&
-          !universalDraftAssets.length &&
           !textureBusy &&
           !saveBusy &&
-          !projectTokenRef.current?.assetRevision &&
-          !projectTokenRef.current?.universalRevision
+          !projectTokenRef.current?.assetRevision
         }
         onChangeTab={setTab}
         onOpenGithubImport={
@@ -2460,14 +2700,8 @@ function SharedGameModulesIdeView({
         onOpenGithubPull={
           policy.capabilities.githubTransfer
             ? () => {
-                if (
-                  draftTextures.length ||
-                  universalDraftAssets.length ||
-                  textureReadRef.current ||
-                  projectTokenRef.current?.assetRevision ||
-                  projectTokenRef.current?.universalRevision
-                ) {
-                  setErrorMessage('Remove and save binary asset changes before pulling source.');
+                if (textureReadRef.current || projectTokenRef.current?.assetRevision) {
+                  setErrorMessage('Wait for the current resource operation to finish before pulling.');
                   return;
                 }
                 setGithubPullTarget({
@@ -2476,6 +2710,10 @@ function SharedGameModulesIdeView({
                   files,
                   entryFile,
                   framework,
+                  assets: explorerResourceAssets.map((a) => ({
+                    path: a.descriptor.path,
+                    sha256: a.descriptor.sha256,
+                  })),
                 });
               }
             : undefined
@@ -2483,17 +2721,29 @@ function SharedGameModulesIdeView({
         onOpenGithubPush={
           policy.capabilities.githubTransfer
             ? () => {
-                if (
-                  draftTextures.length ||
-                  universalDraftAssets.length ||
-                  textureReadRef.current ||
-                  projectTokenRef.current?.assetRevision ||
-                  projectTokenRef.current?.universalRevision
-                ) {
-                  setErrorMessage('Remove and save binary asset changes before pushing source.');
+                if (textureReadRef.current || projectTokenRef.current?.assetRevision) {
+                  setErrorMessage('Wait for the current resource operation to finish before pushing.');
                   return;
                 }
-                setGithubPushFiles(files.map((f) => ({ ...f })));
+                let lock: PackageDependencyLock | undefined;
+                try {
+                  lock = inspectLocalProjectDependencies({
+                    framework,
+                    files,
+                    entryFile,
+                    sourceCode: entryContent,
+                  }).lock;
+                } catch {
+                  lock = undefined;
+                }
+                setGithubPushFiles({
+                  files: files.map((f) => ({ ...f })),
+                  assets: explorerResourceAssets.map((a) => ({
+                    path: a.descriptor.path,
+                    bytes: a.bytes,
+                  })),
+                  dependencyLock: lock,
+                });
               }
             : undefined
         }
@@ -2532,8 +2782,10 @@ function SharedGameModulesIdeView({
           onOpenGithubImport={
             policy.capabilities.githubTransfer ? handleOpenGithubModal : undefined
           }
+          onImportPackageZip={(event) => void handleImportPackageZip(event)}
           onImportRunnableApp={(event) => void handleImportRunnableApp(event)}
           onToggleInstall={(mod) => void handleToggleInstall(mod)}
+          onDownloadPackage={handleDownloadPackageFromCard}
           onDownloadApp={handleDownloadRunnableAppFromCard}
           onEditInIde={requestLoadModule}
           onRequestDelete={(mod) => {
@@ -2641,36 +2893,6 @@ function SharedGameModulesIdeView({
                       >
                         {files.length === 0 ? 'Generate Starter' : 'Reset Starter'}
                       </button>
-
-                      {policy.capabilities.localThreeStarter &&
-                        framework === 'vanilla' &&
-                        !editingId &&
-                        !localEngine &&
-                        !draftTextures.length &&
-                        !universalDraftAssets.length &&
-                        (['three', 'babylon'] as const).map((engine) => (
-                          <button
-                            key={engine}
-                            type="button"
-                            disabled={saveBusy || textureBusy}
-                            className="holo-btn-secondary rounded-xl px-2.5 py-1.5 text-xs font-semibold"
-                            onClick={() =>
-                              requestGuardedTransition({
-                                type: 'workspace_callback',
-                                callback: () => {
-                                  const starter = createLocalEngineStarter(engine, primaryType);
-                                  applyProjectState(starter, 'vanilla');
-                                  setTestRunTick((t) => t + 1);
-                                  setStatusMessage(
-                                    `${LOCAL_ENGINE_LABELS[engine]} starter added. Save and install the game when ready.`
-                                  );
-                                },
-                              })
-                            }
-                          >
-                            Use {LOCAL_ENGINE_LABELS[engine]} Starter
-                          </button>
-                        ))}
 
                       <span aria-hidden="true" className="text-slate-400">
                         ·
@@ -2826,6 +3048,16 @@ function SharedGameModulesIdeView({
                     >
                       <Download className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Export Source</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadPackageFromIde()}
+                      title="Download verifiable offline package (.studyverse-package.zip)"
+                      className="holo-btn-secondary inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                    >
+                      <PackageCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Export Package (.zip)</span>
                     </button>
 
                     <button
@@ -2990,14 +3222,19 @@ function SharedGameModulesIdeView({
                       </div>
                     )}
 
-                    <IdeProjectStorageSummary
-                      repo={repo}
-                      editingId={editingId ?? null}
-                      draftAssetCount={universalDraftAssets.length || draftTextures.length}
-                      draftAssetBytes={(
-                        universalDraftAssets.length ? universalDraftAssets : draftTextures
-                      ).reduce((sum, a) => sum + a.descriptor.byteLength, 0)}
-                    />
+                    <div className="md:col-span-12">
+                      <IdeDependencyDetailsBar
+                        repo={repo}
+                        editingId={editingId ?? null}
+                        framework={framework}
+                        files={files}
+                        entryFile={entryFile}
+                        draftAssetCount={universalDraftAssets.length || draftTextures.length}
+                        draftAssetBytes={(
+                          universalDraftAssets.length ? universalDraftAssets : draftTextures
+                        ).reduce((sum, a) => sum + a.descriptor.byteLength, 0)}
+                      />
+                    </div>
                   </div>
                 )}
               </div>
@@ -3032,9 +3269,26 @@ function SharedGameModulesIdeView({
                         />
                       ) : undefined
                     }
+                    resourceAssets={explorerResourceAssets}
+                    selectedAssetPath={selectedAssetPath}
+                    onSelectAsset={(assetPath) => {
+                      setSelectedAssetPath(assetPath);
+                    }}
+                    onRemoveAsset={handleRemoveTexture}
+                    onImportResourceEntries={
+                      useUniversalAssets
+                        ? (items) => void handleImportUniversalBatch(items)
+                        : policy.capabilities.binaryAssets && framework === 'vanilla'
+                        ? (items) => {
+                            for (const item of items) {
+                              void handleImportTexture(item.path, item.file);
+                            }
+                          }
+                        : undefined
+                    }
                     files={files}
                     explicitFolders={explicitFolders}
-                    activeFilePath={activeFile?.path ?? ''}
+                    activeFilePath={selectedResourceAsset ? '' : activeFile?.path ?? ''}
                     entryFilePath={entryFile}
                     dirtyPaths={dirtyPaths}
                     diagnostics={diagnostics}
@@ -3066,7 +3320,9 @@ function SharedGameModulesIdeView({
                 <div className="min-w-0 space-y-3">
                   <CodeEditorPane
                     openTabs={openTabs}
-                    activeFile={activeFile}
+                    activeFile={selectedResourceAsset ? null : activeFile}
+                    activeAsset={selectedResourceAsset}
+                    onRemoveActiveAsset={handleRemoveTexture}
                     totalFilesCount={files.length}
                     entryFilePath={entryFile}
                     dirtyPaths={dirtyPaths}
@@ -3180,13 +3436,16 @@ function SharedGameModulesIdeView({
           open
           mode="pull"
           localFiles={githubPullTarget.files}
+          localAssets={githubPullTarget.assets}
           onClose={() => setGithubPullTarget(null)}
           onImport={handlePullGithubFolder}
         />
       )}
       {githubPushFiles && (
         <GithubPushModal
-          files={githubPushFiles}
+          files={githubPushFiles.files}
+          assets={githubPushFiles.assets}
+          dependencyLock={githubPushFiles.dependencyLock}
           onClose={() => setGithubPushFiles(null)}
         />
       )}
@@ -3406,61 +3665,6 @@ function SharedGameModulesIdeView({
           if (!saveBusyRef.current) setDeleteTarget(null);
         }}
       />
-    </div>
-  );
-}
-
-function IdeProjectStorageSummary({
-  repo,
-  editingId,
-  draftAssetCount,
-  draftAssetBytes,
-}: {
-  repo: StudyRepository;
-  editingId: string | null;
-  draftAssetCount: number;
-  draftAssetBytes: number;
-}) {
-  const [report, setReport] = useState<StorageQuotaReport | null>(null);
-  const savedManifest = editingId ? repo.getUniversalAssetManifest(editingId) : null;
-
-  useEffect(() => {
-    let active = true;
-    void repo
-      .getStorageQuotaReport()
-      .then((next) => {
-        if (active) setReport(next);
-      })
-      .catch(() => {
-        // Ignore unavailable quota inspection inside Details drawer
-      });
-    return () => {
-      active = false;
-    };
-  }, [repo, editingId, draftAssetCount, draftAssetBytes]);
-
-  return (
-    <div className="md:col-span-12 pt-2 border-t border-slate-200/60 dark:border-slate-800/70 text-[11px] text-slate-600 dark:text-slate-400 flex flex-wrap items-center gap-x-4 gap-y-1">
-      <span>
-        <span className="font-semibold text-slate-700 dark:text-slate-300">Draft Assets:</span>{' '}
-        {draftAssetCount} file(s) ({formatBytesCompact(draftAssetBytes)})
-      </span>
-      {savedManifest && (
-        <span>
-          <span className="font-semibold text-slate-700 dark:text-slate-300">Saved Revision:</span>{' '}
-          {savedManifest.entries.length} file(s) ({formatBytesCompact(savedManifest.totalBytes)}) ·{' '}
-          {savedManifest.storageBackend.toUpperCase()}
-        </span>
-      )}
-      {report && (
-        <span>
-          <span className="font-semibold text-slate-700 dark:text-slate-300">Local Cache:</span>{' '}
-          {report.trackedFileCount} tracked ({formatBytesCompact(report.trackedBytes)})
-          {report.quota.supported && report.quota.effectiveAvailableBytes !== null
-            ? ` · ${formatBytesCompact(report.quota.effectiveAvailableBytes)} available`
-            : ''}
-        </span>
-      )}
     </div>
   );
 }

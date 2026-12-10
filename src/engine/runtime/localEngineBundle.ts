@@ -27,8 +27,23 @@ export function createLocalEngineCapability<V extends string>(config: EngineConf
   let pending: Promise<LocalEngineBundle<V>> | undefined;
 
   async function read(): Promise<LocalEngineBundle<V>> {
-    const response = await fetch(config.path, { credentials: 'same-origin', redirect: 'error' });
-    if (!response.ok) throw Error('Local ' + config.label + ' engine is unavailable.');
+    let response: Response;
+    try {
+      response = await fetch(config.path, { credentials: 'same-origin', redirect: 'error' });
+    } catch {
+      throw Error(
+        `Local ${config.label} package (${config.path}) is unavailable offline. Reconnect and complete Offline Preparation in Settings.`
+      );
+    }
+    if (!response.ok) {
+      throw Error(
+        `Local ${config.label} package (${config.path}) is unavailable (status ${response.status}). Reconnect and retry Offline Preparation in Settings.`
+      );
+    }
+    const contentType = (response.headers.get('content-type') || '').toLowerCase();
+    if (contentType.includes('text/html')) {
+      throw Error(`Invalid local ${config.label} package: unexpected HTML fallback instead of cached JS.`);
+    }
     const reader = response.body?.getReader();
     if (!reader) throw Error('Local ' + config.label + ' engine could not be read.');
     const decoder = new TextDecoder('utf-8', { fatal: true });

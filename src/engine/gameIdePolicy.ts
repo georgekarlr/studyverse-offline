@@ -220,8 +220,8 @@ export const STANDARD_STUDY_IDE_POLICY: SharedGameIdePolicy = {
   installTargetLabel: 'Study Standard',
   capabilities: {
     binaryAssets: true,
-    localThreeStarter: true,
-    localBabylonStarter: true,
+    localThreeStarter: false,
+    localBabylonStarter: false,
     portablePackages: true,
     githubTransfer: true,
     sourceJsonTransfer: true,

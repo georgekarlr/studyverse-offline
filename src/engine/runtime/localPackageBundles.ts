@@ -2,15 +2,18 @@ import { createLocalEngineCapability, type LocalEngineBundle } from './localEngi
 import {
   loadLocalThreeBundle,
   localThreeModuleFactory,
+  LOCAL_THREE_PATH,
   LOCAL_THREE_VERSION,
   type LocalThreeBundle,
 } from './localThreeBundle';
 import {
   loadLocalBabylonBundle,
   localBabylonModuleFactory,
+  LOCAL_BABYLON_PATH,
   LOCAL_BABYLON_VERSION,
   type LocalBabylonBundle,
 } from './localBabylonBundle';
+import { verifyOfflinePackageAssets } from '../../pwa/pwaRegistration';
 
 export const LOCAL_THREE_ADDONS_PATH = '/assets/studyverse-three-addons-0.183.2.js';
 export const LOCAL_BABYLON_ADDONS_VERSION = LOCAL_BABYLON_VERSION;
@@ -170,8 +173,44 @@ const CAPABILITY_BY_BUNDLE_ID: Record<
   '@dimforge/rapier3d-compat': wrapCapability(rapier3dCapability),
 };
 
+export const BUNDLE_PATHS_BY_ID: Readonly<Record<PackageBundleId, string>> = Object.freeze({
+  three: LOCAL_THREE_PATH,
+  'three/addons': LOCAL_THREE_ADDONS_PATH,
+  '@babylonjs/core': LOCAL_BABYLON_PATH,
+  '@babylonjs/loaders': LOCAL_BABYLON_LOADERS_PATH,
+  '@babylonjs/gui': LOCAL_BABYLON_GUI_PATH,
+  '@babylonjs/materials': LOCAL_BABYLON_MATERIALS_PATH,
+  'pixi.js': LOCAL_PIXI_PATH,
+  'matter-js': LOCAL_MATTER_PATH,
+  howler: LOCAL_HOWLER_PATH,
+  '@dimforge/rapier2d-compat': LOCAL_RAPIER2D_PATH,
+  '@dimforge/rapier3d-compat': LOCAL_RAPIER3D_PATH,
+});
+
 export function isSupportedBundleId(id: string): id is PackageBundleId {
   return Object.hasOwn(CAPABILITY_BY_BUNDLE_ID, id);
+}
+
+export async function verifyRequiredPackageBundlesCached(
+  bundleIds: readonly PackageBundleId[]
+): Promise<{ supported: boolean; ok: boolean; missingIds: PackageBundleId[]; missingPaths: string[] }> {
+  const uniqueIds = Array.from(new Set(bundleIds));
+  if (uniqueIds.length === 0) {
+    return { supported: false, ok: true, missingIds: [], missingPaths: [] };
+  }
+  const paths = uniqueIds.map((id) => BUNDLE_PATHS_BY_ID[id]);
+  const res = await verifyOfflinePackageAssets(paths);
+  if (!res.supported) {
+    return { supported: false, ok: false, missingIds: [], missingPaths: [] };
+  }
+  const missingSet = new Set(res.missing);
+  const missingIds = uniqueIds.filter((id) => missingSet.has(BUNDLE_PATHS_BY_ID[id]));
+  return {
+    supported: true,
+    ok: res.ok && missingIds.length === 0,
+    missingIds,
+    missingPaths: res.missing,
+  };
 }
 
 export async function loadPackageBundle(id: PackageBundleId): Promise<LocalEngineBundle<string>> {

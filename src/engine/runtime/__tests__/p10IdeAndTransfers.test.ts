@@ -1,0 +1,248 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { gzipSync } from 'node:zlib';
+import { extractFilesFromTarGz } from '../../../../server/tarParser';
+import { pushInput } from '../../../../server/githubPush';
+import { reviewGithubPullEntries } from '../../githubPullReview';
+import {
+  buildEditableModuleJsonPayload,
+  parseEditableModuleJsonImport,
+  prepareGithubImportedAssets,
+  verifyProjectDependencyLock,
+} from '../../sharedIdeTransfers';
+import { STANDARD_STUDY_IDE_POLICY } from '../../gameIdePolicy';
+import { adventureGameLaunchEligibility } from '../adventureEligibility';
+import { independentGameLaunchEligibility } from '../independentEligibility';
+import { MemoryPersistenceBackend, OfflineSqliteDatabase } from '../../../persistence/sqliteDatabase';
+import { MemoryContentObjectBackend } from '../../../persistence/projectContent/contentStore';
+import { StudyRepository } from '../../../persistence/repository';
+
+const MINIMAL_PNG = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+  0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+  0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+  0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89,
+  0x00, 0x00, 0x00, 0x0a, 0x49, 0x44, 0x41, 0x54,
+  0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4,
+  0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+]);
+
+function buildTarGz(entries: Array<{ path: string; content: string | Uint8Array }>): Uint8Array {
+  const blocks: Uint8Array[] = [];
+  for (const entry of entries) {
+    const data = typeof entry.content === 'string' ? new TextEncoder().encode(entry.content) : entry.content;
+    const header = new Uint8Array(512);
+    const nameBytes = new TextEncoder().encode(`repo-main/${entry.path}`);
+    header.set(nameBytes.subarray(0, 100), 0);
+    header.set(new TextEncoder().encode('0000644\0'), 100);
+    header.set(new TextEncoder().encode('0000000\0'), 108);
+    header.set(new TextEncoder().encode('0000000\0'), 116);
+    header.set(new TextEncoder().encode(`${data.byteLength.toString(8).padStart(11, '0')}\0`), 124);
+    header.set(new TextEncoder().encode('00000000000\0'), 136);
+    for (let i = 148; i < 156; i++) header[i] = 0x20;
+    header[156] = 0x30; // '0' regular file
+    let sum = 0;
+    for (let i = 0; i < 512; i++) sum += header[i];
+    header.set(new TextEncoder().encode(`${sum.toString(8).padStart(6, '0')}\0 `), 148);
+    blocks.push(header);
+    if (data.byteLength > 0) {
+      const padded = new Uint8Array(Math.ceil(data.byteLength / 512) * 512);
+      padded.set(data, 0);
+      blocks.push(padded);
+    }
+  }
+  blocks.push(new Uint8Array(1024));
+  const total = blocks.reduce((n, b) => n + b.byteLength, 0);
+  const tar = new Uint8Array(total);
+  let off = 0;
+  for (const b of blocks) {
+    tar.set(b, off);
+    off += b.byteLength;
+  }
+  return gzipSync(tar);
+}
+
+test('P10.01/P10.03: GitHub tar parser ignores .jsx while keeping allowed source files, and GitHub pull/asset prep validates binaries & LFS pointers', async () => {
+  const tgz = buildTarGz([
+    { path: 'src/main.js', content: "export function renderGame() {}\n" },
+    { path: 'src/legacy.jsx', content: "export default function App() { return <div/>; }\n" },
+    { path: 'styles/app.css', content: "body { color: #fff; }\n" },
+  ]);
+  const extracted = extractFilesFromTarGz(tgz);
+  assert.deepEqual(
+    extracted.map((f) => f.path).sort(),
+    ['src/main.js', 'styles/app.css'],
+  );
+
+  // Pull review detects resource changes by SHA-256 and source changes
+  const pullDiff = await reviewGithubPullEntries({
+    localFiles: [{ path: 'src/main.js', content: 'old' }],
+    incomingFiles: [{ path: 'src/main.js', content: 'new' }],
+    localAssets: [{ path: 'assets/tex.png', sha256: 'a'.repeat(64) }],
+    incomingAssets: [
+      { path: 'assets/tex.png', bytes: MINIMAL_PNG },
+      { path: 'shaders/fx.glsl', bytes: new TextEncoder().encode('void main(){}') },
+    ],
+  });
+  assert.equal(pullDiff.some((c) => c.path === 'src/main.js' && c.kind === 'changed' && !c.resource), true);
+  assert.equal(pullDiff.some((c) => c.path === 'assets/tex.png' && c.kind === 'changed' && c.resource), true);
+  assert.equal(pullDiff.some((c) => c.path === 'shaders/fx.glsl' && c.kind === 'added' && c.resource), true);
+
+  // Corrupt/LFS pointer PNG bytes rejected by asset preflight and GitHub push input validator
+  const lfsText =
+    'version https://git-lfs.github.com/spec/v1\noid sha256:' + '0'.repeat(64) + '\nsize 4096\n';
+  const lfsBytes = new TextEncoder().encode(lfsText);
+  await assert.rejects(
+    () =>
+      prepareGithubImportedAssets(
+        [{ path: 'assets/sprite.png', bytes: lfsBytes }],
+        ['src/main.js'],
+        false,
+      ),
+    /Invalid PNG/i,
+  );
+  assert.throws(
+    () =>
+      pushInput({
+        repo: 'owner/game',
+        branch: 'main',
+        files: [{ path: 'src/main.js', content: 'export {}' }],
+        assets: [{ path: 'assets/sprite.png', base64: Buffer.from(lfsBytes).toString('base64') }],
+      }),
+    /Git LFS pointer/i,
+  );
+  assert.throws(
+    () =>
+      pushInput({
+        repo: 'owner/game',
+        branch: 'main',
+        files: [{ path: 'src/App.jsx', content: 'export default () => null' }],
+      }),
+    /unsupported source paths/i,
+  );
+});
+
+test('P10.04/P11.01: dependency_lock embeds cleanly in editable module JSON and rejects tampered files or mismatched lock hashes', () => {
+  const payload = buildEditableModuleJsonPayload({
+    policyId: 'standard_study',
+    name: 'Pixi Lock Game',
+    bundleName: 'PixiLock',
+    description: 'Uses Pixi package',
+    framework: 'vanilla',
+    supportedTypes: ['multiple_choice'],
+    entryFile: 'src/main.js',
+    files: [
+      {
+        path: 'src/main.js',
+        content: "import * as PIXI from 'pixi.js';\nexport function renderGame() { return !!PIXI; }\n",
+      },
+    ],
+    sourceCode: "import * as PIXI from 'pixi.js';\nexport function renderGame() { return !!PIXI; }\n",
+  });
+
+  assert.ok(payload.dependency_lock);
+  assert.equal(payload.dependency_lock.packages.some((p) => p.name === 'pixi.js'), true);
+
+  const verified = verifyProjectDependencyLock(payload.dependency_lock, {
+    framework: 'vanilla',
+    entryFile: 'src/main.js',
+    files: payload.files,
+  });
+  assert.equal(verified.lockHash, payload.dependency_lock.lockHash);
+
+  const decoded = parseEditableModuleJsonImport(JSON.stringify(payload), STANDARD_STUDY_IDE_POLICY);
+  assert.equal(decoded.ok, true);
+  if (decoded.ok) {
+    assert.equal(decoded.parsed.dependencyLock?.lockHash, payload.dependency_lock.lockHash);
+  }
+
+  // Tamper source file without updating lockHash -> reject
+  const tampered = {
+    ...payload,
+    files: [
+      {
+        path: 'src/main.js',
+        content: "import * as HOWLER from 'howler';\nexport function renderGame() { return !!HOWLER; }\n",
+      },
+    ],
+  };
+  const rejected = parseEditableModuleJsonImport(JSON.stringify(tampered), STANDARD_STUDY_IDE_POLICY);
+  assert.equal(rejected.ok, false);
+  if (!rejected.ok) {
+    assert.match(rejected.error, /dependency lock/i);
+  }
+});
+
+test('P10.05/P10.06: CAS universal assets allow Adventure and Independent launch eligibility while legacy asset checks remain strict', async () => {
+  const sqlite = await OfflineSqliteDatabase.open({ backend: new MemoryPersistenceBackend() });
+  const contentStore = new MemoryContentObjectBackend();
+  const repo = new StudyRepository(sqlite, contentStore);
+
+  const advSaved = await repo.saveEditableProjectWithUniversalAssets(
+    {
+      name: 'Universal Adv Launchable',
+      description: 'Adventure with CAS assets',
+      game_type: 'study_adventure',
+      framework: 'vanilla',
+      supported_types: ['flashcard'],
+      installed: false,
+      source_code: 'export function mountAdventure(){return{dispose(){}}}',
+      entry_file: 'src/main.js',
+      files: [{ path: 'src/main.js', content: 'export function mountAdventure(){return{dispose(){}}}' }],
+      state_version: 2,
+    },
+    {
+      expected: null,
+      inputs: [{ path: 'assets/tile.png', bytes: MINIMAL_PNG }],
+    },
+  );
+  const advTok = repo.getProjectAssetSaveToken(advSaved.module.id);
+  assert.ok(advTok?.universalRevision);
+  const advInstalled = await repo.setAdventureProjectInstalled(advTok, true);
+
+  assert.equal(repo.listAssetBearingModuleIds().includes(advInstalled.id), true);
+  assert.equal(repo.listLegacyAssetBearingModuleIds().includes(advInstalled.id), false);
+
+  const advElig = adventureGameLaunchEligibility(
+    advInstalled,
+    null,
+    repo.listLegacyAssetBearingModuleIds(),
+  );
+  assert.equal(advElig.ok, true);
+
+  const indSaved = await repo.saveEditableProjectWithUniversalAssets(
+    {
+      name: 'Universal Ind Launchable',
+      description: 'Independent with CAS audio/image',
+      game_type: 'independent',
+      framework: 'vanilla',
+      supported_types: [],
+      installed: false,
+      source_code: 'export function mountIndependentGame(){return{dispose(){}}}',
+      entry_file: 'src/main.js',
+      files: [{ path: 'src/main.js', content: 'export function mountIndependentGame(){return{dispose(){}}}' }],
+      state_version: 1,
+    },
+    {
+      expected: null,
+      inputs: [{ path: 'shaders/glow.glsl', bytes: new TextEncoder().encode('void main(){}') }],
+    },
+  );
+  const indTok = repo.getProjectAssetSaveToken(indSaved.module.id);
+  assert.ok(indTok?.universalRevision);
+  const indInstalled = await repo.setIndependentProjectInstalled(indTok, true);
+
+  const indElig = independentGameLaunchEligibility(
+    indInstalled,
+    null,
+    repo.listLegacyAssetBearingModuleIds(),
+  );
+  assert.equal(indElig.ok, true);
+
+  // Save/install conflict protection: stale token rejects and preserves existing installed state
+  await assert.rejects(
+    () => repo.setAdventureProjectInstalled(advTok, false),
+    /changed|conflict/i,
+  );
+  assert.equal(repo.getSavedAdventureProject(advInstalled.id)?.installed, true);
+});

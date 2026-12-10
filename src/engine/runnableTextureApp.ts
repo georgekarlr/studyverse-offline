@@ -20,7 +20,7 @@ export function hasRunnableTextureBlock(html:string):boolean {
   return html.includes(START)||html.includes(END);
 }
 function assertSize(html:string):void {
-  if(html.length>MAX_RUNNABLE_APP_BYTES||new TextEncoder().encode(html).byteLength>MAX_RUNNABLE_APP_BYTES)throw Error('Runnable application exceeds the 10 MiB UTF-8 limit.');
+  if(html.length>MAX_RUNNABLE_APP_BYTES||new TextEncoder().encode(html).byteLength>MAX_RUNNABLE_APP_BYTES)throw Error('Runnable application exceeds the 14 MiB UTF-8 limit. Export as a .studyverse-package.zip package for larger projects.');
 }
 /** Existing runnable HTML v1, not a new package format. */
 export async function buildAssetRunnableAppHtml(opts:BuildRunnableAppOptions,assets:readonly PreparedCandidateAsset[],decoder?:Decoder):Promise<string> {

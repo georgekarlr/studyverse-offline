@@ -6,7 +6,7 @@ export interface ExtractedRepoFile {
   size: number;
 }
 
-const ALLOWED_EXTENSIONS = new Set(['.js', '.jsx', '.css', '.json', '.html', '.htm']);
+const ALLOWED_EXTENSIONS = new Set(['.js', '.css', '.json', '.html', '.htm']);
 const IGNORED_SEGMENTS = new Set([
   '.git',
   'node_modules',

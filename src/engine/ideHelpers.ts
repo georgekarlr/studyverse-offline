@@ -812,6 +812,7 @@ export interface DroppedFolderEntryInput {
   path: string;
   content: string;
   isDir?: boolean;
+  file?: File;
 }
 
 export interface FolderImportResult {
@@ -883,6 +884,10 @@ export function importDroppedEntriesIntoProject(params: {
       if (!normDir || hasIgnoredSegment(normDir)) continue;
       folderSet.add(normDir);
       importedFolderPaths.add(normDir);
+      continue;
+    }
+    if (entry.file) {
+      // Binary/auxiliary resource handles are routed to the asset pipeline lazily instead of IDE text files.
       continue;
     }
 

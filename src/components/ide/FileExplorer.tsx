@@ -39,11 +39,18 @@ import {
   type ProjectDiagnostic,
 } from '../../engine/multiFileBundler';
 import type { GameModuleFile, GameModuleRecord } from '../../types/study';
+import type { UniversalDraftAsset } from '../../engine/runtime/assets/universalSessionDraft';
+import { formatBytesCompact } from '../../persistence/projectContent/quotaManager';
 import { readDroppedDataTransfer, readInputFileList } from './folderDropReader';
 
 interface FileExplorerProps {
   projectName: string;
   assetPanel?: React.ReactNode;
+  resourceAssets?: readonly UniversalDraftAsset[];
+  selectedAssetPath?: string | null;
+  onSelectAsset?: (path: string) => void;
+  onRemoveAsset?: (path: string) => void;
+  onImportResourceEntries?: (items: Array<{ path: string; file: File }>) => void;
   files: GameModuleFile[];
   explicitFolders: string[];
   activeFilePath: string;
@@ -91,6 +98,11 @@ function renderFileIcon(path: string) {
 export function FileExplorer({
   projectName,
   assetPanel,
+  resourceAssets,
+  selectedAssetPath,
+  onSelectAsset,
+  onRemoveAsset,
+  onImportResourceEntries,
   files,
   explicitFolders,
   activeFilePath,
@@ -321,6 +333,23 @@ export function FileExplorer({
     }
   };
 
+  const dispatchDroppedEntries = (
+    entries: DroppedFolderEntryInput[],
+    acceptText: (items: DroppedFolderEntryInput[]) => void
+  ) => {
+    const resourceItems = entries
+      .filter((entry): entry is DroppedFolderEntryInput & { file: File } => Boolean(!entry.isDir && entry.file))
+      .map((entry) => ({ path: entry.path, file: entry.file }));
+    const textEntries = entries.filter((entry) => entry.isDir || !entry.file);
+
+    if (resourceItems.length > 0 && onImportResourceEntries) {
+      onImportResourceEntries(resourceItems);
+    }
+    if (resourceItems.length === 0 || textEntries.some((entry) => !entry.isDir)) {
+      acceptText(textEntries);
+    }
+  };
+
   const handleExplorerDrop = async (e: React.DragEvent<HTMLElement>) => {
     e.preventDefault();
     e.stopPropagation();
@@ -330,7 +359,7 @@ export function FileExplorer({
     try {
       const accept=beginFileImport?.()??onImportDroppedEntries;
       const entries = await readDroppedDataTransfer(e.dataTransfer,strictTextImport);
-      accept(entries);
+      dispatchDroppedEntries(entries, accept);
     } catch {
       setFormError('Could not read dropped folder contents.');
     }
@@ -342,7 +371,7 @@ export function FileExplorer({
     try {
       const accept=beginFileImport?.()??onImportDroppedEntries;
       const entries = await readInputFileList(fileList,strictTextImport);
-      accept(entries);
+      dispatchDroppedEntries(entries, accept);
     } catch {
       setFormError('Could not read selected folder.');
     } finally {
@@ -780,7 +809,51 @@ export function FileExplorer({
                 </div>
               </div>
             ) : (
-              tree.map((node) => renderNode(node, 0))
+              <>
+                {tree.map((node) => renderNode(node, 0))}
+                {resourceAssets && resourceAssets.length > 0 && (
+                  <div className="mt-1.5 border-t border-slate-200/60 dark:border-slate-800/70 pt-1">
+                    <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      Binary &amp; Asset Files ({resourceAssets.length})
+                    </div>
+                    {resourceAssets.map((asset) => {
+                      const isSelected = selectedAssetPath === asset.descriptor.path;
+                      return (
+                        <div
+                          key={`asset:${asset.descriptor.path}`}
+                          className={`group flex items-center justify-between gap-1 pr-1.5 transition-colors ${
+                            isSelected
+                              ? 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-200'
+                              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/50'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => onSelectAsset?.(asset.descriptor.path)}
+                            className="flex-1 min-w-0 flex items-center justify-between gap-1.5 pl-4 py-1 text-left text-[11px] font-mono"
+                          >
+                            <span className="truncate">{asset.descriptor.path}</span>
+                            <span className="text-[10px] text-slate-400 shrink-0 tabular-nums">
+                              {formatBytesCompact(asset.descriptor.byteLength)}
+                            </span>
+                          </button>
+                          {onRemoveAsset && (
+                            <button
+                              type="button"
+                              aria-label={`Remove asset ${asset.descriptor.path}`}
+                              title={`Remove ${asset.descriptor.path}`}
+                              onClick={() => onRemoveAsset(asset.descriptor.path)}
+                              className="p-1 text-slate-400 hover:text-rose-500 rounded shrink-0"
+                            >
+                              <Trash2 className="h-3 w-3" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
             )}
 
             {isDraggingOver && (

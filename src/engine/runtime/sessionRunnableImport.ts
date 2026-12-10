@@ -120,7 +120,7 @@ export async function verifyParsedSessionRunnableAssets(assets:readonly AssetBac
  * never returned or mounted by the in-app runtime. The guest is untrusted;
  * the caller must use the opaque sandbox and a fresh trusted controller. */
 export function parseSessionRunnableApp(raw:string):ParsedSessionRunnable{
-  if(typeof raw!=='string'||!raw.trim()||raw.length>MAX_RUNNABLE_APP_BYTES||new TextEncoder().encode(raw).byteLength>MAX_RUNNABLE_APP_BYTES)throw Error('Session runnable is empty or exceeds the 10 MiB limit.');
+  if(typeof raw!=='string'||!raw.trim()||raw.length>MAX_RUNNABLE_APP_BYTES||new TextEncoder().encode(raw).byteLength>MAX_RUNNABLE_APP_BYTES)throw Error('Session runnable is empty or exceeds the 14 MiB HTML limit.');
   const crossCategoryError=detectCrossCategoryRunnableMismatch(raw,'study_session');
   if(crossCategoryError)throw Error(crossCategoryError);
   const manifest=parseManifest(readBlock(raw,SESSION_MANIFEST_TAG));
@@ -142,7 +142,7 @@ export function parseSessionRunnableApp(raw:string):ParsedSessionRunnable{
 
 /** Size, UTF-8, digest, PNG decode and GLB decode checks occur before persisting. */
 export async function readSessionRunnableFile(file:Pick<File,'size'|'arrayBuffer'>,decoder:typeof decodeStaticPng=decodeStaticPng):Promise<string>{
-  if(!Number.isSafeInteger(file.size)||file.size<=0||file.size>MAX_RUNNABLE_APP_BYTES)throw Error('Session runnable must be nonempty UTF-8 HTML no larger than 10 MiB.');
+  if(!Number.isSafeInteger(file.size)||file.size<=0||file.size>MAX_RUNNABLE_APP_BYTES)throw Error('Session runnable must be nonempty UTF-8 HTML no larger than 14 MiB.');
   const bytes=await file.arrayBuffer();
   if(bytes.byteLength!==file.size)throw Error('File changed during read.');
   let raw:string;

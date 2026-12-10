@@ -2,25 +2,44 @@ import {useEffect,useRef,useState} from 'react';
 import {TopLayerDialog} from '../ui/TopLayerDialog';
 import {Folder,FolderGit2,X,ArrowLeft,Download} from 'lucide-react';
 import type {GameModuleFile} from '../../types/study';
-import {reviewGithubPull} from '../../engine/githubPullReview';
+import {reviewGithubPullEntries,type PullAssetDigest,type PullChange} from '../../engine/githubPullReview';
 import {browseRepository,browseFolder,importFolder,parseRepository,GithubAccessError,type RepoBrowse,type RepoTreeEntry,type FolderImport} from '../../services/githubFolderImport';
 import {requestPrivateGithubAccess,releasePrivateGithub,PrivateGithubError,type PrivateGithubAccess} from '../../services/githubPrivateImport';
 import {useAuth} from '../../auth/AuthProvider';
-type Props={open:boolean;onClose:()=>void;onImport:(result:FolderImport)=>Promise<void>;mode?:'import'|'pull';localFiles?:readonly GameModuleFile[]};
+type Props={
+  open:boolean;
+  onClose:()=>void;
+  onImport:(result:FolderImport)=>Promise<void>;
+  mode?:'import'|'pull';
+  localFiles?:readonly GameModuleFile[];
+  localAssets?:readonly PullAssetDigest[];
+};
 type Location={name:string;sha:string;tree:RepoTreeEntry[]};
-export function GithubRepoImportModal({open,onClose,onImport,mode='import',localFiles=[]}:Props){
+const EMPTY_ASSETS:readonly PullAssetDigest[]=[];
+export function GithubRepoImportModal({open,onClose,onImport,mode='import',localFiles=[],localAssets=EMPTY_ASSETS}:Props){
   const pulling=mode==='pull';
   const [pendingPull,setPendingPull]=useState<FolderImport|null>(null);
   const [confirmReplace,setConfirmReplace]=useState(false);
-  const changes=pendingPull?reviewGithubPull(localFiles,pendingPull.files):[];
+  const [changes,setChanges]=useState<PullChange[]>([]);
   const auth=useAuth();
   const [url,setUrl]=useState(''),[branch,setBranch]=useState(''),[repo,setRepo]=useState<RepoBrowse|null>(null),[trail,setTrail]=useState<Location[]>([]);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[permission,setPermission]=useState(false),[progress,setProgress]=useState(''),[saving,setSaving]=useState(false);
   const controller=useRef<AbortController|null>(null);
   const grant=useRef<PrivateGithubAccess|null>(null);
   const release=()=>{const previous=grant.current;grant.current=null;if(previous)void releasePrivateGithub(previous);};
-  const reset=()=>{setPendingPull(null);setConfirmReplace(false);release();controller.current?.abort();controller.current=null;setRepo(null);setTrail([]);setError('');setPermission(false);setProgress('');setBusy(false);};
+  const reset=()=>{setPendingPull(null);setChanges([]);setConfirmReplace(false);release();controller.current?.abort();controller.current=null;setRepo(null);setTrail([]);setError('');setPermission(false);setProgress('');setBusy(false);};
   useEffect(()=>{if(!open){reset();setUrl('');setBranch('');}return()=>{controller.current?.abort();release();};},[open]);
+  useEffect(()=>{
+    if(!pendingPull){setChanges([]);return;}
+    let active=true;
+    void reviewGithubPullEntries({
+      localFiles,
+      incomingFiles:pendingPull.files,
+      localAssets,
+      incomingAssets:pendingPull.assets,
+    }).then(next=>{if(active)setChanges(next);});
+    return()=>{active=false;};
+  },[pendingPull,localFiles,localAssets]);
   const run=async(work:(signal:AbortSignal)=>Promise<void>,retryAuthorization=false)=>{
     controller.current?.abort();const c=new AbortController();controller.current=c;
     setBusy(true);setError('');setPermission(false);setProgress('');
@@ -44,7 +63,7 @@ export function GithubRepoImportModal({open,onClose,onImport,mode='import',local
     <section className="app-top-layer-panel holo-modal w-full min-w-0 rounded-2xl">
       <header className="app-top-layer-heading p-4 sm:p-5 flex items-center justify-between"><h2 id="github-import-title" className="flex gap-2 items-center text-lg font-bold">{pulling?<Download/>:<FolderGit2/>}{pulling?'Pull from GitHub':'Import from GitHub'}</h2><button aria-label="Close GitHub importer" disabled={saving} onClick={()=>{reset();onClose();}}><X/></button></header>
       <div className="app-top-layer-body p-4 sm:p-5 space-y-4">
-      <p className="text-sm">{pulling?'Load a fresh folder snapshot into this editor. Review all differences before replacing the current files. Nothing is linked or synchronized.':'Browse a public repository without signing in. Imported projects are independent local copies.'}</p>
+      <p className="text-sm">{pulling?'Load a fresh folder snapshot into this editor. Review all source and binary asset differences before replacing the current files. Nothing is linked or synchronized.':'Browse a public repository without signing in. Imported projects are independent local copies.'}</p>
       {!pendingPull&&<form className="space-y-3" onSubmit={e=>{e.preventDefault();browse();}}>
         <label className="block text-sm">Repository URL<input required disabled={saving} value={url} onChange={e=>{reset();setUrl(e.target.value);setBranch('');}} placeholder="https://github.com/owner/repository" className="block w-full rounded-lg border border-slate-500/30 bg-transparent p-2"/></label>
         <label className="block text-sm">Branch (optional)<input list="github-import-branches" disabled={saving} value={branch} onChange={e=>{reset();setBranch(e.target.value);}} placeholder="Default branch" className="block w-full rounded-lg border border-slate-500/30 bg-transparent p-2"/><datalist id="github-import-branches">{repo?.branches.map(b=><option key={b} value={b}/>)}</datalist></label>
@@ -62,15 +81,15 @@ export function GithubRepoImportModal({open,onClose,onImport,mode='import',local
         </div>
         {!pulling&&declaresManifest(current)&&<p className="text-xs text-emerald-700 dark:text-emerald-300">Game metadata found in this folder.</p>}
         {!pulling&&parentHasManifest&&<div className="space-y-2 rounded-xl border border-amber-500/40 p-3 text-sm"><p>Game metadata is in the parent folder. Import the complete game folder to preserve its entry point and supported study settings.</p><button type="button" disabled={busy} className="holo-btn-secondary rounded-lg px-3 py-2" onClick={()=>setTrail(old=>old.slice(0,-1))}>Choose parent game folder</button></div>}
-        <p className="text-xs">Select the complete game folder, not just its source subfolder. Nested JavaScript, JSX, CSS, JSON and HTML files are included. Unsupported files are skipped. No remote reference is saved.</p>
+        <p className="text-xs">Select the complete game folder, not just its source subfolder. Nested Vanilla JavaScript (.js), CSS, JSON, HTML, and supported binary asset files (up to 4 MiB each, 24 MiB folder limit) are included; studyverse.lock.json is verified automatically. Git LFS pointers are rejected—use local folder drop or .studyverse-package.zip for large assets. No remote reference is saved.</p>
         <button disabled={busy} onClick={load} className="holo-btn-primary w-full rounded-xl p-3 disabled:opacity-50">{pulling?'Review selected folder':'Load selected folder into IDE'}</button>
       </div>}
       {pendingPull&&<div className="space-y-3">
         <div className="flex flex-wrap gap-2 text-xs font-medium">{(['added','changed','removed','unchanged'] as const).map(kind=><span key={kind} className="rounded-lg border border-slate-500/30 px-2 py-1 capitalize">{kind}: {changes.filter(c=>c.kind===kind).length}</span>)}</div>
-        <p className="text-sm">The selected folder will replace the current editor source. Local-only files and unsaved edits can be lost from the editor. Saved library source is unchanged until you select Save. Export or save your work first if needed.</p>
+        <p className="text-sm">The selected folder will replace the current editor files and assets. Local-only files and unsaved edits can be lost from the editor. Saved library source is unchanged until you select Save. Export or save your work first if needed.</p>
         {pendingPull.skipped>0&&<p className="text-xs text-amber-600 dark:text-amber-300">{pendingPull.skipped} unsupported entries were skipped. They are not part of the incoming snapshot.</p>}
-        <div className="max-h-60 overflow-y-auto rounded-xl border border-slate-500/30 divide-y divide-slate-500/20">{changes.map(c=><div key={c.path} className="flex min-w-0 gap-2 justify-between p-2 text-xs"><span className="min-w-0 break-all font-mono">{c.path}</span><span className={'shrink-0 capitalize '+(c.kind==='removed'?'text-amber-600 dark:text-amber-300':'')}>{c.kind}</span></div>)}</div>
-        <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={confirmReplace} disabled={saving} onChange={e=>setConfirmReplace(e.target.checked)}/><span>Replace the current editor files, including unsaved changes and local-only files.</span></label>
+        <div className="max-h-60 overflow-y-auto rounded-xl border border-slate-500/30 divide-y divide-slate-500/20">{changes.map(c=><div key={c.path} className="flex min-w-0 gap-2 justify-between p-2 text-xs"><span className="min-w-0 break-all font-mono">{c.path}{c.resource?' (asset)':''}</span><span className={'shrink-0 capitalize '+(c.kind==='removed'?'text-amber-600 dark:text-amber-300':'')}>{c.kind}</span></div>)}</div>
+        <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={confirmReplace} disabled={saving} onChange={e=>setConfirmReplace(e.target.checked)}/><span>Replace the current editor files and assets, including unsaved changes and local-only files.</span></label>
         <div className="flex flex-wrap gap-2"><button disabled={saving} onClick={()=>{reset();}} className="holo-btn-secondary rounded-xl px-4 py-2">Back to repository</button><button disabled={!confirmReplace||saving} onClick={()=>void applyPull()} className="holo-btn-primary rounded-xl px-4 py-2 disabled:opacity-50">{saving?'Applying…':'Apply pull to editor'}</button></div>
       </div>}
       {busy&&<p role="status" className="text-sm">{progress||'Loading GitHub…'}</p>}

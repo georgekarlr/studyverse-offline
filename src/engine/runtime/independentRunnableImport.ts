@@ -88,7 +88,7 @@ export function parseIndependentRunnableApp(raw: string) {
     raw.length > MAX_RUNNABLE_APP_BYTES ||
     new TextEncoder().encode(raw).byteLength > MAX_RUNNABLE_APP_BYTES
   ) {
-    throw Error('Independent runnable exceeds the 10 MiB limit or is empty.');
+    throw Error('Independent runnable exceeds the 14 MiB HTML limit or is empty.');
   }
   const crossCategoryError = detectCrossCategoryRunnableMismatch(raw, 'independent');
   if (crossCategoryError) {
@@ -147,7 +147,7 @@ export function assertIndependentRunnableRecord(mod: StoredGameModuleRecord) {
 
 export async function readIndependentRunnableFile(file: Pick<File, 'size' | 'arrayBuffer'>): Promise<string> {
   if (!Number.isSafeInteger(file.size) || file.size <= 0 || file.size > MAX_RUNNABLE_APP_BYTES) {
-    throw Error('Independent runnable must be nonempty UTF-8 HTML no larger than 10 MiB.');
+    throw Error('Independent runnable must be nonempty UTF-8 HTML no larger than 14 MiB.');
   }
   const bytes = await file.arrayBuffer();
   if (bytes.byteLength !== file.size) throw Error('File changed during read.');

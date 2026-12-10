@@ -1,6 +1,7 @@
 import React from 'react';
-import { Code2, Download, FolderGit2, Gamepad2, Plus, Trash2, Upload } from 'lucide-react';
+import { Code2, Download, FolderGit2, Gamepad2, PackageCheck, Plus, Trash2, Upload } from 'lucide-react';
 import {localEngineForModule,LOCAL_ENGINE_LABELS} from '../../engine/runtime/localEngineProject';
+import { OFFLINE_PACKAGE_EXTENSION } from '../../engine/runtime/offlinePackageArchive';
 import { getFrameworkInfo } from '../../engine/frameworkCompiler';
 import type { GameIdePolicy } from '../../engine/gameIdePolicy';
 import { PORTABLE_GAME_SUFFIX } from '../../engine/portableGamePackage';
@@ -22,12 +23,14 @@ interface GameModuleLibraryProps {
   quotaAssetIds?: ReadonlySet<string>;
   installationBusy?:boolean;
   onOpenGithubImport?: () => void;
+  onImportPackageZip?: (event: React.ChangeEvent<HTMLInputElement>) => void;
   onImportRunnableApp?: (event: React.ChangeEvent<HTMLInputElement>) => void;
   onToggleInstall: (mod: GameModuleRecord) => void;
   onPlayAdventure?: (mod: GameModuleRecord) => void;
   onResetAdventureSave?: (mod: GameModuleRecord) => void;
   onPlayIndependent?: (mod: GameModuleRecord) => void;
   onResetIndependentSave?: (mod: GameModuleRecord) => void;
+  onDownloadPackage?: (mod: GameModuleRecord) => void;
   onDownloadApp?: (mod: GameModuleRecord) => void;
   onEditInIde: (mod: GameModuleRecord) => void;
   onRequestDelete: (mod: GameModuleRecord) => void;
@@ -47,12 +50,14 @@ export function GameModuleLibrary({
   quotaAssetIds,
   installationBusy,
   onOpenGithubImport,
+  onImportPackageZip,
   onImportRunnableApp,
   onToggleInstall,
   onPlayAdventure,
   onResetAdventureSave,
   onPlayIndependent,
   onResetIndependentSave,
+  onDownloadPackage,
   onDownloadApp,
   onEditInIde,
   onRequestDelete,
@@ -71,7 +76,7 @@ export function GameModuleLibrary({
             ? 'Import a downloaded session game, then install it for Practice. Standalone exports use sample items only.'
             : 'Import a GitHub folder or install a downloaded Game.'}
         </div>
-        {(onOpenGithubImport || onImportRunnableApp) && (
+        {(onOpenGithubImport || onImportPackageZip || onImportRunnableApp) && (
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             {onOpenGithubImport&&<button
               type="button"
@@ -81,6 +86,19 @@ export function GameModuleLibrary({
               <FolderGit2 className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Import from GitHub</span>
             </button>}
+            {onImportPackageZip && (
+              <label className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-indigo-700 dark:text-sky-300 cursor-pointer whitespace-nowrap shrink-0">
+                <PackageCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Import Package (.zip)</span>
+                <input
+                  type="file"
+                  accept={`.zip,${OFFLINE_PACKAGE_EXTENSION},application/zip`}
+                  disabled={installationBusy}
+                  onChange={onImportPackageZip}
+                  className="sr-only"
+                />
+              </label>
+            )}
             {onImportRunnableApp && (
               <label className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-indigo-700 dark:text-sky-300 cursor-pointer whitespace-nowrap shrink-0">
                 <Upload className="h-3.5 w-3.5" aria-hidden="true" />
@@ -186,7 +204,7 @@ export function GameModuleLibrary({
                       )}
                     </div>
                   )}
-                  {protectedAsset&&<p className="text-xs text-amber-700 dark:text-amber-300">{quotaAsset?'Quota-backed assets. Edit, preview and install the saved revision. Use Export Source in the IDE for an editable project transfer or Settings for bounded version 4 library backup. Standalone export remains unavailable.':sessionLibrary?'Saved binary assets. Editable Vanilla Session PNG/GLB projects can be edited, previewed and installed into Practice after validation. Saving a new revision requires reinstalling. Download App includes local PNG/GLB assets; use Settings for an editable library backup.':'Saved binary assets. Compatible PNG projects can be edited, previewed and installed into Practice after validation. Saving a new revision requires reinstalling. Download App includes compatible PNG textures; use Settings for an editable library backup.'}</p>}
+                  {protectedAsset&&<p className="text-xs text-amber-700 dark:text-amber-300">{quotaAsset?'Quota-backed assets. Edit, preview and install the saved revision. Use Download Package (.studyverse-package.zip) for offline package transfer, Export Source in the IDE for JSON, or Settings for a full .studyverse-backup.zip archive.':sessionLibrary?'Saved binary assets. Editable Vanilla Session PNG/GLB projects can be edited, previewed and installed into Practice after validation. Saving a new revision requires reinstalling. Download Package or Download App includes local PNG/GLB assets; use Settings for a full library backup.':'Saved binary assets. Compatible PNG projects can be edited, previewed and installed into Practice after validation. Saving a new revision requires reinstalling. Download Package or Download App includes compatible local assets; use Settings for a full library backup.'}</p>}
                   {!protectedAsset && compatibility && !compatibility.compatible && (
                     <p className="text-[11px] text-amber-700 dark:text-amber-300">
                       Legacy multi-type metadata stored intact; single-type IDE editing will prompt before changing.
@@ -239,6 +257,18 @@ export function GameModuleLibrary({
 
                 {!mod.is_builtin && (
                   <div className="flex flex-wrap items-center gap-1.5">
+                    {onDownloadPackage && !mod.is_compiled_app && !mod.portable_package && (
+                      <button
+                        type="button"
+                        disabled={installationBusy}
+                        onClick={() => onDownloadPackage(mod)}
+                        title={`Download verifiable offline package (${OFFLINE_PACKAGE_EXTENSION})`}
+                        className="holo-btn-secondary inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200"
+                      >
+                        <PackageCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Download Package</span>
+                      </button>
+                    )}
                     {onDownloadApp && !quotaAsset && (
                       <button
                         type="button"

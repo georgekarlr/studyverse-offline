@@ -6,7 +6,10 @@ import { FileExplorer } from './FileExplorer';
 import { GameModuleLibrary } from './GameModuleLibrary';
 import { GameSetupStepper, type IdeStep } from './GameSetupSteps';
 import { GameWorkspaceHeader } from './GameWorkspaceHeader';
+import { GithubPushModal, type GithubPushAsset } from './GithubPushModal';
+import { GithubRepoImportModal } from './GithubRepoImportModal';
 import { IdeConsolePanel } from './IdeConsolePanel';
+import { IdeDependencyDetailsBar } from './IdeDependencyDetailsBar';
 import { IdeQuickOpenModal } from './IdeQuickOpenModal';
 import { IdeShortcutsModal } from './IdeShortcutsModal';
 import { IndependentLiveTest } from './IndependentLiveTest';
@@ -18,9 +21,22 @@ import {
   isGameProjectDraftDirty,
   type GameProjectDraftSnapshot,
 } from '../../engine/gameProjectDraft';
-import type { DroppedFolderEntryInput } from '../../engine/ideHelpers';
+import { collectAllFolderPaths, type DroppedFolderEntryInput } from '../../engine/ideHelpers';
 import { validateProjectFiles } from '../../engine/multiFileBundler';
+import {
+  buildEditableModuleJsonPayload,
+  prepareGithubFolderImport,
+  prepareGithubFolderPull,
+  prepareGithubImportedAssets,
+} from '../../engine/sharedIdeTransfers';
 import { evaluateProjectResourceDiagnostics } from '../../engine/runtime/universal/resourceBudget';
+import { inspectLocalProjectDependencies } from '../../engine/runtime/localEngineProject';
+import type { PackageDependencyLock } from '../../engine/runtime/universal/moduleGraphResolver';
+import {
+  encodeUniversalProjectTransfer,
+  MAX_SESSION_PROJECT_TRANSFER_BYTES,
+  parseSessionProjectTransfer,
+} from '../../engine/runtime/sessionProjectTransfer';
 import {
   readUniversalProjectAssetFiles,
   type UniversalDraftAsset,
@@ -35,10 +51,13 @@ import {
 } from '../../engine/runtime/independentProjectFiles';
 import { buildSavedIndependentRunnableApp } from '../../engine/runtime/independentRunnableBuilder';
 import { readIndependentRunnableFile } from '../../engine/runtime/independentRunnableImport';
+import { buildOfflinePackageZipBlob, triggerBlobDownload } from '../../engine/runtime/offlinePackageArchive';
 import { sameProjectSaveToken, type ProjectAssetSaveToken, type StudyRepository } from '../../persistence/repository';
-import { triggerHtmlDownload } from '../../services/studyService';
+import type { FolderImport } from '../../services/githubFolderImport';
+import { triggerHtmlDownload, triggerJsonDownload } from '../../services/studyService';
 import { createUniversalDraftAssetByteSource } from '../../services/universalProjectAssetSource';
 import type {
+  GameFrameworkId,
   GameModuleFile,
   GameModuleRecord,
 } from '../../types/study';
@@ -146,13 +165,31 @@ export function IndependentAuthoringWorkspace({
   const inFlight = useRef(false);
   const alive = useRef(true);
   const [universalAssets, setUniversalAssets] = useState<readonly UniversalDraftAsset[]>(EMPTY_UNIVERSAL_ASSETS);
+  const [selectedAssetPath, setSelectedAssetPath] = useState<string | null>(null);
   const [assetBusy, setAssetBusy] = useState(false);
   const liveUniversalAssets = useRef(universalAssets);
   liveUniversalAssets.current = universalAssets;
+  const selectedResourceAsset = useMemo(
+    () => universalAssets.find((a) => a.descriptor.path === selectedAssetPath) ?? null,
+    [universalAssets, selectedAssetPath]
+  );
   const [pending, setPending] = useState<{
     title: string;
     description: string;
     action: () => void;
+  } | null>(null);
+  const [githubImportOpen, setGithubImportOpen] = useState(false);
+  const [githubPullTarget, setGithubPullTarget] = useState<{
+    projectId: string | undefined;
+    files: GameModuleFile[];
+    entryFile: string;
+    framework: GameFrameworkId;
+    assets: ReadonlyArray<{ path: string; sha256: string }>;
+  } | null>(null);
+  const [githubPushFiles, setGithubPushFiles] = useState<{
+    files: GameModuleFile[];
+    assets: GithubPushAsset[];
+    dependencyLock?: PackageDependencyLock;
   } | null>(null);
 
   const dirty = isGameProjectDraftDirty(draft, baseline);
@@ -188,7 +225,7 @@ export function IndependentAuthoringWorkspace({
 
   const diagnostics = useMemo(
     () => [
-      ...validateProjectFiles(draft.framework, draft.files, draft.entryFile, true, true),
+      ...validateProjectFiles(draft.framework, draft.files, draft.entryFile, true, true, true),
       ...evaluateProjectResourceDiagnostics(
         draft.files,
         universalAssets.map((a) => ({
@@ -271,6 +308,7 @@ export function IndependentAuthoringWorkspace({
     };
     setUniversalAssets(nextAssets);
     liveUniversalAssets.current = nextAssets;
+    setSelectedAssetPath(null);
     setAssetBusy(false);
     setDraft(synced);
     if (asBaseline) setBaseline(structuredClone(synced));
@@ -385,6 +423,7 @@ export function IndependentAuthoringWorkspace({
   }
 
   function openFile(path: string, line?: number) {
+    setSelectedAssetPath(null);
     setTabs((prev) => (prev.includes(path) ? prev : [...prev, path]));
     setActive(path);
     if (line !== undefined) {
@@ -480,6 +519,7 @@ export function IndependentAuthoringWorkspace({
   function removeAsset(path: string) {
     if (inFlight.current || assetBusy) return;
     readVersion.current++;
+    setSelectedAssetPath((curr) => (curr === path ? null : curr));
     const next = Object.freeze(liveUniversalAssets.current.filter((a) => a.descriptor.path !== path));
     setUniversalAssets(next);
     liveUniversalAssets.current = next;
@@ -566,6 +606,45 @@ export function IndependentAuthoringWorkspace({
     }
   }
 
+  async function exportDraftPackageZip() {
+    if (inFlight.current || assetBusy) return;
+    inFlight.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const pkg = await buildOfflinePackageZipBlob({
+        packageKind: 'source',
+        name: draft.name,
+        bundle_name: draft.bundleName,
+        description: draft.description,
+        game_type: 'independent',
+        framework: draft.framework,
+        supported_types: [],
+        state_version: draft.stateVersion ?? 1,
+        entry_file: draft.entryFile,
+        files: draft.files,
+        source_code:
+          draft.files.find((f) => f.path === draft.entryFile)?.content ??
+          draft.files[0]?.content ??
+          '',
+        assets: liveUniversalAssets.current.map((a) => ({
+          path: a.descriptor.path,
+          bytes: a.bytes,
+        })),
+      });
+      if (!alive.current) return;
+      triggerBlobDownload(pkg.blob, pkg.filename);
+      setStatus(`Exported offline package ${pkg.filename} (${pkg.manifest.assets.length} asset(s)).`);
+    } catch (e) {
+      if (alive.current) {
+        setError(e instanceof Error ? e.message : 'Unable to export offline package.');
+      }
+    } finally {
+      inFlight.current = false;
+      if (alive.current) setBusy(false);
+    }
+  }
+
   async function install() {
     if (!repo || !token.current || dirty || inFlight.current || assetBusy) return;
     const expected = token.current;
@@ -640,12 +719,39 @@ export function IndependentAuthoringWorkspace({
     });
   }
 
+  function importPackageZip(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !repo) return;
+    void libraryAction(async () => {
+      const imported = await repo.importProjectPackageZip(file, 'independent');
+      if (!alive.current) return;
+      refreshCatalogState();
+      setStatus(
+        `Imported offline package "${imported.module.name}" (${imported.manifest.assets.length} asset(s)). Install when ready.`
+      );
+    });
+  }
+
+  function downloadPackage(mod: GameModuleRecord) {
+    void libraryAction(async () => {
+      const { latest, expected } = savedRecord(mod);
+      const pkg = await repo!.exportProjectPackageZip(latest.id);
+      if (!alive.current) return;
+      if (!sameProjectSaveToken(repo!.getProjectAssetSaveToken(mod.id), expected)) {
+        throw Error('Saved Independent project changed during export.');
+      }
+      triggerBlobDownload(pkg.blob, pkg.filename);
+      setStatus(`${latest.name} exported as ${pkg.filename} (${pkg.manifest.assets.length} asset(s)).`);
+    });
+  }
+
   function downloadApp(mod: GameModuleRecord) {
     void libraryAction(async () => {
       const { latest, expected } = savedRecord(mod);
       if (expected.universalRevision) {
         throw Error(
-          'Standalone export of quota-backed assets is not available yet. Save source and assets locally; retain original files.'
+          'Standalone HTML export is unavailable for quota-backed assets. Use Download Package (.studyverse-package.zip) instead.'
         );
       }
       const html = await buildSavedIndependentRunnableApp(latest);
@@ -735,6 +841,210 @@ export function IndependentAuthoringWorkspace({
     if (level === 'error') setPanel('console');
   }
 
+  async function importGithubFolder(result: FolderImport) {
+    if (!repo || inFlight.current || assetBusy) return;
+    const prepared = prepareGithubFolderImport(result, independentPolicy);
+    const diags = validateProjectFiles(prepared.framework, prepared.files, prepared.entryFile, true, true, true);
+    const firstErr = diags.find((d) => d.severity === 'error');
+    if (firstErr) {
+      throw new Error(`Imported independent game has a source problem: ${firstErr.message}`);
+    }
+    const preparedAssets = await prepareGithubImportedAssets(
+      prepared.assets,
+      prepared.files.map((f) => f.path),
+      false
+    );
+    const stateVersion = normalizeSaveStateVersion(prepared.stateVersion ?? 1);
+    const entryContent =
+      prepared.files.find((f) => f.path === prepared.entryFile)?.content ??
+      prepared.files[0]?.content ??
+      '';
+    const payload = {
+      name: prepared.name,
+      bundle_name: prepared.bundleName ?? '',
+      description: prepared.description,
+      game_type: 'independent' as const,
+      framework: prepared.framework,
+      supported_types: [],
+      installed: false,
+      source_code: entryContent,
+      files: prepared.files,
+      entry_file: prepared.entryFile,
+      state_version: stateVersion,
+    };
+    inFlight.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      let savedMod: GameModuleRecord;
+      let savedAssets: readonly UniversalDraftAsset[] = EMPTY_UNIVERSAL_ASSETS;
+      if (preparedAssets.length > 0) {
+        const res = await repo.saveEditableProjectWithUniversalAssets(payload, {
+          expected: null,
+          inputs: preparedAssets.map((a) => ({ path: a.descriptor.path, bytes: a.bytes })),
+        });
+        savedMod = res.module;
+        savedAssets = res.universalAssets;
+      } else {
+        savedMod = await repo.saveIndependentSourceProject(payload, null);
+      }
+      if (!alive.current) return;
+      token.current = repo.getProjectAssetSaveToken(savedMod.id);
+      apply(createDraftSnapshotFromModule(savedMod), true, savedAssets);
+      refreshCatalogState();
+      setStep('code');
+      setLibrary(false);
+      setStatus(
+        `Imported ${prepared.files.length} source file(s)` +
+          (savedAssets.length ? ` and ${savedAssets.length} asset(s)` : '') +
+          ' into a new independent project.'
+      );
+    } finally {
+      inFlight.current = false;
+      if (alive.current) setBusy(false);
+    }
+  }
+
+  async function pullGithubFolder(result: FolderImport) {
+    if (inFlight.current || assetBusy) {
+      throw new Error('Wait for the current operation to finish before pulling.');
+    }
+    const target = githubPullTarget;
+    if (
+      !target ||
+      target.projectId !== draft.projectId ||
+      target.files !== draft.files ||
+      target.entryFile !== draft.entryFile ||
+      target.framework !== draft.framework
+    ) {
+      throw new Error('The independent game editor changed while preparing this pull. Reopen Pull from GitHub.');
+    }
+    const pulled = prepareGithubFolderPull(
+      result,
+      { framework: draft.framework, entryFile: draft.entryFile },
+      independentPolicy
+    );
+    const nextAssets = await prepareGithubImportedAssets(
+      pulled.assets,
+      pulled.files.map((f) => f.path),
+      false
+    );
+    readVersion.current++;
+    setUniversalAssets(nextAssets);
+    liveUniversalAssets.current = nextAssets;
+    setSelectedAssetPath(null);
+    setDraft((p) => ({
+      ...p,
+      installed: false,
+      files: pulled.files,
+      entryFile: pulled.entryFile,
+      assets: nextAssets.map((a) => a.descriptor),
+    }));
+    setFolders(collectAllFolderPaths(pulled.files));
+    setTabs([pulled.entryFile]);
+    setActive(pulled.entryFile);
+    setConsoleEntries([]);
+    setPanel('problems');
+    setError('');
+    setStatus(
+      `Pulled ${pulled.files.length} source file(s)` +
+        (nextAssets.length ? ` and ${nextAssets.length} asset(s)` : '') +
+        '. Review Problems and Save when ready.'
+    );
+  }
+
+  async function exportModuleJson() {
+    if (inFlight.current || assetBusy) return;
+    const entryContent =
+      draft.files.find((f) => f.path === draft.entryFile)?.content ??
+      draft.files[0]?.content ??
+      '';
+    const payload = buildEditableModuleJsonPayload({
+      policyId: 'independent',
+      name: draft.name,
+      bundleName: draft.bundleName,
+      description: draft.description,
+      framework: draft.framework,
+      supportedTypes: [],
+      entryFile: draft.entryFile,
+      files: draft.files,
+      sourceCode: entryContent,
+      stateVersion: draft.stateVersion ?? 1,
+    });
+    const slug =
+      draft.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) || 'independent-game';
+    inFlight.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const output =
+        universalAssets.length > 0
+          ? await encodeUniversalProjectTransfer(payload, universalAssets)
+          : payload;
+      triggerJsonDownload(slug + '.studyverse-module.json', output);
+      setStatus(
+        universalAssets.length > 0
+          ? 'Editable independent project, dependency lock, and assets exported as JSON.'
+          : 'Editable independent project and dependency lock exported as JSON.'
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Unable to export independent project JSON.');
+    } finally {
+      inFlight.current = false;
+      if (alive.current) setBusy(false);
+    }
+  }
+
+  function importModuleJsonFile(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || inFlight.current || assetBusy) return;
+    inFlight.current = true;
+    setBusy(true);
+    setError('');
+    void (async () => {
+      try {
+        if (!Number.isSafeInteger(file.size) || file.size <= 0 || file.size > MAX_SESSION_PROJECT_TRANSFER_BYTES) {
+          throw new Error('Project JSON must fit 96 MiB.');
+        }
+        const raw = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
+        const res = await parseSessionProjectTransfer(raw, independentPolicy);
+        if (!res.ok) throw new Error(res.error);
+        const applyParsed = () => {
+          token.current = null;
+          const nextAssets = res.parsed.universalAssets ?? EMPTY_UNIVERSAL_ASSETS;
+          apply(
+            {
+              integrationType: 'independent',
+              projectId: undefined,
+              name: res.parsed.name,
+              bundleName: res.parsed.bundleName,
+              description: res.parsed.description,
+              framework: res.parsed.framework,
+              supportedTypes: [],
+              installed: false,
+              entryFile: res.parsed.entryFile,
+              files: res.parsed.files,
+              assets: nextAssets.map((a) => a.descriptor),
+              stateVersion: res.parsed.stateVersion ?? 1,
+            },
+            false,
+            nextAssets
+          );
+          setStep('code');
+          setLibrary(false);
+          setStatus(`Imported "${res.parsed.name}" into IDE. Save to persist.`);
+        };
+        guard(applyParsed, 'Replace current independent game draft with imported project?');
+      } catch (e) {
+        if (alive.current) setError(e instanceof Error ? e.message : 'Unable to import module JSON.');
+      } finally {
+        inFlight.current = false;
+        if (alive.current) setBusy(false);
+      }
+    })();
+  }
+
   useEffect(() => {
     if (library || step !== 'code') return;
     function keyboard(event: KeyboardEvent) {
@@ -780,14 +1090,53 @@ export function IndependentAuthoringWorkspace({
       {sharedWorkspace && (
         <GameWorkspaceHeader
           policy={independentPolicy}
-          busy={busy}
+          busy={busy || assetBusy}
           tab={library ? 'modules' : 'ide'}
           ideStep={step}
           installedCount={catalog.filter((m) => m.installed).length}
           totalCount={catalog.length}
           canConfigureStudy={false}
-          canPushFiles={false}
+          canPushFiles={draft.files.length > 0 && !busy && !assetBusy}
           onChangeTab={changeWorkspaceTab}
+          onOpenGithubImport={
+            repo
+              ? () => guard(() => setGithubImportOpen(true), 'Discard unsaved independent game changes?')
+              : undefined
+          }
+          onOpenGithubPull={() =>
+            setGithubPullTarget({
+              projectId: draft.projectId,
+              files: draft.files,
+              entryFile: draft.entryFile,
+              framework: draft.framework,
+              assets: universalAssets.map((a) => ({
+                path: a.descriptor.path,
+                sha256: a.descriptor.sha256,
+              })),
+            })
+          }
+          onOpenGithubPush={() => {
+            let dependencyLock: PackageDependencyLock | undefined;
+            try {
+              const entryContent =
+                draft.files.find((f) => f.path === draft.entryFile)?.content ??
+                draft.files[0]?.content ??
+                '';
+              dependencyLock = inspectLocalProjectDependencies({
+                framework: draft.framework,
+                files: draft.files,
+                entryFile: draft.entryFile,
+                sourceCode: entryContent,
+              }).lock;
+            } catch {
+              dependencyLock = undefined;
+            }
+            setGithubPushFiles({
+              files: draft.files.map((f) => ({ ...f })),
+              assets: universalAssets.map((a) => ({ path: a.descriptor.path, bytes: a.bytes })),
+              dependencyLock,
+            });
+          }}
           onOpenAiGuide={() => setGuideOpen(true)}
           onStartNewGame={create}
           onOpenStudyConfigurator={() => {}}
@@ -907,6 +1256,15 @@ export function IndependentAuthoringWorkspace({
                     : 'New project'}
                 </span>
               </div>
+              <IdeDependencyDetailsBar
+                repo={repo}
+                editingId={draft.projectId ?? null}
+                framework={draft.framework}
+                files={draft.files}
+                entryFile={draft.entryFile}
+                draftAssetCount={universalAssets.length}
+                draftAssetBytes={universalAssets.reduce((sum, a) => sum + a.descriptor.byteLength, 0)}
+              />
             </>
           )}
         </header>
@@ -936,7 +1294,9 @@ export function IndependentAuthoringWorkspace({
           }}
           onEditInIde={open}
           onRequestDelete={(mod) => requestDelete(mod)}
+          onImportPackageZip={importPackageZip}
           onImportRunnableApp={importApp}
+          onDownloadPackage={downloadPackage}
           onDownloadApp={downloadApp}
           onRequestDeleteCode={(mod) => requestDelete(mod, true)}
           onStartNewGame={create}
@@ -991,6 +1351,12 @@ export function IndependentAuthoringWorkspace({
                 <button type="button" className={secondary} onClick={regenerate}>
                   Reset Independent Starter
                 </button>
+                <button type="button" className={secondary} onClick={() => void exportModuleJson()}>
+                  Export Source JSON
+                </button>
+                <button type="button" className={secondary} onClick={() => void exportDraftPackageZip()}>
+                  Export Package (.zip)
+                </button>
                 <button type="button" className={secondary} onClick={() => setQuickOpen(true)}>
                   Quick Open
                 </button>
@@ -1012,9 +1378,14 @@ export function IndependentAuthoringWorkspace({
                       onRemove={removeAsset}
                     />
                   }
+                  resourceAssets={universalAssets}
+                  selectedAssetPath={selectedAssetPath}
+                  onSelectAsset={(assetPath) => setSelectedAssetPath(assetPath)}
+                  onRemoveAsset={removeAsset}
+                  onImportResourceEntries={(items) => void importAssetBatch(items)}
                   files={draft.files}
                   explicitFolders={folders}
-                  activeFilePath={active}
+                  activeFilePath={selectedResourceAsset ? '' : active}
                   entryFilePath={draft.entryFile}
                   dirtyPaths={dirtyPaths}
                   diagnostics={diagnostics}
@@ -1045,13 +1416,16 @@ export function IndependentAuthoringWorkspace({
                   }}
                   onLoadModule={open}
                   onStartNewModule={create}
+                  onImportModuleJson={importModuleJsonFile}
                 />
 
                 <div className="min-w-0 space-y-2">
                   <CodeEditorPane
                     jumpToLineRequest={jump}
                     openTabs={tabs}
-                    activeFile={current}
+                    activeFile={selectedResourceAsset ? null : current}
+                    activeAsset={selectedResourceAsset}
+                    onRemoveActiveAsset={removeAsset}
                     totalFilesCount={draft.files.length}
                     entryFilePath={draft.entryFile}
                     dirtyPaths={dirtyPaths}
@@ -1059,6 +1433,7 @@ export function IndependentAuthoringWorkspace({
                     onSelectTab={openFile}
                     onCloseTab={closeTab}
                     onCloseOtherTabs={(path) => {
+                      setSelectedAssetPath(null);
                       setTabs([path]);
                       setActive(path);
                     }}
@@ -1125,6 +1500,32 @@ export function IndependentAuthoringWorkspace({
           initialSupportedType="multiple_choice"
           integrationType="independent"
           onClose={() => setGuideOpen(false)}
+        />
+      )}
+
+      {githubImportOpen && (
+        <GithubRepoImportModal
+          open
+          onClose={() => setGithubImportOpen(false)}
+          onImport={importGithubFolder}
+        />
+      )}
+      {githubPullTarget && (
+        <GithubRepoImportModal
+          open
+          mode="pull"
+          localFiles={githubPullTarget.files}
+          localAssets={githubPullTarget.assets}
+          onClose={() => setGithubPullTarget(null)}
+          onImport={pullGithubFolder}
+        />
+      )}
+      {githubPushFiles && (
+        <GithubPushModal
+          files={githubPushFiles.files}
+          assets={githubPushFiles.assets}
+          dependencyLock={githubPushFiles.dependencyLock}
+          onClose={() => setGithubPushFiles(null)}
         />
       )}
 

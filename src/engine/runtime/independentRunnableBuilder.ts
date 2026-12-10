@@ -98,7 +98,7 @@ export async function buildSavedIndependentRunnableApp(input: GameModuleRecord):
     code +
     '\nStudyVerseIndependentStandalone.startStandaloneIndependent();</script></body></html>';
   if (new TextEncoder().encode(raw).byteLength > MAX_RUNNABLE_APP_BYTES) {
-    throw Error('Independent runnable exceeds the 10 MiB limit.');
+    throw Error('Independent runnable exceeds the 14 MiB HTML limit. Export a .studyverse-package.zip package for larger projects.');
   }
   parseIndependentRunnableApp(raw);
   return raw;

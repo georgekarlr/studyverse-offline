@@ -7,7 +7,16 @@ import { applyPwaUpdate, retryOfflinePreparation } from '../../pwa/pwaRegistrati
 import type { StudyRepository } from '../../persistence/repository';
 import { formatBytesCompact } from '../../persistence/projectContent/quotaManager';
 import type { StorageQuotaReport } from '../../persistence/projectContent/migrationJournal';
-import { downloadLibraryBackupJson,exportLibraryBackupJson,readLibraryBackupFile,restoreReviewedLibraryBackup,type PreparedLibraryBackup } from '../../services/libraryBackupService';
+import {
+  downloadLibraryBackupArchive,
+  downloadLibraryBackupJson,
+  exportLibraryBackupArchive,
+  exportLibraryBackupJson,
+  readLibraryBackupFile,
+  restoreReviewedLibraryBackup,
+  type PreparedLibraryBackup,
+} from '../../services/libraryBackupService';
+import { BACKUP_ZIP_EXTENSION } from '../../engine/runtime/offlinePackageArchive';
 import type { UserPreferences } from '../../types/study';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -84,6 +93,16 @@ export function SettingsView({
     }
   };
 
+  const handleExportBackupArchive=async()=>{
+    if(pendingBackup||!beginBackup())return;
+    try{
+      const blob=await exportLibraryBackupArchive(repo);
+      if(!mounted.current)return;
+      const stamp=new Date().toISOString().slice(0,10);
+      downloadLibraryBackupArchive(blob,'studyverse-offline-backup-'+stamp+BACKUP_ZIP_EXTENSION);
+      setStatusMessage({kind:'ok',text:'Full deduplicated backup archive (.studyverse-backup.zip) exported successfully.'});
+    }catch(error){reportError(error);}finally{finishBackup();}
+  };
   const handleExportBackup=async()=>{
     if(pendingBackup||!beginBackup())return;
     try{
@@ -91,7 +110,7 @@ export function SettingsView({
       if(!mounted.current)return;
       const stamp=new Date().toISOString().slice(0,10);
       downloadLibraryBackupJson(raw,'studyverse-offline-backup-'+stamp+'.json');
-      setStatusMessage({kind:'ok',text:'Full library backup exported successfully.'});
+      setStatusMessage({kind:'ok',text:'Full library backup JSON exported successfully.'});
     }catch(error){reportError(error);}finally{finishBackup();}
   };
   const handleRestoreFile=async(e:React.ChangeEvent<HTMLInputElement>)=>{
@@ -110,14 +129,14 @@ export function SettingsView({
     try{
       const review=await restoreReviewedLibraryBackup(repo,selected);
       if(!mounted.current)return;
-      setPendingBackup(null);onLibraryChanged();
-      setStatusMessage({kind:'ok',text:'Restored '+review.studySets+' Study Set(s), preferences and backup records'+(review.assetProjects?' including '+review.assetProjects+' protected asset project(s).':'.')});
+      setPendingBackup(null);await refreshQuotaReport();onLibraryChanged();
+      setStatusMessage({kind:'ok',text:'Restored '+review.studySets+' Study Set(s), preferences and backup records'+(review.assetProjects?' including '+review.assetProjects+' protected asset project(s)'+(review.casObjects?' ('+review.casObjects+' deduplicated CAS object(s)).':'.'):'.')});
     }catch(error){reportError(error);if(mounted.current)setPendingBackup(null);}finally{finishBackup();}
   };
   const review=pendingBackup?.review;
   const assetCount=repo.listAssetBearingModuleIds().length;
   const restoreDescription=review
-    ? 'Replace this account’s library with version '+review.version+' backup: '+review.studySets+' Study Set(s), '+(review.gameModules===null?'existing game modules retained':review.gameModules+' game module(s)')+', '+review.assetFiles+' binary asset(s). '+(assetCount&&review.gameModules!==null?'Current asset projects will be replaced. ':'')+(review.assetProjects?'Restored asset projects require local reinstallation; compatible PNG projects can be edited. ':'')+((review.version===3||review.version===4)?'Restore '+(review.gameSaves??0)+' world save(s) and '+(review.activityReceipts??0)+' reward receipt(s); current game saves and receipts will be replaced. Adventure games remain unavailable while gated and require reinstallation. ':'')+'Export a current backup first if needed. This cannot be undone without a backup.'
+    ? 'Replace this account’s library with version '+review.version+(review.format==='zip'?' ZIP archive':'')+' backup: '+review.studySets+' Study Set(s), '+(review.gameModules===null?'existing game modules retained':review.gameModules+' game module(s)')+', '+review.assetFiles+' binary asset(s)'+(review.casObjects!==undefined?' ('+review.casObjects+' deduplicated CAS object(s))':'')+'. '+(assetCount&&review.gameModules!==null?'Current asset projects will be replaced. ':'')+(review.assetProjects?'Restored asset projects require local reinstallation; editable Universal projects can be opened cleanly in the IDE. ':'')+((review.version===3||review.version===4||review.version===5)?'Restore '+(review.gameSaves??0)+' world save(s) and '+(review.activityReceipts??0)+' reward receipt(s); current game saves and receipts will be replaced. ':'')+'Export a current backup first if needed. This cannot be undone without a backup.'
     :'';
   const controlsLocked=backupBusy||gcBusy||pendingBackup!==null;
 
@@ -315,7 +334,7 @@ export function SettingsView({
         <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
           Local SQLite Storage & Backups
         </h2>
-        <p className="text-xs text-slate-600 dark:text-slate-400">Version 1 for ordinary libraries; version 2 preserves binary projects; version 3 preserves compatible Adventure and Independent source and compiled games, world/local saves and reward receipts. Version 4 includes quota-backed assets (up to 64 MiB binary data and 96 MiB JSON, with the legacy section still limited to 20 MiB). Versions 1–3 retain the 20 MiB limit. Cache cleanup uses origin-wide workspace and active launch leases before deleting unreferenced blobs or stale staging files. Binary project installation is device-local: backups retain assets but restore them uninstalled. Unsaved draft textures are not included.</p>
+        <p className="text-xs text-slate-600 dark:text-slate-400">Version 5 (.studyverse-backup.zip) exports deduplicated content-addressed binary assets (up to 256 MiB) alongside all Study Sets, game modules, saves, and receipts. JSON backups support Version 1–4 (up to 64 MiB binary / 96 MiB JSON). Cache cleanup uses origin-wide workspace and active launch leases before deleting unreferenced blobs or stale staging files. Binary project installation is device-local: backups retain assets but restore them uninstalled. Unsaved draft assets are not included.</p>
         {backupBusy&&<p role="status" className="text-xs">Checking or saving library backup…</p>}
 
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-center py-3 border-y border-slate-200/70 dark:border-slate-700/50">
@@ -391,20 +410,30 @@ export function SettingsView({
           <button
             type="button"
             disabled={controlsLocked}
-            onClick={()=>void handleExportBackup()}
+            onClick={()=>void handleExportBackupArchive()}
             className="holo-btn-primary inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold"
           >
             <Download className="h-4 w-4" aria-hidden="true" />
-            <span>Export Full Library Backup</span>
+            <span>Export Backup Archive (.zip)</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={controlsLocked}
+            onClick={()=>void handleExportBackup()}
+            className="holo-btn-secondary inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200"
+          >
+            <Download className="h-4 w-4" aria-hidden="true" />
+            <span>Export Backup JSON</span>
           </button>
 
           <label className="holo-btn-secondary inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
             <Upload className="h-4 w-4" aria-hidden="true" />
-            <span>Restore from Backup JSON</span>
+            <span>Restore from Backup (.zip / .json)</span>
             <input
               type="file"
-              accept=".json,application/json"
-              aria-label="Restore from Backup JSON"
+              accept=".zip,.studyverse-backup.zip,.json,application/zip,application/json"
+              aria-label="Restore from Backup"
               disabled={controlsLocked}
               onChange={e=>void handleRestoreFile(e)}
               className="sr-only"

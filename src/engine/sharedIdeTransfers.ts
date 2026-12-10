@@ -7,14 +7,18 @@ import {
   type SessionRequirements,
   type StudyItemType,
 } from '../types/study';
-import type { FolderImport } from '../services/githubFolderImport';
+import type { FolderImport, FolderImportAsset } from '../services/githubFolderImport';
 import type { ProjectAssetSaveToken, StudyRepository } from '../persistence/repository';
 import {
+  ADVENTURE_STUDY_IDE_POLICY,
+  INDEPENDENT_STUDY_IDE_POLICY,
   assertValidModuleAuthoringSupportedTypes,
   validateModuleAuthoringSupportedTypes,
   type GameIdePolicy,
 } from './gameIdePolicy';
+import type { GameIntegrationDescriptor, GameIntegrationType } from './gameIntegrationTypes';
 import { isGameIntegrationType } from './gameIntegrationTypes';
+import type { GameFrameworkInfo } from './frameworkCompiler';
 import {
   detectUnsupportedFrameworkInFiles,
   inferFrameworkFromFiles,
@@ -33,14 +37,70 @@ import {
   CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS,
   parseSessionRequirements,
 } from './runtime/sessionCompatibility';
-import { buildPreparedRunnableApp } from './runtime/localEngineProject';
+import { normalizeSaveStateVersion } from './runtime/gameSaveCodec';
+import {
+  buildPreparedRunnableApp,
+  inspectLocalProjectDependencies,
+} from './runtime/localEngineProject';
+import type { PackageDependencyLock } from './runtime/universal/moduleGraphResolver';
 import type { PreparedCandidateAsset } from './runtime/assetPreflight';
 import {
+  prepareUniversalProjectAssets,
+  type UniversalDraftAsset,
+} from './runtime/assets/universalSessionDraft';
+import {
+  ADVENTURE_IDE_FILE_POLICY,
+  INDEPENDENT_IDE_FILE_POLICY,
   canonicalIdePath,
   createEmptyIdeProjectTree,
   mutateSharedIdeFileTree,
   pickNextValidEntryFile,
+  type SharedIdeFilePolicy,
 } from './sharedIdeProject';
+
+export type TransferTargetPolicy =
+  | GameIdePolicy
+  | typeof ADVENTURE_STUDY_IDE_POLICY
+  | typeof INDEPENDENT_STUDY_IDE_POLICY;
+
+interface ResolvedTransferPolicy {
+  id: GameIntegrationType;
+  descriptor: GameIntegrationDescriptor;
+  frameworks: readonly GameFrameworkInfo[];
+  defaultFramework: GameFrameworkId;
+  defaultSupportedType: StudyItemType;
+  defaultSupportedTypes: readonly StudyItemType[];
+  filePolicy: SharedIdeFilePolicy;
+  validateSupportedTypes(types: unknown): StudyItemType[];
+}
+
+function resolveTransferPolicy(policy: TransferTargetPolicy): ResolvedTransferPolicy {
+  if ('filePolicy' in policy) {
+    return policy;
+  }
+  if (policy.id === 'study_adventure') {
+    return {
+      id: 'study_adventure',
+      descriptor: policy.descriptor,
+      frameworks: policy.frameworks,
+      defaultFramework: policy.defaultFramework,
+      defaultSupportedType: policy.defaultSupportedTypes[0] ?? 'multiple_choice',
+      defaultSupportedTypes: policy.defaultSupportedTypes,
+      filePolicy: ADVENTURE_IDE_FILE_POLICY,
+      validateSupportedTypes: policy.validateSupportedTypes,
+    };
+  }
+  return {
+    id: 'independent',
+    descriptor: policy.descriptor,
+    frameworks: policy.frameworks,
+    defaultFramework: policy.defaultFramework,
+    defaultSupportedType: 'multiple_choice',
+    defaultSupportedTypes: [],
+    filePolicy: INDEPENDENT_IDE_FILE_POLICY,
+    validateSupportedTypes: policy.validateSupportedTypes,
+  };
+}
 
 export interface ParsedEditableModuleJson {
   name: string;
@@ -50,25 +110,90 @@ export interface ParsedEditableModuleJson {
   supportedTypes: StudyItemType[];
   entryFile: string;
   files: GameModuleFile[];
+  stateVersion?: number;
   sessionRequirements?: SessionRequirements;
+  dependencyLock?: PackageDependencyLock;
   assets?: readonly PreparedCandidateAsset[];
+  universalAssets?: readonly UniversalDraftAsset[];
 }
 
 export interface EditableModuleJsonExportPayload {
   name: string;
   bundle_name: string | null;
   description: string;
-  game_type: 'standard_study' | 'study_session';
+  game_type: GameIntegrationType;
   framework: GameFrameworkId;
   supported_types: StudyItemType[];
   entry_file: string;
   files: GameModuleFile[];
   source_code: string;
+  state_version?: number;
   session_requirements?: SessionRequirements;
+  dependency_lock?: PackageDependencyLock;
+}
+
+export function verifyProjectDependencyLock(
+  rawLock: unknown,
+  project: {
+    framework: GameFrameworkId;
+    files: readonly GameModuleFile[];
+    entryFile: string;
+  }
+): PackageDependencyLock {
+  if (!rawLock || typeof rawLock !== 'object' || Array.isArray(rawLock)) {
+    throw new Error('Invalid dependency lock format.');
+  }
+  const lock = rawLock as Record<string, unknown>;
+  if (
+    lock.schemaVersion !== 1 ||
+    typeof lock.entryFile !== 'string' ||
+    !Array.isArray(lock.packages) ||
+    !Array.isArray(lock.reachableFiles) ||
+    typeof lock.lockHash !== 'string' ||
+    !lock.lockHash
+  ) {
+    throw new Error('Incomplete or unsupported dependency lock schema.');
+  }
+
+  const inspection = inspectLocalProjectDependencies({
+    framework: project.framework,
+    files: project.files.map((f) => ({ path: f.path, content: f.content })),
+    entryFile: project.entryFile,
+    sourceCode: project.files.find((f) => f.path === project.entryFile)?.content ?? '',
+  });
+  const actual = inspection.lock;
+
+  const expectedEntry = normalizeFilePath(lock.entryFile);
+  if (expectedEntry !== actual.entryFile || lock.lockHash !== actual.lockHash) {
+    throw new Error(
+      `Dependency lock mismatch for "${actual.entryFile}": imported source or entry does not match the locked graph (${String(lock.lockHash).slice(0, 14)}).`
+    );
+  }
+  if (lock.packages.length !== actual.packages.length) {
+    throw new Error('Dependency lock package list does not match the resolved project packages.');
+  }
+  const actualByName = new Map(actual.packages.map((p) => [p.name, p]));
+  for (const pkg of lock.packages) {
+    if (!pkg || typeof pkg !== 'object') {
+      throw new Error('Malformed package entry in dependency lock.');
+    }
+    const rec = pkg as Record<string, unknown>;
+    const matched = typeof rec.name === 'string' ? actualByName.get(rec.name) : undefined;
+    if (
+      !matched ||
+      rec.version !== matched.version ||
+      rec.builtinId !== matched.builtinId
+    ) {
+      throw new Error(
+        `Dependency lock package "${String(rec.name ?? 'unknown')}@${String(rec.version ?? '')}" conflicts with resolved runtime version.`
+      );
+    }
+  }
+  return actual;
 }
 
 export function buildEditableModuleJsonPayload(input: {
-  policyId: 'standard_study' | 'study_session';
+  policyId: GameIntegrationType;
   name: string;
   bundleName: string;
   description: string;
@@ -77,7 +202,9 @@ export function buildEditableModuleJsonPayload(input: {
   entryFile: string;
   files: readonly GameModuleFile[];
   sourceCode: string;
+  stateVersion?: number;
   sessionRequirements?: SessionRequirements;
+  dependencyLock?: PackageDependencyLock;
 }): EditableModuleJsonExportPayload {
   const payload: EditableModuleJsonExportPayload = {
     name: input.name,
@@ -93,13 +220,34 @@ export function buildEditableModuleJsonPayload(input: {
   if (input.policyId === 'study_session' && input.sessionRequirements) {
     payload.session_requirements = parseSessionRequirements(input.sessionRequirements);
   }
+  if (
+    (input.policyId === 'study_adventure' || input.policyId === 'independent') &&
+    input.stateVersion !== undefined
+  ) {
+    payload.state_version = normalizeSaveStateVersion(input.stateVersion);
+  }
+  if (input.dependencyLock) {
+    payload.dependency_lock = input.dependencyLock;
+  } else {
+    try {
+      payload.dependency_lock = inspectLocalProjectDependencies({
+        framework: input.framework,
+        files: payload.files,
+        entryFile: input.entryFile,
+        sourceCode: input.sourceCode,
+      }).lock;
+    } catch {
+      // Leave dependency_lock unset only if project source is incomplete.
+    }
+  }
   return payload;
 }
 
 export function parseEditableModuleJsonImport(
   rawJson: string,
-  targetPolicy: GameIdePolicy
+  targetPolicyInput: TransferTargetPolicy
 ): { ok: true; parsed: ParsedEditableModuleJson } | { ok: false; error: string } {
+  const targetPolicy = resolveTransferPolicy(targetPolicyInput);
   let parsed: Record<string, unknown>;
   try {
     const value = JSON.parse(rawJson);
@@ -115,7 +263,7 @@ export function parseEditableModuleJsonImport(
     return {
       ok: false,
       error:
-        'Editable module JSON transfers source files only and cannot embed binary assets. Use Download App (.studyverse-app.html) or Full Library Backup for binary assets.',
+        'Editable module JSON transfers source files only and cannot embed binary assets without asset_format_version. Use the full package/transfer importer instead.',
     };
   }
   if (parsed.game_type !== undefined) {
@@ -157,6 +305,19 @@ export function parseEditableModuleJsonImport(
       return { ok: false, error: typeCheck.error };
     }
     supportedTypes = typeCheck.supportedTypes;
+  }
+
+  let stateVersion: number | undefined;
+  if (targetPolicy.id === 'study_adventure' || targetPolicy.id === 'independent') {
+    try {
+      stateVersion =
+        parsed.state_version !== undefined ? normalizeSaveStateVersion(parsed.state_version) : 1;
+    } catch (error) {
+      return {
+        ok: false,
+        error: error instanceof Error ? error.message : 'Invalid state_version in module JSON.',
+      };
+    }
   }
 
   let sessionRequirements: SessionRequirements | undefined;
@@ -225,6 +386,22 @@ export function parseEditableModuleJsonImport(
     return { ok: false, error: replaced.error };
   }
 
+  let dependencyLock: PackageDependencyLock | undefined;
+  if (parsed.dependency_lock !== undefined) {
+    try {
+      dependencyLock = verifyProjectDependencyLock(parsed.dependency_lock, {
+        framework,
+        files: replaced.tree.files,
+        entryFile: replaced.tree.entryFile,
+      });
+    } catch (error) {
+      return {
+        ok: false,
+        error: error instanceof Error ? error.message : 'Dependency lock verification failed.',
+      };
+    }
+  }
+
   return {
     ok: true,
     parsed: {
@@ -238,7 +415,9 @@ export function parseEditableModuleJsonImport(
       supportedTypes,
       entryFile: replaced.tree.entryFile,
       files: replaced.tree.files,
+      ...(stateVersion !== undefined ? { stateVersion } : {}),
       ...(sessionRequirements ? { sessionRequirements } : {}),
+      ...(dependencyLock ? { dependencyLock } : {}),
     },
   };
 }
@@ -252,13 +431,20 @@ interface ParsedFolderManifest {
   supportedTypes?: StudyItemType[];
   declaredSupportedTypes: boolean;
   entryFile?: string;
+  stateVersion?: number;
   sessionRequirements?: SessionRequirements;
   declaredSessionRequirements: boolean;
 }
 
+const RESERVED_FOLDER_META_PATHS = new Set([
+  'studyverse.game.json',
+  'studyverse.repo.json',
+  'studyverse.lock.json',
+]);
+
 function readOptionalFolderManifest(
   files: readonly GameModuleFile[],
-  policy: GameIdePolicy
+  policy: ResolvedTransferPolicy
 ): ParsedFolderManifest {
   const manifestFile =
     files.find((f) => normalizeFilePath(f.path) === 'studyverse.game.json') ??
@@ -318,6 +504,11 @@ function readOptionalFolderManifest(
     declaredSessionRequirements = true;
   }
 
+  let stateVersion: number | undefined;
+  if (parsed.state_version !== undefined) {
+    stateVersion = normalizeSaveStateVersion(parsed.state_version);
+  }
+
   return {
     gameType: parsed.game_type,
     name: typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name.trim() : undefined,
@@ -335,9 +526,29 @@ function readOptionalFolderManifest(
     supportedTypes,
     declaredSupportedTypes,
     entryFile: typeof parsed.entry_file === 'string' ? normalizeFilePath(parsed.entry_file) : undefined,
+    stateVersion,
     sessionRequirements,
     declaredSessionRequirements,
   };
+}
+
+function readOptionalFolderLock(
+  files: readonly GameModuleFile[],
+  project: {
+    framework: GameFrameworkId;
+    files: readonly GameModuleFile[];
+    entryFile: string;
+  }
+): PackageDependencyLock | undefined {
+  const lockFile = files.find((f) => normalizeFilePath(f.path) === 'studyverse.lock.json');
+  if (!lockFile) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(lockFile.content);
+  } catch {
+    throw new Error('Invalid JSON inside "studyverse.lock.json".');
+  }
+  return verifyProjectDependencyLock(parsed, project);
 }
 
 export interface PreparedGithubFolderImport {
@@ -348,6 +559,9 @@ export interface PreparedGithubFolderImport {
   supportedTypes: StudyItemType[];
   entryFile: string;
   files: GameModuleFile[];
+  assets?: readonly FolderImportAsset[];
+  dependencyLock?: PackageDependencyLock;
+  stateVersion?: number;
   skipped: number;
   sessionRequirements?: SessionRequirements;
   requiresSessionMetadataConfirmation: boolean;
@@ -355,19 +569,34 @@ export interface PreparedGithubFolderImport {
 
 export function prepareGithubFolderImport(
   result: FolderImport,
-  policy: GameIdePolicy
+  policyInput: TransferTargetPolicy
 ): PreparedGithubFolderImport {
+  const policy = resolveTransferPolicy(policyInput);
   const normalizedRawFiles: GameModuleFile[] = result.files
     .map((f) => ({ path: normalizeFilePath(f.path), content: f.content }))
     .filter((f) => Boolean(f.path));
 
-  if(policy.id==='study_session'&&!normalizedRawFiles.some(f=>f.path==='studyverse.game.json'||(!f.path.includes('/')&&f.path.endsWith('.studyverse-module.json')))&&normalizedRawFiles.some(f=>f.path.includes('/')&&(f.path.endsWith('/studyverse.game.json')||f.path.endsWith('.studyverse-module.json')))){
-    throw new Error('The selected folder contains nested game metadata. Open the individual Session Game folder and import it directly.');
+  if (
+    policy.id === 'study_session' &&
+    !normalizedRawFiles.some(
+      (f) =>
+        f.path === 'studyverse.game.json' ||
+        (!f.path.includes('/') && f.path.endsWith('.studyverse-module.json'))
+    ) &&
+    normalizedRawFiles.some(
+      (f) =>
+        f.path.includes('/') &&
+        (f.path.endsWith('/studyverse.game.json') || f.path.endsWith('.studyverse-module.json'))
+    )
+  ) {
+    throw new Error(
+      'The selected folder contains nested game metadata. Open the individual Session Game folder and import it directly.'
+    );
   }
   const manifest = readOptionalFolderManifest(normalizedRawFiles, policy);
 
   const nonManifestFiles = normalizedRawFiles.filter(
-    (f) => f.path !== 'studyverse.game.json' && f.path !== 'studyverse.repo.json'
+    (f) => !RESERVED_FOLDER_META_PATHS.has(f.path)
   );
 
   const detectedUnsupported = detectUnsupportedFrameworkInFiles(nonManifestFiles);
@@ -381,10 +610,7 @@ export function prepareGithubFolderImport(
 
   const filteredFiles: GameModuleFile[] = [];
   let extraSkipped = 0;
-  for (const file of normalizedRawFiles) {
-    if (file.path === 'studyverse.game.json' || file.path === 'studyverse.repo.json') {
-      continue;
-    }
+  for (const file of nonManifestFiles) {
     if (!policy.filePolicy.isAllowedSourcePath(framework, file.path, 'import')) {
       extraSkipped += 1;
       continue;
@@ -428,8 +654,16 @@ export function prepareGithubFolderImport(
     );
   }
 
+  const dependencyLock = readOptionalFolderLock(normalizedRawFiles, {
+    framework,
+    files: project.files,
+    entryFile: project.entryFile,
+  });
+
   let supportedTypes: StudyItemType[];
-  if (manifest.declaredSupportedTypes && manifest.supportedTypes) {
+  if (policy.id === 'independent') {
+    supportedTypes = [];
+  } else if (manifest.declaredSupportedTypes && manifest.supportedTypes) {
     supportedTypes = manifest.supportedTypes;
   } else {
     const inferred = inferStudyItemTypeFromFiles(project.files);
@@ -447,6 +681,9 @@ export function prepareGithubFolderImport(
     supportedTypes,
     entryFile: project.entryFile,
     files: project.files,
+    ...(result.assets?.length ? { assets: result.assets } : {}),
+    ...(dependencyLock ? { dependencyLock } : {}),
+    ...(manifest.stateVersion !== undefined ? { stateVersion: manifest.stateVersion } : {}),
     skipped: result.skipped + extraSkipped,
     ...(policy.id === 'study_session' && manifest.sessionRequirements
       ? { sessionRequirements: manifest.sessionRequirements }
@@ -460,14 +697,24 @@ export function prepareGithubFolderImport(
 export function prepareGithubFolderPull(
   result: FolderImport,
   current: { framework: GameFrameworkId; entryFile: string },
-  policy: GameIdePolicy
-): { files: GameModuleFile[]; entryFile: string; skipped: number } {
+  policyInput: TransferTargetPolicy
+): {
+  files: GameModuleFile[];
+  assets?: readonly FolderImportAsset[];
+  dependencyLock?: PackageDependencyLock;
+  entryFile: string;
+  skipped: number;
+} {
+  const policy = resolveTransferPolicy(policyInput);
   const normalizedRawFiles: GameModuleFile[] = result.files
     .map((f) => ({ path: normalizeFilePath(f.path), content: f.content }))
     .filter((f) => Boolean(f.path));
 
   readOptionalFolderManifest(normalizedRawFiles, policy);
-  const detectedUnsupported = detectUnsupportedFrameworkInFiles(normalizedRawFiles);
+  const nonManifestFiles = normalizedRawFiles.filter(
+    (f) => !RESERVED_FOLDER_META_PATHS.has(f.path)
+  );
+  const detectedUnsupported = detectUnsupportedFrameworkInFiles(nonManifestFiles);
   if (detectedUnsupported) {
     throw new Error(
       `Unsupported "${detectedUnsupported}" game files detected. Only Vanilla JavaScript (.js) modules are supported.`
@@ -476,7 +723,7 @@ export function prepareGithubFolderPull(
 
   const filteredFiles: GameModuleFile[] = [];
   let extraSkipped = 0;
-  for (const file of normalizedRawFiles) {
+  for (const file of nonManifestFiles) {
     if (!policy.filePolicy.isAllowedSourcePath(current.framework, file.path, 'import')) {
       extraSkipped += 1;
       continue;
@@ -514,11 +761,32 @@ export function prepareGithubFolderPull(
     throw new Error('The selected folder has no valid entry. Choose the game source folder.');
   }
 
+  const dependencyLock = readOptionalFolderLock(normalizedRawFiles, {
+    framework: current.framework,
+    files: project.files,
+    entryFile: project.entryFile,
+  });
+
   return {
     files: project.files,
+    ...(result.assets?.length ? { assets: result.assets } : {}),
+    ...(dependencyLock ? { dependencyLock } : {}),
     entryFile: project.entryFile,
     skipped: result.skipped + extraSkipped,
   };
+}
+
+export async function prepareGithubImportedAssets(
+  assets: readonly FolderImportAsset[] | undefined,
+  sourcePaths: readonly string[],
+  strictSessionGlb = false
+): Promise<readonly UniversalDraftAsset[]> {
+  if (!assets || assets.length === 0) return Object.freeze([]);
+  return prepareUniversalProjectAssets(
+    assets.map((a) => ({ path: a.path, bytes: a.bytes })),
+    sourcePaths,
+    { strictSessionGlb }
+  );
 }
 
 export async function saveCategorySourceModule(
@@ -541,13 +809,13 @@ export async function saveCategorySourceModule(
     saveWithAssets?: () => Promise<{
       module: GameModuleRecord;
       revision: { assets: readonly PreparedCandidateAsset[] } | null;
-      universalAssets?: readonly import('./runtime/assets/universalSessionDraft').UniversalDraftAsset[];
+      universalAssets?: readonly UniversalDraftAsset[];
     }>;
   }
 ): Promise<{
   module: GameModuleRecord;
   assets: readonly PreparedCandidateAsset[];
-  universalAssets?: readonly import('./runtime/assets/universalSessionDraft').UniversalDraftAsset[];
+  universalAssets?: readonly UniversalDraftAsset[];
 }> {
   if (params.policyId === 'study_session') {
     const hasAssetWork =
