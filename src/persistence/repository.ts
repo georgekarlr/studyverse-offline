@@ -2843,8 +2843,7 @@ export class StudyRepository {
   }
 
   private assertLegacyBackupCanRepresentAssets(db:Database):void {
-    const missing = db.exec(`SELECT 1 FROM project_asset_manifests p LEFT JOIN game_asset_refs r ON r.module_id=p.module_id WHERE p.file_count>0 AND (r.revision IS NULL OR p.revision<>r.revision) AND NOT EXISTS (SELECT 1 FROM asset_migration_journal j WHERE j.module_id=p.module_id AND j.source_revision=j.target_revision AND j.target_revision=p.revision AND j.state IN ('verified','committed')) LIMIT 1`)[0]?.values.length;
-    if (missing) throw new Error('This library contains quota-backed assets not representable by the current backup format. No incomplete backup or replacement was performed.');
+    if (this.hasQuotaBackedAssets(db)) throw new Error('This library contains quota-backed assets. Use the version 4 backup format; no incomplete backup or replacement was performed.');
   }
 
   private buildLibraryBackup(db:Database=this.sqlite.raw):FullLibraryBackup {
