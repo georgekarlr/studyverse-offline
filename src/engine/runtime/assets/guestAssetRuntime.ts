@@ -118,6 +118,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       path: entry.path,
       mimeType: entry.mimeType,
       byteLength: entry.byteLength,
+      ...(entry.digest ? { digest: entry.digest } : {}),
       ...(entry.mediaType ? { mediaType: entry.mediaType } : {}),
       ...(entry.width !== undefined ? { width: entry.width } : {}),
       ...(entry.height !== undefined ? { height: entry.height } : {}),
@@ -138,7 +139,9 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   ${options.includeLegacyGlbDecoder ? LEGACY_GLB_DECODER_SNIPPET : ''}
   function __normAssetPath(p) {
     if (typeof p !== 'string') throw Error('Asset path must be a string.');
-    return p.trim().replace(/^\/+/, '');
+    const path=p.normalize('NFC');
+    if(!path||path.length>240||/[\\:%?#\u0000-\u001f\u007f]/u.test(path)||path.split('/').some(part=>!part||part==='.'||part==='..'||part!==part.trim()))throw Error('Invalid asset path.');
+    return path;
   }
   function __decodeBase64Bytes(b64) {
     const s = atob(b64), out = new Uint8Array(s.length);
@@ -174,36 +177,35 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   function __requestFromHost(rawPath, mode, opts) {
     if (__assetDisposed) return Promise.reject(Error('Asset runtime disposed.'));
     const path = __normAssetPath(rawPath);
+    const signal = opts && opts.signal;
+    if (signal && signal.aborted) return Promise.reject(Error('Asset request aborted.'));
     if (mode === 'bytes' && __inlineAssetStore.has(path)) {
       return Promise.resolve(Uint8Array.from(__inlineAssetStore.get(path).bytes));
     }
     if (!__assetManifest.has(path) && !__inlineAssetStore.has(path)) {
       return Promise.reject(Error('Unknown project asset: ' + path));
     }
-    const signal = opts && opts.signal;
-    if (signal && signal.aborted) return Promise.reject(Error('Asset request aborted.'));
     if (__pendingAssetRequests.size >= 4) return Promise.reject(Error('Too many pending asset requests. Load assets in bounded groups.'));
     const requestId = 'ar_' + (__assetReqSeq++);
     return new Promise((resolve, reject) => {
-      let abortCleanup = null;
-      if (signal && typeof signal.addEventListener === 'function') {
-        const onAbort = () => {
-          __pendingAssetRequests.delete(requestId);
-          window.parent.postMessage({ version: 1, token: ${options.tokenExpr}, type: 'STUDYVERSE_ASSET_CANCEL', requestId }, '*');
-          reject(Error('Asset request aborted.'));
-        };
-        signal.addEventListener('abort', onAbort, { once: true });
-        abortCleanup = () => signal.removeEventListener('abort', onAbort);
+      let timer;
+      const cleanup=()=>{clearTimeout(timer);if(signal&&typeof signal.removeEventListener==='function')signal.removeEventListener('abort',onAbort);};
+      const fail=(message)=>{
+        if(!__pendingAssetRequests.delete(requestId))return;
+        cleanup();
+        try{window.parent.postMessage({version:1,token:${options.tokenExpr},type:'STUDYVERSE_ASSET_CANCEL',requestId},'*');}catch{}
+        reject(Error(message));
+      };
+      const onAbort=()=>fail('Asset request aborted.');
+      __pendingAssetRequests.set(requestId,{path,mode,resolve,reject,abortCleanup:cleanup});
+      timer=setTimeout(()=>fail('Asset request timed out. Retry loading the local asset.'),30000);
+      if(signal&&typeof signal.addEventListener==='function'){
+        signal.addEventListener('abort',onAbort,{once:true});
+        if(signal.aborted){onAbort();return;}
       }
-      __pendingAssetRequests.set(requestId, { path, mode, resolve, reject, abortCleanup });
-      window.parent.postMessage({
-        version: 1,
-        token: ${options.tokenExpr},
-        type: 'STUDYVERSE_ASSET_REQUEST',
-        requestId,
-        path,
-        mode
-      }, '*');
+      try{
+        window.parent.postMessage({version:1,token:${options.tokenExpr},type:'STUDYVERSE_ASSET_REQUEST',requestId,path,mode},'*');
+      }catch{fail('Unable to request local asset.');}
     });
   }
 
@@ -226,7 +228,8 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     if (__assetDisposed) return;
     __assetDisposed = true;
     window.removeEventListener('message', __onAssetBrokerMessage);
-    for (const entry of __pendingAssetRequests.values()) {
+    for (const [requestId,entry] of __pendingAssetRequests) {
+      try{window.parent.postMessage({version:1,token:${options.tokenExpr},type:'STUDYVERSE_ASSET_CANCEL',requestId},'*');}catch{}
       if (entry.abortCleanup) entry.abortCleanup();
       entry.reject(Error('Asset runtime disposed.'));
     }
@@ -294,7 +297,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     // Loader.parse/parseAsync consumes local bytes directly; no network URL or relaxed CSP is needed.
     readArrayBuffer: async (path, opts) => {
       const bytes = await __requestFromHost(path, 'bytes', opts);
-      return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+      return bytes.byteOffset===0&&bytes.byteLength===bytes.buffer.byteLength?bytes.buffer:bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength);
     },
     readText: (path, opts) => {
       const clean = __normAssetPath(path);

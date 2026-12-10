@@ -5,6 +5,14 @@
 export const ASSET_BROKER_PROTOCOL_VERSION = 1;
 export const DEFAULT_MAX_CONCURRENT_ASSET_REQUESTS = 4;
 export const DEFAULT_MAX_BROKER_ASSET_BYTES = 64 * 1024 * 1024;
+export const DEFAULT_MAX_BROKER_IN_FLIGHT_BYTES = 64 * 1024 * 1024;
+const MAX_TEXT_TRANSFER_BYTES=8*1024*1024;
+
+function canonicalBrokerPath(raw:string):string {
+  const path=raw.normalize('NFC');
+  if(!path||path.length>240||/[\\:%?#\u0000-\u001f\u007f]/u.test(path)||path.split('/').some(part=>!part||part==='.'||part==='..'||part!==part.trim()))throw Error('Invalid asset path.');
+  return path;
+}
 
 export interface AssetDescriptorEntry {
   readonly path: string;
@@ -74,6 +82,7 @@ export interface ScopedAssetBrokerOptions {
   readonly allowedOrigin?: string;
   readonly maxConcurrentRequests?: number;
   readonly maxAssetBytes?: number;
+  readonly maxInFlightBytes?: number;
   readonly hostWindow?: ScopedAssetBrokerHostBus;
 }
 
@@ -117,6 +126,7 @@ export function attachScopedAssetBroker(
     allowedOrigin = 'null',
     maxConcurrentRequests = DEFAULT_MAX_CONCURRENT_ASSET_REQUESTS,
     maxAssetBytes = DEFAULT_MAX_BROKER_ASSET_BYTES,
+    maxInFlightBytes = DEFAULT_MAX_BROKER_IN_FLIGHT_BYTES,
     hostWindow,
   } = options;
 
@@ -135,7 +145,9 @@ export function attachScopedAssetBroker(
     throw new Error('Scoped asset broker requires a launch token.');
   }
 
+  if(!Number.isSafeInteger(maxConcurrentRequests)||maxConcurrentRequests<1||maxConcurrentRequests>DEFAULT_MAX_CONCURRENT_ASSET_REQUESTS||!Number.isSafeInteger(maxAssetBytes)||maxAssetBytes<1||maxAssetBytes>DEFAULT_MAX_BROKER_ASSET_BYTES||!Number.isSafeInteger(maxInFlightBytes)||maxInFlightBytes<1||maxInFlightBytes>DEFAULT_MAX_BROKER_IN_FLIGHT_BYTES)throw Error('Invalid asset transfer budget.');
   let disposed = false;
+  let inFlightBytes=0;
   const inFlight = new Map<string, AbortController>();
 
   const onMessage = (event: MessageEvent) => {
@@ -201,15 +213,9 @@ export function attachScopedAssetBroker(
       return;
     }
 
-    const normalizedPath = requestedPath.trim().replace(/^\/+/, '');
-    if (
-      !normalizedPath ||
-      normalizedPath.includes('..') ||
-      normalizedPath.includes('\\')
-    ) {
-      sendErrorResponse(expectedWindow, token, requestId, 'invalid_path', 'Invalid asset path.');
-      return;
-    }
+    let normalizedPath:string;
+    try{normalizedPath=canonicalBrokerPath(requestedPath);}
+    catch{sendErrorResponse(expectedWindow,token,requestId,'invalid_path','Invalid asset path.');return;}
 
     const descriptor = source.getDescriptor(normalizedPath);
     if (!descriptor) {
@@ -223,7 +229,7 @@ export function attachScopedAssetBroker(
       return;
     }
 
-    if (descriptor.byteLength > maxAssetBytes) {
+    if (descriptor.path!==normalizedPath||!Number.isSafeInteger(descriptor.byteLength)||descriptor.byteLength<=0||descriptor.byteLength > maxAssetBytes||(mode==='text'&&descriptor.byteLength>MAX_TEXT_TRANSFER_BYTES)) {
       sendErrorResponse(
         expectedWindow,
         token,
@@ -234,19 +240,20 @@ export function attachScopedAssetBroker(
       return;
     }
 
+    if(descriptor.byteLength>maxInFlightBytes-inFlightBytes){sendErrorResponse(expectedWindow,token,requestId,'backpressure','Concurrent asset byte budget reached. Load assets in smaller groups.');return;}
     const abortController = new AbortController();
     inFlight.set(requestId, abortController);
+    inFlightBytes+=descriptor.byteLength;
 
     void (async () => {
       try {
         const bytes = await source.readBytes(descriptor.path, abortController.signal);
-        if (disposed || abortController.signal.aborted || !isActive()) {
-          return;
-        }
+        if (disposed || abortController.signal.aborted) return;
         const currentExpected = getExpectedWindow();
         if (!currentExpected || currentExpected !== expectedWindow) {
           return;
         }
+        if(!isActive()){sendErrorResponse(currentExpected,token,requestId,'inactive','Game session is inactive.');return;}
         if (!(bytes instanceof Uint8Array) || bytes.byteLength !== descriptor.byteLength) {
           sendErrorResponse(currentExpected, token, requestId, 'read_failed', 'Asset does not match the launched manifest.');
           return;
@@ -300,7 +307,7 @@ export function attachScopedAssetBroker(
       } catch (err) {
         if (disposed || abortController.signal.aborted) return;
         const currentExpected = getExpectedWindow();
-        if (!currentExpected) return;
+        if (!currentExpected||currentExpected!==expectedWindow) return;
         sendErrorResponse(
           currentExpected,
           token,
@@ -309,7 +316,7 @@ export function attachScopedAssetBroker(
           err instanceof Error ? err.message : 'Unable to read asset bytes.'
         );
       } finally {
-        if (inFlight.get(requestId) === abortController) inFlight.delete(requestId);
+        if (inFlight.get(requestId) === abortController){inFlight.delete(requestId);inFlightBytes-=descriptor.byteLength;}
       }
     })();
   };
@@ -325,6 +332,7 @@ export function attachScopedAssetBroker(
         ctrl.abort();
       }
       inFlight.clear();
+      inFlightBytes=0;
       bus?.removeEventListener('message', onMessage);
     },
   };
