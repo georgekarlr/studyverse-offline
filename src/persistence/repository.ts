@@ -94,6 +94,7 @@ import { prepareCandidateAssetBytes, validateAssetPath } from '../engine/runtime
 import { decodeAssetLibraryBackup, serializeAssetLibraryBackup, uninstalledAssetBackupLibrary, type AssetLibraryBackupLimits, type RestoredAssetProject } from '../engine/runtime/assetLibraryBackup';
 import { prepareSessionAssetCandidate, assertSessionAssetCandidate } from '../engine/runtime/sessionAssetPreparation';
 import { SESSION_ASSET_LIMITS } from '../engine/runtime/sessionAssetInspection.js';
+import { assertUniversalBackupSize, decodeUniversalLibraryBackup, encodeUniversalBackupProject, UNIVERSAL_LIBRARY_BACKUP_MAX_ASSET_BYTES } from '../engine/runtime/universalLibraryBackup';
 import { prepareUniversalSessionDraft, UNIVERSAL_SESSION_DRAFT_BUDGET } from '../engine/runtime/assets/universalSessionDraft';
 import type { PreparedCandidateAsset } from '../engine/runtime/assetPreflight';
 import { decodeStaticPng } from '../engine/runtime/staticPngDecode.js';
@@ -2746,6 +2747,59 @@ export class StudyRepository {
       return {game_saves:saves,activity_receipts:receipts};
   }
 
+  hasQuotaBackedAssets(db:Database=this.sqlite.raw):boolean {
+    return Boolean(db.exec('SELECT 1 FROM project_asset_manifests p WHERE p.file_count>0 AND NOT EXISTS (SELECT 1 FROM game_asset_refs r WHERE r.module_id=p.module_id AND r.revision=p.revision) LIMIT 1')[0]?.values.length);
+  }
+
+  async exportUniversalLibraryBackupJson(limits:AssetLibraryBackupLimits):Promise<string>{
+    const {library:snapshot,projects}=await this.sqlite.readAssetLibrarySnapshot(()=>{
+      const db=this.sqlite.raw;
+      const manifests=queryAll(db,'SELECT p.module_id,p.revision,p.total_bytes,p.file_count FROM project_asset_manifests p WHERE p.file_count>0 AND NOT EXISTS (SELECT 1 FROM game_asset_refs r WHERE r.module_id=p.module_id AND r.revision=p.revision) ORDER BY p.module_id');
+      return {library:this.buildLibraryBackup(db),...this.buildSaveLibraryRecords(db),manifests,tokens:manifests.map(row=>projectSaveToken(db,String(row.module_id)))};
+    },limits);
+    const total=snapshot.manifests.reduce((n,row)=>n+Number(row.total_bytes),0),count=snapshot.manifests.reduce((n,row)=>n+Number(row.file_count),0);
+    if(!Number.isSafeInteger(total)||total>UNIVERSAL_LIBRARY_BACKUP_MAX_ASSET_BYTES||snapshot.manifests.length>16||count>128)throw Error('Quota-backed library exceeds the bounded version 4 backup transfer budget. No incomplete backup was exported.');
+    const universal_assets=[];
+    for(const [index,row] of snapshot.manifests.entries()){
+      const moduleId=String(row.module_id),token=snapshot.tokens[index];
+      if(!token?.universalRevision||token.universalRevision!==String(row.revision))throw new LocalLibraryConflictError();
+      const saved=await this.readSavedUniversalSessionAssets(moduleId);
+      if(!sameProjectSaveToken(token,saved.token))throw new LocalLibraryConflictError();
+      const mod=snapshot.library.game_modules?.find(m=>m.id===moduleId);
+      if(!mod)throw Error('Missing asset project in backup snapshot.');
+      universal_assets.push(await encodeUniversalBackupProject({moduleId,assets:saved.assets},mod));
+    }
+    const ids=new Set(universal_assets.map(p=>p.moduleId));
+    const raw=JSON.stringify({backup_version:4,app:'StudyVerse Offline',library:{...snapshot.library,game_modules:snapshot.library.game_modules?.map(m=>ids.has(m.id)?{...m,installed:false}:m)},game_assets:projects,game_saves:snapshot.game_saves,activity_receipts:snapshot.activity_receipts,universal_assets});
+    assertUniversalBackupSize(raw);
+    await decodeUniversalLibraryBackup(raw,limits);
+    return raw;
+  }
+
+  async restoreUniversalLibraryBackupJson(raw:string,limits:AssetLibraryBackupLimits):Promise<void>{
+    const decoded=await decodeUniversalLibraryBackup(raw,limits);
+    const contentStore=await this.getContentObjectBackend();
+    if(!this.contentBackendOverride&&contentStore.backendKind==='memory')throw Error('Persistent binary storage is unavailable. Existing library was preserved.');
+    const total=decoded.universalProjects.reduce((n,p)=>n+p.assets.reduce((m,a)=>m+a.bytes.byteLength,0),0);
+    await assertQuotaForStagedBytes(total);
+    const manifests:UniversalAssetManifest[]=[];
+    const updatedAt=new Date().toISOString();
+    // No existing references are changed while content is staged and verified. Persistent GC is disabled.
+    for(const project of decoded.universalProjects){
+      const entries=[];
+      for(const asset of project.assets){
+        const digest='sha256:'+asset.descriptor.sha256;
+        const stored=await contentStore.putBytes(asset.bytes,digest);
+        const verified=await contentStore.getBytes(digest);
+        if(!verified||verified.byteLength!==asset.descriptor.byteLength||stored.digest!==digest)throw Error('Restored asset integrity verification failed. Existing library was preserved.');
+        entries.push({path:asset.descriptor.path,mimeType:asset.descriptor.mediaType,byteLength:verified.byteLength,digest});
+      }
+      manifests.push({schemaVersion:1,moduleId:project.moduleId,revision:crypto.randomUUID(),storageBackend:contentStore.backendKind,totalBytes:entries.reduce((n,e)=>n+e.byteLength,0),entries,updatedAt});
+    }
+    await this.restoreLibraryRecords(decoded.library,decoded.projects,decoded,manifests);
+    if(manifests.length)void requestPersistentStorage();
+  }
+
   async exportSaveLibraryBackupJson(limits:AssetLibraryBackupLimits):Promise<string>{
     const {library:snapshot,projects}=await this.sqlite.readAssetLibrarySnapshot(()=>{
       const db=this.sqlite.raw;
@@ -2895,9 +2949,9 @@ export class StudyRepository {
     } else await this.restoreLibraryRecords(backup);
   }
 
-  private async restoreLibraryRecords(backup: FullLibraryBackup, assets?:readonly RestoredAssetProject[], saveRecords?:SaveLibraryRecords): Promise<void> {
+  private async restoreLibraryRecords(backup: FullLibraryBackup, assets?:readonly RestoredAssetProject[], saveRecords?:SaveLibraryRecords, universalManifests?:readonly UniversalAssetManifest[]): Promise<void> {
     // Until the new backup format is wired, never overwrite quota-backed assets with an older backup.
-    this.assertLegacyBackupCanRepresentAssets(this.sqlite.raw);
+    if(universalManifests===undefined)this.assertLegacyBackupCanRepresentAssets(this.sqlite.raw);
     // Snapshot incoming records before any asynchronous validation or write.
     backup=uninstalledSessionBackupLibrary(structuredClone(backup));
     const seenModuleIds = new Set<string>();
@@ -2948,7 +3002,7 @@ export class StudyRepository {
       }
     }
     const restoreRecords=(db:Database):void=>{
-      this.assertLegacyBackupCanRepresentAssets(db);
+      if(universalManifests===undefined)this.assertLegacyBackupCanRepresentAssets(db);
       if (assets===undefined && db.exec('SELECT 1 FROM game_asset_refs LIMIT 1')[0]?.values.length) throw new Error('A compatible binary asset restore is required. Existing data was preserved.');
       if (!saveRecords && backup.game_modules && backup.game_modules.length > 0 && this.hasSaveBearingRecords(db)) {
         throw new Error('Replacing game modules would discard existing game saves, reward receipts, or adventure games. Existing data was preserved.');
@@ -3080,6 +3134,7 @@ export class StudyRepository {
 
       if (backup.game_modules && backup.game_modules.length > 0) {
         if(saveRecords){db.run('DELETE FROM activity_completion_receipts');db.run('DELETE FROM game_saves');}
+        if(universalManifests!==undefined){db.run('DELETE FROM asset_migration_journal');db.run('DELETE FROM project_asset_manifests');}
         db.run('DELETE FROM game_modules');
         for (const mod of backup.game_modules) {
           const gameType = resolveStoredGameIntegrationType(mod.game_type);
@@ -3135,6 +3190,15 @@ export class StudyRepository {
         for(const receipt of saveRecords.activity_receipts){
           db.run('INSERT INTO activity_completion_receipts (activity_id,module_id,game_type,completion_fingerprint,session_id,receipt_json,created_at,acknowledged_at) VALUES (?,?,?,?,?,?,?,?)',
             [receipt.activityId,receipt.moduleId,receipt.integrationType,receipt.completionFingerprint,receipt.sessionId,JSON.stringify({...receipt,acknowledgedAt:null}),receipt.completedAt,receipt.acknowledgedAt]);
+        }
+      }
+      if(universalManifests!==undefined){
+        for(const manifest of universalManifests){
+          const row=queryOne(db,'SELECT * FROM game_modules WHERE id=?',[manifest.moduleId]);
+          if(!row||row.game_type!=='study_session'||row.framework!=='vanilla'||Number(row.is_builtin)||Number(row.is_compiled_app)||Number(row.installed))throw Error('Invalid restored quota-backed module.');
+          const mod=rowToGameModule(row),paths=new Set((mod.files??[]).map(f=>validateAssetPath(f.path).toLowerCase()));
+          if(manifest.entries.some(e=>paths.has(e.path.toLowerCase())))throw Error('Restored asset conflicts with source.');
+          db.run('INSERT INTO project_asset_manifests (module_id,revision,manifest_json,total_bytes,file_count,storage_backend,updated_at) VALUES (?,?,?,?,?,?,?)',[manifest.moduleId,manifest.revision,JSON.stringify(manifest),manifest.totalBytes,manifest.entries.length,manifest.storageBackend,manifest.updatedAt]);
         }
       }
       // Older backups may omit Study Standard or contain only retired built-ins.

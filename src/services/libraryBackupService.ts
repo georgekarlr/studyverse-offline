@@ -2,6 +2,7 @@ import { FullLibraryBackupSchema } from '../engine/schemas';
 import {validateSessionBackupLibrary} from '../engine/runtime/sessionSourceValidation';
 import { assertBackupJsonSize,decodeAssetLibraryBackup,type AssetLibraryBackupLimits } from '../engine/runtime/assetLibraryBackup';
 import {decodeSaveLibraryBackup} from '../engine/runtime/gameSaveLibraryBackup';
+import { assertUniversalBackupSize, decodeUniversalLibraryBackup, UNIVERSAL_LIBRARY_BACKUP_MAX_JSON_BYTES } from '../engine/runtime/universalLibraryBackup';
 import { SESSION_ASSET_LIMITS } from '../engine/runtime/sessionAssetInspection.js';
 import type { StudyRepository } from '../persistence/repository';
 import type { FullLibraryBackup } from '../types/study';
@@ -14,7 +15,7 @@ export const LIBRARY_BACKUP_LIMITS:AssetLibraryBackupLimits=Object.freeze({
   sessionProject:SESSION_ASSET_LIMITS.assets,
 });
 export interface LibraryBackupReview {
-  readonly version:1|2|3;
+  readonly version:1|2|3|4;
   readonly studySets:number;
   readonly gameModules:number|null;
   readonly assetProjects:number;
@@ -26,15 +27,21 @@ export interface PreparedLibraryBackup {
   readonly raw:string;
   readonly review:LibraryBackupReview;
 }
-function summary(library:FullLibraryBackup,version:1|2|3,assetProjects=0,assetFiles=0):LibraryBackupReview {
+function summary(library:FullLibraryBackup,version:1|2|3|4,assetProjects=0,assetFiles=0):LibraryBackupReview {
   return Object.freeze({version,studySets:library.study_sets.length,gameModules:library.game_modules?.length||null,assetProjects,assetFiles});
 }
 async function inspect(raw:string):Promise<{review:LibraryBackupReview;library:FullLibraryBackup}> {
-  assertBackupJsonSize(raw,LIBRARY_BACKUP_LIMITS);
+  assertUniversalBackupSize(raw);
   let value:unknown;
   try{value=JSON.parse(raw);}catch{throw Error('Backup file is not valid JSON.');}
   if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Invalid backup format.');
   const envelope=value as Record<string,unknown>;
+  if(envelope.backup_version===4){
+    const decoded=await decodeUniversalLibraryBackup(raw,LIBRARY_BACKUP_LIMITS);
+    const projects=[...decoded.projects,...decoded.universalProjects];
+    return {library:decoded.library,review:Object.freeze({...summary(decoded.library,4,projects.length,projects.reduce((n,p)=>n+p.assets.length,0)),gameSaves:decoded.game_saves.length,activityReceipts:decoded.activity_receipts.length})};
+  }
+  assertBackupJsonSize(raw,LIBRARY_BACKUP_LIMITS);
   if(envelope.backup_version===3){
     const decoded=await decodeSaveLibraryBackup(raw,LIBRARY_BACKUP_LIMITS);
     return {library:decoded.library,review:Object.freeze({...summary(decoded.library,3,decoded.projects.length,decoded.projects.reduce((n,p)=>n+p.assets.length,0)),gameSaves:decoded.game_saves.length,activityReceipts:decoded.activity_receipts.length})};
@@ -62,7 +69,7 @@ export async function prepareLibraryBackup(raw:string):Promise<PreparedLibraryBa
   return Object.freeze({raw,review});
 }
 export async function readLibraryBackupFile(file:Pick<File,'size'|'arrayBuffer'>):Promise<PreparedLibraryBackup> {
-  if(!Number.isSafeInteger(file.size)||file.size<=0||file.size>LIBRARY_BACKUP_LIMITS.maxJsonBytes)throw Error('Backup must be a nonempty JSON file no larger than 20 MiB.');
+  if(!Number.isSafeInteger(file.size)||file.size<=0||file.size>UNIVERSAL_LIBRARY_BACKUP_MAX_JSON_BYTES)throw Error('Backup must be a nonempty JSON file no larger than 96 MiB.');
   const bytes=await file.arrayBuffer();
   if(bytes.byteLength!==file.size)throw Error('Backup bytes changed while reading.');
   let raw:string;
@@ -72,7 +79,9 @@ export async function readLibraryBackupFile(file:Pick<File,'size'|'arrayBuffer'>
 export async function exportLibraryBackupJson(repo:StudyRepository):Promise<string> {
   // Preserve legacy compatibility for ordinary libraries. Never fall back
   // to v1 after a failed v2 export.
-  const raw=repo.hasSaveBearingRecords()
+  const raw=repo.hasQuotaBackedAssets()
+    ? await repo.exportUniversalLibraryBackupJson(LIBRARY_BACKUP_LIMITS)
+    : repo.hasSaveBearingRecords()
     ? await repo.exportSaveLibraryBackupJson(LIBRARY_BACKUP_LIMITS)
     : repo.listAssetBearingModuleIds().length
     ? await repo.exportAssetLibraryBackupJson(LIBRARY_BACKUP_LIMITS)
@@ -84,13 +93,14 @@ export async function restoreReviewedLibraryBackup(repo:StudyRepository,prepared
   // Revalidate exact immutable JSON at the write boundary. No mutation
   // during review, and no replacement until the caller confirms.
   const {review,library}=await inspect(prepared.raw);
-  if(review.version===3)await repo.restoreSaveLibraryBackupJson(prepared.raw,LIBRARY_BACKUP_LIMITS);
+  if(review.version===4)await repo.restoreUniversalLibraryBackupJson(prepared.raw,LIBRARY_BACKUP_LIMITS);
+  else if(review.version===3)await repo.restoreSaveLibraryBackupJson(prepared.raw,LIBRARY_BACKUP_LIMITS);
   else if(review.version===2)await repo.restoreAssetLibraryBackupJson(prepared.raw,LIBRARY_BACKUP_LIMITS);
   else await repo.restoreFullBackup(library,{replaceAssetProjects:review.gameModules!==null});
   return review;
 }
 export function downloadLibraryBackupJson(raw:string,filename:string):void {
-  assertBackupJsonSize(raw,LIBRARY_BACKUP_LIMITS);
+  assertUniversalBackupSize(raw);
   const url=URL.createObjectURL(new Blob([raw],{type:'application/json'}));
   const a=document.createElement('a');a.href=url;a.download=filename;
   document.body.appendChild(a);
