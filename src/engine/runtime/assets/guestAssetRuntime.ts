@@ -132,6 +132,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   }
   const __inlineAssetStore = new Map();
   const __cachedAssetUrls = new Map();
+  const __cachedUrlBytes = new Map();
   const __pendingAssetRequests = new Map();
   const __pendingUrlPromises = new Map();
   let __assetDisposed = false;
@@ -241,6 +242,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       }
     }
     __cachedAssetUrls.clear();
+    __cachedUrlBytes.clear();
     __inlineAssetStore.clear();
   }
 
@@ -301,6 +303,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
         ? URL.createObjectURL(new Blob([entry.bytes], { type: mime }))
         : 'data:' + mime + ';base64,' + entry.dataBase64;
       __cachedAssetUrls.set(clean, url);
+      __cachedUrlBytes.set(clean, entry.bytes.byteLength);
       return url;
     },
     getGlbBytes: path => {
@@ -343,6 +346,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
         const mime = (meta && (meta.mimeType || meta.mediaType)) || 'application/octet-stream';
         const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
         __cachedAssetUrls.set(clean, url);
+        __cachedUrlBytes.set(clean, bytes.byteLength);
         return url;
       }).finally(() => {
         if (__pendingUrlPromises.get(clean) === task) __pendingUrlPromises.delete(clean);
@@ -358,7 +362,20 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
         try { URL.revokeObjectURL(url); } catch {}
       }
       __cachedAssetUrls.delete(clean);
+      __cachedUrlBytes.delete(clean);
       window.parent.postMessage({ version: 1, token: ${options.tokenExpr}, type: 'STUDYVERSE_ASSET_RELEASE', path: clean }, '*');
+    },
+    getStats: () => {
+      let cachedUrlBytes = 0;
+      for (const size of __cachedUrlBytes.values()) cachedUrlBytes += size;
+      return {
+        manifestCount: __assetManifest.size,
+        inlineCount: __inlineAssetStore.size,
+        cachedUrlCount: __cachedAssetUrls.size,
+        cachedUrlBytes,
+        pendingRequests: __pendingAssetRequests.size,
+        disposed: __assetDisposed,
+      };
     },
     dispose: __disposeUniversalAssets
   });

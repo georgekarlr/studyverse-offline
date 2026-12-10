@@ -11,6 +11,8 @@ import {
 
 export const MAX_RUNTIME_CONSOLE_TEXT_LENGTH = 2000;
 export const MAX_RUNTIME_ERROR_MESSAGE_LENGTH = 1000;
+export const MAX_RUNTIME_CONSOLE_MESSAGES = 200;
+export const DEFAULT_SANDBOX_EXPECTED_ORIGIN = 'null';
 
 const VALID_CONSOLE_LEVELS = new Set<RuntimeConsoleLevel>(['log', 'info', 'warn', 'error']);
 const INBOUND_TYPE_SET = new Set<string>(LEGACY_INBOUND_MESSAGE_TYPES);
@@ -33,16 +35,32 @@ export interface ValidateInboundMessageOptions {
   disabled?: boolean;
   source: unknown;
   expectedSource: unknown;
+  origin?: string;
+  expectedOrigin?: string;
   data: unknown;
 }
 
 export function validateInboundRuntimeMessage(
   options: ValidateInboundMessageOptions
 ): InboundMessageDecision {
-  const { context, item, phase, disabled = false, source, expectedSource, data } = options;
+  const {
+    context,
+    item,
+    phase,
+    disabled = false,
+    source,
+    expectedSource,
+    origin,
+    expectedOrigin = DEFAULT_SANDBOX_EXPECTED_ORIGIN,
+    data,
+  } = options;
 
   if (!expectedSource || source !== expectedSource) {
     return { accepted: false, reason: 'invalid_source' };
+  }
+
+  if (origin !== undefined && expectedOrigin !== '*' && origin !== expectedOrigin) {
+    return { accepted: false, reason: 'invalid_origin' };
   }
 
   if (phase === 'disposed' || phase === 'preparing' || phase === 'error') {
@@ -140,6 +158,8 @@ export interface RuntimeMessageSession {
   handleMessage(input: {
     source: unknown;
     expectedSource: unknown;
+    origin?: string;
+    expectedOrigin?: string;
     data: unknown;
     disabled?: boolean;
   }): InboundMessageDecision;
@@ -151,6 +171,7 @@ export function createRuntimeMessageSession(options: {
   initialPhase?: RuntimeLifecyclePhase;
 }): RuntimeMessageSession {
   let phase: RuntimeLifecyclePhase = options.initialPhase ?? 'mounted';
+  let consoleCount = 0;
 
   return {
     getPhase() {
@@ -177,10 +198,18 @@ export function createRuntimeMessageSession(options: {
         disabled: input.disabled,
         source: input.source,
         expectedSource: input.expectedSource,
+        origin: input.origin,
+        expectedOrigin: input.expectedOrigin,
         data: input.data,
       });
 
       if (decision.accepted) {
+        if (decision.kind === 'console') {
+          if (consoleCount >= MAX_RUNTIME_CONSOLE_MESSAGES) {
+            return { accepted: false, reason: 'console_limit_exceeded' };
+          }
+          consoleCount += 1;
+        }
         if (decision.kind === 'submit') {
           phase = 'submitted';
         } else if (decision.kind === 'error') {

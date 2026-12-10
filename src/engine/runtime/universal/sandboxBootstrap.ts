@@ -64,14 +64,58 @@ export function buildGuestModuleLoaderScript(
 
 export function buildGuestCleanupHostScript(): string {
   return `const __sdkCleanups = new Set();
+  const __trackedWorkers = new Set();
+  const __trackedBlobUrls = new Set();
   window.__STUDYVERSE_REGISTER_CLEANUP__ = fn => {
     if (typeof fn === 'function') __sdkCleanups.add(fn);
   };
+  window.__STUDYVERSE_TRACK_WORKER__ = w => {
+    if (w && typeof w.terminate === 'function') __trackedWorkers.add(w);
+    return w;
+  };
+  window.__STUDYVERSE_TRACK_BLOB_URL__ = url => {
+    if (typeof url === 'string' && url.startsWith('blob:')) __trackedBlobUrls.add(url);
+    return url;
+  };
+  if (typeof globalThis.Worker === 'function' && !globalThis.Worker.__studyverseWrapped) {
+    const OriginalWorker = globalThis.Worker;
+    const WrappedWorker = function StudyVerseTrackedWorker(scriptURL, options) {
+      const urlStr = String(scriptURL || '');
+      if (!urlStr.startsWith('blob:')) {
+        throw new Error('Only in-memory Blob Workers (blob:) are permitted inside the StudyVerse sandbox.');
+      }
+      const instance = options !== undefined ? new OriginalWorker(scriptURL, options) : new OriginalWorker(scriptURL);
+      __trackedWorkers.add(instance);
+      const origTerminate = typeof instance.terminate === 'function' ? instance.terminate.bind(instance) : null;
+      if (origTerminate) {
+        instance.terminate = function() {
+          __trackedWorkers.delete(instance);
+          return origTerminate();
+        };
+      }
+      return instance;
+    };
+    WrappedWorker.prototype = OriginalWorker.prototype;
+    Object.defineProperty(WrappedWorker, '__studyverseWrapped', { value: true });
+    try { globalThis.Worker = WrappedWorker; } catch (_e) {}
+  }
   function runRegisteredSdkCleanups() {
     const pending = Array.from(__sdkCleanups).reverse();
     __sdkCleanups.clear();
     for (let i = 0; i < pending.length; i++) {
       try { pending[i](); } catch (_e) {}
+    }
+    const workers = Array.from(__trackedWorkers);
+    __trackedWorkers.clear();
+    for (let i = 0; i < workers.length; i++) {
+      try { workers[i].terminate(); } catch (_e) {}
+    }
+    const blobUrls = Array.from(__trackedBlobUrls);
+    __trackedBlobUrls.clear();
+    for (let i = 0; i < blobUrls.length; i++) {
+      if (typeof URL !== 'undefined' && URL && typeof URL.revokeObjectURL === 'function') {
+        try { URL.revokeObjectURL(blobUrls[i]); } catch (_e) {}
+      }
     }
   }`;
 }

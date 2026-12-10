@@ -459,6 +459,27 @@ export function validateProjectFiles(
     }
   }
 
+  if (availablePaths.has(normalizedEntry) && files.some((f) => isScriptFile(normalizeFilePath(f.path)))) {
+    const graph = resolveModuleGraph({
+      entryFile: normalizedEntry,
+      files: files.map((f) => ({ path: normalizeFilePath(f.path), content: f.content })),
+      allowThree,
+      allowBabylon,
+      allowBundledPackages,
+      isHtmlEntry,
+    });
+    const seen = new Set(
+      diagnostics.map((d) => `${d.filePath}::${d.line ?? 0}::${d.message}`)
+    );
+    for (const d of graph.diagnostics) {
+      const key = `${d.filePath}::${d.line ?? 0}::${d.message}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        diagnostics.push(d);
+      }
+    }
+  }
+
   return diagnostics;
 }
 
@@ -834,22 +855,30 @@ ${cssTags.join('\n')}
     try { return JSON.stringify(arg); } catch (_e) { return String(arg); }
   }
 
+  var __consoleCount = 0;
   ['log', 'info', 'warn', 'error'].forEach(function(level) {
     var orig = console[level];
     console[level] = function() {
       var args = Array.prototype.slice.call(arguments);
       if (orig) orig.apply(console, args);
-      window.parent.postMessage({
-        type: 'STUDYVERSE_CONSOLE',
-        token: __token,
-        level: level,
-        text: args.map(__formatArg).join(' ')
-      }, '*');
+      if (__consoleCount < 200) {
+        __consoleCount++;
+        window.parent.postMessage({
+          type: 'STUDYVERSE_CONSOLE',
+          token: __token,
+          level: level,
+          text: args.map(__formatArg).join(' ').slice(0, 2000)
+        }, '*');
+      }
     };
   });
 
   window.addEventListener('error', function(ev) {
     __reportError(ev.error || ev.message || 'Runtime error in custom module');
+  });
+
+  window.addEventListener('unhandledrejection', function(ev) {
+    __reportError(ev && ev.reason ? ev.reason : 'Unhandled promise rejection in custom module');
   });
 
   window.addEventListener('pagehide', function() {

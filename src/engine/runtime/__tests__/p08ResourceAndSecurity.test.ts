@@ -1,0 +1,648 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import {
+  DEFAULT_CONSERVATIVE_WORKING_SET_BYTES,
+  LOW_MEMORY_WORKING_SET_BYTES,
+  computeConservativeRuntimeBudget,
+  estimateAudioDecodedBytes,
+  estimateImageDecodedBytes,
+  estimateMeshAllocationBytes,
+  evaluateProjectResourceDiagnostics,
+} from '../universal/resourceBudget';
+import {
+  UNIVERSAL_SDK_EXPORTS,
+  UNIVERSAL_SDK_SERVICES,
+} from '../universal/universalSdkContract';
+import { buildGuestSdkFactoryCode } from '../universal/guestSdkSource';
+import { buildGuestCleanupHostScript } from '../universal/sandboxBootstrap';
+import { resolveModuleGraph } from '../universal/moduleGraphResolver';
+import { SANDBOX_CSP_POLICY, buildSandboxCspPolicy } from '../sandboxPolicy';
+import {
+  DEFAULT_SANDBOX_EXPECTED_ORIGIN,
+  MAX_RUNTIME_CONSOLE_MESSAGES,
+  createRuntimeMessageSession,
+} from '../runtimeMessageGate';
+import { createRuntimeContext } from '../prepareRuntime';
+import {
+  ASSET_BROKER_PROTOCOL_VERSION,
+  attachScopedAssetBroker,
+  createMemoryAssetByteSource,
+  type ScopedAssetBrokerHostBus,
+  type ScopedAssetBrokerTargetWindow,
+} from '../assets/scopedAssetBroker';
+import { buildGuestAssetRuntimeScript } from '../assets/guestAssetRuntime';
+import { validateProjectFiles } from '../../multiFileBundler';
+
+function loadGuestSdkInMockEnv(overrides: {
+  deviceMemory?: number;
+  hardwareConcurrency?: number;
+  maxTextureSize?: number | null;
+  devicePixelRatio?: number;
+  withWorkerMock?: boolean;
+} = {}) {
+  const cleanups: Array<() => void> = [];
+  const docListeners = new Map<string, Set<(ev?: unknown) => void>>();
+  const winListeners = new Map<string, Set<(ev?: unknown) => void>>();
+  let hidden = false;
+  let now = 0;
+  let rafSeq = 1;
+  const rafQueue = new Map<number, (ts: number) => void>();
+  const createdWorkers: Array<{ url: string; terminated: boolean; terminate(): void }> = [];
+  const revokedUrls: string[] = [];
+  let blobUrlSeq = 1;
+
+  const mockDocument = {
+    get hidden() {
+      return hidden;
+    },
+    addEventListener(type: string, fn: (ev?: unknown) => void) {
+      if (!docListeners.has(type)) docListeners.set(type, new Set());
+      docListeners.get(type)!.add(fn);
+    },
+    removeEventListener(type: string, fn: (ev?: unknown) => void) {
+      docListeners.get(type)?.delete(fn);
+    },
+    createElement(tag: string) {
+      if (tag !== 'canvas') return {};
+      return {
+        getContext(kind: string) {
+          if (overrides.maxTextureSize === null) return null;
+          if (kind !== 'webgl2' && kind !== 'webgl') return null;
+          const texSize = overrides.maxTextureSize ?? 2048;
+          return {
+            MAX_TEXTURE_SIZE: 0x0d33,
+            MAX_RENDERBUFFER_SIZE: 0x84e8,
+            getParameter(param: number) {
+              if (param === 0x0d33) return texSize;
+              if (param === 0x84e8) return texSize;
+              return null;
+            },
+          };
+        },
+      };
+    },
+  };
+
+  const mockWindow: Record<string, unknown> = {
+    devicePixelRatio: overrides.devicePixelRatio ?? 2,
+    AudioContext: function MockAudioContext() {},
+    __STUDYVERSE_REGISTER_CLEANUP__: (fn: () => void) => cleanups.push(fn),
+    addEventListener(type: string, fn: (ev?: unknown) => void) {
+      if (!winListeners.has(type)) winListeners.set(type, new Set());
+      winListeners.get(type)!.add(fn);
+    },
+    removeEventListener(type: string, fn: (ev?: unknown) => void) {
+      winListeners.get(type)?.delete(fn);
+    },
+  };
+
+  const mockNavigator: Record<string, unknown> = {};
+  if (overrides.deviceMemory !== undefined) mockNavigator.deviceMemory = overrides.deviceMemory;
+  if (overrides.hardwareConcurrency !== undefined) {
+    mockNavigator.hardwareConcurrency = overrides.hardwareConcurrency;
+  }
+
+  const MockURL = {
+    createObjectURL: () => `blob:null/mock-${blobUrlSeq++}`,
+    revokeObjectURL: (url: string) => {
+      revokedUrls.push(url);
+    },
+  };
+
+  const MockWorker = overrides.withWorkerMock
+    ? function MockWorkerCtor(this: Record<string, unknown>, url: string) {
+        const w = {
+          url,
+          terminated: false,
+          terminate() {
+            w.terminated = true;
+          },
+        };
+        createdWorkers.push(w);
+        return w;
+      }
+    : undefined;
+
+  const factoryFn = new Function(
+    'window',
+    'document',
+    'navigator',
+    'performance',
+    'requestAnimationFrame',
+    'cancelAnimationFrame',
+    'URL',
+    'Blob',
+    'Worker',
+    `
+    const globalThis = window;
+    if (Worker) globalThis.Worker = Worker;
+    ${buildGuestCleanupHostScript()}
+    if (globalThis.Worker) Worker = globalThis.Worker;
+    const mod = { exports: {} };
+    const factory = ${buildGuestSdkFactoryCode()};
+    factory(mod);
+    return { sdk: mod.exports, runCleanups: runRegisteredSdkCleanups, Worker: globalThis.Worker };
+    `
+  );
+
+  const res = factoryFn(
+    mockWindow,
+    mockDocument,
+    mockNavigator,
+    { now: () => now },
+    (cb: (ts: number) => void) => {
+      const id = rafSeq++;
+      rafQueue.set(id, cb);
+      return id;
+    },
+    (id: number) => {
+      rafQueue.delete(id);
+    },
+    MockURL,
+    function MockBlob(parts: unknown[], opts?: { type?: string }) {
+      return { parts, type: opts?.type ?? '' };
+    },
+    MockWorker
+  );
+
+  return {
+    sdk: res.sdk as Record<string, any>,
+    runCleanups: res.runCleanups as () => void,
+    TrackedWorker: res.Worker as new (url: string) => unknown,
+    cleanups,
+    createdWorkers,
+    revokedUrls,
+    setHidden(next: boolean) {
+      hidden = next;
+      docListeners.get('visibilitychange')?.forEach((fn) => fn());
+    },
+    stepRaf(deltaMs: number) {
+      now += deltaMs;
+      const batch = Array.from(rafQueue.entries());
+      rafQueue.clear();
+      for (const [, cb] of batch) cb(now);
+    },
+  };
+}
+
+test('P08.01: capability detection never fabricates RAM/VRAM and bounds budgets conservatively', () => {
+  const unknownBudget = computeConservativeRuntimeBudget({
+    deviceMemoryGiB: null,
+    hardwareConcurrency: null,
+    maxTextureSize: null,
+    devicePixelRatio: 3,
+  });
+  assert.equal(unknownBudget.memoryHintAvailable, false);
+  assert.equal(unknownBudget.workingSetBudgetBytes, DEFAULT_CONSERVATIVE_WORKING_SET_BYTES);
+  assert.equal(unknownBudget.recommendedMaxDpr, 2);
+  assert.equal(unknownBudget.recommendedMaxTextureSize, 2048);
+
+  const lowMemBudget = computeConservativeRuntimeBudget({
+    deviceMemoryGiB: 2,
+    hardwareConcurrency: 2,
+    maxTextureSize: 8192,
+    devicePixelRatio: 3,
+  });
+  assert.equal(lowMemBudget.memoryHintAvailable, true);
+  assert.equal(lowMemBudget.workingSetBudgetBytes, LOW_MEMORY_WORKING_SET_BYTES);
+  assert.equal(lowMemBudget.recommendedMaxDpr, 1.5);
+  assert.equal(lowMemBudget.recommendedMaxTextureSize, 2048);
+
+  assert.equal(estimateImageDecodedBytes(1024, 1024, 4), 4 * 1024 * 1024);
+  assert.equal(
+    estimateMeshAllocationBytes({ vertexCount: 1000, indexCount: 3000, bytesPerVertex: 32 }),
+    1000 * 32 + 3000 * 4
+  );
+  assert.equal(estimateAudioDecodedBytes({ byteLength: 100_000, mimeType: 'audio/ogg' }), 900_000);
+
+  // Guest SDK detectCapabilities returns null when navigator.deviceMemory / WebGL absent
+  const noHintEnv = loadGuestSdkInMockEnv({
+    deviceMemory: undefined,
+    maxTextureSize: null,
+    devicePixelRatio: 3,
+  });
+  const unknownCaps = noHintEnv.sdk.detectCapabilities();
+  assert.equal(unknownCaps.deviceMemoryGiB, null);
+  assert.equal(unknownCaps.hardwareConcurrency, null);
+  assert.equal(unknownCaps.maxTextureSize, null);
+  assert.equal(unknownCaps.webgl, false);
+  assert.equal(unknownCaps.recommendedDpr, 2);
+  assert.equal(unknownCaps.workingSetBudgetBytes, DEFAULT_CONSERVATIVE_WORKING_SET_BYTES);
+  assert.equal(Object.prototype.hasOwnProperty.call(unknownCaps, 'vramBytes'), false);
+
+  // observeViewport dynamically caps backing size to WebGL MAX_TEXTURE_SIZE
+  const smallTexEnv = loadGuestSdkInMockEnv({ maxTextureSize: 1024, devicePixelRatio: 2 });
+  let latestMetrics: Record<string, number> | null = null;
+  smallTexEnv.sdk.observeViewport(
+    {
+      getBoundingClientRect: () => ({ width: 2000, height: 1500 }),
+      clientWidth: 2000,
+      clientHeight: 1500,
+    },
+    (m: Record<string, number>) => {
+      latestMetrics = m;
+    },
+    { maxDimension: 4096 }
+  );
+  assert.ok(latestMetrics);
+  assert.equal((latestMetrics as Record<string, number>).backingWidth, 1024);
+  assert.equal((latestMetrics as Record<string, number>).backingHeight, 1024);
+});
+
+test('P08.02 & P08.03: resource tracker, object pool, quality helper, loop stats, and context-loss handling', async () => {
+  for (const name of UNIVERSAL_SDK_EXPORTS) {
+    assert.equal(
+      UNIVERSAL_SDK_SERVICES.some((s) => s.name === name),
+      true,
+      `Missing descriptor for ${name}`
+    );
+  }
+
+  const env = loadGuestSdkInMockEnv({ deviceMemory: 8, maxTextureSize: 4096, devicePixelRatio: 2 });
+
+  // Resource tracker: deduped load, LRU eviction under byte limit, auto-disposal on runCleanups
+  const disposedTags: string[] = [];
+  let loadCalls = 0;
+  const tracker = env.sdk.createResourceTracker({ maxBytes: 1024 * 1024, maxEntries: 2 });
+  const loader = async () => {
+    loadCalls++;
+    return {
+      dispose() {
+        disposedTags.push('texA');
+      },
+    };
+  };
+  const [a1, a2] = await Promise.all([
+    tracker.acquire('texA', loader, { bytes: 400_000 }),
+    tracker.acquire('texA', loader, { bytes: 400_000 }),
+  ]);
+  assert.equal(a1, a2);
+  assert.equal(loadCalls, 1);
+
+  tracker.retain('blobB', 'blob:null/temp-b', { bytes: 500_000 });
+  tracker.release('texA');
+  tracker.release('texA'); // refCount === 0, eligible for LRU
+  tracker.retain(
+    'audioC',
+    {
+      close() {
+        disposedTags.push('audioC');
+      },
+    },
+    { bytes: 300_000 }
+  );
+  assert.equal(disposedTags.includes('texA'), true);
+  assert.equal(tracker.get('texA'), null);
+
+  // Object pool
+  const pool = env.sdk.createObjectPool(
+    () => ({ x: 0, y: 0 }),
+    {
+      maxSize: 2,
+      reset: (v: { x: number; y: number }) => {
+        v.x = 0;
+        v.y = 0;
+      },
+    }
+  );
+  const v1 = pool.acquire();
+  v1.x = 99;
+  pool.release(v1);
+  const v2 = pool.acquire();
+  assert.equal(v1, v2);
+  assert.equal(v2.x, 0);
+  assert.equal(pool.stats().reused, 1);
+
+  // Quality helper downgrades on sustained slow frames unless locked
+  const q = env.sdk.createQualityHelper({
+    initialTier: 'high',
+    downgradeThresholdMs: 30,
+    slowSamplesToDowngrade: 3,
+  });
+  assert.equal(q.getTier(), 'high');
+  assert.equal(q.recordFrameTime(45), false);
+  assert.equal(q.recordFrameTime(45), false);
+  assert.equal(q.recordFrameTime(45), true);
+  assert.equal(q.getTier(), 'medium');
+  q.setTier('high', true); // lock
+  q.recordFrameTime(60);
+  q.recordFrameTime(60);
+  q.recordFrameTime(60);
+  assert.equal(q.getTier(), 'high');
+
+  // Loop stats + slow frame callback + visibility pause
+  let dtSum = 0;
+  let slowNotified = 0;
+  const loop = env.sdk.createLoop(
+    (dt: number) => {
+      dtSum += dt;
+    },
+    {
+      maxDt: 0.05,
+      slowFrameMs: 30,
+      slowFrameBurstLimit: 2,
+      onSlowFrame: () => {
+        slowNotified++;
+      },
+    }
+  );
+  loop.start();
+  env.stepRaf(16); // initializes prevTime
+  env.stepRaf(50); // slow #1
+  env.stepRaf(50); // slow #2 triggers callback
+  assert.equal(slowNotified, 1);
+  assert.equal(loop.getStats().droppedFrames, 2);
+  const beforeHidden = dtSum;
+  env.setHidden(true);
+  env.stepRaf(20);
+  assert.equal(dtSum, beforeHidden);
+
+  // WebGL & WebGPU context loss handler
+  const fakeCanvasListeners = new Map<string, (ev?: unknown) => void>();
+  let lostCount = 0;
+  let restoredCount = 0;
+  let gpuLostInfo: unknown = null;
+  let resolveGpuLost!: (info: { reason: string }) => void;
+  const gpuLostPromise = new Promise<{ reason: string }>((resolve) => {
+    resolveGpuLost = resolve;
+  });
+  env.sdk.attachContextLossHandler(
+    {
+      addEventListener(type: string, fn: (ev?: unknown) => void) {
+        fakeCanvasListeners.set(type, fn);
+      },
+      removeEventListener(type: string) {
+        fakeCanvasListeners.delete(type);
+      },
+    },
+    {
+      gpuDevice: { lost: gpuLostPromise },
+      onLost: () => lostCount++,
+      onRestored: () => restoredCount++,
+      onDeviceLost: (info: unknown) => {
+        gpuLostInfo = info;
+      },
+    }
+  );
+  let prevented = false;
+  fakeCanvasListeners.get('webglcontextlost')?.({
+    preventDefault() {
+      prevented = true;
+    },
+  });
+  fakeCanvasListeners.get('webglcontextrestored')?.({});
+  resolveGpuLost({ reason: 'destroyed' });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(prevented, true);
+  assert.equal(lostCount, 1);
+  assert.equal(restoredCount, 1);
+  assert.deepEqual(gpuLostInfo, { reason: 'destroyed' });
+
+  // Cleanups terminate all active resources & listeners
+  env.runCleanups();
+  assert.equal(disposedTags.includes('audioC'), true);
+  assert.equal(env.revokedUrls.includes('blob:null/temp-b'), true);
+  assert.equal(loop.isRunning(), false);
+});
+
+test('P08.04 & P08.05: origin gate, console cap, worker termination, and broker integrity checks', async () => {
+  // Worker creation, external rejection, and cleanup termination
+  const env = loadGuestSdkInMockEnv({ withWorkerMock: true });
+  assert.throws(() => env.sdk.createWorker('https://evil.example/worker.js'), /blocked/i);
+  assert.throws(() => env.sdk.createWorker('./worker.js'), /blocked/i);
+  assert.throws(() => new env.TrackedWorker('https://evil.example/w.js'), /Blob Workers/i);
+
+  const w = env.sdk.createWorker('self.onmessage = () => {};');
+  assert.equal(env.createdWorkers.length, 1);
+  assert.equal(env.createdWorkers[0].terminated, false);
+  env.runCleanups();
+  assert.equal(env.createdWorkers[0].terminated, true);
+  assert.equal(env.revokedUrls.length >= 1, true);
+  void w;
+
+  // moduleGraphResolver treats SDK createWorker() as requiresWorkerBlob -> CSP worker-src blob:
+  const sdkWorkerGraph = resolveModuleGraph({
+    entryFile: 'src/main.js',
+    files: [
+      {
+        path: 'src/main.js',
+        content: `import { createWorker } from 'studyverse/sdk';\nexport function renderGame() { return createWorker('postMessage(1)'); }`,
+      },
+    ],
+  });
+  assert.equal(sdkWorkerGraph.requiresWorkerBlob, true);
+  assert.equal(
+    buildSandboxCspPolicy({ allowWorkerBlob: sdkWorkerGraph.requiresWorkerBlob }).includes('worker-src blob:;'),
+    true
+  );
+  assert.equal(SANDBOX_CSP_POLICY.includes('worker-src'), false);
+
+  // runtimeMessageGate origin validation + 200-message console cap
+  const item = {
+    item_type: 'flashcard' as const,
+    content: { front: 'Q', back: 'A' },
+    answer_key: { grading_policy: 'completion' as const },
+  };
+  const ctx = createRuntimeContext({
+    integrationType: 'standard_study',
+    purpose: 'practice',
+    moduleId: 'mod_sec',
+    moduleName: 'Sec Mod',
+    item,
+    token: 'tok-sec-1',
+  });
+  const session = createRuntimeMessageSession({ context: ctx, item, initialPhase: 'active' });
+  const fakeWin = {};
+
+  assert.equal(DEFAULT_SANDBOX_EXPECTED_ORIGIN, 'null');
+  const wrongOrigin = session.handleMessage({
+    source: fakeWin,
+    expectedSource: fakeWin,
+    origin: 'https://evil.example',
+    data: { type: 'STUDYVERSE_CONSOLE', token: 'tok-sec-1', level: 'log', text: 'hi' },
+  });
+  assert.deepEqual(wrongOrigin, { accepted: false, reason: 'invalid_origin' });
+
+  for (let i = 0; i < MAX_RUNTIME_CONSOLE_MESSAGES; i++) {
+    const ok = session.handleMessage({
+      source: fakeWin,
+      expectedSource: fakeWin,
+      origin: 'null',
+      data: { type: 'STUDYVERSE_CONSOLE', token: 'tok-sec-1', level: 'info', text: `msg-${i}` },
+    });
+    assert.equal(ok.accepted, true);
+  }
+  const overCap = session.handleMessage({
+    source: fakeWin,
+    expectedSource: fakeWin,
+    origin: 'null',
+    data: { type: 'STUDYVERSE_CONSOLE', token: 'tok-sec-1', level: 'info', text: 'msg-overflow' },
+  });
+  assert.deepEqual(overCap, { accepted: false, reason: 'console_limit_exceeded' });
+
+  // Scoped asset broker SHA-256 integrity failure + onDiagnostic reporting
+  const expectedGood = new TextEncoder().encode('trusted-mesh-bytes');
+  const badBytes = new TextEncoder().encode('tampered-mesh-byte');
+  const wrongSha = crypto.createHash('sha256').update(expectedGood).digest('hex');
+
+  const source = {
+    list: () => [
+      {
+        path: 'models/hero.bin',
+        mimeType: 'application/octet-stream',
+        byteLength: badBytes.byteLength,
+        digest: wrongSha,
+      },
+    ],
+    getDescriptor: (p: string) =>
+      p === 'models/hero.bin'
+        ? {
+            path: 'models/hero.bin',
+            mimeType: 'application/octet-stream',
+            byteLength: badBytes.byteLength,
+            digest: wrongSha,
+          }
+        : null,
+    readBytes: async () => badBytes,
+  };
+
+  let busHandler: ((ev: MessageEvent) => void) | null = null;
+  const emitBusMessage = (ev: Record<string, unknown>) => {
+    busHandler?.(ev as unknown as MessageEvent);
+  };
+  const bus: ScopedAssetBrokerHostBus = {
+    addEventListener: (_t, fn) => {
+      busHandler = fn;
+    },
+    removeEventListener: () => {
+      busHandler = null;
+    },
+  };
+  const sentToGuest: Array<Record<string, unknown>> = [];
+  const diagnostics: Array<{ level: string; msg: string }> = [];
+  const targetWindow: ScopedAssetBrokerTargetWindow = {
+    postMessage: (msg) => sentToGuest.push(msg as Record<string, unknown>),
+  };
+
+  const broker = attachScopedAssetBroker({
+    getExpectedWindow: () => targetWindow,
+    token: 'tok-asset-sec',
+    source,
+    hostWindow: bus,
+    onDiagnostic: (level, msg) => diagnostics.push({ level, msg }),
+  });
+
+  emitBusMessage({
+    origin: 'null',
+    source: targetWindow,
+    data: {
+      version: ASSET_BROKER_PROTOCOL_VERSION,
+      token: 'tok-asset-sec',
+      type: 'STUDYVERSE_ASSET_REQUEST',
+      requestId: 'req-1',
+      path: 'models/hero.bin',
+      mode: 'bytes',
+    },
+  });
+
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(sentToGuest.length, 1);
+  assert.equal(sentToGuest[0].type, 'STUDYVERSE_ASSET_ERROR');
+  assert.equal(sentToGuest[0].code, 'integrity_failed');
+  assert.equal(
+    diagnostics.some((d) => d.level === 'error' && d.msg.includes('integrity verification')),
+    true
+  );
+
+  // Traversal path triggers warning diagnostic and invalid_path
+  emitBusMessage({
+    origin: 'null',
+    source: targetWindow,
+    data: {
+      version: ASSET_BROKER_PROTOCOL_VERSION,
+      token: 'tok-asset-sec',
+      type: 'STUDYVERSE_ASSET_REQUEST',
+      requestId: 'req-2',
+      path: '../secret.json',
+      mode: 'text',
+    },
+  });
+  assert.equal(sentToGuest[1].code, 'invalid_path');
+  assert.equal(
+    diagnostics.some((d) => d.level === 'warn' && d.msg.includes('unsafe asset path')),
+    true
+  );
+  broker.dispose();
+
+  // guestAssetRuntime exposes bounded stats
+  const guestMem = createMemoryAssetByteSource([
+    { path: 'assets/a.png', mimeType: 'image/png', byteLength: 4, bytes: new Uint8Array([1, 2, 3, 4]) },
+  ]);
+  const runtimeScript = buildGuestAssetRuntimeScript({
+    tokenExpr: '"tok"',
+    manifest: guestMem.list(),
+  });
+  assert.equal(runtimeScript.includes('getStats'), true);
+  assert.equal(runtimeScript.includes('__cachedUrlBytes'), true);
+});
+
+test('P08.06: IDE diagnostics warn on missing asset refs, huge textures, excessive working sets, and reject bad Workers', () => {
+  const resDiags = evaluateProjectResourceDiagnostics(
+    [
+      {
+        path: 'src/main.js',
+        content: `
+          export function renderGame() {
+            return window.StudyVerseAssets.readBytes('models/missing.glb');
+          }
+        `,
+      },
+    ],
+    [
+      {
+        path: 'textures/huge.png',
+        mimeType: 'image/png',
+        byteLength: 100 * 1024 * 1024,
+        width: 8192,
+        height: 4096,
+      },
+    ]
+  );
+
+  assert.equal(
+    resDiags.some((d) => d.severity === 'warning' && d.message.includes('models/missing.glb')),
+    true
+  );
+  assert.equal(
+    resDiags.some((d) => d.severity === 'warning' && d.message.includes('8192x4096')),
+    true
+  );
+  assert.equal(
+    resDiags.some((d) => d.severity === 'warning' && d.message.includes('decoded RGBA')),
+    true
+  );
+  assert.equal(
+    resDiags.some((d) => d.severity === 'warning' && d.message.includes('active working set')),
+    true
+  );
+
+  // validateProjectFiles catches SharedWorker / external worker / conflicting engines
+  const projDiags = validateProjectFiles(
+    'vanilla',
+    [
+      {
+        path: 'src/main.js',
+        content: `const sw = new SharedWorker('./w.js');\nexport function renderGame() { return sw; }`,
+      },
+    ],
+    'src/main.js',
+    true,
+    true
+  );
+  assert.equal(
+    projDiags.some((d) => d.severity === 'error' && d.message.includes('SharedWorker')),
+    true
+  );
+});

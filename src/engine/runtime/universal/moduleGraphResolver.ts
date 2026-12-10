@@ -1468,6 +1468,16 @@ function inspectOptionalWorkerUsage(
         });
       }
     } else if (
+      source.startsWith('createWorker', i) &&
+      !/[A-Za-z0-9_$.]/.test(source[i - 1] ?? '') &&
+      !/[A-Za-z0-9_$]/.test(source[i + 12] ?? '')
+    ) {
+      let j = i + 12;
+      while (j < source.length && /\s/.test(source[j])) j++;
+      if (source[j] === '(') {
+        usesWorkerBlob = true;
+      }
+    } else if (
       source.startsWith('Worker', i) &&
       !/[A-Za-z0-9_$.]/.test(source[i - 1] ?? '') &&
       !/[A-Za-z0-9_$]/.test(source[i + 6] ?? '')

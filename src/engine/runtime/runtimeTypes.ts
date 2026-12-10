@@ -98,11 +98,13 @@ export type RuntimePreparationResult =
 
 export type InboundRejectionReason =
   | 'invalid_source'
+  | 'invalid_origin'
   | 'inactive_phase'
   | 'invalid_envelope'
   | 'invalid_token'
   | 'unknown_type'
   | 'capability_denied'
+  | 'console_limit_exceeded'
   | 'malformed_payload'
   | 'duplicate_submission'
   | 'invalid_answer';

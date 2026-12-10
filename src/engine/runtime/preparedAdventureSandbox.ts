@@ -111,6 +111,15 @@ export function mountPreparedAdventureSandbox(
         token,
         source: options.assetSource,
         isActive: () => mountPhase !== 'disposing' && mountPhase !== 'disposed',
+        onDiagnostic: (level, text) => {
+          if (options.onConsole && consoleCount < 200) {
+            consoleCount += 1;
+            options.onConsole(
+              level,
+              sanitizeRuntimeText(text, MAX_RUNTIME_CONSOLE_TEXT_LENGTH)
+            );
+          }
+        },
       })
     : null;
 

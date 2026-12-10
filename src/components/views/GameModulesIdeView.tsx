@@ -87,6 +87,7 @@ import type { StorageQuotaReport } from '../../persistence/projectContent/migrat
 import { prepareNativeWebGlPreviewAssets } from '../../engine/runtime/nativeWebGlPreview';
 import { prepareSessionAssetCandidate } from '../../engine/runtime/sessionAssetPreparation';
 import { SESSION_ASSET_LIMITS } from '../../engine/runtime/sessionAssetInspection.js';
+import { evaluateProjectResourceDiagnostics } from '../../engine/runtime/universal/resourceBudget';
 import type { FolderImport } from '../../services/githubFolderImport';
 import { triggerHtmlDownload, triggerJsonDownload } from '../../services/studyService';
 import {
@@ -1536,12 +1537,35 @@ function SharedGameModulesIdeView({
     [framework, files, entryFile, entryContent]
   );
 
+  const assetDescriptors = useMemo(
+    () =>
+      universalDraftAssets.length > 0
+        ? universalDraftAssets.map((a) => ({
+            path: a.descriptor.path,
+            mimeType: a.descriptor.mimeType,
+            byteLength: a.descriptor.byteLength,
+            digest: a.descriptor.sha256,
+            width: a.descriptor.width,
+            height: a.descriptor.height,
+          }))
+        : draftTextures.map((a) => ({
+            path: a.descriptor.path,
+            mimeType: a.descriptor.mediaType,
+            byteLength: a.descriptor.byteLength,
+            digest: a.descriptor.sha256,
+          })),
+    [universalDraftAssets, draftTextures]
+  );
+
   const diagnostics = useMemo(
     () =>
       files.length === 0
         ? []
-        : validateSharedIdeProjectDiagnostics({framework,files,entryFile}),
-    [framework,files,entryFile]
+        : [
+            ...validateSharedIdeProjectDiagnostics({ framework, files, entryFile }),
+            ...evaluateProjectResourceDiagnostics(files, assetDescriptors),
+          ],
+    [framework, files, entryFile, assetDescriptors]
   );
 
   const dirtyPaths = useMemo(

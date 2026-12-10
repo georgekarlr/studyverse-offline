@@ -1,0 +1,393 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { prepareStandardStudyRuntime } from '../prepareRuntime';
+import { createRuntimeMessageSession } from '../runtimeMessageGate';
+import { buildSessionSandboxDocument } from '../sessionSandboxDocument';
+import { createSessionController } from '../sessionController';
+import { buildAdventureSandboxDocument } from '../adventureSandboxDocument';
+import { createAdventureController } from '../adventureController';
+import { buildIndependentSandboxDocument } from '../independentSandboxDocument';
+import { createIndependentController } from '../independentController';
+import type { GameModuleRecord, StudyQueueItem } from '../../../types/study';
+
+function makeStudyQueue(): StudyQueueItem[] {
+  return [
+    {
+      queueKey: 'set1:item1',
+      studySetId: 'set1',
+      studySetTitle: 'Math Basics',
+      moduleId: 'mod1',
+      included: true,
+      item: {
+        id: 'item1',
+        study_set_id: 'set1',
+        position: 0,
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+        item_type: 'multiple_choice',
+        data: {
+          item_type: 'multiple_choice',
+          content: {
+            question: '2 + 2 = ?',
+            options: [
+              { id: 'a', text: '3' },
+              { id: 'b', text: '4' },
+              { id: 'c', text: '5' },
+            ],
+          },
+          answer_key: { grading_policy: 'auto', evaluator: { strategy: 'single_choice', correct_choice_id: 'b' } },
+        },
+      },
+    },
+    {
+      queueKey: 'set1:item2',
+      studySetId: 'set1',
+      studySetTitle: 'Math Basics',
+      moduleId: 'mod1',
+      included: true,
+      item: {
+        id: 'item2',
+        study_set_id: 'set1',
+        position: 1,
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+        item_type: 'multiple_choice',
+        data: {
+          item_type: 'multiple_choice',
+          content: {
+            question: '3 + 3 = ?',
+            options: [
+              { id: 'a', text: '5' },
+              { id: 'b', text: '6' },
+              { id: 'c', text: '7' },
+            ],
+          },
+          answer_key: { grading_policy: 'auto', evaluator: { strategy: 'single_choice', correct_choice_id: 'b' } },
+        },
+      },
+    },
+  ];
+}
+
+test('P09.01: Standard Study uses shared SDK, scoped assets, CSP, unhandledrejection capture, and validates single-item grading', () => {
+  const stdModule: GameModuleRecord = {
+    id: 'mod_std_p09',
+    name: 'Standard P09',
+    bundle_name: 'StandardP09',
+    description: 'Standard integration test',
+    game_type: 'standard_study',
+    framework: 'vanilla',
+    supported_types: ['multiple_choice'],
+    source_code: '',
+    entry_file: 'src/main.js',
+    files: [
+      {
+        path: 'src/main.js',
+        content: `
+          import { createLifecycle, createLoop, detectCapabilities, attachContextLossHandler } from 'studyverse/sdk';
+          export function renderGame(ctx) {
+            const life = createLifecycle();
+            const caps = detectCapabilities();
+            const loop = createLoop(() => {});
+            const ctxLoss = attachContextLossHandler(ctx.container, { onLost() {} });
+            void [caps, loop, ctxLoss];
+            ctx.submit({ kind: 'single_choice', choiceId: 'b' });
+            return () => life.dispose();
+          }
+        `,
+      },
+    ],
+    installed: true,
+    is_builtin: false,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+  };
+
+  const item = makeStudyQueue()[0].item.data;
+  const prep = prepareStandardStudyRuntime({
+    module: stdModule,
+    item,
+    purpose: 'practice',
+    allowExitToStandard: true,
+    assetManifest: [{ path: 'assets/sprite.png', mimeType: 'image/png', byteLength: 64 }],
+  });
+
+  assert.equal(prep.ok, true);
+  if (!prep.ok || prep.prepared.transport !== 'source_html') return;
+  const doc = prep.prepared.srcDoc;
+  assert.equal(doc.includes("default-src 'none'"), true);
+  assert.equal(doc.includes("connect-src 'none'"), true);
+  assert.equal(doc.includes('__builtin:studyverse/sdk'), true);
+  assert.equal(doc.includes('StudyVerseAssets'), true);
+  assert.equal(doc.includes('unhandledrejection'), true);
+  assert.equal(doc.includes('__STUDYVERSE_TRACK_WORKER__'), true);
+  assert.equal(doc.includes('correct_choice_id'), false); // answer key stripped from guest
+
+  const fakeWin = {};
+  const session = createRuntimeMessageSession({
+    context: prep.prepared.context,
+    item,
+    initialPhase: 'active',
+  });
+  const badOrigin = session.handleMessage({
+    source: fakeWin,
+    expectedSource: fakeWin,
+    origin: 'https://untrusted.example',
+    data: { type: 'STUDYVERSE_SUBMIT', token: prep.prepared.context.token, answer: { kind: 'single_choice', choiceId: 'b' } },
+  });
+  assert.equal(badOrigin.accepted, false);
+
+  const accepted = session.handleMessage({
+    source: fakeWin,
+    expectedSource: fakeWin,
+    origin: 'null',
+    data: { type: 'STUDYVERSE_SUBMIT', token: prep.prepared.context.token, answer: { kind: 'single_choice', choiceId: 'b' } },
+  });
+  assert.equal(accepted.accepted, true);
+  if (accepted.accepted && accepted.kind === 'submit') {
+    assert.deepEqual(accepted.answer, { kind: 'single_choice', choiceId: 'b' });
+  }
+  const dup = session.handleMessage({
+    source: fakeWin,
+    expectedSource: fakeWin,
+    origin: 'null',
+    data: { type: 'STUDYVERSE_SUBMIT', token: prep.prepared.context.token, answer: { kind: 'single_choice', choiceId: 'a' } },
+  });
+  assert.equal(dup.accepted, false);
+});
+
+test('P09.02 & P09.03: Study Session preserves token slot, revision gating, and terminal Boss Arena defeat review lock', () => {
+  const sessionDoc = buildSessionSandboxDocument(
+    {
+      framework: 'vanilla',
+      entryFile: 'src/main.js',
+      sourceCode: '',
+      files: [
+        {
+          path: 'src/main.js',
+          content: `
+            import { createResourceTracker } from 'studyverse/sdk';
+            export function renderSession(ctx) {
+              const tracker = createResourceTracker();
+              return () => tracker.disposeAll();
+            }
+          `,
+        },
+      ],
+      assetManifest: [{ path: 'models/boss.glb', mimeType: 'model/gltf-binary', byteLength: 128 }],
+    },
+    'tok-sess-1',
+    true
+  );
+
+  // Exact standalone runnable contract token/version pattern preserved
+  assert.equal(sessionDoc.includes('const token="tok-sess-1",version=1'), true);
+  assert.equal(sessionDoc.includes('__builtin:studyverse/sdk'), true);
+  assert.equal(sessionDoc.includes('StudyVerseAssets'), true);
+  assert.equal(sessionDoc.includes('__STUDYVERSE_TRACK_WORKER__'), true);
+
+  // Existing Vanilla WebGL2 / native session game without studyverse/sdk still builds without changes
+  const vanillaSessionDoc = buildSessionSandboxDocument(
+    {
+      framework: 'vanilla',
+      entryFile: 'src/main.js',
+      sourceCode: '',
+      files: [
+        {
+          path: 'src/main.js',
+          content: `export function renderSession(ctx) { const canvas = document.createElement('canvas'); ctx.container.appendChild(canvas); return () => {}; }`,
+        },
+      ],
+    },
+    'tok-sess-vanilla'
+  );
+  assert.equal(vanillaSessionDoc.includes('const token="tok-sess-vanilla",version=1'), true);
+
+  // Continuous encounter defeat lock preserves Boss Arena behavior
+  let now = 1000;
+  const ctrl = createSessionController({
+    queue: makeStudyQueue(),
+    supportedTypes: ['multiple_choice'],
+    moduleName: 'Boss Arena',
+    token: 'tok-boss',
+    checkMode: 'after_answering',
+    encounterMode: 'completion',
+    now: () => now,
+  });
+  const fakeWin = {};
+
+  // Answer Q1 correctly (rev 0 -> rev 1)
+  const submit1 = ctrl.handleMessage({
+    source: fakeWin,
+    expectedSource: fakeWin,
+    data: {
+      version: 1,
+      type: 'STUDYVERSE_SESSION_SUBMIT',
+      token: 'tok-boss',
+      revision: 0,
+      answer: { kind: 'single_choice', choiceId: 'b' },
+    },
+  });
+  assert.equal(submit1.accepted, true);
+
+  // Pause works while active
+  assert.equal(ctrl.setPaused(true), true);
+  assert.equal(ctrl.getState().encounter?.paused, true);
+
+  // Terminal defeat review crosses even paused encounter, setting defeatPending and locking further actions
+  const defeatDecision = ctrl.handleMessage({
+    source: fakeWin,
+    expectedSource: fakeWin,
+    data: {
+      version: 1,
+      type: 'STUDYVERSE_SESSION_REQUEST_DEFEAT_REVIEW',
+      token: 'tok-boss',
+      revision: 1,
+    },
+  });
+  assert.equal(defeatDecision.accepted, true);
+  if (defeatDecision.accepted) {
+    assert.equal(defeatDecision.kind, 'defeat_requested');
+    assert.equal(defeatDecision.state.encounter?.defeatPending, true);
+    assert.equal(defeatDecision.state.encounter?.canAdvance, false);
+  }
+
+  // No resume, cancel, exit, or further submission allowed once defeatPending is set
+  assert.equal(ctrl.setPaused(false), false);
+  const afterDefeatNext = ctrl.handleMessage({
+    source: fakeWin,
+    expectedSource: fakeWin,
+    data: {
+      version: 1,
+      type: 'STUDYVERSE_SESSION_NEXT',
+      token: 'tok-boss',
+      revision: 2,
+    },
+  });
+  assert.equal(afterDefeatNext.accepted, false);
+  if (!afterDefeatNext.accepted) assert.equal(afterDefeatNext.reason, 'inactive');
+
+  const completion = ctrl.finish('defeat');
+  assert.ok(completion);
+  assert.equal(completion.reason, 'defeat');
+  assert.equal(completion.recordable.length, 1);
+  assert.equal(completion.recordable[0].result.isCorrect, true);
+});
+
+test('P09.04 & P09.05: Study Adventure and Independent sandboxes preserve token slots, save/study isolation, and shared SDK', () => {
+  const advDoc = buildAdventureSandboxDocument(
+    {
+      framework: 'vanilla',
+      entryFile: 'src/main.js',
+      sourceCode: '',
+      files: [
+        {
+          path: 'src/main.js',
+          content: `import { createQualityHelper } from 'studyverse/sdk'; export function renderAdventure(ctx) { void createQualityHelper(); return () => {}; }`,
+        },
+      ],
+      assetManifest: [{ path: 'assets/world.json', mimeType: 'application/json', byteLength: 32 }],
+    },
+    'tok-adv-9'
+  );
+  assert.equal(advDoc.includes('const token = "tok-adv-9", version = 1'), true);
+  assert.equal(advDoc.includes('__builtin:studyverse/sdk'), true);
+  assert.equal(advDoc.includes('StudyVerseAssets'), true);
+
+  const advCtrl = createAdventureController({
+    moduleId: 'adv_1',
+    moduleName: 'Quest World',
+    token: 'tok-adv-9',
+    checkMode: 'after_answering',
+    supportedTypes: ['multiple_choice'],
+    stateVersion: 1,
+    resumedFromSave: false,
+    initialSavedState: null,
+    initialSaveRevision: null,
+    availableQueue: makeStudyQueue(),
+  });
+  assert.equal(advCtrl.markStarted(), true);
+  const fakeWin = {};
+  const openOutcome = advCtrl.requestHostActivity({ topicLabel: 'Bridge Gate' });
+  assert.equal(openOutcome, 'opened');
+  const act = advCtrl.getPublicState().activity;
+  assert.ok(act);
+  const ansRes = advCtrl.submitHostAnswer({ kind: 'single_choice', choiceId: 'b' });
+  assert.equal(ansRes.ok, true);
+  assert.equal(advCtrl.finishHostActivityToReview(), true);
+  const snap = advCtrl.confirmFinishActivity();
+  assert.ok(snap);
+  assert.equal(snap.attempts[0].isCorrect, true);
+
+  // Independent sandbox + save gating without study dependencies
+  const indDoc = buildIndependentSandboxDocument(
+    {
+      framework: 'vanilla',
+      entryFile: 'src/main.js',
+      sourceCode: '',
+      files: [
+        {
+          path: 'src/main.js',
+          content: `import { createObjectPool } from 'studyverse/sdk'; export function renderIndependent(ctx) { void createObjectPool(() => ({})); return () => {}; }`,
+        },
+      ],
+    },
+    'tok-ind-9'
+  );
+  assert.equal(indDoc.includes('const token = "tok-ind-9", version = 1'), true);
+  assert.equal(indDoc.includes('__builtin:studyverse/sdk'), true);
+  assert.equal(indDoc.includes('StudyVerseAssets'), true);
+
+  const indNoSave = createIndependentController({
+    moduleId: 'ind_1',
+    moduleName: 'Arcade',
+    token: 'tok-ind-9',
+    stateVersion: 1,
+    allowSave: false,
+    resumedFromSave: false,
+    initialSavedState: null,
+    initialSaveRevision: null,
+  });
+  assert.equal(indNoSave.markStarted(), true);
+  const deniedSave = indNoSave.handleMessage({
+    source: fakeWin,
+    expectedSource: fakeWin,
+    origin: 'null',
+    data: {
+      version: 1,
+      token: 'tok-ind-9',
+      type: 'STUDYVERSE_INDEPENDENT_SAVE_CHECKPOINT',
+      requestId: 1,
+      state: { score: 42 },
+    },
+  });
+  assert.equal(deniedSave.accepted, false);
+  if (!deniedSave.accepted) assert.equal(deniedSave.reason, 'capability_denied');
+});
+
+test('P09.06: standalone host runtime modules remain strictly decoupled from database and persistence layers', () => {
+  const hostFiles = [
+    'src/engine/runtime/universal/universalSdkContract.ts',
+    'src/engine/runtime/universal/resourceBudget.ts',
+    'src/engine/runtime/universal/sandboxBootstrap.ts',
+    'src/engine/runtime/runtimeMessageGate.ts',
+    'src/engine/runtime/assets/scopedAssetBroker.ts',
+    'src/engine/runtime/sessionSandboxDocument.ts',
+    'src/engine/runtime/preparedSessionSandbox.ts',
+    'src/engine/runtime/adventureSandboxDocument.ts',
+    'src/engine/runtime/preparedAdventureSandbox.ts',
+    'src/engine/runtime/independentSandboxDocument.ts',
+    'src/engine/runtime/preparedIndependentSandbox.ts',
+  ];
+
+  for (const rel of hostFiles) {
+    const src = fs.readFileSync(path.join(process.cwd(), rel), 'utf8');
+    assert.equal(
+      /sqliteDatabase|contentStore|indexedDB|opfsAssetStorage/i.test(src),
+      false,
+      `${rel} must remain decoupled from persistence modules`
+    );
+  }
+});

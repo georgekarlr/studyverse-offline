@@ -67,6 +67,12 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
     token,
     source:options.assetSource,
     isActive:()=>phase!=='disposing'&&phase!=='disposed',
+    onDiagnostic:(level,text)=>{
+      if(options.onConsole&&consoleCount<200){
+        consoleCount++;
+        options.onConsole(level,sanitizeRuntimeText(text,MAX_RUNTIME_CONSOLE_TEXT_LENGTH));
+      }
+    },
   }):null;
   const stopTimers=()=>{window.clearInterval(interval);window.clearTimeout(startupTimeout);};
   function remove(){

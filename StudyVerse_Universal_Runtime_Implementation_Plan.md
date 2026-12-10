@@ -1,11 +1,11 @@
 # StudyVerse Universal JavaScript Runtime
 ## Full implementation plan and living progress tracker
 
-**Document status:** P01–P07 source complete; P08–P12 not started  
+**Document status:** P01–P09 source complete; P10–P12 not started  
 **Scope:** StudyVerse Offline and compatible StudyVerse Games source projects  
 **Target branches:** `studyverse-offline/main`, `studyverse-games/stage-1` (only when game source changes are needed)  
 **Primary decision:** Keep the existing Universal IDE; completely remove non-Vanilla game authoring frameworks.  
-**Progress:** 42 / 72 implementation tasks (58.3%)  
+**Progress:** 54 / 72 implementation tasks (75.0%)  
 **Deployment:** Not verified  
 **Last tracker update:** 2026-12-10
 
@@ -377,12 +377,12 @@ This section is intended to be maintained in the same Markdown file throughout i
 | P05 | Engine, physics, audio and addon support | P04 | 6/6 | SOURCE COMPLETE | Local workspace — Three.js addons, Babylon core/loaders/materials/GUI/physics exports, PixiJS, Rapier 2D/3D (scoped WASM CSP), Matter.js, Howler, and worker/WebGPU boundaries registered and tested |
 | P06 | Quota and persistent storage | P01, P03 | 6/6 | SOURCE COMPLETE | Local workspace — OPFS & IndexedDB chunked CAS streaming, quota manager, migration 015 journal/recovery/cutover, cross-workspace & launch leases (`casLeaseRegistry.ts`), safe GC, and Settings/details usage reporting |
 | P07 | Asset loading and format expansion | P04–P06 | 6/6 | SOURCE COMPLETE | Local workspace — 29-format registry, SVG sanitization, GLB/glTF+BIN & OBJ+MTL+PNG reference graphs, HDR/KTX2/DDS headers, scoped broker + `resolvePath`, launch CAS leases, and universal assets across Standard, Session, Adventure & Independent workspaces |
-| P08 | Resource management and security hardening | P03–P07 | 0/6 | NOT STARTED | — |
-| P09 | Category integration | P02–P08 | 0/6 | NOT STARTED | — |
+| P08 | Resource management and security hardening | P03–P07 | 6/6 | SOURCE COMPLETE | Local workspace — `resourceBudget.ts`, null-safe device capability & conservative working-set/texture/DPR bounds, SDK `createResourceTracker`/`createObjectPool`/`createQualityHelper`/`attachContextLossHandler`/`createWorker`/`estimateResourceBytes`, wrapped `blob:` Worker enforcement & disposal termination, origin/console/SHA-256 broker hardening, and IDE resource diagnostics |
+| P09 | Category integration | P02–P08 | 6/6 | SOURCE COMPLETE | Local workspace — Standard Study, Study Session + Boss Arena defeat lock, Study Adventure, and Independent all wired to shared runtime/SDK/broker/diagnostics with host bundle decoupling preserved |
 | P10 | Existing IDE, transfers and installation | P04–P09 | 0/6 | NOT STARTED | — |
 | P11 | Exports, backup and offline delivery | P04–P10 | 0/6 | IN PROGRESS | Bounded v4 quota-backed Session library backup/restore and editable asset JSON transfer implemented; streaming archive, exact dependency locks and other category transfers remain |
 | P12 | AI guide, manual and final source closure | P01–P11 | 0/6 | NOT STARTED | — |
-| **Total** | | | **42/72** | **58.3%** | **Phases P01–P07 source complete; P08–P12 not started (supporting P11 partial)** |
+| **Total** | | | **54/72** | **75.0%** | **Phases P01–P09 source complete; P10–P12 not started (supporting P11 partial)** |
 
 ## P01 — Inventory and invariants
 
@@ -479,12 +479,12 @@ This section is intended to be maintained in the same Markdown file throughout i
 
 **Goal:** Keep the expanded runtime safe under constrained devices and untrusted game code.
 
-- [ ] **P08.01** Implement device capability detection, conservative working-set budgets, texture/backing-resolution bounds and decoded allocation estimates; handle unknown RAM/GPU capacity without invented measurements.
-- [ ] **P08.02** Implement optional resource pooling, reference tracking, lazy loading/unloading and quality helpers; release URLs, GPU objects, audio nodes and worker resources at disposal.
-- [ ] **P08.03** Implement bounded frame/physics stepping, pause/visibility behavior, GPU context loss handling and recovery/error routing. Preserve developer-managed rendering where used.
-- [ ] **P08.04** Harden package and asset delivery with strict scoped messages, protocol/token/source checks, bounded sizes/concurrency, integrity checks and rejection of traversal/untrusted references.
-- [ ] **P08.05** Integrate only the narrowly required CSP/module/WASM/worker capabilities for approved packages; retain opaque origin, no unrestricted network or parent privileges, and terminate workers on disposal.
-- [ ] **P08.06** Add meaningful resource/compatibility diagnostics to host and existing Problems/Console paths; provide safe failure recovery instead of hanging or claiming unsupported device capability.
+- [x] **P08.01** Implement device capability detection, conservative working-set budgets, texture/backing-resolution bounds and decoded allocation estimates; handle unknown RAM/GPU capacity without invented measurements.
+- [x] **P08.02** Implement optional resource pooling, reference tracking, lazy loading/unloading and quality helpers; release URLs, GPU objects, audio nodes and worker resources at disposal.
+- [x] **P08.03** Implement bounded frame/physics stepping, pause/visibility behavior, GPU context loss handling and recovery/error routing. Preserve developer-managed rendering where used.
+- [x] **P08.04** Harden package and asset delivery with strict scoped messages, protocol/token/source checks, bounded sizes/concurrency, integrity checks and rejection of traversal/untrusted references.
+- [x] **P08.05** Integrate only the narrowly required CSP/module/WASM/worker capabilities for approved packages; retain opaque origin, no unrestricted network or parent privileges, and terminate workers on disposal.
+- [x] **P08.06** Add meaningful resource/compatibility diagnostics to host and existing Problems/Console paths; provide safe failure recovery instead of hanging or claiming unsupported device capability.
 
 **Exit criterion:** storage capacity and active runtime capacity are independently enforced; no global sandbox weakening or private study-data exposure.
 
@@ -492,12 +492,12 @@ This section is intended to be maintained in the same Markdown file throughout i
 
 **Goal:** Share runtime infrastructure without changing the study or save semantics of existing Vanilla games.
 
-- [ ] **P09.01** Wire Standard Study Games to universal compiler, scoped assets and optional SDK; preserve single-item response validation and current feedback/recording behavior.
-- [ ] **P09.02** Wire Study Session Games to the shared runtime; preserve current public snapshots, revision-bound submissions, continuous completion/mastery and supported Normal progression.
-- [ ] **P09.03** Preserve session menu pause behavior, centered question/confirmation presentation, terminal `requestDefeatReview`, `defeatPending` lock and official Finish & Review. No resume/cancel/exit after acknowledged defeat.
-- [ ] **P09.04** Wire Study Adventure Games to shared execution, dependencies, assets and scoped save services; preserve adventure-specific progress and host validation.
-- [ ] **P09.05** Wire Independent Games to shared execution and assets with their own scoped state/save contract; preserve absence of required study grading.
-- [ ] **P09.06** Inspect all category mount, pause, finish, restart, error and dispose call sites for consistent source integration. Preserve existing Vanilla game projects including Boss Arena; update game repository only if required by a concrete contract change.
+- [x] **P09.01** Wire Standard Study Games to universal compiler, scoped assets and optional SDK; preserve single-item response validation and current feedback/recording behavior.
+- [x] **P09.02** Wire Study Session Games to the shared runtime; preserve current public snapshots, revision-bound submissions, continuous completion/mastery and supported Normal progression.
+- [x] **P09.03** Preserve session menu pause behavior, centered question/confirmation presentation, terminal `requestDefeatReview`, `defeatPending` lock and official Finish & Review. No resume/cancel/exit after acknowledged defeat.
+- [x] **P09.04** Wire Study Adventure Games to shared execution, dependencies, assets and scoped save services; preserve adventure-specific progress and host validation.
+- [x] **P09.05** Wire Independent Games to shared execution and assets with their own scoped state/save contract; preserve absence of required study grading.
+- [x] **P09.06** Inspect all category mount, pause, finish, restart, error and dispose call sites for consistent source integration. Preserve existing Vanilla game projects including Boss Arena; update game repository only if required by a concrete contract change.
 
 **Exit criterion:** all four categories use one primary JavaScript execution foundation, retain their separate contracts, and do not regress source-level terminal review/recording paths.
 
@@ -605,6 +605,7 @@ These are expected outcomes for source implementation, not a request to run test
 | 2026-12-10 | P06.02 | IndexedDB fallback streams into immutable per-write 256 KiB chunks, verifies incrementally, and publishes a digest manifest atomically. Legacy digest-prefixed chunks remain readable. Streaming reads verify before delivering chunks. Failed staging cleans only its own unpublished chunks; crash leftovers and cross-workspace ownership/GC remain open. | [584730d](https://github.com/georgekarlr/studyverse-offline/commit/584730da6c0da086f7b5c730b27144796934fcf5) | Source committed; browser behavior unverified |
 | 2026-12-10 | P07.02/P07.03 | Asset broker validates canonical paths, bounds aggregate in-flight bytes (64 MiB), text transfers (8 MiB), and concurrency (4); guest requests time out at 30s, cancel on disposal, and avoid redundant ArrayBuffer copies. Manual and AI prompt updated. | [af6c5bb](https://github.com/georgekarlr/studyverse-offline/commit/af6c5bb7bb818c579abcc85472b7d9d0fc308e65) | Source committed; runtime unverified |
 | 2026-12-10 | P05.02, P05.06, P06.02, P06.04–P06.06, P07.01, P07.04–P07.06 | Completed P05–P07 source wiring across all 4 authoring categories (`GameModulesIdeView`, `AdventureAuthoringWorkspace`, `IndependentAuthoringWorkspace`) and all 4 player hosts (`PracticePlayerView`, `SessionGamePracticeView`, `AdventurePlayView`, `IndependentPlayView`): exported universal format capabilities (`assetFormatRegistry.ts`), widened Radiance HDR header scan, added `StudyVerseAssets.resolvePath` in `guestAssetRuntime.ts`, unified 29-format working-set ingestion (`universalSessionDraft.ts` + `universalProjectAssetSource.ts` + batch `DraftTexturePanel.tsx`), wired cross-workspace & launch CAS leases (`casLeaseRegistry.ts`), fixed `repository.ts` universal revision/launch-token/retainRunnable guards, and expanded P05–P07 `node:test` verification (15 tests passing). Desktop/mobile browser verification skipped per user instruction. | Local workspace changes | 42/72 (58.3%; P01–P07 source complete) |
+| 2026-12-10 | P08.01–P09.06 | Completed P08 adaptive resource management/security and P09 integration across all four game categories: added pure `resourceBudget.ts` (conservative working-set/texture/DPR bounds and allocation estimators without fabricating unknown RAM/GPU), expanded `universalSdkContract.ts` & `guestSdkSource.ts` (`createResourceTracker`, `createObjectPool`, `createQualityHelper`, `attachContextLossHandler`, `createWorker`, `estimateResourceBytes`, loop EMA/slow-frame stats, null-safe capability detection), hardened `sandboxBootstrap.ts`, `moduleGraphResolver.ts`, `runtimeMessageGate.ts`, `scopedAssetBroker.ts` (origin/`'null'` check, 200-message console cap, SHA-256 integrity checks, `blob:`-only Worker wrapper & disposal cleanup), surfaced host & IDE resource/worker/asset diagnostics across `GameModulesIdeView.tsx`, `AdventureAuthoringWorkspace.tsx`, `IndependentAuthoringWorkspace.tsx`, and all prepared sandbox hosts (`useSandboxedGameRuntime.ts`, `preparedSessionSandbox.ts`, `preparedAdventureSandbox.ts`, `preparedIndependentSandbox.ts`), while preserving Vanilla/Boss Arena defeat locks and standalone host decoupling (`p08ResourceAndSecurity.test.ts` + `p09CategoryIntegration.test.ts`; 23/23 P05–P09 unit tests passing). Desktop/mobile browser verification skipped per user instruction. | Local workspace changes | 54/72 (75.0%; P01–P09 source complete) |
 
 Add a row for every coherent implementation commit. Include a direct commit link when available. Update the phase table and header count at the same time.
 
@@ -614,21 +615,21 @@ Add a row for every coherent implementation commit. Include a direct commit link
 |---|---|---|---|
 | R01 | Owner states all authored games are Vanilla; private local saved data not inspected | `getGameModuleCatalog()` surfaces non-Vanilla rows in `issues` without destructive deletion or coercion; legacy frameworks rejected cleanly | Mitigated in source |
 | R02 | Existing framework references span shared compiler, UI, contracts and builders | Legacy framework adapters, pickers, and compiler paths removed across all four categories; app React and Universal IDE layout intact | Resolved for P01–P02 |
-| R03 | Browser quota and persistence are variable | Quota estimator, staging reservations, persistent storage requests, OPFS/IDB streaming fallback and CAS GC implemented in source; browser device limits remain unverified until P08/browser tests | Mitigated in source |
+| R03 | Browser quota and persistence are variable | Quota estimator, staging reservations, persistent storage requests, OPFS/IDB streaming fallback and CAS GC implemented in source; device behavior remains unverified in a live browser | Mitigated in source |
 | R04 | OPFS and metadata stores cannot share one atomic transaction; CAS objects are shared across workspaces | Staging journal, migration 015 cutover/recovery, cross-workspace records and active launch leases (`casLeaseRegistry.ts`) protect referenced blobs before GC | Mitigated in source |
-| R05 | Engine/WASM/worker and loader compatibility under strict CSP | Pinned packages, Babylon subpaths/loaders/GUI/physics exports, scoped WASM/Blob worker CSP directives, and capability diagnostics implemented and unit-tested; live WebGPU/worker device behavior remains unverified | Mitigated in source |
-| R06 | Large assets can exceed RAM/GPU despite available quota | Scoped async broker transfer, bounded decoded image/mesh validation, and working-set caps active; adaptive P08 device/scene memory budgeting scheduled next | In progress (P08) |
-| R07 | Desktop and mobile browser verification skipped per user instruction | `npm run typecheck`, `npm run build` (offline PWA & host bundle checks), `npm run lint`, and `node:test` P05–P07 suite passed; interactive desktop/mobile browser flows explicitly skipped and remain unverified in a live browser | Verification skipped per instruction |
+| R05 | Engine/WASM/worker and loader compatibility under strict CSP | Pinned packages, Babylon subpaths/loaders/GUI/physics exports, scoped WASM/Blob worker CSP directives, `blob:`-only Worker wrapping & disposal termination, and capability diagnostics implemented and unit-tested; live WebGPU/worker device behavior remains unverified | Mitigated in source |
+| R06 | Large assets can exceed RAM/GPU despite available quota | `resourceBudget.ts` conservative working-set/texture/DPR caps, LRU `createResourceTracker`, `createQualityHelper`, broker SHA-256/byte bounds, `attachContextLossHandler`, and IDE/host resource warnings implemented and unit-tested | Mitigated in source |
+| R07 | Desktop and mobile browser verification skipped per user instruction | `npm run typecheck`, `npm run build` (offline PWA & host bundle checks), `npm run lint`, and `node:test` P05–P09 suite (23/23 tests) passed; interactive desktop/mobile browser flows explicitly skipped and remain unverified in a live browser | Verification skipped per instruction |
 | R08 | GitHub and browser standalone format limits are external | Preserve explicit errors and supported large package/LFS workflows, no silent omission (scheduled P10–P11) | Open |
 | R09 | Search index surfaced an `IMPLEMENTATION_PROGRESS.md` reference but direct read returned 404 | This plan is self-contained; tracker updated in place | Open |
 
 ### Current implementation state
 
-- Completed tasks: **42 / 72 (58.3%)** (source completion only).
-- Active implementation phase: **P05–P07 source complete; P08–P12 not started (supporting P11 partial).** All four editable authoring categories (Standard Study, Study Session, Study Adventure, Independent) and player launch hosts now support universal quota-backed 29-format project assets with CAS launch leases, launch-token revision binding, and explicit legacy/standalone export guards. Still remaining in P08–P12: adaptive device resource/frame/context-loss hardening (P08), full category runtime consolidation checks (P09), remaining IDE/GitHub binary transfer work (P10), streaming offline archives & exact dependency locks across all categories (P11), and final AI prompt/manual closure (P12).
+- Completed tasks: **54 / 72 (75.0%)** (source completion only).
+- Active implementation phase: **P01–P09 source complete; P10–P12 not started (supporting P11 partial).** All four authoring and runtime categories (Standard Study, Study Session + Boss Arena, Study Adventure, Independent) now share the hardened Vanilla/Universal SDK, adaptive device/working-set budgeting, wrapped Blob Worker lifecycle, origin/console/SHA-256 broker security, and host/IDE diagnostics while keeping standalone host bundles decoupled from persistence. Still remaining in P10–P12: remaining IDE setup/details/Explorer/GitHub binary transfer work (P10), streaming offline archives & exact dependency locks across all categories (P11), and final AI prompt/manual closure (P12).
 - New runtime implementation commits: **Local workspace changes ready for commit; see progress log above.**
 - User manual and AI guide changes for this initiative: **Updated for Vanilla-only removal and current package/animation/asset APIs; full P12 closure not started.**
-- Tests, CI, manual builds: **`node:test` P05–P07 suite (`p05PackagesAndCsp.test.ts`, `p06QuotaAndContentStore.test.ts`, `p07FormatAndBroker.test.ts`), `npm run typecheck`, `npm run build`, and `npm run lint` passed; desktop and mobile browser verification was skipped per user instruction.**
+- Tests, CI, manual builds: **`node:test` P05–P09 suite (23/23 tests across `p05PackagesAndCsp.test.ts`, `p06QuotaAndContentStore.test.ts`, `p07FormatAndBroker.test.ts`, `p08ResourceAndSecurity.test.ts`, `p09CategoryIntegration.test.ts`), `npm run typecheck`, `npm run build`, and `npm run lint` passed; desktop and mobile browser verification was skipped per user instruction.**
 - Live deployment: **Unverified**.
 
 ## 17. Final AI Prompt Guide requirements

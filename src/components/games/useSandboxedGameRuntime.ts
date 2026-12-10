@@ -202,6 +202,8 @@ export function useSandboxedGameRuntime({
           token: prepared.context.token,
           source: assetSource,
           isActive: () => sessionRef.current === session,
+          onDiagnostic: (level, text) =>
+            callbacksRef.current.onConsoleMessage?.(makeConsoleEntry(level, text)),
         })
       : null;
 
@@ -209,6 +211,7 @@ export function useSandboxedGameRuntime({
       const decision = session.handleMessage({
         source: event.source,
         expectedSource: iframeRef.current?.contentWindow ?? null,
+        origin: event.origin,
         data: event.data,
         disabled: callbacksRef.current.disabled,
       });

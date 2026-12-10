@@ -23,6 +23,12 @@ export const UNIVERSAL_SDK_EXPORTS = [
   'createAudio',
   'createSettings',
   'detectCapabilities',
+  'createResourceTracker',
+  'createObjectPool',
+  'createQualityHelper',
+  'attachContextLossHandler',
+  'createWorker',
+  'estimateResourceBytes',
 ] as const;
 
 export type UniversalSdkExportName = (typeof UNIVERSAL_SDK_EXPORTS)[number];
@@ -55,7 +61,7 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   },
   {
     name: 'createLoop',
-    summary: 'Bounded-dt requestAnimationFrame scheduler with visibility pause and cleanup.',
+    summary: 'Bounded-dt requestAnimationFrame scheduler with visibility pause, frame timing stats, and cleanup.',
   },
   {
     name: 'createFixedStep',
@@ -63,7 +69,7 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   },
   {
     name: 'observeViewport',
-    summary: 'ResizeObserver/window viewport observer computing CSS size and bounded HiDPI dimensions.',
+    summary: 'ResizeObserver/window viewport observer computing CSS size and GPU-bounded HiDPI dimensions.',
   },
   {
     name: 'createInput',
@@ -79,7 +85,31 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   },
   {
     name: 'detectCapabilities',
-    summary: 'Detects WebGL2, WebGL, conditional WebGPU availability, WASM, Web Audio, and bounded DPR without fabricated memory figures.',
+    summary: 'Detects WebGL2/WebGL limits, conditional WebGPU availability, WASM, Web Audio, DPR, and real navigator.deviceMemory/concurrency when present without fabricated values.',
+  },
+  {
+    name: 'createResourceTracker',
+    summary: 'Ref-counted lazy resource cache and LRU working-set manager that auto-releases GPU objects, AudioNodes, Blob URLs, and Workers on disposal.',
+  },
+  {
+    name: 'createObjectPool',
+    summary: 'Bounded reusable object pool reducing frame-loop allocations with explicit release and clear.',
+  },
+  {
+    name: 'createQualityHelper',
+    summary: 'Adaptive render quality helper (low/medium/high) informed by hardware capabilities and slow-frame measurements.',
+  },
+  {
+    name: 'attachContextLossHandler',
+    summary: 'Handles WebGL context lost/restored (preventing default browser lock) and WebGPU device.lost recovery routing.',
+  },
+  {
+    name: 'createWorker',
+    summary: 'Creates a scoped in-memory Blob Worker (rejecting external/SharedWorker URLs) and terminates it automatically on disposal.',
+  },
+  {
+    name: 'estimateResourceBytes',
+    summary: 'Computes estimated decoded memory footprints for RGBA images, meshes, and PCM audio buffers.',
   },
 ] as const;
 

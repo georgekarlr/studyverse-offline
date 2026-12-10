@@ -20,6 +20,7 @@ import {
 } from '../../engine/gameProjectDraft';
 import type { DroppedFolderEntryInput } from '../../engine/ideHelpers';
 import { validateProjectFiles } from '../../engine/multiFileBundler';
+import { evaluateProjectResourceDiagnostics } from '../../engine/runtime/universal/resourceBudget';
 import {
   readUniversalProjectAssetFiles,
   type UniversalDraftAsset,
@@ -186,8 +187,21 @@ export function IndependentAuthoringWorkspace({
   }, [repo, catalog]);
 
   const diagnostics = useMemo(
-    () => validateProjectFiles(draft.framework, draft.files, draft.entryFile, false, false),
-    [draft.framework, draft.files, draft.entryFile]
+    () => [
+      ...validateProjectFiles(draft.framework, draft.files, draft.entryFile, true, true),
+      ...evaluateProjectResourceDiagnostics(
+        draft.files,
+        universalAssets.map((a) => ({
+          path: a.descriptor.path,
+          mimeType: a.descriptor.mimeType,
+          byteLength: a.descriptor.byteLength,
+          digest: a.descriptor.sha256,
+          width: a.descriptor.width,
+          height: a.descriptor.height,
+        }))
+      ),
+    ],
+    [draft.framework, draft.files, draft.entryFile, universalAssets]
   );
   const dirtyPaths = useMemo(
     () => getDirtyFilePaths(draft.files, baseline),

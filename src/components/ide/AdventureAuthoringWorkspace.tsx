@@ -32,6 +32,7 @@ import { createUniversalDraftAssetByteSource } from '../../services/universalPro
 import { AdventureLiveTest } from './AdventureLiveTest';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { validateProjectFiles } from '../../engine/multiFileBundler';
+import { evaluateProjectResourceDiagnostics } from '../../engine/runtime/universal/resourceBudget';
 import {
   createDraftSnapshotFromModule,
   getDirtyFilePaths,
@@ -182,15 +183,27 @@ export function AdventureAuthoringWorkspace({
   }, [repo, catalog]);
 
   const diagnostics = useMemo(
-    () =>
-      validateProjectFiles(
+    () => [
+      ...validateProjectFiles(
         draft.framework,
         draft.files,
         draft.entryFile,
-        false,
-        false
+        true,
+        true
       ),
-    [draft.framework, draft.files, draft.entryFile]
+      ...evaluateProjectResourceDiagnostics(
+        draft.files,
+        universalAssets.map((a) => ({
+          path: a.descriptor.path,
+          mimeType: a.descriptor.mimeType,
+          byteLength: a.descriptor.byteLength,
+          digest: a.descriptor.sha256,
+          width: a.descriptor.width,
+          height: a.descriptor.height,
+        }))
+      ),
+    ],
+    [draft.framework, draft.files, draft.entryFile, universalAssets]
   );
   const dirtyPaths = useMemo(
     () => getDirtyFilePaths(draft.files, baseline),
