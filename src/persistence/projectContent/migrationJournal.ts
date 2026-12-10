@@ -476,6 +476,17 @@ export async function recoverIncompleteAssetMigrations(options: {
   const nowIso = new Date(nowMs).toISOString();
   let rolledBackCount = 0;
   let finalizedCount = 0;
+  // Verify grace-period mirrors before finalizing. A missing/corrupt mirror can be rebuilt
+  // from its still-authoritative legacy revision; never delete the original bytes.
+  const verified = new Map<string, {revision:string; valid:boolean}>();
+  const candidates = sqlite.raw.exec("SELECT module_id,target_revision FROM asset_migration_journal WHERE state='verified' AND grace_until<=?",[nowIso])[0]?.values??[];
+  for (const row of candidates) {
+    const moduleId=String(row[0]),revision=String(row[1]);
+    const manifest=readUniversalAssetManifest(sqlite.raw,moduleId);
+    if (!manifest || manifest.revision!==revision || manifest.storageBackend!==contentStore.backendKind) continue;
+    try { await verifyStagedEntries(contentStore,manifest.entries,true); verified.set(moduleId,{revision,valid:true}); }
+    catch { verified.set(moduleId,{revision,valid:false}); }
+  }
 
   await sqlite.runInTransaction((db) => {
     const staleStaging = db.exec(
@@ -502,6 +513,16 @@ export async function recoverIncompleteAssetMigrations(options: {
       if (graceUntil <= nowMs) {
         const manifest = readUniversalAssetManifest(db, moduleId);
         if (manifest && manifest.revision === targetRev) {
+          const check=verified.get(moduleId);
+          if (!check || check.revision!==targetRev) continue;
+          if (!check.valid) {
+            const legacy=db.exec('SELECT revision FROM game_asset_refs WHERE module_id=?',[moduleId])[0]?.values[0]?.[0];
+            if (legacy!==targetRev) continue; // no known recovery source: preserve the manifest
+            db.run('DELETE FROM project_asset_manifests WHERE module_id=? AND revision=?',[moduleId,targetRev]);
+            db.run("UPDATE asset_migration_journal SET state='rolled_back',error_text='Mirror integrity check failed; original retained',updated_at=? WHERE id=?",[nowIso,id]);
+            rolledBackCount++;
+            continue;
+          }
           db.run(
             `UPDATE asset_migration_journal SET state = 'committed', updated_at = ? WHERE id = ?`,
             [nowIso, id]

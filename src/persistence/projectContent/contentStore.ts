@@ -571,7 +571,7 @@ export class OpfsContentObjectBackend implements ContentObjectBackend {
     }
   }
 
-  private async getVerifiedFile(digest: string): Promise<File | null> {
+  private async getFile(digest: string): Promise<File | null> {
     const hex = opfsHexFromDigest(digest);
     let file: File;
     try {
@@ -583,19 +583,22 @@ export class OpfsContentObjectBackend implements ContentObjectBackend {
       throw error;
     }
     if (file.size > QUOTA_AWARE_MAX_FILE_BYTES) throw new Error('Stored asset exceeds the single-file safety bound.');
-    const actual = await computeContentDigest(new Uint8Array(await file.arrayBuffer()));
-    if (actual !== digest) throw new Error('Stored asset failed integrity verification.');
     return file;
   }
 
   async getBytes(digest: string): Promise<Uint8Array | null> {
-    const file = await this.getVerifiedFile(digest);
-    return file ? new Uint8Array(await file.arrayBuffer()) : null;
+    const file = await this.getFile(digest);
+    if (!file) return null;
+    const bytes=new Uint8Array(await file.arrayBuffer());
+    if (await computeContentDigest(bytes)!==digest) throw new Error('Stored asset failed integrity verification.');
+    return bytes;
   }
 
   async getStream(digest: string): Promise<ReadableStream<Uint8Array> | null> {
-    const file = await this.getVerifiedFile(digest);
-    return file ? file.stream() : null;
+    const file = await this.getFile(digest);
+    if (!file) return null;
+    if (await computeContentDigest(new Uint8Array(await file.arrayBuffer()))!==digest) throw new Error('Stored asset failed integrity verification.');
+    return file.stream();
   }
 
   async delete(digest: string): Promise<boolean> {

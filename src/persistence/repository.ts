@@ -2892,6 +2892,7 @@ export class StudyRepository {
       }
     }
     const restoreRecords=(db:Database):void=>{
+      this.assertLegacyBackupCanRepresentAssets(db);
       if (assets===undefined && db.exec('SELECT 1 FROM game_asset_refs LIMIT 1')[0]?.values.length) throw new Error('A compatible binary asset restore is required. Existing data was preserved.');
       if (!saveRecords && backup.game_modules && backup.game_modules.length > 0 && this.hasSaveBearingRecords(db)) {
         throw new Error('Replacing game modules would discard existing game saves, reward receipts, or adventure games. Existing data was preserved.');
