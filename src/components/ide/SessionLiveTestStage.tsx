@@ -15,6 +15,7 @@ import { buildSessionReviewPresentation } from '../../engine/sessionReviewModel'
 import { SessionResultsView } from '../player/SessionResultsView';
 import type { RuntimeConsoleLevel } from '../../engine/runtime/runtimeTypes';
 import type { PreparedCandidateAsset } from '../../engine/runtime/assetPreflight';
+import type { AssetByteSource } from '../../engine/runtime/assets/scopedAssetBroker';
 import { encodeAssetBackupEntries } from '../../engine/runtime/assetBackupEntries';
 import { inspectSessionAssetEntries, SESSION_ASSET_LIMITS } from '../../engine/runtime/sessionAssetInspection.js';
 import type {
@@ -28,6 +29,7 @@ import { validateProjectTreeForSaveOrRun, SESSION_IDE_FILE_POLICY } from '../../
 interface SessionLiveTestStageProps {
   source: LocalEngineSourceProject;
   textures?: readonly PreparedCandidateAsset[];
+  assetSource?: AssetByteSource;
   supportedTypes: readonly StudyItemType[];
   moduleName: string;
   sessionRequirements?: SessionRequirements | null;
@@ -52,6 +54,7 @@ const controlBtn =
 export function SessionLiveTestStage({
   source,
   textures = [],
+  assetSource,
   supportedTypes,
   moduleName,
   sessionRequirements,
@@ -72,6 +75,7 @@ export function SessionLiveTestStage({
   const latest = useRef({
     source,
     textures,
+    assetSource,
     supportedTypes,
     moduleName,
     sessionRequirements,
@@ -81,6 +85,7 @@ export function SessionLiveTestStage({
   latest.current = {
     source,
     textures,
+    assetSource,
     supportedTypes,
     moduleName,
     sessionRequirements,
@@ -244,6 +249,7 @@ export function SessionLiveTestStage({
         runtimeRef.current = mountSessionSandbox(hostRef.current, {
           source: { ...snap.source, ...bundles },
           assets: inspectedAssets?.map((item) => item.entry),
+          assetSource: latest.current.assetSource,
           session: {
             queue,
             supportedTypes: snap.supportedTypes,

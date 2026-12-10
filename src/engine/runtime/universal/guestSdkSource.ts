@@ -647,6 +647,75 @@ export function buildGuestSdkFactoryCode(): string {
     });
   }
 
+  function createFixedStep(stepFn, options) {
+    if (typeof stepFn !== 'function') throw new Error('createFixedStep requires a step callback.');
+    var opts = options || {};
+    var fixedDt = Math.max(1 / 240, Math.min(0.1, Number(opts.fixedDt) || 1 / 60));
+    var maxSubSteps = Math.max(1, Math.min(12, Math.floor(Number(opts.maxSubSteps) || 4)));
+    var maxFrameDt = Math.max(fixedDt, Math.min(0.25, Number(opts.maxFrameDt) || 0.1));
+    var accumulator = 0;
+    function update(dt) {
+      var clamped = Math.max(0, Math.min(maxFrameDt, Number(dt) || 0));
+      accumulator += clamped;
+      var steps = 0;
+      while (accumulator >= fixedDt && steps < maxSubSteps) {
+        stepFn(fixedDt);
+        accumulator -= fixedDt;
+        steps++;
+      }
+      if (steps >= maxSubSteps && accumulator > fixedDt) {
+        accumulator = fixedDt * 0.5;
+      }
+      return steps;
+    }
+    function reset() {
+      accumulator = 0;
+    }
+    return Object.freeze({
+      fixedDt: fixedDt,
+      update: update,
+      reset: reset,
+      getAlpha: function() { return accumulator / fixedDt; }
+    });
+  }
+
+  function detectCapabilities() {
+    var hasCanvas = typeof document !== 'undefined' && typeof document.createElement === 'function';
+    var webgl2 = false;
+    var webgl = false;
+    if (hasCanvas) {
+      try {
+        var c = document.createElement('canvas');
+        webgl2 = Boolean(c.getContext('webgl2'));
+        webgl = webgl2 || Boolean(c.getContext('webgl'));
+      } catch (_e) {}
+    }
+    var webgpuApi = typeof navigator !== 'undefined' && Boolean(navigator.gpu) && typeof navigator.gpu.requestAdapter === 'function';
+    var audio = typeof window !== 'undefined' && Boolean(window.AudioContext || window.webkitAudioContext);
+    var wasm = typeof WebAssembly === 'object' && typeof WebAssembly.instantiate === 'function';
+    var offscreenCanvas = typeof OffscreenCanvas === 'function';
+    var rawDpr = typeof window !== 'undefined' ? (Number(window.devicePixelRatio) || 1) : 1;
+    var boundedDpr = Math.max(1, Math.min(2, rawDpr));
+    var checkWebGpuAdapter = function() {
+      if (!webgpuApi) return Promise.resolve(false);
+      return Promise.resolve(navigator.gpu.requestAdapter()).then(
+        function(adapter) { return Boolean(adapter); },
+        function() { return false; }
+      );
+    };
+    return Object.freeze({
+      webgl2: webgl2,
+      webgl: webgl,
+      webgpuApi: webgpuApi,
+      checkWebGpuAdapter: checkWebGpuAdapter,
+      audio: audio,
+      wasm: wasm,
+      offscreenCanvas: offscreenCanvas,
+      devicePixelRatio: rawDpr,
+      recommendedDpr: boundedDpr
+    });
+  }
+
   module.exports = Object.freeze({
     __esModule: true,
     SDK_VERSION: SDK_VERSION,
@@ -655,10 +724,12 @@ export function buildGuestSdkFactoryCode(): string {
     el: el,
     mountCustomElement: mountCustomElement,
     createLoop: createLoop,
+    createFixedStep: createFixedStep,
     observeViewport: observeViewport,
     createInput: createInput,
     createAudio: createAudio,
-    createSettings: createSettings
+    createSettings: createSettings,
+    detectCapabilities: detectCapabilities
   });
 }`;
 }

@@ -29,7 +29,15 @@ import { ItemPlayer } from '../player/ItemPlayer';
 import { PortableGamePlayer } from './PortableGamePlayer';
 import { type GameStageSize } from './gameViewport';
 import { useSandboxedGameRuntime } from './useSandboxedGameRuntime';
-import {localEngineForModule,loadSelectedLocalEngine,LOCAL_ENGINE_LABELS,type LocalEngineSelection,type LocalEngineBundles} from '../../engine/runtime/localEngineProject';
+import {
+  localEngineForModule,
+  loadRequiredProjectBundles,
+  moduleRequiredBundleIds,
+  LOCAL_ENGINE_LABELS,
+  type LocalEngineBundles,
+} from '../../engine/runtime/localEngineProject';
+import type { PackageBundleId } from '../../engine/runtime/localPackageBundles';
+import type { AssetByteSource } from '../../engine/runtime/assets/scopedAssetBroker';
 
 export interface IdeConsoleEntry {
   id: string;
@@ -40,6 +48,7 @@ export interface IdeConsoleEntry {
 
 interface GeneralModulePlayerProps {
   nativeWebGlPreview?: import('../../engine/runtime/nativeWebGlPreview').NativeWebGlPreviewAssets;
+  assetSource?: AssetByteSource;
   item: CanonicalStudyItem;
   itemKey: string;
   module: GameModuleRecord;
@@ -63,6 +72,7 @@ export function GeneralModulePlayer({
   module,
   mode = 'practice',
   nativeWebGlPreview,
+  assetSource,
   checkMode = 'after_answering',
   showCorrectAnswer = true,
   initialAnswer,
@@ -183,6 +193,7 @@ export function GeneralModulePlayer({
           module={module}
           purpose={mode}
           nativeWebGlPreview={nativeWebGlPreview}
+          assetSource={assetSource}
           checkMode={checkMode}
           disabled={checkMode === 'after_answering' && result !== null}
           stageHeightClass={stageHeightClass}
@@ -274,6 +285,7 @@ export function GeneralModulePlayer({
 
 export interface CustomIdeGameRunnerProps {
   nativeWebGlPreview?: import('../../engine/runtime/nativeWebGlPreview').NativeWebGlPreviewAssets;
+  assetSource?: AssetByteSource;
   item: CanonicalStudyItem;
   module: GameModuleRecord;
   purpose?: RuntimePurpose;
@@ -289,28 +301,115 @@ export interface CustomIdeGameRunnerProps {
 }
 
 export function CustomIdeGameRunner(props: CustomIdeGameRunnerProps) {
-  const module=props.module;
-  const engine=useMemo(()=>localEngineForModule(module),[module.id,module.is_builtin,module.is_compiled_app,module.compiled_html,module.portable_package,module.framework,module.files,module.entry_file,module.source_code]);
-  if(module.portable_package!==undefined&&props.nativeWebGlPreview===undefined)return <PortableModuleRunner key={module.id} {...props}/>;
-  return engine?<LocalEngineRunner key={engine} {...props} engine={engine}/>:<HtmlIdeGameRunner {...props}/>;
+  const module = props.module;
+  const requiredBundleIds = useMemo(
+    () => moduleRequiredBundleIds(module),
+    [
+      module.id,
+      module.is_builtin,
+      module.is_compiled_app,
+      module.compiled_html,
+      module.portable_package,
+      module.framework,
+      module.files,
+      module.entry_file,
+      module.source_code,
+    ]
+  );
+  const engine = useMemo(
+    () => localEngineForModule(module),
+    [
+      module.id,
+      module.is_builtin,
+      module.is_compiled_app,
+      module.compiled_html,
+      module.portable_package,
+      module.framework,
+      module.files,
+      module.entry_file,
+      module.source_code,
+    ]
+  );
+  if (module.portable_package !== undefined && props.nativeWebGlPreview === undefined) {
+    return <PortableModuleRunner key={module.id} {...props} />;
+  }
+  const bundleKey = requiredBundleIds.join('+');
+  return requiredBundleIds.length > 0 || engine ? (
+    <LocalPackageRunner
+      key={`${bundleKey}_${engine ?? ''}`}
+      {...props}
+      bundleIds={requiredBundleIds}
+      engineLabel={engine ? LOCAL_ENGINE_LABELS[engine] : requiredBundleIds.join(', ')}
+    />
+  ) : (
+    <HtmlIdeGameRunner {...props} />
+  );
 }
 
-function LocalEngineRunner({engine,...props}:CustomIdeGameRunnerProps & {engine:LocalEngineSelection}){
-  const [bundles,setBundles]=useState<LocalEngineBundles>();
-  const [error,setError]=useState('');
-  const callbacks=useRef(props);callbacks.current=props;
-  useEffect(()=>{
-    let active=true;
-    void loadSelectedLocalEngine(engine).then(value=>{if(active)setBundles(value);},reason=>{
-      if(!active)return;
-      const message=reason instanceof Error?reason.message:'Local '+LOCAL_ENGINE_LABELS[engine]+' engine unavailable.';
-      setError(message);callbacks.current.onRuntimeError?.(message);callbacks.current.onConsoleMessage?.({id:'local-engine-load-error',level:'error',text:message,timestamp:new Date().toLocaleTimeString()});
-    });
-    return()=>{active=false;};
-  },[engine]);
-  if(error)return <div className="holo-card rounded-xl p-4 space-y-3"><p role="alert" className="text-sm">{error}</p>{props.onExitToStandard&&<button type="button" className="holo-btn-secondary rounded-xl px-4 py-2" onClick={props.onExitToStandard}>Switch to Study Standard</button>}</div>;
-  if(!bundles)return <p role="status" className="p-4 text-sm">Preparing local {LOCAL_ENGINE_LABELS[engine]} engine…</p>;
-  return <HtmlIdeGameRunner {...props} {...bundles}/>;
+function LocalPackageRunner({
+  bundleIds,
+  engineLabel,
+  ...props
+}: CustomIdeGameRunnerProps & { bundleIds: readonly PackageBundleId[]; engineLabel: string }) {
+  const [bundles, setBundles] = useState<LocalEngineBundles>();
+  const [error, setError] = useState('');
+  const callbacks = useRef(props);
+  callbacks.current = props;
+  const bundleKey = bundleIds.join('+');
+
+  useEffect(() => {
+    let active = true;
+    if (localEngineForModule(props.module) === 'mixed') {
+      const msg = 'Choose one local 3D engine per project.';
+      setError(msg);
+      callbacks.current.onRuntimeError?.(msg);
+      return () => {
+        active = false;
+      };
+    }
+    void loadRequiredProjectBundles(bundleIds).then(
+      (value) => {
+        if (active) setBundles(value);
+      },
+      (reason) => {
+        if (!active) return;
+        const message =
+          reason instanceof Error ? reason.message : `Local ${engineLabel} package unavailable.`;
+        setError(message);
+        callbacks.current.onRuntimeError?.(message);
+        callbacks.current.onConsoleMessage?.({
+          id: 'local-engine-load-error',
+          level: 'error',
+          text: message,
+          timestamp: new Date().toLocaleTimeString(),
+        });
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, [bundleKey, engineLabel]);
+
+  if (error) {
+    return (
+      <div className="holo-card rounded-xl p-4 space-y-3">
+        <p role="alert" className="text-sm">{error}</p>
+        {props.onExitToStandard && (
+          <button
+            type="button"
+            className="holo-btn-secondary rounded-xl px-4 py-2"
+            onClick={props.onExitToStandard}
+          >
+            Switch to Study Standard
+          </button>
+        )}
+      </div>
+    );
+  }
+  if (!bundles) {
+    return <p role="status" className="p-4 text-sm">Preparing local {engineLabel}…</p>;
+  }
+  return <HtmlIdeGameRunner {...props} {...bundles} />;
 }
 
 function PortableModuleRunner({
@@ -432,6 +531,7 @@ function HtmlIdeGameRunner({
   module,
   purpose = 'practice',
   nativeWebGlPreview,
+  assetSource,
   checkMode,
   disabled,
   stageHeightClass,
@@ -441,7 +541,9 @@ function HtmlIdeGameRunner({
   onSubmit,
   onExitToStandard,
   onConsoleMessage,
-  threeBundle,babylonBundle,
+  threeBundle,
+  babylonBundle,
+  packageBundles,
 }: CustomIdeGameRunnerProps & LocalEngineBundles) {
   const { iframeRef, probeRef, preparation, runtimeError, handleFrameLoad } =
     useSandboxedGameRuntime({
@@ -449,7 +551,10 @@ function HtmlIdeGameRunner({
       item,
       purpose,
       nativeWebGlPreview,
-      threeBundle,babylonBundle,
+      assetSource,
+      threeBundle,
+      babylonBundle,
+      packageBundles,
       checkMode,
       disabled,
       immersive,

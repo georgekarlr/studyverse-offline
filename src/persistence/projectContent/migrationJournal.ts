@@ -1,0 +1,555 @@
+import type { Database } from 'sql.js';
+import type { AssetRevision } from '../assetRevisionStore';
+import { LocalLibraryConflictError, type OfflineSqliteDatabase } from '../sqliteDatabase';
+import {
+  assertValidContentDigest,
+  type ContentObjectBackend,
+} from './contentStore';
+import {
+  assertQuotaForStagedBytes,
+  estimateStorageQuota,
+  QUOTA_AWARE_MAX_FILE_BYTES,
+  QUOTA_AWARE_MAX_PROJECT_FILES,
+  type StorageQuotaSnapshot,
+} from './quotaManager';
+
+export const DEFAULT_MIGRATION_GRACE_MS = 24 * 60 * 60 * 1000;
+
+export interface UniversalAssetManifestEntry {
+  readonly path: string;
+  readonly mimeType: string;
+  readonly byteLength: number;
+  readonly digest: string;
+  readonly mediaType?: string;
+  readonly width?: number;
+  readonly height?: number;
+}
+
+export interface UniversalAssetManifest {
+  readonly schemaVersion: 1;
+  readonly moduleId: string;
+  readonly revision: string;
+  readonly storageBackend: ContentObjectBackend['backendKind'];
+  readonly totalBytes: number;
+  readonly entries: readonly UniversalAssetManifestEntry[];
+  readonly updatedAt: string;
+}
+
+export interface UniversalAssetCommitInput {
+  readonly path: string;
+  readonly mimeType: string;
+  readonly bytes: Uint8Array;
+  readonly mediaType?: string;
+  readonly width?: number;
+  readonly height?: number;
+}
+
+export interface AssetGarbageCollectionResult {
+  readonly scannedObjects: number;
+  readonly preservedObjects: number;
+  readonly deletedObjects: number;
+  readonly reclaimedBytes: number;
+  readonly purgedTempFiles: number;
+}
+
+export interface StorageQuotaReport {
+  readonly quota: StorageQuotaSnapshot;
+  readonly manifestCount: number;
+  readonly trackedFileCount: number;
+  readonly trackedBytes: number;
+  readonly casObjectCount: number;
+  readonly pendingMigrations: number;
+  readonly storageBackend: ContentObjectBackend['backendKind'] | 'unavailable';
+}
+
+function parseManifestJson(raw: string): UniversalAssetManifest | null {
+  try {
+    const parsed = JSON.parse(raw) as Partial<UniversalAssetManifest>;
+    if (!parsed || parsed.schemaVersion !== 1 || !Array.isArray(parsed.entries)) {
+      return null;
+    }
+    return parsed as UniversalAssetManifest;
+  } catch {
+    return null;
+  }
+}
+
+export function readUniversalAssetManifest(
+  db: Database,
+  moduleId: string
+): UniversalAssetManifest | null {
+  const rows = db.exec(
+    'SELECT manifest_json FROM project_asset_manifests WHERE module_id = ?',
+    [moduleId]
+  );
+  const raw = rows[0]?.values[0]?.[0];
+  if (typeof raw !== 'string') return null;
+  return parseManifestJson(raw);
+}
+
+export function listUniversalAssetManifests(db: Database): UniversalAssetManifest[] {
+  const rows = db.exec(
+    'SELECT manifest_json FROM project_asset_manifests ORDER BY module_id ASC'
+  );
+  const out: UniversalAssetManifest[] = [];
+  for (const row of rows[0]?.values ?? []) {
+    const parsed = parseManifestJson(String(row[0] ?? ''));
+    if (parsed) out.push(parsed);
+  }
+  return out;
+}
+
+export function collectReferencedAssetDigests(db: Database, nowMs = Date.now()): Set<string> {
+  const referenced = new Set<string>();
+
+  for (const manifest of listUniversalAssetManifests(db)) {
+    for (const entry of manifest.entries) {
+      try {
+        referenced.add(assertValidContentDigest(entry.digest));
+      } catch {
+        // Ignore malformed legacy entry without blowing up GC scan
+      }
+    }
+  }
+
+  const journalRows = db.exec(
+    "SELECT state, staged_digests_json, grace_until FROM asset_migration_journal WHERE state IN ('staging', 'verified')"
+  );
+  for (const row of journalRows[0]?.values ?? []) {
+    const state = String(row[0] ?? '');
+    const graceUntilRaw = row[2] ? String(row[2]) : null;
+    const graceExpired =
+      state === 'verified' && graceUntilRaw !== null && Date.parse(graceUntilRaw) <= nowMs;
+    if (graceExpired) continue;
+    try {
+      const list = JSON.parse(String(row[1] ?? '[]'));
+      if (Array.isArray(list)) {
+        for (const item of list) {
+          if (typeof item === 'string') {
+            referenced.add(assertValidContentDigest(item));
+          }
+        }
+      }
+    } catch {
+      // ignore corrupted journal digest list
+    }
+  }
+
+  return referenced;
+}
+
+async function verifyStagedEntries(
+  contentStore: ContentObjectBackend,
+  entries: readonly UniversalAssetManifestEntry[],
+  failOnMissing = true
+): Promise<void> {
+  for (const entry of entries) {
+    const bytes = await contentStore.getBytes(entry.digest);
+    if (!bytes) {
+      if (failOnMissing) {
+        throw new Error(`Staged asset missing from local content store: ${entry.path}`);
+      }
+      continue;
+    }
+    if (bytes.byteLength !== entry.byteLength) {
+      throw new Error(`Staged asset byte length mismatch for ${entry.path}.`);
+    }
+  }
+}
+
+export async function commitUniversalAssetManifest(options: {
+  sqlite: OfflineSqliteDatabase;
+  contentStore: ContentObjectBackend;
+  moduleId: string;
+  expectedRevision: string | null;
+  assets: readonly UniversalAssetCommitInput[];
+  nextRevision?: string;
+  assertSourceCompatibility?: (db: Database, paths: readonly string[]) => void;
+}): Promise<UniversalAssetManifest> {
+  const { sqlite, contentStore, moduleId, expectedRevision, assets } = options;
+
+  if (assets.length > QUOTA_AWARE_MAX_PROJECT_FILES) {
+    throw new Error(
+      `Project exceeds the defensive asset count bound (${QUOTA_AWARE_MAX_PROJECT_FILES} files).`
+    );
+  }
+
+  const seenPaths = new Set<string>();
+  let totalBytes = 0;
+  for (const asset of assets) {
+    if (asset.bytes.byteLength > QUOTA_AWARE_MAX_FILE_BYTES) {
+      throw new Error(
+        `Asset "${asset.path}" exceeds the single-file safety limit (${QUOTA_AWARE_MAX_FILE_BYTES} bytes).`
+      );
+    }
+    const lower = asset.path.toLowerCase();
+    if (seenPaths.has(lower)) {
+      throw new Error(`Duplicate asset path collision: "${asset.path}".`);
+    }
+    seenPaths.add(lower);
+    totalBytes += asset.bytes.byteLength;
+  }
+
+  await assertQuotaForStagedBytes(totalBytes);
+
+  const targetRevision = options.nextRevision ?? crypto.randomUUID();
+  const journalId = `amj_${crypto.randomUUID()}`;
+  const createdAt = new Date().toISOString();
+
+  await sqlite.runInTransaction((db) => {
+    const current = readUniversalAssetManifest(db, moduleId)?.revision ?? null;
+    if (current !== expectedRevision) {
+      throw new LocalLibraryConflictError();
+    }
+    db.run(
+      `INSERT INTO asset_migration_journal
+        (id, module_id, source_revision, target_revision, state, staged_digests_json, grace_until, error_text, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 'staging', '[]', NULL, NULL, ?, ?)`,
+      [journalId, moduleId, expectedRevision, targetRevision, createdAt, createdAt]
+    );
+  });
+
+  const manifestEntries: UniversalAssetManifestEntry[] = [];
+  const stagedDigests: string[] = [];
+
+  try {
+    for (const asset of assets) {
+      const put = await contentStore.putBytes(asset.bytes);
+      stagedDigests.push(put.digest);
+      manifestEntries.push({
+        path: asset.path,
+        mimeType: asset.mimeType,
+        byteLength: put.byteLength,
+        digest: put.digest,
+        ...(asset.mediaType ? { mediaType: asset.mediaType } : {}),
+        ...(asset.width !== undefined ? { width: asset.width } : {}),
+        ...(asset.height !== undefined ? { height: asset.height } : {}),
+      });
+    }
+
+    await verifyStagedEntries(contentStore, manifestEntries, true);
+
+    const verifiedAt = new Date().toISOString();
+    const manifest: UniversalAssetManifest = {
+      schemaVersion: 1,
+      moduleId,
+      revision: targetRevision,
+      storageBackend: contentStore.backendKind,
+      totalBytes,
+      entries: manifestEntries,
+      updatedAt: verifiedAt,
+    };
+    const serializedManifest = JSON.stringify(manifest);
+
+    await sqlite.runInTransaction((db) => {
+      const current = readUniversalAssetManifest(db, moduleId)?.revision ?? null;
+      if (current !== expectedRevision) {
+        throw new LocalLibraryConflictError();
+      }
+      if (options.assertSourceCompatibility) {
+        options.assertSourceCompatibility(
+          db,
+          manifestEntries.map((entry) => entry.path)
+        );
+      }
+
+      db.run(
+        `INSERT INTO project_asset_manifests
+          (module_id, revision, manifest_json, total_bytes, file_count, storage_backend, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(module_id) DO UPDATE SET
+           revision = excluded.revision,
+           manifest_json = excluded.manifest_json,
+           total_bytes = excluded.total_bytes,
+           file_count = excluded.file_count,
+           storage_backend = excluded.storage_backend,
+           updated_at = excluded.updated_at`,
+        [
+          moduleId,
+          targetRevision,
+          serializedManifest,
+          totalBytes,
+          manifestEntries.length,
+          contentStore.backendKind,
+          verifiedAt,
+        ]
+      );
+
+      db.run(
+        `UPDATE asset_migration_journal
+         SET state = 'committed', staged_digests_json = ?, error_text = NULL, updated_at = ?
+         WHERE id = ?`,
+        [JSON.stringify(stagedDigests), verifiedAt, journalId]
+      );
+    });
+
+    return manifest;
+  } catch (err) {
+    const errorText = err instanceof Error ? err.message : String(err);
+    const failedAt = new Date().toISOString();
+    try {
+      await sqlite.runInTransaction((db) => {
+        db.run(
+          `UPDATE asset_migration_journal
+           SET state = 'rolled_back', staged_digests_json = ?, error_text = ?, updated_at = ?
+           WHERE id = ? AND state IN ('staging', 'verified')`,
+          [JSON.stringify(stagedDigests), errorText.slice(0, 500), failedAt, journalId]
+        );
+      });
+    } catch {
+      // Best-effort rollback annotation; startup recovery will roll back stale staging entries
+    }
+    throw err;
+  }
+}
+
+export async function migrateLegacyVanillaRevisions(options: {
+  sqlite: OfflineSqliteDatabase;
+  contentStore: ContentObjectBackend;
+  readLegacyRevision: (moduleId: string) => Promise<AssetRevision | null>;
+  gracePeriodMs?: number;
+  nowMs?: number;
+}): Promise<{ migrated: string[]; skippedNonVanilla: string[]; failed: Array<{ moduleId: string; error: string }> }> {
+  const { sqlite, contentStore, readLegacyRevision } = options;
+  const nowMs = options.nowMs ?? Date.now();
+  const gracePeriodMs = options.gracePeriodMs ?? DEFAULT_MIGRATION_GRACE_MS;
+
+  const candidates = sqlite.raw.exec(
+    `SELECT r.module_id, r.revision, m.framework
+     FROM game_asset_refs r
+     JOIN game_modules m ON m.id = r.module_id
+     LEFT JOIN project_asset_manifests pam ON pam.module_id = r.module_id
+     WHERE pam.module_id IS NULL
+     ORDER BY r.module_id ASC`
+  )[0]?.values ?? [];
+
+  const migrated: string[] = [];
+  const skippedNonVanilla: string[] = [];
+  const failed: Array<{ moduleId: string; error: string }> = [];
+
+  for (const row of candidates) {
+    const moduleId = String(row[0] ?? '');
+    const legacyRevisionId = String(row[1] ?? '');
+    const framework = String(row[2] ?? 'vanilla');
+
+    // Plan invariant: never migrate non-Vanilla data
+    if (framework !== 'vanilla') {
+      skippedNonVanilla.push(moduleId);
+      continue;
+    }
+
+    const journalId = `amj_${crypto.randomUUID()}`;
+    const startIso = new Date(nowMs).toISOString();
+    const graceUntilIso = new Date(nowMs + gracePeriodMs).toISOString();
+    const stagedDigests: string[] = [];
+
+    try {
+      const legacy = await readLegacyRevision(moduleId);
+      if (!legacy || legacy.revision !== legacyRevisionId) {
+        throw new Error(`Legacy asset revision mismatch for ${moduleId}.`);
+      }
+
+      const totalBytes = legacy.assets.reduce((sum, item) => sum + item.bytes.byteLength, 0);
+      await assertQuotaForStagedBytes(totalBytes);
+
+      await sqlite.runInTransaction((db) => {
+        db.run(
+          `INSERT INTO asset_migration_journal
+            (id, module_id, source_revision, target_revision, state, staged_digests_json, grace_until, error_text, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 'staging', '[]', ?, NULL, ?, ?)`,
+          [journalId, moduleId, legacyRevisionId, legacyRevisionId, graceUntilIso, startIso, startIso]
+        );
+      });
+
+      const entries: UniversalAssetManifestEntry[] = [];
+      for (const asset of legacy.assets) {
+        const put = await contentStore.putBytes(asset.bytes);
+        stagedDigests.push(put.digest);
+        entries.push({
+          path: asset.descriptor.path,
+          mimeType: asset.descriptor.mediaType,
+          byteLength: put.byteLength,
+          digest: put.digest,
+          mediaType: asset.descriptor.mediaType,
+        });
+      }
+
+      await verifyStagedEntries(contentStore, entries, true);
+
+      const verifiedIso = new Date(nowMs).toISOString();
+      const manifest: UniversalAssetManifest = {
+        schemaVersion: 1,
+        moduleId,
+        revision: legacyRevisionId,
+        storageBackend: contentStore.backendKind,
+        totalBytes,
+        entries,
+        updatedAt: verifiedIso,
+      };
+      const manifestJson = JSON.stringify(manifest);
+
+      await sqlite.runInTransaction((db) => {
+        // Non-destructive: retain original game_asset_refs row while recording verified manifest & grace window.
+        db.run(
+          `UPDATE asset_migration_journal
+           SET state = 'verified', staged_digests_json = ?, grace_until = ?, updated_at = ?
+           WHERE id = ?`,
+          [JSON.stringify(stagedDigests), graceUntilIso, verifiedIso, journalId]
+        );
+        db.run(
+          `INSERT OR IGNORE INTO project_asset_manifests
+            (module_id, revision, manifest_json, total_bytes, file_count, storage_backend, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [
+            moduleId,
+            legacyRevisionId,
+            manifestJson,
+            totalBytes,
+            entries.length,
+            contentStore.backendKind,
+            verifiedIso,
+          ]
+        );
+      });
+
+      migrated.push(moduleId);
+    } catch (err) {
+      const errorText = err instanceof Error ? err.message : String(err);
+      const failIso = new Date(nowMs).toISOString();
+      failed.push({ moduleId, error: errorText });
+      try {
+        await sqlite.runInTransaction((db) => {
+          db.run(
+            `UPDATE asset_migration_journal
+             SET state = 'rolled_back', staged_digests_json = ?, error_text = ?, updated_at = ?
+             WHERE id = ?`,
+            [JSON.stringify(stagedDigests), errorText.slice(0, 500), failIso, journalId]
+          );
+        });
+      } catch {
+        // ignore rollback update failure
+      }
+    }
+  }
+
+  return { migrated, skippedNonVanilla, failed };
+}
+
+export async function recoverIncompleteAssetMigrations(options: {
+  sqlite: OfflineSqliteDatabase;
+  contentStore: ContentObjectBackend;
+  nowMs?: number;
+}): Promise<{ rolledBackCount: number; finalizedCount: number; purgedTempFiles: number }> {
+  const { sqlite, contentStore } = options;
+  const nowMs = options.nowMs ?? Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  let rolledBackCount = 0;
+  let finalizedCount = 0;
+
+  await sqlite.runInTransaction((db) => {
+    const staleStaging = db.exec(
+      "SELECT id FROM asset_migration_journal WHERE state = 'staging'"
+    )[0]?.values ?? [];
+    for (const row of staleStaging) {
+      db.run(
+        `UPDATE asset_migration_journal
+         SET state = 'rolled_back', error_text = 'Recovered uncommitted staging on startup', updated_at = ?
+         WHERE id = ?`,
+        [nowIso, String(row[0])]
+      );
+      rolledBackCount++;
+    }
+
+    const verifiedRows = db.exec(
+      "SELECT id, module_id, target_revision, grace_until FROM asset_migration_journal WHERE state = 'verified'"
+    )[0]?.values ?? [];
+    for (const row of verifiedRows) {
+      const id = String(row[0]);
+      const moduleId = String(row[1]);
+      const targetRev = String(row[2]);
+      const graceUntil = row[3] ? Date.parse(String(row[3])) : 0;
+      if (graceUntil <= nowMs) {
+        const manifest = readUniversalAssetManifest(db, moduleId);
+        if (manifest && manifest.revision === targetRev) {
+          db.run(
+            `UPDATE asset_migration_journal SET state = 'committed', updated_at = ? WHERE id = ?`,
+            [nowIso, id]
+          );
+          finalizedCount++;
+        }
+      }
+    }
+  });
+
+  const purgedTempFiles = (await contentStore.purgeStaleTempFiles?.(0)) ?? 0;
+  return { rolledBackCount, finalizedCount, purgedTempFiles };
+}
+
+export async function runSafeAssetGarbageCollection(options: {
+  sqlite: OfflineSqliteDatabase;
+  contentStore: ContentObjectBackend;
+  nowMs?: number;
+}): Promise<AssetGarbageCollectionResult> {
+  const { sqlite, contentStore } = options;
+  const nowMs = options.nowMs ?? Date.now();
+  const purgedTempFiles = (await contentStore.purgeStaleTempFiles?.(60_000)) ?? 0;
+  const referenced = collectReferencedAssetDigests(sqlite.raw, nowMs);
+  const stored = await contentStore.listDigests();
+
+  let deletedObjects = 0;
+  let preservedObjects = 0;
+  let reclaimedBytes = 0;
+
+  for (const digest of stored) {
+    if (referenced.has(digest)) {
+      preservedObjects++;
+      continue;
+    }
+    const stat = await contentStore.stat(digest);
+    const deleted = await contentStore.delete(digest);
+    if (deleted) {
+      deletedObjects++;
+      reclaimedBytes += stat?.byteLength ?? 0;
+    }
+  }
+
+  return {
+    scannedObjects: stored.length,
+    preservedObjects,
+    deletedObjects,
+    reclaimedBytes,
+    purgedTempFiles,
+  };
+}
+
+export async function getStorageQuotaReport(
+  db: Database,
+  contentStore?: ContentObjectBackend | null
+): Promise<StorageQuotaReport> {
+  const quota = await estimateStorageQuota();
+  const summaryRow = db.exec(
+    'SELECT COUNT(*), COALESCE(SUM(file_count), 0), COALESCE(SUM(total_bytes), 0) FROM project_asset_manifests'
+  )[0]?.values[0];
+  const pendingRow = db.exec(
+    "SELECT COUNT(*) FROM asset_migration_journal WHERE state IN ('staging', 'verified')"
+  )[0]?.values[0];
+
+  let casObjectCount = 0;
+  if (contentStore) {
+    try {
+      casObjectCount = (await contentStore.listDigests()).length;
+    } catch {
+      casObjectCount = 0;
+    }
+  }
+
+  return {
+    quota,
+    manifestCount: Number(summaryRow?.[0] ?? 0),
+    trackedFileCount: Number(summaryRow?.[1] ?? 0),
+    trackedBytes: Number(summaryRow?.[2] ?? 0),
+    casObjectCount,
+    pendingMigrations: Number(pendingRow?.[0] ?? 0),
+    storageBackend: contentStore?.backendKind ?? 'unavailable',
+  };
+}

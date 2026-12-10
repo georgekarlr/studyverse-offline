@@ -1,4 +1,5 @@
 import type { GameModuleFile } from '../../../types/study';
+import type { PackageBundleId } from '../localPackageBundles';
 import {
   getRegisteredPackage,
   parseBarePackageSpecifier,
@@ -11,6 +12,7 @@ export interface ModuleImportRecord {
   kind: 'static' | 'side_effect' | 'reexport' | 'dynamic_literal' | 'require';
   resolvedPath: string | null;
   packageName: string | null;
+  requiredBundleIds?: readonly PackageBundleId[];
   line: number;
   errorMessage?: string;
 }
@@ -51,6 +53,9 @@ export interface ResolvedModuleGraph {
   order: string[];
   cycles: string[][];
   packages: RegisteredPackageEntry[];
+  builtinIds: readonly string[];
+  requiredBundleIds: readonly PackageBundleId[];
+  requiresWasm: boolean;
   diagnostics: ModuleGraphDiagnostic[];
   lock: PackageDependencyLock;
 }
@@ -295,6 +300,7 @@ export interface ResolveSpecifierOptions {
   availablePaths: Set<string>;
   allowThree?: boolean;
   allowBabylon?: boolean;
+  allowBundledPackages?: boolean;
   isHtmlEntry?: boolean;
 }
 
@@ -302,7 +308,12 @@ function resolveImportTarget(
   fromPath: string,
   specifier: string,
   opts: ResolveSpecifierOptions
-): { resolvedPath: string | null; packageName: string | null; errorMessage?: string } {
+): {
+  resolvedPath: string | null;
+  packageName: string | null;
+  requiredBundleIds?: readonly PackageBundleId[];
+  errorMessage?: string;
+} {
   const trimmed = specifier.trim();
   if (!trimmed) {
     return { resolvedPath: null, packageName: null, errorMessage: 'Empty import specifier.' };
@@ -329,6 +340,7 @@ function resolveImportTarget(
   const pkgRes = resolvePackageSpecifier(trimmed, {
     allowThree: opts.allowThree,
     allowBabylon: opts.allowBabylon,
+    allowBundledPackages: opts.allowBundledPackages,
     isHtmlEntry: opts.isHtmlEntry,
   });
 
@@ -336,6 +348,7 @@ function resolveImportTarget(
     return {
       resolvedPath: pkgRes.builtinId,
       packageName: pkgRes.pkg?.name ?? null,
+      requiredBundleIds: pkgRes.requiredBundleIds,
     };
   }
 
@@ -1009,6 +1022,7 @@ export function transformUniversalModuleSource(
               kind: 'side_effect',
               resolvedPath: res.resolvedPath,
               packageName: res.packageName,
+              requiredBundleIds: res.requiredBundleIds,
               line,
               errorMessage: res.errorMessage,
             });
@@ -1039,6 +1053,7 @@ export function transformUniversalModuleSource(
               kind: 'static',
               resolvedPath: res.resolvedPath,
               packageName: res.packageName,
+              requiredBundleIds: res.requiredBundleIds,
               line,
               errorMessage: res.errorMessage,
             });
@@ -1077,6 +1092,7 @@ export function transformUniversalModuleSource(
             kind: 'reexport',
             resolvedPath: res.resolvedPath,
             packageName: res.packageName,
+            requiredBundleIds: res.requiredBundleIds,
             line,
             errorMessage: res.errorMessage,
           });
@@ -1107,6 +1123,7 @@ export function transformUniversalModuleSource(
             kind: 'reexport',
             resolvedPath: res.resolvedPath,
             packageName: res.packageName,
+            requiredBundleIds: res.requiredBundleIds,
             line,
             errorMessage: res.errorMessage,
           });
@@ -1235,6 +1252,7 @@ export function transformUniversalModuleSource(
               kind: 'reexport',
               resolvedPath: res.resolvedPath,
               packageName: res.packageName,
+              requiredBundleIds: res.requiredBundleIds,
               line,
               errorMessage: res.errorMessage,
             });
@@ -1291,6 +1309,7 @@ export function transformUniversalModuleSource(
               kind: 'dynamic_literal',
               resolvedPath: res.resolvedPath,
               packageName: res.packageName,
+              requiredBundleIds: res.requiredBundleIds,
               line,
               errorMessage: res.errorMessage,
             });
@@ -1324,6 +1343,7 @@ export function transformUniversalModuleSource(
           ...opts,
           allowThree: false,
           allowBabylon: false,
+          allowBundledPackages: false,
         });
         if (!res.resolvedPath) {
           diagnostics.push({
@@ -1338,6 +1358,7 @@ export function transformUniversalModuleSource(
           kind: 'require',
           resolvedPath: res.resolvedPath,
           packageName: res.packageName,
+          requiredBundleIds: res.requiredBundleIds,
           line,
           errorMessage: res.errorMessage,
         });
@@ -1419,6 +1440,7 @@ export function resolveModuleGraph(opts: {
   files: readonly GameModuleFile[];
   allowThree?: boolean;
   allowBabylon?: boolean;
+  allowBundledPackages?: boolean;
   isHtmlEntry?: boolean;
 }): ResolvedModuleGraph {
   const diagnostics: ModuleGraphDiagnostic[] = [];
@@ -1444,6 +1466,8 @@ export function resolveModuleGraph(opts: {
 
   const adj = new Map<string, string[]>();
   const detectedPackages = new Map<string, RegisteredPackageEntry>();
+  const builtinIdsSet = new Set<string>();
+  const requiredBundleIdsSet = new Set<PackageBundleId>();
 
   for (const file of opts.files) {
     if (!file.path.toLowerCase().endsWith('.js')) {
@@ -1454,15 +1478,31 @@ export function resolveModuleGraph(opts: {
       availablePaths,
       allowThree: opts.allowThree ?? true,
       allowBabylon: opts.allowBabylon ?? true,
+      allowBundledPackages: opts.allowBundledPackages ?? true,
       isHtmlEntry: opts.isHtmlEntry,
     });
     diagnostics.push(...transformed.diagnostics);
     const deps: string[] = [];
     for (const imp of transformed.imports) {
-      if (imp.packageName) {
+      if (imp.resolvedPath && imp.resolvedPath.startsWith('__builtin:')) {
+        builtinIdsSet.add(imp.resolvedPath);
+      }
+      if (imp.requiredBundleIds) {
+        for (const bid of imp.requiredBundleIds) {
+          requiredBundleIdsSet.add(bid);
+        }
+      }
+      if (imp.packageName && imp.resolvedPath && imp.resolvedPath.startsWith('__builtin:')) {
         const pkg = getRegisteredPackage(imp.packageName);
-        if (pkg && imp.resolvedPath === pkg.builtinId) {
+        if (pkg) {
           detectedPackages.set(pkg.name, pkg);
+          for (const peerName of pkg.peerDependencies) {
+            const peer = getRegisteredPackage(peerName);
+            if (peer) {
+              detectedPackages.set(peer.name, peer);
+              if (peer.bundleId) requiredBundleIdsSet.add(peer.bundleId);
+            }
+          }
         }
       }
       if (imp.resolvedPath && !imp.resolvedPath.startsWith('__builtin:') && !deps.includes(imp.resolvedPath)) {
@@ -1528,6 +1568,9 @@ export function resolveModuleGraph(opts: {
   }
 
   const packages = Array.from(detectedPackages.values()).sort((a, b) => a.name.localeCompare(b.name));
+  const builtinIds = Array.from(builtinIdsSet).sort();
+  const requiredBundleIds = Array.from(requiredBundleIdsSet).sort();
+  const requiresWasm = packages.some((p) => p.runtimeNeeds.includes('wasm'));
   const lock = createPackageDependencyLock(opts.entryFile, reachableFiles, packages, opts.files);
 
   return {
@@ -1536,6 +1579,9 @@ export function resolveModuleGraph(opts: {
     order,
     cycles,
     packages,
+    builtinIds,
+    requiredBundleIds,
+    requiresWasm,
     diagnostics,
     lock,
   };

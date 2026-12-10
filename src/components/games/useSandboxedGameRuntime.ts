@@ -17,9 +17,15 @@ import type {
   GameModuleRecord,
   LearnerAnswer,
 } from '../../types/study';
+import type { LocalEngineBundle } from '../../engine/runtime/localEngineBundle';
+import type { PackageBundleId } from '../../engine/runtime/localPackageBundles';
 import type {LocalThreeBundle} from '../../engine/runtime/localThreeBundle';
 import type {LocalBabylonBundle} from '../../engine/runtime/localBabylonBundle';
 import type { NativeWebGlPreviewAssets } from '../../engine/runtime/nativeWebGlPreview';
+import {
+  attachScopedAssetBroker,
+  type AssetByteSource,
+} from '../../engine/runtime/assets/scopedAssetBroker';
 import type { IdeConsoleEntry } from './GeneralModuleGames';
 import { useGameViewport } from './gameViewport';
 
@@ -28,8 +34,10 @@ export interface UseSandboxedGameRuntimeOptions {
   item: CanonicalStudyItem;
   purpose: RuntimePurpose;
   nativeWebGlPreview?: NativeWebGlPreviewAssets;
+  assetSource?: AssetByteSource;
   threeBundle?:LocalThreeBundle;
   babylonBundle?:LocalBabylonBundle;
+  packageBundles?:ReadonlyMap<PackageBundleId,LocalEngineBundle<string>>;
   checkMode?: AnswerCheckMode;
   disabled?: boolean;
   immersive?: boolean;
@@ -57,7 +65,10 @@ export function useSandboxedGameRuntime({
   item,
   purpose,
   nativeWebGlPreview,
-  threeBundle,babylonBundle,
+  assetSource,
+  threeBundle,
+  babylonBundle,
+  packageBundles,
   checkMode,
   disabled = false,
   immersive = false,
@@ -77,6 +88,7 @@ export function useSandboxedGameRuntime({
   );
   const supportedTypesKey = module.supported_types.join(',');
   const itemIdentityKey = useMemo(() => JSON.stringify(item), [item]);
+  const assetManifest = useMemo(() => assetSource?.list(), [assetSource]);
 
   const latestItemRef = useRef(item);
   latestItemRef.current = item;
@@ -88,7 +100,10 @@ export function useSandboxedGameRuntime({
         item: latestItemRef.current,
         purpose,
         nativeWebGlPreview,
-        threeBundle,babylonBundle,
+        threeBundle,
+        babylonBundle,
+        packageBundles,
+        assetManifest,
         checkMode,
         allowExitToStandard,
         immersive,
@@ -109,7 +124,10 @@ export function useSandboxedGameRuntime({
       itemIdentityKey,
       purpose,
       nativeWebGlPreview,
-      threeBundle,babylonBundle,
+      threeBundle,
+      babylonBundle,
+      packageBundles,
+      assetManifest,
       checkMode,
       immersive,
       allowExitToStandard,
@@ -178,6 +196,15 @@ export function useSandboxedGameRuntime({
     setRuntimeError(null);
     setPhase('mounted');
 
+    const assetBroker = assetSource
+      ? attachScopedAssetBroker({
+          getExpectedWindow: () => iframeRef.current?.contentWindow ?? null,
+          token: prepared.context.token,
+          source: assetSource,
+          isActive: () => sessionRef.current === session,
+        })
+      : null;
+
     const onMessage = (event: MessageEvent) => {
       const decision = session.handleMessage({
         source: event.source,
@@ -215,13 +242,14 @@ export function useSandboxedGameRuntime({
 
     window.addEventListener('message', onMessage);
     return () => {
+      assetBroker?.dispose();
       session.dispose();
       if (sessionRef.current === session) {
         sessionRef.current = null;
       }
       window.removeEventListener('message', onMessage);
     };
-  }, [preparation]);
+  }, [preparation, assetSource]);
 
   const handleFrameLoad = useCallback(() => {
     sessionRef.current?.markActive();

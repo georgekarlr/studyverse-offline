@@ -124,6 +124,7 @@ function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
         database = sqlite;
         const repository = new StudyRepository(sqlite);
         await repository.ensureBuiltinGameModules();
+        void repository.initializeUniversalAssetStorage().catch(() => undefined);
         if (!active) return;
 
         const loadedPrefs = repository.getPreferences();

@@ -1,8 +1,9 @@
 import {compileMultiFileRuntime,normalizeProjectFiles,validateProjectFiles} from '../multiFileBundler';
-import type {LocalEngineBundles,LocalEngineSourceProject} from './localEngineProject';
+import {MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES,type LocalEngineBundles,type LocalEngineSourceProject} from './localEngineProject';
 import {SESSION_PROTOCOL_VERSION} from './sessionController';
 import {isSessionRuntimeCandidate,isSessionEntryPath,isSessionSourcePath} from './sessionFrameworkPolicy';
-import {SESSION_ASSET_GUEST_SOURCE} from './sessionAssetGuest';
+import {buildGuestAssetRuntimeScript} from './assets/guestAssetRuntime';
+import type {AssetDescriptorEntry} from './assets/scopedAssetBroker';
 import {
   SANDBOX_DOCUMENT_PREFIX,
   buildGuestCleanupHostScript,
@@ -15,7 +16,7 @@ import {
 
 export const MAX_SESSION_DOCUMENT_BYTES=2*1024*1024;
 export const SESSION_DOCUMENT_PREFIX=SANDBOX_DOCUMENT_PREFIX;
-export type SessionSourceOptions=LocalEngineSourceProject&LocalEngineBundles;
+export type SessionSourceOptions=LocalEngineSourceProject&LocalEngineBundles&{assetManifest?:readonly AssetDescriptorEntry[]};
 
 /** The guest bootstrap is inert on the host. Only compiled source inside
  * an opaque-origin iframe executes it. No legacy item SDK or answer keys. */
@@ -23,17 +24,27 @@ export function buildSessionSandboxDocument(source:SessionSourceOptions,token:st
   if(!isSessionRuntimeCandidate(source.framework)||!token)throw Error('Unsupported session runtime framework or missing token.');
   const project=normalizeProjectFiles(source.framework,source.files,source.entryFile,source.sourceCode);
   if(!isSessionEntryPath(source.framework,project.entryFile)||project.files.some(f=>!isSessionSourcePath(source.framework,f.path)))throw Error('Invalid source files for the selected session runtime.');
-  if(validateProjectFiles(source.framework,project.files,project.entryFile,Boolean(source.threeBundle),Boolean(source.babylonBundle)).some(d=>d.severity==='error'))throw Error('Fix session project diagnostics before preview.');
+  const allowThree=Boolean(source.threeBundle||source.packageBundles?.has('three'));
+  const allowBabylon=Boolean(source.babylonBundle||source.packageBundles?.has('@babylonjs/core'));
+  if(validateProjectFiles(source.framework,project.files,project.entryFile,allowThree,allowBabylon,true).some(d=>d.severity==='error'))throw Error('Fix session project diagnostics before preview.');
   const compiled=compileMultiFileRuntime({...source,files:project.files,entryFile:project.entryFile,opaqueModuleIds:true});
   const factories=compiled.moduleFactories.join(',\n');
   validateInlineProjectSafety(factories,compiled.cssTags);
   const json=safeJsonForInlineScript;
   const html=composeSandboxHtmlDocument({
     cssTags:compiled.cssTags,
+    cspOptions:{allowWasm:compiled.requiresWasm},
     scriptBody:`  const token=${json(token)},version=${SESSION_PROTOCOL_VERSION},container=document.getElementById('game-root');
   let state=null,started=false,disposed=false,cleanup=null;
   ${buildGuestCleanupHostScript()}
-  ${SESSION_ASSET_GUEST_SOURCE}
+  ${buildGuestAssetRuntimeScript({tokenExpr:'token',manifest:source.assetManifest,includeLegacyGlbDecoder:true})}
+  let sessionAssetsInstalled=false;
+  function installSessionAssets(rawAssets){
+    if(sessionAssetsInstalled)return;
+    sessionAssetsInstalled=true;
+    __installInlineLegacyAssets(rawAssets);
+  }
+  function disposeSessionAssets(){__disposeUniversalAssets();}
   const listeners=new Set();
   const send=(type,fields={})=>window.parent.postMessage({version,token,type,...fields},'*');
   const report=error=>send('STUDYVERSE_SESSION_ERROR',{message:String(error&&error.message||error).slice(0,1000)});
@@ -108,6 +119,7 @@ export function buildSessionSandboxDocument(source:SessionSourceOptions,token:st
   window.addEventListener('pagehide',close,{once:true});
   send('STUDYVERSE_SESSION_READY');`,
   });
-  if(new TextEncoder().encode(html).byteLength>MAX_SESSION_DOCUMENT_BYTES)throw Error('Session runtime exceeds the 2 MiB document budget.');
+  const maxDocBytes=compiled.resolvedGraph.requiredBundleIds.length>0?MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES:MAX_SESSION_DOCUMENT_BYTES;
+  if(new TextEncoder().encode(html).byteLength>maxDocBytes)throw Error('Session runtime exceeds the document budget.');
   return html;
 }

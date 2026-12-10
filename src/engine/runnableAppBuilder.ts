@@ -15,13 +15,15 @@ import type {
   StudyItemType,
 } from '../types/study';
 import { compileMultiFileRuntime } from './multiFileBundler';
+import type { LocalEngineBundle } from './runtime/localEngineBundle';
+import type { PackageBundleId } from './runtime/localPackageBundles';
 import type {LocalThreeBundle} from './runtime/localThreeBundle';
 import type {LocalBabylonBundle} from './runtime/localBabylonBundle';
-import {SANDBOX_CSP_POLICY} from './runtime/sandboxPolicy';
+import { buildSandboxCspPolicy } from './runtime/sandboxPolicy';
 import {STANDARD_STANDALONE_CSS,STANDARD_STANDALONE_SETUP} from './runtime/standardStandalonePresentation';
 import { RunnableAppManifestSchema } from './schemas';
 
-export const MAX_RUNNABLE_APP_BYTES = 10 * 1024 * 1024;
+export const MAX_RUNNABLE_APP_BYTES = 14 * 1024 * 1024;
 
 export const MANIFEST_START_MARKER = STANDARD_MANIFEST_START_MARKER;
 export const MANIFEST_END_MARKER = STANDARD_MANIFEST_END_MARKER;
@@ -56,6 +58,7 @@ export interface BuildRunnableAppOptions {
   sampleItem?: CanonicalStudyItem;
   threeBundle?:LocalThreeBundle;
   babylonBundle?:LocalBabylonBundle;
+  packageBundles?:ReadonlyMap<PackageBundleId,LocalEngineBundle<string>>;
 }
 
 export function buildRunnableAppHtml(opts: BuildRunnableAppOptions): string {
@@ -88,7 +91,9 @@ export function buildRunnableAppHtml(opts: BuildRunnableAppOptions): string {
     sourceCode: opts.sourceCode,
     opaqueModuleIds: true,
     standaloneResponsive: true,
-    threeBundle:opts.threeBundle,babylonBundle:opts.babylonBundle,
+    threeBundle:opts.threeBundle,
+    babylonBundle:opts.babylonBundle,
+    packageBundles:opts.packageBundles,
   });
 
   const manifestBlock = `${MANIFEST_START_MARKER}<script id="studyverse-app-manifest" type="application/json">${serializeJsonForScriptTag(
@@ -110,12 +115,16 @@ export function buildRunnableAppHtml(opts: BuildRunnableAppOptions): string {
     cssMap,
     moduleFactories,
     mountCode,
+    resolvedGraph,
+    requiresWasm,
   } = compiled;
+  const hasPackagedDeps = Boolean(opts.threeBundle || opts.babylonBundle || resolvedGraph.requiredBundleIds.length > 0);
+  const cspPolicy = buildSandboxCspPolicy({ allowWasm: requiresWasm });
 
   return `<!doctype html>
 <html lang="en">
 <head>
-${opts.threeBundle||opts.babylonBundle?`<meta http-equiv="Content-Security-Policy" content="${SANDBOX_CSP_POLICY}" />\n`:''}<meta charset="utf-8" />
+${hasPackagedDeps?`<meta http-equiv="Content-Security-Policy" content="${cspPolicy}" />\n`:''}<meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>${escapeHtml(manifest.name)} — StudyVerse Runnable App</title>
 <style>
@@ -263,7 +272,7 @@ ${configBlock}
   if (__resetBtn) {
     __resetBtn.addEventListener('click', ${htmlEntry?'function(){window.location.reload();}':'__mountApp'});
   }
-  ${opts.threeBundle||opts.babylonBundle?`window.addEventListener('pagehide',function(){if(typeof __cleanupFn==='function'){try{__cleanupFn();}catch(_e){}__cleanupFn=null;}},{once:true});`:''}
+  ${hasPackagedDeps?`window.addEventListener('pagehide',function(){if(typeof __cleanupFn==='function'){try{__cleanupFn();}catch(_e){}__cleanupFn=null;}},{once:true});`:''}
   __mountApp();
 })();
 </script>
@@ -314,7 +323,7 @@ export function parseRunnableAppHtml(rawContent: string):
       new TextEncoder().encode(rawContent).byteLength > MAX_RUNNABLE_APP_BYTES) {
     return {
       ok: false,
-      error: 'Runnable application file exceeds the 10 MB safety limit.',
+      error: 'Runnable application file exceeds the 14 MB safety limit.',
     };
   }
 

@@ -19,6 +19,7 @@ import {
   sanitizeRuntimeText,
 } from './runtimeMessageGate';
 import type { RuntimeConsoleLevel } from './runtimeTypes';
+import { attachScopedAssetBroker, type AssetByteSource } from './assets/scopedAssetBroker';
 
 type MountPhase = 'loading' | 'starting' | 'active' | 'disposing' | 'disposed';
 
@@ -27,6 +28,7 @@ export interface PreparedIndependentSandboxOptions {
   readonly token: string;
   readonly launchToken?: string | null;
   readonly savePort: GameSavePort | null;
+  readonly assetSource?: AssetByteSource;
   readonly independent: Omit<IndependentControllerOptions, 'token'>;
   readonly onState?: (state: PublicIndependentState) => void;
   readonly onStarted?: () => void;
@@ -88,6 +90,15 @@ export function mountPreparedIndependentSandbox(
       { version: INDEPENDENT_PROTOCOL_VERSION, token, type, ...fields },
       '*'
     );
+
+  const assetBroker = options.assetSource
+    ? attachScopedAssetBroker({
+        getExpectedWindow: () => frame.contentWindow,
+        token,
+        source: options.assetSource,
+        isActive: () => mountPhase !== 'disposing' && mountPhase !== 'disposed',
+      })
+    : null;
 
   function publish(state = controller.getPublicState()) {
     post('STUDYVERSE_INDEPENDENT_STATE', { state });
@@ -167,6 +178,7 @@ export function mountPreparedIndependentSandbox(
     mountPhase = 'disposed';
     window.clearTimeout(startupTimeout);
     window.clearTimeout(disposalTimeout);
+    assetBroker?.dispose();
     window.removeEventListener('message', receive);
     frame.removeEventListener('load', onLoad);
     coordinator.dispose();
@@ -181,6 +193,7 @@ export function mountPreparedIndependentSandbox(
     mountPhase = 'disposing';
     controller.dispose();
     coordinator.dispose();
+    assetBroker?.dispose();
     window.clearTimeout(startupTimeout);
     disposal = new Promise<void>((resolve) => {
       resolveDisposal = resolve;

@@ -17,10 +17,12 @@ export const UNIVERSAL_SDK_EXPORTS = [
   'el',
   'mountCustomElement',
   'createLoop',
+  'createFixedStep',
   'observeViewport',
   'createInput',
   'createAudio',
   'createSettings',
+  'detectCapabilities',
 ] as const;
 
 export type UniversalSdkExportName = (typeof UNIVERSAL_SDK_EXPORTS)[number];
@@ -56,6 +58,10 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
     summary: 'Bounded-dt requestAnimationFrame scheduler with visibility pause and cleanup.',
   },
   {
+    name: 'createFixedStep',
+    summary: 'Bounded fixed-timestep accumulator helper for physics engines such as Rapier or Matter.js.',
+  },
+  {
     name: 'observeViewport',
     summary: 'ResizeObserver/window viewport observer computing CSS size and bounded HiDPI dimensions.',
   },
@@ -70,6 +76,10 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   {
     name: 'createSettings',
     summary: 'Validated session-local settings helper with schema clamping and change subscriptions.',
+  },
+  {
+    name: 'detectCapabilities',
+    summary: 'Detects WebGL2, WebGL, conditional WebGPU availability, WASM, Web Audio, and bounded DPR without fabricated memory figures.',
   },
 ] as const;
 

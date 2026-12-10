@@ -12,6 +12,7 @@ import {
   type LocalEngineSourceProject,
 } from '../../engine/runtime/localEngineProject';
 import type { RuntimeConsoleLevel } from '../../engine/runtime/runtimeTypes';
+import type { AssetByteSource } from '../../engine/runtime/assets/scopedAssetBroker';
 import { InMemoryGameSaveStore } from '../../persistence/gameSaveService';
 import type { GameDevicePreset } from '../games/gameViewport';
 import { LiveTestViewportControls, resolveLiveTestSize } from './LiveTestViewportControls';
@@ -19,6 +20,7 @@ import { useImmersivePresentation } from '../games/useImmersivePresentation';
 
 interface Props {
   source: LocalEngineSourceProject;
+  assetSource?: AssetByteSource;
   moduleName: string;
   stateVersion: number;
   runRequest?: number;
@@ -147,6 +149,7 @@ export function IndependentLiveTest(props: Props) {
         runtime.current = mountIndependentSandbox(host.current, {
           source: { ...snapshot.source, ...bundles },
           savePort: allowSave ? saveStore : null,
+          assetSource: latest.current.assetSource,
           independent: {
             moduleId: PREVIEW_MODULE_ID,
             moduleName: snapshot.moduleName || 'Independent preview',

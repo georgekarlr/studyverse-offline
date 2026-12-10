@@ -24,10 +24,12 @@ export function mountAdventureSandbox(
 ): MountedAdventureSandbox {
   const { source, ...rest } = options;
   const token = crypto.randomUUID();
+  const assetManifest = source.assetManifest ?? rest.assetSource?.list();
+  const effectiveSource = assetManifest ? { ...source, assetManifest } : source;
   return mountPreparedAdventureSandbox(host, {
     ...rest,
     token,
-    srcdoc: buildAdventureSandboxDocument(source, token, Boolean(rest.onConsole)),
+    srcdoc: buildAdventureSandboxDocument(effectiveSource, token, Boolean(rest.onConsole)),
   });
 }
 

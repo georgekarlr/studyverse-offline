@@ -8,6 +8,7 @@ import type { PublicAdventureState } from '../../engine/runtime/adventureProtoco
 import { mountAdventureSandbox,mountImportedAdventureSandbox, type AdventureSandboxOptions,type MountedAdventureSandbox } from '../../engine/runtime/adventureSandbox';
 import { prepareLocalEngineSource } from '../../engine/runtime/localEngineProject';
 import type { StudyRepository } from '../../persistence/repository';
+import { createRepositoryAssetByteSource } from '../../services/universalProjectAssetSource';
 import type {
   ActivityCompletionReceipt,
   AdventureLaunchConfig,
@@ -191,11 +192,19 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
 
         const pendingReceipts = props.repo.listPendingActivityReceipts(modId);
         const savePort = props.repo.createScopedGameSavePort(launchToken);
+        const manifest = !latest.is_compiled_app
+          ? props.repo.getUniversalAssetManifest(latest.id)
+          : null;
+        const assetSource =
+          manifest && manifest.entries.length > 0
+            ? createRepositoryAssetByteSource(props.repo, latest.id, manifest)
+            : undefined;
 
         const mountOptions:AdventureSandboxOptions = {
           source: { ...source, ...bundles },
           launchToken,
           savePort,
+          assetSource,
           adventure: {
             moduleId: latest.id,
             moduleName: latest.name,

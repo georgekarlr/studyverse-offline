@@ -12,7 +12,26 @@ if(!/rel=["']manifest["']/i.test(index))throw Error('Missing manifest link');
 if(worker.includes('__WB_MANIFEST')||worker.includes('__STUDYVERSE_PRECACHE_MANIFEST'))throw Error('Service worker precache list was not injected');
 const fixturePath='tests/browser/p06-restart.html';
 if(fs.existsSync(path.join(dist,fixturePath))||worker.includes(fixturePath))throw Error('Unexpected test fixture in production build.');
-const assets=['index.html','sql-wasm.wasm','sql-wasm-browser.wasm','assets/studyverse-three-0.183.2.js','assets/studyverse-babylon-9.32.0.js','assets/studyverse-session-host-v1.js','assets/studyverse-adventure-host-v1.js','assets/studyverse-independent-host-v1.js',...Array.from(index.matchAll(/(?:src|href)=["']\/?(assets\/[^"']+)["']/g),match=>match[1])];
+const assets=[
+  'index.html',
+  'sql-wasm.wasm',
+  'sql-wasm-browser.wasm',
+  'assets/studyverse-three-0.183.2.js',
+  'assets/studyverse-three-addons-0.183.2.js',
+  'assets/studyverse-babylon-9.32.0.js',
+  'assets/studyverse-babylon-loaders-9.32.0.js',
+  'assets/studyverse-babylon-gui-9.32.0.js',
+  'assets/studyverse-babylon-materials-9.32.0.js',
+  'assets/studyverse-pixi-8.23.0.js',
+  'assets/studyverse-matter-0.20.0.js',
+  'assets/studyverse-howler-2.2.4.js',
+  'assets/studyverse-rapier2d-0.21.0.js',
+  'assets/studyverse-rapier3d-0.21.0.js',
+  'assets/studyverse-session-host-v1.js',
+  'assets/studyverse-adventure-host-v1.js',
+  'assets/studyverse-independent-host-v1.js',
+  ...Array.from(index.matchAll(/(?:src|href)=["']\/?(assets\/[^"']+)["']/g),match=>match[1])
+];
 if(!assets.some(asset=>/\.js$/.test(asset)))throw Error('Missing application script');
 for(const asset of new Set(assets)){
   if(!fs.statSync(path.join(dist,asset)).isFile()||!worker.includes(asset))throw Error('Missing offline asset: '+asset);

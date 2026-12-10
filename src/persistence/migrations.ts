@@ -233,6 +233,36 @@ export const MIGRATIONS: Migration[] = [
       ALTER TABLE game_modules ADD COLUMN session_requirements_json TEXT;
     `,
   },
+  {
+    id: '015_universal_asset_manifests_and_journal',
+    sql: `
+      CREATE TABLE IF NOT EXISTS project_asset_manifests (
+        module_id TEXT PRIMARY KEY REFERENCES game_modules(id) ON DELETE CASCADE,
+        revision TEXT NOT NULL,
+        manifest_json TEXT NOT NULL,
+        total_bytes INTEGER NOT NULL DEFAULT 0,
+        file_count INTEGER NOT NULL DEFAULT 0,
+        storage_backend TEXT NOT NULL DEFAULT 'indexeddb',
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS asset_migration_journal (
+        id TEXT PRIMARY KEY,
+        module_id TEXT NOT NULL,
+        source_revision TEXT,
+        target_revision TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('staging', 'verified', 'committed', 'rolled_back', 'failed')),
+        staged_digests_json TEXT NOT NULL DEFAULT '[]',
+        grace_until TEXT,
+        error_text TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_asset_migration_journal_state
+        ON asset_migration_journal(state, updated_at);
+    `,
+  },
 ];
 
 export function runMigrations(db: Database): string[] {

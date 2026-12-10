@@ -1,0 +1,151 @@
+import type { StudyRepository } from '../persistence/repository';
+import type { UniversalAssetManifest } from '../persistence/projectContent/migrationJournal';
+import type { PreparedCandidateAsset } from '../engine/runtime/assetPreflight';
+import {
+  canonicalizeAssetPath,
+  validateAssetReferenceGraph,
+  validateUniversalAssetBytes,
+  type ValidatedUniversalAsset,
+} from '../engine/runtime/assets/assetFormatRegistry';
+import type {
+  AssetByteSource,
+  AssetDescriptorEntry,
+} from '../engine/runtime/assets/scopedAssetBroker';
+
+export function createRepositoryAssetByteSource(
+  repo: StudyRepository,
+  moduleId: string,
+  manifest: UniversalAssetManifest
+): AssetByteSource {
+  const descriptors: readonly AssetDescriptorEntry[] = Object.freeze(
+    manifest.entries.map((entry) =>
+      Object.freeze({
+        path: entry.path,
+        mimeType: entry.mimeType,
+        byteLength: entry.byteLength,
+        digest: entry.digest,
+        ...(entry.mediaType ? { mediaType: entry.mediaType } : {}),
+        ...(entry.width !== undefined ? { width: entry.width } : {}),
+        ...(entry.height !== undefined ? { height: entry.height } : {}),
+      })
+    )
+  );
+  const byPath = new Map(descriptors.map((d) => [d.path, d]));
+
+  return Object.freeze<AssetByteSource>({
+    list: () => descriptors,
+    getDescriptor: (path: string) => {
+      if (typeof path !== 'string') return null;
+      return byPath.get(path.trim().replace(/^\/+/, '')) ?? null;
+    },
+    async readBytes(path: string, signal?: AbortSignal) {
+      if (signal?.aborted) {
+        throw new Error('Asset read aborted.');
+      }
+      const cleanPath = path.trim().replace(/^\/+/, '');
+      const desc = byPath.get(cleanPath);
+      if (!desc) {
+        throw new Error(`Asset "${cleanPath}" not found in project manifest.`);
+      }
+      const bytes = await repo.readUniversalProjectAssetBytes(moduleId, desc.path);
+      if (signal?.aborted) {
+        throw new Error('Asset read aborted.');
+      }
+      if (!bytes) {
+        throw new Error(`Stored binary bytes for "${desc.path}" could not be found locally.`);
+      }
+      return bytes;
+    },
+  });
+}
+
+export function createCandidateAssetByteSource(
+  assets: readonly PreparedCandidateAsset[]
+): AssetByteSource {
+  const byPath = new Map<string, { descriptor: AssetDescriptorEntry; bytes: Uint8Array }>();
+  const descriptors: AssetDescriptorEntry[] = [];
+  for (const asset of assets) {
+    const desc: AssetDescriptorEntry = Object.freeze({
+      path: asset.descriptor.path,
+      mimeType: asset.descriptor.mediaType,
+      mediaType: asset.descriptor.mediaType,
+      byteLength: asset.descriptor.byteLength,
+    });
+    descriptors.push(desc);
+    byPath.set(desc.path, { descriptor: desc, bytes: asset.bytes });
+  }
+  const frozen = Object.freeze(descriptors);
+  return Object.freeze<AssetByteSource>({
+    list: () => frozen,
+    getDescriptor: (path: string) => {
+      if (typeof path !== 'string') return null;
+      return byPath.get(path.trim().replace(/^\/+/, ''))?.descriptor ?? null;
+    },
+    async readBytes(path: string, signal?: AbortSignal) {
+      if (signal?.aborted) throw new Error('Asset read aborted.');
+      const clean = path.trim().replace(/^\/+/, '');
+      const hit = byPath.get(clean);
+      if (!hit) throw new Error(`Asset "${clean}" not found.`);
+      return Uint8Array.from(hit.bytes);
+    },
+  });
+}
+
+export function createValidatedAssetByteSource(
+  assets: readonly ValidatedUniversalAsset[]
+): AssetByteSource {
+  const byPath = new Map<string, { descriptor: AssetDescriptorEntry; bytes: Uint8Array }>();
+  const descriptors: AssetDescriptorEntry[] = [];
+  for (const asset of assets) {
+    const desc: AssetDescriptorEntry = Object.freeze({
+      path: asset.path,
+      mimeType: asset.mimeType,
+      mediaType: asset.mimeType,
+      byteLength: asset.byteLength,
+      ...(asset.width !== undefined ? { width: asset.width } : {}),
+      ...(asset.height !== undefined ? { height: asset.height } : {}),
+    });
+    descriptors.push(desc);
+    byPath.set(desc.path, { descriptor: desc, bytes: asset.bytes });
+  }
+  const frozen = Object.freeze(descriptors);
+  return Object.freeze<AssetByteSource>({
+    list: () => frozen,
+    getDescriptor: (path: string) => {
+      if (typeof path !== 'string') return null;
+      return byPath.get(path.trim().replace(/^\/+/, ''))?.descriptor ?? null;
+    },
+    async readBytes(path: string, signal?: AbortSignal) {
+      if (signal?.aborted) throw new Error('Asset read aborted.');
+      const clean = path.trim().replace(/^\/+/, '');
+      const hit = byPath.get(clean);
+      if (!hit) throw new Error(`Asset "${clean}" not found.`);
+      return Uint8Array.from(hit.bytes);
+    },
+  });
+}
+
+export async function readAndValidateUniversalAssetFile(
+  rawPath: string,
+  file: Pick<File, 'size' | 'arrayBuffer'>,
+  existing: readonly ValidatedUniversalAsset[] = [],
+  sourcePaths: readonly string[] = [],
+  options: { strictSessionGlb?: boolean; maxFileBytes?: number } = {}
+): Promise<ValidatedUniversalAsset[]> {
+  const path = canonicalizeAssetPath(rawPath);
+  const lower = path.toLowerCase();
+  if (sourcePaths.some((p) => canonicalizeAssetPath(p).toLowerCase() === lower)) {
+    throw new Error(`Asset path "${path}" conflicts with an existing source file.`);
+  }
+  if (existing.some((item) => item.path.toLowerCase() === lower && item.path !== path)) {
+    throw new Error(`Use the exact existing casing "${existing.find((i) => i.path.toLowerCase() === lower)?.path}" to replace this asset.`);
+  }
+  const rawBytes = new Uint8Array(await file.arrayBuffer());
+  if (rawBytes.byteLength !== file.size) {
+    throw new Error(`Asset "${path}" changed on disk while reading.`);
+  }
+  const validated = validateUniversalAssetBytes(path, rawBytes, options);
+  const next = [...existing.filter((item) => item.path !== path), validated];
+  validateAssetReferenceGraph(next);
+  return next;
+}

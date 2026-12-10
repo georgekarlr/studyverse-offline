@@ -10,6 +10,7 @@ import {
 import type { PublicIndependentState } from '../../engine/runtime/independentTypes';
 import { prepareLocalEngineSource } from '../../engine/runtime/localEngineProject';
 import type { StudyRepository } from '../../persistence/repository';
+import { createRepositoryAssetByteSource } from '../../services/universalProjectAssetSource';
 import type { GameModuleRecord, IndependentLaunchConfig } from '../../types/study';
 import { useImmersivePresentation } from '../games/useImmersivePresentation';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -213,11 +214,19 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
         const savePort = launch.config.allowSave
           ? props.repo.createScopedGameSavePort(launchToken)
           : null;
+        const manifest = !latest.is_compiled_app
+          ? props.repo.getUniversalAssetManifest(latest.id)
+          : null;
+        const assetSource =
+          manifest && manifest.entries.length > 0
+            ? createRepositoryAssetByteSource(props.repo, latest.id, manifest)
+            : undefined;
 
         const mountOptions: IndependentSandboxOptions = {
           source: { ...source, ...bundles },
           launchToken,
           savePort,
+          assetSource,
           independent: {
             moduleId: latest.id,
             moduleName: latest.name,

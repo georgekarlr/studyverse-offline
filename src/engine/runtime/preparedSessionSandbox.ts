@@ -19,11 +19,13 @@ export function formatSessionRejectionDiagnostic(reason:string):string{
   return REJECTION_DIAGNOSTICS[reason]??'Host rejected a session game request.';
 }
 import type {AssetBackupEntry} from './assetBackupEntries';
+import {attachScopedAssetBroker,type AssetByteSource} from './assets/scopedAssetBroker';
 
 export interface PreparedSessionSandboxOptions{
   srcdoc:string;
   token:string;
   assets?:readonly AssetBackupEntry[];
+  assetSource?:AssetByteSource;
   session:Omit<ControllerOptions,'token'|'now'>;
   onState?:(state:PublicSessionState)=>void;
   onStarted?:()=>void;
@@ -60,10 +62,17 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
   let disposal:Promise<void>|undefined,resolveDisposal:(()=>void)|undefined;
   let disposalTimeout:number|undefined,interval:number|undefined,startupTimeout:number|undefined;
   const post=(type:string,fields:Record<string,unknown>={})=>frame.contentWindow?.postMessage({version:SESSION_PROTOCOL_VERSION,token,type,...fields},'*');
+  const assetBroker=options.assetSource?attachScopedAssetBroker({
+    getExpectedWindow:()=>frame.contentWindow,
+    token,
+    source:options.assetSource,
+    isActive:()=>phase!=='disposing'&&phase!=='disposed',
+  }):null;
   const stopTimers=()=>{window.clearInterval(interval);window.clearTimeout(startupTimeout);};
   function remove(){
     if(phase==='disposed')return;
     phase='disposed';stopTimers();window.clearTimeout(disposalTimeout);
+    assetBroker?.dispose();
     window.removeEventListener('message',receive);frame.removeEventListener('load',onLoad);
     frame.remove();resolveDisposal?.();
   }
@@ -71,7 +80,7 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
     if(disposal)return disposal;
     if(phase==='disposed')return Promise.resolve();
     const notify=phase==='active'||phase==='starting';
-    phase='disposing';controller.dispose();stopTimers();
+    phase='disposing';controller.dispose();stopTimers();assetBroker?.dispose();
     disposal=new Promise<void>(resolve=>{resolveDisposal=resolve;});
     if(notify){
       frame.style.display='none';

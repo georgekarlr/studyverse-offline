@@ -22,8 +22,12 @@ import {
   type CanonicalStudyItem,
   type GameModuleRecord,
 } from '../../types/study';
+import type { LocalEngineBundle } from './localEngineBundle';
+import { MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES } from './localEngineProject';
+import type { PackageBundleId } from './localPackageBundles';
 import type {LocalThreeBundle} from './localThreeBundle';
 import type {LocalBabylonBundle} from './localBabylonBundle';
+import type { AssetDescriptorEntry } from './assets/scopedAssetBroker';
 import { nativeWebGlAssetScript, assertPreviewDocumentSize, type NativeWebGlPreviewAssets } from './nativeWebGlPreview';
 import type {
   PreparedRuntime,
@@ -33,10 +37,8 @@ import type {
   RuntimePurpose,
 } from './runtimeTypes';
 
-import { SANDBOX_CSP_POLICY } from './sandboxPolicy';
+import { buildSandboxCspPolicy, SANDBOX_CSP_POLICY, type SandboxCspOptions } from './sandboxPolicy';
 export { SANDBOX_CSP_POLICY } from './sandboxPolicy';
-
-const SANDBOX_CSP_META_TAG = `<meta http-equiv="Content-Security-Policy" content="${SANDBOX_CSP_POLICY}" />`;
 
 // Both existing compilers emit a complete document with this prologue. Never
 // search arbitrary HTML for a head tag: a match inside a comment, script or
@@ -59,13 +61,14 @@ export function injectViewportBridgeIntoHtml(html: string, token: string): strin
   return insertAtDocumentHead(html, bridge);
 }
 
-export function applySandboxCsp(html: string): string {
-  return insertAtDocumentHead(html, SANDBOX_CSP_META_TAG);
+export function applySandboxCsp(html: string, cspOptions?: SandboxCspOptions): string {
+  const policy = cspOptions ? buildSandboxCspPolicy(cspOptions) : SANDBOX_CSP_POLICY;
+  return insertAtDocumentHead(html, `<meta http-equiv="Content-Security-Policy" content="${policy}" />`);
 }
 
-function finalizeSandboxedHtmlDocument(html: string, token: string): string {
+function finalizeSandboxedHtmlDocument(html: string, token: string, cspOptions?: SandboxCspOptions): string {
   // Inject viewport bridge first so CSP meta inserted right after <head> precedes all scripts.
-  return applySandboxCsp(injectViewportBridgeIntoHtml(html, token));
+  return applySandboxCsp(injectViewportBridgeIntoHtml(html, token), cspOptions);
 }
 
 export function createRuntimeToken(): string {
@@ -139,6 +142,8 @@ export interface PrepareStandardStudyRuntimeOptions {
   nativeWebGlPreview?: NativeWebGlPreviewAssets;
   threeBundle?:LocalThreeBundle;
   babylonBundle?:LocalBabylonBundle;
+  packageBundles?:ReadonlyMap<PackageBundleId,LocalEngineBundle<string>>;
+  assetManifest?:readonly AssetDescriptorEntry[];
 }
 
 export function prepareStandardStudyRuntime(
@@ -279,13 +284,20 @@ export function prepareStandardStudyRuntime(
     );
 
     try {
+      const compiledNeedsWasm = /http-equiv="Content-Security-Policy"[^>]*wasm-unsafe-eval/i.test(
+        parsed.compiled_html.slice(0, 2048)
+      );
       return {
         ok: true,
         prepared: {
           transport: 'compiled_html',
           context,
           framework: parsed.manifest.framework,
-          srcDoc: finalizeSandboxedHtmlDocument(injected, context.token),
+          srcDoc: finalizeSandboxedHtmlDocument(
+            injected,
+            context.token,
+            compiledNeedsWasm ? { allowWasm: true } : undefined
+          ),
         },
       };
     } catch (error) {
@@ -317,21 +329,38 @@ export function prepareStandardStudyRuntime(
       publicItemPayload: context.publicItem,
       token: context.token,
       immersive,
-      threeBundle:options.threeBundle,babylonBundle:options.babylonBundle,
+      threeBundle: options.threeBundle,
+      babylonBundle: options.babylonBundle,
+      packageBundles: options.packageBundles,
+      assetManifest: options.assetManifest,
     });
 
-    let srcDoc=finalizeSandboxedHtmlDocument(rawHtml, context.token);
-    if(assetPreview) {
+    const allowWasm = Boolean(
+      options.packageBundles?.has('@dimforge/rapier2d-compat') ||
+        options.packageBundles?.has('@dimforge/rapier3d-compat')
+    );
+    const cspOptions = allowWasm ? { allowWasm: true } : undefined;
+    let srcDoc = finalizeSandboxedHtmlDocument(rawHtml, context.token, cspOptions);
+    if (assetPreview) {
       // Keep the restrictive CSP as the first head child, before every
       // guest script. The texture resolver itself needs no network or bridge.
       try {
-        srcDoc=finalizeSandboxedHtmlDocument(insertAtDocumentHead(rawHtml,assetScript),context.token);
-        assertPreviewDocumentSize(srcDoc,assetPreview);
-      } catch(error) {
-        return {ok:false,code:'invalid_runtime_assets',error:error instanceof Error?error.message:'Invalid native WebGL preview.'};
+        srcDoc = finalizeSandboxedHtmlDocument(insertAtDocumentHead(rawHtml, assetScript), context.token, cspOptions);
+        assertPreviewDocumentSize(srcDoc, assetPreview);
+      } catch (error) {
+        return {
+          ok: false,
+          code: 'invalid_runtime_assets',
+          error: error instanceof Error ? error.message : 'Invalid native WebGL preview.',
+        };
       }
     }
-    if((options.threeBundle||options.babylonBundle)&&new TextEncoder().encode(srcDoc).byteLength>2*1024*1024)throw Error('Local 3D runtime document exceeds the 2 MiB limit.');
+    const hasPackagedDeps = Boolean(
+      options.threeBundle || options.babylonBundle || (options.packageBundles && options.packageBundles.size > 0)
+    );
+    if (hasPackagedDeps && new TextEncoder().encode(srcDoc).byteLength > MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES) {
+      throw new Error('Packaged runtime document exceeds the 12 MiB limit.');
+    }
     return {
       ok: true,
       prepared: {

@@ -7,9 +7,12 @@ import type {AnswerCheckMode,CanonicalStudyItem,EvaluationResult,GameModuleRecor
 import {CustomIdeGameRunner} from './GeneralModuleGames';
 import {useImmersivePresentation} from './useImmersivePresentation';
 
+import type {AssetByteSource} from '../../engine/runtime/assets/scopedAssetBroker';
+
 interface Props {
   item:CanonicalStudyItem; module:GameModuleRecord; checkMode:AnswerCheckMode; showCorrectAnswer?:boolean;
   nativeWebGlPreview?: import('../../engine/runtime/nativeWebGlPreview').NativeWebGlPreviewAssets;
+  assetSource?: AssetByteSource;
   initialAnswer?:LearnerAnswer; savedResult:EvaluationResult|null;
   index:number; total:number; answeredCount:number; remainingSeconds?:number;
   onEvaluated:(result:EvaluationResult,answer:LearnerAnswer)=>void;
@@ -76,7 +79,7 @@ export function ImmersiveGameHost(p:Props){
   const primary=button+' bg-indigo-600 text-white';
   return <div ref={host} className="immersive-game-host" aria-label={p.module.name+' immersive game'}>
     <div className="immersive-game-stage" inert={overlay!==null} aria-hidden={overlay!==null||undefined}>
-      <CustomIdeGameRunner key={attempt} item={p.item} module={p.module} nativeWebGlPreview={p.nativeWebGlPreview} purpose="practice" checkMode={p.checkMode} immersive disabled={blocked}
+      <CustomIdeGameRunner key={attempt} item={p.item} module={p.module} nativeWebGlPreview={p.nativeWebGlPreview} assetSource={p.assetSource} purpose="practice" checkMode={p.checkMode} immersive disabled={blocked}
         onSubmit={submit} onExitToStandard={p.onFallback} onRuntimeError={message=>{setError(message);setOverlay(current=>current==='answer'?current:'error');}}/>
     </div>
     {overlay===null&&<button className="immersive-game-menu" type="button" onClick={()=>setOverlay('menu')} aria-label="Study session menu">

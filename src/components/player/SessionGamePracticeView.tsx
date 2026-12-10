@@ -6,7 +6,8 @@ import {sessionGameEligibility} from '../../engine/runtime/sessionEligibility';
 import {prepareSessionAssetCandidate,assertSessionAssetCandidate} from '../../engine/runtime/sessionAssetPreparation';
 import {SESSION_ASSET_LIMITS} from '../../engine/runtime/sessionAssetInspection.js';
 import type {AssetBackupEntry} from '../../engine/runtime/assetBackupEntries';
-import {sameProjectSaveToken} from '../../persistence/repository';
+import { sameProjectSaveToken } from '../../persistence/repository';
+import { createRepositoryAssetByteSource } from '../../services/universalProjectAssetSource';
 import type {PublicSessionState,SessionCompletion} from '../../engine/runtime/sessionController';
 import {buildSessionQueue,buildIncorrectReviewQueue,formatRemainingTime} from '../../engine/studySessionHelpers';
 import {buildSessionReviewPresentation} from '../../engine/sessionReviewModel';
@@ -124,9 +125,14 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
           onComplete:r=>{if(!cancelled)finish(r);},
           onError:(message,snapshot)=>{if(!cancelled){setActive(false);setConfirm(null);setError(message);setRecovery(snapshot);}},
         };
+        const manifest = !m.is_compiled_app && !assets ? p.repo.getUniversalAssetManifest(m.id) : null;
+        const assetSource =
+          manifest && manifest.entries.length > 0
+            ? createRepositoryAssetByteSource(p.repo, m.id, manifest)
+            : undefined;
         mounted.current=m.is_compiled_app
           ?mountImportedSessionSandbox(host.current,m.compiled_html!,options)
-          :mountSessionSandbox(host.current,{...options,assets,source:{...source,...bundles}});
+          :mountSessionSandbox(host.current,{...options,assets,assetSource,source:{...source,...bundles}});
       }catch(e){if(!cancelled)setError(e instanceof Error?e.message:'Unable to start session game.');}
     }
     void start();

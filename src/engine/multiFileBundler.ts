@@ -4,10 +4,15 @@ import type {
   GameModuleFile,
   StudyItemType,
 } from '../types/study';
-import {localThreeModuleFactory,type LocalThreeBundle} from './runtime/localThreeBundle';
-import {localBabylonModuleFactory,type LocalBabylonBundle} from './runtime/localBabylonBundle';
-import {findHtmlEntry,parseLocalHtmlEntry} from './localHtmlEntry';
-import {LOCAL_HTML_PROPOSAL_DECODER,LOCAL_GAME_RESPONSE_NORMALIZER} from './localHtmlModuleSdk';
+import type { LocalEngineBundle } from './runtime/localEngineBundle';
+import {
+  emitPackageModuleFactories,
+  type PackageBundleId,
+} from './runtime/localPackageBundles';
+import type { LocalThreeBundle } from './runtime/localThreeBundle';
+import type { LocalBabylonBundle } from './runtime/localBabylonBundle';
+import { findHtmlEntry, parseLocalHtmlEntry } from './localHtmlEntry';
+import { LOCAL_HTML_PROPOSAL_DECODER, LOCAL_GAME_RESPONSE_NORMALIZER } from './localHtmlModuleSdk';
 import {
   createGuestSdkModuleFactoryProperty,
 } from './runtime/universal/guestSdkSource';
@@ -15,6 +20,8 @@ import {
   buildGuestCleanupHostScript,
   safeJsonForInlineScript,
 } from './runtime/universal/sandboxBootstrap';
+import { buildGuestAssetRuntimeScript } from './runtime/assets/guestAssetRuntime';
+import type { AssetDescriptorEntry } from './runtime/assets/scopedAssetBroker';
 import {
   resolvePackageSpecifier,
 } from './runtime/universal/packageRegistry';
@@ -77,13 +84,15 @@ export function resolveModulePath(
   fromPath: string,
   specifier: string,
   availablePaths: Set<string>,
-  allowThree=false,
-  allowBabylon=false
+  allowThree = false,
+  allowBabylon = false,
+  allowBundledPackages = true
 ): string | null {
   const trimmed = specifier.trim();
   const pkgRes = resolvePackageSpecifier(trimmed, {
     allowThree,
     allowBabylon,
+    allowBundledPackages,
     isHtmlEntry: false,
   });
   if (pkgRes.ok && pkgRes.builtinId) {
@@ -256,9 +265,10 @@ export function transformModuleImportsAndExports(
   filePath: string,
   availablePaths: Set<string>,
   idMap?: Map<string, string>,
-  allowThree=false,
-  allowBabylon=false,
-  isHtmlEntry=false
+  allowThree = false,
+  allowBabylon = false,
+  isHtmlEntry = false,
+  allowBundledPackages = true
 ): TransformedModuleResult {
   const result = transformUniversalModuleSource(
     source,
@@ -267,6 +277,7 @@ export function transformModuleImportsAndExports(
       availablePaths,
       allowThree,
       allowBabylon,
+      allowBundledPackages,
       isHtmlEntry,
     },
     idMap
@@ -312,8 +323,9 @@ export function validateProjectFiles(
   framework: GameFrameworkId,
   files: GameModuleFile[],
   entryFile: string,
-  allowThree=false,
-  allowBabylon=false
+  allowThree = false,
+  allowBabylon = false,
+  allowBundledPackages = true
 ): ProjectDiagnostic[] {
   const diagnostics: ProjectDiagnostic[] = [];
   if (framework !== 'vanilla') {
@@ -424,7 +436,8 @@ export function validateProjectFiles(
       undefined,
       allowThree && !isHtmlEntry,
       allowBabylon && !isHtmlEntry,
-      isHtmlEntry
+      isHtmlEntry,
+      allowBundledPackages && !isHtmlEntry
     );
     for (const missing of transformed.unresolvedImports) {
       diagnostics.push({
@@ -729,6 +742,11 @@ ${cssTags.join('\n')}
   var __cleanupFn = null;
   window.__STUDYVERSE_CSS__ = ${safeJsonForInlineScript(cssMap).replace(/<\/script>/gi, '<\\/script>')};
   ${buildGuestCleanupHostScript()}
+  ${buildGuestAssetRuntimeScript({
+    tokenExpr: '__token',
+    manifest: opts.assetManifest,
+    includeLegacyGlbDecoder: false,
+  })}
 
   function __reportError(err) {
     var msg = err && err.message ? err.message : String(err);
@@ -765,6 +783,7 @@ ${cssTags.join('\n')}
       __cleanupFn = null;
     }
     try { runRegisteredSdkCleanups(); } catch (_e) {}
+    try { __disposeUniversalAssets(); } catch (_e) {}
   }, { once: true });
 
   var ctx = {

@@ -1,0 +1,630 @@
+import { isQuotaExceededError, normalizeStorageError, QUOTA_AWARE_MAX_FILE_BYTES } from './quotaManager';
+
+export const CONTENT_DIGEST_PREFIX = 'sha256:';
+export const DEFAULT_CHUNK_BYTES = 256 * 1024;
+const OPFS_ROOT_DIR = 'studyverse-cas-v1';
+const OPFS_OBJECTS_DIR = 'objects';
+const IDB_CONTENT_DB_NAME = 'studyverse_content_chunks_v1';
+const IDB_MANIFESTS_STORE = 'manifests';
+const IDB_CHUNKS_STORE = 'chunks';
+
+export interface PutContentResult {
+  readonly digest: string;
+  readonly byteLength: number;
+  readonly deduplicated: boolean;
+}
+
+export interface ContentObjectBackend {
+  readonly backendKind: 'opfs' | 'indexeddb' | 'memory';
+  has(digest: string): Promise<boolean>;
+  stat(digest: string): Promise<{ byteLength: number } | null>;
+  putBytes(bytes: Uint8Array, expectedDigest?: string): Promise<PutContentResult>;
+  putStream(
+    stream: ReadableStream<Uint8Array>,
+    expectedDigest?: string,
+    maxBytes?: number
+  ): Promise<PutContentResult>;
+  getBytes(digest: string): Promise<Uint8Array | null>;
+  getStream(digest: string): Promise<ReadableStream<Uint8Array> | null>;
+  delete(digest: string): Promise<boolean>;
+  listDigests(): Promise<string[]>;
+  purgeStaleTempFiles?(maxAgeMs?: number): Promise<number>;
+}
+
+export function assertValidContentDigest(digest: string): string {
+  if (typeof digest !== 'string' || !/^sha256:[0-9a-f]{64}$/.test(digest)) {
+    throw new Error(`Invalid content-addressed digest "${String(digest)}".`);
+  }
+  return digest;
+}
+
+export async function computeContentDigest(bytes: Uint8Array): Promise<string> {
+  if (!(bytes instanceof Uint8Array)) {
+    throw new Error('Binary content must be a Uint8Array.');
+  }
+  const cleanBuffer = new Uint8Array(bytes).buffer;
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) {
+    throw new Error('Web Crypto SHA-256 is unavailable in this environment.');
+  }
+  const hash = await subtle.digest('SHA-256', cleanBuffer);
+  const hex = Array.from(new Uint8Array(hash))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  return `${CONTENT_DIGEST_PREFIX}${hex}`;
+}
+
+async function readStreamBounded(
+  stream: ReadableStream<Uint8Array>,
+  maxBytes = QUOTA_AWARE_MAX_FILE_BYTES
+): Promise<Uint8Array> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        throw new Error(`Streamed asset exceeds the single-file safety bound (${maxBytes} bytes).`);
+      }
+      chunks.push(Uint8Array.from(value));
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
+function bytesToStream(bytes: Uint8Array, chunkSize = DEFAULT_CHUNK_BYTES): ReadableStream<Uint8Array> {
+  const snapshot = Uint8Array.from(bytes);
+  let offset = 0;
+  return new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (offset >= snapshot.byteLength) {
+        controller.close();
+        return;
+      }
+      const nextEnd = Math.min(snapshot.byteLength, offset + chunkSize);
+      controller.enqueue(snapshot.subarray(offset, nextEnd));
+      offset = nextEnd;
+    },
+  });
+}
+
+/* -------------------------------------------------------------------------- */
+/* IN-MEMORY CONTENT BACKEND (TESTS / NON-BROWSER FALLBACK)                   */
+/* -------------------------------------------------------------------------- */
+
+export class MemoryContentObjectBackend implements ContentObjectBackend {
+  readonly backendKind = 'memory' as const;
+  private readonly store = new Map<string, Uint8Array>();
+
+  async has(digest: string): Promise<boolean> {
+    assertValidContentDigest(digest);
+    return this.store.has(digest);
+  }
+
+  async stat(digest: string): Promise<{ byteLength: number } | null> {
+    assertValidContentDigest(digest);
+    const bytes = this.store.get(digest);
+    return bytes ? { byteLength: bytes.byteLength } : null;
+  }
+
+  async putBytes(bytes: Uint8Array, expectedDigest?: string): Promise<PutContentResult> {
+    if (bytes.byteLength > QUOTA_AWARE_MAX_FILE_BYTES) {
+      throw new Error(`Asset exceeds maximum single-file bound (${QUOTA_AWARE_MAX_FILE_BYTES} bytes).`);
+    }
+    const digest = await computeContentDigest(bytes);
+    if (expectedDigest !== undefined && assertValidContentDigest(expectedDigest) !== digest) {
+      throw new Error(`Content integrity mismatch: expected ${expectedDigest}, got ${digest}.`);
+    }
+    const existing = this.store.get(digest);
+    if (existing) {
+      return { digest, byteLength: existing.byteLength, deduplicated: true };
+    }
+    this.store.set(digest, Uint8Array.from(bytes));
+    return { digest, byteLength: bytes.byteLength, deduplicated: false };
+  }
+
+  async putStream(
+    stream: ReadableStream<Uint8Array>,
+    expectedDigest?: string,
+    maxBytes = QUOTA_AWARE_MAX_FILE_BYTES
+  ): Promise<PutContentResult> {
+    const bytes = await readStreamBounded(stream, maxBytes);
+    return this.putBytes(bytes, expectedDigest);
+  }
+
+  async getBytes(digest: string): Promise<Uint8Array | null> {
+    assertValidContentDigest(digest);
+    const bytes = this.store.get(digest);
+    if (!bytes) return null;
+    const actual = await computeContentDigest(bytes);
+    if (actual !== digest) {
+      throw new Error(`Stored asset ${digest} failed integrity verification (${actual}).`);
+    }
+    return Uint8Array.from(bytes);
+  }
+
+  async getStream(digest: string): Promise<ReadableStream<Uint8Array> | null> {
+    const bytes = await this.getBytes(digest);
+    return bytes ? bytesToStream(bytes) : null;
+  }
+
+  async delete(digest: string): Promise<boolean> {
+    assertValidContentDigest(digest);
+    return this.store.delete(digest);
+  }
+
+  async listDigests(): Promise<string[]> {
+    return Array.from(this.store.keys()).sort();
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* CHUNKED INDEXEDDB CONTENT BACKEND (BROWSER FALLBACK WITHOUT OPFS)          */
+/* -------------------------------------------------------------------------- */
+
+interface ChunkManifestRecord {
+  readonly digest: string;
+  readonly byteLength: number;
+  readonly chunkCount: number;
+  readonly chunkSize: number;
+}
+
+export class IndexedDbChunkContentBackend implements ContentObjectBackend {
+  readonly backendKind = 'indexeddb' as const;
+
+  constructor(private readonly databaseName = IDB_CONTENT_DB_NAME) {}
+
+  private open(): Promise<IDBDatabase> {
+    return new Promise((resolve, reject) => {
+      if (typeof indexedDB === 'undefined') {
+        reject(new Error('IndexedDB is unavailable.'));
+        return;
+      }
+      const req = indexedDB.open(this.databaseName, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_MANIFESTS_STORE)) {
+          db.createObjectStore(IDB_MANIFESTS_STORE);
+        }
+        if (!db.objectStoreNames.contains(IDB_CHUNKS_STORE)) {
+          db.createObjectStore(IDB_CHUNKS_STORE);
+        }
+      };
+      req.onerror = () => reject(normalizeStorageError(req.error, 'opening local asset chunk database'));
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onversionchange = () => db.close();
+        resolve(db);
+      };
+    });
+  }
+
+  async has(digest: string): Promise<boolean> {
+    return (await this.stat(digest)) !== null;
+  }
+
+  async stat(digest: string): Promise<{ byteLength: number } | null> {
+    assertValidContentDigest(digest);
+    const db = await this.open();
+    try {
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction(IDB_MANIFESTS_STORE, 'readonly');
+        const req = tx.objectStore(IDB_MANIFESTS_STORE).get(digest);
+        tx.oncomplete = () => {
+          const rec = req.result as ChunkManifestRecord | undefined;
+          resolve(rec ? { byteLength: rec.byteLength } : null);
+        };
+        tx.onabort = () => reject(normalizeStorageError(tx.error ?? req.error, 'reading asset metadata'));
+      });
+    } finally {
+      db.close();
+    }
+  }
+
+  async putBytes(bytes: Uint8Array, expectedDigest?: string): Promise<PutContentResult> {
+    if (bytes.byteLength > QUOTA_AWARE_MAX_FILE_BYTES) {
+      throw new Error(`Asset exceeds maximum single-file bound (${QUOTA_AWARE_MAX_FILE_BYTES} bytes).`);
+    }
+    const digest = await computeContentDigest(bytes);
+    if (expectedDigest !== undefined && assertValidContentDigest(expectedDigest) !== digest) {
+      throw new Error(`Content integrity mismatch: expected ${expectedDigest}, got ${digest}.`);
+    }
+    const existing = await this.stat(digest);
+    if (existing) {
+      return { digest, byteLength: existing.byteLength, deduplicated: true };
+    }
+
+    const chunkSize = DEFAULT_CHUNK_BYTES;
+    const chunkCount = Math.max(1, Math.ceil(bytes.byteLength / chunkSize));
+    const manifest: ChunkManifestRecord = {
+      digest,
+      byteLength: bytes.byteLength,
+      chunkCount,
+      chunkSize,
+    };
+
+    const db = await this.open();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction([IDB_CHUNKS_STORE, IDB_MANIFESTS_STORE], 'readwrite');
+        const chunksStore = tx.objectStore(IDB_CHUNKS_STORE);
+        const manifestsStore = tx.objectStore(IDB_MANIFESTS_STORE);
+        for (let idx = 0; idx < chunkCount; idx++) {
+          const start = idx * chunkSize;
+          const end = Math.min(bytes.byteLength, start + chunkSize);
+          chunksStore.put(Uint8Array.from(bytes.subarray(start, end)), `${digest}:${idx}`);
+        }
+        manifestsStore.put(manifest, digest);
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(normalizeStorageError(tx.error, 'writing chunked asset bytes'));
+      });
+      return { digest, byteLength: bytes.byteLength, deduplicated: false };
+    } finally {
+      db.close();
+    }
+  }
+
+  async putStream(
+    stream: ReadableStream<Uint8Array>,
+    expectedDigest?: string,
+    maxBytes = QUOTA_AWARE_MAX_FILE_BYTES
+  ): Promise<PutContentResult> {
+    const bytes = await readStreamBounded(stream, maxBytes);
+    return this.putBytes(bytes, expectedDigest);
+  }
+
+  async getBytes(digest: string): Promise<Uint8Array | null> {
+    assertValidContentDigest(digest);
+    const db = await this.open();
+    try {
+      const manifest = await new Promise<ChunkManifestRecord | undefined>((resolve, reject) => {
+        const tx = db.transaction(IDB_MANIFESTS_STORE, 'readonly');
+        const req = tx.objectStore(IDB_MANIFESTS_STORE).get(digest);
+        tx.oncomplete = () => resolve(req.result as ChunkManifestRecord | undefined);
+        tx.onabort = () => reject(normalizeStorageError(tx.error ?? req.error, 'reading chunk manifest'));
+      });
+      if (!manifest) return null;
+
+      const chunks = await new Promise<Uint8Array[]>((resolve, reject) => {
+        const tx = db.transaction(IDB_CHUNKS_STORE, 'readonly');
+        const store = tx.objectStore(IDB_CHUNKS_STORE);
+        const parts: Uint8Array[] = new Array(manifest.chunkCount);
+        for (let idx = 0; idx < manifest.chunkCount; idx++) {
+          const req = store.get(`${digest}:${idx}`);
+          req.onsuccess = () => {
+            const val = req.result;
+            parts[idx] = val instanceof Uint8Array ? val : new Uint8Array(val ?? 0);
+          };
+        }
+        tx.oncomplete = () => resolve(parts);
+        tx.onabort = () => reject(normalizeStorageError(tx.error, 'reading chunked asset bytes'));
+      });
+
+      const out = new Uint8Array(manifest.byteLength);
+      let offset = 0;
+      for (const part of chunks) {
+        if (offset + part.byteLength > out.byteLength) {
+          throw new Error(`Corrupt chunked asset size for ${digest}.`);
+        }
+        out.set(part, offset);
+        offset += part.byteLength;
+      }
+      if (offset !== manifest.byteLength) {
+        throw new Error(`Truncated chunked asset ${digest}.`);
+      }
+      const actual = await computeContentDigest(out);
+      if (actual !== digest) {
+        throw new Error(`Chunked asset ${digest} failed integrity check (${actual}).`);
+      }
+      return out;
+    } finally {
+      db.close();
+    }
+  }
+
+  async getStream(digest: string): Promise<ReadableStream<Uint8Array> | null> {
+    const bytes = await this.getBytes(digest);
+    return bytes ? bytesToStream(bytes) : null;
+  }
+
+  async delete(digest: string): Promise<boolean> {
+    assertValidContentDigest(digest);
+    const db = await this.open();
+    try {
+      return await new Promise<boolean>((resolve, reject) => {
+        const tx = db.transaction([IDB_MANIFESTS_STORE, IDB_CHUNKS_STORE], 'readwrite');
+        const mStore = tx.objectStore(IDB_MANIFESTS_STORE);
+        const cStore = tx.objectStore(IDB_CHUNKS_STORE);
+        const req = mStore.get(digest);
+        let existed = false;
+        req.onsuccess = () => {
+          const rec = req.result as ChunkManifestRecord | undefined;
+          if (!rec) return;
+          existed = true;
+          for (let idx = 0; idx < rec.chunkCount; idx++) {
+            cStore.delete(`${digest}:${idx}`);
+          }
+          mStore.delete(digest);
+        };
+        tx.oncomplete = () => resolve(existed);
+        tx.onabort = () => reject(normalizeStorageError(tx.error, 'deleting chunked asset'));
+      });
+    } finally {
+      db.close();
+    }
+  }
+
+  async listDigests(): Promise<string[]> {
+    const db = await this.open();
+    try {
+      return await new Promise<string[]>((resolve, reject) => {
+        const tx = db.transaction(IDB_MANIFESTS_STORE, 'readonly');
+        const req = tx.objectStore(IDB_MANIFESTS_STORE).getAllKeys();
+        tx.oncomplete = () =>
+          resolve((req.result as unknown[]).map((k) => String(k)).filter((k) => /^sha256:[0-9a-f]{64}$/.test(k)).sort());
+        tx.onabort = () => reject(normalizeStorageError(tx.error, 'listing stored asset digests'));
+      });
+    } finally {
+      db.close();
+    }
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* OPFS CONTENT-ADDRESSED BACKEND                                             */
+/* -------------------------------------------------------------------------- */
+
+function opfsHexFromDigest(digest: string): string {
+  assertValidContentDigest(digest);
+  return digest.slice(CONTENT_DIGEST_PREFIX.length);
+}
+
+export class OpfsContentObjectBackend implements ContentObjectBackend {
+  readonly backendKind = 'opfs' as const;
+
+  constructor(
+    private readonly getRootDirectory: () => Promise<FileSystemDirectoryHandle> = async () => {
+      if (typeof navigator === 'undefined' || !navigator.storage?.getDirectory) {
+        throw new Error('Origin Private File System is unavailable.');
+      }
+      return navigator.storage.getDirectory();
+    }
+  ) {}
+
+  private async getObjectsDir(): Promise<FileSystemDirectoryHandle> {
+    const root = await this.getRootDirectory();
+    const casDir = await root.getDirectoryHandle(OPFS_ROOT_DIR, { create: true });
+    return casDir.getDirectoryHandle(OPFS_OBJECTS_DIR, { create: true });
+  }
+
+  private async getBucketDir(hex: string, create: boolean): Promise<FileSystemDirectoryHandle> {
+    const objectsDir = await this.getObjectsDir();
+    return objectsDir.getDirectoryHandle(hex.slice(0, 2), { create });
+  }
+
+  async has(digest: string): Promise<boolean> {
+    return (await this.stat(digest)) !== null;
+  }
+
+  async stat(digest: string): Promise<{ byteLength: number } | null> {
+    const hex = opfsHexFromDigest(digest);
+    try {
+      const bucket = await this.getBucketDir(hex, false);
+      const handle = await bucket.getFileHandle(hex, { create: false });
+      const file = await handle.getFile();
+      return { byteLength: file.size };
+    } catch {
+      return null;
+    }
+  }
+
+  async putBytes(bytes: Uint8Array, expectedDigest?: string): Promise<PutContentResult> {
+    if (bytes.byteLength > QUOTA_AWARE_MAX_FILE_BYTES) {
+      throw new Error(`Asset exceeds maximum single-file bound (${QUOTA_AWARE_MAX_FILE_BYTES} bytes).`);
+    }
+    const digest = await computeContentDigest(bytes);
+    if (expectedDigest !== undefined && assertValidContentDigest(expectedDigest) !== digest) {
+      throw new Error(`Content integrity mismatch: expected ${expectedDigest}, got ${digest}.`);
+    }
+    const existing = await this.stat(digest);
+    if (existing) {
+      return { digest, byteLength: existing.byteLength, deduplicated: true };
+    }
+
+    const hex = opfsHexFromDigest(digest);
+    const bucket = await this.getBucketDir(hex, true);
+    const tmpName = `.tmp.${hex}.${crypto.randomUUID()}`;
+    const tmpHandle = await bucket.getFileHandle(tmpName, { create: true });
+    let moved = false;
+    try {
+      const writable = await tmpHandle.createWritable();
+      try {
+        await writable.write(new Uint8Array(bytes));
+        await writable.close();
+      } catch (err) {
+        try {
+          await writable.abort();
+        } catch {
+          // ignore abort failure
+        }
+        throw err;
+      }
+
+      const handleWithMove = tmpHandle as FileSystemFileHandle & {
+        move?: (dir: FileSystemDirectoryHandle, name: string) => Promise<void>;
+      };
+      if (typeof handleWithMove.move === 'function') {
+        await handleWithMove.move(bucket, hex);
+        moved = true;
+      } else {
+        const finalHandle = await bucket.getFileHandle(hex, { create: true });
+        const finalWritable = await finalHandle.createWritable();
+        try {
+          await finalWritable.write(new Uint8Array(bytes));
+          await finalWritable.close();
+        } catch (err) {
+          try {
+            await finalWritable.abort();
+          } catch {
+            // ignore abort failure
+          }
+          throw err;
+        }
+      }
+      return { digest, byteLength: bytes.byteLength, deduplicated: false };
+    } catch (err) {
+      if (isQuotaExceededError(err)) {
+        throw normalizeStorageError(err, 'writing asset to OPFS');
+      }
+      throw normalizeStorageError(err, 'staging OPFS object');
+    } finally {
+      if (!moved) {
+        try {
+          await bucket.removeEntry(tmpName);
+        } catch {
+          // ignore cleanup failure
+        }
+      }
+    }
+  }
+
+  async putStream(
+    stream: ReadableStream<Uint8Array>,
+    expectedDigest?: string,
+    maxBytes = QUOTA_AWARE_MAX_FILE_BYTES
+  ): Promise<PutContentResult> {
+    const bytes = await readStreamBounded(stream, maxBytes);
+    return this.putBytes(bytes, expectedDigest);
+  }
+
+  async getBytes(digest: string): Promise<Uint8Array | null> {
+    const hex = opfsHexFromDigest(digest);
+    let file: File;
+    try {
+      const bucket = await this.getBucketDir(hex, false);
+      const handle = await bucket.getFileHandle(hex, { create: false });
+      file = await handle.getFile();
+    } catch {
+      return null;
+    }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const actual = await computeContentDigest(bytes);
+    if (actual !== digest) {
+      throw new Error(`OPFS asset ${digest} failed integrity verification (${actual}).`);
+    }
+    return bytes;
+  }
+
+  async getStream(digest: string): Promise<ReadableStream<Uint8Array> | null> {
+    const bytes = await this.getBytes(digest);
+    return bytes ? bytesToStream(bytes) : null;
+  }
+
+  async delete(digest: string): Promise<boolean> {
+    const hex = opfsHexFromDigest(digest);
+    try {
+      const bucket = await this.getBucketDir(hex, false);
+      await bucket.removeEntry(hex);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async listDigests(): Promise<string[]> {
+    const digests: string[] = [];
+    try {
+      const objectsDir = await this.getObjectsDir();
+      const dirIter = (objectsDir as unknown as {
+        entries?: () => AsyncIterable<[string, FileSystemHandle]>;
+      }).entries?.();
+      if (!dirIter) return [];
+      for await (const [prefix, handle] of dirIter) {
+        if (handle.kind !== 'directory' || !/^[0-9a-f]{2}$/.test(prefix)) continue;
+        const subIter = (handle as unknown as {
+          entries?: () => AsyncIterable<[string, FileSystemHandle]>;
+        }).entries?.();
+        if (!subIter) continue;
+        for await (const [name, child] of subIter) {
+          if (child.kind === 'file' && /^[0-9a-f]{64}$/.test(name)) {
+            digests.push(`${CONTENT_DIGEST_PREFIX}${name}`);
+          }
+        }
+      }
+    } catch {
+      return [];
+    }
+    return digests.sort();
+  }
+
+  async purgeStaleTempFiles(maxAgeMs = 15 * 60 * 1000): Promise<number> {
+    let removed = 0;
+    const cutoff = Date.now() - Math.max(0, maxAgeMs);
+    try {
+      const objectsDir = await this.getObjectsDir();
+      const dirIter = (objectsDir as unknown as {
+        entries?: () => AsyncIterable<[string, FileSystemHandle]>;
+      }).entries?.();
+      if (!dirIter) return 0;
+      for await (const [, handle] of dirIter) {
+        if (handle.kind !== 'directory') continue;
+        const subIter = (handle as unknown as {
+          entries?: () => AsyncIterable<[string, FileSystemHandle]>;
+        }).entries?.();
+        if (!subIter) continue;
+        for await (const [name, child] of subIter) {
+          if (child.kind === 'file' && name.startsWith('.tmp.')) {
+            try {
+              const file = await (child as FileSystemFileHandle).getFile();
+              if (file.lastModified <= cutoff || maxAgeMs === 0) {
+                await (handle as FileSystemDirectoryHandle).removeEntry(name);
+                removed++;
+              }
+            } catch {
+              // ignore unremovable temp entry
+            }
+          }
+        }
+      }
+    } catch {
+      return removed;
+    }
+    return removed;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* AUTO-NEGOTIATED CONTENT STORE WITH OPFS -> IDB -> MEMORY FALLBACK          */
+/* -------------------------------------------------------------------------- */
+
+export async function createDefaultContentObjectBackend(): Promise<ContentObjectBackend> {
+  if (typeof navigator !== 'undefined' && navigator.storage?.getDirectory) {
+    try {
+      const dir = await navigator.storage.getDirectory();
+      if (dir) {
+        const probeDir = await dir.getDirectoryHandle(OPFS_ROOT_DIR, { create: true });
+        if (probeDir) {
+          return new OpfsContentObjectBackend(async () => navigator.storage.getDirectory());
+        }
+      }
+    } catch {
+      // OPFS restricted or unsupported in this context; fall through to IndexedDB.
+    }
+  }
+  if (typeof indexedDB !== 'undefined') {
+    return new IndexedDbChunkContentBackend();
+  }
+  return new MemoryContentObjectBackend();
+}

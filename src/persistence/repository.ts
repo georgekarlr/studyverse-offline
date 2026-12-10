@@ -83,18 +83,32 @@ import { getAssetReference } from './projectAssetRecords';
 import { DRAFT_TEXTURE_LIMITS } from '../engine/runtime/draftTextureAssets';
 import { prepareSavedNativeWebGlAssets } from '../engine/runtime/nativeWebGlPreview';
 import { prepareStandardStudyRuntime } from '../engine/runtime/prepareRuntime';
-import {buildPreparedRunnableApp,localEngineForModule,localEngineForProject,prepareLocalEngineSource} from '../engine/runtime/localEngineProject';
+import {buildPreparedRunnableApp,localEngineForModule,localEngineForProject,moduleRequiredBundleIds,prepareLocalEngineSource,projectRequiredBundleIds} from '../engine/runtime/localEngineProject';
 import { validateRunnableTextureApp } from '../engine/runnableTextureApp';
 import { parseRunnableAppHtml } from '../engine/runnableAppBuilder';
 import { normalizeProjectFiles, validateProjectFiles } from '../engine/multiFileBundler';
 import { CANONICAL_SEED_FIXTURE } from '../data/seedStudySet';
 import type { AssetRevision } from './assetRevisionStore';
 import type { AssetBudget, CandidateAssetInput } from '../engine/runtime/assetPreflight';
-import { prepareCandidateAssetBytes } from '../engine/runtime/assetPreflight';
+import { prepareCandidateAssetBytes, validateAssetPath } from '../engine/runtime/assetPreflight';
 import { decodeAssetLibraryBackup, serializeAssetLibraryBackup, uninstalledAssetBackupLibrary, type AssetLibraryBackupLimits, type RestoredAssetProject } from '../engine/runtime/assetLibraryBackup';
 import { prepareSessionAssetCandidate, assertSessionAssetCandidate } from '../engine/runtime/sessionAssetPreparation';
 import { SESSION_ASSET_LIMITS } from '../engine/runtime/sessionAssetInspection.js';
 import { decodeStaticPng } from '../engine/runtime/staticPngDecode.js';
+import { createDefaultContentObjectBackend, type ContentObjectBackend } from './projectContent/contentStore';
+import { requestPersistentStorage } from './projectContent/quotaManager';
+import {
+  commitUniversalAssetManifest,
+  getStorageQuotaReport,
+  migrateLegacyVanillaRevisions,
+  readUniversalAssetManifest,
+  recoverIncompleteAssetMigrations,
+  runSafeAssetGarbageCollection,
+  type AssetGarbageCollectionResult,
+  type StorageQuotaReport,
+  type UniversalAssetCommitInput,
+  type UniversalAssetManifest,
+} from './projectContent/migrationJournal';
 
 import {assertAdventureBackupModule,assertIndependentBackupModule,decodeSaveLibraryBackup,serializeSaveLibraryBackup,type SaveLibraryRecords} from '../engine/runtime/gameSaveLibraryBackup';
 
@@ -349,7 +363,113 @@ function insertMissingBuiltinGameModules(db: Database, now: string): void {
 const portableModuleId = (game: PortableGamePackage): string => `online_${game.gameId}_v${game.version}`;
 
 export class StudyRepository {
-  constructor(private readonly sqlite: OfflineSqliteDatabase) {}
+  private contentStorePromise: Promise<ContentObjectBackend> | null = null;
+
+  constructor(
+    private readonly sqlite: OfflineSqliteDatabase,
+    private readonly contentBackendOverride?: ContentObjectBackend
+  ) {}
+
+  private async getContentObjectBackend(): Promise<ContentObjectBackend> {
+    if (this.contentBackendOverride) return this.contentBackendOverride;
+    if (!this.contentStorePromise) {
+      this.contentStorePromise = createDefaultContentObjectBackend();
+    }
+    return this.contentStorePromise;
+  }
+
+  async initializeUniversalAssetStorage(): Promise<void> {
+    const contentStore = await this.getContentObjectBackend();
+    await recoverIncompleteAssetMigrations({ sqlite: this.sqlite, contentStore });
+    const migration = await migrateLegacyVanillaRevisions({
+      sqlite: this.sqlite,
+      contentStore,
+      readLegacyRevision: async (moduleId) => {
+        try {
+          return await this.sqlite.readProjectAssets(moduleId, DRAFT_TEXTURE_LIMITS.assets);
+        } catch {
+          return this.sqlite.readProjectAssets(moduleId, SESSION_ASSET_LIMITS.assets);
+        }
+      },
+    });
+    const manifests = this.sqlite.raw.exec('SELECT COUNT(*) FROM project_asset_manifests')[0]?.values[0]?.[0];
+    if (Number(manifests ?? 0) > 0 || migration.migrated.length > 0) {
+      void requestPersistentStorage();
+    }
+  }
+
+  getUniversalAssetManifest(moduleId: string): UniversalAssetManifest | null {
+    return readUniversalAssetManifest(this.sqlite.raw, moduleId);
+  }
+
+  async saveUniversalProjectAssets(
+    moduleId: string,
+    expectedRevision: string | null,
+    assets: readonly UniversalAssetCommitInput[]
+  ): Promise<UniversalAssetManifest> {
+    const row = queryOne(
+      this.sqlite.raw,
+      'SELECT id, framework, files_json, entry_file, source_code, is_builtin, is_compiled_app FROM game_modules WHERE id = ?',
+      [moduleId]
+    );
+    if (!row || Number(row.is_builtin) === 1 || Number(row.is_compiled_app) === 1) {
+      throw new Error('Choose an editable saved project before saving binary assets.');
+    }
+    const framework = normalizeFramework(row.framework);
+    const normalized = normalizeModuleFiles(
+      framework,
+      String(row.source_code ?? ''),
+      row.files_json,
+      row.entry_file
+    );
+    const textPaths = new Set(
+      [...normalized.files.map((file) => file.path), normalized.entry_file].map((path) =>
+        path.toLowerCase()
+      )
+    );
+    const validatedAssets = assets.map((asset) => {
+      const normalizedPath = validateAssetPath(asset.path);
+      if (textPaths.has(normalizedPath.toLowerCase())) {
+        throw new Error(`Asset path "${normalizedPath}" collides with a project source file.`);
+      }
+      return { ...asset, path: normalizedPath };
+    });
+    const contentStore = await this.getContentObjectBackend();
+    const manifest = await commitUniversalAssetManifest({
+      sqlite: this.sqlite,
+      contentStore,
+      moduleId,
+      expectedRevision,
+      assets: validatedAssets,
+    });
+    if (validatedAssets.length > 0) {
+      void requestPersistentStorage();
+    }
+    return manifest;
+  }
+
+  async readUniversalProjectAssetBytes(
+    moduleId: string,
+    assetPath: string
+  ): Promise<Uint8Array | null> {
+    const manifest = readUniversalAssetManifest(this.sqlite.raw, moduleId);
+    if (!manifest) return null;
+    const normalizedPath = assetPath.trim().replace(/^\/+/, '');
+    const entry = manifest.entries.find((item) => item.path === normalizedPath);
+    if (!entry) return null;
+    const contentStore = await this.getContentObjectBackend();
+    return contentStore.getBytes(entry.digest);
+  }
+
+  async getStorageQuotaReport(): Promise<StorageQuotaReport> {
+    const contentStore = await this.getContentObjectBackend();
+    return getStorageQuotaReport(this.sqlite.raw, contentStore);
+  }
+
+  async runAssetCacheGarbageCollection(): Promise<AssetGarbageCollectionResult> {
+    const contentStore = await this.getContentObjectBackend();
+    return runSafeAssetGarbageCollection({ sqlite: this.sqlite, contentStore });
+  }
 
   async ensureBuiltinGameModules(): Promise<void> {
     const missing = BUILTIN_GAME_MODULES.some((mod) =>
@@ -469,7 +589,8 @@ export class StudyRepository {
         break;
     }
     const localEngine=localEngineForModule(module);
-    if(installed&&(expected.assetRevision||localEngine)){
+    const requiredBundleIds=moduleRequiredBundleIds(module);
+    if(installed&&(expected.assetRevision||localEngine||requiredBundleIds.length>0)){
       // Verify exact saved bytes and source. Compilation uses synthetic public
       // samples; never execute guest code as part of installation.
       try{
@@ -1430,20 +1551,22 @@ export class StudyRepository {
     }
     if(internalAdventure){
       if(!isAdventureFrameworkSupported(input.framework)||!isAdventureFrameworkSupported(framework)||original?.assetRevision||!isAdventureEntryPath(framework,normalized.entry_file)||!normalized.files.length||normalized.files.some(file=>!isAdventureSourcePath(framework,file.path))||!normalized.source_code.trim())throw Error('Adventure projects require nonempty supported framework source without binary assets.');
-      if(validateProjectFiles(framework,normalized.files,normalized.entry_file,false,false).some(d=>d.severity==='error'))throw Error('Fix adventure project diagnostics before saving.');
+      if(validateProjectFiles(framework,normalized.files,normalized.entry_file,true,true,true).some(d=>d.severity==='error'))throw Error('Fix adventure project diagnostics before saving.');
     }
     if(internalIndependent){
       if(!isIndependentFrameworkSupported(input.framework)||!isIndependentFrameworkSupported(framework)||original?.assetRevision||!isIndependentEntryPath(framework,normalized.entry_file)||!normalized.files.length||normalized.files.some(file=>!isIndependentSourcePath(framework,file.path))||!normalized.source_code.trim())throw Error('Independent games require nonempty supported framework source without binary assets.');
-      if(validateProjectFiles(framework,normalized.files,normalized.entry_file,false,false).some(d=>d.severity==='error'))throw Error('Fix independent game project diagnostics before saving.');
+      if(validateProjectFiles(framework,normalized.files,normalized.entry_file,true,true,true).some(d=>d.severity==='error'))throw Error('Fix independent game project diagnostics before saving.');
     }
     // Snapshot source fields before hashing assets or waiting for the queue.
     const name=input.name.trim()||'Custom Game Module';
     const bundleName=input.bundle_name?.trim()||null;
     const description=input.description.trim();
-    const localEngine=localEngineForProject({framework,files:normalized.files,entryFile:normalized.entry_file,sourceCode:normalized.source_code});
+    const projectDescriptor={framework,files:normalized.files,entryFile:normalized.entry_file,sourceCode:normalized.source_code};
+    const localEngine=localEngineForProject(projectDescriptor);
+    const requiredBundleIds=projectRequiredBundleIds(projectDescriptor);
     if(localEngine==='mixed')throw Error('Choose one local 3D engine per project.');
-    if(localEngine&&validateProjectFiles(framework,normalized.files,normalized.entry_file,true,true).some(d=>d.severity==='error'))throw Error('Fix local 3D project errors before saving.');
-    const installed=!internalSession&&!internalAdventure&&!internalIndependent&&Boolean(input.installed)&&!localEngine;
+    if((localEngine||requiredBundleIds.length>0)&&validateProjectFiles(framework,normalized.files,normalized.entry_file,true,true,true).some(d=>d.severity==='error'))throw Error('Fix local packaged project errors before saving.');
+    const installed=!internalSession&&!internalAdventure&&!internalIndependent&&Boolean(input.installed)&&!localEngine&&requiredBundleIds.length===0;
     if(!internalSession&&input.session_requirements!==undefined&&input.session_requirements!==null){
       throw new Error('Only Study Session game modules can declare session_requirements.');
     }
@@ -1641,7 +1764,7 @@ export class StudyRepository {
     const framework=mod.framework??'vanilla';
     const project=normalizeProjectFiles(framework,mod.files,mod.entry_file,mod.source_code);
     if(!project.files.find(file=>file.path===project.entryFile)?.content.trim())throw Error('The saved project has an empty entry. Source was not deleted.');
-    if(validateProjectFiles(framework,project.files,project.entryFile,true,true).some(d=>d.severity==='error'))throw Error('Fix saved project errors before deleting editable code.');
+    if(validateProjectFiles(framework,project.files,project.entryFile,true,true,true).some(d=>d.severity==='error'))throw Error('Fix saved project errors before deleting editable code.');
     const opts={name:mod.name,bundle_name:mod.bundle_name,description:mod.description,framework,supportedType:mod.supported_types[0],files:project.files,entryFile:project.entryFile,sourceCode:mod.source_code};
     const html=await buildPreparedRunnableApp(opts,loaded.revision?.assets);
     const parsed=parseRunnableAppHtml(html);

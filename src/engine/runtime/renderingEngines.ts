@@ -17,9 +17,9 @@ const THREE_D_FRAMEWORKS = Object.freeze(['vanilla'] as const);
 
 export const RENDERING_ENGINES: readonly RenderingEngineDescriptor[] = Object.freeze([
   Object.freeze({ id: 'legacy', label: 'Existing web rendering', frameworks: WEB_FRAMEWORKS, ready: true }),
-  Object.freeze({ id: 'webgl', label: 'Native WebGL', frameworks: THREE_D_FRAMEWORKS, ready: false }),
-  Object.freeze({ id: 'three', label: 'Three.js', frameworks: THREE_D_FRAMEWORKS, ready: false }),
-  Object.freeze({ id: 'babylon', label: 'Babylon.js', frameworks: THREE_D_FRAMEWORKS, ready: false }),
+  Object.freeze({ id: 'webgl', label: 'Native WebGL', frameworks: THREE_D_FRAMEWORKS, ready: true }),
+  Object.freeze({ id: 'three', label: 'Three.js', frameworks: THREE_D_FRAMEWORKS, ready: true }),
+  Object.freeze({ id: 'babylon', label: 'Babylon.js', frameworks: THREE_D_FRAMEWORKS, ready: true }),
 ]);
 
 export function resolveRenderingEngine(value: unknown): RenderingEngineDescriptor {

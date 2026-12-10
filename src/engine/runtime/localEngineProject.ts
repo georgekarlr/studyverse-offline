@@ -3,6 +3,8 @@ import {generateModuleStarterFiles,normalizeProjectFiles,projectUsesLocalThree,p
 import {buildRunnableAppHtml,type BuildRunnableAppOptions} from '../runnableAppBuilder';
 import {buildAssetRunnableAppHtml} from '../runnableTextureApp';
 import type {PreparedCandidateAsset} from './assetPreflight';
+import type {LocalEngineBundle} from './localEngineBundle';
+import {loadRequiredPackageBundles,type PackageBundleId} from './localPackageBundles';
 import {loadLocalThreeBundle,type LocalThreeBundle} from './localThreeBundle';
 import {loadLocalBabylonBundle,type LocalBabylonBundle} from './localBabylonBundle';
 import {resolveModuleGraph,type PackageDependencyLock,type ResolvedModuleGraph} from './universal/moduleGraphResolver';
@@ -10,14 +12,47 @@ import {resolveModuleGraph,type PackageDependencyLock,type ResolvedModuleGraph} 
 export type LocalEngineId='three'|'babylon';
 export type LocalEngineSelection=LocalEngineId|'mixed';
 export interface LocalEngineSourceProject {framework:GameFrameworkId;files?:GameModuleFile[];entryFile?:string;sourceCode:string}
-export interface LocalEngineBundles {threeBundle?:LocalThreeBundle;babylonBundle?:LocalBabylonBundle}
+export interface LocalEngineBundles {
+  threeBundle?:LocalThreeBundle;
+  babylonBundle?:LocalBabylonBundle;
+  packageBundles?:ReadonlyMap<PackageBundleId,LocalEngineBundle<string>>;
+  requiredBundleIds?:readonly PackageBundleId[];
+  requiresWasm?:boolean;
+}
 export const LOCAL_ENGINE_LABELS={three:'Three.js',babylon:'Babylon.js',mixed:'Mixed 3D engines'} as const;
+export const MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES = 12 * 1024 * 1024;
 
-export function inspectLocalProjectDependencies(project:LocalEngineSourceProject):{engine:LocalEngineSelection|undefined;graph:ResolvedModuleGraph;lock:PackageDependencyLock}{
+export function inspectLocalProjectDependencies(project:LocalEngineSourceProject):{engine:LocalEngineSelection|undefined;graph:ResolvedModuleGraph;lock:PackageDependencyLock;requiredBundleIds:readonly PackageBundleId[];requiresWasm:boolean}{
   const normalized=normalizeProjectFiles(project.framework,project.files,project.entryFile,project.sourceCode);
-  const graph=resolveModuleGraph({entryFile:normalized.entryFile,files:normalized.files,allowThree:true,allowBabylon:true,isHtmlEntry:normalized.entryFile.toLowerCase().endsWith('.html')});
+  const graph=resolveModuleGraph({entryFile:normalized.entryFile,files:normalized.files,allowThree:true,allowBabylon:true,allowBundledPackages:true,isHtmlEntry:normalized.entryFile.toLowerCase().endsWith('.html')});
   const engine=localEngineForProject(project);
-  return {engine,graph,lock:graph.lock};
+  return {engine,graph,lock:graph.lock,requiredBundleIds:graph.requiredBundleIds,requiresWasm:graph.requiresWasm};
+}
+
+export function projectRequiredBundleIds(project:LocalEngineSourceProject):PackageBundleId[]{
+  const normalized=normalizeProjectFiles(project.framework,project.files,project.entryFile,project.sourceCode);
+  const graph=resolveModuleGraph({entryFile:normalized.entryFile,files:normalized.files,allowThree:true,allowBabylon:true,allowBundledPackages:true,isHtmlEntry:normalized.entryFile.toLowerCase().endsWith('.html')});
+  return [...graph.requiredBundleIds];
+}
+
+export function moduleRequiredBundleIds(module:GameModuleRecord):PackageBundleId[]{
+  if(module.is_builtin||module.is_compiled_app||module.compiled_html||module.portable_package)return [];
+  return projectRequiredBundleIds({framework:module.framework??'vanilla',files:module.files,entryFile:module.entry_file,sourceCode:module.source_code});
+}
+
+export async function loadRequiredProjectBundles(bundleIds:readonly PackageBundleId[]):Promise<LocalEngineBundles>{
+  if(!bundleIds.length)return {};
+  const map=await loadRequiredPackageBundles(bundleIds);
+  const threeBundle=map.get('three') as LocalThreeBundle|undefined;
+  const babylonBundle=map.get('@babylonjs/core') as LocalBabylonBundle|undefined;
+  const requiresWasm=bundleIds.includes('@dimforge/rapier2d-compat')||bundleIds.includes('@dimforge/rapier3d-compat');
+  return {
+    threeBundle,
+    babylonBundle,
+    packageBundles:map,
+    requiredBundleIds:[...map.keys()],
+    requiresWasm,
+  };
 }
 
 export function localEngineForProject(project:LocalEngineSourceProject):LocalEngineSelection|undefined{
@@ -31,25 +66,41 @@ export function localEngineForModule(module:GameModuleRecord):LocalEngineSelecti
 /** Engine identity is independently verified by each capability. */
 export async function loadSelectedLocalEngine(engine:LocalEngineSelection):Promise<LocalEngineBundles>{
   if(engine==='mixed')throw Error('Choose one local 3D engine per project.');
-  return engine==='three'?{threeBundle:await loadLocalThreeBundle()}:{babylonBundle:await loadLocalBabylonBundle()};
+  return engine==='three'?loadRequiredProjectBundles(['three']):loadRequiredProjectBundles(['@babylonjs/core']);
 }
 export async function prepareLocalEngineSource(project:LocalEngineSourceProject):Promise<LocalEngineBundles>{
-  const engine=localEngineForProject(project);
-  if(!engine)return {};
-  if(engine==='mixed')throw Error('Choose one local 3D engine per project.');
   const normalized=normalizeProjectFiles(project.framework,project.files,project.entryFile,project.sourceCode);
-  if(project.framework!=='vanilla'||!normalized.entryFile.toLowerCase().endsWith('.js'))throw Error('Local 3D engines require a Vanilla JavaScript entry.');
-  if(validateProjectFiles(project.framework,normalized.files,normalized.entryFile,engine==='three',engine==='babylon').some(d=>d.severity==='error'))throw Error('Fix local 3D project errors before compiling.');
-  return loadSelectedLocalEngine(engine);
+  const isHtmlEntry=normalized.entryFile.toLowerCase().endsWith('.html');
+  const graph=resolveModuleGraph({
+    entryFile:normalized.entryFile,
+    files:normalized.files,
+    allowThree:true,
+    allowBabylon:true,
+    allowBundledPackages:true,
+    isHtmlEntry,
+  });
+  const engine=localEngineForProject(project);
+  if(engine==='mixed')throw Error('Choose one local 3D engine per project.');
+  const conflict=graph.diagnostics.find(d=>d.message.includes('Incompatible package combination'));
+  if(conflict)throw Error(conflict.message);
+  if(!graph.requiredBundleIds.length&&!engine)return {};
+  if(project.framework!=='vanilla'||!normalized.entryFile.toLowerCase().endsWith('.js'))throw Error('Local engine and physics packages require a Vanilla JavaScript entry.');
+  const allowThree=engine==='three'||graph.requiredBundleIds.includes('three');
+  const allowBabylon=engine==='babylon'||graph.requiredBundleIds.includes('@babylonjs/core');
+  if(validateProjectFiles(project.framework,normalized.files,normalized.entryFile,allowThree,allowBabylon,true).some(d=>d.severity==='error'))throw Error('Fix local engine/package project errors before compiling.');
+  const loaded=await loadRequiredProjectBundles(graph.requiredBundleIds);
+  return {...loaded,requiresWasm:graph.requiresWasm};
 }
 /** Shared exact source snapshot for export and source-to-runnable conversion. */
 export async function buildPreparedRunnableApp(opts:BuildRunnableAppOptions,assets:readonly PreparedCandidateAsset[]=[]):Promise<string>{
   const project={...opts,files:opts.files?.map(f=>({...f})),sampleItem:undefined};
   const snapshot=assets.map(asset=>({descriptor:{...asset.descriptor},bytes:Uint8Array.from(asset.bytes)}));
   const bundles=await prepareLocalEngineSource(project);
-  const prepared={...project,threeBundle:undefined,babylonBundle:undefined,...bundles};
+  const prepared={...project,threeBundle:undefined,babylonBundle:undefined,packageBundles:undefined,...bundles};
   const html=snapshot.length?await buildAssetRunnableAppHtml(prepared,snapshot):buildRunnableAppHtml(prepared);
-  if((bundles.threeBundle||bundles.babylonBundle)&&new TextEncoder().encode(html).byteLength>2*1024*1024)throw Error('Local 3D runnable document exceeds the 2 MiB limit.');
+  const hasPackagedDeps=Boolean(bundles.threeBundle||bundles.babylonBundle||(bundles.packageBundles&&bundles.packageBundles.size>0));
+  const maxBytes=hasPackagedDeps?MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES:2*1024*1024;
+  if(hasPackagedDeps&&new TextEncoder().encode(html).byteLength>maxBytes)throw Error('Packaged runnable document exceeds the 12 MiB limit.');
   return html;
 }
 

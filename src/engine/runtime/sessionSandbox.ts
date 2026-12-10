@@ -8,7 +8,9 @@ export function mountSessionSandbox(host:HTMLElement,options:SessionSandboxOptio
   const {source,assets,...rest}=options;
   if(assets?.length&&source.framework!=='vanilla')throw Error('Binary assets require a Vanilla JS session game.');
   const token=crypto.randomUUID();
-  return mountPreparedSessionSandbox(host,{...rest,assets,token,srcdoc:buildSessionSandboxDocument(source,token,Boolean(rest.onConsole))});
+  const assetManifest=source.assetManifest??rest.assetSource?.list();
+  const effectiveSource=assetManifest?{...source,assetManifest}:source;
+  return mountPreparedSessionSandbox(host,{...rest,assets,token,srcdoc:buildSessionSandboxDocument(effectiveSource,token,Boolean(rest.onConsole))});
 }
 
 /** Imported outer HTML is never executed. Reuse the host controller and

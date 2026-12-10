@@ -4,14 +4,39 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 import {writeOfflineShell} from './scripts/build-offline-shell.mjs';
-import {buildLocalThreeBundle,THREE_ASSET_PATH} from './scripts/build-three-bundle.mjs';
+import {buildLocalThreeBundle,buildLocalThreeAddonsBundle,THREE_ASSET_PATH,THREE_ADDONS_ASSET_PATH} from './scripts/build-three-bundle.mjs';
 import {buildLocalBabylonBundle,BABYLON_ASSET_PATH} from './scripts/build-babylon-bundle.mjs';
+import {
+  buildLocalBabylonLoadersBundle,BABYLON_LOADERS_ASSET_PATH,
+  buildLocalBabylonGuiBundle,BABYLON_GUI_ASSET_PATH,
+  buildLocalBabylonMaterialsBundle,BABYLON_MATERIALS_ASSET_PATH,
+  buildLocalPixiBundle,PIXI_ASSET_PATH,
+  buildLocalMatterBundle,MATTER_ASSET_PATH,
+  buildLocalHowlerBundle,HOWLER_ASSET_PATH,
+  buildLocalRapier2dBundle,RAPIER2D_ASSET_PATH,
+  buildLocalRapier3dBundle,RAPIER3D_ASSET_PATH,
+} from './scripts/build-universal-packages.mjs';
 
 import {buildLocalSessionHostBundle,SESSION_HOST_ASSET_PATH} from './scripts/build-session-host-bundle.mjs';
 
 import {buildLocalAdventureHostBundle,ADVENTURE_HOST_ASSET_PATH} from './scripts/build-adventure-host-bundle.mjs';
 import {buildLocalIndependentHostBundle,INDEPENDENT_HOST_ASSET_PATH} from './scripts/build-independent-host-bundle.mjs';
-const localEngineAssets=[{path:THREE_ASSET_PATH,build:buildLocalThreeBundle},{path:BABYLON_ASSET_PATH,build:buildLocalBabylonBundle},{path:SESSION_HOST_ASSET_PATH,build:buildLocalSessionHostBundle},{path:ADVENTURE_HOST_ASSET_PATH,build:buildLocalAdventureHostBundle},{path:INDEPENDENT_HOST_ASSET_PATH,build:buildLocalIndependentHostBundle}];
+const localEngineAssets=[
+  {path:THREE_ASSET_PATH,build:buildLocalThreeBundle},
+  {path:THREE_ADDONS_ASSET_PATH,build:buildLocalThreeAddonsBundle},
+  {path:BABYLON_ASSET_PATH,build:buildLocalBabylonBundle},
+  {path:BABYLON_LOADERS_ASSET_PATH,build:buildLocalBabylonLoadersBundle},
+  {path:BABYLON_GUI_ASSET_PATH,build:buildLocalBabylonGuiBundle},
+  {path:BABYLON_MATERIALS_ASSET_PATH,build:buildLocalBabylonMaterialsBundle},
+  {path:PIXI_ASSET_PATH,build:buildLocalPixiBundle},
+  {path:MATTER_ASSET_PATH,build:buildLocalMatterBundle},
+  {path:HOWLER_ASSET_PATH,build:buildLocalHowlerBundle},
+  {path:RAPIER2D_ASSET_PATH,build:buildLocalRapier2dBundle},
+  {path:RAPIER3D_ASSET_PATH,build:buildLocalRapier3dBundle},
+  {path:SESSION_HOST_ASSET_PATH,build:buildLocalSessionHostBundle},
+  {path:ADVENTURE_HOST_ASSET_PATH,build:buildLocalAdventureHostBundle},
+  {path:INDEPENDENT_HOST_ASSET_PATH,build:buildLocalIndependentHostBundle},
+];
 
 export default defineConfig(() => {
   return {

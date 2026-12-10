@@ -1,7 +1,12 @@
-import { SANDBOX_CSP_POLICY } from '../sandboxPolicy';
+import { buildSandboxCspPolicy, SANDBOX_CSP_POLICY, type SandboxCspOptions } from '../sandboxPolicy';
 import { createGuestSdkModuleFactoryProperty } from './guestSdkSource';
 
 export const SANDBOX_DOCUMENT_PREFIX = `<!doctype html>\n<html><head><meta http-equiv="Content-Security-Policy" content="${SANDBOX_CSP_POLICY}">`;
+
+export function buildSandboxDocumentPrefix(cspOptions?: SandboxCspOptions): string {
+  const policy = cspOptions ? buildSandboxCspPolicy(cspOptions) : SANDBOX_CSP_POLICY;
+  return `<!doctype html>\n<html><head><meta http-equiv="Content-Security-Policy" content="${policy}">`;
+}
 
 export const DEFAULT_SANDBOX_BASE_STYLE =
   '<style>html,body{margin:0;min-height:100%;background:#0f172a;color:#f8fafc;font-family:system-ui,sans-serif}*{box-sizing:border-box}button:focus-visible,input:focus-visible{outline:2px solid #818cf8;outline-offset:2px}</style>';
@@ -75,16 +80,20 @@ export interface ComposeSandboxHtmlOptions {
   cssTags: readonly string[];
   bodyMarkup?: string;
   baseStyle?: string;
+  cspOptions?: SandboxCspOptions;
+  headExtra?: string;
   scriptBody: string;
 }
 
 export function composeSandboxHtmlDocument(opts: ComposeSandboxHtmlOptions): string {
+  const prefix = buildSandboxDocumentPrefix(opts.cspOptions);
   const styleTag = opts.baseStyle ?? DEFAULT_SANDBOX_BASE_STYLE;
   const body = opts.bodyMarkup ?? '<div id="game-root"></div>';
-  return `${SANDBOX_DOCUMENT_PREFIX}
+  const headExtra = opts.headExtra ? `\n${opts.headExtra}` : '';
+  return `${prefix}
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 ${styleTag}
-${opts.cssTags.join('\n')}
+${opts.cssTags.join('\n')}${headExtra}
 </head><body>${body}<script>
 (function(){
   'use strict';

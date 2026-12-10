@@ -19,6 +19,7 @@ import {
 } from './adventureController';
 import { MAX_RUNTIME_CONSOLE_TEXT_LENGTH, MAX_RUNTIME_ERROR_MESSAGE_LENGTH, sanitizeRuntimeText } from './runtimeMessageGate';
 import type { RuntimeConsoleLevel } from './runtimeTypes';
+import { attachScopedAssetBroker, type AssetByteSource } from './assets/scopedAssetBroker';
 
 type MountPhase = 'loading' | 'starting' | 'active' | 'disposing' | 'disposed';
 
@@ -27,6 +28,7 @@ export interface PreparedAdventureSandboxOptions {
   readonly token: string;
   readonly launchToken?: string | null;
   readonly savePort: GameSavePort;
+  readonly assetSource?: AssetByteSource;
   readonly adventure: Omit<AdventureControllerOptions, 'token'>;
   readonly onState?: (state: PublicAdventureState) => void;
   readonly onStarted?: () => void;
@@ -103,6 +105,15 @@ export function mountPreparedAdventureSandbox(
       '*'
     );
 
+  const assetBroker = options.assetSource
+    ? attachScopedAssetBroker({
+        getExpectedWindow: () => frame.contentWindow,
+        token,
+        source: options.assetSource,
+        isActive: () => mountPhase !== 'disposing' && mountPhase !== 'disposed',
+      })
+    : null;
+
   function publish(state = controller.getPublicState()) {
     post('STUDYVERSE_ADVENTURE_STATE', { state });
     options.onState?.(structuredClone(state));
@@ -165,6 +176,7 @@ export function mountPreparedAdventureSandbox(
     mountPhase = 'disposed';
     window.clearTimeout(startupTimeout);
     window.clearTimeout(disposalTimeout);
+    assetBroker?.dispose();
     window.removeEventListener('message', receive);
     frame.removeEventListener('load', onLoad);
     coordinator.dispose();
@@ -179,6 +191,7 @@ export function mountPreparedAdventureSandbox(
     mountPhase = 'disposing';
     controller.dispose();
     coordinator.dispose();
+    assetBroker?.dispose();
     window.clearTimeout(startupTimeout);
     disposal = new Promise<void>((resolve) => {
       resolveDisposal = resolve;

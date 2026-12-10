@@ -1,5 +1,5 @@
 import { compileMultiFileRuntime, normalizeProjectFiles, validateProjectFiles } from '../multiFileBundler';
-import type { LocalEngineBundles, LocalEngineSourceProject } from './localEngineProject';
+import { MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES, type LocalEngineBundles, type LocalEngineSourceProject } from './localEngineProject';
 import { ADVENTURE_PROTOCOL_VERSION } from './adventureProtocol';
 import {
   isAdventureEntryPath,
@@ -15,10 +15,13 @@ import {
   safeJsonForInlineScript,
   validateInlineProjectSafety,
 } from './universal/sandboxBootstrap';
+import { buildGuestAssetRuntimeScript } from './assets/guestAssetRuntime';
+import type { AssetDescriptorEntry } from './assets/scopedAssetBroker';
 
 export const MAX_ADVENTURE_DOCUMENT_BYTES = 2 * 1024 * 1024;
 export const ADVENTURE_DOCUMENT_PREFIX = SANDBOX_DOCUMENT_PREFIX;
-export type AdventureSourceOptions = LocalEngineSourceProject & LocalEngineBundles;
+export type AdventureSourceOptions = LocalEngineSourceProject &
+  LocalEngineBundles & { readonly assetManifest?: readonly AssetDescriptorEntry[] };
 
 export function buildAdventureSandboxDocument(
   source: AdventureSourceOptions,
@@ -36,13 +39,16 @@ export function buildAdventureSandboxDocument(
   ) {
     throw new Error('Invalid source files for the selected adventure runtime.');
   }
+  const allowThree = Boolean(source.threeBundle || source.packageBundles?.has('three'));
+  const allowBabylon = Boolean(source.babylonBundle || source.packageBundles?.has('@babylonjs/core'));
   if (
     validateProjectFiles(
       source.framework,
       project.files,
       project.entryFile,
-      Boolean(source.threeBundle),
-      Boolean(source.babylonBundle)
+      allowThree,
+      allowBabylon,
+      true
     ).some((d) => d.severity === 'error')
   ) {
     throw new Error('Fix adventure project diagnostics before running.');
@@ -59,9 +65,15 @@ export function buildAdventureSandboxDocument(
   const json = safeJsonForInlineScript;
   const html = composeSandboxHtmlDocument({
     cssTags: compiled.cssTags,
+    cspOptions: { allowWasm: compiled.requiresWasm },
     scriptBody: `  const token = ${json(token)}, version = ${ADVENTURE_PROTOCOL_VERSION}, container = document.getElementById('game-root');
   let state = null, started = false, disposed = false, cleanup = null;
   ${buildGuestCleanupHostScript()}
+  ${buildGuestAssetRuntimeScript({
+    tokenExpr: 'token',
+    manifest: source.assetManifest,
+    includeLegacyGlbDecoder: true,
+  })}
   let nextReqId = 1;
   const listeners = new Set();
   const send = (type, fields = {}) => window.parent.postMessage({ version, token, type, ...fields }, '*');
@@ -82,7 +94,7 @@ export function buildAdventureSandboxDocument(
     window.removeEventListener('unhandledrejection', onRejection);
     window.removeEventListener('pagehide', close);
     try { if (typeof cleanup === 'function') cleanup(); } catch (e) { report(e); }
-    finally { runRegisteredSdkCleanups(); }
+    finally { try { runRegisteredSdkCleanups(); } finally { __disposeUniversalAssets(); } }
     container.replaceChildren();
     send('STUDYVERSE_ADVENTURE_DISPOSED');
   }
@@ -148,8 +160,11 @@ export function buildAdventureSandboxDocument(
   send('STUDYVERSE_ADVENTURE_READY');`,
   });
 
-  if (new TextEncoder().encode(html).byteLength > MAX_ADVENTURE_DOCUMENT_BYTES) {
-    throw new Error('Adventure runtime exceeds the 2 MiB document budget.');
+  const maxDocBytes = compiled.resolvedGraph.requiredBundleIds.length > 0
+    ? MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES
+    : MAX_ADVENTURE_DOCUMENT_BYTES;
+  if (new TextEncoder().encode(html).byteLength > maxDocBytes) {
+    throw new Error('Adventure runtime exceeds the document budget.');
   }
   return html;
 }

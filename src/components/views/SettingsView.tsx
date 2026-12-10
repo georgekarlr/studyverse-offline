@@ -1,10 +1,12 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Download, Moon, RefreshCw, RotateCcw, Sun, Upload, Wifi, WifiOff } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Download, Moon, RefreshCw, RotateCcw, Sun, Trash2, Upload, Wifi, WifiOff } from 'lucide-react';
 import { useOnlineStatus, usePwaStatus } from '../../hooks/useOnlineStatus';
 import { resolveOfflineReadinessText } from '../../pwa/offlineState';
 import { OfflinePreparationProgressBar } from '../pwa/OfflinePreparationProgressBar';
 import { applyPwaUpdate, retryOfflinePreparation } from '../../pwa/pwaRegistration';
 import type { StudyRepository } from '../../persistence/repository';
+import { formatBytesCompact } from '../../persistence/projectContent/quotaManager';
+import type { StorageQuotaReport } from '../../persistence/projectContent/migrationJournal';
 import { downloadLibraryBackupJson,exportLibraryBackupJson,readLibraryBackupFile,restoreReviewedLibraryBackup,type PreparedLibraryBackup } from '../../services/libraryBackupService';
 import type { UserPreferences } from '../../types/study';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
@@ -33,16 +35,50 @@ export function SettingsView({
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
 
   const [backupBusy,setBackupBusy]=useState(false);
+  const [gcBusy,setGcBusy]=useState(false);
+  const [quotaReport,setQuotaReport]=useState<StorageQuotaReport|null>(null);
   const [pendingBackup,setPendingBackup]=useState<PreparedLibraryBackup|null>(null);
   const busyRef=useRef(false);
   const mounted=useRef(false);
-  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+  const refreshQuotaReport=useCallback(async()=>{
+    try{
+      const report=await repo.getStorageQuotaReport();
+      if(mounted.current)setQuotaReport(report);
+    }catch{
+      // Keep UI responsive if quota inspection fails in a restricted context
+    }
+  },[repo]);
+  useEffect(()=>{
+    mounted.current=true;
+    void refreshQuotaReport();
+    return()=>{mounted.current=false;};
+  },[refreshQuotaReport]);
   const beginBackup=()=>{
     if(busyRef.current)return false;
     busyRef.current=true;setBackupBusy(true);setStatusMessage(null);return true;
   };
   const finishBackup=()=>{busyRef.current=false;if(mounted.current)setBackupBusy(false);};
   const reportError=(error:unknown)=>{if(mounted.current)setStatusMessage({kind:'err',text:error instanceof Error?error.message:'Backup operation failed.'});};
+  const handleRunAssetCacheGc=async()=>{
+    if(gcBusy||controlsLocked)return;
+    setGcBusy(true);
+    setStatusMessage(null);
+    try{
+      const result=await repo.runAssetCacheGarbageCollection();
+      if(!mounted.current)return;
+      await refreshQuotaReport();
+      setStatusMessage({
+        kind:'ok',
+        text:result.deletedObjects>0
+          ?`Cleaned up ${result.deletedObjects} unused cached asset(s), reclaiming ${formatBytesCompact(result.reclaimedBytes)}.`
+          :`No unused cached assets found (${result.preservedObjects} referenced object(s) preserved).`,
+      });
+    }catch(error){
+      reportError(error);
+    }finally{
+      if(mounted.current)setGcBusy(false);
+    }
+  };
 
   const handleExportBackup=async()=>{
     if(pendingBackup||!beginBackup())return;
@@ -79,7 +115,7 @@ export function SettingsView({
   const restoreDescription=review
     ? 'Replace this account’s library with version '+review.version+' backup: '+review.studySets+' Study Set(s), '+(review.gameModules===null?'existing game modules retained':review.gameModules+' game module(s)')+', '+review.assetFiles+' binary asset(s). '+(assetCount&&review.gameModules!==null?'Current asset projects will be replaced. ':'')+(review.assetProjects?'Restored asset projects require local reinstallation; compatible PNG projects can be edited. ':'')+(review.version===3?'Restore '+(review.gameSaves??0)+' world save(s) and '+(review.activityReceipts??0)+' reward receipt(s); current game saves and receipts will be replaced. Adventure games remain unavailable while gated and require reinstallation. ':'')+'Export a current backup first if needed. This cannot be undone without a backup.'
     :'';
-  const controlsLocked=backupBusy||pendingBackup!==null;
+  const controlsLocked=backupBusy||gcBusy||pendingBackup!==null;
 
   const handleResetProgress = async () => {
     if(controlsLocked)return;
@@ -310,6 +346,42 @@ export function SettingsView({
             </div>
           </div>
         </div>
+
+        {quotaReport && (
+          <div className="rounded-xl border border-slate-200/70 dark:border-slate-700/50 bg-slate-100/60 dark:bg-slate-900/40 px-4 py-3 text-xs text-slate-600 dark:text-slate-300 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="font-medium text-slate-800 dark:text-slate-100">Asset Cache & Browser Quota: </span>
+              {quotaReport.quota.supported && quotaReport.quota.usageBytes !== null && quotaReport.quota.quotaBytes !== null ? (
+                <span>
+                  {formatBytesCompact(quotaReport.quota.usageBytes)} used of {formatBytesCompact(quotaReport.quota.quotaBytes)}
+                  {quotaReport.quota.effectiveAvailableBytes !== null
+                    ? ` (${formatBytesCompact(quotaReport.quota.effectiveAvailableBytes)} available after headroom)`
+                    : ''}
+                </span>
+              ) : (
+                <span>
+                  Browser quota estimate unavailable (conservative {formatBytesCompact(quotaReport.quota.maxRecommendedImportBytes)} import safety cap active)
+                </span>
+              )}
+              {' · '}
+              <span>
+                {quotaReport.trackedFileCount} tracked asset(s) ({formatBytesCompact(quotaReport.trackedBytes)}) in {quotaReport.storageBackend.toUpperCase()}
+              </span>
+              {quotaReport.quota.persisted !== null && (
+                <span>{quotaReport.quota.persisted ? ' · Persistent storage granted' : ' · Storage eviction possible until persisted'}</span>
+              )}
+            </div>
+            <button
+              type="button"
+              disabled={controlsLocked}
+              onClick={() => void handleRunAssetCacheGc()}
+              className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 disabled:opacity-50"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{gcBusy ? 'Cleaning…' : 'Clean Up Unused Asset Cache'}</span>
+            </button>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-3">
           <button

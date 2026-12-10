@@ -22,6 +22,7 @@ import { buildSessionReviewPresentation } from '../../engine/sessionReviewModel'
 import { SessionResultsView } from './SessionResultsView';
 import type { StudyRepository } from '../../persistence/repository';
 import { createSessionCompletionRecorder } from '../../services/sessionCompletionRecorder';
+import { createRepositoryAssetByteSource } from '../../services/universalProjectAssetSource';
 import { playFeedbackTone } from '../../services/soundService';
 import type {
   EvaluationResult,
@@ -138,6 +139,22 @@ function StandardPracticePlayerView({
   }, [isPaperMode, currentEntry, moduleMap, standardModule]);
 
   const savedAssets=useSavedPracticeAssets(repo,activeModule,!finished&&!isPaperMode);
+  const universalAssetSource = useMemo(() => {
+    if (
+      isPaperMode ||
+      savedAssets.kind !== 'plain' ||
+      !activeModule ||
+      activeModule.id === 'standard' ||
+      activeModule.is_builtin ||
+      activeModule.is_compiled_app ||
+      activeModule.portable_package !== undefined
+    ) {
+      return undefined;
+    }
+    const manifest = repo.getUniversalAssetManifest(activeModule.id);
+    if (!manifest || manifest.entries.length === 0) return undefined;
+    return createRepositoryAssetByteSource(repo, activeModule.id, manifest);
+  }, [repo, activeModule, isPaperMode, savedAssets.kind]);
   const uniqueSetTitles = useMemo(
     () => Array.from(new Set(queue.map((q) => q.studySetTitle))),
     [queue]
@@ -394,7 +411,7 @@ function StandardPracticePlayerView({
   const textureBundle=savedAssets.kind==='ready'?savedAssets.value.bundle:undefined;
   if(!isPaperMode&&currentEntry&&runtimeModule&&runtimeModule.id!=='standard'&&!runtimeModule.is_builtin){
     return <ImmersiveGameHost key={currentEntry.queueKey+'_'+runtimeModule.id+'_'+currentIdx}
-      item={currentEntry.item.data} module={runtimeModule} nativeWebGlPreview={textureBundle} checkMode={config.checkMode} showCorrectAnswer={config.showCorrectAnswer}
+      item={currentEntry.item.data} module={runtimeModule} nativeWebGlPreview={textureBundle} assetSource={textureBundle?undefined:universalAssetSource} checkMode={config.checkMode} showCorrectAnswer={config.showCorrectAnswer}
       initialAnswer={savedAnswers[currentEntry.queueKey]} savedResult={currentItemResult}
       index={currentIdx} total={queue.length} answeredCount={answeredCount} remainingSeconds={config.timerEnabled?remainingSeconds:undefined}
       onEvaluated={(res,ans)=>handleItemEvaluated(currentEntry,res,ans)} onRetry={()=>handleRetryItem(currentEntry.queueKey)}
@@ -508,6 +525,7 @@ function StandardPracticePlayerView({
                 itemKey={`${currentEntry.queueKey}_${activeModule.id}_${currentIdx}_${retryCounts[currentEntry.queueKey] ?? 0}`}
                 module={runtimeModule??activeModule}
                 nativeWebGlPreview={textureBundle}
+                assetSource={textureBundle?undefined:universalAssetSource}
                 mode="practice"
                 checkMode={config.checkMode} showCorrectAnswer={config.showCorrectAnswer}
                 initialAnswer={savedAnswers[currentEntry.queueKey]}

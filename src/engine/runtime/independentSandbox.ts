@@ -24,10 +24,12 @@ export function mountIndependentSandbox(
 ): MountedIndependentSandbox {
   const { source, ...rest } = options;
   const token = crypto.randomUUID();
+  const assetManifest = source.assetManifest ?? rest.assetSource?.list();
+  const effectiveSource = assetManifest ? { ...source, assetManifest } : source;
   return mountPreparedIndependentSandbox(host, {
     ...rest,
     token,
-    srcdoc: buildIndependentSandboxDocument(source, token, Boolean(rest.onConsole)),
+    srcdoc: buildIndependentSandboxDocument(effectiveSource, token, Boolean(rest.onConsole)),
   });
 }
 
