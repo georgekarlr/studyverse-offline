@@ -51,6 +51,7 @@ export interface ParsedEditableModuleJson {
   entryFile: string;
   files: GameModuleFile[];
   sessionRequirements?: SessionRequirements;
+  assets?: readonly PreparedCandidateAsset[];
 }
 
 export interface EditableModuleJsonExportPayload {

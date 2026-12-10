@@ -70,7 +70,6 @@ import {
   buildCategorySampleRunnableHtml,
   buildEditableModuleJsonPayload,
   buildSavedCategoryRunnableHtml,
-  parseEditableModuleJsonImport,
   prepareGithubFolderImport,
   prepareGithubFolderPull,
   saveCategorySourceModule,
@@ -111,6 +110,7 @@ import {
 } from '../../engine/runtime/draftTextureAssets';
 import type { PreparedCandidateAsset } from '../../engine/runtime/assetPreflight';
 import { readUniversalSessionDraftFile } from '../../engine/runtime/assets/universalSessionDraft';
+import { encodeSessionProjectTransfer, parseSessionProjectTransfer, MAX_SESSION_PROJECT_TRANSFER_BYTES } from '../../engine/runtime/sessionProjectTransfer';
 import { GameModuleLibrary } from '../ide/GameModuleLibrary';
 import { GameSetupStepper, GameSetupSteps, type IdeStep } from '../ide/GameSetupSteps';
 import { GameWorkspaceHeader } from '../ide/GameWorkspaceHeader';
@@ -954,6 +954,10 @@ function SharedGameModulesIdeView({
         },
         parsed.framework
       );
+      if(parsed.assets?.length){
+        setDraftTextures(parsed.assets);
+        setCommittedPreview({files:parsed.files,entryFile:parsed.entryFile,framework:parsed.framework,textures:parsed.assets});
+      }
       // Imported JSON is not yet saved to SQLite; mark dirty until user saves.
       setPersistedDraft(null);
       setSelectedTestSource(`sample_${parsed.supportedTypes[0] ?? policy.defaultSupportedType}`);
@@ -1732,13 +1736,11 @@ function SharedGameModulesIdeView({
     }
   };
 
-  const handleExportModuleJson = () => {
+  const handleExportModuleJson = async () => {
     setErrorMessage(null);
-    if (
-      draftTextures.length ||
-      textureReadRef.current ||
-      (projectTokenRef.current?.assetRevision || projectTokenRef.current?.universalRevision)
-    ) {
+    if(saveBusyRef.current||textureReadRef.current)return;
+    const universal=policy.id==='study_session'&&!projectTokenRef.current?.assetRevision;
+    if (!universal && (draftTextures.length || projectTokenRef.current?.assetRevision || projectTokenRef.current?.universalRevision)) {
       setErrorMessage(
         'Remove and save binary asset changes before exporting source. No incomplete project was exported.'
       );
@@ -1760,7 +1762,15 @@ function SharedGameModulesIdeView({
     });
     const slug =
       name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) || 'game-module';
-    triggerJsonDownload(`${slug}.studyverse-module.json`, payload);
+    const started=beginFileImport();
+    saveBusyRef.current=true;setSaveBusy(true);
+    try{
+      const output=universal&&draftTextures.length?await encodeSessionProjectTransfer(payload,draftTextures):payload;
+      if(!isFileImportCurrent(started)){reportStaleFileImport(started);return;}
+      triggerJsonDownload(slug+'.studyverse-module.json',output);
+      if(universal&&draftTextures.length)setStatusMessage('Editable project and verified binary assets exported.');
+    }catch(error){if(isFileImportCurrent(started))setErrorMessage(error instanceof Error?error.message:'Unable to export project.');}
+    finally{saveBusyRef.current=false;if(mountedRef.current)setSaveBusy(false);}
   };
 
   const compatibleLibraryItems = useMemo(() => {
@@ -2061,29 +2071,23 @@ function SharedGameModulesIdeView({
     }
   };
 
-  const handleImportModuleJson = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImportModuleJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    const started = beginFileImport();
     e.target.value = '';
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (!isFileImportCurrent(started)) {
-        reportStaleFileImport(started);
-        return;
-      }
-      if (typeof reader.result !== 'string') return;
-      const result = parseEditableModuleJsonImport(reader.result, policy);
-      if (!result.ok) {
-        setErrorMessage(result.error);
-        return;
-      }
-      requestGuardedTransition({
-        type: 'import_module_json',
-        parsed: result.parsed,
-      });
-    };
-    reader.readAsText(file);
+    if (!file || saveBusyRef.current || textureReadRef.current) return;
+    const started = beginFileImport();
+    textureReadRef.current=started;setTextureBusy(true);setErrorMessage(null);
+    try {
+      if (!Number.isSafeInteger(file.size)||file.size<=0||file.size>MAX_SESSION_PROJECT_TRANSFER_BYTES)throw Error('Project JSON must fit 96 MiB.');
+      const bytes=await file.arrayBuffer();
+      if(bytes.byteLength!==file.size)throw Error('Project file changed while reading.');
+      const raw=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+      const result=await parseSessionProjectTransfer(raw,policy);
+      if(!isFileImportCurrent(started)){reportStaleFileImport(started);return;}
+      if(!result.ok)throw Error(result.error);
+      requestGuardedTransition({type:'import_module_json',parsed:result.parsed});
+    }catch(error){if(isFileImportCurrent(started))setErrorMessage(error instanceof Error?error.message:'Unable to import module.');}
+    finally{if(textureReadRef.current===started){textureReadRef.current=null;if(mountedRef.current)setTextureBusy(false);}}
   };
 
   if (!policyResult.ok) {
@@ -2601,7 +2605,7 @@ function SharedGameModulesIdeView({
                     <button
                       type="button"
                       onClick={handleExportModuleJson}
-                      title="Export editable IDE source project JSON"
+                      title="Export editable IDE project JSON, including supported quota-backed assets"
                       className="holo-btn-secondary inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
                     >
                       <Download className="h-3.5 w-3.5" aria-hidden="true" />
