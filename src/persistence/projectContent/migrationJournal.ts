@@ -252,6 +252,8 @@ export async function commitUniversalAssetManifest(options: {
       if (current !== expectedRevision) {
         throw new LocalLibraryConflictError();
       }
+      const staging = db.exec("SELECT state FROM asset_migration_journal WHERE id=?",[journalId])[0]?.values[0]?.[0];
+      if(staging!=='staging')throw new LocalLibraryConflictError();
       if (options.assertSourceCompatibility) {
         options.assertSourceCompatibility(
           db,

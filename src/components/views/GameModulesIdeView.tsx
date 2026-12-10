@@ -110,6 +110,7 @@ import {
   readDraftCategoryAsset,
 } from '../../engine/runtime/draftTextureAssets';
 import type { PreparedCandidateAsset } from '../../engine/runtime/assetPreflight';
+import { readUniversalSessionDraftFile } from '../../engine/runtime/assets/universalSessionDraft';
 import { GameModuleLibrary } from '../ide/GameModuleLibrary';
 import { GameSetupStepper, GameSetupSteps, type IdeStep } from '../ide/GameSetupSteps';
 import { GameWorkspaceHeader } from '../ide/GameWorkspaceHeader';
@@ -795,7 +796,7 @@ function SharedGameModulesIdeView({
         setErrorMessage('Saved project no longer exists.');
         return;
       }
-      if (!token.assetRevision) {
+      if (!token.assetRevision && !token.universalRevision) {
         const latest =
           policy.id === 'study_session'
             ? repo.getSavedSessionProject(requested.id)
@@ -821,6 +822,12 @@ function SharedGameModulesIdeView({
         });
       void (async () => {
         try {
+          if(token.universalRevision&&policy.id==='study_session'){
+            const loaded=await repo.readSavedUniversalSessionAssets(requested.id);
+            if(!current())return;
+            open(loaded.module,loaded.token,loaded.assets);
+            return;
+          }
           const assetBudget =
             policy.id === 'study_session'
               ? SESSION_ASSET_LIMITS.assets
@@ -1510,9 +1517,10 @@ function SharedGameModulesIdeView({
     const saveEpoch = contextEpochRef.current;
     const startSignature = draftSignatureRef.current;
     const expected = projectTokenRef.current?.moduleId === editingId ? projectTokenRef.current : null;
+    const universalSession = policy.id==='study_session'&&!expected?.assetRevision;
     const coordinated =
       policy.capabilities.binaryAssets &&
-      (draftTextures.length > 0 || Boolean(expected?.assetRevision));
+      (draftTextures.length > 0 || Boolean(expected?.assetRevision || expected?.universalRevision));
     saveBusyRef.current = true;
     setSaveBusy(true);
     try {
@@ -1539,7 +1547,7 @@ function SharedGameModulesIdeView({
       if (coordinated && editingId && !expected) {
         throw new Error('Reopen the saved project before changing its assets.');
       }
-      if (draftTextures.length) {
+      if (draftTextures.length && !universalSession) {
         const candidateModule: GameModuleRecord = {
           id: editingId ?? 'ide_preview',
           name,
@@ -1595,7 +1603,9 @@ function SharedGameModulesIdeView({
         saveWithAssets: coordinated
           ? () =>
               policy.id === 'study_session'
-                ? repo.saveSessionSourceProjectWithAssets(saveInput, {
+                ? universalSession
+                  ? repo.saveSessionSourceProjectWithUniversalAssets(saveInput,{expected,inputs:draftTextures.map(a=>({path:a.descriptor.path,bytes:a.bytes}))})
+                  : repo.saveSessionSourceProjectWithAssets(saveInput, {
                     expected,
                     inputs: draftTextures.map((a) => ({ path: a.descriptor.path, bytes: a.bytes })),
                     budget: SESSION_ASSET_LIMITS.assets,
@@ -2112,7 +2122,8 @@ function SharedGameModulesIdeView({
     !autoRunLive &&
     (files !== committedPreview.files ||
       entryFile !== committedPreview.entryFile ||
-      framework !== committedPreview.framework);
+      framework !== committedPreview.framework ||
+      draftTextures !== (committedPreview.textures ?? EMPTY_DRAFT_TEXTURES));
 
   const draftPreviewModule: GameModuleRecord = {
     id: editingId ?? 'ide_preview',
@@ -2155,7 +2166,9 @@ function SharedGameModulesIdeView({
       source_code: entryContent,
     };
     try {
-      const next = await readDraftCategoryAsset(source, draftTextures, path, file);
+      const next = policy.id==='study_session'&&!projectTokenRef.current?.assetRevision
+        ? await readUniversalSessionDraftFile(files.map(f=>f.path),draftTextures,path,file)
+        : await readDraftCategoryAsset(source, draftTextures, path, file);
       if (textureReadRef.current !== started || !isFileImportCurrent(started)) {
         reportStaleFileImport(started);
         return;
@@ -2767,6 +2780,7 @@ function SharedGameModulesIdeView({
                           assets={draftTextures}
                           busy={textureBusy || saveBusy}
                           mode={policy.id === 'study_session' ? 'session' : 'standard'}
+                          universal={policy.id==='study_session'&&!projectTokenRef.current?.assetRevision}
                           onImport={(path, file) => void handleImportTexture(path, file)}
                           onRemove={handleRemoveTexture}
                         />
@@ -2856,6 +2870,7 @@ function SharedGameModulesIdeView({
                     hasPendingDraftChanges={hasPendingDraftChanges}
                     module={draftPreviewModule}
                     textures={previewTextures}
+                    universalSessionAssets={policy.id==='study_session'&&!projectTokenRef.current?.assetRevision}
                     autoRunLive={autoRunLive}
                     stageViewport={stageViewport}
                     consoleEntries={consoleEntries}

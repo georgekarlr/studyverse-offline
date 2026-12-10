@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createCandidateAssetByteSource } from '../../services/universalProjectAssetSource';
 import {
   AppWindow,
   GripHorizontal,
@@ -52,6 +53,7 @@ interface LiveTestWindowProps {
   hasPendingDraftChanges?: boolean;
   module: GameModuleRecord;
   textures?: readonly PreparedCandidateAsset[];
+  universalSessionAssets?: boolean;
   autoRunLive: boolean;
   stageViewport: GameDevicePreset;
   consoleEntries: IdeConsoleEntry[];
@@ -84,6 +86,7 @@ export function LiveTestWindow({
   hasPendingDraftChanges = false,
   module,
   textures,
+  universalSessionAssets=false,
   autoRunLive,
   stageViewport,
   consoleEntries,
@@ -98,6 +101,7 @@ export function LiveTestWindow({
   onClearConsole,
 }: LiveTestWindowProps) {
   const isSession = integrationType === 'study_session';
+  const previewAssetSource=useMemo(()=>universalSessionAssets&&textures?.length?createCandidateAssetByteSource(textures):undefined,[universalSessionAssets,textures]);
   const sessionTypes: readonly StudyItemType[] =
     supportedTypes && supportedTypes.length > 0 ? supportedTypes : [supportedType];
   const logSequence = useRef(0);
@@ -575,7 +579,8 @@ export function LiveTestWindow({
               }}
               supportedTypes={sessionTypes}
               moduleName={module.name}
-              textures={textures}
+              textures={universalSessionAssets?undefined:textures}
+              assetSource={previewAssetSource}
               sessionRequirements={parsedSessionRequirements}
               requirementsError={sessionRequirementsError}
               checkMode={sessionCompatibility.checkMode}

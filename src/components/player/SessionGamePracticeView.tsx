@@ -116,7 +116,7 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
         const bundles=m.is_compiled_app?undefined:await prepareLocalEngineSource(source);
         if(cancelled||!host.current)return;
         const current=p.repo.getProjectAssetSaveToken(m.id);
-        if(!current||current.sourceSignature!==expected.sourceSignature||current.assetRevision!==expected.assetRevision)throw Error('The saved session project changed while preparing. Reopen Practice Setup.');
+        if(!sameProjectSaveToken(current,expected))throw Error('The saved session project changed while preparing. Reopen Practice Setup.');
         startedAt.current=new Date().toISOString();
         const options:Omit<PreparedSessionSandboxOptions,'srcdoc'|'token'>={session:{queue:launch.queue,supportedTypes:m.supported_types,moduleName:m.name,checkMode:config.checkMode,showCorrectAnswer:config.showCorrectAnswer,encounterMode:config.encounterMode,repeatIncorrect:config.repeatIncorrect,timerSeconds:config.timerEnabled?config.timerSeconds:undefined},
           onState:s=>{if(!cancelled)setState(s);},
