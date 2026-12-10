@@ -169,9 +169,9 @@ export async function commitUniversalAssetManifest(options: {
   assertSourceCompatibility?: (db: Database, paths: readonly string[]) => void;
 }): Promise<UniversalAssetManifest> {
   const { sqlite, contentStore, moduleId, expectedRevision } = options;
-  const assets = options.assets.map(asset => ({...asset, bytes: Uint8Array.from(asset.bytes)}));
+  const inputAssets = options.assets;
 
-  if (assets.length > QUOTA_AWARE_MAX_PROJECT_FILES) {
+  if (inputAssets.length > QUOTA_AWARE_MAX_PROJECT_FILES) {
     throw new Error(
       `Project exceeds the defensive asset count bound (${QUOTA_AWARE_MAX_PROJECT_FILES} files).`
     );
@@ -179,8 +179,8 @@ export async function commitUniversalAssetManifest(options: {
 
   const seenPaths = new Set<string>();
   let totalBytes = 0;
-  for (const asset of assets) {
-    if (asset.bytes.byteLength > QUOTA_AWARE_MAX_FILE_BYTES) {
+  for (const asset of inputAssets) {
+    if (!(asset.bytes instanceof Uint8Array) || !asset.bytes.byteLength || asset.bytes.byteLength > QUOTA_AWARE_MAX_FILE_BYTES) {
       throw new Error(
         `Asset "${asset.path}" exceeds the single-file safety limit (${QUOTA_AWARE_MAX_FILE_BYTES} bytes).`
       );
@@ -193,6 +193,8 @@ export async function commitUniversalAssetManifest(options: {
     totalBytes += asset.bytes.byteLength;
   }
 
+  // Snapshot only after validating the defensive count/byte bounds; callers cannot mutate staged data.
+  const assets = inputAssets.map(asset => ({...asset, bytes: Uint8Array.from(asset.bytes)}));
   await assertQuotaForStagedBytes(totalBytes);
 
   const plannedDigests = await Promise.all(assets.map(asset => computeContentDigest(asset.bytes)));
@@ -542,7 +544,6 @@ export async function getStorageQuotaReport(
   db: Database,
   contentStore?: ContentObjectBackend | null
 ): Promise<StorageQuotaReport> {
-  const quota = await estimateStorageQuota();
   const summaryRow = db.exec(
     'SELECT COUNT(*), COALESCE(SUM(file_count), 0), COALESCE(SUM(total_bytes), 0) FROM project_asset_manifests'
   )[0]?.values[0];
@@ -550,6 +551,7 @@ export async function getStorageQuotaReport(
     "SELECT COUNT(*) FROM asset_migration_journal WHERE state IN ('staging', 'verified')"
   )[0]?.values[0];
 
+  const quota = await estimateStorageQuota();
   let casObjectCount = 0;
   if (contentStore) {
     try {

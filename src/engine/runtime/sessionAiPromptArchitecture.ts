@@ -1,4 +1,5 @@
 import type { GameFrameworkId } from '../../types/study';
+import { listRegisteredPackages } from './universal/packageRegistry';
 
 /** Shared authoring guidance for the generated prompt and its quick reference.
  * These are supported profiles, not new runtime capabilities. */
@@ -13,7 +14,7 @@ const FRAMEWORK_GUIDES: Record<GameFrameworkId, SessionFrameworkGuide> = {
   vanilla: {
     label: 'Vanilla JS (DOM / Canvas / WebGL / Custom Elements)',
     supports: 'Local JS, CSS, JSON; DOM, Shadow DOM, custom elements and CSS animation; native Canvas 2D or WebGL2; one optional bundled 3D engine; attached PNG/GLB assets.',
-    restrictions: 'No JSX, HTML entry, external packages or remote assets. Use a named JavaScript entry and one renderer; optional engine imports are restricted to the host-provided subset.',
+    restrictions: 'No JSX, HTML entry, unregistered packages or remote assets. Use a named JavaScript entry and one renderer; optional engine imports are restricted to the host-provided subset.',
     rendering: 'Mount one root in ctx.container. Own your DOM/canvas/custom elements, one animation loop, resize handling, focus, and synchronous cleanup. For complex 3D like Boss Arena, procedural meshes, materials and native WebGL2 are an option. Release GPU resources and handle context loss/restoration.',
   },
 };
@@ -28,7 +29,9 @@ export function buildSessionFrameworkCapabilities(_framework: GameFrameworkId = 
     '## Runtime capability profile (Vanilla JavaScript)',
     '- **' + selected.label + '**: ' + selected.supports + ' Restrictions: ' + selected.restrictions,
     '**Target runtime:** ' + selected.label + '\n' + selected.rendering,
-    'Optional local engines: native WebGL2 requires no library. Alternatively use exactly one host-provided engine: Three.js 0.183.2 via import from "three" (REVISION, WebGLRenderer, Scene, PerspectiveCamera, PlaneGeometry, MeshBasicMaterial, Mesh, TextureLoader, SRGBColorSpace, NearestFilter) OR Babylon.js 9.32.0 via import from "@babylonjs/core" (Engine, Scene, FreeCamera, Vector3, Color3, StandardMaterial, Texture, CreatePlane). These are small allowlisted exports, not full npm distributions; do not assume loaders, extra geometries, physics, post-processing, addons, deep imports or WebGPU are available. Do not mix the engines. The complete compiled session guest must fit 2 MiB including the engine; prefer native/procedural rendering if the subset or size is insufficient.',
+    'Native WebGL2 needs no library. Registered offline package imports are resolved automatically; use only these public entrypoints and named exports. Never mix Three.js and Babylon.js or both Rapier variants. Bundled runtime documents have a 12 MiB cap; native-only session documents remain at 2 MiB. Package declaration does not imply every optional decoder or WebGPU backend is operational.',
+    listRegisteredPackages().map(pkg => pkg.name + '@' + pkg.version + ': ' + Object.entries(pkg.exportMap).map(([path, names]) => (path === '.' ? pkg.name : pkg.name + '/' + path.slice(2)) + ' (' + names.join(', ') + ')').join('; ')).join('\n'),
+    'For animated self-contained GLB models, use GLTFLoader.parseAsync(await window.StudyVerseAssets.readArrayBuffer(path), "") and AnimationMixer. Keep renderSession synchronous: start async loading inside it, render loading/error UI, cancel reads on disposal and dispose meshes, materials, textures and mixer actions. Do not use loader.load with a remote URL. Legacy attached PNG/GLB imports and standalone exports retain their existing budgets; quota-backed larger Session GLB validation is available in the universal storage service (16 MiB, 2 million decoded scalars, 200k scene triangles, no embedded textures or extensions). Larger assets are not yet fully wired through the existing Explorer, installation and export workflows.',
     'Optional editable Vanilla Session assets: up to four attached files, max 1 MiB each and 1.5 MiB total; static PNG up to 1024 px per side and 2,097,152 total decoded pixels; self-contained uncompressed GLB 2.0, aggregate max 500,000 decoded scalars and 200,000 triangles. Access only through window.StudyVerseAssets.list(), has(path), getMediaType(path), getImageUrl(path), getGlbBytes(path), getModelData(path). Use returned image URLs/model data, handle missing assets gracefully, and release renderer allocations. Do not fetch project paths or assume GitHub folder import transfers binary attachments. Attach supported assets through the IDE Explorer; remove and save attached assets before GitHub pull/push or Export Source. Prefer procedural visuals/audio when no attachments are needed.',
   ].join('\n\n');
 }

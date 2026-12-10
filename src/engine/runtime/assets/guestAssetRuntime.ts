@@ -291,6 +291,11 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       return decodeGlbModel(entry.bytes);
     },` : ''}
     readBytes: (path, opts) => __requestFromHost(path, 'bytes', opts),
+    // Loader.parse/parseAsync consumes local bytes directly; no network URL or relaxed CSP is needed.
+    readArrayBuffer: async (path, opts) => {
+      const bytes = await __requestFromHost(path, 'bytes', opts);
+      return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    },
     readText: (path, opts) => {
       const clean = __normAssetPath(path);
       if (__inlineAssetStore.has(clean)) {
