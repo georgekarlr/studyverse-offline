@@ -75,6 +75,9 @@ export const THREE_EXPORT_SURFACE = [
   'LineBasicMaterial',
   'ShaderMaterial',
   'TextureLoader',
+  'LoadingManager',
+  'FileLoader',
+  'CompressedTexture',
   'CanvasTexture',
   'DataTexture',
   'Texture',
@@ -194,7 +197,8 @@ export const THREE_EXPORT_MAP: Readonly<Record<string, readonly string[]>> = Obj
   './addons/loaders/RGBELoader.js': Object.freeze(['RGBELoader']),
   './addons/loaders/SVGLoader.js': Object.freeze(['SVGLoader']),
   './addons/loaders/FontLoader.js': Object.freeze(['FontLoader']),
-  './addons/loaders/KTX2Loader.js': Object.freeze(['KTX2Loader']),
+  './addons/loaders/DDSLoader.js': Object.freeze(['DDSLoader']),
+  './addons/loaders/MTLLoader.js': Object.freeze(['MTLLoader']),
   './addons/geometries/TextGeometry.js': Object.freeze(['TextGeometry']),
   './addons/utils/SkeletonUtils.js': Object.freeze(['clone', 'retarget', 'retargetClip']),
   './addons/utils/BufferGeometryUtils.js': Object.freeze([
@@ -496,6 +500,7 @@ export interface PackageResolutionOptions {
 }
 
 const KNOWN_UNSUPPORTED_SPECIFIER_HINTS: Readonly<Record<string, string>> = Object.freeze({
+  'three/addons/loaders/KTX2Loader.js': 'KTX2/Basis transcoding requires an offline WASM transcoder and worker integration that is not ready. Use PNG/WebP or compatible DDS textures.',
   'three/webgpu': 'Three.js WebGPU backend is not bundled offline. Import from "three" and check detectCapabilities().webgpuApi from "studyverse/sdk".',
   'three/tsl': 'Three.js TSL/WebGPU shading language is not bundled offline. Use GLSL ShaderMaterial from "three".',
   '@babylonjs/havok': '@babylonjs/havok is not bundled offline. Use "@dimforge/rapier3d-compat" for 3D rigid-body physics.',

@@ -227,6 +227,7 @@ function inspectWebpDimensions(bytes: Uint8Array): { width?: number; height?: nu
     throw new Error('Truncated or malformed WebP container size.');
   }
   if (startsWithAscii(bytes, 'VP8X', 12) && bytes.length >= 30) {
+    if (bytes[20] & 2) throw new Error('Animated WebP is not supported in static image assets.');
     const width = 1 + (bytes[24] | (bytes[25] << 8) | (bytes[26] << 16));
     const height = 1 + (bytes[27] | (bytes[28] << 8) | (bytes[29] << 16));
     return { width, height };
@@ -245,7 +246,7 @@ function inspectWebpDimensions(bytes: Uint8Array): { width?: number; height?: nu
   return {};
 }
 
-function inspectAvifSignature(bytes: Uint8Array): void {
+function inspectAvifDimensions(bytes: Uint8Array): { width: number; height: number } {
   if (bytes.length < 16 || !startsWithAscii(bytes, 'ftyp', 4)) {
     throw new Error('Invalid AVIF ISOBMFF header.');
   }
@@ -258,6 +259,34 @@ function inspectAvifSignature(bytes: Uint8Array): void {
   if (!ftypAscii.includes('avif') && !ftypAscii.includes('avis')) {
     throw new Error('File header is not a valid AVIF/AVIS brand.');
   }
+  // Inspect ISOBMFF item properties without decoding compressed image data.
+  // Reject sequences and malformed/oversized dimensions before browser decode.
+  if (ftypAscii.includes('avis')) throw new Error('Animated AVIF sequences are not supported.');
+  let result: {width:number;height:number}|undefined;
+  let count = 0;
+  function walk(start:number,end:number,depth:number):void {
+    if(depth>5) throw new Error('AVIF box nesting limit exceeded.');
+    while(start<end){
+      if(++count>8192 || end-start<8) throw new Error('Invalid AVIF box structure.');
+      const size=view.getUint32(start,false);
+      if(size<8 || size>end-start) throw new Error('Unsupported AVIF box size.');
+      const type=new TextDecoder('ascii').decode(bytes.subarray(start+4,start+8));
+      const stop=start+size;
+      if(type==='ispe'){
+        if(size!==20) throw new Error('Invalid AVIF spatial extent.');
+        const width=view.getUint32(start+12,false),height=view.getUint32(start+16,false);
+        if(!width||!height||width>UNIVERSAL_ASSET_MAX_IMAGE_PIXELS/height) throw new Error('AVIF image exceeds decoded pixel budget.');
+        if(!result||width*height>result.width*result.height) result={width,height};
+      }else if(type==='meta'){
+        if(size<12) throw new Error('Invalid AVIF metadata box.');
+        walk(start+12,stop,depth+1);
+      }else if(type==='iprp'||type==='ipco') walk(start+8,stop,depth+1);
+      start=stop;
+    }
+  }
+  walk(0,bytes.length,0);
+  if(!result) throw new Error('AVIF spatial dimensions are unavailable.');
+  return result;
 }
 
 export function sanitizeSvgMarkup(rawSvg: string): string {
@@ -472,7 +501,12 @@ function validateCompressedOrEnvTexture(
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const width = view.getUint32(20, true);
     const height = Math.max(1, view.getUint32(24, true));
-    if (!width) throw new Error('Invalid KTX2 pixelWidth.');
+    const depth=view.getUint32(28,true),layers=view.getUint32(32,true),faces=view.getUint32(36,true),levels=view.getUint32(40,true);
+    if (!width || width>UNIVERSAL_ASSET_MAX_IMAGE_PIXELS/height || depth>1 || layers>1 || faces!==1 || levels<1 || levels>16 || 80+levels*24>bytes.byteLength) throw new Error('Unsupported or oversized KTX2 texture.');
+    for(let i=0;i<levels;i++){
+      const at=80+i*24,offset=view.getBigUint64(at,true),length=view.getBigUint64(at+8,true),decoded=view.getBigUint64(at+16,true);
+      if(!length||offset<BigInt(80+levels*24)||offset+length>BigInt(bytes.byteLength)||decoded>BigInt(UNIVERSAL_ASSET_MAX_IMAGE_PIXELS*16)) throw new Error('Invalid KTX2 mip level bounds.');
+    }
     return {
       width,
       height,
@@ -487,7 +521,8 @@ function validateCompressedOrEnvTexture(
     const dwSize = view.getUint32(4, true);
     const height = view.getUint32(12, true);
     const width = view.getUint32(16, true);
-    if (dwSize !== 124 || !width || !height) {
+    const mipCount=Math.max(1,view.getUint32(28,true)),depth=view.getUint32(24,true),caps2=view.getUint32(112,true);
+    if (dwSize !== 124 || !width || !height || width>UNIVERSAL_ASSET_MAX_IMAGE_PIXELS/height || mipCount>16 || depth>1 || caps2!==0 || view.getUint32(76,true)!==32) {
       throw new Error('Invalid DDS surface header.');
     }
     return {
@@ -504,7 +539,7 @@ function validateCompressedOrEnvTexture(
   const dimMatch = /\r?\n-Y\s+(\d+)\s+\+X\s+(\d+)\r?\n/.exec(headerSlice);
   const height = dimMatch ? Number(dimMatch[1]) : undefined;
   const width = dimMatch ? Number(dimMatch[2]) : undefined;
-  if (width !== undefined && height !== undefined && width * height > UNIVERSAL_ASSET_MAX_IMAGE_PIXELS) {
+  if (!width || !height || width>UNIVERSAL_ASSET_MAX_IMAGE_PIXELS/height) {
     throw new Error('HDR environment image exceeds maximum 16 MP decoded resolution budget.');
   }
   return {
@@ -619,7 +654,7 @@ export function validateUniversalAssetBytes(
         }
         estimatedDecodedBytes = width * height * 4;
       } else {
-        estimatedDecodedBytes = rawBytes.byteLength * 6;
+        throw new Error('JPEG spatial dimensions are unavailable.');
       }
       break;
     }
@@ -633,13 +668,14 @@ export function validateUniversalAssetBytes(
         }
         estimatedDecodedBytes = width * height * 4;
       } else {
-        estimatedDecodedBytes = rawBytes.byteLength * 4;
+        throw new Error('WebP spatial dimensions are unavailable.');
       }
       break;
     }
     case 'avif': {
-      inspectAvifSignature(rawBytes);
-      estimatedDecodedBytes = rawBytes.byteLength * 6;
+      const dims=inspectAvifDimensions(rawBytes);
+      width=dims.width; height=dims.height;
+      estimatedDecodedBytes=width*height*4;
       break;
     }
     case 'svg': {
