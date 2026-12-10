@@ -166,6 +166,7 @@ export async function commitUniversalAssetManifest(options: {
   expectedRevision: string | null;
   assets: readonly UniversalAssetCommitInput[];
   nextRevision?: string;
+  deleteWhenEmpty?: boolean;
   assertSourceCompatibility?: (db: Database, paths: readonly string[]) => void;
 }): Promise<UniversalAssetManifest> {
   const { sqlite, contentStore, moduleId, expectedRevision } = options;
@@ -261,7 +262,8 @@ export async function commitUniversalAssetManifest(options: {
         );
       }
 
-      db.run(
+      if(options.deleteWhenEmpty && !manifestEntries.length) db.run('DELETE FROM project_asset_manifests WHERE module_id=?',[moduleId]);
+      else db.run(
         `INSERT INTO project_asset_manifests
           (module_id, revision, manifest_json, total_bytes, file_count, storage_backend, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?)

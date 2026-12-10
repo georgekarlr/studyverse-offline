@@ -19,6 +19,7 @@ interface GameModuleLibraryProps {
   saveSummariesByModuleId?: ReadonlyMap<string, GameSaveSummary>;
   customModulesCount: number;
   protectedAssetIds?: ReadonlySet<string>;
+  quotaAssetIds?: ReadonlySet<string>;
   installationBusy?:boolean;
   onOpenGithubImport?: () => void;
   onImportRunnableApp?: (event: React.ChangeEvent<HTMLInputElement>) => void;
@@ -43,6 +44,7 @@ export function GameModuleLibrary({
   saveSummariesByModuleId,
   customModulesCount,
   protectedAssetIds,
+  quotaAssetIds,
   installationBusy,
   onOpenGithubImport,
   onImportRunnableApp,
@@ -99,6 +101,7 @@ export function GameModuleLibrary({
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {modules.map((mod) => {
           const protectedAsset=protectedAssetIds?.has(mod.id)??false;
+          const quotaAsset=quotaAssetIds?.has(mod.id)??false;
           const fileCount = mod.files?.length ?? 1;
           const compatibility = !mod.is_builtin && !mod.is_compiled_app
             ? policy.inspectStoredModuleForEditing(mod)
@@ -183,7 +186,7 @@ export function GameModuleLibrary({
                       )}
                     </div>
                   )}
-                  {protectedAsset&&<p className="text-xs text-amber-700 dark:text-amber-300">{sessionLibrary?'Saved binary assets. Editable Vanilla Session PNG/GLB projects can be edited, previewed and installed into Practice after validation. Saving a new revision requires reinstalling. Download App includes local PNG/GLB assets; use Settings for an editable library backup.':'Saved binary assets. Compatible PNG projects can be edited, previewed and installed into Practice after validation. Saving a new revision requires reinstalling. Download App includes compatible PNG textures; use Settings for an editable library backup.'}</p>}
+                  {protectedAsset&&<p className="text-xs text-amber-700 dark:text-amber-300">{quotaAsset?'Quota-backed assets. Edit, preview and install the saved revision. Standalone export and complete library backup are pending; retain original source and asset files.':sessionLibrary?'Saved binary assets. Editable Vanilla Session PNG/GLB projects can be edited, previewed and installed into Practice after validation. Saving a new revision requires reinstalling. Download App includes local PNG/GLB assets; use Settings for an editable library backup.':'Saved binary assets. Compatible PNG projects can be edited, previewed and installed into Practice after validation. Saving a new revision requires reinstalling. Download App includes compatible PNG textures; use Settings for an editable library backup.'}</p>}
                   {!protectedAsset && compatibility && !compatibility.compatible && (
                     <p className="text-[11px] text-amber-700 dark:text-amber-300">
                       Legacy multi-type metadata stored intact; single-type IDE editing will prompt before changing.
@@ -236,7 +239,7 @@ export function GameModuleLibrary({
 
                 {!mod.is_builtin && (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {onDownloadApp && (
+                    {onDownloadApp && !quotaAsset && (
                       <button
                         type="button"
                         disabled={installationBusy}
@@ -282,7 +285,7 @@ export function GameModuleLibrary({
                         Edit in IDE
                       </button>
                     )}
-                    {onRequestDeleteCode && !mod.is_compiled_app && (sessionLibrary||adventureLibrary||independentLibrary||mod.supported_types.length===1) && (
+                    {onRequestDeleteCode && !quotaAsset && !mod.is_compiled_app && (sessionLibrary||adventureLibrary||independentLibrary||mod.supported_types.length===1) && (
                       <button type="button" disabled={installationBusy} onClick={()=>onRequestDeleteCode(mod)} className="holo-btn-secondary rounded-xl px-2.5 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-300" title="Remove editable project and retain compiled runnable application">Delete Code</button>
                     )}
                     <button

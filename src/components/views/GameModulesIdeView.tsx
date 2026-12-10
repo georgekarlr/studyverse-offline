@@ -1118,7 +1118,7 @@ function SharedGameModulesIdeView({
     if (
       draftTextures.length ||
       textureReadRef.current ||
-      projectTokenRef.current?.assetRevision ||
+      (projectTokenRef.current?.assetRevision || projectTokenRef.current?.universalRevision) ||
       saveBusyRef.current
     ) {
       throw new Error('Remove and save binary asset changes before pulling source files.');
@@ -1190,7 +1190,8 @@ function SharedGameModulesIdeView({
           current &&
           original &&
           current.sourceSignature === original.sourceSignature &&
-          current.assetRevision === original.assetRevision
+          current.assetRevision === original.assetRevision &&
+          current.universalRevision === original.universalRevision
         ) {
           projectTokenRef.current = repo.getProjectAssetSaveToken(mod.id);
           setInstalled(updated.installed);
@@ -1736,7 +1737,7 @@ function SharedGameModulesIdeView({
     if (
       draftTextures.length ||
       textureReadRef.current ||
-      projectTokenRef.current?.assetRevision
+      (projectTokenRef.current?.assetRevision || projectTokenRef.current?.universalRevision)
     ) {
       setErrorMessage(
         'Remove and save binary asset changes before exporting source. No incomplete project was exported.'
@@ -1789,6 +1790,9 @@ function SharedGameModulesIdeView({
 
   const handleDownloadRunnableAppFromIde = async () => {
     setErrorMessage(null);
+    if(policy.id==='study_session'&&!projectTokenRef.current?.assetRevision&&(draftTextures.length||projectTokenRef.current?.universalRevision)){
+      setErrorMessage('Standalone export of quota-backed assets is not available yet. Save source and assets locally; retain original files.');return;
+    }
     if (textureReadRef.current || saveBusyRef.current) return;
     const readyCheck = validateProjectTreeForSaveOrRun(
       { framework, files, entryFile },
@@ -1846,6 +1850,7 @@ function SharedGameModulesIdeView({
     let cardToken: ProjectAssetSaveToken;
     try {
       cardToken = repo.verifyDisplayedModuleToken(mod);
+      if(cardToken.universalRevision)throw Error('Standalone export of quota-backed assets is not available yet. Original source and assets are preserved.');
     } catch (error) {
       setErrorMessage(
         error instanceof Error ? error.message : 'Saved project changed. Reopen the library.'
@@ -2231,7 +2236,7 @@ function SharedGameModulesIdeView({
           !draftTextures.length &&
           !textureBusy &&
           !saveBusy &&
-          !projectTokenRef.current?.assetRevision
+          !projectTokenRef.current?.assetRevision && !projectTokenRef.current?.universalRevision
         }
         onChangeTab={setTab}
         onOpenGithubImport={
@@ -2243,7 +2248,7 @@ function SharedGameModulesIdeView({
                 if (
                   draftTextures.length ||
                   textureReadRef.current ||
-                  projectTokenRef.current?.assetRevision
+                  (projectTokenRef.current?.assetRevision || projectTokenRef.current?.universalRevision)
                 ) {
                   setErrorMessage('Remove and save binary asset changes before pulling source.');
                   return;
@@ -2264,7 +2269,7 @@ function SharedGameModulesIdeView({
                 if (
                   draftTextures.length ||
                   textureReadRef.current ||
-                  projectTokenRef.current?.assetRevision
+                  (projectTokenRef.current?.assetRevision || projectTokenRef.current?.universalRevision)
                 ) {
                   setErrorMessage('Remove and save binary asset changes before pushing source.');
                   return;
@@ -2303,6 +2308,7 @@ function SharedGameModulesIdeView({
           modules={categoryModules}
           customModulesCount={customModules.length}
           protectedAssetIds={protectedAssetIds}
+          quotaAssetIds={new Set(categoryModules.filter(m=>repo.getProjectAssetSaveToken(m.id)?.universalRevision).map(m=>m.id))}
           installationBusy={saveBusy || textureBusy}
           onOpenGithubImport={
             policy.capabilities.githubTransfer ? handleOpenGithubModal : undefined

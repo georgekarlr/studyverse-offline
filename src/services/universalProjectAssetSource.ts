@@ -72,6 +72,7 @@ export function createCandidateAssetByteSource(
       mimeType: asset.descriptor.mediaType,
       mediaType: asset.descriptor.mediaType,
       byteLength: asset.descriptor.byteLength,
+      digest: 'sha256:'+asset.descriptor.sha256,
     });
     descriptors.push(desc);
     byPath.set(desc.path, { descriptor: desc, bytes: asset.bytes });

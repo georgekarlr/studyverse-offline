@@ -1701,12 +1701,12 @@ export class StudyRepository {
       const contentStore=await this.getContentObjectBackend();
       if(!this.contentBackendOverride&&contentStore.backendKind==='memory')throw Error('Persistent binary storage is unavailable.');
       let saved:GameModuleRecord|undefined;
-      const manifest=await commitUniversalAssetManifest({sqlite:this.sqlite,contentStore,moduleId:id,expectedRevision:expected?.universalRevision??null,
+      const manifest=await commitUniversalAssetManifest({sqlite:this.sqlite,contentStore,moduleId:id,expectedRevision:expected?.universalRevision??null,deleteWhenEmpty:true,
         assets:prepared.map(a=>({path:a.descriptor.path,mimeType:a.descriptor.mediaType,bytes:a.bytes})),
         assertSourceCompatibility:db=>{saved=saveSource(db);}});
       if(!saved)throw new LocalLibraryConflictError();
       if(prepared.length)void requestPersistentStorage();
-      return {module:saved,revision:{revision:manifest.revision,assets:prepared}};
+      return {module:saved,revision:prepared.length?{revision:manifest.revision,assets:prepared}:null};
     }
     if(coordinated) {
       const saved=await this.sqlite.saveProjectWithAssets(id,expected?.assetRevision??null,coordinated.inputs,
@@ -2749,6 +2749,7 @@ export class StudyRepository {
   async exportSaveLibraryBackupJson(limits:AssetLibraryBackupLimits):Promise<string>{
     const {library:snapshot,projects}=await this.sqlite.readAssetLibrarySnapshot(()=>{
       const db=this.sqlite.raw;
+      this.assertLegacyBackupCanRepresentAssets(db);
       return {library:this.buildLibraryBackup(db),...this.buildSaveLibraryRecords(db)};
     },limits);
     return serializeSaveLibraryBackup({backup_version:3,app:'StudyVerse Offline',...snapshot,game_assets:projects},limits);
@@ -2766,6 +2767,7 @@ export class StudyRepository {
     if (this.sqlite.raw.exec('SELECT 1 FROM game_asset_refs LIMIT 1')[0]?.values.length) {
       throw new Error('This library contains binary game assets. A compatible complete asset backup is required; no incomplete backup was exported.');
     }
+    this.assertLegacyBackupCanRepresentAssets(this.sqlite.raw);
     return uninstalledSessionBackupLibrary(this.buildLibraryBackup());
   }
 
@@ -2774,7 +2776,7 @@ export class StudyRepository {
     if (this.hasSaveBearingRecords()) {
       throw new Error('This library contains saved game state or adventure games that cannot be represented in a v1/v2 backup. No incomplete backup was exported.');
     }
-    const {library,projects}=await this.sqlite.readAssetLibrarySnapshot(()=>this.buildLibraryBackup(),limits);
+    const {library,projects}=await this.sqlite.readAssetLibrarySnapshot(()=>{this.assertLegacyBackupCanRepresentAssets(this.sqlite.raw);return this.buildLibraryBackup();},limits);
     const raw=serializeAssetLibraryBackup({backup_version:2,app:'StudyVerse Offline',library,game_assets:projects},limits);
     // Ensure the exact exported document can be restored before returning it.
     await decodeAssetLibraryBackup(raw,limits);
@@ -2792,7 +2794,6 @@ export class StudyRepository {
   }
 
   private buildLibraryBackup(db:Database=this.sqlite.raw):FullLibraryBackup {
-    this.assertLegacyBackupCanRepresentAssets(db);
     const studySets = queryAll(db,'SELECT * FROM study_sets ORDER BY updated_at DESC').map(rowToStudySet);
     const itemRows = queryAll(
       db,

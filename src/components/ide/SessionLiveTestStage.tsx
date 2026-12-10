@@ -160,7 +160,7 @@ export function SessionLiveTestStage({
     SESSION_IDE_FILE_POLICY
   );
   const previewRunnable = previewValidation.ok && !requirementsError;
-  const assetKey = textures.map((asset) => asset.descriptor.path + ':' + asset.descriptor.sha256).join('|');
+  const assetKey = JSON.stringify([textures.map(asset=>[asset.descriptor.path,asset.descriptor.sha256]),assetSource?.list().map(asset=>[asset.path,asset.digest,asset.byteLength])??[]]);
   const sourceKey = JSON.stringify([source, supportedTypes, moduleName, reqKey, assetKey]);
 
   useEffect(() => {
@@ -233,6 +233,8 @@ export function SessionLiveTestStage({
         if (snap.textures.length > 0 && snap.source.framework !== 'vanilla') {
           throw Error('Binary assets require a Vanilla JS session game.');
         }
+        const textPaths=new Set((snap.source.files??[]).map(f=>f.path.normalize('NFC').toLowerCase()));
+        if(snap.assetSource?.list().some(a=>textPaths.has(a.path.normalize('NFC').toLowerCase())))throw Error('Asset path conflicts with a source file.');
         const preparedAssetsPromise = snap.textures.length
           ? encodeAssetBackupEntries(
               snap.textures,
