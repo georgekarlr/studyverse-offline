@@ -56,6 +56,7 @@ export interface ResolvedModuleGraph {
   builtinIds: readonly string[];
   requiredBundleIds: readonly PackageBundleId[];
   requiresWasm: boolean;
+  requiresWorkerBlob: boolean;
   diagnostics: ModuleGraphDiagnostic[];
   lock: PackageDependencyLock;
 }
@@ -1434,6 +1435,73 @@ export function createPackageDependencyLock(
   };
 }
 
+function inspectOptionalWorkerUsage(
+  source: string,
+  filePath: string
+): { usesWorkerBlob: boolean; diagnostics: ModuleGraphDiagnostic[] } {
+  const diagnostics: ModuleGraphDiagnostic[] = [];
+  let usesWorkerBlob = false;
+  let i = 0;
+  while (i < source.length) {
+    const ch = source[i];
+    if (ch === "'" || ch === '"' || ch === '`' || ch === '/') {
+      const next = skipJsTriviaOrLiteral(source, i, true);
+      if (next > i) {
+        i = next;
+        continue;
+      }
+    }
+    if (
+      source.startsWith('SharedWorker', i) &&
+      !/[A-Za-z0-9_$.]/.test(source[i - 1] ?? '') &&
+      !/[A-Za-z0-9_$]/.test(source[i + 12] ?? '')
+    ) {
+      let j = i + 12;
+      while (j < source.length && /\s/.test(source[j])) j++;
+      if (source[j] === '(') {
+        diagnostics.push({
+          filePath,
+          severity: 'error',
+          line: getLineAt(source, i),
+          message:
+            'SharedWorker is not available in opaque sandboxes. Use an ephemeral Blob Worker via new Worker(URL.createObjectURL(new Blob(...))).',
+        });
+      }
+    } else if (
+      source.startsWith('Worker', i) &&
+      !/[A-Za-z0-9_$.]/.test(source[i - 1] ?? '') &&
+      !/[A-Za-z0-9_$]/.test(source[i + 6] ?? '')
+    ) {
+      let prev = i - 1;
+      while (prev >= 0 && /\s/.test(source[prev])) prev--;
+      const precededByNew =
+        prev >= 2 &&
+        source.slice(Math.max(0, prev - 2), prev + 1) === 'new' &&
+        !/[A-Za-z0-9_$]/.test(source[prev - 3] ?? '');
+      let j = i + 6;
+      while (j < source.length && /\s/.test(source[j])) j++;
+      if (precededByNew && source[j] === '(') {
+        const end = readBalancedParenEnd(source, j);
+        const arg = end !== -1 ? source.slice(j + 1, end - 1).trim() : '';
+        const stringLit = arg.match(/^(['"`])([^'"`]+)\1/);
+        if (stringLit && !stringLit[2].startsWith('blob:')) {
+          diagnostics.push({
+            filePath,
+            severity: 'error',
+            line: getLineAt(source, i),
+            message:
+              'External or relative Worker script URLs are blocked in opaque sandboxes. Construct an in-memory Blob Worker with URL.createObjectURL(new Blob([...])).',
+          });
+        } else {
+          usesWorkerBlob = true;
+        }
+      }
+    }
+    i++;
+  }
+  return { usesWorkerBlob, diagnostics };
+}
+
 export function resolveModuleGraph(opts: {
   entryFile: string;
   additionalEntries?: readonly string[];
@@ -1468,6 +1536,7 @@ export function resolveModuleGraph(opts: {
   const detectedPackages = new Map<string, RegisteredPackageEntry>();
   const builtinIdsSet = new Set<string>();
   const requiredBundleIdsSet = new Set<PackageBundleId>();
+  let requiresWorkerBlob = false;
 
   for (const file of opts.files) {
     if (!file.path.toLowerCase().endsWith('.js')) {
@@ -1482,6 +1551,11 @@ export function resolveModuleGraph(opts: {
       isHtmlEntry: opts.isHtmlEntry,
     });
     diagnostics.push(...transformed.diagnostics);
+    const workerCheck = inspectOptionalWorkerUsage(file.content, file.path);
+    diagnostics.push(...workerCheck.diagnostics);
+    if (workerCheck.usesWorkerBlob) {
+      requiresWorkerBlob = true;
+    }
     const deps: string[] = [];
     for (const imp of transformed.imports) {
       if (imp.resolvedPath && imp.resolvedPath.startsWith('__builtin:')) {
@@ -1582,6 +1656,7 @@ export function resolveModuleGraph(opts: {
     builtinIds,
     requiredBundleIds,
     requiresWasm,
+    requiresWorkerBlob,
     diagnostics,
     lock,
   };

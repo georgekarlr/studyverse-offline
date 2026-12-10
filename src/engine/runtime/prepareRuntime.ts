@@ -4,7 +4,7 @@ import {
   type GameIntegrationType,
 } from '../gameIntegrationTypes';
 import { projectPublicGameItem } from '../localHtmlModuleSdk';
-import { buildMultiFileSandboxSrcDoc } from '../multiFileBundler';
+import { buildMultiFileSandboxWithCapabilities } from '../multiFileBundler';
 import {
   MAX_PORTABLE_GAME_BYTES,
   parsePortableGamePackage,
@@ -287,6 +287,9 @@ export function prepareStandardStudyRuntime(
       const compiledNeedsWasm = /http-equiv="Content-Security-Policy"[^>]*wasm-unsafe-eval/i.test(
         parsed.compiled_html.slice(0, 2048)
       );
+      const compiledNeedsWorker = /http-equiv="Content-Security-Policy"[^>]*worker-src\s+blob:/i.test(
+        parsed.compiled_html.slice(0, 2048)
+      );
       return {
         ok: true,
         prepared: {
@@ -296,7 +299,9 @@ export function prepareStandardStudyRuntime(
           srcDoc: finalizeSandboxedHtmlDocument(
             injected,
             context.token,
-            compiledNeedsWasm ? { allowWasm: true } : undefined
+            compiledNeedsWasm || compiledNeedsWorker
+              ? { allowWasm: compiledNeedsWasm, allowWorkerBlob: compiledNeedsWorker }
+              : undefined
           ),
         },
       };
@@ -321,7 +326,7 @@ export function prepareStandardStudyRuntime(
 
   try {
     const framework = module.framework ?? 'vanilla';
-    const rawHtml = buildMultiFileSandboxSrcDoc({
+    const built = buildMultiFileSandboxWithCapabilities({
       framework,
       files: module.files,
       entryFile: module.entry_file,
@@ -334,12 +339,17 @@ export function prepareStandardStudyRuntime(
       packageBundles: options.packageBundles,
       assetManifest: options.assetManifest,
     });
+    const rawHtml = built.html;
 
-    const allowWasm = Boolean(
-      options.packageBundles?.has('@dimforge/rapier2d-compat') ||
-        options.packageBundles?.has('@dimforge/rapier3d-compat')
-    );
-    const cspOptions = allowWasm ? { allowWasm: true } : undefined;
+    const allowWasm =
+      built.requiresWasm ||
+      Boolean(
+        options.packageBundles?.has('@dimforge/rapier2d-compat') ||
+          options.packageBundles?.has('@dimforge/rapier3d-compat')
+      );
+    const allowWorkerBlob = built.requiresWorkerBlob;
+    const cspOptions =
+      allowWasm || allowWorkerBlob ? { allowWasm, allowWorkerBlob } : undefined;
     let srcDoc = finalizeSandboxedHtmlDocument(rawHtml, context.token, cspOptions);
     if (assetPreview) {
       // Keep the restrictive CSP as the first head child, before every

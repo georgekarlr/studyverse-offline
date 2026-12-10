@@ -21,6 +21,7 @@ import { useImmersivePresentation } from '../games/useImmersivePresentation';
 interface Props {
   source: LocalEngineSourceProject;
   assetSource?: AssetByteSource;
+  assetSignature?: string;
   moduleName: string;
   stateVersion: number;
   runRequest?: number;
@@ -72,7 +73,7 @@ export function IndependentLiveTest(props: Props) {
       return 1;
     }
   })();
-  const key = JSON.stringify([props.source, props.moduleName, normalizedVersion]);
+  const key = JSON.stringify([props.source, props.moduleName, normalizedVersion, props.assetSignature ?? '']);
 
   function dock() {
     setDisplay('docked');
@@ -116,8 +117,9 @@ export function IndependentLiveTest(props: Props) {
     })();
     const snapshot = structuredClone({ source, moduleName, version });
     const assetSource = latest.current.assetSource;
+    const assetSignature = latest.current.assetSignature ?? '';
     latest.current.onRunStart?.();
-    setRunKey(JSON.stringify([snapshot.source, snapshot.moduleName, snapshot.version]));
+    setRunKey(JSON.stringify([snapshot.source, snapshot.moduleName, snapshot.version, assetSignature]));
 
     function fail(message: string) {
       if (!cancelled) {

@@ -134,7 +134,7 @@ test('P05: WASM CSP is omitted by default and strictly scoped only when Rapier W
     }
     const stub =
       url === LOCAL_RAPIER2D_PATH
-        ? '/* stub */\nvar StudyVerseRapier2dModule = { version: "0.21.0" };'
+        ? '/* stub */\nvar StudyVerseRapier2DModule = { version: "0.21.0" };'
         : url === LOCAL_PIXI_PATH
         ? '/* stub */\nvar StudyVersePixiModule = { Application: function() {} };'
         : '/* stub */';
@@ -220,13 +220,14 @@ test('P05: WASM CSP is omitted by default and strictly scoped only when Rapier W
       installed: true,
       is_builtin: false,
       created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
     };
     const stdPrep = prepareStandardStudyRuntime({
       module: stdMod,
       item: {
-        id: 'item1',
         item_type: 'flashcard',
         content: { front: 'Front', back: 'Back' },
+        answer_key: { grading_policy: 'completion' },
       },
       purpose: 'practice',
       packageBundles: wasmMap,
@@ -239,3 +240,106 @@ test('P05: WASM CSP is omitted by default and strictly scoped only when Rapier W
     globalThis.fetch = origFetch;
   }
 });
+
+test('P05: Babylon subpaths, Three addons, per-package limitations, and optional Blob Worker CSP', () => {
+  const packages = listRegisteredPackages();
+  for (const pkg of packages) {
+    assert.equal(Array.isArray(pkg.limitations) && pkg.limitations.length > 0, true, `${pkg.name} must record limitations`);
+    assert.equal(
+      pkg.workerSupport === 'none' || pkg.workerSupport === 'main_thread_only' || pkg.workerSupport === 'optional_blob',
+      true
+    );
+    assert.equal(pkg.webgpuSupport === 'none' || pkg.webgpuSupport === 'conditional', true);
+    assert.equal(Array.isArray(pkg.compressedTextureSupport), true);
+  }
+
+  // Babylon subpaths and expanded exports
+  const gui2d = resolvePackageSpecifier('@babylonjs/gui/2D', { allowBabylon: true, allowBundledPackages: true });
+  assert.equal(gui2d.ok, true);
+  assert.deepEqual(gui2d.requiredBundleIds, ['@babylonjs/gui', '@babylonjs/core']);
+
+  const matWater = resolvePackageSpecifier('@babylonjs/materials/water/index.js', {
+    allowBabylon: true,
+    allowBundledPackages: true,
+  });
+  assert.equal(matWater.ok, true);
+  assert.deepEqual(matWater.requiredBundleIds, ['@babylonjs/materials', '@babylonjs/core']);
+
+  // New Three.js addons
+  const roomEnv = resolvePackageSpecifier('three/addons/environments/RoomEnvironment.js', {
+    allowThree: true,
+    allowBundledPackages: true,
+  });
+  assert.equal(roomEnv.ok, true);
+  assert.deepEqual(roomEnv.requiredBundleIds, ['three', 'three/addons']);
+
+  // Unsupported compressed decoders / incompatible loaders explicitly diagnosed
+  for (const badSpec of [
+    'three/addons/loaders/KTX2Loader.js',
+    'three/addons/loaders/DRACOLoader.js',
+    'three/addons/libs/meshopt_decoder.module.js',
+    'three/addons/loaders/FBXLoader.js',
+    '@babylonjs/loaders/FBX',
+    '@babylonjs/loaders/USD',
+    '@babylonjs/havok',
+  ]) {
+    const res = resolvePackageSpecifier(badSpec, {
+      allowThree: true,
+      allowBabylon: true,
+      allowBundledPackages: true,
+    });
+    assert.equal(res.ok, false, `${badSpec} must fail explicitly`);
+    assert.equal(Boolean(res.reason && res.reason.length > 10), true);
+  }
+
+  // Babylon addon + Three core rejected via transitive peer group
+  const crossEngine = resolveModuleGraph({
+    entryFile: 'src/main.js',
+    files: [
+      {
+        path: 'src/main.js',
+        content: `import { Scene } from 'three';\nimport { GridMaterial } from '@babylonjs/materials/grid';\nexport function renderGame() { return [Scene, GridMaterial]; }`,
+      },
+    ],
+    allowThree: true,
+    allowBabylon: true,
+    allowBundledPackages: true,
+  });
+  assert.equal(
+    crossEngine.diagnostics.some((d) => d.severity === 'error' && d.message.includes('Incompatible package combination')),
+    true
+  );
+
+  // Blob Worker CSP detection and external/SharedWorker rejection
+  const workerGraph = resolveModuleGraph({
+    entryFile: 'src/main.js',
+    files: [
+      {
+        path: 'src/main.js',
+        content: `const blob = new Blob(['self.postMessage(1)'], { type: 'text/javascript' });\nconst w = new Worker(URL.createObjectURL(blob));\nexport function renderGame() { return w; }`,
+      },
+    ],
+  });
+  assert.equal(workerGraph.requiresWorkerBlob, true);
+  assert.equal(buildSandboxCspPolicy({ allowWorkerBlob: workerGraph.requiresWorkerBlob }).includes('worker-src blob:;'), true);
+  assert.equal(SANDBOX_CSP_POLICY.includes('worker-src'), false);
+
+  const badWorkerGraph = resolveModuleGraph({
+    entryFile: 'src/main.js',
+    files: [
+      {
+        path: 'src/main.js',
+        content: `const w = new Worker('./worker.js');\nconst sw = new SharedWorker('./shared.js');\nexport function renderGame() { return [w, sw]; }`,
+      },
+    ],
+  });
+  assert.equal(
+    badWorkerGraph.diagnostics.some((d) => d.severity === 'error' && d.message.includes('External or relative Worker')),
+    true
+  );
+  assert.equal(
+    badWorkerGraph.diagnostics.some((d) => d.severity === 'error' && d.message.includes('SharedWorker')),
+    true
+  );
+});
+

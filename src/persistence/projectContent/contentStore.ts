@@ -43,15 +43,17 @@ export async function computeContentDigest(bytes: Uint8Array): Promise<string> {
   if (!(bytes instanceof Uint8Array)) {
     throw new Error('Binary content must be a Uint8Array.');
   }
-  const cleanBuffer = new Uint8Array(bytes).buffer;
   const subtle = globalThis.crypto?.subtle;
-  if (!subtle) {
-    throw new Error('Web Crypto SHA-256 is unavailable in this environment.');
+  if (subtle) {
+    const cleanBuffer = new Uint8Array(bytes).buffer;
+    const hash = await subtle.digest('SHA-256', cleanBuffer);
+    const hex = Array.from(new Uint8Array(hash))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+    return `${CONTENT_DIGEST_PREFIX}${hex}`;
   }
-  const hash = await subtle.digest('SHA-256', cleanBuffer);
-  const hex = Array.from(new Uint8Array(hash))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
+  const digestBytes = sha256(bytes);
+  const hex = Array.from(digestBytes, (b) => b.toString(16).padStart(2, '0')).join('');
   return `${CONTENT_DIGEST_PREFIX}${hex}`;
 }
 
@@ -211,8 +213,14 @@ interface ChunkManifestRecord {
   readonly chunkPrefix?: string;
 }
 
+interface StageMetadataRecord {
+  readonly prefix: string;
+  readonly createdAt: number;
+}
+
 export class IndexedDbChunkContentBackend implements ContentObjectBackend {
   readonly backendKind = 'indexeddb' as const;
+  private static readonly activeInFlightPrefixes = new Set<string>();
 
   constructor(private readonly databaseName = IDB_CONTENT_DB_NAME) {}
 
@@ -309,65 +317,118 @@ export class IndexedDbChunkContentBackend implements ContentObjectBackend {
     const limit=checkedStreamLimit(maxBytes);
     if(expectedDigest!==undefined)assertValidContentDigest(expectedDigest);
     const db=await this.open();
-    const prefix='stage:'+crypto.randomUUID(),hash=sha256.create();
-    let reader:ReadableStreamDefaultReader<Uint8Array>|undefined;
-    let count=0,total=0,filled=0,published=false;
-    let pending=new Uint8Array(DEFAULT_CHUNK_BYTES);
-    const write=async (bytes:Uint8Array)=>{
-      const key=prefix+':'+count;
-      await new Promise<void>((resolve,reject)=>{
-        const tx=db.transaction(IDB_CHUNKS_STORE,'readwrite');
-        tx.objectStore(IDB_CHUNKS_STORE).put(bytes,key);
-        tx.oncomplete=()=>resolve();
-        tx.onabort=()=>reject(normalizeStorageError(tx.error,'staging asset chunk'));
+    const prefix = 'stage:' + crypto.randomUUID(),
+      stageMetaKey = 'stage_meta:' + prefix.slice('stage:'.length),
+      hash = sha256.create();
+    IndexedDbChunkContentBackend.activeInFlightPrefixes.add(prefix);
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+    let count = 0,
+      total = 0,
+      filled = 0,
+      published = false;
+    let pending = new Uint8Array(DEFAULT_CHUNK_BYTES);
+    const write = async (bytes: Uint8Array) => {
+      const key = prefix + ':' + count;
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(IDB_CHUNKS_STORE, 'readwrite');
+        tx.objectStore(IDB_CHUNKS_STORE).put(bytes, key);
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(normalizeStorageError(tx.error, 'staging asset chunk'));
       });
       count++;
     };
-    try{
-      reader=stream.getReader();
-      while(true){
-        const {done,value}=await reader.read();
-        if(done)break;
-        if(!(value instanceof Uint8Array))throw Error('Invalid binary stream chunk.');
-        total+=value.byteLength;
-        if(total>limit)throw Error('Streamed asset exceeds the single-file safety bound.');
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(IDB_CHUNKS_STORE, 'readwrite');
+        const stageMeta: StageMetadataRecord = { prefix, createdAt: Date.now() };
+        tx.objectStore(IDB_CHUNKS_STORE).put(stageMeta, stageMetaKey);
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(normalizeStorageError(tx.error, 'recording staging metadata'));
+      });
+      reader = stream.getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!(value instanceof Uint8Array)) throw Error('Invalid binary stream chunk.');
+        total += value.byteLength;
+        if (total > limit) throw Error('Streamed asset exceeds the single-file safety bound.');
         // Copy before asynchronous writes; hash exactly the bytes persisted.
-        for(let offset=0;offset<value.byteLength;){
-          const n=Math.min(pending.byteLength-filled,value.byteLength-offset);
-          pending.set(value.subarray(offset,offset+n),filled);filled+=n;offset+=n;
-          if(filled===pending.byteLength){hash.update(pending);await write(pending);pending=new Uint8Array(DEFAULT_CHUNK_BYTES);filled=0;}
+        for (let offset = 0; offset < value.byteLength; ) {
+          const n = Math.min(pending.byteLength - filled, value.byteLength - offset);
+          pending.set(value.subarray(offset, offset + n), filled);
+          filled += n;
+          offset += n;
+          if (filled === pending.byteLength) {
+            hash.update(pending);
+            await write(pending);
+            pending = new Uint8Array(DEFAULT_CHUNK_BYTES);
+            filled = 0;
+          }
         }
       }
-      if(filled||!count){const tail=pending.slice(0,filled);hash.update(tail);await write(tail);}
-      const digest=CONTENT_DIGEST_PREFIX+Array.from(hash.digest(),b=>b.toString(16).padStart(2,'0')).join('');
-      if(expectedDigest&&expectedDigest!==digest)throw Error('Streamed asset integrity mismatch.');
-      const manifest:ChunkManifestRecord={digest,byteLength:total,chunkCount:count,chunkSize:DEFAULT_CHUNK_BYTES,chunkPrefix:prefix};
-      await this.verifyChunks(db,manifest);
-      const existing=await this.readManifest(db,digest);
-      if(existing){await this.verifyChunks(db,existing);return {digest,byteLength:total,deduplicated:true};}
+      if (filled || !count) {
+        const tail = pending.slice(0, filled);
+        hash.update(tail);
+        await write(tail);
+      }
+      const digest =
+        CONTENT_DIGEST_PREFIX +
+        Array.from(hash.digest(), (b) => b.toString(16).padStart(2, '0')).join('');
+      if (expectedDigest && expectedDigest !== digest) {
+        throw Error('Streamed asset integrity mismatch.');
+      }
+      const manifest: ChunkManifestRecord = {
+        digest,
+        byteLength: total,
+        chunkCount: count,
+        chunkSize: DEFAULT_CHUNK_BYTES,
+        chunkPrefix: prefix,
+      };
+      await this.verifyChunks(db, manifest);
+      const existing = await this.readManifest(db, digest);
+      if (existing) {
+        await this.verifyChunks(db, existing);
+        return { digest, byteLength: total, deduplicated: true };
+      }
       // Atomically publish only if another writer has not published the same digest.
-      const inserted=await new Promise<boolean>((resolve,reject)=>{
-        const tx=db.transaction(IDB_MANIFESTS_STORE,'readwrite');
-        const store=tx.objectStore(IDB_MANIFESTS_STORE),req=store.get(digest);
-        let inserted=false;
-        req.onsuccess=()=>{if(!req.result){store.put(manifest,digest);inserted=true;}};
-        tx.oncomplete=()=>resolve(inserted);
-        tx.onabort=()=>reject(normalizeStorageError(tx.error,'publishing asset chunk manifest'));
+      const inserted = await new Promise<boolean>((resolve, reject) => {
+        const tx = db.transaction([IDB_MANIFESTS_STORE, IDB_CHUNKS_STORE], 'readwrite');
+        const store = tx.objectStore(IDB_MANIFESTS_STORE);
+        const chunkStore = tx.objectStore(IDB_CHUNKS_STORE);
+        const req = store.get(digest);
+        let inserted = false;
+        req.onsuccess = () => {
+          if (!req.result) {
+            store.put(manifest, digest);
+            chunkStore.delete(stageMetaKey);
+            inserted = true;
+          }
+        };
+        tx.oncomplete = () => resolve(inserted);
+        tx.onabort = () => reject(normalizeStorageError(tx.error, 'publishing asset chunk manifest'));
       });
-      published=inserted;
-      if(!inserted){const winner=await this.readManifest(db,digest);if(!winner)throw Error('Concurrent asset publication unavailable.');await this.verifyChunks(db,winner);}
-      return {digest,byteLength:total,deduplicated:!inserted};
-    }catch(error){await reader?.cancel(error).catch(()=>{});throw normalizeStorageError(error,'streaming asset into IndexedDB');}
-    finally{
+      published = inserted;
+      if (!inserted) {
+        const winner = await this.readManifest(db, digest);
+        if (!winner) throw Error('Concurrent asset publication unavailable.');
+        await this.verifyChunks(db, winner);
+      }
+      return { digest, byteLength: total, deduplicated: !inserted };
+    } catch (error) {
+      await reader?.cancel(error).catch(() => {});
+      throw normalizeStorageError(error, 'streaming asset into IndexedDB');
+    } finally {
       reader?.releaseLock();
-      // Only remove chunks owned by this unsuccessful/deduplicated write.
-      // Crash leftovers remain unpublished until shared reference-aware cleanup is implemented.
-      if(!published&&count){
-        await new Promise<void>((resolve,reject)=>{
-          const tx=db.transaction(IDB_CHUNKS_STORE,'readwrite'),store=tx.objectStore(IDB_CHUNKS_STORE);
-          for(let i=0;i<count;i++)store.delete(prefix+':'+i);
-          tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error);
-        }).catch(()=>{});
+      IndexedDbChunkContentBackend.activeInFlightPrefixes.delete(prefix);
+      if (!published) {
+        await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(IDB_CHUNKS_STORE, 'readwrite'),
+            store = tx.objectStore(IDB_CHUNKS_STORE);
+          store.delete(stageMetaKey);
+          for (let i = 0; i < count; i++) store.delete(prefix + ':' + i);
+          tx.oncomplete = () => resolve();
+          tx.onabort = () => reject(tx.error);
+        }).catch(() => {});
       }
       db.close();
     }
@@ -442,6 +503,87 @@ export class IndexedDbChunkContentBackend implements ContentObjectBackend {
         tx.oncomplete = () =>
           resolve((req.result as unknown[]).map((k) => String(k)).filter((k) => /^sha256:[0-9a-f]{64}$/.test(k)).sort());
         tx.onabort = () => reject(normalizeStorageError(tx.error, 'listing stored asset digests'));
+      });
+    } finally {
+      db.close();
+    }
+  }
+
+  async purgeStaleTempFiles(maxAgeMs = 15 * 60 * 1000): Promise<number> {
+    const db = await this.open();
+    const cutoff = Date.now() - Math.max(0, maxAgeMs);
+    try {
+      return await new Promise<number>((resolve, reject) => {
+        const tx = db.transaction([IDB_MANIFESTS_STORE, IDB_CHUNKS_STORE], 'readwrite');
+        const mStore = tx.objectStore(IDB_MANIFESTS_STORE);
+        const cStore = tx.objectStore(IDB_CHUNKS_STORE);
+        const manifestsReq = mStore.getAll();
+        const chunkKeysReq = cStore.getAllKeys();
+        const chunkValsReq = cStore.getAll();
+        let removedGroups = 0;
+        let failure: unknown;
+
+        const finishCheck = () => {
+          if (manifestsReq.readyState !== 'done' || chunkKeysReq.readyState !== 'done' || chunkValsReq.readyState !== 'done') {
+            return;
+          }
+          try {
+            const publishedPrefixes = new Set<string>();
+            for (const item of (manifestsReq.result as ChunkManifestRecord[] | undefined) ?? []) {
+              if (item?.chunkPrefix) publishedPrefixes.add(item.chunkPrefix);
+            }
+            const keys = (chunkKeysReq.result as unknown[] | undefined) ?? [];
+            const vals = (chunkValsReq.result as unknown[] | undefined) ?? [];
+            const metaCreatedAt = new Map<string, number>();
+            const chunkKeysByPrefix = new Map<string, string[]>();
+
+            for (let i = 0; i < keys.length; i++) {
+              const key = String(keys[i]);
+              if (key.startsWith('stage_meta:')) {
+                const uuid = key.slice('stage_meta:'.length);
+                const prefix = `stage:${uuid}`;
+                const meta = vals[i] as Partial<StageMetadataRecord> | undefined;
+                metaCreatedAt.set(prefix, typeof meta?.createdAt === 'number' ? meta.createdAt : 0);
+              } else if (key.startsWith('stage:')) {
+                const lastColon = key.lastIndexOf(':');
+                if (lastColon > 'stage:'.length) {
+                  const prefix = key.slice(0, lastColon);
+                  const list = chunkKeysByPrefix.get(prefix) ?? [];
+                  list.push(key);
+                  chunkKeysByPrefix.set(prefix, list);
+                }
+              }
+            }
+
+            const allCandidatePrefixes = new Set<string>([
+              ...metaCreatedAt.keys(),
+              ...chunkKeysByPrefix.keys(),
+            ]);
+            for (const prefix of allCandidatePrefixes) {
+              if (publishedPrefixes.has(prefix) || IndexedDbChunkContentBackend.activeInFlightPrefixes.has(prefix)) {
+                continue;
+              }
+              const createdAt = metaCreatedAt.get(prefix) ?? 0;
+              if (maxAgeMs === 0 || createdAt <= cutoff) {
+                const uuid = prefix.slice('stage:'.length);
+                cStore.delete(`stage_meta:${uuid}`);
+                for (const cKey of chunkKeysByPrefix.get(prefix) ?? []) {
+                  cStore.delete(cKey);
+                }
+                removedGroups++;
+              }
+            }
+          } catch (err) {
+            failure = err;
+            tx.abort();
+          }
+        };
+
+        manifestsReq.onsuccess = finishCheck;
+        chunkKeysReq.onsuccess = finishCheck;
+        chunkValsReq.onsuccess = finishCheck;
+        tx.oncomplete = () => resolve(removedGroups);
+        tx.onabort = () => reject(failure ?? normalizeStorageError(tx.error, 'purging stale staging chunks'));
       });
     } finally {
       db.close();
@@ -705,7 +847,19 @@ export class OpfsContentObjectBackend implements ContentObjectBackend {
         entries?: () => AsyncIterable<[string, FileSystemHandle]>;
       }).entries?.();
       if (!dirIter) return 0;
-      for await (const [, handle] of dirIter) {
+      for await (const [topName, handle] of dirIter) {
+        if (handle.kind === 'file' && topName.startsWith('.stream.')) {
+          try {
+            const file = await (handle as FileSystemFileHandle).getFile();
+            if (file.lastModified <= cutoff || maxAgeMs === 0) {
+              await objectsDir.removeEntry(topName);
+              removed++;
+            }
+          } catch {
+            // ignore unremovable stream temp entry
+          }
+          continue;
+        }
         if (handle.kind !== 'directory') continue;
         const subIter = (handle as unknown as {
           entries?: () => AsyncIterable<[string, FileSystemHandle]>;

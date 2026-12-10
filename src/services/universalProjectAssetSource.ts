@@ -1,6 +1,7 @@
 import type { StudyRepository } from '../persistence/repository';
 import type { UniversalAssetManifest } from '../persistence/projectContent/migrationJournal';
 import type { PreparedCandidateAsset } from '../engine/runtime/assetPreflight';
+import type { UniversalDraftAsset } from '../engine/runtime/assets/universalSessionDraft';
 import {
   canonicalizeAssetPath,
   UNIVERSAL_ASSET_MAX_FILE_BYTES,
@@ -73,6 +74,41 @@ export function createCandidateAssetByteSource(
       mediaType: asset.descriptor.mediaType,
       byteLength: asset.descriptor.byteLength,
       digest: 'sha256:'+asset.descriptor.sha256,
+    });
+    descriptors.push(desc);
+    byPath.set(desc.path, { descriptor: desc, bytes: asset.bytes });
+  }
+  const frozen = Object.freeze(descriptors);
+  return Object.freeze<AssetByteSource>({
+    list: () => frozen,
+    getDescriptor: (path: string) => {
+      if (typeof path !== 'string') return null;
+      return byPath.get(path.trim().replace(/^\/+/, ''))?.descriptor ?? null;
+    },
+    async readBytes(path: string, signal?: AbortSignal) {
+      if (signal?.aborted) throw new Error('Asset read aborted.');
+      const clean = path.trim().replace(/^\/+/, '');
+      const hit = byPath.get(clean);
+      if (!hit) throw new Error(`Asset "${clean}" not found.`);
+      return Uint8Array.from(hit.bytes);
+    },
+  });
+}
+
+export function createUniversalDraftAssetByteSource(
+  assets: readonly UniversalDraftAsset[]
+): AssetByteSource {
+  const byPath = new Map<string, { descriptor: AssetDescriptorEntry; bytes: Uint8Array }>();
+  const descriptors: AssetDescriptorEntry[] = [];
+  for (const asset of assets) {
+    const desc: AssetDescriptorEntry = Object.freeze({
+      path: asset.descriptor.path,
+      mimeType: asset.descriptor.mimeType,
+      mediaType: asset.descriptor.mimeType,
+      byteLength: asset.descriptor.byteLength,
+      digest: 'sha256:' + asset.descriptor.sha256,
+      ...(asset.descriptor.width !== undefined ? { width: asset.descriptor.width } : {}),
+      ...(asset.descriptor.height !== undefined ? { height: asset.descriptor.height } : {}),
     });
     descriptors.push(desc);
     byPath.set(desc.path, { descriptor: desc, bytes: asset.bytes });

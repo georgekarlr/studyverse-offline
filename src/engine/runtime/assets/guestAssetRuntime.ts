@@ -247,6 +247,30 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   const __studyVerseAssetsApi = Object.freeze({
     list: () => Array.from(new Set([...__inlineAssetStore.keys(), ...__assetManifest.keys()])),
     listManifest: () => Array.from(__assetManifest.values()).map(m => Object.assign({}, m)),
+    resolvePath: (basePath, relativeUri) => {
+      const base = __normAssetPath(basePath);
+      if (typeof relativeUri !== 'string') throw Error('Relative asset reference must be a string.');
+      const trimmed = relativeUri.trim();
+      if (!trimmed) throw Error('Asset contains an empty referenced URI.');
+      if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) || trimmed.startsWith('//')) {
+        throw Error('External or scheme URI is not allowed inside local assets.');
+      }
+      if (trimmed.startsWith('/')) {
+        throw Error('Root-relative asset reference is not allowed; use a relative path.');
+      }
+      const parts = base.split('/');
+      parts.pop();
+      for (const part of trimmed.replace(/\\/g, '/').split('/')) {
+        if (!part || part === '.') continue;
+        if (part === '..') {
+          if (parts.length === 0) throw Error('Asset reference escapes the project root.');
+          parts.pop();
+          continue;
+        }
+        parts.push(part);
+      }
+      return __normAssetPath(parts.join('/'));
+    },
     has: path => {
       try {
         const clean = __normAssetPath(path);

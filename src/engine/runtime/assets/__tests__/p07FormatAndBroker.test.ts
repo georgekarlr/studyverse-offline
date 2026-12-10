@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  getUniversalAssetCapabilities,
+  getUniversalAssetFormatCapability,
+  getUnsupportedFormatReason,
   sanitizeSvgMarkup,
   validateAssetReferenceGraph,
   validateUniversalAssetBytes,
@@ -12,10 +15,28 @@ import {
   type ScopedAssetBrokerHostBus,
   type ScopedAssetBrokerTargetWindow,
 } from '../scopedAssetBroker';
+import { buildGuestAssetRuntimeScript } from '../guestAssetRuntime';
+import {
+  prepareUniversalProjectAssets,
+  readUniversalProjectAssetFiles,
+} from '../universalSessionDraft';
+import { createUniversalDraftAssetByteSource } from '../../../../services/universalProjectAssetSource';
 import { buildMultiFileSandboxSrcDoc } from '../../../multiFileBundler';
 import { buildSessionSandboxDocument } from '../../sessionSandboxDocument';
 import { buildAdventureSandboxDocument } from '../../adventureSandboxDocument';
 import { buildIndependentSandboxDocument } from '../../independentSandboxDocument';
+import {
+  MemoryPersistenceBackend,
+  OfflineSqliteDatabase,
+} from '../../../../persistence/sqliteDatabase';
+import { MemoryContentObjectBackend } from '../../../../persistence/projectContent/contentStore';
+import {
+  acquireLaunchAssetLease,
+  clearCasLeaseRegistryForTests,
+  collectOriginProtectedAssetDigests,
+  releaseLaunchAssetLease,
+} from '../../../../persistence/projectContent/casLeaseRegistry';
+import { StudyRepository } from '../../../../persistence/repository';
 
 function makeMinimalPng(width = 1, height = 1): Uint8Array {
   // Valid 1x1 RGBA PNG header + IHDR + minimal IDAT + IEND
@@ -133,11 +154,16 @@ test('P07: multi-format asset validation covers signatures, sanitization, and gr
   woff2.set(enc.encode('wOF2'));
   assert.equal(validateUniversalAssetBytes('fonts/ui.woff2', woff2).mimeType, 'font/woff2');
 
-  const ktx2 = new Uint8Array(80);
+  const ktx2 = new Uint8Array(120);
   ktx2.set([0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a], 0);
   const ktxView = new DataView(ktx2.buffer);
   ktxView.setUint32(20, 4, true);
   ktxView.setUint32(24, 4, true);
+  ktxView.setUint32(36, 1, true); // faceCount
+  ktxView.setUint32(40, 1, true); // levelCount
+  ktxView.setBigUint64(80, 104n, true); // byteOffset
+  ktxView.setBigUint64(88, 16n, true); // byteLength
+  ktxView.setBigUint64(96, 64n, true); // uncompressedByteLength
   assert.equal(validateUniversalAssetBytes('tex/sky.ktx2', ktx2).mimeType, 'image/ktx2');
 
   const wasm = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
@@ -153,6 +179,113 @@ test('P07: multi-format asset validation covers signatures, sanitization, and gr
     () => validateUniversalAssetBytes('tex/light.exr', new Uint8Array([1, 2, 3, 4])),
     /OpenEXR/i
   );
+});
+
+test('P07: capability registry, Radiance HDR wide headers, and OBJ+MTL dependency graph', () => {
+  const capabilities = getUniversalAssetCapabilities();
+  assert.equal(capabilities.length >= 25, true);
+  assert.equal(getUniversalAssetFormatCapability('assets/hero.png')?.browserVerified, true);
+  assert.equal(getUniversalAssetFormatCapability('env/sky.hdr')?.browserVerified, true);
+  assert.equal(getUniversalAssetFormatCapability('tex/compressed.ktx2')?.browserVerified, false);
+  assert.equal(getUniversalAssetFormatCapability('tex/surface.dds')?.browserVerified, false);
+  assert.equal(getUniversalAssetFormatCapability('tex/light.exr'), null);
+  assert.match(getUnsupportedFormatReason('tex/light.exr') ?? '', /OpenEXR/i);
+  assert.match(getUnsupportedFormatReason('mesh/hero.fbx') ?? '', /FBX/i);
+  assert.match(getUnsupportedFormatReason('sfx/clip.m4a') ?? '', /M4A/i);
+  assert.equal(getUnsupportedFormatReason('assets/ok.png'), null);
+
+  // Radiance HDR > 512 bytes with +Y/+X orientation header
+  const enc = new TextEncoder();
+  const commentPad = '# ' + 'x'.repeat(620) + '\n';
+  const hdrHeader = `#?RADIANCE\n${commentPad}FORMAT=32-bit_rle_rgbe\n\n+Y 32 +X 64\n\x00\x00\x00\x00`;
+  const hdrAsset = validateUniversalAssetBytes('env/studio.hdr', enc.encode(hdrHeader));
+  assert.equal(hdrAsset.mimeType, 'image/vnd.radiance');
+  assert.equal(hdrAsset.width, 64);
+  assert.equal(hdrAsset.height, 32);
+
+  // OBJ -> MTL -> PNG graph
+  const objAsset = validateUniversalAssetBytes(
+    'models/crate/crate.obj',
+    enc.encode('mtllib crate.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n')
+  );
+  assert.deepEqual(objAsset.referencedPaths, ['models/crate/crate.mtl']);
+  const mtlAsset = validateUniversalAssetBytes(
+    'models/crate/crate.mtl',
+    enc.encode('newmtl wood\nmap_Kd ../textures/wood.png\n')
+  );
+  assert.deepEqual(mtlAsset.referencedPaths, ['models/textures/wood.png']);
+  const texAsset = validateUniversalAssetBytes('models/textures/wood.png', makeMinimalPng(1, 1));
+  validateAssetReferenceGraph([objAsset, mtlAsset, texAsset]);
+  assert.throws(() => validateAssetReferenceGraph([objAsset, mtlAsset]), /missing local resource/i);
+});
+
+test('P07: guest StudyVerseAssets.resolvePath resolves relative paths and rejects traversal/external URIs', () => {
+  const script = buildGuestAssetRuntimeScript({
+    tokenExpr: '"tok-test"',
+    manifest: [{ path: 'models/props/chest.gltf', mimeType: 'model/gltf+json', byteLength: 42 }],
+  });
+  const mockWin: Record<string, unknown> = {
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    parent: { postMessage: () => {} },
+  };
+  new Function('window', script)(mockWin);
+  const api = mockWin.StudyVerseAssets as {
+    resolvePath: (basePath: string, relativeUri: string) => string;
+  };
+  assert.equal(api.resolvePath('models/props/chest.gltf', './mesh.bin'), 'models/props/mesh.bin');
+  assert.equal(api.resolvePath('models/props/chest.gltf', '../textures/albedo.png'), 'models/textures/albedo.png');
+  assert.throws(() => api.resolvePath('models/props/chest.gltf', '../../../secret.bin'), /escapes/i);
+  assert.throws(() => api.resolvePath('models/props/chest.gltf', '/root.bin'), /Root-relative/i);
+  assert.throws(() => api.resolvePath('models/props/chest.gltf', 'https://evil.example/x.bin'), /External or scheme/i);
+});
+
+test('P07: prepareUniversalProjectAssets & createUniversalDraftAssetByteSource handle multi-file sets and SVG sanitization', async () => {
+  const enc = new TextEncoder();
+  const dirtySvg = enc.encode('<svg xmlns="http://www.w3.org/2000/svg" onload="evil()"><script>bad()</script><rect width="4" height="4"/></svg>');
+  const prepared = await prepareUniversalProjectAssets(
+    [
+      { path: 'models/item.gltf', bytes: enc.encode(JSON.stringify({ asset: { version: '2.0' }, buffers: [{ uri: '../buf/data.bin', byteLength: 8 }] })) },
+      { path: 'buf/data.bin', bytes: new Uint8Array(8) },
+      { path: 'ui/badge.svg', bytes: dirtySvg },
+    ],
+    ['src/main.js']
+  );
+  assert.equal(prepared.length, 3);
+  const svgEntry = prepared.find((a) => a.descriptor.path === 'ui/badge.svg');
+  assert.equal(svgEntry?.descriptor.sanitized, true);
+
+  await assert.rejects(
+    () =>
+      prepareUniversalProjectAssets(
+        [{ path: 'src/main.js', bytes: new Uint8Array([1, 2, 3]) }],
+        ['src/main.js']
+      ),
+    /conflicts with a source file/i
+  );
+
+  // Batch File-like ingestion via readUniversalProjectAssetFiles
+  const fakeWaveFile = {
+    size: 44,
+    arrayBuffer: async () => {
+      const wav = new Uint8Array(44);
+      wav.set(enc.encode('RIFF'));
+      wav.set(enc.encode('WAVE'), 8);
+      return wav.buffer;
+    },
+  };
+  const updated = await readUniversalProjectAssetFiles(
+    ['src/main.js'],
+    prepared,
+    [{ path: 'sfx/win.wav', file: fakeWaveFile }]
+  );
+  assert.equal(updated.length, 4);
+
+  const byteSource = createUniversalDraftAssetByteSource(updated);
+  assert.equal(byteSource.list().length, 4);
+  assert.equal(byteSource.getDescriptor('sfx/win.wav')?.mimeType, 'audio/wav');
+  const readBack = await byteSource.readBytes('sfx/win.wav');
+  assert.equal(readBack.byteLength, 44);
 });
 
 test('P07: scoped asset broker checks origin, window, token, cancellation, and disposal', async () => {
@@ -194,6 +327,7 @@ test('P07: scoped asset broker checks origin, window, token, cancellation, and d
     type: 'STUDYVERSE_ASSET_REQUEST',
     requestId: 'r0',
     path: 'audio/theme.ogg',
+    mode: 'bytes',
   }, 'https://evil.example');
   dispatch({
     version: ASSET_BROKER_PROTOCOL_VERSION,
@@ -201,6 +335,7 @@ test('P07: scoped asset broker checks origin, window, token, cancellation, and d
     type: 'STUDYVERSE_ASSET_REQUEST',
     requestId: 'r1',
     path: 'audio/theme.ogg',
+    mode: 'bytes',
   });
   await new Promise((r) => setTimeout(r, 15));
   assert.equal(sent.length, 0);
@@ -212,6 +347,7 @@ test('P07: scoped asset broker checks origin, window, token, cancellation, and d
     type: 'STUDYVERSE_ASSET_REQUEST',
     requestId: 'r2',
     path: 'audio/theme.ogg',
+    mode: 'bytes',
   });
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(sent.length, 1);
@@ -290,3 +426,134 @@ export function renderIndependent(ctx){void ctx;}`,
     assert.equal(doc.length < 250_000, true);
   }
 });
+
+test('P07: repository roundtrips quota-backed Adventure & Independent assets, binds save launch tokens to universalRevision, and protects CAS launch leases', async () => {
+  await clearCasLeaseRegistryForTests();
+  const sqlite = await OfflineSqliteDatabase.open({ backend: new MemoryPersistenceBackend() });
+  const contentStore = new MemoryContentObjectBackend();
+  const repo = new StudyRepository(sqlite, contentStore);
+  const enc = new TextEncoder();
+
+  // Save quota-backed Adventure project
+  const advSaved = await repo.saveEditableProjectWithUniversalAssets(
+    {
+      name: 'Shader Quest',
+      description: 'Adventure with shader asset',
+      game_type: 'study_adventure',
+      framework: 'vanilla',
+      supported_types: ['flashcard'],
+      installed: false,
+      source_code: 'export function mountAdventure(){return{dispose(){}}}',
+      entry_file: 'src/main.js',
+      files: [{ path: 'src/main.js', content: 'export function mountAdventure(){return{dispose(){}}}' }],
+      state_version: 1,
+    },
+    {
+      expected: null,
+      inputs: [{ path: 'shaders/water.wgsl', bytes: enc.encode('@fragment fn main() {}') }],
+    }
+  );
+  assert.equal(advSaved.universalAssets.length, 1);
+  assert.equal(advSaved.universalAssets[0]?.descriptor.path, 'shaders/water.wgsl');
+
+  // Reopen via readSavedUniversalProjectAssets & install
+  const reopened = await repo.readSavedUniversalProjectAssets(advSaved.module.id);
+  assert.equal(reopened.assets.length, 1);
+  assert.equal(new TextDecoder().decode(reopened.assets[0]!.bytes), '@fragment fn main() {}');
+  assert.ok(reopened.token.universalRevision);
+
+  // retainRunnable is rejected for quota-backed Adventure & Independent modules
+  await assert.rejects(
+    () => repo.retainAdventureRunnableAndDeleteSource(reopened.token),
+    /quota-backed assets/i
+  );
+
+  await repo.setAdventureProjectInstalled(reopened.token, true);
+  const launchToken1 = repo.getAdventureLaunchToken(advSaved.module.id);
+  assert.ok(launchToken1);
+
+  const writeOk = await repo.writeGameSave({
+    scope: { moduleId: advSaved.module.id, integrationType: 'study_adventure' },
+    expectedRevision: null,
+    expectedLaunchToken: launchToken1,
+    stateVersion: 1,
+    state: { hp: 10 },
+  });
+  assert.equal(writeOk.ok, true);
+
+  // Acquire & release CAS launch lease
+  const leaseDigest = advSaved.manifest!.entries[0]!.digest;
+  await acquireLaunchAssetLease('launch-adv-1', [leaseDigest]);
+  const protectedBefore = await collectOriginProtectedAssetDigests();
+  assert.equal(protectedBefore.digests.has(leaseDigest), true);
+  await releaseLaunchAssetLease('launch-adv-1');
+
+  // Updating universal asset invalidates old launchToken1
+  const advUpdated = await repo.saveEditableProjectWithUniversalAssets(
+    {
+      id: advSaved.module.id,
+      name: 'Shader Quest',
+      description: 'Updated shader',
+      game_type: 'study_adventure',
+      framework: 'vanilla',
+      supported_types: ['flashcard'],
+      installed: false,
+      source_code: 'export function mountAdventure(){return{dispose(){}}}',
+      entry_file: 'src/main.js',
+      files: [{ path: 'src/main.js', content: 'export function mountAdventure(){return{dispose(){}}}' }],
+      state_version: 1,
+    },
+    {
+      expected: repo.getProjectAssetSaveToken(advSaved.module.id),
+      inputs: [{ path: 'shaders/water.wgsl', bytes: enc.encode('@fragment fn main() { /* v2 */ }') }],
+    }
+  );
+  const updatedToken = repo.getProjectAssetSaveToken(advUpdated.module.id)!;
+  await repo.setAdventureProjectInstalled(updatedToken, true);
+
+  const staleWrite = await repo.writeGameSave({
+    scope: { moduleId: advSaved.module.id, integrationType: 'study_adventure' },
+    expectedRevision: 1,
+    expectedLaunchToken: launchToken1,
+    stateVersion: 1,
+    state: { hp: 5 },
+  });
+  assert.equal(staleWrite.ok, false);
+  assert.equal(staleWrite.reason, 'stale_launch');
+
+  const launchToken2 = repo.getAdventureLaunchToken(advUpdated.module.id)!;
+  assert.notEqual(launchToken2, launchToken1);
+  const resetOk = await repo.resetGameSave({
+    scope: { moduleId: advSaved.module.id, integrationType: 'study_adventure' },
+    expectedRevision: 1,
+    expectedLaunchToken: launchToken2,
+  });
+  assert.equal(resetOk.ok, true);
+
+  // Independent module retainRunnable rejection check
+  const indSaved = await repo.saveEditableProjectWithUniversalAssets(
+    {
+      name: 'Indie Audio',
+      description: 'Indie game with WAV',
+      game_type: 'independent',
+      framework: 'vanilla',
+      supported_types: [],
+      installed: false,
+      source_code: 'export function mountIndependent(){return{dispose(){}}}',
+      entry_file: 'src/main.js',
+      files: [{ path: 'src/main.js', content: 'export function mountIndependent(){return{dispose(){}}}' }],
+      state_version: 1,
+    },
+    {
+      expected: null,
+      inputs: [{ path: 'shaders/flat.glsl', bytes: enc.encode('void main() {}') }],
+    }
+  );
+  const indToken = repo.getProjectAssetSaveToken(indSaved.module.id)!;
+  await assert.rejects(
+    () => repo.retainIndependentRunnableAndDeleteSource(indToken),
+    /quota-backed assets/i
+  );
+  await clearCasLeaseRegistryForTests();
+});
+

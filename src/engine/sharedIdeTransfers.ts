@@ -538,9 +538,17 @@ export async function saveCategorySourceModule(
     sessionRequirements?: SessionRequirements;
     expectedToken: ProjectAssetSaveToken | null;
     draftTextures?: readonly PreparedCandidateAsset[];
-    saveWithAssets?: () => Promise<{ module: GameModuleRecord; revision: { assets: readonly PreparedCandidateAsset[] } | null }>;
+    saveWithAssets?: () => Promise<{
+      module: GameModuleRecord;
+      revision: { assets: readonly PreparedCandidateAsset[] } | null;
+      universalAssets?: readonly import('./runtime/assets/universalSessionDraft').UniversalDraftAsset[];
+    }>;
   }
-): Promise<{ module: GameModuleRecord; assets: readonly PreparedCandidateAsset[] }> {
+): Promise<{
+  module: GameModuleRecord;
+  assets: readonly PreparedCandidateAsset[];
+  universalAssets?: readonly import('./runtime/assets/universalSessionDraft').UniversalDraftAsset[];
+}> {
   if (params.policyId === 'study_session') {
     const hasAssetWork =
       (params.draftTextures?.length ?? 0) > 0 ||
@@ -552,7 +560,11 @@ export async function saveCategorySourceModule(
       }
       if (params.saveWithAssets) {
         const res = await params.saveWithAssets();
-        return { module: res.module, assets: res.revision?.assets ?? [] };
+        return {
+          module: res.module,
+          assets: res.revision?.assets ?? [],
+          universalAssets: res.universalAssets,
+        };
       }
       const res = await repo.saveSessionSourceProjectWithAssets(
         {
@@ -606,7 +618,11 @@ export async function saveCategorySourceModule(
 
   if (params.saveWithAssets) {
     const res = await params.saveWithAssets();
-    return { module: res.module, assets: res.revision?.assets ?? [] };
+    return {
+      module: res.module,
+      assets: res.revision?.assets ?? [],
+      universalAssets: res.universalAssets,
+    };
   }
 
   const saved = await repo.saveCustomGameModule({

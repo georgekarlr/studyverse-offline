@@ -17,12 +17,18 @@ import {
 import { normalizeSaveStateVersion } from '../../engine/runtime/gameSaveCodec';
 import type { GameSaveSummary } from '../../engine/runtime/gameSaveTypes';
 import { CodeEditorPane } from './CodeEditorPane';
+import { DraftTexturePanel } from './DraftTexturePanel';
 import { FileExplorer } from './FileExplorer';
 import { IdeConsolePanel } from './IdeConsolePanel';
 import { IdeQuickOpenModal } from './IdeQuickOpenModal';
 import { IdeShortcutsModal } from './IdeShortcutsModal';
 import type { IdeConsoleEntry } from '../games/GeneralModuleGames';
 import type { DroppedFolderEntryInput } from '../../engine/ideHelpers';
+import {
+  readUniversalProjectAssetFiles,
+  type UniversalDraftAsset,
+} from '../../engine/runtime/assets/universalSessionDraft';
+import { createUniversalDraftAssetByteSource } from '../../services/universalProjectAssetSource';
 import { AdventureLiveTest } from './AdventureLiveTest';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { validateProjectFiles } from '../../engine/multiFileBundler';
@@ -39,6 +45,7 @@ import type {
 } from '../../types/study';
 import { sameProjectSaveToken, type ProjectAssetSaveToken, type StudyRepository } from '../../persistence/repository';
 
+const EMPTY_UNIVERSAL_ASSETS: readonly UniversalDraftAsset[] = Object.freeze([]);
 const adventurePolicy = ADVENTURE_STUDY_IDE_POLICY;
 const libraryPolicy = {
   installTargetLabel: 'Study Adventure',
@@ -88,6 +95,7 @@ function newDraft(): GameProjectDraftSnapshot {
     supportedTypes,
     installed: false,
     ...adventurePolicy.buildStarterProject(supportedTypes),
+    assets: [],
     stateVersion: adventurePolicy.defaultStateVersion,
   };
 }
@@ -132,6 +140,10 @@ export function AdventureAuthoringWorkspace({
   const token = useRef<ProjectAssetSaveToken | null>(null);
   const inFlight = useRef(false);
   const alive = useRef(true);
+  const [universalAssets, setUniversalAssets] = useState<readonly UniversalDraftAsset[]>(EMPTY_UNIVERSAL_ASSETS);
+  const [assetBusy, setAssetBusy] = useState(false);
+  const liveUniversalAssets = useRef(universalAssets);
+  liveUniversalAssets.current = universalAssets;
   const [pending, setPending] = useState<{
     title: string;
     description: string;
@@ -151,6 +163,23 @@ export function AdventureAuthoringWorkspace({
   liveTree.current = tree;
   const liveDraft = useRef(draft);
   liveDraft.current = draft;
+
+  const assetSource = useMemo(
+    () => (universalAssets.length ? createUniversalDraftAssetByteSource(universalAssets) : undefined),
+    [universalAssets]
+  );
+  const assetSignature = useMemo(
+    () => JSON.stringify(universalAssets.map((a) => [a.descriptor.path, a.descriptor.sha256])),
+    [universalAssets]
+  );
+  const quotaAssetIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (!repo) return ids;
+    for (const mod of catalog) {
+      if (repo.getProjectAssetSaveToken(mod.id)?.universalRevision) ids.add(mod.id);
+    }
+    return ids;
+  }, [repo, catalog]);
 
   const diagnostics = useMemo(
     () =>
@@ -176,7 +205,7 @@ export function AdventureAuthoringWorkspace({
   }, []);
 
   function guard(action: () => void, title = 'Discard unsaved adventure changes?') {
-    if (inFlight.current) return;
+    if (inFlight.current || assetBusy) return;
     if (dirty) {
       setPending({
         title,
@@ -211,7 +240,7 @@ export function AdventureAuthoringWorkspace({
   }
 
   function changeWorkspaceTab(tab: 'modules' | 'ide') {
-    if (inFlight.current) return;
+    if (inFlight.current || assetBusy) return;
     readVersion.current++;
     setLibrary(tab === 'modules');
     setCatalog(listProjects(repo));
@@ -219,9 +248,20 @@ export function AdventureAuthoringWorkspace({
     setError('');
   }
 
-  function apply(next: GameProjectDraftSnapshot, asBaseline: boolean) {
-    setDraft(next);
-    if (asBaseline) setBaseline(structuredClone(next));
+  function apply(
+    next: GameProjectDraftSnapshot,
+    asBaseline: boolean,
+    nextAssets: readonly UniversalDraftAsset[] = EMPTY_UNIVERSAL_ASSETS
+  ) {
+    const synced: GameProjectDraftSnapshot = {
+      ...next,
+      assets: nextAssets.map((asset) => asset.descriptor),
+    };
+    setUniversalAssets(nextAssets);
+    liveUniversalAssets.current = nextAssets;
+    setAssetBusy(false);
+    setDraft(synced);
+    if (asBaseline) setBaseline(structuredClone(synced));
     readVersion.current++;
     setFolders([]);
     setJump(null);
@@ -230,8 +270,8 @@ export function AdventureAuthoringWorkspace({
     setShortcuts(false);
     setConsoleEntries([]);
     setPanel('problems');
-    setActive(next.entryFile);
-    setTabs(next.files.map((f) => f.path));
+    setActive(synced.entryFile);
+    setTabs(synced.files.map((f) => f.path));
     setRun((v) => v + 1);
     setError('');
   }
@@ -244,7 +284,8 @@ export function AdventureAuthoringWorkspace({
           ...adventurePolicy.buildStarterProject(draft.supportedTypes, draft.framework),
           installed: false,
         },
-        false
+        false,
+        liveUniversalAssets.current
       );
     if (dirty || draft.projectId) {
       setPending({
@@ -262,12 +303,37 @@ export function AdventureAuthoringWorkspace({
       if (!repo) return;
       const latest = repo.listAdventureSourceProjects().find((m) => m.id === mod.id);
       const expected = repo.getProjectAssetSaveToken(mod.id);
-      if (!latest || !expected) {
+      if (!latest || !expected || expected.assetRevision) {
         setError('Saved adventure project is no longer available.');
         return;
       }
+      if (expected.universalRevision) {
+        const started = ++readVersion.current;
+        inFlight.current = true;
+        setBusy(true);
+        setError('');
+        void (async () => {
+          try {
+            const loaded = await repo.readSavedUniversalProjectAssets(latest.id);
+            if (!alive.current || started !== readVersion.current) return;
+            token.current = loaded.token;
+            apply(createDraftSnapshotFromModule(loaded.module), true, loaded.assets);
+            setStep('code');
+            setLibrary(false);
+            setStatus('Opened ' + loaded.module.name + '.');
+          } catch (e) {
+            if (alive.current) {
+              setError(e instanceof Error ? e.message : 'Unable to open saved project assets.');
+            }
+          } finally {
+            inFlight.current = false;
+            if (alive.current) setBusy(false);
+          }
+        })();
+        return;
+      }
       token.current = expected;
-      apply(createDraftSnapshotFromModule(latest), true);
+      apply(createDraftSnapshotFromModule(latest), true, EMPTY_UNIVERSAL_ASSETS);
       setStep('code');
       setLibrary(false);
       setStatus('Opened ' + mod.name + '.');
@@ -277,7 +343,7 @@ export function AdventureAuthoringWorkspace({
   function create() {
     guard(() => {
       token.current = null;
-      apply(newDraft(), true);
+      apply(newDraft(), true, EMPTY_UNIVERSAL_ASSETS);
       setStep('types');
       setLibrary(false);
       setStatus('');
@@ -322,7 +388,7 @@ export function AdventureAuthoringWorkspace({
   }
 
   function mutate(action: AdventureFileAction) {
-    if (inFlight.current) {
+    if (inFlight.current || assetBusy) {
       return { ok: false, error: 'Wait for the current saved operation to finish.' };
     }
     const result = mutateAdventureFileTree(liveTree.current, action);
@@ -348,6 +414,7 @@ export function AdventureAuthoringWorkspace({
       if (
         !alive.current ||
         inFlight.current ||
+        assetBusy ||
         started !== readVersion.current ||
         snapshot !== liveDraft.current ||
         folderSnapshot !== JSON.stringify(liveTree.current.folders)
@@ -360,18 +427,87 @@ export function AdventureAuthoringWorkspace({
     };
   }
 
-  function refresh(mod: GameModuleRecord) {
+  async function importAssetBatch(items: ReadonlyArray<{ path: string; file: File }>) {
+    if (inFlight.current || assetBusy || items.length === 0) return;
+    const started = ++readVersion.current;
+    const draftSnap = liveDraft.current;
+    const existingAssets = liveUniversalAssets.current;
+    setAssetBusy(true);
+    setError('');
+    setStatus('');
+    try {
+      const next = await readUniversalProjectAssetFiles(
+        draftSnap.files.map((f) => f.path),
+        existingAssets,
+        items,
+        { strictSessionGlb: false }
+      );
+      if (
+        !alive.current ||
+        inFlight.current ||
+        started !== readVersion.current ||
+        draftSnap !== liveDraft.current
+      ) {
+        return;
+      }
+      setUniversalAssets(next);
+      liveUniversalAssets.current = next;
+      setDraft((p) => ({
+        ...p,
+        installed: false,
+        assets: next.map((asset) => asset.descriptor),
+      }));
+      setRun((v) => v + 1);
+      setStatus(
+        items.length === 1
+          ? `Attached ${items[0].path} to draft. Save to persist to offline storage.`
+          : `Attached ${items.length} assets to draft. Save to persist to offline storage.`
+      );
+    } catch (e) {
+      if (alive.current) {
+        setError(e instanceof Error ? e.message : 'Unable to attach project asset.');
+      }
+    } finally {
+      if (alive.current) setAssetBusy(false);
+    }
+  }
+
+  function removeAsset(path: string) {
+    if (inFlight.current || assetBusy) return;
+    readVersion.current++;
+    const next = Object.freeze(liveUniversalAssets.current.filter((a) => a.descriptor.path !== path));
+    setUniversalAssets(next);
+    liveUniversalAssets.current = next;
+    setDraft((p) => ({
+      ...p,
+      installed: false,
+      assets: next.map((asset) => asset.descriptor),
+    }));
+    setRun((v) => v + 1);
+    setStatus(`Removed ${path} from draft. Save to commit change.`);
+    setError('');
+  }
+
+  function refresh(
+    mod: GameModuleRecord,
+    nextAssets: readonly UniversalDraftAsset[] = liveUniversalAssets.current
+  ) {
     if (!repo || !alive.current) return;
     token.current = repo.getProjectAssetSaveToken(mod.id);
-    const next = createDraftSnapshotFromModule(mod);
+    const next: GameProjectDraftSnapshot = {
+      ...createDraftSnapshotFromModule(mod),
+      assets: nextAssets.map((asset) => asset.descriptor),
+    };
     readVersion.current++;
+    setUniversalAssets(nextAssets);
+    liveUniversalAssets.current = nextAssets;
     setDraft(next);
     setBaseline(structuredClone(next));
     refreshCatalogState();
   }
 
   async function save() {
-    if (!repo || inFlight.current) return;
+    if (!repo || inFlight.current || assetBusy) return;
     let stateVersion: number;
     try {
       stateVersion = normalizeSaveStateVersion(draft.stateVersion ?? 1);
@@ -388,25 +524,35 @@ export function AdventureAuthoringWorkspace({
     setError('');
     try {
       const snapshot = structuredClone(draft);
-      const mod = await repo.saveAdventureSourceProject(
-        {
-          id: snapshot.projectId,
-          name: snapshot.name,
-          bundle_name: snapshot.bundleName,
-          description: snapshot.description,
-          game_type: 'study_adventure',
-          framework: snapshot.framework,
-          supported_types: snapshot.supportedTypes,
-          installed: false,
-          source_code: snapshot.files.find((f) => f.path === snapshot.entryFile)?.content ?? '',
-          files: snapshot.files,
-          entry_file: snapshot.entryFile,
-          state_version: stateVersion,
-        },
-        token.current
-      );
-      refresh(mod);
-      if (alive.current) setStatus(mod.name + ' saved. Install the saved revision when ready.');
+      const assetsSnapshot = liveUniversalAssets.current;
+      const sourcePayload = {
+        id: snapshot.projectId,
+        name: snapshot.name,
+        bundle_name: snapshot.bundleName,
+        description: snapshot.description,
+        game_type: 'study_adventure' as const,
+        framework: snapshot.framework,
+        supported_types: snapshot.supportedTypes,
+        installed: false,
+        source_code: snapshot.files.find((f) => f.path === snapshot.entryFile)?.content ?? '',
+        files: snapshot.files,
+        entry_file: snapshot.entryFile,
+        state_version: stateVersion,
+      };
+      if (assetsSnapshot.length > 0 || token.current?.universalRevision) {
+        const result = await repo.saveEditableProjectWithUniversalAssets(sourcePayload, {
+          expected: token.current,
+          inputs: assetsSnapshot.map((a) => ({ path: a.descriptor.path, bytes: a.bytes })),
+        });
+        refresh(result.module, result.universalAssets);
+        if (alive.current) {
+          setStatus(result.module.name + ' saved. Install the saved revision when ready.');
+        }
+      } else {
+        const mod = await repo.saveAdventureSourceProject(sourcePayload, token.current);
+        refresh(mod, EMPTY_UNIVERSAL_ASSETS);
+        if (alive.current) setStatus(mod.name + ' saved. Install the saved revision when ready.');
+      }
     } catch (e) {
       if (alive.current) setError(e instanceof Error ? e.message : 'Save failed.');
     } finally {
@@ -416,14 +562,14 @@ export function AdventureAuthoringWorkspace({
   }
 
   async function install() {
-    if (!repo || !token.current || dirty || inFlight.current) return;
+    if (!repo || !token.current || dirty || inFlight.current || assetBusy) return;
     const expected = token.current;
     inFlight.current = true;
     setBusy(true);
     setError('');
     try {
       const mod = await repo.setAdventureProjectInstalled(expected, !draft.installed);
-      refresh(mod);
+      refresh(mod, liveUniversalAssets.current);
       if (alive.current) {
         setStatus(mod.installed ? 'Adventure game installed.' : 'Adventure game uninstalled.');
       }
@@ -481,14 +627,18 @@ export function AdventureAuthoringWorkspace({
     void libraryAction(async()=>{const raw=await readAdventureRunnableFile(file);if(!alive.current)return;const saved=await repo.saveAdventureRunnableProject(raw);refreshCatalogState();if(alive.current)setStatus(saved.name+' imported. Install the saved app when ready.');});
   }
   function downloadApp(mod:GameModuleRecord){
-    void libraryAction(async()=>{const {latest,expected}=savedRecord(mod);const html=await buildSavedAdventureRunnableApp(latest);if(!alive.current)return;if(!sameProjectSaveToken(repo!.getProjectAssetSaveToken(mod.id),expected))throw Error('Saved Adventure project changed during export.');const slug=latest.name.trim().replace(/[^a-zA-Z0-9_-]+/g,'-').slice(0,80)||'adventure-game';triggerHtmlDownload(slug+'.studyverse-app.html',html);setStatus(latest.name+' exported as a disposable sample adventure.');});
+    void libraryAction(async()=>{const {latest,expected}=savedRecord(mod);if(expected.universalRevision)throw Error('Standalone export of quota-backed assets is not available yet. Save source and assets locally; retain original files.');const html=await buildSavedAdventureRunnableApp(latest);if(!alive.current)return;if(!sameProjectSaveToken(repo!.getProjectAssetSaveToken(mod.id),expected))throw Error('Saved Adventure project changed during export.');const slug=latest.name.trim().replace(/[^a-zA-Z0-9_-]+/g,'-').slice(0,80)||'adventure-game';triggerHtmlDownload(slug+'.studyverse-app.html',html);setStatus(latest.name+' exported as a disposable sample adventure.');});
   }
   function requestDelete(mod: GameModuleRecord,retainRunnable=false) {
-    if (inFlight.current) return;
+    if (inFlight.current || assetBusy) return;
     if(retainRunnable&&mod.id===draft.projectId&&dirty){setError('Save or discard unsaved changes before deleting code.');return;}
     const action = () => {
       try {
         const { expected } = savedRecord(mod);
+        if (retainRunnable && expected.universalRevision) {
+          setError('Standalone export of quota-backed assets is not available yet. Save source and assets locally; retain original files.');
+          return;
+        }
         setDeleteTarget({ mod, expected,retainRunnable });
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Project unavailable.');
@@ -508,7 +658,7 @@ export function AdventureAuthoringWorkspace({
       if (!alive.current) return;
       if (target.mod.id === draft.projectId) {
         token.current = null;
-        apply(newDraft(), true);
+        apply(newDraft(), true, EMPTY_UNIVERSAL_ASSETS);
         setStep('types');
       }
       refreshCatalogState();
@@ -731,7 +881,9 @@ export function AdventureAuthoringWorkspace({
           modules={catalog}
           saveSummariesByModuleId={saveSummaries}
           customModulesCount={catalog.length}
-          installationBusy={busy}
+          protectedAssetIds={quotaAssetIds}
+          quotaAssetIds={quotaAssetIds}
+          installationBusy={busy || assetBusy}
           onToggleInstall={toggleLibraryInstall}
           onPlayAdventure={onPlayAdventure}
           onResetAdventureSave={(mod) => {const summary=saveSummaries.get(mod.id),launchToken=repo?.getAdventureLaunchToken(mod.id);if(summary&&launchToken)setResetSaveTarget({mod,revision:summary.revision,launchToken});}}
@@ -743,7 +895,7 @@ export function AdventureAuthoringWorkspace({
           onStartNewGame={create}
         />
       ) : (
-        <fieldset disabled={busy} className="min-w-0 space-y-4">
+        <fieldset disabled={busy || assetBusy} className="min-w-0 space-y-4">
           {sharedWorkspace && (
             <GameSetupStepper
               ideStep={step}
@@ -801,6 +953,16 @@ export function AdventureAuthoringWorkspace({
               <div className="grid grid-cols-1 lg:grid-cols-[minmax(220px,1fr)_minmax(0,2fr)] xl:grid-cols-[minmax(220px,1fr)_minmax(0,2fr)_minmax(0,2fr)] gap-4">
                 <FileExplorer
                   projectName={draft.name}
+                  assetPanel={
+                    <DraftTexturePanel
+                      universal
+                      universalAssets={universalAssets}
+                      busy={busy || assetBusy}
+                      onImport={(path, file) => void importAssetBatch([{ path, file }])}
+                      onImportBatch={(items) => void importAssetBatch(items)}
+                      onRemove={removeAsset}
+                    />
+                  }
                   files={draft.files}
                   explicitFolders={folders}
                   activeFilePath={active}
@@ -873,6 +1035,8 @@ export function AdventureAuthoringWorkspace({
                     files: draft.files,
                     entryFile: draft.entryFile,
                   }}
+                  assetSource={assetSource}
+                  assetSignature={assetSignature}
                   supportedTypes={draft.supportedTypes}
                   moduleName={draft.name || 'Adventure preview'}
                   stateVersion={draft.stateVersion ?? 1}

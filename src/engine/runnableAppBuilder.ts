@@ -117,9 +117,10 @@ export function buildRunnableAppHtml(opts: BuildRunnableAppOptions): string {
     mountCode,
     resolvedGraph,
     requiresWasm,
+    requiresWorkerBlob,
   } = compiled;
-  const hasPackagedDeps = Boolean(opts.threeBundle || opts.babylonBundle || resolvedGraph.requiredBundleIds.length > 0);
-  const cspPolicy = buildSandboxCspPolicy({ allowWasm: requiresWasm });
+  const hasPackagedDeps = Boolean(opts.threeBundle || opts.babylonBundle || resolvedGraph.requiredBundleIds.length > 0 || requiresWorkerBlob);
+  const cspPolicy = buildSandboxCspPolicy({ allowWasm: requiresWasm, allowWorkerBlob: requiresWorkerBlob });
 
   return `<!doctype html>
 <html lang="en">

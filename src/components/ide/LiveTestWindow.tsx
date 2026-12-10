@@ -1,5 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { createCandidateAssetByteSource } from '../../services/universalProjectAssetSource';
+import {
+  createCandidateAssetByteSource,
+  createUniversalDraftAssetByteSource,
+} from '../../services/universalProjectAssetSource';
+import type { UniversalDraftAsset } from '../../engine/runtime/assets/universalSessionDraft';
 import {
   AppWindow,
   GripHorizontal,
@@ -53,6 +57,7 @@ interface LiveTestWindowProps {
   hasPendingDraftChanges?: boolean;
   module: GameModuleRecord;
   textures?: readonly PreparedCandidateAsset[];
+  universalAssets?: readonly UniversalDraftAsset[];
   universalSessionAssets?: boolean;
   autoRunLive: boolean;
   stageViewport: GameDevicePreset;
@@ -86,7 +91,8 @@ export function LiveTestWindow({
   hasPendingDraftChanges = false,
   module,
   textures,
-  universalSessionAssets=false,
+  universalAssets,
+  universalSessionAssets = false,
   autoRunLive,
   stageViewport,
   consoleEntries,
@@ -101,7 +107,15 @@ export function LiveTestWindow({
   onClearConsole,
 }: LiveTestWindowProps) {
   const isSession = integrationType === 'study_session';
-  const previewAssetSource=useMemo(()=>universalSessionAssets&&textures?.length?createCandidateAssetByteSource(textures):undefined,[universalSessionAssets,textures]);
+  const previewAssetSource = useMemo(() => {
+    if (universalAssets?.length) {
+      return createUniversalDraftAssetByteSource(universalAssets);
+    }
+    if (universalSessionAssets && textures?.length) {
+      return createCandidateAssetByteSource(textures);
+    }
+    return undefined;
+  }, [universalAssets, universalSessionAssets, textures]);
   const sessionTypes: readonly StudyItemType[] =
     supportedTypes && supportedTypes.length > 0 ? supportedTypes : [supportedType];
   const logSequence = useRef(0);
@@ -579,7 +593,7 @@ export function LiveTestWindow({
               }}
               supportedTypes={sessionTypes}
               moduleName={module.name}
-              textures={universalSessionAssets?undefined:textures}
+              textures={universalSessionAssets || universalAssets?.length ? undefined : textures}
               assetSource={previewAssetSource}
               sessionRequirements={parsedSessionRequirements}
               requirementsError={sessionRequirementsError}
@@ -612,7 +626,8 @@ export function LiveTestWindow({
               item={activeTestItem}
               itemKey={itemKey}
               module={module}
-              textures={textures}
+              textures={universalAssets?.length ? undefined : textures}
+              assetSource={previewAssetSource}
               mode="preview"
               stageSize={stageSize}
               stageHeightClass={expanded || floating ? 'h-full' : undefined}

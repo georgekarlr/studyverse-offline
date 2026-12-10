@@ -21,6 +21,7 @@ const IDB_KEY = 'primary_db';
 export const SQLITE_VERIFICATION_DB_PREFIX = 'studyverse_p05_sqlite_verification_';
 
 export interface PersistenceBackend {
+  readonly workspaceId?: string;
   loadBytes(): Promise<Uint8Array | null>;
   saveBytes(bytes: Uint8Array): Promise<void>;
   compareAndSwapBytes(expected: Uint8Array | null, bytes: Uint8Array): Promise<boolean>;
@@ -46,6 +47,7 @@ function sameBytes(a: Uint8Array | null, b: Uint8Array | null): boolean {
 }
 
 export class MemoryPersistenceBackend implements PersistenceBackend {
+  readonly workspaceId = `memory:${crypto.randomUUID()}`;
   private data: Uint8Array | null = null;
   private readonly assetRevisions = new Map<string, AssetRevision>();
   async loadBytes(): Promise<Uint8Array | null> { return copyBytes(this.data); }
@@ -83,6 +85,7 @@ export class MemoryPersistenceBackend implements PersistenceBackend {
 
 export class IndexedDbPersistenceBackend implements PersistenceBackend {
   private readonly databaseName: string;
+  readonly workspaceId: string;
 
   constructor(private readonly storageKey = IDB_KEY, verificationDatabaseName?: string) {
     if (verificationDatabaseName !== undefined &&
@@ -91,6 +94,7 @@ export class IndexedDbPersistenceBackend implements PersistenceBackend {
       throw new Error('A dedicated SQLite verification database is required.');
     }
     this.databaseName = verificationDatabaseName ?? LIBRARY_IDB_NAME;
+    this.workspaceId = `${this.databaseName}:${this.storageKey}`;
   }
 
   private openDb(): Promise<IDBDatabase> {
@@ -317,6 +321,10 @@ export class OfflineSqliteDatabase {
 
   private assertOpen(): void {
     if (this.closed) throw new Error('Local library is closed.');
+  }
+
+  get workspaceId(): string {
+    return this.backend.workspaceId ?? `${LIBRARY_IDB_NAME}:${IDB_KEY}`;
   }
 
   get raw(): Database {

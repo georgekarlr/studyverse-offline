@@ -7,6 +7,10 @@ import {prepareSessionAssetCandidate,assertSessionAssetCandidate} from '../../en
 import {SESSION_ASSET_LIMITS} from '../../engine/runtime/sessionAssetInspection.js';
 import type {AssetBackupEntry} from '../../engine/runtime/assetBackupEntries';
 import { sameProjectSaveToken } from '../../persistence/repository';
+import {
+  acquireLaunchAssetLease,
+  releaseLaunchAssetLease,
+} from '../../persistence/projectContent/casLeaseRegistry';
 import { createRepositoryAssetByteSource } from '../../services/universalProjectAssetSource';
 import type {PublicSessionState,SessionCompletion} from '../../engine/runtime/sessionController';
 import {buildSessionQueue,buildIncorrectReviewQueue,formatRemainingTime} from '../../engine/studySessionHelpers';
@@ -94,6 +98,7 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
   }
   useEffect(()=>{
     let cancelled=false;alive.current=true;
+    let activeLeaseId: string | null = null;
     const m=launch.module,config=launch.config;
     async function start(){
       try{
@@ -126,6 +131,15 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
           onError:(message,snapshot)=>{if(!cancelled){setActive(false);setConfirm(null);setError(message);setRecovery(snapshot);}},
         };
         const manifest = !m.is_compiled_app && !assets ? p.repo.getUniversalAssetManifest(m.id) : null;
+        if (manifest && manifest.entries.length > 0) {
+          const leaseId = `launch:session:${m.id}:${crypto.randomUUID()}`;
+          activeLeaseId = leaseId;
+          await acquireLaunchAssetLease(leaseId, manifest.entries.map((entry) => entry.digest));
+          if (cancelled || !host.current) {
+            void releaseLaunchAssetLease(leaseId);
+            return;
+          }
+        }
         const assetSource =
           manifest && manifest.entries.length > 0
             ? createRepositoryAssetByteSource(p.repo, m.id, manifest)
@@ -136,7 +150,17 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
       }catch(e){if(!cancelled)setError(e instanceof Error?e.message:'Unable to start session game.');}
     }
     void start();
-    return()=>{cancelled=true;alive.current=false;void mounted.current?.dispose();mounted.current=null;};
+    return()=>{
+      cancelled=true;alive.current=false;
+      const disposePromise = mounted.current?.dispose();
+      mounted.current=null;
+      const leaseToRelease = activeLeaseId;
+      activeLeaseId = null;
+      if (leaseToRelease) {
+        if (disposePromise) void disposePromise.finally(() => releaseLaunchAssetLease(leaseToRelease));
+        else void releaseLaunchAssetLease(leaseToRelease);
+      }
+    };
   },[launch,p.repo]);
   function confirmAction(){
     const action=hasTerminalDefeat()?'defeat':currentConfirm;setConfirm(null);

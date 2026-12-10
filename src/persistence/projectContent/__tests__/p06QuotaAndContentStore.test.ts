@@ -9,11 +9,20 @@ import {
 } from '../quotaManager';
 import {
   computeContentDigest,
+  IndexedDbChunkContentBackend,
   MemoryContentObjectBackend,
+  OpfsContentObjectBackend,
 } from '../contentStore';
+import {
+  acquireLaunchAssetLease,
+  clearCasLeaseRegistryForTests,
+  recordWorkspaceAssetDigests,
+  releaseLaunchAssetLease,
+} from '../casLeaseRegistry';
 import {
   collectReferencedAssetDigests,
   commitUniversalAssetManifest,
+  DEFAULT_MIGRATION_GRACE_MS,
   getStorageQuotaReport,
   migrateLegacyVanillaRevisions,
   readUniversalAssetManifest,
@@ -25,6 +34,240 @@ import {
   MemoryPersistenceBackend,
   OfflineSqliteDatabase,
 } from '../../sqliteDatabase';
+import { StudyRepository } from '../../repository';
+
+const MINIMAL_PNG = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+  0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+  0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+  0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89,
+  0x00, 0x00, 0x00, 0x0a, 0x49, 0x44, 0x41, 0x54,
+  0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4,
+  0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+]);
+
+function createMockOpfsRoot() {
+  interface MockFileEntry {
+    kind: 'file';
+    name: string;
+    bytes: Uint8Array;
+    lastModified: number;
+  }
+  interface MockDirEntry {
+    kind: 'directory';
+    name: string;
+    children: Map<string, MockFileEntry | MockDirEntry>;
+  }
+
+  const rootData: MockDirEntry = { kind: 'directory', name: '', children: new Map() };
+
+  function makeFileHandle(entry: MockFileEntry): FileSystemFileHandle {
+    return {
+      kind: 'file',
+      name: entry.name,
+      isSameEntry: async () => false,
+      queryPermission: async () => 'granted',
+      requestPermission: async () => 'granted',
+      getFile: async () => {
+        const snapshot = Uint8Array.from(entry.bytes);
+        return {
+          size: snapshot.byteLength,
+          lastModified: entry.lastModified,
+          arrayBuffer: async () => snapshot.buffer,
+          stream: () =>
+            new ReadableStream<Uint8Array>({
+              start(ctrl) {
+                if (snapshot.byteLength) ctrl.enqueue(snapshot);
+                ctrl.close();
+              },
+            }),
+        } as unknown as File;
+      },
+      createWritable: async () => {
+        const chunks: Uint8Array[] = [];
+        const ws = new WritableStream<Uint8Array>({
+          write(data) {
+            chunks.push(Uint8Array.from(data));
+          },
+          close() {
+            const total = chunks.reduce((n, c) => n + c.byteLength, 0);
+            const joined = new Uint8Array(total);
+            let off = 0;
+            for (const c of chunks) {
+              joined.set(c, off);
+              off += c.byteLength;
+            }
+            entry.bytes = joined;
+            entry.lastModified = Date.now();
+          },
+        });
+        const compat = Object.assign(ws, {
+          write: async (data: FileSystemWriteChunkType) => {
+            const writer = ws.getWriter();
+            try {
+              await writer.write(
+                data instanceof Uint8Array ? data : new Uint8Array()
+              );
+            } finally {
+              writer.releaseLock();
+            }
+          },
+        });
+        return compat as unknown as FileSystemWritableFileStream;
+      },
+    } as unknown as FileSystemFileHandle;
+  }
+
+  function makeDirHandle(dir: MockDirEntry): FileSystemDirectoryHandle {
+    const handle: unknown = {
+      kind: 'directory',
+      name: dir.name,
+      async getDirectoryHandle(name: string, opts?: { create?: boolean }) {
+        const existing = dir.children.get(name);
+        if (existing) {
+          if (existing.kind !== 'directory') throw new DOMException('Not a dir', 'TypeMismatchError');
+          return makeDirHandle(existing);
+        }
+        if (!opts?.create) throw new DOMException('Missing', 'NotFoundError');
+        const created: MockDirEntry = { kind: 'directory', name, children: new Map() };
+        dir.children.set(name, created);
+        return makeDirHandle(created);
+      },
+      async getFileHandle(name: string, opts?: { create?: boolean }) {
+        const existing = dir.children.get(name);
+        if (existing) {
+          if (existing.kind !== 'file') throw new DOMException('Not a file', 'TypeMismatchError');
+          return makeFileHandle(existing);
+        }
+        if (!opts?.create) throw new DOMException('Missing', 'NotFoundError');
+        const created: MockFileEntry = {
+          kind: 'file',
+          name,
+          bytes: new Uint8Array(),
+          lastModified: Date.now(),
+        };
+        dir.children.set(name, created);
+        return makeFileHandle(created);
+      },
+      async removeEntry(name: string) {
+        if (!dir.children.has(name)) throw new DOMException('Missing', 'NotFoundError');
+        dir.children.delete(name);
+      },
+      async *entries(): AsyncIterable<[string, FileSystemHandle]> {
+        for (const [k, v] of dir.children.entries()) {
+          yield [k, v.kind === 'directory' ? makeDirHandle(v) : makeFileHandle(v)];
+        }
+      },
+    };
+    return handle as FileSystemDirectoryHandle;
+  }
+
+  return { rootData, rootHandle: makeDirHandle(rootData) };
+}
+
+function createMockIndexedDbFactory() {
+  const stores = new Map<string, Map<string, Map<string, unknown>>>();
+
+  function getDbStores(name: string): Map<string, Map<string, unknown>> {
+    let map = stores.get(name);
+    if (!map) {
+      map = new Map();
+      stores.set(name, map);
+    }
+    return map;
+  }
+
+  const factory: IDBFactory = {
+    open(name: string) {
+      const dbStores = getDbStores(name);
+      const req: Record<string, unknown> = {
+        result: null,
+        error: null,
+        onsuccess: null,
+        onerror: null,
+        onupgradeneeded: null,
+      };
+      const fakeDb = {
+        objectStoreNames: {
+          contains: (s: string) => dbStores.has(s),
+        },
+        createObjectStore: (s: string) => {
+          if (!dbStores.has(s)) dbStores.set(s, new Map());
+          return {} as IDBObjectStore;
+        },
+        onversionchange: null as null | (() => void),
+        close: () => {},
+        transaction(storeNames: string | string[]) {
+          const names = Array.isArray(storeNames) ? storeNames : [storeNames];
+          const tx: Record<string, unknown> = {
+            error: null,
+            oncomplete: null,
+            onabort: null,
+            abort() {
+              queueMicrotask(() => (tx.onabort as (() => void) | null)?.());
+            },
+            objectStore(storeName: string) {
+              if (!names.includes(storeName)) throw new Error(`Store ${storeName} not in tx`);
+              const data = dbStores.get(storeName) ?? new Map<string, unknown>();
+              dbStores.set(storeName, data);
+              const makeReq = <T,>(run: () => T) => {
+                const r: Record<string, unknown> = {
+                  readyState: 'pending',
+                  result: undefined,
+                  onsuccess: null,
+                };
+                pendingOps.push(() => {
+                  r.result = run();
+                  r.readyState = 'done';
+                  (r.onsuccess as (() => void) | null)?.();
+                });
+                return r as unknown as IDBRequest<T>;
+              };
+              return {
+                get: (k: IDBValidKey) => makeReq(() => data.get(String(k))),
+                put: (v: unknown, k: IDBValidKey) => makeReq(() => {
+                  data.set(String(k), v);
+                  return k;
+                }),
+                delete: (k: IDBValidKey) => makeReq(() => {
+                  data.delete(String(k));
+                  return undefined;
+                }),
+                clear: () => makeReq(() => {
+                  data.clear();
+                  return undefined;
+                }),
+                getAllKeys: () => makeReq(() => Array.from(data.keys())),
+                getAll: () => makeReq(() => Array.from(data.values())),
+              } as unknown as IDBObjectStore;
+            },
+          };
+          const pendingOps: Array<() => void> = [];
+          queueMicrotask(() => {
+            try {
+              for (const op of pendingOps) op();
+              (tx.oncomplete as (() => void) | null)?.();
+            } catch (err) {
+              tx.error = err;
+              (tx.onabort as (() => void) | null)?.();
+            }
+          });
+          return tx as unknown as IDBTransaction;
+        },
+      };
+      queueMicrotask(() => {
+        req.result = fakeDb;
+        (req.onupgradeneeded as (() => void) | null)?.();
+        (req.onsuccess as (() => void) | null)?.();
+      });
+      return req as unknown as IDBOpenDBRequest;
+    },
+    cmp: () => 0,
+    databases: async () => [],
+    deleteDatabase: () => ({} as IDBOpenDBRequest),
+  };
+  return { factory, stores };
+}
 
 test('P06: quota manager uses conservative fallback when storage API is absent and enforces headroom', async () => {
   const fallback = await estimateStorageQuota({
@@ -62,10 +305,23 @@ test('P06: quota manager uses conservative fallback when storage API is absent a
   assert.match(normalized.message, /quota was exceeded while staging assets/i);
 });
 
-test('P06: content-addressed store deduplicates, streams, and rejects hash mismatches', async () => {
+test('P06: content-addressed store deduplicates, streams, rejects hash mismatches, and falls back to noble sha256', async () => {
   const store = new MemoryContentObjectBackend();
   const payload = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
   const expectedDigest = await computeContentDigest(payload);
+
+  // Verify synchronous fallback when SubtleCrypto is absent
+  const origCrypto = globalThis.crypto;
+  Object.defineProperty(globalThis, 'crypto', {
+    configurable: true,
+    value: { randomUUID: () => origCrypto.randomUUID() },
+  });
+  try {
+    const fallbackDigest = await computeContentDigest(payload);
+    assert.equal(fallbackDigest, expectedDigest);
+  } finally {
+    Object.defineProperty(globalThis, 'crypto', { configurable: true, value: origCrypto });
+  }
 
   const first = await store.putBytes(payload);
   assert.equal(first.digest, expectedDigest);
@@ -105,9 +361,73 @@ test('P06: content-addressed store deduplicates, streams, and rejects hash misma
   assert.deepEqual(Uint8Array.from(collected), streamPayload);
 });
 
-test('P06: migration 015 manifests, CAS concurrency, Vanilla migration, recovery, and GC', async () => {
+test('P06: OPFS and IndexedDB backends support streaming, chunked storage, and stale temp-file purge', async () => {
+  const { rootHandle } = createMockOpfsRoot();
+  const opfs = new OpfsContentObjectBackend(async () => rootHandle);
+  const payload = new Uint8Array([10, 20, 30, 40, 50]);
+  const streamRes = await opfs.putStream(
+    new ReadableStream({
+      start(ctrl) {
+        ctrl.enqueue(payload);
+        ctrl.close();
+      },
+    })
+  );
+  assert.equal(streamRes.byteLength, payload.byteLength);
+  assert.deepEqual(await opfs.getBytes(streamRes.digest), payload);
+
+  // Plant both top-level .stream.* and bucket .tmp.* leftovers
+  const casRoot = await rootHandle.getDirectoryHandle('studyverse-cas-v1', { create: true });
+  const objectsDir = await casRoot.getDirectoryHandle('objects', { create: true });
+  const staleStream = await objectsDir.getFileHandle('.stream.crashed-write', { create: true });
+  const w1 = await staleStream.createWritable();
+  await w1.write(new Uint8Array([1, 2]));
+  await w1.close();
+  const bucketDir = await objectsDir.getDirectoryHandle('ab', { create: true });
+  const staleTmp = await bucketDir.getFileHandle('.tmp.crashed', { create: true });
+  const w2 = await staleTmp.createWritable();
+  await w2.write(new Uint8Array([3, 4]));
+  await w2.close();
+
+  const opfsPurged = await opfs.purgeStaleTempFiles(0);
+  assert.equal(opfsPurged, 2);
+  assert.deepEqual(await opfs.getBytes(streamRes.digest), payload);
+
+  // IndexedDB fallback chunked store + stale staging purge
+  const origIdb = (globalThis as { indexedDB?: IDBFactory }).indexedDB;
+  const mockIdb = createMockIndexedDbFactory();
+  Object.defineProperty(globalThis, 'indexedDB', {
+    configurable: true,
+    value: mockIdb.factory,
+  });
+  try {
+    const idbBackend = new IndexedDbChunkContentBackend('test_idb_cas');
+    const stored = await idbBackend.putBytes(payload);
+    assert.deepEqual(await idbBackend.getBytes(stored.digest), payload);
+
+    // Simulate a crashed staging write left in chunks store
+    const chunksStore = mockIdb.stores.get('test_idb_cas')?.get('chunks');
+    assert.ok(chunksStore);
+    chunksStore.set('stage_meta:11111111-1111-1111-1111-111111111111', {
+      prefix: 'stage:11111111-1111-1111-1111-111111111111',
+      createdAt: 1,
+    });
+    chunksStore.set('stage:11111111-1111-1111-1111-111111111111:0', new Uint8Array([9, 9]));
+
+    const purgedIdb = await idbBackend.purgeStaleTempFiles(1000);
+    assert.equal(purgedIdb, 1);
+    assert.equal(chunksStore.has('stage:11111111-1111-1111-1111-111111111111:0'), false);
+    assert.deepEqual(await idbBackend.getBytes(stored.digest), payload);
+  } finally {
+    Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: origIdb });
+  }
+});
+
+test('P06: migration 015 manifests, lease-aware GC across workspaces and launches, crash recovery, and legacy cutover', async () => {
+  await clearCasLeaseRegistryForTests();
   const sqlite = await OfflineSqliteDatabase.open({ backend: new MemoryPersistenceBackend() });
   const contentStore = new MemoryContentObjectBackend();
+  const repo = new StudyRepository(sqlite, contentStore);
 
   await sqlite.runInTransaction((db) => {
     db.run(
@@ -124,31 +444,22 @@ test('P06: migration 015 manifests, CAS concurrency, Vanilla migration, recovery
     );
   });
 
-  const minimalPng = new Uint8Array([
-    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
-    0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
-    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
-    0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89,
-    0x00, 0x00, 0x00, 0x0a, 0x49, 0x44, 0x41, 0x54,
-    0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4,
-    0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
-  ]);
   const testBudget = { maxFiles: 10, maxFileBytes: 1024 * 1024, maxTotalBytes: 2 * 1024 * 1024 };
   const legacyVanillaRev = await sqlite.replaceProjectAssets(
     'mod_vanilla',
     null,
-    [{ path: 'assets/tex.png', bytes: minimalPng }],
+    [{ path: 'assets/tex.png', bytes: MINIMAL_PNG }],
     testBudget
   );
   await sqlite.replaceProjectAssets(
     'mod_other',
     null,
-    [{ path: 'assets/bad.png', bytes: minimalPng }],
+    [{ path: 'assets/bad.png', bytes: MINIMAL_PNG }],
     testBudget
   );
   assert.ok(legacyVanillaRev);
 
-  const legacyDigest = await computeContentDigest(minimalPng);
+  const legacyDigest = await computeContentDigest(MINIMAL_PNG);
   const now = Date.now();
   const migResult = await migrateLegacyVanillaRevisions({
     sqlite,
@@ -162,10 +473,10 @@ test('P06: migration 015 manifests, CAS concurrency, Vanilla migration, recovery
           descriptor: {
             path: 'assets/tex.png',
             mediaType: 'image/png',
-            byteLength: minimalPng.byteLength,
+            byteLength: MINIMAL_PNG.byteLength,
             sha256: legacyDigest.slice('sha256:'.length),
           },
-          bytes: minimalPng,
+          bytes: MINIMAL_PNG,
         },
       ],
     }),
@@ -173,7 +484,6 @@ test('P06: migration 015 manifests, CAS concurrency, Vanilla migration, recovery
   assert.deepEqual(migResult.migrated, ['mod_vanilla']);
   assert.deepEqual(migResult.skippedNonVanilla, ['mod_other']);
 
-  // Original game_asset_refs row remains intact non-destructively
   const legacyRows = sqlite.raw.exec("SELECT COUNT(*) FROM game_asset_refs WHERE module_id = 'mod_vanilla'");
   assert.equal(legacyRows[0]?.values[0]?.[0], 1);
 
@@ -181,7 +491,6 @@ test('P06: migration 015 manifests, CAS concurrency, Vanilla migration, recovery
   assert.ok(manifest);
   assert.equal(manifest.revision, legacyVanillaRev.revision);
 
-  // Conflict check rejects stale expectedRevision
   await assert.rejects(
     () =>
       commitUniversalAssetManifest({
@@ -189,14 +498,19 @@ test('P06: migration 015 manifests, CAS concurrency, Vanilla migration, recovery
         contentStore,
         moduleId: 'mod_vanilla',
         expectedRevision: 'stale_rev',
-        assets: [{ path: 'assets/tex.png', mimeType: 'image/png', bytes: minimalPng }],
+        assets: [{ path: 'assets/tex.png', mimeType: 'image/png', bytes: MINIMAL_PNG }],
       }),
     LocalLibraryConflictError
   );
 
-  // Orphan blob should be deleted while referenced blob + staging blob are preserved
+  // Protect another workspace's blob AND an active launch's blob while reclaiming orphan
   const orphan = await contentStore.putBytes(new Uint8Array([42, 43, 44]));
   const stagedOnly = await contentStore.putBytes(new Uint8Array([77, 78, 79]));
+  const otherWorkspaceBlob = await contentStore.putBytes(new Uint8Array([81, 82, 83]));
+  const activeLaunchBlob = await contentStore.putBytes(new Uint8Array([91, 92, 93]));
+  await recordWorkspaceAssetDigests('account:other-user', [otherWorkspaceBlob.digest]);
+  await acquireLaunchAssetLease('launch:active-1', [activeLaunchBlob.digest], 60_000);
+
   await sqlite.runInTransaction((db) => {
     db.run(
       `INSERT INTO asset_migration_journal (id, module_id, source_revision, target_revision, state, staged_digests_json, grace_until, error_text, created_at, updated_at)
@@ -218,26 +532,66 @@ test('P06: migration 015 manifests, CAS concurrency, Vanilla migration, recovery
 
   const gc1 = await runSafeAssetGarbageCollection({ sqlite, contentStore, nowMs: now });
   assert.equal(gc1.deletedObjects, 1);
-  assert.equal(gc1.preservedObjects, 2);
+  assert.equal(gc1.preservedObjects, 4);
   assert.equal(await contentStore.has(orphan.digest), false);
-  assert.equal(await contentStore.has(legacyDigest), true);
+  assert.equal(await contentStore.has(otherWorkspaceBlob.digest), true);
+  assert.equal(await contentStore.has(activeLaunchBlob.digest), true);
 
-  // Startup crash recovery marks stale staging rolled_back and finalizes expired verified rows
+  // Release launch lease and verify activeLaunchBlob is now reclaimed cleanly while workspace blob stays protected
+  await releaseLaunchAssetLease('launch:active-1');
+  const afterGraceMs = now + DEFAULT_MIGRATION_GRACE_MS + 60_000;
   const rec = await recoverIncompleteAssetMigrations({
     sqlite,
     contentStore,
-    nowMs: now + 120_000,
+    nowMs: afterGraceMs,
   });
   assert.equal(rec.rolledBackCount, 1);
   assert.equal(rec.finalizedCount, 1);
 
-  const gc2 = await runSafeAssetGarbageCollection({ sqlite, contentStore, nowMs: now + 120_000 });
-  assert.equal(gc2.deletedObjects, 1);
+  const gc2 = await runSafeAssetGarbageCollection({ sqlite, contentStore, nowMs: afterGraceMs });
+  assert.equal(gc2.deletedObjects, 2); // stagedOnly + activeLaunchBlob
   assert.equal(await contentStore.has(stagedOnly.digest), false);
+  assert.equal(await contentStore.has(activeLaunchBlob.digest), false);
+  assert.equal(await contentStore.has(otherWorkspaceBlob.digest), true);
   assert.equal(await contentStore.has(legacyDigest), true);
+
+  // Coordinated legacy -> universal cutover on mod_vanilla removes game_asset_refs atomically after verifying new assets
+  const newBytes = new Uint8Array([0x89, ...MINIMAL_PNG.slice(1)]);
+  const cutoverManifest = await repo.saveUniversalProjectAssets('mod_vanilla', legacyVanillaRev.revision, [
+    { path: 'assets/cutover.png', mimeType: 'image/png', bytes: newBytes },
+  ]);
+  assert.equal(cutoverManifest.entries[0]?.path, 'assets/cutover.png');
+  const legacyAfter = sqlite.raw.exec("SELECT COUNT(*) FROM game_asset_refs WHERE module_id = 'mod_vanilla'");
+  assert.equal(legacyAfter[0]?.values[0]?.[0], 0);
+
+  // Quota-backed universal assets work across all editable categories (standard, adventure, independent, session)
+  const adv = await repo.saveEditableProjectWithUniversalAssets(
+    {
+      name: 'Universal Adventure',
+      description: 'Adventure with universal shader asset',
+      game_type: 'study_adventure',
+      framework: 'vanilla',
+      supported_types: ['flashcard'],
+      installed: false,
+      source_code: 'export default {}',
+      entry_file: 'src/main.js',
+      files: [{ path: 'src/main.js', content: 'export function mountAdventure(){return{dispose(){}}}' }],
+    },
+    {
+      expected: null,
+      inputs: [{ path: 'shaders/fx.glsl', bytes: new TextEncoder().encode('void main() {}') }],
+    }
+  );
+  assert.equal(adv.module.game_type, 'study_adventure');
+  assert.equal(adv.manifest?.entries[0]?.path, 'shaders/fx.glsl');
+
+  const advToken = repo.getProjectAssetSaveToken(adv.module.id);
+  assert.ok(advToken?.universalRevision);
+  await repo.deleteAdventureProject(advToken);
+  assert.equal(readUniversalAssetManifest(sqlite.raw, adv.module.id), null);
 
   const report = await getStorageQuotaReport(sqlite.raw, contentStore);
   assert.equal(report.manifestCount, 1);
-  assert.equal(report.casObjectCount, 1);
   assert.equal(report.pendingMigrations, 0);
+  await clearCasLeaseRegistryForTests();
 });

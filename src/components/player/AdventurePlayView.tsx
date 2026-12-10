@@ -8,6 +8,10 @@ import type { PublicAdventureState } from '../../engine/runtime/adventureProtoco
 import { mountAdventureSandbox,mountImportedAdventureSandbox, type AdventureSandboxOptions,type MountedAdventureSandbox } from '../../engine/runtime/adventureSandbox';
 import { prepareLocalEngineSource } from '../../engine/runtime/localEngineProject';
 import type { StudyRepository } from '../../persistence/repository';
+import {
+  acquireLaunchAssetLease,
+  releaseLaunchAssetLease,
+} from '../../persistence/projectContent/casLeaseRegistry';
 import { createRepositoryAssetByteSource } from '../../services/universalProjectAssetSource';
 import type {
   ActivityCompletionReceipt,
@@ -107,6 +111,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
   useEffect(() => {
     let cancelled = false;
     alive.current = true;
+    let activeLeaseId: string | null = null;
     setMountError(null);
     setActive(false);
     setState(null);
@@ -195,6 +200,15 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
         const manifest = !latest.is_compiled_app
           ? props.repo.getUniversalAssetManifest(latest.id)
           : null;
+        if (manifest && manifest.entries.length > 0) {
+          const leaseId = `launch:adventure:${latest.id}:${crypto.randomUUID()}`;
+          activeLeaseId = leaseId;
+          await acquireLaunchAssetLease(leaseId, manifest.entries.map((entry) => entry.digest));
+          if (cancelled || !host.current) {
+            void releaseLaunchAssetLease(leaseId);
+            return;
+          }
+        }
         const assetSource =
           manifest && manifest.entries.length > 0
             ? createRepositoryAssetByteSource(props.repo, latest.id, manifest)
@@ -271,6 +285,11 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
       const prior=mounted.current;
       mounted.current = null;
       if(prior)disposing.current=disposing.current.then(()=>prior.dispose()).catch(()=>undefined);
+      const leaseToRelease = activeLeaseId;
+      activeLeaseId = null;
+      if (leaseToRelease) {
+        void disposing.current.finally(() => releaseLaunchAssetLease(leaseToRelease));
+      }
     };
   }, [launch, props.repo, retryCounter]);
 

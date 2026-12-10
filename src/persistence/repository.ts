@@ -95,24 +95,27 @@ import { decodeAssetLibraryBackup, serializeAssetLibraryBackup, uninstalledAsset
 import { prepareSessionAssetCandidate, assertSessionAssetCandidate } from '../engine/runtime/sessionAssetPreparation';
 import { SESSION_ASSET_LIMITS } from '../engine/runtime/sessionAssetInspection.js';
 import { assertUniversalBackupSize, decodeUniversalLibraryBackup, encodeUniversalBackupProject, UNIVERSAL_LIBRARY_BACKUP_MAX_ASSET_BYTES } from '../engine/runtime/universalLibraryBackup';
-import { prepareUniversalSessionDraft, UNIVERSAL_SESSION_DRAFT_BUDGET } from '../engine/runtime/assets/universalSessionDraft';
+import { UNIVERSAL_SESSION_DRAFT_BUDGET, type UniversalDraftAsset } from '../engine/runtime/assets/universalSessionDraft';
 import type { PreparedCandidateAsset } from '../engine/runtime/assetPreflight';
 import { decodeStaticPng } from '../engine/runtime/staticPngDecode.js';
 import { createDefaultContentObjectBackend, IndexedDbChunkContentBackend, OpfsContentObjectBackend, type ContentObjectBackend } from './projectContent/contentStore';
 import { requestPersistentStorage, assertQuotaForStagedBytes } from './projectContent/quotaManager';
-import { validateUniversalAssetBytes, validateAssetReferenceGraph } from '../engine/runtime/assets/assetFormatRegistry';
+import { getUniversalAssetFormatSpec, validateUniversalAssetBytes, validateAssetReferenceGraph } from '../engine/runtime/assets/assetFormatRegistry';
 import {
+  collectReferencedAssetDigests,
   commitUniversalAssetManifest,
   getStorageQuotaReport,
   migrateLegacyVanillaRevisions,
   readUniversalAssetManifest,
   recoverIncompleteAssetMigrations,
   runSafeAssetGarbageCollection,
+  stageVerifiedUniversalAssets,
   type AssetGarbageCollectionResult,
   type StorageQuotaReport,
   type UniversalAssetCommitInput,
   type UniversalAssetManifest,
 } from './projectContent/migrationJournal';
+import { recordWorkspaceAssetDigests } from './projectContent/casLeaseRegistry';
 
 import {assertAdventureBackupModule,assertIndependentBackupModule,decodeSaveLibraryBackup,serializeSaveLibraryBackup,type SaveLibraryRecords} from '../engine/runtime/gameSaveLibraryBackup';
 
@@ -185,6 +188,10 @@ function computeAdventureLaunchToken(row: Record<string, unknown>, assetRevision
     state_version: row.state_version ?? 1,
     assetRevision,
   });
+}
+
+function getEffectiveAssetRevisionToken(db: Database, moduleId: string): string | null {
+  return getAssetReference(db, moduleId) ?? readUniversalAssetManifest(db, moduleId)?.revision ?? null;
 }
 
 function generateId(prefix: string): string {
@@ -387,6 +394,15 @@ export class StudyRepository {
     return this.contentStorePromise;
   }
 
+  private async syncWorkspaceCasLeases(): Promise<void> {
+    try {
+      const referenced = collectReferencedAssetDigests(this.sqlite.raw);
+      await recordWorkspaceAssetDigests(this.sqlite.workspaceId, referenced);
+    } catch {
+      // Best-effort lease sync; GC fails safe if origin lease registry is unreachable
+    }
+  }
+
   async initializeUniversalAssetStorage(): Promise<void> {
     const contentStore = await this.getContentObjectBackend();
     if (!this.contentBackendOverride && contentStore.backendKind === 'memory') return;
@@ -402,6 +418,7 @@ export class StudyRepository {
         }
       },
     });
+    await this.syncWorkspaceCasLeases();
     const manifests = this.sqlite.raw.exec('SELECT COUNT(*) FROM project_asset_manifests')[0]?.values[0]?.[0];
     if (Number(manifests ?? 0) > 0 || migration.migrated.length > 0) {
       void requestPersistentStorage();
@@ -428,8 +445,11 @@ export class StudyRepository {
     if (!row || Number(row.is_builtin) === 1 || Number(row.is_compiled_app) === 1) {
       throw new Error('Choose an editable saved project before saving binary assets.');
     }
-    if (getAssetReference(this.sqlite.raw,moduleId)) throw new Error('This project still has legacy attachments. Keep its existing saved revision until the coordinated universal asset cutover is available.');
     const framework = normalizeFramework(row.framework);
+    const legacyRef = getAssetReference(this.sqlite.raw, moduleId);
+    if (legacyRef && framework !== 'vanilla') {
+      throw new Error('Non-Vanilla legacy binary assets cannot be converted.');
+    }
     const normalized = normalizeModuleFiles(
       framework,
       String(row.source_code ?? ''),
@@ -464,17 +484,84 @@ export class StudyRepository {
     if (!this.contentBackendOverride && contentStore.backendKind === 'memory') {
       throw new Error('Persistent binary storage is unavailable. Assets have not been saved.');
     }
-    const manifest = await commitUniversalAssetManifest({
-      sqlite: this.sqlite,
-      contentStore,
-      moduleId,
-      expectedRevision,
-      assets: validatedAssets,
-      assertSourceCompatibility: (db) => {
-        if (!sameProjectSaveToken(projectSaveToken(db, moduleId), sourceToken)) throw new LocalLibraryConflictError();
-        db.run('UPDATE game_modules SET installed=0,updated_at=? WHERE id=?',[new Date().toISOString(),moduleId]);
-      },
-    });
+
+    let manifest: UniversalAssetManifest;
+    if (legacyRef) {
+      if (expectedRevision !== null && expectedRevision !== legacyRef) {
+        throw new LocalLibraryConflictError();
+      }
+      const nextRevision = crypto.randomUUID();
+      const stagedManifest = await stageVerifiedUniversalAssets({
+        contentStore,
+        moduleId,
+        targetRevision: nextRevision,
+        assets: validatedAssets,
+      });
+      const serialized = JSON.stringify(stagedManifest);
+      const journalId = `amj_${crypto.randomUUID()}`;
+      await this.sqlite.deleteProjectWithAssets(moduleId, legacyRef, (db) => {
+        const currentRow = queryOne(db, 'SELECT * FROM game_modules WHERE id = ?', [moduleId]);
+        if (!currentRow || JSON.stringify(currentRow) !== sourceToken.sourceSignature) {
+          throw new LocalLibraryConflictError();
+        }
+        db.run('UPDATE game_modules SET installed = 0, updated_at = ? WHERE id = ?', [stagedManifest.updatedAt, moduleId]);
+        if (stagedManifest.entries.length === 0) {
+          db.run('DELETE FROM project_asset_manifests WHERE module_id = ?', [moduleId]);
+        } else {
+          db.run(
+            `INSERT INTO project_asset_manifests
+              (module_id, revision, manifest_json, total_bytes, file_count, storage_backend, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(module_id) DO UPDATE SET
+               revision = excluded.revision,
+               manifest_json = excluded.manifest_json,
+               total_bytes = excluded.total_bytes,
+               file_count = excluded.file_count,
+               storage_backend = excluded.storage_backend,
+               updated_at = excluded.updated_at`,
+            [
+              moduleId,
+              nextRevision,
+              serialized,
+              stagedManifest.totalBytes,
+              stagedManifest.entries.length,
+              stagedManifest.storageBackend,
+              stagedManifest.updatedAt,
+            ]
+          );
+        }
+        db.run(
+          `INSERT INTO asset_migration_journal
+            (id, module_id, source_revision, target_revision, state, staged_digests_json, grace_until, error_text, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 'committed', ?, NULL, NULL, ?, ?)`,
+          [
+            journalId,
+            moduleId,
+            legacyRef,
+            nextRevision,
+            JSON.stringify(stagedManifest.entries.map((e) => e.digest)),
+            stagedManifest.updatedAt,
+            stagedManifest.updatedAt,
+          ]
+        );
+      });
+      manifest = stagedManifest;
+    } else {
+      manifest = await commitUniversalAssetManifest({
+        sqlite: this.sqlite,
+        contentStore,
+        moduleId,
+        expectedRevision,
+        deleteWhenEmpty: true,
+        assets: validatedAssets,
+        assertSourceCompatibility: (db) => {
+          if (!sameProjectSaveToken(projectSaveToken(db, moduleId), sourceToken)) throw new LocalLibraryConflictError();
+          db.run('UPDATE game_modules SET installed=0,updated_at=? WHERE id=?', [new Date().toISOString(), moduleId]);
+        },
+      });
+    }
+
+    await this.syncWorkspaceCasLeases();
     if (validatedAssets.length > 0) {
       void requestPersistentStorage();
     }
@@ -516,8 +603,13 @@ export class StudyRepository {
   }
 
   async runAssetCacheGarbageCollection(): Promise<AssetGarbageCollectionResult> {
+    await this.syncWorkspaceCasLeases();
     const contentStore = await this.getContentObjectBackend();
-    return runSafeAssetGarbageCollection({ sqlite: this.sqlite, contentStore });
+    return runSafeAssetGarbageCollection({
+      sqlite: this.sqlite,
+      contentStore,
+      workspaceId: this.sqlite.workspaceId,
+    });
   }
 
   async ensureBuiltinGameModules(): Promise<void> {
@@ -639,21 +731,52 @@ export class StudyRepository {
     }
     const localEngine=localEngineForModule(module);
     const requiredBundleIds=moduleRequiredBundleIds(module);
-    if(installed&&(expected.assetRevision||localEngine||requiredBundleIds.length>0)){
+    if(installed&&(expected.assetRevision||expected.universalRevision||localEngine||requiredBundleIds.length>0)){
       // Verify exact saved bytes and source. Compilation uses synthetic public
       // samples; never execute guest code as part of installation.
       try{
-        const saved=await this.readSavedProjectAssets(moduleId,DRAFT_TEXTURE_LIMITS.assets);
-        if(!sameProjectSaveToken(saved.token,expected)||(expected.assetRevision&&!saved.revision))throw new LocalLibraryConflictError();
-        const module={...saved.module,installed:true};
-        const bundle=saved.revision?await prepareSavedNativeWebGlAssets(module,saved.revision.assets,DRAFT_TEXTURE_LIMITS):undefined;
-        const engineBundles=await prepareLocalEngineSource({framework:module.framework??'vanilla',files:module.files,entryFile:module.entry_file,sourceCode:module.source_code});
-        if(!module.supported_types.length)throw Error('No supported study item type.');
-        for(const type of module.supported_types){
-          const item=CANONICAL_SEED_FIXTURE.items.find(candidate=>candidate.item_type===type);
-          if(!item)throw Error('Unsupported study item type.');
-          const result=prepareStandardStudyRuntime({module,item,purpose:'practice',nativeWebGlPreview:bundle,...engineBundles});
-          if(!result.ok)throw Error(result.error);
+        if (expected.universalRevision) {
+          const manifest = this.getUniversalAssetManifest(moduleId);
+          if (!manifest || manifest.revision !== expected.universalRevision) throw new LocalLibraryConflictError();
+          for (const entry of manifest.entries) {
+            const bytes = await this.readUniversalProjectAssetBytes(moduleId, entry.path, {
+              revision: manifest.revision,
+              digest: entry.digest,
+            });
+            if (!bytes) throw new Error('Saved asset bytes are unavailable.');
+          }
+          const engineBundles = await prepareLocalEngineSource({
+            framework: module.framework ?? 'vanilla',
+            files: module.files,
+            entryFile: module.entry_file,
+            sourceCode: module.source_code,
+          });
+          if (!module.supported_types.length) throw Error('No supported study item type.');
+          for (const type of module.supported_types) {
+            const item = CANONICAL_SEED_FIXTURE.items.find((candidate) => candidate.item_type === type);
+            if (!item) throw Error('Unsupported study item type.');
+            const result = prepareStandardStudyRuntime({
+              module: { ...module, installed: true },
+              item,
+              purpose: 'practice',
+              assetManifest: manifest.entries,
+              ...engineBundles,
+            });
+            if (!result.ok) throw Error(result.error);
+          }
+        } else {
+          const saved=await this.readSavedProjectAssets(moduleId,DRAFT_TEXTURE_LIMITS.assets);
+          if(!sameProjectSaveToken(saved.token,expected)||(expected.assetRevision&&!saved.revision))throw new LocalLibraryConflictError();
+          const module={...saved.module,installed:true};
+          const bundle=saved.revision?await prepareSavedNativeWebGlAssets(module,saved.revision.assets,DRAFT_TEXTURE_LIMITS):undefined;
+          const engineBundles=await prepareLocalEngineSource({framework:module.framework??'vanilla',files:module.files,entryFile:module.entry_file,sourceCode:module.source_code});
+          if(!module.supported_types.length)throw Error('No supported study item type.');
+          for(const type of module.supported_types){
+            const item=CANONICAL_SEED_FIXTURE.items.find(candidate=>candidate.item_type===type);
+            if(!item)throw Error('Unsupported study item type.');
+            const result=prepareStandardStudyRuntime({module,item,purpose:'practice',nativeWebGlPreview:bundle,...engineBundles});
+            if(!result.ok)throw Error(result.error);
+          }
         }
       }catch(error){
         if(error instanceof LocalLibraryConflictError)throw error;
@@ -686,11 +809,68 @@ export class StudyRepository {
     return (await this.saveEditableProject({...input,game_type:'study_session',installed:false},undefined,{expected})).module;
   }
 
-  /** Atomically publish source and quota-backed assets for new/non-legacy Session projects. */
+  /** Atomically publish source and quota-backed assets across editable Vanilla categories (with legacy cutover when applicable). */
+  async saveEditableProjectWithUniversalAssets(
+    input: SaveCustomGameModuleInput,
+    options: { expected: ProjectAssetSaveToken | null; inputs: readonly CandidateAssetInput[] }
+  ): Promise<{
+    module: GameModuleRecord;
+    revision: AssetRevision | null;
+    manifest: UniversalAssetManifest | null;
+    universalAssets: readonly UniversalDraftAsset[];
+  }> {
+    const result = await this.saveEditableProject(
+      input,
+      undefined,
+      input.game_type === 'study_session' ? { expected: options.expected } : undefined,
+      input.game_type === 'study_adventure' ? { expected: options.expected } : undefined,
+      input.game_type === 'independent' ? { expected: options.expected } : undefined,
+      options.inputs,
+      options.expected
+    );
+    const manifest = this.getUniversalAssetManifest(result.module.id);
+    return {
+      module: result.module,
+      revision: result.revision,
+      manifest,
+      universalAssets: result.universalAssets ?? [],
+    };
+  }
+
+  /** Atomically publish source and quota-backed assets for editable Session projects (supports legacy cutover). */
   async saveSessionSourceProjectWithUniversalAssets(input:SaveCustomGameModuleInput, options:{expected:ProjectAssetSaveToken|null;inputs:readonly CandidateAssetInput[]}):Promise<{module:GameModuleRecord;revision:AssetRevision|null}> {
     if(input.game_type!==undefined&&input.game_type!=='study_session')throw Error('Choose a Session source project.');
-    if(options.expected?.assetRevision)throw Error('Existing legacy attachments require the legacy coordinated save until migration cutover.');
-    return this.saveEditableProject({...input,game_type:'study_session',installed:false},undefined,{expected:options.expected},undefined,undefined,options.inputs);
+    return this.saveEditableProject({...input,game_type:'study_session',installed:false},undefined,{expected:options.expected},undefined,undefined,options.inputs,options.expected);
+  }
+
+  async readSavedUniversalProjectAssets(moduleId:string):Promise<{module:GameModuleRecord;token:ProjectAssetSaveToken;manifest:UniversalAssetManifest;assets:readonly UniversalDraftAsset[]}> {
+    const token=this.getProjectAssetSaveToken(moduleId);
+    const row=queryOne(this.sqlite.raw,'SELECT * FROM game_modules WHERE id=?',[moduleId]);
+    const manifest=this.getUniversalAssetManifest(moduleId);
+    if(!row||!token?.universalRevision||!manifest||manifest.revision!==token.universalRevision)throw new LocalLibraryConflictError();
+    const module=rowToGameModule(row);
+    if(module.is_builtin||module.is_compiled_app)throw new LocalLibraryConflictError();
+    const assets: UniversalDraftAsset[] = [];
+    for(const entry of manifest.entries){
+      const bytes=await this.readUniversalProjectAssetBytes(moduleId,entry.path,{revision:manifest.revision,digest:entry.digest});
+      if(!bytes)throw Error('Saved asset bytes are unavailable.');
+      const spec=getUniversalAssetFormatSpec(entry.path);
+      assets.push(Object.freeze({
+        descriptor: Object.freeze({
+          path: entry.path,
+          mimeType: entry.mimeType,
+          category: spec.category,
+          byteLength: bytes.byteLength,
+          sha256: entry.digest.startsWith('sha256:') ? entry.digest.slice(7) : entry.digest,
+          ...(entry.width!==undefined?{width:entry.width}:{}),
+          ...(entry.height!==undefined?{height:entry.height}:{}),
+          referencedPaths: Object.freeze([]),
+        }),
+        bytes,
+      }));
+    }
+    if(!sameProjectSaveToken(token,this.getProjectAssetSaveToken(moduleId)))throw new LocalLibraryConflictError();
+    return {module,token,manifest,assets: Object.freeze(assets)};
   }
 
   async readSavedUniversalSessionAssets(moduleId:string):Promise<{module:GameModuleRecord;token:ProjectAssetSaveToken;assets:readonly PreparedCandidateAsset[]}> {
@@ -939,12 +1119,15 @@ export class StudyRepository {
       ) {
         throw new LocalLibraryConflictError();
       }
+      db.run('DELETE FROM asset_migration_journal WHERE module_id = ?', [expected.moduleId]);
+      db.run('DELETE FROM project_asset_manifests WHERE module_id = ?', [expected.moduleId]);
       db.run('DELETE FROM activity_completion_receipts WHERE module_id = ?', [expected.moduleId]);
       db.run('DELETE FROM game_saves WHERE module_id = ?', [expected.moduleId]);
       db.run('DELETE FROM game_modules WHERE id = ? AND is_builtin = 0', [expected.moduleId]);
     };
     if (expected.assetRevision) {
       await this.sqlite.deleteProjectWithAssets(expected.moduleId, expected.assetRevision, deleteRow);
+      await this.syncWorkspaceCasLeases();
       return;
     }
     await this.sqlite.runInTransaction((db) => {
@@ -956,6 +1139,7 @@ export class StudyRepository {
       }
       deleteRow(db);
     });
+    await this.syncWorkspaceCasLeases();
   }
 
   /** Capture exactly the saved project and its asset revision before editing. */
@@ -974,6 +1158,7 @@ export class StudyRepository {
   }
   async retainAdventureRunnableAndDeleteSource(expected:ProjectAssetSaveToken):Promise<GameModuleRecord>{
     expected={...expected};
+    if(expected.universalRevision)throw Error('Standalone conversion of quota-backed assets is not supported yet. Original source and assets are preserved.');
     const mod=this.getSavedAdventureProject(expected.moduleId);
     if(!mod||mod.is_compiled_app||expected.assetRevision||!sameProjectSaveToken(this.getProjectAssetSaveToken(expected.moduleId),expected))throw new LocalLibraryConflictError();
     assertAdventureBackupModule(mod);
@@ -1063,7 +1248,18 @@ export class StudyRepository {
           sourceCode: mod.source_code,
         };
         const bundles = await prepareLocalEngineSource(source);
-        buildAdventureSandboxDocument({ ...source, ...bundles }, 'adventure-install-validation');
+        const manifest = expected.universalRevision ? this.getUniversalAssetManifest(expected.moduleId) : null;
+        if (expected.universalRevision) {
+          if (!manifest || manifest.revision !== expected.universalRevision) throw new LocalLibraryConflictError();
+          for (const entry of manifest.entries) {
+            const bytes = await this.readUniversalProjectAssetBytes(expected.moduleId, entry.path, {
+              revision: manifest.revision,
+              digest: entry.digest,
+            });
+            if (!bytes) throw Error('Saved asset bytes are unavailable.');
+          }
+        }
+        buildAdventureSandboxDocument({ ...source, ...bundles, assetManifest: manifest?.entries }, 'adventure-install-validation');
       }
     }
     return this.sqlite.runInTransaction((db) => {
@@ -1093,10 +1289,13 @@ export class StudyRepository {
       if (getAssetReference(db, expected.moduleId)) {
         throw new Error('FOREIGN KEY protection: use coordinated project and asset deletion.');
       }
+      db.run('DELETE FROM asset_migration_journal WHERE module_id = ?', [expected.moduleId]);
+      db.run('DELETE FROM project_asset_manifests WHERE module_id = ?', [expected.moduleId]);
       db.run('DELETE FROM activity_completion_receipts WHERE module_id = ?', [expected.moduleId]);
       db.run('DELETE FROM game_saves WHERE module_id = ?', [expected.moduleId]);
       db.run('DELETE FROM game_modules WHERE id = ? AND is_builtin = 0', [expected.moduleId]);
     });
+    await this.syncWorkspaceCasLeases();
   }
 
   /** Independent game project catalog & lifecycle (study-free). */
@@ -1185,7 +1384,18 @@ export class StudyRepository {
           sourceCode: mod.source_code,
         };
         const bundles = await prepareLocalEngineSource(source);
-        buildIndependentSandboxDocument({ ...source, ...bundles }, 'independent-install-validation');
+        const manifest = expected.universalRevision ? this.getUniversalAssetManifest(expected.moduleId) : null;
+        if (expected.universalRevision) {
+          if (!manifest || manifest.revision !== expected.universalRevision) throw new LocalLibraryConflictError();
+          for (const entry of manifest.entries) {
+            const bytes = await this.readUniversalProjectAssetBytes(expected.moduleId, entry.path, {
+              revision: manifest.revision,
+              digest: entry.digest,
+            });
+            if (!bytes) throw Error('Saved asset bytes are unavailable.');
+          }
+        }
+        buildIndependentSandboxDocument({ ...source, ...bundles, assetManifest: manifest?.entries }, 'independent-install-validation');
       }
     }
     return this.sqlite.runInTransaction((db) => {
@@ -1221,6 +1431,9 @@ export class StudyRepository {
     expected: ProjectAssetSaveToken
   ): Promise<GameModuleRecord> {
     expected = { ...expected };
+    if (expected.universalRevision) {
+      throw new Error('Standalone conversion of quota-backed assets is not supported yet. Original source and assets are preserved.');
+    }
     const mod = this.getSavedIndependentProject(expected.moduleId);
     if (
       !mod ||
@@ -1268,9 +1481,12 @@ export class StudyRepository {
       if (getAssetReference(db, expected.moduleId)) {
         throw new Error('FOREIGN KEY protection: use coordinated project and asset deletion.');
       }
+      db.run('DELETE FROM asset_migration_journal WHERE module_id = ?', [expected.moduleId]);
+      db.run('DELETE FROM project_asset_manifests WHERE module_id = ?', [expected.moduleId]);
       db.run('DELETE FROM game_saves WHERE module_id = ?', [expected.moduleId]);
       db.run('DELETE FROM game_modules WHERE id = ? AND is_builtin = 0', [expected.moduleId]);
     });
+    await this.syncWorkspaceCasLeases();
   }
 
   getAdventureLaunchToken(moduleId: string, db: Database = this.sqlite.raw): string | null {
@@ -1278,7 +1494,7 @@ export class StudyRepository {
     if (!row || Number(row.is_builtin) === 1) return null;
     const gameType = resolveStoredGameIntegrationType(row.game_type);
     if (gameType !== 'study_adventure' && gameType !== 'independent') return null;
-    return computeAdventureLaunchToken(row, getAssetReference(db, moduleId));
+    return computeAdventureLaunchToken(row, getEffectiveAssetRevisionToken(db, moduleId));
   }
 
   createScopedGameSavePort(expectedLaunchToken?: string | null): GameSavePort {
@@ -1390,7 +1606,7 @@ export class StudyRepository {
         };
       }
       if (input.expectedLaunchToken !== undefined && input.expectedLaunchToken !== null) {
-        const currentToken = computeAdventureLaunchToken(modRow, getAssetReference(db, scope.moduleId));
+        const currentToken = computeAdventureLaunchToken(modRow, getEffectiveAssetRevisionToken(db, scope.moduleId));
         if (currentToken !== input.expectedLaunchToken) {
           return {
             ok: false,
@@ -1521,7 +1737,7 @@ export class StudyRepository {
         };
       }
       if (input.expectedLaunchToken !== undefined && input.expectedLaunchToken !== null) {
-        const currentToken = computeAdventureLaunchToken(modRow, getAssetReference(db, scope.moduleId));
+        const currentToken = computeAdventureLaunchToken(modRow, getEffectiveAssetRevisionToken(db, scope.moduleId));
         if (currentToken !== input.expectedLaunchToken) {
           return {
             ok: false,
@@ -1570,7 +1786,7 @@ export class StudyRepository {
     inputs:readonly CandidateAssetInput[];
     budget:AssetBudget;
     backupLimits?:AssetLibraryBackupLimits;
-  },sessionSource?:{expected:ProjectAssetSaveToken|null},adventureSource?:{expected:ProjectAssetSaveToken|null},independentSource?:{expected:ProjectAssetSaveToken|null},universalInputs?:readonly CandidateAssetInput[]):Promise<{module:GameModuleRecord;revision:AssetRevision|null}> {
+  },sessionSource?:{expected:ProjectAssetSaveToken|null},adventureSource?:{expected:ProjectAssetSaveToken|null},independentSource?:{expected:ProjectAssetSaveToken|null},universalInputs?:readonly CandidateAssetInput[],universalExpected?:ProjectAssetSaveToken|null):Promise<{module:GameModuleRecord;revision:AssetRevision|null;universalAssets?:readonly UniversalDraftAsset[]}> {
     const gameType =
       input.game_type !== undefined ? parseGameIntegrationType(input.game_type) : 'standard_study';
     const internalSession=gameType==='study_session'&&sessionSource!==undefined;
@@ -1601,11 +1817,11 @@ export class StudyRepository {
     }
     if (existing?.portable_package || Number(existing?.is_compiled_app) === 1) throw new Error('Choose an editable Game project.');
     const original=projectSaveToken(this.sqlite.raw,id);
-    const expected=independentSource?independentSource.expected:adventureSource?adventureSource.expected:sessionSource?sessionSource.expected:coordinated?coordinated.expected:original;
+    const expected=universalExpected!==undefined?universalExpected:independentSource?independentSource.expected:adventureSource?adventureSource.expected:sessionSource?sessionSource.expected:coordinated?coordinated.expected:original;
     if(!sameProjectSaveToken(original,expected)) throw new LocalLibraryConflictError();
-    if(!coordinated&&original?.assetRevision) throw new Error('This project requires a coordinated source and asset save.');
+    if(!coordinated&&!(universalInputs!==undefined)&&original?.assetRevision) throw new Error('This project requires a coordinated source and asset save.');
     if(original?.universalRevision&&universalInputs===undefined)throw Error('This project requires a coordinated universal source and asset save.');
-    if(universalInputs!==undefined&&(!internalSession||original?.assetRevision||coordinated))throw Error('Universal Session asset save requires a non-legacy editable Session project.');
+    if(universalInputs!==undefined&&coordinated)throw Error('Cannot combine legacy and universal coordinated saves.');
     const createdAt = existing?.created_at ? String(existing.created_at) : now;
     const framework = normalizeFramework(input.framework);
     const stateVersion = (internalAdventure || internalIndependent) ? normalizeSaveStateVersion(input.state_version ?? 1) : 1;
@@ -1628,16 +1844,16 @@ export class StudyRepository {
     );
 
     if(internalSession){
-      if(!isSessionFrameworkSupported(input.framework)||!isSessionFrameworkSupported(framework)||(!coordinated&&original?.assetRevision)||!isSessionEntryPath(framework,normalized.entry_file)||!normalized.files.length||normalized.files.some(file=>!isSessionSourcePath(framework,file.path))||!normalized.source_code.trim())throw Error('Session projects require nonempty supported framework source without binary assets.');
+      if(!isSessionFrameworkSupported(input.framework)||!isSessionFrameworkSupported(framework)||(!coordinated&&universalInputs===undefined&&original?.assetRevision)||!isSessionEntryPath(framework,normalized.entry_file)||!normalized.files.length||normalized.files.some(file=>!isSessionSourcePath(framework,file.path))||!normalized.source_code.trim())throw Error('Session projects require nonempty supported framework source without binary assets.');
       if(coordinated&&coordinated.inputs.length>0&&framework!=='vanilla')throw Error('Binary assets are only supported for editable Vanilla Session Games.');
       assertSessionSourceFiles(framework,normalized.files,normalized.entry_file,normalized.source_code);
     }
     if(internalAdventure){
-      if(!isAdventureFrameworkSupported(input.framework)||!isAdventureFrameworkSupported(framework)||original?.assetRevision||!isAdventureEntryPath(framework,normalized.entry_file)||!normalized.files.length||normalized.files.some(file=>!isAdventureSourcePath(framework,file.path))||!normalized.source_code.trim())throw Error('Adventure projects require nonempty supported framework source without binary assets.');
+      if(!isAdventureFrameworkSupported(input.framework)||!isAdventureFrameworkSupported(framework)||(!coordinated&&universalInputs===undefined&&original?.assetRevision)||!isAdventureEntryPath(framework,normalized.entry_file)||!normalized.files.length||normalized.files.some(file=>!isAdventureSourcePath(framework,file.path))||!normalized.source_code.trim())throw Error('Adventure projects require nonempty supported framework source without binary assets.');
       if(validateProjectFiles(framework,normalized.files,normalized.entry_file,true,true,true).some(d=>d.severity==='error'))throw Error('Fix adventure project diagnostics before saving.');
     }
     if(internalIndependent){
-      if(!isIndependentFrameworkSupported(input.framework)||!isIndependentFrameworkSupported(framework)||original?.assetRevision||!isIndependentEntryPath(framework,normalized.entry_file)||!normalized.files.length||normalized.files.some(file=>!isIndependentSourcePath(framework,file.path))||!normalized.source_code.trim())throw Error('Independent games require nonempty supported framework source without binary assets.');
+      if(!isIndependentFrameworkSupported(input.framework)||!isIndependentFrameworkSupported(framework)||(!coordinated&&universalInputs===undefined&&original?.assetRevision)||!isIndependentEntryPath(framework,normalized.entry_file)||!normalized.files.length||normalized.files.some(file=>!isIndependentSourcePath(framework,file.path))||!normalized.source_code.trim())throw Error('Independent games require nonempty supported framework source without binary assets.');
       if(validateProjectFiles(framework,normalized.files,normalized.entry_file,true,true,true).some(d=>d.severity==='error'))throw Error('Fix independent game project diagnostics before saving.');
     }
     // Snapshot source fields before hashing assets or waiting for the queue.
@@ -1649,7 +1865,8 @@ export class StudyRepository {
     const requiredBundleIds=projectRequiredBundleIds(projectDescriptor);
     if(localEngine==='mixed')throw Error('Choose one local 3D engine per project.');
     if((localEngine||requiredBundleIds.length>0)&&validateProjectFiles(framework,normalized.files,normalized.entry_file,true,true,true).some(d=>d.severity==='error'))throw Error('Fix local packaged project errors before saving.');
-    const installed=!internalSession&&!internalAdventure&&!internalIndependent&&Boolean(input.installed)&&!localEngine&&requiredBundleIds.length===0;
+    const hasUniversalAssets=Boolean(universalInputs&&universalInputs.length>0);
+    const installed=!internalSession&&!internalAdventure&&!internalIndependent&&Boolean(input.installed)&&!localEngine&&requiredBundleIds.length===0&&!hasUniversalAssets;
     if(!internalSession&&input.session_requirements!==undefined&&input.session_requirements!==null){
       throw new Error('Only Study Session game modules can declare session_requirements.');
     }
@@ -1657,7 +1874,7 @@ export class StudyRepository {
     const supportedTypesJson=JSON.stringify(validatedSupportedTypes);
     const saveSource=(db:Database):GameModuleRecord=>{
       if(!sameProjectSaveToken(projectSaveToken(db,id),expected)) throw new LocalLibraryConflictError();
-      if(!coordinated&&getAssetReference(db,id)) throw new Error('This project requires a coordinated source and asset save.');
+      if(!coordinated&&!(universalInputs!==undefined)&&getAssetReference(db,id)) throw new Error('This project requires a coordinated source and asset save.');
       if(Number(queryOne(db,'SELECT is_compiled_app FROM game_modules WHERE id=?',[id])?.is_compiled_app)===1) throw new Error('Choose an editable Game project.');
       db.run(
         `INSERT INTO game_modules (
@@ -1698,16 +1915,94 @@ export class StudyRepository {
       return rowToGameModule(queryOne(db,'SELECT * FROM game_modules WHERE id=?',[id])!);
     };
     if(universalInputs!==undefined){
-      const prepared=await prepareUniversalSessionDraft(universalInputs,[...normalized.files.map(f=>f.path),normalized.entry_file]);
+      const textPaths=new Set([...normalized.files.map(f=>f.path),normalized.entry_file].map(p=>p.toLowerCase()));
+      const seenAssetPaths=new Set<string>();
+      const totalBytes=universalInputs.reduce((sum,item)=>sum+item.bytes.byteLength,0);
+      await assertQuotaForStagedBytes(totalBytes);
+      const checkedAssets=universalInputs.map(asset=>{
+        const normalizedPath=validateAssetPath(asset.path);
+        const lower=normalizedPath.toLowerCase();
+        if(textPaths.has(lower))throw Error(`Asset path "${normalizedPath}" collides with a project source file.`);
+        if(seenAssetPaths.has(lower))throw Error(`Duplicate asset path collision: "${normalizedPath}".`);
+        seenAssetPaths.add(lower);
+        return validateUniversalAssetBytes(normalizedPath,Uint8Array.from(asset.bytes),{strictSessionGlb:gameType==='study_session'});
+      });
+      validateAssetReferenceGraph(checkedAssets);
       const contentStore=await this.getContentObjectBackend();
       if(!this.contentBackendOverride&&contentStore.backendKind==='memory')throw Error('Persistent binary storage is unavailable.');
+      const commitInputs: UniversalAssetCommitInput[] = checkedAssets.map(a=>({
+        path:a.path,mimeType:a.mimeType,bytes:a.bytes,
+        ...(a.width!==undefined?{width:a.width}:{}),
+        ...(a.height!==undefined?{height:a.height}:{}),
+      }));
+
       let saved:GameModuleRecord|undefined;
-      const manifest=await commitUniversalAssetManifest({sqlite:this.sqlite,contentStore,moduleId:id,expectedRevision:expected?.universalRevision??null,deleteWhenEmpty:true,
-        assets:prepared.map(a=>({path:a.descriptor.path,mimeType:a.descriptor.mediaType,bytes:a.bytes})),
-        assertSourceCompatibility:db=>{saved=saveSource(db);}});
+      let manifest:UniversalAssetManifest;
+      if(original?.assetRevision){
+        const nextRevision=crypto.randomUUID();
+        const stagedManifest=await stageVerifiedUniversalAssets({contentStore,moduleId:id,targetRevision:nextRevision,assets:commitInputs});
+        const journalId=`amj_${crypto.randomUUID()}`;
+        await this.sqlite.deleteProjectWithAssets(id,original.assetRevision,db=>{
+          saved=saveSource(db);
+          if(stagedManifest.entries.length===0){
+            db.run('DELETE FROM project_asset_manifests WHERE module_id=?',[id]);
+          }else{
+            db.run(
+              `INSERT INTO project_asset_manifests (module_id,revision,manifest_json,total_bytes,file_count,storage_backend,updated_at)
+               VALUES (?,?,?,?,?,?,?)
+               ON CONFLICT(module_id) DO UPDATE SET
+                 revision=excluded.revision,manifest_json=excluded.manifest_json,total_bytes=excluded.total_bytes,
+                 file_count=excluded.file_count,storage_backend=excluded.storage_backend,updated_at=excluded.updated_at`,
+              [id,nextRevision,JSON.stringify(stagedManifest),stagedManifest.totalBytes,stagedManifest.entries.length,stagedManifest.storageBackend,stagedManifest.updatedAt]
+            );
+          }
+          db.run(
+            `INSERT INTO asset_migration_journal (id,module_id,source_revision,target_revision,state,staged_digests_json,grace_until,error_text,created_at,updated_at)
+             VALUES (?,?,?,?,'committed',?,NULL,NULL,?,?)`,
+            [journalId,id,original.assetRevision,nextRevision,JSON.stringify(stagedManifest.entries.map(e=>e.digest)),stagedManifest.updatedAt,stagedManifest.updatedAt]
+          );
+        });
+        manifest=stagedManifest;
+      }else{
+        manifest=await commitUniversalAssetManifest({sqlite:this.sqlite,contentStore,moduleId:id,expectedRevision:expected?.universalRevision??null,deleteWhenEmpty:true,
+          assets:commitInputs,
+          assertSourceCompatibility:db=>{saved=saveSource(db);}});
+      }
       if(!saved)throw new LocalLibraryConflictError();
-      if(prepared.length)void requestPersistentStorage();
-      return {module:saved,revision:prepared.length?{revision:manifest.revision,assets:prepared}:null};
+      await this.syncWorkspaceCasLeases();
+      if(checkedAssets.length)void requestPersistentStorage();
+      const compatAssets:PreparedCandidateAsset[]=checkedAssets.map(a=>({
+        descriptor:{
+          path:a.path,
+          mediaType:(a.mimeType==='image/png'||a.mimeType==='image/jpeg'||a.mimeType==='image/webp'||a.mimeType==='model/gltf-binary'?a.mimeType:'model/gltf-binary'),
+          byteLength:a.byteLength,
+          sha256:(manifest.entries.find(e=>e.path===a.path)?.digest??'sha256:'+'0'.repeat(64)).slice(7),
+        },
+        bytes:a.bytes,
+      }));
+      const universalAssets: UniversalDraftAsset[] = checkedAssets.map((a) => {
+        const entry = manifest.entries.find((e) => e.path === a.path);
+        const sha256 = (entry?.digest ?? 'sha256:' + '0'.repeat(64)).slice(7);
+        return Object.freeze({
+          descriptor: Object.freeze({
+            path: a.path,
+            mimeType: a.mimeType,
+            category: a.category,
+            byteLength: a.byteLength,
+            sha256,
+            ...(a.width !== undefined ? { width: a.width } : {}),
+            ...(a.height !== undefined ? { height: a.height } : {}),
+            ...(a.sanitized ? { sanitized: true } : {}),
+            referencedPaths: a.referencedPaths,
+          }),
+          bytes: a.bytes,
+        });
+      });
+      return {
+        module: saved,
+        revision: checkedAssets.length ? { revision: manifest.revision, assets: compatAssets } : null,
+        universalAssets: Object.freeze(universalAssets),
+      };
     }
     if(coordinated) {
       const saved=await this.sqlite.saveProjectWithAssets(id,expected?.assetRevision??null,coordinated.inputs,
@@ -1895,10 +2190,13 @@ export class StudyRepository {
     await this.sqlite.deleteProjectWithAssets(moduleId,assetRevision,db=>{
       const row=queryOne(db,'SELECT * FROM game_modules WHERE id=?',[moduleId]);
       if(!row||Number(row.is_builtin)||JSON.stringify(row)!==expected.sourceSignature)throw new LocalLibraryConflictError();
+      db.run('DELETE FROM asset_migration_journal WHERE module_id=?',[moduleId]);
+      db.run('DELETE FROM project_asset_manifests WHERE module_id=?',[moduleId]);
       db.run('DELETE FROM activity_completion_receipts WHERE module_id=?',[moduleId]);
       db.run('DELETE FROM game_saves WHERE module_id=?',[moduleId]);
       db.run('DELETE FROM game_modules WHERE id=? AND is_builtin=0',[moduleId]);
     });
+    await this.syncWorkspaceCasLeases();
   }
 
   async deleteCustomGameModule(moduleId: string, expected?:ProjectAssetSaveToken): Promise<void> {
@@ -1908,10 +2206,13 @@ export class StudyRepository {
       if (moduleId === 'standard') return;
       const row = queryOne(db, 'SELECT is_builtin FROM game_modules WHERE id = ?', [moduleId]);
       if (!row || Number(row.is_builtin) === 1) return;
+      db.run('DELETE FROM asset_migration_journal WHERE module_id = ?', [moduleId]);
+      db.run('DELETE FROM project_asset_manifests WHERE module_id = ?', [moduleId]);
       db.run('DELETE FROM activity_completion_receipts WHERE module_id = ?', [moduleId]);
       db.run('DELETE FROM game_saves WHERE module_id = ?', [moduleId]);
       db.run('DELETE FROM game_modules WHERE id = ? AND is_builtin = 0', [moduleId]);
     });
+    await this.syncWorkspaceCasLeases();
   }
 
   listStudySets(): StudySet[] {
@@ -2259,7 +2560,7 @@ export class StudyRepository {
       if (!modRow || Number(modRow.is_builtin) === 1 || resolveStoredGameIntegrationType(modRow.game_type) !== 'study_adventure') {
         throw new Error('Official study receipts require a Study Adventure game module.');
       }
-      if(input.expectedLaunchToken!==undefined&&(Number(modRow.installed)!==1||computeAdventureLaunchToken(modRow,getAssetReference(db,input.moduleId))!==input.expectedLaunchToken))throw Error('Adventure launch changed before activity completion.');
+      if(input.expectedLaunchToken!==undefined&&(Number(modRow.installed)!==1||computeAdventureLaunchToken(modRow,getEffectiveAssetRevisionToken(db,input.moduleId))!==input.expectedLaunchToken))throw Error('Adventure launch changed before activity completion.');
 
       const existing = queryOne(
         db,
@@ -2341,7 +2642,7 @@ export class StudyRepository {
     proof={...proof};
     return this.sqlite.runInTransaction((db): ActivityCompletionReceipt | null => {
       const mod=queryOne(db,'SELECT * FROM game_modules WHERE id=?',[moduleId]);
-      if(!mod||Number(mod.installed)!==1||computeAdventureLaunchToken(mod,getAssetReference(db,moduleId))!==proof.expectedLaunchToken)throw Error('Adventure launch changed before reward acknowledgement.');
+      if(!mod||Number(mod.installed)!==1||computeAdventureLaunchToken(mod,getEffectiveAssetRevisionToken(db,moduleId))!==proof.expectedLaunchToken)throw Error('Adventure launch changed before reward acknowledgement.');
       const save=queryOne(db,'SELECT * FROM game_saves WHERE module_id=? AND game_type=\'study_adventure\'',[moduleId]);
       if(!save||Number(save.revision)!==proof.committedRevision||!hasAppliedAdventureReceipt(JSON.parse(String(save.state_json)),activityId))throw Error('Reward acknowledgement requires the committed world checkpoint containing this receipt.');
       const existing = queryOne(
@@ -2726,7 +3027,7 @@ export class StudyRepository {
   }
 
   listAssetBearingModuleIds():string[] {
-    return queryAll(this.sqlite.raw,`SELECT module_id FROM game_asset_refs UNION SELECT p.module_id FROM project_asset_manifests p JOIN game_modules m ON m.id=p.module_id WHERE m.game_type='study_session' AND p.file_count>0 ORDER BY module_id`).map(row=>String(row.module_id));
+    return queryAll(this.sqlite.raw,`SELECT module_id FROM game_asset_refs UNION SELECT p.module_id FROM project_asset_manifests p JOIN game_modules m ON m.id=p.module_id WHERE m.framework='vanilla' AND p.file_count>0 ORDER BY module_id`).map(row=>String(row.module_id));
   }
 
   hasSaveBearingRecords(db: Database = this.sqlite.raw): boolean {
@@ -2784,7 +3085,7 @@ export class StudyRepository {
     await assertQuotaForStagedBytes(total);
     const manifests:UniversalAssetManifest[]=[];
     const updatedAt=new Date().toISOString();
-    // No existing references are changed while content is staged and verified. Persistent GC is disabled.
+    // No existing references are changed while content is staged and verified.
     for(const project of decoded.universalProjects){
       const entries=[];
       for(const asset of project.assets){
@@ -2797,6 +3098,7 @@ export class StudyRepository {
       manifests.push({schemaVersion:1,moduleId:project.moduleId,revision:crypto.randomUUID(),storageBackend:contentStore.backendKind,totalBytes:entries.reduce((n,e)=>n+e.byteLength,0),entries,updatedAt});
     }
     await this.restoreLibraryRecords(decoded.library,decoded.projects,decoded,manifests);
+    await this.syncWorkspaceCasLeases();
     if(manifests.length)void requestPersistentStorage();
   }
 
@@ -3194,7 +3496,7 @@ export class StudyRepository {
       if(universalManifests!==undefined){
         for(const manifest of universalManifests){
           const row=queryOne(db,'SELECT * FROM game_modules WHERE id=?',[manifest.moduleId]);
-          if(!row||row.game_type!=='study_session'||row.framework!=='vanilla'||Number(row.is_builtin)||Number(row.is_compiled_app)||Number(row.installed))throw Error('Invalid restored quota-backed module.');
+          if(!row||row.framework!=='vanilla'||Number(row.is_builtin)||Number(row.is_compiled_app)||Number(row.installed))throw Error('Invalid restored quota-backed module.');
           const mod=rowToGameModule(row),paths=new Set((mod.files??[]).map(f=>validateAssetPath(f.path).toLowerCase()));
           if(manifest.entries.some(e=>paths.has(e.path.toLowerCase())))throw Error('Restored asset conflicts with source.');
           db.run('INSERT INTO project_asset_manifests (module_id,revision,manifest_json,total_bytes,file_count,storage_backend,updated_at) VALUES (?,?,?,?,?,?,?)',[manifest.moduleId,manifest.revision,JSON.stringify(manifest),manifest.totalBytes,manifest.entries.length,manifest.storageBackend,manifest.updatedAt]);

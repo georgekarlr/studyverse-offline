@@ -68,12 +68,14 @@ export function SettingsView({
       if(!mounted.current)return;
       await refreshQuotaReport();
       setStatusMessage({
-        kind:'ok',
-        text:result.cleanupDeferred
-          ? 'Cache checked. Shared stored objects were preserved because safe cross-workspace cleanup is not yet available.'
-          :result.deletedObjects>0
-          ?`Cleaned up ${result.deletedObjects} unused cached asset(s), reclaiming ${formatBytesCompact(result.reclaimedBytes)}.`
-          :`No unused cached assets found (${result.preservedObjects} referenced object(s) preserved).`,
+        kind: 'ok',
+        text: result.cleanupDeferred
+          ? 'Cache checked. Origin-wide lease state was temporarily unavailable, so cached objects were preserved.'
+          : result.deletedObjects > 0 || result.purgedTempFiles > 0
+          ? `Cleaned up ${result.deletedObjects} unused cached asset(s) (${formatBytesCompact(result.reclaimedBytes)})${
+              result.purgedTempFiles > 0 ? ` and ${result.purgedTempFiles} stale staging file(s)` : ''
+            }. Preserved ${result.preservedObjects} active object(s).`
+          : `No unused cached assets found (${result.preservedObjects} referenced object(s) preserved).`,
       });
     }catch(error){
       reportError(error);
@@ -313,7 +315,7 @@ export function SettingsView({
         <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
           Local SQLite Storage & Backups
         </h2>
-        <p className="text-xs text-slate-600 dark:text-slate-400">Version 1 for ordinary libraries; version 2 preserves binary projects; version 3 preserves compatible Adventure and Independent source and compiled games, world/local saves and reward receipts. Version 4 includes quota-backed Session PNG/GLB assets (up to 64 MiB binary data and 96 MiB JSON, with the legacy section still limited to 20 MiB). Versions 1–3 retain the 20 MiB limit. Version 2 limits: 16 asset projects, 64 assets, 8 MiB binary total; up to four assets, 256 KiB each and 512 KiB per project. Binary project installation is device-local: backups retain assets but restore them uninstalled. Compatible PNG projects can be edited and reinstalled. Unsaved draft textures are not included.</p>
+        <p className="text-xs text-slate-600 dark:text-slate-400">Version 1 for ordinary libraries; version 2 preserves binary projects; version 3 preserves compatible Adventure and Independent source and compiled games, world/local saves and reward receipts. Version 4 includes quota-backed assets (up to 64 MiB binary data and 96 MiB JSON, with the legacy section still limited to 20 MiB). Versions 1–3 retain the 20 MiB limit. Cache cleanup uses origin-wide workspace and active launch leases before deleting unreferenced blobs or stale staging files. Binary project installation is device-local: backups retain assets but restore them uninstalled. Unsaved draft textures are not included.</p>
         {backupBusy&&<p role="status" className="text-xs">Checking or saving library backup…</p>}
 
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-center py-3 border-y border-slate-200/70 dark:border-slate-700/50">

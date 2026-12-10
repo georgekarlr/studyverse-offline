@@ -474,8 +474,10 @@ export interface MultiFileSandboxOptions {
   publicItemPayload: unknown;
   token: string;
   immersive?: boolean;
-  threeBundle?:LocalThreeBundle;
-  babylonBundle?:LocalBabylonBundle;
+  threeBundle?: LocalThreeBundle;
+  babylonBundle?: LocalBabylonBundle;
+  packageBundles?: ReadonlyMap<PackageBundleId, LocalEngineBundle<string>>;
+  assetManifest?: readonly AssetDescriptorEntry[];
 }
 
 export function normalizeProjectFiles(
@@ -530,6 +532,8 @@ export interface CompiledMultiFileRuntime {
   mountCode: string;
   resolvedGraph: ResolvedModuleGraph;
   dependencyLock: PackageDependencyLock;
+  requiresWasm: boolean;
+  requiresWorkerBlob: boolean;
 }
 
 export function compileMultiFileRuntime(opts: {
@@ -540,8 +544,9 @@ export function compileMultiFileRuntime(opts: {
   opaqueModuleIds?: boolean;
   immersive?: boolean;
   standaloneResponsive?: boolean;
-  threeBundle?:LocalThreeBundle;
-  babylonBundle?:LocalBabylonBundle;
+  threeBundle?: LocalThreeBundle;
+  babylonBundle?: LocalBabylonBundle;
+  packageBundles?: ReadonlyMap<PackageBundleId, LocalEngineBundle<string>>;
 }): CompiledMultiFileRuntime {
   const { framework, opaqueModuleIds = false } = opts;
   if (framework !== 'vanilla') {
@@ -564,32 +569,73 @@ export function compileMultiFileRuntime(opts: {
     idMap.set(f.path, opaqueModuleIds ? `m${idx}` : f.path);
   });
 
-  const htmlEntry=getFileLanguage(project.entryFile)==='html';
-  const requiresThree=projectUsesLocalThree(opts),requiresBabylon=projectUsesLocalBabylon(opts);
-  if(requiresThree&&requiresBabylon||opts.threeBundle&&opts.babylonBundle)throw Error('Choose one local 3D engine per project.');
-  if((requiresThree||requiresBabylon||opts.threeBundle||opts.babylonBundle)&&(framework!=='vanilla'||getFileLanguage(project.entryFile)!=='js'))throw Error('Local 3D engines require a Vanilla JavaScript entry.');
-  if(requiresThree&&!opts.threeBundle)throw Error('Prepare the local Three.js engine before compiling.');
-  if(requiresBabylon&&!opts.babylonBundle)throw Error('Prepare the local Babylon.js engine before compiling.');
-  if((requiresThree||requiresBabylon)&&validateProjectFiles(framework,project.files,project.entryFile,requiresThree,requiresBabylon).some(d=>d.severity==='error'))throw Error('Fix local 3D project errors before compiling.');
-  let usesThree=false,usesBabylon=false,usesSdk=false;
-  const html=htmlEntry?parseLocalHtmlEntry(project.entryFile,project.files):null;
-  const actualEntry=html?.scripts[0]??project.entryFile;
+  const mergedBundles = new Map<PackageBundleId, LocalEngineBundle<string>>(opts.packageBundles ?? []);
+  if (opts.threeBundle && !mergedBundles.has('three')) {
+    mergedBundles.set('three', opts.threeBundle as LocalEngineBundle<string>);
+  }
+  if (opts.babylonBundle && !mergedBundles.has('@babylonjs/core')) {
+    mergedBundles.set('@babylonjs/core', opts.babylonBundle as LocalEngineBundle<string>);
+  }
+  const hasThreeBundle = mergedBundles.has('three');
+  const hasBabylonBundle = mergedBundles.has('@babylonjs/core');
+
+  const htmlEntry = getFileLanguage(project.entryFile) === 'html';
+  const requiresThree = projectUsesLocalThree(opts);
+  const requiresBabylon = projectUsesLocalBabylon(opts);
+  if ((requiresThree && requiresBabylon) || (hasThreeBundle && hasBabylonBundle)) {
+    throw Error('Choose one local 3D engine per project.');
+  }
+  if (
+    (requiresThree || requiresBabylon || mergedBundles.size > 0) &&
+    (framework !== 'vanilla' || getFileLanguage(project.entryFile) !== 'js')
+  ) {
+    throw Error('Local 3D engines require a Vanilla JavaScript entry.');
+  }
+  const html = htmlEntry ? parseLocalHtmlEntry(project.entryFile, project.files) : null;
+  const actualEntry = html?.scripts[0] ?? project.entryFile;
   const resolvedGraph = resolveModuleGraph({
     entryFile: actualEntry,
     additionalEntries: html?.scripts.slice(1),
     files: project.files,
-    allowThree: Boolean(opts.threeBundle) || requiresThree,
-    allowBabylon: Boolean(opts.babylonBundle) || requiresBabylon,
+    allowThree: hasThreeBundle || requiresThree,
+    allowBabylon: hasBabylonBundle || requiresBabylon,
+    allowBundledPackages: true,
     isHtmlEntry: htmlEntry,
   });
+  for (const requiredId of resolvedGraph.requiredBundleIds) {
+    if (!mergedBundles.has(requiredId)) {
+      if (requiredId === 'three') throw Error('Prepare the local Three.js engine before compiling.');
+      if (requiredId === '@babylonjs/core') throw Error('Prepare the local Babylon.js engine before compiling.');
+      throw Error(`Prepare the local "${requiredId}" package before compiling.`);
+    }
+  }
+  if (requiresThree && !hasThreeBundle) throw Error('Prepare the local Three.js engine before compiling.');
+  if (requiresBabylon && !hasBabylonBundle) throw Error('Prepare the local Babylon.js engine before compiling.');
+  if (
+    (requiresThree || requiresBabylon) &&
+    validateProjectFiles(framework, project.files, project.entryFile, requiresThree, requiresBabylon).some(
+      (d) => d.severity === 'error'
+    )
+  ) {
+    throw Error('Fix local 3D project errors before compiling.');
+  }
+  let usesSdk = false;
   const collisionOrEscape = resolvedGraph.diagnostics.find(
     (d) =>
       d.message.includes('collision') ||
       d.message.includes('escapes the project root') ||
-      d.message.includes('Incompatible package combination')
+      d.message.includes('Incompatible package combination') ||
+      d.message.includes('SharedWorker') ||
+      d.message.includes('External or relative Worker')
   );
   if (collisionOrEscape) {
     throw new Error(collisionOrEscape.message);
+  }
+  if (resolvedGraph.requiredBundleIds.length > 0) {
+    const graphError = resolvedGraph.diagnostics.find((d) => d.severity === 'error');
+    if (graphError) {
+      throw new Error(graphError.message);
+    }
   }
   const entryModuleId = idMap.get(actualEntry) ?? actualEntry;
   const cssTags: string[] = [];
@@ -644,10 +690,11 @@ export function compileMultiFileRuntime(opts: {
       file.path,
       availablePaths,
       opaqueModuleIds ? idMap : undefined,
-      Boolean(opts.threeBundle),Boolean(opts.babylonBundle),htmlEntry
+      hasThreeBundle,
+      hasBabylonBundle,
+      htmlEntry,
+      true
     );
-    if(transformed.imports.some(entry=>entry.resolvedPath==='__builtin:three'))usesThree=true;
-    if(transformed.imports.some(entry=>entry.resolvedPath==='__builtin:@babylonjs/core'))usesBabylon=true;
     if(transformed.imports.some(entry=>entry.resolvedPath==='__builtin:studyverse/sdk'))usesSdk=true;
     const safeCode = transformed.code.replace(/<\/script>/gi, '<\\/script>');
     const entryAutoExport =
@@ -660,9 +707,10 @@ export function compileMultiFileRuntime(opts: {
     );
   }
 
-  if(usesSdk)moduleFactories.push(createGuestSdkModuleFactoryProperty());
-  if(usesThree&&opts.threeBundle)moduleFactories.push(localThreeModuleFactory(opts.threeBundle));
-  if(usesBabylon&&opts.babylonBundle)moduleFactories.push(localBabylonModuleFactory(opts.babylonBundle));
+  if (usesSdk || resolvedGraph.builtinIds.includes('__builtin:studyverse/sdk')) {
+    moduleFactories.push(createGuestSdkModuleFactoryProperty());
+  }
+  moduleFactories.push(...emitPackageModuleFactories(mergedBundles, new Set(resolvedGraph.builtinIds)));
 
   const beforeEntry=html?`\n__container.style.display='contents';\n__container.innerHTML=${JSON.stringify(html.body).replace(/</g,'\\u003c')};\nvar __moduleItem=Object.assign({},__item,{id:typeof __item.id==='string'&&__item.id?__item.id:'offline-study-item'});\nwindow.GameSDK={module:Object.freeze({getItem:async function(){return __moduleItem;},submitAnswer:async function(proposal){if(__submitted)throw new Error('Answer already submitted.');var decode=(${LOCAL_HTML_PROPOSAL_DECODER});ctx.submit(decode(__moduleItem,proposal));return {ok:true};},exitToStandard:async function(){if(window.parent!==window)window.parent.postMessage({type:'STUDYVERSE_EXIT',token:__token},'*');else window.location.reload();}})};\n`:'';
   const mountCode =
@@ -692,10 +740,16 @@ export function compileMultiFileRuntime(opts: {
     mountCode,
     resolvedGraph,
     dependencyLock: resolvedGraph.lock,
+    requiresWasm: resolvedGraph.requiresWasm,
+    requiresWorkerBlob: resolvedGraph.requiresWorkerBlob,
   };
 }
 
-export function buildMultiFileSandboxSrcDoc(opts: MultiFileSandboxOptions): string {
+export function buildMultiFileSandboxWithCapabilities(opts: MultiFileSandboxOptions): {
+  html: string;
+  requiresWasm: boolean;
+  requiresWorkerBlob: boolean;
+} {
   const { framework, publicItemPayload, token, immersive = false } = opts;
   const compiled = compileMultiFileRuntime({
     framework,
@@ -704,8 +758,29 @@ export function buildMultiFileSandboxSrcDoc(opts: MultiFileSandboxOptions): stri
     sourceCode: opts.sourceCode,
     opaqueModuleIds: false,
     immersive,
-    threeBundle:opts.threeBundle,babylonBundle:opts.babylonBundle,
+    threeBundle: opts.threeBundle,
+    babylonBundle: opts.babylonBundle,
+    packageBundles: opts.packageBundles,
   });
+  const html = buildMultiFileSandboxHtmlFromCompiled(compiled, opts, token, publicItemPayload, immersive);
+  return {
+    html,
+    requiresWasm: compiled.requiresWasm,
+    requiresWorkerBlob: compiled.requiresWorkerBlob,
+  };
+}
+
+export function buildMultiFileSandboxSrcDoc(opts: MultiFileSandboxOptions): string {
+  return buildMultiFileSandboxWithCapabilities(opts).html;
+}
+
+function buildMultiFileSandboxHtmlFromCompiled(
+  compiled: CompiledMultiFileRuntime,
+  opts: MultiFileSandboxOptions,
+  token: string,
+  publicItemPayload: unknown,
+  immersive: boolean
+): string {
 
   const serializedItem = JSON.stringify(publicItemPayload).replace(/<\/script>/gi, '<\\/script>');
   const serializedToken = JSON.stringify(token);

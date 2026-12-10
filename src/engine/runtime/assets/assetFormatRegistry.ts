@@ -18,6 +18,12 @@ export interface AssetFormatSpec {
   readonly isText: boolean;
 }
 
+export interface AssetFormatCapability extends AssetFormatSpec {
+  readonly browserVerified: boolean;
+  readonly runtimeAccess: readonly ('getObjectUrl' | 'readArrayBuffer' | 'readBytes' | 'readText' | 'readJson')[];
+  readonly notes?: string;
+}
+
 export interface ValidatedUniversalAsset {
   readonly path: string;
   readonly extension: string;
@@ -91,6 +97,68 @@ const UNSUPPORTED_FORMAT_REASONS: Readonly<Record<string, string>> = {
   gif: 'GIF (.gif) images are not in the verified texture/asset registry. Use .png, .webp, or sprite sheets.',
   bmp: 'BMP (.bmp) textures are not supported. Convert to .png or .webp.',
 };
+
+const FORMAT_CAPABILITY_NOTES: Readonly<Record<string, string>> = {
+  svg: 'Sanitized on upload (scripts, foreignObject, inline event handlers, and external URLs stripped).',
+  gltf: 'Multi-file .gltf requires all referenced relative .bin and texture files in the same project.',
+  obj: 'Supports relative mtllib material files; referenced .mtl and texture maps must exist in project assets.',
+  ktx2: 'Validated KTX2 container bytes; GPU/BasisU transcoding requires a bundled project transcoder in user code.',
+  dds: 'Validated DDS surface header; WebGL compressed texture extension support depends on GPU capabilities.',
+  hdr: 'Radiance RGBE environment map parsed via readArrayBuffer()/readBytes() inside WebGL/Three.js games.',
+  wasm: 'Instantiated from readArrayBuffer() / WebAssembly.instantiate without network fetches.',
+};
+
+function runtimeAccessForSpec(spec: AssetFormatSpec): AssetFormatCapability['runtimeAccess'] {
+  if (spec.extension === 'json') {
+    return Object.freeze(['readJson', 'readText', 'readBytes', 'getObjectUrl']);
+  }
+  if (spec.isText) {
+    return Object.freeze(['readText', 'readBytes', 'getObjectUrl']);
+  }
+  if (spec.category === 'image' || spec.category === 'audio' || spec.category === 'font') {
+    return Object.freeze(['getObjectUrl', 'readArrayBuffer', 'readBytes']);
+  }
+  return Object.freeze(['readArrayBuffer', 'readBytes', 'getObjectUrl']);
+}
+
+export const UNIVERSAL_ASSET_CAPABILITIES: readonly AssetFormatCapability[] = Object.freeze(
+  FORMAT_SPECS.map((spec) =>
+    Object.freeze({
+      ...spec,
+      browserVerified: spec.extension !== 'ktx2' && spec.extension !== 'dds',
+      runtimeAccess: runtimeAccessForSpec(spec),
+      ...(FORMAT_CAPABILITY_NOTES[spec.extension]
+        ? { notes: FORMAT_CAPABILITY_NOTES[spec.extension] }
+        : {}),
+    })
+  )
+);
+
+const CAPABILITY_BY_EXT = new Map<string, AssetFormatCapability>(
+  UNIVERSAL_ASSET_CAPABILITIES.map((cap) => [cap.extension, cap])
+);
+
+export function getUniversalAssetCapabilities(): readonly AssetFormatCapability[] {
+  return UNIVERSAL_ASSET_CAPABILITIES;
+}
+
+export function getUniversalAssetFormatCapability(extOrPath: string): AssetFormatCapability | null {
+  const clean = extOrPath.trim().toLowerCase().replace(/^.*[/\\]/, '');
+  const dot = clean.lastIndexOf('.');
+  const ext = dot >= 0 ? clean.slice(dot + 1) : clean.replace(/^\./, '');
+  return CAPABILITY_BY_EXT.get(ext) ?? null;
+}
+
+export function getUnsupportedFormatReason(extOrPath: string): string | null {
+  const clean = extOrPath.trim().toLowerCase().replace(/^.*[/\\]/, '');
+  const dot = clean.lastIndexOf('.');
+  const ext = dot >= 0 ? clean.slice(dot + 1) : clean.replace(/^\./, '');
+  if (!ext || SPEC_BY_EXT.has(ext)) return null;
+  return (
+    UNSUPPORTED_FORMAT_REASONS[ext] ??
+    `Unsupported asset format ".${ext}". Supported extensions: ${SUPPORTED_UNIVERSAL_ASSET_EXTENSIONS.map((e) => '.' + e).join(', ')}.`
+  );
+}
 
 export const SUPPORTED_UNIVERSAL_ASSET_EXTENSIONS: readonly string[] = Object.freeze(
   FORMAT_SPECS.map((s) => s.extension)
@@ -532,13 +600,25 @@ function validateCompressedOrEnvTexture(
     };
   }
   // HDR Radiance
-  const headerSlice = new TextDecoder('ascii').decode(bytes.subarray(0, Math.min(512, bytes.length)));
+  const headerSlice = new TextDecoder('ascii').decode(bytes.subarray(0, Math.min(2048, bytes.length)));
   if (!headerSlice.startsWith('#?RADIANCE') && !headerSlice.startsWith('#?RGBE')) {
     throw new Error('Invalid Radiance HDR header (expected #?RADIANCE or #?RGBE).');
   }
-  const dimMatch = /\r?\n-Y\s+(\d+)\s+\+X\s+(\d+)\r?\n/.exec(headerSlice);
-  const height = dimMatch ? Number(dimMatch[1]) : undefined;
-  const width = dimMatch ? Number(dimMatch[2]) : undefined;
+  const dimMatch = /(?:\r?\n|^)([+-][XY])\s+(\d+)\s+([+-][XY])\s+(\d+)\r?\n/.exec(headerSlice);
+  let width: number | undefined;
+  let height: number | undefined;
+  if (dimMatch) {
+    const [, axisA, rawA, axisB, rawB] = dimMatch;
+    const valA = Number(rawA);
+    const valB = Number(rawB);
+    if (axisA.endsWith('Y') && axisB.endsWith('X')) {
+      height = valA;
+      width = valB;
+    } else if (axisA.endsWith('X') && axisB.endsWith('Y')) {
+      width = valA;
+      height = valB;
+    }
+  }
   if (!width || !height || width>UNIVERSAL_ASSET_MAX_IMAGE_PIXELS/height) {
     throw new Error('HDR environment image exceeds maximum 16 MP decoded resolution budget.');
   }

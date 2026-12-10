@@ -65,7 +65,7 @@ export function buildIndependentSandboxDocument(
   const json = safeJsonForInlineScript;
   const html = composeSandboxHtmlDocument({
     cssTags: compiled.cssTags,
-    cspOptions: { allowWasm: compiled.requiresWasm },
+    cspOptions: { allowWasm: compiled.requiresWasm, allowWorkerBlob: compiled.requiresWorkerBlob },
     scriptBody: `  const token = ${json(token)}, version = ${INDEPENDENT_PROTOCOL_VERSION}, container = document.getElementById('game-root');
   let state = null, started = false, disposed = false, cleanup = null;
   ${buildGuestCleanupHostScript()}

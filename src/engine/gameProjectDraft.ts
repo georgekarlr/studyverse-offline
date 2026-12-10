@@ -11,6 +11,14 @@ import type {
 import { parseSessionRequirements } from './runtime/sessionCompatibility';
 import { getDefaultEntryFilePath, normalizeProjectFiles } from './multiFileBundler';
 
+export interface GameProjectDraftAssetEntry {
+  readonly path: string;
+  readonly mediaType?: string;
+  readonly mimeType?: string;
+  readonly byteLength: number;
+  readonly sha256: string;
+}
+
 export interface GameProjectDraftSnapshot {
   integrationType: GameIntegrationType;
   projectId: string | undefined;
@@ -22,7 +30,7 @@ export interface GameProjectDraftSnapshot {
   installed: boolean;
   entryFile: string;
   files: Array<{ path: string; content: string }>;
-  assets?: readonly CandidateAssetDescriptor[];
+  assets?: readonly (CandidateAssetDescriptor | GameProjectDraftAssetEntry)[];
   stateVersion?: number;
   sessionRequirements?: SessionRequirements;
 }
@@ -63,7 +71,14 @@ export function serializeGameProjectDraft(draft: GameProjectDraftSnapshot): stri
     installed: Boolean(draft.installed),
     entryFile: draft.entryFile,
     files: sortedFiles,
-    assets: [...(draft.assets??[])].map(({path,mediaType,byteLength,sha256})=>({path,mediaType,byteLength,sha256})).sort((a,b)=>a.path.localeCompare(b.path)),
+    assets: [...(draft.assets ?? [])]
+      .map((a) => ({
+        path: a.path,
+        mediaType: a.mediaType ?? a.mimeType ?? '',
+        byteLength: a.byteLength,
+        sha256: a.sha256,
+      }))
+      .sort((a, b) => a.path.localeCompare(b.path)),
     ...(draft.stateVersion !== undefined ? { stateVersion: draft.stateVersion } : {}),
     ...(draft.integrationType === 'study_session' && draft.sessionRequirements
       ? { sessionRequirements: parseSessionRequirements(draft.sessionRequirements) }

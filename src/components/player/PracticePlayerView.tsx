@@ -21,6 +21,10 @@ import {
 import { buildSessionReviewPresentation } from '../../engine/sessionReviewModel';
 import { SessionResultsView } from './SessionResultsView';
 import type { StudyRepository } from '../../persistence/repository';
+import {
+  acquireLaunchAssetLease,
+  releaseLaunchAssetLease,
+} from '../../persistence/projectContent/casLeaseRegistry';
 import { createSessionCompletionRecorder } from '../../services/sessionCompletionRecorder';
 import { createRepositoryAssetByteSource } from '../../services/universalProjectAssetSource';
 import { playFeedbackTone } from '../../services/soundService';
@@ -139,7 +143,7 @@ function StandardPracticePlayerView({
   }, [isPaperMode, currentEntry, moduleMap, standardModule]);
 
   const savedAssets=useSavedPracticeAssets(repo,activeModule,!finished&&!isPaperMode);
-  const universalAssetSource = useMemo(() => {
+  const universalManifest = useMemo(() => {
     if (
       isPaperMode ||
       savedAssets.kind !== 'plain' ||
@@ -149,12 +153,36 @@ function StandardPracticePlayerView({
       activeModule.is_compiled_app ||
       activeModule.portable_package !== undefined
     ) {
-      return undefined;
+      return null;
     }
     const manifest = repo.getUniversalAssetManifest(activeModule.id);
-    if (!manifest || manifest.entries.length === 0) return undefined;
-    return createRepositoryAssetByteSource(repo, activeModule.id, manifest);
+    return manifest && manifest.entries.length > 0 ? manifest : null;
   }, [repo, activeModule, isPaperMode, savedAssets.kind]);
+
+  useEffect(() => {
+    if (!universalManifest || !activeModule || finished) return;
+    const leaseId = `launch:practice:${activeModule.id}:${crypto.randomUUID()}`;
+    let released = false;
+    void acquireLaunchAssetLease(
+      leaseId,
+      universalManifest.entries.map((entry) => entry.digest)
+    )
+      .then(() => {
+        if (released) {
+          void releaseLaunchAssetLease(leaseId);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      released = true;
+      void releaseLaunchAssetLease(leaseId);
+    };
+  }, [activeModule, universalManifest, finished]);
+
+  const universalAssetSource = useMemo(() => {
+    if (!universalManifest || !activeModule) return undefined;
+    return createRepositoryAssetByteSource(repo, activeModule.id, universalManifest);
+  }, [repo, activeModule, universalManifest]);
   const uniqueSetTitles = useMemo(
     () => Array.from(new Set(queue.map((q) => q.studySetTitle))),
     [queue]
