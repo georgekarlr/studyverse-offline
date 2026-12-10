@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { build } from 'esbuild';
-import { getBabylonCoreSurfaceNames } from './build-babylon-bundle.mjs';
+import { collectAddonCoreRequirements } from './build-babylon-bundle.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 
@@ -43,7 +43,7 @@ function loadPackageLegal(packageName, expectedVersion, expectedLicense) {
 }
 
 function createBabylonCoreProxyPlugin() {
-  const coreNames = getBabylonCoreSurfaceNames();
+  const coreModules = collectAddonCoreRequirements();
   return {
     name: 'studyverse-babylon-core-proxy',
     setup(b) {
@@ -51,12 +51,14 @@ function createBabylonCoreProxyPlugin() {
         path: args.path,
         namespace: 'studyverse-babylon-core-global',
       }));
-      b.onLoad({ filter: /.*/, namespace: 'studyverse-babylon-core-global' }, () => ({
-        contents: coreNames
-          .map((n) => `export const ${n} = globalThis.StudyVerseBabylonModule[${JSON.stringify(n)}];`)
-          .join('\n'),
-        loader: 'js',
-      }));
+      b.onLoad({ filter: /.*/, namespace: 'studyverse-babylon-core-global' }, (args) => {
+        if (!coreModules.has(args.path)) throw Error('Unregistered Babylon core peer module: '+args.path);
+        const key=JSON.stringify(args.path);
+        return {
+          contents: 'var peer=globalThis.StudyVerseBabylonModule.__studyverseCoreModules['+key+'];if(!peer)throw Error("Missing Babylon core peer: "+'+key+');module.exports=peer;',
+          loader: 'js',
+        };
+      });
     },
   };
 }
@@ -100,10 +102,9 @@ export function buildLocalBabylonLoadersBundle() {
     version: '9.32.0',
     license: 'Apache-2.0',
     contents: [
-      "export * from '@babylonjs/loaders';",
-      "import '@babylonjs/loaders/glTF';",
-      "import '@babylonjs/loaders/OBJ';",
-      "import '@babylonjs/loaders/STL';",
+      "export { GLTFFileLoader } from '@babylonjs/loaders/glTF/index.js';",
+      "export { OBJFileLoader } from '@babylonjs/loaders/OBJ/index.js';",
+      "export { STLFileLoader } from '@babylonjs/loaders/STL/index.js';",
     ].join('\n'),
     globalName: 'StudyVerseBabylonLoadersModule',
     maxBytes: 4 * 1024 * 1024,
@@ -116,7 +117,7 @@ export function buildLocalBabylonGuiBundle() {
     packageName: '@babylonjs/gui',
     version: '9.32.0',
     license: 'Apache-2.0',
-    contents: "export * from '@babylonjs/gui';",
+    contents: "export { AdvancedDynamicTexture, Button, TextBlock, StackPanel, Grid, Control, GUI3DManager, Button3D, HolographicButton, StackPanel3D } from '@babylonjs/gui';",
     globalName: 'StudyVerseBabylonGuiModule',
     maxBytes: 3 * 1024 * 1024,
     plugins: [createBabylonCoreProxyPlugin()],
@@ -128,7 +129,7 @@ export function buildLocalBabylonMaterialsBundle() {
     packageName: '@babylonjs/materials',
     version: '9.32.0',
     license: 'Apache-2.0',
-    contents: "export * from '@babylonjs/materials';",
+    contents: "export { GridMaterial, WaterMaterial, SkyMaterial, CellMaterial, GradientMaterial, TerrainMaterial } from '@babylonjs/materials';",
     globalName: 'StudyVerseBabylonMaterialsModule',
     maxBytes: 3 * 1024 * 1024,
     plugins: [createBabylonCoreProxyPlugin()],

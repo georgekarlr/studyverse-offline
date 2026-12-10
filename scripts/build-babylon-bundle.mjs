@@ -9,118 +9,81 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const dir = resolve(root, 'node_modules/@babylonjs/core');
 export const BABYLON_ASSET_PATH = 'assets/studyverse-babylon-9.32.0.js';
 
-function collectAddonCoreRequirements() {
-  const namedExports = new Map();
-  const sideEffects = new Set();
-
+// Keep the exact core module path, not only the symbol name. Different Babylon
+// modules can export identically named classes or constants.
+export function collectAddonCoreRequirements() {
+  const modules = new Map();
+  const requireModule = path => {
+    let req = modules.get(path);
+    if (!req) { req = { names: new Set(), namespace: false }; modules.set(path, req); }
+    return req;
+  };
+  function collectClause(path, clause) {
+    const req = requireModule(path);
+    if (!clause) return; // side-effect imports still execute in the shared core
+    clause = clause.trim();
+    if (clause.startsWith('*')) { req.namespace = true; return; }
+    const named = clause.match(/\{([^}]+)\}/);
+    if (named) {
+      for (const part of named[1].split(',')) {
+        const name = part.trim().split(/\s+as\s+/)[0].trim();
+        if (!name) continue;
+        if (!/^[A-Za-z_$][\w$]*$/.test(name)) throw Error('Unsupported Babylon core import: '+name+' from '+path);
+        req.names.add(name);
+      }
+    }
+    const first = clause.split(/[,{\s]/)[0];
+    if (first && /^[A-Za-z_$][\w$]*$/.test(first)) req.names.add('default');
+    if (/\*\s+as\s+/.test(clause)) req.namespace = true;
+  }
   function scan(scanDir) {
     if (!existsSync(scanDir)) return;
     for (const ent of readdirSync(scanDir, { withFileTypes: true })) {
       const full = join(scanDir, ent.name);
-      if (ent.isDirectory()) {
-        scan(full);
-      } else if (ent.name.endsWith('.js')) {
-        const text = readFileSync(full, 'utf8');
-        const re =
-          /import\s+(?:(\*\s+as\s+[A-Za-z0-9_$]+|\{[^}]+\}|[A-Za-z0-9_$]+)\s+from\s+)?['"](@babylonjs\/core[^'"]*)['"]/g;
-        let m;
-        while ((m = re.exec(text)) !== null) {
-          const mod = m[2];
-          if (!m[1]) {
-            sideEffects.add(mod);
-          } else if (m[1].startsWith('{')) {
-            for (const part of m[1].slice(1, -1).split(',')) {
-              const name = part.trim().split(/\s+as\s+/)[0].trim();
-              if (name && !namedExports.has(name)) {
-                namedExports.set(name, mod);
-              }
-            }
-          }
-        }
+      if (ent.isDirectory()) scan(full);
+      else if (ent.name.endsWith('.js')) {
+        const source = readFileSync(full, 'utf8');
+        const staticImports = /\bimport\s+(?:(\*\s+as\s+[\w$]+|\{[^}]*\}|[\w$]+(?:\s*,\s*(?:\{[^}]*\}|\*\s+as\s+[\w$]+))?)\s+from\s+)?['"](@babylonjs\/core(?:\/[^'"]*)?)['"]/g;
+        const reexports = /\bexport\s+(\*?(?:\s+as\s+[\w$]+)?|\{[^}]*\})\s+from\s+['"](@babylonjs\/core(?:\/[^'"]*)?)['"]/g;
+        const dynamic = /\bimport\s*\(\s*['"](@babylonjs\/core(?:\/[^'"]*)?)['"]\s*\)/g;
+        for (const m of source.matchAll(staticImports)) collectClause(m[2], m[1]);
+        for (const m of source.matchAll(reexports)) collectClause(m[2], m[1]);
+        for (const m of source.matchAll(dynamic)) requireModule(m[1]).namespace = true;
       }
     }
   }
-
   for (const pkg of ['@babylonjs/loaders', '@babylonjs/gui', '@babylonjs/materials']) {
-    scan(resolve(root, 'node_modules', pkg));
+    const path=resolve(root,'node_modules',pkg);
+    if(!existsSync(path))throw Error('Missing pinned Babylon addon package: '+pkg);
+    scan(path);
   }
-
-  return { namedExports, sideEffects };
+  return modules;
 }
 
-export function getBabylonCoreSurfaceNames() {
-  const { namedExports } = collectAddonCoreRequirements();
-  const names = new Set([
-    'Engine',
-    'NullEngine',
-    'WebGPUEngine',
-    'Scene',
-    'FreeCamera',
-    'UniversalCamera',
-    'ArcRotateCamera',
-    'FollowCamera',
-    'TargetCamera',
-    'Vector2',
-    'Vector3',
-    'Vector4',
-    'Matrix',
-    'Quaternion',
-    'TmpVectors',
-    'Color3',
-    'Color4',
-    'Axis',
-    'Space',
-    'Scalar',
-    'Angle',
-    'Plane',
-    'Viewport',
-    'HemisphericLight',
-    'DirectionalLight',
-    'PointLight',
-    'SpotLight',
-    'ShadowGenerator',
-    'StandardMaterial',
-    'PBRMaterial',
-    'PBRMetallicRoughnessMaterial',
-    'MultiMaterial',
-    'Texture',
-    'DynamicTexture',
-    'RawTexture',
-    'CubeTexture',
-    'HDRCubeTexture',
-    'CreatePlane',
-    'CreateBox',
-    'CreateSphere',
-    'CreateCylinder',
-    'CreateGround',
-    'CreateTorus',
-    'CreateLines',
-    'Mesh',
-    'MeshBuilder',
-    'TransformNode',
-    'Bone',
-    'Skeleton',
-    'Animation',
-    'AnimationGroup',
-    'VertexData',
-    'AssetContainer',
-    'ParticleSystem',
-    'ActionManager',
-    'ExecuteCodeAction',
-    'PointerEventTypes',
-    'KeyboardEventTypes',
-    'PickingInfo',
-    'Ray',
-    'GlowLayer',
-    'HighlightLayer',
-    'DefaultRenderingPipeline',
-    'Sprite',
-    'SpriteManager',
-    'SceneLoader',
-    'Tools',
-    ...namedExports.keys(),
-  ]);
-  return Array.from(names).sort();
+function emitCoreModuleBridge(modules) {
+  const imports=[],entries=[];
+  let index=0;
+  for (const [path, req] of [...modules].sort(([a],[b])=>a.localeCompare(b))) {
+    const id='__svCore'+index++;
+    const spec=JSON.stringify(path);
+    if(req.namespace){
+      imports.push('import * as '+id+' from '+spec+';');
+      entries.push(spec+':Object.freeze({...'+id+',__esModule:true})');
+    }else if(req.names.size){
+      const fields=[],bindings=[];
+      let field=0;
+      for(const name of [...req.names].sort()){
+        const local=id+'_'+field++;
+        bindings.push(name+' as '+local);fields.push(JSON.stringify(name)+':'+local);
+      }
+      imports.push('import { '+bindings.join(', ')+' } from '+spec+';');
+      entries.push(spec+':Object.freeze({__esModule:true,'+fields.join(',')+'})');
+    }else{
+      imports.push('import '+spec+';');
+      entries.push(spec+':Object.freeze({__esModule:true})');
+    }
+  }
+  return [...imports,'export const __studyverseCoreModules=Object.freeze({'+entries.join(',')+'});'];
 }
 
 export async function buildLocalBabylonBundle() {
@@ -141,7 +104,7 @@ export async function buildLocalBabylonBundle() {
   ].join('\n');
   if (legal.includes('*/')) throw Error('Unexpected license comment delimiter.');
 
-  const { namedExports, sideEffects } = collectAddonCoreRequirements();
+  const addonCoreModules = collectAddonCoreRequirements();
   const curated = [
     "export { Engine } from '@babylonjs/core/Engines/engine.js';",
     "export { NullEngine } from '@babylonjs/core/Engines/nullEngine.js';",
@@ -206,20 +169,7 @@ export async function buildLocalBabylonBundle() {
     "import '@babylonjs/core/Collisions/collisionCoordinator.js';",
   ];
 
-  const alreadyExported = new Set();
-  for (const line of curated) {
-    const m = line.match(/^export\s+\{([^}]+)\}/);
-    if (m) m[1].split(',').forEach((s) => alreadyExported.add(s.trim()));
-  }
-  for (const [name, mod] of namedExports) {
-    if (!alreadyExported.has(name)) {
-      curated.push(`export { ${name} } from '${mod}';`);
-      alreadyExported.add(name);
-    }
-  }
-  for (const se of sideEffects) {
-    curated.push(`import '${se}';`);
-  }
+  curated.push(...emitCoreModuleBridge(addonCoreModules));
 
   const result = await build({
     stdin: { contents: curated.join('\n'), resolveDir: root, loader: 'js' },
@@ -243,8 +193,8 @@ export async function buildLocalBabylonBundle() {
       ': ' +
       bytes +
       ' inline bytes; ' +
-      alreadyExported.size +
-      ' exports; ' +
+      addonCoreModules.size +
+      ' shared core module paths; ' +
       Object.keys(result.metafile.inputs).length +
       ' bundle inputs.'
   );

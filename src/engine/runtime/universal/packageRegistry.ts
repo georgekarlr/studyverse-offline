@@ -313,7 +313,7 @@ export const LOCAL_PACKAGE_REGISTRY: Readonly<Record<string, RegisteredPackageEn
     assetPath: LOCAL_BABYLON_GUI_PATH,
     integrityScheme: 'versioned-surface-lock',
     exportMap: Object.freeze({
-      '.': Object.freeze(['AdvancedDynamicTexture', 'Button', 'TextBlock', 'StackPanel', 'Grid', 'Control', 'GUI3DManager']),
+      '.': Object.freeze(['AdvancedDynamicTexture', 'Button', 'TextBlock', 'StackPanel', 'Grid', 'Control', 'GUI3DManager', 'Button3D', 'HolographicButton', 'StackPanel3D']),
       './2D': Object.freeze(['AdvancedDynamicTexture', 'Button', 'TextBlock', 'StackPanel', 'Grid', 'Control']),
       './2D/index.js': Object.freeze(['AdvancedDynamicTexture', 'Button', 'TextBlock', 'StackPanel', 'Grid', 'Control']),
       './3D': Object.freeze(['GUI3DManager', 'Button3D', 'HolographicButton', 'StackPanel3D']),
