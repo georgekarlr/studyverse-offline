@@ -61,8 +61,8 @@ export type SharedIdeProjectResult =
   | { ok: true; tree: SharedIdeProjectTree; importedFilesCount?: number; importedFoldersCount?: number; skippedPaths?: string[] }
   | { ok: false; error: string };
 
-const STANDARD_CREATE_EXTENSIONS = ['.js', '.jsx', '.css', '.json'];
-const STANDARD_IMPORT_EXTENSIONS = ['.js', '.jsx', '.css', '.json', '.html', '.htm'];
+const STANDARD_CREATE_EXTENSIONS = ['.js', '.css', '.json'];
+const STANDARD_IMPORT_EXTENSIONS = ['.js', '.css', '.json', '.html', '.htm'];
 
 function createStandardDefaultFileContent(path: string): string {
   const lang = getFileLanguage(path);
@@ -72,9 +72,6 @@ function createStandardDefaultFileContent(path: string): string {
   if (lang === 'css') {
     return `/* Styles in ${path} */\n.custom-panel {\n  padding: 12px;\n}\n`;
   }
-  if (lang === 'jsx') {
-    return `import React from 'react';\n\nexport function CustomWidget() {\n  return <div>Widget</div>;\n}\n`;
-  }
   if (lang === 'html') {
     return `<!doctype html>\n<html>\n  <body>\n    <div id="app"></div>\n  </body>\n</html>\n`;
   }
@@ -83,7 +80,7 @@ function createStandardDefaultFileContent(path: string): string {
 
 export const STANDARD_IDE_FILE_POLICY: SharedIdeFilePolicy = {
   id: 'standard_study',
-  allowedCreateExtensionsLabel: '.js, .jsx, .css, .json',
+  allowedCreateExtensionsLabel: '.js, .css, .json',
   strictJsonOnImport: false,
   isAllowedSourcePath(_framework, path, mode = 'validate') {
     const lower = path.toLowerCase();
@@ -100,7 +97,7 @@ export const STANDARD_IDE_FILE_POLICY: SharedIdeFilePolicy = {
 
 export const SESSION_IDE_FILE_POLICY: SharedIdeFilePolicy = {
   id: 'study_session',
-  allowedCreateExtensionsLabel: '.js, .jsx (React), .css, .json',
+  allowedCreateExtensionsLabel: '.js, .css, .json',
   strictJsonOnImport: true,
   isAllowedSourcePath(framework, path) {
     return isSessionSourcePath(framework, path);

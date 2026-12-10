@@ -16,6 +16,7 @@ import {
 } from './gameIdePolicy';
 import { isGameIntegrationType } from './gameIntegrationTypes';
 import {
+  detectUnsupportedFrameworkInFiles,
   inferFrameworkFromFiles,
   inferStudyItemTypeFromFiles,
 } from './githubRepoParser';
@@ -368,12 +369,14 @@ export function prepareGithubFolderImport(
     (f) => f.path !== 'studyverse.game.json' && f.path !== 'studyverse.repo.json'
   );
 
+  const detectedUnsupported = detectUnsupportedFrameworkInFiles(nonManifestFiles);
+  if (detectedUnsupported) {
+    throw new Error(
+      `Unsupported "${detectedUnsupported}" game files detected. Only Vanilla JavaScript (.js) modules are supported.`
+    );
+  }
   const inferredFramework = inferFrameworkFromFiles(nonManifestFiles);
-  const framework: GameFrameworkId =
-    manifest.framework ??
-    (policy.frameworks.some((fw) => fw.id === inferredFramework)
-      ? inferredFramework
-      : policy.defaultFramework);
+  const framework: GameFrameworkId = manifest.framework ?? inferredFramework;
 
   const filteredFiles: GameModuleFile[] = [];
   let extraSkipped = 0;
@@ -461,6 +464,14 @@ export function prepareGithubFolderPull(
   const normalizedRawFiles: GameModuleFile[] = result.files
     .map((f) => ({ path: normalizeFilePath(f.path), content: f.content }))
     .filter((f) => Boolean(f.path));
+
+  readOptionalFolderManifest(normalizedRawFiles, policy);
+  const detectedUnsupported = detectUnsupportedFrameworkInFiles(normalizedRawFiles);
+  if (detectedUnsupported) {
+    throw new Error(
+      `Unsupported "${detectedUnsupported}" game files detected. Only Vanilla JavaScript (.js) modules are supported.`
+    );
+  }
 
   const filteredFiles: GameModuleFile[] = [];
   let extraSkipped = 0;

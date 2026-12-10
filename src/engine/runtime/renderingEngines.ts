@@ -12,8 +12,8 @@ export interface RenderingEngineDescriptor {
   readonly ready: boolean;
 }
 
-const WEB_FRAMEWORKS = Object.freeze(['vanilla', 'react', 'canvas2d', 'web_components'] as const);
-const THREE_D_FRAMEWORKS = Object.freeze(['vanilla', 'react', 'web_components'] as const);
+const WEB_FRAMEWORKS = Object.freeze(['vanilla'] as const);
+const THREE_D_FRAMEWORKS = Object.freeze(['vanilla'] as const);
 
 export const RENDERING_ENGINES: readonly RenderingEngineDescriptor[] = Object.freeze([
   Object.freeze({ id: 'legacy', label: 'Existing web rendering', frameworks: WEB_FRAMEWORKS, ready: true }),

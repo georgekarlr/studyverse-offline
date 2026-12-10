@@ -5,12 +5,20 @@ import {buildAssetRunnableAppHtml} from '../runnableTextureApp';
 import type {PreparedCandidateAsset} from './assetPreflight';
 import {loadLocalThreeBundle,type LocalThreeBundle} from './localThreeBundle';
 import {loadLocalBabylonBundle,type LocalBabylonBundle} from './localBabylonBundle';
+import {resolveModuleGraph,type PackageDependencyLock,type ResolvedModuleGraph} from './universal/moduleGraphResolver';
 
 export type LocalEngineId='three'|'babylon';
 export type LocalEngineSelection=LocalEngineId|'mixed';
 export interface LocalEngineSourceProject {framework:GameFrameworkId;files?:GameModuleFile[];entryFile?:string;sourceCode:string}
 export interface LocalEngineBundles {threeBundle?:LocalThreeBundle;babylonBundle?:LocalBabylonBundle}
 export const LOCAL_ENGINE_LABELS={three:'Three.js',babylon:'Babylon.js',mixed:'Mixed 3D engines'} as const;
+
+export function inspectLocalProjectDependencies(project:LocalEngineSourceProject):{engine:LocalEngineSelection|undefined;graph:ResolvedModuleGraph;lock:PackageDependencyLock}{
+  const normalized=normalizeProjectFiles(project.framework,project.files,project.entryFile,project.sourceCode);
+  const graph=resolveModuleGraph({entryFile:normalized.entryFile,files:normalized.files,allowThree:true,allowBabylon:true,isHtmlEntry:normalized.entryFile.toLowerCase().endsWith('.html')});
+  const engine=localEngineForProject(project);
+  return {engine,graph,lock:graph.lock};
+}
 
 export function localEngineForProject(project:LocalEngineSourceProject):LocalEngineSelection|undefined{
   const three=projectUsesLocalThree(project),babylon=projectUsesLocalBabylon(project);

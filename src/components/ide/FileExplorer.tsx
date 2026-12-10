@@ -85,9 +85,6 @@ function renderFileIcon(path: string) {
   if (lang === 'html') {
     return <FileCode2 className="h-3.5 w-3.5 text-emerald-500 shrink-0" aria-hidden="true" />;
   }
-  if (lang === 'jsx') {
-    return <FileCode2 className="h-3.5 w-3.5 text-cyan-500 shrink-0" aria-hidden="true" />;
-  }
   return <FileCode2 className="h-3.5 w-3.5 text-indigo-500 shrink-0" aria-hidden="true" />;
 }
 
@@ -119,7 +116,7 @@ export function FileExplorer({
   onStartNewModule,
   onImportModuleJson,
   acceptsEntry=isEntryFile,
-  fileExtensionsLabel='.js, .jsx, .css, .json, .html',
+  fileExtensionsLabel='.js, .css, .json, .html',
   beginFileImport,
   strictTextImport=false,
 }: FileExplorerProps) {
@@ -758,7 +755,7 @@ export function FileExplorer({
                   Project is empty
                 </div>
                 <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-                  Drop a folder here or create new files (.js, .jsx, .css, .json, .html).
+                  Drop a folder here or create new files (.js, .css, .json, .html).
                 </p>
                 <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1">
                   <button
@@ -793,7 +790,7 @@ export function FileExplorer({
                   Drop Folder or Files Here
                 </div>
                 <div className="text-[11px] text-indigo-700 dark:text-sky-300">
-                  Supports nested folders (.js, .jsx, .css, .json, .html)
+                  Supports nested folders (.js, .css, .json, .html)
                 </div>
               </div>
             )}

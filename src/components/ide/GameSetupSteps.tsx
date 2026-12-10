@@ -1,13 +1,12 @@
 import React from 'react';
-import { ArrowLeft, ArrowRight, Plus, Upload } from 'lucide-react';
+import { ArrowRight, Plus, Upload } from 'lucide-react';
 import { StudyItemSupportPicker } from './StudyItemSupportPicker';
-import { GameFrameworkPicker } from './GameFrameworkPicker';
 import { getFrameworkInfo } from '../../engine/frameworkCompiler';
 import type { GameIdePolicy } from '../../engine/gameIdePolicy';
 import type { GameFrameworkId, GameModuleRecord, StudyItemType } from '../../types/study';
 import { getItemTypeLabel } from '../ui/ItemTypeIcon';
 
-export type IdeStep = 'framework' | 'types' | 'code';
+export type IdeStep = 'types' | 'code';
 
 interface GameSetupStepperProps {
   ideStep: IdeStep;
@@ -31,7 +30,7 @@ export function GameSetupStepper({
   onSelectStep,
 }: GameSetupStepperProps) {
   const activeFrameworkInfo = getFrameworkInfo(framework);
-  const stepOrder = { framework: 0, types: 1, code: 2 };
+  const stepOrder: Record<IdeStep, number> = { types: 0, code: 1 };
 
   return (
     <nav
@@ -41,9 +40,8 @@ export function GameSetupStepper({
       <div className="flex flex-wrap items-center gap-2">
         {(
           [
-            { id: 'framework', num: 1, label: 'Web Framework' },
-            { id: 'types', num: 2, label: step2Label },
-            { id: 'code', num: 3, label: 'Code & Live Test' },
+            { id: 'types', num: 1, label: step2Label },
+            { id: 'code', num: 2, label: 'Code & Live Test' },
           ] as const
         ).map((step, index) => {
           const active = ideStep === step.id;
@@ -64,7 +62,7 @@ export function GameSetupStepper({
                 <span className="font-mono tabular-nums">{step.num}.</span>
                 <span>{step.label}</span>
               </button>
-              {index < 2 && (
+              {index < 1 && (
                 <span className="text-slate-400 text-xs" aria-hidden="true">
                   →
                 </span>
@@ -91,7 +89,7 @@ export function GameSetupStepper({
 
 interface GameSetupStepsProps {
   policy: GameIdePolicy;
-  ideStep: 'framework' | 'types';
+  ideStep: 'types';
   editingId: string | undefined;
   framework: GameFrameworkId;
   supportedType?: StudyItemType;
@@ -100,16 +98,12 @@ interface GameSetupStepsProps {
   onStartNewGame: () => void;
   onLoadModule: (mod: GameModuleRecord) => void;
   onImportModuleJson: (event: React.ChangeEvent<HTMLInputElement>) => void;
-  onSelectFramework: (fw: GameFrameworkId) => void;
   onSelectSupportedType: (type: StudyItemType) => void;
-  onBackToFramework: () => void;
-  onProceedToTypes: () => void;
   onProceedToCode: () => void;
 }
 
 export function GameSetupSteps({
   policy,
-  ideStep,
   editingId,
   framework,
   supportedType,
@@ -118,10 +112,7 @@ export function GameSetupSteps({
   onStartNewGame,
   onLoadModule,
   onImportModuleJson,
-  onSelectFramework,
   onSelectSupportedType,
-  onBackToFramework,
-  onProceedToTypes,
   onProceedToCode,
 }: GameSetupStepsProps) {
   const activeFrameworkInfo =
@@ -154,7 +145,7 @@ export function GameSetupSteps({
         <div className="divide-y divide-slate-200/60 dark:divide-slate-800/80 max-h-[360px] overflow-y-auto">
           {editableSourceModules.length === 0 ? (
             <div className="p-4 text-xs text-slate-500 dark:text-slate-400">
-              No custom source modules saved yet. Complete Steps 1–3 to create your first multi-file game module.
+              No custom source modules saved yet. Complete Steps 1–2 to create your first multi-file Vanilla JS game module.
             </div>
           ) : (
             editableSourceModules.map((mod) => (
@@ -195,81 +186,37 @@ export function GameSetupSteps({
         </div>
       </aside>
 
-      {ideStep === 'framework' ? (
-        <section className="lg:col-span-9 holo-card rounded-2xl p-6 space-y-5">
-          <div className="space-y-1">
-            <div className="text-xs font-semibold text-indigo-600 dark:text-sky-400">
-              Step 1 of 3
-            </div>
-            <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">
-              Select Web Framework
-            </h2>
-            <p className="text-sm text-slate-600 dark:text-slate-400">
-              {isMultiType
-                ? 'Choose a verified persistent session runtime. New drafts start empty until you create, import, or generate files.'
-                : 'Choose the offline web runtime your multi-file game module will use. New drafts start empty until you create, import, or generate files.'}
-            </p>
+      <section className="lg:col-span-9 holo-card rounded-2xl p-6 space-y-5">
+        <div className="space-y-1">
+          <div className="text-xs font-semibold text-indigo-600 dark:text-sky-400">
+            Step 1 of 2 · {activeFrameworkInfo.name}
           </div>
+          <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">
+            {isMultiType ? 'Select Study Item Support' : 'Select Study Item Type'}
+          </h2>
+          <p className="text-sm text-slate-600 dark:text-slate-400">
+            {policy.step2Subtitle}
+          </p>
+        </div>
 
-          <GameFrameworkPicker
-            frameworks={policy.frameworks}
-            framework={framework}
-            onSelectFramework={onSelectFramework}
-          />
+        <StudyItemSupportPicker
+          selectedTypes={selectedTypes}
+          onSelectType={onSelectSupportedType}
+        />
 
-          <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200/70 dark:border-slate-800/80">
-            <button
-              type="button"
-              onClick={onProceedToTypes}
-              className="holo-btn-primary inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold"
-            >
-              <span>Next: Select Study Item Support</span>
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-        </section>
-      ) : (
-        <section className="lg:col-span-9 holo-card rounded-2xl p-6 space-y-5">
-          <div className="space-y-1">
-            <div className="text-xs font-semibold text-indigo-600 dark:text-sky-400">
-              Step 2 of 3 · {activeFrameworkInfo.name}
-            </div>
-            <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">
-              {isMultiType ? 'Select Study Item Support' : 'Select Study Item Type'}
-            </h2>
-            <p className="text-sm text-slate-600 dark:text-slate-400">
-              {policy.step2Subtitle}
-            </p>
-          </div>
-
-          <StudyItemSupportPicker
-            selectedTypes={selectedTypes}
-            onSelectType={onSelectSupportedType}
-          />
-
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-200/70 dark:border-slate-800/80">
-            <button
-              type="button"
-              onClick={onBackToFramework}
-              className="holo-btn-secondary inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200"
-            >
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              <span>Back to Framework</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onProceedToCode}
-              className="holo-btn-primary inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold"
-            >
-              <span>
-                Next: Code &amp; Live Test ({selectedTypes.map(getItemTypeLabel).join(', ')})
-              </span>
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-        </section>
-      )}
+        <div className="flex flex-wrap items-center justify-end gap-3 pt-3 border-t border-slate-200/70 dark:border-slate-800/80">
+          <button
+            type="button"
+            onClick={onProceedToCode}
+            className="holo-btn-primary inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold"
+          >
+            <span>
+              Next: Code &amp; Live Test ({selectedTypes.map(getItemTypeLabel).join(', ')})
+            </span>
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      </section>
     </div>
   );
 }

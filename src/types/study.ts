@@ -281,9 +281,9 @@ export type GameModuleId = BuiltInGameModuleId | (string & {});
 
 export type GameId = GameModuleId;
 
-export type GameFrameworkId = 'vanilla' | 'react' | 'canvas2d' | 'web_components';
+export type GameFrameworkId = 'vanilla';
 
-export type GameFileLanguage = 'js' | 'jsx' | 'css' | 'json' | 'html';
+export type GameFileLanguage = 'js' | 'css' | 'json' | 'html';
 
 export interface GameModuleFile {
   path: string;

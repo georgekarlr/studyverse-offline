@@ -310,55 +310,21 @@ export interface AiPromptGuideOptions {
   profile?: GamePromptProfile;
 }
 
-export function getFrameworkContractSummary(framework: GameFrameworkId): {
+export function getFrameworkContractSummary(framework: GameFrameworkId = 'vanilla'): {
   entryFile: string;
   signature: string;
   runtimeNotes: string[];
 } {
   const entryFile = getDefaultEntryFilePath(framework);
-  switch (framework) {
-    case 'react':
-      return {
-        entryFile,
-        signature: 'export default function Game({ item, submit })',
-        runtimeNotes: [
-          "Import bundled React hooks with: import React, { useState, useEffect, useRef } from 'react';",
-          'Do not import third-party npm packages; React 19 and ReactDOM are pre-bundled offline.',
-          'Return JSX rendered cleanly inside #game-root; call submit(answer) once when the learner confirms.',
-        ],
-      };
-    case 'canvas2d':
-      return {
-        entryFile,
-        signature: 'export function renderGame(ctx)',
-        runtimeNotes: [
-          'ctx provides { item, container, submit, canvas, g, onFrame(cb), onPointer(cb), onKey(cb) }.',
-          'Draw crisp HiDPI frames inside ctx.onFrame((dt, elapsedSec) => ...) and clamp dt <= 0.05.',
-          'Also support touch buttons or accessible DOM overlays inside ctx.container when needed.',
-        ],
-      };
-    case 'web_components':
-      return {
-        entryFile,
-        signature: 'export default class StudyGameElement extends HTMLElement',
-        runtimeNotes: [
-          'The host sets el.ctx = { item, container, submit } before appending your Custom Element.',
-          'Use Shadow DOM (this.attachShadow({ mode: "open" })) or scoped DOM inside connectedCallback().',
-          'Clean up timers/listeners in disconnectedCallback() so Play Again remounts cleanly.',
-        ],
-      };
-    case 'vanilla':
-    default:
-      return {
-        entryFile,
-        signature: 'export function renderGame(ctx)',
-        runtimeNotes: [
-          'ctx provides { item, container, submit } mounted directly inside <div id="game-root"></div>.',
-          'Construct all interactive DOM, HUD, controls, and dialogs inside ctx.container (no index.html).',
-          'Stop requestAnimationFrame loops and remove window/document listeners when !ctx.container.isConnected.',
-        ],
-      };
-  }
+  return {
+    entryFile,
+    signature: 'export function renderGame(ctx)',
+    runtimeNotes: [
+      'ctx provides { item, container, submit } mounted directly inside <div id="game-root"></div>.',
+      'Construct all interactive DOM, Canvas 2D, WebGL2, Shadow DOM, custom elements, HUD, controls, and dialogs inside ctx.container (no index.html).',
+      'Stop requestAnimationFrame loops and remove window/document listeners when !ctx.container.isConnected.',
+    ],
+  };
 }
 
 const IMMERSIVE_LAYOUT_REQUIREMENTS = `## Immersive game design — required for every profile
@@ -401,13 +367,13 @@ function buildHtmlModuleContract(spec: ItemContractSpec): string {
 function buildFrameworkModuleContract(framework: GameFrameworkId, spec: ItemContractSpec): string {
   const fwInfo=getFrameworkInfo(framework);
   const fwContract=getFrameworkContractSummary(framework);
-  return `## 1. Offline framework entry profile (strict)
-- Target framework: ${fwInfo.name} (\`${framework}\`). Entry: \`${fwContract.entryFile}\` exporting \`${fwContract.signature}\`.
-- Allowed editable files: \`.js\`, \`.jsx\`, \`.css\`, \`.json\`. No index.html in this profile; do not construct a second HTML document, use external scripts/styles, or define window.GameSDK. Import CSS through local modules and mount inside the supplied root. Use ES imports/exports; no top-level await or export-star.
+  return `## 1. Offline Vanilla JS entry profile (strict)
+- Target runtime: ${fwInfo.name} (\`${framework}\`). Entry: \`${fwContract.entryFile}\` exporting \`${fwContract.signature}\`.
+- Allowed editable files: \`.js\`, \`.css\`, \`.json\`. No index.html or .jsx in this profile; do not construct a second HTML document, use external scripts/styles, or define window.GameSDK. Import CSS through local modules and mount inside the supplied root. Use ES imports/exports; no top-level await or export-star.
 ${fwContract.runtimeNotes.map(n=>'- '+n).join('\n')}
 - Input item is stripped of id and answer_key — never expect \`item.id\` or \`answer_key\`. Validate \`item.item_type === '${spec.itemType}'\` and \`item.content\` matching \`${spec.contentShape}\`.
 - Call submit / ctx.submit once with the exact LearnerAnswer: \`${spec.submitPayload}\`. Never mix with the HTML Module SDK proposal.
-- Architecture: \`src/config.json\` for tuning; \`src/engine/physics.js\` and optional obstacles for pure state and collisions (clamp dt to 0.05 seconds); \`src/engine/session.js\` for validation and once-only submission; \`src/ui/questionDialog.js\` for public question dialog; \`src/styles.css\` for responsive styling; \`${fwContract.entryFile}\` for lifecycle and rendering. For React use effects with cleanup; for Web Components use disconnectedCallback; for DOM stop loops when the root disconnects. Retain support for the standalone runnable export, whose existing host banner and controls are separate from the game. This framework contract is offline-specific, not a promise of CStudyVerse compatibility.`;
+- Architecture: \`src/config.json\` for tuning; \`src/engine/physics.js\` and optional obstacles for pure state and collisions (clamp dt to 0.05 seconds); \`src/engine/session.js\` for validation and once-only submission; \`src/ui/questionDialog.js\` for public question dialog; \`src/styles.css\` for responsive styling; \`${fwContract.entryFile}\` for lifecycle and rendering. Clean up loops, listeners, and native custom elements when the root disconnects. Retain support for the standalone runnable export, whose existing host banner and controls are separate from the game. This framework contract is offline-specific, not a promise of CStudyVerse compatibility.`;
 }
 
 export function buildStudyVerseAiPrompt(opts: AiPromptGuideOptions): string {
@@ -481,9 +447,9 @@ export function buildSessionGameAiPrompt(opts:{framework:GameFrameworkId;support
     '## Import-ready project and metadata',
     'Include studyverse.game.json at the complete game-folder root (metadata, not a runtime import). Example for the current selection; use an appropriate display name/description. Keep the default progression below unless the user explicitly requests another supported preset. If restricting to Completion or Mastery, list only the supported mode and set defaultEncounterMode accordingly. Legacy Normal-compatible requires progressionPolicy "any" and a standard mode; omit requiredCheckMode for that profile. Do not declare modes or item types not implemented.',
     '\u0060\u0060\u0060json\n'+JSON.stringify(manifest,null,2)+'\n\u0060\u0060\u0060',
-    'Return a complete folder tree and every local source file in full (not excerpts, placeholders, pseudo-code or missing modules). Use relative imports and supported JS/JSX, CSS and JSON only. The compiled session guest limit is 2 MiB; standalone HTML limit is 10 MiB. Keep names as developer metadata, not learner-facing file paths. The user imports the complete folder, saves the module, then explicitly installs/reinstalls for official Study Session use. Live Test and standalone exports run disposable sample sessions, never real records; exported HTML must be rebuilt to receive host changes.',
+    'Return a complete folder tree and every local source file in full (not excerpts, placeholders, pseudo-code or missing modules). Use relative imports and supported JS, CSS and JSON only. The compiled session guest limit is 2 MiB; standalone HTML limit is 10 MiB. Keep names as developer metadata, not learner-facing file paths. The user imports the complete folder, saves the module, then explicitly installs/reinstalls for official Study Session use. Live Test and standalone exports run disposable sample sessions, never real records; exported HTML must be rebuilt to receive host changes.',
     '## Delivery checklist',
-    'Ensure persistent lifecycle, selected framework compatibility, every selected item response shape, both declared continuous modes, revision acknowledgment, pause/terminal behavior, centered readable overlays, responsive controls, graceful failure and cleanup. Keep source composable and the host boundaries intact. Include concise authoring/import instructions and known limitations. Do not add CI workflows, automated test infrastructure or deployment scripts to the generated game project.',
+    'Ensure persistent lifecycle, Vanilla JS compatibility, every selected item response shape, both declared continuous modes, revision acknowledgment, pause/terminal behavior, centered readable overlays, responsive controls, graceful failure and cleanup. Keep source composable and the host boundaries intact. Include concise authoring/import instructions and known limitations. Do not add CI workflows, automated test infrastructure or deployment scripts to the generated game project.',
   ].join('\n\n');
 }
 
@@ -510,15 +476,7 @@ export function buildAdventureGameAiPrompt(opts: {
 
   return [
     '# StudyVerse Study Adventure / RPG Game',
-    `Build a multi-file offline ${
-      opts.framework === 'react'
-        ? 'React 19 JSX'
-        : opts.framework === 'canvas2d'
-        ? 'Canvas 2D'
-        : opts.framework === 'web_components'
-        ? 'Web Components'
-        : 'Vanilla JavaScript'
-    } persistent adventure project (Save Schema v${stateVersion}). Concept: ${
+    `Build a multi-file offline Vanilla JavaScript persistent adventure project (Save Schema v${stateVersion}). Concept: ${
       opts.gameConcept?.trim() || 'An atmospheric exploration RPG with optional host-controlled study encounters.'
     }`,
     `Export ${contract.signature}.`,
@@ -541,15 +499,7 @@ export function buildIndependentGameAiPrompt(opts: {
   const contract = getIndependentFrameworkContract(opts.framework);
   return [
     '# StudyVerse Independent Game (Study-Free)',
-    `Build a multi-file offline ${
-      opts.framework === 'react'
-        ? 'React 19 JSX'
-        : opts.framework === 'canvas2d'
-        ? 'Canvas 2D'
-        : opts.framework === 'web_components'
-        ? 'Web Components'
-        : 'Vanilla JavaScript'
-    } standalone game project (Save Schema v${stateVersion}). Concept: ${
+    `Build a multi-file offline Vanilla JavaScript standalone game project (Save Schema v${stateVersion}). Concept: ${
       opts.gameConcept?.trim() || 'An atmospheric self-contained arcade, puzzle, or simulation game with optional local save checkpoints.'
     }`,
     `Export ${contract.signature}.`,

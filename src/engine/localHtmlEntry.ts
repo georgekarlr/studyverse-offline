@@ -13,7 +13,7 @@ export function parseLocalHtmlEntry(path:string,files:GameModuleFile[]):HtmlEntr
     const parts=path.split('/').slice(0,-1);
     for(const part of value.split('/')){if(!part||part==='.')continue;if(part==='..'){if(!parts.length)throw new Error('HTML reference escapes the project.');parts.pop();}else parts.push(part);}
     const target=parts.join('/');
-    if(!(kind==='script'?/\.(js|jsx)$/i:/\.css$/i).test(target)||!files.some(f=>f.path===target))throw new Error('Missing local '+kind+' file: '+target);
+    if(!(kind==='script'?/\.js$/i:/\.css$/i).test(target)||!files.some(f=>f.path===target))throw new Error('Missing local '+kind+' file: '+target);
     return target;
   };
   const scripts:string[]=[],styles:string[]=[];

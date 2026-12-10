@@ -2,9 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AiPromptGuideModal } from './AiPromptGuideModal';
 import { CodeEditorPane } from './CodeEditorPane';
 import { FileExplorer } from './FileExplorer';
-import { GameFrameworkPicker } from './GameFrameworkPicker';
 import { GameModuleLibrary } from './GameModuleLibrary';
-import { GameSetupStepper } from './GameSetupSteps';
+import { GameSetupStepper, type IdeStep } from './GameSetupSteps';
 import { GameWorkspaceHeader } from './GameWorkspaceHeader';
 import { IdeConsolePanel } from './IdeConsolePanel';
 import { IdeQuickOpenModal } from './IdeQuickOpenModal';
@@ -22,10 +21,7 @@ import type { DroppedFolderEntryInput } from '../../engine/ideHelpers';
 import { validateProjectFiles } from '../../engine/multiFileBundler';
 import { normalizeSaveStateVersion } from '../../engine/runtime/gameSaveCodec';
 import type { GameSaveSummary } from '../../engine/runtime/gameSaveTypes';
-import {
-  isIndependentEntryPath,
-  isIndependentFrameworkSupported,
-} from '../../engine/runtime/independentFrameworkPolicy';
+import { isIndependentEntryPath } from '../../engine/runtime/independentFrameworkPolicy';
 import {
   mutateIndependentFileTree,
   type IndependentFileAction,
@@ -36,7 +32,6 @@ import { readIndependentRunnableFile } from '../../engine/runtime/independentRun
 import { sameProjectSaveToken, type ProjectAssetSaveToken, type StudyRepository } from '../../persistence/repository';
 import { triggerHtmlDownload } from '../../services/studyService';
 import type {
-  GameFrameworkId,
   GameModuleFile,
   GameModuleRecord,
 } from '../../types/study';
@@ -119,7 +114,7 @@ export function IndependentAuthoringWorkspace({
   const [consoleEntries, setConsoleEntries] = useState<IdeConsoleEntry[]>([]);
   const logSequence = useRef(0);
   const readVersion = useRef(0);
-  const [step, setStep] = useState<'framework' | 'types' | 'code'>('framework');
+  const [step, setStep] = useState<IdeStep>('types');
   const [guideOpen, setGuideOpen] = useState(false);
   const [run, setRun] = useState(0);
   const [status, setStatus] = useState('');
@@ -239,36 +234,6 @@ export function IndependentAuthoringWorkspace({
     setError('');
   }
 
-  function selectFramework(framework: GameFrameworkId) {
-    if (framework === draft.framework || !isIndependentFrameworkSupported(framework) || inFlight.current) {
-      return;
-    }
-    const action = () => {
-      const starter = independentPolicy.buildStarterProject(framework);
-      apply(
-        {
-          ...draft,
-          framework,
-          supportedTypes: [],
-          installed: false,
-          entryFile: starter.entryFile,
-          files: starter.files,
-        },
-        false
-      );
-    };
-    if (dirty || draft.projectId) {
-      setPending({
-        title: 'Change independent game framework?',
-        description:
-          'Replace the current editable source with the selected framework starter. Saved source remains unchanged until you save.',
-        action,
-      });
-    } else {
-      action();
-    }
-  }
-
   function regenerate() {
     const action = () => {
       const starter = independentPolicy.buildStarterProject(draft.framework);
@@ -315,7 +280,7 @@ export function IndependentAuthoringWorkspace({
     guard(() => {
       token.current = null;
       apply(newDraft(), true);
-      setStep('framework');
+      setStep('types');
       setLibrary(false);
       setStatus('');
     });
@@ -559,7 +524,7 @@ export function IndependentAuthoringWorkspace({
       if (target.mod.id === draft.projectId) {
         token.current = null;
         apply(newDraft(), true);
-        setStep('framework');
+        setStep('types');
       }
       refreshCatalogState();
       setStatus(
@@ -817,22 +782,7 @@ export function IndependentAuthoringWorkspace({
             />
           )}
 
-          {step === 'framework' ? (
-            <div className="holo-card rounded-2xl p-4 space-y-4">
-              <h2 className="font-semibold">Select Web Framework</h2>
-              <p className="text-sm">
-                Choose a verified offline runtime for your standalone game. Independent games run completely free of Study Sets, queues, and grading.
-              </p>
-              <GameFrameworkPicker
-                frameworks={independentPolicy.frameworks}
-                framework={draft.framework}
-                onSelectFramework={selectFramework}
-              />
-              <button type="button" className={primary} onClick={() => setStep('types')}>
-                Next: Optional Save Schema
-              </button>
-            </div>
-          ) : step === 'types' ? (
+          {step === 'types' ? (
             <div className="holo-card rounded-2xl p-4 space-y-4">
               <h2 className="font-semibold">Optional Save Schema Configuration</h2>
               <p className="text-sm">{independentPolicy.step2Subtitle}</p>
@@ -854,9 +804,6 @@ export function IndependentAuthoringWorkspace({
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
-                <button type="button" className={secondary} onClick={() => setStep('framework')}>
-                  Back to Framework
-                </button>
                 <button type="button" className={primary} onClick={() => setStep('code')}>
                   Next: Code &amp; Live Test
                 </button>
@@ -895,9 +842,7 @@ export function IndependentAuthoringWorkspace({
                   onChangeSidebarTab={setSidebar}
                   onSelectFile={openFile}
                   acceptsEntry={(path) => isIndependentEntryPath(draft.framework, path)}
-                  fileExtensionsLabel={
-                    draft.framework === 'react' ? '.js, .jsx, .css, .json' : '.js, .css, .json'
-                  }
+                  fileExtensionsLabel=".js, .css, .json"
                   strictTextImport
                   beginFileImport={beginFileImport}
                   onImportDroppedEntries={(entries) => {

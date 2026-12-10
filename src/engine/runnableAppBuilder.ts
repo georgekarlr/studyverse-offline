@@ -109,9 +109,6 @@ export function buildRunnableAppHtml(opts: BuildRunnableAppOptions): string {
     cssTags,
     cssMap,
     moduleFactories,
-    reactRuntimeScript,
-    reactHelpers,
-    canvasSetup,
     mountCode,
   } = compiled;
 
@@ -150,7 +147,6 @@ ${opts.threeBundle||opts.babylonBundle?`<meta http-equiv="Content-Security-Polic
 ${cssTags.join('\n')}
 ${manifestBlock}
 ${configBlock}
-${reactRuntimeScript}
 </head>
 <body>
 <div id="game-root"></div>
@@ -240,24 +236,12 @@ ${reactRuntimeScript}
     if (__banner) __banner.classList.remove('visible');
     __container.innerHTML = '';
     try {
-      ${reactHelpers}
       var __modules = {
         ${moduleFactories.join(',\n        ')}
       };
       var __cache = {};
 
       function __requireFrom(_fromPath, request) {
-        if (request === 'react' || request === '__builtin:react') {
-          return window.React || {};
-        }
-        if (
-          request === 'react-dom' ||
-          request === 'react-dom/client' ||
-          request === '__builtin:react-dom' ||
-          request === '__builtin:react-dom/client'
-        ) {
-          return window.ReactDOM || {};
-        }
         if (__cache[request]) return __cache[request].exports;
         var mod = { exports: {} };
         __cache[request] = mod;
@@ -268,7 +252,6 @@ ${reactRuntimeScript}
       }
 
       ${beforeEntry}
-      ${canvasSetup}
       var __entryPath = ${JSON.stringify(entryModuleId)};
       var __entryExports = __requireFrom(__entryPath, __entryPath);
       ${mountCode}

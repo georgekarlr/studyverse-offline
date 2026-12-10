@@ -523,7 +523,7 @@ function tokenizeLineSimple(
     }
 
     // Comments
-    if ((lang === 'js' || lang === 'jsx') && ch === '/' && line[i + 1] === '/') {
+    if (lang === 'js' && ch === '/' && line[i + 1] === '/') {
       pushToken('comment', line.slice(i));
       break;
     }
@@ -575,16 +575,7 @@ function tokenizeLineSimple(
       }
     }
 
-    // JSX tags or CSS selectors/properties
-    if (lang === 'jsx' && ch === '<') {
-      const tagMatch = line.slice(i).match(/^<\/?[A-Za-z][A-Za-z0-9_.-]*|^\/>|^>/);
-      if (tagMatch) {
-        pushToken('tag', tagMatch[0]);
-        i += tagMatch[0].length;
-        continue;
-      }
-    }
-
+    // CSS selectors/properties
     if (lang === 'css') {
       if (ch === '#' || ch === '.') {
         const selMatch = line.slice(i).match(/^[#.][A-Za-z_-][A-Za-z0-9_-]*/);
@@ -622,7 +613,7 @@ function tokenizeLineSimple(
           pushToken(/^\s*=/.test(after) ? 'property' : 'plain', word);
         } else if (JS_KEYWORDS.has(word)) {
           pushToken('keyword', word);
-        } else if (/^[A-Z]/.test(word) && (lang === 'jsx' || lang === 'js')) {
+        } else if (/^[A-Z]/.test(word) && lang === 'js') {
           pushToken('tag', word);
         } else if (line[i + word.length] === '(') {
           pushToken('property', word);
@@ -834,7 +825,7 @@ export interface FolderImportResult {
   skippedPaths: string[];
 }
 
-const ALLOWED_DROP_EXTENSIONS = ['.js', '.jsx', '.css', '.json', '.html', '.htm'];
+const ALLOWED_DROP_EXTENSIONS = ['.js', '.css', '.json', '.html', '.htm'];
 const IGNORED_PATH_SEGMENTS = new Set(['node_modules', '.git', '.svn', '.hg', '__MACOSX']);
 const IGNORED_FILE_NAMES = new Set(['.ds_store', 'thumbs.db']);
 
@@ -856,7 +847,7 @@ function isAllowedIdeFile(path: string): boolean {
 function pickPreferredEntryScript(paths: string[]): string {
   const scripts = paths.filter((p) => isScriptFile(p));
   if (scripts.length === 0) return '';
-  const priorityNames = ['main.js', 'game.jsx', 'studygameelement.js', 'index.js', 'index.jsx'];
+  const priorityNames = ['main.js', 'index.js'];
   for (const name of priorityNames) {
     const match = scripts.find((p) => (p.split('/').pop() ?? '').toLowerCase() === name);
     if (match) return match;

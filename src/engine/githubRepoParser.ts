@@ -68,12 +68,7 @@ interface GameManifestJson {
   entry_file?: string;
 }
 
-const VALID_FRAMEWORKS = new Set<GameFrameworkId>([
-  'vanilla',
-  'react',
-  'canvas2d',
-  'web_components',
-]);
+const VALID_FRAMEWORKS = new Set<GameFrameworkId>(['vanilla']);
 
 const STRATEGY_TO_ITEM_TYPE: Record<string, StudyItemType> = {
   flashcard: 'flashcard',
@@ -97,7 +92,7 @@ const ROOT_TOOLING_FILES = new Set([
   'studyverse.repo.json',
 ]);
 
-const SOURCE_EXTENSIONS = new Set(['.js', '.jsx', '.css', '.json']);
+const SOURCE_EXTENSIONS = new Set(['.js', '.css', '.json']);
 
 function isSourceExtension(filePath: string): boolean {
   const lower = filePath.toLowerCase();
@@ -106,8 +101,7 @@ function isSourceExtension(filePath: string): boolean {
 }
 
 function isScriptPath(filePath: string): boolean {
-  const lower = filePath.toLowerCase();
-  return lower.endsWith('.js') || lower.endsWith('.jsx');
+  return filePath.toLowerCase().endsWith('.js');
 }
 
 function prettifyFolderName(raw: string): string {
@@ -162,23 +156,38 @@ function normalizeSupportedTypesList(
   return null;
 }
 
-export function inferFrameworkFromFiles(files: GameModuleFile[]): GameFrameworkId {
-  const scripts = files.filter((f) => isScriptPath(f.path));
-  const combined = scripts.map((f) => f.content).join('\n');
+export type UnsupportedLegacyFrameworkId = 'react' | 'canvas2d' | 'web_components';
+
+export function detectUnsupportedFrameworkInFiles(
+  files: GameModuleFile[]
+): UnsupportedLegacyFrameworkId | null {
+  const jsOrJsx = files.filter((f) => {
+    const lower = f.path.toLowerCase();
+    return lower.endsWith('.js') || lower.endsWith('.jsx');
+  });
+  const combined = jsOrJsx.map((f) => f.content).join('\n');
 
   if (
-    scripts.some((f) => f.path.toLowerCase().endsWith('.jsx')) ||
-    /\bfrom\s+['"]react['"]|\bReact\.createElement\b/.test(combined)
+    jsOrJsx.some((f) => f.path.toLowerCase().endsWith('.jsx')) ||
+    /\bfrom\s+['"]react(?:-dom(?:\/client)?)?['"]|\bReact\.createElement\b/.test(combined)
   ) {
     return 'react';
   }
-  if (
-    /extends\s+HTMLElement\b|customElements\.define\b|StudyGameElement\b|StudySessionElement\b/.test(combined)
-  ) {
+  if (/StudyGameElement\b|StudySessionElement\b|StudyAdventureElement\b|StudyIndependentElement\b/.test(combined)) {
     return 'web_components';
   }
-  if (/\bctx\.canvas\b|\bctx\.g\b|\bonFrame\s*\(|\bonPointer\s*\(/.test(combined)) {
+  if (/\bctx\.g\b|\bonFrame\s*\(|\bonPointer\s*\(/.test(combined)) {
     return 'canvas2d';
+  }
+  return null;
+}
+
+export function inferFrameworkFromFiles(files: GameModuleFile[]): GameFrameworkId {
+  const legacy = detectUnsupportedFrameworkInFiles(files);
+  if (legacy) {
+    throw new Error(
+      `Unsupported legacy "${legacy}" game framework markers detected. Only Vanilla JS (.js) modules are supported.`
+    );
   }
   return 'vanilla';
 }
@@ -219,17 +228,9 @@ function selectEntryFile(
   const preferredCandidates = [
     getDefaultEntryFilePath(framework),
     'src/main.js',
-    'src/Game.jsx',
-    'src/StudyGameElement.js',
-    'src/StudySessionElement.js',
     'src/index.js',
-    'src/index.jsx',
     'main.js',
-    'Game.jsx',
-    'StudyGameElement.js',
-    'StudySessionElement.js',
     'index.js',
-    'index.jsx',
   ];
 
   for (const candidate of preferredCandidates) {
@@ -241,7 +242,7 @@ function selectEntryFile(
   const exportMatch = files.find(
     (f) =>
       isScriptPath(f.path) &&
-      /export\s+(?:default|function\s+(?:renderGame|renderSession|Game|SessionGame)|class\s+(?:StudyGameElement|StudySessionElement))/.test(
+      /export\s+(?:default|function\s+(?:renderGame|renderSession|renderAdventure|renderIndependent))/.test(
         f.content
       )
   );
@@ -268,9 +269,13 @@ function buildSourceGameFromFiles(opts: {
   const hasScript = cleanFiles.some((f) => isScriptPath(f.path));
   if (!hasScript) return null;
 
-  const framework =
-    normalizeFrameworkValue(opts.manifest?.framework) ??
-    inferFrameworkFromFiles(cleanFiles);
+  if (opts.manifest?.framework !== undefined && normalizeFrameworkValue(opts.manifest.framework) === null) {
+    return null;
+  }
+  if (detectUnsupportedFrameworkInFiles(opts.folderFiles) !== null) {
+    return null;
+  }
+  const framework = normalizeFrameworkValue(opts.manifest?.framework) ?? inferFrameworkFromFiles(cleanFiles);
 
   const explicitTypes = normalizeSupportedTypesList(
     opts.manifest?.supported_types,
@@ -360,6 +365,16 @@ function tryParseModuleJson(
           content: f.content,
         }))
       : [];
+
+    if (override?.framework !== undefined && normalizeFrameworkValue(override.framework) === null) {
+      return null;
+    }
+    if (parsed.framework !== undefined && normalizeFrameworkValue(parsed.framework) === null) {
+      return null;
+    }
+    if (detectUnsupportedFrameworkInFiles(rawFiles) !== null) {
+      return null;
+    }
 
     const framework =
       normalizeFrameworkValue(override?.framework) ??

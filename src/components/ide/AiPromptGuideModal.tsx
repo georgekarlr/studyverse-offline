@@ -3,11 +3,10 @@ import { createPortal } from 'react-dom';
 import { Check, Copy, Download, Sparkles, X } from 'lucide-react';
 import { ITEM_TYPE_CATALOG } from '../../data/seedStudySet';
 import { buildStudyVerseAiPrompt, buildSessionGameAiPrompt, buildAdventureGameAiPrompt, buildIndependentGameAiPrompt, getFrameworkContractSummary, ITEM_CONTRACT_SPECS, resolveGamePromptProfile, type GamePromptProfile } from '../../engine/aiPromptGuide';
-import { GAME_FRAMEWORKS } from '../../engine/frameworkCompiler';
-import { SESSION_FRAMEWORKS, getSessionFrameworkContract, isSessionFrameworkSupported } from '../../engine/runtime/sessionFrameworkPolicy';
 import { getSessionFrameworkGuide } from '../../engine/runtime/sessionAiPromptArchitecture';
-import { ADVENTURE_FRAMEWORKS, getAdventureFrameworkContract, isAdventureFrameworkSupported } from '../../engine/runtime/adventureFrameworkPolicy';
-import { INDEPENDENT_FRAMEWORKS, getIndependentFrameworkContract, isIndependentFrameworkSupported } from '../../engine/runtime/independentFrameworkPolicy';
+import { getAdventureFrameworkContract } from '../../engine/runtime/adventureFrameworkPolicy';
+import { getIndependentFrameworkContract } from '../../engine/runtime/independentFrameworkPolicy';
+import { getSessionFrameworkContract } from '../../engine/runtime/sessionFrameworkPolicy';
 import { StudyItemSupportPicker } from './StudyItemSupportPicker';
 import type { GameFrameworkId, StudyItemType } from '../../types/study';
 
@@ -32,21 +31,7 @@ export function AiPromptGuideModal({
   const adventure = integrationType === 'study_adventure';
   const independent = integrationType === 'independent';
   const multiType = session || adventure;
-  const resolveFramework = (fw: GameFrameworkId) =>
-    independent
-      ? isIndependentFrameworkSupported(fw)
-        ? fw
-        : 'vanilla'
-      : adventure
-      ? isAdventureFrameworkSupported(fw)
-        ? fw
-        : 'vanilla'
-      : session
-      ? isSessionFrameworkSupported(fw)
-        ? fw
-        : 'vanilla'
-      : fw;
-  const [framework, setFramework] = useState<GameFrameworkId>(() => resolveFramework(initialFramework));
+  const [framework, setFramework] = useState<GameFrameworkId>('vanilla');
   const [sessionTypes, setSessionTypes] = useState<StudyItemType[]>(() => [
     ...(initialSupportedTypes?.length ? initialSupportedTypes : [initialSupportedType]),
   ]);
@@ -61,12 +46,12 @@ export function AiPromptGuideModal({
   // user's concept text and profile across close/reopen.
   useLayoutEffect(() => {
     if (open) {
-      setFramework(resolveFramework(initialFramework));
+      setFramework('vanilla');
       setSupportedType(initialSupportedType);
       setSessionTypes([...(initialSupportedTypes?.length ? initialSupportedTypes : [initialSupportedType])]);
       setCopied(false);
     }
-  }, [open, initialFramework, initialSupportedType, initialSupportedTypes, session, adventure, independent]);
+  }, [open, initialFramework, initialSupportedType, initialSupportedTypes]);
 
   useEffect(() => {
     if (!open) return;
@@ -220,24 +205,12 @@ export function AiPromptGuideModal({
         {/* Configuration Controls */}
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3 border-b border-slate-200/70 dark:border-slate-800/80 bg-slate-100/40 dark:bg-slate-900/40 px-5 py-3.5 shrink-0">
           <div className="md:col-span-4">
-            <label
-              htmlFor="ai-guide-framework"
-              className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1"
-            >
-              Target Web Framework
-            </label>
-            <select
-              id="ai-guide-framework"
-              value={framework}
-              onChange={(e) => setFramework(e.target.value as GameFrameworkId)}
-              className="holo-input w-full rounded-xl px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100"
-            >
-              {(independent ? INDEPENDENT_FRAMEWORKS : adventure ? ADVENTURE_FRAMEWORKS : session ? SESSION_FRAMEWORKS : GAME_FRAMEWORKS).map((fw) => (
-                <option key={fw.id} value={fw.id}>
-                  {fw.name}
-                </option>
-              ))}
-            </select>
+            <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              Target Runtime
+            </span>
+            <p className="holo-input w-full rounded-xl px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100">
+              Vanilla JavaScript (DOM / Canvas / WebGL)
+            </p>
           </div>
 
           {independent ? (
@@ -316,23 +289,11 @@ export function AiPromptGuideModal({
             </div>
             <code className="block break-words rounded-xl bg-slate-950/90 border border-slate-800 px-2.5 py-1.5 font-mono text-[11px] text-sky-300">
               {independent
-                ? framework === 'react'
-                  ? 'actions.requestSaveCheckpoint(state) / actions.requestExit()'
-                  : framework === 'web_components'
-                  ? 'this.ctx.requestSaveCheckpoint(state) / this.ctx.requestExit()'
-                  : 'ctx.requestSaveCheckpoint(state) / ctx.requestExit()'
+                ? 'ctx.requestSaveCheckpoint(state) / ctx.requestExit()'
                 : adventure
-                ? framework === 'react'
-                  ? 'actions.requestSaveCheckpoint(world) / actions.requestActivity()'
-                  : framework === 'web_components'
-                  ? 'this.ctx.requestSaveCheckpoint(world) / this.ctx.requestActivity()'
-                  : 'ctx.requestSaveCheckpoint(world) / ctx.requestActivity()'
+                ? 'ctx.requestSaveCheckpoint(world) / ctx.requestActivity()'
                 : session
-                ? framework === 'react'
-                  ? 'submit(answer, state.revision)'
-                  : framework === 'web_components'
-                  ? 'this.ctx.submit(answer, state.revision)'
-                  : 'ctx.submit(answer, state.revision)'
+                ? 'ctx.submit(answer, state.revision)'
                 : profile === 'html_module'
                 ? `GameSDK.module.submitAnswer({ item_id: item.id, response: ${itemSpec.submitPayload} })`
                 : `submit(${itemSpec.submitPayload})`}
@@ -341,11 +302,11 @@ export function AiPromptGuideModal({
         </div>
 
         {sessionGuide && (
-          <section className="px-5 py-3 space-y-2 border-b border-slate-200/70 dark:border-slate-800/80 text-xs" aria-label="Session framework capabilities">
-            <p className="font-semibold">Selected framework capabilities</p>
+          <section className="px-5 py-3 space-y-2 border-b border-slate-200/70 dark:border-slate-800/80 text-xs" aria-label="Session runtime capabilities">
+            <p className="font-semibold">Vanilla JS Session capabilities</p>
             <p className="leading-relaxed"><span className="font-medium">Supports: </span>{sessionGuide.supports}</p>
             <p className="leading-relaxed text-slate-600 dark:text-slate-300"><span className="font-medium">Limits: </span>{sessionGuide.restrictions}</p>
-            <p className="text-slate-500 dark:text-slate-400">The generated prompt includes all four framework profiles, Boss Arena-inspired modular architecture, controller layout and settings, rendering, study flow, and import metadata.</p>
+            <p className="text-slate-500 dark:text-slate-400">The generated prompt covers Vanilla JS lifecycle, Boss Arena-inspired modular architecture, controller layout and settings, rendering, study flow, and import metadata.</p>
           </section>
         )}
 

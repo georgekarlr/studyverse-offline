@@ -3,16 +3,12 @@ import {buildSavedAdventureRunnableApp} from '../../engine/runtime/adventureRunn
 import {triggerHtmlDownload} from '../../services/studyService';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { StudyItemSupportPicker } from './StudyItemSupportPicker';
-import { GameFrameworkPicker } from './GameFrameworkPicker';
 import { AiPromptGuideModal } from './AiPromptGuideModal';
 import { ADVENTURE_STUDY_IDE_POLICY, formatActiveSupportedTypesSummary } from '../../engine/gameIdePolicy';
 import { GameModuleLibrary } from './GameModuleLibrary';
 import { GameWorkspaceHeader } from './GameWorkspaceHeader';
-import { GameSetupStepper } from './GameSetupSteps';
-import {
-  isAdventureEntryPath,
-  isAdventureFrameworkSupported,
-} from '../../engine/runtime/adventureFrameworkPolicy';
+import { GameSetupStepper, type IdeStep } from './GameSetupSteps';
+import { isAdventureEntryPath } from '../../engine/runtime/adventureFrameworkPolicy';
 import {
   mutateAdventureFileTree,
   type AdventureFileAction,
@@ -37,7 +33,6 @@ import {
   type GameProjectDraftSnapshot,
 } from '../../engine/gameProjectDraft';
 import type {
-  GameFrameworkId,
   GameModuleFile,
   GameModuleRecord,
   StudyItemType,
@@ -119,7 +114,7 @@ export function AdventureAuthoringWorkspace({
   const [consoleEntries, setConsoleEntries] = useState<IdeConsoleEntry[]>([]);
   const logSequence = useRef(0);
   const readVersion = useRef(0);
-  const [step, setStep] = useState<'framework' | 'types' | 'code'>('framework');
+  const [step, setStep] = useState<IdeStep>('types');
   const [guideOpen, setGuideOpen] = useState(false);
   const [run, setRun] = useState(0);
   const [status, setStatus] = useState('');
@@ -241,30 +236,6 @@ export function AdventureAuthoringWorkspace({
     setError('');
   }
 
-  function selectFramework(framework: GameFrameworkId) {
-    if (framework === draft.framework || !isAdventureFrameworkSupported(framework) || inFlight.current) return;
-    const action = () =>
-      apply(
-        {
-          ...draft,
-          framework,
-          installed: false,
-          ...adventurePolicy.buildStarterProject(draft.supportedTypes, framework),
-        },
-        false
-      );
-    if (dirty || draft.projectId) {
-      setPending({
-        title: 'Change adventure framework?',
-        description:
-          'Replace the current editable source with the selected framework starter. Saved source remains unchanged until you save.',
-        action,
-      });
-    } else {
-      action();
-    }
-  }
-
   function regenerate() {
     const action = () =>
       apply(
@@ -307,7 +278,7 @@ export function AdventureAuthoringWorkspace({
     guard(() => {
       token.current = null;
       apply(newDraft(), true);
-      setStep('framework');
+      setStep('types');
       setLibrary(false);
       setStatus('');
     });
@@ -538,7 +509,7 @@ export function AdventureAuthoringWorkspace({
       if (target.mod.id === draft.projectId) {
         token.current = null;
         apply(newDraft(), true);
-        setStep('framework');
+        setStep('types');
       }
       refreshCatalogState();
       setStatus(target.mod.name+(target.retainRunnable?' retained as a compiled app; saved world and receipts preserved.':' and its saved game state deleted.'));
@@ -784,22 +755,7 @@ export function AdventureAuthoringWorkspace({
             />
           )}
 
-          {step === 'framework' ? (
-            <div className="holo-card rounded-2xl p-4 space-y-4">
-              <h2 className="font-semibold">Select Web Framework</h2>
-              <p className="text-sm">
-                Choose a verified persistent adventure runtime. Each framework keeps world state mounted across host-controlled study activities.
-              </p>
-              <GameFrameworkPicker
-                frameworks={adventurePolicy.frameworks}
-                framework={draft.framework}
-                onSelectFramework={selectFramework}
-              />
-              <button type="button" className={primary} onClick={() => setStep('types')}>
-                Next: Select Study Item Support &amp; Save Schema
-              </button>
-            </div>
-          ) : step === 'types' ? (
+          {step === 'types' ? (
             <div className="holo-card rounded-2xl p-4 space-y-4">
               <h2 className="font-semibold">Select Study Item Support &amp; Save Schema Version</h2>
               <p className="text-sm">{adventurePolicy.step2Subtitle}</p>
@@ -820,9 +776,6 @@ export function AdventureAuthoringWorkspace({
                   Increment this integer if breaking save format changes are introduced; older saves are protected rather than auto-migrated.
                 </p>
               </div>
-              <button type="button" className={secondary} onClick={() => setStep('framework')}>
-                Back to Framework
-              </button>
               <StudyItemSupportPicker selectedTypes={draft.supportedTypes} onSelectType={toggle} />
               <button type="button" className={primary} onClick={() => setStep('code')}>
                 Next: Code &amp; Live Test
@@ -861,9 +814,7 @@ export function AdventureAuthoringWorkspace({
                   onChangeSidebarTab={setSidebar}
                   onSelectFile={openFile}
                   acceptsEntry={(path) => isAdventureEntryPath(draft.framework, path)}
-                  fileExtensionsLabel={
-                    draft.framework === 'react' ? '.js, .jsx, .css, .json' : '.js, .css, .json'
-                  }
+                  fileExtensionsLabel=".js, .css, .json"
                   strictTextImport
                   beginFileImport={beginFileImport}
                   onImportDroppedEntries={(entries) => {

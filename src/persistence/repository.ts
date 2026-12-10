@@ -228,24 +228,21 @@ function rowToStudyItem(row: Record<string, unknown>): StudyItemRecord {
 }
 
 function normalizeFramework(value: unknown): GameFrameworkId {
-  if (value === 'react' || value === 'canvas2d' || value === 'web_components') {
-    return value;
+  if (value === undefined || value === null || value === '' || value === 'vanilla') {
+    return 'vanilla';
   }
-  return 'vanilla';
+  throw new Error(
+    `Unsupported game framework "${String(value)}". Only Vanilla JavaScript modules are supported.`
+  );
 }
 
 function normalizeModuleFiles(
-  framework: GameFrameworkId,
+  _framework: GameFrameworkId,
   sourceCode: string,
   rawFilesJson: unknown,
   rawEntryFile: unknown
 ): { files: Array<{ path: string; content: string }>; entry_file: string; source_code: string } {
-  const defaultEntry =
-    framework === 'react'
-      ? 'src/Game.jsx'
-      : framework === 'web_components'
-      ? 'src/StudyGameElement.js'
-      : 'src/main.js';
+  const defaultEntry = 'src/main.js';
 
   let parsedFiles: Array<{ path: string; content: string }> = [];
   if (typeof rawFilesJson === 'string' && rawFilesJson.trim().length > 0) {
@@ -374,8 +371,8 @@ export class StudyRepository {
     const issues: string[] = [];
     for (const row of rows) {
       try {
+        if (Number(row.is_builtin) === 1 && RETIRED_BUILTIN_IDS.has(String(row.id))) continue;
         const mod = rowToGameModule(row);
-        if (mod.is_builtin && RETIRED_BUILTIN_IDS.has(mod.id)) continue;
         if (!isIntegrationTypeEnabled(mod.game_type)) continue;
         if (mod.id === 'standard') {
           if (!mod.is_builtin || mod.game_type !== 'standard_study') {

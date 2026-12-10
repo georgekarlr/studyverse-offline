@@ -79,9 +79,6 @@ function TabFileIcon({ path }: { path: string }) {
   if (lang === 'html') {
     return <FileCode2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" aria-hidden="true" />;
   }
-  if (lang === 'jsx') {
-    return <FileCode2 className="h-3.5 w-3.5 text-cyan-400 shrink-0" aria-hidden="true" />;
-  }
   return <FileCode2 className="h-3.5 w-3.5 text-indigo-400 shrink-0" aria-hidden="true" />;
 }
 

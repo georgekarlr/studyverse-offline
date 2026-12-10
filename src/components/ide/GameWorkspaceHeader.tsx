@@ -12,12 +12,14 @@ import {
 } from 'lucide-react';
 import type { GameIdePolicy } from '../../engine/gameIdePolicy';
 
+import type { IdeStep } from './GameSetupSteps';
+
 interface GameWorkspaceHeaderProps {
   policy: Pick<GameIdePolicy,'descriptor'|'headerSubtitle'>;
   busy?:boolean;
   newProjectBusy?:boolean;
   tab: 'modules' | 'ide';
-  ideStep: 'framework' | 'types' | 'code';
+  ideStep: IdeStep;
   installedCount: number;
   totalCount: number;
   canConfigureStudy: boolean;

@@ -244,12 +244,7 @@ export const UserPreferencesSchema = z.object({
   default_timer_seconds: z.number().int().min(10).max(3600),
 });
 
-export const GameFrameworkIdSchema = z.enum([
-  'vanilla',
-  'react',
-  'canvas2d',
-  'web_components',
-]);
+export const GameFrameworkIdSchema = z.enum(['vanilla']);
 
 export const GameModuleFileSchema = z.object({
   path: z.string().min(1),

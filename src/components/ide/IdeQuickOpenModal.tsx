@@ -22,9 +22,6 @@ function QuickFileIcon({ path }: { path: string }) {
   if (lang === 'css') {
     return <FileText className="h-4 w-4 text-sky-500 shrink-0" aria-hidden="true" />;
   }
-  if (lang === 'jsx') {
-    return <FileCode2 className="h-4 w-4 text-cyan-500 shrink-0" aria-hidden="true" />;
-  }
   return <FileCode2 className="h-4 w-4 text-indigo-500 shrink-0" aria-hidden="true" />;
 }
 

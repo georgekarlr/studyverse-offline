@@ -40,13 +40,13 @@ export async function browseRepository(input:string,branch:string,signal:AbortSi
   return {owner,repo,branch:selected,rootSha,branches:Array.from(new Set([selected,...branches])),tree:await readTree(owner,repo,rootSha,signal,false,access),access};
 }
 export const browseFolder=(repo:RepoBrowse,sha:string,signal:AbortSignal)=>readTree(repo.owner,repo.repo,sha,signal,false,repo.access);
-const supported=(p:string)=>/\.(js|jsx|css|json|html|htm)$/i.test(p)&&!p.split('/').some(s=>['node_modules','.git','dist','build'].includes(s)||s.startsWith('.'));
+const supported=(p:string)=>/\.(js|css|json|html|htm)$/i.test(p)&&!p.split('/').some(s=>['node_modules','.git','dist','build'].includes(s)||s.startsWith('.'));
 export async function importFolder(repo:RepoBrowse,sha:string,signal:AbortSignal,onProgress:(done:number,total:number)=>void):Promise<FolderImport>{
   const entries=await readTree(repo.owner,repo.repo,sha,signal,true,repo.access);
   const files=entries.filter(e=>e.type==='blob'&&(e.mode==='100644'||e.mode==='100755')&&supported(e.path));
   const skipped=entries.filter(e=>e.type!=='tree').length-files.length;
   if(!files.length)throw new Error('No supported IDE files in this folder.');
-  if(!files.some(e=>/\.(js|jsx)$/i.test(e.path)))throw new Error('Select a folder with a JavaScript or JSX entry for the current IDE.');
+  if(!files.some(e=>/\.js$/i.test(e.path)))throw new Error('Select a folder with a JavaScript (.js) entry for the current IDE.');
   if(files.length>200||files.some(e=>!Number.isSafeInteger(e.size)||e.size!<0||e.size!>1024*1024)||files.reduce((n,e)=>n+(e.size||0),0)>8*1024*1024)throw new Error('Folder exceeds the import limit (200 files, 1 MiB per file, 8 MiB total). Choose a smaller folder.');
   const loaded:GameModuleFile[]=[];
   const seen=new Set<string>();

@@ -364,7 +364,7 @@ function SharedGameModulesIdeView({
     }
     const wizard = buildEmptyWizardBaseline(policy);
     return {
-      ideStep: 'framework' as IdeStep,
+      ideStep: 'types' as IdeStep,
       editingId: undefined,
       framework: wizard.framework,
       name: wizard.name,
@@ -703,7 +703,7 @@ function SharedGameModulesIdeView({
       setSelectedTestSource(
         `sample_${wizard.supportedTypes[0] ?? nextPolicy.defaultSupportedType}`
       );
-      setIdeStep('framework');
+      setIdeStep('types');
     }
     setTab('modules');
   }, [policyResult, editableSourceModules, applyProjectState, repo, protectedAssetIds]);
@@ -900,7 +900,7 @@ function SharedGameModulesIdeView({
     );
     setPersistedDraft(wizard.snapshot);
     setSelectedTestSource(`sample_${wizard.supportedTypes[0] ?? policy.defaultSupportedType}`);
-    setIdeStep('framework');
+    setIdeStep('types');
     setTestRunTick((t) => t + 1);
     setErrorMessage(null);
     setStatusMessage(null);
@@ -1208,29 +1208,6 @@ function SharedGameModulesIdeView({
     }
   };
 
-  const handleSelectFramework = (fw: GameFrameworkId) => {
-    if (saveBusyRef.current) return;
-    if (!policy.frameworks.some((candidate) => candidate.id === fw)) return;
-    if (
-      fw !== framework &&
-      (draftTextures.length || textureReadRef.current || projectTokenRef.current?.assetRevision)
-    ) {
-      setErrorMessage('Remove and save binary asset changes before changing framework.');
-      return;
-    }
-    setFramework(fw);
-    if (!editingId && files.length === 0) {
-      setPersistedDraft((prev) =>
-        prev
-          ? {
-              ...prev,
-              framework: fw,
-            }
-          : prev
-      );
-    }
-  };
-
   const handleSelectSupportedType = (t: StudyItemType) => {
     let nextTypes: StudyItemType[];
     if (policy.wizardMode === 'single_item_type') {
@@ -1256,10 +1233,6 @@ function SharedGameModulesIdeView({
           : prev
       );
     }
-  };
-
-  const handleProceedToTypes = () => {
-    setIdeStep('types');
   };
 
   const handleProceedToCode = () => {
@@ -2390,10 +2363,7 @@ function SharedGameModulesIdeView({
               onStartNewGame={handleStartNewGameWizard}
               onLoadModule={requestLoadModule}
               onImportModuleJson={handleImportModuleJson}
-              onSelectFramework={handleSelectFramework}
               onSelectSupportedType={handleSelectSupportedType}
-              onBackToFramework={() => setIdeStep('framework')}
-              onProceedToTypes={handleProceedToTypes}
               onProceedToCode={handleProceedToCode}
             />
           ) : (
@@ -2425,13 +2395,6 @@ function SharedGameModulesIdeView({
                           {localEngine ? ' · ' + LOCAL_ENGINE_LABELS[localEngine] : ''}
                         </span>
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => setIdeStep('framework')}
-                        className="text-indigo-600 dark:text-sky-400 font-semibold hover:underline whitespace-nowrap"
-                      >
-                        Change
-                      </button>
 
                       <button
                         type="button"
@@ -2820,13 +2783,7 @@ function SharedGameModulesIdeView({
                     sidebarTab={sidebarTab}
                     searchFocusTick={searchFocusTick}
                     acceptsEntry={(path) => policy.filePolicy.isAllowedEntryPath(framework, path)}
-                    fileExtensionsLabel={
-                      policy.id === 'study_session' && framework === 'react'
-                        ? '.js, .jsx, .css, .json'
-                        : policy.id === 'study_session'
-                        ? '.js, .css, .json'
-                        : '.js, .jsx, .css, .json'
-                    }
+                    fileExtensionsLabel=".js, .css, .json"
                     strictTextImport={policy.id === 'study_session'}
                     beginFileImport={beginExplorerDropImport}
                     onChangeSidebarTab={setSidebarTab}

@@ -205,7 +205,7 @@ export const STANDARD_STUDY_IDE_POLICY: SharedGameIdePolicy = {
   id: 'standard_study',
   descriptor: getGameIntegrationDescriptor('standard_study'),
   headerSubtitle:
-    'Build multi-file single-item custom game modules offline for a chosen web framework and StudyVerse item type.',
+    'Build multi-file single-item custom Vanilla JavaScript game modules offline for a chosen StudyVerse item type.',
   wizardMode: 'single_item_type',
   frameworks: GAME_FRAMEWORKS,
   defaultFramework: 'vanilla',
@@ -216,7 +216,7 @@ export const STANDARD_STUDY_IDE_POLICY: SharedGameIdePolicy = {
   defaultDescription: 'Custom interactive game module built in the StudyVerse IDE.',
   step2Subtitle: 'Choose the 1 active StudyVerse item format this game module is built for.',
   emptyStateDescription:
-    'Choose a web framework, pick one active study item type, and write multi-file scripts, styles, and JSON configs in the offline IDE.',
+    'Pick one active study item type and write multi-file Vanilla JavaScript, styles, and JSON configs in the offline IDE.',
   installTargetLabel: 'Study Standard',
   capabilities: {
     binaryAssets: true,

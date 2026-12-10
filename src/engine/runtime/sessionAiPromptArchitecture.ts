@@ -11,55 +11,34 @@ interface SessionFrameworkGuide {
 
 const FRAMEWORK_GUIDES: Record<GameFrameworkId, SessionFrameworkGuide> = {
   vanilla: {
-    label: 'Vanilla JS (HTML / DOM)',
-    supports: 'Local JS, CSS, JSON; DOM and CSS animation; native Canvas 2D or WebGL2; one optional bundled 3D engine; attached PNG/GLB assets.',
-    restrictions: 'No JSX, HTML entry, external packages or assets. Use a named JavaScript entry and one renderer; optional engine imports are restricted to the host-provided subset.',
-    rendering: 'Mount one root in ctx.container. Own your DOM/canvas, one animation loop, resize handling, focus, and synchronous cleanup. For complex 3D like Boss Arena, procedural meshes, materials and native WebGL2 are an option. Release GPU resources and handle context loss/restoration.',
-  },
-  react: {
-    label: 'React 19 (JSX + Hooks)',
-    supports: 'Local JS/JSX, CSS, JSON; bundled React and hooks; component-based DOM UI and optional own native canvas renderer.',
-    restrictions: 'No second React root, React Three Fiber, bundled Three.js/Babylon.js imports, attached PNG/GLB bridge, or new packages.',
-    rendering: 'Keep the named SessionGame mounted; use refs for mutable simulation, canvas and current host snapshot, effects for lifecycle and cleanup, and React state for UI. Do not key the entire scene by item or revision, reinitialize on timer ticks, or render every simulation tick through React state. If using native graphics APIs, manage one canvas and dispose its resources in an effect.',
-  },
-  canvas2d: {
-    label: 'HTML5 Canvas 2D',
-    supports: 'Local JS, CSS, JSON; host-owned high-DPI Canvas 2D, frame/resize/pointer/key callbacks, procedural graphics and companion DOM controls.',
-    restrictions: 'No second canvas or animation loop, WebGL renderer, bundled 3D engines, attached PNG/GLB bridge or JSX.',
-    rendering: 'Use ctx.canvas, ctx.g, ctx.onFrame, ctx.onResize, ctx.onPointer and ctx.onKey. Draw in CSS pixels using ctx.getViewport(); the host bounds backing dimensions and clamps frame delta. Render HUD and accessible question/settings controls alongside or over the existing canvas without replacing it. Unsubscribe each registration on cleanup.',
-  },
-  web_components: {
-    label: 'Web Components (Shadow DOM)',
-    supports: 'Local JS, CSS, JSON; persistent named custom element, scoped Shadow DOM UI, native DOM animation and optional own native canvas renderer.',
-    restrictions: 'Do not register the reserved study-session-game tag, construct a second session element, import bundled 3D engines, use the attached PNG/GLB bridge or JSX.',
-    rendering: 'Use connectedCallback to create/reuse a shadow root and subscribe through this.ctx; never access ctx in the constructor. Keep one gameplay instance mounted, scope styles inside Shadow DOM, clean up loops, resources and subscriptions in disconnectedCallback, and support reconnection without duplicate listeners.',
+    label: 'Vanilla JS (DOM / Canvas / WebGL / Custom Elements)',
+    supports: 'Local JS, CSS, JSON; DOM, Shadow DOM, custom elements and CSS animation; native Canvas 2D or WebGL2; one optional bundled 3D engine; attached PNG/GLB assets.',
+    restrictions: 'No JSX, HTML entry, external packages or remote assets. Use a named JavaScript entry and one renderer; optional engine imports are restricted to the host-provided subset.',
+    rendering: 'Mount one root in ctx.container. Own your DOM/canvas/custom elements, one animation loop, resize handling, focus, and synchronous cleanup. For complex 3D like Boss Arena, procedural meshes, materials and native WebGL2 are an option. Release GPU resources and handle context loss/restoration.',
   },
 };
 
-export function getSessionFrameworkGuide(framework: GameFrameworkId): SessionFrameworkGuide {
-  return FRAMEWORK_GUIDES[framework];
+export function getSessionFrameworkGuide(_framework: GameFrameworkId = 'vanilla'): SessionFrameworkGuide {
+  return FRAMEWORK_GUIDES.vanilla;
 }
 
-export function buildSessionFrameworkCapabilities(framework: GameFrameworkId): string {
-  const selected = getSessionFrameworkGuide(framework);
-  const matrix = Object.values(FRAMEWORK_GUIDES).map(f => '- **' + f.label + '**: ' + f.supports + ' Restrictions: ' + f.restrictions).join('\n');
+export function buildSessionFrameworkCapabilities(_framework: GameFrameworkId = 'vanilla'): string {
+  const selected = FRAMEWORK_GUIDES.vanilla;
   return [
-    '## Framework capability matrix (choose only the selected target)',
-    matrix,
-    '**Selected target:** ' + selected.label + '\n' + selected.rendering,
-    ...(framework === 'vanilla' ? [
-      'Optional local engines: native WebGL2 requires no library. Alternatively use exactly one host-provided engine: Three.js 0.183.2 via import from "three" (REVISION, WebGLRenderer, Scene, PerspectiveCamera, PlaneGeometry, MeshBasicMaterial, Mesh, TextureLoader, SRGBColorSpace, NearestFilter) OR Babylon.js 9.32.0 via import from "@babylonjs/core" (Engine, Scene, FreeCamera, Vector3, Color3, StandardMaterial, Texture, CreatePlane). These are small allowlisted exports, not full npm distributions; do not assume loaders, extra geometries, physics, post-processing, addons, deep imports or WebGPU are available. Do not mix the engines. The complete compiled session guest must fit 2 MiB including the engine; prefer native/procedural rendering if the subset or size is insufficient.',
-      'Optional editable Vanilla Session assets: up to four attached files, max 1 MiB each and 1.5 MiB total; static PNG up to 1024 px per side and 2,097,152 total decoded pixels; self-contained uncompressed GLB 2.0, aggregate max 500,000 decoded scalars and 200,000 triangles. Access only through window.StudyVerseAssets.list(), has(path), getMediaType(path), getImageUrl(path), getGlbBytes(path), getModelData(path). Use returned image URLs/model data, handle missing assets gracefully, and release renderer allocations. Do not fetch project paths or assume GitHub folder import transfers binary attachments. Attach supported assets through the IDE Explorer; remove and save attached assets before GitHub pull/push, Export Source or framework changes. Prefer procedural visuals/audio when no attachments are needed.',
-    ] : []),
+    '## Runtime capability profile (Vanilla JavaScript)',
+    '- **' + selected.label + '**: ' + selected.supports + ' Restrictions: ' + selected.restrictions,
+    '**Target runtime:** ' + selected.label + '\n' + selected.rendering,
+    'Optional local engines: native WebGL2 requires no library. Alternatively use exactly one host-provided engine: Three.js 0.183.2 via import from "three" (REVISION, WebGLRenderer, Scene, PerspectiveCamera, PlaneGeometry, MeshBasicMaterial, Mesh, TextureLoader, SRGBColorSpace, NearestFilter) OR Babylon.js 9.32.0 via import from "@babylonjs/core" (Engine, Scene, FreeCamera, Vector3, Color3, StandardMaterial, Texture, CreatePlane). These are small allowlisted exports, not full npm distributions; do not assume loaders, extra geometries, physics, post-processing, addons, deep imports or WebGPU are available. Do not mix the engines. The complete compiled session guest must fit 2 MiB including the engine; prefer native/procedural rendering if the subset or size is insufficient.',
+    'Optional editable Vanilla Session assets: up to four attached files, max 1 MiB each and 1.5 MiB total; static PNG up to 1024 px per side and 2,097,152 total decoded pixels; self-contained uncompressed GLB 2.0, aggregate max 500,000 decoded scalars and 200,000 triangles. Access only through window.StudyVerseAssets.list(), has(path), getMediaType(path), getImageUrl(path), getGlbBytes(path), getModelData(path). Use returned image URLs/model data, handle missing assets gracefully, and release renderer allocations. Do not fetch project paths or assume GitHub folder import transfers binary attachments. Attach supported assets through the IDE Explorer; remove and save attached assets before GitHub pull/push or Export Source. Prefer procedural visuals/audio when no attachments are needed.',
   ].join('\n\n');
 }
 
 /** Boss Arena-inspired boundaries, adaptable to a non-combat concept. */
-export function buildSessionArchitectureGuide(framework: GameFrameworkId): string {
-  const call = framework === 'react' ? '' : framework === 'web_components' ? 'this.ctx.' : 'ctx.';
+export function buildSessionArchitectureGuide(_framework: GameFrameworkId = 'vanilla'): string {
+  const call = 'ctx.';
   return [
     '## Architecture and responsibilities (Boss Arena 3D reference pattern)',
-    'Use the architecture as a reusable pattern, not a requirement to copy Boss Arena, its theme, combat or 3D graphics. Adapt mechanics to the requested concept and selected framework. Separate host-owned academic state from guest-owned game state. Suggested data flow: host snapshot -> study controller -> pure game state -> renderer/HUD; input -> input controller -> gameplay actions -> pure game state; explicit answer -> host submit -> acknowledged snapshot -> feedback -> next/return to gameplay. Settings configure input, renderer, audio and presentation only; they must not change host grading or progress.',
+    'Use the architecture as a reusable pattern, not a requirement to copy Boss Arena, its theme, combat or 3D graphics. Adapt mechanics to the requested concept. Separate host-owned academic state from guest-owned game state. Suggested data flow: host snapshot -> study controller -> pure game state -> renderer/HUD; input -> input controller -> gameplay actions -> pure game state; explicit answer -> host submit -> acknowledged snapshot -> feedback -> next/return to gameplay. Settings configure input, renderer, audio and presentation only; they must not change host grading or progress.',
     '- Entry/composition root: initialize dependencies, mount the stage once, wire callbacks, subscribe to the session, coordinate overlays and a single update loop, and dispose. Keep it thin; do not put all logic, renderer and UI in one file.\n- Encounter/game state: pure functions or a small state machine for phases, health/energy/score, gameplay goals, rewards and eligibility gates. Clamp values, make transitions explicit, and expose snapshots. Use abstract game resources appropriate to the concept, not academic scores.\n- Motion/mechanics: independent movement, collisions, interactions, cooldowns, abilities or puzzle rules; keep them separate from input and rendering. Pass callbacks for gameplay events rather than accessing DOM or the host directly.\n- Study controller: owns revision-bound requests, pending acknowledgments, retries, question/feedback lifecycle and progression. Do not let the renderer or controls submit directly.\n- Input controller: normalize keyboard, pointer, touch and optional game-specific controls into actions; keep bindings and sensitivity in a single settings module.\n- Renderer: consumes game snapshots, camera/view, viewport and visual settings; draws only. No grading, next-item requests or changes to authoritative game state from draw calls. Separate scene setup, procedural art/materials, effects, camera and adaptive quality where useful.\n- Presentation: reusable HUD, controller dock, question renderer per selected item type, feedback view, menu, information/help and status announcements. Keep layout CSS separate from logic.\n- Audio/settings: session-local state, bounded values, apply callbacks and defaults; no storage, analytics or external media.',
     'Suggested local source organization (adapt extensions and entry to selected framework): game-state.js, mechanics.js, study-flow.js, questions.js, controls.js, control-settings.js, renderer.js, camera.js (if relevant), hud.js, menu.js, audio.js (optional), config.json and styles.css. A small game may combine related modules; never create empty boilerplate modules or expose source paths/file names in the learner UI. Use relative imports, named exports and local CSS/JSON. Keep data and rendering composable.',
     '## Gameplay controller, settings and layout',
