@@ -2,6 +2,8 @@
 // Deliberately limited to self-contained, uncompressed GLB 2.0 models.
 // No external references, extension decoders, embedded image decode or GPU upload.
 const DEFAULT_LIMITS=Object.freeze({maxBytes:1024*1024,maxJsonBytes:256*1024,maxNodes:256,maxMeshes:128,maxAccessors:512,maxViews:512,maxElements:500000,maxAnimations:32,maxChannels:256,maxSkins:16,maxDepth:64,maxJsonEntries:20000});
+// Larger assets can use quota-backed storage, but model decoding still needs its own working-set limits.
+export const UNIVERSAL_SESSION_GLB_LIMITS=Object.freeze({...DEFAULT_LIMITS,maxBytes:16*1024*1024,maxJsonBytes:1024*1024,maxElements:2000000,maxNodes:512,maxMeshes:256,maxAccessors:1024,maxViews:1024,maxChannels:512,maxJsonEntries:60000});
 const fail=message=>{throw new Error('Session GLB: '+message);};
 const record=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const uint=v=>Number.isSafeInteger(v)&&v>=0;
@@ -12,9 +14,10 @@ const offset=(v,label)=>{if(v===undefined)return 0;if(!uint(v))fail('Invalid '+l
 const TYPES=Object.freeze({SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT2:4,MAT3:9,MAT4:16});
 const COMPONENTS=Object.freeze({5120:1,5121:1,5122:2,5123:2,5125:4,5126:4});
 /** Structural preflight only. Limits are staged candidate caps, not production quotas. */
-export function inspectSessionGlb(bytes,overrides={}){
- const limits={...DEFAULT_LIMITS,...overrides};
- if(Object.keys(limits).some(k=>!Object.hasOwn(DEFAULT_LIMITS,k)||!positive(limits[k])||limits[k]>DEFAULT_LIMITS[k]))fail('Invalid candidate limits.');
+export function inspectSessionGlb(bytes,overrides={},profile='legacy'){
+ const ceiling=profile==='universal'?UNIVERSAL_SESSION_GLB_LIMITS:DEFAULT_LIMITS;
+ const limits={...ceiling,...overrides};
+ if(Object.keys(limits).some(k=>!Object.hasOwn(ceiling,k)||!positive(limits[k])||limits[k]>ceiling[k]))fail('Invalid candidate limits.');
  if(!(bytes instanceof Uint8Array)||bytes.length<24||bytes.length>limits.maxBytes)fail('Invalid byte budget.');
  const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
  if(v.getUint32(0,true)!==0x46546c67||v.getUint32(4,true)!==2||v.getUint32(8,true)!==bytes.length)fail('Invalid container header.');

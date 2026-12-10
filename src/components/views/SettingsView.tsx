@@ -69,7 +69,9 @@ export function SettingsView({
       await refreshQuotaReport();
       setStatusMessage({
         kind:'ok',
-        text:result.deletedObjects>0
+        text:result.cleanupDeferred
+          ? 'Cache checked. Shared stored objects were preserved because safe cross-workspace cleanup is not yet available.'
+          :result.deletedObjects>0
           ?`Cleaned up ${result.deletedObjects} unused cached asset(s), reclaiming ${formatBytesCompact(result.reclaimedBytes)}.`
           :`No unused cached assets found (${result.preservedObjects} referenced object(s) preserved).`,
       });

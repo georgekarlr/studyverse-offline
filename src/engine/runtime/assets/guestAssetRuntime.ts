@@ -158,9 +158,12 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       pending.reject(Error(typeof d.error === 'string' ? d.error : 'Host failed to read asset.'));
       return;
     }
-    if (d.mode === 'text') {
-      pending.resolve(typeof d.text === 'string' ? d.text : '');
-    } else if (d.buffer instanceof ArrayBuffer) {
+    if (d.path !== pending.path || d.mode !== pending.mode || d.byteLength !== __assetManifest.get(pending.path)?.byteLength) {
+      pending.reject(Error('Asset response does not match the request manifest.')); return;
+    }
+    if (d.mode === 'text' && typeof d.text === 'string') {
+      pending.resolve(d.text);
+    } else if (d.mode === 'bytes' && d.buffer instanceof ArrayBuffer && d.buffer.byteLength === d.byteLength) {
       pending.resolve(new Uint8Array(d.buffer));
     } else {
       pending.reject(Error('Invalid asset transfer payload from host.'));
@@ -179,6 +182,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     }
     const signal = opts && opts.signal;
     if (signal && signal.aborted) return Promise.reject(Error('Asset request aborted.'));
+    if (__pendingAssetRequests.size >= 4) return Promise.reject(Error('Too many pending asset requests. Load assets in bounded groups.'));
     const requestId = 'ar_' + (__assetReqSeq++);
     return new Promise((resolve, reject) => {
       let abortCleanup = null;
@@ -191,7 +195,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
         signal.addEventListener('abort', onAbort, { once: true });
         abortCleanup = () => signal.removeEventListener('abort', onAbort);
       }
-      __pendingAssetRequests.set(requestId, { resolve, reject, abortCleanup });
+      __pendingAssetRequests.set(requestId, { path, mode, resolve, reject, abortCleanup });
       window.parent.postMessage({
         version: 1,
         token: ${options.tokenExpr},

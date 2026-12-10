@@ -3,6 +3,7 @@ import type { AssetRevision } from '../assetRevisionStore';
 import { LocalLibraryConflictError, type OfflineSqliteDatabase } from '../sqliteDatabase';
 import {
   assertValidContentDigest,
+  computeContentDigest,
   type ContentObjectBackend,
 } from './contentStore';
 import {
@@ -50,6 +51,7 @@ export interface AssetGarbageCollectionResult {
   readonly deletedObjects: number;
   readonly reclaimedBytes: number;
   readonly purgedTempFiles: number;
+  readonly cleanupDeferred?: boolean;
 }
 
 export interface StorageQuotaReport {
@@ -166,7 +168,8 @@ export async function commitUniversalAssetManifest(options: {
   nextRevision?: string;
   assertSourceCompatibility?: (db: Database, paths: readonly string[]) => void;
 }): Promise<UniversalAssetManifest> {
-  const { sqlite, contentStore, moduleId, expectedRevision, assets } = options;
+  const { sqlite, contentStore, moduleId, expectedRevision } = options;
+  const assets = options.assets.map(asset => ({...asset, bytes: Uint8Array.from(asset.bytes)}));
 
   if (assets.length > QUOTA_AWARE_MAX_PROJECT_FILES) {
     throw new Error(
@@ -192,6 +195,7 @@ export async function commitUniversalAssetManifest(options: {
 
   await assertQuotaForStagedBytes(totalBytes);
 
+  const plannedDigests = await Promise.all(assets.map(asset => computeContentDigest(asset.bytes)));
   const targetRevision = options.nextRevision ?? crypto.randomUUID();
   const journalId = `amj_${crypto.randomUUID()}`;
   const createdAt = new Date().toISOString();
@@ -204,8 +208,8 @@ export async function commitUniversalAssetManifest(options: {
     db.run(
       `INSERT INTO asset_migration_journal
         (id, module_id, source_revision, target_revision, state, staged_digests_json, grace_until, error_text, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 'staging', '[]', NULL, NULL, ?, ?)`,
-      [journalId, moduleId, expectedRevision, targetRevision, createdAt, createdAt]
+       VALUES (?, ?, ?, ?, 'staging', ?, NULL, NULL, ?, ?)`,
+      [journalId, moduleId, expectedRevision, targetRevision, JSON.stringify(plannedDigests), createdAt, createdAt]
     );
   });
 
@@ -213,8 +217,8 @@ export async function commitUniversalAssetManifest(options: {
   const stagedDigests: string[] = [];
 
   try {
-    for (const asset of assets) {
-      const put = await contentStore.putBytes(asset.bytes);
+    for (const [index, asset] of assets.entries()) {
+      const put = await contentStore.putBytes(asset.bytes, plannedDigests[index]);
       stagedDigests.push(put.digest);
       manifestEntries.push({
         path: asset.path,
@@ -351,19 +355,22 @@ export async function migrateLegacyVanillaRevisions(options: {
 
       const totalBytes = legacy.assets.reduce((sum, item) => sum + item.bytes.byteLength, 0);
       await assertQuotaForStagedBytes(totalBytes);
+      const plannedDigests = await Promise.all(legacy.assets.map(asset => computeContentDigest(asset.bytes)));
 
       await sqlite.runInTransaction((db) => {
+        const currentLegacy = db.exec('SELECT revision FROM game_asset_refs WHERE module_id = ?', [moduleId])[0]?.values[0]?.[0];
+        if (currentLegacy !== legacyRevisionId || readUniversalAssetManifest(db,moduleId)) throw new LocalLibraryConflictError();
         db.run(
           `INSERT INTO asset_migration_journal
             (id, module_id, source_revision, target_revision, state, staged_digests_json, grace_until, error_text, created_at, updated_at)
-           VALUES (?, ?, ?, ?, 'staging', '[]', ?, NULL, ?, ?)`,
-          [journalId, moduleId, legacyRevisionId, legacyRevisionId, graceUntilIso, startIso, startIso]
+           VALUES (?, ?, ?, ?, 'staging', ?, ?, NULL, ?, ?)`,
+          [journalId, moduleId, legacyRevisionId, legacyRevisionId, JSON.stringify(plannedDigests), graceUntilIso, startIso, startIso]
         );
       });
 
       const entries: UniversalAssetManifestEntry[] = [];
-      for (const asset of legacy.assets) {
-        const put = await contentStore.putBytes(asset.bytes);
+      for (const [index, asset] of legacy.assets.entries()) {
+        const put = await contentStore.putBytes(asset.bytes, plannedDigests[index]);
         stagedDigests.push(put.digest);
         entries.push({
           path: asset.descriptor.path,
@@ -390,6 +397,8 @@ export async function migrateLegacyVanillaRevisions(options: {
 
       await sqlite.runInTransaction((db) => {
         // Non-destructive: retain original game_asset_refs row while recording verified manifest & grace window.
+        const currentLegacy = db.exec('SELECT revision FROM game_asset_refs WHERE module_id = ?', [moduleId])[0]?.values[0]?.[0];
+        if (currentLegacy !== legacyRevisionId || readUniversalAssetManifest(db,moduleId)) throw new LocalLibraryConflictError();
         db.run(
           `UPDATE asset_migration_journal
            SET state = 'verified', staged_digests_json = ?, grace_until = ?, updated_at = ?
@@ -448,7 +457,7 @@ export async function recoverIncompleteAssetMigrations(options: {
 
   await sqlite.runInTransaction((db) => {
     const staleStaging = db.exec(
-      "SELECT id FROM asset_migration_journal WHERE state = 'staging'"
+      "SELECT id FROM asset_migration_journal WHERE state = 'staging' AND updated_at <= ?", [new Date(nowMs - DEFAULT_MIGRATION_GRACE_MS).toISOString()]
     )[0]?.values ?? [];
     for (const row of staleStaging) {
       db.run(
@@ -481,7 +490,8 @@ export async function recoverIncompleteAssetMigrations(options: {
     }
   });
 
-  const purgedTempFiles = (await contentStore.purgeStaleTempFiles?.(0)) ?? 0;
+  // Durable objects are shared by local workspaces; startup must not remove another writer's files.
+  const purgedTempFiles = 0;
   return { rolledBackCount, finalizedCount, purgedTempFiles };
 }
 
@@ -492,9 +502,15 @@ export async function runSafeAssetGarbageCollection(options: {
 }): Promise<AssetGarbageCollectionResult> {
   const { sqlite, contentStore } = options;
   const nowMs = options.nowMs ?? Date.now();
-  const purgedTempFiles = (await contentStore.purgeStaleTempFiles?.(60_000)) ?? 0;
-  const referenced = collectReferencedAssetDigests(sqlite.raw, nowMs);
   const stored = await contentStore.listDigests();
+  // Persistent CAS is origin-wide while SQLite references are workspace-local. Until all workspaces
+  // and active launches participate in a shared lease/reference registry, destructive GC is unsafe.
+  const staging = sqlite.raw.exec("SELECT COUNT(*) FROM asset_migration_journal WHERE state = 'staging'")[0]?.values[0]?.[0];
+  if (contentStore.backendKind !== 'memory' || Number(staging ?? 0) > 0) {
+    return {scannedObjects:stored.length,preservedObjects:stored.length,deletedObjects:0,reclaimedBytes:0,purgedTempFiles:0,cleanupDeferred:true};
+  }
+  const purgedTempFiles = 0;
+  const referenced = collectReferencedAssetDigests(sqlite.raw, nowMs);
 
   let deletedObjects = 0;
   let preservedObjects = 0;

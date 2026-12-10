@@ -1,6 +1,6 @@
 // A02 conservative semantic decoder for the A01 self-contained GLB subset.
 // No GPU, external resources, extension loaders or executable content.
-import {inspectSessionGlb} from './sessionGlbPreflight.js';
+import {inspectSessionGlb,UNIVERSAL_SESSION_GLB_LIMITS} from './sessionGlbPreflight.js';
 const sizes={5120:1,5121:1,5122:2,5123:2,5125:4,5126:4};
 const widths={SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT2:4,MAT3:9,MAT4:16};
 const fail=m=>{throw Error('Session model: '+m);};
@@ -10,10 +10,10 @@ const unit=v=>Math.abs(Math.hypot(...v)-1)<.02;
 const fraction=n=>bounded(n,1)&&n>=0;
 function read(view,at,type){switch(type){case 5120:return view.getInt8(at);case 5121:return view.getUint8(at);case 5122:return view.getInt16(at,true);case 5123:return view.getUint16(at,true);case 5125:return view.getUint32(at,true);case 5126:return view.getFloat32(at,true);default:fail('Unknown component.');}}
 function normalized(x,type){return type===5120?Math.max(-1,x/127):type===5121?x/255:type===5122?Math.max(-1,x/32767):type===5123?x/65535:x;}
-export function decodeSessionGlb(bytes){
+export function decodeSessionGlb(bytes,profile='legacy'){
  // Snapshot only after the cheap byte cap; preflight also bounds every allocation.
- if(!(bytes instanceof Uint8Array)||bytes.length>1024*1024)fail('Invalid byte budget.');
- const raw=Uint8Array.from(bytes),summary=inspectSessionGlb(raw),v=new DataView(raw.buffer),jsonLength=v.getUint32(12,true),bin=28+jsonLength;
+ if(!(bytes instanceof Uint8Array)||bytes.length>(profile==='universal'?UNIVERSAL_SESSION_GLB_LIMITS.maxBytes:1024*1024))fail('Invalid byte budget.');
+ const raw=Uint8Array.from(bytes),summary=inspectSessionGlb(raw,{},profile),v=new DataView(raw.buffer),jsonLength=v.getUint32(12,true),bin=28+jsonLength;
  const doc=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw.subarray(20,20+jsonLength)));
  const accessors=doc.accessors??[],views=doc.bufferViews??[],nodes=doc.nodes??[],meshes=doc.meshes??[],skins=doc.skins??[];
  const decoded=accessors.map(a=>{

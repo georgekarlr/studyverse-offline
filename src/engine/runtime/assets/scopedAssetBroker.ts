@@ -159,7 +159,7 @@ export function attachScopedAssetBroker(
       const requestId = typeof d.requestId === 'string' ? d.requestId : '';
       const controller = inFlight.get(requestId);
       if (controller) {
-        inFlight.delete(requestId);
+        // Keep the slot until the outstanding read settles, even when the backend cannot abort immediately.
         controller.abort();
       }
       return;
@@ -176,8 +176,9 @@ export function attachScopedAssetBroker(
 
     const requestId = typeof d.requestId === 'string' ? d.requestId.trim() : '';
     const requestedPath = typeof d.path === 'string' ? d.path : '';
-    const mode = d.mode === 'text' ? 'text' : 'bytes';
+    const mode = d.mode === 'text' ? 'text' : d.mode === 'bytes' ? 'bytes' : null;
     if (!requestId || requestId.length > 128) return;
+    if (!mode) { sendErrorResponse(expectedWindow, token, requestId, 'invalid_mode', 'Unsupported asset request mode.'); return; }
 
     if (!isActive()) {
       sendErrorResponse(expectedWindow, token, requestId, 'inactive', 'Game session is inactive.');
@@ -247,7 +248,7 @@ export function attachScopedAssetBroker(
           return;
         }
         if (!(bytes instanceof Uint8Array) || bytes.byteLength !== descriptor.byteLength) {
-          sendErrorResponse(currentExpected, token, requestId, 'read_error', 'Asset does not match the launched manifest.');
+          sendErrorResponse(currentExpected, token, requestId, 'read_failed', 'Asset does not match the launched manifest.');
           return;
         }
         if (bytes.byteLength > maxAssetBytes) {
@@ -261,7 +262,7 @@ export function attachScopedAssetBroker(
           return;
         }
         if (mode === 'text') {
-          const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+          const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
           currentExpected.postMessage(
             {
               version: ASSET_BROKER_PROTOCOL_VERSION,
@@ -308,7 +309,7 @@ export function attachScopedAssetBroker(
           err instanceof Error ? err.message : 'Unable to read asset bytes.'
         );
       } finally {
-        inFlight.delete(requestId);
+        if (inFlight.get(requestId) === abortController) inFlight.delete(requestId);
       }
     })();
   };

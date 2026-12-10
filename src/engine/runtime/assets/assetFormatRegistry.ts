@@ -308,7 +308,7 @@ function validateAndInspectGlb(
   strictSessionGlb: boolean
 ): { referencedPaths: string[]; estimatedDecodedBytes: number } {
   if (strictSessionGlb) {
-    const info = decodeSessionGlb(bytes);
+    const info = decodeSessionGlb(bytes, 'universal');
     return {
       referencedPaths: [],
       estimatedDecodedBytes: Math.max(bytes.byteLength, (info.decodedScalars ?? 0) * 4),
