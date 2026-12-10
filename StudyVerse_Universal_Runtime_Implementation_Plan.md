@@ -1,13 +1,13 @@
 # StudyVerse Universal JavaScript Runtime
 ## Full implementation plan and living progress tracker
 
-**Document status:** Phases P01–P04 source complete (24 / 72); Phases P05–P12 not started  
+**Document status:** P01–P04 source complete; P05–P07 in progress; P08–P12 not started  
 **Scope:** StudyVerse Offline and compatible StudyVerse Games source projects  
 **Target branches:** `studyverse-offline/main`, `studyverse-games/stage-1` (only when game source changes are needed)  
 **Primary decision:** Keep the existing Universal IDE; completely remove non-Vanilla game authoring frameworks.  
-**Progress:** 24 / 72 implementation tasks (33.3%)  
+**Progress:** 32 / 72 implementation tasks (44.4%)  
 **Deployment:** Not verified  
-**Last tracker update:** 2026-12-09
+**Last tracker update:** 2026-12-10
 
 > This document supersedes the earlier proposals to maintain legacy framework runtimes, redesign the IDE, or expose engine and SDK configuration selectors. It is a full implementation specification, not a claim that the new runtime has already been implemented. The checklist and progress ledger are the single source of truth for this initiative.
 
@@ -374,9 +374,9 @@ This section is intended to be maintained in the same Markdown file throughout i
 | P02 | Complete framework removal | P01 | 6/6 | SOURCE COMPLETE | Local workspace — narrowed to Vanilla JS; removed legacy adapters/UI |
 | P03 | Universal runtime and SDK foundation | P02 | 6/6 | SOURCE COMPLETE | Local workspace — shared bootstrap & lazy `studyverse/sdk` v1.0.0 |
 | P04 | Local package resolver | P03 | 6/6 | SOURCE COMPLETE | Local workspace — offline package registry, lexer/ESM resolver & lock |
-| P05 | Engine, physics, audio and addon support | P04 | 0/6 | NOT STARTED | — |
-| P06 | Quota and persistent storage | P01, P03 | 0/6 | NOT STARTED | — |
-| P07 | Asset loading and format expansion | P04–P06 | 0/6 | NOT STARTED | — |
+| P05 | Engine, physics, audio and addon support | P04 | 4/6 | IN PROGRESS | Pinned dependencies, skeletal exports, peer engine wiring; Babylon addon build integration and advanced decoders remain |
+| P06 | Quota and persistent storage | P01, P03 | 2/6 | IN PROGRESS | Validated quota-backed commits and CAS checks; actual streaming, migration closure, legacy save cutover and safe shared-cache GC remain |
+| P07 | Asset loading and format expansion | P04–P06 | 2/6 | IN PROGRESS | Scoped async reads and loader byte adapter; format/decode and category/IDE integration remain |
 | P08 | Resource management and sandbox hardening | P03–P07 | 0/6 | NOT STARTED | — |
 | P09 | Category integration | P02–P08 | 0/6 | NOT STARTED | — |
 | P10 | Existing IDE, transfers and installation | P04–P09 | 0/6 | NOT STARTED | — |
@@ -440,11 +440,11 @@ This section is intended to be maintained in the same Markdown file throughout i
 
 **Goal:** Expand beyond small allowlists using browser-compatible packages and safe addon integration.
 
-- [ ] **P05.01** Expand pinned Three.js core integration and compatible public addons for loaders, cameras, materials, animation and post-processing; preserve existing imports and avoid arbitrary unverified deep imports.
+- [x] **P05.01** Expand pinned Three.js core integration and compatible public addons for loaders, cameras, materials, animation and post-processing; preserve existing imports and avoid arbitrary unverified deep imports.
 - [ ] **P05.02** Expand Babylon.js core and compatible official loader/material/GUI/physics integration packages; register actual supported subpaths and resource needs.
-- [ ] **P05.03** Integrate compatible PixiJS rendering and sprite/texture/filter capabilities; support native Canvas and WebGL/WebGL2 unchanged.
-- [ ] **P05.04** Integrate Rapier 2D/3D with approved WASM initialization, scoped module assets and bounded physics helpers; integrate compatible Matter.js 2D.
-- [ ] **P05.05** Integrate Howler.js and native Web Audio utilities; preserve user gesture, lifecycle and audio resource cleanup; allow custom audio and physics.
+- [x] **P05.03** Integrate compatible PixiJS rendering and sprite/texture/filter capabilities; support native Canvas and WebGL/WebGL2 unchanged.
+- [x] **P05.04** Integrate Rapier 2D/3D with approved WASM initialization, scoped module assets and bounded physics helpers; integrate compatible Matter.js 2D.
+- [x] **P05.05** Integrate Howler.js and native Web Audio utilities; preserve user gesture, lifecycle and audio resource cleanup; allow custom audio and physics.
 - [ ] **P05.06** Integrate compatible additional engine addons, compressed texture/model decoders, optional worker resources and conditional WebGPU support. Record actual per-package support/limitations and reject unsupported combinations.
 
 **Exit criterion:** documented package capability registry covers implemented core/loader/physics/audio targets, with explicit incompatibilities. Do not mark all addons supported merely because package names resolve.
@@ -453,9 +453,9 @@ This section is intended to be maintained in the same Markdown file throughout i
 
 **Goal:** Replace tiny stored-project caps with quota-aware storage while protecting existing data.
 
-- [ ] **P06.01** Implement central quota estimation, staging reservations, persistence requests and actual quota-error handling, including unsupported estimate/persistence APIs.
+- [x] **P06.01** Implement central quota estimation, staging reservations, persistence requests and actual quota-error handling, including unsupported estimate/persistence APIs.
 - [ ] **P06.02** Implement production OPFS content-addressed storage with streaming reads/writes, integrity checking, ownership and IndexedDB blob/chunk fallback.
-- [ ] **P06.03** Extend transactional project/reference metadata and migration journal; integrate compare-and-swap revision protection and cross-tab conflict handling.
+- [x] **P06.03** Extend transactional project/reference metadata and migration journal; integrate compare-and-swap revision protection and cross-tab conflict handling.
 - [ ] **P06.04** Implement non-destructive migration of existing Vanilla asset revisions with staged content, reference verification, crash recovery, safe rollback and delayed cleanup.
 - [ ] **P06.05** Replace fixed stored asset count/file/total limits in the new storage path with quota policy; retain explicit defensive parser/message/decode/runtime limits. Keep old constraints until the replacement path is wired.
 - [ ] **P06.06** Implement safe reference-aware cache/content garbage collection and read-only usage reporting in the existing settings/details UI; preserve study records and installed revisions.
@@ -467,8 +467,8 @@ This section is intended to be maintained in the same Markdown file throughout i
 **Goal:** Make large local projects usable without eagerly copying all binary data into the game.
 
 - [ ] **P07.01** Centralize supported asset type registry, canonical paths, MIME/signature validation, integrity and bounded parsing across categories.
-- [ ] **P07.02** Implement on-demand scoped host-to-guest binary transfer with request IDs, lifecycle/ownership checks, backpressure, cancellation, errors and explicit release.
-- [ ] **P07.03** Implement async asset bytes/metadata/URL APIs and optional loader adapters. Preserve existing supported Vanilla asset API compatibility without eager loading all new resources.
+- [x] **P07.02** Implement on-demand scoped host-to-guest binary transfer with request IDs, lifecycle/ownership checks, backpressure, cancellation, errors and explicit release.
+- [x] **P07.03** Implement async asset bytes/metadata/URL APIs and optional loader adapters. Preserve existing supported Vanilla asset API compatibility without eager loading all new resources.
 - [ ] **P07.04** Add validated image, texture, environment, audio and font formats; account for decoded pixels/memory and browser decoder limitations; sanitize SVG image usage.
 - [ ] **P07.05** Add GLB/GLTF, OBJ, STL and compatible compressed texture/model resource loaders with local dependency references, safe path resolution and bounded decoding.
 - [ ] **P07.06** Integrate project source/resource preparation, auxiliary shader/WASM/bin resources and scoped game asset access across all category paths. Stop advertising unsupported types and retain explicit diagnostics.
@@ -582,6 +582,12 @@ These are expected outcomes for source implementation, not a request to run test
 | 2026-12-09 | P03.01–P03.06 | Added `src/engine/runtime/universal/` shared sandbox bootstrap (`sandboxBootstrap.ts`), contract metadata (`universalSdkContract.ts`), and lazy guest SDK v1.0.0 (`guestSdkSource.ts`: lifecycle, store, `el`, `mountCustomElement`, loop, viewport, input, audio, settings); refactored `sessionSandboxDocument.ts`, `adventureSandboxDocument.ts`, and `independentSandboxDocument.ts` onto the shared bootstrap without bloating standalone host bundles | Local workspace changes | 18/72 |
 | 2026-12-09 | P04.01–P04.06 | Added offline `packageRegistry.ts` (`studyverse/sdk` 1.0.0, `three` 0.183.2, `@babylonjs/core` 9.32.0), lexer/ESM-to-CJS live-binding `moduleGraphResolver.ts` (static/re-export/literal dynamic imports, cycle/collision/root-escape/conflict diagnostics, deterministic dependency locks), and wired into `multiFileBundler.ts` & `localEngineProject.ts`; verified typecheck, PWA/host bundle builds, and `node:test` suite | Local workspace changes | 24/72 |
 
+| 2026-12-10 | P05–P07 initial source | Owner added offline engine/package builders and registry, quota/content store/migration journal, asset format registry, scoped broker and async guest runtime. Existing plan was stale. | [10118bc](https://github.com/georgekarlr/studyverse-offline/commit/10118bcafffd1cc78bf90540cb6a39ee61525878) | Source present; integration incomplete |
+| 2026-12-10 | P05 | Added eight pinned build dependencies; shared engine peer wiring; skeletal animation exports and SkeletonUtils; explicit Matter named exports. No build executed. | [e1b09e7](https://github.com/georgekarlr/studyverse-offline/commit/e1b09e718b225b5f945129dcb5e990fe9e1d92ab) | Source changes |
+| 2026-12-10 | P06–P07 | Validate quota-backed saves by content and project source token; bind reads to manifest revision/digest; exact resource references and bounded file reads; preview uses captured asset source. | [d5c806b](https://github.com/georgekarlr/studyverse-offline/commit/d5c806b2e2e62e58952560fab39809345920cec3) | Source changes |
+| 2026-12-10 | P06–P07 | Journal planned digests before writes; reject changed legacy revisions during migration; preserve durable shared-cache objects until cross-workspace reference leases exist; bound broker requests and match responses; separate universal strict GLB safety profile (16 MiB, 2M scalars, 200k scene triangles). | [208f39a](https://github.com/georgekarlr/studyverse-offline/commit/208f39a90de140fd880c0f2e71054848432a99e1) | Source changes |
+| 2026-12-10 | P05–P07 | Added async readArrayBuffer parser adapter, hardened staging snapshots, reconciled Session AI guide and user manual with registry and current asset limits. | [35199ea](https://github.com/georgekarlr/studyverse-offline/commit/35199ea44f718f813dc5ceb2dae4217828fca10f) | 32/72 source tasks |
+
 Add a row for every coherent implementation commit. Include a direct commit link when available. Update the phase table and header count at the same time.
 
 ### Active blockers and risk register
@@ -591,20 +597,20 @@ Add a row for every coherent implementation commit. Include a direct commit link
 | R01 | Owner states all authored games are Vanilla; private local saved data not inspected | `getGameModuleCatalog()` surfaces non-Vanilla rows in `issues` without destructive deletion or coercion; legacy frameworks rejected cleanly | Mitigated in source |
 | R02 | Existing framework references span shared compiler, UI, contracts and builders | Legacy framework adapters, pickers, and compiler paths removed across all four categories; app React and Universal IDE layout intact | Resolved for P01–P02 |
 | R03 | Browser quota and persistence are variable | Estimate conservatively, handle actual writes, fallback and backup (scheduled P06) | Open |
-| R04 | OPFS and metadata stores cannot share one atomic transaction | Journal, staged content, CAS references, recovery and safe garbage collection (scheduled P06) | Open |
-| R05 | Engine/WASM/worker and loader compatibility under strict CSP | Pinned `studyverse/sdk`, `three`, and `@babylonjs/core` integrated offline; expanded engines/addons/WASM scheduled P05 | Open |
-| R06 | Large assets can exceed RAM/GPU despite available quota | Lazy transfer, bounded decoders and active resource safeguards (scheduled P07–P08) | Open |
+| R04 | OPFS and metadata stores cannot share one atomic transaction; CAS objects are shared across workspaces | Staging journal and CAS revision checks are implemented; destructive durable GC is deliberately deferred until shared references and active launches can be tracked safely. Legacy save cutover and true streaming remain open. | In progress |
+| R05 | Engine/WASM/worker and loader compatibility under strict CSP | Pinned packages, skeletal animation exports and shared engine peer wiring implemented in source; actual bundle output, Babylon addons, decoder workers and WebGPU remain unverified or incomplete. | In progress |
+| R06 | Large assets can exceed RAM/GPU despite available quota | Scoped bounded async transfer and strict universal GLB decode profile implemented; legacy Explorer limits and P08 resource budgeting still apply. | In progress |
 | R07 | Desktop and mobile browser verification skipped per user instruction | `npm run typecheck`, `npm run build` (offline PWA & host bundle checks), and `node:test` P02–P04 suite passed; interactive browser rendering still unverified | Partial mitigation (unit/build verified) |
 | R08 | GitHub and browser standalone format limits are external | Preserve explicit errors and supported large package/LFS workflows, no silent omission (scheduled P10–P11) | Open |
 | R09 | Search index surfaced an `IMPLEMENTATION_PROGRESS.md` reference but direct read returned 404 | This plan is self-contained; tracker updated in place | Open |
 
 ### Current implementation state
 
-- Completed tasks: **24 / 72 (33.3%)**.
-- Active implementation phase: **P01–P04 complete; next phase is P05 (Engine, physics, audio and addon support)**.
-- New runtime implementation commits: **Local workspace changes (uncommitted)**.
-- User manual and AI guide changes for this initiative: **Updated for Vanilla-only runtime removal (P02.06); full P12 closure not started**.
-- Tests, CI, manual builds: **`npm run typecheck`, `npm run build` (including standalone host & offline PWA verification), and temporary `node:test` P02–P04 verification passed; desktop and mobile browser verification skipped per user instruction**.
+- Completed tasks: **32 / 72 (44.4%)** (source completion only).
+- Active implementation phase: **P05–P07 in progress.** P05.02/P05.06: Babylon addon integration, compressed decoders, worker/WebGPU support; P06.02/P06.04–P06.06: truly streamed durable storage, migration closure, safe save cutover and shared reference-aware GC; P07.01/P07.04–P07.06: complete cross-category format validation, decoder adapters and asset preparation/delivery integration. Existing Explorer/import/export/install still have legacy attachment limits; keep those safety gates until atomic replacement paths are wired.
+- New runtime implementation commits: **Committed directly to main; see progress log above.**
+- User manual and AI guide changes for this initiative: **Updated for Vanilla-only removal and current package/animation/asset APIs; full P12 closure not started.**
+- Tests, CI, manual builds: **Earlier P02–P04 verification is recorded by the owner. No tests, CI, typecheck or manual builds run for the P05–P07 continuation; package bundling, browser/device execution and deployment remain unverified.**
 - Live deployment: **Unverified**.
 
 ## 17. Final AI Prompt Guide requirements
