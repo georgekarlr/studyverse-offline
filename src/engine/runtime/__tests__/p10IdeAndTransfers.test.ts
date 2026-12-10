@@ -106,8 +106,9 @@ test('P10.01/P10.03: GitHub tar parser ignores .jsx while keeping allowed source
       pushInput({
         repo: 'owner/game',
         branch: 'main',
+        message: 'Attempt LFS upload',
         files: [{ path: 'src/main.js', content: 'export {}' }],
-        assets: [{ path: 'assets/sprite.png', base64: Buffer.from(lfsBytes).toString('base64') }],
+        assets: [{ path: 'assets/sprite.png', contentBase64: Buffer.from(lfsBytes).toString('base64') }],
       }),
     /Git LFS pointer/i,
   );
@@ -116,6 +117,7 @@ test('P10.01/P10.03: GitHub tar parser ignores .jsx while keeping allowed source
       pushInput({
         repo: 'owner/game',
         branch: 'main',
+        message: 'Attempt JSX upload',
         files: [{ path: 'src/App.jsx', content: 'export default () => null' }],
       }),
     /unsupported source paths/i,

@@ -3,7 +3,12 @@ import { ACTIVE_STUDY_ITEM_TYPES, type CanonicalStudyItem, type GameFrameworkId,
 import { getFrameworkInfo } from './frameworkCompiler';
 import { getDefaultEntryFilePath } from './multiFileBundler';
 import {getSessionFrameworkContract} from './runtime/sessionFrameworkPolicy';
-import {buildSessionArchitectureGuide,buildSessionFrameworkCapabilities} from './runtime/sessionAiPromptArchitecture';
+import {
+  buildSessionArchitectureGuide,
+  buildSessionFrameworkCapabilities,
+  buildUniversalAssetCapabilityText,
+  buildUniversalPackageCapabilityText,
+} from './runtime/sessionAiPromptArchitecture';
 import {validateSessionSupportedTypes} from './runtime/sessionAuthoring';
 import { getAdventureFrameworkContract } from './runtime/adventureFrameworkPolicy';
 import { validateAdventureSupportedTypes } from './runtime/adventureAuthoring';
@@ -322,72 +327,75 @@ export function getFrameworkContractSummary(framework: GameFrameworkId = 'vanill
     runtimeNotes: [
       'ctx provides { item, container, submit } mounted directly inside <div id="game-root"></div>.',
       'Construct all interactive DOM, Canvas 2D, WebGL2, Shadow DOM, custom elements, HUD, controls, and dialogs inside ctx.container (no index.html).',
-      'Stop requestAnimationFrame loops and remove window/document listeners when !ctx.container.isConnected.',
+      'Stop requestAnimationFrame loops, GPU/audio allocations, Blob URLs, Blob Workers, and listeners when !ctx.container.isConnected.',
     ],
   };
 }
 
-const IMMERSIVE_LAYOUT_REQUIREMENTS = `## Immersive game design — required for every profile
-- Create a real game experience, not a quiz card with game decorations. Use the entire iframe viewport: zero outer margin, padding, border, max-width or fixed stage height. Keep the world visible behind compact HUD and controls.
-- Size the root to the actual available width and height (100%, with 100vh / 100dvh fallback where appropriate). The host owns fullscreen; do not call requestFullscreen, force orientation, resize the parent or create a new top-level app shell. Do not use a fixed 340px or minimum 320px game height.
-- Use CSS grid/flex, min-width: 0, min-height: 0, clamp(), and width AND height media queries. No page-level horizontal scrolling; allow vertical scrolling only inside long question dialogs or intentional content panels. Do not block browser zoom globally.
-- Adapt to small phones (320 x 568), standard phones (390 x 844), large phones (430 x 932), short landscape (844 x 390), tablets (768 x 1024), desktop (1440 x 900), custom sizes and live resizing/foldables. Dimensions are CSS pixels, not physical display pixels. Do not hard-code device models or UA detection.
-- Use ResizeObserver on the playing container (window resize fallback). Recompute camera/projection and input coordinates without resetting player state, resubmitting an answer, or restarting a loop. Preserve world proportions; for a camera-based world, cover the screen and follow the player rather than stretching art. For Canvas 2D, use actual logical viewport dimensions and the host HiDPI transform; avoid repeatedly assigning canvas.width/height during ordinary frames.
-- Keep gameplay, HUD, question modal, controls and status as separate layers inside the game root. Anchor reachable controls to corners/edges, preferably 44–48 CSS px touch targets, with adequate contrast and visible focus. Compact secondary HUD labels on short or narrow screens instead of cropping essential controls.
-- Respect safe areas: combine env(safe-area-inset-top/right/bottom/left, 0px) with the optional host CSS custom properties --studyverse-safe-top/right/bottom/left using max() and var(..., 0px). No assumption that the bridge exists in every preview or standalone export. Keep a clear area around the host's floating session control (right-center); never imitate or obscure the trusted session controls.
-- Support keyboard plus simultaneous pointer/touch actions, pointer capture, pointerup, pointercancel, lostpointercapture, blur and visibility changes. Release held commands when focus is lost. Apply touch-action only on gameplay input surfaces; maintain normal scrolling in dialogs. Support reduced motion and accessible names.
-- An accessible in-game information dialog exposes the complete public question and options, pauses your own game while open, traps focus, restores focus on close and supports Escape. A small viewport must not hide the close/resume controls. Avoid long permanent instructions or banners that reduce the arena.
-- Parent session overlays block interaction, but games must not assume a host pause/resume SDK exists. Pause your own gameplay when its own dialog opens; stop or freeze input and gameplay after submission. The study timer is host-owned and continues independently.
+const IMMERSIVE_LAYOUT_REQUIREMENTS = `## Composable design, controller, accessibility & responsive layout
+- Separate pure state and game mechanics from input, camera/renderer, HUD, audio, and study submission. Do not force a hardcoded template or ask the learner/author to toggle engine or SDK checkboxes — choose native browser APIs or compatible registered packages from the concept automatically.
+- Create a real interactive experience across the entire iframe viewport: zero outer margin, padding, border, max-width, or fixed stage height. Keep the world visible behind compact HUD and controls.
+- Size the root to the available container (100%, with 100vh / 100dvh fallback). StudyVerse owns fullscreen; never call parent requestFullscreen, lock orientation, or resize the parent window.
+- Support CSS grid/flex, min-width: 0, min-height: 0, clamp(), width and height media queries, phones (320 x 568, 390 x 844, 430 x 932), short landscape (844 x 390), tablets (768 x 1024), desktop (1440 x 900), and live IDE resizing without horizontal document scrolling or blocking browser zoom.
+- Observe the playing stage with ResizeObserver (or observeViewport from studyverse/sdk). Recompute projections and hitboxes cleanly on resize without resetting player progress or resubmitting an answer.
+- Anchor primary controls ergonomically (~44-48 CSS px touch targets), respect safe areas (env(safe-area-inset-*) and --studyverse-safe-*), and keep the host floating control area at right-center unobstructed.
+- Support keyboard plus simultaneous pointer/touch actions with pointer capture, pointercancel, lostpointercapture, blur, and visibilitychange handling so held commands always release cleanly. Honor reduced motion, unlock generated audio only after a user gesture, and expose accessible DOM roles/labels (using textContent / safe DOM builders, never unsafe raw innerHTML markup).
+- Include an accessible in-game information dialog that shows the full public question/options, pauses active gameplay while open, traps and restores focus cleanly, and closes on Escape (without skipping any required answer). Pause gameplay on hidden/menu states and handle graphics context loss plus retry/error recovery paths cleanly.
 
-## Trusted answer and navigation flow
-- The game owns gameplay, mapping a learner's action to a response, and an explicit final in-game action (e.g., Park, Confirm, Deliver). Simply moving or selecting a target is not submission. Validate against the current public choices and submit at most once per mounted round; use a synchronous guard before calling the host and never automatically retry an uncertain submission.
-- StudyVerse owns correctness, partial credit, explanations, timer, progress, attempts, feedback mode, Previous, Next Item, Retry Question, Change Answer, Finish & Review / View Results, and End Session. Do NOT add duplicate study navigation, a fake result dialog, answer grading, correct-answer colors, a saved-response notice, or separate Submit Answer/Submit Selection UI after the gameplay confirmation.
-- After Answering: host evaluates and displays trusted feedback over the game; it offers Next Item and retry as applicable. Review at End: host shows continuation and Change Answer without correctness; the final item finishes the review. Never infer correctness from a transport acknowledgment, response status, game score or option order. A gameplay score must not represent study correctness.
-- Retry/Change Answer mounts a fresh game instance. Clean up animation frames, observers, timers, listeners and pointer state when the instance is destroyed. Do not keep persistent per-question answer or attempt state in storage or assume a prior answer is available in the iframe.
-- No answer_key, evaluator, grading policy, credentials, account data, network, cookies, localStorage, IndexedDB, service workers, parent DOM access, top navigation or custom postMessage protocol. Only use the selected runtime contract. Do not use external URLs/CDNs/fonts/media, npm-only dependencies, eval, dynamic script loading or unsupported browser permissions.
-- Validate type, shape, option bounds and IDs before mounting. Never silently replace a real incompatible Study Item with a demo or submit a fabricated response. Only use a clearly labeled, non-submitting synthetic sample in an explicitly standalone/demo context. Report incompatibility and allow the host's Study Standard fallback.
-
-## Acceptance checklist
-- No runtime or compiler errors in the selected IDE entry profile; all imports local, UTF-8 text and supported extensions only. No external requests. Preview and inspect the actual game at every device preset and at custom dimensions, including rotation/resize mid-round.
-- HUD, controls, dialogs, text and world remain reachable; no clipping or sideways document scrolling. Test pointer cancellation, multitouch, keyboard, long questions and different option counts.
-- One explicit answer proposal with the exact contract, no duplicate proposals; host feedback and continuation remain usable in both checking modes. Retry/change answer creates a clean round. A demo cannot change actual study progress.
-- Report what was actually tested and what still requires browser/device or host verification. When modifying an existing game, preserve its visual identity, physics, mechanics, IDs, scoring-independent gameplay and existing SDK contract unless explicitly asked to change them.`;
+## Trusted answer flow & host boundary
+- Map learner gameplay to a response and an explicit final confirmation action inside the game; moving or hovering alone must not auto-submit. Guard against duplicate submissions so at most one normalized submission runs per round, and provide clear retry feedback if a host submission cannot complete cleanly without silently inventing acceptance.
+- StudyVerse exclusively owns correctness, scoring, explanations, timers, progression, retry rounds, and results UI. Never build a duplicate academic grading popup, answer key check, fake results summary, or direct storage/parent DOM bridge.
+- Clean up all animation frames, intervals, observers, listeners, audio nodes, GPU buffers/textures, released StudyVerseAssets URLs, and Workers synchronously when the instance tears down.
+- No remote URLs/CDNs/fonts/media, cookies, localStorage, IndexedDB, network requests, eval, dynamic remote script loads, or parent navigation.`;
 
 function buildHtmlModuleContract(spec: ItemContractSpec): string {
-  return `## 1. Local HTML Module SDK profile (Vanilla JS / all seven supported Study Item types)
-- Entry: \`index.html\` containing a complete static HTML document with body markup, local stylesheet links and external local \`<script type="module" src="./main.js"></script>\`. Use \`.html\`, \`.js\`, \`.css\`, \`.json\` source files. Include a viewport meta tag. Preserve stylesheet order.
-- No inline scripts, inline event handlers, inline style elements, remote links/scripts, iframe/object/embed/base/meta elements in body, or absolute/project-escaping paths. No JSX/framework entry export is required for this profile. Keep markup inside body; use locally positioned overlays (not position: fixed), z-index within -20..20, and bounded CSS. For online private preview, follow its supported HTML/CSS profile and validate against the actual online compiler. Do not assume all browser APIs are supported in its isolated learner interpreter.
-- The host supplies \`window.GameSDK.module\`; never define or mock it in a hosted game. Read the learner-visible item with \`await GameSDK.module.getItem()\`. Validate \`item.id\` (opaque host ID, not a database lookup), \`item.item_type === '${spec.itemType}'\`, and \`item.content\` (${spec.contentShape}).
-- On the explicit final game action call exactly \`await GameSDK.module.submitAnswer({ item_id: item.id, response: ${spec.submitPayload} })\` once. Use actual offered IDs and complete learner responses. Legacy Multiple Choice value and Matching pairs envelopes remain accepted. Do not call ctx.submit or submit directly in this profile; the Offline adapter maps the proposal to \`${spec.submitPayload}\`. An acknowledgment is not a grade.
-- Use \`await GameSDK.module.exitToStandard()\` only when available and the learner requests Standard or the item is incompatible. The offline session host retains its own Standard and navigation controls.
-- This is the shared-source pattern used by Car Parking: supported in the universal Offline HTML adapter and intended for the online private Module preview contract. Online publishing, protected learner execution, release/entitlement checks and its existing trusted confirmation are separate; never bypass them or claim full online learner parity without verification.
-- Suggested source files: \`index.html\` (markup), \`styles.css\` (art), \`focus-layout.css\` (responsive overlays), \`main.js\` (wiring), \`physics.js\` (pure game mechanics), \`session.js\` (SDK validation), and \`question-dialog.js\`. Use local relative ES module imports. No top-level await or export-star; use async initialization.`;
+  return `## 1. Local HTML Module SDK profile (Vanilla JS + static index.html)
+- Entry: \`index.html\` containing a complete static HTML document with body markup, local stylesheet links, and external local \`<script type="module" src="./main.js"></script>\`. Use \`.html\`, \`.js\`, \`.css\`, \`.json\` source files plus supported local assets attached in Explorer. Include a responsive viewport meta tag.
+- Keep all script/style assets local and external to body markup (no inline script/style blocks, inline event attributes, remote URLs, or directory-escaping paths). Keep UI overlays positioned safely inside body bounds and avoid custom JSX/legacy framework runtimes.
+- Read the learner-visible item with \`await window.GameSDK.module.getItem()\`. Validate \`item.id\` (opaque host ID), \`item.item_type === '${spec.itemType}'\`, and \`item.content\` (${spec.contentShape}). Never mock or redefine \`window.GameSDK\`.
+- On explicit confirmation call \`await window.GameSDK.module.submitAnswer({ item_id: item.id, response: ${spec.submitPayload} })\` once with actual offered IDs. Never infer correctness from acknowledgment.
+- Call \`await window.GameSDK.module.exitToStandard()\` only when available and the learner requests Standard fallback or an item fails validation.
+- Organize clean relative modules (\`index.html\`, \`styles.css\`, \`main.js\`, \`mechanics.js\`, \`session.js\`, \`question-dialog.js\`) with async initialization (no top-level await or \`export *\`).`;
 }
 
 function buildFrameworkModuleContract(framework: GameFrameworkId, spec: ItemContractSpec): string {
-  const fwInfo=getFrameworkInfo(framework);
-  const fwContract=getFrameworkContractSummary(framework);
-  return `## 1. Offline Vanilla JS entry profile (strict)
-- Target runtime: ${fwInfo.name} (\`${framework}\`). Entry: \`${fwContract.entryFile}\` exporting \`${fwContract.signature}\`.
-- Allowed editable files: \`.js\`, \`.css\`, \`.json\`. No index.html or .jsx in this profile; do not construct a second HTML document, use external scripts/styles, or define window.GameSDK. Import CSS through local modules and mount inside the supplied root. Use ES imports/exports; no top-level await or export-star.
-${fwContract.runtimeNotes.map(n=>'- '+n).join('\n')}
-- Input item is stripped of id and answer_key — never expect \`item.id\` or \`answer_key\`. Validate \`item.item_type === '${spec.itemType}'\` and \`item.content\` matching \`${spec.contentShape}\`.
-- Call submit / ctx.submit once with the exact LearnerAnswer: \`${spec.submitPayload}\`. Never mix with the HTML Module SDK proposal.
-- Architecture: \`src/config.json\` for tuning; \`src/engine/physics.js\` and optional obstacles for pure state and collisions (clamp dt to 0.05 seconds); \`src/engine/session.js\` for validation and once-only submission; \`src/ui/questionDialog.js\` for public question dialog; \`src/styles.css\` for responsive styling; \`${fwContract.entryFile}\` for lifecycle and rendering. Clean up loops, listeners, and native custom elements when the root disconnects. Retain support for the standalone runnable export, whose existing host banner and controls are separate from the game. This framework contract is offline-specific, not a promise of CStudyVerse compatibility.`;
+  const fwInfo = getFrameworkInfo(framework);
+  const fwContract = getFrameworkContractSummary(framework);
+  return `## 1. Offline Vanilla JS entry profile (${fwInfo.name})
+- Target runtime: Vanilla JavaScript (\`${framework}\` — the single authored game runtime; removed React/Canvas2D/Web Components game adapters are unavailable).
+- Entry: \`${fwContract.entryFile}\` exporting \`${fwContract.signature}\`.
+- Source & resources: use \`.js\`, \`.css\`, \`.json\` plus supported local Explorer resources (images, audio, GLB/glTF/OBJ/STL models, fonts, shaders, approved WASM). No \`index.html\` or \`.jsx\` in this profile; never mock \`window.GameSDK\`. Import local CSS and use relative ES module imports without top-level await or \`export *\`.
+${fwContract.runtimeNotes.map((n) => `- ${n}`).join('\n')}
+- Input \`ctx.item\` intentionally omits private \`id\` and \`answer_key\`. Validate \`item.item_type === '${spec.itemType}'\` and \`item.content\` (${spec.contentShape}).
+- Call \`ctx.submit(${spec.submitPayload})\` at most once per round after explicit learner confirmation.
+- Suggested composable layout: \`src/config.json\`, \`src/mechanics.js\` (pure state/collisions, dt clamped <= 0.05s), \`src/session.js\` (validation & single-submit guard), \`src/ui/questionDialog.js\`, \`src/styles.css\`, and \`${fwContract.entryFile}\`. Clean up loops, listeners, GPU/audio allocations, Blob URLs, Workers, and native custom elements synchronously when the container disconnects. Include optional \`studyverse.game.json\` metadata at project root when distributing multi-file folders or packages.`;
 }
 
 export function buildStudyVerseAiPrompt(opts: AiPromptGuideOptions): string {
-  const spec=ITEM_CONTRACT_SPECS[opts.supportedType];
-  const profile=resolveGamePromptProfile(opts.framework,opts.supportedType,opts.profile);
-  const concept=opts.gameConcept?.trim()||'An immersive arcade study game, e.g. Car Parking: steer through moving obstacles, inspect the public question, and confirm a chosen target.';
-  const contract=profile==='html_module'?buildHtmlModuleContract(spec):buildFrameworkModuleContract(opts.framework,spec);
-  return `# Prompt: Build an immersive StudyVerse game module
+  const spec = ITEM_CONTRACT_SPECS[opts.supportedType];
+  const profile = resolveGamePromptProfile(opts.framework, opts.supportedType, opts.profile);
+  const isHtml = profile === 'html_module';
+  const concept =
+    opts.gameConcept?.trim() ||
+    'An immersive interactive study game (e.g. steering, aiming, sorting, or building) with clear controls, accessible public question dialogs, and explicit confirmation.';
+  const contract = isHtml
+    ? buildHtmlModuleContract(spec)
+    : buildFrameworkModuleContract(opts.framework, spec);
+  const capabilitySection = [
+    buildUniversalPackageCapabilityText({ isHtmlEntry: isHtml }),
+    buildUniversalAssetCapabilityText(),
+  ].join('\n\n');
 
-Act as a senior HTML5 game and frontend engineer. Create a complete, 100% offline-capable multi-file educational game using the selected StudyVerse entry contract. Build for a real fullscreen mobile-game experience, with responsive desktop and tablet support. Use a single reusable source tree.
+  return `# Prompt: Build a Vanilla JS StudyVerse Standard Game Module
+
+Act as a senior HTML5 game and frontend engineer. Build a complete, 100% offline-capable multi-file Vanilla JavaScript educational game compatible with StudyVerse Standard Study Games. Deliver a responsive mobile, tablet, and desktop gameplay experience using a single clean source tree.
 
 Fixed study item type (one type only): \`${spec.itemType}\` (${spec.label}).
 
 ${contract}
+
+## Runtime capabilities, registered packages & scoped assets
+${capabilitySection}
 
 ## Gameplay concept
 ${concept}
@@ -396,72 +404,18 @@ ${spec.gameplayHint}
 ${IMMERSIVE_LAYOUT_REQUIREMENTS}
 
 ## Output requirements
-Provide the complete runnable source tree and each file's relative path and full contents, ready to import into the Game Module IDE. Use the exact selected entry contract; do not mix profiles. Explain the architecture, viewport adaptation and verification results briefly. Do not print filenames or development/debug information inside the playable game UI. Do not invent APIs, edit the StudyVerse host or generate a backend. If updating existing source, provide only necessary compatibility/layout changes and preserve the existing game logic and design.`;
+Provide an import-ready folder tree with full relative file paths and complete file contents (plus optional \`studyverse.game.json\` metadata using \`game_type: "standard_study"\`, \`framework: "vanilla"\`, \`supported_types: ["${spec.itemType}"]\`, compatible with folder import, \`.studyverse-package.zip\`, and bounded exports). Select compatible native browser APIs or pinned offline libraries suited to the concept without asking the user to pick engines or SDK flags. Never print debug paths inside gameplay UI, invent unregistered packages, or weaken host isolation. Briefly summarize architecture, responsive scaling, cleanup, and known runtime limits.`;
 }
-
 
 /** Game code guidance only. Never embed canonical grading data or actual
  * study-library items. The Study Item JSON guide intentionally differs. */
-export function buildSessionGameAiPrompt(opts:{framework:GameFrameworkId;supportedTypes:readonly StudyItemType[];gameConcept?:string}):string{
-  const types=validateSessionSupportedTypes(opts.supportedTypes);
-  const contract=getSessionFrameworkContract(opts.framework);
-  const schemas=types.map(type=>{
-    const spec=ITEM_CONTRACT_SPECS[type];
-    return [
-      spec.label+' ('+type+')',
-      'Public item.content: '+spec.contentShape,
-      'Learner response: '+spec.submitPayload,
-      spec.gameplayHint,
-    ].join('\n');
-  }).join('\n\n');
-  const manifest={
-    game_type:'study_session',
-    name:opts.gameConcept?.trim()||'My Study Session Game',
-    bundle_name:null,
-    description:'A continuous interactive study game.',
-    framework:opts.framework,
-    entry_file:contract.entryFile,
-    supported_types:types,
-    session_requirements:{
-      progressionPolicy:'continuous_only',
-      allowedEncounterModes:['completion','mastery'],
-      defaultEncounterMode:'completion',
-      requiredCheckMode:'after_answering',
-    },
-  };
-  return [
-    '# StudyVerse Study Session Game — implementation prompt',
-    'Build a complete multi-file offline Study Session Game. Target: '+opts.framework+'. Concept: '+(opts.gameConcept?.trim()||'A continuous interactive study game.')+'. This is a persistent whole-session game, not a per-item module, Adventure/RPG, Independent Game, or ordinary standalone web app. Adapt the architecture to the concept and framework; prioritize usable gameplay, accessible learning and maintainability.',
-    '## Entry and runtime contract (strict)',
-    'Entry: '+contract.entryFile+'. Export '+contract.signature+'. Use only local source files and the selected session entry contract. No legacy per-item SDK, HTML Module SDK, custom bridge, HTML entry, package installation or external dependencies.',
-    ...contract.runtimeNotes.map(note=>'- '+note),
-    buildSessionFrameworkCapabilities(opts.framework),
-    '## Host authority and public session state',
-    'Public snapshot: version, revision, index, total, answeredCount, remainingSeconds (number or null), checkMode, item, answer (normalized response or null), editing (boolean), feedback (host feedback or null), and encounter ({ mode, pass, mastered, gradedTotal, pending, eligible, perfect, canAdvance, paused, limitReached, optional defeatPending } when continuous). item exposes item_type and content only. Never assume access to a study-item ID, future items, private answers, or a full queue.',
-    'Continuous Completion with Check after answering is the default. Continuous Mastery may repeat missed items until host eligibility; Completion may also include host-configured review passes. Use host encounter flags, not locally inferred completion. Only explicitly declared Legacy Normal-compatible/Normal-only projects may use standard progression or Review at End. In Review at End feedback stays null until host completion; do not infer correctness or grant correctness-based rewards. In legacy Normal, use state.answer and state.editing for host-approved edits; leave official Previous/Next/Retry controls to the host.',
-    'StudyVerse owns queue selection, grading, correctness, partial credit, answer visibility, timer, progression, official attempts, review, saved history and exit/finish confirmation. The guest owns only its game state, rendering, input and local visual rewards. Never request, embed, reconstruct or forward answer_key, evaluator rules, correct choice identifiers, accepted text, private explanations, actual study data, database IDs, credentials or fake official scores. Do not read parent DOM/storage, use network/CDNs, eval, custom postMessage, external media or unsupported packages. The sandbox is the security boundary; never bypass it.',
-    buildSessionArchitectureGuide(opts.framework),
-    '## Selected study item contracts — implement every selected type',
-    schemas,
-    'Render only declared item types with complete normalized answer proposals. Use actual offered IDs and complete arrays; reject missing/duplicate/invalid selections locally for usability, not for grading. Flashcard back is intentionally public for reveal and completion. Never silently replace an incompatible item with demo data or submit fabricated responses.',
-    '## Import-ready project and metadata',
-    'Include studyverse.game.json at the complete game-folder root (metadata, not a runtime import). Example for the current selection; use an appropriate display name/description. Keep the default progression below unless the user explicitly requests another supported preset. If restricting to Completion or Mastery, list only the supported mode and set defaultEncounterMode accordingly. Legacy Normal-compatible requires progressionPolicy "any" and a standard mode; omit requiredCheckMode for that profile. Do not declare modes or item types not implemented.',
-    '\u0060\u0060\u0060json\n'+JSON.stringify(manifest,null,2)+'\n\u0060\u0060\u0060',
-    'Return a complete folder tree and every local source file in full (not excerpts, placeholders, pseudo-code or missing modules). Use relative imports and supported JS, CSS and JSON only. The compiled session guest limit is 2 MiB; standalone HTML limit is 10 MiB. Keep names as developer metadata, not learner-facing file paths. The user imports the complete folder, saves the module, then explicitly installs/reinstalls for official Study Session use. Live Test and standalone exports run disposable sample sessions, never real records; exported HTML must be rebuilt to receive host changes.',
-    '## Delivery checklist',
-    'Ensure persistent lifecycle, Vanilla JS compatibility, every selected item response shape, both declared continuous modes, revision acknowledgment, pause/terminal behavior, centered readable overlays, responsive controls, graceful failure and cleanup. Keep source composable and the host boundaries intact. Include concise authoring/import instructions and known limitations. Do not add CI workflows, automated test infrastructure or deployment scripts to the generated game project.',
-  ].join('\n\n');
-}
-
-export function buildAdventureGameAiPrompt(opts: {
+export function buildSessionGameAiPrompt(opts: {
   framework: GameFrameworkId;
   supportedTypes: readonly StudyItemType[];
-  stateVersion?: number;
   gameConcept?: string;
 }): string {
-  const types = validateAdventureSupportedTypes(opts.supportedTypes);
-  const stateVersion = opts.stateVersion ?? 1;
-  const contract = getAdventureFrameworkContract(opts.framework);
+  const types = validateSessionSupportedTypes(opts.supportedTypes);
+  const contract = getSessionFrameworkContract('vanilla');
   const schemas = types
     .map((type) => {
       const spec = ITEM_CONTRACT_SPECS[type];
@@ -473,20 +427,96 @@ export function buildAdventureGameAiPrompt(opts: {
       ].join('\n');
     })
     .join('\n\n');
+  const manifest = {
+    game_type: 'study_session',
+    name: opts.gameConcept?.trim() || 'My Study Session Game',
+    bundle_name: null,
+    description: 'A continuous interactive Vanilla JavaScript study session game.',
+    framework: 'vanilla',
+    entry_file: contract.entryFile,
+    supported_types: types,
+    session_requirements: {
+      progressionPolicy: 'continuous_only',
+      allowedEncounterModes: ['completion', 'mastery'],
+      defaultEncounterMode: 'completion',
+      requiredCheckMode: 'after_answering',
+    },
+  };
+  return [
+    '# StudyVerse Study Session Game — Vanilla JS implementation prompt',
+    `Build a complete multi-file offline Vanilla JavaScript Study Session Game. Concept: ${
+      opts.gameConcept?.trim() || 'A continuous interactive whole-session study game.'
+    } This runs across an entire Study Session queue (distinct from Standard single-item modules, Study Adventure RPGs, or study-free Independent Games). Choose compatible native APIs, optional \`studyverse/sdk\` utilities, and pinned offline libraries directly from the game concept without asking the user to configure engine checkboxes.`,
+    '## Entry and runtime contract (strict)',
+    `Entry: \`${contract.entryFile}\`. Export \`${contract.signature}\`. Author pure Vanilla JS (\`.js\`, \`.css\`, \`.json\` plus supported local project assets in Explorer). No JSX, removed framework adapters, HTML entries, remote CDNs, or arbitrary npm packages.`,
+    ...contract.runtimeNotes.map((note) => `- ${note}`),
+    buildSessionFrameworkCapabilities('vanilla'),
+    '## Host authority, revisions, and public session state',
+    'Public snapshot: `version`, `revision`, `index`, `total`, `answeredCount`, `remainingSeconds` (number | null), `checkMode`, `item`, `answer` (normalized response or null), `editing` (boolean), `feedback` (host feedback or null), and `encounter` (`{ mode, pass, mastered, gradedTotal, pending, eligible, perfect, canAdvance, paused, limitReached, defeatPending? }` in continuous modes). `item` exposes `item_type` and `content` only — never expect private IDs, future items, queue totals with hidden keys, or `answer_key`.',
+    'Default mode is Continuous Completion with Check After Answering; Continuous Mastery repeats missed items until host eligibility. Gate UI states strictly on host flags (`encounter.canAdvance`, `encounter.eligible`, `encounter.perfect`, `encounter.limitReached`, `encounter.paused`, `encounter.defeatPending`) rather than local counters. Only explicitly declared Legacy Normal-compatible games use Normal progression or Review at End (`feedback` stays `null` until host finish; support `state.answer` / `state.editing` and leave Previous/Next/Retry to the host).',
+    'StudyVerse owns queue selection, grading, correctness, partial credit, answer explanations, timers, progression, history, and official Finish & Review results. Never reconstruct answers, fake scores, touch parent DOM/storage, or invoke custom `postMessage` channels.',
+    buildSessionArchitectureGuide('vanilla'),
+    '## Selected study item contracts — implement every selected type',
+    schemas,
+    'Validate every selected `item.item_type` defensively, use offered option/row IDs only, treat flashcard backs as deliberately public upon flip, and display a clean retry/fallback notice rather than replacing incompatible items with mock questions.',
+    '## Import-ready folder, packages & metadata',
+    'Include `studyverse.game.json` at the folder root alongside every full local source file (never partial stubs or missing relative imports). StudyVerse automatically generates deterministic dependency locks (`dependency_lock`) and validates attached binary assets when importing folders, `.studyverse-package.zip` archives (up to 512 MiB / 512 assets / 64 MiB per asset), bounded v2 JSON (64 MiB binary / 96 MiB JSON), or GitHub repos (4 MiB per asset / 24 MiB total push; Git LFS pointers rejected).',
+    '```json\n' + JSON.stringify(manifest, null, 2) + '\n```',
+    'Reminder: Save Module commits source, assets, and dependency locks together; explicit Install validates offline package readiness before launching real Study Sessions. Live Test and bounded HTML exports (10 MiB limit) always run disposable sample queues without mutating study records.',
+    '## Delivery checklist',
+    'Verify persistent world/session lifecycle, every declared item schema, continuous Completion/Mastery flows, revision-safe submit & explicit retry/error handling, pause on overlays/blur/hidden states, Boss Arena terminal `requestDefeatReview`/`defeatPending` lock if defeat exists, accessible centered dialogs, responsive viewport/touch/keyboard controls, WebGL/context-loss safety, resource disposal (`dispose()`), and honest disclosure of any unsupported decoders or runtime caveats.',
+  ].join('\n\n');
+}
+
+export function buildAdventureGameAiPrompt(opts: {
+  framework: GameFrameworkId;
+  supportedTypes: readonly StudyItemType[];
+  stateVersion?: number;
+  gameConcept?: string;
+}): string {
+  const types = validateAdventureSupportedTypes(opts.supportedTypes);
+  const stateVersion = opts.stateVersion ?? 1;
+  const contract = getAdventureFrameworkContract('vanilla');
+  const schemas = types
+    .map((type) => {
+      const spec = ITEM_CONTRACT_SPECS[type];
+      return [
+        `${spec.label} (${type})`,
+        `Public item.content: ${spec.contentShape}`,
+        `Learner response: ${spec.submitPayload}`,
+        spec.gameplayHint,
+      ].join('\n');
+    })
+    .join('\n\n');
+  const manifest = {
+    game_type: 'study_adventure',
+    name: opts.gameConcept?.trim() || 'My Study Adventure World',
+    description: 'An offline Vanilla JS adventure world with host-managed study encounters.',
+    framework: 'vanilla',
+    entry_file: contract.entryFile,
+    supported_types: types,
+    state_version: stateVersion,
+  };
 
   return [
-    '# StudyVerse Study Adventure / RPG Game',
-    `Build a multi-file offline Vanilla JavaScript persistent adventure project (Save Schema v${stateVersion}). Concept: ${
+    '# StudyVerse Study Adventure / RPG — Vanilla JS implementation prompt',
+    `Build a multi-file offline Vanilla JavaScript persistent adventure world (Save Schema v${stateVersion}). Concept: ${
       opts.gameConcept?.trim() || 'An atmospheric exploration RPG with optional host-controlled study encounters.'
-    }`,
-    `Export ${contract.signature}.`,
-    ...contract.runtimeNotes,
-    'Public world state includes: version, worldRevision, phase, resumedFromSave, stateVersion, savedState, saveRevision, saveStatus, activity (current item only during active study), and pendingReceipts (host-verified reward summaries waiting to be applied and acknowledged).',
-    'World persistence rules: keep serialized world JSON under 64 KiB UTF-8, max depth 16, max 4096 nodes, plain JSON values only (no NaN, Infinity, Dates, functions, or cycles). Request saves only on meaningful checkpoints via requestSaveCheckpoint(worldState), never per frame. Expect at least 2 seconds between accepted guest writes.',
-    'Study activity & reward rules: players may explore without active study items. Propose encounters via requestActivity({ preferredTypes?, topicLabel? }); StudyVerse asks learner permission and owns all answers, evaluation, checking modes (After Answering vs Review at End), and rewards. Never embed answer_key, evaluate correctness locally, or invent study items or scores.',
-    'When a receipt arrives in state.pendingReceipts, track applied activityId entries (bounded recent list) in world state, present the visual reward, save a checkpoint, and acknowledge with acknowledgeReceipt(receipt.activityId).',
-    `Supported item schemas and exact response proposals:\n${schemas}`,
-    'Return the complete local source tree ready for the Adventure Game IDE.',
+    } Choose native browser APIs, optional \`studyverse/sdk\` utilities, and registered offline libraries from the concept without adding user engine selectors.`,
+    '## Entry & runtime contract (strict)',
+    `Entry: \`${contract.entryFile}\`. Export \`${contract.signature}\`.`,
+    ...contract.runtimeNotes.map((note) => `- ${note}`),
+    buildUniversalPackageCapabilityText({ isHtmlEntry: false }),
+    buildUniversalAssetCapabilityText(),
+    '## Public world state, host grading, checkpoints & error handling',
+    '- Public snapshot fields: `version`, `worldRevision`, `phase`, `resumedFromSave`, `stateVersion`, `savedState`, `saveRevision`, `saveStatus`, `saveError`, `activity` (current public study item only during active encounters), and `pendingReceipts` (host-verified reward summaries waiting to be applied cleanly).',
+    '- Checkpoint saves: keep serialized `worldState` under 64 KiB UTF-8, depth <= 16, <= 4096 plain JSON nodes (no `NaN`, `Infinity`, Dates, functions, or cycles). Save only on meaningful checkpoints via `requestSaveCheckpoint(worldState)` (host enforces >= 2s cadence) and handle save failures/retries without corrupting playable world progress.',
+    '- Study activities & rewards: players may explore even with zero Study Sets. Request encounters via `requestActivity({ preferredTypes?, topicLabel? })`; StudyVerse asks permission, owns all answers/checking modes (`After Answering` vs `Review at End`)/grading, and emits verified `pendingReceipts`. Apply rewards idempotently by tracking recent `receipt.activityId` entries in world state, checkpoint-save, and confirm with `acknowledgeReceipt(receipt.activityId)`. Never embed `answer_key` or grade locally.',
+    '- Composable structure, UI, pause & cleanup: decouple world simulation, input, renderer, audio, and accessible overlays; adapt across phone/tablet/desktop safe areas; pause simulation on `phase !== "playing"`, menu/activity dialogs, focus loss, and WebGL context loss; dispose all listeners, animation frames, GPU/audio resources, released `StudyVerseAssets` handles, and Workers cleanly.',
+    `## Supported study item schemas (implement all declared types)\n${schemas}`,
+    '## Import-ready folder & metadata',
+    'Include `studyverse.game.json` at the folder root alongside all complete local source files and Explorer assets (supports folder import, `.studyverse-package.zip`, bounded v2 JSON, and GitHub import/pull/push with automatic dependency locking).',
+    '```json\n' + JSON.stringify(manifest, null, 2) + '\n```',
   ].join('\n\n');
 }
 
@@ -496,18 +526,34 @@ export function buildIndependentGameAiPrompt(opts: {
   gameConcept?: string;
 }): string {
   const stateVersion = opts.stateVersion ?? 1;
-  const contract = getIndependentFrameworkContract(opts.framework);
+  const contract = getIndependentFrameworkContract('vanilla');
+  const manifest = {
+    game_type: 'independent',
+    name: opts.gameConcept?.trim() || 'My Independent Game',
+    description: 'A study-free offline Vanilla JavaScript game.',
+    framework: 'vanilla',
+    entry_file: contract.entryFile,
+    supported_types: [],
+    state_version: stateVersion,
+  };
+
   return [
-    '# StudyVerse Independent Game (Study-Free)',
+    '# StudyVerse Independent Game (Study-Free) — Vanilla JS implementation prompt',
     `Build a multi-file offline Vanilla JavaScript standalone game project (Save Schema v${stateVersion}). Concept: ${
       opts.gameConcept?.trim() || 'An atmospheric self-contained arcade, puzzle, or simulation game with optional local save checkpoints.'
-    }`,
-    `Export ${contract.signature}.`,
-    ...contract.runtimeNotes,
-    'Strict study isolation: Independent games have ZERO Study Set, question, answer, grading, or reward APIs. Do not import study schemas or assume any study items exist.',
-    'Public state includes: version, worldRevision, phase (loading | playing | exit_confirm | saving | disposed), allowSave (boolean), resumedFromSave, stateVersion, savedState, saveRevision, saveStatus (new | disabled | saving | saved | error), and saveError.',
-    'Optional persistence rules: only call requestSaveCheckpoint(gameState) when state.allowSave is true; hide or disable save buttons when state.allowSave is false. Keep saved JSON under 64 KiB UTF-8, max depth 16, max 4096 nodes, plain JSON values only.',
-    'Keep gameplay responsive across phone, landscape, tablet, and desktop viewports with keyboard + pointer/touch support, pausing active motion whenever phase !== "playing".',
-    'Return the complete local source tree ready for the Independent Games IDE.',
+    } Choose native browser APIs, optional \`studyverse/sdk\` utilities, and registered offline libraries from the concept without asking the user to pick frameworks or engines.`,
+    '## Entry & runtime contract (strict)',
+    `Entry: \`${contract.entryFile}\`. Export \`${contract.signature}\`.`,
+    ...contract.runtimeNotes.map((note) => `- ${note}`),
+    buildUniversalPackageCapabilityText({ isHtmlEntry: false }),
+    buildUniversalAssetCapabilityText(),
+    '## Study isolation, save checkpoints, lifecycle & UX',
+    '- Strict study-free isolation: Independent Games have ZERO Study Sets, question schemas, answer evaluation, or reward APIs. Never import study contracts or fabricate study prompts.',
+    '- Public snapshot fields: `version`, `worldRevision`, `phase` (`loading | playing | exit_confirm | saving | disposed`), `allowSave` (boolean), `resumedFromSave`, `stateVersion`, `savedState`, `saveRevision`, `saveStatus` (`new | disabled | saving | saved | error`), and `saveError`.',
+    '- Optional checkpoint persistence: invoke `requestSaveCheckpoint(gameState)` ONLY when `state.allowSave === true` (hide or disable save triggers when false). Keep JSON under 64 KiB UTF-8, depth <= 16, <= 4096 plain JSON values; display clear non-destructive error and retry affordances if `saveStatus === "error"`.',
+    '- Responsive layout, controls & resource safety: pause active motion/timers whenever `phase !== "playing"`, hidden, or paused; support keyboard + multi-touch/pointer capture with held-input reset on blur; keep HUD/settings accessible across mobile portrait/landscape, tablet, and desktop safe areas (right-center host control area clear); handle graphics context loss cleanly and dispose all loops, GPU/audio resources, released `StudyVerseAssets` handles, and Workers idempotently.',
+    '## Import-ready folder & metadata',
+    'Include `studyverse.game.json` at the folder root alongside all complete local source files and Explorer assets (compatible with folder import, `.studyverse-package.zip`, bounded v2 JSON, and GitHub import/pull/push).',
+    '```json\n' + JSON.stringify(manifest, null, 2) + '\n```',
   ].join('\n\n');
 }

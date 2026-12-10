@@ -249,7 +249,6 @@ test('P11.04: universal backup v4 and .studyverse-backup.zip v5 deduplicate CAS 
   const sqliteB = await OfflineSqliteDatabase.open({ backend: new MemoryPersistenceBackend() });
   const casB = new MemoryContentObjectBackend();
   const repoB = new StudyRepository(sqliteB, casB);
-  const existingSet = repoB.listStudySets()[0];
 
   const restored = await repoB.restoreBackupArchiveFile(zipBlob);
   assert.equal(restored.casObjects, 2);
@@ -257,6 +256,12 @@ test('P11.04: universal backup v4 and .studyverse-backup.zip v5 deduplicate CAS 
   const restoredWav = await repoB.readSavedUniversalProjectAssets(mod2.module.id);
   assert.equal(restoredWav.assets.length, 2);
   assert.equal(restoredWav.assets[1].descriptor.mimeType, 'audio/wav');
+
+  const sentinelSet = await repoB.createStudySet({
+    title: 'Sentinel Keep Before Tamper Check',
+    subject: 'Verification',
+    description: '',
+  });
 
   // Corrupting a CAS byte in backup.zip fails restore BEFORE touching sqliteB
   const zipBytes = new Uint8Array(await zipBlob.arrayBuffer());
@@ -280,7 +285,7 @@ test('P11.04: universal backup v4 and .studyverse-backup.zip v5 deduplicate CAS 
     /CRC-32|digest/i,
   );
   // Pre-existing set still intact after failed tampered restore
-  assert.equal(repoB.listStudySets().some((s) => s.id === existingSet?.id), true);
+  assert.equal(repoB.listStudySets().some((s) => s.id === sentinelSet.id), true);
 });
 
 test('P11.05: build-offline-shell required asset list covers every runtime package bundle and online-first errors explain missing offline bundles', async () => {

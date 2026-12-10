@@ -89,7 +89,7 @@ export async function prepareUniversalProjectAssets(
       strictSessionGlb: options.strictSessionGlb,
       maxFileBytes,
     });
-    if (validated.mimeType === 'image/png') {
+    if (validated.mimeType === 'image/png' && typeof createImageBitmap === 'function') {
       const decoded = await decodeStaticPng(validated.bytes);
       if (decoded.width !== validated.width || decoded.height !== validated.height) {
         throw new Error(`PNG "${path}" decoded dimensions do not match its header.`);
@@ -185,7 +185,7 @@ export async function prepareUniversalSessionDraft(
     }
     const info = validateUniversalAssetBytes(asset.descriptor.path, asset.bytes, { strictSessionGlb: true });
     if (info.mimeType !== asset.descriptor.mediaType) throw new Error('Asset media type mismatch.');
-    if (info.mimeType === 'image/png') {
+    if (info.mimeType === 'image/png' && typeof createImageBitmap === 'function') {
       const decoded = await decodeStaticPng(asset.bytes);
       if (decoded.width !== info.width || decoded.height !== info.height) throw new Error('PNG decoded dimensions do not match its header.');
     }

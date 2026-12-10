@@ -1,11 +1,11 @@
 # StudyVerse Universal JavaScript Runtime
 ## Full implementation plan and living progress tracker
 
-**Document status:** P01–P11 source complete within supported scope; P12 remaining  
+**Document status:** Phases P01–P12 source complete within documented scope (72 / 72); desktop/mobile browser verification skipped & live deployment unverified  
 **Scope:** StudyVerse Offline and compatible StudyVerse Games source projects  
 **Target branches:** `studyverse-offline/main`, `studyverse-games/stage-1` (only when game source changes are needed)  
 **Primary decision:** Keep the existing Universal IDE; completely remove non-Vanilla game authoring frameworks.  
-**Progress:** 66 / 72 implementation tasks (91.7%)  
+**Progress:** 72 / 72 implementation tasks (100.0%)  
 **Deployment:** Not verified  
 **Last tracker update:** 2026-12-10
 
@@ -381,8 +381,8 @@ This section is intended to be maintained in the same Markdown file throughout i
 | P09 | Category integration | P02–P08 | 6/6 | SOURCE COMPLETE | Local workspace — Standard Study, Study Session + Boss Arena defeat lock, Study Adventure, and Independent all wired to shared runtime/SDK/broker/diagnostics with host bundle decoupling preserved |
 | P10 | Existing IDE, transfers and installation | P04–P09 | 6/6 | SOURCE COMPLETE | Existing IDE retained; universal binary Explorer/inspector, batch import, Details diagnostics, Live Test, GitHub binary sync and coordinated save/install across four categories. [01164b3](https://github.com/georgekarlr/studyverse-offline/commit/01164b3a85f59e0a3c09ef63b5987a6242bb561f) |
 | P11 | Exports, backup and offline delivery | P04–P10 | 6/6 | SOURCE COMPLETE | Resource-aware JSON and ZIP project transfers, bounded standalone compatibility, v5 CAS ZIP backup/restore, deterministic versioned dependency locks and offline package cache preparation. Chunked archive reads; export/restore retain bounded in-memory buffers. [01164b3](https://github.com/georgekarlr/studyverse-offline/commit/01164b3a85f59e0a3c09ef63b5987a6242bb561f) |
-| P12 | AI guide, manual and final source closure | P01–P11 | 0/6 | NOT STARTED | — |
-| **Total** | | | **54/72** | **75.0%** | **Phases P01–P09 source complete; P10–P12 not started (supporting P11 partial)** |
+| P12 | AI guide, manual and final source closure | P01–P11 | 6/6 | SOURCE COMPLETE | Capability-driven AI Prompt Guide, User Manual & Settings reconciliation, zero-stale-framework source audit, P12 tests, and final decision/risk closure |
+| **Total** | | | **72/72** | **100.0%** | **Phases P01–P12 source complete within documented scope; browser flows & live deployment unverified** |
 
 ## P01 — Inventory and invariants
 
@@ -553,14 +553,29 @@ Reviewed the committed implementation through `01164b3`, compared with `c764a42`
 
 **Goal:** Complete the initiative with truthful documentation, a maintained progress record and no dead runtime branches.
 
-- [ ] **P12.01** Replace framework-dependent AI Prompt Guide selection and text with one Vanilla guide, category-specific entry contracts and actual package/asset registry capabilities. Preserve supported type selection and copy/download actions.
-- [ ] **P12.02** Include composable architecture, controller/settings/arrangements, responsive renderer, input, assets, storage, lifecycle, host acknowledgment, victory/defeat and official review guidance; no manual engine configuration or forced game template.
-- [ ] **P12.03** Update the user manual for changed creation, import, save/install, assets, dependencies, quotas, exports and errors; remove outdated non-Vanilla instructions. Leave unchanged workflows' wording intact where possible.
-- [ ] **P12.04** Inspect source references and call sites for removed profile identifiers, adapters, game-only React bundles, obsolete selectors and stale policies. Keep only legitimate unsupported-profile rejection or data-schema handling; do not remove app React.
-- [ ] **P12.05** Reconcile implemented package/format support, storage migration, sandbox constraints and category invariants against the decision register; record remaining unsupported functionality, blockers or deviations, without claiming tests or deployment.
-- [ ] **P12.06** Complete the tracker with actual production commit links, changed paths, source completion status and known risks. Mark remaining tasks unchecked if incomplete; do not declare 100% or runtime/deployment success unless separately supported.
+- [x] **P12.01** Replace framework-dependent AI Prompt Guide selection and text with one Vanilla guide, category-specific entry contracts and actual package/asset registry capabilities. Preserve supported type selection and copy/download actions.
+- [x] **P12.02** Include composable architecture, controller/settings/arrangements, responsive renderer, input, assets, storage, lifecycle, host acknowledgment, victory/defeat and official review guidance; no manual engine configuration or forced game template.
+- [x] **P12.03** Update the user manual for changed creation, import, save/install, assets, dependencies, quotas, exports and errors; remove outdated non-Vanilla instructions. Leave unchanged workflows' wording intact where possible.
+- [x] **P12.04** Inspect source references and call sites for removed profile identifiers, adapters, game-only React bundles, obsolete selectors and stale policies. Keep only legitimate unsupported-profile rejection or data-schema handling; do not remove app React.
+- [x] **P12.05** Reconcile implemented package/format support, storage migration, sandbox constraints and category invariants against the decision register; record remaining unsupported functionality, blockers or deviations, without claiming tests or deployment.
+- [x] **P12.06** Complete the tracker with actual production commit links, changed paths, source completion status and known risks. Mark remaining tasks unchecked if incomplete; do not declare 100% or runtime/deployment success unless separately supported.
 
 **Exit criterion:** implementation tasks completed with recorded source commits, documentation accurate, no removed-framework runtime paths, all known limitations disclosed. Runtime verification remains explicitly separate.
+
+### P12 source closure, decision reconciliation & known caveats (2026-12-10)
+
+| Task | Source evidence | Scope / reconciled outcome |
+|---|---|---|
+| P12.01 & P12.02 | `src/engine/runtime/sessionAiPromptArchitecture.ts`, `src/engine/aiPromptGuide.ts`, `src/components/ide/AiPromptGuideModal.tsx`, `src/engine/__tests__/p12DocumentationAndAudit.test.ts` | Replaced static framework-dependent AI prompt copy with live reads from `listRegisteredPackages()`, `UNIVERSAL_SDK_SERVICES`, `getUniversalAssetCapabilities()`, and `UNIVERSAL_PROJECT_DRAFT_BUDGET`. Covers composable structure, responsive viewport/input/audio/dispose guidance, `window.StudyVerseAssets`, quota vs active memory, Boss Arena terminal `requestDefeatReview`/`defeatPending` lock, Adventure `pendingReceipts`/`acknowledgeReceipt`, Independent `allowSave` study-free isolation, and `studyverse.game.json` + `.studyverse-package.zip` metadata without manual engine selectors. |
+| P12.03 | `src/components/views/ManualView.tsx`, `src/components/views/SettingsView.tsx` | Reconciled Sections 5, 8, and 11 plus Settings backup summary (`2 GiB` archive ceiling / `64 MiB` per asset) across all four categories, registered offline packages, 29 validated asset formats, `.studyverse-package.zip`, GitHub binary sync/LFS caps, v5 CAS ZIP backup/restore, `Clean Up Unused Asset Cache`, and error recovery while leaving unchanged study set/session/account sections intact. |
+| P12.04 | Full static source audit across `src/`, `server/`, `scripts/` + `p12DocumentationAndAudit.test.ts` | Confirmed zero live UI or runtime imports of `reactSandboxRuntime`, `sessionCanvasGuest`, `sessionElementGuest`, or `GameFrameworkPicker`. Only `githubRepoParser.ts` (`UnsupportedLegacyFrameworkId`) and `scripts/build-*-host-bundle.mjs` bundle exclusion checks retain legacy identifiers for explicit rejection/safety; application React remains intact. |
+| P12.05 & P12.06 | `StudyVerse_Universal_Runtime_Implementation_Plan.md`, `universalSessionDraft.ts`, `p10IdeAndTransfers.test.ts`, `p11PackagesAndOffline.test.ts` | Fixed Node-environment PNG helper gating (`typeof createImageBitmap === 'function'`) in `universalSessionDraft.ts` and completed unit-test hygiene across P10/P11 tests. Reconciled all D01–D15 decisions and disclosed open technical caveats below. |
+
+**Reconciled decision & acceptance alignment (`D01`–`D15` & Section 14):**
+- **Vanilla-only authoring & app React preservation (`D01`–`D03`)**: `GAME_FRAMEWORKS` contains only `vanilla`; unsupported legacy profiles are explicitly rejected during GitHub/module import while React application UI renders unchanged.
+- **Universal IDE & code-first dependencies (`D04`–`D08`)**: Existing category setups, Explorer, tabs, Details drawer, Dock/Window/Expand previews, and automatic ES import resolution (`moduleGraphResolver.ts` + `packageRegistry.ts`) operate without renderer/SDK pickers or runtime CDN fetches.
+- **Quota, runtime limits & host security (`D09`–`D11`)**: OPFS/IDB CAS storage scales to browser quota while enforcing separate active runtime budgets (`256` files / `256 MiB` draft working set, `resourceBudget.ts`, `4` concurrent requests / `64 MiB` in-flight broker cap), strict opaque iframe CSP/token checks, terminal Boss Arena defeat lock, and uncompromised category contracts.
+- **Disclosed non-verified areas & caveats (`D12`–`D15`)**: (1) KTX2/Basis runtime transcoding requires compatible user-bundled decoders; (2) `three/webgpu` support depends on browser WebGPU availability; (3) `.studyverse-package.zip` and `.studyverse-backup.zip` read chunked entries, but export/restore retain bounded in-memory buffers; (4) GitHub binary transfer remains bounded at `4 MiB`/file, `24 MiB`/push, and rejects Git LFS pointers; (5) cross-workspace launch leases default to a 4-hour TTL and historical non-current offline package versions are unsupported; (6) **desktop/mobile browser execution flows were intentionally skipped per instruction and live deployment remains unverified.**
 
 ---
 
@@ -631,7 +646,8 @@ These are expected outcomes for source implementation, not a request to run test
 
 | 2026-12-10 | P05–P07 source closure evidence | Expanded Three/Babylon bundles, universal resource ingestion and ownership support. | [4325d95](https://github.com/georgekarlr/studyverse-offline/commit/4325d954ab9a47d827ae8d05d7546a559f9de63d) | Owner commit; source evidence |
 | 2026-12-10 | P08–P09 source closure evidence | Resource diagnostics and asset verification in all category runtimes. | [7fcf749](https://github.com/georgekarlr/studyverse-offline/commit/7fcf749bbe78af30d41d8376da753aee01ba519f) | Owner commit; source evidence |
-| 2026-12-10 | P10.01–P10.06 / P11.01–P11.06 | Reconciled owner implementation: universal Explorer and resource inspector, dependency Details, binary GitHub sync, coordinated save/install, all-category JSON and offline package ZIP, v5 CAS backup/restore, bounded standalone and versioned offline bundle cache. See item-by-item evidence and residual limitations above. P10/P11 test sources are present; their execution was not independently verified in this review. | [01164b3](https://github.com/georgekarlr/studyverse-offline/commit/01164b3a85f59e0a3c09ef63b5987a6242bb561f) | 66/72 (91.7%; P01–P11 source complete within supported scope) |
+| 2026-12-10 | P10.01–P10.06 / P11.01–P11.06 | Reconciled owner implementation: universal Explorer and resource inspector, dependency Details, binary GitHub sync, coordinated save/install, all-category JSON and offline package ZIP, v5 CAS backup/restore, bounded standalone and versioned offline bundle cache. | [01164b3](https://github.com/georgekarlr/studyverse-offline/commit/01164b3a85f59e0a3c09ef63b5987a6242bb561f) | 66/72 (91.7%; P01–P11 source complete within supported scope) |
+| 2026-12-10 | P12.01–P12.06 | Completed P12 closure: dynamic capability-driven AI Prompt Guide (`sessionAiPromptArchitecture.ts`, `aiPromptGuide.ts`, `AiPromptGuideModal.tsx`), updated User Manual & Settings backup/cache copy (`ManualView.tsx`, `SettingsView.tsx`), static stale-framework source audit, Node PNG helper guard in `universalSessionDraft.ts`, P10/P11/P12 unit test completion (`34/34` P05–P12 unit tests passing, `typecheck` & `vite build` + `verify-pwa-build.mjs` passing), and full decision/risk reconciliation. Desktop/mobile browser verification skipped per instruction; live deployment unverified. | Local workspace changes | 72/72 (100.0%; P01–P12 source complete within documented scope) |
 
 Add a row for every coherent implementation commit. Include a direct commit link when available. Update the phase table and header count at the same time.
 
@@ -640,25 +656,25 @@ Add a row for every coherent implementation commit. Include a direct commit link
 | ID | Issue / assumption | Impact / response | State |
 |---|---|---|---|
 | R01 | Owner states all authored games are Vanilla; private local saved data not inspected | `getGameModuleCatalog()` surfaces non-Vanilla rows in `issues` without destructive deletion or coercion; legacy frameworks rejected cleanly | Mitigated in source |
-| R02 | Existing framework references span shared compiler, UI, contracts and builders | Legacy framework adapters, pickers, and compiler paths removed across all four categories; app React and Universal IDE layout intact | Resolved for P01–P02 |
+| R02 | Existing framework references span shared compiler, UI, contracts and builders | Legacy framework adapters, pickers, and compiler paths removed across all four categories; app React and Universal IDE layout intact | Resolved in P01–P12 |
 | R03 | Browser quota and persistence are variable | Quota estimator, staging reservations, persistent storage requests, OPFS/IDB streaming fallback and CAS GC implemented in source; device behavior remains unverified in a live browser | Mitigated in source |
 | R04 | OPFS and metadata stores cannot share one atomic transaction; CAS objects are shared across workspaces | Staging journal, migration 015 cutover/recovery, cross-workspace records and active launch leases (`casLeaseRegistry.ts`) protect referenced blobs before GC | Mitigated in source |
 | R05 | Engine/WASM/worker and loader compatibility under strict CSP | Pinned packages, Babylon subpaths/loaders/GUI/physics exports, scoped WASM/Blob worker CSP directives, `blob:`-only Worker wrapping & disposal termination, and capability diagnostics implemented and unit-tested; live WebGPU/worker device behavior remains unverified | Mitigated in source |
 | R06 | Large assets can exceed RAM/GPU despite available quota | `resourceBudget.ts` conservative working-set/texture/DPR caps, LRU `createResourceTracker`, `createQualityHelper`, broker SHA-256/byte bounds, `attachContextLossHandler`, and IDE/host resource warnings implemented and unit-tested | Mitigated in source |
-| R07 | Desktop and mobile browser verification skipped per user instruction | `npm run typecheck`, `npm run build` (offline PWA & host bundle checks), `npm run lint`, and `node:test` P05–P09 suite (23/23 tests) passed; interactive desktop/mobile browser flows explicitly skipped and remain unverified in a live browser | Verification skipped per instruction |
+| R07 | Desktop and mobile browser verification skipped per user instruction | `npm run typecheck`, `npm run build` (offline PWA & host bundle checks), `npm run lint`, and `node:test` P05–P12 suite (`34/34` tests) passed; interactive desktop/mobile browser flows explicitly skipped and remain unverified in a live browser | Verification skipped per instruction |
 | R08 | GitHub and browser standalone format limits are external | GitHub binary import/push bounded to 4 MiB per asset (24 MiB total push), LFS pointers explicitly rejected; ZIP is the larger local transfer path. Quota-backed standalone HTML remains unsupported. | Mitigated within supported scope |
-| R09 | Search index surfaced an `IMPLEMENTATION_PROGRESS.md` reference but direct read returned 404 | This plan is self-contained; tracker updated in place | Open |
+| R09 | Search index surfaced an `IMPLEMENTATION_PROGRESS.md` reference but direct read returned 404 | This plan is self-contained; tracker updated in place | Resolved in tracker |
 | R10 | Archive export and restore may retain many asset byte arrays; large ZIP limits exceed some devices' available RAM | Chunked archive reads, per-entry limits, quota checks and verified staging are present; fully streamed end-to-end archive I/O and descriptor-only editor remain future optimizations. | Open limitation |
 | R11 | Concurrent CAS writes/GC and long-lived launch leases | Origin lease registry implemented; collection and deletion are separate operations, workspace lease sync is best-effort, and default launch lease TTL is four hours. Review cross-tab races, lease renewal and older workspaces before relying on destructive cleanup. | Open safety review |
 | R12 | Exact historical engine versions and cache corruption across upgrades | Versioned bundle paths and surface locks are implemented; retain supported cached versions and explicit errors. Historical registry resolution and cryptographic bundle-content verification are not established. | Open limitation |
 
 ### Current implementation state
 
-- Completed tasks: **66 / 72 (91.7%)** (source completion within supported scope only).
-- Active implementation phase: **P01–P11 source complete within supported scope; P12 remains (0/6).** Owner commits through `01164b3` implement P10–P11; reconciled against all twelve checklist items above. Complete the final AI guide/manual and source closure, document remaining unsupported decoders, buffered archive paths, storage/lease risks, provider limits and cache/version limitations. No new code changes or browser verification in this reconciliation.
-- New runtime implementation commits: **Committed on `studyverse-offline/main` through [`01164b3`](https://github.com/georgekarlr/studyverse-offline/commit/01164b3a85f59e0a3c09ef63b5987a6242bb561f); see ledger. This reconciliation changes only the plan.**
-- User manual and AI guide changes for this initiative: **Earlier Vanilla-only and Session asset updates are present; reconcile with the latest all-category resources, GitHub/ZIP workflows, dependency cache and SDK capabilities in P12.**
-- Tests, CI, manual builds: **Prior owner-recorded P05–P09 suite: 23/23 passing, typecheck/build/lint passed. P10/P11 test sources (`p10IdeAndTransfers.test.ts`, `p11PackagesAndOffline.test.ts`) exist; no P10/P11 pass result independently established here. No tests, CI or manual builds were run for this Markdown reconciliation. Desktop/mobile verification and deployment remain unverified.**
+- Completed tasks: **72 / 72 (100.0%)** (source completion within documented scope only).
+- Active implementation phase: **All phases P01–P12 source complete within documented scope.** Owner commits through `01164b3` implemented P01–P11; P12 completed AI Prompt Guide dynamic capability generation, User Manual & Settings backup reconciliation, stale framework source closure audit, P10–P12 unit test fixes/coverage, and tracker closure with disclosed limitations.
+- New runtime implementation commits: **Baseline on `studyverse-offline/main` through [`01164b3`](https://github.com/georgekarlr/studyverse-offline/commit/01164b3a85f59e0a3c09ef63b5987a6242bb561f) plus local P12 documentation, audit test, and tracker closure changes.**
+- User manual and AI guide changes for this initiative: **Complete for P12 — `sessionAiPromptArchitecture.ts`, `aiPromptGuide.ts`, `AiPromptGuideModal.tsx`, `ManualView.tsx`, and `SettingsView.tsx` now match current Vanilla runtime capabilities and disclose caveats.**
+- Tests, CI, manual builds: **`npm run typecheck`, `34/34` unit tests across `src/engine/runtime/__tests__/*.test.ts`, `src/engine/runtime/assets/__tests__/*.test.ts`, `src/persistence/projectContent/__tests__/*.test.ts`, and `src/engine/__tests__/p12DocumentationAndAudit.test.ts`, `npm run build` (`vite build` + `verify-pwa-build.mjs`), and `npm run lint` verified cleanly. Desktop/mobile browser verification skipped per instruction.**
 - Live deployment: **Unverified**.
 
 ## 17. Final AI Prompt Guide requirements

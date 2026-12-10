@@ -334,7 +334,7 @@ export function SettingsView({
         <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
           Local SQLite Storage & Backups
         </h2>
-        <p className="text-xs text-slate-600 dark:text-slate-400">Version 5 (.studyverse-backup.zip) exports deduplicated content-addressed binary assets (up to 256 MiB) alongside all Study Sets, game modules, saves, and receipts. JSON backups support Version 1–4 (up to 64 MiB binary / 96 MiB JSON). Cache cleanup uses origin-wide workspace and active launch leases before deleting unreferenced blobs or stale staging files. Binary project installation is device-local: backups retain assets but restore them uninstalled. Unsaved draft assets are not included.</p>
+        <p className="text-xs text-slate-600 dark:text-slate-400">Version 5 (.studyverse-backup.zip) exports deduplicated content-addressed binary assets (up to 2 GiB archive ceiling, 64 MiB per asset, subject to device quota and memory) alongside all Study Sets, game modules, saves, and receipts. JSON backups support Version 1–4 (up to 64 MiB binary / 96 MiB JSON). Cache cleanup uses origin-wide workspace and active launch leases before deleting unreferenced blobs or stale staging files. Binary project installation is device-local: backups retain assets but restore them uninstalled. Unsaved draft assets are not included.</p>
         {backupBusy&&<p role="status" className="text-xs">Checking or saving library backup…</p>}
 
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-center py-3 border-y border-slate-200/70 dark:border-slate-700/50">

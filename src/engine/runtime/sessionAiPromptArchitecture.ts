@@ -1,8 +1,15 @@
 import type { GameFrameworkId } from '../../types/study';
+import {
+  getUniversalAssetCapabilities,
+  UNIVERSAL_ASSET_MAX_FILE_BYTES,
+  UNIVERSAL_ASSET_MAX_IMAGE_PIXELS,
+  UNIVERSAL_ASSET_MAX_TEXT_BYTES,
+} from './assets/assetFormatRegistry';
+import { UNIVERSAL_PROJECT_DRAFT_BUDGET } from './assets/universalSessionDraft';
 import { listRegisteredPackages } from './universal/packageRegistry';
+import { UNIVERSAL_SDK_SERVICES, UNIVERSAL_SDK_VERSION } from './universal/universalSdkContract';
 
-/** Shared authoring guidance for the generated prompt and its quick reference.
- * These are supported profiles, not new runtime capabilities. */
+/** Shared authoring guidance generated dynamically from the live capability registries. */
 interface SessionFrameworkGuide {
   label: string;
   supports: string;
@@ -10,55 +17,124 @@ interface SessionFrameworkGuide {
   rendering: string;
 }
 
-const FRAMEWORK_GUIDES: Record<GameFrameworkId, SessionFrameworkGuide> = {
-  vanilla: {
-    label: 'Vanilla JS (DOM / Canvas / WebGL / Custom Elements)',
-    supports: 'Local JS, CSS, JSON; DOM, Shadow DOM, custom elements and CSS animation; native Canvas 2D or WebGL2; one optional bundled 3D engine; attached PNG/GLB assets.',
-    restrictions: 'No JSX, HTML entry, unregistered packages or remote assets. Use a named JavaScript entry and one renderer; optional engine imports are restricted to the host-provided subset.',
-    rendering: 'Mount one root in ctx.container. Own your DOM/canvas/custom elements, one animation loop, resize handling, focus, and synchronous cleanup. For complex 3D like Boss Arena, procedural meshes, materials and native WebGL2 are an option. Release GPU resources and handle context loss/restoration.',
-  },
+const VANILLA_GUIDE: SessionFrameworkGuide = {
+  label: 'Vanilla JavaScript (DOM / Canvas 2D / WebGL2 / Shadow DOM / Custom Elements)',
+  supports:
+    'Multi-file local ES modules (.js, .css, .json), DOM/Shadow DOM/native custom elements, Canvas 2D, WebGL2 (plus conditional WebGPU), optional studyverse/sdk utilities, pinned offline packages (Three.js + curated addons, Babylon.js + loaders/GUI/materials, PixiJS, Matter.js, Howler.js, Rapier 2D/3D WASM), and scoped on-demand assets via window.StudyVerseAssets.',
+  restrictions:
+    'Vanilla JS only (no JSX, TypeScript transpilation, removed React/Canvas2D/Web Components game adapters, remote CDNs, network fetches, or unregistered npm packages). Choose at most one 3D WebGL engine and at most one Rapier physics variant per project.',
+  rendering:
+    'Mount one cohesive root inside ctx.container, pause active simulation when hidden or blocked by overlays, release held inputs on blur, and dispose all loops, listeners, GPU objects, AudioNodes, Blob URLs, and Blob Workers cleanly on teardown.',
 };
 
 export function getSessionFrameworkGuide(_framework: GameFrameworkId = 'vanilla'): SessionFrameworkGuide {
-  return FRAMEWORK_GUIDES.vanilla;
+  return VANILLA_GUIDE;
 }
 
-export function buildSessionFrameworkCapabilities(_framework: GameFrameworkId = 'vanilla'): string {
-  const selected = FRAMEWORK_GUIDES.vanilla;
+export function buildUniversalPackageCapabilityText(options?: { isHtmlEntry?: boolean }): string {
+  const packages = listRegisteredPackages();
+  const sdkLines = UNIVERSAL_SDK_SERVICES.map((svc) => `  - \`${svc.name}\`: ${svc.summary}`).join('\n');
+
+  if (options?.isHtmlEntry) {
+    return [
+      '### Offline packages and optional SDK (`index.html` profile)',
+      '- Static `index.html` + `./main.js` uses native browser APIs directly (DOM, Canvas 2D, WebGL2, Web Audio) and relative ES modules. Pinned bundled packages (`three`, `@babylonjs/core`, `pixi.js`, `matter-js`, `howler`, `@dimforge/rapier*-compat`) require a `.js` entry profile rather than an `index.html` entry.',
+      `- Optional inline \`studyverse/sdk\` v${UNIVERSAL_SDK_VERSION} utilities remain compatible in \`.js\` entry projects; select only what your concept needs without asking the user to pick frameworks or engines.`,
+    ].join('\n');
+  }
+
+  const pkgLines = packages
+    .map((pkg) => {
+      const entrypoints = Object.entries(pkg.exportMap)
+        .map(([sub, names]) => {
+          const id = sub === '.' ? pkg.name : `${pkg.name}/${sub.slice(2)}`;
+          const preview = names.length > 10 ? `${names.slice(0, 10).join(', ')}, … (${names.length} total)` : names.join(', ');
+          return `${id} (${preview})`;
+        })
+        .join('; ');
+      const notes: string[] = [];
+      if (pkg.peerDependencies.length) notes.push(`auto-loads peer: ${pkg.peerDependencies.join(', ')}`);
+      if (pkg.mutuallyExclusiveGroup) notes.push(`exclusive group: ${pkg.mutuallyExclusiveGroup}`);
+      if (pkg.webgpuSupport === 'conditional') notes.push('conditional WebGPU');
+      if (pkg.workerSupport === 'optional_blob') notes.push('supports in-memory Blob Worker');
+      if (pkg.limitations.length) notes.push(`notes: ${pkg.limitations[0]}`);
+      return `- **${pkg.name}@${pkg.version}** (${pkg.license}): ${pkg.summary} Entrypoints: ${entrypoints}.${notes.length ? ` [${notes.join(' | ')}]` : ''}`;
+    })
+    .join('\n');
+
   return [
-    '## Runtime capability profile (Vanilla JavaScript)',
-    '- **' + selected.label + '**: ' + selected.supports + ' Restrictions: ' + selected.restrictions,
-    '**Target runtime:** ' + selected.label + '\n' + selected.rendering,
-    'Native WebGL2 needs no library. Registered offline package imports are resolved automatically; use only these public entrypoints and named exports. Never mix Three.js and Babylon.js or both Rapier variants. Bundled runtime documents have a 12 MiB cap; native-only session documents remain at 2 MiB. Package declaration does not imply every optional decoder or WebGPU backend is operational.',
-    listRegisteredPackages().map(pkg => pkg.name + '@' + pkg.version + ': ' + Object.entries(pkg.exportMap).map(([path, names]) => (path === '.' ? pkg.name : pkg.name + '/' + path.slice(2)) + ' (' + names.join(', ') + ')').join('; ')).join('\n'),
-    'For animated self-contained GLB models, use GLTFLoader.parseAsync(await window.StudyVerseAssets.readArrayBuffer(path), "") and AnimationMixer. Keep renderSession synchronous: start async loading inside it, render loading/error UI, cancel reads on disposal and dispose meshes, materials, textures and mixer actions. Do not use loader.load with a remote URL. New/non-legacy Session projects can attach PNG and GLB in Explorer, save source/assets together, preview and install via quota-backed storage (16 MiB per asset, 128 assets and 128 MiB editor working set; GLB 2 million decoded scalars and 200k scene triangles per model, no embedded textures or extensions). Use async APIs and canonical project-relative asset paths. Load in bounded groups (up to four requests, 64 MiB combined in flight, 8 MiB per text read). Handle backpressure, 30-second request timeout, cancellation and errors; release resources on disposal. Export Source and Settings version 4 backup include supported quota-backed assets within bounded JSON transfer limits (64 MiB binary, 96 MiB JSON). Standalone export and GitHub binary transfer remain unavailable.',
-    'Legacy Session attachments retain synchronous access and old limits: up to four attached files, max 1 MiB each and 1.5 MiB total; static PNG up to 1024 px per side and 2,097,152 total decoded pixels; self-contained uncompressed GLB 2.0, aggregate max 500,000 decoded scalars and 200,000 triangles. Prefer window.StudyVerseAssets.list(), has(path), getMediaType(path), await getObjectUrl(path), await readArrayBuffer(path) and release(path). Synchronous getImageUrl, getGlbBytes and getModelData remain only for inline legacy attachments. Use returned image URLs/model data, handle missing assets gracefully, and release renderer allocations. Do not fetch project paths or assume GitHub folder import transfers binary attachments. Attach supported assets through the IDE Explorer. Remove and save attached assets before GitHub pull/push; legacy attachments still require removal before Export Source. New quota-backed Session projects export editable source and assets together. Prefer procedural visuals/audio when no attachments are needed.',
+    '### Pinned offline dependencies & optional `studyverse/sdk` (code-resolved)',
+    '- Write standard ES `import` statements; StudyVerse resolves supported local packages automatically from your code and generates deterministic dependency locks with zero CDN calls or user engine checkboxes.',
+    '- Do NOT mix `three` and `@babylonjs/core` (including Babylon loaders/gui/materials) in the same project, and do NOT mix `@dimforge/rapier2d-compat` with `@dimforge/rapier3d-compat`.',
+    '- Rapier WASM packages require `await RAPIER.init()` before constructing a `World` and automatically enable narrowly scoped `wasm-unsafe-eval` CSP only when imported.',
+    `- **Optional \`studyverse/sdk\` v${UNIVERSAL_SDK_VERSION}** (import only what helps; never forces a game template):`,
+    sdkLines,
+    '- **Registered offline package catalog**:',
+    pkgLines,
   ].join('\n\n');
 }
 
-/** Boss Arena-inspired boundaries, adaptable to a non-combat concept. */
+export function buildUniversalAssetCapabilityText(): string {
+  const caps = getUniversalAssetCapabilities();
+  const byCategory = new Map<string, string[]>();
+  for (const cap of caps) {
+    const list = byCategory.get(cap.category) ?? [];
+    const tag = cap.browserVerified ? `.${cap.extension}` : `.${cap.extension} (header/transcoder needed)`;
+    list.push(tag);
+    byCategory.set(cap.category, list);
+  }
+  const formatSummary = Array.from(byCategory.entries())
+    .map(([cat, exts]) => `- **${cat}**: ${exts.join(', ')}`)
+    .join('\n');
+
+  const maxAssetMiB = Math.round(UNIVERSAL_ASSET_MAX_FILE_BYTES / (1024 * 1024));
+  const maxTextMiB = Math.round(UNIVERSAL_ASSET_MAX_TEXT_BYTES / (1024 * 1024));
+  const maxDraftFiles = UNIVERSAL_PROJECT_DRAFT_BUDGET.maxFiles;
+  const maxDraftMiB = Math.round(UNIVERSAL_PROJECT_DRAFT_BUDGET.maxTotalBytes / (1024 * 1024));
+  const maxImageDim = Math.round(Math.sqrt(UNIVERSAL_ASSET_MAX_IMAGE_PIXELS));
+
+  return [
+    '### Scoped local project assets (`window.StudyVerseAssets`) & quota vs runtime capacity',
+    '- Attach project resources via IDE Explorer using canonical relative paths (e.g. `assets/sprite.png`, `models/hero.glb`, `audio/hit.ogg`). Never fetch external URLs or assume filesystem paths via `fetch()` — request project assets exclusively through `window.StudyVerseAssets`.',
+    '- **On-demand async API (recommended across all categories)**: `window.StudyVerseAssets.list()`, `has(path)`, `getMediaType(path)`, `getMetadata(path)`, `resolvePath(basePath, relativeUri)`, `await getObjectUrl(path)`, `await readArrayBuffer(path)`, `await readBytes(path)`, `await readText(path)`, `await readJson(path)`, and `release(path)`. Requests are scoped to the launched project revision with at most 4 concurrent transfers, 64 MiB combined in flight, ' +
+      `${maxTextMiB} MiB max text read, and a 30s timeout. Handle rejections cleanly and revoke/release temporary URLs & GPU allocations on disposal.`,
+    '- **Supported asset extensions validated offline**:',
+    formatSummary,
+    '- **Format safeguards**: SVG markup is sanitized before storage; multi-file `.gltf` (`.bin` + textures) and `.obj` (`.mtl` + textures) resolve only validated local relative paths within the project; `.ktx2` and `.dds` validate container bytes offline but require a compatible bundled/user GPU transcoder or WebGL compressed-texture extension at runtime; `.fbx`, `.dae`, `.exr`, `.tga`, `.m4a`, `.aac`, `.gif`, `.apng`, `.bmp` are rejected clearly.',
+    `- **Storage quota vs active runtime memory**: Persistent CAS storage (OPFS streaming or chunked IndexedDB fallback) scales with device/browser quota while keeping safe bounds (editor working set up to ${maxDraftFiles} files, ${maxAssetMiB} MiB per resource, ${maxDraftMiB} MiB working set; PNG/HDR decoded resolution bound ${maxImageDim}x${maxImageDim} / 16 MP; Session strict GLB cap 2M decoded scalars / 200k triangles). Browser quota does not guarantee unlimited RAM/GPU VRAM: keep the active working set conservative (64–256 MiB via \`createResourceTracker\` & \`createQualityHelper\`), stream lazily, unload off-screen assets, and handle WebGL/WebGPU context loss via \`attachContextLossHandler\`.`,
+  ].join('\n\n');
+}
+
+export function buildSessionFrameworkCapabilities(_framework: GameFrameworkId = 'vanilla'): string {
+  const selected = VANILLA_GUIDE;
+  return [
+    '## Runtime capability profile (Vanilla JavaScript)',
+    `- **${selected.label}**: ${selected.supports}`,
+    `- **Boundaries**: ${selected.restrictions}`,
+    `**Lifecycle & rendering expectation:** ${selected.rendering}`,
+    buildUniversalPackageCapabilityText({ isHtmlEntry: false }),
+    buildUniversalAssetCapabilityText(),
+    'Notes: Native-only session bundles target a 2 MiB inline host doc budget while bundled engine/addon documents expand up to 12 MiB; larger projects transfer cleanly via `.studyverse-package.zip` (up to 512 MiB archive / 512 assets / 64 MiB per asset), bounded v2 JSON (64 MiB binary / 96 MiB JSON), or GitHub import/pull/push (4 MiB per binary asset, 24 MiB total push; Git LFS pointers rejected). Standalone `.html` export (10 MiB limit) remains available for compatible self-contained builds.',
+  ].join('\n\n');
+}
+
+/** Boss Arena-inspired composable architecture, adaptable to any concept. */
 export function buildSessionArchitectureGuide(_framework: GameFrameworkId = 'vanilla'): string {
   const call = 'ctx.';
   return [
-    '## Architecture and responsibilities (Boss Arena 3D reference pattern)',
-    'Use the architecture as a reusable pattern, not a requirement to copy Boss Arena, its theme, combat or 3D graphics. Adapt mechanics to the requested concept. Separate host-owned academic state from guest-owned game state. Suggested data flow: host snapshot -> study controller -> pure game state -> renderer/HUD; input -> input controller -> gameplay actions -> pure game state; explicit answer -> host submit -> acknowledged snapshot -> feedback -> next/return to gameplay. Settings configure input, renderer, audio and presentation only; they must not change host grading or progress.',
-    '- Entry/composition root: initialize dependencies, mount the stage once, wire callbacks, subscribe to the session, coordinate overlays and a single update loop, and dispose. Keep it thin; do not put all logic, renderer and UI in one file.\n- Encounter/game state: pure functions or a small state machine for phases, health/energy/score, gameplay goals, rewards and eligibility gates. Clamp values, make transitions explicit, and expose snapshots. Use abstract game resources appropriate to the concept, not academic scores.\n- Motion/mechanics: independent movement, collisions, interactions, cooldowns, abilities or puzzle rules; keep them separate from input and rendering. Pass callbacks for gameplay events rather than accessing DOM or the host directly.\n- Study controller: owns revision-bound requests, pending acknowledgments, retries, question/feedback lifecycle and progression. Do not let the renderer or controls submit directly.\n- Input controller: normalize keyboard, pointer, touch and optional game-specific controls into actions; keep bindings and sensitivity in a single settings module.\n- Renderer: consumes game snapshots, camera/view, viewport and visual settings; draws only. No grading, next-item requests or changes to authoritative game state from draw calls. Separate scene setup, procedural art/materials, effects, camera and adaptive quality where useful.\n- Presentation: reusable HUD, controller dock, question renderer per selected item type, feedback view, menu, information/help and status announcements. Keep layout CSS separate from logic.\n- Audio/settings: session-local state, bounded values, apply callbacks and defaults; no storage, analytics or external media.',
-    'Suggested local source organization (adapt extensions and entry to selected framework): game-state.js, mechanics.js, study-flow.js, questions.js, controls.js, control-settings.js, renderer.js, camera.js (if relevant), hud.js, menu.js, audio.js (optional), config.json and styles.css. A small game may combine related modules; never create empty boilerplate modules or expose source paths/file names in the learner UI. Use relative imports, named exports and local CSS/JSON. Keep data and rendering composable.',
+    '## Composable architecture and responsibilities (Boss Arena 3D reference pattern)',
+    'Use this architecture as a clean composable pattern without copying Boss Arena themes, combat, or forced templates. Separate host-owned academic state from guest-owned game state. Data flow: host snapshot -> study controller -> pure game state -> renderer/HUD; input -> input controller -> gameplay actions -> pure game state; explicit answer -> host submit -> acknowledged snapshot -> feedback -> next/return to gameplay. Game settings configure input, camera, audio, and presentation only; they must never alter host grading or progress.',
+    '- Entry/composition root (`src/main.js`): initialize dependencies, mount once inside `ctx.container`, subscribe cleanly, coordinate overlays and one update loop, and expose synchronous `dispose()`. Keep it thin.\n- Pure game state (`src/game-state.js`): explicit phases, abstract game resources, eligibility gates, clamped state transitions.\n- Mechanics (`src/mechanics.js`): movement, collisions, cooldowns, rules or puzzles kept pure and decoupled from DOM/host.\n- Study controller (`src/study-flow.js`): tracks `state.revision`, pending acknowledgments, timeouts/retries, and question/feedback transitions.\n- Input controller (`src/controls.js`) & settings (`src/control-settings.js`): normalize keyboard, pointer, touch, and capture (`createInput` or custom listeners), releasing held keys/pointers on blur/visibility/overlay changes.\n- Renderer (`src/renderer.js`) & HUD/dialogs (`src/hud.js`, `src/questions.js`, `src/menu.js`): render snapshots only; keep CSS modular in `src/styles.css` and never hardcode filenames or debug paths in learner UI.',
     '## Gameplay controller, settings and layout',
-    '- Support responsive keyboard and touch/pointer inputs appropriate to the game: movement, primary action, optional secondary actions, camera and menu/help. Example arrangement for a movement game: HUD at top, movement joystick/d-pad at bottom left, action/ability cluster at bottom right, small menu and info buttons away from host controls; desktop may use keyboard hints. For puzzle/card games choose relevant controls instead of forcing a joystick. Avoid duplicate bindings, handle pointer identity/capture when applicable, pointercancel, keyup, lost focus, hidden document and multi-touch; never intercept typing or browser shortcuts. Clear held inputs and movement when opening overlays or pausing.',
-    '- Controller settings inspired by Boss Arena: when useful offer size (90–120%), opacity (65–100%), sensitivity (70–140%), bounded horizontal/vertical offsets, left/right-handed layout, Default/Large/More visible stage presets and Restore Defaults. These are example ranges, not host requirements. Apply only to relevant controls using bounded settings, CSS variables or layout props. Keep primary actions readable and touch targets around 44 CSS px where practical. Keep values local for the current session; no localStorage/IndexedDB. Provide accessible labels, visible values, focus and independent settings for keyboard/touch as appropriate.',
-    '- Settings menu: group Gameplay (difficulty, optional relaxed/accessibility mode, contextual hints), Controls (layout, sensitivity, bindings), Display/Camera (camera presets, zoom/orbit if relevant, visual quality Auto/Low/Medium/High, reduced motion), and Sound (mute, volume, optional ambience). Show only settings that actually work. Difficulty changes gameplay pacing only; relaxed mode must still require real learner answers and host eligibility. Respect prefers-reduced-motion; avoid flashing or reliance on sound/color alone. Unlock optional generated audio only after a user gesture; suspend/silence when paused/hidden and dispose audio on exit.',
-    '- Arrange the scene, HUD, controller docks and overlay within the available guest viewport; support portrait, landscape, narrow 320px layouts, short heights, dock/window/expanded/device preview and standalone display. Use min-width:0, flexible sizing, safe-area insets, wrapping labels, independently scrollable long content, and responsive grid/stacking rather than hard-coded screen coordinates. Keep the host floating game menu area at right-center clear. Do not request parent or device fullscreen; the host owns that control.',
+    '- Provide keyboard + multi-pointer/touch controls tailored to the concept (on-screen controls only where helpful, ~44–48 CSS px touch targets), handle `pointercancel`/`lostpointercapture`/`blur`/`visibilitychange`, and pause game time/actions whenever an overlay or host pause state (`state.encounter.paused`) is active.',
+    '- Keep controller/accessibility settings local to the run (hand layout, sensitivity, opacity/scale, visual quality Auto/Low/Medium/High, reduced motion honor, audio volume/mute unlocked after user gesture) with Restore Defaults and zero `localStorage`/`IndexedDB` writes.',
+    '- Adapt to phone portrait/landscape (320px+ width, short 390px heights), tablet, desktop, IDE Dock/Window/Expand, and standalone viewport without horizontal scrolling or parent fullscreen calls; keep the host floating control area at right-center unobstructed.',
     '## Question, feedback, and terminal lifecycle',
-    '- Model explicit gameplay -> question -> waiting for answer acknowledgment -> feedback -> waiting for next acknowledgment -> gameplay, plus terminal victory/defeat and pause states as appropriate. Opening a question must freeze gameplay actions, release inputs and stop game time/animation updates that affect mechanics. Keep the current scene and progress alive behind the overlay. Do not rebuild the world after each answer.',
-    '- Render questions in a centered opaque panel over a dimmed stage, with readable contrasting text, responsive width, bounded height and internal scroll; keep actions reachable in short landscape. Use accessible DOM controls even in canvas/3D games. Provide dialog role/name, focus placement/restoration, keyboard navigation, live status and inert background controls; Escape must never bypass a required response. Render the full public prompt/options; support reveal, selectable choices, ordered text inputs, complete matching pairs and reorder controls as applicable. No filename labels, raw JSON, private IDs or mock questions in the learner UI. Use textContent or escaped JSX, not unsafe HTML.',
-    '- Capture the revision from the rendered question. Lock its controls while ' + call + 'submit(answer, revision) is pending; a true return means only that a request was sent. Accept a response only when a newer host snapshot acknowledges the current answer; apply feedback/rewards exactly once for that accepted revision. Handle stale/paused/inactive requests, false returns and missing acknowledgments with bounded timeout/status and explicit retry, preserving input. No automatic duplicate submissions or fabricated acceptance. Timer-only and pause-only updates must not wipe draft input.',
-    '- In continuous modes show only host-provided feedback after acknowledgment. Respect feedback.isCompletionOnly, isCorrect, score, feedback text and optional correctAnswerDisplay/explanation; do not fabricate missing fields or reveal hidden answers. Use a single Continue when encounter.canAdvance is true; wait for a newer revision with the next unanswered item before closing the panel and returning to gameplay. When encounter.eligible becomes true, return to gameplay without requesting next and allow the final game objective. If limitReached blocks progression, direct the learner to the trusted Finish & Review control; do not invent advancement.',
-    '- Gate final victory on encounter.eligible, not health, game points, queue index or answeredCount alone. If the game supports a perfect shortcut, only expose it when encounter.perfect is true. Show a short gameplay victory cue and call ' + call + 'requestFinish(revision) once after eligibility; the host owns confirmation, official results, saving and review. If the host cancels or the handoff fails, keep a safe explicit retry, do not loop requests or show a duplicate academic results screen.',
-    '- If the game has terminal defeat (e.g. hero health reaches zero), stop gameplay and call ' + call + 'requestDefeatReview(revision) once in continuous mode. StudyVerse shows its centered Finish & Review-only defeat dialog; confirmation opens official results and saves accepted responses in regular study. It may finish early without encounter eligibility and must not claim game victory. Do not render a second confirmation or make a defeated game resumable. Once the host acknowledges encounter.defeatPending, it stays terminal; hide the game menu, Resume, Cancel and other navigation. The only action is the host Finish & Review. If the host lacks this action, direct the learner to the trusted Finish & Review menu; do not fall back to destructive exit. Allow explicit retry if a request was not accepted. Voluntary exit remains ' + call + 'requestExit(revision), which keeps host Cancel/Confirm. Never send a custom exit reason, free-text message or postMessage envelope.',
-    '- Respect state.encounter.paused even when revision is unchanged; keep latest host state available to input, renderer and request guards. Pause on menu, question/feedback, hidden page and graphics loss; clear held inputs; reset frame timestamps on resume. The host-owned study deadline can continue while gameplay is paused. No guest timer replaces it.',
+    '- Model explicit `gameplay -> question -> waiting for ack -> feedback -> waiting for next ack -> gameplay`, plus pause, victory, and terminal defeat states without rebuilding the 3D/2D world after every answer.',
+    '- Render questions in a centered accessible dialog (`role="dialog"`, focus trap + restore, scrollable inside short viewports) using `textContent` / safe `el()` builders (never raw `innerHTML` injection). Escape must never skip a required answer.',
+    `- Capture \`state.revision\` on the rendered prompt; call \`${call}submit(answer, revision)\` at most once per pending round, lock controls cleanly, wait for newer host acknowledgment before unlocking feedback/rewards, and provide an explicit safe retry path preserving learner input on timeout/false return.`,
+    `- Gate victory strictly on \`encounter.eligible\` (and perfect shortcuts only on \`encounter.perfect\`), calling \`${call}requestFinish(revision)\` once when ready. For terminal defeat (e.g. HP reaches zero in continuous mode), stop gameplay and call \`${call}requestDefeatReview(revision)\` once; once \`encounter.defeatPending\` is acknowledged, keep the run locked (no Resume, Cancel, or bypass) so the host Finish & Review flow owns closure. Voluntary exits use \`${call}requestExit(revision)\`.`,
     '## Rendering, performance and disposal',
-    '- Use one update pipeline: read normalized input -> update gameplay with bounded delta -> consume game events -> render snapshot -> update HUD only when visible values change. Clamp own frame dt (e.g. 0.05 seconds), bound particle/entity counts, reuse objects/resources, avoid per-frame layout reads and allocations, and stop expensive rendering when hidden or blocked. For Canvas 2D use the provided onFrame/viewport contract instead of a second requestAnimationFrame. For 3D use a camera/view controller, bounded pixel ratio and adaptive quality; handle resize and context loss without changing study state.',
-    '- Return synchronous cleanup for Vanilla/Canvas; React effects and Web Components disconnectedCallback must release all owned resources. Remove subscriptions, DOM/listeners, pointer capture, timeouts, observers, animation frames, audio nodes, GPU objects and temporary URLs that you own. Never dispose host-owned canvas or change parent DOM. Handle setup failure and repeated disposal safely. Do not restart academic state after a graphics error.',
+    '- Clamp per-frame delta (`<= 0.05s`), reuse buffers/pools (`createObjectPool`), release off-screen cached textures/models (`createResourceTracker`), handle WebGL/WebGPU context loss via `attachContextLossHandler` without wiping study state, and return an idempotent synchronous `dispose()` cleanup releasing timers, listeners, animation frames, audio nodes, custom elements, GPU objects, Blob URLs, and Workers.',
   ].join('\n\n');
 }

@@ -7,6 +7,8 @@ import { getSessionFrameworkGuide } from '../../engine/runtime/sessionAiPromptAr
 import { getAdventureFrameworkContract } from '../../engine/runtime/adventureFrameworkPolicy';
 import { getIndependentFrameworkContract } from '../../engine/runtime/independentFrameworkPolicy';
 import { getSessionFrameworkContract } from '../../engine/runtime/sessionFrameworkPolicy';
+import { listRegisteredPackages } from '../../engine/runtime/universal/packageRegistry';
+import { getUniversalAssetCapabilities } from '../../engine/runtime/assets/assetFormatRegistry';
 import { StudyItemSupportPicker } from './StudyItemSupportPicker';
 import type { GameFrameworkId, StudyItemType } from '../../types/study';
 
@@ -31,7 +33,7 @@ export function AiPromptGuideModal({
   const adventure = integrationType === 'study_adventure';
   const independent = integrationType === 'independent';
   const multiType = session || adventure;
-  const [framework, setFramework] = useState<GameFrameworkId>('vanilla');
+  const framework: GameFrameworkId = 'vanilla';
   const [sessionTypes, setSessionTypes] = useState<StudyItemType[]>(() => [
     ...(initialSupportedTypes?.length ? initialSupportedTypes : [initialSupportedType]),
   ]);
@@ -39,19 +41,17 @@ export function AiPromptGuideModal({
   const [gameConcept, setGameConcept] = useState('');
   const [requestedProfile, setRequestedProfile] = useState<GamePromptProfile>('framework');
   const profile = resolveGamePromptProfile(framework, supportedType, multiType || independent ? 'framework' : requestedProfile);
-  const htmlAvailable = framework === 'vanilla';
   const [copied, setCopied] = useState(false);
 
   // Synchronize the newly opened guide before paint, while retaining the
   // user's concept text and profile across close/reopen.
   useLayoutEffect(() => {
     if (open) {
-      setFramework('vanilla');
       setSupportedType(initialSupportedType);
       setSessionTypes([...(initialSupportedTypes?.length ? initialSupportedTypes : [initialSupportedType])]);
       setCopied(false);
     }
-  }, [open, initialFramework, initialSupportedType, initialSupportedTypes]);
+  }, [open, initialSupportedType, initialSupportedTypes]);
 
   useEffect(() => {
     if (!open) return;
@@ -94,7 +94,9 @@ export function AiPromptGuideModal({
     [framework, session, adventure, independent]
   );
   const itemSpec = ITEM_CONTRACT_SPECS[supportedType];
-  const sessionGuide = session ? getSessionFrameworkGuide(framework) : null;
+  const runtimeGuide = getSessionFrameworkGuide(framework);
+  const packageCount = listRegisteredPackages().length;
+  const formatCount = getUniversalAssetCapabilities().length;
 
   if (!open || typeof document === 'undefined') return null;
 
@@ -268,10 +270,10 @@ export function AiPromptGuideModal({
         ) : multiType?<div className="px-5 py-3 space-y-2 border-b border-slate-200/70 dark:border-slate-800/80"><p className="text-xs font-semibold">Select supported item types</p><StudyItemSupportPicker selectedTypes={sessionTypes} onSelectType={type=>setSessionTypes(prev=>prev.includes(type)?prev.length===1?prev:prev.filter(t=>t!==type):[...prev,type])}/><p className="text-xs">{adventure ? 'Adventure runtime only. Private grading keys and durable saves stay owned by StudyVerse.' : 'Session runtime only. Private grading keys stay in StudyVerse.'}</p></div>:<div className="border-b border-slate-200/70 dark:border-slate-800/80 px-5 py-3 space-y-1.5">
           <label htmlFor="ai-guide-profile" className="block text-xs font-semibold">Entry / Runtime Profile</label>
           <select id="ai-guide-profile" value={profile} onChange={e=>setRequestedProfile(e.target.value as GamePromptProfile)} className="holo-input w-full rounded-xl px-3 py-2 text-xs">
-            <option value="framework">Offline framework entry</option>
-            <option value="html_module" disabled={!htmlAvailable}>HTML Module SDK · Car Parking-style</option>
+            <option value="framework">Vanilla JS entry (src/main.js — supports bundled packages &amp; StudyVerseAssets)</option>
+            <option value="html_module">HTML Module SDK (index.html — native browser APIs, Car Parking-style)</option>
           </select>
-          <p className="text-xs text-slate-500 dark:text-slate-400">{htmlAvailable?'Universal HTML Module SDK supports every active Study Item type; online learner release and confirmation are separate.':'HTML Module SDK is available for Vanilla JS.'}</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">HTML Module SDK supports all seven Study Item types with native browser APIs; use the JS entry profile when importing bundled offline packages.</p>
         </div>}
         {/* Live Contract Quick Reference */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-b border-slate-200/70 dark:border-slate-800/80 px-5 py-3 bg-indigo-500/5 dark:bg-sky-500/8 text-xs shrink-0">
@@ -301,14 +303,13 @@ export function AiPromptGuideModal({
           </div>
         </div>
 
-        {sessionGuide && (
-          <section className="px-5 py-3 space-y-2 border-b border-slate-200/70 dark:border-slate-800/80 text-xs" aria-label="Session runtime capabilities">
-            <p className="font-semibold">Vanilla JS Session capabilities</p>
-            <p className="leading-relaxed"><span className="font-medium">Supports: </span>{sessionGuide.supports}</p>
-            <p className="leading-relaxed text-slate-600 dark:text-slate-300"><span className="font-medium">Limits: </span>{sessionGuide.restrictions}</p>
-            <p className="text-slate-500 dark:text-slate-400">The generated prompt covers Vanilla JS lifecycle, Boss Arena-inspired modular architecture, controller layout and settings, rendering, study flow, and import metadata.</p>
-          </section>
-        )}
+        <section className="px-5 py-3 space-y-1.5 border-b border-slate-200/70 dark:border-slate-800/80 text-xs" aria-label="Universal runtime capabilities">
+          <p className="font-semibold">
+            {runtimeGuide.label} · {packageCount} registered offline packages · {formatCount} validated asset formats
+          </p>
+          <p className="leading-relaxed"><span className="font-medium">Supports: </span>{runtimeGuide.supports}</p>
+          <p className="leading-relaxed text-slate-600 dark:text-slate-300"><span className="font-medium">Limits: </span>{runtimeGuide.restrictions}</p>
+        </section>
 
         {/* Prompt Body */}
         <div className="min-w-0 p-5">
