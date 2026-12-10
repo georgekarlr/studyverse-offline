@@ -1,3 +1,4 @@
+import { sha256 } from '@noble/hashes/sha256';
 import { isQuotaExceededError, normalizeStorageError, QUOTA_AWARE_MAX_FILE_BYTES } from './quotaManager';
 
 export const CONTENT_DIGEST_PREFIX = 'sha256:';
@@ -52,6 +53,24 @@ export async function computeContentDigest(bytes: Uint8Array): Promise<string> {
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
   return `${CONTENT_DIGEST_PREFIX}${hex}`;
+}
+
+// Same SHA-256 format as existing Web Crypto digests, but bounded incremental I/O.
+async function digestContentStream(stream:ReadableStream<Uint8Array>,maxBytes:number):Promise<{digest:string;byteLength:number}> {
+  const limit=checkedStreamLimit(maxBytes),reader=stream.getReader(),hash=sha256.create();
+  let byteLength=0;
+  try {
+    while(true){
+      const {done,value}=await reader.read();
+      if(done)break;
+      if(!(value instanceof Uint8Array))throw Error('Invalid binary stream chunk.');
+      byteLength+=value.byteLength;
+      if(byteLength>limit)throw Error('Streamed asset exceeds the single-file safety bound.');
+      hash.update(value);
+    }
+    return {digest:CONTENT_DIGEST_PREFIX+Array.from(hash.digest(),b=>b.toString(16).padStart(2,'0')).join(''),byteLength};
+  } catch(error){await reader.cancel(error).catch(()=>{});throw error;}
+  finally{reader.releaseLock();}
 }
 
 function checkedStreamLimit(maxBytes: number): number {
@@ -542,13 +561,13 @@ export class OpfsContentObjectBackend implements ContentObjectBackend {
       }
       const file = await handle.getFile();
       if (file.size !== length) throw new Error('Staged asset size mismatch.');
-      // Web Crypto has no incremental digest API. Only one bounded file is read for hashing;
-      // incoming chunks are written directly to OPFS, not accumulated in JS.
-      const digest = await computeContentDigest(new Uint8Array(await file.arrayBuffer()));
+      const {digest,byteLength}=await digestContentStream(file.stream(),limit);
+      if(byteLength!==length)throw Error('Staged asset size changed during verification.');
       if (expectedDigest && digest !== expectedDigest) throw new Error('Streamed asset integrity mismatch.');
       const existing = await this.stat(digest);
-      if (existing && existing.byteLength === length && await this.getBytes(digest)) {
-        return { digest, byteLength: length, deduplicated: true };
+      if(existing&&existing.byteLength===length){
+        const verified=await this.getStream(digest);
+        if(verified){await verified.cancel();return {digest,byteLength:length,deduplicated:true};}
       }
       const hex = opfsHexFromDigest(digest);
       const bucket = await this.getBucketDir(hex, true);
@@ -560,7 +579,9 @@ export class OpfsContentObjectBackend implements ContentObjectBackend {
         await output.abort().catch(() => {});
         throw error;
       }
-      if (!(await this.getBytes(digest))) throw new Error('Stored streamed asset is missing.');
+      const verified=await this.getStream(digest);
+      if(!verified)throw Error('Stored streamed asset is missing.');
+      await verified.cancel();
       return { digest, byteLength: length, deduplicated: false };
     } catch (error) {
       await reader.cancel(error).catch(() => {});
@@ -597,7 +618,8 @@ export class OpfsContentObjectBackend implements ContentObjectBackend {
   async getStream(digest: string): Promise<ReadableStream<Uint8Array> | null> {
     const file = await this.getFile(digest);
     if (!file) return null;
-    if (await computeContentDigest(new Uint8Array(await file.arrayBuffer()))!==digest) throw new Error('Stored asset failed integrity verification.');
+    const verified=await digestContentStream(file.stream(),QUOTA_AWARE_MAX_FILE_BYTES);
+    if(verified.digest!==digest||verified.byteLength!==file.size)throw Error('Stored asset failed integrity verification.');
     return file.stream();
   }
 

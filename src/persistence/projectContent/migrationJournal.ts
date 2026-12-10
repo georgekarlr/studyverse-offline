@@ -1,4 +1,5 @@
 import type { Database } from 'sql.js';
+import { canonicalizeAssetPath, getUniversalAssetFormatSpec } from '../../engine/runtime/assets/assetFormatRegistry';
 import type { AssetRevision } from '../assetRevisionStore';
 import { LocalLibraryConflictError, type OfflineSqliteDatabase } from '../sqliteDatabase';
 import {
@@ -64,16 +65,17 @@ export interface StorageQuotaReport {
   readonly storageBackend: ContentObjectBackend['backendKind'] | 'unavailable';
 }
 
-function parseManifestJson(raw: string): UniversalAssetManifest | null {
-  try {
-    const parsed = JSON.parse(raw) as Partial<UniversalAssetManifest>;
-    if (!parsed || parsed.schemaVersion !== 1 || !Array.isArray(parsed.entries)) {
-      return null;
-    }
-    return parsed as UniversalAssetManifest;
-  } catch {
-    return null;
+function parseManifestJson(raw: string): UniversalAssetManifest {
+  const parsed=JSON.parse(raw) as UniversalAssetManifest;
+  if(!parsed||parsed.schemaVersion!==1||typeof parsed.moduleId!=='string'||!parsed.moduleId||typeof parsed.revision!=='string'||!parsed.revision||!['opfs','indexeddb','memory'].includes(parsed.storageBackend)||!Array.isArray(parsed.entries)||parsed.entries.length>QUOTA_AWARE_MAX_PROJECT_FILES||!Number.isFinite(Date.parse(parsed.updatedAt)))throw Error('Invalid saved asset manifest.');
+  const seen=new Set<string>();let bytes=0;
+  for(const entry of parsed.entries){
+    if(!entry||typeof entry.path!=='string'||canonicalizeAssetPath(entry.path)!==entry.path||seen.has(entry.path.toLowerCase())||getUniversalAssetFormatSpec(entry.path).mimeType!==entry.mimeType||!Number.isSafeInteger(entry.byteLength)||entry.byteLength<=0||entry.byteLength>QUOTA_AWARE_MAX_FILE_BYTES)throw Error('Invalid saved asset manifest entry.');
+    assertValidContentDigest(entry.digest);seen.add(entry.path.toLowerCase());bytes+=entry.byteLength;
+    if(!Number.isSafeInteger(bytes))throw Error('Invalid saved asset manifest size.');
   }
+  if(bytes!==parsed.totalBytes)throw Error('Saved asset manifest size mismatch.');
+  return parsed;
 }
 
 export function readUniversalAssetManifest(
@@ -86,7 +88,9 @@ export function readUniversalAssetManifest(
   );
   const raw = rows[0]?.values[0]?.[0];
   if (typeof raw !== 'string') return null;
-  return parseManifestJson(raw);
+  const manifest=parseManifestJson(raw);
+  if(manifest.moduleId!==moduleId)throw Error('Saved asset manifest ownership mismatch.');
+  return manifest;
 }
 
 export function listUniversalAssetManifests(db: Database): UniversalAssetManifest[] {
@@ -186,6 +190,7 @@ export async function commitUniversalAssetManifest(options: {
         `Asset "${asset.path}" exceeds the single-file safety limit (${QUOTA_AWARE_MAX_FILE_BYTES} bytes).`
       );
     }
+    if(canonicalizeAssetPath(asset.path)!==asset.path||getUniversalAssetFormatSpec(asset.path).mimeType!==asset.mimeType)throw Error('Invalid asset path or MIME type.');
     const lower = asset.path.toLowerCase();
     if (seenPaths.has(lower)) {
       throw new Error(`Duplicate asset path collision: "${asset.path}".`);
