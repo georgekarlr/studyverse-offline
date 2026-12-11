@@ -449,4 +449,11 @@ Work log: direct main commit “Persist proven draft lease retirements for retry
 
 ### Production deployment verification
 
-Cloudflare Pages project `studyverse-offline` (production branch `main`): latest build of `8351df1` failed at the existing automatic TypeScript check on an unescaped apostrophe in the manual (TS1005/TS1002); the canonical production deployment was still `59cbfe2`. Corrected the syntax in the containing commit, “Fix manual syntax blocking production deployment”. A successful deployment of this correction is not yet established. No new manual CI or tests were triggered; existing Cloudflare build settings were left unchanged. Device acceptance remains open.
+Cloudflare Pages project `studyverse-offline` (production branch `main`): latest build of `8351df1` failed at the existing automatic TypeScript check on an unescaped apostrophe in the manual (TS1005/TS1002); the canonical production deployment was still `59cbfe2`. Corrected the syntax in the containing commit, “Fix manual syntax blocking production deployment”. The correction was subsequently deployed successfully (see verification evidence below). No new manual CI or tests were triggered; existing Cloudflare build settings were left unchanged. Device acceptance remains open.
+
+#### Verified production release — 2026-12-11
+
+- Cloudflare Pages canonical production deployment `83f399bd-e14f-4710-aea7-c431ca510b03`, source commit [8a42c86](https://github.com/georgekarlr/studyverse-offline/commit/8a42c86eff092589cb70a3099c30a7dbe2f9c081), successful at 2026-12-11 15:55:09 UTC (23:55:09 Asia/Manila).
+- Existing automatic build logs confirm `tsc --noEmit`, Vite production build, and `verify-pwa-build.mjs` succeeded. PWA manifest, launch shell, SQLite WASM, build metadata `8a42c86eff09`, and application bundles verified by the build script. Cloudflare confirms assets published and site deployed.
+- [Production application](https://offline-studyverse.ceintelly.com). [Pages project](https://dash.cloudflare.com/?to=/:account/pages/view/studyverse-offline).
+- No new manual tests or CI runs were requested. The build is verified; actual mobile/browser/PWA runtime behavior, installed-client update adoption, legacy recovery, and cross-window race acceptance are not established by the build. Corrective task progress remains 23/26 (88.5%); device acceptance remains 0/13. Three remaining corrective checklist items stay open. This documentation-only record may trigger the existing automatic Pages build; it does not change the verified application's source logic.
