@@ -345,6 +345,12 @@ export function SettingsView({
             </div>
           </div>
           <div>
+            <div className="text-slate-500 dark:text-slate-400">Offline controller build</div>
+            <div className="mt-0.5 font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100 break-all">
+              {pwa.activeWorkerBuildId ?? 'Not identified'}
+            </div>
+          </div>
+          <div>
             <div className="text-slate-500 dark:text-slate-400">Latest build</div>
             <div className="mt-0.5 font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100 break-all">
               {pwa.latestBuildId ?? (isOnline ? 'Unknown' : 'Offline')}
@@ -364,6 +370,12 @@ export function SettingsView({
           </div>
         </div>
 
+        {pwa.swSupported && pwa.runningBuildId && pwa.activeWorkerBuildId &&
+          pwa.runningBuildId !== pwa.activeWorkerBuildId && (
+            <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
+              The offline controller differs from the running app. A normal refresh can load the older version until the verified update is applied. Save your work and close other StudyVerse windows before updating.
+            </p>
+          )}
         {pwa.registrationError && (
           <p className="text-xs text-rose-500">{pwa.registrationError}</p>
         )}

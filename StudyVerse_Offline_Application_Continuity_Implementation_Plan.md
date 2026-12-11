@@ -467,3 +467,13 @@ User observed a successful first refresh followed by repeated returns to Dashboa
 - [ ] Confirm current running build/controller, consecutive refreshes on Library/Settings/IDE and recoverable study routes, browser and installed PWA, online and offline. Confirm that explicit Dashboard navigation remains respected and account switching cannot restore another account's routes. Device acceptance remains unverified; no tests or CI manually initiated.
 
 Containing commit: “Preserve startup routes across repeated browser and PWA refreshes”. This regression subsection is tracked separately from the existing 23/26 corrective checklist; do not mark routing passed based on source changes alone.
+
+### Existing browser profile versus incognito — follow-up (2026-12-12)
+
+Cloudflare confirmed production build `271cf72bc033` passed TypeScript, Vite, PWA build verification and deployment at 2026-12-11 16:08:09 UTC. User reports route refresh works in incognito but returns to Dashboard in the existing browser profile. This supports a profile-specific cache/controller or storage difference; exact device controller is not observed. Confirmed source bug: a waiting worker matching the running app was marked up to date even if an old worker still controlled navigation; explicit restart rejected that candidate. A matching page and latest metadata alone also marked updates complete despite stale controller.
+
+- [x] Require the verified active controller to match the running and latest build before reporting synchronized/up-to-date; allow same-running-build waiting-worker activation when necessary, retaining checkpoint/activation guards.
+- [x] Show the offline controller build and mismatch notice alongside existing Settings metadata; document the difference. Reset stale controller readiness on takeover, ignore older broadcast metadata.
+- [ ] Confirm actual normal-profile running/controller/latest IDs and repeat refreshes with matching builds; if needed compare a service-worker-bypassed navigation without clearing study storage. Do not infer resolution from incognito or a successful build alone.
+
+Containing commit: “Reconcile running app and offline controller versions”. Existing application caches and account/library data are preserved. No manual CI or tests run. Existing installed older clients may need an explicit update or all app windows closed before they adopt this fix; do not clear site storage. Device acceptance remains open.

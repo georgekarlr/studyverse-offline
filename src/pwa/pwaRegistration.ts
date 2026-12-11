@@ -206,8 +206,9 @@ async function inspectCandidateWorker(): Promise<void> {
     return;
   }
 
-  if (state.runningBuildId && candidateBuildId && candidateBuildId === state.runningBuildId) {
-    // Waiting worker happens to share the currently executing build.
+  if (state.runningBuildId && candidateBuildId === state.runningBuildId &&
+      state.activeWorkerBuildId === candidateBuildId && state.offlineReady) {
+    // Both the page and controlling worker are already on this verified build.
     updateState({
       needRefresh: false,
       candidateBuildId,
@@ -424,7 +425,8 @@ async function runUpdateCheck(
         return;
       }
 
-      if (state.runningBuildId && meta.buildId === state.runningBuildId) {
+      if (state.runningBuildId && meta.buildId === state.runningBuildId &&
+          state.activeWorkerBuildId === meta.buildId && state.offlineReady) {
         updateState({
           needRefresh: false,
           candidateBuildId: null,
@@ -432,20 +434,22 @@ async function runUpdateCheck(
           updateStatus: 'up_to_date',
           updateError: null,
         });
-      } else if (state.runningBuildId && meta.buildId !== state.runningBuildId) {
-        // Newer deployment metadata seen, wait if update is downloading or report pending verification.
+      } else if (state.runningBuildId &&
+          (meta.buildId !== state.runningBuildId || state.activeWorkerBuildId !== meta.buildId || !state.offlineReady)) {
+        // The page alone is not proof of a completed update. A stale controller
+        // may still serve the previous shell on the very next normal refresh.
         await inspectCandidateWorker();
         if (!registration?.installing && !registration?.waiting && !state.needRefresh) {
           updateState({
             updateStatus: 'failed',
             updateError:
-              'Newer deployment detected, but the service worker update did not stage yet. Try checking again shortly.',
+              'The application and offline controller are not yet synchronized. Check for updates again; save your work and close other StudyVerse windows if needed.',
           });
         }
       } else {
         updateState({
-          updateStatus: 'up_to_date',
-          updateError: null,
+          updateStatus: 'failed',
+          updateError: 'The running application build could not be identified. Reopen the application while connected.',
         });
       }
     } catch (error) {
@@ -498,8 +502,9 @@ export function initOfflinePwa(): void {
   broadcast = createUpdateBroadcastChannel((msg) => {
     if (msg.type === 'BUILD_META_SEEN') {
       updateState({
-        latestBuildId: msg.latestBuildId,
-        lastCheckedAt: Math.max(state.lastCheckedAt ?? 0, msg.checkedAt) || msg.checkedAt,
+        ...(msg.checkedAt >= (state.lastCheckedAt ?? 0)
+          ? {latestBuildId:msg.latestBuildId,lastCheckedAt:msg.checkedAt}
+          : {}),
       });
     } else if (msg.type === 'UPDATE_CANDIDATE_READY') {
       void registerOrUpdate(false);
@@ -574,7 +579,9 @@ export function initOfflinePwa(): void {
     // Never auto-reload on background controllerchange.
     // Keep UI informative and let explicit Update & Restart handle single reload.
     updateState({
-      needRefresh: controllerSwappedFromRunning,
+      needRefresh: false,
+      activeWorkerBuildId: null,
+      offlineReady: false,
       progress: null,
       registrationError: null,
     });
@@ -712,7 +719,7 @@ export async function applyUpdateAndRestart(): Promise<{
     if (!cacheCheck.ready || !expectedBuild ||
         (cacheCheck.buildId && cacheCheck.buildId !== expectedBuild) ||
         (state.latestBuildId && state.latestBuildId !== expectedBuild) ||
-        expectedBuild === state.runningBuildId) {
+        (expectedBuild === state.runningBuildId && !waiting)) {
       throw new Error('Staged update is incomplete or does not match the expected deployment.');
     }
 
