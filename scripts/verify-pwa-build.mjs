@@ -17,8 +17,10 @@ for(const entry of entries){
   const asset=entry.url.split('/').map(decodeURIComponent).join('/');
   if(digest(fs.readFileSync(path.join(dist,asset)))!==entry.revision)throw Error('Offline asset revision mismatch: '+asset);
 }
-const indexEntry=entries.find(entry=>entry.url==='index.html');
-if(!indexEntry||digest(fs.readFileSync(path.join(dist,'assets','offline-shell-'+indexEntry.revision+'.bin')))!==indexEntry.revision)throw Error('Offline shell revision mismatch');
+if(!entries.some(entry=>entry.url==='index.html'))throw Error('Missing offline launch shell');
+for(const entry of entries.filter(entry=>/\.html?$/i.test(entry.url))){
+  if(digest(fs.readFileSync(path.join(dist,'assets','offline-shell-'+entry.revision+'.bin')))!==entry.revision)throw Error('Offline HTML revision mismatch: '+entry.url);
+}
 if(manifest.start_url!=='/'||manifest.scope!=='/'||manifest.display!=='standalone')throw Error('Invalid PWA launch configuration');
 if(!/rel=["']manifest["']/i.test(index))throw Error('Missing manifest link');
 if(worker.includes('__WB_MANIFEST')||worker.includes('__STUDYVERSE_PRECACHE_MANIFEST'))throw Error('Service worker precache list was not injected');
