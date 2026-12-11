@@ -1,0 +1,366 @@
+# StudyVerse Offline — Application Continuity, Routing, Recovery and PWA Update Implementation Plan
+
+Last updated: 2026-12-11 (Asia/Manila). Target: `georgekarlr/studyverse-offline`, production `main`. This is a living development document, not an application screen. Companion: [Graphics and Asset Runtime Implementation Plan](StudyVerse_Offline_Graphics_and_Asset_Runtime_Implementation_Plan.md). Preserve that plan; this plan covers application continuity, not a renderer redesign.
+
+## 1. Implementation progress
+
+**2/10 phases committed (20% by phase count; not an effort estimate).** Eight phases remain. Completion means the phase's required implementation is committed on main; device acceptance is tracked separately. No new implementation beyond this document is implied.
+
+| Phase | Scope | Implementation | Evidence |
+| --- | --- | --- | --- |
+| 01 | Standard Study game launch stability | Complete | [8e5fcaa](https://github.com/georgekarlr/studyverse-offline/commit/8e5fcaac0916c24b86023842c40f71507bc56444) |
+| 02 | Shared compact Session Game menu | Complete | [6a6a06c](https://github.com/georgekarlr/studyverse-offline/commit/6a6a06c038c50beb95ec9a4b0d522f1ccb369e5a) |
+| 03 | Application lifecycle coordinator | Pending — next | — |
+| 04 | Non-blocking account verification | Pending | — |
+| 05 | Persistent router and navigation guards | Pending | — |
+| 06 | Account-scoped recovery storage | Pending | — |
+| 07 | Study progress and completion recovery | Pending | — |
+| 08 | Study editor and Game IDE recovery | Pending | — |
+| 09 | Independent PWA deployment updates | Pending | — |
+| 10 | Final integration and user manual | Pending | — |
+
+- [x] Phase 01 — Standard Study runtime stabilization committed.
+- [x] Phase 02 — Compact Session Game menu committed.
+- [ ] Phase 03 — Application lifecycle.
+- [ ] Phase 04 — Background account verification.
+- [ ] Phase 05 — Persistent URL routing.
+- [ ] Phase 06 — Recovery storage.
+- [ ] Phase 07 — Study progress recovery.
+- [ ] Phase 08 — Editor and IDE recovery.
+- [ ] Phase 09 — PWA updates.
+- [ ] Phase 10 — Integration and manual.
+
+### Progress maintenance rule
+
+Update this document in each bounded production implementation commit: update phase status, check only implemented tasks, recalculate completed/total phase count, record date and commit evidence (use previous commit references or a descriptive commit subject for the containing commit; never predict its hash), identify outstanding work and unresolved limitations. Keep implementation, deployment and device verification distinct. If only some tasks are implemented, mark the phase In progress and do not increment the completed count. A regression or rollback reopens affected tasks and phases. Preserve the acceptance checklist until actual user/device evidence exists; never mark it passed solely because source was committed. Do not add test files or run manual CI, automated tests or benchmarks. Source review and GitHub ref verification are permitted. Do not misrepresent unverified behavior.
+
+### Baseline and completed work
+
+- Offline baseline before this plan: `6a6a06c038c50beb95ec9a4b0d522f1ccb369e5a`.
+- Phase 01: fixed launch snapshot per Standard Study question visit, asset source and lease stability, duplicate frame load detection, manual update. User reported desktop and mobile games worked after repeated browser refreshes; exact original reload trigger and all runtime paths remain unverified. Repository assets still validate current revisions; this is not an immutable historical asset API.
+- Phase 02: shared compact trigger matches Study Standard: menu icon, current item/total and optional timer. Title, pass/round, answered count and session-specific controls remain in expanded dialog. PR #9 merged; no new PR required. Source committed; device appearance unverified.
+- Related but out-of-scope Games baseline: [bf175c0](https://github.com/georgekarlr/studyverse-games/commit/bf175c01f9f0cd701e91b7ada20048b35be650e6) on `stage-1`, Crystal Arena selected crystals open the existing review/submit confirmation; bottom actions only Attack, Dash and Blink. Game re-import/pull needed for that independent change. Do not count it in this plan.
+
+## 2. Goals, decisions and constraints
+
+- Resume an existing game or editing workspace when a mobile browser/PWA process survives suspension; recover durable work when it does not.
+- Account verification should not block an already authorized workspace merely because a network request is pending. Preserve secure account isolation, revocation, membership expiry, clock rollback protection, existing encrypted storage and authoritative verification.
+- Add real URL routes, history navigation and per-account last-location recovery. A route is not a session checkpoint; both are required.
+- Preserve authoritative study order, answers, results, progress, review passes and timing across refresh; protect incomplete work and avoid duplicate official records.
+- Make installed PWA update detection independent of a browser tab. Retain offline-first launch, verified shell replacement and user-controlled restart.
+- Keep existing Holo styles, layout, colors, touch targets and accessibility; reuse controls and dialogs. Do not display implementation filenames or raw internal errors in new player-facing UI. Do not change essential existing IDE file navigation.
+- Use composable pure policies, storage adapters and narrow lifecycle hooks. No new external dependency unless separately justified. Use browser History API and centralized route codec by default.
+- Keep StudyVerse Games, WebGL renderers, host grading, SDK compatibility and the recent game restart fix unchanged. No blanket fallback renderer or automatic retry loop.
+- Direct production commits to `main`, bounded phases, no new branches/PRs, manual CI, automated tests, test files or benchmarks. Automatic hosting deployments may occur. Preserve data and update only user-manual sections whose user-facing behavior changes.
+
+## 3. Source observations, specific causes and solutions
+
+| Source area | Existing behavior / risk | Specific solution |
+| --- | --- | --- |
+| AuthProvider / AccessGate | Connection events publish checking mode; access gate hides eligible workspace during checking. Focus/visibility can trigger verification. Cold boot starts checking with no record. | Separate verification activity from authorization. Keep valid same-owner workspace visible, stable and mounted. Verify cached record securely at cold boot, revalidate when due; actual denial/expiry remains blocking. |
+| App Workspace / navigationState | Route initialized to dashboard; selected set, category and launch configs are in React memory; main keyed by route. | Typed route descriptors, History API, validated restoration after account workspace opens; explicit resource/session IDs and guards. |
+| PracticePlayerView | Queue, index, answers, checked results, rounds, timer and completion recorder are in memory. | Versioned host-owned checkpoints; rehydrate once before mount; stable visit keys; explicit timer policy. |
+| SessionGamePracticeView / sessionController | Per-round launch and authoritative controller state held in memory; public state insufficient for full reconstruction. | Trusted snapshot/restore contract for controller, queue, mastery/review and completion. Fresh runtime token after process loss. |
+| sessionCompletionRecorder | Deduplicates repeated saves within one process only. | Durable activity/round completion ID and SQLite uniqueness/transaction; retry from existing receipt. |
+| StudySetEditorView / studyService | Autosave and local draft buffer already exist; draft key uses set ID; selected UI and pending raw edits may be lost. | Extend existing draft recovery, owner-scope keys, preserve selection/mode and valid raw drafts; migrate legacy drafts only when ownership can be verified. |
+| GameModulesIdeView | Dirty tracking and beforeunload guard, but in-memory source edits and candidate assets. | Account/project draft checkpoints with bounded asset staging, baseline revision checks, recovery/merge decision and persisted UI state. |
+| Adventure / Independent | Existing persistent game save contracts; route launch configurations in memory. | Restore host launch descriptors, use existing compatible saves/receipts and existing explicit continuation semantics; no invented guest snapshot capability. |
+| pwaRegistration / service worker | Cache-first navigation; focus checks readiness, not freshness; update state tied to controller transitions. Offline-ready does not prove running build latest. | Build metadata, foreground/network/periodic/manual checks, worker version handshake and explicit safe restart; preserve old shell until replacement complete. |
+| Cloudflare hosting | Deployment cache rules and exact production URL not yet verified. | Inspect actual configuration, set revalidation for shell/metadata/worker, immutable only for content-hashed assets, SPA fallback; verify origin consistency before assuming staleness. |
+
+Mobile observations support these source risks; they do not prove a specific OS termination or Cloudflare cache cause.
+
+## 4. Architecture
+
+```mermaid
+flowchart TD
+  A[Desktop or mobile browser] --> C[Shared lifecycle coordinator]
+  B[Installed PWA] --> C
+  C --> D[Account authorization and background verification]
+  C --> E[Persistent router and history guards]
+  C --> F[PWA version and update manager]
+  D --> G[Stable account workspace]
+  E --> G
+  G --> H[Standard and Session study hosts]
+  G --> I[Study editor and Game IDE]
+  G --> J[Adventure and Independent hosts]
+  H --> K[Versioned recovery service]
+  I --> K
+  J --> K
+  K --> L[Account-scoped IndexedDB and existing CAS assets]
+  K --> M[SQLite official completion transactions]
+  F --> N[Verified service worker shell]
+  N --> O[Safe update restart]
+  O --> E
+```
+
+Each subsystem owns its state: authorization owns entitlement and identity; router owns location; activity controllers own authoritative work; recovery store owns durable versioning; update manager owns application builds and cache transitions. Lifecycle coordinator dispatches events, not a monolithic global state machine. No auth/update/viewport event may replace a game iframe or its launch token just because metadata changed. Actual logout, revocation, deliberate exit, navigation and explicit runtime retry remain controlled lifecycle boundaries.
+
+## 5. Phase 01 — Standard Study stability (complete)
+
+- [x] Pin launch configuration and universal asset source for the current question visit.
+- [x] Retain stable attempt inputs and best-effort asset lease.
+- [x] Detect unexpected same-session iframe reload and surface safe interruption.
+- [x] Preserve existing renderer and manual guidance.
+
+Before: changed input identities could regenerate runtime document. After: ordinary renders retain the same visit snapshot. Do not undo this behavior in later routing or recovery phases. Device observation: user reported gameplay working after update; no universal browser verification.
+
+## 6. Phase 02 — Compact Session Game menu (complete)
+
+- [x] Share Study Standard compact floating trigger and its CSS.
+- [x] Show current item/total and optional timer, not a long title or full progress string.
+- [x] Retain title, pass/round, answered count, session controls and accessibility in expanded menu.
+- [x] Preserve pause/resume and existing gameplay instance.
+- [x] Update manual.
+
+Before: large floating panel with game name, item/pass and answered count. After: compact icon and current item/total at existing safe-area position, minimum 44px touch target, same Standard design; detailed dialog remains. No device visual confirmation.
+
+## 7. Phase 03 — Application lifecycle coordinator (pending)
+
+Goal: retain live instances through ordinary app switching; distinguish suspension from destruction.
+
+Before: overlapping focus, visibility and network events can trigger work independently. After: coherent foreground/background transitions; background events do not imply a new launch.
+
+- [ ] Build composable event subscription with cleanup and coalescing for visibility, focus, blur, online/offline, pagehide/pageshow (including persisted BFCache restoration).
+- [ ] Keep workspace identity stable by owner; do not key it to online status, account refresh, route metadata or deployment version.
+- [ ] Release held controls and suspend eligible simulation/animation when hidden; reset frame clocks on resume. Use existing category-specific pause APIs rather than forcing new guest capabilities.
+- [ ] Keep intentional teardown semantics; BFCache restore is not a fresh launch. If graphics context is lost use existing recovery and diagnostics.
+- [ ] Expose an early checkpoint hook for upcoming recovery phases; do not claim durable persistence until Phase 06/07.
+- [ ] Resume foreground checks only when due and avoid duplicated network requests.
+
+UI: no new blocking screen during normal resume; existing status surfaces for genuine recovery. Review pagehide handling in host and guest paths; do not rely on async work completing at unload.
+
+## 8. Phase 04 — Background account verification (pending)
+
+Goal: authorized work remains usable during routine verification, without weakening access controls.
+
+General logic: separate verification status (idle, checking, verified, network unavailable, failed) from entitlement and stable account identity. A pending request is not a denial.
+
+- [ ] Reuse existing verified access policy and secure records; validate record owner, clock watermark, expiry and membership before permitting access.
+- [ ] Keep eligible workspace mounted and visible during same-owner revalidation; display non-blocking account status in existing account/settings surface.
+- [ ] Cold boot may use only securely validated existing access under current offline authorization policy. Do not unlock a signed-out, revoked, expired or invalid account.
+- [ ] Deduplicate focus/reconnect/interval requests; fence stale responses and preserve cross-tab account-change invalidation.
+- [ ] Real denial, owner change, clock invalidity and membership expiration retain blocking behavior. Protect existing checkpoints without exposing previous owner data.
+- [ ] Preserve sign-out and secure storage behavior; no new credentials in routes, recovery records or cache.
+
+Before: checking mode hides workspace. After: verification status changes without unmounting or hiding authorized work. Real denial still blocks.
+
+## 9. Phase 05 — Persistent routing (pending)
+
+Goal: meaningful refresh-safe URLs, Back/Forward, last page and safe deep linking.
+
+| Destination | Proposed path |
+| --- | --- |
+| Root | / (restore last valid account route, otherwise dashboard) |
+| Dashboard | /dashboard |
+| Study sets | /library |
+| Study set editor | /library/:setId/edit |
+| Practice setup | /study/setup |
+| Active study | /study/:sessionId |
+| Results | /study/:sessionId/results |
+| Standard games | /games/standard |
+| Session games | /games/session |
+| Adventure games | /games/adventure |
+| Independent games | /games/independent |
+| Game IDE | /games/:category/:gameId/edit |
+| Adventure run | /play/adventure/:runId |
+| Independent run | /play/independent/:runId |
+| Settings | /settings |
+| Account | /account |
+| Manual | /manual |
+
+- [ ] Central typed route codec, canonical category mapping, safe path decoding and validation; use opaque IDs only, never answers, profile or credentials in URL.
+- [ ] Integrate sidebar, launch/exit callbacks and account page with one navigation API; no competing direct route setters.
+- [ ] Implement push/replace/popstate and guard unsaved-work transitions. Browser Back cancellation must restore correct history without loops or duplicate entries.
+- [ ] Restore explicit valid URL first; only root/no explicit location restores last account route. Validate after authorized workspace/database ready; do not briefly mount dashboard first.
+- [ ] Missing/disabled/deleted or unauthorized resource gets safe recovery or appropriate parent route, not another account's data.
+- [ ] Cloudflare SPA fallback and offline service worker navigation support; preserve real static assets/API exclusions.
+- [ ] Integrate activity routes with Phase 06/07 checkpoints; until then unavailable runs show recovery state, never silently launch a new shuffled session.
+- [ ] Keep existing visual navigation and responsive layout.
+
+Before: refresh dashboard. After: refresh same route and, once recovery is implemented, same work. Route navigation alone cannot restore memory-only game state.
+
+## 10. Phase 06 — Durable recovery store (pending)
+
+Goal: validated, account-scoped, bounded recoverable state, independent of the final unload event.
+
+```ts
+interface RecoveryCheckpoint<T> {
+  schemaVersion: number;
+  checkpointId: string;
+  ownerId: string;
+  activityId: string;
+  activityType: string;
+  revision: number;
+  updatedAt: number;
+  state: T;
+}
+```
+
+- [ ] Define typed schemas per activity with strict size/bounds/type validation and migrations.
+- [ ] Implement IndexedDB store with owner/activity keys, atomic compare-and-swap revision, stale-writer protection and conflict UI. Avoid full SQLite export for each movement or selection.
+- [ ] Persist at activity creation and significant accepted transitions; debounce high-frequency edits; serialize writes, expose durable-save status, flush before explicit update/exit when safe. Never rely solely on unload.
+- [ ] Use existing content-addressed asset storage and leases for large data; protect draft/checkpoint references until released. Retain storage budgets, cleanup policy and project revision integrity.
+- [ ] Preserve local library backups and current saves; no destructive migration or cache clearing. Document whether recovery drafts are device-local; do not claim backup coverage without implementation.
+- [ ] Handle missing, corrupted, obsolete, quota-limited or conflicting checkpoints visibly, with user-controlled recovery/discard.
+- [ ] Define explicit discard, completed-record retention and account-switch policy. Never read another owner's record into the workspace.
+
+UI: reuse existing cards/dialogs; show saving, protected, conflict or recovery unavailable only where useful.
+
+## 11. Phase 07 — Study progress recovery (pending)
+
+Goal: restore authoritative study progress, not fabricate exact transient graphics state.
+
+- [ ] Standard Study: persist original launch config, queue order and IDs, current question/page, accepted and draft responses where supported, checked results, retry counts, review queue/round, timer, started time and completion state. Restore once before player mount.
+- [ ] Preserve the existing per-question launch snapshot. Pin module revision identity and validate resources; if changed or missing, offer explicit compatible recovery/fallback rather than silently using different answers/assets.
+- [ ] Whole-session: add a private validated controller snapshot/restore contract covering accepted answers/results, index, reopened edits, pass queue/position, first results, mastery status, attempt count, timers and terminal/defeat/completion status. Do not trust public guest state for grading.
+- [ ] Use new launch token and source validation after process loss; never reuse stale guest messages or resubmit accepted answers.
+- [ ] Preserve timer semantics: timed study measures elapsed time using an authoritative deadline (including suspension); untimed gameplay pauses. Handle clock changes conservatively; do not grant extra time. Session modes normally untimed remain untimed.
+- [ ] Give completion a durable unique activity/round ID and transactional idempotency in SQLite; retain pending immutable result input until committed. Recover an existing completion receipt after refresh instead of duplicate records.
+- [ ] Adventure/Independent: restore validated route and launch configuration with existing compatible game save schema, world progress and reward receipts where supported. Preserve explicit save/exit behavior and avoid claiming unsupported in-flight activity restoration; recover host study activity checkpoints where contract allows.
+- [ ] Recovery UI offers Continue Study / discard with confirmation; normal live resume remains seamless. Distinguish completed results from unfinished sessions.
+- [ ] Update affected user manual sections when behavior is implemented.
+
+| Condition | Recovery policy |
+| --- | --- |
+| Process alive after switching apps | Same game instance; pause/resume without new iframe |
+| Refresh or OS process death | Last durable host checkpoint |
+| Game supports compatible persistent state | Restore via existing approved contract |
+| Game has no transient serialization | Restart unfinished gameplay attempt only; keep accepted study progress |
+| Missing/changed game revision | Explicit recovery choice; no silent substitution |
+
+Exact car/crane position, avatar health or other in-memory 3D state cannot be promised without game-specific serialization; no Games repository changes in this plan.
+
+## 12. Phase 08 — Study editor and Game IDE recovery (pending)
+
+Goal: retain current work after refresh or process termination, without overwriting committed projects.
+
+- [ ] Extend Study Set Editor existing autosave/draft system; owner-scoped draft, baseline revision, selected item, visual/JSON mode, raw uncommitted JSON where valid to preserve, mobile tab and scroll where practical.
+- [ ] Protect against draft deletion during initial hydration. Handle old unscoped draft safely; migrate only if verified owner, otherwise explicit recovery decision.
+- [ ] Game IDE: persist integration type, selected project, source draft, entry selection, open/active tabs, cursor/layout where supported and Live Test configuration; use existing project draft helpers.
+- [ ] Persist candidate binary assets via bounded staged references, not JSON base64 duplication; retain leases and quotas, validate baseline project revision before restore.
+- [ ] Preserve existing dirty guards, Save Module/Discard semantics; recovery is a draft, not automatic install, commit, push or overwrite.
+- [ ] On actual process loss, restore Live Test configuration but create a disposable preview instance. Never record study results from preview.
+- [ ] Update relevant manual sections.
+
+Before: unsaved IDE work in memory; after: durable draft recovery with existing autosave and conflict dialogs. Existing Study Set autosave remains.
+
+## 13. Phase 09 — Independent PWA update manager (pending)
+
+Goal: installed PWA independently detects and prepares deployed builds; no repeated browser refresh and no mid-game forced reload.
+
+```mermaid
+flowchart TD
+  A[Startup, resume, online, periodic or manual check] --> B[Fetch fresh deployment metadata]
+  B --> C{New build?}
+  C -- No --> D[Continue current app]
+  C -- Yes --> E[Install candidate service worker and prepare cache]
+  E --> F{Complete verified matching build?}
+  F -- No --> G[Keep working shell and report retryable status]
+  F -- Yes --> H[Update ready notice]
+  H --> I[User requests update]
+  I --> J[Flush checkpoint and coordinate clients]
+  J --> K{Safe to activate?}
+  K -- No --> H
+  K -- Yes --> L[Activate and reload once]
+  L --> M[Restore previous route and work]
+```
+
+- [ ] Generate stable unique build identity embedded in app, worker and deployment metadata; avoid circular self-hashing. Compare running app vs active worker vs latest deployment. Use commit ID when available with a reliable build fallback.
+- [ ] Version metadata uses network-only revalidation; service worker excludes it from cached navigation/asset responses. Validate metadata shape and matching app/worker versions; mixed deployments must not be labeled ready.
+- [ ] Check on startup, visible foreground resume, reconnection, every five minutes while online/visible (proposed default), and explicit Check for Updates. Dedupe with backoff, no offline polling.
+- [ ] Register with updateViaCache none, track installing/waiting/active and controller changes; observe candidate progress even when existing offline shell is ready. Reconcile after process restart or missed messages.
+- [ ] Stage replacement shell independently; verify required files and content revisions, not just presence. Retain previous working shell and immutable chunks needed by active clients; avoid cross-version HTML/chunk mixing.
+- [ ] Replace unconditional skipWaiting with coordinated safe activation for compatible new workers. Handle existing legacy worker takeover gracefully; never assume all clients are same build. Do not auto-reload on controllerchange.
+- [ ] Coordinate browser/PWA/tab update notifications (BroadcastChannel where available, worker messaging fallback). Each PWA must independently check; cross-tab notification is an optimization, not requirement.
+- [ ] Explicit Update & Restart flushes pending durable work and respects active-game/dirty-work guards; defer if save fails or another client cannot safely transition. Reload once, restore route/checkpoint and report actual running build.
+- [ ] Inspect Cloudflare production deployment settings, URL/origin, cache rules and fallback. Configure shell/worker/metadata revalidation (metadata no stale response), immutable content-hashed assets, no user-data cache. Hosting-generated headers/fallback must match actual Pages/Workers deployment.
+- [ ] Maintain offline readiness, install guide, retry preparation, package-bundle compatibility and account/local database storage. Keep previous working cache until replacement safe; never delete IndexedDB/OPFS or user data as update workaround.
+- [ ] Update manual with update and recovery behavior.
+
+### Settings UI (adapt existing design)
+
+| Field / action | Behavior |
+| --- | --- |
+| Running build | Build actually executing, not merely active worker |
+| Latest build | Fresh deployment metadata or unknown/offline |
+| Offline readiness | Existing cache readiness, distinct from freshness |
+| Update status | Checking, downloading, verifying, ready, up to date, offline or failed |
+| Last checked | Local timestamp of successful check; show stale/unknown honestly |
+| Check for Updates | Permanent when supported; manual network request when online |
+| Update & Restart | Enabled only when verified and safe to apply |
+| Progress | Existing progress bar and aggregate counts; no asset filenames |
+
+Before: refresh browser repeatedly to get new PWA build. After: standalone app finds it itself, prepares in background and lets user safely restart. Cloudflare cache configuration and exact affected device origin remain unverified.
+
+## 14. Phase 10 — Final integration and manual (pending)
+
+- [ ] Integrate lifecycle, auth, routing, recovery and PWA services with narrow composable interfaces.
+- [ ] Review source for stale async results, cross-owner leaks, duplicate history, iframe remounts, old/new cache mixing, unsafe unload dependencies, storage pressure and broken direct routes.
+- [ ] Verify production ref and document actual deployment status separately. No manual CI, automated tests, test files or benchmarks.
+- [ ] Adapt existing Settings, recovery dialogs, account indicators and navigation styles; no new design system.
+- [ ] Update changed manual sections: startup/last page, account verification, mobile suspend/resume, study recovery, draft recovery, PWA versions and safe updates. Leave unchanged logic/documentation untouched.
+- [ ] Record device evidence and remaining limitations separately; do not claim acceptance without observation.
+
+## 15. User-facing before/after and UI details
+
+| Area | Before | Intended after |
+| --- | --- | --- |
+| App switch | Account screen or interrupted work | Existing eligible workspace resumes |
+| Network reconnect | Blocking verification | Non-blocking account status |
+| Refresh | Dashboard | Same valid URL and recoverable work |
+| Study recovery | Lost memory-only progress | Host checkpoint with clear continuation |
+| Editing | Lost unsaved work | Existing autosave and recoverable IDE drafts |
+| PWA | Browser-dependent update | Independent checks, versions, safe restart |
+| Session game menu | Long floating panel | Already committed compact Study Standard trigger |
+
+Use existing StudyVerse cards, dialogs, color tokens, typography, status/progress components, responsive safe areas, accessible labels and keyboard focus. Recovery dialog: activity name, current item/total, answered count, last protected time, Continue, discard confirmation. Show conflict or missing-resource recovery instead of silently overwriting. Account status unobtrusive. Update settings as Phase 09. No new application filenames or raw diagnostic details. Do not display a recovery dialog for routine live resume.
+
+## 16. Execution order and dependencies
+
+1. Phase 03 lifecycle foundation, then 04 auth continuity; keep currently authorized workspace stable immediately.
+2. Phase 05 router codec/history and static route restoration; reserve run routes until durable state exists.
+3. Phase 06 checkpoint foundation, then 07 study restoration and durable completion recording.
+4. Phase 08 editor and IDE recovery, reusing current draft services.
+5. Phase 09 update manager after durable route and work recovery. Do not introduce forced reload before this dependency.
+6. Phase 10 integration, source review and manual; update manual incrementally as user-facing behavior changes.
+7. At every bounded production commit update this plan's task checklist, phase status, evidence and unresolved issues. No unrelated renderer edits or restoration of rolled-back graphics changes.
+
+## 17. Device acceptance progress
+
+**0/13 fully confirmed acceptance criteria for the consolidated plan.** This is separate from the 20% committed phase count. User observations about the initial restart fix are recorded in section 1; no full acceptance claimed.
+
+- [ ] Live game survives switching mobile apps while process remains alive.
+- [ ] Routine reconnect verification does not hide authorized workspace; true denial still blocks.
+- [ ] Refresh Settings/library/editor keeps correct route.
+- [ ] Back and Forward respect unsaved work and valid history.
+- [ ] Standard Study checkpoint preserves accepted answers and question order.
+- [ ] Session Game checkpoint preserves authoritative progression and pass.
+- [ ] Completed study results recover without duplicate history.
+- [ ] Study Set Editor drafts recover safely.
+- [ ] Game IDE source and supported asset drafts recover without overwriting saved work.
+- [ ] Installed PWA independently detects newer production deployment.
+- [ ] Safe update preserves route/work and old cache on failed preparation.
+- [ ] Offline operation, owner isolation and existing game rendering remain intact.
+- [ ] Compact Session Game menu matches Study Standard on desktop and mobile.
+
+User/device observation only; no automated test/CI requirement. Record date, device/browser/PWA, running build and observed result when reported, without collecting unnecessary personal data.
+
+## 18. Open risks and work log
+
+- Mobile OS can evict a process or storage; exact live simulation cannot be guaranteed after termination. Preserve last durable checkpoint and show failures honestly.
+- Authentication must not bypass existing entitlements. Cold-start verified record handling needs careful security review.
+- Concurrent tabs and partial completion writes require durable conflict and idempotency protection.
+- Historical game asset revisions may become unavailable; do not promise immutable asset recovery unless storage contract supports it.
+- Cloudflare deployment and cache configuration are not verified. Same-origin browser/PWA and deployment-specific origins may differ.
+- Branch cleanup is separate: merged non-production branches were eligible for deletion; connected GitHub tools lack branch deletion. Preserve main and Games stage-1.
+- No automated tests/manual CI were run; visual/device behavior and deployment require user observation.
+- Proposed defaults: path-based URLs, five-minute foreground polling, elapsed-time timed study deadline, IndexedDB recovery plus existing SQLite completion transactions. Adjust only with explicit rationale.
+
+| Date | Work | Status / evidence |
+| --- | --- | --- |
+| 2026-12-11 | Standard Study restart mitigation | Committed, 8e5fcaa; user reported working after refresh |
+| 2026-12-11 | Shared compact session game menu | Committed, 6a6a06c; device appearance unverified |
+| 2026-12-11 | Consolidated living implementation plan | Documentation created; 2/10 phases complete |
+| Next | Phase 03 — lifecycle coordinator | Pending |
+
