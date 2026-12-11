@@ -152,8 +152,10 @@ function isValidStoredRow(raw: unknown, expectedOwnerId: string): raw is StoredC
     typeof r.activityId === 'string' &&
     typeof r.activityType === 'string' &&
     ALLOWED_TYPES.has(r.activityType as RecoveryActivityType) &&
-    Number.isSafeInteger(r.schemaVersion) &&
-    Number.isSafeInteger(r.revision) &&
+    r.key === r.checkpointId &&
+    r.key === `${r.ownerId}::${r.activityType}::${r.activityId}` &&
+    Number.isSafeInteger(r.schemaVersion) && Number(r.schemaVersion) > 0 &&
+    Number.isSafeInteger(r.revision) && Number(r.revision) > 0 &&
     Number.isFinite(r.updatedAt) &&
     'state' in r
   );
@@ -210,7 +212,9 @@ export async function getRecoveryCheckpoint<T>(
 
   if (!hasIndexedDb()) {
     const row = memoryCheckpoints.get(key);
-    if (!row || !isValidStoredRow(row, owner)) return null;
+    if (!row) return null;
+    if (!isValidStoredRow(row, owner) || row.key !== key) throw new RecoveryValidationError('Saved recovery checkpoint is invalid.');
+    assertCheckpointBounds(row);
     return structuredClone(stripKey(row)) as RecoveryCheckpoint<T>;
   }
 
@@ -222,7 +226,9 @@ export async function getRecoveryCheckpoint<T>(
       req.onsuccess = () => resolve(req.result ?? null);
       req.onerror = () => reject(req.error ?? new Error('Unable to read recovery checkpoint.'));
     });
-    if (!raw || !isValidStoredRow(raw, owner)) return null;
+    if (!raw) return null;
+    if (!isValidStoredRow(raw, owner) || raw.key !== key) throw new RecoveryValidationError('Saved recovery checkpoint is invalid.');
+    assertCheckpointBounds(raw);
     return structuredClone(stripKey(raw)) as RecoveryCheckpoint<T>;
   } finally {
     db.close();

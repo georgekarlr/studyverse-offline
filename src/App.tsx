@@ -572,7 +572,7 @@ function Workspace({ owner, openAccount }: { owner: string; openAccount: () => v
           }
           if (
             cp.schemaVersion !== STUDY_RECOVERY_SCHEMA_VERSION ||
-            !isValidAdventureRunState(cp.state)
+            !isValidAdventureRunState(cp.state) || cp.state.runId !== rid
           ) {
             setRecoveredAdventureLookup({ runId: rid, status: 'corrupt' });
             return;
@@ -611,7 +611,7 @@ function Workspace({ owner, openAccount }: { owner: string; openAccount: () => v
           }
           if (
             cp.schemaVersion !== STUDY_RECOVERY_SCHEMA_VERSION ||
-            !isValidIndependentRunState(cp.state)
+            !isValidIndependentRunState(cp.state) || cp.state.runId !== rid
           ) {
             setRecoveredIndependentLookup({ runId: rid, status: 'corrupt' });
             return;

@@ -203,91 +203,196 @@ export function computeRemainingAndAdjustDeadline(params: {
   };
 }
 
-export function isValidStandardStudyState(
-  raw: unknown
-): raw is StandardStudyCheckpointState {
-  if (!raw || typeof raw !== 'object') return false;
-  const s = raw as Partial<StandardStudyCheckpointState>;
-  return (
-    typeof s.sessionId === 'string' &&
-    Boolean(s.sessionId) &&
-    Number.isSafeInteger(s.round) &&
-    (s.round as number) >= 1 &&
-    Boolean(s.config && typeof s.config === 'object') &&
-    Array.isArray(s.initialQueue) &&
-    Array.isArray(s.queue) &&
-    s.queue.length > 0 &&
-    Number.isSafeInteger(s.currentIdx) &&
-    Number.isSafeInteger(s.pageIdx) &&
-    Boolean(s.savedAnswers && typeof s.savedAnswers === 'object') &&
-    Boolean(s.checkedResults && typeof s.checkedResults === 'object') &&
-    Boolean(s.retryCounts && typeof s.retryCounts === 'object') &&
-    Array.isArray(s.reviewQueue) &&
-    typeof s.startedAt === 'string' &&
-    typeof s.completionId === 'string' &&
-    typeof s.finished === 'boolean' &&
-    typeof s.timedOut === 'boolean' &&
-    typeof s.savedToLedger === 'boolean'
-  );
+// Recovery is untrusted local input. Validate before a player uses any nested
+// field, while allowing incomplete answers saved by the Standard editor.
+function plainRecord(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+function textId(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+function validDate(value: unknown): boolean {
+  return typeof value === 'string' && Number.isFinite(Date.parse(value));
+}
+function intAtLeast(value: unknown, min: number): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= min;
+}
+function finiteNonnegative(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+function stringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(v => typeof v === 'string');
+}
+function optionalBool(value: unknown): boolean {
+  return value === undefined || typeof value === 'boolean';
+}
+function validQueue(value: unknown, allowEmpty = false): value is StudyQueueItem[] {
+  if (!Array.isArray(value) || (!allowEmpty && !value.length)) return false;
+  const keys = new Set<string>();
+  for (const entry of value) {
+    if (!plainRecord(entry) || !textId(entry.queueKey) || keys.has(entry.queueKey) ||
+        !textId(entry.studySetId) || typeof entry.studySetTitle !== 'string' ||
+        typeof entry.included !== 'boolean' || !textId(entry.moduleId) ||
+        !plainRecord(entry.item)) return false;
+    const item = entry.item;
+    if (!textId(item.id) || item.study_set_id !== entry.studySetId ||
+        !intAtLeast(item.position, 0) || !validDate(item.created_at) ||
+        !validDate(item.updated_at)) return false;
+    const checked = CanonicalStudyItemSchema.safeParse(item.data);
+    if (!checked.success || item.item_type !== checked.data.item_type ||
+        !isActiveStudyItemType(checked.data.item_type)) return false;
+    keys.add(entry.queueKey);
+  }
+  return true;
+}
+function validCheckMode(value: unknown): boolean {
+  return value === 'after_answering' || value === 'review_at_end';
+}
+function validPracticeConfig(value: unknown): value is PracticeLaunchConfig {
+  if (!plainRecord(value)) return false;
+  return ['flashcard_review','standard_practice','mixed_practice','review_incorrect','by_item_type','custom'].some(m => m === value.mode) &&
+    validQueue(value.queue) && typeof value.shuffle === 'boolean' &&
+    (value.layout === 'one_at_a_time' || value.layout === 'paper_mode') &&
+    intAtLeast(value.itemsPerPage, 1) && validCheckMode(value.checkMode) &&
+    typeof value.timerEnabled === 'boolean' && intAtLeast(value.timerSeconds, value.timerEnabled ? 1 : 0) &&
+    value.timerSeconds <= Number.MAX_SAFE_INTEGER / 1000 &&
+    optionalBool(value.showCorrectAnswer) && optionalBool(value.repeatIncorrect) &&
+    (value.sessionModuleId === undefined || textId(value.sessionModuleId)) &&
+    (value.encounterMode === undefined || value.encounterMode === 'completion' || value.encounterMode === 'mastery');
+}
+function validAnswer(value: unknown): value is LearnerAnswer {
+  if (!plainRecord(value)) return false;
+  switch (value.kind) {
+    case 'flashcard': return typeof value.reviewed === 'boolean';
+    case 'single_choice': return typeof value.choiceId === 'string';
+    case 'multiple_select': return stringArray(value.choiceIds);
+    case 'exact_text': return stringArray(value.answers);
+    case 'matching_pairs': return Array.isArray(value.pairs) &&
+      value.pairs.every(pair => plainRecord(pair) && typeof pair.left === 'string' && typeof pair.right === 'string');
+    case 'sequence_order': return stringArray(value.order);
+    default: return false;
+  }
+}
+function validResult(value: unknown): value is EvaluationResult {
+  if (!plainRecord(value) || typeof value.valid !== 'boolean' ||
+      typeof value.isCorrect !== 'boolean' || typeof value.isCompletionOnly !== 'boolean' ||
+      !finiteNonnegative(value.score) || value.score > 1 ||
+      typeof value.feedback !== 'string' || typeof value.correctAnswerDisplay !== 'string' ||
+      (value.explanation !== undefined && typeof value.explanation !== 'string')) return false;
+  if (value.details !== undefined) {
+    if (!plainRecord(value.details)) return false;
+    const d = value.details;
+    if ((d.correctCount !== undefined && !intAtLeast(d.correctCount, 0)) ||
+        (d.totalCount !== undefined && !intAtLeast(d.totalCount, 0)) ||
+        (d.missedIds !== undefined && !stringArray(d.missedIds)) ||
+        (d.incorrectIds !== undefined && !stringArray(d.incorrectIds))) return false;
+  }
+  return true;
+}
+function validKeyedMap(value: unknown, keys: Set<string>, validate: (v: unknown) => boolean): boolean {
+  return plainRecord(value) && Object.entries(value).every(([key, item]) => keys.has(key) && validate(item));
+}
+function validPinned(value: unknown): value is PinnedModuleRevision {
+  return plainRecord(value) && textId(value.moduleId) && typeof value.name === 'string' &&
+    typeof value.updatedAt === 'string' && (value.assetRevision === null || textId(value.assetRevision));
+}
+function validAttempts(value: unknown, keys: Set<string>): boolean {
+  if (!Array.isArray(value)) return false;
+  const seen = new Set<string>();
+  for (const a of value) {
+    if (!plainRecord(a) || !validQueue([a.entry]) || typeof a.usedModuleName !== 'string' ||
+        !validResult(a.result) || (a.answer !== null && !validAnswer(a.answer))) return false;
+    const entry = a.entry as StudyQueueItem;
+    if (!keys.has(entry.queueKey) || seen.has(entry.queueKey)) return false;
+    seen.add(entry.queueKey);
+  }
+  return true;
+}
+function validCompletionId(value: unknown, sessionId: string): boolean {
+  return textId(value) && value.startsWith(sessionId + ':') && value.length <= 256;
 }
 
-export function isValidSessionStudyState(
-  raw: unknown
-): raw is SessionStudyCheckpointState {
-  if (!raw || typeof raw !== 'object') return false;
-  const s = raw as Partial<SessionStudyCheckpointState>;
-  return (
-    typeof s.sessionId === 'string' &&
-    Boolean(s.sessionId) &&
-    Number.isSafeInteger(s.round) &&
-    (s.round as number) >= 1 &&
-    Boolean(s.config && typeof s.config === 'object') &&
-    typeof s.moduleId === 'string' &&
-    Boolean(s.moduleId) &&
-    typeof s.moduleName === 'string' &&
-    Boolean(s.pinnedModule && typeof s.pinnedModule.moduleId === 'string') &&
-    typeof s.startedAt === 'string' &&
-    Boolean(
-      s.controllerSnapshot &&
-        s.controllerSnapshot.version === SESSION_CONTROLLER_SNAPSHOT_VERSION &&
-        Array.isArray(s.controllerSnapshot.queue) &&
-        s.controllerSnapshot.queue.length > 0
-    ) &&
-    typeof s.completionId === 'string' &&
-    typeof s.savedToLedger === 'boolean'
-  );
+export function isValidStandardStudyState(raw: unknown): raw is StandardStudyCheckpointState {
+  if (!plainRecord(raw)) return false;
+  const s = raw;
+  if (!textId(s.sessionId) || !intAtLeast(s.round, 1) || !validPracticeConfig(s.config) ||
+      !validQueue(s.initialQueue) || !validQueue(s.queue) || !validQueue(s.reviewQueue, true) ||
+      !intAtLeast(s.currentIdx, 0) || s.currentIdx >= s.queue.length ||
+      !intAtLeast(s.pageIdx, 0) || s.pageIdx >= Math.ceil(s.queue.length / s.config.itemsPerPage) ||
+      !validDate(s.startedAt) || !validCompletionId(s.completionId, s.sessionId) ||
+      typeof s.finished !== 'boolean' || typeof s.timedOut !== 'boolean' ||
+      typeof s.savedToLedger !== 'boolean' || !finiteNonnegative(s.lastClockWallMs) ||
+      (s.config.timerEnabled ? !finiteNonnegative(s.timerDeadlineMs) : s.timerDeadlineMs !== null) ||
+      !plainRecord(s.pinnedModules) ||
+      !Object.entries(s.pinnedModules).every(([id, value]) => validPinned(value) && value.moduleId === id)) return false;
+  const keys = new Set(s.queue.map(q => q.queueKey));
+  return validKeyedMap(s.savedAnswers, keys, validAnswer) &&
+    validKeyedMap(s.checkedResults, keys, validResult) &&
+    validKeyedMap(s.retryCounts, keys, v => intAtLeast(v, 0)) &&
+    (!s.finished || validAttempts(s.finalAttempts, keys)) &&
+    (s.finalAttempts === undefined || validAttempts(s.finalAttempts, keys));
 }
 
-export function isValidAdventureRunState(
-  raw: unknown
-): raw is AdventureRunCheckpointState {
-  if (!raw || typeof raw !== 'object') return false;
-  const s = raw as Partial<AdventureRunCheckpointState>;
-  return (
-    typeof s.runId === 'string' &&
-    Boolean(s.runId) &&
-    typeof s.moduleId === 'string' &&
-    Boolean(s.moduleId) &&
-    typeof s.moduleName === 'string' &&
-    typeof s.pinnedLaunchToken === 'string' &&
-    Boolean(s.config && typeof s.config === 'object')
-  );
+export function isValidSessionStudyState(raw: unknown): raw is SessionStudyCheckpointState {
+  if (!plainRecord(raw)) return false;
+  const s = raw;
+  if (!textId(s.sessionId) || !intAtLeast(s.round, 1) || !validPracticeConfig(s.config) ||
+      !textId(s.moduleId) || typeof s.moduleName !== 'string' ||
+      !validPinned(s.pinnedModule) || s.pinnedModule.moduleId !== s.moduleId ||
+      s.config.sessionModuleId !== s.moduleId || !validDate(s.startedAt) ||
+      !validCompletionId(s.completionId, s.sessionId) || typeof s.savedToLedger !== 'boolean' ||
+      !plainRecord(s.controllerSnapshot)) return false;
+  const c = s.controllerSnapshot;
+  if (c.version !== SESSION_CONTROLLER_SNAPSHOT_VERSION || !validQueue(c.queue) ||
+      !Array.isArray(c.supportedTypes) || !c.supportedTypes.length ||
+      !c.supportedTypes.every(v => typeof v === 'string' && isActiveStudyItemType(v)) ||
+      !textId(c.moduleName) || !validCheckMode(c.checkMode) ||
+      c.checkMode !== s.config.checkMode || !optionalBool(c.showCorrectAnswer) ||
+      !optionalBool(c.repeatIncorrect) ||
+      (c.encounterMode !== undefined && c.encounterMode !== 'completion' && c.encounterMode !== 'mastery') ||
+      !intAtLeast(c.index, 0) || c.index >= c.queue.length || !intAtLeast(c.revision, 0) ||
+      (c.phase !== 'active' && c.phase !== 'finished') ||
+      !intAtLeast(c.pass, 1) || !intAtLeast(c.attemptCount, 0) ||
+      !Array.isArray(c.passQueue) || !c.passQueue.length ||
+      !c.passQueue.every(i => intAtLeast(i, 0) && i < (c.queue as StudyQueueItem[]).length) ||
+      !intAtLeast(c.passPosition, 0) || c.passPosition >= c.passQueue.length ||
+      typeof c.currentAccepted !== 'boolean' || typeof c.paused !== 'boolean' ||
+      typeof c.defeatPending !== 'boolean' || !finiteNonnegative(c.savedAtWallMs) ||
+      (c.remainingMs !== null && !finiteNonnegative(c.remainingMs)) ||
+      (c.timerSeconds !== undefined && !intAtLeast(c.timerSeconds, 1))) return false;
+  const keys = new Set(c.queue.map(q => q.queueKey));
+  if (!validKeyedMap(c.answers, keys, validAnswer) || !validKeyedMap(c.results, keys, validResult) ||
+      !validKeyedMap(c.firstResults, keys, validResult) || !stringArray(c.reopened) ||
+      !c.reopened.every(key => keys.has(key))) return false;
+  if (s.pendingCompletion !== null) {
+    const p = s.pendingCompletion;
+    if (!plainRecord(p) || !['completed','timeout','defeat'].some(reason => reason === p.reason) ||
+        !validAttempts(p.attempts, keys) || !validAttempts(p.recordable, keys)) return false;
+    if (p.encounter !== undefined && (!plainRecord(p.encounter) ||
+        (p.encounter.mode !== 'completion' && p.encounter.mode !== 'mastery') ||
+        typeof p.encounter.eligible !== 'boolean' || typeof p.encounter.perfect !== 'boolean' ||
+        !intAtLeast(p.encounter.pass, 1) || !intAtLeast(p.encounter.attemptCount, 0))) return false;
+  }
+  return true;
 }
 
-export function isValidIndependentRunState(
-  raw: unknown
-): raw is IndependentRunCheckpointState {
-  if (!raw || typeof raw !== 'object') return false;
-  const s = raw as Partial<IndependentRunCheckpointState>;
-  return (
-    typeof s.runId === 'string' &&
-    Boolean(s.runId) &&
-    typeof s.moduleId === 'string' &&
-    Boolean(s.moduleId) &&
-    typeof s.moduleName === 'string' &&
-    typeof s.pinnedLaunchToken === 'string' &&
-    Boolean(s.config && typeof s.config === 'object')
-  );
+function validRunBase(raw: unknown): raw is Record<string, unknown> {
+  return plainRecord(raw) && textId(raw.runId) && textId(raw.moduleId) &&
+    typeof raw.moduleName === 'string' && textId(raw.pinnedLaunchToken) &&
+    validDate(raw.startedAt) && plainRecord(raw.config) && raw.config.moduleId === raw.moduleId &&
+    typeof raw.config.resumeFromSave === 'boolean' && typeof raw.config.resetExistingSave === 'boolean' &&
+    (raw.config.expectedSaveRevision === undefined || raw.config.expectedSaveRevision === null ||
+      intAtLeast(raw.config.expectedSaveRevision, 0));
+}
+export function isValidAdventureRunState(raw: unknown): raw is AdventureRunCheckpointState {
+  return validRunBase(raw) && plainRecord(raw.config) && stringArray(raw.config.selectedSetIds) &&
+    validCheckMode(raw.config.checkMode);
+}
+export function isValidIndependentRunState(raw: unknown): raw is IndependentRunCheckpointState {
+  return validRunBase(raw) && plainRecord(raw.config) && raw.config.integrationType === 'independent' &&
+    typeof raw.config.allowSave === 'boolean';
 }
 
 export async function saveStandardStudyCheckpoint(
@@ -350,16 +455,20 @@ export async function loadAnyStudySessionCheckpoint(
   ownerId: string,
   sessionId: string
 ): Promise<{ status: 'found'; recovery: AnyStudyRunRecovery } | { status: 'missing' } | { status: 'corrupt' }> {
-  const [standard, session] = await Promise.all([
-    getRecoveryCheckpoint<unknown>(ownerId, 'standard_study', sessionId).catch(() => null),
-    getRecoveryCheckpoint<unknown>(ownerId, 'session_study', sessionId).catch(() => null),
+  const [standardRead, sessionRead] = await Promise.allSettled([
+    getRecoveryCheckpoint<unknown>(ownerId, 'standard_study', sessionId),
+    getRecoveryCheckpoint<unknown>(ownerId, 'session_study', sessionId),
   ]);
+  if (standardRead.status === 'rejected' || sessionRead.status === 'rejected') {
+    return { status: 'corrupt' };
+  }
+  const standard = standardRead.value, session = sessionRead.value;
   const validCandidates: AnyStudyRunRecovery[] = [];
   let sawCorrupt = false;
   if (session) {
     if (
       session.schemaVersion === STUDY_RECOVERY_SCHEMA_VERSION &&
-      isValidSessionStudyState(session.state)
+      isValidSessionStudyState(session.state) && session.state.sessionId === sessionId
     ) {
       validCandidates.push({
         kind: 'session_study',
@@ -372,7 +481,7 @@ export async function loadAnyStudySessionCheckpoint(
   if (standard) {
     if (
       standard.schemaVersion === STUDY_RECOVERY_SCHEMA_VERSION &&
-      isValidStandardStudyState(standard.state)
+      isValidStandardStudyState(standard.state) && standard.state.sessionId === sessionId
     ) {
       validCandidates.push({
         kind: 'standard_study',
