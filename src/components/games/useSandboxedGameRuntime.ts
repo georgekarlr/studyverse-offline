@@ -34,6 +34,7 @@ import {
 } from '../../engine/runtime/graphicsDiagnostics';
 import type { IdeConsoleEntry } from './GeneralModuleGames';
 import { useGameViewport } from './gameViewport';
+import { createPracticeFrameLoadGuard, PRACTICE_FRAME_INTERRUPTED } from '../../engine/runtime/practiceFrameLoadGuard';
 
 export interface UseSandboxedGameRuntimeOptions {
   module: GameModuleRecord;
@@ -187,18 +188,24 @@ export function useSandboxedGameRuntime({
       setDiagnosticsSnapshot(snap);
       callbacksRef.current.onDiagnosticsChange?.(snap);
     });
-    const onPageHide = () => {
-      void coordinator.disposeAll();
+    const onPageHide = (event: PageTransitionEvent) => {
+      // A back/forward cached document is frozen, not destroyed. Its existing
+      // sandbox and broker must survive when the browser restores that page.
+      if (!event.persisted) void coordinator.disposeAll();
     };
+    const onPageShow = () => callbacksRef.current.sendViewport();
     window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('pageshow', onPageShow);
     return () => {
       window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('pageshow', onPageShow);
       unsubscribe();
       void coordinator.disposeAll();
     };
   }, [coordinator, diagnosticsStore]);
 
   const sessionRef = useRef<RuntimeMessageSession | null>(null);
+  const frameLoads = useMemo(() => createPracticeFrameLoadGuard<RuntimeMessageSession>(), []);
 
   // Install the listener during commit, before an iframe's queued startup
   // messages can be delivered. No new readiness handshake for legacy apps.
@@ -326,13 +333,31 @@ export function useSandboxedGameRuntime({
   }, [preparation, assetSource, coordinator, diagnosticsStore]);
 
   const handleFrameLoad = useCallback(() => {
-    sessionRef.current?.markActive();
+    const session = sessionRef.current;
+    if (!session) return;
+    if (purpose === 'practice') {
+      const decision = frameLoads.observe(session, session.getPhase());
+      if (decision === 'ignore') return;
+      if (decision === 'interrupted') {
+        // A second document under the same trusted launch is not a new
+        // attempt. Retire its broker/message gate and require explicit Retry.
+        session.markError();
+        void coordinator.disposeCurrent();
+        diagnosticsStore.recordHostFailure({code:'runtime_interrupted',rawMessage:PRACTICE_FRAME_INTERRUPTED});
+        setRuntimeError(PRACTICE_FRAME_INTERRUPTED);
+        setPhase('error');
+        callbacksRef.current.onRuntimeError?.(PRACTICE_FRAME_INTERRUPTED);
+        callbacksRef.current.onConsoleMessage?.(makeConsoleEntry('error', PRACTICE_FRAME_INTERRUPTED));
+        return;
+      }
+    }
+    session.markActive();
     setPhase((prev) => (prev === 'mounted' ? 'active' : prev));
     if (diagnosticsStore.getSnapshot().launchPhase !== 'failed') {
       diagnosticsStore.setLaunchPhase('active');
     }
     callbacksRef.current.sendViewport();
-  }, [diagnosticsStore]);
+  }, [coordinator, diagnosticsStore, frameLoads, purpose]);
 
   return {
     iframeRef,

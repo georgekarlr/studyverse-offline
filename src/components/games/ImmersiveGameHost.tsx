@@ -25,6 +25,12 @@ interface Props {
 }
 type Overlay='answer'|'menu'|'error'|null;
 
+// Snapshot only runtime inputs, not timer, navigation or host callbacks. The
+// parent keys this host by study item and module; Retry explicitly renews it.
+function captureLaunch(p:Props){
+  return {item:p.item,module:p.module,nativeWebGlPreview:p.nativeWebGlPreview,assetSource:p.assetSource,checkMode:p.checkMode};
+}
+
 export function ImmersiveGameHost(p:Props){
   const deferred=p.checkMode==='review_at_end';
   const last=p.index===p.total-1;
@@ -32,6 +38,7 @@ export function ImmersiveGameHost(p:Props){
   const [overlay,setOverlay]=useState<Overlay>(()=>p.savedResult||(deferred&&p.initialAnswer)?'answer':null);
   const [error,setError]=useState('');
   const [attempt,setAttempt]=useState(0);
+  const [launch,setLaunch]=useState(()=>captureLaunch(p));
   const [diagnostics,setDiagnostics]=useState<RuntimeDiagnosticsSnapshot|null>(null);
   const accepted=useRef(Boolean(p.savedResult||(deferred&&p.initialAnswer)));
   const {root:host,nativeFullscreen,fullscreenSupported,fullscreenNotice,toggleFullscreen}=useImmersivePresentation();
@@ -63,7 +70,7 @@ export function ImmersiveGameHost(p:Props){
     let evaluated:EvaluationResult;
     try{
       // Validate the offered choice, not only a truthy identifier from untrusted code.
-      const item=p.item;
+      const item=launch.item;
       answer=normalizeGameAnswer(item,answer);
       evaluated=evaluateStudyItem(item,answer);
       if(!evaluated.valid)throw new Error(deferred?'Complete your answer before continuing.':evaluated.feedback);
@@ -75,7 +82,7 @@ export function ImmersiveGameHost(p:Props){
   }
   function restart(){
     // A fresh sandbox instance is necessary for games whose SDK only submits once.
-    accepted.current=false;setResult(null);setError('');setShowHint(false);setOverlay(null);setAttempt(a=>a+1);
+    accepted.current=false;setResult(null);setError('');setShowHint(false);setOverlay(null);setDiagnostics(null);setLaunch(captureLaunch(p));setAttempt(a=>a+1);
     if(!deferred)p.onRetry();
   }
   function advance(){last?p.onFinish():p.onNext();}
@@ -84,7 +91,7 @@ export function ImmersiveGameHost(p:Props){
   const primary=button+' bg-indigo-600 text-white';
   return <div ref={host} className="immersive-game-host" aria-label={p.module.name+' immersive game'}>
     <div className="immersive-game-stage" inert={overlay!==null} aria-hidden={overlay!==null||undefined}>
-      <CustomIdeGameRunner key={attempt} item={p.item} module={p.module} nativeWebGlPreview={p.nativeWebGlPreview} assetSource={p.assetSource} purpose="practice" checkMode={p.checkMode} immersive disabled={blocked}
+      <CustomIdeGameRunner key={attempt} {...launch} purpose="practice" immersive disabled={blocked}
         onSubmit={submit} onExitToStandard={p.onFallback} onDiagnosticsChange={setDiagnostics}
         onRuntimeError={message=>{const safe=presentPlayerRuntimeFailure({rawMessage:message});setError(safe.message);setOverlay(current=>current==='answer'?current:'error');}}/>
     </div>
