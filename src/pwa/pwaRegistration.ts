@@ -84,6 +84,8 @@ let updateInFlight: Promise<void> | null = null;
 let metaCheckInFlight: Promise<void> | null = null;
 let retryInFlight: Promise<void> | null = null;
 const watched = new WeakSet<ServiceWorker>();
+const observedRegistrations = new WeakSet<ServiceWorkerRegistration>();
+const pruneRequested = new WeakSet<ServiceWorker>();
 const announcedCandidates = new WeakSet<ServiceWorker>();
 const backoff = new UpdateCheckBackoff();
 const installGate = new WorkerInstallGate();
@@ -258,7 +260,15 @@ async function checkReadiness() {
   const resolvedWorkerBuildId = buildId ?? (await queryWorkerBuildId(worker));
   if (generation !== checking || navigator.serviceWorker.controller !== worker) return;
 
-  if (ready && resolvedWorkerBuildId) installGate.verified(resolvedWorkerBuildId);
+  if (ready && resolvedWorkerBuildId) {
+    installGate.verified(resolvedWorkerBuildId);
+    if (resolvedWorkerBuildId === state.runningBuildId && !pruneRequested.has(worker) &&
+        !registration?.installing && !registration?.waiting) {
+      // Only the page actually running the verified build may request cleanup.
+      // The worker independently checks that there is only one window.
+      try { worker.postMessage({type:'STUDYVERSE_PRUNE_SHELLS',buildId:resolvedWorkerBuildId}); pruneRequested.add(worker); } catch {}
+    }
+  }
   const pending = Boolean(registration?.installing || registration?.waiting || state.retrying);
   updateState({
     offlineReady: ready,
@@ -320,46 +330,51 @@ function watchInstalling(worker: ServiceWorker | null) {
   inspect();
 }
 
+function observeRegistration(next: ServiceWorkerRegistration | null) {
+  registration=next;
+  if (!next) return;
+  if (!observedRegistrations.has(next)) {
+    observedRegistrations.add(next);
+    next.addEventListener('updatefound',()=>watchInstalling(next.installing));
+  }
+  watchInstalling(next.installing);
+  watchInstalling(next.waiting);
+}
+
 async function registerOrUpdate(forceSwUpdate = false, manual = false): Promise<void> {
   if (updateInFlight) return updateInFlight;
   updateInFlight = (async () => {
     try {
       await withWorkerUpdateLock(async () => {
-      let registeredNow=false;
-      if (!registration) {
-        registration=await findCanonicalRegistration();
-        if(!registration){
-          if(!navigator.onLine)return;
-          if(state.latestBuildId && !installGate.reserve(state.latestBuildId,manual))return;
-          registration=await navigator.serviceWorker.register('/sw.js',{
+        // Re-read the browser's registry, since a failed initial installation
+        // can leave a stale registration object in this page.
+        observeRegistration(await findCanonicalRegistration());
+        let registeredNow=false;
+        if (!registration) {
+          if (!navigator.onLine) return;
+          if (state.latestBuildId && !installGate.reserve(state.latestBuildId,manual)) return;
+          observeRegistration(await navigator.serviceWorker.register('/sw.js',{
             scope:'/',updateViaCache:'none',
-          });
+          }));
           registeredNow=true;
         }
-        const observed=registration;
-        observed.addEventListener('updatefound',()=>watchInstalling(observed.installing));
-      }
-      // The browser already checks the registered worker on navigations.
-      // Explicitly fetch only when metadata indicates a different build or
-      // when the user requests a check/repair. Do not interrupt installation.
-      if(!registeredNow && forceSwUpdate && navigator.onLine && !registration.installing){
-        const newest=registration.waiting??registration.active;
-        const newestBuild=newest?await queryWorkerBuildId(newest):null;
-        if((!state.latestBuildId||newestBuild!==state.latestBuildId) &&
-           (!state.latestBuildId||installGate.reserve(state.latestBuildId,manual))){
-          await registration.update();
+        const current=registration;
+        if (!current) return;
+        // Browser-native navigation checks remain intact. Never interrupt a
+        // current install or retry a matching verified candidate needlessly.
+        if (!registeredNow && forceSwUpdate && navigator.onLine && !current.installing) {
+          const newest=current.waiting??current.active;
+          const newestBuild=newest?await queryWorkerBuildId(newest):null;
+          if (!current.installing && (!state.latestBuildId || newestBuild!==state.latestBuildId) &&
+              (!state.latestBuildId || installGate.reserve(state.latestBuildId,manual))) {
+            await current.update();
+          }
         }
-      }
-      watchInstalling(registration.installing);
-      watchInstalling(registration.waiting);
-      });
-      // A sibling tab may have registered the worker while it held the lock.
-      // Observe it without initiating another network update.
-      if(!registration){
-        registration=await findCanonicalRegistration();
-        const observed=registration;
-        if(observed)observed.addEventListener('updatefound',()=>watchInstalling(observed.installing));
-      }
+        observeRegistration(current);
+      },manual);
+      // When another tab owns the lock, observe its work rather than starting
+      // another network update.
+      if (!registration) observeRegistration(await findCanonicalRegistration());
       await checkReadiness();
     } catch (error) {
       if (!state.offlineReady) {
