@@ -367,7 +367,7 @@ User/device observation only; no automated test/CI requirement. Record date, dev
 
 ## 19. Post-implementation audit and corrective progress (2026-12-11)
 
-Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/commit/2608251225cb682584c9b02c9941497851619d1d). Original source implementation exists; affected phases reopened. **Corrective progress: 0/7 phases fully closed; ten bounded corrective commits implemented, with further validation and integration pending.** This is not a rollback. Earlier completion checklists describe original implementation, not closure of audit findings.
+Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/commit/2608251225cb682584c9b02c9941497851619d1d). Original source implementation exists; affected phases reopened. **Corrective progress: 0/7 phases fully closed; eleven bounded corrective commits implemented, with further validation and integration pending.** This is not a rollback. Earlier completion checklists describe original implementation, not closure of audit findings.
 
 | Corrective phase | Status | Remaining |
 | --- | --- | --- |
@@ -388,7 +388,8 @@ Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/co
 - [x] Practice Again and Retry Missed use unique durable completion IDs even if displayed round resets; restored completion replay effect runs once per mounted checkpoint.
 - [x] Validate nested queue/item schemas, configuration, index bounds, deadline, answer/result structure, snapshot progression, completion identity, and owner/key envelope before restoring study and gameplay routes; distinguish failed reads from missing study checkpoints.
 - [x] Surface study checkpoint save failures and retry action in standard, immersive and session views without replacing live games; memory-only study writes are not reported as durable.
-- [ ] Review full semantic answer/result consistency, draft checkpoint schemas, draft conflict resolution, and discard fencing.
+- [x] Validate recovered answer kinds and IDs against pinned items, recompute current checked/final grade consistency using the host evaluator, verify queue membership and completion record coverage, and check encounter/pass and timer bounds.
+- [ ] Review historical first-result integrity (original answer is not stored), full draft schema compatibility, and discard fencing.
 - [x] Explicit restart propagates rejected checkpoint writes through recovery store and lifecycle; registered study/editor handlers distinguish strict from background saves.
 - [x] Verify candidate resource SHA-256 hashes (including root HTML) at installation; isolate newly verified caches from legacy cache names; require expected controlling worker and ready matching build before explicit reload.
 - [x] Reconcile running vs active worker version even if controllerchange was missed, subject to readiness and latest metadata match.
@@ -416,3 +417,5 @@ Work log: direct main commit “Integrate account overlay with guarded browser h
 Work log: direct main commit “Protect IDE draft asset generations and revision ownership”. New IDE checkpoint writes own independent CAS leases and require expected revision; unknown-revision deletes leave stored drafts intact. Refuse partial asset restore and surface save failures. Older activity-level lease records and interrupted staging can retain storage until a safe orphan-cleanup policy is implemented. No tests or CI run.
 
 Work log: direct main commit “Protect Study Set Editor drafts and awaited navigation”. Legacy drafts lacking owner metadata are retained but not imported; scoped malformed drafts are preserved rather than truncated. Explicit revision and saved-set baseline checks, serialized recovery operations and awaited navigation protection added. Recovery of unowned legacy drafts requires a separate verified migration policy. No tests or CI run.
+
+Work log: direct main commit “Validate recovered study answers against pinned questions and host grades”. Queue, answer, current and final grade consistency checks added; partial Standard input remains recoverable. Historical first-result scores cannot be independently re-evaluated without storing their original answer. Compatibility with older checkpoints and device acceptance remain unverified. No tests or CI run.

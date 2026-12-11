@@ -5,7 +5,8 @@ import {
   putRecoveryCheckpoint,
   type RecoveryCheckpoint,
 } from '../persistence/recoveryStore';
-import type { EvaluatedSessionAttempt } from '../engine/studySessionHelpers';
+import { getDefaultUnansweredResult, type EvaluatedSessionAttempt } from '../engine/studySessionHelpers';
+import { evaluateStudyItem } from '../engine/evaluator';
 import {
   SESSION_CONTROLLER_SNAPSHOT_VERSION,
   type SessionCompletion,
@@ -299,14 +300,75 @@ function validPinned(value: unknown): value is PinnedModuleRevision {
   return plainRecord(value) && textId(value.moduleId) && typeof value.name === 'string' &&
     typeof value.updatedAt === 'string' && (value.assetRevision === null || textId(value.assetRevision));
 }
-function validAttempts(value: unknown, keys: Set<string>): boolean {
-  if (!Array.isArray(value)) return false;
+// Use the pinned question, not a question embedded in a completion record,
+// to validate recovered progress. Partial Standard answers remain supported.
+function sameQuestion(a:StudyQueueItem,b:StudyQueueItem):boolean {
+  return a.queueKey===b.queueKey && a.studySetId===b.studySetId &&
+    a.item.id===b.item.id && JSON.stringify(a.item.data)===JSON.stringify(b.item.data);
+}
+function queueSubset(queue:StudyQueueItem[],base:StudyQueueItem[]):boolean {
+  const byKey=new Map(base.map(q=>[q.queueKey,q]));
+  return queue.every(q=>{
+    const source=byKey.get(q.queueKey);
+    return !!source && q.included && source.included && sameQuestion(q,source);
+  });
+}
+function validAnswerForItem(item:CanonicalStudyItem,raw:unknown):raw is LearnerAnswer {
+  if(!validAnswer(raw))return false;
+  const unique=(ids:string[])=>new Set(ids).size===ids.length;
+  switch(item.item_type){
+    case 'flashcard':return raw.kind==='flashcard';
+    case 'multiple_choice':return raw.kind==='single_choice' &&
+      (raw.choiceId==='' || item.content.options.some(o=>o.id===raw.choiceId));
+    case 'multiple_select':return raw.kind==='multiple_select' && unique(raw.choiceIds) &&
+      raw.choiceIds.every(id=>item.content.options.some(o=>o.id===id));
+    case 'short_answer':return raw.kind==='exact_text' && raw.answers.length<=1;
+    case 'fill_blank':return raw.kind==='exact_text' && raw.answers.length<=item.content.blanks.length;
+    case 'matching':return raw.kind==='matching_pairs' &&
+      unique(raw.pairs.map(p=>p.left)) && unique(raw.pairs.map(p=>p.right)) &&
+      raw.pairs.every(p=>item.content.left.some(x=>x.id===p.left) && item.content.right.some(x=>x.id===p.right));
+    case 'ordering':return raw.kind==='sequence_order' && unique(raw.order) &&
+      raw.order.every(id=>item.content.choices.some(x=>x.id===id));
+    default:return false;
+  }
+}
+function sameGrade(a:EvaluationResult,b:EvaluationResult):boolean {
+  return a.valid===b.valid && a.isCorrect===b.isCorrect &&
+    a.isCompletionOnly===b.isCompletionOnly && Math.abs(a.score-b.score)<1e-9;
+}
+function resultMatchesAnswer(item:CanonicalStudyItem,result:EvaluationResult,answer:LearnerAnswer|null):boolean {
+  try {
+    if(answer===null)return sameGrade(result,getDefaultUnansweredResult(item));
+    if(!validAnswerForItem(item,answer))return false;
+    const expected=evaluateStudyItem(item,answer);
+    return sameGrade(result,expected.valid?expected:{...expected,isCorrect:false,score:0});
+  }catch{return false;}
+}
+function validResponseMaps(queue:StudyQueueItem[],answers:unknown,results:unknown):boolean {
+  if(!plainRecord(answers)||!plainRecord(results))return false;
+  const byKey=new Map(queue.map(q=>[q.queueKey,q]));
+  for(const [key,answer] of Object.entries(answers)){
+    const q=byKey.get(key);
+    if(!q||!validAnswerForItem(q.item.data,answer))return false;
+  }
+  for(const [key,result] of Object.entries(results)){
+    const q=byKey.get(key),answer=answers[key];
+    if(!q||!validResult(result)||!result.valid||!validAnswerForItem(q.item.data,answer)||
+       !resultMatchesAnswer(q.item.data,result,answer))return false;
+  }
+  return true;
+}
+function validAttempts(value: unknown, queue:StudyQueueItem[], answers:unknown, requireAll=false): boolean {
+  if (!Array.isArray(value)||!plainRecord(answers)||(requireAll&&value.length!==queue.length)) return false;
+  const byKey=new Map(queue.map(q=>[q.queueKey,q]));
   const seen = new Set<string>();
   for (const a of value) {
     if (!plainRecord(a) || !validQueue([a.entry]) || typeof a.usedModuleName !== 'string' ||
         !validResult(a.result) || (a.answer !== null && !validAnswer(a.answer))) return false;
-    const entry = a.entry as StudyQueueItem;
-    if (!keys.has(entry.queueKey) || seen.has(entry.queueKey)) return false;
+    const entry = a.entry as StudyQueueItem, source=byKey.get(entry.queueKey);
+    if (!source || seen.has(entry.queueKey) || !sameQuestion(entry,source)) return false;
+    if(JSON.stringify(a.answer)!==JSON.stringify(answers[entry.queueKey]??null) ||
+       !resultMatchesAnswer(source.item.data,a.result,a.answer as LearnerAnswer|null))return false;
     seen.add(entry.queueKey);
   }
   return true;
@@ -329,11 +391,15 @@ export function isValidStandardStudyState(raw: unknown): raw is StandardStudyChe
       !plainRecord(s.pinnedModules) ||
       !Object.entries(s.pinnedModules).every(([id, value]) => validPinned(value) && value.moduleId === id)) return false;
   const keys = new Set(s.queue.map(q => q.queueKey));
-  return validKeyedMap(s.savedAnswers, keys, validAnswer) &&
-    validKeyedMap(s.checkedResults, keys, validResult) &&
-    validKeyedMap(s.retryCounts, keys, v => intAtLeast(v, 0)) &&
-    (!s.finished || validAttempts(s.finalAttempts, keys)) &&
-    (s.finalAttempts === undefined || validAttempts(s.finalAttempts, keys));
+  if(!queueSubset(s.initialQueue,s.config.queue)||!queueSubset(s.queue,s.initialQueue)||
+     !queueSubset(s.reviewQueue,s.queue)||
+     !validResponseMaps(s.queue,s.savedAnswers,s.checkedResults)||
+     !validKeyedMap(s.retryCounts,keys,v=>intAtLeast(v,0)) ||
+     (s.savedToLedger&&!s.finished) || (s.timedOut&&!s.finished))return false;
+  if(s.config.checkMode==='review_at_end' && Object.keys(s.checkedResults as object).length)return false;
+  return s.finished
+    ? validAttempts(s.finalAttempts,s.queue,s.savedAnswers,true)
+    : s.finalAttempts===undefined || (Array.isArray(s.finalAttempts)&&s.finalAttempts.length===0);
 }
 
 export function isValidSessionStudyState(raw: unknown): raw is SessionStudyCheckpointState {
@@ -364,13 +430,25 @@ export function isValidSessionStudyState(raw: unknown): raw is SessionStudyCheck
       (c.remainingMs !== null && !finiteNonnegative(c.remainingMs)) ||
       (c.timerSeconds !== undefined && !intAtLeast(c.timerSeconds, 1))) return false;
   const keys = new Set(c.queue.map(q => q.queueKey));
-  if (!validKeyedMap(c.answers, keys, validAnswer) || !validKeyedMap(c.results, keys, validResult) ||
-      !validKeyedMap(c.firstResults, keys, validResult) || !stringArray(c.reopened) ||
-      !c.reopened.every(key => keys.has(key))) return false;
+  if (!queueSubset(c.queue,s.config.queue) ||
+      !c.queue.every(q=>(c.supportedTypes as unknown[]).includes(q.item.item_type)) ||
+      !validResponseMaps(c.queue,c.answers,c.results) ||
+      !validKeyedMap(c.firstResults, keys, v=>validResult(v)&&v.valid) || !stringArray(c.reopened) ||
+      !c.reopened.every(key => keys.has(key) && Object.hasOwn(c.answers as object,key)) ||
+      new Set(c.passQueue).size!==c.passQueue.length ||
+      (c.encounterMode!==undefined && c.passQueue[c.passPosition]!==c.index) ||
+      (c.timerSeconds===undefined ? c.remainingMs!==null :
+        typeof c.remainingMs!=='number'||c.remainingMs>(c.timerSeconds as number)*1000)) return false;
+  if(c.checkMode==='review_at_end'&&Object.keys(c.results as object).length)return false;
+  if(c.checkMode==='after_answering'&&Object.keys(c.answers as object).length!==Object.keys(c.results as object).length)return false;
+  if(s.savedToLedger&&s.pendingCompletion===null)return false;
   if (s.pendingCompletion !== null) {
     const p = s.pendingCompletion;
     if (!plainRecord(p) || !['completed','timeout','defeat'].some(reason => reason === p.reason) ||
-        !validAttempts(p.attempts, keys) || !validAttempts(p.recordable, keys)) return false;
+        !validAttempts(p.attempts,c.queue,c.answers,true) || !validAttempts(p.recordable,c.queue,c.answers)) return false;
+    const answered=Object.keys(c.answers as object).length;
+    if((p.recordable as unknown[]).length !== (c.checkMode==='review_at_end'?c.queue.length:answered))return false;
+    if(c.checkMode==='after_answering' && (p.recordable as Array<{answer:unknown}>).some(a=>a.answer===null))return false;
     if (p.encounter !== undefined && (!plainRecord(p.encounter) ||
         (p.encounter.mode !== 'completion' && p.encounter.mode !== 'mastery') ||
         typeof p.encounter.eligible !== 'boolean' || typeof p.encounter.perfect !== 'boolean' ||
