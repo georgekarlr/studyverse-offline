@@ -367,7 +367,7 @@ User/device observation only; no automated test/CI requirement. Record date, dev
 
 ## 19. Post-implementation audit and corrective progress (2026-12-11)
 
-Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/commit/2608251225cb682584c9b02c9941497851619d1d). Original source implementation exists; affected phases reopened. **Corrective progress: 0/7 phases fully closed; twelve bounded corrective commits implemented, with further validation and integration pending.** This is not a rollback. Earlier completion checklists describe original implementation, not closure of audit findings.
+Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/commit/2608251225cb682584c9b02c9941497851619d1d). Original source implementation exists; affected phases reopened. **Corrective progress: 0/7 phases fully closed; thirteen bounded corrective commits implemented, with further validation and integration pending.** This is not a rollback. Earlier completion checklists describe original implementation, not closure of audit findings.
 
 | Corrective phase | Status | Remaining |
 | --- | --- | --- |
@@ -390,7 +390,8 @@ Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/co
 - [x] Surface study checkpoint save failures and retry action in standard, immersive and session views without replacing live games; memory-only study writes are not reported as durable.
 - [x] Validate recovered answer kinds and IDs against pinned items, recompute current checked/final grade consistency using the host evaluator, verify queue membership and completion record coverage, and check encounter/pass and timer bounds.
 - [x] Serialize study discard behind queued writes, reject stale deletion using expected revisions, prevent subsequent writes from recreating discarded checkpoints, and preserve checkpoints when leaving via normal navigation or unavailable-run routes.
-- [ ] Review historical first-result integrity (original answer is not stored), full draft schema compatibility, and remaining Adventure/Independent and IDE discard paths.
+- [x] Apply revision-owned serialized writers, explicit flush and fenced discard to Adventure and Independent launch checkpoints; keep guest save semantics separate and show recovery failures.
+- [ ] Review historical first-result integrity (original answer is not stored), full draft schema compatibility, and remaining IDE discard paths.
 - [x] Explicit restart propagates rejected checkpoint writes through recovery store and lifecycle; registered study/editor handlers distinguish strict from background saves.
 - [x] Verify candidate resource SHA-256 hashes (including root HTML) at installation; isolate newly verified caches from legacy cache names; require expected controlling worker and ready matching build before explicit reload.
 - [x] Reconcile running vs active worker version even if controllerchange was missed, subject to readiness and latest metadata match.
@@ -422,3 +423,5 @@ Work log: direct main commit “Protect Study Set Editor drafts and awaited navi
 Work log: direct main commit “Validate recovered study answers against pinned questions and host grades”. Queue, answer, current and final grade consistency checks added; partial Standard input remains recoverable. Historical first-result scores cannot be independently re-evaluated without storing their original answer. Compatibility with older checkpoints and device acceptance remain unverified. No tests or CI run.
 
 Work log: direct main commit “Fence study discard and protect navigation recovery”. Standard/Session writer drains accepted saves before revision-checked discard; late callbacks cannot recreate discarded state. Session fallback and unavailable-run paths no longer blindly delete newer checkpoints. Browser/sidebar navigation awaits durable flush, retains recovery and clears unrelated in-memory launch descriptors. Adventure/Independent in-game exit semantics, cross-window races and device behavior still need review. No tests or CI run.
+
+Work log: direct main commit “Protect Adventure and Independent run recovery revisions”. Shared host launch checkpoint hook uses revision-owned writes, strict flush, visible retry and fenced discard. Actual game-save APIs remain unchanged. Conflicting discard preserves the newer run and allows explicit leave without deletion. No tests or CI run.

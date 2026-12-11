@@ -523,7 +523,8 @@ export async function saveSessionStudyCheckpoint(
 
 export async function saveAdventureRunCheckpoint(
   ownerId: string,
-  state: AdventureRunCheckpointState
+  state: AdventureRunCheckpointState,
+  expectedRevision = 0
 ): Promise<RecoveryCheckpoint<AdventureRunCheckpointState>> {
   return putRecoveryCheckpoint({
     ownerId,
@@ -531,12 +532,14 @@ export async function saveAdventureRunCheckpoint(
     activityId: state.runId,
     schemaVersion: STUDY_RECOVERY_SCHEMA_VERSION,
     state,
+    expectedRevision,
   });
 }
 
 export async function saveIndependentRunCheckpoint(
   ownerId: string,
-  state: IndependentRunCheckpointState
+  state: IndependentRunCheckpointState,
+  expectedRevision = 0
 ): Promise<RecoveryCheckpoint<IndependentRunCheckpointState>> {
   return putRecoveryCheckpoint({
     ownerId,
@@ -544,6 +547,7 @@ export async function saveIndependentRunCheckpoint(
     activityId: state.runId,
     schemaVersion: STUDY_RECOVERY_SCHEMA_VERSION,
     state,
+    expectedRevision,
   });
 }
 

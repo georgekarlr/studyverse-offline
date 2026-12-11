@@ -1,3 +1,5 @@
+import {useRunRecovery} from './useRunRecovery';
+import {RecoverySaveNotice} from './RecoverySaveNotice';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { LogOut, Maximize2, Menu, Save, ShieldAlert } from 'lucide-react';
 import { independentGameLaunchEligibility } from '../../engine/runtime/independentEligibility';
@@ -27,7 +29,6 @@ import { useImmersivePresentation } from '../games/useImmersivePresentation';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { getAppLifecycleCoordinator } from '../../runtime/lifecycleCoordinator';
 import {
-  deleteRecoveryCheckpoint,
   type RecoveryCheckpoint,
 } from '../../persistence/recoveryStore';
 import {
@@ -80,6 +81,10 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
   const [confirmExitNoSave, setConfirmExitNoSave] = useState(false);
   const [saveAndExitBusy, setSaveAndExitBusy] = useState(false);
   const [hostNotice, setHostNotice] = useState<string | null>(null);
+  const recovery = useRunRecovery<IndependentRunCheckpointState>(
+    props.owner,props.runId,'independent_run',props.initialCheckpoint,saveIndependentRunCheckpoint
+  );
+  const startedAt=useRef(props.initialCheckpoint?.state.startedAt??new Date().toISOString());
   const [retryCounter, setRetryCounter] = useState(0);
   const [recoveryGate, setRecoveryGate] = useState<'prompt' | 'active'>(() =>
     props.initialCheckpoint ? 'prompt' : 'active'
@@ -273,14 +278,14 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
           expectedSaveRevision: launch.config.allowSave ? currentSummary?.revision ?? null : null,
         };
         launch.config = safeRecoveredConfig;
-        void saveIndependentRunCheckpoint(props.owner, {
+        recovery.capture({
           runId: props.runId,
           config: safeRecoveredConfig,
           moduleId: latest.id,
           moduleName: latest.name,
           pinnedLaunchToken: launchToken,
-          startedAt: props.initialCheckpoint?.state.startedAt ?? new Date().toISOString(),
-        }).catch(() => undefined);
+          startedAt: startedAt.current,
+        });
 
         const savePort = launch.config.allowSave
           ? props.repo.createScopedGameSavePort(launchToken)
@@ -342,14 +347,14 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
                 expectedSaveRevision: res.record.revision,
               };
               launch.config = updatedCfg;
-              void saveIndependentRunCheckpoint(props.owner, {
+              recovery.capture({
                 runId: props.runId,
                 config: updatedCfg,
                 moduleId: latest.id,
                 moduleName: latest.name,
                 pinnedLaunchToken: launchToken,
-                startedAt: props.initialCheckpoint?.state.startedAt ?? new Date().toISOString(),
-              }).catch(() => undefined);
+                startedAt: startedAt.current,
+              });
             }
           },
           onDiagnostic: (payload) => {
@@ -407,8 +412,11 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
   }, [launch, props.repo, retryCounter, launches, diagnosticsStore, recoveryGate, props.owner, props.runId, props.initialCheckpoint]);
 
   function handleDeliberateExit() {
-    void deleteRecoveryCheckpoint(props.owner, 'independent_run', props.runId);
-    callbacks.current.onExit();
+    void recovery.discard().then(()=>callbacks.current.onExit()).catch(()=>{
+      setSaveAndExitBusy(false);
+      if(window.confirm('The saved run changed in another window or could not be discarded. Leave without deleting its recovery checkpoint?'))callbacks.current.onExit();
+      else setHostNotice('Recovery checkpoint retained. You can continue or retry exit.');
+    });
   }
 
   async function handleSaveCheckpoint() {
@@ -439,7 +447,6 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
           return;
         }
       }
-      await sb.dispose();
       if (alive.current) handleDeliberateExit();
     } catch (err) {
       if (alive.current) {
@@ -451,7 +458,6 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
 
   async function handleConfirmExitWithoutSaving() {
     setConfirmExitNoSave(false);
-    await mounted.current?.dispose();
     if (alive.current) handleDeliberateExit();
   }
 
@@ -593,6 +599,7 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
               Restoring graphics…
             </p>
           )}
+          <RecoverySaveNotice message={recovery.error} onRetry={recovery.retry} immersive/>
           {hostNotice && (
             <p role="status" className="independent-immersive-notice">
               {hostNotice}
@@ -608,6 +615,7 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
           >
             <div className="holo-modal rounded-2xl p-4 space-y-3 text-slate-900 dark:text-slate-100">
               <div className="min-w-0 space-y-1">
+                <RecoverySaveNotice message={recovery.error} onRetry={recovery.retry}/>
                 {hostNotice && (
                   <p role="status" className="text-sm break-words">
                     {hostNotice}

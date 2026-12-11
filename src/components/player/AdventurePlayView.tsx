@@ -1,3 +1,5 @@
+import {useRunRecovery} from './useRunRecovery';
+import {RecoverySaveNotice} from './RecoverySaveNotice';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, CheckCircle2, LogOut, Maximize2, Menu, RotateCcw, Save, ShieldAlert } from 'lucide-react';
 import {
@@ -34,7 +36,6 @@ import { getItemTypeLabel, ItemTypeIcon } from '../ui/ItemTypeIcon';
 import { ItemPlayer } from './ItemPlayer';
 import { getAppLifecycleCoordinator } from '../../runtime/lifecycleCoordinator';
 import {
-  deleteRecoveryCheckpoint,
   type RecoveryCheckpoint,
 } from '../../persistence/recoveryStore';
 import {
@@ -102,6 +103,10 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
   const [confirmExitNoSave, setConfirmExitNoSave] = useState(false);
   const [saveAndExitBusy, setSaveAndExitBusy] = useState(false);
   const [hostNotice, setHostNotice] = useState<string | null>(null);
+  const recovery = useRunRecovery<AdventureRunCheckpointState>(
+    props.owner,props.runId,'adventure_run',props.initialCheckpoint,saveAdventureRunCheckpoint
+  );
+  const startedAt=useRef(props.initialCheckpoint?.state.startedAt??new Date().toISOString());
   const [retryCounter, setRetryCounter] = useState(0);
   const [recoveryGate, setRecoveryGate] = useState<'prompt' | 'active'>(() =>
     props.initialCheckpoint ? 'prompt' : 'active'
@@ -249,14 +254,14 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
           expectedSaveRevision: currentSummary?.revision ?? null,
         };
         launch.config = safeRecoveredConfig;
-        void saveAdventureRunCheckpoint(props.owner, {
+        recovery.capture({
           runId: props.runId,
           config: safeRecoveredConfig,
           moduleId: latest.id,
           moduleName: latest.name,
           pinnedLaunchToken: launchToken,
-          startedAt: props.initialCheckpoint?.state.startedAt ?? new Date().toISOString(),
-        }).catch(() => undefined);
+          startedAt: startedAt.current,
+        });
 
         const pendingReceipts = props.repo.listPendingActivityReceipts(modId);
         const savePort = props.repo.createScopedGameSavePort(launchToken);
@@ -334,14 +339,14 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
                 expectedSaveRevision: res.record.revision,
               };
               launch.config = updatedCfg;
-              void saveAdventureRunCheckpoint(props.owner, {
+              recovery.capture({
                 runId: props.runId,
                 config: updatedCfg,
                 moduleId: latest.id,
                 moduleName: latest.name,
                 pinnedLaunchToken: launchToken,
-                startedAt: props.initialCheckpoint?.state.startedAt ?? new Date().toISOString(),
-              }).catch(() => undefined);
+                startedAt: startedAt.current,
+              });
             }
           },
           onDiagnostic: (payload) => {
@@ -507,8 +512,11 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
   }
 
   function handleDeliberateExit() {
-    void deleteRecoveryCheckpoint(props.owner, 'adventure_run', props.runId);
-    callbacks.current.onExit();
+    void recovery.discard().then(()=>callbacks.current.onExit()).catch(()=>{
+      setSaveAndExitBusy(false);
+      if(window.confirm('The saved run changed in another window or could not be discarded. Leave without deleting its recovery checkpoint?'))callbacks.current.onExit();
+      else setHostNotice('Recovery checkpoint retained. You can continue or retry exit.');
+    });
   }
 
   async function handleSaveAndExit() {
@@ -533,7 +541,6 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
           return;
         }
       }
-      await sb.dispose();
       if (alive.current) handleDeliberateExit();
     } catch (err) {
       if (alive.current) {
@@ -546,7 +553,6 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
   async function handleConfirmExitWithoutSaving() {
     setConfirmExitNoSave(false);
     if(completionBusy.current)return;
-    await mounted.current?.dispose();
     if (alive.current) handleDeliberateExit();
   }
 
@@ -649,11 +655,13 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
         </button>
         {!active&&<p role="status" aria-live="polite" className="session-immersive-loading">{diagnostics.launchPhase==='restoring_graphics'?'Restoring graphics…':`${getLaunchPhaseLabel(diagnostics.launchPhase)}…`}</p>}
         {active&&diagnostics.launchPhase==='restoring_graphics'&&<p role="status" aria-live="polite" className="session-immersive-loading">Restoring graphics…</p>}
-        {hostNotice&&<p role="status" className="adventure-immersive-notice">{hostNotice}</p>}
+        <RecoverySaveNotice message={recovery.error} onRetry={recovery.retry} immersive/>
+         {hostNotice&&<p role="status" className="adventure-immersive-notice">{hostNotice}</p>}
         <dialog ref={menuRef} aria-label="Adventure game controls" className="adventure-immersive-dialog app-confirm-dialog m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border-0 bg-transparent p-0 backdrop:bg-slate-950/60" onClick={e=>{if(e.target===e.currentTarget)closeMenu();}}>
       <div className="holo-modal rounded-2xl p-4 space-y-3 text-slate-900 dark:text-slate-100">
         <div className="min-w-0 space-y-0.5">
-          {hostNotice&&<p role="status" className="text-sm break-words">{hostNotice}</p>}
+          <RecoverySaveNotice message={recovery.error} onRetry={recovery.retry}/>
+           {hostNotice&&<p role="status" className="text-sm break-words">{hostNotice}</p>}
         <button type="button" className={primary+' w-full'} onClick={closeMenu}>Resume Game</button>
         <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 truncate">
