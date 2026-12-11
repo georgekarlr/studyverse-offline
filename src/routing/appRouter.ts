@@ -69,7 +69,7 @@ export interface ParsedAppRoute {
 
 export function parseAppPath(pathname: string): ParsedAppRoute {
   const normalized = pathname.replace(/\/+$/, '') || '/';
-  if (normalized === '/') {
+  if (normalized === '/' || normalized === '/index.html' || normalized === '/index') {
     return {
       location: { kind: 'dashboard' },
       isRoot: true,
@@ -281,27 +281,75 @@ export function isPersistableLastRoute(location: AppLocation): boolean {
   );
 }
 
+function parseSavedPath(raw:unknown):AppLocation|null {
+  if(typeof raw!=='string')return null;
+  const parsed=parseAppPath(raw);
+  return !parsed.isRoot&&!parsed.invalidReason&&isPersistableLastRoute(parsed.location)
+    ? parsed.location:null;
+}
+
+export interface NavigationEntry {
+  pathname:string;
+  state:unknown;
+}
+export function readNavigationEntry():NavigationEntry {
+  return typeof window==='undefined'?{pathname:'/',state:null}
+    :{pathname:window.location.pathname,state:window.history.state};
+}
+
+export function createRouteHistoryState(owner:string,index:number,path:string) {
+  return {svIdx:index,svPath:path,svOwner:owner};
+}
+
+function routeFromEntry(owner:string,entry:NavigationEntry):AppLocation|null {
+  if(!entry.state||typeof entry.state!=='object')return null;
+  const state=entry.state as {svOwner?:unknown;svPath?:unknown;svAccountReturn?:unknown};
+  if(state.svOwner!==owner)return null;
+  return parseSavedPath(state.svPath==='/account'?state.svAccountReturn:state.svPath);
+}
+
 export function saveLastRoute(owner: string, location: AppLocation): void {
   if (!owner || !isPersistableLastRoute(location)) return;
-  try {
-    window.localStorage.setItem(LAST_ROUTE_PREFIX + owner, formatAppPath(location));
-  } catch {
-    // Best-effort navigation hint only.
-  }
+  const path=formatAppPath(location);
+  // Isolate per-window recovery from activity in another tab. Keep the
+  // account-wide hint for a fresh launch with no existing tab state.
+  try {window.sessionStorage.setItem(LAST_ROUTE_PREFIX+owner,path);}catch{}
+  try {window.localStorage.setItem(LAST_ROUTE_PREFIX+owner,path);}catch{}
 }
 
 export function readLastRoute(owner: string): AppLocation | null {
   if (!owner) return null;
   try {
-    const raw = window.localStorage.getItem(LAST_ROUTE_PREFIX + owner);
-    if (!raw) return null;
-    const parsed = parseAppPath(raw);
-    if (parsed.isRoot || parsed.invalidReason) return null;
-    if (!isPersistableLastRoute(parsed.location)) return null;
-    return parsed.location;
-  } catch {
-    return null;
-  }
+    const saved=parseSavedPath(window.sessionStorage.getItem(LAST_ROUTE_PREFIX+owner));
+    if(saved)return saved;
+  }catch{}
+  try {return parseSavedPath(window.localStorage.getItem(LAST_ROUTE_PREFIX+owner));}catch{return null;}
+}
+
+/** Resolve the initial location only after account identity is known.
+ * A valid explicit URL always wins. Root/document aliases and an unknown
+ * launch address can recover a trusted same-account entry or saved hint.
+ * Never turn a temporary unrecognized address into a saved Dashboard choice.
+ */
+export function resolveStartupLocation(owner:string,boot:NavigationEntry,current=readNavigationEntry()):{
+  location:AppLocation;notice:string|null;persist:boolean;
+} {
+  const parsed=parseAppPath(current.pathname);
+  if(!parsed.isRoot&&!parsed.invalidReason&&parsed.location.kind!=='account')
+    return {location:parsed.location,notice:null,persist:true};
+  const unknown=Boolean(parsed.invalidReason&&parsed.location.kind==='dashboard');
+  if(parsed.invalidReason&&!unknown)
+    return {location:parsed.location,notice:parsed.invalidReason,persist:true};
+  const bootParsed=parseAppPath(boot.pathname);
+  const bootExplicit=!bootParsed.isRoot&&!bootParsed.invalidReason&&isPersistableLastRoute(bootParsed.location)
+    ?bootParsed.location:null;
+  const recovered=routeFromEntry(owner,current)??routeFromEntry(owner,boot)??
+    (parsed.location.kind==='account'?null:bootExplicit)??readLastRoute(owner);
+  return {
+    location:recovered??{kind:'dashboard'},
+    notice:unknown?'The launch address was not recognized. '+(recovered?'Restored your last valid page.':'No saved page was available.'):null,
+    persist:!!recovered||!unknown,
+  };
 }
 
 export function createSessionRunId(prefix: 'sess' | 'adv' | 'ind' = 'sess'): string {
@@ -318,16 +366,17 @@ export function openAccountRoute(): void {
   if (window.location.pathname.replace(/\/+$/, '') === '/account') return;
   const idx = window.history.state?.svIdx;
   const path = window.location.pathname;
+  const owner=window.history.state?.svOwner;
   const state = Number.isSafeInteger(idx)
-    ? {svIdx:idx+1,svPath:'/account',svAccountReturn:path}
-    : {svIdx:0,svPath:'/account'};
+    ? {svIdx:idx+1,svPath:'/account',svAccountReturn:path,svOwner:owner}
+    : {svIdx:0,svPath:'/account',svOwner:owner};
   window.history.pushState(state,'','/account');
   window.dispatchEvent(new PopStateEvent('popstate',{state}));
 }
 export function closeAccountRoute(owner: string): void {
   if (window.location.pathname.replace(/\/+$/, '') !== '/account') return;
   const state = window.history.state;
-  if (state?.svPath === '/account' && Number.isSafeInteger(state.svIdx) &&
+  if (state?.svOwner === owner && state?.svPath === '/account' && Number.isSafeInteger(state.svIdx) &&
       state.svIdx > 0 && typeof state.svAccountReturn === 'string' &&
       !parseAppPath(state.svAccountReturn).invalidReason &&
       parseAppPath(state.svAccountReturn).location.kind !== 'account') {
@@ -335,7 +384,7 @@ export function closeAccountRoute(owner: string): void {
     return;
   }
   const path = formatAppPath(readLastRoute(owner) ?? {kind:'dashboard'});
-  const next = {svIdx:Number.isSafeInteger(state?.svIdx)?state.svIdx:0,svPath:path};
+  const next = createRouteHistoryState(owner,Number.isSafeInteger(state?.svIdx)?state.svIdx:0,path);
   window.history.replaceState(next,'',path);
   window.dispatchEvent(new PopStateEvent('popstate',{state:next}));
 }

@@ -44,6 +44,10 @@ import type {
 } from './types/study';
 import {
   createSessionRunId,
+  createRouteHistoryState,
+  readNavigationEntry,
+  resolveStartupLocation,
+  type NavigationEntry,
   formatAppPath,
   locationToNavRoute,
   parseAppPath,
@@ -76,11 +80,13 @@ const DEFAULT_PREFS: UserPreferences = {
 };
 
 export default function App() {
+  // Capture the browser entry before async auth and local database startup.
+  const [bootEntry]=useState(readNavigationEntry);
   return (
     <AuthProvider>
       <AccessGate
         workspace={(owner, openAccount) => (
-          <Workspace key={owner} owner={owner} openAccount={openAccount} />
+          <Workspace key={owner} owner={owner} openAccount={openAccount} bootEntry={bootEntry} />
         )}
       />
       <OfflineIndicator />
@@ -88,29 +94,23 @@ export default function App() {
   );
 }
 
-function Workspace({ owner, openAccount }: { owner: string; openAccount: () => void }) {
-  const initialParsed = parseAppPath(
-    typeof window !== 'undefined' ? window.location.pathname : '/'
-  );
+function Workspace({ owner, openAccount, bootEntry }: { owner: string; openAccount: () => void; bootEntry:NavigationEntry }) {
+  const [startup]=useState(()=>resolveStartupLocation(owner,bootEntry));
   const [repo, setRepo] = useState<StudyRepository | null>(null);
   const [routeReady, setRouteReady] = useState(false);
   const [initError, setInitError] = useState<string | null>(null);
-  const [location, setLocation] = useState<AppLocation>(() =>
-    initialParsed.isRoot || initialParsed.location.kind === 'account'
-      ? { kind: 'dashboard' }
-      : initialParsed.location
-  );
+  const [location, setLocation] = useState<AppLocation>(()=>startup.location);
   const [selectedGameType, setSelectedGameType] = useState<GameIntegrationType>(() =>
-    initialParsed.location.kind === 'games' ? initialParsed.location.category : 'standard_study'
+    startup.location.kind === 'games' ? startup.location.category : 'standard_study'
   );
   const [navigationNotice, setNavigationNotice] = useState<string | null>(
-    initialParsed.invalidReason ?? null
+    startup.notice
   );
   const [refreshTick, setRefreshTick] = useState(0);
 
   const [prefs, setPrefs] = useState<UserPreferences>(DEFAULT_PREFS);
   const [activeSetId, setActiveSetId] = useState<string>(() =>
-    initialParsed.location.kind === 'editor' ? initialParsed.location.setId : ''
+    startup.location.kind === 'editor' ? startup.location.setId : ''
   );
 
   const [importOpen, setImportOpen] = useState(false);
@@ -283,20 +283,12 @@ function Workspace({ owner, openAccount }: { owner: string; openAccount: () => v
       const nextPath = formatAppPath(nextLocation);
       if (typeof window !== 'undefined') {
         const curPath = window.location.pathname.replace(/\/+$/, '') || '/';
-        if (curPath !== '/account' && curPath !== nextPath) {
-          if (opts?.replace) {
-            window.history.replaceState(
-              { svIdx: historyIdxRef.current, svPath: nextPath },
-              '',
-              nextPath
-            );
+        if (curPath !== '/account') {
+          if (opts?.replace || curPath===nextPath) {
+            window.history.replaceState(createRouteHistoryState(owner,historyIdxRef.current,nextPath),'',nextPath);
           } else {
             historyIdxRef.current += 1;
-            window.history.pushState(
-              { svIdx: historyIdxRef.current, svPath: nextPath },
-              '',
-              nextPath
-            );
+            window.history.pushState(createRouteHistoryState(owner,historyIdxRef.current,nextPath),'',nextPath);
           }
         }
       }
@@ -341,7 +333,8 @@ function Workspace({ owner, openAccount }: { owner: string; openAccount: () => v
     (
       repository: StudyRepository,
       candidate: AppLocation,
-      replaceHistory: boolean
+      replaceHistory: boolean,
+      persistLocation=true
     ) => {
       let resolved: AppLocation = candidate;
       let notice: string | null = null;
@@ -390,7 +383,7 @@ function Workspace({ owner, openAccount }: { owner: string; openAccount: () => v
         const nextPath = formatAppPath(resolved);
         if (curPath !== '/account') {
           window.history.replaceState(
-            { svIdx: historyIdxRef.current, svPath: nextPath },
+            createRouteHistoryState(owner,historyIdxRef.current,nextPath),
             '',
             nextPath
           );
@@ -400,7 +393,7 @@ function Workspace({ owner, openAccount }: { owner: string; openAccount: () => v
       clearUnrelatedRuns(resolved);
       if(resolved.kind!=='study_setup')setPracticeModalSetIds(null);
       setLocation(resolved);
-      saveLastRoute(owner, resolved);
+      if(persistLocation)saveLastRoute(owner, resolved);
     },
     [owner,clearUnrelatedRuns]
   );
@@ -427,16 +420,9 @@ function Workspace({ owner, openAccount }: { owner: string; openAccount: () => v
         setPrefs(loadedPrefs);
         if (sets[0]) setActiveSetId((prev) => prev || sets[0].id);
 
-        const parsed = parseAppPath(
-          typeof window !== 'undefined' ? window.location.pathname : '/'
-        );
-        let target: AppLocation;
-        if (parsed.isRoot || parsed.location.kind === 'account') {
-          target = readLastRoute(owner) ?? { kind: 'dashboard' };
-        } else {
-          target = parsed.location;
-        }
-        validateAndApplyLocation(repository, target, true);
+        const target=resolveStartupLocation(owner,bootEntry);
+        setNavigationNotice(target.notice);
+        validateAndApplyLocation(repository,target.location,true,target.persist);
         setRepo(repository);
         setRouteReady(true);
       } catch (err) {
@@ -453,7 +439,7 @@ function Workspace({ owner, openAccount }: { owner: string; openAccount: () => v
       active = false;
       database?.close();
     };
-  }, [owner, validateAndApplyLocation]);
+  }, [owner, bootEntry, validateAndApplyLocation]);
 
   // Restore the current history entry before asking a navigation guard to proceed.
   // Only the specific approved target can bypass that guard.
@@ -500,7 +486,7 @@ function Workspace({ owner, openAccount }: { owner: string; openAccount: () => v
       // Closing an account overlay must not discard or remount its live run.
       if (targetPath === currentPath) {
         historyIdxRef.current = targetIdx;
-        window.history.replaceState({svIdx:targetIdx,svPath:currentPath},'',currentPath);
+        window.history.replaceState(createRouteHistoryState(owner,targetIdx,currentPath),'',currentPath);
         historyPathRef.current = currentPath;
         return;
       }
@@ -520,7 +506,7 @@ function Workspace({ owner, openAccount }: { owner: string; openAccount: () => v
       // An unindexed legacy history entry cannot safely be traversed by offset.
       // Restore this entry in place and replace it only after confirmation.
       if (!knownIndex || delta === 0 || restorePath === '/account') {
-        window.history.replaceState({svIdx:targetIdx,svPath:currentPath},'',currentPath);
+        window.history.replaceState(createRouteHistoryState(owner,targetIdx,currentPath),'',currentPath);
         historyIdxRef.current = targetIdx;
         historyPathRef.current = currentPath;
         window.dispatchEvent(new Event('studyverse-route-changed'));

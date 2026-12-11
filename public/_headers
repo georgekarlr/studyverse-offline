@@ -24,7 +24,7 @@
 /library
   Cache-Control: no-cache, must-revalidate
 
-/editor/*
+/library/*
   Cache-Control: no-cache, must-revalidate
 
 /study
@@ -33,10 +33,10 @@
 /study/*
   Cache-Control: no-cache, must-revalidate
 
-/adventure/*
+/play/*
   Cache-Control: no-cache, must-revalidate
 
-/independent/*
+/games
   Cache-Control: no-cache, must-revalidate
 
 /games/*

@@ -231,7 +231,19 @@ self.addEventListener('fetch', event => {
     event.respondWith((async () => {
       const cache = await caches.open(await cacheName);
       const cached = await cache.match(target);
-      if (cached) return cached;
+      if (cached) {
+        if(target!=='/' || url.pathname==='/')return cached;
+        // Serve the cached shell as a fresh navigation response, not as a
+        // response carrying the root document's URL/redirect metadata.
+        // The requested deep path remains the browser's location.
+        const headers=new Headers(cached.headers);
+        headers.delete('location');
+        headers.delete('content-encoding');
+        headers.delete('content-length');
+        headers.delete('content-range');
+        headers.set('Cache-Control','no-cache, must-revalidate');
+        return new Response(cached.body,{status:200,headers});
+      }
       return fetch(request);
     })());
     return;
