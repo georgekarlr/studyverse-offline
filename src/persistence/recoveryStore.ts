@@ -464,7 +464,8 @@ export function registerRecoveryFlushHandler(
   ensureLifecycleFlushBinding();
   flushHandlers.set(handlerId, handler);
   return () => {
-    flushHandlers.delete(handlerId);
+    // A stale component cleanup must not remove the newer registered handler.
+    if(flushHandlers.get(handlerId)===handler)flushHandlers.delete(handlerId);
   };
 }
 

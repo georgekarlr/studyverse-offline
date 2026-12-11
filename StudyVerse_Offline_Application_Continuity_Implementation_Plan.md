@@ -367,17 +367,17 @@ User/device observation only; no automated test/CI requirement. Record date, dev
 
 ## 19. Post-implementation audit and corrective progress (2026-12-11)
 
-Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/commit/2608251225cb682584c9b02c9941497851619d1d). Original source implementation exists; affected phases reopened. **Corrective progress: 0/7 phases fully closed; fifteen bounded corrective commits implemented, with further validation and integration pending.** This is not a rollback. Earlier completion checklists describe original implementation, not closure of audit findings.
+Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/commit/2608251225cb682584c9b02c9941497851619d1d). Original source implementation exists; affected phases reopened. **Corrective progress: 21/24 checklist tasks committed (87.5%, by checklist count), 0/7 phases fully closed. Fifteen implementation correction commits plus this integration/tracker commit.** Source implementation does not establish successful compilation, deployment or device acceptance. This is not a rollback. Earlier completion checklists describe original implementation, not closure of audit findings.
 
 | Corrective phase | Status | Remaining |
 | --- | --- | --- |
-| 11 — Account identity and authorization | In progress | Confirm online identity before showing cached account; authorization-only access gate implemented; audit stale-response and account navigation behavior |
-| 12 — Recovery validation and revisions | In progress | Standard and Session writes now use serialized expected revisions; repeated practice gets unique completion ID; nested study/run state validation and envelope checks added; semantic answer/result validation, visible conflict recovery and discard fencing remain |
-| 13 — Checkpoint flush failures | In progress | Strict explicit flush propagation implemented for study and editor handlers; audit pending writes, conflict and all navigation/exit paths |
-| 14 — Activity routing and guards | In progress | Persist active routes and guard cross-project navigation; account history and popstate races remain |
-| 15 — PWA integrity and activation | In progress | Candidate hash verification, controller confirmation, timeout failure and conservative single-window activation implemented; activation races, cache retention under storage pressure and deployment verification remain |
-| 16 — Editor recovery hardening | In progress | Generation-specific asset leases, guarded IDE deletion, explicit revision saves, missing-asset recovery refusal and save errors implemented; legacy lease cleanup, same-view races and Study Set Editor remain |
-| 17 — Integration and progress reconciliation | Pending | Source review, device acceptance and deployment verification |
+| 11 — Account identity and authorization | Source hardening committed; acceptance open | Online identity check, eligible-only access gate; cold-start, revocation, expiry and cross-tab behavior need device verification. |
+| 12 — Recovery validation and revisions | Source hardening committed; acceptance open | Revision ownership and discard fencing for study/run recovery, nested and semantic validation, first-answer evidence. Older first-result evidence may be absent. Validate checkpoint compatibility and completion replay. |
+| 13 — Checkpoint flush failures | Source hardening committed; acceptance open | Explicit failures block restart or guarded navigation; background save errors visible in players and editors. Review races under storage failures. |
+| 14 — Activity routing and guards | Source hardening committed; acceptance open | Activity route persistence, account overlay history, guarded editor/study navigation. Verify real Back/Forward and rapid/legacy traversals. |
+| 15 — PWA integrity and activation | Source hardening committed; acceptance open | Candidate hashes and controller verification; conservative multi-window policy. Actual Cloudflare deployment, upgrade from older workers, cache retention under storage pressure and takeover races unverified. |
+| 16 — Editor recovery hardening | Source hardening committed; residual storage work open | Account-scoped Study Set Editor protection, staged generation leases, serialized IDE operations, revision-protected discard and metadata checks. Legacy/orphan lease reclamation deliberately deferred pending safe cross-client ownership proof. |
+| 17 — Integration and progress reconciliation | In progress | Progress/source references reconciled; device acceptance and compilation/deployment verification remain open. |
 
 - [x] Online cold start waits for local Supabase session identity before displaying an eligible matching cache; offline fallback retains existing access policy.
 - [x] Access gate requires actual eligible state, rather than independently treating a valid cached record as authorization.
@@ -401,6 +401,7 @@ Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/co
 - [x] Defer explicit worker takeover when other origin windows are open; do not prune old shell caches during multi-window activation; flush again immediately before reload.
 - [x] Isolate IDE candidate asset protection by generation; stale writes cannot replace the prior checkpoint lease; guard deletes with a known revision and refuse incomplete asset recovery.
 - [x] Preserve unverified legacy study drafts without importing them; reject partial recovered item lists, serialize editor checkpoint writes, guard deletion by revision and validate saved-set baseline on SQLite writes; await protection before leaving the editor.
+- [x] Keep newer recovery flush registrations alive when an older component cleans up; reconcile the corrective tracker against actual committed work.
 - [ ] Review legacy/orphan lease cleanup and remaining completion/multi-tab integration. Retain uncertain leases rather than deleting assets without proof of non-use.
 
 Work log: direct main commit “Harden account identity gate and activity route restoration” (source changes only; no device verification). No tests or CI run. Original plan's device acceptance remains unverified.
@@ -432,3 +433,10 @@ Work log: direct main commit “Protect Adventure and Independent run recovery r
 Work log: direct main commit “Preserve first-answer evidence and validate IDE draft metadata”. First accepted answers are retained in host-only snapshots for future grading consistency checks. Older historical first results are not retroactively rewritten. IDE draft validation rejects malformed metadata rather than silently dropping source or accepting invalid asset references. Legacy leases remain retained where safe orphan ownership cannot be proven. No tests or CI run.
 
 Work log: direct main commit “Serialize IDE checkpoint operations and await guarded discard”. Three IDE workspaces now coordinate overlapping writes and explicit discard with existing revision ownership. Clean-state background cleanup is intentionally conservative; malformed checkpoint envelopes cannot be overwritten as revision zero. Asset leases whose ownership cannot safely be established remain retained. No tests or CI run.
+
+### Integration checkpoint — 2026-12-11
+
+- [2bd45c9](https://github.com/georgekarlr/studyverse-offline/commit/2bd45c94d2bfdf89e6871d7ae2da7c1a407616e4): Adventure/Independent run revision protection.
+- [b125297](https://github.com/georgekarlr/studyverse-offline/commit/b12529708be95517e1df9a7ed4ac641921b97cd4): first-answer evidence and IDE metadata validation.
+- [14f9c9b](https://github.com/georgekarlr/studyverse-offline/commit/14f9c9b849d9988955f109f3a291662c3ec69df7): serialized IDE checkpoint and discard operations.
+- Containing commit: “Reconcile recovery hardening progress and flush registration ownership”. Corrective checklist counts verified from this section. No automatic orphan lease deletion: an older window or interrupted staging could still reference an asset, and existing checkpoint/lease stores are separate transactions. Keep uncertain leases rather than risk data loss. Legacy first results without their original answers are not fabricated or retroactively graded. No compilation, manual CI or automated tests performed; no new device observations, so device acceptance remains 0/13. Keep remaining items open instead of declaring 100%.
