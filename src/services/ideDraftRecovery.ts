@@ -335,9 +335,10 @@ export async function deleteGameIdeDraftCheckpoint(
   const activityId = buildGameIdeDraftActivityId(integrationType, projectId);
   try {
     const previous=await getRecoveryCheckpoint<GameIdeDraftCheckpointState>(ownerId,'game_ide_draft',activityId);
-    if(!previous)return true;
+    // Always check the expected revision in the transaction, including
+    // missing rows. A different window may create a draft after this read.
     await deleteRecoveryCheckpoint(ownerId,'game_ide_draft',activityId,expectedRevision);
-    const lease=previous.state.assetLeaseKey;
+    const lease=previous?.state.assetLeaseKey;
     if(lease && /^draft-gen-[a-f0-9-]{36}$/.test(lease))
       await releaseDraftAssetDigests(ownerId,lease).catch(()=>undefined);
     return true;

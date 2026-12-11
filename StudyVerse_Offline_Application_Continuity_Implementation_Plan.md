@@ -367,7 +367,7 @@ User/device observation only; no automated test/CI requirement. Record date, dev
 
 ## 19. Post-implementation audit and corrective progress (2026-12-11)
 
-Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/commit/2608251225cb682584c9b02c9941497851619d1d). Original source implementation exists; affected phases reopened. **Corrective progress: 21/24 checklist tasks committed (87.5%, by checklist count), 0/7 phases fully closed. Fifteen implementation correction commits plus this integration/tracker commit.** Source implementation does not establish successful compilation, deployment or device acceptance. This is not a rollback. Earlier completion checklists describe original implementation, not closure of audit findings.
+Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/commit/2608251225cb682584c9b02c9941497851619d1d). Original source implementation exists; affected phases reopened. **Corrective progress: 22/25 checklist tasks committed (88%, by checklist count), 0/7 phases fully closed. Seventeen corrective/integration commits including this change.** Source implementation does not establish successful compilation, deployment or device acceptance. This is not a rollback. Earlier completion checklists describe original implementation, not closure of audit findings.
 
 | Corrective phase | Status | Remaining |
 | --- | --- | --- |
@@ -402,6 +402,7 @@ Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/co
 - [x] Isolate IDE candidate asset protection by generation; stale writes cannot replace the prior checkpoint lease; guard deletes with a known revision and refuse incomplete asset recovery.
 - [x] Preserve unverified legacy study drafts without importing them; reject partial recovered item lists, serialize editor checkpoint writes, guard deletion by revision and validate saved-set baseline on SQLite writes; await protection before leaving the editor.
 - [x] Keep newer recovery flush registrations alive when an older component cleans up; reconcile the corrective tracker against actual committed work.
+- [x] Preserve per-activity revision watermarks across deletion and recreation; validate them in read/write/delete transactions, and check absent-row IDE deletion against its expected revision.
 - [ ] Review legacy/orphan lease cleanup and remaining completion/multi-tab integration. Retain uncertain leases rather than deleting assets without proof of non-use.
 
 Work log: direct main commit “Harden account identity gate and activity route restoration” (source changes only; no device verification). No tests or CI run. Original plan's device acceptance remains unverified.
@@ -440,3 +441,5 @@ Work log: direct main commit “Serialize IDE checkpoint operations and await gu
 - [b125297](https://github.com/georgekarlr/studyverse-offline/commit/b12529708be95517e1df9a7ed4ac641921b97cd4): first-answer evidence and IDE metadata validation.
 - [14f9c9b](https://github.com/georgekarlr/studyverse-offline/commit/14f9c9b849d9988955f109f3a291662c3ec69df7): serialized IDE checkpoint and discard operations.
 - Containing commit: “Reconcile recovery hardening progress and flush registration ownership”. Corrective checklist counts verified from this section. No automatic orphan lease deletion: an older window or interrupted staging could still reference an asset, and existing checkpoint/lease stores are separate transactions. Keep uncertain leases rather than risk data loss. Legacy first results without their original answers are not fabricated or retroactively graded. No compilation, manual CI or automated tests performed; no new device observations, so device acceptance remains 0/13. Keep remaining items open instead of declaring 100%.
+
+Work log: direct main commit “Fence recovery revisions across deletion and recreation”. Reserved metadata keys keep a monotonic revision floor after deletion without retaining draft/session payloads or changing the IndexedDB schema. A recreated record starts above the floor; newer code refuses older-client records that reuse a discarded revision. Existing older clients cannot be retroactively forced to honor the floor. No tests, CI or device verification performed.

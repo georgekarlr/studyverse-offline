@@ -76,6 +76,28 @@ interface StoredCheckpointRow<T = unknown> extends RecoveryCheckpoint<T> {
 }
 
 const memoryCheckpoints = new Map<string, StoredCheckpointRow>();
+// Deleting an activity must not reuse a revision when it is recreated. Keep
+// only a high-water mark, not discarded work. This reserved key cannot be a
+// valid activity key, and the metadata has no ownerId index entry.
+const revisionFloorKey = (key:string) => '::revision-floor::'+key;
+const memoryRevisionFloors = new Map<string,number>();
+function readRevisionFloor(raw:unknown,key:string):number {
+  if(raw===undefined)return 0;
+  if(!raw||typeof raw!=='object')throw new RecoveryValidationError('Recovery revision metadata is invalid.');
+  const row=raw as {key?:unknown;floor?:unknown};
+  if(row.key!==revisionFloorKey(key)||typeof row.floor!=='number'||
+      !Number.isSafeInteger(row.floor)||row.floor<1)
+    throw new RecoveryValidationError('Recovery revision metadata is invalid.');
+  return row.floor;
+}
+function nextRecoveryRevision(current:number,floor:number):number {
+  const next=Math.max(current,floor)+1;
+  if(!Number.isSafeInteger(next))throw new RecoveryValidationError('Recovery revision limit reached.');
+  return next;
+}
+function assertRevisionAboveFloor(revision:number,floor:number):void {
+  if(revision<=floor)throw new RecoveryValidationError('A previous application version reused a discarded recovery revision. The saved data has been retained.');
+}
 const writeQueues = new Map<string, Promise<unknown>>();
 const flushHandlers = new Map<string, (strict: boolean) => void | Promise<void>>();
 let lifecycleFlushBound = false;
@@ -214,20 +236,26 @@ export async function getRecoveryCheckpoint<T>(
     const row = memoryCheckpoints.get(key);
     if (!row) return null;
     if (!isValidStoredRow(row, owner) || row.key !== key) throw new RecoveryValidationError('Saved recovery checkpoint is invalid.');
+    assertRevisionAboveFloor(row.revision,memoryRevisionFloors.get(key)??0);
     assertCheckpointBounds(row);
     return structuredClone(stripKey(row)) as RecoveryCheckpoint<T>;
   }
 
   const db = await openRecoveryDb();
   try {
-    const raw = await new Promise<unknown>((resolve, reject) => {
-      const tx = db.transaction(RECOVERY_STORE_NAME, 'readonly');
-      const req = tx.objectStore(RECOVERY_STORE_NAME).get(key);
-      req.onsuccess = () => resolve(req.result ?? null);
-      req.onerror = () => reject(req.error ?? new Error('Unable to read recovery checkpoint.'));
+    const {raw,floor}=await new Promise<{raw:unknown;floor:number}>((resolve,reject)=>{
+      const tx=db.transaction(RECOVERY_STORE_NAME,'readonly');
+      const store=tx.objectStore(RECOVERY_STORE_NAME);
+      const req=store.get(key), floorReq=store.get(revisionFloorKey(key));
+      tx.oncomplete=()=>{
+        try{resolve({raw:req.result??null,floor:readRevisionFloor(floorReq.result,key)});}
+        catch(error){reject(error);}
+      };
+      tx.onabort=()=>reject(tx.error??new Error('Unable to read recovery checkpoint.'));
     });
     if (!raw) return null;
     if (!isValidStoredRow(raw, owner) || raw.key !== key) throw new RecoveryValidationError('Saved recovery checkpoint is invalid.');
+    assertRevisionAboveFloor(raw.revision,floor);
     assertCheckpointBounds(raw);
     return structuredClone(stripKey(raw)) as RecoveryCheckpoint<T>;
   } finally {
@@ -255,7 +283,10 @@ export async function putRecoveryCheckpoint<T>(params: {
 
     if (!hasIndexedDb()) {
       const existing = memoryCheckpoints.get(key);
-      const currentRev = existing && isValidStoredRow(existing, owner) ? existing.revision : 0;
+      if(existing&&!isValidStoredRow(existing,owner))throw new RecoveryValidationError('The existing recovery checkpoint is invalid and has been retained.');
+      const currentRev=existing?.revision??0;
+      const floor=memoryRevisionFloors.get(key)??0;
+      if(existing)assertRevisionAboveFloor(currentRev,floor);
       if (params.expectedRevision !== undefined && currentRev !== params.expectedRevision) {
         throw new RecoveryConflictError(key, params.expectedRevision, currentRev);
       }
@@ -266,7 +297,7 @@ export async function putRecoveryCheckpoint<T>(params: {
         ownerId: owner,
         activityId,
         activityType: params.activityType,
-        revision: currentRev + 1,
+        revision: nextRecoveryRevision(currentRev,floor),
         updatedAt: now,
         state: cleanState,
       };
@@ -281,6 +312,7 @@ export async function putRecoveryCheckpoint<T>(params: {
         const tx = db.transaction(RECOVERY_STORE_NAME, 'readwrite');
         const store = tx.objectStore(RECOVERY_STORE_NAME);
         const getReq = store.get(key);
+        const floorReq = store.get(revisionFloorKey(key));
         let resultRow: StoredCheckpointRow<T> | null = null;
         let txErr: Error | null = null;
 
@@ -289,8 +321,10 @@ export async function putRecoveryCheckpoint<T>(params: {
           tx.abort();
         };
 
-        getReq.onsuccess = () => {
+        const onRead=()=>{
+          if(getReq.readyState!=='done'||floorReq.readyState!=='done')return;
           try {
+            const floor=readRevisionFloor(floorReq.result,key);
             const existing = getReq.result;
             if (existing && typeof existing === 'object' && (existing as { ownerId?: string }).ownerId !== owner) {
               throw new RecoveryValidationError('Account ownership mismatch on recovery checkpoint.');
@@ -299,6 +333,7 @@ export async function putRecoveryCheckpoint<T>(params: {
               throw new RecoveryValidationError('The existing recovery checkpoint is invalid and has been retained.');
             }
             const currentRev = existing ? existing.revision : 0;
+            if(existing)assertRevisionAboveFloor(currentRev,floor);
             if (
               params.expectedRevision !== undefined &&
               currentRev !== params.expectedRevision
@@ -312,7 +347,7 @@ export async function putRecoveryCheckpoint<T>(params: {
               ownerId: owner,
               activityId,
               activityType: params.activityType,
-              revision: currentRev + 1,
+              revision: nextRecoveryRevision(currentRev,floor),
               updatedAt: now,
               state: cleanState,
             };
@@ -324,6 +359,8 @@ export async function putRecoveryCheckpoint<T>(params: {
           }
         };
 
+        getReq.onsuccess=onRead;
+        floorReq.onsuccess=onRead;
         tx.oncomplete = () => {
           if (resultRow) resolve(structuredClone(stripKey(resultRow)));
           else reject(txErr ?? new Error('Failed to commit recovery checkpoint.'));
@@ -359,11 +396,15 @@ export async function deleteRecoveryCheckpoint(
   return enqueueKeyWrite(key, async () => {
     if (!hasIndexedDb()) {
       const existing = memoryCheckpoints.get(key);
+      if(existing&&!isValidStoredRow(existing,owner))throw new RecoveryValidationError('The existing recovery checkpoint is invalid and has been retained.');
       const revision = existing?.revision ?? 0;
+      const floor=memoryRevisionFloors.get(key)??0;
+      if(existing)assertRevisionAboveFloor(revision,floor);
       if (expectedRevision !== undefined && revision !== expectedRevision) {
         throw new RecoveryConflictError(key, expectedRevision, revision);
       }
       if (existing && existing.ownerId === owner) {
+        memoryRevisionFloors.set(key,Math.max(floor,revision));
         memoryCheckpoints.delete(key);
       }
       return;
@@ -373,22 +414,29 @@ export async function deleteRecoveryCheckpoint(
       await new Promise<void>((resolve, reject) => {
         const tx = db.transaction(RECOVERY_STORE_NAME, 'readwrite');
         const store = tx.objectStore(RECOVERY_STORE_NAME);
-        const req = store.get(key);
-        let conflict: RecoveryConflictError | null = null;
-        req.onsuccess = () => {
-          const existing = req.result;
-          const revision = existing?.revision ?? 0;
-          if (expectedRevision !== undefined && revision !== expectedRevision) {
-            conflict = new RecoveryConflictError(key, expectedRevision, revision);
-            tx.abort();
-            return;
-          }
-          if (!existing || (existing as { ownerId?: string }).ownerId === owner) {
-            store.delete(key);
-          }
+        const req = store.get(key), floorReq=store.get(revisionFloorKey(key));
+        let failure:unknown;
+        const onRead=()=>{
+          if(req.readyState!=='done'||floorReq.readyState!=='done')return;
+          try{
+            const existing=req.result;
+            const floor=readRevisionFloor(floorReq.result,key);
+            if(existing&&!isValidStoredRow(existing,owner))
+              throw new RecoveryValidationError('The existing recovery checkpoint is invalid and has been retained.');
+            const revision=existing?.revision??0;
+            if(existing)assertRevisionAboveFloor(revision,floor);
+            if(expectedRevision!==undefined&&revision!==expectedRevision)
+              throw new RecoveryConflictError(key,expectedRevision,revision);
+            if(existing){
+              store.put({key:revisionFloorKey(key),floor:Math.max(floor,revision)});
+              store.delete(key);
+            }
+          }catch(error){failure=error;tx.abort();}
         };
-        tx.oncomplete = () => resolve();
-        tx.onabort = () => reject(conflict ?? tx.error ?? new Error('Unable to delete recovery checkpoint.'));
+        req.onsuccess=onRead;
+        floorReq.onsuccess=onRead;
+        tx.oncomplete=()=>resolve();
+        tx.onabort=()=>reject(failure??tx.error??new Error('Unable to delete recovery checkpoint.'));
       });
     } finally {
       db.close();
@@ -411,6 +459,7 @@ export async function listRecoveryCheckpoints<T = unknown>(
     for (const row of memoryCheckpoints.values()) {
       if (!isValidStoredRow(row, owner)) continue;
       if (activityType && row.activityType !== activityType) continue;
+      assertRevisionAboveFloor(row.revision,memoryRevisionFloors.get(row.key)??0);
       results.push(structuredClone(stripKey(row)) as RecoveryCheckpoint<T>);
     }
     return results.sort((a, b) => b.updatedAt - a.updatedAt);
@@ -430,7 +479,10 @@ export async function listRecoveryCheckpoints<T = unknown>(
     for (const row of rows) {
       if (!isValidStoredRow(row, owner)) continue;
       if (activityType && row.activityType !== activityType) continue;
-      out.push(structuredClone(stripKey(row)) as RecoveryCheckpoint<T>);
+      // Re-read through the checked path: legacy clients may have replaced
+      // the indexed row after deletion. Do not offer stale or fenced records.
+      const current=await getRecoveryCheckpoint<T>(owner,row.activityType,row.activityId);
+      if(current)out.push(current);
     }
     return out.sort((a, b) => b.updatedAt - a.updatedAt);
   } finally {
