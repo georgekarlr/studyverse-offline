@@ -10,6 +10,7 @@ import {
   type PracticeLaunchConfig,
 } from './components/player/PracticeSetupModal';
 import { AppShell } from './components/ui/AppShell';
+import { ConfirmDialog } from './components/ui/ConfirmDialog';
 import {
   trySelectGameIntegrationType,
   type AppRoute,
@@ -41,6 +42,31 @@ import type {
   StudySetWithItems,
   UserPreferences,
 } from './types/study';
+import {
+  createSessionRunId,
+  formatAppPath,
+  locationToNavRoute,
+  parseAppPath,
+  readLastRoute,
+  saveLastRoute,
+  type AppLocation,
+} from './routing/appRouter';
+import {
+  deleteRecoveryCheckpoint,
+  getRecoveryCheckpoint,
+  type RecoveryCheckpoint,
+} from './persistence/recoveryStore';
+import {
+  discardStudySessionCheckpoints,
+  isValidAdventureRunState,
+  isValidIndependentRunState,
+  loadAnyStudySessionCheckpoint,
+  STUDY_RECOVERY_SCHEMA_VERSION,
+  type AdventureRunCheckpointState,
+  type AnyStudyRunRecovery,
+  type IndependentRunCheckpointState,
+} from './services/studyRecovery';
+import { registerUpdateRestartBlocker } from './pwa/pwaRegistration';
 
 const DEFAULT_PREFS: UserPreferences = {
   theme: 'dark',
@@ -50,37 +76,56 @@ const DEFAULT_PREFS: UserPreferences = {
   default_timer_seconds: 120,
 };
 
-export default function App(){
+export default function App() {
   return (
     <AuthProvider>
-      <AccessGate workspace={(owner,openAccount)=><Workspace key={owner} owner={owner} openAccount={openAccount}/>}/>
+      <AccessGate
+        workspace={(owner, openAccount) => (
+          <Workspace key={owner} owner={owner} openAccount={openAccount} />
+        )}
+      />
       <OfflineIndicator />
     </AuthProvider>
   );
 }
 
-function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
+function Workspace({ owner, openAccount }: { owner: string; openAccount: () => void }) {
+  const initialParsed = parseAppPath(
+    typeof window !== 'undefined' ? window.location.pathname : '/'
+  );
   const [repo, setRepo] = useState<StudyRepository | null>(null);
+  const [routeReady, setRouteReady] = useState(false);
   const [initError, setInitError] = useState<string | null>(null);
-  const [route, setRoute] = useState<AppRoute>('dashboard');
-  const [selectedGameType, setSelectedGameType] =
-    useState<GameIntegrationType>('standard_study');
-  const [navigationNotice, setNavigationNotice] = useState<string | null>(null);
+  const [location, setLocation] = useState<AppLocation>(() =>
+    initialParsed.isRoot || initialParsed.location.kind === 'account'
+      ? { kind: 'dashboard' }
+      : initialParsed.location
+  );
+  const [selectedGameType, setSelectedGameType] = useState<GameIntegrationType>(() =>
+    initialParsed.location.kind === 'games' ? initialParsed.location.category : 'standard_study'
+  );
+  const [navigationNotice, setNavigationNotice] = useState<string | null>(
+    initialParsed.invalidReason ?? null
+  );
   const [refreshTick, setRefreshTick] = useState(0);
 
   const [prefs, setPrefs] = useState<UserPreferences>(DEFAULT_PREFS);
-  const [activeSetId, setActiveSetId] = useState<string>('');
+  const [activeSetId, setActiveSetId] = useState<string>(() =>
+    initialParsed.location.kind === 'editor' ? initialParsed.location.setId : ''
+  );
 
   const [importOpen, setImportOpen] = useState(false);
   const [practiceModalSetIds, setPracticeModalSetIds] = useState<string[] | null>(null);
-  const [activePracticeConfig, setActivePracticeConfig] = useState<PracticeLaunchConfig | null>(
-    null
-  );
+  const [activePracticeRun, setActivePracticeRun] = useState<{
+    sessionId: string;
+    config: PracticeLaunchConfig;
+  } | null>(null);
   const [adventureLaunchTarget, setAdventureLaunchTarget] = useState<{
     mod: GameModuleRecord;
     saveSummary: GameSaveSummary | null;
   } | null>(null);
-  const [activeAdventureConfig, setActiveAdventureConfig] = useState<{
+  const [activeAdventureRun, setActiveAdventureRun] = useState<{
+    runId: string;
     config: AdventureLaunchConfig;
     module: GameModuleRecord;
   } | null>(null);
@@ -88,12 +133,62 @@ function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
     mod: GameModuleRecord;
     saveSummary: GameSaveSummary | null;
   } | null>(null);
-  const [activeIndependentConfig, setActiveIndependentConfig] = useState<{
+  const [activeIndependentRun, setActiveIndependentRun] = useState<{
+    runId: string;
     config: IndependentLaunchConfig;
     module: GameModuleRecord;
   } | null>(null);
+  const [recoveredStudyLookup, setRecoveredStudyLookup] = useState<{
+    sessionId: string;
+    status: 'loading' | 'ready' | 'missing' | 'corrupt';
+    recovery?: AnyStudyRunRecovery;
+  } | null>(null);
+  const [recoveredAdventureLookup, setRecoveredAdventureLookup] = useState<{
+    runId: string;
+    status: 'loading' | 'ready' | 'missing' | 'corrupt';
+    checkpoint?: RecoveryCheckpoint<AdventureRunCheckpointState>;
+    module?: GameModuleRecord;
+  } | null>(null);
+  const [recoveredIndependentLookup, setRecoveredIndependentLookup] = useState<{
+    runId: string;
+    status: 'loading' | 'ready' | 'missing' | 'corrupt';
+    checkpoint?: RecoveryCheckpoint<IndependentRunCheckpointState>;
+    module?: GameModuleRecord;
+  } | null>(null);
+  const [pendingLeaveConfirm, setPendingLeaveConfirm] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    onLeave: () => void;
+  } | null>(null);
 
+  const route: AppRoute = locationToNavRoute(location);
   const gamesGuardRef = useRef<((onProceed: () => void) => void) | null>(null);
+  const editorGuardRef = useRef<((onProceed: () => void) => void) | null>(null);
+
+  const historyIdxRef = useRef<number>(
+    typeof window !== 'undefined' && typeof window.history.state?.svIdx === 'number'
+      ? window.history.state.svIdx
+      : 0
+  );
+  const suppressPopRef = useRef(false);
+  const bypassGuardRef = useRef(false);
+  const currentLocationRef = useRef(location);
+  currentLocationRef.current = location;
+
+  useEffect(() => {
+    return registerUpdateRestartBlocker('workspace-active-run', () => {
+      const curr = currentLocationRef.current;
+      if (
+        curr.kind === 'study' ||
+        curr.kind === 'adventure_play' ||
+        curr.kind === 'independent_play'
+      ) {
+        return 'Finish or exit your active study or game session before restarting for an update.';
+      }
+      return null;
+    });
+  }, []);
 
   const registerGamesNavigationGuard = useCallback(
     (guard: ((onProceed: () => void) => void) | null) => {
@@ -102,25 +197,223 @@ function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
     []
   );
 
-  const runWithGamesGuard = useCallback(
-    (onProceed: () => void) => {
-      if (route === 'games' && gamesGuardRef.current) {
-        gamesGuardRef.current(onProceed);
+  const registerEditorNavigationGuard = useCallback(
+    (guard: ((onProceed: () => void) => void) | null) => {
+      editorGuardRef.current = guard;
+    },
+    []
+  );
+
+  const runWithNavigationGuard = useCallback(
+    (
+      onProceed: () => void,
+      options?: { skipStudyPrompt?: boolean; nextLocation?: AppLocation }
+    ) => {
+      const curr = currentLocationRef.current;
+      if (curr.kind === 'games' && gamesGuardRef.current) {
+        const next = options?.nextLocation;
+        const sameCategoryOnly =
+          next &&
+          next.kind === 'games' &&
+          next.category === curr.category;
+        if (!sameCategoryOnly) {
+          gamesGuardRef.current(onProceed);
+          return;
+        }
+      }
+      if (curr.kind === 'editor' && editorGuardRef.current) {
+        editorGuardRef.current(onProceed);
+        return;
+      }
+      if (
+        !options?.skipStudyPrompt &&
+        (curr.kind === 'study' ||
+          curr.kind === 'adventure_play' ||
+          curr.kind === 'independent_play')
+      ) {
+        setPendingLeaveConfirm({
+          title: 'Leave active session?',
+          description:
+            'Leaving stops this live session view. Save or finish from the game menu first if you want to keep in-flight progress.',
+          confirmLabel: 'Leave Session',
+          onLeave: () => {
+            if (curr.kind === 'study') {
+              void discardStudySessionCheckpoints(owner, curr.sessionId);
+            } else if (curr.kind === 'adventure_play') {
+              void deleteRecoveryCheckpoint(owner, 'adventure_run', curr.runId);
+            } else if (curr.kind === 'independent_play') {
+              void deleteRecoveryCheckpoint(owner, 'independent_run', curr.runId);
+            }
+            onProceed();
+          },
+        });
         return;
       }
       onProceed();
     },
-    [route]
+    [owner]
   );
 
-  // Initialize bundled local SQLite WASM + run migrations + register built-in modules (no mock study sets)
+  const commitLocation = useCallback(
+    (
+      nextLocation: AppLocation,
+      opts?: { replace?: boolean; clearActiveRun?: boolean }
+    ) => {
+      if (nextLocation.kind === 'editor') {
+        setActiveSetId(nextLocation.setId);
+      }
+      if (nextLocation.kind === 'games') {
+        setSelectedGameType(nextLocation.category);
+      }
+      if (opts?.clearActiveRun) {
+        if (nextLocation.kind !== 'study' && nextLocation.kind !== 'study_results') {
+          setActivePracticeRun(null);
+          setRecoveredStudyLookup(null);
+        }
+        if (nextLocation.kind !== 'adventure_play') {
+          setActiveAdventureRun(null);
+          setRecoveredAdventureLookup(null);
+        }
+        if (nextLocation.kind !== 'independent_play') {
+          setActiveIndependentRun(null);
+          setRecoveredIndependentLookup(null);
+        }
+      }
+      if (nextLocation.kind !== 'study_setup') {
+        setPracticeModalSetIds(null);
+      }
+      const nextPath = formatAppPath(nextLocation);
+      if (typeof window !== 'undefined') {
+        const curPath = window.location.pathname.replace(/\/+$/, '') || '/';
+        if (curPath !== '/account' && curPath !== nextPath) {
+          if (opts?.replace) {
+            window.history.replaceState(
+              { svIdx: historyIdxRef.current, svPath: nextPath },
+              '',
+              nextPath
+            );
+          } else {
+            historyIdxRef.current += 1;
+            window.history.pushState(
+              { svIdx: historyIdxRef.current, svPath: nextPath },
+              '',
+              nextPath
+            );
+          }
+        }
+      }
+      setLocation(nextLocation);
+      saveLastRoute(owner, nextLocation);
+    },
+    [owner]
+  );
+
+  const navigateTo = useCallback(
+    (
+      nextLocation: AppLocation,
+      options?: {
+        replace?: boolean;
+        onAccepted?: () => void;
+        skipGuard?: boolean;
+        clearNotice?: boolean;
+      }
+    ) => {
+      const proceed = () => {
+        if (options?.clearNotice !== false) setNavigationNotice(null);
+        options?.onAccepted?.();
+        commitLocation(nextLocation, {
+          replace: options?.replace,
+          clearActiveRun: options?.skipGuard,
+        });
+      };
+      if (options?.skipGuard) {
+        proceed();
+        return;
+      }
+      runWithNavigationGuard(proceed, {
+        nextLocation,
+        skipStudyPrompt: false,
+      });
+    },
+    [commitLocation, runWithNavigationGuard]
+  );
+
+  const validateAndApplyLocation = useCallback(
+    (
+      repository: StudyRepository,
+      candidate: AppLocation,
+      replaceHistory: boolean
+    ) => {
+      let resolved: AppLocation = candidate;
+      let notice: string | null = null;
+
+      if (resolved.kind === 'editor') {
+        const exists = repository.getStudySetWithItems(resolved.setId);
+        if (!exists) {
+          resolved = { kind: 'library' };
+          notice = 'The requested study set could not be found in this account.';
+        } else {
+          setActiveSetId(exists.id);
+        }
+      } else if (resolved.kind === 'study_setup') {
+        const nonEmptyIds = repository
+          .listStudySetsWithCounts()
+          .filter((s) => s.itemCount > 0)
+          .map((s) => s.id);
+        if (nonEmptyIds.length === 0) {
+          resolved = { kind: 'library' };
+          notice = 'Add at least one study item before configuring a study session.';
+        } else {
+          setPracticeModalSetIds(nonEmptyIds);
+        }
+      } else if (resolved.kind === 'games') {
+        const validCat = trySelectGameIntegrationType(resolved.category);
+        if (!validCat) {
+          resolved = { kind: 'games', category: 'standard_study' };
+          notice = 'The requested game category is not enabled.';
+        } else if (resolved.gameId) {
+          const requestedGameId = resolved.gameId;
+          const modulesInCat = filterModulesByIntegrationType(
+            repository.getGameModuleCatalog().modules,
+            validCat
+          );
+          if (!modulesInCat.some((m) => m.id === requestedGameId && !m.is_builtin)) {
+            resolved = { kind: 'games', category: validCat };
+            notice = 'The requested game project could not be found.';
+          }
+        }
+        setSelectedGameType(resolved.category);
+      }
+
+      if (notice) setNavigationNotice(notice);
+      if (replaceHistory && typeof window !== 'undefined') {
+        const curPath = window.location.pathname.replace(/\/+$/, '') || '/';
+        const nextPath = formatAppPath(resolved);
+        if (curPath !== '/account') {
+          window.history.replaceState(
+            { svIdx: historyIdxRef.current, svPath: nextPath },
+            '',
+            nextPath
+          );
+        }
+      }
+      setLocation(resolved);
+      saveLastRoute(owner, resolved);
+    },
+    [owner]
+  );
+
+  // Initialize bundled local SQLite WASM + run migrations + register built-in modules + resolve initial route
   useEffect(() => {
     let active = true;
     let database: OfflineSqliteDatabase | null = null;
     (async () => {
       try {
         const sqlite = await openAccountWorkspace(owner);
-        if (!active) { sqlite.close(); return; }
+        if (!active) {
+          sqlite.close();
+          return;
+        }
         database = sqlite;
         const repository = new StudyRepository(sqlite);
         await repository.ensureBuiltinGameModules();
@@ -130,8 +423,20 @@ function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
         const loadedPrefs = repository.getPreferences();
         const sets = repository.listStudySets();
         setPrefs(loadedPrefs);
-        if (sets[0]) setActiveSetId(sets[0].id);
+        if (sets[0]) setActiveSetId((prev) => prev || sets[0].id);
+
+        const parsed = parseAppPath(
+          typeof window !== 'undefined' ? window.location.pathname : '/'
+        );
+        let target: AppLocation;
+        if (parsed.isRoot || parsed.location.kind === 'account') {
+          target = readLastRoute(owner) ?? { kind: 'dashboard' };
+        } else {
+          target = parsed.location;
+        }
+        validateAndApplyLocation(repository, target, true);
         setRepo(repository);
+        setRouteReady(true);
       } catch (err) {
         if (!active) return;
         setInitError(
@@ -144,11 +449,201 @@ function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
 
     return () => {
       active = false;
-      // A departing workspace must no longer be used by the UI. Pending writes
-      // already hold their exported bytes and remain account-scoped.
       database?.close();
     };
-  }, [owner]);
+  }, [owner, validateAndApplyLocation]);
+
+  // Handle Browser Back / Forward navigation safely with unsaved-work guards and zero History loops
+  useEffect(() => {
+    if (!repo || !routeReady) return;
+    const onPopState = (event: PopStateEvent) => {
+      if (suppressPopRef.current) {
+        suppressPopRef.current = false;
+        const idx = typeof event.state?.svIdx === 'number' ? event.state.svIdx : historyIdxRef.current;
+        historyIdxRef.current = idx;
+        return;
+      }
+
+      const rawPath = window.location.pathname;
+      const normalized = rawPath.replace(/\/+$/, '') || '/';
+      if (normalized === '/account') return;
+
+      const targetIdx =
+        typeof event.state?.svIdx === 'number'
+          ? event.state.svIdx
+          : historyIdxRef.current - 1;
+      const parsed = parseAppPath(normalized);
+      const nextLoc: AppLocation = parsed.isRoot
+        ? readLastRoute(owner) ?? { kind: 'dashboard' }
+        : parsed.location;
+
+      if (bypassGuardRef.current) {
+        bypassGuardRef.current = false;
+        historyIdxRef.current = targetIdx;
+        setNavigationNotice(parsed.invalidReason ?? null);
+        validateAndApplyLocation(repo, nextLoc, false);
+        return;
+      }
+
+      const currentLoc = currentLocationRef.current;
+      const needsGuard =
+        (currentLoc.kind === 'games' &&
+          gamesGuardRef.current &&
+          !(nextLoc.kind === 'games' && nextLoc.category === currentLoc.category)) ||
+        (currentLoc.kind === 'editor' && editorGuardRef.current) ||
+        currentLoc.kind === 'study' ||
+        currentLoc.kind === 'adventure_play' ||
+        currentLoc.kind === 'independent_play';
+
+      if (!needsGuard) {
+        historyIdxRef.current = targetIdx;
+        setNavigationNotice(parsed.invalidReason ?? null);
+        validateAndApplyLocation(repo, nextLoc, false);
+        return;
+      }
+
+      const deltaBack = historyIdxRef.current - targetIdx;
+      const restoreCurrentEntry = () => {
+        if (deltaBack !== 0) {
+          suppressPopRef.current = true;
+          window.history.go(deltaBack);
+        } else {
+          window.history.pushState(
+            { svIdx: historyIdxRef.current, svPath: formatAppPath(currentLoc) },
+            '',
+            formatAppPath(currentLoc)
+          );
+        }
+      };
+
+      const performConfirmedPop = () => {
+        if (deltaBack !== 0) {
+          bypassGuardRef.current = true;
+          window.history.go(-deltaBack);
+        } else {
+          historyIdxRef.current = targetIdx;
+          validateAndApplyLocation(repo, nextLoc, false);
+        }
+      };
+
+      restoreCurrentEntry();
+      runWithNavigationGuard(performConfirmedPop, {
+        nextLocation: nextLoc,
+        skipStudyPrompt: false,
+      });
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [owner, repo, routeReady, runWithNavigationGuard, validateAndApplyLocation]);
+
+  // Recover durable study / adventure / independent checkpoints when landing directly on run URLs
+  useEffect(() => {
+    if (!repo || !routeReady) return;
+    if (location.kind === 'study' || location.kind === 'study_results') {
+      if (activePracticeRun && activePracticeRun.sessionId === location.sessionId) return;
+      let cancelled = false;
+      const sid = location.sessionId;
+      setRecoveredStudyLookup({ sessionId: sid, status: 'loading' });
+      void loadAnyStudySessionCheckpoint(owner, sid).then((res) => {
+        if (cancelled) return;
+        if (res.status === 'found') {
+          setRecoveredStudyLookup({ sessionId: sid, status: 'ready', recovery: res.recovery });
+        } else {
+          setRecoveredStudyLookup({ sessionId: sid, status: res.status });
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+    if (location.kind === 'adventure_play') {
+      if (activeAdventureRun && activeAdventureRun.runId === location.runId) return;
+      let cancelled = false;
+      const rid = location.runId;
+      setRecoveredAdventureLookup({ runId: rid, status: 'loading' });
+      void getRecoveryCheckpoint<unknown>(owner, 'adventure_run', rid)
+        .then((cp) => {
+          if (cancelled) return;
+          if (!cp) {
+            setRecoveredAdventureLookup({ runId: rid, status: 'missing' });
+            return;
+          }
+          if (
+            cp.schemaVersion !== STUDY_RECOVERY_SCHEMA_VERSION ||
+            !isValidAdventureRunState(cp.state)
+          ) {
+            setRecoveredAdventureLookup({ runId: rid, status: 'corrupt' });
+            return;
+          }
+          const typedCp = cp as RecoveryCheckpoint<AdventureRunCheckpointState>;
+          const mod = repo.getSavedAdventureProject(typedCp.state.moduleId);
+          if (!mod) {
+            setRecoveredAdventureLookup({ runId: rid, status: 'missing' });
+            return;
+          }
+          setRecoveredAdventureLookup({
+            runId: rid,
+            status: 'ready',
+            checkpoint: typedCp,
+            module: mod,
+          });
+        })
+        .catch(() => {
+          if (!cancelled) setRecoveredAdventureLookup({ runId: rid, status: 'corrupt' });
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+    if (location.kind === 'independent_play') {
+      if (activeIndependentRun && activeIndependentRun.runId === location.runId) return;
+      let cancelled = false;
+      const rid = location.runId;
+      setRecoveredIndependentLookup({ runId: rid, status: 'loading' });
+      void getRecoveryCheckpoint<unknown>(owner, 'independent_run', rid)
+        .then((cp) => {
+          if (cancelled) return;
+          if (!cp) {
+            setRecoveredIndependentLookup({ runId: rid, status: 'missing' });
+            return;
+          }
+          if (
+            cp.schemaVersion !== STUDY_RECOVERY_SCHEMA_VERSION ||
+            !isValidIndependentRunState(cp.state)
+          ) {
+            setRecoveredIndependentLookup({ runId: rid, status: 'corrupt' });
+            return;
+          }
+          const typedCp = cp as RecoveryCheckpoint<IndependentRunCheckpointState>;
+          const mod = repo.getSavedIndependentProject(typedCp.state.moduleId);
+          if (!mod) {
+            setRecoveredIndependentLookup({ runId: rid, status: 'missing' });
+            return;
+          }
+          setRecoveredIndependentLookup({
+            runId: rid,
+            status: 'ready',
+            checkpoint: typedCp,
+            module: mod,
+          });
+        })
+        .catch(() => {
+          if (!cancelled) setRecoveredIndependentLookup({ runId: rid, status: 'corrupt' });
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+  }, [
+    repo,
+    routeReady,
+    owner,
+    location,
+    activePracticeRun,
+    activeAdventureRun,
+    activeIndependentRun,
+  ]);
 
   // Apply theme & reduced-motion classes onto <html>
   useEffect(() => {
@@ -178,19 +673,35 @@ function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
 
   const handleNavigateRoute = useCallback(
     (nextRoute: AppRoute, onAccepted?: () => void) => {
-      if (nextRoute === 'games') {
-        setNavigationNotice(null);
-        onAccepted?.();
-        setRoute('games');
-        return;
+      let nextLoc: AppLocation;
+      switch (nextRoute) {
+        case 'dashboard':
+          nextLoc = { kind: 'dashboard' };
+          break;
+        case 'library':
+          nextLoc = { kind: 'library' };
+          break;
+        case 'editor':
+          nextLoc = activeSetId
+            ? { kind: 'editor', setId: activeSetId }
+            : { kind: 'library' };
+          break;
+        case 'games':
+          nextLoc = { kind: 'games', category: selectedGameType };
+          break;
+        case 'manual':
+          nextLoc = { kind: 'manual' };
+          break;
+        case 'settings':
+          nextLoc = { kind: 'settings' };
+          break;
+        default:
+          nextLoc = { kind: 'dashboard' };
+          break;
       }
-      runWithGamesGuard(() => {
-        setNavigationNotice(null);
-        onAccepted?.();
-        setRoute(nextRoute);
-      });
+      navigateTo(nextLoc, { onAccepted });
     },
-    [runWithGamesGuard]
+    [activeSetId, navigateTo, selectedGameType]
   );
 
   const handleOpenGames = useCallback(
@@ -203,31 +714,20 @@ function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
         );
         return;
       }
-      if (route === 'games' && selectedGameType === enabledCategory) {
+      if (location.kind === 'games' && selectedGameType === enabledCategory && !location.gameId) {
         setNavigationNotice(null);
         onAccepted?.();
         return;
       }
-      if (route === 'games') {
-        runWithGamesGuard(() => {
-          setNavigationNotice(null);
-          onAccepted?.();
-          setSelectedGameType(enabledCategory);
-        });
-        return;
-      }
-      setNavigationNotice(null);
-      onAccepted?.();
-      setSelectedGameType(enabledCategory);
-      setRoute('games');
+      navigateTo({ kind: 'games', category: enabledCategory }, { onAccepted });
     },
-    [route, selectedGameType, runWithGamesGuard]
+    [location, selectedGameType, navigateTo]
   );
 
   const handleCreateSet = useCallback(
     (onAccepted?: () => void) => {
       if (!repo) return;
-      runWithGamesGuard(() => {
+      runWithNavigationGuard(() => {
         void (async () => {
           const created = await repo.createStudySet({
             title: 'Untitled Study Set',
@@ -240,27 +740,42 @@ function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
           onAccepted?.();
           setActiveSetId(created.id);
           triggerRefresh();
-          setRoute('editor');
+          commitLocation({ kind: 'editor', setId: created.id });
         })();
       });
     },
-    [repo, runWithGamesGuard, triggerRefresh]
+    [repo, runWithNavigationGuard, triggerRefresh, commitLocation]
   );
 
-  const handleOpenPracticeSetup = (setId?: string) => {
-    if (!repo) return;
-    if (setId) {
-      setActiveSetId(setId);
-      setPracticeModalSetIds([setId]);
-      return;
-    }
-    const nonEmptyIds = repo
-      .listStudySetsWithCounts()
-      .filter((s) => s.itemCount > 0)
-      .map((s) => s.id);
-    if (nonEmptyIds.length === 0) return;
-    setPracticeModalSetIds(nonEmptyIds);
-  };
+  const handleOpenPracticeSetup = useCallback(
+    (setId?: string) => {
+      if (!repo) return;
+      if (setId) {
+        setActiveSetId(setId);
+        setPracticeModalSetIds([setId]);
+        navigateTo({ kind: 'study_setup' }, { replace: location.kind === 'study_setup' });
+        return;
+      }
+      const nonEmptyIds = repositoryNonEmptyIds(repo);
+      if (nonEmptyIds.length === 0) {
+        setNavigationNotice('Add at least one study item before configuring a study session.');
+        return;
+      }
+      setPracticeModalSetIds(nonEmptyIds);
+      navigateTo({ kind: 'study_setup' }, { replace: location.kind === 'study_setup' });
+    },
+    [repo, navigateTo, location.kind]
+  );
+
+  const handleSelectGameRoute = useCallback(
+    (gameId: string | undefined) => {
+      if (currentLocationRef.current.kind !== 'games') return;
+      const cat = currentLocationRef.current.category;
+      if (currentLocationRef.current.gameId === gameId) return;
+      commitLocation({ kind: 'games', category: cat, ...(gameId ? { gameId } : {}) });
+    },
+    [commitLocation]
+  );
 
   if (initError) {
     return (
@@ -273,7 +788,7 @@ function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
     );
   }
 
-  if (!repo) {
+  if (!repo || !routeReady) {
     return (
       <div className="min-h-screen flex items-center justify-center p-6 text-sm text-slate-400">
         Initializing offline SQLite library…
@@ -287,10 +802,12 @@ function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
   const progressMap = repo.getSetProgressSummaries();
   const recentActivity = repo.listRecentActivity(8);
   const { modules: allModules, issues: gameCatalogIssues } = repo.getGameModuleCatalog();
-  // Standard per-item assignments remain separate from the separate session-level choice.
   const standardModules = filterModulesByIntegrationType(allModules, 'standard_study');
   const installedModules = standardModules.filter((m) => m.installed);
-  const installedSessionProjects=filterModulesByIntegrationType(allModules,'study_session').filter(m=>m.installed);
+  const installedSessionProjects = filterModulesByIntegrationType(
+    allModules,
+    'study_session'
+  ).filter((m) => m.installed);
 
   const enabledEditorCategory = trySelectGameIntegrationType(selectedGameType);
   const editorModules = enabledEditorCategory
@@ -298,7 +815,11 @@ function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
     : [];
 
   const resolvedSetId =
-    sets.some((s) => s.id === activeSetId) ? activeSetId : sets[0]?.id ?? '';
+    location.kind === 'editor'
+      ? location.setId
+      : sets.some((s) => s.id === activeSetId)
+        ? activeSetId
+        : sets[0]?.id ?? '';
   const activeFullSet = resolvedSetId ? repo.getStudySetWithItems(resolvedSetId) : null;
 
   const allFullSets: StudySetWithItems[] = sets
@@ -314,10 +835,49 @@ function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
 
   const adventureEnabled = isIntegrationTypeEnabled('study_adventure');
   const independentEnabled = isIntegrationTypeEnabled('independent');
+  const currentPracticeMatches =
+    (location.kind === 'study' || location.kind === 'study_results') &&
+    activePracticeRun !== null &&
+    activePracticeRun.sessionId === location.sessionId;
+  const recoveredPracticeMatches =
+    (location.kind === 'study' || location.kind === 'study_results') &&
+    recoveredStudyLookup !== null &&
+    recoveredStudyLookup.sessionId === location.sessionId &&
+    recoveredStudyLookup.status === 'ready' &&
+    recoveredStudyLookup.recovery !== undefined;
+  const currentAdventureMatches =
+    location.kind === 'adventure_play' &&
+    activeAdventureRun !== null &&
+    activeAdventureRun.runId === location.runId &&
+    adventureEnabled;
+  const recoveredAdventureMatches =
+    location.kind === 'adventure_play' &&
+    recoveredAdventureLookup !== null &&
+    recoveredAdventureLookup.runId === location.runId &&
+    recoveredAdventureLookup.status === 'ready' &&
+    recoveredAdventureLookup.checkpoint !== undefined &&
+    recoveredAdventureLookup.module !== undefined &&
+    adventureEnabled;
+  const currentIndependentMatches =
+    location.kind === 'independent_play' &&
+    activeIndependentRun !== null &&
+    activeIndependentRun.runId === location.runId &&
+    independentEnabled;
+  const recoveredIndependentMatches =
+    location.kind === 'independent_play' &&
+    recoveredIndependentLookup !== null &&
+    recoveredIndependentLookup.runId === location.runId &&
+    recoveredIndependentLookup.status === 'ready' &&
+    recoveredIndependentLookup.checkpoint !== undefined &&
+    recoveredIndependentLookup.module !== undefined &&
+    independentEnabled;
+
   const isFocusStudy =
-    (route === 'practice' && activePracticeConfig !== null) ||
-    (route === 'adventure_play' && activeAdventureConfig !== null && adventureEnabled) ||
-    (route === 'independent_play' && activeIndependentConfig !== null && independentEnabled);
+    (location.kind === 'study' && (currentPracticeMatches || recoveredPracticeMatches)) ||
+    currentAdventureMatches ||
+    recoveredAdventureMatches ||
+    currentIndependentMatches ||
+    recoveredIndependentMatches;
 
   return (
     <div className="holo-canvas app-viewport-min w-full min-w-0 max-w-full flex flex-col text-slate-900 dark:text-slate-100">
@@ -331,181 +891,381 @@ function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
         onOpenAccount={openAccount}
         focusStudy={isFocusStudy}
       >
-      <main key={route} className="relative z-10 flex-1 w-full min-w-0 max-w-full overflow-x-clip holo-view-enter">
-        {!isFocusStudy && navigationNotice && (
-          <div role="alert" className="mx-4 mt-4 rounded-xl border border-amber-400/50 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:bg-amber-950/30 dark:text-amber-100 flex items-center justify-between gap-3">
-            <span>{navigationNotice}</span>
-            <button
-              type="button"
-              onClick={() => setNavigationNotice(null)}
-              className="font-semibold underline shrink-0"
+        <main className="relative z-10 flex-1 w-full min-w-0 max-w-full overflow-x-clip holo-view-enter">
+          {!isFocusStudy && navigationNotice && (
+            <div
+              role="alert"
+              className="mx-4 mt-4 rounded-xl border border-amber-400/50 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:bg-amber-950/30 dark:text-amber-100 flex items-center justify-between gap-3"
             >
-              Dismiss
-            </button>
-          </div>
-        )}
-        {!isFocusStudy && gameCatalogIssues.length > 0 && (
-          <div role="alert" className="mx-4 mt-4 rounded-xl border border-amber-400/50 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:bg-amber-950/30 dark:text-amber-100">
-            <p className="font-semibold">Some saved games could not be opened.</p>
-            <p>Their data has not been changed. You can use compatible games and Study Sets, or open Settings to restore a compatible backup. A full library export may be unavailable until the incompatible data is resolved.</p>
-            <details className="mt-2">
-              <summary className="cursor-pointer">Compatibility details</summary>
-              <ul className="mt-1 list-disc pl-5">
-                {gameCatalogIssues.map((issue, index) => <li key={index}>{issue}</li>)}
-              </ul>
-            </details>
-            <button type="button" onClick={() => handleNavigateRoute('settings')} className="mt-2 font-semibold underline focus-visible:outline-2">Open Settings</button>
-          </div>
-        )}
-        {route === 'dashboard' && (
-          <DashboardView
-            sets={sets}
-            progressMap={progressMap}
-            recentActivity={recentActivity}
-            onCreateSet={() => handleCreateSet()}
-            onOpenLibrary={() => handleNavigateRoute('library')}
-            onOpenGames={() => handleOpenGames('standard_study')}
-            onOpenSettings={() => handleNavigateRoute('settings')}
-            onOpenImport={() => setImportOpen(true)}
-            onEditSet={(id) => {
-              setActiveSetId(id);
-              setRoute('editor');
-            }}
-            onStudySet={(id) => handleOpenPracticeSetup(id)}
-            onConfigureMultiSetStudy={() => handleOpenPracticeSetup()}
-          />
-        )}
+              <span>{navigationNotice}</span>
+              <button
+                type="button"
+                onClick={() => setNavigationNotice(null)}
+                className="font-semibold underline shrink-0"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+          {!isFocusStudy && gameCatalogIssues.length > 0 && (
+            <div
+              role="alert"
+              className="mx-4 mt-4 rounded-xl border border-amber-400/50 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:bg-amber-950/30 dark:text-amber-100"
+            >
+              <p className="font-semibold">Some saved games could not be opened.</p>
+              <p>
+                Their data has not been changed. You can use compatible games and Study Sets, or
+                open Settings to restore a compatible backup. A full library export may be
+                unavailable until the incompatible data is resolved.
+              </p>
+              <details className="mt-2">
+                <summary className="cursor-pointer">Compatibility details</summary>
+                <ul className="mt-1 list-disc pl-5">
+                  {gameCatalogIssues.map((issue, index) => (
+                    <li key={index}>{issue}</li>
+                  ))}
+                </ul>
+              </details>
+              <button
+                type="button"
+                onClick={() => handleNavigateRoute('settings')}
+                className="mt-2 font-semibold underline focus-visible:outline-2"
+              >
+                Open Settings
+              </button>
+            </div>
+          )}
+          {location.kind === 'dashboard' && (
+            <DashboardView
+              sets={sets}
+              progressMap={progressMap}
+              recentActivity={recentActivity}
+              onCreateSet={() => handleCreateSet()}
+              onOpenLibrary={() => handleNavigateRoute('library')}
+              onOpenGames={() => handleOpenGames('standard_study')}
+              onOpenSettings={() => handleNavigateRoute('settings')}
+              onOpenImport={() => setImportOpen(true)}
+              onEditSet={(id) => navigateTo({ kind: 'editor', setId: id })}
+              onStudySet={(id) => handleOpenPracticeSetup(id)}
+              onConfigureMultiSetStudy={() => handleOpenPracticeSetup()}
+            />
+          )}
 
-        {route === 'library' && (
-          <LibraryView
-            sets={sets}
-            progressMap={progressMap}
-            repo={repo}
-            onCreateSet={() => handleCreateSet()}
-            onOpenImport={() => setImportOpen(true)}
-            onEditSet={(id) => {
-              setActiveSetId(id);
-              setRoute('editor');
-            }}
-            onStudySet={(id) => handleOpenPracticeSetup(id)}
-            onConfigureMultiSetStudy={() => handleOpenPracticeSetup()}
-            onRefresh={triggerRefresh}
-          />
-        )}
+          {(location.kind === 'library' || location.kind === 'study_setup') && (
+            <LibraryView
+              sets={sets}
+              progressMap={progressMap}
+              repo={repo}
+              onCreateSet={() => handleCreateSet()}
+              onOpenImport={() => setImportOpen(true)}
+              onEditSet={(id) => navigateTo({ kind: 'editor', setId: id })}
+              onStudySet={(id) => handleOpenPracticeSetup(id)}
+              onConfigureMultiSetStudy={() => handleOpenPracticeSetup()}
+              onRefresh={triggerRefresh}
+            />
+          )}
 
-        {route === 'editor' && activeFullSet && (
-          <StudySetEditorView
-            key={activeFullSet.id}
-            studySet={activeFullSet}
-            repo={repo}
-            onBack={() => {
-              triggerRefresh();
-              setRoute('library');
-            }}
-            onSaved={() => triggerRefresh()}
-            onStartPractice={(id) => handleOpenPracticeSetup(id)}
-          />
-        )}
+          {location.kind === 'editor' && activeFullSet && (
+            <StudySetEditorView
+              key={activeFullSet.id}
+              owner={owner}
+              studySet={activeFullSet}
+              repo={repo}
+              registerNavigationGuard={registerEditorNavigationGuard}
+              onBack={() => {
+                triggerRefresh();
+                navigateTo({ kind: 'library' }, { skipGuard: true });
+              }}
+              onSaved={() => triggerRefresh()}
+              onStartPractice={(id) => handleOpenPracticeSetup(id)}
+            />
+          )}
 
-        {route === 'practice' && activePracticeConfig && (
-          <PracticePlayerView
-            config={activePracticeConfig}
-            modules={standardModules}
-            prefs={prefs}
-            repo={repo}
-            onExit={() => {
-              triggerRefresh();
-              setRoute('library');
-            }}
-            onSessionRecorded={triggerRefresh}
-          />
-        )}
+          {(location.kind === 'study' || location.kind === 'study_results') &&
+            (currentPracticeMatches && activePracticeRun ? (
+              <PracticePlayerView
+                key={activePracticeRun.sessionId}
+                owner={owner}
+                sessionId={activePracticeRun.sessionId}
+                config={activePracticeRun.config}
+                modules={standardModules}
+                prefs={prefs}
+                repo={repo}
+                onActiveStudyRoute={(sid) =>
+                  commitLocation({ kind: 'study', sessionId: sid }, { replace: true })
+                }
+                onResultsRoute={(sid) =>
+                  commitLocation({ kind: 'study_results', sessionId: sid }, { replace: true })
+                }
+                onExit={() => {
+                  triggerRefresh();
+                  navigateTo({ kind: 'library' }, { skipGuard: true });
+                }}
+                onSessionRecorded={triggerRefresh}
+              />
+            ) : recoveredPracticeMatches && recoveredStudyLookup?.recovery ? (
+              <PracticePlayerView
+                key={`rec:${recoveredStudyLookup.recovery.checkpoint.checkpointId}`}
+                owner={owner}
+                sessionId={location.sessionId}
+                config={recoveredStudyLookup.recovery.checkpoint.state.config}
+                modules={standardModules}
+                prefs={prefs}
+                repo={repo}
+                initialStandardCheckpoint={
+                  recoveredStudyLookup.recovery.kind === 'standard_study'
+                    ? recoveredStudyLookup.recovery.checkpoint
+                    : null
+                }
+                initialSessionCheckpoint={
+                  recoveredStudyLookup.recovery.kind === 'session_study'
+                    ? recoveredStudyLookup.recovery.checkpoint
+                    : null
+                }
+                onActiveStudyRoute={(sid) =>
+                  commitLocation({ kind: 'study', sessionId: sid }, { replace: true })
+                }
+                onResultsRoute={(sid) =>
+                  commitLocation({ kind: 'study_results', sessionId: sid }, { replace: true })
+                }
+                onExit={() => {
+                  setRecoveredStudyLookup(null);
+                  triggerRefresh();
+                  navigateTo({ kind: 'library' }, { skipGuard: true });
+                }}
+                onSessionRecorded={triggerRefresh}
+              />
+            ) : !recoveredStudyLookup ||
+              (recoveredStudyLookup.sessionId === location.sessionId &&
+                recoveredStudyLookup.status === 'loading') ? (
+              <div className="mx-auto max-w-xl px-4 py-12 text-center text-sm text-slate-400">
+                Checking saved study checkpoint…
+              </div>
+            ) : (
+              <UnavailableRunCard
+                title={
+                  recoveredStudyLookup.status === 'corrupt'
+                    ? 'Saved study checkpoint cannot be restored'
+                    : location.kind === 'study_results'
+                      ? 'Study results unavailable'
+                      : 'Study session unavailable'
+                }
+                description={
+                  recoveredStudyLookup.status === 'corrupt'
+                    ? 'The saved checkpoint for this session is incompatible or incomplete. Discard it cleanly or start a new session from Study Setup.'
+                    : 'This study session does not have a recoverable checkpoint in this account. Configure a new session from Study Setup or return to your Library.'
+                }
+                primaryLabel="Open Study Setup"
+                onPrimary={() => {
+                  void discardStudySessionCheckpoints(owner, location.sessionId);
+                  handleOpenPracticeSetup();
+                }}
+                secondaryLabel={
+                  recoveredStudyLookup.status === 'corrupt' ? 'Discard and Back to Library' : 'Back to Library'
+                }
+                onSecondary={() => {
+                  void discardStudySessionCheckpoints(owner, location.sessionId);
+                  navigateTo({ kind: 'library' }, { skipGuard: true });
+                }}
+              />
+            ))}
 
-        {route === 'adventure_play' && activeAdventureConfig && adventureEnabled && (
-          <AdventurePlayView
-            config={activeAdventureConfig.config}
-            module={activeAdventureConfig.module}
-            sets={allFullSets}
-            repo={repo}
-            onExit={() => {
-              setActiveAdventureConfig(null);
-              triggerRefresh();
-              setRoute('games');
-            }}
-            onActivityRecorded={triggerRefresh}
-          />
-        )}
+          {location.kind === 'adventure_play' &&
+            (currentAdventureMatches && activeAdventureRun ? (
+              <AdventurePlayView
+                key={activeAdventureRun.runId}
+                owner={owner}
+                runId={activeAdventureRun.runId}
+                config={activeAdventureRun.config}
+                module={activeAdventureRun.module}
+                sets={allFullSets}
+                repo={repo}
+                onExit={() => {
+                  triggerRefresh();
+                  navigateTo(
+                    { kind: 'games', category: 'study_adventure' },
+                    { skipGuard: true }
+                  );
+                }}
+                onActivityRecorded={triggerRefresh}
+              />
+            ) : recoveredAdventureMatches &&
+              recoveredAdventureLookup?.checkpoint &&
+              recoveredAdventureLookup.module ? (
+              <AdventurePlayView
+                key={`rec:${recoveredAdventureLookup.runId}`}
+                owner={owner}
+                runId={recoveredAdventureLookup.runId}
+                config={recoveredAdventureLookup.checkpoint.state.config}
+                module={recoveredAdventureLookup.module}
+                sets={allFullSets}
+                repo={repo}
+                initialCheckpoint={recoveredAdventureLookup.checkpoint}
+                onExit={() => {
+                  setRecoveredAdventureLookup(null);
+                  triggerRefresh();
+                  navigateTo(
+                    { kind: 'games', category: 'study_adventure' },
+                    { skipGuard: true }
+                  );
+                }}
+                onActivityRecorded={triggerRefresh}
+              />
+            ) : adventureEnabled &&
+              (!recoveredAdventureLookup ||
+                (recoveredAdventureLookup.runId === location.runId &&
+                  recoveredAdventureLookup.status === 'loading')) ? (
+              <div className="mx-auto max-w-xl px-4 py-12 text-center text-sm text-slate-400">
+                Checking saved adventure run…
+              </div>
+            ) : (
+              <UnavailableRunCard
+                title={
+                  recoveredAdventureLookup?.status === 'corrupt'
+                    ? 'Saved adventure checkpoint unavailable'
+                    : 'Adventure run unavailable'
+                }
+                description={
+                  recoveredAdventureLookup?.status === 'corrupt'
+                    ? 'The saved adventure launch checkpoint is invalid. Return to Study Adventure Games to relaunch using your saved slot.'
+                    : 'No recoverable adventure run is loaded at this address. Return to Study Adventure Games to launch or resume from your saved game slot.'
+                }
+                primaryLabel="Study Adventure Games"
+                onPrimary={() => {
+                  void deleteRecoveryCheckpoint(owner, 'adventure_run', location.runId);
+                  navigateTo({ kind: 'games', category: 'study_adventure' }, { skipGuard: true });
+                }}
+                secondaryLabel="Dashboard"
+                onSecondary={() => {
+                  void deleteRecoveryCheckpoint(owner, 'adventure_run', location.runId);
+                  navigateTo({ kind: 'dashboard' }, { skipGuard: true });
+                }}
+              />
+            ))}
 
-        {route === 'independent_play' && activeIndependentConfig && independentEnabled && (
-          <IndependentPlayView
-            config={activeIndependentConfig.config}
-            module={activeIndependentConfig.module}
-            repo={repo}
-            onExit={() => {
-              setActiveIndependentConfig(null);
-              triggerRefresh();
-              setRoute('games');
-            }}
-          />
-        )}
+          {location.kind === 'independent_play' &&
+            (currentIndependentMatches && activeIndependentRun ? (
+              <IndependentPlayView
+                key={activeIndependentRun.runId}
+                owner={owner}
+                runId={activeIndependentRun.runId}
+                config={activeIndependentRun.config}
+                module={activeIndependentRun.module}
+                repo={repo}
+                onExit={() => {
+                  triggerRefresh();
+                  navigateTo({ kind: 'games', category: 'independent' }, { skipGuard: true });
+                }}
+              />
+            ) : recoveredIndependentMatches &&
+              recoveredIndependentLookup?.checkpoint &&
+              recoveredIndependentLookup.module ? (
+              <IndependentPlayView
+                key={`rec:${recoveredIndependentLookup.runId}`}
+                owner={owner}
+                runId={recoveredIndependentLookup.runId}
+                config={recoveredIndependentLookup.checkpoint.state.config}
+                module={recoveredIndependentLookup.module}
+                repo={repo}
+                initialCheckpoint={recoveredIndependentLookup.checkpoint}
+                onExit={() => {
+                  setRecoveredIndependentLookup(null);
+                  triggerRefresh();
+                  navigateTo({ kind: 'games', category: 'independent' }, { skipGuard: true });
+                }}
+              />
+            ) : independentEnabled &&
+              (!recoveredIndependentLookup ||
+                (recoveredIndependentLookup.runId === location.runId &&
+                  recoveredIndependentLookup.status === 'loading')) ? (
+              <div className="mx-auto max-w-xl px-4 py-12 text-center text-sm text-slate-400">
+                Checking saved game run…
+              </div>
+            ) : (
+              <UnavailableRunCard
+                title={
+                  recoveredIndependentLookup?.status === 'corrupt'
+                    ? 'Saved game checkpoint unavailable'
+                    : 'Game run unavailable'
+                }
+                description={
+                  recoveredIndependentLookup?.status === 'corrupt'
+                    ? 'The saved game launch checkpoint is invalid. Return to Independent Games to relaunch cleanly.'
+                    : 'No recoverable game run is loaded at this address. Return to Independent Games to start or resume a saved game.'
+                }
+                primaryLabel="Independent Games"
+                onPrimary={() => {
+                  void deleteRecoveryCheckpoint(owner, 'independent_run', location.runId);
+                  navigateTo({ kind: 'games', category: 'independent' }, { skipGuard: true });
+                }}
+                secondaryLabel="Dashboard"
+                onSecondary={() => {
+                  void deleteRecoveryCheckpoint(owner, 'independent_run', location.runId);
+                  navigateTo({ kind: 'dashboard' }, { skipGuard: true });
+                }}
+              />
+            ))}
 
-        {route === 'games' && (
-          <GameModulesIdeView
-            integrationType={selectedGameType}
-            modules={editorModules}
-            sets={allFullSets}
-            repo={repo}
-            onModulesChanged={triggerRefresh}
-            onOpenStudyConfigurator={() => handleOpenPracticeSetup()}
-            registerNavigationGuard={registerGamesNavigationGuard}
-            onReturnToSafeCategory={() => {
-              setSelectedGameType('standard_study');
-              setNavigationNotice(null);
-            }}
-            onPlayAdventure={
-              adventureEnabled
-                ? (mod) => {
-                    runWithGamesGuard(() => {
-                      const summary =
-                        repo
-                          .listGameSaveSummaries('study_adventure')
-                          .find((s) => s.moduleId === mod.id) ?? null;
-                      setAdventureLaunchTarget({ mod, saveSummary: summary });
-                    });
-                  }
-                : undefined
-            }
-            onPlayIndependent={
-              independentEnabled
-                ? (mod) => {
-                    runWithGamesGuard(() => {
-                      const summary =
-                        repo
-                          .listGameSaveSummaries('independent')
-                          .find((s) => s.moduleId === mod.id) ?? null;
-                      setIndependentLaunchTarget({ mod, saveSummary: summary });
-                    });
-                  }
-                : undefined
-            }
-          />
-        )}
+          {location.kind === 'games' && (
+            <GameModulesIdeView
+              owner={owner}
+              integrationType={selectedGameType}
+              modules={editorModules}
+              sets={allFullSets}
+              repo={repo}
+              routeGameId={location.gameId}
+              onSelectGameRoute={handleSelectGameRoute}
+              onModulesChanged={triggerRefresh}
+              onOpenStudyConfigurator={() => handleOpenPracticeSetup()}
+              registerNavigationGuard={registerGamesNavigationGuard}
+              onReturnToSafeCategory={() => {
+                setNavigationNotice(null);
+                navigateTo({ kind: 'games', category: 'standard_study' }, { skipGuard: true });
+              }}
+              onPlayAdventure={
+                adventureEnabled
+                  ? (mod) => {
+                      runWithNavigationGuard(() => {
+                        const summary =
+                          repo
+                            .listGameSaveSummaries('study_adventure')
+                            .find((s) => s.moduleId === mod.id) ?? null;
+                        setAdventureLaunchTarget({ mod, saveSummary: summary });
+                      });
+                    }
+                  : undefined
+              }
+              onPlayIndependent={
+                independentEnabled
+                  ? (mod) => {
+                      runWithNavigationGuard(() => {
+                        const summary =
+                          repo
+                            .listGameSaveSummaries('independent')
+                            .find((s) => s.moduleId === mod.id) ?? null;
+                        setIndependentLaunchTarget({ mod, saveSummary: summary });
+                      });
+                    }
+                  : undefined
+              }
+            />
+          )}
 
-        {route === 'manual' && <ManualView />}
+          {location.kind === 'manual' && <ManualView />}
 
-        {route === 'settings' && (
-          <SettingsView
-            prefs={prefs}
-            repo={repo}
-            onSavePrefs={handleSavePrefs}
-            onLibraryChanged={() => {
-              setPrefs(repo.getPreferences());
-              triggerRefresh();
-            }}
-          />
-        )}
-      </main>
-      {!isFocusStudy && <SiteFooter />}
+          {location.kind === 'settings' && (
+            <SettingsView
+              prefs={prefs}
+              repo={repo}
+              onSavePrefs={handleSavePrefs}
+              onLibraryChanged={() => {
+                setPrefs(repo.getPreferences());
+                triggerRefresh();
+              }}
+            />
+          )}
+        </main>
+        {!isFocusStudy && <SiteFooter />}
       </AppShell>
 
       <ImportStudySetModal
@@ -513,9 +1273,8 @@ function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
         repo={repo}
         onImported={(newSetId) => {
           setImportOpen(false);
-          setActiveSetId(newSetId);
           triggerRefresh();
-          setRoute('editor');
+          navigateTo({ kind: 'editor', setId: newSetId }, { skipGuard: true });
         }}
         onClose={() => setImportOpen(false)}
       />
@@ -527,18 +1286,26 @@ function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
           initialSelectedSetIds={practiceModalSetIds}
           installedModules={installedModules}
           sessionProjects={installedSessionProjects}
-          sessionAssetBearingIds={installedSessionProjects.length?repo.listAssetBearingModuleIds():[]}
+          sessionAssetBearingIds={
+            installedSessionProjects.length ? repo.listAssetBearingModuleIds() : []
+          }
           itemProgressBySet={itemProgressBySet}
           defaultTimerEnabled={prefs.default_timer_enabled}
           defaultTimerSeconds={prefs.default_timer_seconds}
           onLaunch={(cfg) => {
-            runWithGamesGuard(() => {
-              setActivePracticeConfig(cfg);
+            runWithNavigationGuard(() => {
+              const sessionId = createSessionRunId('sess');
+              setActivePracticeRun({ sessionId, config: cfg });
               setPracticeModalSetIds(null);
-              setRoute('practice');
+              commitLocation({ kind: 'study', sessionId });
             });
           }}
-          onClose={() => setPracticeModalSetIds(null)}
+          onClose={() => {
+            setPracticeModalSetIds(null);
+            if (location.kind === 'study_setup') {
+              navigateTo({ kind: 'library' }, { replace: true, skipGuard: true });
+            }
+          }}
         />
       )}
       {adventureLaunchTarget && adventureEnabled && (
@@ -552,9 +1319,10 @@ function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
               repo
                 .listGameModules({ integrationType: 'study_adventure' })
                 .find((m) => m.id === cfg.moduleId) ?? adventureLaunchTarget.mod;
-            setActiveAdventureConfig({ config: cfg, module: latestMod });
+            const runId = createSessionRunId('adv');
+            setActiveAdventureRun({ runId, config: cfg, module: latestMod });
             setAdventureLaunchTarget(null);
-            setRoute('adventure_play');
+            commitLocation({ kind: 'adventure_play', runId });
           }}
           onClose={() => setAdventureLaunchTarget(null)}
         />
@@ -569,13 +1337,75 @@ function Workspace({owner,openAccount}:{owner:string;openAccount:()=>void}) {
               repo
                 .listGameModules({ integrationType: 'independent' })
                 .find((m) => m.id === cfg.moduleId) ?? independentLaunchTarget.mod;
-            setActiveIndependentConfig({ config: cfg, module: latestMod });
+            const runId = createSessionRunId('ind');
+            setActiveIndependentRun({ runId, config: cfg, module: latestMod });
             setIndependentLaunchTarget(null);
-            setRoute('independent_play');
+            commitLocation({ kind: 'independent_play', runId });
           }}
           onClose={() => setIndependentLaunchTarget(null)}
         />
       )}
+      <ConfirmDialog
+        open={pendingLeaveConfirm !== null}
+        title={pendingLeaveConfirm?.title ?? ''}
+        description={pendingLeaveConfirm?.description ?? ''}
+        confirmLabel={pendingLeaveConfirm?.confirmLabel ?? 'Continue'}
+        destructive
+        onConfirm={() => {
+          const action = pendingLeaveConfirm?.onLeave;
+          setPendingLeaveConfirm(null);
+          action?.();
+        }}
+        onCancel={() => setPendingLeaveConfirm(null)}
+      />
+    </div>
+  );
+}
+
+function repositoryNonEmptyIds(repo: StudyRepository): string[] {
+  return repo
+    .listStudySetsWithCounts()
+    .filter((s) => s.itemCount > 0)
+    .map((s) => s.id);
+}
+
+function UnavailableRunCard({
+  title,
+  description,
+  primaryLabel,
+  onPrimary,
+  secondaryLabel,
+  onSecondary,
+}: {
+  title: string;
+  description: string;
+  primaryLabel: string;
+  onPrimary: () => void;
+  secondaryLabel: string;
+  onSecondary: () => void;
+}) {
+  return (
+    <div className="mx-auto max-w-xl px-4 py-12">
+      <div className="holo-card rounded-2xl p-6 space-y-4">
+        <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">{title}</h1>
+        <p className="text-sm text-slate-600 dark:text-slate-300">{description}</p>
+        <div className="flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={onPrimary}
+            className="holo-btn-primary rounded-xl px-4 py-2 text-sm font-semibold"
+          >
+            {primaryLabel}
+          </button>
+          <button
+            type="button"
+            onClick={onSecondary}
+            className="holo-btn-secondary rounded-xl px-4 py-2 text-sm font-medium"
+          >
+            {secondaryLabel}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

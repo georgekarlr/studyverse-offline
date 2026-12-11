@@ -35,6 +35,7 @@ import {
 } from '../../engine/runtime/graphicsDiagnostics';
 import type { IdeConsoleEntry } from './GeneralModuleGames';
 import { useGameViewport } from './gameViewport';
+import { getAppLifecycleCoordinator } from '../../runtime/lifecycleCoordinator';
 
 export interface UseSandboxedGameRuntimeOptions {
   module: GameModuleRecord;
@@ -188,12 +189,13 @@ export function useSandboxedGameRuntime({
       setDiagnosticsSnapshot(snap);
       callbacksRef.current.onDiagnosticsChange?.(snap);
     });
-    const onPageHide = () => {
-      void coordinator.disposeAll();
-    };
-    window.addEventListener('pagehide', onPageHide);
+    const unsubLifecycle = getAppLifecycleCoordinator().onSuspend((reason) => {
+      if (reason === 'pagehide_unload') {
+        void coordinator.disposeAll();
+      }
+    });
     return () => {
-      window.removeEventListener('pagehide', onPageHide);
+      unsubLifecycle();
       unsubscribe();
       void coordinator.disposeAll();
     };

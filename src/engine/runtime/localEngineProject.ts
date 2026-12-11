@@ -139,16 +139,17 @@ export function renderGame(ctx) {
     renderer.render(scene,camera);
   }
   const observer=typeof ResizeObserver==='function'?new ResizeObserver(draw):null;
+  function onPageHide(e){if(!e||!e.persisted)dispose();}
   function dispose(){
     if(disposed)return;
     disposed=true;
     observer?.disconnect();
     window.removeEventListener('resize',draw);
-    window.removeEventListener('pagehide',dispose);
+    window.removeEventListener('pagehide',onPageHide);
     scene.remove(mesh);
     geometry.dispose();material.dispose();renderer.dispose();renderer.forceContextLoss();
   }
-  window.addEventListener('pagehide',dispose,{once:true});
+  window.addEventListener('pagehide',onPageHide);
   window.addEventListener('resize',draw);
   observer?.observe(canvas);
   try{
@@ -196,16 +197,17 @@ export function renderGame(ctx) {
     if(!material.isReady(mesh)&&retries++<120)timer=setTimeout(draw,40);
   }
   const observer=typeof ResizeObserver==='function'?new ResizeObserver(draw):null;
+  function onPageHide(e){if(!e||!e.persisted)dispose();}
   function dispose(){
     if(disposed)return;
     disposed=true;
     if(timer)clearTimeout(timer);
     observer?.disconnect();
     window.removeEventListener('resize',draw);
-    window.removeEventListener('pagehide',dispose);
+    window.removeEventListener('pagehide',onPageHide);
     scene.dispose();engine.dispose();
   }
-  window.addEventListener('pagehide',dispose,{once:true});
+  window.addEventListener('pagehide',onPageHide);
   window.addEventListener('resize',draw);
   observer?.observe(canvas);
   try{

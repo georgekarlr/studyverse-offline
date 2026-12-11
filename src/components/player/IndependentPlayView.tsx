@@ -25,11 +25,23 @@ import {
 import type { GameModuleRecord, IndependentLaunchConfig } from '../../types/study';
 import { useImmersivePresentation } from '../games/useImmersivePresentation';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { getAppLifecycleCoordinator } from '../../runtime/lifecycleCoordinator';
+import {
+  deleteRecoveryCheckpoint,
+  type RecoveryCheckpoint,
+} from '../../persistence/recoveryStore';
+import {
+  saveIndependentRunCheckpoint,
+  type IndependentRunCheckpointState,
+} from '../../services/studyRecovery';
 
 interface IndependentPlayViewProps {
+  owner: string;
+  runId: string;
   config: IndependentLaunchConfig;
   module: GameModuleRecord;
   repo: StudyRepository;
+  initialCheckpoint?: RecoveryCheckpoint<IndependentRunCheckpointState> | null;
   onExit: () => void;
 }
 
@@ -69,8 +81,12 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
   const [saveAndExitBusy, setSaveAndExitBusy] = useState(false);
   const [hostNotice, setHostNotice] = useState<string | null>(null);
   const [retryCounter, setRetryCounter] = useState(0);
+  const [recoveryGate, setRecoveryGate] = useState<'prompt' | 'active'>(() =>
+    props.initialCheckpoint ? 'prompt' : 'active'
+  );
+  const [confirmDiscardPrompt, setConfirmDiscardPrompt] = useState(false);
 
-  const immersive = !mountError;
+  const immersive = recoveryGate === 'active' && !mountError;
   const { root, nativeFullscreen, fullscreenSupported, fullscreenNotice, toggleFullscreen } =
     useImmersivePresentation(immersive);
   const menuRef = useRef<HTMLDialogElement>(null);
@@ -134,18 +150,20 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
 
   useEffect(() => {
     const unsub = diagnosticsStore.subscribe(setDiagnostics);
-    const onPageHide = () => {
-      void launches.disposeAll();
-    };
-    window.addEventListener('pagehide', onPageHide);
+    const unsubLifecycle = getAppLifecycleCoordinator().onSuspend((reason) => {
+      if (reason === 'pagehide_unload') {
+        void launches.disposeAll();
+      }
+    });
     return () => {
-      window.removeEventListener('pagehide', onPageHide);
+      unsubLifecycle();
       unsub();
       void launches.disposeAll();
     };
   }, [diagnosticsStore, launches]);
 
   useEffect(() => {
+    if (recoveryGate !== 'active') return;
     const handle = launches.beginLaunch();
     diagnosticsStore.reset(handle.generation);
     alive.current = true;
@@ -248,6 +266,22 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
           throw new Error('The independent game changed while preparing. Return to Library and relaunch.');
         }
 
+        const safeRecoveredConfig: IndependentLaunchConfig = {
+          ...launch.config,
+          resumeFromSave: Boolean(launch.config.allowSave && currentSummary),
+          resetExistingSave: false,
+          expectedSaveRevision: launch.config.allowSave ? currentSummary?.revision ?? null : null,
+        };
+        launch.config = safeRecoveredConfig;
+        void saveIndependentRunCheckpoint(props.owner, {
+          runId: props.runId,
+          config: safeRecoveredConfig,
+          moduleId: latest.id,
+          moduleName: latest.name,
+          pinnedLaunchToken: launchToken,
+          startedAt: props.initialCheckpoint?.state.startedAt ?? new Date().toISOString(),
+        }).catch(() => undefined);
+
         const savePort = launch.config.allowSave
           ? props.repo.createScopedGameSavePort(launchToken)
           : null;
@@ -301,6 +335,21 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
               setHostNotice(res.error);
             } else {
               setHostNotice(null);
+              const updatedCfg: IndependentLaunchConfig = {
+                ...launch.config,
+                resumeFromSave: true,
+                resetExistingSave: false,
+                expectedSaveRevision: res.record.revision,
+              };
+              launch.config = updatedCfg;
+              void saveIndependentRunCheckpoint(props.owner, {
+                runId: props.runId,
+                config: updatedCfg,
+                moduleId: latest.id,
+                moduleName: latest.name,
+                pinnedLaunchToken: launchToken,
+                startedAt: props.initialCheckpoint?.state.startedAt ?? new Date().toISOString(),
+              }).catch(() => undefined);
             }
           },
           onDiagnostic: (payload) => {
@@ -355,7 +404,12 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
       alive.current = false;
       void handle.dispose();
     };
-  }, [launch, props.repo, retryCounter, launches, diagnosticsStore]);
+  }, [launch, props.repo, retryCounter, launches, diagnosticsStore, recoveryGate, props.owner, props.runId, props.initialCheckpoint]);
+
+  function handleDeliberateExit() {
+    void deleteRecoveryCheckpoint(props.owner, 'independent_run', props.runId);
+    callbacks.current.onExit();
+  }
 
   async function handleSaveCheckpoint() {
     if (!mounted.current || !launch.config.allowSave) return;
@@ -368,7 +422,7 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
     if (saveAndExitBusy) return;
     const sb = mounted.current;
     if (!sb) {
-      callbacks.current.onExit();
+      handleDeliberateExit();
       return;
     }
     closeMenu();
@@ -386,7 +440,7 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
         }
       }
       await sb.dispose();
-      if (alive.current) callbacks.current.onExit();
+      if (alive.current) handleDeliberateExit();
     } catch (err) {
       if (alive.current) {
         setHostNotice(err instanceof Error ? err.message : 'Unable to save before exiting.');
@@ -398,7 +452,90 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
   async function handleConfirmExitWithoutSaving() {
     setConfirmExitNoSave(false);
     await mounted.current?.dispose();
-    if (alive.current) callbacks.current.onExit();
+    if (alive.current) handleDeliberateExit();
+  }
+
+  if (recoveryGate === 'prompt' && props.initialCheckpoint) {
+    const tokenMismatch =
+      props.repo.getAdventureLaunchToken(launch.module.id) !==
+      props.initialCheckpoint.state.pinnedLaunchToken;
+    const currentSave = launch.config.allowSave
+      ? props.repo
+          .listGameSaveSummaries('independent')
+          .find((s) => s.moduleId === launch.module.id)
+      : null;
+    return (
+      <div className="mx-auto max-w-xl px-4 py-12">
+        <div className="holo-card rounded-2xl p-6 space-y-4">
+          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">
+            Continue Independent Game?
+          </h1>
+          <div className="space-y-1 text-sm text-slate-600 dark:text-slate-300">
+            <p className="font-semibold text-slate-900 dark:text-slate-100">{launch.module.name}</p>
+            <p>
+              {!launch.config.allowSave
+                ? 'Saves are disabled for this run.'
+                : currentSave
+                  ? `Saved game state (rev ${currentSave.revision})`
+                  : 'New run (no committed save yet)'}
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Restores using the compatible saved slot if enabled; transient scene state resets on relaunch.
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Last protected: {new Date(props.initialCheckpoint.updatedAt).toLocaleString()}
+            </p>
+          </div>
+          {tokenMismatch && (
+            <div
+              role="alert"
+              className="rounded-xl border border-amber-400/50 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:bg-amber-950/30 dark:text-amber-100"
+            >
+              This Independent Game changed since this run started. Return to Independent Games to relaunch cleanly.
+            </div>
+          )}
+          <div className="flex flex-wrap gap-3 pt-1">
+            {!tokenMismatch && (
+              <button
+                type="button"
+                className={primary}
+                onClick={() => {
+                  launch.config = {
+                    ...launch.config,
+                    resumeFromSave: Boolean(launch.config.allowSave && currentSave),
+                    resetExistingSave: false,
+                    expectedSaveRevision: launch.config.allowSave
+                      ? currentSave?.revision ?? null
+                      : null,
+                  };
+                  setRecoveryGate('active');
+                }}
+              >
+                Continue Game
+              </button>
+            )}
+            <button
+              type="button"
+              className={secondary}
+              onClick={() => setConfirmDiscardPrompt(true)}
+            >
+              {tokenMismatch ? 'Back to Independent Games' : 'Discard Run'}
+            </button>
+          </div>
+        </div>
+        <ConfirmDialog
+          open={confirmDiscardPrompt}
+          title="Leave independent run?"
+          description="This closes the recovered run address. Any committed save slots remain untouched."
+          confirmLabel="Leave Run"
+          onConfirm={() => {
+            setConfirmDiscardPrompt(false);
+            handleDeliberateExit();
+          }}
+          onCancel={() => setConfirmDiscardPrompt(false)}
+        />
+      </div>
+    );
   }
 
   const saveLabel = !launch.config.allowSave
@@ -633,7 +770,7 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
                 {launch.config.allowSave ? 'Reload Last Saved State' : 'Retry Launch'}
               </button>
             )}
-            <button type="button" className={secondary} onClick={callbacks.current.onExit}>
+            <button type="button" className={secondary} onClick={handleDeliberateExit}>
               Return to Independent Games Library
             </button>
           </div>

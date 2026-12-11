@@ -1,4 +1,4 @@
-import {createSessionController,SESSION_PROTOCOL_VERSION,type PublicSessionState,type SessionCompletion,type SessionFinishReason,type SessionRequestKind} from './sessionController';
+import {createSessionController,restoreSessionController,SESSION_PROTOCOL_VERSION,type PublicSessionState,type SessionCompletion,type SessionControllerSnapshot,type SessionFinishReason,type SessionRequestKind} from './sessionController';
 import {sanitizeRuntimeText,MAX_RUNTIME_ERROR_MESSAGE_LENGTH,MAX_RUNTIME_CONSOLE_TEXT_LENGTH} from './runtimeMessageGate';
 import type {RuntimeConsoleLevel} from './runtimeTypes';
 
@@ -28,7 +28,9 @@ export interface PreparedSessionSandboxOptions{
   assets?:readonly AssetBackupEntry[];
   assetSource?:AssetByteSource;
   session:Omit<ControllerOptions,'token'|'now'>;
+  initialSnapshot?:SessionControllerSnapshot;
   onState?:(state:PublicSessionState)=>void;
+  onSnapshot?:(snapshot:SessionControllerSnapshot)=>void;
   onStarted?:()=>void;
   onRequest?:(kind:SessionRequestKind)=>void;
   onComplete?:(completion:SessionCompletion)=>void;
@@ -42,6 +44,7 @@ export interface MountedSessionSandbox{
   readonly frame:HTMLIFrameElement;
   getPhase():Phase;
   getState():PublicSessionState;
+  exportSnapshot():SessionControllerSnapshot;
   navigate(index:number):boolean;
   reopenAnswer():boolean;
   setPaused(paused:boolean):void;
@@ -55,7 +58,9 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
   if(!token||!srcdoc)throw Error('Missing prepared session document.');
   if(options.assets&&(!Array.isArray(options.assets)||options.assets.length>4))throw Error('Invalid prepared session assets.');
   const scopedAssets=options.assets?.length?options.assets.map(entry=>({...entry})):undefined;
-  const controller=createSessionController({...options.session,token,now:()=>performance.now()});
+  const controller=options.initialSnapshot
+    ? restoreSessionController(options.initialSnapshot,{token,now:()=>performance.now()})
+    : createSessionController({...options.session,token,now:()=>performance.now()});
   const frame=document.createElement('iframe');
   frame.setAttribute('sandbox','allow-scripts');
   frame.title=options.session.moduleName;
@@ -107,22 +112,23 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
     void dispose();
     options.onError?.(sanitizeRuntimeText(message,MAX_RUNTIME_ERROR_MESSAGE_LENGTH),recovery);
   }
-  function publish(state=controller.getState()){
+  function publish(state=controller.getState(),emitSnapshot=false){
     lastSecond=state.remainingSeconds;
     post('STUDYVERSE_SESSION_STATE',{state});
     options.onState?.(structuredClone(state));
+    if(emitSnapshot)options.onSnapshot?.(controller.exportSnapshot());
   }
   function complete(reason:SessionFinishReason){
     if(phase!=='active')return null;
     const result=controller.finish(reason);
-    if(result){void dispose();options.onComplete?.(result);}
+    if(result){options.onSnapshot?.(controller.exportSnapshot());void dispose();options.onComplete?.(result);}
     return result;
   }
   function tick(){
     if(phase!=='active')return;
     const state=controller.getState();
     if(state.remainingSeconds===0){complete('timeout');return;}
-    if(state.remainingSeconds!==lastSecond)publish(state);
+    if(state.remainingSeconds!==lastSecond)publish(state,false);
   }
   function onLoad(){
     loads++;
@@ -158,10 +164,12 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
     if(d.type==='STUDYVERSE_SESSION_READY'&&phase==='loading'&&exact(common)){
       phase='starting';
       if(scopedAssets)post('STUDYVERSE_SESSION_ASSETS',{assets:scopedAssets});
-      publish();return;
+      publish(controller.getState(),false);return;
     }
     if(d.type==='STUDYVERSE_SESSION_STARTED'&&phase==='starting'&&exact(common)){
-      phase='active';window.clearTimeout(startupTimeout);options.onStarted?.();tick();return;
+      phase='active';window.clearTimeout(startupTimeout);options.onStarted?.();tick();
+      options.onSnapshot?.(controller.exportSnapshot());
+      return;
     }
     if(phase!=='active')return;
     const decision=controller.handleMessage({source:event.source,expectedSource:frame.contentWindow,data:d});
@@ -172,7 +180,7 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
       }
       return;
     }
-    publish(decision.state);
+    publish(decision.state,true);
     if(decision.kind!=='state')options.onRequest?.(decision.kind);
   }
   window.addEventListener('message',receive);
@@ -180,9 +188,9 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
   startupTimeout=window.setTimeout(()=>fail('Session game did not start.'),10000);
   interval=window.setInterval(tick,250);
   host.append(frame);
-  return {frame,getPhase:()=>phase,getState:controller.getState,
-    navigate(index){if(phase!=='active'||!controller.navigate(index))return false;publish();return true;},
-    reopenAnswer(){if(phase!=='active'||!controller.reopenAnswer())return false;publish();return true;},
-    setPaused(paused){if(phase==='active'&&controller.setPaused(paused))publish();},
+  return {frame,getPhase:()=>phase,getState:controller.getState,exportSnapshot:controller.exportSnapshot,
+    navigate(index){if(phase!=='active'||!controller.navigate(index))return false;publish(controller.getState(),true);return true;},
+    reopenAnswer(){if(phase!=='active'||!controller.reopenAnswer())return false;publish(controller.getState(),true);return true;},
+    setPaused(paused){if(phase==='active'&&controller.setPaused(paused))publish(controller.getState(),false);},
     finish:(reason='completed')=>complete(reason),dispose};
 }

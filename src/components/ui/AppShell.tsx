@@ -225,10 +225,32 @@ export function AppShell({
           </button>
           <DeviceFullscreenExitButton />
           <PWAInstallButton variant="compact" />
-          <button type="button" onClick={onOpenAccount} aria-label="Account and membership"
-            title={auth.mode === 'online' ? 'Online · membership' : 'Offline · membership'}
-            className="flex h-10 shrink-0 items-center gap-1 rounded-lg px-2 focus-visible:outline-2 focus-visible:outline-sky-500">
-            {auth.mode === 'online' ? <Wifi className="hidden h-4 w-4 text-emerald-500 sm:block" aria-hidden="true" /> : <WifiOff className="hidden h-4 w-4 sm:block" aria-hidden="true" />}
+          <button
+            type="button"
+            onClick={onOpenAccount}
+            aria-label={
+              auth.verificationStatus === 'checking'
+                ? 'Account and membership (verifying in background)'
+                : auth.verificationStatus === 'network_unavailable' || auth.mode === 'offline'
+                  ? 'Account and membership (offline mode)'
+                  : 'Account and membership'
+            }
+            title={
+              auth.verificationStatus === 'checking'
+                ? 'Verifying account… · membership'
+                : auth.mode === 'online'
+                  ? 'Verified online · membership'
+                  : auth.mode === 'offline'
+                    ? 'Offline access · membership'
+                    : 'Verification needed · membership'
+            }
+            className="flex h-10 shrink-0 items-center gap-1 rounded-lg px-2 focus-visible:outline-2 focus-visible:outline-sky-500"
+          >
+            {auth.mode === 'online' ? (
+              <Wifi className="hidden h-4 w-4 text-emerald-500 sm:block" aria-hidden="true" />
+            ) : (
+              <WifiOff className="hidden h-4 w-4 sm:block" aria-hidden="true" />
+            )}
             <UserRound className="h-5 w-5" aria-hidden="true" />
           </button>
         </header>

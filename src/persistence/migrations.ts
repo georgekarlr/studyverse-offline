@@ -263,6 +263,14 @@ export const MIGRATIONS: Migration[] = [
         ON asset_migration_journal(state, updated_at);
     `,
   },
+  {
+    id: '016_study_completion_idempotency',
+    sql: `
+      ALTER TABLE study_sessions ADD COLUMN completion_id TEXT;
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_study_sessions_completion_id
+        ON study_sessions(completion_id) WHERE completion_id IS NOT NULL;
+    `,
+  },
 ];
 
 export function runMigrations(db: Database): string[] {

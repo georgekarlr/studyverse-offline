@@ -102,7 +102,7 @@ export function buildAdventureSandboxDocument(
     window.removeEventListener('message', receive);
     window.removeEventListener('error', onError);
     window.removeEventListener('unhandledrejection', onRejection);
-    window.removeEventListener('pagehide', close);
+    window.removeEventListener('pagehide', onPageHide);
     try { if (typeof cleanup === 'function') cleanup(); } catch (e) { report(e); }
     finally { try { runRegisteredSdkCleanups(); } finally { __disposeUniversalAssets(); } }
     container.replaceChildren();
@@ -163,10 +163,11 @@ export function buildAdventureSandboxDocument(
       }
     } catch (e) { report(e); }
   }
+  function onPageHide(e) { if (!e || !e.persisted) close(); }
   window.addEventListener('message', receive);
   window.addEventListener('error', onError);
   window.addEventListener('unhandledrejection', onRejection);
-  window.addEventListener('pagehide', close, { once: true });
+  window.addEventListener('pagehide', onPageHide);
   send('STUDYVERSE_ADVENTURE_READY');`,
   });
 

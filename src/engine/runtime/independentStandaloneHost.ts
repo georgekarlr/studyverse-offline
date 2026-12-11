@@ -167,13 +167,12 @@ export function startStandaloneIndependent() {
     void start();
   };
 
-  window.addEventListener(
-    'pagehide',
-    () => {
-      void launches.disposeAll();
-    },
-    { once: true }
-  );
+  const onPageHide = (event: PageTransitionEvent) => {
+    if (event.persisted) return;
+    window.removeEventListener('pagehide', onPageHide);
+    void launches.disposeAll();
+  };
+  window.addEventListener('pagehide', onPageHide);
 
   void start();
 }

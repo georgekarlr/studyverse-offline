@@ -64,6 +64,8 @@ interface LiveTestWindowProps {
   autoRunLive: boolean;
   stageViewport: GameDevicePreset;
   consoleEntries: IdeConsoleEntry[];
+  customSize?: { width: number; height: number };
+  onChangeCustomSize?: (next: { width: number; height: number }) => void;
   onChangeMode: (next: LiveTestMode) => void;
   onSetWindowOpen: (open: boolean) => void;
   onSetWindowMinimized: (minimized: boolean) => void;
@@ -98,6 +100,8 @@ export function LiveTestWindow({
   autoRunLive,
   stageViewport,
   consoleEntries,
+  customSize: controlledCustomSize,
+  onChangeCustomSize,
   onChangeMode,
   onSetWindowOpen,
   onSetWindowMinimized,
@@ -163,7 +167,12 @@ export function LiveTestWindow({
     toggleFullscreen,
   } = useImmersivePresentation<HTMLElement>(mode === 'fullscreen');
   const [showFullscreenConsole, setShowFullscreenConsole] = useState(false);
-  const [customSize, setCustomSize] = useState({ width: 390, height: 844 });
+  const [localCustomSize, setLocalCustomSize] = useState({ width: 390, height: 844 });
+  const customSize = controlledCustomSize ?? localCustomSize;
+  const setCustomSize = (next: { width: number; height: number }) => {
+    if (onChangeCustomSize) onChangeCustomSize(next);
+    else setLocalCustomSize(next);
+  };
   const stageSize = resolveLiveTestSize(stageViewport, customSize);
 
   const [windowRect, setWindowRect] = useState<FloatingWindowRect>(() => {

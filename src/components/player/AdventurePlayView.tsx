@@ -32,12 +32,24 @@ import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { useImmersivePresentation } from '../games/useImmersivePresentation';
 import { getItemTypeLabel, ItemTypeIcon } from '../ui/ItemTypeIcon';
 import { ItemPlayer } from './ItemPlayer';
+import { getAppLifecycleCoordinator } from '../../runtime/lifecycleCoordinator';
+import {
+  deleteRecoveryCheckpoint,
+  type RecoveryCheckpoint,
+} from '../../persistence/recoveryStore';
+import {
+  saveAdventureRunCheckpoint,
+  type AdventureRunCheckpointState,
+} from '../../services/studyRecovery';
 
 interface AdventurePlayViewProps {
+  owner: string;
+  runId: string;
   config: AdventureLaunchConfig;
   module: GameModuleRecord;
   sets: StudySetWithItems[];
   repo: StudyRepository;
+  initialCheckpoint?: RecoveryCheckpoint<AdventureRunCheckpointState> | null;
   onExit: () => void;
   onActivityRecorded?: () => void;
 }
@@ -91,8 +103,12 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
   const [saveAndExitBusy, setSaveAndExitBusy] = useState(false);
   const [hostNotice, setHostNotice] = useState<string | null>(null);
   const [retryCounter, setRetryCounter] = useState(0);
+  const [recoveryGate, setRecoveryGate] = useState<'prompt' | 'active'>(() =>
+    props.initialCheckpoint ? 'prompt' : 'active'
+  );
+  const [confirmDiscardPrompt, setConfirmDiscardPrompt] = useState(false);
 
-  const immersive=!mountError;
+  const immersive = recoveryGate === 'active' && !mountError;
   const {root,nativeFullscreen,fullscreenSupported,fullscreenNotice,toggleFullscreen}=useImmersivePresentation(immersive);
   const menuRef=useRef<HTMLDialogElement>(null);
   const studyButtonRef = useRef<HTMLButtonElement>(null);
@@ -124,18 +140,20 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
 
   useEffect(() => {
     const unsub = diagnosticsStore.subscribe(setDiagnostics);
-    const onPageHide = () => {
-      void launches.disposeAll();
-    };
-    window.addEventListener('pagehide', onPageHide);
+    const unsubLifecycle = getAppLifecycleCoordinator().onSuspend((reason) => {
+      if (reason === 'pagehide_unload') {
+        void launches.disposeAll();
+      }
+    });
     return () => {
-      window.removeEventListener('pagehide', onPageHide);
+      unsubLifecycle();
       unsub();
       void launches.disposeAll();
     };
   }, [diagnosticsStore, launches]);
 
   useEffect(() => {
+    if (recoveryGate !== 'active') return;
     const handle = launches.beginLaunch();
     diagnosticsStore.reset(handle.generation);
     alive.current = true;
@@ -224,6 +242,22 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
           throw new Error('The adventure game changed while preparing. Return to Library and relaunch.');
         }
 
+        const safeRecoveredConfig: AdventureLaunchConfig = {
+          ...launch.config,
+          resumeFromSave: Boolean(currentSummary),
+          resetExistingSave: false,
+          expectedSaveRevision: currentSummary?.revision ?? null,
+        };
+        launch.config = safeRecoveredConfig;
+        void saveAdventureRunCheckpoint(props.owner, {
+          runId: props.runId,
+          config: safeRecoveredConfig,
+          moduleId: latest.id,
+          moduleName: latest.name,
+          pinnedLaunchToken: launchToken,
+          startedAt: props.initialCheckpoint?.state.startedAt ?? new Date().toISOString(),
+        }).catch(() => undefined);
+
         const pendingReceipts = props.repo.listPendingActivityReceipts(modId);
         const savePort = props.repo.createScopedGameSavePort(launchToken);
         const manifest = !latest.is_compiled_app
@@ -293,6 +327,21 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
               setHostNotice(res.error);
             } else {
               setHostNotice(null);
+              const updatedCfg: AdventureLaunchConfig = {
+                ...launch.config,
+                resumeFromSave: true,
+                resetExistingSave: false,
+                expectedSaveRevision: res.record.revision,
+              };
+              launch.config = updatedCfg;
+              void saveAdventureRunCheckpoint(props.owner, {
+                runId: props.runId,
+                config: updatedCfg,
+                moduleId: latest.id,
+                moduleName: latest.name,
+                pinnedLaunchToken: launchToken,
+                startedAt: props.initialCheckpoint?.state.startedAt ?? new Date().toISOString(),
+              }).catch(() => undefined);
             }
           },
           onDiagnostic: (payload) => {
@@ -345,7 +394,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
       alive.current = false;
       void handle.dispose();
     };
-  }, [launch, props.repo, retryCounter, launches, diagnosticsStore]);
+  }, [launch, props.repo, retryCounter, launches, diagnosticsStore, recoveryGate, props.owner, props.runId, props.initialCheckpoint]);
 
   const activeEntry: StudyQueueItem | null = useMemo(() => {
     void state?.activity?.itemRevision;
@@ -457,11 +506,16 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
     );
   }
 
+  function handleDeliberateExit() {
+    void deleteRecoveryCheckpoint(props.owner, 'adventure_run', props.runId);
+    callbacks.current.onExit();
+  }
+
   async function handleSaveAndExit() {
     if (saveAndExitBusy||completionBusy.current) return;
     const sb = mounted.current;
     if (!sb) {
-      callbacks.current.onExit();
+      handleDeliberateExit();
       return;
     }
     closeMenu();
@@ -480,7 +534,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
         }
       }
       await sb.dispose();
-      if (alive.current) callbacks.current.onExit();
+      if (alive.current) handleDeliberateExit();
     } catch (err) {
       if (alive.current) {
         setHostNotice(err instanceof Error ? err.message : 'Unable to save before exiting.');
@@ -493,7 +547,86 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
     setConfirmExitNoSave(false);
     if(completionBusy.current)return;
     await mounted.current?.dispose();
-    if (alive.current) callbacks.current.onExit();
+    if (alive.current) handleDeliberateExit();
+  }
+
+  if (recoveryGate === 'prompt' && props.initialCheckpoint) {
+    const tokenMismatch =
+      props.repo.getAdventureLaunchToken(launch.module.id) !==
+      props.initialCheckpoint.state.pinnedLaunchToken;
+    const currentSave = props.repo
+      .listGameSaveSummaries('study_adventure')
+      .find((s) => s.moduleId === launch.module.id);
+    const pendingRewards = props.repo.listPendingActivityReceipts(launch.module.id).length;
+    return (
+      <div className="mx-auto max-w-xl px-4 py-12">
+        <div className="holo-card rounded-2xl p-6 space-y-4">
+          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">
+            Continue Adventure Run?
+          </h1>
+          <div className="space-y-1 text-sm text-slate-600 dark:text-slate-300">
+            <p className="font-semibold text-slate-900 dark:text-slate-100">{launch.module.name}</p>
+            <p>
+              {currentSave
+                ? `Saved world checkpoint (rev ${currentSave.revision})`
+                : 'New world (no committed save yet)'}
+              {pendingRewards > 0 ? ` · ${pendingRewards} pending reward receipt(s)` : ''}
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Restores from your saved game slot and study configuration (live in-world positions reset after browser restart).
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Last protected: {new Date(props.initialCheckpoint.updatedAt).toLocaleString()}
+            </p>
+          </div>
+          {tokenMismatch && (
+            <div
+              role="alert"
+              className="rounded-xl border border-amber-400/50 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:bg-amber-950/30 dark:text-amber-100"
+            >
+              This Adventure Game changed since this run started. Return to Study Adventure Games to relaunch cleanly.
+            </div>
+          )}
+          <div className="flex flex-wrap gap-3 pt-1">
+            {!tokenMismatch && (
+              <button
+                type="button"
+                className={primary}
+                onClick={() => {
+                  launch.config = {
+                    ...launch.config,
+                    resumeFromSave: Boolean(currentSave),
+                    resetExistingSave: false,
+                    expectedSaveRevision: currentSave?.revision ?? null,
+                  };
+                  setRecoveryGate('active');
+                }}
+              >
+                Continue Adventure
+              </button>
+            )}
+            <button
+              type="button"
+              className={secondary}
+              onClick={() => setConfirmDiscardPrompt(true)}
+            >
+              {tokenMismatch ? 'Back to Adventure Games' : 'Discard Run'}
+            </button>
+          </div>
+        </div>
+        <ConfirmDialog
+          open={confirmDiscardPrompt}
+          title="Leave saved adventure run?"
+          description="This only closes the recovered launch link. Saved world slots remain in your local library."
+          confirmLabel="Leave Run"
+          onConfirm={() => {
+            setConfirmDiscardPrompt(false);
+            handleDeliberateExit();
+          }}
+          onCancel={() => setConfirmDiscardPrompt(false)}
+        />
+      </div>
+    );
   }
 
   const saveLabel = !state
@@ -993,7 +1126,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
                 Reload Last Saved State
               </button>
             )}
-            <button type="button" className={secondary} onClick={callbacks.current.onExit}>
+            <button type="button" className={secondary} onClick={handleDeliberateExit}>
               Return to Adventure Library
             </button>
           </div>

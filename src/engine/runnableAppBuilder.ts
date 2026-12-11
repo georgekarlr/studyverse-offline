@@ -273,7 +273,7 @@ ${configBlock}
   if (__resetBtn) {
     __resetBtn.addEventListener('click', ${htmlEntry?'function(){window.location.reload();}':'__mountApp'});
   }
-  ${hasPackagedDeps?`window.addEventListener('pagehide',function(){if(typeof __cleanupFn==='function'){try{__cleanupFn();}catch(_e){}__cleanupFn=null;}},{once:true});`:''}
+  ${hasPackagedDeps?`function __onAppPageHide(ev){if(ev&&ev.persisted)return;window.removeEventListener('pagehide',__onAppPageHide);if(typeof __cleanupFn==='function'){try{__cleanupFn();}catch(_e){}__cleanupFn=null;}}window.addEventListener('pagehide',__onAppPageHide);`:''}
   __mountApp();
 })();
 </script>

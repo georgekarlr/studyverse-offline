@@ -316,8 +316,20 @@ export function buildGuestSdkFactoryCode(): string {
         try { opts.onVisibilityChange(typeof document !== 'undefined' ? Boolean(document.hidden) : false); } catch (_e) {}
       }
     }
+    function onPageShow(ev) {
+      if (ev && ev.persisted) {
+        prevTime = 0;
+        consecutiveSlowFrames = 0;
+        if (typeof opts.onVisibilityChange === 'function') {
+          try { opts.onVisibilityChange(typeof document !== 'undefined' ? Boolean(document.hidden) : false); } catch (_e) {}
+        }
+      }
+    }
     if (typeof document !== 'undefined' && pauseOnHidden) {
       document.addEventListener('visibilitychange', onVisChange);
+    }
+    if (typeof window !== 'undefined' && pauseOnHidden) {
+      window.addEventListener('pageshow', onPageShow);
     }
     function start() {
       if (disposed || running) return;
@@ -344,6 +356,9 @@ export function buildGuestSdkFactoryCode(): string {
       stop();
       if (typeof document !== 'undefined' && pauseOnHidden) {
         document.removeEventListener('visibilitychange', onVisChange);
+      }
+      if (typeof window !== 'undefined' && pauseOnHidden) {
+        window.removeEventListener('pageshow', onPageShow);
       }
     }
     if (registerGlobalCleanup) registerGlobalCleanup(dispose);
@@ -479,6 +494,9 @@ export function buildGuestSdkFactoryCode(): string {
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', onVisibilityChange);
     }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pagehide', releaseAll);
+    }
     if (pointerTarget && typeof pointerTarget.addEventListener === 'function') {
       pointerTarget.addEventListener('pointerdown', onPointerDown);
       pointerTarget.addEventListener('pointermove', onPointerMove);
@@ -521,6 +539,9 @@ export function buildGuestSdkFactoryCode(): string {
       }
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('pagehide', releaseAll);
       }
       if (pointerTarget && typeof pointerTarget.removeEventListener === 'function') {
         pointerTarget.removeEventListener('pointerdown', onPointerDown);

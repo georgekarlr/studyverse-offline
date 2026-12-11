@@ -139,14 +139,33 @@ import { IdeConsolePanel } from '../ide/IdeConsolePanel';
 import { IdeQuickOpenModal } from '../ide/IdeQuickOpenModal';
 import { IdeShortcutsModal } from '../ide/IdeShortcutsModal';
 import { LiveTestWindow, type LiveTestMode } from '../ide/LiveTestWindow';
+import {
+  RecoveryConflictError,
+  registerRecoveryFlushHandler,
+  type StagedDraftAssetRef,
+} from '../../persistence/recoveryStore';
+import {
+  buildGameIdeDraftActivityId,
+  captureModuleSaveTokenString,
+  deleteGameIdeDraftCheckpoint,
+  findLatestCategoryIdeDraft,
+  loadGameIdeDraftCheckpoint,
+  saveGameIdeDraftCheckpoint,
+  stageIdeDraftAssetsToCas,
+  type GameIdeDraftCheckpointState,
+  type RecoveredIdeDraftBundle,
+} from '../../services/ideDraftRecovery';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { getItemSummaryText, getItemTypeLabel } from '../ui/ItemTypeIcon';
 
 export interface GameModulesIdeViewProps {
+  owner: string;
   integrationType: GameIntegrationType;
   modules: GameModuleRecord[];
   sets: StudySetWithItems[];
   repo: StudyRepository;
+  routeGameId?: string;
+  onSelectGameRoute?: (gameId: string | undefined) => void;
   onModulesChanged: () => void;
   onOpenStudyConfigurator: () => void;
   registerNavigationGuard?: (guard: ((onProceed: () => void) => void) | null) => void;
@@ -290,7 +309,10 @@ export function AdventureGameModulesIdeView(props: GameModulesIdeViewProps) {
     <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 space-y-4">
       <AdventureAuthoringWorkspace
         key="study_adventure"
+        owner={props.owner}
         repo={props.repo}
+        routeGameId={props.routeGameId}
+        onSelectGameRoute={props.onSelectGameRoute}
         onModulesChanged={props.onModulesChanged}
         registerNavigationGuard={props.registerNavigationGuard}
         onPlayAdventure={props.onPlayAdventure}
@@ -305,7 +327,10 @@ export function IndependentGameModulesIdeView(props: GameModulesIdeViewProps) {
     <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 space-y-4">
       <IndependentAuthoringWorkspace
         key="independent"
+        owner={props.owner}
         repo={props.repo}
+        routeGameId={props.routeGameId}
+        onSelectGameRoute={props.onSelectGameRoute}
         onModulesChanged={props.onModulesChanged}
         registerNavigationGuard={props.registerNavigationGuard}
         onPlayIndependent={props.onPlayIndependent}
@@ -316,10 +341,13 @@ export function IndependentGameModulesIdeView(props: GameModulesIdeViewProps) {
 }
 
 function SharedGameModulesIdeView({
+  owner,
   integrationType,
   modules,
   sets,
   repo,
+  routeGameId,
+  onSelectGameRoute,
   onModulesChanged,
   onOpenStudyConfigurator,
   registerNavigationGuard,
@@ -458,6 +486,7 @@ function SharedGameModulesIdeView({
   );
   const [liveTestMinimized, setLiveTestMinimized] = useState(false);
   const [stageViewport, setStageViewport] = useState<GameDevicePreset>('full');
+  const [liveTestCustomSize, setLiveTestCustomSize] = useState({ width: 390, height: 844 });
   const [autoRunLive, setAutoRunLive] = useState(true);
   const [committedPreview, setCommittedPreview] = useState<{
     files: GameModuleFile[];
@@ -481,6 +510,21 @@ function SharedGameModulesIdeView({
   const [selectedTestSource, setSelectedTestSource] = useState<string>(
     () => `sample_${primaryType}`
   );
+  const [recoveryReady, setRecoveryReady] = useState(false);
+  const [pendingDraftRecovery, setPendingDraftRecovery] =
+    useState<RecoveredIdeDraftBundle | null>(null);
+  const [draftConflictError, setDraftConflictError] = useState<string | null>(null);
+  const checkpointRevisionRef = useRef<number | undefined>(undefined);
+  const baselineUpdatedAtRef = useRef<string | null>(
+    initialBootstrap.editingId
+      ? editableSourceModules.find((m) => m.id === initialBootstrap.editingId)?.updated_at ?? null
+      : null
+  );
+  const baselineSaveTokenRef = useRef<string | null>(
+    captureModuleSaveTokenString(repo, initialBootstrap.editingId)
+  );
+  const stagedRefCacheRef = useRef<Map<string, StagedDraftAssetRef>>(new Map());
+  const checkpointTimerRef = useRef<number | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<GameModuleRecord | null>(null);
@@ -708,6 +752,367 @@ function SharedGameModulesIdeView({
   const isDraftDirtyRef = useRef(isDraftDirty);
   isDraftDirtyRef.current = isDraftDirty;
 
+  const latestIdeStateRef = useRef<{
+    editingId: string | undefined;
+    name: string;
+    bundleName: string;
+    description: string;
+    framework: GameFrameworkId;
+    supportedTypes: StudyItemType[];
+    installed: boolean;
+    sessionRequirements: SessionRequirements | undefined;
+    entryFile: string;
+    files: GameModuleFile[];
+    explicitFolders: string[];
+    openTabs: string[];
+    activeFilePath: string;
+    ideStep: IdeStep;
+    tab: 'modules' | 'ide';
+    workbenchLayout: 'explorer-code' | 'focus-code';
+    selectedAssetPath: string | null;
+    draftTextures: readonly PreparedCandidateAsset[];
+    universalDraftAssets: readonly UniversalDraftAsset[];
+    liveTestMode: LiveTestMode;
+    liveTestWindowOpen: boolean;
+    liveTestMinimized: boolean;
+    stageViewport: GameDevicePreset;
+    liveTestCustomSize: { width: number; height: number };
+    autoRunLive: boolean;
+    selectedTestSource: string;
+  } | null>(null);
+  latestIdeStateRef.current = {
+    editingId,
+    name,
+    bundleName,
+    description,
+    framework,
+    supportedTypes,
+    installed,
+    sessionRequirements,
+    entryFile,
+    files,
+    explicitFolders,
+    openTabs,
+    activeFilePath,
+    ideStep,
+    tab,
+    workbenchLayout,
+    selectedAssetPath,
+    draftTextures,
+    universalDraftAssets,
+    liveTestMode,
+    liveTestWindowOpen,
+    liveTestMinimized,
+    stageViewport,
+    liveTestCustomSize,
+    autoRunLive,
+    selectedTestSource,
+  };
+
+  const applyRecoveredDraftBundle = useCallback(
+    (bundle: RecoveredIdeDraftBundle) => {
+      const s = bundle.state;
+      const savedMod = s.projectId
+        ? categoryModules.find((m) => m.id === s.projectId && !m.is_compiled_app) ?? null
+        : null;
+      contextEpochRef.current += 1;
+      setProjectEpoch(contextEpochRef.current);
+      textureReadRef.current = null;
+      fileImportRequestRef.current += 1;
+      setTextureBusy(false);
+
+      const resolvedProjectId = savedMod ? savedMod.id : undefined;
+      setEditingId(resolvedProjectId);
+      projectTokenRef.current = resolvedProjectId
+        ? repo.getProjectAssetSaveToken(resolvedProjectId)
+        : null;
+      baselineUpdatedAtRef.current = savedMod?.updated_at ?? s.baselineUpdatedAt;
+      baselineSaveTokenRef.current = resolvedProjectId
+        ? captureModuleSaveTokenString(repo, resolvedProjectId)
+        : s.baselineSaveToken;
+      checkpointRevisionRef.current = bundle.checkpoint.revision;
+
+      setFramework(s.framework);
+      setName(s.name);
+      setBundleName(s.bundleName);
+      setDescription(s.description);
+      setSupportedTypes([...s.supportedTypes]);
+      setSessionRequirements(s.sessionRequirements);
+      setInstalled(s.installed);
+      setEntryFile(s.entryFile);
+      setFiles(s.files.map((f) => ({ ...f })));
+      setExplicitFolders(
+        s.explicitFolders.length > 0 ? s.explicitFolders : collectAllFolderPaths(s.files)
+      );
+      setOpenTabs(s.openTabs.length > 0 ? s.openTabs : s.files.map((f) => f.path));
+      setActiveFilePath(s.activeFilePath || s.entryFile || s.files[0]?.path || '');
+      setSelectedAssetPath(s.selectedAssetPath ?? null);
+      setDraftTextures(bundle.legacyTextures);
+      setUniversalDraftAssets(bundle.universalAssets);
+      setIdeStep(s.ideStep);
+      setWorkbenchLayout(s.workbenchLayout ?? 'explorer-code');
+      setTab('ide');
+
+      if (s.liveTest.mode) setLiveTestMode(s.liveTest.mode);
+      if (typeof s.liveTest.windowOpen === 'boolean') {
+        setLiveTestWindowOpen(s.liveTest.windowOpen);
+      }
+      if (typeof s.liveTest.windowMinimized === 'boolean') {
+        setLiveTestMinimized(s.liveTest.windowMinimized);
+      }
+      if (s.liveTest.stageViewport) setStageViewport(s.liveTest.stageViewport);
+      if (s.liveTest.customSize) setLiveTestCustomSize(s.liveTest.customSize);
+      if (typeof s.liveTest.autoRunLive === 'boolean') {
+        setAutoRunLive(s.liveTest.autoRunLive);
+      }
+      if (s.liveTest.selectedTestSource) {
+        setSelectedTestSource(s.liveTest.selectedTestSource);
+      }
+
+      setPersistedDraft(
+        savedMod
+          ? createDraftSnapshotFromModule(savedMod)
+          : buildEmptyWizardBaseline(policy).snapshot
+      );
+      setCommittedPreview({
+        files: s.files,
+        entryFile: s.entryFile,
+        framework: s.framework,
+        textures: bundle.legacyTextures,
+        universalAssets: bundle.universalAssets,
+      });
+      setTestRunTick((t) => t + 1);
+      setPendingDraftRecovery(null);
+      setDraftConflictError(null);
+      if (resolvedProjectId) onSelectGameRoute?.(resolvedProjectId);
+      if (bundle.missingAssetsError) {
+        setErrorMessage(bundle.missingAssetsError);
+      } else {
+        setErrorMessage(null);
+      }
+      setStatusMessage(
+        bundle.baselineChanged || (s.projectId && !savedMod)
+          ? `Recovered unsaved IDE draft for "${s.name}". Note: the saved project in the library changed after this draft was created — review before saving.`
+          : `Recovered unsaved IDE draft for "${s.name}". Save Module to commit changes.`
+      );
+    },
+    [categoryModules, policy, repo, onSelectGameRoute]
+  );
+
+  const flushIdeDraftCheckpointNow = useCallback(async () => {
+    if (
+      !recoveryReady ||
+      pendingDraftRecovery ||
+      !policyResult.ok ||
+      saveBusyRef.current ||
+      textureReadRef.current ||
+      !isDraftDirtyRef.current
+    ) {
+      return;
+    }
+    const cur = latestIdeStateRef.current;
+    if (!cur) return;
+    try {
+      const stagedAssets = await stageIdeDraftAssetsToCas({
+        ownerId: owner,
+        integrationType: policy.id,
+        projectId: cur.editingId ?? null,
+        repo,
+        universalAssets: cur.universalDraftAssets,
+        legacyTextures: cur.draftTextures,
+        cachedRefsBySha: stagedRefCacheRef.current,
+      });
+      const checkpointState: GameIdeDraftCheckpointState = {
+        integrationType: policy.id,
+        projectId: cur.editingId ?? null,
+        name: cur.name,
+        bundleName: cur.bundleName,
+        description: cur.description,
+        framework: cur.framework,
+        supportedTypes: [...cur.supportedTypes],
+        installed: cur.installed,
+        ...(policy.capabilities.sessionRequirements && cur.sessionRequirements
+          ? { sessionRequirements: cur.sessionRequirements }
+          : {}),
+        entryFile: cur.entryFile,
+        files: cur.files.map((f) => ({ ...f })),
+        explicitFolders: [...cur.explicitFolders],
+        openTabs: [...cur.openTabs],
+        activeFilePath: cur.activeFilePath,
+        ideStep: cur.ideStep,
+        tab: cur.tab,
+        workbenchLayout: cur.workbenchLayout,
+        selectedAssetPath: cur.selectedAssetPath,
+        baselineUpdatedAt: baselineUpdatedAtRef.current,
+        baselineSaveToken: baselineSaveTokenRef.current,
+        stagedAssets,
+        liveTest: {
+          mode: cur.liveTestMode,
+          windowOpen: cur.liveTestWindowOpen,
+          windowMinimized: cur.liveTestMinimized,
+          stageViewport: cur.stageViewport,
+          customSize: cur.liveTestCustomSize,
+          autoRunLive: cur.autoRunLive,
+          selectedTestSource: cur.selectedTestSource,
+        },
+        savedAt: Date.now(),
+      };
+      const saved = await saveGameIdeDraftCheckpoint(
+        owner,
+        checkpointState,
+        checkpointRevisionRef.current
+      );
+      checkpointRevisionRef.current = saved.revision;
+      setDraftConflictError(null);
+    } catch (err) {
+      if (err instanceof RecoveryConflictError) {
+        setDraftConflictError(err.message);
+      }
+    }
+  }, [recoveryReady, pendingDraftRecovery, policyResult.ok, owner, policy, repo]);
+
+  useEffect(() => {
+    if (!policyResult.ok || !recoveryReady || pendingDraftRecovery) return;
+    const key = buildGameIdeDraftActivityId(policy.id, editingId ?? null);
+    return registerRecoveryFlushHandler(
+      `game_ide_draft:${owner}:${key}`,
+      () => flushIdeDraftCheckpointNow()
+    );
+  }, [
+    policyResult.ok,
+    policy.id,
+    owner,
+    editingId,
+    recoveryReady,
+    pendingDraftRecovery,
+    flushIdeDraftCheckpointNow,
+  ]);
+
+  useEffect(() => {
+    let active = true;
+    if (!policyResult.ok) {
+      setRecoveryReady(true);
+      return;
+    }
+    setRecoveryReady(false);
+    setPendingDraftRecovery(null);
+    checkpointRevisionRef.current = undefined;
+    void (async () => {
+      try {
+        const currentMod = routeGameId
+          ? categoryModules.find((m) => m.id === routeGameId) ?? null
+          : null;
+        const bundle = routeGameId
+          ? await loadGameIdeDraftCheckpoint({
+              ownerId: owner,
+              repo,
+              integrationType: policy.id,
+              projectId: routeGameId,
+              currentModule: currentMod,
+            })
+          : await findLatestCategoryIdeDraft({
+              ownerId: owner,
+              repo,
+              integrationType: policy.id,
+            });
+        if (!active) return;
+        if (bundle) {
+          const savedMod = bundle.state.projectId
+            ? categoryModules.find((m) => m.id === bundle.state.projectId) ?? null
+            : null;
+          const savedBaseline = savedMod
+            ? createDraftSnapshotFromModule(savedMod)
+            : buildEmptyWizardBaseline(policy).snapshot;
+          const bundleSnap: GameProjectDraftSnapshot = {
+            integrationType: bundle.state.integrationType,
+            projectId: bundle.state.projectId ?? undefined,
+            name: bundle.state.name,
+            bundleName: bundle.state.bundleName,
+            description: bundle.state.description,
+            framework: bundle.state.framework,
+            supportedTypes: bundle.state.supportedTypes,
+            installed: bundle.state.installed,
+            entryFile: bundle.state.entryFile,
+            files: bundle.state.files,
+            assets: (bundle.universalAssets.length > 0
+              ? bundle.universalAssets
+              : bundle.legacyTextures
+            ).map((a) => a.descriptor),
+            ...(bundle.state.sessionRequirements
+              ? { sessionRequirements: bundle.state.sessionRequirements }
+              : {}),
+          };
+          const hasChanges =
+            bundle.state.stagedAssets.length > 0 ||
+            isGameProjectDraftDirty(bundleSnap, savedBaseline);
+          if (hasChanges) {
+            checkpointRevisionRef.current = bundle.checkpoint.revision;
+            setPendingDraftRecovery(bundle);
+            setRecoveryReady(true);
+            return;
+          }
+        }
+      } catch {
+        // Non-fatal recovery check
+      } finally {
+        if (active) setRecoveryReady(true);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [owner, policy.id, policyResult.ok, routeGameId]);
+
+  useEffect(() => {
+    if (!policyResult.ok || !recoveryReady || pendingDraftRecovery) return;
+    if (!isDraftDirty) {
+      if (checkpointTimerRef.current) {
+        window.clearTimeout(checkpointTimerRef.current);
+        checkpointTimerRef.current = null;
+      }
+      if (checkpointRevisionRef.current !== undefined) {
+        void deleteGameIdeDraftCheckpoint(owner, policy.id, editingId ?? null);
+        checkpointRevisionRef.current = undefined;
+      }
+      return;
+    }
+    if (checkpointTimerRef.current) window.clearTimeout(checkpointTimerRef.current);
+    checkpointTimerRef.current = window.setTimeout(() => {
+      checkpointTimerRef.current = null;
+      void flushIdeDraftCheckpointNow();
+    }, 450);
+    return () => {
+      if (checkpointTimerRef.current) {
+        window.clearTimeout(checkpointTimerRef.current);
+        checkpointTimerRef.current = null;
+      }
+    };
+  }, [
+    policyResult.ok,
+    policy.id,
+    owner,
+    editingId,
+    recoveryReady,
+    pendingDraftRecovery,
+    isDraftDirty,
+    draftSignature,
+    explicitFolders,
+    openTabs,
+    activeFilePath,
+    ideStep,
+    tab,
+    workbenchLayout,
+    selectedAssetPath,
+    liveTestMode,
+    liveTestWindowOpen,
+    liveTestMinimized,
+    stageViewport,
+    liveTestCustomSize,
+    autoRunLive,
+    selectedTestSource,
+    flushIdeDraftCheckpointNow,
+  ]);
+
   const guardWorkspaceCallback = useCallback((onProceed: () => void) => {
     if (saveBusyRef.current) {
       setErrorMessage('A project save is in progress.');
@@ -829,8 +1234,17 @@ function SharedGameModulesIdeView({
       );
       setIdeStep('types');
     }
-    setTab('modules');
+    setTab(routeGameId ? 'ide' : 'modules');
   }, [policyResult, editableSourceModules, applyProjectState, repo, protectedAssetIds]);
+
+  useEffect(() => {
+    if (!routeGameId) return;
+    if (editingId === routeGameId && tab === 'ide') return;
+    const match = editableSourceModules.find((m) => m.id === routeGameId);
+    if (match && !protectedAssetIds.has(match.id)) {
+      openModuleCheckingLegacy(match);
+    }
+  }, [routeGameId]);
 
   useEffect(() => {
     if (!policyResult.ok || tab !== 'ide' || ideStep !== 'code') return;
@@ -875,6 +1289,10 @@ function SharedGameModulesIdeView({
         contextEpochRef.current += 1;
         setProjectEpoch(contextEpochRef.current);
         projectTokenRef.current = token;
+        baselineUpdatedAtRef.current = mod.updated_at;
+        baselineSaveTokenRef.current = token ? JSON.stringify(token) : captureModuleSaveTokenString(repo, mod.id);
+        checkpointRevisionRef.current = undefined;
+        setDraftConflictError(null);
         const compat = policy.inspectStoredModuleForEditing(mod);
         const proj = buildInitialProjectFromStored(policy, mod, compat.supportedTypes);
         setEditingId(mod.id);
@@ -921,6 +1339,7 @@ function SharedGameModulesIdeView({
             : null
         );
         setTab('ide');
+        onSelectGameRoute?.(mod.id);
       };
 
       const token = repo.getProjectAssetSaveToken(requested.id);
@@ -1023,6 +1442,10 @@ function SharedGameModulesIdeView({
     const wizard = buildEmptyWizardBaseline(policy);
     setEditingId(undefined);
     projectTokenRef.current = null;
+    baselineUpdatedAtRef.current = null;
+    baselineSaveTokenRef.current = null;
+    checkpointRevisionRef.current = undefined;
+    setDraftConflictError(null);
     setFramework(wizard.framework);
     setName(wizard.name);
     setBundleName(wizard.bundleName);
@@ -1918,8 +2341,12 @@ function SharedGameModulesIdeView({
         return false;
       }
       const unchanged = draftSignatureRef.current === startSignature;
+      const previousEditingId = editingId;
       projectTokenRef.current = repo.getProjectAssetSaveToken(saved.id);
+      baselineUpdatedAtRef.current = saved.updated_at;
+      baselineSaveTokenRef.current = captureModuleSaveTokenString(repo, saved.id);
       setEditingId(saved.id);
+      onSelectGameRoute?.(saved.id);
       const savedTextures = result.assets ?? EMPTY_DRAFT_TEXTURES;
       const savedUniversal = result.universalAssets ?? EMPTY_UNIVERSAL_ASSETS;
       setPersistedDraft({
@@ -1927,6 +2354,16 @@ function SharedGameModulesIdeView({
         assets: (savedUniversal.length > 0 ? savedUniversal : savedTextures).map((a) => a.descriptor),
       });
       if (unchanged) {
+        if (checkpointTimerRef.current) {
+          window.clearTimeout(checkpointTimerRef.current);
+          checkpointTimerRef.current = null;
+        }
+        void deleteGameIdeDraftCheckpoint(owner, policy.id, previousEditingId ?? null);
+        if (previousEditingId !== saved.id) {
+          void deleteGameIdeDraftCheckpoint(owner, policy.id, saved.id);
+        }
+        checkpointRevisionRef.current = undefined;
+        setDraftConflictError(null);
         setDraftTextures(savedTextures);
         setUniversalDraftAssets(savedUniversal);
         setInstalled(saved.installed);
@@ -2009,6 +2446,7 @@ function SharedGameModulesIdeView({
         }
       }
       if (!mountedRef.current) return;
+      void deleteGameIdeDraftCheckpoint(owner, policy.id, deleteTarget.id);
       if (editingId === deleteTarget.id) commitStartNewGameWizard();
       setDeleteTarget(null);
       bumpModulesRefresh();
@@ -2754,7 +3192,14 @@ function SharedGameModulesIdeView({
           !saveBusy &&
           !projectTokenRef.current?.assetRevision
         }
-        onChangeTab={setTab}
+        onChangeTab={(nextTab) => {
+          setTab(nextTab);
+          if (nextTab === 'modules') {
+            onSelectGameRoute?.(undefined);
+          } else if (editingId) {
+            onSelectGameRoute?.(editingId);
+          }
+        }}
         onOpenGithubImport={
           policy.capabilities.githubTransfer ? handleOpenGithubModal : undefined
         }
@@ -2812,6 +3257,96 @@ function SharedGameModulesIdeView({
         onStartNewGame={handleStartNewGameWizard}
         onOpenStudyConfigurator={onOpenStudyConfigurator}
       />
+
+      {pendingDraftRecovery && (
+        <div
+          role="region"
+          aria-label="Recover unsaved IDE draft"
+          className="rounded-xl border border-indigo-400/50 bg-indigo-50/90 dark:bg-indigo-950/40 px-4 py-3 text-sm text-indigo-950 dark:text-indigo-100 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="space-y-0.5 min-w-0">
+            <p className="font-semibold">
+              Unsaved IDE draft found for “{pendingDraftRecovery.state.name || 'Untitled'}”
+            </p>
+            <p className="text-xs opacity-85">
+              Saved {new Date(pendingDraftRecovery.state.savedAt).toLocaleString()} ·{' '}
+              {pendingDraftRecovery.state.files.length} source file(s)
+              {pendingDraftRecovery.state.stagedAssets.length > 0
+                ? ` · ${pendingDraftRecovery.state.stagedAssets.length} staged asset(s)`
+                : ''}
+              {pendingDraftRecovery.baselineChanged
+                ? ' · Warning: stored project changed after this draft was written.'
+                : ''}
+              {pendingDraftRecovery.missingAssetsError
+                ? ` · ${pendingDraftRecovery.missingAssetsError}`
+                : ''}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => applyRecoveredDraftBundle(pendingDraftRecovery)}
+              className="holo-btn-primary rounded-xl px-3 py-1.5 text-xs font-semibold"
+            >
+              Restore Draft
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                void deleteGameIdeDraftCheckpoint(
+                  owner,
+                  policy.id,
+                  pendingDraftRecovery.state.projectId
+                );
+                checkpointRevisionRef.current = undefined;
+                setPendingDraftRecovery(null);
+              }}
+              className="holo-btn-secondary rounded-xl px-3 py-1.5 text-xs font-semibold"
+            >
+              Discard
+            </button>
+          </div>
+        </div>
+      )}
+
+      {draftConflictError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-amber-400/50 bg-amber-50/90 dark:bg-amber-950/40 px-4 py-3 text-xs text-amber-950 dark:text-amber-100 flex flex-wrap items-center justify-between gap-3"
+        >
+          <span>{draftConflictError}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                void loadGameIdeDraftCheckpoint({
+                  ownerId: owner,
+                  repo,
+                  integrationType: policy.id,
+                  projectId: editingId ?? null,
+                }).then((bundle) => {
+                  if (bundle) applyRecoveredDraftBundle(bundle);
+                  else setDraftConflictError(null);
+                });
+              }}
+              className="holo-btn-primary rounded-xl px-3 py-1.5 text-xs font-semibold"
+            >
+              Load Newer Draft
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                checkpointRevisionRef.current = undefined;
+                setDraftConflictError(null);
+                void flushIdeDraftCheckpointNow();
+              }}
+              className="holo-btn-secondary rounded-xl px-3 py-1.5 text-xs font-semibold"
+            >
+              Keep My Draft
+            </button>
+          </div>
+        </div>
+      )}
 
       {statusMessage && (
         <div
@@ -3441,6 +3976,8 @@ function SharedGameModulesIdeView({
                     }
                     autoRunLive={autoRunLive}
                     stageViewport={stageViewport}
+                    customSize={liveTestCustomSize}
+                    onChangeCustomSize={setLiveTestCustomSize}
                     consoleEntries={consoleEntries}
                     onChangeMode={(next) => {
                       setLiveTestMode(next);
@@ -3673,6 +4210,13 @@ function SharedGameModulesIdeView({
         onDiscard={() => {
           if (isSavingTransition || saveBusyRef.current || !pendingTransition) return;
           const next = pendingTransition;
+          if (checkpointTimerRef.current) {
+            window.clearTimeout(checkpointTimerRef.current);
+            checkpointTimerRef.current = null;
+          }
+          void deleteGameIdeDraftCheckpoint(owner, policy.id, editingId ?? null);
+          checkpointRevisionRef.current = undefined;
+          setDraftConflictError(null);
           setPendingTransition(null);
           executeTransition(next);
         }}

@@ -6,6 +6,7 @@ import {readdirSync,lstatSync,readFileSync,writeFileSync} from 'node:fs';
 import {join,extname} from 'node:path';
 
 const marker='self.__STUDYVERSE_PRECACHE_MANIFEST';
+const buildIdMarker='/* __STUDYVERSE_BUILD_ID__ */ null';
 const fixturePath='tests/browser/p06-restart.html';
 const allowedExtensions=new Set(['.js','.mjs','.css','.html','.ico','.png','.svg','.wasm','.woff','.woff2','.webmanifest','.json','.jpg','.jpeg','.webp','.gif','.ttf','.otf']);
 const required=[
@@ -36,12 +37,69 @@ const required=[
 const maxBytes=16*1024*1024;
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const order=(a,b)=>a<b?-1:a>b?1:0;
+
+function normalizeEnvBuildId(raw){
+  if(typeof raw!=='string')return null;
+  const trimmed=raw.trim();
+  if(!trimmed)return null;
+  const cleaned=trimmed.replace(/[^A-Za-z0-9._-]/g,'');
+  if(!cleaned)return null;
+  return /^[a-f0-9]{20,64}$/i.test(cleaned)?cleaned.slice(0,12):cleaned.slice(0,48);
+}
+
+export function resolveBuildMetadata(rootDir=process.cwd()){
+  const envBuildId=normalizeEnvBuildId(
+    process.env.VITE_STUDYVERSE_BUILD_ID||
+    process.env.CF_PAGES_COMMIT_SHA||
+    process.env.GITHUB_SHA||
+    process.env.COMMIT_REF
+  );
+  const builtAt=new Date().toISOString();
+  if(envBuildId){
+    return{buildId:envBuildId,builtAt};
+  }
+  const hasher=createHash('sha256');
+  const rootFiles=['package.json','index.html','vite.config.ts','tsconfig.json'];
+  for(const rel of rootFiles){
+    const abs=join(rootDir,rel);
+    try{
+      if(lstatSync(abs).isFile()){
+        hasher.update(rel+'\0');
+        hasher.update(readFileSync(abs));
+      }
+    }catch{}
+  }
+  for(const dirName of ['src','public','scripts']){
+    const base=join(rootDir,dirName);
+    const walk=(dir,prefix)=>{
+      let names=[];
+      try{names=readdirSync(dir).sort(order);}catch{return;}
+      for(const name of names){
+        if(name.startsWith('.'))continue;
+        const abs=join(dir,name);
+        const rel=prefix+name;
+        const stat=lstatSync(abs);
+        if(stat.isSymbolicLink())continue;
+        if(stat.isDirectory()){walk(abs,rel+'/');continue;}
+        if(!stat.isFile())continue;
+        hasher.update(rel+'\0');
+        hasher.update(readFileSync(abs));
+      }
+    };
+    walk(base,dirName+'/');
+  }
+  return{
+    buildId:'sv-'+hasher.digest('hex').slice(0,12),
+    builtAt,
+  };
+}
+
 function permitted(path){
   const segments=path.split('/');
   if(segments.some(s=>s.startsWith('.')||s.startsWith('_')))return false;
   if(['api','auth','v1'].includes(segments[0]))return false;
   if(segments[0]==='tests')return false;
-  if(path==='sw.js'||path==='dev-sw.js')return false;
+  if(path==='sw.js'||path==='dev-sw.js'||path==='build-meta.json')return false;
   return allowedExtensions.has(extname(path).toLowerCase());
 }
 export function createPrecacheEntries(dist){
@@ -71,12 +129,31 @@ export function createPrecacheEntries(dist){
   }
   function entries(){return paths.sort(order).map(path=>({url:path.split('/').map(encodeURIComponent).join('/'),revision:digest(readFileSync(join(dist,path)))}));}
 }
-export function writeOfflineShell(dist,workerSource){
+export function writeOfflineShell(dist,workerSource,buildMeta={}){
   const source=readFileSync(workerSource,'utf8');
   if(source.split(marker).length!==2)throw Error('Expected exactly one offline worker manifest marker.');
   const entries=createPrecacheEntries(dist);
-  const output=source.replace(marker,JSON.stringify(entries));
+  const resolvedBuildId=normalizeEnvBuildId(buildMeta.buildId)||('sv-'+digest(JSON.stringify(entries)).slice(0,12));
+  const resolvedBuiltAt=typeof buildMeta.builtAt==='string'&&buildMeta.builtAt?buildMeta.builtAt:new Date().toISOString();
+  let output=source.replace(marker,JSON.stringify(entries));
+  if(output.includes(buildIdMarker)){
+    output=output.replace(buildIdMarker,JSON.stringify(resolvedBuildId));
+  }
   writeFileSync(join(dist,'sw.js'),output,'utf8');
-  console.log('Offline shell generated: '+entries.length+' revisioned static assets.');
+  writeFileSync(
+    join(dist,'build-meta.json'),
+    JSON.stringify(
+      {
+        buildId:resolvedBuildId,
+        builtAt:resolvedBuiltAt,
+        precacheCount:entries.length,
+      },
+      null,
+      2
+    )+'\n',
+    'utf8'
+  );
+  console.log('Offline shell generated: '+entries.length+' revisioned static assets (build '+resolvedBuildId+').');
   return entries;
 }
+

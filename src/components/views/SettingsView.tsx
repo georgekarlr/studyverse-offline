@@ -3,7 +3,13 @@ import { Download, Moon, RefreshCw, RotateCcw, Sun, Trash2, Upload, Wifi, WifiOf
 import { useOnlineStatus, usePwaStatus } from '../../hooks/useOnlineStatus';
 import { resolveOfflineReadinessText } from '../../pwa/offlineState';
 import { OfflinePreparationProgressBar } from '../pwa/OfflinePreparationProgressBar';
-import { applyPwaUpdate, retryOfflinePreparation } from '../../pwa/pwaRegistration';
+import {
+  applyUpdateAndRestart,
+  checkForAppUpdatesNow,
+  registerUpdateRestartBlocker,
+  retryOfflinePreparation,
+  type PwaUpdateStatus,
+} from '../../pwa/pwaRegistration';
 import type { StudyRepository } from '../../persistence/repository';
 import { formatBytesCompact } from '../../persistence/projectContent/quotaManager';
 import type { StorageQuotaReport } from '../../persistence/projectContent/migrationJournal';
@@ -139,6 +145,13 @@ export function SettingsView({
     ? 'Replace this account’s library with version '+review.version+(review.format==='zip'?' ZIP archive':'')+' backup: '+review.studySets+' Study Set(s), '+(review.gameModules===null?'existing game modules retained':review.gameModules+' game module(s)')+', '+review.assetFiles+' binary asset(s)'+(review.casObjects!==undefined?' ('+review.casObjects+' deduplicated CAS object(s))':'')+'. '+(assetCount&&review.gameModules!==null?'Current asset projects will be replaced. ':'')+(review.assetProjects?'Restored asset projects require local reinstallation; editable Universal projects can be opened cleanly in the IDE. ':'')+((review.version===3||review.version===4||review.version===5)?'Restore '+(review.gameSaves??0)+' world save(s) and '+(review.activityReceipts??0)+' reward receipt(s); current game saves and receipts will be replaced. ':'')+'Export a current backup first if needed. This cannot be undone without a backup.'
     :'';
   const controlsLocked=backupBusy||gcBusy||pendingBackup!==null;
+
+  useEffect(()=>{
+    if(!controlsLocked)return;
+    return registerUpdateRestartBlocker('settings-busy',()=>
+      'Finish the current backup, restore, or cache cleanup before restarting for an update.'
+    );
+  },[controlsLocked]);
 
   const handleResetProgress = async () => {
     if(controlsLocked)return;
@@ -307,8 +320,62 @@ export function SettingsView({
 
         <OfflinePreparationProgressBar state={pwa} isOnline={isOnline} />
 
+        {pwa.offlineReady && pwa.candidateProgress && pwa.updateStatus !== 'up_to_date' && (
+          <div className="rounded-xl border border-sky-400/30 bg-sky-500/5 px-3.5 py-2.5 text-xs text-slate-700 dark:text-slate-200 space-y-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 font-medium">
+              <span>
+                {pwa.candidateProgress.phase === 'verifying'
+                  ? 'Verifying staged update cache…'
+                  : pwa.candidateProgress.phase === 'failed'
+                    ? 'Background update preparation needs attention'
+                    : 'Downloading update in background…'}
+              </span>
+              <span className="tabular-nums">
+                {pwa.candidateProgress.cached} of {pwa.candidateProgress.total} required assets cached
+              </span>
+            </div>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 rounded-xl border border-slate-200/70 dark:border-slate-700/50 bg-slate-100/50 dark:bg-slate-900/40 px-4 py-3 text-xs">
+          <div>
+            <div className="text-slate-500 dark:text-slate-400">Running build</div>
+            <div className="mt-0.5 font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100 break-all">
+              {pwa.runningBuildId ?? 'Development'}
+            </div>
+          </div>
+          <div>
+            <div className="text-slate-500 dark:text-slate-400">Latest build</div>
+            <div className="mt-0.5 font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100 break-all">
+              {pwa.latestBuildId ?? (isOnline ? 'Unknown' : 'Offline')}
+            </div>
+          </div>
+          <div>
+            <div className="text-slate-500 dark:text-slate-400">Update status</div>
+            <div className="mt-0.5 font-semibold text-slate-900 dark:text-slate-100">
+              {formatPwaUpdateStatus(pwa.updateStatus, pwa.swSupported)}
+            </div>
+          </div>
+          <div>
+            <div className="text-slate-500 dark:text-slate-400">Last checked</div>
+            <div className="mt-0.5 font-medium text-slate-900 dark:text-slate-100">
+              {pwa.lastCheckedAt ? new Date(pwa.lastCheckedAt).toLocaleString() : 'Not checked yet'}
+            </div>
+          </div>
+        </div>
+
         {pwa.registrationError && (
           <p className="text-xs text-rose-500">{pwa.registrationError}</p>
+        )}
+        {pwa.updateError && (
+          <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
+            {pwa.updateError}
+          </p>
+        )}
+        {pwa.restartBlockedReason && pwa.needRefresh && (
+          <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
+            {pwa.restartBlockedReason}
+          </p>
         )}
 
         <div className="flex flex-wrap items-center gap-3">
@@ -316,14 +383,37 @@ export function SettingsView({
           {pwa.swSupported && isOnline && !pwa.offlineReady && (
             <button type="button" disabled={pwa.retrying} onClick={() => void retryOfflinePreparation()} className="holo-btn-secondary rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-50">{pwa.retrying ? 'Retrying…' : 'Retry Offline Preparation'}</button>
           )}
-          {pwa.needRefresh && (
+          {pwa.swSupported && (
             <button
               type="button"
-              onClick={() => void applyPwaUpdate()}
-              className="holo-btn-secondary inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200"
+              disabled={
+                !isOnline ||
+                pwa.applyingUpdate ||
+                pwa.updateStatus === 'checking' ||
+                pwa.updateStatus === 'downloading' ||
+                pwa.updateStatus === 'verifying'
+              }
+              onClick={() => void checkForAppUpdatesNow()}
+              className="holo-btn-secondary inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`h-4 w-4 ${pwa.updateStatus === 'checking' ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              <span>
+                {pwa.updateStatus === 'checking' ? 'Checking for Updates…' : 'Check for Updates'}
+              </span>
+            </button>
+          )}
+          {pwa.needRefresh && pwa.updateStatus === 'ready' && (
+            <button
+              type="button"
+              disabled={pwa.applyingUpdate || Boolean(pwa.restartBlockedReason)}
+              onClick={() => void applyUpdateAndRestart()}
+              className="holo-btn-primary inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-50"
             >
               <RefreshCw className="h-4 w-4" aria-hidden="true" />
-              <span>Update Offline App</span>
+              <span>{pwa.applyingUpdate ? 'Restarting…' : 'Update & Restart'}</span>
             </button>
           )}
         </div>
@@ -486,3 +576,26 @@ export function SettingsView({
     </div>
   );
 }
+
+function formatPwaUpdateStatus(status: PwaUpdateStatus, swSupported: boolean): string {
+  if (!swSupported) return 'Unavailable in this environment';
+  switch (status) {
+    case 'checking':
+      return 'Checking';
+    case 'downloading':
+      return 'Downloading';
+    case 'verifying':
+      return 'Verifying';
+    case 'ready':
+      return 'Ready to update';
+    case 'up_to_date':
+      return 'Up to date';
+    case 'offline':
+      return 'Offline';
+    case 'failed':
+      return 'Check or preparation failed';
+    default:
+      return 'Idle';
+  }
+}
+

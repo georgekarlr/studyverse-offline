@@ -2,6 +2,7 @@ import type { StudyRepository } from '../../persistence/repository';
 import { GameModulesIdeView } from '../views/GameModulesIdeView';
 
 interface Props {
+  owner?: string;
   repo?: StudyRepository;
   onModulesChanged?: () => void;
   registerNavigationGuard?: (guard: ((proceed: () => void) => void) | null) => void;
@@ -12,6 +13,7 @@ interface Props {
 
 /** Compatibility delegate routing directly into the shared GameModulesIdeView workbench. */
 export function SessionAuthoringWorkspace({
+  owner = 'local',
   repo,
   onModulesChanged,
   registerNavigationGuard,
@@ -21,6 +23,7 @@ export function SessionAuthoringWorkspace({
   if (!repo) return null;
   const content = (
     <GameModulesIdeView
+      owner={owner}
       integrationType="study_session"
       modules={[...repo.listSessionSourceProjects(), ...repo.listSessionRunnableProjects()]}
       sets={[]}

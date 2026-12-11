@@ -647,6 +647,61 @@ export class StudyRepository {
     return bytes;
   }
 
+  async stageDraftBinaryAsset(input: {
+    path: string;
+    mimeType: string;
+    category: 'texture' | 'universal';
+    bytes: Uint8Array;
+    width?: number;
+    height?: number;
+  }): Promise<{
+    path: string;
+    mimeType: string;
+    category: 'texture' | 'universal';
+    byteLength: number;
+    digest: string;
+    storageBackend: ContentObjectBackend['backendKind'];
+    width?: number;
+    height?: number;
+  }> {
+    const contentStore = await this.getContentObjectBackend();
+    await assertQuotaForStagedBytes(input.bytes.byteLength);
+    const put = await contentStore.putBytes(input.bytes);
+    return {
+      path: input.path,
+      mimeType: input.mimeType,
+      category: input.category,
+      byteLength: put.byteLength,
+      digest: put.digest,
+      storageBackend: contentStore.backendKind,
+      ...(input.width !== undefined ? { width: input.width } : {}),
+      ...(input.height !== undefined ? { height: input.height } : {}),
+    };
+  }
+
+  async readStagedDraftBinaryAsset(ref: {
+    path: string;
+    byteLength: number;
+    digest: string;
+    storageBackend?: 'opfs' | 'indexeddb' | 'memory';
+  }): Promise<Uint8Array | null> {
+    let contentStore = await this.getContentObjectBackend();
+    if (
+      ref.storageBackend &&
+      !this.contentBackendOverride &&
+      contentStore.backendKind !== ref.storageBackend
+    ) {
+      if (ref.storageBackend === 'indexeddb') contentStore = new IndexedDbChunkContentBackend();
+      else if (ref.storageBackend === 'opfs') contentStore = new OpfsContentObjectBackend();
+    }
+    const bytes = await contentStore.getBytes(ref.digest);
+    if (!bytes) return null;
+    if (bytes.byteLength !== ref.byteLength) {
+      throw new Error(`Staged draft asset "${ref.path}" failed byte-length verification.`);
+    }
+    return bytes;
+  }
+
   async getStorageQuotaReport(): Promise<StorageQuotaReport> {
     const contentStore = await this.getContentObjectBackend();
     return getStorageQuotaReport(this.sqlite.raw, contentStore);
@@ -2461,10 +2516,36 @@ export class StudyRepository {
     }));
   }
 
+  private rowToStudySessionRecord(row: Record<string, unknown>): StudySessionRecord {
+    return {
+      id: String(row.id),
+      study_set_id: String(row.study_set_id),
+      mode: String(row.mode) as StudyModeType,
+      total_items: Number(row.total_items),
+      completed_items: Number(row.completed_items),
+      correct_items: Number(row.correct_items),
+      average_score: Number(row.average_score),
+      started_at: String(row.started_at),
+      completed_at: row.completed_at ? String(row.completed_at) : null,
+    };
+  }
+
+  getStudySessionByCompletionId(completionId: string): StudySessionRecord | null {
+    const clean = completionId.trim();
+    if (!clean) return null;
+    const row = queryOne(
+      this.sqlite.raw,
+      'SELECT * FROM study_sessions WHERE completion_id = ?',
+      [clean]
+    );
+    return row ? this.rowToStudySessionRecord(row) : null;
+  }
+
   private insertStudySessionInTransaction(
     db: Database,
     input: {
       sessionId: string;
+      completionId?: string;
       studySetId: string;
       mode: StudyModeType;
       attempts: Array<{
@@ -2481,6 +2562,18 @@ export class StudyRepository {
       completedAt: string;
     }
   ): StudySessionRecord {
+    const cleanCompletionId = input.completionId?.trim() || null;
+    if (cleanCompletionId) {
+      const existing = queryOne(
+        db,
+        'SELECT * FROM study_sessions WHERE completion_id = ?',
+        [cleanCompletionId]
+      );
+      if (existing) {
+        return this.rowToStudySessionRecord(existing);
+      }
+    }
+
     const total = input.attempts.length;
     const autoAttempts = input.attempts.filter((a) => !a.isCompletionOnly);
     const correctCount = input.attempts.filter((a) => a.isCorrect && !a.isCompletionOnly).length;
@@ -2496,8 +2589,8 @@ export class StudyRepository {
 
     db.run(
       `INSERT INTO study_sessions (
-        id, study_set_id, mode, total_items, completed_items, correct_items, average_score, started_at, completed_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        id, study_set_id, mode, total_items, completed_items, correct_items, average_score, started_at, completed_at, completion_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         input.sessionId,
         input.studySetId,
@@ -2508,6 +2601,7 @@ export class StudyRepository {
         Number(averageScore.toFixed(4)),
         input.startedAt,
         input.completedAt,
+        cleanCompletionId,
       ]
     );
 
@@ -2554,6 +2648,7 @@ export class StudyRepository {
   }
 
   async recordStudySession(input: {
+    completionId?: string;
     studySetId: string;
     mode: StudyModeType;
     attempts: Array<{
@@ -2573,6 +2668,7 @@ export class StudyRepository {
     return this.sqlite.runInTransaction((db) =>
       this.insertStudySessionInTransaction(db, {
         sessionId,
+        completionId: input.completionId,
         studySetId: input.studySetId,
         mode: input.mode,
         attempts: input.attempts,

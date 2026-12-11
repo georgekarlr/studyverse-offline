@@ -125,9 +125,9 @@ export function MembershipView({onBack}:{onBack?:()=>void}){
       <p>{auth.record?.profile.display_name||'StudyVerse account'}</p>
       <h2 className="text-xl font-bold">{auth.eligible?'Membership active':expired?'Membership expired':auth.mode==='blocked'?'Account verification required':'Membership required'}</h2>
       {exp&&<p>Effective expiration: {new Date(exp).toLocaleString()}</p>}
-      {auth.record&&<p className="text-xs text-slate-500 dark:text-slate-400">Last verified: {new Date(auth.record.verifiedAt).toLocaleString()}</p>}
+      {(auth.lastVerifiedAt??auth.record?.verifiedAt)&&<p className="text-xs text-slate-500 dark:text-slate-400">Last verified: {new Date(auth.lastVerifiedAt??auth.record!.verifiedAt).toLocaleString()} · Status: {auth.verificationStatus==='checking'?'Verifying…':auth.verificationStatus==='verified'?'Verified':auth.verificationStatus==='network_unavailable'?'Offline':auth.verificationStatus==='failed'?'Needs verification':'Ready'}</p>}
       <p className="text-sm">{online?'Connected to StudyVerse.':'Offline or unverified. Connect to check your account and make payments.'} Your local study data is preserved.</p>
-      <div className="flex flex-wrap gap-3"><button className="holo-btn-primary rounded-lg px-4 py-2" onClick={()=>void auth.refresh()}>Verify membership</button>{owner&&auth.record?.profile.account_status==='active'&&<button className="underline" onClick={()=>void backup()}>Export local backup</button>}<button className="underline" onClick={()=>setManual(true)}>User manual</button></div>
+      <div className="flex flex-wrap gap-3"><button className="holo-btn-primary rounded-lg px-4 py-2" disabled={auth.verificationStatus==='checking'} onClick={()=>void auth.refresh()}>{auth.verificationStatus==='checking'?'Verifying…':'Verify membership'}</button>{owner&&auth.record?.profile.account_status==='active'&&<button className="underline" onClick={()=>void backup()}>Export local backup</button>}<button className="underline" onClick={()=>setManual(true)}>User manual</button></div>
     </div>
     {(auth.message||message)&&<p role="status" className="text-sm text-amber-600 dark:text-amber-300">{message||auth.message}</p>}
     {online&&<div className="holo-hero rounded-2xl p-6 space-y-4">

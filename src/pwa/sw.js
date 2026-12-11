@@ -1,10 +1,11 @@
 // Production-only static app shell. The offline build step injects the revisioned asset list.
 // No user data, authenticated requests, or network API responses enter this cache.
 const manifest = self.__STUDYVERSE_PRECACHE_MANIFEST;
+const WORKER_BUILD_ID = /* __STUDYVERSE_BUILD_ID__ */ null;
 const CACHE_PREFIX = 'studyverse-offline-shell-v2-';
 const origin = self.location.origin;
 const urls = [...new Set(manifest.map(entry => new URL(typeof entry === 'string' ? entry : entry.url, origin).pathname))].filter(path =>
-  path !== '/sw.js' && !/^\/(?:api|auth)(?:\/|$)/.test(path) && !path.startsWith('/_')
+  path !== '/sw.js' && path !== '/build-meta.json' && !/^\/(?:api|auth)(?:\/|$)/.test(path) && !path.startsWith('/_')
 );
 const paths = new Set(urls);
 const launch = '/';
@@ -83,7 +84,7 @@ async function populateShell() {
   }
 }
 self.addEventListener('install', event => {
-  event.waitUntil(prepareShell().then(() => self.skipWaiting()));
+  event.waitUntil(prepareShell());
 });
 const PACKAGE_BUNDLE_CACHE = 'studyverse-package-bundles-v1';
 
@@ -113,8 +114,26 @@ self.addEventListener('activate', event => {
 });
 self.addEventListener('message', event => {
   const type = event.data?.type;
+  if (type === 'STUDYVERSE_SKIP_WAITING') {
+    const port = event.ports && event.ports[0] ? event.ports[0] : null;
+    event.waitUntil(
+      self.skipWaiting().then(() => {
+        if (port) {
+          try { port.postMessage({type: 'STUDYVERSE_SKIP_WAITING_ACK'}); } catch {}
+        }
+      })
+    );
+    return;
+  }
   if (!event.ports[0]) return;
   const port = event.ports[0];
+  if (type === 'STUDYVERSE_BUILD_INFO') {
+    port.postMessage({
+      type: 'STUDYVERSE_BUILD_INFO',
+      buildId: typeof WORKER_BUILD_ID === 'string' ? WORKER_BUILD_ID : null,
+    });
+    return;
+  }
   if (type === 'STUDYVERSE_OFFLINE_VERIFY_PACKAGES') {
     const requested = Array.isArray(event.data?.paths)
       ? event.data.paths.filter(p => typeof p === 'string' && p.startsWith('/'))
@@ -147,7 +166,11 @@ self.addEventListener('message', event => {
       if (shellCache) await syncPackageBundles(shellCache);
       const result = await inspectCache(shellCache);
       // Preserve the original one-response status contract for existing clients.
-      port.postMessage({type: 'STUDYVERSE_OFFLINE_STATUS', ...result});
+      port.postMessage({
+        type: 'STUDYVERSE_OFFLINE_STATUS',
+        ...result,
+        buildId: typeof WORKER_BUILD_ID === 'string' ? WORKER_BUILD_ID : null,
+      });
     } catch {
       port.postMessage({type: 'STUDYVERSE_OFFLINE_STATUS', ready: false});
     }
@@ -158,6 +181,17 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== origin || request.headers.has('Authorization')) return;
   if (/^\/(?:api|auth)(?:\/|$)/.test(url.pathname)) return;
+  if (url.pathname === '/build-meta.json') {
+    event.respondWith(
+      fetch(request, { cache: 'no-store' }).catch(() =>
+        new Response(JSON.stringify({ error: 'offline' }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+        })
+      )
+    );
+    return;
+  }
   if (request.mode === 'navigate') {
     // Cache-first launch: a fully installed shell must work even when DNS fails.
     // Do not turn a navigation to another actual static HTML asset into the app.

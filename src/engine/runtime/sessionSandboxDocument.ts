@@ -62,7 +62,7 @@ export function buildSessionSandboxDocument(source:SessionSourceOptions,token:st
     window.removeEventListener('message',receive);
     window.removeEventListener('error',onError);
     window.removeEventListener('unhandledrejection',onRejection);
-    window.removeEventListener('pagehide',close);
+    window.removeEventListener('pagehide',onPageHide);
     try{if(typeof cleanup==='function')cleanup();}catch(e){report(e);}
     finally{try{runRegisteredSdkCleanups();}finally{disposeSessionAssets();}}
     container.replaceChildren();
@@ -120,10 +120,11 @@ export function buildSessionSandboxDocument(source:SessionSourceOptions,token:st
       }
     }catch(e){report(e);}
   }
+  function onPageHide(e){if(!e||!e.persisted)close();}
   window.addEventListener('message',receive);
   window.addEventListener('error',onError);
   window.addEventListener('unhandledrejection',onRejection);
-  window.addEventListener('pagehide',close,{once:true});
+  window.addEventListener('pagehide',onPageHide);
   send('STUDYVERSE_SESSION_READY');`,
   });
   const maxDocBytes=compiled.resolvedGraph.requiredBundleIds.length>0?MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES:MAX_SESSION_DOCUMENT_BYTES;

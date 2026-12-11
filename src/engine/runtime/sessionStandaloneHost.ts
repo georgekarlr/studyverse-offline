@@ -139,6 +139,7 @@ export function startStandaloneSession(){
   const dialog=document.getElementById('sv-standalone-menu');
   const observer=new MutationObserver(()=>{runtime?.setPaused(defeatDialog.open||Boolean(dialog?.hasAttribute('open')));});
   if(dialog)observer.observe(dialog,{attributes:true,attributeFilter:['open']});
-  window.addEventListener('pagehide',()=>{observer.disconnect();void launches.disposeAll();},{once:true});
+  const onPageHide=(event:PageTransitionEvent)=>{if(event.persisted)return;window.removeEventListener('pagehide',onPageHide);observer.disconnect();void launches.disposeAll();};
+  window.addEventListener('pagehide',onPageHide);
   void start();
 }

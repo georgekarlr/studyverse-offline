@@ -24,6 +24,8 @@ import { LiveTestViewportControls, resolveLiveTestSize } from './LiveTestViewpor
 import { RuntimeDiagnosticsBar } from './RuntimeDiagnosticsBar';
 import { useImmersivePresentation } from '../games/useImmersivePresentation';
 
+import type { GameIdeLiveTestConfig } from '../../services/ideDraftRecovery';
+
 interface Props {
   source: LocalEngineSourceProject;
   assetSource?: AssetByteSource;
@@ -31,6 +33,9 @@ interface Props {
   moduleName: string;
   stateVersion: number;
   runRequest?: number;
+  initialConfig?: GameIdeLiveTestConfig;
+  configSyncTick?: number;
+  onConfigChange?: (config: GameIdeLiveTestConfig) => void;
   onRunStart?: () => void;
   onConsole?: (level: RuntimeConsoleLevel, text: string) => void;
 }
@@ -60,12 +65,22 @@ export function IndependentLiveTest(props: Props) {
   const saveStoreRef = useRef<InMemoryGameSaveStore | null>(null);
   if (!saveStoreRef.current) saveStoreRef.current = new InMemoryGameSaveStore();
 
-  const [allowSave, setAllowSave] = useState(true);
+  const [allowSave, setAllowSave] = useState(
+    () => props.initialConfig?.allowSave ?? true
+  );
   const [run, setRun] = useState(0);
-  const [preset, setPreset] = useState<GameDevicePreset>('full');
-  const [customSize, setCustomSize] = useState({ width: 390, height: 844 });
-  const [display, setDisplay] = useState<'docked' | 'window' | 'fullscreen'>('docked');
-  const [minimized, setMinimized] = useState(false);
+  const [preset, setPreset] = useState<GameDevicePreset>(
+    () => props.initialConfig?.stageViewport ?? 'full'
+  );
+  const [customSize, setCustomSize] = useState(
+    () => props.initialConfig?.customSize ?? { width: 390, height: 844 }
+  );
+  const [display, setDisplay] = useState<'docked' | 'window' | 'fullscreen'>(
+    () => props.initialConfig?.mode ?? 'docked'
+  );
+  const [minimized, setMinimized] = useState(
+    () => props.initialConfig?.windowMinimized ?? false
+  );
   const stageSize = resolveLiveTestSize(preset, customSize);
   const { root: panelRef, nativeFullscreen, fullscreenSupported, fullscreenNotice, toggleFullscreen } =
     useImmersivePresentation<HTMLElement>(display === 'fullscreen');
@@ -75,6 +90,26 @@ export function IndependentLiveTest(props: Props) {
   const [error, setError] = useState('');
   const [statusNote, setStatusNote] = useState('');
   const [runKey, setRunKey] = useState('');
+
+  useEffect(() => {
+    const cfg = latest.current.initialConfig;
+    if (!cfg || !props.configSyncTick) return;
+    if (typeof cfg.allowSave === 'boolean') setAllowSave(cfg.allowSave);
+    if (cfg.stageViewport) setPreset(cfg.stageViewport);
+    if (cfg.customSize) setCustomSize(cfg.customSize);
+    if (cfg.mode) setDisplay(cfg.mode);
+    if (typeof cfg.windowMinimized === 'boolean') setMinimized(cfg.windowMinimized);
+  }, [props.configSyncTick]);
+
+  useEffect(() => {
+    latest.current.onConfigChange?.({
+      mode: display,
+      windowMinimized: minimized,
+      stageViewport: preset,
+      customSize,
+      allowSave,
+    });
+  }, [display, minimized, preset, customSize, allowSave]);
 
   const normalizedVersion = (() => {
     try {
@@ -117,8 +152,10 @@ export function IndependentLiveTest(props: Props) {
   }, [diagnosticsStore, minimized]);
 
   useEffect(() => {
-    const onPageHide = () => {
-      void launchCoordinator.disposeAll();
+    const onPageHide = (event: PageTransitionEvent) => {
+      if (!event.persisted) {
+        void launchCoordinator.disposeAll();
+      }
     };
     window.addEventListener('pagehide', onPageHide);
     return () => {

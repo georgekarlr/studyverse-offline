@@ -88,6 +88,7 @@ export function startStandaloneAdventure(){
   buttons.continue.onclick=()=>{if(window.confirm('Reload the last sample checkpoint?'))void start();};
   buttons.reset.onclick=()=>{if(window.confirm('Reset this disposable sample world?'))void start(true);};
   mode.onchange=()=>{void start();};
-  window.addEventListener('pagehide',()=>{void launches.disposeAll();},{once:true});
+  const onPageHide=(event:PageTransitionEvent)=>{if(event.persisted)return;window.removeEventListener('pagehide',onPageHide);void launches.disposeAll();};
+  window.addEventListener('pagehide',onPageHide);
   void start();
 }

@@ -189,8 +189,10 @@ export function SessionLiveTestStage({
   }, [diagnosticsStore, minimized]);
 
   useEffect(() => {
-    const onPageHide = () => {
-      void launchCoordinator.disposeAll();
+    const onPageHide = (event: PageTransitionEvent) => {
+      if (!event.persisted) {
+        void launchCoordinator.disposeAll();
+      }
     };
     window.addEventListener('pagehide', onPageHide);
     return () => {

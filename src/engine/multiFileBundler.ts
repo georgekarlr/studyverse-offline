@@ -888,14 +888,17 @@ ${cssTags.join('\n')}
     __reportError(ev && ev.reason ? ev.reason : 'Unhandled promise rejection in custom module');
   });
 
-  window.addEventListener('pagehide', function() {
+  function __onPageHide(ev) {
+    if (ev && ev.persisted) return;
+    window.removeEventListener('pagehide', __onPageHide);
     if (typeof __cleanupFn === 'function') {
       try { __cleanupFn(); } catch (_e) {}
       __cleanupFn = null;
     }
     try { runRegisteredSdkCleanups(); } catch (_e) {}
     try { __disposeUniversalAssets(); } catch (_e) {}
-  }, { once: true });
+  }
+  window.addEventListener('pagehide', __onPageHide);
 
   var ctx = {
     item: __item,

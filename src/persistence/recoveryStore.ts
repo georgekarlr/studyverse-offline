@@ -1,0 +1,473 @@
+import {
+  recordWorkspaceAssetDigests,
+  removeWorkspaceAssetRecord,
+} from './projectContent/casLeaseRegistry';
+import { isQuotaExceededError, normalizeStorageError } from './projectContent/quotaManager';
+import { getAppLifecycleCoordinator } from '../runtime/lifecycleCoordinator';
+
+export type RecoveryActivityType =
+  | 'standard_study'
+  | 'session_study'
+  | 'adventure_run'
+  | 'independent_run'
+  | 'study_set_draft'
+  | 'game_ide_draft';
+
+export interface RecoveryCheckpoint<T = unknown> {
+  schemaVersion: number;
+  checkpointId: string;
+  ownerId: string;
+  activityId: string;
+  activityType: RecoveryActivityType;
+  revision: number;
+  updatedAt: number;
+  state: T;
+}
+
+export interface StagedDraftAssetRef {
+  path: string;
+  mimeType: string;
+  category: 'texture' | 'universal';
+  byteLength: number;
+  digest: string;
+  storageBackend?: 'opfs' | 'indexeddb' | 'memory';
+  width?: number;
+  height?: number;
+}
+
+export class RecoveryConflictError extends Error {
+  readonly checkpointId: string;
+  readonly expectedRevision: number;
+  readonly actualRevision: number;
+
+  constructor(checkpointId: string, expectedRevision: number, actualRevision: number) {
+    super(
+      'This draft or session was updated in another view or tab. Choose whether to recover or discard.'
+    );
+    this.name = 'RecoveryConflictError';
+    this.checkpointId = checkpointId;
+    this.expectedRevision = expectedRevision;
+    this.actualRevision = actualRevision;
+  }
+}
+
+export class RecoveryValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'RecoveryValidationError';
+  }
+}
+
+const RECOVERY_DB_NAME = 'studyverse_recovery_v1';
+const RECOVERY_STORE_NAME = 'checkpoints';
+const MAX_ID_LENGTH = 160;
+const MAX_CHECKPOINT_BYTES = 10 * 1024 * 1024;
+const ALLOWED_TYPES: ReadonlySet<RecoveryActivityType> = new Set([
+  'standard_study',
+  'session_study',
+  'adventure_run',
+  'independent_run',
+  'study_set_draft',
+  'game_ide_draft',
+]);
+
+interface StoredCheckpointRow<T = unknown> extends RecoveryCheckpoint<T> {
+  key: string;
+}
+
+const memoryCheckpoints = new Map<string, StoredCheckpointRow>();
+const writeQueues = new Map<string, Promise<unknown>>();
+const flushHandlers = new Map<string, () => void | Promise<void>>();
+let lifecycleFlushBound = false;
+
+function ensureLifecycleFlushBinding(): void {
+  if (lifecycleFlushBound) return;
+  lifecycleFlushBound = true;
+  getAppLifecycleCoordinator().onCheckpointFlush(async () => {
+    await flushAllRecoveryWrites();
+  });
+}
+
+function hasIndexedDb(): boolean {
+  return typeof indexedDB !== 'undefined';
+}
+
+function assertBoundedId(value: string, label: string): string {
+  if (typeof value !== 'string') {
+    throw new RecoveryValidationError(`${label} must be a string.`);
+  }
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > MAX_ID_LENGTH || trimmed.includes('::')) {
+    throw new RecoveryValidationError(`${label} is invalid.`);
+  }
+  return trimmed;
+}
+
+function assertValidType(activityType: RecoveryActivityType): void {
+  if (!ALLOWED_TYPES.has(activityType)) {
+    throw new RecoveryValidationError(`Unsupported recovery activity type "${String(activityType)}".`);
+  }
+}
+
+export function buildCheckpointId(
+  ownerId: string,
+  activityType: RecoveryActivityType,
+  activityId: string
+): string {
+  const o = assertBoundedId(ownerId, 'ownerId');
+  assertValidType(activityType);
+  const a = assertBoundedId(activityId, 'activityId');
+  return `${o}::${activityType}::${a}`;
+}
+
+function assertCheckpointBounds<T>(checkpoint: RecoveryCheckpoint<T>): void {
+  if (
+    !checkpoint ||
+    typeof checkpoint !== 'object' ||
+    !Number.isSafeInteger(checkpoint.schemaVersion) ||
+    checkpoint.schemaVersion < 1 ||
+    !Number.isSafeInteger(checkpoint.revision) ||
+    checkpoint.revision < 1 ||
+    !Number.isFinite(checkpoint.updatedAt)
+  ) {
+    throw new RecoveryValidationError('Recovery checkpoint header is invalid.');
+  }
+  const encoded = JSON.stringify(checkpoint);
+  const bytes = new TextEncoder().encode(encoded).byteLength;
+  if (bytes > MAX_CHECKPOINT_BYTES) {
+    throw new RecoveryValidationError(
+      'Draft checkpoint exceeds the 10 MiB metadata limit. Large binary files are stored separately.'
+    );
+  }
+}
+
+function isValidStoredRow(raw: unknown, expectedOwnerId: string): raw is StoredCheckpointRow {
+  if (!raw || typeof raw !== 'object') return false;
+  const r = raw as Partial<StoredCheckpointRow>;
+  return (
+    typeof r.key === 'string' &&
+    typeof r.checkpointId === 'string' &&
+    typeof r.ownerId === 'string' &&
+    r.ownerId === expectedOwnerId &&
+    typeof r.activityId === 'string' &&
+    typeof r.activityType === 'string' &&
+    ALLOWED_TYPES.has(r.activityType as RecoveryActivityType) &&
+    Number.isSafeInteger(r.schemaVersion) &&
+    Number.isSafeInteger(r.revision) &&
+    Number.isFinite(r.updatedAt) &&
+    'state' in r
+  );
+}
+
+function openRecoveryDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (!hasIndexedDb()) {
+      reject(new Error('IndexedDB is unavailable.'));
+      return;
+    }
+    const req = indexedDB.open(RECOVERY_DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(RECOVERY_STORE_NAME)) {
+        const store = db.createObjectStore(RECOVERY_STORE_NAME, { keyPath: 'key' });
+        store.createIndex('ownerId', 'ownerId', { unique: false });
+        store.createIndex('updatedAt', 'updatedAt', { unique: false });
+      }
+    };
+    req.onerror = () => reject(req.error ?? new Error('Unable to open recovery database.'));
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
+  });
+}
+
+function enqueueKeyWrite<R>(key: string, fn: () => Promise<R>): Promise<R> {
+  const prev = writeQueues.get(key) ?? Promise.resolve();
+  const next = prev.catch(() => undefined).then(fn);
+  const tracked = next.finally(() => {
+    if (writeQueues.get(key) === tracked) {
+      writeQueues.delete(key);
+    }
+  });
+  writeQueues.set(key, tracked);
+  return next;
+}
+
+export async function getRecoveryCheckpoint<T>(
+  ownerId: string,
+  activityType: RecoveryActivityType,
+  activityId: string
+): Promise<RecoveryCheckpoint<T> | null> {
+  ensureLifecycleFlushBinding();
+  const owner = assertBoundedId(ownerId, 'ownerId');
+  const id = assertBoundedId(activityId, 'activityId');
+  const key = buildCheckpointId(owner, activityType, id);
+
+  const pending = writeQueues.get(key);
+  if (pending) await pending.catch(() => undefined);
+
+  if (!hasIndexedDb()) {
+    const row = memoryCheckpoints.get(key);
+    if (!row || !isValidStoredRow(row, owner)) return null;
+    return structuredClone(stripKey(row)) as RecoveryCheckpoint<T>;
+  }
+
+  const db = await openRecoveryDb();
+  try {
+    const raw = await new Promise<unknown>((resolve, reject) => {
+      const tx = db.transaction(RECOVERY_STORE_NAME, 'readonly');
+      const req = tx.objectStore(RECOVERY_STORE_NAME).get(key);
+      req.onsuccess = () => resolve(req.result ?? null);
+      req.onerror = () => reject(req.error ?? new Error('Unable to read recovery checkpoint.'));
+    });
+    if (!raw || !isValidStoredRow(raw, owner)) return null;
+    return structuredClone(stripKey(raw)) as RecoveryCheckpoint<T>;
+  } finally {
+    db.close();
+  }
+}
+
+export async function putRecoveryCheckpoint<T>(params: {
+  ownerId: string;
+  activityType: RecoveryActivityType;
+  activityId: string;
+  schemaVersion: number;
+  state: T;
+  expectedRevision?: number;
+}): Promise<RecoveryCheckpoint<T>> {
+  ensureLifecycleFlushBinding();
+  const owner = assertBoundedId(params.ownerId, 'ownerId');
+  assertValidType(params.activityType);
+  const activityId = assertBoundedId(params.activityId, 'activityId');
+  const key = buildCheckpointId(owner, params.activityType, activityId);
+
+  return enqueueKeyWrite(key, async () => {
+    const cleanState = structuredClone(params.state);
+    const now = Date.now();
+
+    if (!hasIndexedDb()) {
+      const existing = memoryCheckpoints.get(key);
+      const currentRev = existing && isValidStoredRow(existing, owner) ? existing.revision : 0;
+      if (params.expectedRevision !== undefined && currentRev !== params.expectedRevision) {
+        throw new RecoveryConflictError(key, params.expectedRevision, currentRev);
+      }
+      const next: StoredCheckpointRow<T> = {
+        key,
+        checkpointId: key,
+        schemaVersion: params.schemaVersion,
+        ownerId: owner,
+        activityId,
+        activityType: params.activityType,
+        revision: currentRev + 1,
+        updatedAt: now,
+        state: cleanState,
+      };
+      assertCheckpointBounds(next);
+      memoryCheckpoints.set(key, next);
+      return structuredClone(stripKey(next));
+    }
+
+    const db = await openRecoveryDb();
+    try {
+      const saved = await new Promise<RecoveryCheckpoint<T>>((resolve, reject) => {
+        const tx = db.transaction(RECOVERY_STORE_NAME, 'readwrite');
+        const store = tx.objectStore(RECOVERY_STORE_NAME);
+        const getReq = store.get(key);
+        let resultRow: StoredCheckpointRow<T> | null = null;
+        let txErr: Error | null = null;
+
+        getReq.onerror = () => {
+          txErr = getReq.error ?? new Error('Unable to read checkpoint revision.');
+          tx.abort();
+        };
+
+        getReq.onsuccess = () => {
+          try {
+            const existing = getReq.result;
+            if (existing && typeof existing === 'object' && (existing as { ownerId?: string }).ownerId !== owner) {
+              throw new RecoveryValidationError('Account ownership mismatch on recovery checkpoint.');
+            }
+            const currentRev =
+              existing && isValidStoredRow(existing, owner) ? existing.revision : 0;
+            if (
+              params.expectedRevision !== undefined &&
+              currentRev !== params.expectedRevision
+            ) {
+              throw new RecoveryConflictError(key, params.expectedRevision, currentRev);
+            }
+            resultRow = {
+              key,
+              checkpointId: key,
+              schemaVersion: params.schemaVersion,
+              ownerId: owner,
+              activityId,
+              activityType: params.activityType,
+              revision: currentRev + 1,
+              updatedAt: now,
+              state: cleanState,
+            };
+            assertCheckpointBounds(resultRow);
+            store.put(resultRow);
+          } catch (err) {
+            txErr = err instanceof Error ? err : new Error(String(err));
+            tx.abort();
+          }
+        };
+
+        tx.oncomplete = () => {
+          if (resultRow) resolve(structuredClone(stripKey(resultRow)));
+          else reject(txErr ?? new Error('Failed to commit recovery checkpoint.'));
+        };
+        tx.onabort = () => {
+          const reason = txErr ?? tx.error ?? new Error('Failed to save recovery checkpoint.');
+          if (isQuotaExceededError(reason)) {
+            reject(normalizeStorageError(reason, 'saving a recovery checkpoint'));
+          } else {
+            reject(reason);
+          }
+        };
+      });
+      return saved;
+    } finally {
+      db.close();
+    }
+  });
+}
+
+export async function deleteRecoveryCheckpoint(
+  ownerId: string,
+  activityType: RecoveryActivityType,
+  activityId: string
+): Promise<void> {
+  ensureLifecycleFlushBinding();
+  const owner = assertBoundedId(ownerId, 'ownerId');
+  assertValidType(activityType);
+  const id = assertBoundedId(activityId, 'activityId');
+  const key = buildCheckpointId(owner, activityType, id);
+
+  return enqueueKeyWrite(key, async () => {
+    if (!hasIndexedDb()) {
+      const existing = memoryCheckpoints.get(key);
+      if (existing && existing.ownerId === owner) {
+        memoryCheckpoints.delete(key);
+      }
+      return;
+    }
+    const db = await openRecoveryDb();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(RECOVERY_STORE_NAME, 'readwrite');
+        const store = tx.objectStore(RECOVERY_STORE_NAME);
+        const req = store.get(key);
+        req.onsuccess = () => {
+          const existing = req.result;
+          if (!existing || (existing as { ownerId?: string }).ownerId === owner) {
+            store.delete(key);
+          }
+        };
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error ?? new Error('Unable to delete recovery checkpoint.'));
+      });
+    } finally {
+      db.close();
+    }
+  });
+}
+
+export async function listRecoveryCheckpoints<T = unknown>(
+  ownerId: string,
+  activityType?: RecoveryActivityType
+): Promise<RecoveryCheckpoint<T>[]> {
+  ensureLifecycleFlushBinding();
+  const owner = assertBoundedId(ownerId, 'ownerId');
+  if (activityType !== undefined) assertValidType(activityType);
+
+  await Promise.allSettled(Array.from(writeQueues.values()));
+
+  if (!hasIndexedDb()) {
+    const results: RecoveryCheckpoint<T>[] = [];
+    for (const row of memoryCheckpoints.values()) {
+      if (!isValidStoredRow(row, owner)) continue;
+      if (activityType && row.activityType !== activityType) continue;
+      results.push(structuredClone(stripKey(row)) as RecoveryCheckpoint<T>);
+    }
+    return results.sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  const db = await openRecoveryDb();
+  try {
+    const rows = await new Promise<unknown[]>((resolve, reject) => {
+      const tx = db.transaction(RECOVERY_STORE_NAME, 'readonly');
+      const store = tx.objectStore(RECOVERY_STORE_NAME);
+      const index = store.index('ownerId');
+      const req = index.getAll(IDBKeyRange.only(owner));
+      req.onsuccess = () => resolve((req.result as unknown[]) ?? []);
+      req.onerror = () => reject(req.error ?? new Error('Unable to list recovery checkpoints.'));
+    });
+    const out: RecoveryCheckpoint<T>[] = [];
+    for (const row of rows) {
+      if (!isValidStoredRow(row, owner)) continue;
+      if (activityType && row.activityType !== activityType) continue;
+      out.push(structuredClone(stripKey(row)) as RecoveryCheckpoint<T>);
+    }
+    return out.sort((a, b) => b.updatedAt - a.updatedAt);
+  } finally {
+    db.close();
+  }
+}
+
+export async function protectDraftAssetDigests(
+  ownerId: string,
+  workspaceKey: string,
+  digests: Iterable<string>
+): Promise<void> {
+  const owner = assertBoundedId(ownerId, 'ownerId');
+  const ws = assertBoundedId(workspaceKey, 'workspaceKey');
+  await recordWorkspaceAssetDigests(`draft:${owner}:${ws}`, digests);
+}
+
+export async function releaseDraftAssetDigests(
+  ownerId: string,
+  workspaceKey: string
+): Promise<void> {
+  const owner = assertBoundedId(ownerId, 'ownerId');
+  const ws = assertBoundedId(workspaceKey, 'workspaceKey');
+  await removeWorkspaceAssetRecord(`draft:${owner}:${ws}`);
+}
+
+export function registerRecoveryFlushHandler(
+  handlerId: string,
+  handler: () => void | Promise<void>
+): () => void {
+  ensureLifecycleFlushBinding();
+  flushHandlers.set(handlerId, handler);
+  return () => {
+    flushHandlers.delete(handlerId);
+  };
+}
+
+export async function flushAllRecoveryWrites(): Promise<void> {
+  const handlers = Array.from(flushHandlers.values());
+  if (handlers.length > 0) {
+    await Promise.allSettled(
+      handlers.map((fn) => {
+        try {
+          return Promise.resolve(fn());
+        } catch {
+          return Promise.resolve();
+        }
+      })
+    );
+  }
+  const pending = Array.from(writeQueues.values());
+  if (pending.length > 0) {
+    await Promise.allSettled(pending);
+  }
+}
+
+function stripKey<T>(row: StoredCheckpointRow<T>): RecoveryCheckpoint<T> {
+  const { key: _key, ...checkpoint } = row;
+  return checkpoint;
+}

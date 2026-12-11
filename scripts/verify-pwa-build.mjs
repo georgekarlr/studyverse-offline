@@ -5,11 +5,16 @@ import {execFileSync} from 'node:child_process';
 const dist=path.resolve('dist');
 const read=name=>fs.readFileSync(path.join(dist,name),'utf8');
 const manifest=JSON.parse(read('manifest.webmanifest'));
+const buildMeta=JSON.parse(read('build-meta.json'));
 const worker=read('sw.js');
 const index=read('index.html');
 if(manifest.start_url!=='/'||manifest.scope!=='/'||manifest.display!=='standalone')throw Error('Invalid PWA launch configuration');
 if(!/rel=["']manifest["']/i.test(index))throw Error('Missing manifest link');
 if(worker.includes('__WB_MANIFEST')||worker.includes('__STUDYVERSE_PRECACHE_MANIFEST'))throw Error('Service worker precache list was not injected');
+if(worker.includes('__STUDYVERSE_BUILD_ID__'))throw Error('Service worker build identity was not injected');
+if(!buildMeta||typeof buildMeta.buildId!=='string'||!/^[A-Za-z0-9._-]{1,64}$/.test(buildMeta.buildId))throw Error('Invalid build-meta.json buildId');
+if(!worker.includes(JSON.stringify(buildMeta.buildId)))throw Error('Service worker build identity does not match build-meta.json');
+if(/["']url["']\s*:\s*["']build-meta\.json["']/.test(worker))throw Error('build-meta.json must never enter precache manifest');
 const fixturePath='tests/browser/p06-restart.html';
 if(fs.existsSync(path.join(dist,fixturePath))||worker.includes(fixturePath))throw Error('Unexpected test fixture in production build.');
 const assets=[
@@ -37,4 +42,4 @@ for(const asset of new Set(assets)){
   if(!fs.statSync(path.join(dist,asset)).isFile()||!worker.includes(asset))throw Error('Missing offline asset: '+asset);
 }
 execFileSync(process.execPath,['--check',path.join(dist,'sw.js')],{stdio:'inherit'});
-console.log('Offline PWA build verified: manifest, launch shell, SQLite WASM and application bundles.');
+console.log('Offline PWA build verified: manifest, launch shell, SQLite WASM, build metadata ('+buildMeta.buildId+'), and application bundles.');

@@ -1,4 +1,29 @@
-import { readOfflineAssetCount, readOfflinePreparationProgress, type OfflineAssetCount, type OfflinePreparationProgress } from './offlineState';
+import {
+  readOfflineAssetCount,
+  readOfflinePreparationProgress,
+  type OfflineAssetCount,
+  type OfflinePreparationProgress,
+} from './offlineState';
+import { getAppLifecycleCoordinator } from '../runtime/lifecycleCoordinator';
+import {
+  createUpdateBroadcastChannel,
+  fetchDeploymentBuildMeta,
+  getRunningBuildId,
+  getUpdateRestartBlockedReason,
+  PWA_FOREGROUND_CHECK_INTERVAL_MS,
+  PWA_RECONNECT_CHECK_COOLDOWN_MS,
+  queryWorkerBuildId,
+  requestWorkerSkipWaiting,
+  subscribeUpdateRestartBlockers,
+  UpdateCheckBackoff,
+  type PwaUpdateStatus,
+} from './updateManager';
+
+export type { PwaUpdateStatus } from './updateManager';
+export {
+  registerUpdateRestartBlocker,
+  getUpdateRestartBlockedReason,
+} from './updateManager';
 
 export interface PwaRegistrationState {
   swSupported: boolean;
@@ -7,172 +32,719 @@ export interface PwaRegistrationState {
   registrationError: string | null;
   progress: OfflinePreparationProgress | null;
   retrying: boolean;
+  runningBuildId: string | null;
+  activeWorkerBuildId: string | null;
+  latestBuildId: string | null;
+  candidateBuildId: string | null;
+  updateStatus: PwaUpdateStatus;
+  lastCheckedAt: number | null;
+  updateError: string | null;
+  candidateProgress: OfflinePreparationProgress | null;
+  applyingUpdate: boolean;
+  restartBlockedReason: string | null;
 }
 
+const initialSupported = typeof navigator !== 'undefined' && 'serviceWorker' in navigator;
+
 let state: PwaRegistrationState = {
-  swSupported: typeof navigator !== 'undefined' && 'serviceWorker' in navigator,
+  swSupported: initialSupported,
   offlineReady: false,
   needRefresh: false,
   registrationError: null,
   progress: null,
   retrying: false,
+  runningBuildId: getRunningBuildId(),
+  activeWorkerBuildId: null,
+  latestBuildId: null,
+  candidateBuildId: null,
+  updateStatus: typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'idle',
+  lastCheckedAt: null,
+  updateError: null,
+  candidateProgress: null,
+  applyingUpdate: false,
+  restartBlockedReason: null,
 };
+
 const listeners = new Set<() => void>();
 let registration: ServiceWorkerRegistration | null = null;
 let initialized = false;
 let checking = 0;
+let candidateChecking = 0;
 let observedController: ServiceWorker | null = null;
+let controllerSwappedFromRunning = false;
+let explicitRestartPending = false;
+let reloadDispatched = false;
 let updateInFlight: Promise<void> | null = null;
+let metaCheckInFlight: Promise<void> | null = null;
 let retryInFlight: Promise<void> | null = null;
 const watched = new WeakSet<ServiceWorker>();
+const backoff = new UpdateCheckBackoff();
+let broadcast: ReturnType<typeof createUpdateBroadcastChannel> | null = null;
 
 function updateState(patch: Partial<PwaRegistrationState>) {
-  const next = {...state, ...patch};
-  if (Object.keys(patch).every(key => next[key as keyof PwaRegistrationState] === state[key as keyof PwaRegistrationState])) return;
+  const next = { ...state, ...patch };
+  if (
+    Object.keys(patch).every(
+      (key) => next[key as keyof PwaRegistrationState] === state[key as keyof PwaRegistrationState]
+    )
+  ) {
+    return;
+  }
   state = next;
   for (const listener of listeners) listener();
 }
 
-type OfflineStatus = { ready: boolean; count: OfflineAssetCount | null };
+type OfflineStatus = {
+  ready: boolean;
+  count: OfflineAssetCount | null;
+  buildId: string | null;
+};
+
 function verifyOfflineCache(worker: ServiceWorker, prepare = false): Promise<OfflineStatus> {
-  return new Promise(resolve => {
+  return new Promise((resolve) => {
     const channel = new MessageChannel();
-    const unavailable = {ready:false, count:null};
+    const unavailable: OfflineStatus = { ready: false, count: null, buildId: null };
     const timer = window.setTimeout(() => finish(unavailable), prepare ? 120000 : 5000);
     function finish(result: OfflineStatus) {
       window.clearTimeout(timer);
       channel.port1.close();
       resolve(result);
     }
-    channel.port1.onmessage = event => {
+    channel.port1.onmessage = (event) => {
       if (event.data?.type !== 'STUDYVERSE_OFFLINE_STATUS') return;
-      finish({ready:event.data.ready === true, count:readOfflineAssetCount(event.data)});
+      const buildId =
+        typeof event.data.buildId === 'string' && event.data.buildId.trim()
+          ? event.data.buildId.trim()
+          : null;
+      finish({
+        ready: event.data.ready === true,
+        count: readOfflineAssetCount(event.data),
+        buildId,
+      });
     };
-    try { worker.postMessage({type:prepare ? 'STUDYVERSE_OFFLINE_PREPARE' : 'STUDYVERSE_OFFLINE_STATUS'}, [channel.port2]); }
-    catch { finish(unavailable); }
+    try {
+      worker.postMessage(
+        { type: prepare ? 'STUDYVERSE_OFFLINE_PREPARE' : 'STUDYVERSE_OFFLINE_STATUS' },
+        [channel.port2]
+      );
+    } catch {
+      finish(unavailable);
+    }
   });
 }
+
+async function inspectCandidateWorker(): Promise<void> {
+  if (!registration) return;
+  const gen = ++candidateChecking;
+  const installing = registration.installing;
+  const waiting = registration.waiting;
+
+  if (installing) {
+    watchInstalling(installing);
+    if (state.updateStatus !== 'verifying') {
+      updateState({ updateStatus: 'downloading', updateError: null });
+    }
+  }
+
+  if (!waiting) {
+    if (gen !== candidateChecking) return;
+    if (controllerSwappedFromRunning && state.runningBuildId && state.activeWorkerBuildId && state.activeWorkerBuildId !== state.runningBuildId) {
+      updateState({
+        needRefresh: true,
+        candidateBuildId: state.activeWorkerBuildId,
+        updateStatus: 'ready',
+        updateError: null,
+      });
+    } else if (!installing && state.updateStatus === 'downloading') {
+      updateState({
+        updateStatus: state.offlineReady
+          ? state.latestBuildId && state.runningBuildId && state.latestBuildId === state.runningBuildId
+            ? 'up_to_date'
+            : 'idle'
+          : 'idle',
+      });
+    }
+    return;
+  }
+
+  watchInstalling(waiting);
+  updateState({ updateStatus: 'verifying' });
+  const [cacheResult, buildInfo] = await Promise.all([
+    verifyOfflineCache(waiting),
+    queryWorkerBuildId(waiting),
+  ]);
+  if (gen !== candidateChecking) return;
+
+  const candidateBuildId = buildInfo ?? cacheResult.buildId;
+  if (!cacheResult.ready) {
+    updateState({
+      needRefresh: false,
+      candidateBuildId,
+      candidateProgress: cacheResult.count ? { ...cacheResult.count, phase: 'failed' } : null,
+      updateStatus: 'failed',
+      updateError:
+        'Staged update cache failed verification. Your current offline app remains safe to use.',
+    });
+    return;
+  }
+
+  if (state.latestBuildId && candidateBuildId && candidateBuildId !== state.latestBuildId) {
+    updateState({
+      needRefresh: false,
+      candidateBuildId,
+      candidateProgress: null,
+      updateStatus: navigator.onLine ? 'checking' : 'failed',
+      updateError: navigator.onLine
+        ? 'Detected newer deployment metadata than staged cache; rechecking worker.'
+        : 'Staged update does not match the latest deployment metadata.',
+    });
+    if (navigator.onLine) {
+      void registration.update().catch(() => undefined);
+    }
+    return;
+  }
+
+  if (state.runningBuildId && candidateBuildId && candidateBuildId === state.runningBuildId) {
+    // Waiting worker happens to share the currently executing build.
+    updateState({
+      needRefresh: false,
+      candidateBuildId,
+      candidateProgress: null,
+      updateStatus: 'up_to_date',
+      updateError: null,
+    });
+    return;
+  }
+
+  updateState({
+    needRefresh: true,
+    candidateBuildId,
+    candidateProgress: cacheResult.count ? { ...cacheResult.count, phase: 'verifying' } : null,
+    updateStatus: 'ready',
+    updateError: null,
+  });
+  broadcast?.post({
+    type: 'UPDATE_CANDIDATE_READY',
+    candidateBuildId,
+  });
+}
+
 async function checkReadiness() {
   const generation = ++checking;
   const worker = navigator.serviceWorker.controller;
   if (!worker) {
-    updateState({offlineReady:false});
+    updateState({ offlineReady: false, activeWorkerBuildId: null });
+    await inspectCandidateWorker();
     return;
   }
-  const {ready, count} = await verifyOfflineCache(worker);
+  const { ready, count, buildId } = await verifyOfflineCache(worker);
   if (generation !== checking || navigator.serviceWorker.controller !== worker) return;
-  // A candidate worker or in-flight repair has its own progress stream.
+  const resolvedWorkerBuildId = buildId ?? (await queryWorkerBuildId(worker));
+  if (generation !== checking || navigator.serviceWorker.controller !== worker) return;
+
   const pending = Boolean(registration?.installing || registration?.waiting || state.retrying);
   updateState({
     offlineReady: ready,
-    progress: ready ? (count ? {...count, phase:'verifying'} : null)
-      : pending ? state.progress : (count ? {...count, phase:'failed'} : null),
-    registrationError: ready || pending ? null : 'Offline cache is incomplete or not yet verified. Stay connected and retry preparation.',
+    activeWorkerBuildId: resolvedWorkerBuildId,
+    progress: ready
+      ? count
+        ? { ...count, phase: 'verifying' }
+        : null
+      : pending
+        ? state.progress
+        : count
+          ? { ...count, phase: 'failed' }
+          : null,
+    registrationError:
+      ready || pending
+        ? null
+        : 'Offline cache is incomplete or not yet verified. Stay connected and retry preparation.',
   });
+  await inspectCandidateWorker();
 }
+
 function watchInstalling(worker: ServiceWorker | null) {
   if (!worker || watched.has(worker)) return;
   watched.add(worker);
-  if (!state.offlineReady) updateState({registrationError:null, progress:null});
+  if (!state.offlineReady) updateState({ registrationError: null, progress: null });
   const inspect = () => {
     if (worker.state === 'redundant') {
-      if (!state.offlineReady) updateState({progress:null, registrationError:'Offline preparation did not finish. Reconnect and retry preparation.'});
+      if (!state.offlineReady) {
+        updateState({
+          progress: null,
+          registrationError: 'Offline preparation did not finish. Reconnect and retry preparation.',
+        });
+      }
+      if (!state.needRefresh) {
+        backoff.recordFailure();
+        updateState({
+          candidateProgress: null,
+          updateStatus: 'failed',
+          updateError:
+            'Update preparation did not finish. Your existing offline app remains ready.',
+        });
+      }
+    } else if (worker.state === 'installed') {
+      void inspectCandidateWorker();
     } else if (worker.state === 'activated') {
       void checkReadiness();
     }
   };
-  // A newly opened tab may have missed the initial broadcast. A snapshot
-  // from an installing worker is only a count, never readiness authority.
-  if (worker.state === 'installing' && !state.offlineReady) {
-    void verifyOfflineCache(worker).then(({count}) => {
-      if (count && !state.offlineReady && !state.progress && registration?.installing === worker) {
-        updateState({progress:{...count, phase:'caching'}});
+  if (worker.state === 'installing') {
+    void verifyOfflineCache(worker).then(({ count }) => {
+      if (registration?.installing === worker && count) {
+        updateState({
+          candidateProgress: { ...count, phase: 'caching' },
+          ...(state.offlineReady ? {} : state.progress ? {} : { progress: { ...count, phase: 'caching' } }),
+        });
       }
     });
   }
   worker.addEventListener('statechange', inspect);
   inspect();
 }
-async function registerOrUpdate() {
+
+async function registerOrUpdate(forceSwUpdate = false): Promise<void> {
   if (updateInFlight) return updateInFlight;
   updateInFlight = (async () => {
     try {
       if (!registration) {
-        registration = await navigator.serviceWorker.register('/sw.js', {scope:'/', updateViaCache:'none'});
-        registration.addEventListener('updatefound', () => watchInstalling(registration?.installing ?? null));
+        registration = await navigator.serviceWorker.register('/sw.js', {
+          scope: '/',
+          updateViaCache: 'none',
+        });
+        registration.addEventListener('updatefound', () =>
+          watchInstalling(registration?.installing ?? null)
+        );
         watchInstalling(registration.installing);
-      } else if (navigator.onLine) {
+        watchInstalling(registration.waiting);
+      } else if (navigator.onLine && (forceSwUpdate || !registration.installing)) {
         await registration.update();
+        watchInstalling(registration.installing);
+        watchInstalling(registration.waiting);
       }
       await checkReadiness();
     } catch (error) {
-      if (!state.offlineReady) updateState({registrationError:error instanceof Error ? error.message : 'Unable to prepare the offline application.'});
+      if (!state.offlineReady) {
+        updateState({
+          registrationError:
+            error instanceof Error ? error.message : 'Unable to prepare the offline application.',
+        });
+      }
     }
-  })().finally(() => {updateInFlight = null;});
+  })().finally(() => {
+    updateInFlight = null;
+  });
   return updateInFlight;
 }
+
+async function runUpdateCheck(
+  reason: 'startup' | 'resume' | 'online' | 'periodic' | 'manual'
+): Promise<void> {
+  if (!state.swSupported) return;
+  const force = reason === 'manual';
+
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    if (force) {
+      updateState({
+        updateStatus: state.needRefresh ? 'ready' : 'offline',
+        updateError: state.needRefresh
+          ? null
+          : 'You are currently offline. Reconnect to check for newer deployments.',
+      });
+    }
+    return;
+  }
+
+  const lifecycle = getAppLifecycleCoordinator();
+  if (!force) {
+    const minInterval =
+      reason === 'online' ? PWA_RECONNECT_CHECK_COOLDOWN_MS : PWA_FOREGROUND_CHECK_INTERVAL_MS;
+    if (reason !== 'startup' && !lifecycle.shouldRunDueCheck('pwa-update', minInterval)) {
+      return;
+    }
+    if (!backoff.canCheck(false)) {
+      return;
+    }
+  }
+
+  if (metaCheckInFlight) return metaCheckInFlight;
+  metaCheckInFlight = (async () => {
+    updateState({
+      updateStatus: state.needRefresh ? 'ready' : 'checking',
+      updateError: null,
+    });
+    try {
+      const meta = await fetchDeploymentBuildMeta();
+      const checkedAt = Date.now();
+      backoff.recordSuccess();
+      lifecycle.markCheckCompleted('pwa-update', checkedAt);
+      updateState({
+        latestBuildId: meta.buildId,
+        lastCheckedAt: checkedAt,
+      });
+      broadcast?.post({
+        type: 'BUILD_META_SEEN',
+        latestBuildId: meta.buildId,
+        checkedAt,
+      });
+
+      const needsSwSync = Boolean(
+        force ||
+          !registration ||
+          (state.runningBuildId && meta.buildId !== state.runningBuildId) ||
+          (state.activeWorkerBuildId && meta.buildId !== state.activeWorkerBuildId)
+      );
+      await registerOrUpdate(needsSwSync);
+
+      if (registration?.installing) {
+        updateState({ updateStatus: 'downloading' });
+        return;
+      }
+      if (registration?.waiting) {
+        await inspectCandidateWorker();
+        return;
+      }
+
+      if (
+        controllerSwappedFromRunning &&
+        state.runningBuildId &&
+        state.activeWorkerBuildId &&
+        state.activeWorkerBuildId !== state.runningBuildId
+      ) {
+        updateState({
+          needRefresh: true,
+          candidateBuildId: state.activeWorkerBuildId,
+          updateStatus: 'ready',
+          updateError: null,
+        });
+        return;
+      }
+
+      if (state.runningBuildId && meta.buildId === state.runningBuildId) {
+        updateState({
+          needRefresh: false,
+          candidateBuildId: null,
+          candidateProgress: null,
+          updateStatus: 'up_to_date',
+          updateError: null,
+        });
+      } else if (state.runningBuildId && meta.buildId !== state.runningBuildId) {
+        // Newer deployment metadata seen, wait if update is downloading or report pending verification.
+        await inspectCandidateWorker();
+        if (!registration?.installing && !registration?.waiting && !state.needRefresh) {
+          updateState({
+            updateStatus: 'failed',
+            updateError:
+              'Newer deployment detected, but the service worker update did not stage yet. Try checking again shortly.',
+          });
+        }
+      } else {
+        updateState({
+          updateStatus: 'up_to_date',
+          updateError: null,
+        });
+      }
+    } catch (error) {
+      backoff.recordFailure();
+      const message =
+        error instanceof Error ? error.message : 'Unable to check for deployment updates.';
+      updateState({
+        updateStatus: state.needRefresh ? 'ready' : navigator.onLine ? 'failed' : 'offline',
+        updateError: message,
+      });
+    }
+  })().finally(() => {
+    metaCheckInFlight = null;
+  });
+
+  return metaCheckInFlight;
+}
+
+function performSingleReload(): void {
+  if (reloadDispatched || typeof window === 'undefined') return;
+  reloadDispatched = true;
+  window.location.reload();
+}
+
 export function initOfflinePwa(): void {
   if (initialized) return;
   initialized = true;
-  if (typeof window === 'undefined' || !('serviceWorker' in navigator) || !window.isSecureContext || !import.meta.env.PROD) {
-    updateState({swSupported:false, offlineReady:false});
+
+  updateState({
+    runningBuildId: getRunningBuildId(),
+    restartBlockedReason: getUpdateRestartBlockedReason(),
+  });
+
+  subscribeUpdateRestartBlockers(() => {
+    updateState({ restartBlockedReason: getUpdateRestartBlockedReason() });
+  });
+
+  if (
+    typeof window === 'undefined' ||
+    !('serviceWorker' in navigator) ||
+    !window.isSecureContext ||
+    !import.meta.env.PROD
+  ) {
+    updateState({ swSupported: false, offlineReady: false });
     return;
   }
+
   observedController = navigator.serviceWorker.controller;
-  navigator.serviceWorker.addEventListener('message', event => {
+
+  broadcast = createUpdateBroadcastChannel((msg) => {
+    if (msg.type === 'BUILD_META_SEEN') {
+      updateState({
+        latestBuildId: msg.latestBuildId,
+        lastCheckedAt: Math.max(state.lastCheckedAt ?? 0, msg.checkedAt) || msg.checkedAt,
+      });
+    } else if (msg.type === 'UPDATE_CANDIDATE_READY') {
+      void registerOrUpdate(false);
+    } else if (msg.type === 'REQUEST_STATUS_SYNC' && state.latestBuildId && state.lastCheckedAt) {
+      broadcast?.post({
+        type: 'BUILD_META_SEEN',
+        latestBuildId: state.latestBuildId,
+        checkedAt: state.lastCheckedAt,
+      });
+    }
+  });
+  broadcast.post({ type: 'REQUEST_STATUS_SYNC' });
+
+  navigator.serviceWorker.addEventListener('message', (event) => {
     const worker = event.source;
-    if (state.offlineReady || !worker ||
-        (worker !== registration?.installing && worker !== registration?.waiting &&
-         worker !== navigator.serviceWorker.controller)) return;
-    // Do not let an older controller's repair overwrite a candidate's counts.
+    if (
+      !worker ||
+      (worker !== registration?.installing &&
+        worker !== registration?.waiting &&
+        worker !== navigator.serviceWorker.controller)
+    ) {
+      return;
+    }
     if (registration?.installing && worker !== registration.installing) return;
     const progress = readOfflinePreparationProgress(event.data);
     if (!progress) return;
-    updateState({progress, registrationError:progress.phase === 'failed'
-      ? 'Offline preparation did not finish. Reconnect and retry preparation.' : null});
+
+    const isCandidate = worker === registration?.installing || worker === registration?.waiting;
+    if (isCandidate) {
+      updateState({
+        candidateProgress: progress,
+        updateStatus:
+          progress.phase === 'failed'
+            ? 'failed'
+            : progress.phase === 'verifying'
+              ? 'verifying'
+              : 'downloading',
+        updateError:
+          progress.phase === 'failed'
+            ? 'Background update preparation failed. Existing offline app remains ready.'
+            : null,
+        ...(!state.offlineReady
+          ? {
+              progress,
+              registrationError:
+                progress.phase === 'failed'
+                  ? 'Offline preparation did not finish. Reconnect and retry preparation.'
+                  : null,
+            }
+          : {}),
+      });
+      return;
+    }
+
+    if (!state.offlineReady) {
+      updateState({
+        progress,
+        registrationError:
+          progress.phase === 'failed'
+            ? 'Offline preparation did not finish. Reconnect and retry preparation.'
+            : null,
+      });
+    }
   });
+
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     const next = navigator.serviceWorker.controller;
-    if (observedController && next && next !== observedController) updateState({needRefresh:true});
+    if (observedController && next && next !== observedController) {
+      controllerSwappedFromRunning = true;
+    }
     observedController = next;
-    updateState({offlineReady:false, progress:null, registrationError:null});
+    // Never auto-reload on background controllerchange.
+    // Keep UI informative and let explicit Update & Restart handle single reload.
+    updateState({
+      needRefresh: controllerSwappedFromRunning,
+      progress: null,
+      registrationError: null,
+    });
     void checkReadiness();
   });
-  navigator.serviceWorker.ready.then(() => {void checkReadiness();}).catch(() => undefined);
-  window.addEventListener('online', () => {void registerOrUpdate();});
-  window.addEventListener('offline', () => {void checkReadiness();});
-  window.addEventListener('focus', () => {void checkReadiness();});
-  // Verify an existing controller even if the device launches while offline.
+
+  const lifecycle = getAppLifecycleCoordinator();
+  lifecycle.onResume(() => {
+    updateState({ restartBlockedReason: getUpdateRestartBlockedReason() });
+    void checkReadiness();
+    if (navigator.onLine) {
+      void runUpdateCheck('resume');
+    }
+  });
+
+  lifecycle.onNetworkChange((online) => {
+    if (online) {
+      void runUpdateCheck('online');
+    } else {
+      updateState({
+        updateStatus: state.needRefresh ? 'ready' : 'offline',
+      });
+      void checkReadiness();
+    }
+  });
+
+  window.addEventListener('focus', () => {
+    updateState({ restartBlockedReason: getUpdateRestartBlockedReason() });
+    void checkReadiness();
+  });
+
+  // Periodic 5-minute foreground-only polling while online and visible.
+  window.setInterval(() => {
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    void runUpdateCheck('periodic');
+  }, 60_000);
+
+  navigator.serviceWorker.ready
+    .then(() => {
+      void checkReadiness();
+    })
+    .catch(() => undefined);
+
   void checkReadiness();
-  void registerOrUpdate();
+  if (typeof navigator === 'undefined' || navigator.onLine) {
+    void runUpdateCheck('startup');
+  } else {
+    void registerOrUpdate(false);
+  }
 }
 
-export function getPwaRegistrationState(): PwaRegistrationState {return state;}
+export function getPwaRegistrationState(): PwaRegistrationState {
+  return state;
+}
+
 export function subscribePwaRegistrationState(listener: () => void): () => void {
   listeners.add(listener);
-  return () => {listeners.delete(listener);};
+  return () => {
+    listeners.delete(listener);
+  };
 }
+
+export async function checkForAppUpdatesNow(): Promise<void> {
+  await runUpdateCheck('manual');
+}
+
 export async function retryOfflinePreparation(): Promise<void> {
   if (!state.swSupported || !navigator.onLine) return;
   if (retryInFlight) return retryInFlight;
-  updateState({registrationError:null, retrying:true, progress:null});
+  updateState({ registrationError: null, retrying: true, progress: null });
   retryInFlight = (async () => {
     try {
-      await registerOrUpdate();
+      await registerOrUpdate(true);
       const worker = navigator.serviceWorker.controller;
       if (worker && !state.offlineReady && !registration?.installing && !registration?.waiting) {
         await verifyOfflineCache(worker, true);
       }
     } finally {
-      updateState({retrying:false});
+      updateState({ retrying: false });
       await checkReadiness();
       retryInFlight = null;
     }
   })();
   return retryInFlight;
 }
+
+export async function applyUpdateAndRestart(): Promise<{
+  restarted: boolean;
+  reason?: string;
+}> {
+  const blocked = getUpdateRestartBlockedReason();
+  if (blocked) {
+    updateState({ restartBlockedReason: blocked, updateError: blocked });
+    return { restarted: false, reason: blocked };
+  }
+
+  if (!state.swSupported) {
+    return { restarted: false, reason: 'Offline updates are unavailable in this environment.' };
+  }
+
+  const waiting = registration?.waiting ?? null;
+  if (!waiting && !controllerSwappedFromRunning) {
+    return {
+      restarted: false,
+      reason: 'No verified update build is staged yet. Check for updates while connected.',
+    };
+  }
+
+  if (state.applyingUpdate) {
+    return { restarted: false, reason: 'Update activation is already in progress.' };
+  }
+
+  updateState({ applyingUpdate: true, updateError: null });
+  try {
+    await getAppLifecycleCoordinator().flushCheckpoints('explicit');
+
+    const recheckBlocked = getUpdateRestartBlockedReason();
+    if (recheckBlocked) {
+      updateState({
+        applyingUpdate: false,
+        restartBlockedReason: recheckBlocked,
+        updateError: recheckBlocked,
+      });
+      return { restarted: false, reason: recheckBlocked };
+    }
+
+    if (waiting) {
+      const cacheCheck = await verifyOfflineCache(waiting);
+      if (!cacheCheck.ready) {
+        const msg = 'Staged update cache is incomplete. Check for updates again while connected.';
+        updateState({
+          applyingUpdate: false,
+          needRefresh: false,
+          updateStatus: 'failed',
+          updateError: msg,
+        });
+        return { restarted: false, reason: msg };
+      }
+
+      explicitRestartPending = true;
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(timer);
+          navigator.serviceWorker.removeEventListener('controllerchange', onSwap);
+          resolve();
+        };
+        const onSwap = () => {
+          if (explicitRestartPending) done();
+        };
+        const timer = window.setTimeout(done, 4000);
+        navigator.serviceWorker.addEventListener('controllerchange', onSwap);
+        void requestWorkerSkipWaiting(waiting);
+      });
+    }
+
+    performSingleReload();
+    return { restarted: true };
+  } catch (error) {
+    const msg =
+      error instanceof Error
+        ? error.message
+        : 'Unable to flush pending progress before restarting.';
+    updateState({ applyingUpdate: false, updateError: msg });
+    return { restarted: false, reason: msg };
+  }
+}
+
 export async function applyPwaUpdate(): Promise<void> {
-  if (state.offlineReady && state.needRefresh) window.location.reload();
+  await applyUpdateAndRestart();
 }
 
 export async function verifyOfflinePackageAssets(
@@ -204,7 +776,9 @@ export async function verifyOfflinePackageAssets(
     channel.port1.onmessage = (event) => {
       if (event.data?.type !== 'STUDYVERSE_OFFLINE_VERIFY_PACKAGES') return;
       const cached = Array.isArray(event.data.cached) ? (event.data.cached as string[]) : [];
-      const missing = Array.isArray(event.data.missing) ? (event.data.missing as string[]) : normalized;
+      const missing = Array.isArray(event.data.missing)
+        ? (event.data.missing as string[])
+        : normalized;
       finish({
         supported: true,
         ok: event.data.ok === true && missing.length === 0,

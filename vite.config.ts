@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
-import {writeOfflineShell} from './scripts/build-offline-shell.mjs';
+import {resolveBuildMetadata, writeOfflineShell} from './scripts/build-offline-shell.mjs';
 import {buildLocalThreeBundle,buildLocalThreeAddonsBundle,THREE_ASSET_PATH,THREE_ADDONS_ASSET_PATH} from './scripts/build-three-bundle.mjs';
 import {buildLocalBabylonBundle,BABYLON_ASSET_PATH} from './scripts/build-babylon-bundle.mjs';
 import {
@@ -39,7 +39,12 @@ const localEngineAssets=[
 ];
 
 export default defineConfig(() => {
+  const buildMeta = resolveBuildMetadata(__dirname);
   return {
+    define: {
+      'import.meta.env.VITE_STUDYVERSE_BUILD_ID': JSON.stringify(buildMeta.buildId),
+      'import.meta.env.VITE_STUDYVERSE_BUILT_AT': JSON.stringify(buildMeta.builtAt),
+    },
     plugins: [
       react(),
       tailwindcss(),
@@ -75,7 +80,7 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
-          writeOfflineShell(distDir,path.resolve(__dirname,'src/pwa/sw.js'));
+          writeOfflineShell(distDir,path.resolve(__dirname,'src/pwa/sw.js'),buildMeta);
         }}
       },
     ],
