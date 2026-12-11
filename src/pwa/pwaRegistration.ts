@@ -85,7 +85,7 @@ let metaCheckInFlight: Promise<void> | null = null;
 let retryInFlight: Promise<void> | null = null;
 const watched = new WeakSet<ServiceWorker>();
 const observedRegistrations = new WeakSet<ServiceWorkerRegistration>();
-const pruneRequested = new WeakSet<ServiceWorker>();
+const pruneRequested = new WeakMap<ServiceWorker,number>();
 const announcedCandidates = new WeakSet<ServiceWorker>();
 const backoff = new UpdateCheckBackoff();
 const installGate = new WorkerInstallGate();
@@ -262,11 +262,11 @@ async function checkReadiness() {
 
   if (ready && resolvedWorkerBuildId) {
     installGate.verified(resolvedWorkerBuildId);
-    if (resolvedWorkerBuildId === state.runningBuildId && !pruneRequested.has(worker) &&
+    if (resolvedWorkerBuildId === state.runningBuildId && Date.now() - (pruneRequested.get(worker) ?? 0) >= 60_000 &&
         !registration?.installing && !registration?.waiting) {
       // Only the page actually running the verified build may request cleanup.
       // The worker independently checks that there is only one window.
-      try { worker.postMessage({type:'STUDYVERSE_PRUNE_SHELLS',buildId:resolvedWorkerBuildId}); pruneRequested.add(worker); } catch {}
+      try { worker.postMessage({type:'STUDYVERSE_PRUNE_SHELLS',buildId:resolvedWorkerBuildId}); pruneRequested.set(worker,Date.now()); } catch {}
     }
   }
   const pending = Boolean(registration?.installing || registration?.waiting || state.retrying);
