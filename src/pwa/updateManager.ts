@@ -146,6 +146,52 @@ export class UpdateCheckBackoff {
   }
 }
 
+// Keep deployment download attempts independent of metadata polling. The
+// shared record survives reloads and is advisory when storage is unavailable.
+const ATTEMPT_KEY = 'studyverse-pwa-install-attempt-v1';
+type InstallAttempt = {buildId:string; attempts:number; nextAt:number};
+
+export class WorkerInstallGate {
+  private memory: InstallAttempt | null = null;
+  private read(): InstallAttempt | null {
+    try {
+      const raw = localStorage.getItem(ATTEMPT_KEY);
+      if (!raw) return null;
+      const record = JSON.parse(raw) as InstallAttempt;
+      if (BUILD_ID_PATTERN.test(record.buildId) && Number.isSafeInteger(record.attempts) &&
+          record.attempts > 0 && record.attempts <= 8 && Number.isFinite(record.nextAt)) return record;
+      return null;
+    } catch { return this.memory; }
+  }
+  reserve(buildId:string, manual=false, now=Date.now()):boolean {
+    const previous = this.read();
+    const same = previous?.buildId === buildId;
+    if (!manual && same && now < previous.nextAt) return false;
+    const attempts = Math.min((same ? previous.attempts : 0) + 1, 8);
+    const nextAt = now + Math.min(30*60_000, 60_000 * 2 ** (attempts-1));
+    this.memory = {buildId,attempts,nextAt};
+    try { localStorage.setItem(ATTEMPT_KEY,JSON.stringify(this.memory)); } catch {}
+    return true;
+  }
+  verified(buildId:string):void {
+    if (this.read()?.buildId !== buildId) return;
+    this.memory = null;
+    try { localStorage.removeItem(ATTEMPT_KEY); } catch {}
+  }
+}
+
+// Web Locks serialize app-initiated update requests across tabs. The browser
+// still owns its navigation-triggered worker checks and lifecycle.
+export async function withWorkerUpdateLock(task:()=>Promise<void>):Promise<void> {
+  if (typeof navigator !== 'undefined' && navigator.locks) {
+    await navigator.locks.request('studyverse-pwa-worker-update-v1',{ifAvailable:true},async lock=>{
+      if (lock) await task();
+    });
+    return;
+  }
+  await task();
+}
+
 export type UpdateBroadcastMessage =
   | {
       type: 'BUILD_META_SEEN';
