@@ -495,3 +495,14 @@ Architecture: Settings confirmation → shared restart coordinator → strict ch
 Containing commit: “Add verified offline application repair without clearing user data”. No new branches, manual tests or CI initiated.
 
 Repair deployment follow-up: automatic Cloudflare build of `83d90d7` failed TypeScript checking (TS2345: mutable nullable waiting worker captured by the activation callback). Corrected the callback to capture the narrowed worker in a constant. The previous successful deployment `bade5aa` remained available; this correction's deployment and real-device repair are not yet verified. No manual CI or tests initiated.
+
+### Single StudyVerse service worker registration (2026-12-12)
+
+User reports multiple service workers in DevTools and requests replacing previous workers with one current worker. The repair build `bf2ab19` deployed successfully. The exact DevTools scope list was not provided: multiple lifecycle versions under one scope are distinct from multiple registered scopes. Browser-managed redundant versions cannot be manually deleted by application code. Goal: retain one canonical root registration; let the browser retire same-scope versions on activation, and retire only positively identified obsolete StudyVerse registrations at other scopes. Unknown workers and all user storage remain intact.
+
+Implementation: add composable registration inspection and consolidation service; Settings displays registration count and repair prompt, using the existing design. Explicit restart checks current root activation/cache readiness, flushes checkpoints, checks single-window eligibility with the verified worker, unregisters identified non-root registrations only, rechecks matching scope and claims the page if needed, then verifies controller and reloads. Normal startup only diagnoses; no unsolicited unregister during a live activity. Other-window race cannot be eliminated atomically across browser APIs; recheck before each removal. No cache sweeping or user-data reset.
+
+Architecture: update/repair → verified latest root worker → checkpoint protection → inspect registrations → single-window guard → retire obsolete identified scopes → verify root is selected for navigation → restart. If another unknown scope still matches the page, stop and explain rather than remove it.
+
+- [x] Source implementation and manual updated.
+- [ ] Verify automatic deployment and normal-profile scope inventory, update adoption, one remaining StudyVerse registration and repeat refresh. Browser lifecycle may retain redundant version entries until clients release them. No manual CI or tests initiated.

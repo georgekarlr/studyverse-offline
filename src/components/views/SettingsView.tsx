@@ -365,6 +365,12 @@ export function SettingsView({
             </div>
           </div>
           <div>
+            <div className="text-slate-500 dark:text-slate-400">StudyVerse worker registrations</div>
+            <div className="mt-0.5 font-semibold text-slate-900 dark:text-slate-100">
+              {pwa.registrationCount ?? 'Checking'}
+            </div>
+          </div>
+          <div>
             <div className="text-slate-500 dark:text-slate-400">Last checked</div>
             <div className="mt-0.5 font-medium text-slate-900 dark:text-slate-100">
               {pwa.lastCheckedAt ? new Date(pwa.lastCheckedAt).toLocaleString() : 'Not checked yet'}
@@ -378,6 +384,11 @@ export function SettingsView({
               The offline controller differs from the running app. A normal refresh can load the older version until the verified update is applied. Save your work and close other StudyVerse windows before updating.
             </p>
           )}
+        {(pwa.registrationCount??0)>1 && (
+          <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
+            Multiple StudyVerse registrations were detected. Save your work, close other app windows, and repair the offline application to retire obsolete registrations.
+          </p>
+        )}
         {pwa.registrationError && (
           <p className="text-xs text-rose-500">{pwa.registrationError}</p>
         )}

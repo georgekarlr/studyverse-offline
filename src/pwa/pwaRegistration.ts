@@ -1,3 +1,4 @@
+import { consolidateStudyVerseRegistrations, inspectStudyVerseRegistrations, isRootRegistration } from './workerRegistration';
 import {
   readOfflineAssetCount,
   readOfflinePreparationProgress,
@@ -42,6 +43,7 @@ export interface PwaRegistrationState {
   candidateProgress: OfflinePreparationProgress | null;
   applyingUpdate: boolean;
   repairing: boolean;
+  registrationCount: number | null;
   restartBlockedReason: string | null;
 }
 
@@ -64,6 +66,7 @@ let state: PwaRegistrationState = {
   candidateProgress: null,
   applyingUpdate: false,
   repairing: false,
+  registrationCount: null,
   restartBlockedReason: null,
 };
 
@@ -236,6 +239,9 @@ async function inspectCandidateWorker(): Promise<void> {
 
 async function checkReadiness() {
   const generation = ++checking;
+  void inspectStudyVerseRegistrations().then(found=>{
+    if(generation===checking)updateState({registrationCount:found.length});
+  }).catch(()=>undefined);
   const worker = navigator.serviceWorker.controller;
   if (!worker) {
     updateState({ offlineReady: false, activeWorkerBuildId: null });
@@ -428,7 +434,7 @@ async function runUpdateCheck(
       }
 
       if (state.runningBuildId && meta.buildId === state.runningBuildId &&
-          state.activeWorkerBuildId === meta.buildId && state.offlineReady) {
+          state.activeWorkerBuildId === meta.buildId && state.offlineReady && (state.registrationCount??1)<=1) {
         updateState({
           needRefresh: false,
           candidateBuildId: null,
@@ -685,7 +691,7 @@ function isVerifiedNavigationTarget(worker:ServiceWorker,repair:boolean):boolean
   const controller=navigator.serviceWorker.controller;
   // A hard-refreshed page may be uncontrolled. Only repair may reload that
   // page, and only when the verified worker is the actual activated registration.
-  return worker.state==='activated' && registration?.active===worker &&
+  return worker.state==='activated' && !!registration && isRootRegistration(registration) && registration.active===worker &&
     (controller===worker || (repair && controller===null));
 }
 
@@ -779,7 +785,8 @@ async function restartWithVerifiedWorker(repair:boolean):Promise<RestartResult>{
           resolve(result);
         };
         const onSwap = () => {
-          if (isVerifiedNavigationTarget(stagedWorker,repair)) done('activated');
+          if (isVerifiedNavigationTarget(stagedWorker,repair) ||
+              (repair && registration?.active===stagedWorker && stagedWorker.state==='activated')) done('activated');
         };
         const timer = window.setTimeout(() => done('timeout'), 15000);
         navigator.serviceWorker.addEventListener('controllerchange', onSwap);
@@ -796,10 +803,11 @@ async function restartWithVerifiedWorker(repair:boolean):Promise<RestartResult>{
       if (activation !== 'activated') throw new Error('Update activation did not complete. Your current page is still open; check again.');
     }
     const active=candidate;
-    if(!isVerifiedNavigationTarget(active,repair))throw new Error('The expected update is not ready to control navigation.');
+    if(!registration || !isRootRegistration(registration) || registration.active!==active || active.state!=='activated')
+      throw new Error('The expected root update is not active.');
     const activeStatus = await verifyOfflineCache(active);
     if (!activeStatus.ready || activeStatus.buildId !== expectedBuild ||
-        !isVerifiedNavigationTarget(active,repair) ||
+        registration.active!==active || active.state!=='activated' ||
         (state.latestBuildId && state.latestBuildId !== expectedBuild)) {
       throw new Error('The active update could not be verified. Check for updates again.');
     }
@@ -814,6 +822,16 @@ async function restartWithVerifiedWorker(repair:boolean):Promise<RestartResult>{
       const fresh=await fetchDeploymentBuildMeta();
       if(fresh.buildId!==expectedBuild)throw new Error('A newer deployment appeared during repair. Check again.');
     }
+    const protect=async()=>{
+      const blocked=getUpdateRestartBlockedReason();
+      if(blocked)throw new Error(blocked);
+      await getAppLifecycleCoordinator().flushCheckpoints('explicit');
+      const after=getUpdateRestartBlockedReason();
+      if(after)throw new Error(after);
+    };
+    const count=await consolidateStudyVerseRegistrations(registration,active,protect);
+    updateState({registrationCount:count});
+    await protect();
     if(!isVerifiedNavigationTarget(active,repair))throw new Error('The active update changed. Check again.');
     const lastBlock=getUpdateRestartBlockedReason();
     if(lastBlock)throw new Error(lastBlock);

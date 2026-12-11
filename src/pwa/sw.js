@@ -181,6 +181,29 @@ self.addEventListener('message', event => {
   }
   if (!event.ports[0]) return;
   const port = event.ports[0];
+  if (type === 'STUDYVERSE_CONSOLIDATE') {
+    event.waitUntil((async()=>{
+      try{
+        const requester=event.source;
+        const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});
+        const name=await cacheName;
+        const cache=await caches.has(name)?await caches.open(name):null;
+        if(!(await inspectCache(cache)).ready){
+          port.postMessage({type:'STUDYVERSE_CONSOLIDATION_RESULT',ok:false});
+          return;
+        }
+        if(!requester||typeof requester.id!=='string'||
+           !windows.some(client=>client.id===requester.id)||
+           windows.some(client=>client.id!==requester.id)){
+          port.postMessage({type:'STUDYVERSE_CONSOLIDATION_RESULT',ok:false,reason:'other_clients'});
+          return;
+        }
+        if(event.data.claim===true)await self.clients.claim();
+        port.postMessage({type:'STUDYVERSE_CONSOLIDATION_RESULT',ok:true});
+      }catch{port.postMessage({type:'STUDYVERSE_CONSOLIDATION_RESULT',ok:false});}
+    })());
+    return;
+  }
   if (type === 'STUDYVERSE_BUILD_INFO') {
     port.postMessage({
       type: 'STUDYVERSE_BUILD_INFO',
