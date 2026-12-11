@@ -367,7 +367,7 @@ User/device observation only; no automated test/CI requirement. Record date, dev
 
 ## 19. Post-implementation audit and corrective progress (2026-12-11)
 
-Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/commit/2608251225cb682584c9b02c9941497851619d1d). Original source implementation exists; affected phases reopened. **Corrective progress: 0/7 phases fully closed; seven bounded corrective commits implemented, with further validation and integration pending.** This is not a rollback. Earlier completion checklists describe original implementation, not closure of audit findings.
+Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/commit/2608251225cb682584c9b02c9941497851619d1d). Original source implementation exists; affected phases reopened. **Corrective progress: 0/7 phases fully closed; eight bounded corrective commits implemented, with further validation and integration pending.** This is not a rollback. Earlier completion checklists describe original implementation, not closure of audit findings.
 
 | Corrective phase | Status | Remaining |
 | --- | --- | --- |
@@ -382,7 +382,8 @@ Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/co
 - [x] Online cold start waits for local Supabase session identity before displaying an eligible matching cache; offline fallback retains existing access policy.
 - [x] Access gate requires actual eligible state, rather than independently treating a valid cached record as authorization.
 - [x] Persist active study, results, setup and game run routes as per-account last location; same-category different-project navigation now uses dirty guard.
-- [ ] Review account history and history restoration edge cases.
+- [x] Index account overlay entries with the shared router, use an account-scoped return route for direct entry, skip same-workspace guards on close, and wait for matching history restoration before approving guarded Back/Forward.
+- [ ] Verify legacy/unindexed and rapid consecutive history traversals on real browsers; in-place fallback deliberately replaces the attempted entry when no safe history offset is known.
 - [x] Standard and Session checkpoint writes use a view-owned serialized revision writer, including across Session review rounds.
 - [x] Practice Again and Retry Missed use unique durable completion IDs even if displayed round resets; restored completion replay effect runs once per mounted checkpoint.
 - [x] Validate nested queue/item schemas, configuration, index bounds, deadline, answer/result structure, snapshot progression, completion identity, and owner/key envelope before restoring study and gameplay routes; distinguish failed reads from missing study checkpoints.
@@ -407,3 +408,5 @@ Work log: direct main commit “Validate recovery state before mounting restored
 Work log: direct main commit “Defer PWA takeover while other app windows are open”. Candidate workers reject explicit takeover with other open windows, preserve old shells on multi-window activation, and the page rechecks durable saves just before reload. Conservative close-other-windows policy chosen instead of automatically forcing or coordinating all tabs; older workers cannot enforce this new policy until upgraded. Actual device/hosting lifecycle and races remain unverified. No tests or CI run.
 
 Work log: direct main commit “Show study recovery save failures without interrupting gameplay”. Added shared recovery warning and retry in all study presentations, retained existing runtime instances, and reject non-durable memory-only study checkpoint writes. Conflicts still require reopening the authoritative checkpoint; no automatic overwrite. Manual updated. No tests or CI run.
+
+Work log: direct main commit “Integrate account overlay with guarded browser history”. Account remains a mounted-workspace overlay, but no longer assumes history length proves an in-app predecessor. Guarded indexed navigation waits for the exact restored entry and approves only its matching target. Unknown history offsets and a skipped account overlay use a conservative in-place replacement; device history behavior remains unverified. No tests or CI run.

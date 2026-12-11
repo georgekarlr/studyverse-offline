@@ -171,10 +171,14 @@ function Workspace({ owner, openAccount }: { owner: string; openAccount: () => v
       ? window.history.state.svIdx
       : 0
   );
-  const suppressPopRef = useRef(false);
-  const bypassGuardRef = useRef(false);
+  const pendingHistoryRef = useRef<{
+    restoreIndex: number; restorePath: string; targetIndex: number;
+    targetPath: string; approve: () => void; restored: boolean;
+  } | null>(null);
+  const approvedHistoryRef = useRef<{index:number;path:string}|null>(null);
   const currentLocationRef = useRef(location);
   currentLocationRef.current = location;
+  const historyPathRef = useRef(typeof window !== 'undefined' ? window.location.pathname.replace(/\/+$/, '') || '/' : '/');
 
   useEffect(() => {
     return registerUpdateRestartBlocker('workspace-active-run', () => {
@@ -303,6 +307,7 @@ function Workspace({ owner, openAccount }: { owner: string; openAccount: () => v
           }
         }
       }
+      historyPathRef.current = window.location.pathname.replace(/\/+$/, '') || '/';
       setLocation(nextLocation);
       saveLastRoute(owner, nextLocation);
     },
@@ -398,6 +403,7 @@ function Workspace({ owner, openAccount }: { owner: string; openAccount: () => v
           );
         }
       }
+      historyPathRef.current = window.location.pathname.replace(/\/+$/, '') || '/';
       setLocation(resolved);
       saveLastRoute(owner, resolved);
     },
@@ -454,84 +460,101 @@ function Workspace({ owner, openAccount }: { owner: string; openAccount: () => v
     };
   }, [owner, validateAndApplyLocation]);
 
-  // Handle Browser Back / Forward navigation safely with unsaved-work guards and zero History loops
+  // Restore the current history entry before asking a navigation guard to proceed.
+  // Only the specific approved target can bypass that guard.
   useEffect(() => {
     if (!repo || !routeReady) return;
     const onPopState = (event: PopStateEvent) => {
-      if (suppressPopRef.current) {
-        suppressPopRef.current = false;
-        const idx = typeof event.state?.svIdx === 'number' ? event.state.svIdx : historyIdxRef.current;
-        historyIdxRef.current = idx;
+      const normalized = window.location.pathname.replace(/\/+$/, '') || '/';
+      const knownIndex = Number.isSafeInteger(event.state?.svIdx);
+      const targetIdx: number = knownIndex ? event.state.svIdx : historyIdxRef.current;
+      const pending = pendingHistoryRef.current;
+      if (pending && !pending.restored && targetIdx === pending.restoreIndex &&
+          normalized === pending.restorePath) {
+        pending.restored = true;
+        historyIdxRef.current = targetIdx;
+        historyPathRef.current = normalized;
+        pending.approve();
         return;
       }
-
-      const rawPath = window.location.pathname;
-      const normalized = rawPath.replace(/\/+$/, '') || '/';
-      if (normalized === '/account') return;
-
-      const targetIdx =
-        typeof event.state?.svIdx === 'number'
-          ? event.state.svIdx
-          : historyIdxRef.current - 1;
+      // A subsequent navigation invalidates any stale dialog callback.
+      pendingHistoryRef.current = null;
+      const approved = approvedHistoryRef.current;
+      approvedHistoryRef.current = null;
+      if (normalized === '/account') {
+        historyIdxRef.current = targetIdx;
+        historyPathRef.current = normalized;
+        return;
+      }
       const parsed = parseAppPath(normalized);
-      const nextLoc: AppLocation = parsed.isRoot
-        ? readLastRoute(owner) ?? { kind: 'dashboard' }
+      let nextLoc: AppLocation = parsed.isRoot
+        ? readLastRoute(owner) ?? {kind:'dashboard'}
         : parsed.location;
-
-      if (bypassGuardRef.current) {
-        bypassGuardRef.current = false;
-        historyIdxRef.current = targetIdx;
-        setNavigationNotice(parsed.invalidReason ?? null);
-        validateAndApplyLocation(repo, nextLoc, false);
-        return;
-      }
-
       const currentLoc = currentLocationRef.current;
-      const needsGuard =
-        (currentLoc.kind === 'games' &&
-          gamesGuardRef.current &&
-          !(nextLoc.kind === 'games' && nextLoc.category === currentLoc.category && nextLoc.gameId === currentLoc.gameId)) ||
-        (currentLoc.kind === 'editor' && editorGuardRef.current) ||
-        currentLoc.kind === 'study' ||
-        currentLoc.kind === 'adventure_play' ||
-        currentLoc.kind === 'independent_play';
-
-      if (!needsGuard) {
+      const currentPath = formatAppPath(currentLoc);
+      const targetPath = formatAppPath(nextLoc);
+      const apply = () => {
         historyIdxRef.current = targetIdx;
         setNavigationNotice(parsed.invalidReason ?? null);
-        validateAndApplyLocation(repo, nextLoc, false);
+        validateAndApplyLocation(repo, nextLoc, true);
+      };
+      if (approved && approved.index === targetIdx && approved.path === normalized) {
+        apply();
+        return;
+      }
+      // Closing an account overlay must not discard or remount its live run.
+      if (targetPath === currentPath) {
+        historyIdxRef.current = targetIdx;
+        window.history.replaceState({svIdx:targetIdx,svPath:currentPath},'',currentPath);
+        historyPathRef.current = currentPath;
+        return;
+      }
+      const needsGuard =
+        (currentLoc.kind === 'games' && gamesGuardRef.current) ||
+        (currentLoc.kind === 'editor' && editorGuardRef.current) ||
+        currentLoc.kind === 'study' || currentLoc.kind === 'adventure_play' ||
+        currentLoc.kind === 'independent_play';
+      if (!needsGuard) {
+        apply();
         return;
       }
 
-      const deltaBack = historyIdxRef.current - targetIdx;
-      const restoreCurrentEntry = () => {
-        if (deltaBack !== 0) {
-          suppressPopRef.current = true;
-          window.history.go(deltaBack);
-        } else {
-          window.history.pushState(
-            { svIdx: historyIdxRef.current, svPath: formatAppPath(currentLoc) },
-            '',
-            formatAppPath(currentLoc)
-          );
-        }
+      const restoreIndex = historyIdxRef.current;
+      const restorePath = historyPathRef.current === '/account' ? '/account' : currentPath;
+      const delta = restoreIndex - targetIdx;
+      // An unindexed legacy history entry cannot safely be traversed by offset.
+      // Restore this entry in place and replace it only after confirmation.
+      if (!knownIndex || delta === 0 || restorePath === '/account') {
+        window.history.replaceState({svIdx:targetIdx,svPath:currentPath},'',currentPath);
+        historyIdxRef.current = targetIdx;
+        historyPathRef.current = currentPath;
+        window.dispatchEvent(new Event('studyverse-route-changed'));
+        const attempt = {
+          restoreIndex:targetIdx,restorePath:currentPath,targetIndex:targetIdx,targetPath:normalized,
+          restored:true,approve:()=>undefined,
+        };
+        pendingHistoryRef.current = attempt;
+        runWithNavigationGuard(()=>{
+          if(pendingHistoryRef.current!==attempt)return;
+          pendingHistoryRef.current=null;
+          apply();
+        },{nextLocation:nextLoc,skipStudyPrompt:false});
+        return;
+      }
+      const attempt = {
+        restoreIndex,restorePath:currentPath,targetIndex:targetIdx,targetPath:normalized,
+        restored:false,
+        approve:()=>{
+          runWithNavigationGuard(()=>{
+            if(pendingHistoryRef.current!==attempt)return;
+            pendingHistoryRef.current=null;
+            approvedHistoryRef.current={index:targetIdx,path:normalized};
+            window.history.go(-delta);
+          },{nextLocation:nextLoc,skipStudyPrompt:false});
+        },
       };
-
-      const performConfirmedPop = () => {
-        if (deltaBack !== 0) {
-          bypassGuardRef.current = true;
-          window.history.go(-deltaBack);
-        } else {
-          historyIdxRef.current = targetIdx;
-          validateAndApplyLocation(repo, nextLoc, false);
-        }
-      };
-
-      restoreCurrentEntry();
-      runWithNavigationGuard(performConfirmedPop, {
-        nextLocation: nextLoc,
-        skipStudyPrompt: false,
-      });
+      pendingHistoryRef.current=attempt;
+      window.history.go(delta);
     };
 
     window.addEventListener('popstate', onPopState);

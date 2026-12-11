@@ -311,3 +311,31 @@ export function createSessionRunId(prefix: 'sess' | 'adv' | 'ind' = 'sess'): str
       : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
   return `${prefix}_${rand}`;
 }
+
+// Account is an indexed overlay on the current workspace, not a second router.
+// A direct /account entry has no trusted in-app predecessor.
+export function openAccountRoute(): void {
+  if (window.location.pathname.replace(/\/+$/, '') === '/account') return;
+  const idx = window.history.state?.svIdx;
+  const path = window.location.pathname;
+  const state = Number.isSafeInteger(idx)
+    ? {svIdx:idx+1,svPath:'/account',svAccountReturn:path}
+    : {svIdx:0,svPath:'/account'};
+  window.history.pushState(state,'','/account');
+  window.dispatchEvent(new PopStateEvent('popstate',{state}));
+}
+export function closeAccountRoute(owner: string): void {
+  if (window.location.pathname.replace(/\/+$/, '') !== '/account') return;
+  const state = window.history.state;
+  if (state?.svPath === '/account' && Number.isSafeInteger(state.svIdx) &&
+      state.svIdx > 0 && typeof state.svAccountReturn === 'string' &&
+      !parseAppPath(state.svAccountReturn).invalidReason &&
+      parseAppPath(state.svAccountReturn).location.kind !== 'account') {
+    window.history.back();
+    return;
+  }
+  const path = formatAppPath(readLastRoute(owner) ?? {kind:'dashboard'});
+  const next = {svIdx:Number.isSafeInteger(state?.svIdx)?state.svIdx:0,svPath:path};
+  window.history.replaceState(next,'',path);
+  window.dispatchEvent(new PopStateEvent('popstate',{state:next}));
+}

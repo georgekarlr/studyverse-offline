@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useAuth } from './AuthProvider';
 import { LoginView } from '../components/auth/LoginView';
 import { MembershipView } from '../components/billing/MembershipView';
+import { openAccountRoute, closeAccountRoute } from '../routing/appRouter';
 
 function isAccountUrl(): boolean {
   try {
@@ -29,26 +30,21 @@ export function AccessGate({
       setAccount(isAccountUrl());
     };
     window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    window.addEventListener('studyverse-route-changed', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('studyverse-route-changed', onPopState);
+    };
   }, []);
 
   const openAccount = useCallback(() => {
-    if (typeof window !== 'undefined' && !isAccountUrl()) {
-      window.history.pushState({ svAccount: true }, '', '/account');
-    }
+    openAccountRoute();
     setAccount(true);
   }, []);
 
   const closeAccount = useCallback(() => {
-    if (typeof window !== 'undefined' && isAccountUrl()) {
-      if (window.history.length > 1) {
-        window.history.back();
-        return;
-      }
-      window.history.replaceState(window.history.state, '', '/dashboard');
-    }
-    setAccount(false);
-  }, []);
+    if (owner) closeAccountRoute(owner);
+  }, [owner]);
 
   const blockingCheck = auth.mode === 'checking';
   // Authorization, not cached-record presence, controls workspace access.
