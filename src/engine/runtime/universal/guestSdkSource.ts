@@ -1603,6 +1603,73 @@ export function buildGuestSdkFactoryCode(): string {
     });
   }
 
+  // Own the actual gameplay canvas; no extra probe context. Context loss
+  // recovery reuses this lease, while final teardown releases it once.
+  async function acquireWebGl2Context(canvas, options) {
+    var signal = options && options.signal;
+    if (!canvas || typeof canvas.getContext !== 'function') {
+      var invalid = new Error('WebGL 2 canvas unavailable.');
+      invalid.code = 'capability_unsupported';
+      throw invalid;
+    }
+    var gl = null, closed = false, timer = null, wake = null;
+    function dispose() {
+      if (closed) return;
+      closed = true;
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+      if (wake) { var resolve = wake; wake = null; resolve(); }
+      if (signal) signal.removeEventListener('abort', dispose);
+      var owned = gl; gl = null;
+      if (owned) {
+        try {
+          if (!owned.isContextLost()) {
+            var ext = owned.getExtension('WEBGL_lose_context');
+            if (ext && typeof ext.loseContext === 'function') ext.loseContext();
+          }
+        } catch (_e) {}
+      }
+    }
+    function cancelled() {
+      var error = new Error('Graphics preparation was cancelled.');
+      error.code = 'cancelled';
+      return error;
+    }
+    if (registerGlobalCleanup) registerGlobalCleanup(dispose);
+    if (signal) {
+      if (signal.aborted) { dispose(); throw cancelled(); }
+      signal.addEventListener('abort', dispose, { once: true });
+    }
+    try {
+      var attempts = [
+        {alpha:false, depth:true, antialias:true, powerPreference:'high-performance'},
+        {alpha:false, depth:true, antialias:false, powerPreference:'default'},
+        {alpha:false, depth:true, antialias:false, powerPreference:'low-power'}
+      ];
+      for (var i = 0; i < attempts.length; i++) {
+        if (closed) throw cancelled();
+        if (i) await new Promise(function(resolve) {
+          wake = resolve;
+          timer = setTimeout(function() { timer = null; wake = null; resolve(); }, i === 1 ? 120 : 320);
+        });
+        if (closed) throw cancelled();
+        try { gl = canvas.getContext('webgl2', attempts[i]); } catch (_e) { gl = null; }
+        if (gl && !gl.isContextLost()) {
+          if (signal) signal.removeEventListener('abort', dispose);
+          emitSdkDiagnostic({code:'unknown_error',stage:'init',severity:'info',rendererKind:'webgl2',rendererSupport:'supported'});
+          return Object.freeze({gl:gl, reduced:i>0, dispose:dispose});
+        }
+      }
+      var code = typeof WebGL2RenderingContext === 'undefined' ? 'capability_unsupported' : 'context_creation_failed';
+      var failure = new Error(code === 'capability_unsupported' ? 'WebGL 2 is not exposed by this browser.' : 'WebGL 2 context creation failed after reduced-setting retries.');
+      failure.code = code;
+      throw failure;
+    } catch (error) {
+      dispose();
+      throw error;
+    }
+  }
+
   function attachContextLossHandler(target, handlers) {
     var h = handlers || {};
     var disposed = false;
@@ -1794,6 +1861,7 @@ export function buildGuestSdkFactoryCode(): string {
     createWorldStreamer: createWorldStreamer,
     createObjectPool: createObjectPool,
     createQualityHelper: createQualityHelper,
+    acquireWebGl2Context: acquireWebGl2Context,
     attachContextLossHandler: attachContextLossHandler,
     createWorker: createWorker,
     estimateResourceBytes: estimateResourceBytes,

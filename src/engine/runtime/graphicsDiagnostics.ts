@@ -21,6 +21,7 @@ export type GraphicsErrorCode =
   | 'asset_integrity'
   | 'asset_too_large'
   | 'capability_unsupported'
+  | 'context_creation_failed'
   | 'context_restore_failed'
   | 'startup_timeout'
   | 'runtime_interrupted'
@@ -139,6 +140,7 @@ const VALID_STRING_CODES = new Set<GraphicsErrorCode>([
   'asset_integrity',
   'asset_too_large',
   'capability_unsupported',
+  'context_creation_failed',
   'context_restore_failed',
   'startup_timeout',
   'runtime_interrupted',
@@ -229,6 +231,7 @@ export function classifyRawRuntimeErrorCode(rawMessage?: string | null): Graphic
   const text = String(rawMessage || '').toLowerCase();
   if (!text) return 'unknown_error';
   if (text.includes('game document reloaded unexpectedly')) return 'runtime_interrupted';
+  if (text.includes('webgl 2 context creation failed')) return 'context_creation_failed';
   if (text.includes('1282') || text.includes('invalid_operation')) return 1282;
   if (text.includes('1285') || text.includes('out_of_memory') || text.includes('out of memory')) return 1285;
   if (text.includes('1286') || text.includes('invalid_framebuffer_operation')) return 1286;
@@ -328,6 +331,8 @@ export function presentPlayerRuntimeFailure(input: {
         remediation: 'Use smaller chunks or lower-resolution textures and retry launch.',
         recoverable: true,
       };
+    case 'context_creation_failed':
+      return {code, title: 'Unable to open WebGL 2 context', message: 'The browser could not create a graphics context even with reduced settings. This does not establish that the device is permanently incompatible.', remediation: 'Close other graphics-heavy tabs, retry launch, or return to Study Standard. Check browser GPU diagnostics if this persists.', recoverable: true};
     case 'capability_unsupported':
       return {
         code,
@@ -647,7 +652,7 @@ export function createRuntimeDiagnosticsStore(
       };
       appendEvent({
         code: presentation.code,
-        stage: presentation.code === 'runtime_compile_error' || presentation.code === 'shader_compile_failed' ? 'compile' : presentation.code === 'capability_unsupported' || presentation.code === 'runtime_interrupted' ? 'init' : 'render',
+        stage: presentation.code === 'runtime_compile_error' || presentation.code === 'shader_compile_failed' ? 'compile' : presentation.code === 'capability_unsupported' || presentation.code === 'context_creation_failed' || presentation.code === 'runtime_interrupted' ? 'init' : 'render',
         severity: 'error',
         summary: presentation.message,
       });
