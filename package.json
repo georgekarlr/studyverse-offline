@@ -6,12 +6,13 @@
   "scripts": {
     "dev": "tsx server.ts",
     "start": "node server.ts",
-    "build": "vite build && node scripts/verify-pwa-build.mjs",
+    "build": "npm run test:pwa && vite build && node scripts/verify-pwa-build.mjs",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "test:pwa": "tsx --test tests/pwa/offline-shell.test.mjs tests/pwa/worker-install-gate.test.mjs"
   },
   "dependencies": {
     "@fontsource/dm-sans": "^5.3.0",
