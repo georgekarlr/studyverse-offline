@@ -23,6 +23,7 @@ export type GraphicsErrorCode =
   | 'capability_unsupported'
   | 'context_restore_failed'
   | 'startup_timeout'
+  | 'runtime_interrupted'
   | 'unknown_error';
 
 export type GraphicsDiagnosticStage =
@@ -137,6 +138,7 @@ const VALID_STRING_CODES = new Set<GraphicsErrorCode>([
   'capability_unsupported',
   'context_restore_failed',
   'startup_timeout',
+  'runtime_interrupted',
   'unknown_error',
 ]);
 
@@ -220,6 +222,7 @@ export function normalizeGraphicsErrorCode(rawCode: unknown): GraphicsErrorCode 
 export function classifyRawRuntimeErrorCode(rawMessage?: string | null): GraphicsErrorCode {
   const text = String(rawMessage || '').toLowerCase();
   if (!text) return 'unknown_error';
+  if (text.includes('game document reloaded unexpectedly')) return 'runtime_interrupted';
   if (text.includes('1282') || text.includes('invalid_operation')) return 1282;
   if (text.includes('1285') || text.includes('out_of_memory') || text.includes('out of memory')) return 1285;
   if (text.includes('1286') || text.includes('invalid_framebuffer_operation')) return 1286;
@@ -330,6 +333,14 @@ export function presentPlayerRuntimeFailure(input: {
         title: 'Game startup timed out',
         message: 'The game did not finish starting within the expected time.',
         remediation: 'Retry launch or reduce startup asset preloading.',
+        recoverable: true,
+      };
+    case 'runtime_interrupted':
+      return {
+        code,
+        title: 'Game interrupted',
+        message: 'The game document reloaded unexpectedly. Your current question was not automatically submitted.',
+        remediation: 'Restart Game to retry this question, or switch to Study Standard.',
         recoverable: true,
       };
     case 'unknown_error':
@@ -621,7 +632,7 @@ export function createRuntimeDiagnosticsStore(
       };
       appendEvent({
         code: presentation.code,
-        stage: presentation.code === 'capability_unsupported' ? 'init' : 'render',
+        stage: presentation.code === 'capability_unsupported' || presentation.code === 'runtime_interrupted' ? 'init' : 'render',
         severity: 'error',
         summary: presentation.message,
       });
