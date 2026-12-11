@@ -17,6 +17,8 @@ import {
   requestWorkerSkipWaiting,
   subscribeUpdateRestartBlockers,
   UpdateCheckBackoff,
+  WorkerInstallGate,
+  withWorkerUpdateLock,
   type PwaUpdateStatus,
 } from './updateManager';
 
@@ -84,6 +86,7 @@ let retryInFlight: Promise<void> | null = null;
 const watched = new WeakSet<ServiceWorker>();
 const announcedCandidates = new WeakSet<ServiceWorker>();
 const backoff = new UpdateCheckBackoff();
+const installGate = new WorkerInstallGate();
 let broadcast: ReturnType<typeof createUpdateBroadcastChannel> | null = null;
 
 function updateState(patch: Partial<PwaRegistrationState>) {
@@ -212,6 +215,7 @@ async function inspectCandidateWorker(): Promise<void> {
     return;
   }
 
+  installGate.verified(candidateBuildId);
   if (state.runningBuildId && candidateBuildId === state.runningBuildId &&
       state.activeWorkerBuildId === candidateBuildId && state.offlineReady) {
     // Both the page and controlling worker are already on this verified build.
@@ -254,6 +258,7 @@ async function checkReadiness() {
   const resolvedWorkerBuildId = buildId ?? (await queryWorkerBuildId(worker));
   if (generation !== checking || navigator.serviceWorker.controller !== worker) return;
 
+  if (ready && resolvedWorkerBuildId) installGate.verified(resolvedWorkerBuildId);
   const pending = Boolean(registration?.installing || registration?.waiting || state.retrying);
   updateState({
     offlineReady: ready,
@@ -288,7 +293,6 @@ function watchInstalling(worker: ServiceWorker | null) {
         });
       }
       if (!state.needRefresh) {
-        backoff.recordFailure();
         updateState({
           candidateProgress: null,
           updateStatus: 'failed',
@@ -316,15 +320,17 @@ function watchInstalling(worker: ServiceWorker | null) {
   inspect();
 }
 
-async function registerOrUpdate(forceSwUpdate = false): Promise<void> {
+async function registerOrUpdate(forceSwUpdate = false, manual = false): Promise<void> {
   if (updateInFlight) return updateInFlight;
   updateInFlight = (async () => {
     try {
+      await withWorkerUpdateLock(async () => {
       let registeredNow=false;
       if (!registration) {
         registration=await findCanonicalRegistration();
         if(!registration){
           if(!navigator.onLine)return;
+          if(state.latestBuildId && !installGate.reserve(state.latestBuildId,manual))return;
           registration=await navigator.serviceWorker.register('/sw.js',{
             scope:'/',updateViaCache:'none',
           });
@@ -339,12 +345,21 @@ async function registerOrUpdate(forceSwUpdate = false): Promise<void> {
       if(!registeredNow && forceSwUpdate && navigator.onLine && !registration.installing){
         const newest=registration.waiting??registration.active;
         const newestBuild=newest?await queryWorkerBuildId(newest):null;
-        if(!state.latestBuildId||newestBuild!==state.latestBuildId){
+        if((!state.latestBuildId||newestBuild!==state.latestBuildId) &&
+           (!state.latestBuildId||installGate.reserve(state.latestBuildId,manual))){
           await registration.update();
         }
       }
       watchInstalling(registration.installing);
       watchInstalling(registration.waiting);
+      });
+      // A sibling tab may have registered the worker while it held the lock.
+      // Observe it without initiating another network update.
+      if(!registration){
+        registration=await findCanonicalRegistration();
+        const observed=registration;
+        if(observed)observed.addEventListener('updatefound',()=>watchInstalling(observed.installing));
+      }
       await checkReadiness();
     } catch (error) {
       if (!state.offlineReady) {
@@ -414,7 +429,7 @@ async function runUpdateCheck(
       const needsSwSync = Boolean(
         force || !registration || state.activeWorkerBuildId!==meta.buildId
       );
-      await registerOrUpdate(needsSwSync);
+      await registerOrUpdate(needsSwSync, force);
 
       if (registration?.installing) {
         updateState({ updateStatus: 'downloading' });
@@ -673,7 +688,7 @@ export async function retryOfflinePreparation(): Promise<void> {
   updateState({ registrationError: null, retrying: true, progress: null });
   retryInFlight = (async () => {
     try {
-      await registerOrUpdate(true);
+      await registerOrUpdate(true, true);
       const worker = navigator.serviceWorker.controller;
       if (worker && !state.offlineReady && !registration?.installing && !registration?.waiting) {
         await verifyOfflineCache(worker, true);
@@ -750,7 +765,7 @@ async function restartWithVerifiedWorker(repair:boolean):Promise<RestartResult>{
       const meta=await fetchDeploymentBuildMeta();
       repairBuild=meta.buildId;
       updateState({latestBuildId:repairBuild,lastCheckedAt:Date.now(),updateStatus:'checking'});
-      await registerOrUpdate(true);
+      await registerOrUpdate(true, true);
       if(!registration)throw new Error('No offline registration could be prepared.');
       await waitForWorkerInstallation(registration);
       waiting=registration.waiting;
