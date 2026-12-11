@@ -15,7 +15,7 @@ const hexDigest = bytes => crypto.subtle.digest('SHA-256', bytes).then(hash =>
 const launch = '/';
 const required = [...new Set([launch, ...urls])];
 const cacheName = crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(manifest)))
-  .then(hash => CACHE_PREFIX + Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, '0')).join('').slice(0, 24) + '-verified-v1');
+  .then(hash => CACHE_PREFIX + Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, '0')).join('').slice(0, 24) + '-verified-v2');
 
 function validResponse(response, path) {
   if (!response.ok || response.type === 'opaque' || new URL(response.url || origin, origin).origin !== origin) return false;
@@ -33,8 +33,31 @@ async function matchesRevision(response,path) {
     await hexDigest(await response.clone().arrayBuffer())===expected;
 }
 async function fetchStatic(path) {
-  const response = await fetch(new URL(path, origin).href, {cache: 'reload', credentials: 'omit'});
-  if(!await matchesRevision(response,path))throw new Error('Offline asset revision mismatch');
+  const shell = path === '/' || path === '/index.html';
+  const expected = revisions.get(shell ? '/index.html' : path);
+  if (!/^[a-f0-9]{64}$/.test(expected || '')) throw new Error('Invalid offline asset revision');
+  const url = new URL(shell ? '/assets/offline-shell-' + expected + '.bin' : path, origin);
+  // Stable asset names may change between builds; use a revision-specific
+  // network URL rather than a stale intermediary cache entry.
+  if (!shell) url.searchParams.set('__sv_revision', expected);
+  const response = await fetch(url.href, {cache:'no-store',credentials:'omit',redirect:'error'});
+  if (!response.ok || response.type === 'opaque' || new URL(response.url || url.href).origin !== origin) {
+    console.warn('[StudyVerse offline] Asset fetch failed', path, response.status);
+    throw new Error('Offline asset request failed');
+  }
+  if (shell) {
+    const bytes = await response.arrayBuffer();
+    if (await hexDigest(bytes) !== expected) {
+      console.warn('[StudyVerse offline] Shell revision mismatch', path);
+      throw new Error('Offline asset revision mismatch');
+    }
+    // This response has no redirect or alternate URL metadata.
+    return new Response(bytes,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-cache, must-revalidate'}});
+  }
+  if (!await matchesRevision(response,path)) {
+    console.warn('[StudyVerse offline] Asset revision or content type mismatch', path, response.status, response.headers.get('content-type'));
+    throw new Error('Offline asset revision mismatch');
+  }
   return response;
 }
 async function inspectCache(cache) {
@@ -69,7 +92,7 @@ async function populateShell() {
   if (initial.ready) return;
   try {
     await publishProgress('caching', initial.cached);
-    // Cache the actual launch URL, rather than depend on an index.html redirect.
+    // Store the same verified, canonical shell under both navigation keys.
     const home = await fetchStatic('/');
     await cache.put('/', home.clone());
     await cache.put('/index.html', home);
@@ -105,7 +128,7 @@ function repairShell(){
       const results=await Promise.allSettled(required.slice(offset,offset+4).map(async path=>{
         const existing=await cache.match(path);
         if(await matchesRevision(existing,path).catch(()=>false))return;
-        const replacement=await fetchStatic(path==='/index.html'?'/':path);
+        const replacement=await fetchStatic(path);
         await cache.put(path,replacement);
       }));
       const failure=results.find(result=>result.status==='rejected');
