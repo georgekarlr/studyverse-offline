@@ -367,7 +367,7 @@ User/device observation only; no automated test/CI requirement. Record date, dev
 
 ## 19. Post-implementation audit and corrective progress (2026-12-11)
 
-Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/commit/2608251225cb682584c9b02c9941497851619d1d). Original source implementation exists; affected phases reopened. **Corrective progress: 0/7 phases fully closed; eight bounded corrective commits implemented, with further validation and integration pending.** This is not a rollback. Earlier completion checklists describe original implementation, not closure of audit findings.
+Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/commit/2608251225cb682584c9b02c9941497851619d1d). Original source implementation exists; affected phases reopened. **Corrective progress: 0/7 phases fully closed; nine bounded corrective commits implemented, with further validation and integration pending.** This is not a rollback. Earlier completion checklists describe original implementation, not closure of audit findings.
 
 | Corrective phase | Status | Remaining |
 | --- | --- | --- |
@@ -376,7 +376,7 @@ Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/co
 | 13 — Checkpoint flush failures | In progress | Strict explicit flush propagation implemented for study and editor handlers; audit pending writes, conflict and all navigation/exit paths |
 | 14 — Activity routing and guards | In progress | Persist active routes and guard cross-project navigation; account history and popstate races remain |
 | 15 — PWA integrity and activation | In progress | Candidate hash verification, controller confirmation, timeout failure and conservative single-window activation implemented; activation races, cache retention under storage pressure and deployment verification remain |
-| 16 — Editor recovery hardening | Pending | Staged assets, revision ownership and error handling |
+| 16 — Editor recovery hardening | In progress | Generation-specific asset leases, guarded IDE deletion, explicit revision saves, missing-asset recovery refusal and save errors implemented; legacy lease cleanup, same-view races and Study Set Editor remain |
 | 17 — Integration and progress reconciliation | Pending | Source review, device acceptance and deployment verification |
 
 - [x] Online cold start waits for local Supabase session identity before displaying an eligible matching cache; offline fallback retains existing access policy.
@@ -393,7 +393,8 @@ Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/co
 - [x] Verify candidate resource SHA-256 hashes (including root HTML) at installation; isolate newly verified caches from legacy cache names; require expected controlling worker and ready matching build before explicit reload.
 - [x] Reconcile running vs active worker version even if controllerchange was missed, subject to readiness and latest metadata match.
 - [x] Defer explicit worker takeover when other origin windows are open; do not prune old shell caches during multi-window activation; flush again immediately before reload.
-- [ ] Review editor drafts, asset leases, completion and remaining multi-tab integration.
+- [x] Isolate IDE candidate asset protection by generation; stale writes cannot replace the prior checkpoint lease; guard deletes with a known revision and refuse incomplete asset recovery.
+- [ ] Review Study Set Editor draft migration, legacy/orphan lease cleanup, same-view races, completion and remaining multi-tab integration.
 
 Work log: direct main commit “Harden account identity gate and activity route restoration” (source changes only; no device verification). No tests or CI run. Original plan's device acceptance remains unverified.
 
@@ -410,3 +411,5 @@ Work log: direct main commit “Defer PWA takeover while other app windows are o
 Work log: direct main commit “Show study recovery save failures without interrupting gameplay”. Added shared recovery warning and retry in all study presentations, retained existing runtime instances, and reject non-durable memory-only study checkpoint writes. Conflicts still require reopening the authoritative checkpoint; no automatic overwrite. Manual updated. No tests or CI run.
 
 Work log: direct main commit “Integrate account overlay with guarded browser history”. Account remains a mounted-workspace overlay, but no longer assumes history length proves an in-app predecessor. Guarded indexed navigation waits for the exact restored entry and approves only its matching target. Unknown history offsets and a skipped account overlay use a conservative in-place replacement; device history behavior remains unverified. No tests or CI run.
+
+Work log: direct main commit “Protect IDE draft asset generations and revision ownership”. New IDE checkpoint writes own independent CAS leases and require expected revision; unknown-revision deletes leave stored drafts intact. Refuse partial asset restore and surface save failures. Older activity-level lease records and interrupted staging can retain storage until a safe orphan-cleanup policy is implemented. No tests or CI run.

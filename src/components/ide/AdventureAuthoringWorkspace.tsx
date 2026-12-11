@@ -369,7 +369,8 @@ export function AdventureAuthoringWorkspace({
     const t = liveTree.current;
     const ex = liveExtrasRef.current;
     try {
-      const stagedAssets = await stageIdeDraftAssetsToCas({
+      const expectedRevision = checkpointRevisionRef.current ?? 0;
+      const staged = await stageIdeDraftAssetsToCas({
         ownerId: owner,
         integrationType: 'study_adventure',
         projectId: d.projectId ?? null,
@@ -398,21 +399,20 @@ export function AdventureAuthoringWorkspace({
         selectedAssetPath: ex.selectedAssetPath,
         baselineUpdatedAt: baselineUpdatedAtRef.current,
         baselineSaveToken: baselineSaveTokenRef.current,
-        stagedAssets,
+        stagedAssets: staged.refs,
+        assetLeaseKey: staged.leaseKey,
         liveTest: ex.liveTestConfig,
         savedAt: Date.now(),
       };
       const saved = await saveGameIdeDraftCheckpoint(
         owner,
         checkpointState,
-        checkpointRevisionRef.current
+        expectedRevision
       );
-      checkpointRevisionRef.current = saved.revision;
+      if (liveDraft.current.projectId===d.projectId) checkpointRevisionRef.current = saved.revision;
       setDraftConflictError(null);
     } catch (err) {
-      if (err instanceof RecoveryConflictError) {
-        setDraftConflictError(err.message);
-      }
+      setDraftConflictError(err instanceof RecoveryConflictError ? err.message : 'Could not protect the current draft. Keep this editor open and retry.');
       if (strict) throw err;
     }
   }
@@ -484,7 +484,7 @@ export function AdventureAuthoringWorkspace({
           }
         }
       } catch {
-        // Non-fatal recovery check
+        if(active)setDraftConflictError('Saved draft recovery is unavailable. The stored draft has not been removed.');
       } finally {
         if (activeLoad) setRecoveryReady(true);
       }
@@ -502,7 +502,7 @@ export function AdventureAuthoringWorkspace({
         checkpointTimerRef.current = null;
       }
       if (checkpointRevisionRef.current !== undefined) {
-        void deleteGameIdeDraftCheckpoint(owner, 'study_adventure', draft.projectId ?? null);
+        void deleteGameIdeDraftCheckpoint(owner, 'study_adventure', draft.projectId ?? null, checkpointRevisionRef.current);
         checkpointRevisionRef.current = undefined;
       }
       return;
@@ -897,7 +897,7 @@ export function AdventureAuthoringWorkspace({
         });
         refresh(result.module, result.universalAssets);
         onSelectGameRoute?.(result.module.id);
-        void deleteGameIdeDraftCheckpoint(owner, 'study_adventure', previousProjectId);
+        void deleteGameIdeDraftCheckpoint(owner, 'study_adventure', previousProjectId, checkpointRevisionRef.current);
         if (previousProjectId !== result.module.id) {
           void deleteGameIdeDraftCheckpoint(owner, 'study_adventure', result.module.id);
         }
@@ -910,7 +910,7 @@ export function AdventureAuthoringWorkspace({
         const mod = await repo.saveAdventureSourceProject(sourcePayload, token.current);
         refresh(mod, EMPTY_UNIVERSAL_ASSETS);
         onSelectGameRoute?.(mod.id);
-        void deleteGameIdeDraftCheckpoint(owner, 'study_adventure', previousProjectId);
+        void deleteGameIdeDraftCheckpoint(owner, 'study_adventure', previousProjectId, checkpointRevisionRef.current);
         if (previousProjectId !== mod.id) {
           void deleteGameIdeDraftCheckpoint(owner, 'study_adventure', mod.id);
         }
@@ -1583,6 +1583,7 @@ export function AdventureAuthoringWorkspace({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              disabled={Boolean(pendingDraftRecovery.missingAssetsError)}
               onClick={() => applyRecoveredDraftBundle(pendingDraftRecovery)}
               className="holo-btn-primary rounded-xl px-3 py-1.5 text-xs font-semibold"
             >
@@ -1591,13 +1592,11 @@ export function AdventureAuthoringWorkspace({
             <button
               type="button"
               onClick={() => {
-                void deleteGameIdeDraftCheckpoint(
-                  owner,
-                  'study_adventure',
-                  pendingDraftRecovery.state.projectId
-                );
-                checkpointRevisionRef.current = undefined;
-                setPendingDraftRecovery(null);
+                void deleteGameIdeDraftCheckpoint(owner, 'study_adventure', pendingDraftRecovery.state.projectId, pendingDraftRecovery.checkpoint.revision).then(ok=>{
+                  if(!ok){setDraftConflictError('The saved draft changed or could not be discarded. Load the newer draft first.');return;}
+                  checkpointRevisionRef.current=undefined;
+                  setPendingDraftRecovery(null);
+                });
               }}
               className="holo-btn-secondary rounded-xl px-3 py-1.5 text-xs font-semibold"
             >
@@ -1624,7 +1623,8 @@ export function AdventureAuthoringWorkspace({
                   integrationType: 'study_adventure',
                   projectId: draft.projectId ?? null,
                 }).then((bundle) => {
-                  if (bundle) applyRecoveredDraftBundle(bundle);
+                  if (bundle?.missingAssetsError) setDraftConflictError(bundle.missingAssetsError);
+                  else if (bundle) applyRecoveredDraftBundle(bundle);
                   else setDraftConflictError(null);
                 });
               }}
@@ -1635,9 +1635,12 @@ export function AdventureAuthoringWorkspace({
             <button
               type="button"
               onClick={() => {
-                checkpointRevisionRef.current = undefined;
-                setDraftConflictError(null);
-                void flushAdventureDraftCheckpointNow();
+                void (async()=>{
+                  if(!repo)return;
+                  const current=await loadGameIdeDraftCheckpoint({ownerId:owner,repo,integrationType:'study_adventure',projectId:draft.projectId ?? null});
+                  checkpointRevisionRef.current=current?.checkpoint.revision??0;
+                  await flushAdventureDraftCheckpointNow();
+                })().catch(()=>setDraftConflictError('Unable to read the current saved draft. Keep your editor open.'));
               }}
               className="holo-btn-secondary rounded-xl px-3 py-1.5 text-xs font-semibold"
             >
@@ -1935,7 +1938,7 @@ export function AdventureAuthoringWorkspace({
             window.clearTimeout(checkpointTimerRef.current);
             checkpointTimerRef.current = null;
           }
-          void deleteGameIdeDraftCheckpoint(owner, 'study_adventure', draft.projectId ?? null);
+          void deleteGameIdeDraftCheckpoint(owner, 'study_adventure', draft.projectId ?? null, checkpointRevisionRef.current);
           checkpointRevisionRef.current = undefined;
           setDraftConflictError(null);
           setPending(null);

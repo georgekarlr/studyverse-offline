@@ -63,6 +63,7 @@ export interface GameIdeDraftCheckpointState {
   baselineUpdatedAt: string | null;
   baselineSaveToken: string | null;
   stagedAssets: StagedDraftAssetRef[];
+  assetLeaseKey?: string;
   liveTest: GameIdeLiveTestConfig;
   savedAt: number;
 }
@@ -141,7 +142,7 @@ export function sanitizeGameIdeDraftState(
   const files: GameModuleFile[] = [];
   for (const f of s.files) {
     if (!f || typeof f !== 'object' || typeof f.path !== 'string' || typeof f.content !== 'string') {
-      continue;
+      return null;
     }
     files.push({ path: f.path, content: f.content });
   }
@@ -171,8 +172,9 @@ export function sanitizeGameIdeDraftState(
           ...(typeof a.height === 'number' ? { height: a.height } : {}),
         });
       }
+      else return null;
     }
-  }
+  } else return null;
 
   const ideStep: IdeStep =
     s.ideStep === 'types' || s.ideStep === 'code' ? s.ideStep : 'code';
@@ -206,6 +208,8 @@ export function sanitizeGameIdeDraftState(
     baselineUpdatedAt: typeof s.baselineUpdatedAt === 'string' ? s.baselineUpdatedAt : null,
     baselineSaveToken: typeof s.baselineSaveToken === 'string' ? s.baselineSaveToken : null,
     stagedAssets,
+    ...(typeof s.assetLeaseKey === 'string' && /^draft-gen-[a-f0-9-]{36}$/.test(s.assetLeaseKey)
+      ? {assetLeaseKey:s.assetLeaseKey}:{}),
     liveTest: s.liveTest && typeof s.liveTest === 'object' ? { ...s.liveTest } : {},
     savedAt: s.savedAt as number,
   };
@@ -219,17 +223,22 @@ export async function stageIdeDraftAssetsToCas(params: {
   universalAssets: readonly UniversalDraftAsset[];
   legacyTextures: readonly PreparedCandidateAsset[];
   cachedRefsBySha?: Map<string, StagedDraftAssetRef>;
-}): Promise<StagedDraftAssetRef[]> {
-  const { ownerId, integrationType, projectId, repo, universalAssets, legacyTextures, cachedRefsBySha } =
-    params;
-  const activityId = buildGameIdeDraftActivityId(integrationType, projectId);
+}): Promise<{refs:StagedDraftAssetRef[];leaseKey:string}> {
+  const { ownerId, repo, universalAssets, legacyTextures, cachedRefsBySha } = params;
+  const leaseKey = 'draft-gen-' + crypto.randomUUID();
   const refs: StagedDraftAssetRef[] = [];
+  // A candidate owns a unique lease. Failed saves never replace the lease
+  // referenced by the last committed recovery checkpoint.
+  const proposedDigests = (universalAssets.length ? universalAssets : legacyTextures)
+    .map(asset => 'sha256:' + asset.descriptor.sha256);
+  await protectDraftAssetDigests(ownerId, leaseKey, proposedDigests);
+  try {
 
   if (universalAssets.length > 0) {
     for (const asset of universalAssets) {
       const cacheKey = `universal:${asset.descriptor.path}:${asset.descriptor.sha256}`;
       const existing = cachedRefsBySha?.get(cacheKey);
-      if (existing) {
+      if (existing && await repo.readStagedDraftBinaryAsset(existing)) {
         refs.push(existing);
         continue;
       }
@@ -248,7 +257,7 @@ export async function stageIdeDraftAssetsToCas(params: {
     for (const asset of legacyTextures) {
       const cacheKey = `texture:${asset.descriptor.path}:${asset.descriptor.sha256}`;
       const existing = cachedRefsBySha?.get(cacheKey);
-      if (existing) {
+      if (existing && await repo.readStagedDraftBinaryAsset(existing)) {
         refs.push(existing);
         continue;
       }
@@ -263,40 +272,60 @@ export async function stageIdeDraftAssetsToCas(params: {
     }
   }
 
-  await protectDraftAssetDigests(
-    ownerId,
-    activityId,
-    refs.map((r) => r.digest)
-  );
-  return refs;
+    await protectDraftAssetDigests(ownerId, leaseKey, refs.map(r=>r.digest));
+    return {refs,leaseKey};
+  } catch (error) {
+    await releaseDraftAssetDigests(ownerId,leaseKey).catch(()=>undefined);
+    throw error;
+  }
 }
 
 export async function saveGameIdeDraftCheckpoint(
   ownerId: string,
   state: GameIdeDraftCheckpointState,
-  expectedRevision?: number
+  expectedRevision = 0
 ): Promise<RecoveryCheckpoint<GameIdeDraftCheckpointState>> {
   const activityId = buildGameIdeDraftActivityId(state.integrationType, state.projectId);
-  return putRecoveryCheckpoint({
-    ownerId,
-    activityType: 'game_ide_draft',
-    activityId,
-    schemaVersion: GAME_IDE_DRAFT_SCHEMA_VERSION,
-    state,
-    expectedRevision,
-  });
+  let previous: RecoveryCheckpoint<GameIdeDraftCheckpointState>|null;
+  let saved: RecoveryCheckpoint<GameIdeDraftCheckpointState>;
+  try {
+    previous = await getRecoveryCheckpoint<GameIdeDraftCheckpointState>(ownerId,'game_ide_draft',activityId);
+    saved = await putRecoveryCheckpoint({
+      ownerId, activityType:'game_ide_draft', activityId,
+      schemaVersion:GAME_IDE_DRAFT_SCHEMA_VERSION, state, expectedRevision,
+    });
+  } catch(error) {
+    if(state.assetLeaseKey) await releaseDraftAssetDigests(ownerId,state.assetLeaseKey).catch(()=>undefined);
+    throw error;
+  }
+  // A generation lease is immutable and unique; releasing the superseded
+  // generation cannot remove the new checkpoint's protection.
+  const oldLease = previous?.state.assetLeaseKey;
+  if(oldLease && /^draft-gen-[a-f0-9-]{36}$/.test(oldLease) && oldLease!==state.assetLeaseKey) {
+    await releaseDraftAssetDigests(ownerId,oldLease).catch(()=>undefined);
+  }
+  return saved;
 }
 
 export async function deleteGameIdeDraftCheckpoint(
   ownerId: string,
   integrationType: GameIntegrationType,
-  projectId?: string | null
-): Promise<void> {
+  projectId?: string | null,
+  expectedRevision?:number
+): Promise<boolean> {
+  // A caller that has not loaded the checkpoint must not delete a different
+  // window's draft. Leave old unversioned leases intact for compatibility.
+  if(expectedRevision===undefined)return false;
   const activityId = buildGameIdeDraftActivityId(integrationType, projectId);
-  await Promise.allSettled([
-    deleteRecoveryCheckpoint(ownerId, 'game_ide_draft', activityId),
-    releaseDraftAssetDigests(ownerId, activityId),
-  ]);
+  try {
+    const previous=await getRecoveryCheckpoint<GameIdeDraftCheckpointState>(ownerId,'game_ide_draft',activityId);
+    if(!previous)return true;
+    await deleteRecoveryCheckpoint(ownerId,'game_ide_draft',activityId,expectedRevision);
+    const lease=previous.state.assetLeaseKey;
+    if(lease && /^draft-gen-[a-f0-9-]{36}$/.test(lease))
+      await releaseDraftAssetDigests(ownerId,lease).catch(()=>undefined);
+    return true;
+  }catch{return false;}
 }
 
 export async function rehydrateIdeDraftBundle(params: {
@@ -308,7 +337,9 @@ export async function rehydrateIdeDraftBundle(params: {
   const { repo, checkpoint, expectedCategory, currentModule } = params;
   if (checkpoint.schemaVersion !== GAME_IDE_DRAFT_SCHEMA_VERSION) return null;
   const state = sanitizeGameIdeDraftState(checkpoint.state, expectedCategory);
-  if (!state) return null;
+  if (!state || buildGameIdeDraftActivityId(state.integrationType,state.projectId)!==checkpoint.activityId) {
+    throw new Error('Saved game draft is invalid. It has been retained for recovery.');
+  }
 
   const universalAssets: UniversalDraftAsset[] = [];
   const legacyTextures: PreparedCandidateAsset[] = [];
@@ -318,7 +349,7 @@ export async function rehydrateIdeDraftBundle(params: {
     try {
       const bytes = await repo.readStagedDraftBinaryAsset(ref);
       if (!bytes) {
-        missingAssetsError = `Staged draft asset "${ref.path}" is missing or expired from local device storage.`;
+        missingAssetsError = "Some draft assets are missing from local device storage.";
         continue;
       }
       if (ref.category === 'universal') {
@@ -358,10 +389,7 @@ export async function rehydrateIdeDraftBundle(params: {
         );
       }
     } catch (err) {
-      missingAssetsError =
-        err instanceof Error
-          ? err.message
-          : `Staged draft asset "${ref.path}" could not be verified.`;
+      missingAssetsError = 'Some draft assets could not be verified. The original checkpoint is retained.';
     }
   }
 

@@ -365,7 +365,8 @@ export function IndependentAuthoringWorkspace({
     const t = liveTree.current;
     const ex = liveExtrasRef.current;
     try {
-      const stagedAssets = await stageIdeDraftAssetsToCas({
+      const expectedRevision = checkpointRevisionRef.current ?? 0;
+      const staged = await stageIdeDraftAssetsToCas({
         ownerId: owner,
         integrationType: 'independent',
         projectId: d.projectId ?? null,
@@ -394,21 +395,20 @@ export function IndependentAuthoringWorkspace({
         selectedAssetPath: ex.selectedAssetPath,
         baselineUpdatedAt: baselineUpdatedAtRef.current,
         baselineSaveToken: baselineSaveTokenRef.current,
-        stagedAssets,
+        stagedAssets: staged.refs,
+        assetLeaseKey: staged.leaseKey,
         liveTest: ex.liveTestConfig,
         savedAt: Date.now(),
       };
       const saved = await saveGameIdeDraftCheckpoint(
         owner,
         checkpointState,
-        checkpointRevisionRef.current
+        expectedRevision
       );
-      checkpointRevisionRef.current = saved.revision;
+      if (liveDraft.current.projectId===d.projectId) checkpointRevisionRef.current = saved.revision;
       setDraftConflictError(null);
     } catch (err) {
-      if (err instanceof RecoveryConflictError) {
-        setDraftConflictError(err.message);
-      }
+      setDraftConflictError(err instanceof RecoveryConflictError ? err.message : 'Could not protect the current draft. Keep this editor open and retry.');
       if (strict) throw err;
     }
   }
@@ -480,7 +480,7 @@ export function IndependentAuthoringWorkspace({
           }
         }
       } catch {
-        // Non-fatal recovery check
+        if(active)setDraftConflictError('Saved draft recovery is unavailable. The stored draft has not been removed.');
       } finally {
         if (activeLoad) setRecoveryReady(true);
       }
@@ -498,7 +498,7 @@ export function IndependentAuthoringWorkspace({
         checkpointTimerRef.current = null;
       }
       if (checkpointRevisionRef.current !== undefined) {
-        void deleteGameIdeDraftCheckpoint(owner, 'independent', draft.projectId ?? null);
+        void deleteGameIdeDraftCheckpoint(owner, 'independent', draft.projectId ?? null, checkpointRevisionRef.current);
         checkpointRevisionRef.current = undefined;
       }
       return;
@@ -887,7 +887,7 @@ export function IndependentAuthoringWorkspace({
         });
         refresh(result.module, result.universalAssets);
         onSelectGameRoute?.(result.module.id);
-        void deleteGameIdeDraftCheckpoint(owner, 'independent', previousProjectId);
+        void deleteGameIdeDraftCheckpoint(owner, 'independent', previousProjectId, checkpointRevisionRef.current);
         if (previousProjectId !== result.module.id) {
           void deleteGameIdeDraftCheckpoint(owner, 'independent', result.module.id);
         }
@@ -900,7 +900,7 @@ export function IndependentAuthoringWorkspace({
         const mod = await repo.saveIndependentSourceProject(sourcePayload, token.current);
         refresh(mod, EMPTY_UNIVERSAL_ASSETS);
         onSelectGameRoute?.(mod.id);
-        void deleteGameIdeDraftCheckpoint(owner, 'independent', previousProjectId);
+        void deleteGameIdeDraftCheckpoint(owner, 'independent', previousProjectId, checkpointRevisionRef.current);
         if (previousProjectId !== mod.id) {
           void deleteGameIdeDraftCheckpoint(owner, 'independent', mod.id);
         }
@@ -1611,6 +1611,7 @@ export function IndependentAuthoringWorkspace({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              disabled={Boolean(pendingDraftRecovery.missingAssetsError)}
               onClick={() => applyRecoveredDraftBundle(pendingDraftRecovery)}
               className="holo-btn-primary rounded-xl px-3 py-1.5 text-xs font-semibold"
             >
@@ -1619,13 +1620,11 @@ export function IndependentAuthoringWorkspace({
             <button
               type="button"
               onClick={() => {
-                void deleteGameIdeDraftCheckpoint(
-                  owner,
-                  'independent',
-                  pendingDraftRecovery.state.projectId
-                );
-                checkpointRevisionRef.current = undefined;
-                setPendingDraftRecovery(null);
+                void deleteGameIdeDraftCheckpoint(owner, 'independent', pendingDraftRecovery.state.projectId, pendingDraftRecovery.checkpoint.revision).then(ok=>{
+                  if(!ok){setDraftConflictError('The saved draft changed or could not be discarded. Load the newer draft first.');return;}
+                  checkpointRevisionRef.current=undefined;
+                  setPendingDraftRecovery(null);
+                });
               }}
               className="holo-btn-secondary rounded-xl px-3 py-1.5 text-xs font-semibold"
             >
@@ -1652,7 +1651,8 @@ export function IndependentAuthoringWorkspace({
                   integrationType: 'independent',
                   projectId: draft.projectId ?? null,
                 }).then((bundle) => {
-                  if (bundle) applyRecoveredDraftBundle(bundle);
+                  if (bundle?.missingAssetsError) setDraftConflictError(bundle.missingAssetsError);
+                  else if (bundle) applyRecoveredDraftBundle(bundle);
                   else setDraftConflictError(null);
                 });
               }}
@@ -1663,9 +1663,12 @@ export function IndependentAuthoringWorkspace({
             <button
               type="button"
               onClick={() => {
-                checkpointRevisionRef.current = undefined;
-                setDraftConflictError(null);
-                void flushIndependentDraftCheckpointNow();
+                void (async()=>{
+                  if(!repo)return;
+                  const current=await loadGameIdeDraftCheckpoint({ownerId:owner,repo,integrationType:'independent',projectId:draft.projectId ?? null});
+                  checkpointRevisionRef.current=current?.checkpoint.revision??0;
+                  await flushIndependentDraftCheckpointNow();
+                })().catch(()=>setDraftConflictError('Unable to read the current saved draft. Keep your editor open.'));
               }}
               className="holo-btn-secondary rounded-xl px-3 py-1.5 text-xs font-semibold"
             >
@@ -1973,7 +1976,7 @@ export function IndependentAuthoringWorkspace({
             window.clearTimeout(checkpointTimerRef.current);
             checkpointTimerRef.current = null;
           }
-          void deleteGameIdeDraftCheckpoint(owner, 'independent', draft.projectId ?? null);
+          void deleteGameIdeDraftCheckpoint(owner, 'independent', draft.projectId ?? null, checkpointRevisionRef.current);
           checkpointRevisionRef.current = undefined;
           setDraftConflictError(null);
           setPending(null);

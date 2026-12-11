@@ -345,7 +345,8 @@ export async function putRecoveryCheckpoint<T>(params: {
 export async function deleteRecoveryCheckpoint(
   ownerId: string,
   activityType: RecoveryActivityType,
-  activityId: string
+  activityId: string,
+  expectedRevision?: number
 ): Promise<void> {
   ensureLifecycleFlushBinding();
   const owner = assertBoundedId(ownerId, 'ownerId');
@@ -356,6 +357,10 @@ export async function deleteRecoveryCheckpoint(
   return enqueueKeyWrite(key, async () => {
     if (!hasIndexedDb()) {
       const existing = memoryCheckpoints.get(key);
+      const revision = existing?.revision ?? 0;
+      if (expectedRevision !== undefined && revision !== expectedRevision) {
+        throw new RecoveryConflictError(key, expectedRevision, revision);
+      }
       if (existing && existing.ownerId === owner) {
         memoryCheckpoints.delete(key);
       }
@@ -367,14 +372,21 @@ export async function deleteRecoveryCheckpoint(
         const tx = db.transaction(RECOVERY_STORE_NAME, 'readwrite');
         const store = tx.objectStore(RECOVERY_STORE_NAME);
         const req = store.get(key);
+        let conflict: RecoveryConflictError | null = null;
         req.onsuccess = () => {
           const existing = req.result;
+          const revision = existing?.revision ?? 0;
+          if (expectedRevision !== undefined && revision !== expectedRevision) {
+            conflict = new RecoveryConflictError(key, expectedRevision, revision);
+            tx.abort();
+            return;
+          }
           if (!existing || (existing as { ownerId?: string }).ownerId === owner) {
             store.delete(key);
           }
         };
         tx.oncomplete = () => resolve();
-        tx.onabort = () => reject(tx.error ?? new Error('Unable to delete recovery checkpoint.'));
+        tx.onabort = () => reject(conflict ?? tx.error ?? new Error('Unable to delete recovery checkpoint.'));
       });
     } finally {
       db.close();

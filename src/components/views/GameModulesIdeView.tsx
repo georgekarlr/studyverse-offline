@@ -917,7 +917,8 @@ function SharedGameModulesIdeView({
       return;
     }
     try {
-      const stagedAssets = await stageIdeDraftAssetsToCas({
+      const expectedRevision = checkpointRevisionRef.current ?? 0;
+      const staged = await stageIdeDraftAssetsToCas({
         ownerId: owner,
         integrationType: policy.id,
         projectId: cur.editingId ?? null,
@@ -949,7 +950,8 @@ function SharedGameModulesIdeView({
         selectedAssetPath: cur.selectedAssetPath,
         baselineUpdatedAt: baselineUpdatedAtRef.current,
         baselineSaveToken: baselineSaveTokenRef.current,
-        stagedAssets,
+        stagedAssets: staged.refs,
+        assetLeaseKey: staged.leaseKey,
         liveTest: {
           mode: cur.liveTestMode,
           windowOpen: cur.liveTestWindowOpen,
@@ -964,14 +966,12 @@ function SharedGameModulesIdeView({
       const saved = await saveGameIdeDraftCheckpoint(
         owner,
         checkpointState,
-        checkpointRevisionRef.current
+        expectedRevision
       );
-      checkpointRevisionRef.current = saved.revision;
+      if (latestIdeStateRef.current?.editingId===cur.editingId) checkpointRevisionRef.current = saved.revision;
       setDraftConflictError(null);
     } catch (err) {
-      if (err instanceof RecoveryConflictError) {
-        setDraftConflictError(err.message);
-      }
+      setDraftConflictError(err instanceof RecoveryConflictError ? err.message : 'Could not protect the current draft. Keep this editor open and retry.');
       if (strict) throw err;
     }
   }, [recoveryReady, pendingDraftRecovery, policyResult.ok, owner, policy, repo]);
@@ -1058,7 +1058,7 @@ function SharedGameModulesIdeView({
           }
         }
       } catch {
-        // Non-fatal recovery check
+        if(active)setDraftConflictError('Saved draft recovery is unavailable. The stored draft has not been removed.');
       } finally {
         if (active) setRecoveryReady(true);
       }
@@ -1076,7 +1076,7 @@ function SharedGameModulesIdeView({
         checkpointTimerRef.current = null;
       }
       if (checkpointRevisionRef.current !== undefined) {
-        void deleteGameIdeDraftCheckpoint(owner, policy.id, editingId ?? null);
+        void deleteGameIdeDraftCheckpoint(owner, policy.id, editingId ?? null, checkpointRevisionRef.current);
         checkpointRevisionRef.current = undefined;
       }
       return;
@@ -2363,7 +2363,7 @@ function SharedGameModulesIdeView({
           window.clearTimeout(checkpointTimerRef.current);
           checkpointTimerRef.current = null;
         }
-        void deleteGameIdeDraftCheckpoint(owner, policy.id, previousEditingId ?? null);
+        void deleteGameIdeDraftCheckpoint(owner, policy.id, previousEditingId ?? null, checkpointRevisionRef.current);
         if (previousEditingId !== saved.id) {
           void deleteGameIdeDraftCheckpoint(owner, policy.id, saved.id);
         }
@@ -3290,6 +3290,7 @@ function SharedGameModulesIdeView({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              disabled={Boolean(pendingDraftRecovery.missingAssetsError)}
               onClick={() => applyRecoveredDraftBundle(pendingDraftRecovery)}
               className="holo-btn-primary rounded-xl px-3 py-1.5 text-xs font-semibold"
             >
@@ -3298,13 +3299,11 @@ function SharedGameModulesIdeView({
             <button
               type="button"
               onClick={() => {
-                void deleteGameIdeDraftCheckpoint(
-                  owner,
-                  policy.id,
-                  pendingDraftRecovery.state.projectId
-                );
-                checkpointRevisionRef.current = undefined;
-                setPendingDraftRecovery(null);
+                void deleteGameIdeDraftCheckpoint(owner, policy.id, pendingDraftRecovery.state.projectId, pendingDraftRecovery.checkpoint.revision).then(ok=>{
+                  if(!ok){setDraftConflictError('The saved draft changed or could not be discarded. Load the newer draft first.');return;}
+                  checkpointRevisionRef.current=undefined;
+                  setPendingDraftRecovery(null);
+                });
               }}
               className="holo-btn-secondary rounded-xl px-3 py-1.5 text-xs font-semibold"
             >
@@ -3330,7 +3329,8 @@ function SharedGameModulesIdeView({
                   integrationType: policy.id,
                   projectId: editingId ?? null,
                 }).then((bundle) => {
-                  if (bundle) applyRecoveredDraftBundle(bundle);
+                  if (bundle?.missingAssetsError) setDraftConflictError(bundle.missingAssetsError);
+                  else if (bundle) applyRecoveredDraftBundle(bundle);
                   else setDraftConflictError(null);
                 });
               }}
@@ -3341,9 +3341,12 @@ function SharedGameModulesIdeView({
             <button
               type="button"
               onClick={() => {
-                checkpointRevisionRef.current = undefined;
-                setDraftConflictError(null);
-                void flushIdeDraftCheckpointNow();
+                void (async()=>{
+                  
+                  const current=await loadGameIdeDraftCheckpoint({ownerId:owner,repo,integrationType:policy.id,projectId:editingId ?? null});
+                  checkpointRevisionRef.current=current?.checkpoint.revision??0;
+                  await flushIdeDraftCheckpointNow();
+                })().catch(()=>setDraftConflictError('Unable to read the current saved draft. Keep your editor open.'));
               }}
               className="holo-btn-secondary rounded-xl px-3 py-1.5 text-xs font-semibold"
             >
@@ -4219,7 +4222,7 @@ function SharedGameModulesIdeView({
             window.clearTimeout(checkpointTimerRef.current);
             checkpointTimerRef.current = null;
           }
-          void deleteGameIdeDraftCheckpoint(owner, policy.id, editingId ?? null);
+          void deleteGameIdeDraftCheckpoint(owner, policy.id, editingId ?? null, checkpointRevisionRef.current);
           checkpointRevisionRef.current = undefined;
           setDraftConflictError(null);
           setPendingTransition(null);
