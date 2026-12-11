@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useAuth } from './AuthProvider';
-import { allowed } from './offlineAccess';
 import { LoginView } from '../components/auth/LoginView';
 import { MembershipView } from '../components/billing/MembershipView';
 
@@ -51,9 +50,9 @@ export function AccessGate({
     setAccount(false);
   }, []);
 
-  const recordValid = Boolean(owner && allowed(auth.record));
-  const blockingCheck = auth.mode === 'checking' && !recordValid;
-  const keepWorkspace = Boolean(owner && (auth.eligible || recordValid));
+  const blockingCheck = auth.mode === 'checking';
+  // Authorization, not cached-record presence, controls workspace access.
+  const keepWorkspace = Boolean(owner && auth.eligible);
 
   return (
     <>

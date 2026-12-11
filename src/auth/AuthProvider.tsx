@@ -157,26 +157,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         fence = await accessGeneration();
         if (!valid()) return;
 
-        // Cold start fast path: if no record is mounted in memory yet, inspect encrypted local cache
-        // before awaiting remote endpoints so valid offline/cached sessions render immediately.
-        if (!current.current.record) {
-          try {
-            const cached = await readAccess();
-            if (!valid()) return;
-            if (cached && allowed(cached, Date.now())) {
-              publish({
-                mode: navigator.onLine ? 'online' : 'offline',
-                record: cached,
-                message: '',
-                verificationStatus: navigator.onLine ? 'checking' : 'network_unavailable',
-                lastVerifiedAt: cached.verifiedAt,
-              });
-            }
-          } catch {
-            // Corrupt local access record falls through to authoritative verification below.
-          }
-        }
-
         if (!navigator.onLine) {
           await fallback();
           return;
@@ -209,6 +189,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         const session = data.session;
         owner = session.user.id;
+        // Never expose an online cold-start cache before checking session identity.
+        // Same-owner eligible work remains mounted during remote revalidation.
+        if (current.current.record && current.current.record.owner !== owner) {
+          publish({ ...initial, message: 'Verifying your StudyVerse account…' });
+        }
+        if (!current.current.record) {
+          const cached = await readAccess();
+          if (!valid()) return;
+          if ((await accessGeneration()) !== fence) {
+            changed();
+            return;
+          }
+          if (!valid()) return;
+          if (cached && cached.owner === owner && allowed(cached, Date.now())) {
+            publish({
+              mode: 'online',
+              record: cached,
+              message: '',
+              verificationStatus: 'checking',
+              lastVerifiedAt: cached.verifiedAt,
+            });
+          }
+        }
         // Wait for both outcomes: a real server denial wins over a failed network request.
         const [p, m] = await Promise.allSettled([
           profile(session.access_token),

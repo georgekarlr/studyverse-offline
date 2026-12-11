@@ -270,6 +270,11 @@ export function isPersistableLastRoute(location: AppLocation): boolean {
     location.kind === 'dashboard' ||
     location.kind === 'library' ||
     location.kind === 'editor' ||
+    location.kind === 'study_setup' ||
+    location.kind === 'study' ||
+    location.kind === 'study_results' ||
+    location.kind === 'adventure_play' ||
+    location.kind === 'independent_play' ||
     location.kind === 'games' ||
     location.kind === 'settings' ||
     location.kind === 'manual'

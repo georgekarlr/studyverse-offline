@@ -4,31 +4,31 @@ Last updated: 2026-12-11 (Asia/Manila). Target: `georgekarlr/studyverse-offline`
 
 ## 1. Implementation progress
 
-**10/10 phases implemented in source (100% by phase count; not an effort estimate).** Code implementation across Phases 03–10 is complete alongside the previously committed Phases 01–02; device acceptance (Section 17, 0/13) and production deployment verification remain tracked separately. No automated test files, CI runs, or benchmarks were added or executed.
+**10/10 original phases have source implementations; corrective review is in progress. Only Phases 01–02 remain closed (2/10, 20% by phase count).** Code implementation across Phases 03–10 is complete alongside the previously committed Phases 01–02; device acceptance (Section 17, 0/13) and production deployment verification remain tracked separately. No automated test files, CI runs, or benchmarks were added or executed.
 
 | Phase | Scope | Implementation | Evidence |
 | --- | --- | --- | --- |
 | 01 | Standard Study game launch stability | Complete | [8e5fcaa](https://github.com/georgekarlr/studyverse-offline/commit/8e5fcaac0916c24b86023842c40f71507bc56444) |
 | 02 | Shared compact Session Game menu | Complete | [6a6a06c](https://github.com/georgekarlr/studyverse-offline/commit/6a6a06c038c50beb95ec9a4b0d522f1ccb369e5a) |
-| 03 | Application lifecycle coordinator | Complete | Source implemented (`src/runtime/lifecycleCoordinator.ts`); build verified |
-| 04 | Non-blocking account verification | Complete | Source implemented (`src/auth/AuthProvider.tsx`, `src/auth/AccessGate.tsx`); build verified |
-| 05 | Persistent router and navigation guards | Complete | Source implemented (`src/routing/appRouter.ts`, `src/App.tsx`); build verified |
-| 06 | Account-scoped recovery storage | Complete | Source implemented (`src/persistence/recoveryStore.ts`, `src/persistence/repository.ts`); build verified |
-| 07 | Study progress and completion recovery | Complete | Source implemented (`src/services/studyRecovery.ts`, host players & completion recorder); build verified |
-| 08 | Study editor and Game IDE recovery | Complete | Source implemented (`StudySetEditorView`, `GameModulesIdeView`, authoring workspaces); build verified |
-| 09 | Independent PWA deployment updates | Complete | Source implemented (`updateManager.ts`, `pwaRegistration.ts`, `sw.js`, `SettingsView`, `_headers`, `build-meta.json`); build verified |
-| 10 | Final integration and user manual | Complete | Source integrated, `ManualView` updated, `npm run build` / `tsc` clean |
+| 03 | Application lifecycle coordinator | Hardening / acceptance pending | Source implemented (`src/runtime/lifecycleCoordinator.ts`); build verified |
+| 04 | Non-blocking account verification | Hardening / acceptance pending | Source implemented (`src/auth/AuthProvider.tsx`, `src/auth/AccessGate.tsx`); build verified |
+| 05 | Persistent router and navigation guards | Hardening / acceptance pending | Source implemented (`src/routing/appRouter.ts`, `src/App.tsx`); build verified |
+| 06 | Account-scoped recovery storage | Hardening / acceptance pending | Source implemented (`src/persistence/recoveryStore.ts`, `src/persistence/repository.ts`); build verified |
+| 07 | Study progress and completion recovery | Hardening / acceptance pending | Source implemented (`src/services/studyRecovery.ts`, host players & completion recorder); build verified |
+| 08 | Study editor and Game IDE recovery | Hardening / acceptance pending | Source implemented (`StudySetEditorView`, `GameModulesIdeView`, authoring workspaces); build verified |
+| 09 | Independent PWA deployment updates | Hardening / acceptance pending | Source implemented (`updateManager.ts`, `pwaRegistration.ts`, `sw.js`, `SettingsView`, `_headers`, `build-meta.json`); build verified |
+| 10 | Final integration and user manual | Hardening / acceptance pending | Source integrated, `ManualView` updated, `npm run build` / `tsc` clean |
 
 - [x] Phase 01 — Standard Study runtime stabilization committed.
 - [x] Phase 02 — Compact Session Game menu committed.
-- [x] Phase 03 — Application lifecycle.
-- [x] Phase 04 — Background account verification.
-- [x] Phase 05 — Persistent URL routing.
-- [x] Phase 06 — Recovery storage.
-- [x] Phase 07 — Study progress recovery.
-- [x] Phase 08 — Editor and IDE recovery.
-- [x] Phase 09 — PWA updates.
-- [x] Phase 10 — Integration and manual.
+- [ ] Phase 03 — Application lifecycle.
+- [ ] Phase 04 — Background account verification.
+- [ ] Phase 05 — Persistent URL routing.
+- [ ] Phase 06 — Recovery storage.
+- [ ] Phase 07 — Study progress recovery.
+- [ ] Phase 08 — Editor and IDE recovery.
+- [ ] Phase 09 — PWA updates.
+- [ ] Phase 10 — Integration and manual.
 
 ### Progress maintenance rule
 
@@ -364,3 +364,29 @@ User/device observation only; no automated test/CI requirement. Record date, dev
 | 2026-12-11 | Consolidated living implementation plan | Documentation created; 2/10 phases complete |
 | 2026-12-11 | Phases 03–10 continuity, routing, recovery, IDE drafts, PWA updater & manual | Implemented in source and verified with `vite build` / `verify-pwa-build.mjs`; 10/10 phases complete in source; device acceptance (0/13) and hosted origin checks pending user observation |
 
+
+## 19. Post-implementation audit and corrective progress (2026-12-11)
+
+Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/commit/2608251225cb682584c9b02c9941497851619d1d). Original source implementation exists; affected phases reopened. **Corrective progress: 0/7 phases closed; two bounded corrections committed in this change.** This is not a rollback. Earlier completion checklists describe original implementation, not closure of audit findings.
+
+| Corrective phase | Status | Remaining |
+| --- | --- | --- |
+| 11 — Account identity and authorization | In progress | Confirm online identity before showing cached account; authorization-only access gate implemented; audit stale-response and account navigation behavior |
+| 12 — Recovery validation and revisions | Pending | Strict state validation, consistent CAS revisions and conflict handling |
+| 13 — Checkpoint flush failures | Pending | Propagate explicit save failures across lifecycle, store and draft callers |
+| 14 — Activity routing and guards | In progress | Persist active routes and guard cross-project navigation; account history and popstate races remain |
+| 15 — PWA integrity and activation | Pending | Hash resources, verify controller build and readiness, prevent timeout reload |
+| 16 — Editor recovery hardening | Pending | Staged assets, revision ownership and error handling |
+| 17 — Integration and progress reconciliation | Pending | Source review, device acceptance and deployment verification |
+
+- [x] Online cold start waits for local Supabase session identity before displaying an eligible matching cache; offline fallback retains existing access policy.
+- [x] Access gate requires actual eligible state, rather than independently treating a valid cached record as authorization.
+- [x] Persist active study, results, setup and game run routes as per-account last location; same-category different-project navigation now uses dirty guard.
+- [ ] Review account history and history restoration edge cases.
+- [ ] Strict checkpoint schema validation and compare-and-swap for active study and draft writes.
+- [ ] Explicit restart must fail closed on checkpoint save rejection.
+- [ ] Verify content hashes and actual active worker version before restarting.
+- [ ] Reconcile missed worker controller transitions.
+- [ ] Review editor drafts, asset leases, completion and multi-tab integration.
+
+Work log: direct main commit “Harden account identity gate and activity route restoration” (source changes only; no device verification). No tests or CI run. Original plan's device acceptance remains unverified.

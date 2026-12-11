@@ -215,7 +215,8 @@ function Workspace({ owner, openAccount }: { owner: string; openAccount: () => v
         const sameCategoryOnly =
           next &&
           next.kind === 'games' &&
-          next.category === curr.category;
+          next.category === curr.category &&
+          next.gameId === curr.gameId;
         if (!sameCategoryOnly) {
           gamesGuardRef.current(onProceed);
           return;
@@ -489,7 +490,7 @@ function Workspace({ owner, openAccount }: { owner: string; openAccount: () => v
       const needsGuard =
         (currentLoc.kind === 'games' &&
           gamesGuardRef.current &&
-          !(nextLoc.kind === 'games' && nextLoc.category === currentLoc.category)) ||
+          !(nextLoc.kind === 'games' && nextLoc.category === currentLoc.category && nextLoc.gameId === currentLoc.gameId)) ||
         (currentLoc.kind === 'editor' && editorGuardRef.current) ||
         currentLoc.kind === 'study' ||
         currentLoc.kind === 'adventure_play' ||
