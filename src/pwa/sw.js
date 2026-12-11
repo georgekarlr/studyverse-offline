@@ -116,10 +116,14 @@ self.addEventListener('activate', event => {
     if (await caches.has(name)) {
       await syncPackageBundles(await caches.open(name));
     }
-    // Retain at most one previous version for already-open tabs with hashed chunks.
-    const names = await caches.keys();
-    const previous = names.filter(key => key.startsWith(CACHE_PREFIX) && key !== name);
-    await Promise.all(previous.slice(0, -1).map(key => caches.delete(key)));
+    // A normal lifecycle activation may still find uncontrolled windows. Avoid
+    // pruning shells while multiple windows could be executing an older build.
+    const windows = await self.clients.matchAll({type:'window', includeUncontrolled:true});
+    if (windows.length <= 1) {
+      const names = await caches.keys();
+      const previous = names.filter(key => key.startsWith(CACHE_PREFIX) && key !== name);
+      await Promise.all(previous.slice(0, -1).map(key => caches.delete(key)));
+    }
     await self.clients.claim();
   })());
 });
@@ -133,6 +137,16 @@ self.addEventListener('message', event => {
         const cache = await caches.has(name) ? await caches.open(name) : null;
         if (!(await inspectCache(cache)).ready) {
           if (port) port.postMessage({type: 'STUDYVERSE_SKIP_WAITING_REJECTED'});
+          return;
+        }
+        // skipWaiting affects the entire origin, not just the requesting window.
+        // Do not take over another tab/PWA that may still hold unsaved work.
+        const requester = event.source;
+        const windows = await self.clients.matchAll({type:'window', includeUncontrolled:true});
+        if (!requester || typeof requester.id !== 'string' ||
+            !windows.some(client => client.id === requester.id) ||
+            windows.some(client => client.id !== requester.id)) {
+          if (port) port.postMessage({type:'STUDYVERSE_SKIP_WAITING_REJECTED', reason:'other_clients'});
           return;
         }
         await self.skipWaiting();

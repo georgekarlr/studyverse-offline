@@ -98,32 +98,29 @@ export function queryWorkerBuildId(worker: ServiceWorker): Promise<string | null
   });
 }
 
-export function requestWorkerSkipWaiting(worker: ServiceWorker): Promise<boolean> {
+export type WorkerActivationResponse = 'acknowledged' | 'other_clients' | 'rejected' | 'unknown';
+
+export function requestWorkerSkipWaiting(worker: ServiceWorker): Promise<WorkerActivationResponse> {
   return new Promise((resolve) => {
     const channel = new MessageChannel();
-    const timer = window.setTimeout(() => finish(false), 3000);
-    function finish(ok: boolean) {
+    const timer = window.setTimeout(() => finish('unknown'), 3000);
+    function finish(result: WorkerActivationResponse) {
       window.clearTimeout(timer);
       channel.port1.close();
-      resolve(ok);
+      resolve(result);
     }
     channel.port1.onmessage = (event) => {
       if (event.data?.type === 'STUDYVERSE_SKIP_WAITING_ACK') {
-        finish(true);
+        finish('acknowledged');
       } else if (event.data?.type === 'STUDYVERSE_SKIP_WAITING_REJECTED') {
-        finish(false);
+        finish(event.data.reason === 'other_clients' ? 'other_clients' : 'rejected');
       }
     };
     try {
       worker.postMessage({ type: 'STUDYVERSE_SKIP_WAITING' }, [channel.port2]);
     } catch {
-      try {
-        worker.postMessage({ type: 'STUDYVERSE_SKIP_WAITING' });
-      } catch {
-        finish(false);
-        return;
-      }
-      finish(true);
+      // Without the response port we cannot receive a safety rejection.
+      finish('unknown');
     }
   });
 }

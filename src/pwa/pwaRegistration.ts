@@ -718,28 +718,30 @@ export async function applyUpdateAndRestart(): Promise<{
 
     if (waiting && navigator.serviceWorker.controller !== waiting) {
       if (registration?.waiting !== waiting) throw new Error('The staged update changed. Check again.');
-      const activated = await new Promise<boolean>((resolve) => {
+      const activation = await new Promise<'activated' | 'other_clients' | 'rejected' | 'timeout'>((resolve) => {
         let settled = false;
-        const done = (ok: boolean) => {
+        const done = (result: 'activated' | 'other_clients' | 'rejected' | 'timeout') => {
           if (settled) return;
           settled = true;
           window.clearTimeout(timer);
           navigator.serviceWorker.removeEventListener('controllerchange', onSwap);
-          resolve(ok);
+          resolve(result);
         };
         const onSwap = () => {
-          if (navigator.serviceWorker.controller === waiting) done(true);
+          if (navigator.serviceWorker.controller === waiting) done('activated');
         };
-        const timer = window.setTimeout(() => done(false), 15000);
+        const timer = window.setTimeout(() => done('timeout'), 15000);
         navigator.serviceWorker.addEventListener('controllerchange', onSwap);
         onSwap();
-        void requestWorkerSkipWaiting(waiting).then(ok => {
-          // An acknowledgement alone is insufficient; only the expected controller counts.
-          // A lost ack can occur during takeover, so wait for the actual controller until timeout.
-          if (!ok) onSwap();
+        void requestWorkerSkipWaiting(waiting).then(result => {
+          onSwap();
+          if (result === 'other_clients' || result === 'rejected') done(result);
+          // Ack or timeout is not proof of takeover; wait for the expected controller.
         });
       });
-      if (!activated) throw new Error('Update activation did not complete. Your current page is still open; check again.');
+      if (activation === 'other_clients') throw new Error('Save your work and close other StudyVerse tabs or installed app windows before applying this update.');
+      if (activation === 'rejected') throw new Error('The update worker rejected activation. Check for updates again.');
+      if (activation !== 'activated') throw new Error('Update activation did not complete. Your current page is still open; check again.');
     }
     const active = navigator.serviceWorker.controller;
     if (!active || active !== candidate) throw new Error('The expected update is not controlling this page.');
@@ -752,6 +754,11 @@ export async function applyUpdateAndRestart(): Promise<{
     const finalBlock = getUpdateRestartBlockedReason();
     if (finalBlock) throw new Error(finalBlock);
 
+    // Activation can take several seconds. Persist any work changed while waiting.
+    await getAppLifecycleCoordinator().flushCheckpoints('explicit');
+    const restartBlock = getUpdateRestartBlockedReason();
+    if (restartBlock) throw new Error(restartBlock);
+    if (navigator.serviceWorker.controller !== active) throw new Error('The active update changed. Check again.');
     performSingleReload();
     return { restarted: true };
   } catch (error) {

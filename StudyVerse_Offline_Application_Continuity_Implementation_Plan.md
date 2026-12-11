@@ -367,7 +367,7 @@ User/device observation only; no automated test/CI requirement. Record date, dev
 
 ## 19. Post-implementation audit and corrective progress (2026-12-11)
 
-Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/commit/2608251225cb682584c9b02c9941497851619d1d). Original source implementation exists; affected phases reopened. **Corrective progress: 0/7 phases fully closed; five bounded corrective commits implemented, with further validation and integration pending.** This is not a rollback. Earlier completion checklists describe original implementation, not closure of audit findings.
+Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/commit/2608251225cb682584c9b02c9941497851619d1d). Original source implementation exists; affected phases reopened. **Corrective progress: 0/7 phases fully closed; six bounded corrective commits implemented, with further validation and integration pending.** This is not a rollback. Earlier completion checklists describe original implementation, not closure of audit findings.
 
 | Corrective phase | Status | Remaining |
 | --- | --- | --- |
@@ -375,7 +375,7 @@ Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/co
 | 12 — Recovery validation and revisions | In progress | Standard and Session writes now use serialized expected revisions; repeated practice gets unique completion ID; nested study/run state validation and envelope checks added; semantic answer/result validation, visible conflict recovery and discard fencing remain |
 | 13 — Checkpoint flush failures | In progress | Strict explicit flush propagation implemented for study and editor handlers; audit pending writes, conflict and all navigation/exit paths |
 | 14 — Activity routing and guards | In progress | Persist active routes and guard cross-project navigation; account history and popstate races remain |
-| 15 — PWA integrity and activation | In progress | Candidate download hashes, active-controller confirmation and timeout failure implemented; multi-client activation, retained caches, deployment verification remain |
+| 15 — PWA integrity and activation | In progress | Candidate hash verification, controller confirmation, timeout failure and conservative single-window activation implemented; activation races, cache retention under storage pressure and deployment verification remain |
 | 16 — Editor recovery hardening | Pending | Staged assets, revision ownership and error handling |
 | 17 — Integration and progress reconciliation | Pending | Source review, device acceptance and deployment verification |
 
@@ -390,7 +390,8 @@ Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/co
 - [x] Explicit restart propagates rejected checkpoint writes through recovery store and lifecycle; registered study/editor handlers distinguish strict from background saves.
 - [x] Verify candidate resource SHA-256 hashes (including root HTML) at installation; isolate newly verified caches from legacy cache names; require expected controlling worker and ready matching build before explicit reload.
 - [x] Reconcile running vs active worker version even if controllerchange was missed, subject to readiness and latest metadata match.
-- [ ] Review editor drafts, asset leases, completion and multi-tab integration.
+- [x] Defer explicit worker takeover when other origin windows are open; do not prune old shell caches during multi-window activation; flush again immediately before reload.
+- [ ] Review editor drafts, asset leases, completion and remaining multi-tab integration.
 
 Work log: direct main commit “Harden account identity gate and activity route restoration” (source changes only; no device verification). No tests or CI run. Original plan's device acceptance remains unverified.
 
@@ -401,3 +402,5 @@ Work log: direct main commit “Propagate explicit recovery flush failures befor
 Work log: direct main commit “Fence study checkpoint revisions and repeated completion identities”. Active study writes now use expected revisions; repeated Standard practice no longer reuses the original completion receipt; restored completion processing is once per mount. Updated manual root-route guidance to match activity restoration. Broader draft conflict handling, checkpoint validation and device acceptance remain pending. No tests or CI run.
 
 Work log: direct main commit “Validate recovery state before mounting restored activities”. Added structural validation of nested study and run states, owner/key consistency, and safe corrupt-checkpoint classification. Full semantic cross-field validation, editor drafts and device acceptance remain open. No tests or CI run.
+
+Work log: direct main commit “Defer PWA takeover while other app windows are open”. Candidate workers reject explicit takeover with other open windows, preserve old shells on multi-window activation, and the page rechecks durable saves just before reload. Conservative close-other-windows policy chosen instead of automatically forcing or coordinating all tabs; older workers cannot enforce this new policy until upgraded. Actual device/hosting lifecycle and races remain unverified. No tests or CI run.
