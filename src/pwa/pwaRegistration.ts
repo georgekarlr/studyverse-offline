@@ -766,7 +766,8 @@ async function restartWithVerifiedWorker(repair:boolean):Promise<RestartResult>{
     }
 
     if (waiting && navigator.serviceWorker.controller !== waiting) {
-      if (registration?.waiting !== waiting) throw new Error('The staged update changed. Check again.');
+      const stagedWorker = waiting;
+      if (registration?.waiting !== stagedWorker) throw new Error('The staged update changed. Check again.');
       const activation = await new Promise<'activated' | 'other_clients' | 'rejected' | 'timeout'>((resolve) => {
         let settled = false;
         const done = (result: 'activated' | 'other_clients' | 'rejected' | 'timeout') => {
@@ -774,17 +775,17 @@ async function restartWithVerifiedWorker(repair:boolean):Promise<RestartResult>{
           settled = true;
           window.clearTimeout(timer);
           navigator.serviceWorker.removeEventListener('controllerchange', onSwap);
-          waiting!.removeEventListener('statechange',onSwap);
+          stagedWorker.removeEventListener('statechange',onSwap);
           resolve(result);
         };
         const onSwap = () => {
-          if (isVerifiedNavigationTarget(waiting!,repair)) done('activated');
+          if (isVerifiedNavigationTarget(stagedWorker,repair)) done('activated');
         };
         const timer = window.setTimeout(() => done('timeout'), 15000);
         navigator.serviceWorker.addEventListener('controllerchange', onSwap);
-        waiting!.addEventListener('statechange',onSwap);
+        stagedWorker.addEventListener('statechange',onSwap);
         onSwap();
-        void requestWorkerSkipWaiting(waiting).then(result => {
+        void requestWorkerSkipWaiting(stagedWorker).then(result => {
           onSwap();
           if (result === 'other_clients' || result === 'rejected') done(result);
           // Ack or timeout is not proof of takeover; wait for the expected controller.

@@ -493,3 +493,5 @@ Architecture: Settings confirmation → shared restart coordinator → strict ch
 - [ ] Verify automatic production build and real-device repair on a stale registration, subsequent normal refresh, offline relaunch, data preservation, and multi-window refusal. Existing overall checklist and other device acceptance cases remain open.
 
 Containing commit: “Add verified offline application repair without clearing user data”. No new branches, manual tests or CI initiated.
+
+Repair deployment follow-up: automatic Cloudflare build of `83d90d7` failed TypeScript checking (TS2345: mutable nullable waiting worker captured by the activation callback). Corrected the callback to capture the narrowed worker in a constant. The previous successful deployment `bade5aa` remained available; this correction's deployment and real-device repair are not yet verified. No manual CI or tests initiated.
