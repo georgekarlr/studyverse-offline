@@ -49,6 +49,8 @@ export interface SessionControllerSnapshot{
   readonly results:Record<string,EvaluationResult>;
   readonly reopened:string[];
   readonly firstResults:Record<string,EvaluationResult>;
+  /** Optional on older host checkpoints; never sent to the guest. */
+  readonly firstAnswers?:Record<string,LearnerAnswer>;
   readonly pass:number;
   readonly passQueue:number[];
   readonly passPosition:number;
@@ -90,6 +92,7 @@ interface InternalSeed{
   results:Record<string,EvaluationResult>;
   reopened:string[];
   firstResults:Record<string,EvaluationResult>;
+  firstAnswers?:Record<string,LearnerAnswer>;
   pass:number;
   passQueue:number[];
   passPosition:number;
@@ -125,11 +128,13 @@ function buildSessionController(options:Options,seed?:InternalSeed):SessionContr
   const mode=options.encounterMode;
   if(mode!==undefined&&(mode!=='completion'&&mode!=='mastery'||checkMode!=='after_answering'))throw Error('Continuous encounters require immediate checking.');
   const firstResults:Record<string,EvaluationResult>=Object.create(null);
+  const firstAnswers:Record<string,LearnerAnswer>=Object.create(null);
   if(seed){
     for(const q of queue){
       if(Object.hasOwn(seed.answers,q.queueKey))answers[q.queueKey]=structuredClone(seed.answers[q.queueKey]);
       if(Object.hasOwn(seed.results,q.queueKey))results[q.queueKey]=structuredClone(seed.results[q.queueKey]);
       if(Object.hasOwn(seed.firstResults,q.queueKey))firstResults[q.queueKey]=structuredClone(seed.firstResults[q.queueKey]);
+      if(seed.firstAnswers&&Object.hasOwn(seed.firstAnswers,q.queueKey))firstAnswers[q.queueKey]=structuredClone(seed.firstAnswers[q.queueKey]);
     }
   }
   const gradedTotal=queue.filter(q=>q.item.item_type!=='flashcard').length;
@@ -203,6 +208,7 @@ function buildSessionController(options:Options,seed?:InternalSeed):SessionContr
       results:toPlainRecord(results),
       reopened:Array.from(reopened),
       firstResults:toPlainRecord(firstResults),
+      firstAnswers:toPlainRecord(firstAnswers),
       pass,
       passQueue,
       passPosition,
@@ -258,7 +264,7 @@ function buildSessionController(options:Options,seed?:InternalSeed):SessionContr
           const result=evaluateStudyItem(entry.item.data,answer);
           if(!result.valid)return {accepted:false,reason:'invalid_answer'};
           results[key]=result;
-          if(mode){if(!Object.hasOwn(firstResults,key))firstResults[key]=result;currentAccepted=true;attemptCount++;}
+          if(mode){if(!Object.hasOwn(firstResults,key)){firstResults[key]=result;firstAnswers[key]=structuredClone(answer);}currentAccepted=true;attemptCount++;}
         }
         answers[key]=answer;reopened.delete(key);revision++;
         return state();
@@ -335,6 +341,7 @@ export function restoreSessionController(
     results:plain(snapshot.results)?snapshot.results as Record<string,EvaluationResult>:{},
     reopened,
     firstResults:plain(snapshot.firstResults)?snapshot.firstResults as Record<string,EvaluationResult>:{},
+    firstAnswers:plain(snapshot.firstAnswers)?snapshot.firstAnswers as Record<string,LearnerAnswer>:{},
     pass:snapshot.pass,
     passQueue:snapshot.passQueue,
     passPosition:snapshot.passPosition,

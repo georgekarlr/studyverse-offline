@@ -456,6 +456,17 @@ export function isValidSessionStudyState(raw: unknown): raw is SessionStudyCheck
       (c.encounterMode!==undefined && c.passQueue[c.passPosition]!==c.index) ||
       (c.timerSeconds===undefined ? c.remainingMs!==null :
         typeof c.remainingMs!=='number'||c.remainingMs>(c.timerSeconds as number)*1000)) return false;
+  // New snapshots retain the actual first accepted answer. Older snapshots may
+  // lack evidence for earlier passes; do not fabricate it from a later answer.
+  if(c.firstAnswers!==undefined){
+    if(!plainRecord(c.firstAnswers)||!plainRecord(c.firstResults))return false;
+    const byKey=new Map(c.queue.map(q=>[q.queueKey,q]));
+    for(const [key,answer] of Object.entries(c.firstAnswers)){
+      const entry=byKey.get(key),result=c.firstResults[key];
+      if(!entry||!validAnswerForItem(entry.item.data,answer)||!validResult(result)||
+         !result.valid||!resultMatchesAnswer(entry.item.data,result,answer))return false;
+    }
+  }
   if(c.checkMode==='review_at_end'&&Object.keys(c.results as object).length)return false;
   if(c.checkMode==='after_answering'&&Object.keys(c.answers as object).length!==Object.keys(c.results as object).length)return false;
   if(s.savedToLedger&&s.pendingCompletion===null)return false;

@@ -13,7 +13,9 @@ import { validateUniversalAssetBytes } from '../engine/runtime/assets/assetForma
 import type { UniversalDraftAsset } from '../engine/runtime/assets/universalSessionDraft';
 import type { PreparedCandidateAsset } from '../engine/runtime/assetPreflight';
 import { validateAssetPath } from '../engine/runtime/assetPreflight';
-import type { GameIntegrationType } from '../engine/gameIntegrationTypes';
+import { isGameIntegrationType, type GameIntegrationType } from '../engine/gameIntegrationTypes';
+import { isActiveStudyItemType } from '../types/study';
+import { SessionRequirementsSchema } from '../engine/schemas';
 import type {
   AnswerCheckMode,
   GameFrameworkId,
@@ -122,7 +124,7 @@ export function sanitizeGameIdeDraftState(
   if (!raw || typeof raw !== 'object') return null;
   const s = raw as Partial<GameIdeDraftCheckpointState>;
   if (
-    typeof s.integrationType !== 'string' ||
+    !isGameIntegrationType(s.integrationType) ||
     (expectedCategory && s.integrationType !== expectedCategory) ||
     typeof s.name !== 'string' ||
     typeof s.bundleName !== 'string' ||
@@ -134,7 +136,13 @@ export function sanitizeGameIdeDraftState(
     !Array.isArray(s.openTabs) ||
     typeof s.activeFilePath !== 'string' ||
     typeof s.installed !== 'boolean' ||
-    !Number.isFinite(s.savedAt)
+    !Number.isFinite(s.savedAt) ||
+    (s.projectId!==null && (typeof s.projectId!=='string'||!s.projectId.trim())) ||
+    !s.supportedTypes.every(isActiveStudyItemType) ||
+    new Set(s.supportedTypes).size!==s.supportedTypes.length ||
+    !s.openTabs.every(p=>typeof p==='string') ||
+    !Array.isArray(s.explicitFolders) || !s.explicitFolders.every(p=>typeof p==='string') ||
+    (s.sessionRequirements!==undefined && !SessionRequirementsSchema.safeParse(s.sessionRequirements).success)
   ) {
     return null;
   }
@@ -147,6 +155,7 @@ export function sanitizeGameIdeDraftState(
     files.push({ path: f.path, content: f.content });
   }
 
+  if(new Set(files.map(f=>f.path)).size!==files.length)return null;
   const stagedAssets: StagedDraftAssetRef[] = [];
   if (Array.isArray(s.stagedAssets)) {
     for (const a of s.stagedAssets) {
@@ -159,8 +168,12 @@ export function sanitizeGameIdeDraftState(
         Number.isSafeInteger(a.byteLength) &&
         a.byteLength > 0 &&
         typeof a.digest === 'string' &&
-        /^sha256:[0-9a-f]{64}$/.test(a.digest)
+        /^sha256:[0-9a-f]{64}$/.test(a.digest) &&
+        (a.storageBackend===undefined || a.storageBackend==='opfs' || a.storageBackend==='indexeddb') &&
+        (a.width===undefined || (Number.isSafeInteger(a.width)&&a.width>0)) &&
+        (a.height===undefined || (Number.isSafeInteger(a.height)&&a.height>0))
       ) {
+        try {if(validateAssetPath(a.path)!==a.path)return null;}catch{return null;}
         stagedAssets.push({
           path: a.path,
           mimeType: a.mimeType,
@@ -175,6 +188,8 @@ export function sanitizeGameIdeDraftState(
       else return null;
     }
   } else return null;
+  if(new Set(stagedAssets.map(a=>a.path)).size!==stagedAssets.length)return null;
+  if(s.assetLeaseKey!==undefined && (typeof s.assetLeaseKey!=='string'||!/^draft-gen-[a-f0-9-]{36}$/.test(s.assetLeaseKey)))return null;
 
   const ideStep: IdeStep =
     s.ideStep === 'types' || s.ideStep === 'code' ? s.ideStep : 'code';
@@ -289,6 +304,7 @@ export async function saveGameIdeDraftCheckpoint(
   let previous: RecoveryCheckpoint<GameIdeDraftCheckpointState>|null;
   let saved: RecoveryCheckpoint<GameIdeDraftCheckpointState>;
   try {
+    if(typeof indexedDB==='undefined')throw new Error('Durable recovery storage is unavailable.');
     previous = await getRecoveryCheckpoint<GameIdeDraftCheckpointState>(ownerId,'game_ide_draft',activityId);
     saved = await putRecoveryCheckpoint({
       ownerId, activityType:'game_ide_draft', activityId,
@@ -335,7 +351,7 @@ export async function rehydrateIdeDraftBundle(params: {
   currentModule?: GameModuleRecord | null;
 }): Promise<RecoveredIdeDraftBundle | null> {
   const { repo, checkpoint, expectedCategory, currentModule } = params;
-  if (checkpoint.schemaVersion !== GAME_IDE_DRAFT_SCHEMA_VERSION) return null;
+  if (checkpoint.schemaVersion !== GAME_IDE_DRAFT_SCHEMA_VERSION) throw new Error('Saved game draft has an unsupported version. It has been retained.');
   const state = sanitizeGameIdeDraftState(checkpoint.state, expectedCategory);
   if (!state || buildGameIdeDraftActivityId(state.integrationType,state.projectId)!==checkpoint.activityId) {
     throw new Error('Saved game draft is invalid. It has been retained for recovery.');
