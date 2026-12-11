@@ -27,7 +27,6 @@ export const UNIVERSAL_SDK_EXPORTS = [
   'createWorldStreamer',
   'createObjectPool',
   'createQualityHelper',
-  'acquireWebGl2Context',
   'attachContextLossHandler',
   'createWorker',
   'estimateResourceBytes',
@@ -105,10 +104,6 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   {
     name: 'createQualityHelper',
     summary: 'Adaptive render quality helper (low/medium/high) informed by hardware capabilities, pause state, and slow-frame hysteresis.',
-  },
-  {
-    name: 'acquireWebGl2Context',
-    summary: 'Acquires the actual WebGL 2 gameplay canvas with bounded compatible-settings retries and an idempotent final-disposal lease. Pass an optional AbortSignal; reuse the context during graphics recovery.',
   },
   {
     name: 'attachContextLossHandler',

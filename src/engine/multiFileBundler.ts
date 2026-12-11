@@ -853,8 +853,6 @@ ${cssTags.join('\n')}
 
   function __reportError(err) {
     var msg = err && err.message ? err.message : String(err);
-    var kind = err && err.name;
-    if (['SyntaxError','ReferenceError','TypeError','RangeError'].indexOf(kind) >= 0) msg = kind + ': ' + msg;
     window.parent.postMessage({ type: 'STUDYVERSE_ERROR', token: __token, message: msg }, '*');
   }
 
@@ -890,19 +888,14 @@ ${cssTags.join('\n')}
     __reportError(ev && ev.reason ? ev.reason : 'Unhandled promise rejection in custom module');
   });
 
-  function __onGuestPageHide(ev) {
-    // A persisted page is frozen, not destroyed; retain the running game and
-    // its local asset service so pageshow can resume the same attempt.
-    if (ev.persisted) return;
-    window.removeEventListener('pagehide', __onGuestPageHide);
+  window.addEventListener('pagehide', function() {
     if (typeof __cleanupFn === 'function') {
       try { __cleanupFn(); } catch (_e) {}
       __cleanupFn = null;
     }
     try { runRegisteredSdkCleanups(); } catch (_e) {}
     try { __disposeUniversalAssets(); } catch (_e) {}
-  }
-  window.addEventListener('pagehide', __onGuestPageHide);
+  }, { once: true });
 
   var ctx = {
     item: __item,

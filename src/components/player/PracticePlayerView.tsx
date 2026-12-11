@@ -21,7 +21,12 @@ import {
 import { buildSessionReviewPresentation } from '../../engine/sessionReviewModel';
 import { SessionResultsView } from './SessionResultsView';
 import type { StudyRepository } from '../../persistence/repository';
+import {
+  acquireLaunchAssetLease,
+  releaseLaunchAssetLease,
+} from '../../persistence/projectContent/casLeaseRegistry';
 import { createSessionCompletionRecorder } from '../../services/sessionCompletionRecorder';
+import { createRepositoryAssetByteSource } from '../../services/universalProjectAssetSource';
 import { presentPlayerRuntimeFailure } from '../../engine/runtime/graphicsDiagnostics';
 import { playFeedbackTone } from '../../services/soundService';
 import type {
@@ -35,7 +40,6 @@ import type {
 import { GeneralModulePlayer } from '../games/GeneralModuleGames';
 import { ImmersiveGameHost } from '../games/ImmersiveGameHost';
 import { useSavedPracticeAssets } from '../games/useSavedPracticeAssets';
-import { useUniversalPracticeAssets } from '../games/useUniversalPracticeAssets';
 import { getItemSummaryText, getItemTypeLabel, ItemTypeIcon } from '../ui/ItemTypeIcon';
 import { ItemPlayer } from './ItemPlayer';
 import { OfflineIndicator } from '../pwa/OfflineIndicator';
@@ -140,9 +144,45 @@ function StandardPracticePlayerView({
   }, [isPaperMode, currentEntry, moduleMap, standardModule]);
 
   const savedAssets=useSavedPracticeAssets(repo,activeModule,!finished&&!isPaperMode);
-  const universalAssetSource = useUniversalPracticeAssets(
-    repo, activeModule, !finished && !isPaperMode && savedAssets.kind === 'plain'
-  );
+  const universalManifest = useMemo(() => {
+    if (
+      isPaperMode ||
+      savedAssets.kind !== 'plain' ||
+      !activeModule ||
+      activeModule.id === 'standard' ||
+      activeModule.is_builtin ||
+      activeModule.is_compiled_app ||
+      activeModule.portable_package !== undefined
+    ) {
+      return null;
+    }
+    const manifest = repo.getUniversalAssetManifest(activeModule.id);
+    return manifest && manifest.entries.length > 0 ? manifest : null;
+  }, [repo, activeModule, isPaperMode, savedAssets.kind]);
+
+  useEffect(() => {
+    if (!universalManifest || !activeModule || finished) return;
+    const leaseId = `launch:practice:${activeModule.id}:${crypto.randomUUID()}`;
+    let released = false;
+    const acquirePromise = acquireLaunchAssetLease(
+      leaseId,
+      universalManifest.entries.map((entry) => entry.digest)
+    ).catch(() => undefined);
+    void acquirePromise.then(() => {
+      if (released) {
+        void releaseLaunchAssetLease(leaseId);
+      }
+    });
+    return () => {
+      released = true;
+      void acquirePromise.finally(() => releaseLaunchAssetLease(leaseId));
+    };
+  }, [activeModule, universalManifest, finished]);
+
+  const universalAssetSource = useMemo(() => {
+    if (!universalManifest || !activeModule) return undefined;
+    return createRepositoryAssetByteSource(repo, activeModule.id, universalManifest);
+  }, [repo, activeModule, universalManifest]);
   const uniqueSetTitles = useMemo(
     () => Array.from(new Set(queue.map((q) => q.studySetTitle))),
     [queue]
