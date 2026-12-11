@@ -33,22 +33,29 @@ async function matchesRevision(response,path) {
     await hexDigest(await response.clone().arrayBuffer())===expected;
 }
 async function fetchStatic(path) {
-  const shell = path === '/' || path === '/index.html';
-  const expected = revisions.get(shell ? '/index.html' : path);
+  const html = path === '/' || /\.html?$/i.test(path);
+  const expected = revisions.get(path === '/' ? '/index.html' : path);
   if (!/^[a-f0-9]{64}$/.test(expected || '')) throw new Error('Invalid offline asset revision');
-  const url = new URL(shell ? '/assets/offline-shell-' + expected + '.bin' : path, origin);
+  const url = new URL(html ? '/assets/offline-shell-' + expected + '.bin' : path, origin);
   // Stable asset names may change between builds; use a revision-specific
   // network URL rather than a stale intermediary cache entry.
-  if (!shell) url.searchParams.set('__sv_revision', expected);
-  const response = await fetch(url.href, {cache:'no-store',credentials:'omit',redirect:'error'});
+  if (!html) url.searchParams.set('__sv_revision', expected);
+  let response;
+  try {
+    response = await fetch(url.href, {cache:'no-store',credentials:'omit',redirect:'error'});
+  } catch (error) {
+    // Diagnostic paths stay in DevTools, not user-facing status messages.
+    console.warn('[StudyVerse offline] Asset network request failed', path, error);
+    throw new Error('Offline asset network request failed', {cause:error});
+  }
   if (!response.ok || response.type === 'opaque' || new URL(response.url || url.href).origin !== origin) {
     console.warn('[StudyVerse offline] Asset fetch failed', path, response.status);
     throw new Error('Offline asset request failed');
   }
-  if (shell) {
+  if (html) {
     const bytes = await response.arrayBuffer();
     if (await hexDigest(bytes) !== expected) {
-      console.warn('[StudyVerse offline] Shell revision mismatch', path);
+      console.warn('[StudyVerse offline] HTML revision mismatch', path);
       throw new Error('Offline asset revision mismatch');
     }
     // This response has no redirect or alternate URL metadata.

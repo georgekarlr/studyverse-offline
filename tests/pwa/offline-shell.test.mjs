@@ -7,8 +7,11 @@ import vm from 'node:vm';
 const workerSource=readFileSync(new URL('../../src/pwa/sw.js',import.meta.url),'utf8');
 const origin='https://studyverse.example';
 const html='<!doctype html><html><body>Verified build</body></html>';
+const nestedPath='/assets/aistudio/nested.html';
+const nestedHtml='<!doctype html><html><body>Nested offline document</body></html>';
 const assets={
   'index.html':html,
+  [nestedPath.slice(1)]:nestedHtml,
   'sql-wasm.wasm':'sqlite',
   'sql-wasm-browser.wasm':'sqlite-browser',
   'assets/studyverse-test.js':'export const ready=true;',
@@ -16,10 +19,11 @@ const assets={
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const entries=Object.entries(assets).map(([url,bytes])=>({url,revision:digest(bytes)}));
 const shellPath='/assets/offline-shell-'+digest(html)+'.bin';
+const nestedBinary='/assets/offline-shell-'+digest(nestedHtml)+'.bin';
 const oldCache='studyverse-offline-shell-v2-old';
 const olderCache='studyverse-offline-shell-v2-older';
 
-function fixture({badShell=false,badAsset=false,windows=[{id:'window-a'}]}={}){
+function fixture({badShell=false,badAsset=false,badNested=false,networkFailure=false,windows=[{id:'window-a'}]}={}){
   const stores=new Map();
   const handlers=new Map();
   const requested=[];
@@ -54,6 +58,9 @@ function fixture({badShell=false,badAsset=false,windows=[{id:'window-a'}]}={}){
       // Root HTML is deliberately changed by the hosting layer.
       if(url.pathname==='/')return new Response('<html>Injected</html>',{headers:{'Content-Type':'text/html'}});
       if(url.pathname===shellPath)return new Response(badShell?'corrupted':html,{headers:{'Content-Type':'application/octet-stream'}});
+      if(url.pathname===nestedPath)throw new TypeError('Failed to fetch: canonical redirect');
+      if(url.pathname===nestedBinary)return new Response(badNested?'corrupted':nestedHtml,{headers:{'Content-Type':'application/octet-stream'}});
+      if(networkFailure&&url.pathname.endsWith('.js'))throw new TypeError('Failed to fetch');
       const key=url.pathname.slice(1);
       if(!(key in assets))return new Response('not found',{status:404});
       assert.equal(url.searchParams.get('__sv_revision'),digest(assets[key]));
@@ -84,7 +91,33 @@ test('install verifies the canonical shell without fetching the transformed root
   assert.equal(f.requested.filter(url=>url.pathname===shellPath).length,1);
 });
 
-for(const failure of ['badShell','badAsset']){
+test('nested HTML bypasses canonical redirects and preserves verified document bytes',async()=>{
+  const f=fixture();
+  await f.install();
+  const cache=await f.caches.open(await f.cacheName());
+  const response=await cache.match(nestedPath);
+  assert.equal(await response.text(),nestedHtml);
+  assert.match(response.headers.get('content-type'),/text\/html/);
+  assert.equal(f.requested.some(url=>url.pathname===nestedPath),false);
+  assert.equal(f.requested.filter(url=>url.pathname===nestedBinary).length,1);
+  // Repair follows the same verified, redirect-free download path.
+  await cache.put(nestedPath,new Response('damaged',{headers:{'Content-Type':'text/html'}}));
+  const messages=[];
+  await f.invoke('message',{data:{type:'STUDYVERSE_OFFLINE_REPAIR'},ports:[{postMessage:m=>messages.push(m)}]});
+  assert.equal(messages.at(-1).ready,true);
+  assert.equal(await (await cache.match(nestedPath)).text(),nestedHtml);
+});
+
+test('network failure rejects the candidate without removing the existing shell',async()=>{
+  const f=fixture({networkFailure:true});
+  const previous=await f.caches.open(oldCache);
+  await previous.put('/',new Response('previous'));
+  await assert.rejects(f.install(),/Offline asset network request failed/);
+  assert.equal(await f.caches.has(await f.cacheName()),false);
+  assert.equal(await (await previous.match('/')).text(),'previous');
+});
+
+for(const failure of ['badShell','badAsset','badNested']){
   test(failure+' rejects installation and preserves the previous shell',async()=>{
     const f=fixture({[failure]:true});
     const previous=await f.caches.open(oldCache);
