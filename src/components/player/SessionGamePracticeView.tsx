@@ -1,3 +1,4 @@
+import { RecoverySaveNotice, recoverySaveMessage } from './RecoverySaveNotice';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   mountSessionSandbox,
@@ -201,6 +202,7 @@ function SessionGameRound(
     )
   );
 
+  const [checkpointError, setCheckpointError] = useState<string | null>(null);
   const persistCheckpointState = useCallback(
     (
       snapshot: SessionControllerSnapshot,
@@ -221,7 +223,8 @@ function SessionGameRound(
         completionId: makeStudyCompletionId(p.sessionId, p.round),
         savedToLedger,
       };
-      return p.checkpointWriter.write(payload).catch(error => {
+      return p.checkpointWriter.write(payload).then(()=>setCheckpointError(null)).catch(error => {
+        setCheckpointError(recoverySaveMessage(error));
         if (strict) throw error;
       });
     },
@@ -788,6 +791,10 @@ function SessionGameRound(
       }
       aria-label={launch.module.name + ' session game'}
     >
+      <RecoverySaveNotice message={checkpointError} immersive={immersive} onRetry={()=>{
+        const snapshot=mounted.current?.exportSnapshot()??latestSnapshotRef.current;
+        if(snapshot)void persistCheckpointState(snapshot,completionRef.current,savedToLedgerRef.current);
+      }}/>
       {!immersive && (
         <div className="holo-card rounded-2xl p-4 space-y-3">
           <h1 className="text-lg font-bold">{launch.module.name}</h1>

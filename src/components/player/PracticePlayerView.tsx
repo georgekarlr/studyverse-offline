@@ -1,3 +1,4 @@
+import { RecoverySaveNotice, recoverySaveMessage } from './RecoverySaveNotice';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
@@ -472,10 +473,12 @@ function StandardPracticePlayerView({
         }
       : null;
 
+  const [checkpointError, setCheckpointError] = useState<string | null>(null);
   const persistCheckpointNow = useCallback((strict = false) => {
     const snap = checkpointStateRef.current;
     if (!snap || recoveryGate !== 'active') return Promise.resolve();
-    return checkpointWriter.write(snap).catch(error => {
+    return checkpointWriter.write(snap).then(() => setCheckpointError(null)).catch(error => {
+      setCheckpointError(recoverySaveMessage(error));
       if (strict) throw error;
     });
   }, [checkpointWriter, recoveryGate]);
@@ -794,6 +797,8 @@ function StandardPracticePlayerView({
       : reviewModel.summary.missedCount;
 
     return (
+      <>
+      <RecoverySaveNotice message={checkpointError} onRetry={()=>void persistCheckpointNow()}/>
       <SessionResultsView
         model={reviewModel}
         retryCount={resolvedRetryCount}
@@ -806,6 +811,7 @@ function StandardPracticePlayerView({
         exitDisabled={saveState === 'saving' || saveState === 'error'}
         onExit={handleDeliberateExit}
       />
+      </>
     );
   }
 
@@ -871,11 +877,12 @@ function StandardPracticePlayerView({
       index={currentIdx} total={queue.length} answeredCount={answeredCount} remainingSeconds={config.timerEnabled?remainingSeconds:undefined}
       onEvaluated={(res,ans)=>handleItemEvaluated(currentEntry,res,ans)} onRetry={()=>handleRetryItem(currentEntry.queueKey)}
       onPrevious={handlePrevious} onNext={handleNext} onFinish={()=>void finishSession(latestAnswersRef.current,latestResultsRef.current,false)}
-      onFallback={()=>handleFallbackToStandard(currentIdx)} onExit={handleDeliberateExit}/>;
+      onFallback={()=>handleFallbackToStandard(currentIdx)} onExit={handleDeliberateExit} recoveryError={checkpointError} onRetryRecovery={()=>void persistCheckpointNow()}/>;
   }
 
   return (
     <div className="standard-study-layout app-viewport-min flex flex-col">
+      <RecoverySaveNotice message={checkpointError} onRetry={()=>void persistCheckpointNow()}/>
       {/* Focus Study Bar (replaces global TopNav while studying) */}
       <header className="standard-study-header holo-header sticky top-0 z-30 shrink-0">
         <div className="standard-study-header-row mx-auto w-full min-w-0 max-w-4xl px-3 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-2 sm:gap-3">

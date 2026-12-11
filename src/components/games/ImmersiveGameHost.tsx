@@ -1,3 +1,4 @@
+import { RecoverySaveNotice } from '../player/RecoverySaveNotice';
 import React,{useEffect,useRef,useState} from 'react';
 import {ArrowLeft,ArrowRight,CheckCircle2,HelpCircle,Maximize2,Menu,RotateCcw,XCircle} from 'lucide-react';
 import {normalizeGameAnswer} from '../../engine/localHtmlModuleSdk';
@@ -23,6 +24,7 @@ interface Props {
   onEvaluated:(result:EvaluationResult,answer:LearnerAnswer)=>void;
   onRetry:()=>void; onPrevious:()=>void; onNext:()=>void; onFinish:()=>void;
   onFallback:()=>void; onExit:()=>void;
+  recoveryError?:string|null; onRetryRecovery?:()=>void;
 }
 type Overlay='answer'|'menu'|'error'|null;
 
@@ -95,11 +97,13 @@ export function ImmersiveGameHost(p:Props){
         onSubmit={submit} onExitToStandard={p.onFallback} onDiagnosticsChange={setDiagnostics}
         onRuntimeError={message=>{const safe=presentPlayerRuntimeFailure({rawMessage:message});setError(safe.message);setOverlay(current=>current==='answer'?current:'error');}}/>
     </div>
+    {overlay===null&&p.onRetryRecovery&&<RecoverySaveNotice message={p.recoveryError??null} onRetry={p.onRetryRecovery} immersive/>}
     {overlay===null&&diagnostics?.launchPhase==='restoring_graphics'&&<p role="status" aria-live="polite" className="session-immersive-loading">Restoring graphics…</p>}
     {overlay===null&&<FloatingGameMenu label="Study session menu" description={`Item ${p.index+1} of ${p.total}. ${p.answeredCount} answered${p.remainingSeconds!==undefined?'. Time remaining '+formatRemainingTime(p.remainingSeconds):''}`} itemNumber={p.index+1} total={p.total} remainingSeconds={p.remainingSeconds} onOpen={()=>setOverlay('menu')}/>}
     {overlay!==null&&<div className="immersive-game-scrim">
       <div ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label={overlay==='answer'?(deferred?'Continue studying':'Answer feedback'):overlay==='menu'?'Study session menu':'Game problem'} className="immersive-game-panel">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300"><span className="min-w-0 break-words">{p.module.name}</span><span className="tabular-nums">Item {p.index+1}/{p.total} · {p.answeredCount} answered{p.remainingSeconds!==undefined?' · '+formatRemainingTime(p.remainingSeconds):''}</span></div>
+        {p.onRetryRecovery&&<RecoverySaveNotice message={p.recoveryError??null} onRetry={p.onRetryRecovery}/>}
         {overlay==='answer'&&<>
           {deferred?<h2 className="text-xl font-bold">Continue studying</h2>:result&&<>
             <div className="flex items-center gap-3">

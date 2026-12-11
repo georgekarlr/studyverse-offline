@@ -114,6 +114,7 @@ export function createRevisionedStudyCheckpointWriter<T>(
     write(state) {
       const snapshot = structuredClone(state);
       const next = tail.catch(() => undefined).then(async () => {
+        if (typeof indexedDB === 'undefined') throw new Error('Durable recovery storage is unavailable.');
         const saved = await save(snapshot, revision);
         revision = saved.revision;
       });

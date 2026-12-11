@@ -367,7 +367,7 @@ User/device observation only; no automated test/CI requirement. Record date, dev
 
 ## 19. Post-implementation audit and corrective progress (2026-12-11)
 
-Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/commit/2608251225cb682584c9b02c9941497851619d1d). Original source implementation exists; affected phases reopened. **Corrective progress: 0/7 phases fully closed; six bounded corrective commits implemented, with further validation and integration pending.** This is not a rollback. Earlier completion checklists describe original implementation, not closure of audit findings.
+Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/commit/2608251225cb682584c9b02c9941497851619d1d). Original source implementation exists; affected phases reopened. **Corrective progress: 0/7 phases fully closed; seven bounded corrective commits implemented, with further validation and integration pending.** This is not a rollback. Earlier completion checklists describe original implementation, not closure of audit findings.
 
 | Corrective phase | Status | Remaining |
 | --- | --- | --- |
@@ -386,7 +386,8 @@ Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/co
 - [x] Standard and Session checkpoint writes use a view-owned serialized revision writer, including across Session review rounds.
 - [x] Practice Again and Retry Missed use unique durable completion IDs even if displayed round resets; restored completion replay effect runs once per mounted checkpoint.
 - [x] Validate nested queue/item schemas, configuration, index bounds, deadline, answer/result structure, snapshot progression, completion identity, and owner/key envelope before restoring study and gameplay routes; distinguish failed reads from missing study checkpoints.
-- [ ] Review full semantic answer/result consistency, draft checkpoint schemas, draft conflict resolution, discard fencing and visible background save errors.
+- [x] Surface study checkpoint save failures and retry action in standard, immersive and session views without replacing live games; memory-only study writes are not reported as durable.
+- [ ] Review full semantic answer/result consistency, draft checkpoint schemas, draft conflict resolution, and discard fencing.
 - [x] Explicit restart propagates rejected checkpoint writes through recovery store and lifecycle; registered study/editor handlers distinguish strict from background saves.
 - [x] Verify candidate resource SHA-256 hashes (including root HTML) at installation; isolate newly verified caches from legacy cache names; require expected controlling worker and ready matching build before explicit reload.
 - [x] Reconcile running vs active worker version even if controllerchange was missed, subject to readiness and latest metadata match.
@@ -404,3 +405,5 @@ Work log: direct main commit “Fence study checkpoint revisions and repeated co
 Work log: direct main commit “Validate recovery state before mounting restored activities”. Added structural validation of nested study and run states, owner/key consistency, and safe corrupt-checkpoint classification. Full semantic cross-field validation, editor drafts and device acceptance remain open. No tests or CI run.
 
 Work log: direct main commit “Defer PWA takeover while other app windows are open”. Candidate workers reject explicit takeover with other open windows, preserve old shells on multi-window activation, and the page rechecks durable saves just before reload. Conservative close-other-windows policy chosen instead of automatically forcing or coordinating all tabs; older workers cannot enforce this new policy until upgraded. Actual device/hosting lifecycle and races remain unverified. No tests or CI run.
+
+Work log: direct main commit “Show study recovery save failures without interrupting gameplay”. Added shared recovery warning and retry in all study presentations, retained existing runtime instances, and reject non-durable memory-only study checkpoint writes. Conflicts still require reopening the authoritative checkpoint; no automatic overwrite. Manual updated. No tests or CI run.
