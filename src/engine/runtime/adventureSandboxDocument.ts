@@ -11,17 +11,22 @@ import {
   buildGuestCleanupHostScript,
   buildGuestConsoleCaptureScript,
   buildGuestModuleLoaderScript,
+  buildGuestPolicyAndDiagnosticsScript,
   composeSandboxHtmlDocument,
   safeJsonForInlineScript,
   validateInlineProjectSafety,
 } from './universal/sandboxBootstrap';
+import { buildAdvisoryRuntimePolicy, type AdvisoryRuntimePolicy } from './universal/resourceBudget';
 import { buildGuestAssetRuntimeScript } from './assets/guestAssetRuntime';
 import type { AssetDescriptorEntry } from './assets/scopedAssetBroker';
 
 export const MAX_ADVENTURE_DOCUMENT_BYTES = 2 * 1024 * 1024;
 export const ADVENTURE_DOCUMENT_PREFIX = SANDBOX_DOCUMENT_PREFIX;
 export type AdventureSourceOptions = LocalEngineSourceProject &
-  LocalEngineBundles & { readonly assetManifest?: readonly AssetDescriptorEntry[] };
+  LocalEngineBundles & {
+    readonly assetManifest?: readonly AssetDescriptorEntry[];
+    readonly runtimePolicy?: Partial<AdvisoryRuntimePolicy>;
+  };
 
 export function buildAdventureSandboxDocument(
   source: AdventureSourceOptions,
@@ -84,6 +89,11 @@ export function buildAdventureSandboxDocument(
     return true;
   };
   const report = error => send('STUDYVERSE_ADVENTURE_ERROR', { message: String(error && error.message || error).slice(0, 1000) });
+  ${buildGuestPolicyAndDiagnosticsScript({
+    diagnosticEventType: 'STUDYVERSE_ADVENTURE_DIAGNOSTIC',
+    sendExpr: 'send',
+    policy: { ...buildAdvisoryRuntimePolicy(), ...(source.runtimePolicy ?? {}) },
+  })}
   ${captureConsole ? buildGuestConsoleCaptureScript('STUDYVERSE_ADVENTURE_CONSOLE') : ''}
   function close() {
     if (disposed) return;

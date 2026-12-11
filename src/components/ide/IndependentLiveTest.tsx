@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AppWindow, Maximize2, Minimize2, PanelRight } from 'lucide-react';
 import { normalizeSaveStateVersion } from '../../engine/runtime/gameSaveCodec';
 import type { GameSaveRecord } from '../../engine/runtime/gameSaveTypes';
@@ -13,9 +13,15 @@ import {
 } from '../../engine/runtime/localEngineProject';
 import type { RuntimeConsoleLevel } from '../../engine/runtime/runtimeTypes';
 import type { AssetByteSource } from '../../engine/runtime/assets/scopedAssetBroker';
+import { createLaunchGenerationCoordinator } from '../../engine/runtime/launchGeneration';
+import {
+  createRuntimeDiagnosticsStore,
+  type RuntimeDiagnosticsSnapshot,
+} from '../../engine/runtime/graphicsDiagnostics';
 import { InMemoryGameSaveStore } from '../../persistence/gameSaveService';
 import type { GameDevicePreset } from '../games/gameViewport';
 import { LiveTestViewportControls, resolveLiveTestSize } from './LiveTestViewportControls';
+import { RuntimeDiagnosticsBar } from './RuntimeDiagnosticsBar';
 import { useImmersivePresentation } from '../games/useImmersivePresentation';
 
 interface Props {
@@ -46,7 +52,11 @@ export function IndependentLiveTest(props: Props) {
   latest.current = props;
   const host = useRef<HTMLDivElement>(null);
   const runtime = useRef<MountedIndependentSandbox | null>(null);
-  const disposing = useRef<Promise<void>>(Promise.resolve());
+  const launchCoordinator = useMemo(() => createLaunchGenerationCoordinator(), []);
+  const diagnosticsStore = useMemo(() => createRuntimeDiagnosticsStore(), []);
+  const [diagnostics, setDiagnostics] = useState<RuntimeDiagnosticsSnapshot>(() =>
+    diagnosticsStore.getSnapshot()
+  );
   const saveStoreRef = useRef<InMemoryGameSaveStore | null>(null);
   if (!saveStoreRef.current) saveStoreRef.current = new InMemoryGameSaveStore();
 
@@ -101,7 +111,25 @@ export function IndependentLiveTest(props: Props) {
   }, [display]);
 
   useEffect(() => {
-    let cancelled = false;
+    if (minimized) return;
+    setDiagnostics(diagnosticsStore.getSnapshot());
+    return diagnosticsStore.subscribe(setDiagnostics);
+  }, [diagnosticsStore, minimized]);
+
+  useEffect(() => {
+    const onPageHide = () => {
+      void launchCoordinator.disposeAll();
+    };
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      window.removeEventListener('pagehide', onPageHide);
+      void launchCoordinator.disposeAll();
+    };
+  }, [launchCoordinator]);
+
+  useEffect(() => {
+    const handle = launchCoordinator.beginLaunch();
+    diagnosticsStore.reset(handle.generation);
     setState(null);
     setActive(false);
     setError('');
@@ -122,7 +150,8 @@ export function IndependentLiveTest(props: Props) {
     setRunKey(JSON.stringify([snapshot.source, snapshot.moduleName, snapshot.version, assetSignature]));
 
     function fail(message: string) {
-      if (!cancelled) {
+      if (handle.isCurrent()) {
+        diagnosticsStore.recordHostFailure({ rawMessage: message });
         setActive(false);
         setError(message);
         latest.current.onConsole?.('error', message);
@@ -131,15 +160,16 @@ export function IndependentLiveTest(props: Props) {
 
     async function start() {
       try {
+        diagnosticsStore.setLaunchPhase('preparing');
         const saveStore = saveStoreRef.current!;
         saveStore.registerModule(PREVIEW_MODULE_ID, 'independent', snapshot.version, null);
 
         const [bundles, existingSave] = await Promise.all([
           prepareLocalEngineSource(snapshot.source),
           allowSave ? saveStore.read(PREVIEW_SCOPE) : Promise.resolve(null),
-          disposing.current,
+          handle.previousDisposed,
         ]);
-        if (cancelled || !host.current) return;
+        if (!handle.isCurrent() || !host.current) return;
 
         let initialRecord: GameSaveRecord | null = existingSave;
         if (initialRecord && initialRecord.stateVersion !== snapshot.version) {
@@ -149,7 +179,8 @@ export function IndependentLiveTest(props: Props) {
           initialRecord = null;
         }
 
-        runtime.current = mountIndependentSandbox(host.current, {
+        diagnosticsStore.setLaunchPhase(assetSource ? 'loading_resources' : 'starting');
+        const mounted = mountIndependentSandbox(host.current, {
           source: { ...snapshot.source, ...bundles },
           savePort: allowSave ? saveStore : null,
           assetSource,
@@ -163,29 +194,56 @@ export function IndependentLiveTest(props: Props) {
             initialSaveRevision: initialRecord?.revision ?? null,
           },
           onStarted: () => {
-            if (!cancelled) setActive(true);
+            if (handle.isCurrent()) {
+              diagnosticsStore.setLaunchPhase('active');
+              setActive(true);
+            }
           },
           onState: (s) => {
-            if (!cancelled) setState(s);
+            if (handle.isCurrent()) setState(s);
           },
           onCapabilityDenied: (msg) => {
-            if (!cancelled) setStatusNote(msg);
+            if (handle.isCurrent()) setStatusNote(msg);
           },
           onSaveResult: (res) => {
-            if (cancelled) return;
+            if (!handle.isCurrent()) return;
             if (res.ok) {
               setStatusNote(`Preview checkpoint saved (revision ${res.record.revision}).`);
             } else {
               setStatusNote(res.error);
             }
           },
+          onDiagnostic: (payload) => {
+            if (handle.isCurrent()) {
+              diagnosticsStore.recordGuestDiagnostic(payload);
+            }
+          },
+          onAssetBrokerStats: (stats) => {
+            if (handle.isCurrent()) {
+              diagnosticsStore.updateBrokerStats({
+                activeRequests: stats.activeCount,
+                queuedRequests: stats.queuedCount,
+                reservedBytes: stats.inFlightBytes,
+                v2RangeSupported: stats.supportsRanges,
+              });
+            }
+          },
           onConsole: latest.current.onConsole
             ? (level, text) => {
-                if (!cancelled) latest.current.onConsole?.(level, text);
+                if (handle.isCurrent()) latest.current.onConsole?.(level, text);
               }
             : undefined,
           onError: fail,
         });
+        handle.onCleanup(async () => {
+          if (runtime.current === mounted) runtime.current = null;
+          await mounted.dispose();
+        });
+        if (!handle.isCurrent()) {
+          await handle.dispose();
+          return;
+        }
+        runtime.current = mounted;
       } catch (e) {
         fail(e instanceof Error ? e.message : 'Independent preview failed.');
       }
@@ -193,14 +251,9 @@ export function IndependentLiveTest(props: Props) {
 
     void start();
     return () => {
-      cancelled = true;
-      const prior = runtime.current;
-      runtime.current = null;
-      if (prior) {
-        disposing.current = disposing.current.then(() => prior.dispose()).catch(() => undefined);
-      }
+      void handle.dispose();
     };
-  }, [run, allowSave, props.runRequest]);
+  }, [run, allowSave, props.runRequest, launchCoordinator, diagnosticsStore]);
 
   async function handleSaveCheckpoint() {
     const sb = runtime.current;
@@ -445,6 +498,8 @@ export function IndependentLiveTest(props: Props) {
               className="overflow-hidden rounded-xl bg-[#0f172a]"
             />
           </div>
+
+          <RuntimeDiagnosticsBar diagnostics={diagnostics} paused={minimized} />
 
           <div className="persistent-preview-status space-y-2">
             {fullscreenNotice && display === 'fullscreen' && (

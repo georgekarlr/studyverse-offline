@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { LogOut, Maximize2, Menu, Save, ShieldAlert } from 'lucide-react';
 import { independentGameLaunchEligibility } from '../../engine/runtime/independentEligibility';
 import {
@@ -15,6 +15,13 @@ import {
   releaseLaunchAssetLease,
 } from '../../persistence/projectContent/casLeaseRegistry';
 import { createRepositoryAssetByteSource } from '../../services/universalProjectAssetSource';
+import { createLaunchGenerationCoordinator } from '../../engine/runtime/launchGeneration';
+import {
+  createRuntimeDiagnosticsStore,
+  getLaunchPhaseLabel,
+  presentPlayerRuntimeFailure,
+  type RuntimeDiagnosticsSnapshot,
+} from '../../engine/runtime/graphicsDiagnostics';
 import type { GameModuleRecord, IndependentLaunchConfig } from '../../types/study';
 import { useImmersivePresentation } from '../games/useImmersivePresentation';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -45,7 +52,11 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
   const host = useRef<HTMLDivElement>(null);
   const mounted = useRef<MountedIndependentSandbox | null>(null);
   const alive = useRef(false);
-  const disposing = useRef<Promise<void>>(Promise.resolve());
+  const launches = useMemo(() => createLaunchGenerationCoordinator(), []);
+  const diagnosticsStore = useMemo(() => createRuntimeDiagnosticsStore(), []);
+  const [diagnostics, setDiagnostics] = useState<RuntimeDiagnosticsSnapshot>(() =>
+    diagnosticsStore.getSnapshot()
+  );
   const resetOnce = useRef<ReturnType<StudyRepository['resetGameSave']> | null>(null);
   const callbacks = useRef(props);
   callbacks.current = props;
@@ -53,6 +64,7 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
   const [state, setState] = useState<PublicIndependentState | null>(null);
   const [active, setActive] = useState(false);
   const [mountError, setMountError] = useState<string | null>(null);
+  const [mountErrorDetail, setMountErrorDetail] = useState<string | null>(null);
   const [confirmExitNoSave, setConfirmExitNoSave] = useState(false);
   const [saveAndExitBusy, setSaveAndExitBusy] = useState(false);
   const [hostNotice, setHostNotice] = useState<string | null>(null);
@@ -64,6 +76,7 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
   const menuRef = useRef<HTMLDialogElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
+  const mountErrorRef = useRef<HTMLDivElement>(null);
   const closeMenu = () => {
     if (menuRef.current?.open) menuRef.current.close();
   };
@@ -76,6 +89,10 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
   useEffect(() => {
     if (overlayOpen || confirmExitNoSave || !immersive) closeMenu();
   }, [overlayOpen, confirmExitNoSave, immersive]);
+
+  useEffect(() => {
+    if (mountError) mountErrorRef.current?.focus({ preventScroll: true });
+  }, [mountError]);
 
   useEffect(() => {
     if (!overlayOpen || !immersive) return;
@@ -116,18 +133,33 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
   }, [overlayOpen, immersive, state?.phase]);
 
   useEffect(() => {
-    let cancelled = false;
+    const unsub = diagnosticsStore.subscribe(setDiagnostics);
+    const onPageHide = () => {
+      void launches.disposeAll();
+    };
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      window.removeEventListener('pagehide', onPageHide);
+      unsub();
+      void launches.disposeAll();
+    };
+  }, [diagnosticsStore, launches]);
+
+  useEffect(() => {
+    const handle = launches.beginLaunch();
+    diagnosticsStore.reset(handle.generation);
     alive.current = true;
-    let activeLeaseId: string | null = null;
     setMountError(null);
+    setMountErrorDetail(null);
     setActive(false);
     setState(null);
     setHostNotice(null);
 
     async function start() {
       try {
-        await disposing.current;
-        if (cancelled) return;
+        diagnosticsStore.setLaunchPhase('preparing');
+        await handle.previousDisposed;
+        if (!handle.isCurrent()) return;
         const modId = launch.module.id;
         const latest = props.repo.getSavedIndependentProject(modId);
         const launchToken = props.repo.getAdventureLaunchToken(modId);
@@ -139,7 +171,7 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
           moduleId: modId,
           integrationType: 'independent',
         });
-        if (cancelled) return;
+        if (!handle.isCurrent()) return;
 
         if (launch.config.allowSave && launch.config.resetExistingSave && retryCounter === 0) {
           if (!resetOnce.current) {
@@ -156,14 +188,14 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
           if (!resetRes.ok) {
             throw new Error(resetRes.error);
           }
-          if (cancelled) return;
+          if (!handle.isCurrent()) return;
         }
 
         const currentSummary = await props.repo.readGameSaveSummary({
           moduleId: modId,
           integrationType: 'independent',
         });
-        if (cancelled) return;
+        if (!handle.isCurrent()) return;
 
         const eligibility = independentGameLaunchEligibility(
           latest,
@@ -193,7 +225,7 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
                 integrationType: 'independent',
               })
             : null;
-        if (cancelled || !host.current) return;
+        if (!handle.isCurrent() || !host.current) return;
 
         if (initialRecord && initialRecord.stateVersion !== (latest.state_version ?? 1)) {
           throw new Error(
@@ -210,7 +242,7 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
         const bundles = latest.is_compiled_app
           ? undefined
           : await prepareLocalEngineSource(source);
-        if (cancelled || !host.current) return;
+        if (!handle.isCurrent() || !host.current) return;
 
         if (props.repo.getAdventureLaunchToken(modId) !== launchToken) {
           throw new Error('The independent game changed while preparing. Return to Library and relaunch.');
@@ -224,13 +256,14 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
           : null;
         if (manifest && manifest.entries.length > 0) {
           const leaseId = `launch:independent:${latest.id}:${crypto.randomUUID()}`;
-          activeLeaseId = leaseId;
           await acquireLaunchAssetLease(leaseId, manifest.entries.map((entry) => entry.digest));
-          if (cancelled || !host.current) {
-            void releaseLaunchAssetLease(leaseId);
+          handle.onCleanup(() => releaseLaunchAssetLease(leaseId));
+          if (!handle.isCurrent() || !host.current) {
+            await handle.dispose();
             return;
           }
         }
+        diagnosticsStore.setLaunchPhase(manifest?.entries.length ? 'loading_resources' : 'starting');
         const assetSource =
           manifest && manifest.entries.length > 0
             ? createRepositoryAssetByteSource(props.repo, latest.id, manifest)
@@ -251,54 +284,78 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
             initialSaveRevision: initialRecord?.revision ?? null,
           },
           onStarted: () => {
-            if (!cancelled) setActive(true);
+            if (handle.isCurrent()) {
+              diagnosticsStore.setLaunchPhase('active');
+              setActive(true);
+            }
           },
           onState: (nextState) => {
-            if (!cancelled) setState(nextState);
+            if (handle.isCurrent()) setState(nextState);
           },
           onCapabilityDenied: (msg) => {
-            if (!cancelled) setHostNotice(msg);
+            if (handle.isCurrent()) setHostNotice(msg);
           },
           onSaveResult: (res) => {
-            if (cancelled) return;
+            if (!handle.isCurrent()) return;
             if (!res.ok) {
               setHostNotice(res.error);
             } else {
               setHostNotice(null);
             }
           },
+          onDiagnostic: (payload) => {
+            if (handle.isCurrent()) diagnosticsStore.recordGuestDiagnostic(payload);
+          },
+          onAssetBrokerStats: (stats) => {
+            if (handle.isCurrent()) {
+              diagnosticsStore.updateBrokerStats({
+                activeRequests: stats.activeCount,
+                queuedRequests: stats.queuedCount,
+                reservedBytes: stats.inFlightBytes,
+                v2RangeSupported: stats.supportsRanges,
+              });
+            }
+          },
           onError: (msg) => {
-            if (!cancelled) {
+            if (handle.isCurrent()) {
+              const safe = presentPlayerRuntimeFailure({ rawMessage: msg });
+              diagnosticsStore.recordHostFailure({ rawMessage: msg });
               setActive(false);
-              setMountError(msg);
+              setMountError(safe.message);
+              setMountErrorDetail(safe.remediation);
             }
           },
         };
         const { source: preparedSource, ...trustedOptions } = mountOptions;
-        mounted.current = latest.is_compiled_app
+        const instance = latest.is_compiled_app
           ? mountImportedIndependentSandbox(host.current, latest.compiled_html!, trustedOptions)
           : mountIndependentSandbox(host.current, { ...trustedOptions, source: preparedSource });
+        handle.onCleanup(async () => {
+          if (mounted.current === instance) mounted.current = null;
+          await instance.dispose();
+        });
+        if (!handle.isCurrent()) {
+          await handle.dispose();
+          return;
+        }
+        mounted.current = instance;
       } catch (err) {
-        if (!cancelled) {
-          setMountError(err instanceof Error ? err.message : 'Unable to start independent game.');
+        if (handle.isCurrent()) {
+          const raw = err instanceof Error ? err.message : 'Unable to start independent game.';
+          const safe = presentPlayerRuntimeFailure({ rawMessage: raw });
+          diagnosticsStore.recordHostFailure({ rawMessage: raw });
+          setMountError(safe.message);
+          setMountErrorDetail(safe.remediation);
         }
       }
     }
 
     void start();
     return () => {
-      cancelled = true;
       alive.current = false;
-      const prior = mounted.current;
-      mounted.current = null;
-      if (prior) disposing.current = disposing.current.then(() => prior.dispose()).catch(() => undefined);
-      const leaseToRelease = activeLeaseId;
-      activeLeaseId = null;
-      if (leaseToRelease) {
-        void disposing.current.finally(() => releaseLaunchAssetLease(leaseToRelease));
-      }
+      void handle.dispose();
     };
-  }, [launch, props.repo, retryCounter]);
+  }, [launch, props.repo, retryCounter, launches, diagnosticsStore]);
 
   async function handleSaveCheckpoint() {
     if (!mounted.current || !launch.config.allowSave) return;
@@ -388,8 +445,15 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
             <span>{saveLabel}</span>
           </button>
           {!active && (
-            <p role="status" className="session-immersive-loading">
-              Loading independent game…
+            <p role="status" aria-live="polite" className="session-immersive-loading">
+              {diagnostics.launchPhase === 'restoring_graphics'
+                ? 'Restoring graphics…'
+                : `${getLaunchPhaseLabel(diagnostics.launchPhase)}…`}
+            </p>
+          )}
+          {active && diagnostics.launchPhase === 'restoring_graphics' && (
+            <p role="status" aria-live="polite" className="session-immersive-loading">
+              Restoring graphics…
             </p>
           )}
           {hostNotice && (
@@ -544,7 +608,7 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
       </div>
 
       {mountError && (
-        <div className="holo-card rounded-2xl p-6 space-y-4">
+        <div ref={mountErrorRef} tabIndex={-1} className="holo-card rounded-2xl p-6 space-y-4">
           <div className="flex items-center gap-2.5 text-rose-600 dark:text-rose-300">
             <ShieldAlert className="h-5 w-5 shrink-0" aria-hidden="true" />
             <h2 className="text-base font-bold">Unable to continue game</h2>
@@ -552,17 +616,21 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
           <p role="alert" className="text-sm">
             {mountError}
           </p>
+          {mountErrorDetail && (
+            <p className="text-sm text-slate-600 dark:text-slate-300">{mountErrorDetail}</p>
+          )}
           <div className="flex flex-wrap gap-2">
-            {launch.config.allowSave && (
+            {(launch.config.allowSave || diagnostics.lastError?.recoverable !== false) && (
               <button
                 type="button"
                 className={primary}
                 onClick={() => {
                   setMountError(null);
+                  setMountErrorDetail(null);
                   setRetryCounter((c) => c + 1);
                 }}
               >
-                Reload Last Saved State
+                {launch.config.allowSave ? 'Reload Last Saved State' : 'Retry Launch'}
               </button>
             )}
             <button type="button" className={secondary} onClick={callbacks.current.onExit}>

@@ -9,7 +9,9 @@ export function mountSessionSandbox(host:HTMLElement,options:SessionSandboxOptio
   if(assets?.length&&source.framework!=='vanilla')throw Error('Binary assets require a Vanilla JS session game.');
   const token=crypto.randomUUID();
   const assetManifest=source.assetManifest??rest.assetSource?.list();
-  const effectiveSource=assetManifest?{...source,assetManifest}:source;
+  const v2RangeSupported=Boolean(rest.assetSource?.supportsRanges);
+  const runtimePolicy=v2RangeSupported?{...source.runtimePolicy,v2RangeSupported:true}:source.runtimePolicy;
+  const effectiveSource={...source,...(assetManifest?{assetManifest}:{}),...(runtimePolicy?{runtimePolicy}:{})};
   return mountPreparedSessionSandbox(host,{...rest,assets,token,srcdoc:buildSessionSandboxDocument(effectiveSource,token,Boolean(rest.onConsole))});
 }
 

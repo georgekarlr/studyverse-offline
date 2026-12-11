@@ -24,11 +24,13 @@ export const UNIVERSAL_SDK_EXPORTS = [
   'createSettings',
   'detectCapabilities',
   'createResourceTracker',
+  'createWorldStreamer',
   'createObjectPool',
   'createQualityHelper',
   'attachContextLossHandler',
   'createWorker',
   'estimateResourceBytes',
+  'reportGraphicsDiagnostic',
 ] as const;
 
 export type UniversalSdkExportName = (typeof UNIVERSAL_SDK_EXPORTS)[number];
@@ -89,7 +91,11 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   },
   {
     name: 'createResourceTracker',
-    summary: 'Ref-counted lazy resource cache and LRU working-set manager that auto-releases GPU objects, AudioNodes, Blob URLs, and Workers on disposal.',
+    summary: 'Ref-counted lazy resource cache and LRU working-set manager with pin/unpin, category byte tracking, and automatic cleanup.',
+  },
+  {
+    name: 'createWorldStreamer',
+    summary: 'Zone manifest streamer that pins active zones, prefetches bounded neighbor zones, cancels stale transitions, and protects checkpoints.',
   },
   {
     name: 'createObjectPool',
@@ -97,11 +103,11 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   },
   {
     name: 'createQualityHelper',
-    summary: 'Adaptive render quality helper (low/medium/high) informed by hardware capabilities and slow-frame measurements.',
+    summary: 'Adaptive render quality helper (low/medium/high) informed by hardware capabilities, pause state, and slow-frame hysteresis.',
   },
   {
     name: 'attachContextLossHandler',
-    summary: 'Handles WebGL context lost/restored (preventing default browser lock) and WebGPU device.lost recovery routing.',
+    summary: 'Coordinates cooperative WebGL context lost/restored and bfcache pause, loop stop, generation-checked rebuild, and failure reporting.',
   },
   {
     name: 'createWorker',
@@ -109,7 +115,11 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   },
   {
     name: 'estimateResourceBytes',
-    summary: 'Computes estimated decoded memory footprints for RGBA images, meshes, and PCM audio buffers.',
+    summary: 'Computes overflow-checked estimated decoded memory footprints for RGBA images, meshes, and PCM audio buffers.',
+  },
+  {
+    name: 'reportGraphicsDiagnostic',
+    summary: 'Sends structured, path-free graphics diagnostic metrics and error codes to the host runtime monitor.',
   },
 ] as const;
 

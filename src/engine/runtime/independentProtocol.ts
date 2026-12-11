@@ -1,4 +1,8 @@
 import { encodeGameSaveState } from './gameSaveCodec';
+import {
+  validateGuestDiagnosticPayload,
+  type GuestGraphicsDiagnosticPayload,
+} from './graphicsDiagnostics';
 
 export const INDEPENDENT_PROTOCOL_VERSION = 1 as const;
 type Envelope = { readonly version: typeof INDEPENDENT_PROTOCOL_VERSION; readonly token: string };
@@ -6,6 +10,7 @@ export type IndependentGuestMessage = Envelope & (
   | { readonly type: 'STUDYVERSE_INDEPENDENT_READY' | 'STUDYVERSE_INDEPENDENT_STARTED' | 'STUDYVERSE_INDEPENDENT_DISPOSED' }
   | { readonly type: 'STUDYVERSE_INDEPENDENT_ERROR'; readonly message: string }
   | { readonly type: 'STUDYVERSE_INDEPENDENT_CONSOLE'; readonly level: 'log' | 'info' | 'warn' | 'error'; readonly text: string }
+  | { readonly type: 'STUDYVERSE_INDEPENDENT_DIAGNOSTIC'; readonly payload: GuestGraphicsDiagnosticPayload }
   | { readonly type: 'STUDYVERSE_INDEPENDENT_SAVE_CHECKPOINT'; readonly requestId: number; readonly state: unknown }
   | { readonly type: 'STUDYVERSE_INDEPENDENT_REQUEST_EXIT'; readonly requestId: number }
 );
@@ -70,6 +75,12 @@ export function validateIndependentGuestMessage(ctx: IndependentMessageContext):
           (d.level !== 'log' && d.level !== 'info' && d.level !== 'warn' && d.level !== 'error'))
         return reject('invalid_envelope');
       return { ok: true, message: { ...envelope, type: d.type, level: d.level, text: d.text } };
+    case 'STUDYVERSE_INDEPENDENT_DIAGNOSTIC': {
+      if (!exactKeys(d, [...baseKeys, 'payload'])) return reject('invalid_envelope');
+      const validated = validateGuestDiagnosticPayload(d.payload);
+      if (!validated.ok) return reject('invalid_envelope');
+      return { ok: true, message: { ...envelope, type: d.type, payload: validated.payload } };
+    }
     case 'STUDYVERSE_INDEPENDENT_SAVE_CHECKPOINT':
     case 'STUDYVERSE_INDEPENDENT_REQUEST_EXIT': {
       const save = d.type === 'STUDYVERSE_INDEPENDENT_SAVE_CHECKPOINT';

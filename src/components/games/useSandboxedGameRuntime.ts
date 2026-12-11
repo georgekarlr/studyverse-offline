@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   prepareStandardStudyRuntime,
 } from '../../engine/runtime/prepareRuntime';
@@ -26,6 +26,12 @@ import {
   attachScopedAssetBroker,
   type AssetByteSource,
 } from '../../engine/runtime/assets/scopedAssetBroker';
+import { buildAdvisoryRuntimePolicy } from '../../engine/runtime/universal/resourceBudget';
+import { createLaunchGenerationCoordinator } from '../../engine/runtime/launchGeneration';
+import {
+  createRuntimeDiagnosticsStore,
+  type RuntimeDiagnosticsSnapshot,
+} from '../../engine/runtime/graphicsDiagnostics';
 import type { IdeConsoleEntry } from './GeneralModuleGames';
 import { useGameViewport } from './gameViewport';
 
@@ -46,6 +52,7 @@ export interface UseSandboxedGameRuntimeOptions {
   onExitToStandard?: () => void;
   onRuntimeError?: (message: string) => void;
   onConsoleMessage?: (entry: IdeConsoleEntry) => void;
+  onDiagnosticsChange?: (snapshot: RuntimeDiagnosticsSnapshot) => void;
 }
 
 function makeConsoleEntry(
@@ -77,10 +84,16 @@ export function useSandboxedGameRuntime({
   onExitToStandard,
   onRuntimeError,
   onConsoleMessage,
+  onDiagnosticsChange,
 }: UseSandboxedGameRuntimeOptions) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [phase, setPhase] = useState<RuntimeLifecyclePhase>('preparing');
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
+  const coordinator = useMemo(() => createLaunchGenerationCoordinator(), []);
+  const diagnosticsStore = useMemo(() => createRuntimeDiagnosticsStore(), []);
+  const [diagnosticsSnapshot, setDiagnosticsSnapshot] = useState<RuntimeDiagnosticsSnapshot>(() =>
+    diagnosticsStore.getSnapshot()
+  );
 
   const filesKey = useMemo(
     () => (module.files ? JSON.stringify(module.files) : ''),
@@ -89,6 +102,13 @@ export function useSandboxedGameRuntime({
   const supportedTypesKey = module.supported_types.join(',');
   const itemIdentityKey = useMemo(() => JSON.stringify(item), [item]);
   const assetManifest = useMemo(() => assetSource?.list(), [assetSource]);
+  const runtimePolicy = useMemo(
+    () =>
+      buildAdvisoryRuntimePolicy({
+        v2RangeSupported: Boolean(assetSource?.supportsRanges),
+      }),
+    [assetSource?.supportsRanges]
+  );
 
   const latestItemRef = useRef(item);
   latestItemRef.current = item;
@@ -104,6 +124,7 @@ export function useSandboxedGameRuntime({
         babylonBundle,
         packageBundles,
         assetManifest,
+        runtimePolicy,
         checkMode,
         allowExitToStandard,
         immersive,
@@ -128,6 +149,7 @@ export function useSandboxedGameRuntime({
       babylonBundle,
       packageBundles,
       assetManifest,
+      runtimePolicy,
       checkMode,
       immersive,
       allowExitToStandard,
@@ -147,6 +169,7 @@ export function useSandboxedGameRuntime({
     onExitToStandard,
     onRuntimeError,
     onConsoleMessage,
+    onDiagnosticsChange,
     sendViewport,
   });
   callbacksRef.current = {
@@ -155,36 +178,64 @@ export function useSandboxedGameRuntime({
     onExitToStandard,
     onRuntimeError,
     onConsoleMessage,
+    onDiagnosticsChange,
     sendViewport,
   };
+
+  useEffect(() => {
+    const unsubscribe = diagnosticsStore.subscribe((snap) => {
+      setDiagnosticsSnapshot(snap);
+      callbacksRef.current.onDiagnosticsChange?.(snap);
+    });
+    const onPageHide = () => {
+      void coordinator.disposeAll();
+    };
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      window.removeEventListener('pagehide', onPageHide);
+      unsubscribe();
+      void coordinator.disposeAll();
+    };
+  }, [coordinator, diagnosticsStore]);
 
   const sessionRef = useRef<RuntimeMessageSession | null>(null);
 
   // Install the listener during commit, before an iframe's queued startup
   // messages can be delivered. No new readiness handshake for legacy apps.
   useLayoutEffect(() => {
+    const handle = coordinator.beginLaunch();
+    diagnosticsStore.reset(handle.generation);
+
     if (!preparation.ok) {
       sessionRef.current = null;
       if (preparation.code === 'empty_project') {
         setRuntimeError(null);
         setPhase('preparing');
-        return;
+        return () => {
+          void handle.dispose();
+        };
       }
+      diagnosticsStore.recordHostFailure({ rawMessage: preparation.error });
       setRuntimeError(preparation.error);
       setPhase('error');
       callbacksRef.current.onRuntimeError?.(preparation.error);
       callbacksRef.current.onConsoleMessage?.(
         makeConsoleEntry('error', preparation.error)
       );
-      return;
+      return () => {
+        void handle.dispose();
+      };
     }
 
     const { prepared } = preparation;
     if (prepared.transport === 'portable_package') {
       sessionRef.current = null;
+      diagnosticsStore.setLaunchPhase('active');
       setRuntimeError(null);
       setPhase('mounted');
-      return;
+      return () => {
+        void handle.dispose();
+      };
     }
 
     const session = createRuntimeMessageSession({
@@ -193,6 +244,7 @@ export function useSandboxedGameRuntime({
       initialPhase: 'mounted',
     });
     sessionRef.current = session;
+    diagnosticsStore.setLaunchPhase(assetSource ? 'loading_resources' : 'starting');
     setRuntimeError(null);
     setPhase('mounted');
 
@@ -201,13 +253,25 @@ export function useSandboxedGameRuntime({
           getExpectedWindow: () => iframeRef.current?.contentWindow ?? null,
           token: prepared.context.token,
           source: assetSource,
-          isActive: () => sessionRef.current === session,
-          onDiagnostic: (level, text) =>
-            callbacksRef.current.onConsoleMessage?.(makeConsoleEntry(level, text)),
+          isActive: () => handle.isCurrent() && sessionRef.current === session,
+          onStatsChange: (stats) => {
+            if (!handle.isCurrent()) return;
+            diagnosticsStore.updateBrokerStats({
+              activeRequests: stats.activeCount,
+              queuedRequests: stats.queuedCount,
+              reservedBytes: stats.inFlightBytes,
+              v2RangeSupported: stats.supportsRanges,
+            });
+          },
+          onDiagnostic: (level, text) => {
+            if (!handle.isCurrent()) return;
+            callbacksRef.current.onConsoleMessage?.(makeConsoleEntry(level, text));
+          },
         })
       : null;
 
     const onMessage = (event: MessageEvent) => {
+      if (!handle.isCurrent()) return;
       const decision = session.handleMessage({
         source: event.source,
         expectedSource: iframeRef.current?.contentWindow ?? null,
@@ -226,7 +290,10 @@ export function useSandboxedGameRuntime({
 
       setPhase(session.getPhase());
 
-      if (decision.kind === 'error') {
+      if (decision.kind === 'diagnostic') {
+        diagnosticsStore.recordGuestDiagnostic(decision.payload);
+      } else if (decision.kind === 'error') {
+        diagnosticsStore.recordHostFailure({ rawMessage: decision.message });
         setRuntimeError(decision.message);
         callbacksRef.current.onRuntimeError?.(decision.message);
         callbacksRef.current.onConsoleMessage?.(
@@ -244,21 +311,28 @@ export function useSandboxedGameRuntime({
     };
 
     window.addEventListener('message', onMessage);
-    return () => {
+    handle.onCleanup(() => {
+      window.removeEventListener('message', onMessage);
       assetBroker?.dispose();
       session.dispose();
       if (sessionRef.current === session) {
         sessionRef.current = null;
       }
-      window.removeEventListener('message', onMessage);
+    });
+
+    return () => {
+      void handle.dispose();
     };
-  }, [preparation, assetSource]);
+  }, [preparation, assetSource, coordinator, diagnosticsStore]);
 
   const handleFrameLoad = useCallback(() => {
     sessionRef.current?.markActive();
     setPhase((prev) => (prev === 'mounted' ? 'active' : prev));
+    if (diagnosticsStore.getSnapshot().launchPhase !== 'failed') {
+      diagnosticsStore.setLaunchPhase('active');
+    }
     callbacksRef.current.sendViewport();
-  }, []);
+  }, [diagnosticsStore]);
 
   return {
     iframeRef,
@@ -266,6 +340,7 @@ export function useSandboxedGameRuntime({
     preparation,
     phase,
     runtimeError,
+    diagnosticsSnapshot,
     handleFrameLoad,
   };
 }

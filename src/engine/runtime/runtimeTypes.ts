@@ -6,6 +6,7 @@ import type {
   StudyItemType,
 } from '../../types/study';
 import type { projectPublicGameItem } from '../localHtmlModuleSdk';
+import type { GuestGraphicsDiagnosticPayload } from './graphicsDiagnostics';
 
 export type RuntimePurpose = 'preview' | 'practice';
 
@@ -30,6 +31,7 @@ export const LEGACY_INBOUND_MESSAGE_TYPES = [
   'STUDYVERSE_SUBMIT',
   'STUDYVERSE_ERROR',
   'STUDYVERSE_CONSOLE',
+  'STUDYVERSE_GRAPHICS_DIAGNOSTIC',
   'STUDYVERSE_EXIT',
 ] as const;
 
@@ -125,6 +127,11 @@ export type InboundMessageDecision =
       readonly kind: 'console';
       readonly level: RuntimeConsoleLevel;
       readonly text: string;
+    }
+  | {
+      readonly accepted: true;
+      readonly kind: 'diagnostic';
+      readonly payload: GuestGraphicsDiagnosticPayload;
     }
   | {
       readonly accepted: true;

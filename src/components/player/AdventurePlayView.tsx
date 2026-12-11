@@ -13,6 +13,13 @@ import {
   releaseLaunchAssetLease,
 } from '../../persistence/projectContent/casLeaseRegistry';
 import { createRepositoryAssetByteSource } from '../../services/universalProjectAssetSource';
+import { createLaunchGenerationCoordinator } from '../../engine/runtime/launchGeneration';
+import {
+  createRuntimeDiagnosticsStore,
+  getLaunchPhaseLabel,
+  presentPlayerRuntimeFailure,
+  type RuntimeDiagnosticsSnapshot,
+} from '../../engine/runtime/graphicsDiagnostics';
 import type {
   ActivityCompletionReceipt,
   AdventureLaunchConfig,
@@ -60,7 +67,11 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
   const host = useRef<HTMLDivElement>(null);
   const mounted = useRef<MountedAdventureSandbox | null>(null);
   const alive = useRef(false);
-  const disposing=useRef<Promise<void>>(Promise.resolve());
+  const launches = useMemo(() => createLaunchGenerationCoordinator(), []);
+  const diagnosticsStore = useMemo(() => createRuntimeDiagnosticsStore(), []);
+  const [diagnostics, setDiagnostics] = useState<RuntimeDiagnosticsSnapshot>(() =>
+    diagnosticsStore.getSnapshot()
+  );
   const resetOnce=useRef<ReturnType<StudyRepository['resetGameSave']>|null>(null);
   const launchFence=useRef<string|null>(null);
   const completionBusy=useRef(false);
@@ -70,6 +81,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
   const [state, setState] = useState<PublicAdventureState | null>(null);
   const [active, setActive] = useState(false);
   const [mountError, setMountError] = useState<string | null>(null);
+  const [mountErrorDetail, setMountErrorDetail] = useState<string | null>(null);
   const [activityTopic, setActivityTopic] = useState<string | null>(null);
   const [activityError, setActivityError] = useState<string | null>(null);
   const [draftAnswers, setDraftAnswers] = useState<Record<string, LearnerAnswer>>({});
@@ -86,10 +98,12 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
   const studyButtonRef = useRef<HTMLButtonElement>(null);
   const menuButtonRef=useRef<HTMLButtonElement>(null);
   const overlayRef=useRef<HTMLDivElement>(null);
+  const mountErrorRef=useRef<HTMLDivElement>(null);
   const closeMenu=()=>{if(menuRef.current?.open)menuRef.current.close();};
   const openMenu=()=>{const d=menuRef.current;if(d&&!d.open)d.showModal();};
   const activityOverlay=Boolean(state&&['activity_requested','activity_active','review_pending','completion_saving','exit_confirm'].includes(state.phase)||committedReceipt);
   useEffect(()=>{if(activityOverlay||confirmExitNoSave||!immersive)closeMenu();},[activityOverlay,confirmExitNoSave,immersive]);
+  useEffect(()=>{if(mountError)mountErrorRef.current?.focus({preventScroll:true});},[mountError]);
   useEffect(()=>{
     if(!activityOverlay||!immersive)return;
     const panel=overlayRef.current?.querySelector<HTMLElement>('[role="dialog"]');
@@ -109,18 +123,33 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
   },[activityOverlay,immersive,state?.phase,Boolean(committedReceipt)]);
 
   useEffect(() => {
-    let cancelled = false;
+    const unsub = diagnosticsStore.subscribe(setDiagnostics);
+    const onPageHide = () => {
+      void launches.disposeAll();
+    };
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      window.removeEventListener('pagehide', onPageHide);
+      unsub();
+      void launches.disposeAll();
+    };
+  }, [diagnosticsStore, launches]);
+
+  useEffect(() => {
+    const handle = launches.beginLaunch();
+    diagnosticsStore.reset(handle.generation);
     alive.current = true;
-    let activeLeaseId: string | null = null;
     setMountError(null);
+    setMountErrorDetail(null);
     setActive(false);
     setState(null);
     setHostNotice(null);
 
     async function start() {
       try {
-        await disposing.current;
-        if(cancelled)return;
+        diagnosticsStore.setLaunchPhase('preparing');
+        await handle.previousDisposed;
+        if (!handle.isCurrent()) return;
         const modId = launch.module.id;
         const latest = props.repo.getSavedAdventureProject(modId);
         const launchToken = props.repo.getAdventureLaunchToken(modId);
@@ -132,7 +161,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
           moduleId: modId,
           integrationType: 'study_adventure',
         });
-        if (cancelled) return;
+        if (!handle.isCurrent()) return;
 
         launchFence.current=launchToken;
         if (launch.config.resetExistingSave && retryCounter===0) {
@@ -147,14 +176,14 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
           if (!resetRes.ok) {
             throw new Error(resetRes.error);
           }
-          if (cancelled) return;
+          if (!handle.isCurrent()) return;
         }
 
         const currentSummary = await props.repo.readGameSaveSummary({
           moduleId: modId,
           integrationType: 'study_adventure',
         });
-        if (cancelled) return;
+        if (!handle.isCurrent()) return;
 
         const eligibility = adventureGameLaunchEligibility(
           latest,
@@ -172,7 +201,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
               integrationType: 'study_adventure',
             })
           : null;
-        if (cancelled || !host.current) return;
+        if (!handle.isCurrent() || !host.current) return;
 
         if (initialRecord && initialRecord.stateVersion !== (latest.state_version ?? 1)) {
           throw new Error(
@@ -189,7 +218,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
         const bundles = latest.is_compiled_app
           ? undefined
           : await prepareLocalEngineSource(source);
-        if (cancelled || !host.current) return;
+        if (!handle.isCurrent() || !host.current) return;
 
         if (props.repo.getAdventureLaunchToken(modId) !== launchToken) {
           throw new Error('The adventure game changed while preparing. Return to Library and relaunch.');
@@ -202,13 +231,14 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
           : null;
         if (manifest && manifest.entries.length > 0) {
           const leaseId = `launch:adventure:${latest.id}:${crypto.randomUUID()}`;
-          activeLeaseId = leaseId;
           await acquireLaunchAssetLease(leaseId, manifest.entries.map((entry) => entry.digest));
-          if (cancelled || !host.current) {
-            void releaseLaunchAssetLease(leaseId);
+          handle.onCleanup(() => releaseLaunchAssetLease(leaseId));
+          if (!handle.isCurrent() || !host.current) {
+            await handle.dispose();
             return;
           }
         }
+        diagnosticsStore.setLaunchPhase(manifest?.entries.length ? 'loading_resources' : 'starting');
         const assetSource =
           manifest && manifest.entries.length > 0
             ? createRepositoryAssetByteSource(props.repo, latest.id, manifest)
@@ -232,22 +262,25 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
             availableQueue: launch.selection.eligibleQueue,
           },
           onStarted: () => {
-            if (!cancelled) setActive(true);
+            if (handle.isCurrent()) {
+              diagnosticsStore.setLaunchPhase('active');
+              setActive(true);
+            }
           },
           onState: (nextState) => {
-            if (!cancelled) setState(nextState);
+            if (handle.isCurrent()) setState(nextState);
           },
           onActivityRequest: (req) => {
-            if (!cancelled) {
+            if (handle.isCurrent()) {
               setActivityTopic(req.topicLabel ?? 'Study Encounter');
               setActivityError(null);
             }
           },
           onFinishRequested: () => {
-            if (!cancelled) setActivityError(null);
+            if (handle.isCurrent()) setActivityError(null);
           },
           onCancelRequested: () => {
-            if (!cancelled) {
+            if (handle.isCurrent()) {
               mounted.current?.cancelActivity();
               setActivityError(null);
               menuButtonRef.current?.focus({preventScroll:true});
@@ -255,43 +288,64 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
           },
           onAckReceipt: async (activityId,committedRevision) => Boolean(await props.repo.acknowledgeActivityReceipt(latest.id, activityId,{expectedLaunchToken:launchToken,committedRevision})),
           onSaveResult: (res) => {
-            if (cancelled) return;
+            if (!handle.isCurrent()) return;
             if (!res.ok) {
               setHostNotice(res.error);
             } else {
               setHostNotice(null);
             }
           },
+          onDiagnostic: (payload) => {
+            if (handle.isCurrent()) diagnosticsStore.recordGuestDiagnostic(payload);
+          },
+          onAssetBrokerStats: (stats) => {
+            if (handle.isCurrent()) {
+              diagnosticsStore.updateBrokerStats({
+                activeRequests: stats.activeCount,
+                queuedRequests: stats.queuedCount,
+                reservedBytes: stats.inFlightBytes,
+                v2RangeSupported: stats.supportsRanges,
+              });
+            }
+          },
           onError: (msg) => {
-            if (!cancelled) {
+            if (handle.isCurrent()) {
+              const safe = presentPlayerRuntimeFailure({ rawMessage: msg });
+              diagnosticsStore.recordHostFailure({ rawMessage: msg });
               setActive(false);
-              setMountError(msg);
+              setMountError(safe.message);
+              setMountErrorDetail(safe.remediation);
             }
           },
         };
         const {source:preparedSource,...trustedOptions}=mountOptions;
-        mounted.current=latest.is_compiled_app?mountImportedAdventureSandbox(host.current,latest.compiled_html!,trustedOptions):mountAdventureSandbox(host.current,{...trustedOptions,source:preparedSource});
+        const instance=latest.is_compiled_app?mountImportedAdventureSandbox(host.current,latest.compiled_html!,trustedOptions):mountAdventureSandbox(host.current,{...trustedOptions,source:preparedSource});
+        handle.onCleanup(async () => {
+          if (mounted.current === instance) mounted.current = null;
+          await instance.dispose();
+        });
+        if (!handle.isCurrent()) {
+          await handle.dispose();
+          return;
+        }
+        mounted.current = instance;
       } catch (err) {
-        if (!cancelled) {
-          setMountError(err instanceof Error ? err.message : 'Unable to start adventure game.');
+        if (handle.isCurrent()) {
+          const raw = err instanceof Error ? err.message : 'Unable to start adventure game.';
+          const safe = presentPlayerRuntimeFailure({ rawMessage: raw });
+          diagnosticsStore.recordHostFailure({ rawMessage: raw });
+          setMountError(safe.message);
+          setMountErrorDetail(safe.remediation);
         }
       }
     }
 
     void start();
     return () => {
-      cancelled = true;
       alive.current = false;
-      const prior=mounted.current;
-      mounted.current = null;
-      if(prior)disposing.current=disposing.current.then(()=>prior.dispose()).catch(()=>undefined);
-      const leaseToRelease = activeLeaseId;
-      activeLeaseId = null;
-      if (leaseToRelease) {
-        void disposing.current.finally(() => releaseLaunchAssetLease(leaseToRelease));
-      }
+      void handle.dispose();
     };
-  }, [launch, props.repo, retryCounter]);
+  }, [launch, props.repo, retryCounter, launches, diagnosticsStore]);
 
   const activeEntry: StudyQueueItem | null = useMemo(() => {
     void state?.activity?.itemRevision;
@@ -460,7 +514,8 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
           <Menu size={19} aria-hidden="true"/><span className="session-immersive-title">{launch.module.name}</span>
           <span>{saveLabel}</span><span>{state?.pendingReceipts.length?state.pendingReceipts.length+' reward delivery pending':'Reward delivery complete'}</span>
         </button>
-        {!active&&<p role="status" className="session-immersive-loading">Loading persistent adventure world…</p>}
+        {!active&&<p role="status" aria-live="polite" className="session-immersive-loading">{diagnostics.launchPhase==='restoring_graphics'?'Restoring graphics…':`${getLaunchPhaseLabel(diagnostics.launchPhase)}…`}</p>}
+        {active&&diagnostics.launchPhase==='restoring_graphics'&&<p role="status" aria-live="polite" className="session-immersive-loading">Restoring graphics…</p>}
         {hostNotice&&<p role="status" className="adventure-immersive-notice">{hostNotice}</p>}
         <dialog ref={menuRef} aria-label="Adventure game controls" className="adventure-immersive-dialog app-confirm-dialog m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border-0 bg-transparent p-0 backdrop:bg-slate-950/60" onClick={e=>{if(e.target===e.currentTarget)closeMenu();}}>
       <div className="holo-modal rounded-2xl p-4 space-y-3 text-slate-900 dark:text-slate-100">
@@ -913,7 +968,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
 
       {/* Recovery Panel */}
       {mountError && (
-        <div className="holo-card rounded-2xl p-6 space-y-4">
+        <div ref={mountErrorRef} tabIndex={-1} className="holo-card rounded-2xl p-6 space-y-4">
           <div className="flex items-center gap-2.5 text-rose-600 dark:text-rose-300">
             <ShieldAlert className="h-5 w-5 shrink-0" aria-hidden="true" />
             <h2 className="text-base font-bold">Unable to continue adventure</h2>
@@ -921,17 +976,23 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
           <p role="alert" className="text-sm">
             {mountError}
           </p>
+          {mountErrorDetail && (
+            <p className="text-sm text-slate-600 dark:text-slate-300">{mountErrorDetail}</p>
+          )}
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              className={primary}
-              onClick={() => {
-                setMountError(null);
-                setRetryCounter((c) => c + 1);
-              }}
-            >
-              Reload Last Saved State
-            </button>
+            {diagnostics.lastError?.recoverable !== false && (
+              <button
+                type="button"
+                className={primary}
+                onClick={() => {
+                  setMountError(null);
+                  setMountErrorDetail(null);
+                  setRetryCounter((c) => c + 1);
+                }}
+              >
+                Reload Last Saved State
+              </button>
+            )}
             <button type="button" className={secondary} onClick={callbacks.current.onExit}>
               Return to Adventure Library
             </button>

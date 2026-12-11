@@ -9,6 +9,8 @@ import {
 } from './independentRunnableContract';
 import { InMemoryGameSaveStore } from '../../persistence/inMemoryGameSaveStore';
 import type { PublicIndependentState } from './independentTypes';
+import { createLaunchGenerationCoordinator } from './launchGeneration';
+import { sanitizePlayerRuntimeMessage } from './graphicsDiagnostics';
 
 /** Trusted disposable standalone host for Independent games. No account, SQLite, or study data. */
 export function startStandaloneIndependent() {
@@ -30,7 +32,7 @@ export function startStandaloneIndependent() {
   let state: PublicIndependentState | null = null;
   let active = false;
   let busy = false;
-  let generation = 0;
+  const launches = createLaunchGenerationCoordinator();
 
   function refresh() {
     const phase = state?.phase;
@@ -54,14 +56,14 @@ export function startStandaloneIndependent() {
   }
 
   async function start(reset = false) {
-    if (busy) return;
     menu.close();
     busy = true;
     active = false;
-    const run = ++generation;
+    const handle = launches.beginLaunch();
     refresh();
     try {
-      await runtime?.dispose();
+      await handle.previousDisposed;
+      if (!handle.isCurrent()) return;
       runtime = null;
       state = null;
       if (reset) {
@@ -75,10 +77,11 @@ export function startStandaloneIndependent() {
         null
       );
       const saved = allowSave ? await saves.read(scope) : null;
+      if (!handle.isCurrent()) return;
       const token = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
         b.toString(16).padStart(2, '0')
       ).join('');
-      runtime = mountPreparedIndependentSandbox(stage, {
+      const mounted = mountPreparedIndependentSandbox(stage, {
         srcdoc: instantiateIndependentGuest(config.guestDocument, token),
         token,
         savePort: allowSave ? saves : null,
@@ -92,35 +95,48 @@ export function startStandaloneIndependent() {
           initialSaveRevision: saved?.revision ?? null,
         },
         onState: (s) => {
-          if (run === generation) update(s);
+          if (handle.isCurrent()) update(s);
         },
         onStarted: () => {
-          if (run === generation) {
+          if (handle.isCurrent()) {
             active = true;
             refresh();
           }
         },
         onCapabilityDenied: (msg) => {
-          if (run === generation) feedback.textContent = msg;
+          if (handle.isCurrent()) feedback.textContent = msg;
         },
         onExitRequested: () => {
           runtime?.cancelExitConfirm();
         },
         onError: (e) => {
-          if (run === generation) {
+          if (handle.isCurrent()) {
             active = false;
-            feedback.textContent = e;
+            feedback.textContent = sanitizePlayerRuntimeMessage(e);
             refresh();
             menu.open();
           }
         },
       });
+      handle.onCleanup(async () => {
+        if (runtime === mounted) runtime = null;
+        await mounted.dispose();
+      });
+      if (!handle.isCurrent()) {
+        await handle.dispose();
+        return;
+      }
+      runtime = mounted;
     } catch (e) {
-      feedback.textContent = e instanceof Error ? e.message : String(e);
-      menu.open();
+      if (handle.isCurrent()) {
+        feedback.textContent = sanitizePlayerRuntimeMessage(e instanceof Error ? e.message : String(e));
+        menu.open();
+      }
     } finally {
-      busy = false;
-      refresh();
+      if (handle.isCurrent()) {
+        busy = false;
+        refresh();
+      }
     }
   }
 
@@ -154,8 +170,7 @@ export function startStandaloneIndependent() {
   window.addEventListener(
     'pagehide',
     () => {
-      generation++;
-      void runtime?.dispose();
+      void launches.disposeAll();
     },
     { once: true }
   );

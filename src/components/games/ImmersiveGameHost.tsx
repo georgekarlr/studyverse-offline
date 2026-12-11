@@ -6,6 +6,10 @@ import {formatRemainingTime,projectAnswerFeedback} from '../../engine/studySessi
 import type {AnswerCheckMode,CanonicalStudyItem,EvaluationResult,GameModuleRecord,LearnerAnswer} from '../../types/study';
 import {CustomIdeGameRunner} from './GeneralModuleGames';
 import {useImmersivePresentation} from './useImmersivePresentation';
+import {
+  presentPlayerRuntimeFailure,
+  type RuntimeDiagnosticsSnapshot,
+} from '../../engine/runtime/graphicsDiagnostics';
 
 import type {AssetByteSource} from '../../engine/runtime/assets/scopedAssetBroker';
 
@@ -28,6 +32,7 @@ export function ImmersiveGameHost(p:Props){
   const [overlay,setOverlay]=useState<Overlay>(()=>p.savedResult||(deferred&&p.initialAnswer)?'answer':null);
   const [error,setError]=useState('');
   const [attempt,setAttempt]=useState(0);
+  const [diagnostics,setDiagnostics]=useState<RuntimeDiagnosticsSnapshot|null>(null);
   const accepted=useRef(Boolean(p.savedResult||(deferred&&p.initialAnswer)));
   const {root:host,nativeFullscreen,fullscreenSupported,fullscreenNotice,toggleFullscreen}=useImmersivePresentation();
   const dialog=useRef<HTMLDivElement>(null);
@@ -80,8 +85,10 @@ export function ImmersiveGameHost(p:Props){
   return <div ref={host} className="immersive-game-host" aria-label={p.module.name+' immersive game'}>
     <div className="immersive-game-stage" inert={overlay!==null} aria-hidden={overlay!==null||undefined}>
       <CustomIdeGameRunner key={attempt} item={p.item} module={p.module} nativeWebGlPreview={p.nativeWebGlPreview} assetSource={p.assetSource} purpose="practice" checkMode={p.checkMode} immersive disabled={blocked}
-        onSubmit={submit} onExitToStandard={p.onFallback} onRuntimeError={message=>{setError(message);setOverlay(current=>current==='answer'?current:'error');}}/>
+        onSubmit={submit} onExitToStandard={p.onFallback} onDiagnosticsChange={setDiagnostics}
+        onRuntimeError={message=>{const safe=presentPlayerRuntimeFailure({rawMessage:message});setError(safe.message);setOverlay(current=>current==='answer'?current:'error');}}/>
     </div>
+    {overlay===null&&diagnostics?.launchPhase==='restoring_graphics'&&<p role="status" aria-live="polite" className="session-immersive-loading">Restoring graphics…</p>}
     {overlay===null&&<button className="immersive-game-menu" type="button" onClick={()=>setOverlay('menu')} aria-label="Study session menu">
       <Menu size={19}/><span>{p.index+1}/{p.total}</span>
       {p.remainingSeconds!==undefined&&<span className="tabular-nums flex items-center gap-1"><Clock size={12}/>{formatRemainingTime(p.remainingSeconds)}</span>}

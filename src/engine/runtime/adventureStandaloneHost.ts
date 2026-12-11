@@ -4,6 +4,8 @@ import {instantiateAdventureGuest,type AdventureStandaloneConfig} from './advent
 import {InMemoryGameSaveStore,InMemoryActivityReceiptStore} from '../../persistence/inMemoryGameSaveStore';
 import type {PublicAdventureState} from './adventureProtocol';
 import type {AnswerCheckMode} from '../../types/study';
+import {createLaunchGenerationCoordinator} from './launchGeneration';
+import {sanitizePlayerRuntimeMessage} from './graphicsDiagnostics';
 
 /** Trusted sample host. No account, storage, or real library dependency. */
 export function startStandaloneAdventure(){
@@ -14,7 +16,8 @@ export function startStandaloneAdventure(){
   const buttons=Object.fromEntries(['activity','approve','decline','previous','next','edit','review-button','claim','cancel','save','continue','reset'].map(key=>[key,byId<HTMLButtonElement>(key)]));
   const scope={moduleId:'adventure-preview',integrationType:'study_adventure' as const};
   let saves=new InMemoryGameSaveStore(),receipts=new InMemoryActivityReceiptStore();
-  let runtime:MountedAdventureSandbox|null=null,state:PublicAdventureState|null=null,active=false,busy=false,generation=0;
+  let runtime:MountedAdventureSandbox|null=null,state:PublicAdventureState|null=null,active=false,busy=false;
+  const launches=createLaunchGenerationCoordinator();
   function refresh(){
     const phase=state?.phase,act=state?.activity;
     for(const b of Object.values(buttons))b.disabled=true;
@@ -44,23 +47,29 @@ export function startStandaloneAdventure(){
     else if(s.activity?.feedback&&before?.activity&&before.activity.currentIndex===s.activity.currentIndex&&(!before.activity.answer||before.activity.editing)&&!s.activity.editing)menu.open();
   }
   async function start(reset=false){
-    if(busy)return;menu.close();busy=true;active=false;const run=++generation;refresh();
+    menu.close();busy=true;active=false;const handle=launches.beginLaunch();refresh();
     try{
-      await runtime?.dispose();runtime=null;state=null;
+      await handle.previousDisposed;
+      if(!handle.isCurrent())return;
+      runtime=null;state=null;
       if(reset){saves=new InMemoryGameSaveStore();receipts=new InMemoryActivityReceiptStore();}
       saves.registerModule(scope.moduleId,scope.integrationType,config.manifest.state_version,null);
       const saved=await saves.read(scope);
+      if(!handle.isCurrent())return;
       const token=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
-      runtime=mountPreparedAdventureSandbox(stage,{srcdoc:instantiateAdventureGuest(config.guestDocument,token),token,savePort:saves,
+      const mounted=mountPreparedAdventureSandbox(stage,{srcdoc:instantiateAdventureGuest(config.guestDocument,token),token,savePort:saves,
         adventure:{moduleId:scope.moduleId,moduleName:config.manifest.name,checkMode:mode.value as AnswerCheckMode,supportedTypes:config.manifest.supported_types,stateVersion:config.manifest.state_version,resumedFromSave:!!saved,initialSavedState:saved?.state??null,initialSaveRevision:saved?.revision??null,pendingReceipts:receipts.listPendingReceipts(scope.moduleId),availableQueue:config.queue},
-        onState:s=>{if(run===generation)update(s);},onStarted:()=>{if(run===generation){active=true;refresh();}},
+        onState:s=>{if(handle.isCurrent())update(s);},onStarted:()=>{if(handle.isCurrent()){active=true;refresh();}},
         onCancelRequested:()=>runtime?.cancelActivity(),
         onExitRequested:()=>runtime?.cancelExitConfirm(),
         onAckReceipt:async id=>Boolean(await receipts.acknowledgeReceipt(scope.moduleId,id)),
-        onError:e=>{if(run===generation){active=false;feedback.textContent=e;refresh();menu.open();}}
+        onError:e=>{if(handle.isCurrent()){active=false;feedback.textContent=sanitizePlayerRuntimeMessage(e);refresh();menu.open();}}
       });
-    }catch(e){feedback.textContent=e instanceof Error?e.message:String(e);menu.open();}
-    finally{busy=false;refresh();}
+      handle.onCleanup(async()=>{if(runtime===mounted)runtime=null;await mounted.dispose();});
+      if(!handle.isCurrent()){await handle.dispose();return;}
+      runtime=mounted;
+    }catch(e){if(handle.isCurrent()){feedback.textContent=sanitizePlayerRuntimeMessage(e instanceof Error?e.message:String(e));menu.open();}}
+    finally{if(handle.isCurrent()){busy=false;refresh();}}
   }
   buttons.activity.onclick=()=>{menu.close();runtime?.requestHostActivity();};
   buttons.approve.onclick=()=>{menu.close();runtime?.approveActivityRequest();};buttons.decline.onclick=()=>{menu.close();runtime?.declineActivityRequest();};
@@ -79,6 +88,6 @@ export function startStandaloneAdventure(){
   buttons.continue.onclick=()=>{if(window.confirm('Reload the last sample checkpoint?'))void start();};
   buttons.reset.onclick=()=>{if(window.confirm('Reset this disposable sample world?'))void start(true);};
   mode.onchange=()=>{void start();};
-  window.addEventListener('pagehide',()=>{generation++;void runtime?.dispose();},{once:true});
+  window.addEventListener('pagehide',()=>{void launches.disposeAll();},{once:true});
   void start();
 }

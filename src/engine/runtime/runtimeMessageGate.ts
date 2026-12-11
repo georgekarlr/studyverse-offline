@@ -8,6 +8,7 @@ import {
   type RuntimeContext,
   type RuntimeLifecyclePhase,
 } from './runtimeTypes';
+import { validateGuestDiagnosticPayload } from './graphicsDiagnostics';
 
 export const MAX_RUNTIME_CONSOLE_TEXT_LENGTH = 2000;
 export const MAX_RUNTIME_ERROR_MESSAGE_LENGTH = 1000;
@@ -119,6 +120,21 @@ export function validateInboundRuntimeMessage(
       };
     }
 
+    case 'STUDYVERSE_GRAPHICS_DIAGNOSTIC': {
+      if (!context.allowedCapabilities.has('report_error')) {
+        return { accepted: false, reason: 'capability_denied' };
+      }
+      const validated = validateGuestDiagnosticPayload(data.payload);
+      if (!validated.ok) {
+        return { accepted: false, reason: 'malformed_payload' };
+      }
+      return {
+        accepted: true,
+        kind: 'diagnostic',
+        payload: validated.payload,
+      };
+    }
+
     case 'STUDYVERSE_EXIT': {
       if (!context.allowedCapabilities.has('exit_to_standard')) {
         return { accepted: false, reason: 'capability_denied' };
@@ -172,6 +188,7 @@ export function createRuntimeMessageSession(options: {
 }): RuntimeMessageSession {
   let phase: RuntimeLifecyclePhase = options.initialPhase ?? 'mounted';
   let consoleCount = 0;
+  let diagnosticCount = 0;
 
   return {
     getPhase() {
@@ -209,6 +226,12 @@ export function createRuntimeMessageSession(options: {
             return { accepted: false, reason: 'console_limit_exceeded' };
           }
           consoleCount += 1;
+        }
+        if (decision.kind === 'diagnostic') {
+          if (diagnosticCount >= 500) {
+            return { accepted: false, reason: 'console_limit_exceeded' };
+          }
+          diagnosticCount += 1;
         }
         if (decision.kind === 'submit') {
           phase = 'submitted';

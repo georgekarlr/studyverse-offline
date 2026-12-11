@@ -5,6 +5,8 @@ import {getStandaloneSessionModeOptions,resolveStandaloneSessionLaunchMode} from
 import {buildSessionReviewPresentation} from '../sessionReviewModel';
 import type {PublicSessionState,SessionCompletion} from './sessionController';
 import {SESSION_DEFEAT_TITLE,SESSION_DEFEAT_MESSAGE} from './sessionDefeatPresentation';
+import {createLaunchGenerationCoordinator} from './launchGeneration';
+import {sanitizePlayerRuntimeMessage} from './graphicsDiagnostics';
 
 /** This entry is compiled from trusted app code. It never executes the
  * embedded guest source in its own document or reads a user's library. */
@@ -28,7 +30,8 @@ export function startStandaloneSession(){
     mode.replaceChildren(...modeSpec.options.map(opt=>{const o=document.createElement('option');o.value=opt.value;o.textContent=opt.label;return o;}));
   }
   if(!modeSpec.options.some(opt=>opt.value===mode.value))mode.value=modeSpec.defaultValue;
-  let runtime:MountedSessionSandbox|null=null,state:PublicSessionState|null=null,active=false,busy=false,action:'finish'|'restart'|null=null,generation=0;
+  let runtime:MountedSessionSandbox|null=null,state:PublicSessionState|null=null,active=false,busy=false,action:'finish'|'restart'|null=null;
+  const launches=createLaunchGenerationCoordinator();
   const resumeButton=byId<HTMLButtonElement>('sv-standalone-resume');
   const menuButton=byId<HTMLButtonElement>('sv-standalone-menu-open');
   const defeatPending=()=>Boolean(active&&state?.encounter?.defeatPending);
@@ -100,24 +103,30 @@ export function startStandaloneSession(){
     refresh();menu.open();
   }
   async function start(){
-    if(busy||defeatPending())return;
+    if(defeatPending())return;
     menu.close();
-    const run=++generation;busy=true;active=false;action=null;refresh();
+    const handle=launches.beginLaunch();
+    busy=true;active=false;action=null;refresh();
     try{
-      await runtime?.dispose();runtime=null;state=null;host.hidden=false;review.replaceChildren();feedback.textContent='';progress.textContent='Loading sample session…';
+      await handle.previousDisposed;
+      if(!handle.isCurrent())return;
+      runtime=null;state=null;host.hidden=false;review.replaceChildren();feedback.textContent='';progress.textContent='Loading game resources…';
       const resolved=resolveStandaloneSessionLaunchMode(mode.value,config.manifest.session_requirements);
       mode.value=resolved.value;
       // getRandomValues works for local files without requiring randomUUID.
       const token=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
-      runtime=mountPreparedSessionSandbox(host,{srcdoc:instantiateSessionGuest(config.guestDocument,token),token,assets:config.assets,session:{queue:config.queue,supportedTypes:config.manifest.supported_types,moduleName:config.manifest.name,checkMode:resolved.checkMode,encounterMode:resolved.encounterMode,repeatIncorrect:resolved.repeatIncorrect},
-        onState:s=>{if(run===generation)onState(s);},
-        onStarted:()=>{if(run===generation){active=true;refresh();}},
-        onRequest:k=>{if(run===generation){if(k==='defeat_requested')requestDefeat();else request(k==='finish_requested'?'finish':'restart');}},
-        onComplete:r=>{if(run===generation)onComplete(r);},
-        onError:e=>{if(run===generation){if(defeatDialog.open)defeatDialog.close();active=false;action=null;host.hidden=true;progress.textContent='Unable to start or continue sample session.';feedback.textContent=e;refresh();menu.open();}},
+      const mounted=mountPreparedSessionSandbox(host,{srcdoc:instantiateSessionGuest(config.guestDocument,token),token,assets:config.assets,session:{queue:config.queue,supportedTypes:config.manifest.supported_types,moduleName:config.manifest.name,checkMode:resolved.checkMode,encounterMode:resolved.encounterMode,repeatIncorrect:resolved.repeatIncorrect},
+        onState:s=>{if(handle.isCurrent())onState(s);},
+        onStarted:()=>{if(handle.isCurrent()){active=true;refresh();}},
+        onRequest:k=>{if(handle.isCurrent()){if(k==='defeat_requested')requestDefeat();else request(k==='finish_requested'?'finish':'restart');}},
+        onComplete:r=>{if(handle.isCurrent())onComplete(r);},
+        onError:e=>{if(handle.isCurrent()){if(defeatDialog.open)defeatDialog.close();active=false;action=null;host.hidden=true;progress.textContent='Unable to start or continue sample session.';feedback.textContent=sanitizePlayerRuntimeMessage(e);refresh();menu.open();}},
       });
-    }catch(e){progress.textContent='Unable to start sample session.';feedback.textContent=e instanceof Error?e.message:String(e);menu.open();}
-    finally{busy=false;refresh();}
+      handle.onCleanup(async()=>{if(runtime===mounted)runtime=null;await mounted.dispose();});
+      if(!handle.isCurrent()){await handle.dispose();return;}
+      runtime=mounted;
+    }catch(e){if(handle.isCurrent()){progress.textContent='Unable to start sample session.';feedback.textContent=sanitizePlayerRuntimeMessage(e instanceof Error?e.message:String(e));menu.open();}}
+    finally{if(handle.isCurrent()){busy=false;refresh();}}
   }
   prev.onclick=()=>{menu.close();runtime?.navigate((state?.index??0)-1);};
   next.onclick=()=>{menu.close();runtime?.navigate((state?.index??0)+1);};
@@ -130,6 +139,6 @@ export function startStandaloneSession(){
   const dialog=document.getElementById('sv-standalone-menu');
   const observer=new MutationObserver(()=>{runtime?.setPaused(defeatDialog.open||Boolean(dialog?.hasAttribute('open')));});
   if(dialog)observer.observe(dialog,{attributes:true,attributeFilter:['open']});
-  window.addEventListener('pagehide',()=>{observer.disconnect();generation++;void runtime?.dispose();},{once:true});
+  window.addEventListener('pagehide',()=>{observer.disconnect();void launches.disposeAll();},{once:true});
   void start();
 }

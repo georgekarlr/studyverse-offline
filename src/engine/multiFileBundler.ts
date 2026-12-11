@@ -18,8 +18,10 @@ import {
 } from './runtime/universal/guestSdkSource';
 import {
   buildGuestCleanupHostScript,
+  buildGuestPolicyAndDiagnosticsScript,
   safeJsonForInlineScript,
 } from './runtime/universal/sandboxBootstrap';
+import { buildAdvisoryRuntimePolicy, type AdvisoryRuntimePolicy } from './runtime/universal/resourceBudget';
 import { buildGuestAssetRuntimeScript } from './runtime/assets/guestAssetRuntime';
 import type { AssetDescriptorEntry } from './runtime/assets/scopedAssetBroker';
 import {
@@ -499,6 +501,7 @@ export interface MultiFileSandboxOptions {
   babylonBundle?: LocalBabylonBundle;
   packageBundles?: ReadonlyMap<PackageBundleId, LocalEngineBundle<string>>;
   assetManifest?: readonly AssetDescriptorEntry[];
+  runtimePolicy?: Partial<AdvisoryRuntimePolicy>;
 }
 
 export function normalizeProjectFiles(
@@ -837,6 +840,10 @@ ${cssTags.join('\n')}
   var __container = document.getElementById('game-root');
   var __cleanupFn = null;
   window.__STUDYVERSE_CSS__ = ${safeJsonForInlineScript(cssMap).replace(/<\/script>/gi, '<\\/script>')};
+  ${buildGuestPolicyAndDiagnosticsScript({
+    diagnosticEventType: 'STUDYVERSE_GRAPHICS_DIAGNOSTIC',
+    policy: { ...buildAdvisoryRuntimePolicy(), ...(opts.runtimePolicy ?? {}) },
+  })}
   ${buildGuestCleanupHostScript()}
   ${buildGuestAssetRuntimeScript({
     tokenExpr: '__token',

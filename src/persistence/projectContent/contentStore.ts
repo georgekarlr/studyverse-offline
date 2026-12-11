@@ -15,6 +15,8 @@ export interface PutContentResult {
   readonly deduplicated: boolean;
 }
 
+export const MAX_VERIFIED_RANGE_BYTES = 4 * 1024 * 1024;
+
 export interface ContentObjectBackend {
   readonly backendKind: 'opfs' | 'indexeddb' | 'memory';
   has(digest: string): Promise<boolean>;
@@ -26,10 +28,33 @@ export interface ContentObjectBackend {
     maxBytes?: number
   ): Promise<PutContentResult>;
   getBytes(digest: string): Promise<Uint8Array | null>;
+  getByteRange?(digest: string, offset: number, length: number): Promise<Uint8Array | null>;
+  supportsVerifiedRanges?(digest: string): Promise<boolean>;
   getStream(digest: string): Promise<ReadableStream<Uint8Array> | null>;
   delete(digest: string): Promise<boolean>;
   listDigests(): Promise<string[]>;
   purgeStaleTempFiles?(maxAgeMs?: number): Promise<number>;
+}
+
+function normalizeVerifiedRangeRequest(offset: number, length: number): { offset: number; length: number } {
+  if (!Number.isSafeInteger(offset) || offset < 0) {
+    throw new Error('Asset byte range offset must be a non-negative integer.');
+  }
+  if (!Number.isSafeInteger(length) || length <= 0 || length > MAX_VERIFIED_RANGE_BYTES) {
+    throw new Error(`Asset byte range length must be between 1 and ${MAX_VERIFIED_RANGE_BYTES} bytes.`);
+  }
+  return { offset, length };
+}
+
+function assertRangeWithinLength(totalByteLength: number, offset: number, length: number): void {
+  if (offset > totalByteLength - length) {
+    throw new Error('Requested asset byte range exceeds stored object bounds.');
+  }
+}
+
+function computeChunkSha256Hex(bytes: Uint8Array): string {
+  const hashBytes = sha256(bytes);
+  return Array.from(hashBytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 export function assertValidContentDigest(digest: string): string {
@@ -185,6 +210,18 @@ export class MemoryContentObjectBackend implements ContentObjectBackend {
     return Uint8Array.from(bytes);
   }
 
+  async supportsVerifiedRanges(digest: string): Promise<boolean> {
+    return this.has(digest);
+  }
+
+  async getByteRange(digest: string, offset: number, length: number): Promise<Uint8Array | null> {
+    const normalized = normalizeVerifiedRangeRequest(offset, length);
+    const bytes = await this.getBytes(digest);
+    if (!bytes) return null;
+    assertRangeWithinLength(bytes.byteLength, normalized.offset, normalized.length);
+    return bytes.slice(normalized.offset, normalized.offset + normalized.length);
+  }
+
   async getStream(digest: string): Promise<ReadableStream<Uint8Array> | null> {
     const bytes = await this.getBytes(digest);
     return bytes ? bytesToStream(bytes) : null;
@@ -211,6 +248,7 @@ interface ChunkManifestRecord {
   readonly chunkSize: number;
   // Immutable per-write namespace; old records use the digest as the prefix.
   readonly chunkPrefix?: string;
+  readonly chunkHashes?: readonly string[];
 }
 
 interface StageMetadataRecord {
@@ -279,8 +317,21 @@ export class IndexedDbChunkContentBackend implements ContentObjectBackend {
       tx.oncomplete=()=>{
         const rec=req.result as ChunkManifestRecord|undefined;
         if(!rec){resolve(null);return;}
-        if(rec.digest!==digest||!Number.isSafeInteger(rec.byteLength)||rec.byteLength<0||rec.byteLength>QUOTA_AWARE_MAX_FILE_BYTES||rec.chunkSize!==DEFAULT_CHUNK_BYTES||rec.chunkCount!==Math.max(1,Math.ceil(rec.byteLength/DEFAULT_CHUNK_BYTES))||(rec.chunkPrefix!==undefined&&!/^stage:[0-9a-f-]{36}$/.test(rec.chunkPrefix))){
-          reject(Error('Invalid stored chunk manifest.'));return;
+        if (
+          rec.digest !== digest ||
+          !Number.isSafeInteger(rec.byteLength) ||
+          rec.byteLength < 0 ||
+          rec.byteLength > QUOTA_AWARE_MAX_FILE_BYTES ||
+          rec.chunkSize !== DEFAULT_CHUNK_BYTES ||
+          rec.chunkCount !== Math.max(1, Math.ceil(rec.byteLength / DEFAULT_CHUNK_BYTES)) ||
+          (rec.chunkPrefix !== undefined && !/^stage:[0-9a-f-]{36}$/.test(rec.chunkPrefix)) ||
+          (rec.chunkHashes !== undefined &&
+            (!Array.isArray(rec.chunkHashes) ||
+              rec.chunkHashes.length !== rec.chunkCount ||
+              !rec.chunkHashes.every((h) => typeof h === 'string' && /^[0-9a-f]{64}$/.test(h))))
+        ) {
+          reject(Error('Invalid stored chunk manifest.'));
+          return;
         }
         resolve(rec);
       };
@@ -303,7 +354,13 @@ export class IndexedDbChunkContentBackend implements ContentObjectBackend {
 
   private async verifyChunks(db:IDBDatabase,rec:ChunkManifestRecord):Promise<void>{
     const hash=sha256.create();
-    for(let i=0;i<rec.chunkCount;i++)hash.update(await this.readChunk(db,rec,i));
+    for(let i=0;i<rec.chunkCount;i++){
+      const chunk=await this.readChunk(db,rec,i);
+      if(rec.chunkHashes && computeChunkSha256Hex(chunk)!==rec.chunkHashes[i]){
+        throw Error('Chunked asset chunk hash failed integrity verification.');
+      }
+      hash.update(chunk);
+    }
     const actual=CONTENT_DIGEST_PREFIX+Array.from(hash.digest(),b=>b.toString(16).padStart(2,'0')).join('');
     if(actual!==rec.digest)throw Error('Chunked asset failed integrity verification.');
   }
@@ -327,7 +384,9 @@ export class IndexedDbChunkContentBackend implements ContentObjectBackend {
       filled = 0,
       published = false;
     let pending = new Uint8Array(DEFAULT_CHUNK_BYTES);
+    const chunkHashes: string[] = [];
     const write = async (bytes: Uint8Array) => {
+      chunkHashes.push(computeChunkSha256Hex(bytes));
       const key = prefix + ':' + count;
       await new Promise<void>((resolve, reject) => {
         const tx = db.transaction(IDB_CHUNKS_STORE, 'readwrite');
@@ -383,6 +442,7 @@ export class IndexedDbChunkContentBackend implements ContentObjectBackend {
         chunkCount: count,
         chunkSize: DEFAULT_CHUNK_BYTES,
         chunkPrefix: prefix,
+        chunkHashes,
       };
       await this.verifyChunks(db, manifest);
       const existing = await this.readManifest(db, digest);
@@ -445,6 +505,52 @@ export class IndexedDbChunkContentBackend implements ContentObjectBackend {
       if(actual!==digest)throw Error('Chunked asset failed integrity verification.');
       return result;
     }finally{db.close();}
+  }
+
+  async supportsVerifiedRanges(digest: string): Promise<boolean> {
+    assertValidContentDigest(digest);
+    const db = await this.open();
+    try {
+      const rec = await this.readManifest(db, digest);
+      return Boolean(rec && rec.chunkHashes && rec.chunkHashes.length === rec.chunkCount);
+    } finally {
+      db.close();
+    }
+  }
+
+  async getByteRange(digest: string, offset: number, length: number): Promise<Uint8Array | null> {
+    assertValidContentDigest(digest);
+    const normalized = normalizeVerifiedRangeRequest(offset, length);
+    const db = await this.open();
+    try {
+      const rec = await this.readManifest(db, digest);
+      if (!rec) return null;
+      assertRangeWithinLength(rec.byteLength, normalized.offset, normalized.length);
+      if (!rec.chunkHashes) {
+        await this.verifyChunks(db, rec);
+      }
+      const startChunk = Math.floor(normalized.offset / rec.chunkSize);
+      const endChunk = Math.floor((normalized.offset + normalized.length - 1) / rec.chunkSize);
+      const out = new Uint8Array(normalized.length);
+      let written = 0;
+      for (let i = startChunk; i <= endChunk; i++) {
+        const chunk = await this.readChunk(db, rec, i);
+        if (rec.chunkHashes && computeChunkSha256Hex(chunk) !== rec.chunkHashes[i]) {
+          throw new Error('Chunked asset failed integrity verification.');
+        }
+        const chunkStartOffset = i * rec.chunkSize;
+        const sliceStart = i === startChunk ? normalized.offset - chunkStartOffset : 0;
+        const sliceEnd = i === endChunk
+          ? Math.min(chunk.byteLength, normalized.offset + normalized.length - chunkStartOffset)
+          : chunk.byteLength;
+        const part = chunk.subarray(sliceStart, sliceEnd);
+        out.set(part, written);
+        written += part.byteLength;
+      }
+      return out;
+    } finally {
+      db.close();
+    }
   }
 
   async getStream(digest:string):Promise<ReadableStream<Uint8Array>|null>{
@@ -791,6 +897,26 @@ export class OpfsContentObjectBackend implements ContentObjectBackend {
     const bytes=new Uint8Array(await file.arrayBuffer());
     if (await computeContentDigest(bytes)!==digest) throw new Error('Stored asset failed integrity verification.');
     return bytes;
+  }
+
+  async supportsVerifiedRanges(digest: string): Promise<boolean> {
+    return (await this.stat(digest)) !== null;
+  }
+
+  async getByteRange(digest: string, offset: number, length: number): Promise<Uint8Array | null> {
+    const normalized = normalizeVerifiedRangeRequest(offset, length);
+    const file = await this.getFile(digest);
+    if (!file) return null;
+    assertRangeWithinLength(file.size, normalized.offset, normalized.length);
+    const verified = await digestContentStream(file.stream(), QUOTA_AWARE_MAX_FILE_BYTES);
+    if (verified.digest !== digest || verified.byteLength !== file.size) {
+      throw new Error('Stored asset failed integrity verification.');
+    }
+    const slice = await file.slice(normalized.offset, normalized.offset + normalized.length).arrayBuffer();
+    if (slice.byteLength !== normalized.length) {
+      throw new Error('Stored asset range read returned an incomplete slice.');
+    }
+    return new Uint8Array(slice);
   }
 
   async getStream(digest: string): Promise<ReadableStream<Uint8Array> | null> {

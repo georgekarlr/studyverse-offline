@@ -9,14 +9,16 @@ import {
   buildGuestCleanupHostScript,
   buildGuestConsoleCaptureScript,
   buildGuestModuleLoaderScript,
+  buildGuestPolicyAndDiagnosticsScript,
   composeSandboxHtmlDocument,
   safeJsonForInlineScript,
   validateInlineProjectSafety,
 } from './universal/sandboxBootstrap';
+import { buildAdvisoryRuntimePolicy, type AdvisoryRuntimePolicy } from './universal/resourceBudget';
 
 export const MAX_SESSION_DOCUMENT_BYTES=2*1024*1024;
 export const SESSION_DOCUMENT_PREFIX=SANDBOX_DOCUMENT_PREFIX;
-export type SessionSourceOptions=LocalEngineSourceProject&LocalEngineBundles&{assetManifest?:readonly AssetDescriptorEntry[]};
+export type SessionSourceOptions=LocalEngineSourceProject&LocalEngineBundles&{assetManifest?:readonly AssetDescriptorEntry[];runtimePolicy?:Partial<AdvisoryRuntimePolicy>};
 
 /** The guest bootstrap is inert on the host. Only compiled source inside
  * an opaque-origin iframe executes it. No legacy item SDK or answer keys. */
@@ -48,6 +50,11 @@ export function buildSessionSandboxDocument(source:SessionSourceOptions,token:st
   const listeners=new Set();
   const send=(type,fields={})=>window.parent.postMessage({version,token,type,...fields},'*');
   const report=error=>send('STUDYVERSE_SESSION_ERROR',{message:String(error&&error.message||error).slice(0,1000)});
+  ${buildGuestPolicyAndDiagnosticsScript({
+    diagnosticEventType: 'STUDYVERSE_SESSION_DIAGNOSTIC',
+    sendExpr: 'send',
+    policy: { ...buildAdvisoryRuntimePolicy(), ...(source.runtimePolicy ?? {}) },
+  })}
   ${captureConsole?buildGuestConsoleCaptureScript('STUDYVERSE_SESSION_CONSOLE'):''}
   function close(){
     if(disposed)return;

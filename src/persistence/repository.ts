@@ -606,6 +606,51 @@ export class StudyRepository {
     return bytes;
   }
 
+  async readUniversalProjectAssetRange(
+    moduleId: string,
+    assetPath: string,
+    range: { offset: number; length: number },
+    expected?: { revision: string; digest: string }
+  ): Promise<Uint8Array | null> {
+    const manifest = this.getUniversalAssetManifest(moduleId);
+    if (!manifest) return null;
+    const normalizedPath = assetPath.trim().replace(/^\/+/, '');
+    const entry = manifest.entries.find((item) => item.path === normalizedPath);
+    if (!entry) return null;
+    if (expected && (manifest.revision !== expected.revision || entry.digest !== expected.digest)) {
+      throw new LocalLibraryConflictError();
+    }
+    if (!Number.isSafeInteger(range.offset) || range.offset < 0 || !Number.isSafeInteger(range.length) || range.length <= 0) {
+      throw new Error('Invalid asset range request.');
+    }
+    if (range.offset > entry.byteLength - range.length) {
+      throw new Error('Requested asset range exceeds asset bounds.');
+    }
+    let contentStore = await this.getContentObjectBackend();
+    if (!this.contentBackendOverride && contentStore.backendKind !== manifest.storageBackend) {
+      if (manifest.storageBackend === 'indexeddb') contentStore = new IndexedDbChunkContentBackend();
+      else if (manifest.storageBackend === 'opfs') contentStore = new OpfsContentObjectBackend();
+      else throw new Error('Persistent asset backend is unavailable.');
+    }
+    let bytes: Uint8Array | null = null;
+    if (typeof contentStore.getByteRange === 'function') {
+      bytes = await contentStore.getByteRange(entry.digest, range.offset, range.length);
+    } else {
+      const full = await contentStore.getBytes(entry.digest);
+      if (full) {
+        if (full.byteLength !== entry.byteLength) throw new Error('Stored asset byte length mismatch.');
+        bytes = full.slice(range.offset, range.offset + range.length);
+      }
+    }
+    if (bytes && bytes.byteLength !== range.length) {
+      throw new Error('Stored asset range byte length mismatch.');
+    }
+    if (expected && this.getUniversalAssetManifest(moduleId)?.revision !== expected.revision) {
+      throw new LocalLibraryConflictError();
+    }
+    return bytes;
+  }
+
   async getStorageQuotaReport(): Promise<StorageQuotaReport> {
     const contentStore = await this.getContentObjectBackend();
     return getStorageQuotaReport(this.sqlite.raw, contentStore);

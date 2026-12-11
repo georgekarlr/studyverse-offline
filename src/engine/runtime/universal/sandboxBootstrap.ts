@@ -120,6 +120,52 @@ export function buildGuestCleanupHostScript(): string {
   }`;
 }
 
+export function buildGuestPolicyAndDiagnosticsScript(options: {
+  diagnosticEventType: string;
+  sendExpr?: string;
+  policy?: Record<string, unknown>;
+}): string {
+  const policyJson = safeJsonForInlineScript(options.policy ?? {});
+  const eventTypeLiteral = JSON.stringify(options.diagnosticEventType);
+  const sendBlock = options.sendExpr
+    ? `${options.sendExpr}(${eventTypeLiteral}, { payload: clean });`
+    : `window.parent.postMessage({ type: ${eventTypeLiteral}, token: __token, payload: clean }, '*');`;
+  return `  if (!Object.prototype.hasOwnProperty.call(window, '__STUDYVERSE_POLICY__')) {
+    Object.defineProperty(window, '__STUDYVERSE_POLICY__', {
+      configurable: false,
+      writable: false,
+      value: Object.freeze(${policyJson}),
+    });
+  }
+  let __lastDiagPostMs = 0;
+  window.__STUDYVERSE_REPORT_DIAGNOSTIC__ = function(rawPayload) {
+    try {
+      if (!rawPayload || typeof rawPayload !== 'object' || Array.isArray(rawPayload)) return false;
+      const sev = rawPayload.severity === 'warn' || rawPayload.severity === 'error' || rawPayload.severity === 'fatal' ? rawPayload.severity : 'info';
+      const now = typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
+      if (sev === 'info' && !rawPayload.recoveryStatus && now - __lastDiagPostMs < 1000) return false;
+      __lastDiagPostMs = now;
+      const clean = {
+        code: typeof rawPayload.code === 'number' || typeof rawPayload.code === 'string' ? rawPayload.code : 'unknown_error',
+        stage: typeof rawPayload.stage === 'string' ? rawPayload.stage : 'render',
+        severity: sev,
+      };
+      if (typeof rawPayload.rendererKind === 'string') clean.rendererKind = rawPayload.rendererKind;
+      if (typeof rawPayload.rendererSupport === 'string') clean.rendererSupport = rawPayload.rendererSupport;
+      if (typeof rawPayload.recoveryStatus === 'string') clean.recoveryStatus = rawPayload.recoveryStatus;
+      if (typeof rawPayload.activeZoneId === 'string') clean.activeZoneId = rawPayload.activeZoneId;
+      if (typeof rawPayload.safeNote === 'string') clean.safeNote = rawPayload.safeNote.slice(0, 240);
+      if (rawPayload.metrics && typeof rawPayload.metrics === 'object' && !Array.isArray(rawPayload.metrics)) {
+        clean.metrics = rawPayload.metrics;
+      }
+      ${sendBlock}
+      return true;
+    } catch (_e) {
+      return false;
+    }
+  };`;
+}
+
 export interface ComposeSandboxHtmlOptions {
   cssTags: readonly string[];
   bodyMarkup?: string;

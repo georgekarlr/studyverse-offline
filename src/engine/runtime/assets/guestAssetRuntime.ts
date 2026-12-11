@@ -130,13 +130,33 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   for (const __entry of ${manifestJson}) {
     if (__entry && typeof __entry.path === 'string') __assetManifest.set(__entry.path, __entry);
   }
+  const __policy = typeof window !== 'undefined' && window.__STUDYVERSE_POLICY__ && typeof window.__STUDYVERSE_POLICY__ === 'object'
+    ? window.__STUDYVERSE_POLICY__
+    : null;
+  const __maxEncodedCacheBytes = __policy && typeof __policy.encodedCacheBudgetBytes === 'number' && __policy.encodedCacheBudgetBytes > 0
+    ? __policy.encodedCacheBudgetBytes
+    : 48 * 1024 * 1024;
+  const __v2RangeSupported = __policy && typeof __policy.v2RangeSupported === 'boolean'
+    ? __policy.v2RangeSupported
+    : true;
+  const __maxConcurrentGuestRequests = 4;
+  const __maxQueuedGuestRequests = 32;
   const __inlineAssetStore = new Map();
   const __cachedAssetUrls = new Map();
   const __cachedUrlBytes = new Map();
+  const __cachedEncodedEntries = new Map();
+  const __pinnedPaths = new Set();
+  const __leasesByToken = new Map();
+  const __leasesByPath = new Map();
   const __pendingAssetRequests = new Map();
+  const __queuedAssetRequests = [];
+  const __inflightByKey = new Map();
   const __pendingUrlPromises = new Map();
+  let __knownHostRevision = null;
   let __assetDisposed = false;
   let __assetReqSeq = 1;
+  let __leaseSeq = 1;
+  let __useSeq = 1;
   ${options.includeLegacyGlbDecoder ? LEGACY_GLB_DECODER_SNIPPET : ''}
   function __normAssetPath(p) {
     if (typeof p !== 'string') throw Error('Asset path must be a string.');
@@ -149,31 +169,286 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
     return out;
   }
+  function __getLeaseCount(path) {
+    const set = __leasesByPath.get(path);
+    return set ? set.size : 0;
+  }
+  function __isPathProtected(path) {
+    return __pinnedPaths.has(path) || __getLeaseCount(path) > 0;
+  }
+  function __computeAssetMetricSnapshot() {
+    let encodedCachedBytes = 0;
+    let pinnedBytes = 0;
+    const countedPinned = new Set();
+    for (const [p, entry] of __cachedEncodedEntries.entries()) {
+      encodedCachedBytes += entry.byteLength;
+      if (__isPathProtected(p)) {
+        pinnedBytes += entry.byteLength;
+        countedPinned.add(p);
+      }
+    }
+    for (const [p, urlSize] of __cachedUrlBytes.entries()) {
+      encodedCachedBytes += urlSize;
+      if (!countedPinned.has(p) && __isPathProtected(p)) {
+        pinnedBytes += urlSize;
+      }
+    }
+    return {
+      encodedCachedBytes,
+      pinnedBytes,
+      cachedResourceCount: __cachedEncodedEntries.size + __cachedAssetUrls.size,
+      activeRequests: __pendingAssetRequests.size,
+      queuedRequests: __queuedAssetRequests.length,
+      v2RangeSupported: __v2RangeSupported,
+    };
+  }
+  function __emitAssetDiagnostic(code, stage, severity, safeNote) {
+    if (typeof window === 'undefined' || typeof window.__STUDYVERSE_REPORT_DIAGNOSTIC__ !== 'function') return;
+    try {
+      window.__STUDYVERSE_REPORT_DIAGNOSTIC__({
+        code,
+        stage,
+        severity,
+        ...(safeNote ? { safeNote } : {}),
+        metrics: __computeAssetMetricSnapshot(),
+      });
+    } catch {}
+  }
+  function __revokeBlobUrl(url) {
+    if (typeof url === 'string' && url.startsWith('blob:') && typeof URL === 'function' && typeof URL.revokeObjectURL === 'function') {
+      try { URL.revokeObjectURL(url); } catch {}
+    }
+  }
+  function __evictUnprotectedEncodedCache(keepPath) {
+    let stats = __computeAssetMetricSnapshot();
+    if (stats.encodedCachedBytes <= __maxEncodedCacheBytes) return;
+    const candidates = [];
+    for (const [p, entry] of __cachedEncodedEntries.entries()) {
+      if (p !== keepPath && !__isPathProtected(p)) {
+        candidates.push({ kind: 'bytes', path: p, lastUsed: entry.lastUsed, byteLength: entry.byteLength });
+      }
+    }
+    for (const [p, size] of __cachedUrlBytes.entries()) {
+      if (p !== keepPath && !__isPathProtected(p)) {
+        const encEntry = __cachedEncodedEntries.get(p);
+        candidates.push({ kind: 'url', path: p, lastUsed: encEntry ? encEntry.lastUsed : 0, byteLength: size });
+      }
+    }
+    candidates.sort((a, b) => a.lastUsed - b.lastUsed);
+    let total = stats.encodedCachedBytes;
+    for (const item of candidates) {
+      if (total <= __maxEncodedCacheBytes) break;
+      if (item.kind === 'bytes') {
+        if (__cachedEncodedEntries.delete(item.path)) {
+          total = Math.max(0, total - item.byteLength);
+        }
+      } else {
+        const url = __cachedAssetUrls.get(item.path);
+        if (url) {
+          __revokeBlobUrl(url);
+          __cachedAssetUrls.delete(item.path);
+          __cachedUrlBytes.delete(item.path);
+          total = Math.max(0, total - item.byteLength);
+        }
+      }
+    }
+  }
+  function __classifyBrokerErrorCode(brokerCode) {
+    if (brokerCode === 'integrity_failed' || brokerCode === 'revision_mismatch') return 'asset_integrity';
+    if (brokerCode === 'not_found') return 'asset_missing';
+    if (brokerCode === 'too_large' || brokerCode === 'backpressure') return 'asset_too_large';
+    if (brokerCode === 'range_unsupported') return 'capability_unsupported';
+    return 'unknown_error';
+  }
+  function __pumpGuestAssetQueue() {
+    if (__assetDisposed) return;
+    while (__pendingAssetRequests.size < __maxConcurrentGuestRequests && __queuedAssetRequests.length > 0) {
+      const tx = __queuedAssetRequests.shift();
+      if (!tx || tx.settled || tx.callers.length === 0) continue;
+      __dispatchTx(tx);
+    }
+  }
+  function __settleTxFailure(tx, err, brokerCode) {
+    if (tx.settled) return;
+    tx.settled = true;
+    __pendingAssetRequests.delete(tx.requestId);
+    const qIdx = __queuedAssetRequests.indexOf(tx);
+    if (qIdx >= 0) __queuedAssetRequests.splice(qIdx, 1);
+    if (tx.coalesceKey && __inflightByKey.get(tx.coalesceKey) === tx) {
+      __inflightByKey.delete(tx.coalesceKey);
+    }
+    if (tx.timer) clearTimeout(tx.timer);
+    const pendingCallers = tx.callers.splice(0, tx.callers.length);
+    for (const c of pendingCallers) {
+      if (c.abortCleanup) c.abortCleanup();
+      c.reject(err);
+    }
+    if (brokerCode) {
+      __emitAssetDiagnostic(__classifyBrokerErrorCode(brokerCode), tx.kind === 'range' ? 'stream' : 'decode', 'error');
+    }
+    __pumpGuestAssetQueue();
+  }
+  function __settleTxSuccess(tx, value) {
+    if (tx.settled) return;
+    tx.settled = true;
+    __pendingAssetRequests.delete(tx.requestId);
+    if (tx.coalesceKey && __inflightByKey.get(tx.coalesceKey) === tx) {
+      __inflightByKey.delete(tx.coalesceKey);
+    }
+    if (tx.timer) clearTimeout(tx.timer);
+    const pendingCallers = tx.callers.splice(0, tx.callers.length);
+    for (const c of pendingCallers) {
+      if (c.abortCleanup) c.abortCleanup();
+      if (value instanceof Uint8Array && pendingCallers.length > 1) {
+        c.resolve(Uint8Array.from(value));
+      } else {
+        c.resolve(value);
+      }
+    }
+    __emitAssetDiagnostic('unknown_error', tx.kind === 'range' ? 'stream' : 'decode', 'info');
+    __pumpGuestAssetQueue();
+  }
+  function __dispatchTx(tx) {
+    if (__assetDisposed || tx.settled || tx.callers.length === 0) return;
+    __pendingAssetRequests.set(tx.requestId, tx);
+    tx.dispatched = true;
+    tx.timer = setTimeout(() => {
+      try {
+        window.parent.postMessage({ version: tx.protocolVersion, token: ${options.tokenExpr}, type: 'STUDYVERSE_ASSET_CANCEL', requestId: tx.requestId }, '*');
+      } catch {}
+      __settleTxFailure(tx, Error('Asset request timed out. Retry loading the local asset.'), 'timeout');
+    }, 30000);
+    try {
+      if (tx.kind === 'range') {
+        window.parent.postMessage({
+          version: 2,
+          token: ${options.tokenExpr},
+          type: 'STUDYVERSE_ASSET_RANGE_REQUEST',
+          requestId: tx.requestId,
+          path: tx.path,
+          offset: tx.offset,
+          length: tx.length,
+          ...(tx.expectedRevision ? { expectedRevision: tx.expectedRevision } : {}),
+        }, '*');
+      } else {
+        window.parent.postMessage({
+          version: 1,
+          token: ${options.tokenExpr},
+          type: 'STUDYVERSE_ASSET_REQUEST',
+          requestId: tx.requestId,
+          path: tx.path,
+          mode: tx.mode,
+        }, '*');
+      }
+    } catch {
+      __settleTxFailure(tx, Error('Unable to request local asset.'));
+    }
+  }
   function __onAssetBrokerMessage(event) {
     if (__assetDisposed || event.source !== window.parent) return;
     const d = event.data;
-    if (!d || typeof d !== 'object' || d.version !== 1 || d.token !== ${options.tokenExpr}) return;
-    if (d.type !== 'STUDYVERSE_ASSET_RESPONSE' && d.type !== 'STUDYVERSE_ASSET_ERROR') return;
-    const pending = __pendingAssetRequests.get(d.requestId);
-    if (!pending) return;
-    __pendingAssetRequests.delete(d.requestId);
-    if (pending.abortCleanup) pending.abortCleanup();
+    if (!d || typeof d !== 'object' || (d.version !== 1 && d.version !== 2) || d.token !== ${options.tokenExpr}) return;
+    if (d.type !== 'STUDYVERSE_ASSET_RESPONSE' && d.type !== 'STUDYVERSE_ASSET_RANGE_RESPONSE' && d.type !== 'STUDYVERSE_ASSET_ERROR') return;
+    const tx = __pendingAssetRequests.get(d.requestId);
+    if (!tx) return;
     if (d.type === 'STUDYVERSE_ASSET_ERROR') {
-      pending.reject(Error(typeof d.error === 'string' ? d.error : 'Host failed to read asset.'));
+      __settleTxFailure(tx, Error(typeof d.error === 'string' ? d.error : 'Host failed to read asset.'), typeof d.code === 'string' ? d.code : 'unknown');
       return;
     }
-    if (d.path !== pending.path || d.mode !== pending.mode || d.byteLength !== __assetManifest.get(pending.path)?.byteLength) {
-      pending.reject(Error('Asset response does not match the request manifest.')); return;
+    if (d.type === 'STUDYVERSE_ASSET_RANGE_RESPONSE') {
+      if (d.version !== 2 || tx.kind !== 'range' || d.path !== tx.path || d.offset !== tx.offset || d.length !== tx.length) {
+        __settleTxFailure(tx, Error('Asset range response does not match the request.'), 'read_failed');
+        return;
+      }
+      const meta = __assetManifest.get(tx.path);
+      if (meta && d.totalByteLength !== meta.byteLength) {
+        __settleTxFailure(tx, Error('Asset range response size mismatches manifest.'), 'revision_mismatch');
+        return;
+      }
+      if (typeof d.revision === 'string' && d.revision) {
+        if (__knownHostRevision && __knownHostRevision !== d.revision) {
+          __settleTxFailure(tx, Error('Project revision changed while streaming asset ranges.'), 'revision_mismatch');
+          return;
+        }
+        __knownHostRevision = d.revision;
+      }
+      if (d.buffer instanceof ArrayBuffer && d.buffer.byteLength === d.length) {
+        __settleTxSuccess(tx, new Uint8Array(d.buffer));
+      } else {
+        __settleTxFailure(tx, Error('Invalid asset range transfer payload from host.'), 'read_failed');
+      }
+      return;
+    }
+    if (d.version !== 1 || tx.kind !== 'full' || d.path !== tx.path || d.mode !== tx.mode || d.byteLength !== __assetManifest.get(tx.path)?.byteLength) {
+      __settleTxFailure(tx, Error('Asset response does not match the request manifest.'), 'read_failed');
+      return;
     }
     if (d.mode === 'text' && typeof d.text === 'string') {
-      pending.resolve(d.text);
+      __settleTxSuccess(tx, d.text);
     } else if (d.mode === 'bytes' && d.buffer instanceof ArrayBuffer && d.buffer.byteLength === d.byteLength) {
-      pending.resolve(new Uint8Array(d.buffer));
+      const outBytes = new Uint8Array(d.buffer);
+      if (outBytes.byteLength <= Math.floor(__maxEncodedCacheBytes * 0.5)) {
+        __cachedEncodedEntries.set(tx.path, { bytes: outBytes, byteLength: outBytes.byteLength, lastUsed: __useSeq++ });
+        __evictUnprotectedEncodedCache(tx.path);
+      }
+      __settleTxSuccess(tx, Uint8Array.from(outBytes));
     } else {
-      pending.reject(Error('Invalid asset transfer payload from host.'));
+      __settleTxFailure(tx, Error('Invalid asset transfer payload from host.'), 'read_failed');
     }
   }
   window.addEventListener('message', __onAssetBrokerMessage);
+
+  function __attachCallerToTx(tx, opts) {
+    const signal = opts && opts.signal;
+    if (signal && signal.aborted) {
+      return Promise.reject(Error('Asset request aborted.'));
+    }
+    return new Promise((resolve, reject) => {
+      const caller = { resolve, reject, abortCleanup: null };
+      const onAbort = () => {
+        const idx = tx.callers.indexOf(caller);
+        if (idx >= 0) tx.callers.splice(idx, 1);
+        if (caller.abortCleanup) caller.abortCleanup();
+        reject(Error('Asset request aborted.'));
+        if (tx.callers.length === 0 && !tx.settled) {
+          tx.settled = true;
+          if (tx.coalesceKey && __inflightByKey.get(tx.coalesceKey) === tx) {
+            __inflightByKey.delete(tx.coalesceKey);
+          }
+          if (tx.timer) clearTimeout(tx.timer);
+          if (tx.dispatched) {
+            __pendingAssetRequests.delete(tx.requestId);
+            try {
+              window.parent.postMessage({ version: tx.protocolVersion, token: ${options.tokenExpr}, type: 'STUDYVERSE_ASSET_CANCEL', requestId: tx.requestId }, '*');
+            } catch {}
+            __pumpGuestAssetQueue();
+          } else {
+            const qIdx = __queuedAssetRequests.indexOf(tx);
+            if (qIdx >= 0) __queuedAssetRequests.splice(qIdx, 1);
+          }
+        }
+      };
+      if (signal && typeof signal.addEventListener === 'function') {
+        signal.addEventListener('abort', onAbort, { once: true });
+        caller.abortCleanup = () => signal.removeEventListener('abort', onAbort);
+      }
+      tx.callers.push(caller);
+      if (signal && signal.aborted) {
+        onAbort();
+        return;
+      }
+      if (!tx.dispatched && !tx.enqueued) {
+        if (__pendingAssetRequests.size < __maxConcurrentGuestRequests) {
+          __dispatchTx(tx);
+        } else if (__queuedAssetRequests.length < __maxQueuedGuestRequests) {
+          tx.enqueued = true;
+          __queuedAssetRequests.push(tx);
+        } else {
+          __settleTxFailure(tx, Error('Too many queued asset requests. Load assets in smaller batches.'), 'backpressure');
+        }
+      }
+    });
+  }
 
   function __requestFromHost(rawPath, mode, opts) {
     if (__assetDisposed) return Promise.reject(Error('Asset runtime disposed.'));
@@ -183,31 +458,82 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     if (mode === 'bytes' && __inlineAssetStore.has(path)) {
       return Promise.resolve(Uint8Array.from(__inlineAssetStore.get(path).bytes));
     }
+    if (mode === 'bytes' && __cachedEncodedEntries.has(path)) {
+      const hit = __cachedEncodedEntries.get(path);
+      hit.lastUsed = __useSeq++;
+      return Promise.resolve(Uint8Array.from(hit.bytes));
+    }
     if (!__assetManifest.has(path) && !__inlineAssetStore.has(path)) {
       return Promise.reject(Error('Unknown project asset: ' + path));
     }
-    if (__pendingAssetRequests.size >= 4) return Promise.reject(Error('Too many pending asset requests. Load assets in bounded groups.'));
-    const requestId = 'ar_' + (__assetReqSeq++);
-    return new Promise((resolve, reject) => {
-      let timer;
-      const cleanup=()=>{clearTimeout(timer);if(signal&&typeof signal.removeEventListener==='function')signal.removeEventListener('abort',onAbort);};
-      const fail=(message)=>{
-        if(!__pendingAssetRequests.delete(requestId))return;
-        cleanup();
-        try{window.parent.postMessage({version:1,token:${options.tokenExpr},type:'STUDYVERSE_ASSET_CANCEL',requestId},'*');}catch{}
-        reject(Error(message));
+    const coalesceKey = 'full:' + mode + ':' + path;
+    let tx = __inflightByKey.get(coalesceKey);
+    if (!tx) {
+      tx = {
+        kind: 'full',
+        protocolVersion: 1,
+        requestId: 'ar_' + (__assetReqSeq++),
+        path,
+        mode,
+        coalesceKey,
+        callers: [],
+        dispatched: false,
+        enqueued: false,
+        settled: false,
+        timer: null,
       };
-      const onAbort=()=>fail('Asset request aborted.');
-      __pendingAssetRequests.set(requestId,{path,mode,resolve,reject,abortCleanup:cleanup});
-      timer=setTimeout(()=>fail('Asset request timed out. Retry loading the local asset.'),30000);
-      if(signal&&typeof signal.addEventListener==='function'){
-        signal.addEventListener('abort',onAbort,{once:true});
-        if(signal.aborted){onAbort();return;}
+      __inflightByKey.set(coalesceKey, tx);
+    }
+    return __attachCallerToTx(tx, opts);
+  }
+
+  function __requestRangeFromHost(rawPath, offset, length, opts) {
+    if (__assetDisposed) return Promise.reject(Error('Asset runtime disposed.'));
+    if (!__v2RangeSupported) {
+      return Promise.reject(Error('Verified byte ranges are unavailable for this asset source.'));
+    }
+    const path = __normAssetPath(rawPath);
+    const signal = opts && opts.signal;
+    if (signal && signal.aborted) return Promise.reject(Error('Asset request aborted.'));
+    if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(length) || length <= 0 || length > 1024 * 1024) {
+      return Promise.reject(Error('Invalid asset byte range request.'));
+    }
+    const meta = __assetManifest.get(path);
+    if (meta && offset > meta.byteLength - length) {
+      return Promise.reject(Error('Asset byte range is out of bounds.'));
+    }
+    if (__inlineAssetStore.has(path)) {
+      const bytes = __inlineAssetStore.get(path).bytes;
+      if (offset > bytes.byteLength - length) {
+        return Promise.reject(Error('Asset byte range is out of bounds.'));
       }
-      try{
-        window.parent.postMessage({version:1,token:${options.tokenExpr},type:'STUDYVERSE_ASSET_REQUEST',requestId,path,mode},'*');
-      }catch{fail('Unable to request local asset.');}
-    });
+      return Promise.resolve(bytes.slice(offset, offset + length));
+    }
+    if (!meta) {
+      return Promise.reject(Error('Unknown project asset: ' + path));
+    }
+    const expectedRevision = (opts && typeof opts.revision === 'string' && opts.revision) || __knownHostRevision || undefined;
+    const coalesceKey = 'range:' + path + ':' + offset + ':' + length + ':' + (expectedRevision || '');
+    let tx = __inflightByKey.get(coalesceKey);
+    if (!tx) {
+      tx = {
+        kind: 'range',
+        protocolVersion: 2,
+        requestId: 'arr_' + (__assetReqSeq++),
+        path,
+        offset,
+        length,
+        expectedRevision,
+        coalesceKey,
+        callers: [],
+        dispatched: false,
+        enqueued: false,
+        settled: false,
+        timer: null,
+      };
+      __inflightByKey.set(coalesceKey, tx);
+    }
+    return __attachCallerToTx(tx, opts);
   }
 
   function __installInlineLegacyAssets(rawAssets) {
@@ -225,24 +551,71 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     }
   }
 
+  function __releaseLeaseInternal(leaseOrPath) {
+    if (!leaseOrPath) return false;
+    if (typeof leaseOrPath === 'object' && typeof leaseOrPath.token === 'string') {
+      return __releaseLeaseInternal(leaseOrPath.token);
+    }
+    const tokenOrPath = String(leaseOrPath);
+    if (__leasesByToken.has(tokenOrPath)) {
+      const path = __leasesByToken.get(tokenOrPath);
+      __leasesByToken.delete(tokenOrPath);
+      const set = __leasesByPath.get(path);
+      if (set) {
+        set.delete(tokenOrPath);
+        if (set.size === 0) __leasesByPath.delete(path);
+      }
+      __evictUnprotectedEncodedCache();
+      return true;
+    }
+    try {
+      const clean = __normAssetPath(tokenOrPath);
+      const set = __leasesByPath.get(clean);
+      if (!set || set.size === 0) return false;
+      const firstToken = set.values().next().value;
+      if (firstToken !== undefined) {
+        set.delete(firstToken);
+        __leasesByToken.delete(firstToken);
+      }
+      if (set.size === 0) __leasesByPath.delete(clean);
+      __evictUnprotectedEncodedCache();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   function __disposeUniversalAssets() {
     if (__assetDisposed) return;
     __assetDisposed = true;
     window.removeEventListener('message', __onAssetBrokerMessage);
-    for (const [requestId,entry] of __pendingAssetRequests) {
-      try{window.parent.postMessage({version:1,token:${options.tokenExpr},type:'STUDYVERSE_ASSET_CANCEL',requestId},'*');}catch{}
-      if (entry.abortCleanup) entry.abortCleanup();
-      entry.reject(Error('Asset runtime disposed.'));
+    for (const [requestId, tx] of __pendingAssetRequests) {
+      try{window.parent.postMessage({version:tx.protocolVersion,token:${options.tokenExpr},type:'STUDYVERSE_ASSET_CANCEL',requestId},'*');}catch{}
+      if (tx.timer) clearTimeout(tx.timer);
+      for (const c of tx.callers) {
+        if (c.abortCleanup) c.abortCleanup();
+        c.reject(Error('Asset runtime disposed.'));
+      }
+    }
+    for (const tx of __queuedAssetRequests) {
+      for (const c of tx.callers) {
+        if (c.abortCleanup) c.abortCleanup();
+        c.reject(Error('Asset runtime disposed.'));
+      }
     }
     __pendingAssetRequests.clear();
+    __queuedAssetRequests.length = 0;
+    __inflightByKey.clear();
     __pendingUrlPromises.clear();
     for (const url of __cachedAssetUrls.values()) {
-      if (typeof url === 'string' && url.startsWith('blob:') && typeof URL === 'function' && typeof URL.revokeObjectURL === 'function') {
-        try { URL.revokeObjectURL(url); } catch {}
-      }
+      __revokeBlobUrl(url);
     }
     __cachedAssetUrls.clear();
     __cachedUrlBytes.clear();
+    __cachedEncodedEntries.clear();
+    __pinnedPaths.clear();
+    __leasesByToken.clear();
+    __leasesByPath.clear();
     __inlineAssetStore.clear();
   }
 
@@ -304,6 +677,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
         : 'data:' + mime + ';base64,' + entry.dataBase64;
       __cachedAssetUrls.set(clean, url);
       __cachedUrlBytes.set(clean, entry.bytes.byteLength);
+      __evictUnprotectedEncodedCache(clean);
       return url;
     },
     getGlbBytes: path => {
@@ -326,6 +700,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       const bytes = await __requestFromHost(path, 'bytes', opts);
       return bytes.byteOffset===0&&bytes.byteLength===bytes.buffer.byteLength?bytes.buffer:bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength);
     },
+    readRange: (path, offset, length, opts) => __requestRangeFromHost(path, offset, length, opts),
     readText: (path, opts) => {
       const clean = __normAssetPath(path);
       if (__inlineAssetStore.has(clean)) {
@@ -338,7 +713,11 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       const clean = __normAssetPath(path);
       if (__assetDisposed) return Promise.reject(Error('Asset runtime disposed.'));
       if (opts && opts.signal && opts.signal.aborted) return Promise.reject(Error('Asset request aborted.'));
-      if (__cachedAssetUrls.has(clean)) return Promise.resolve(__cachedAssetUrls.get(clean));
+      if (__cachedAssetUrls.has(clean)) {
+        const encHit = __cachedEncodedEntries.get(clean);
+        if (encHit) encHit.lastUsed = __useSeq++;
+        return Promise.resolve(__cachedAssetUrls.get(clean));
+      }
       if (__pendingUrlPromises.has(clean)) return __pendingUrlPromises.get(clean);
       const task = __requestFromHost(clean, 'bytes', opts).then(bytes => {
         if (__assetDisposed || __pendingUrlPromises.get(clean) !== task) throw Error('Asset URL request released.');
@@ -347,6 +726,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
         const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
         __cachedAssetUrls.set(clean, url);
         __cachedUrlBytes.set(clean, bytes.byteLength);
+        __evictUnprotectedEncodedCache(clean);
         return url;
       }).finally(() => {
         if (__pendingUrlPromises.get(clean) === task) __pendingUrlPromises.delete(clean);
@@ -354,18 +734,56 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       __pendingUrlPromises.set(clean, task);
       return task;
     },
+    acquireLease: path => {
+      if (__assetDisposed) throw Error('Asset runtime disposed.');
+      const clean = __normAssetPath(path);
+      if (!__assetManifest.has(clean) && !__inlineAssetStore.has(clean)) {
+        throw Error('Unknown project asset: ' + clean);
+      }
+      const token = 'lease_' + (__leaseSeq++);
+      __leasesByToken.set(token, clean);
+      let set = __leasesByPath.get(clean);
+      if (!set) {
+        set = new Set();
+        __leasesByPath.set(clean, set);
+      }
+      set.add(token);
+      return Object.freeze({
+        token,
+        path: clean,
+        release: () => __releaseLeaseInternal(token),
+      });
+    },
+    releaseLease: __releaseLeaseInternal,
+    pin: path => {
+      const clean = __normAssetPath(path);
+      __pinnedPaths.add(clean);
+      const encHit = __cachedEncodedEntries.get(clean);
+      if (encHit) encHit.lastUsed = __useSeq++;
+      return clean;
+    },
+    unpin: path => {
+      const clean = __normAssetPath(path);
+      const removed = __pinnedPaths.delete(clean);
+      __evictUnprotectedEncodedCache();
+      return removed;
+    },
     release: path => {
       const clean = __normAssetPath(path);
-      __pendingUrlPromises.delete(clean);
-      const url = __cachedAssetUrls.get(clean);
-      if (typeof url === 'string' && url.startsWith('blob:') && typeof URL === 'function' && typeof URL.revokeObjectURL === 'function') {
-        try { URL.revokeObjectURL(url); } catch {}
+      if (__isPathProtected(clean)) {
+        return false;
       }
+      __pendingUrlPromises.delete(clean);
+      __cachedEncodedEntries.delete(clean);
+      const url = __cachedAssetUrls.get(clean);
+      if (url) __revokeBlobUrl(url);
       __cachedAssetUrls.delete(clean);
       __cachedUrlBytes.delete(clean);
       window.parent.postMessage({ version: 1, token: ${options.tokenExpr}, type: 'STUDYVERSE_ASSET_RELEASE', path: clean }, '*');
+      return true;
     },
     getStats: () => {
+      const metrics = __computeAssetMetricSnapshot();
       let cachedUrlBytes = 0;
       for (const size of __cachedUrlBytes.values()) cachedUrlBytes += size;
       return {
@@ -373,7 +791,12 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
         inlineCount: __inlineAssetStore.size,
         cachedUrlCount: __cachedAssetUrls.size,
         cachedUrlBytes,
+        encodedCachedBytes: metrics.encodedCachedBytes,
+        pinnedBytes: metrics.pinnedBytes,
+        leasedCount: __leasesByToken.size,
         pendingRequests: __pendingAssetRequests.size,
+        queuedRequests: __queuedAssetRequests.length,
+        v2RangeSupported: __v2RangeSupported,
         disposed: __assetDisposed,
       };
     },

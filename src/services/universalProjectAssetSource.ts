@@ -35,6 +35,8 @@ export function createRepositoryAssetByteSource(
   const byPath = new Map(descriptors.map((d) => [d.path, d]));
 
   return Object.freeze<AssetByteSource>({
+    revision: manifest.revision,
+    supportsRanges: manifest.entries.length > 0,
     list: () => descriptors,
     getDescriptor: (path: string) => {
       if (typeof path !== 'string') return null;
@@ -53,6 +55,30 @@ export function createRepositoryAssetByteSource(
       const bytes = await repo.readUniversalProjectAssetBytes(moduleId, desc.path, { revision: manifest.revision, digest: desc.digest });
       if (signal?.aborted) {
         throw new Error('Asset read aborted.');
+      }
+      if (!bytes) {
+        throw new Error(`Stored binary bytes for "${desc.path}" could not be found locally.`);
+      }
+      return bytes;
+    },
+    async readRange(path: string, offset: number, length: number, signal?: AbortSignal) {
+      if (signal?.aborted) {
+        throw new Error('Asset range read aborted.');
+      }
+      const cleanPath = path.trim().replace(/^\/+/, '');
+      const desc = byPath.get(cleanPath);
+      if (!desc) {
+        throw new Error(`Asset "${cleanPath}" not found in project manifest.`);
+      }
+      if (!desc.digest) throw new Error('Missing asset digest in project manifest.');
+      const bytes = await repo.readUniversalProjectAssetRange(
+        moduleId,
+        desc.path,
+        { offset, length },
+        { revision: manifest.revision, digest: desc.digest }
+      );
+      if (signal?.aborted) {
+        throw new Error('Asset range read aborted.');
       }
       if (!bytes) {
         throw new Error(`Stored binary bytes for "${desc.path}" could not be found locally.`);

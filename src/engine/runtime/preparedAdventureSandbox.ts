@@ -19,7 +19,8 @@ import {
 } from './adventureController';
 import { MAX_RUNTIME_CONSOLE_TEXT_LENGTH, MAX_RUNTIME_ERROR_MESSAGE_LENGTH, sanitizeRuntimeText } from './runtimeMessageGate';
 import type { RuntimeConsoleLevel } from './runtimeTypes';
-import { attachScopedAssetBroker, type AssetByteSource } from './assets/scopedAssetBroker';
+import { attachScopedAssetBroker, type AssetByteSource, type ScopedAssetBrokerStats } from './assets/scopedAssetBroker';
+import { validateGuestDiagnosticPayload, type GuestGraphicsDiagnosticPayload } from './graphicsDiagnostics';
 
 type MountPhase = 'loading' | 'starting' | 'active' | 'disposing' | 'disposed';
 
@@ -40,6 +41,8 @@ export interface PreparedAdventureSandboxOptions {
   readonly onSaveResult?: (result: GameSaveWriteResult) => void;
   readonly onError?: (message: string) => void;
   readonly onConsole?: (level: RuntimeConsoleLevel, text: string) => void;
+  readonly onDiagnostic?: (payload: GuestGraphicsDiagnosticPayload) => void;
+  readonly onAssetBrokerStats?: (stats: ScopedAssetBrokerStats) => void;
 }
 
 export interface MountedAdventureSandbox {
@@ -111,6 +114,7 @@ export function mountPreparedAdventureSandbox(
         token,
         source: options.assetSource,
         isActive: () => mountPhase !== 'disposing' && mountPhase !== 'disposed',
+        onStatsChange: options.onAssetBrokerStats,
         onDiagnostic: (level, text) => {
           if (options.onConsole && consoleCount < 200) {
             consoleCount += 1;
@@ -265,6 +269,16 @@ export function mountPreparedAdventureSandbox(
           d.level as RuntimeConsoleLevel,
           sanitizeRuntimeText(d.text, MAX_RUNTIME_CONSOLE_TEXT_LENGTH)
         );
+      }
+      return;
+    }
+
+    if (d.type === 'STUDYVERSE_ADVENTURE_DIAGNOSTIC') {
+      if (options.onDiagnostic && (mountPhase === 'starting' || mountPhase === 'active')) {
+        const validated = validateGuestDiagnosticPayload(d.payload);
+        if (validated.ok) {
+          options.onDiagnostic(validated.payload);
+        }
       }
       return;
     }

@@ -18,6 +18,11 @@ import {
   verifyPortableRuntimePackage,
 } from '../../engine/runtime/prepareRuntime';
 import type { RuntimePurpose } from '../../engine/runtime/runtimeTypes';
+import {
+  getLaunchPhaseLabel,
+  presentPlayerRuntimeFailure,
+  type RuntimeDiagnosticsSnapshot,
+} from '../../engine/runtime/graphicsDiagnostics';
 import type {
   AnswerCheckMode,
   CanonicalStudyItem,
@@ -64,6 +69,7 @@ interface GeneralModulePlayerProps {
   onEvaluated?: (result: EvaluationResult, answer: LearnerAnswer) => void;
   onFallbackToStandard?: () => void;
   onConsoleMessage?: (entry: IdeConsoleEntry) => void;
+  onDiagnosticsChange?: (snapshot: RuntimeDiagnosticsSnapshot) => void;
 }
 
 export function GeneralModulePlayer({
@@ -84,6 +90,7 @@ export function GeneralModulePlayer({
   onEvaluated,
   onFallbackToStandard,
   onConsoleMessage,
+  onDiagnosticsChange,
 }: GeneralModulePlayerProps) {
   const [showHint, setShowHint] = useState(false);
   const [result, setResult] = useState<EvaluationResult | null>(savedResult);
@@ -201,6 +208,7 @@ export function GeneralModulePlayer({
           onSubmit={handleEvaluate}
           onExitToStandard={onFallbackToStandard}
           onConsoleMessage={onConsoleMessage}
+          onDiagnosticsChange={onDiagnosticsChange}
         />
       )}
 
@@ -298,6 +306,7 @@ export interface CustomIdeGameRunnerProps {
   onSubmit: (a: LearnerAnswer) => void;
   onExitToStandard?: () => void;
   onConsoleMessage?: (entry: IdeConsoleEntry) => void;
+  onDiagnosticsChange?: (snapshot: RuntimeDiagnosticsSnapshot) => void;
 }
 
 export function CustomIdeGameRunner(props: CustomIdeGameRunnerProps) {
@@ -541,11 +550,12 @@ function HtmlIdeGameRunner({
   onSubmit,
   onExitToStandard,
   onConsoleMessage,
+  onDiagnosticsChange,
   threeBundle,
   babylonBundle,
   packageBundles,
 }: CustomIdeGameRunnerProps & LocalEngineBundles) {
-  const { iframeRef, probeRef, preparation, runtimeError, handleFrameLoad } =
+  const { iframeRef, probeRef, preparation, runtimeError, diagnosticsSnapshot, handleFrameLoad } =
     useSandboxedGameRuntime({
       module,
       item,
@@ -563,7 +573,13 @@ function HtmlIdeGameRunner({
       onExitToStandard,
       onRuntimeError,
       onConsoleMessage,
+      onDiagnosticsChange,
     });
+
+  const safeRuntimeError = useMemo(
+    () => (runtimeError ? presentPlayerRuntimeFailure({ rawMessage: runtimeError }) : null),
+    [runtimeError]
+  );
 
   const isEmptyProject = !preparation.ok && preparation.code === 'empty_project';
   const preparedHtml =
@@ -619,8 +635,20 @@ function HtmlIdeGameRunner({
     );
   }
 
+  const phaseNotice =
+    diagnosticsSnapshot.launchPhase === 'restoring_graphics'
+      ? 'Restoring graphics…'
+      : !preparedHtml && !safeRuntimeError
+      ? `${getLaunchPhaseLabel(diagnosticsSnapshot.launchPhase)}…`
+      : null;
+
   return (
     <div className="html-game-runner space-y-3 min-w-0">
+      {phaseNotice && (
+        <p role="status" aria-live="polite" className="text-xs text-slate-600 dark:text-slate-300">
+          {phaseNotice}
+        </p>
+      )}
       {preparedHtml && (
         <div className="html-game-card rounded-2xl border border-slate-200/80 dark:border-sky-400/20 bg-[#090E1C] overflow-hidden shadow-lg">
           <div className="flex items-center justify-between gap-3 border-b border-slate-800/90 px-3 py-2 text-xs text-slate-400">
@@ -647,12 +675,22 @@ function HtmlIdeGameRunner({
         </div>
       )}
 
-      {runtimeError && (
+      {safeRuntimeError && (
         <div
           role="alert"
-          className="rounded-lg border border-rose-400/50 bg-rose-950/40 px-4 py-3 text-xs text-rose-200 font-mono"
+          className="rounded-lg border border-rose-400/50 bg-rose-950/40 px-4 py-3 text-xs text-rose-200 space-y-2"
         >
-          Module Error: {runtimeError}
+          <p className="font-semibold">{safeRuntimeError.message}</p>
+          <p className="text-rose-200/90">{safeRuntimeError.remediation}</p>
+          {purpose === 'practice' && onExitToStandard && (
+            <button
+              type="button"
+              onClick={onExitToStandard}
+              className="holo-btn-secondary rounded-xl px-3 py-1.5 text-xs font-semibold"
+            >
+              Switch to Study Standard
+            </button>
+          )}
         </div>
       )}
     </div>

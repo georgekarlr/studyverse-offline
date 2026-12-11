@@ -1,4 +1,4 @@
-import React,{useEffect,useRef,useState} from 'react';
+import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {mountSessionSandbox,mountImportedSessionSandbox,type MountedSessionSandbox} from '../../engine/runtime/sessionSandbox';
 import type {PreparedSessionSandboxOptions} from '../../engine/runtime/preparedSessionSandbox';
 import {prepareLocalEngineSource} from '../../engine/runtime/localEngineProject';
@@ -12,6 +12,13 @@ import {
   releaseLaunchAssetLease,
 } from '../../persistence/projectContent/casLeaseRegistry';
 import { createRepositoryAssetByteSource } from '../../services/universalProjectAssetSource';
+import { createLaunchGenerationCoordinator } from '../../engine/runtime/launchGeneration';
+import {
+  createRuntimeDiagnosticsStore,
+  getLaunchPhaseLabel,
+  presentPlayerRuntimeFailure,
+  type RuntimeDiagnosticsSnapshot,
+} from '../../engine/runtime/graphicsDiagnostics';
 import type {PublicSessionState,SessionCompletion} from '../../engine/runtime/sessionController';
 import {buildSessionQueue,buildIncorrectReviewQueue,formatRemainingTime} from '../../engine/studySessionHelpers';
 import {buildSessionReviewPresentation} from '../../engine/sessionReviewModel';
@@ -53,9 +60,14 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
   const alive=useRef(false),callbacks=useRef(p);callbacks.current=p;
   const recorder=useRef<ReturnType<typeof createSessionCompletionRecorder>|null>(null);
   const startedAt=useRef(new Date().toISOString());
+  const launches=useMemo(()=>createLaunchGenerationCoordinator(),[]);
+  const diagnosticsStore=useMemo(()=>createRuntimeDiagnosticsStore(),[]);
+  const [diagnostics,setDiagnostics]=useState<RuntimeDiagnosticsSnapshot>(()=>diagnosticsStore.getSnapshot());
+  const [retryCounter,setRetryCounter]=useState(0);
   const [state,setState]=useState<PublicSessionState|null>(null);
   const [active,setActive]=useState(false);
   const [error,setError]=useState<string|null>(null);
+  const [errorDetail,setErrorDetail]=useState<string|null>(null);
   const [recovery,setRecovery]=useState<SessionCompletion|null>(null);
   const [completion,setCompletion]=useState<SessionCompletion|null>(null);
   const [confirm,setConfirm]=useState<Confirm>(null);
@@ -68,6 +80,7 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
   const immersive=!error&&!completion;
   const {root,nativeFullscreen,fullscreenSupported,fullscreenNotice,toggleFullscreen}=useImmersivePresentation(immersive);
   const menu=useRef<HTMLDialogElement>(null);
+  const errorPanelRef=useRef<HTMLDivElement>(null);
   const previousState=useRef<PublicSessionState|null>(null);
   const openMenu=()=>{if(currentConfirm||hasTerminalDefeat())return;const d=menu.current;if(d&&!d.open){mounted.current?.setPaused(true);d.showModal();}};
   const closeMenu=()=>{if(menu.current?.open)menu.current.close();};
@@ -79,6 +92,7 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
     if(!launch.config.encounterMode&&immersive&&!currentConfirm&&state?.feedback&&before?.index===state.index&&(!before.answer||before.editing)&&!state.editing)openMenu();
   },[state,immersive,currentConfirm]);
   useEffect(()=>{if(currentConfirm||!immersive)closeMenu();},[currentConfirm,immersive]);
+  useEffect(()=>{if(!completion&&error&&!defeatPending)errorPanelRef.current?.focus({preventScroll:true});},[completion,error,defeatPending]);
   async function save(){
     if(!recorder.current||saving.current)return;
     saving.current=true;setSaveStatus('saving');setSaveError('');
@@ -97,11 +111,22 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
     setCompletion(result);setActive(false);setConfirm(null);void save();
   }
   useEffect(()=>{
-    let cancelled=false;alive.current=true;
-    let activeLeaseId: string | null = null;
+    const unsub=diagnosticsStore.subscribe(setDiagnostics);
+    const onPageHide=()=>{void launches.disposeAll();};
+    window.addEventListener('pagehide',onPageHide);
+    return()=>{window.removeEventListener('pagehide',onPageHide);unsub();void launches.disposeAll();};
+  },[diagnosticsStore,launches]);
+  useEffect(()=>{
+    const handle=launches.beginLaunch();
+    diagnosticsStore.reset(handle.generation);
+    alive.current=true;
+    setActive(false);setError(null);setErrorDetail(null);setState(null);
     const m=launch.module,config=launch.config;
     async function start(){
       try{
+        diagnosticsStore.setLaunchPhase('preparing');
+        await handle.previousDisposed;
+        if(!handle.isCurrent())return;
         const eligibility=sessionGameEligibility(m,launch.queue,config.layout,p.repo.listAssetBearingModuleIds(),{checkMode:config.checkMode,encounterMode:config.encounterMode??'standard'});
         if(!eligibility.ok)throw Error(eligibility.reason);
         const saved=p.repo.getSavedSessionProject(m.id);
@@ -119,49 +144,62 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
         // Compiled artifacts already contain their guest dependencies. Only
         // editable source may request a local engine bundle.
         const bundles=m.is_compiled_app?undefined:await prepareLocalEngineSource(source);
-        if(cancelled||!host.current)return;
+        if(!handle.isCurrent()||!host.current)return;
         const current=p.repo.getProjectAssetSaveToken(m.id);
         if(!sameProjectSaveToken(current,expected))throw Error('The saved session project changed while preparing. Reopen Practice Setup.');
         startedAt.current=new Date().toISOString();
         const options:Omit<PreparedSessionSandboxOptions,'srcdoc'|'token'>={session:{queue:launch.queue,supportedTypes:m.supported_types,moduleName:m.name,checkMode:config.checkMode,showCorrectAnswer:config.showCorrectAnswer,encounterMode:config.encounterMode,repeatIncorrect:config.repeatIncorrect,timerSeconds:config.timerEnabled?config.timerSeconds:undefined},
-          onState:s=>{if(!cancelled)setState(s);},
-          onStarted:()=>{if(!cancelled)setActive(true);},
-          onRequest:k=>{if(!cancelled){mounted.current?.setPaused(true);closeMenu();setConfirm(previous=>previous==='defeat'?'defeat':k==='finish_requested'?'finish':k==='defeat_requested'?'defeat':'exit');}},
-          onComplete:r=>{if(!cancelled)finish(r);},
-          onError:(message,snapshot)=>{if(!cancelled){setActive(false);setConfirm(null);setError(message);setRecovery(snapshot);}},
+          onState:s=>{if(handle.isCurrent())setState(s);},
+          onStarted:()=>{if(handle.isCurrent()){diagnosticsStore.setLaunchPhase('active');setActive(true);}},
+          onRequest:k=>{if(handle.isCurrent()){mounted.current?.setPaused(true);closeMenu();setConfirm(previous=>previous==='defeat'?'defeat':k==='finish_requested'?'finish':k==='defeat_requested'?'defeat':'exit');}},
+          onComplete:r=>{if(handle.isCurrent())finish(r);},
+          onDiagnostic:payload=>{if(handle.isCurrent())diagnosticsStore.recordGuestDiagnostic(payload);},
+          onAssetBrokerStats:stats=>{if(handle.isCurrent())diagnosticsStore.updateBrokerStats({activeRequests:stats.activeCount,queuedRequests:stats.queuedCount,reservedBytes:stats.inFlightBytes,v2RangeSupported:stats.supportsRanges});},
+          onError:(message,snapshot)=>{
+            if(handle.isCurrent()){
+              const safe=presentPlayerRuntimeFailure({rawMessage:message});
+              diagnosticsStore.recordHostFailure({rawMessage:message});
+              setActive(false);setConfirm(null);setError(safe.message);setErrorDetail(safe.remediation);setRecovery(snapshot);
+            }
+          },
         };
         const manifest = !m.is_compiled_app && !assets ? p.repo.getUniversalAssetManifest(m.id) : null;
         if (manifest && manifest.entries.length > 0) {
           const leaseId = `launch:session:${m.id}:${crypto.randomUUID()}`;
-          activeLeaseId = leaseId;
           await acquireLaunchAssetLease(leaseId, manifest.entries.map((entry) => entry.digest));
-          if (cancelled || !host.current) {
-            void releaseLaunchAssetLease(leaseId);
+          handle.onCleanup(() => releaseLaunchAssetLease(leaseId));
+          if (!handle.isCurrent() || !host.current) {
+            await handle.dispose();
             return;
           }
         }
+        diagnosticsStore.setLaunchPhase(manifest?.entries.length?'loading_resources':'starting');
         const assetSource =
           manifest && manifest.entries.length > 0
             ? createRepositoryAssetByteSource(p.repo, m.id, manifest)
             : undefined;
-        mounted.current=m.is_compiled_app
+        const instance=m.is_compiled_app
           ?mountImportedSessionSandbox(host.current,m.compiled_html!,options)
           :mountSessionSandbox(host.current,{...options,assets,assetSource,source:{...source,...bundles}});
-      }catch(e){if(!cancelled)setError(e instanceof Error?e.message:'Unable to start session game.');}
+        handle.onCleanup(async()=>{if(mounted.current===instance)mounted.current=null;await instance.dispose();});
+        if(!handle.isCurrent()){await handle.dispose();return;}
+        mounted.current=instance;
+      }catch(e){
+        if(handle.isCurrent()){
+          const raw=e instanceof Error?e.message:'Unable to start session game.';
+          const safe=presentPlayerRuntimeFailure({rawMessage:raw});
+          diagnosticsStore.recordHostFailure({rawMessage:raw});
+          setError(safe.message);
+          setErrorDetail(safe.remediation);
+        }
+      }
     }
     void start();
     return()=>{
-      cancelled=true;alive.current=false;
-      const disposePromise = mounted.current?.dispose();
-      mounted.current=null;
-      const leaseToRelease = activeLeaseId;
-      activeLeaseId = null;
-      if (leaseToRelease) {
-        if (disposePromise) void disposePromise.finally(() => releaseLaunchAssetLease(leaseToRelease));
-        else void releaseLaunchAssetLease(leaseToRelease);
-      }
+      alive.current=false;
+      void handle.dispose();
     };
-  },[launch,p.repo]);
+  },[launch,p.repo,retryCounter,launches,diagnosticsStore]);
   function confirmAction(){
     const action=hasTerminalDefeat()?'defeat':currentConfirm;setConfirm(null);
     if(action==='finish'||action==='defeat'){
@@ -209,7 +247,8 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
         <span>{status}</span>{state&&<span>{state.answeredCount}/{state.total} answered</span>}
         {state?.remainingSeconds!=null&&<span aria-label="Time remaining" className="tabular-nums">{formatRemainingTime(state.remainingSeconds)}</span>}
       </button>}
-      {!active&&<p role="status" className="session-immersive-loading">Loading game…</p>}
+      {!active&&<p role="status" aria-live="polite" className="session-immersive-loading">{diagnostics.launchPhase==='restoring_graphics'?'Restoring graphics…':`${getLaunchPhaseLabel(diagnostics.launchPhase)}…`}</p>}
+      {active&&diagnostics.launchPhase==='restoring_graphics'&&<p role="status" aria-live="polite" className="session-immersive-loading">Restoring graphics…</p>}
       <dialog ref={menu} aria-label="Session game controls" className="session-immersive-dialog app-confirm-dialog m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border-0 bg-transparent p-0 backdrop:bg-slate-950/60"
         onClose={()=>{if(!currentConfirm&&!hasTerminalDefeat())mounted.current?.setPaused(false);}} onClick={e=>{if(e.target===e.currentTarget)closeMenu();}}>
         <div className="holo-modal rounded-2xl p-4 space-y-3 text-slate-900 dark:text-slate-100">
@@ -223,7 +262,7 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
         </div>
       </dialog>
     </>}
-    {!completion&&error&&!defeatPending&&<div className="holo-card rounded-2xl p-4 space-y-3"><h2 className="font-semibold">Unable to continue game</h2><p role="alert">{error}</p><p className="text-sm">Finish and review accepted responses, or discard this session and start Study Standard.</p><button type="button" className={secondary} onClick={()=>setConfirm('standard')}>Restart with Study Standard</button></div>}
+    {!completion&&error&&!defeatPending&&<div ref={errorPanelRef} tabIndex={-1} className="holo-card rounded-2xl p-4 space-y-3"><h2 className="font-semibold">Unable to continue game</h2><p role="alert">{error}</p>{errorDetail&&<p className="text-sm text-slate-600 dark:text-slate-300">{errorDetail}</p>}<p className="text-sm">Retry launching the game, finish and review accepted responses, or discard this session and start Study Standard.</p><div className="flex flex-wrap gap-2">{diagnostics.lastError?.recoverable!==false&&<button type="button" className={primary} onClick={()=>{setError(null);setErrorDetail(null);setRecovery(null);setRetryCounter(c=>c+1);}}>Retry Launch</button>}<button type="button" className={secondary} onClick={()=>setConfirm('standard')}>Restart with Study Standard</button></div></div>}
     {completion&&reviewModel&&<SessionResultsView
       model={reviewModel}
       retryCount={reviewQueue.length}

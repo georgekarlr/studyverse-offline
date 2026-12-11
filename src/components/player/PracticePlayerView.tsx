@@ -27,6 +27,7 @@ import {
 } from '../../persistence/projectContent/casLeaseRegistry';
 import { createSessionCompletionRecorder } from '../../services/sessionCompletionRecorder';
 import { createRepositoryAssetByteSource } from '../../services/universalProjectAssetSource';
+import { presentPlayerRuntimeFailure } from '../../engine/runtime/graphicsDiagnostics';
 import { playFeedbackTone } from '../../services/soundService';
 import type {
   EvaluationResult,
@@ -163,19 +164,18 @@ function StandardPracticePlayerView({
     if (!universalManifest || !activeModule || finished) return;
     const leaseId = `launch:practice:${activeModule.id}:${crypto.randomUUID()}`;
     let released = false;
-    void acquireLaunchAssetLease(
+    const acquirePromise = acquireLaunchAssetLease(
       leaseId,
       universalManifest.entries.map((entry) => entry.digest)
-    )
-      .then(() => {
-        if (released) {
-          void releaseLaunchAssetLease(leaseId);
-        }
-      })
-      .catch(() => undefined);
+    ).catch(() => undefined);
+    void acquirePromise.then(() => {
+      if (released) {
+        void releaseLaunchAssetLease(leaseId);
+      }
+    });
     return () => {
       released = true;
-      void releaseLaunchAssetLease(leaseId);
+      void acquirePromise.finally(() => releaseLaunchAssetLease(leaseId));
     };
   }, [activeModule, universalManifest, finished]);
 
@@ -428,9 +428,11 @@ function StandardPracticePlayerView({
     : null;
 
   if(!isPaperMode&&currentEntry&&(savedAssets.kind==='loading'||savedAssets.kind==='error')) {
+    const safeAssetError = savedAssets.kind==='error' ? presentPlayerRuntimeFailure({ rawMessage: savedAssets.message }) : null;
     return <div className="mx-auto max-w-xl p-6 space-y-4">
       <h2 className="text-lg font-semibold">{savedAssets.kind==='loading'?'Loading saved game textures…':'Unable to open saved game'}</h2>
-      <p role={savedAssets.kind==='error'?'alert':'status'} className="text-sm">{savedAssets.kind==='error'?savedAssets.message:'Checking the saved project and its local textures.'}</p>
+      <p role={safeAssetError?'alert':'status'} aria-live={safeAssetError?undefined:'polite'} className="text-sm">{safeAssetError?safeAssetError.message:'Checking the saved project and its local textures.'}</p>
+      {safeAssetError&&<p className="text-sm text-slate-600 dark:text-slate-300">{safeAssetError.remediation}</p>}
       <button type="button" className="holo-btn-primary rounded-xl px-4 py-2" onClick={()=>handleFallbackToStandard(currentIdx)}>Switch to Study Standard</button>
       <button type="button" className="holo-btn-secondary rounded-xl px-4 py-2" onClick={onExit}>End Session</button>
     </div>;

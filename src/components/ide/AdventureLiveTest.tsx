@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AppWindow, Maximize2, Minimize2, PanelRight } from 'lucide-react';
 import { createAdventureSampleQueue } from '../../engine/runtime/adventureAuthoring';
 import { normalizeSaveStateVersion } from '../../engine/runtime/gameSaveCodec';
@@ -8,6 +8,11 @@ import { mountAdventureSandbox, type MountedAdventureSandbox } from '../../engin
 import { prepareLocalEngineSource, type LocalEngineSourceProject } from '../../engine/runtime/localEngineProject';
 import type { RuntimeConsoleLevel } from '../../engine/runtime/runtimeTypes';
 import type { AssetByteSource } from '../../engine/runtime/assets/scopedAssetBroker';
+import { createLaunchGenerationCoordinator } from '../../engine/runtime/launchGeneration';
+import {
+  createRuntimeDiagnosticsStore,
+  type RuntimeDiagnosticsSnapshot,
+} from '../../engine/runtime/graphicsDiagnostics';
 import {
   InMemoryActivityReceiptStore,
   InMemoryGameSaveStore,
@@ -15,6 +20,7 @@ import {
 import type { ActivityCompletionReceipt, AnswerCheckMode, StudyItemType } from '../../types/study';
 import type { GameDevicePreset } from '../games/gameViewport';
 import { LiveTestViewportControls, resolveLiveTestSize } from './LiveTestViewportControls';
+import { RuntimeDiagnosticsBar } from './RuntimeDiagnosticsBar';
 import {useImmersivePresentation} from '../games/useImmersivePresentation';
 
 interface Props {
@@ -46,7 +52,11 @@ export function AdventureLiveTest(props: Props) {
   latest.current = props;
   const host = useRef<HTMLDivElement>(null);
   const runtime = useRef<MountedAdventureSandbox | null>(null);
-  const disposing = useRef<Promise<void>>(Promise.resolve());
+  const launchCoordinator = useMemo(() => createLaunchGenerationCoordinator(), []);
+  const diagnosticsStore = useMemo(() => createRuntimeDiagnosticsStore(), []);
+  const [diagnostics, setDiagnostics] = useState<RuntimeDiagnosticsSnapshot>(() =>
+    diagnosticsStore.getSnapshot()
+  );
   const saveStoreRef = useRef<InMemoryGameSaveStore | null>(null);
   const receiptStoreRef = useRef<InMemoryActivityReceiptStore | null>(null);
   if (!saveStoreRef.current) saveStoreRef.current = new InMemoryGameSaveStore();
@@ -104,7 +114,25 @@ export function AdventureLiveTest(props: Props) {
   }, [display]);
 
   useEffect(() => {
-    let cancelled = false;
+    if (minimized) return;
+    setDiagnostics(diagnosticsStore.getSnapshot());
+    return diagnosticsStore.subscribe(setDiagnostics);
+  }, [diagnosticsStore, minimized]);
+
+  useEffect(() => {
+    const onPageHide = () => {
+      void launchCoordinator.disposeAll();
+    };
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      window.removeEventListener('pagehide', onPageHide);
+      void launchCoordinator.disposeAll();
+    };
+  }, [launchCoordinator]);
+
+  useEffect(() => {
+    const handle = launchCoordinator.beginLaunch();
+    diagnosticsStore.reset(handle.generation);
     setState(null);
     setActive(false);
     setError('');
@@ -128,7 +156,8 @@ export function AdventureLiveTest(props: Props) {
     );
 
     function fail(message: string) {
-      if (!cancelled) {
+      if (handle.isCurrent()) {
+        diagnosticsStore.recordHostFailure({ rawMessage: message });
         setActive(false);
         setError(message);
         latest.current.onConsole?.('error', message);
@@ -137,6 +166,7 @@ export function AdventureLiveTest(props: Props) {
 
     async function start() {
       try {
+        diagnosticsStore.setLaunchPhase('preparing');
         const saveStore = saveStoreRef.current!;
         const receiptStore = receiptStoreRef.current!;
         saveStore.registerModule(PREVIEW_MODULE_ID, 'study_adventure', snapshot.version, null);
@@ -145,9 +175,9 @@ export function AdventureLiveTest(props: Props) {
           Promise.resolve(createAdventureSampleQueue(snapshot.supportedTypes)),
           prepareLocalEngineSource(snapshot.source),
           saveStore.read(PREVIEW_SCOPE),
-          disposing.current,
+          handle.previousDisposed,
         ]);
-        if (cancelled || !host.current) return;
+        if (!handle.isCurrent() || !host.current) return;
 
         let initialRecord: GameSaveRecord | null = existingSave;
         if (initialRecord && initialRecord.stateVersion !== snapshot.version) {
@@ -157,8 +187,9 @@ export function AdventureLiveTest(props: Props) {
           initialRecord = null;
         }
 
+        diagnosticsStore.setLaunchPhase(assetSource ? 'loading_resources' : 'starting');
         const pendingReceipts = receiptStore.listPendingReceipts(PREVIEW_MODULE_ID);
-        runtime.current = mountAdventureSandbox(host.current, {
+        const mounted = mountAdventureSandbox(host.current, {
           source: { ...snapshot.source, ...bundles },
           savePort: saveStore,
           assetSource,
@@ -175,36 +206,63 @@ export function AdventureLiveTest(props: Props) {
             availableQueue: queue,
           },
           onStarted: () => {
-            if (!cancelled) setActive(true);
+            if (handle.isCurrent()) {
+              diagnosticsStore.setLaunchPhase('active');
+              setActive(true);
+            }
           },
           onState: (s) => {
-            if (!cancelled) setState(s);
+            if (handle.isCurrent()) setState(s);
           },
           onActivityRequest: (req) => {
-            if (!cancelled) setActivityTopic(req.topicLabel ?? 'Study Encounter');
+            if (handle.isCurrent()) setActivityTopic(req.topicLabel ?? 'Study Encounter');
           },
           onCancelRequested: () => {
-            if (!cancelled) {
+            if (handle.isCurrent()) {
               runtime.current?.cancelActivity();
               setStatusNote('Sample study activity cancelled.');
             }
           },
           onAckReceipt: async (activityId) => Boolean(await receiptStore.acknowledgeReceipt(PREVIEW_MODULE_ID, activityId)),
           onSaveResult: (res) => {
-            if (cancelled) return;
+            if (!handle.isCurrent()) return;
             if (res.ok) {
               setStatusNote(`Preview checkpoint saved (revision ${res.record.revision}).`);
             } else {
               setStatusNote(res.error);
             }
           },
+          onDiagnostic: (payload) => {
+            if (handle.isCurrent()) {
+              diagnosticsStore.recordGuestDiagnostic(payload);
+            }
+          },
+          onAssetBrokerStats: (stats) => {
+            if (handle.isCurrent()) {
+              diagnosticsStore.updateBrokerStats({
+                activeRequests: stats.activeCount,
+                queuedRequests: stats.queuedCount,
+                reservedBytes: stats.inFlightBytes,
+                v2RangeSupported: stats.supportsRanges,
+              });
+            }
+          },
           onConsole: latest.current.onConsole
             ? (level, text) => {
-                if (!cancelled) latest.current.onConsole?.(level, text);
+                if (handle.isCurrent()) latest.current.onConsole?.(level, text);
               }
             : undefined,
           onError: fail,
         });
+        handle.onCleanup(async () => {
+          if (runtime.current === mounted) runtime.current = null;
+          await mounted.dispose();
+        });
+        if (!handle.isCurrent()) {
+          await handle.dispose();
+          return;
+        }
+        runtime.current = mounted;
       } catch (e) {
         fail(e instanceof Error ? e.message : 'Adventure preview failed.');
       }
@@ -212,14 +270,9 @@ export function AdventureLiveTest(props: Props) {
 
     void start();
     return () => {
-      cancelled = true;
-      const prior = runtime.current;
-      runtime.current = null;
-      if (prior) {
-        disposing.current = disposing.current.then(() => prior.dispose()).catch(() => undefined);
-      }
+      void handle.dispose();
     };
-  }, [run, mode, props.runRequest]);
+  }, [run, mode, props.runRequest, launchCoordinator, diagnosticsStore]);
 
   async function handleSaveCheckpoint() {
     const sb = runtime.current;
@@ -588,6 +641,8 @@ export function AdventureLiveTest(props: Props) {
               className="overflow-hidden rounded-xl bg-[#0f172a]"
             />
           </div>
+
+          <RuntimeDiagnosticsBar diagnostics={diagnostics} paused={minimized} />
 
     <div className="persistent-preview-status space-y-2">{fullscreenNotice&&display==='fullscreen'&&<p role="status" className="text-xs">{fullscreenNotice}</p>}
           {error && <p role="alert">{error}</p>}

@@ -28,6 +28,7 @@ import type { PackageBundleId } from './localPackageBundles';
 import type {LocalThreeBundle} from './localThreeBundle';
 import type {LocalBabylonBundle} from './localBabylonBundle';
 import type { AssetDescriptorEntry } from './assets/scopedAssetBroker';
+import type { AdvisoryRuntimePolicy } from './universal/resourceBudget';
 import { nativeWebGlAssetScript, assertPreviewDocumentSize, type NativeWebGlPreviewAssets } from './nativeWebGlPreview';
 import type {
   PreparedRuntime,
@@ -144,6 +145,7 @@ export interface PrepareStandardStudyRuntimeOptions {
   babylonBundle?:LocalBabylonBundle;
   packageBundles?:ReadonlyMap<PackageBundleId,LocalEngineBundle<string>>;
   assetManifest?:readonly AssetDescriptorEntry[];
+  runtimePolicy?:Partial<AdvisoryRuntimePolicy>;
 }
 
 export function prepareStandardStudyRuntime(
@@ -338,6 +340,7 @@ export function prepareStandardStudyRuntime(
       babylonBundle: options.babylonBundle,
       packageBundles: options.packageBundles,
       assetManifest: options.assetManifest,
+      runtimePolicy: options.runtimePolicy,
     });
     const rawHtml = built.html;
 

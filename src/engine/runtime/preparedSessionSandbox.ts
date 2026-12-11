@@ -19,7 +19,8 @@ export function formatSessionRejectionDiagnostic(reason:string):string{
   return REJECTION_DIAGNOSTICS[reason]??'Host rejected a session game request.';
 }
 import type {AssetBackupEntry} from './assetBackupEntries';
-import {attachScopedAssetBroker,type AssetByteSource} from './assets/scopedAssetBroker';
+import {attachScopedAssetBroker,type AssetByteSource,type ScopedAssetBrokerStats} from './assets/scopedAssetBroker';
+import {validateGuestDiagnosticPayload,type GuestGraphicsDiagnosticPayload} from './graphicsDiagnostics';
 
 export interface PreparedSessionSandboxOptions{
   srcdoc:string;
@@ -34,6 +35,8 @@ export interface PreparedSessionSandboxOptions{
   onError?:(message:string,recovery:SessionCompletion|null)=>void;
   /** Optional disposable preview diagnostic sink; never part of grading. */
   onConsole?:(level:RuntimeConsoleLevel,text:string)=>void;
+  onDiagnostic?:(payload:GuestGraphicsDiagnosticPayload)=>void;
+  onAssetBrokerStats?:(stats:ScopedAssetBrokerStats)=>void;
 }
 export interface MountedSessionSandbox{
   readonly frame:HTMLIFrameElement;
@@ -67,6 +70,7 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
     token,
     source:options.assetSource,
     isActive:()=>phase!=='disposing'&&phase!=='disposed',
+    onStatsChange:options.onAssetBrokerStats,
     onDiagnostic:(level,text)=>{
       if(options.onConsole&&consoleCount<200){
         consoleCount++;
@@ -137,6 +141,13 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
     if(d.type==='STUDYVERSE_SESSION_CONSOLE'){
       if(options.onConsole&&(phase==='starting'||phase==='active')&&consoleCount<200&&exact([...common,'level','text'])&&['log','info','warn','error'].includes(d.level)&&typeof d.text==='string'){
         consoleCount++;options.onConsole(d.level as RuntimeConsoleLevel,sanitizeRuntimeText(d.text,MAX_RUNTIME_CONSOLE_TEXT_LENGTH));
+      }
+      return;
+    }
+    if(d.type==='STUDYVERSE_SESSION_DIAGNOSTIC'){
+      if(options.onDiagnostic&&(phase==='starting'||phase==='active')&&exact([...common,'payload'])){
+        const validated=validateGuestDiagnosticPayload(d.payload);
+        if(validated.ok)options.onDiagnostic(validated.payload);
       }
       return;
     }

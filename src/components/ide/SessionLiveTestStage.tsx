@@ -1,10 +1,16 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Menu } from 'lucide-react';
 import { createSessionSampleQueue } from '../../engine/runtime/sessionAuthoring';
 import { mountSessionSandbox, type MountedSessionSandbox } from '../../engine/runtime/sessionSandbox';
 import { prepareLocalEngineSource, type LocalEngineSourceProject } from '../../engine/runtime/localEngineProject';
 import type { PublicSessionState, SessionCompletion, SessionRequestKind } from '../../engine/runtime/sessionController';
 import { SESSION_DEFEAT_TITLE, SESSION_DEFEAT_MESSAGE } from '../../engine/runtime/sessionDefeatPresentation';
+import { createLaunchGenerationCoordinator } from '../../engine/runtime/launchGeneration';
+import {
+  createRuntimeDiagnosticsStore,
+  type RuntimeDiagnosticsSnapshot,
+} from '../../engine/runtime/graphicsDiagnostics';
+import { RuntimeDiagnosticsBar } from './RuntimeDiagnosticsBar';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { TopLayerDialog } from '../ui/TopLayerDialog';
 import {
@@ -44,6 +50,7 @@ interface SessionLiveTestStageProps {
   onRunStart?: () => void;
   onRequestRun?: () => void;
   onConsole?: (level: RuntimeConsoleLevel, text: string) => void;
+  onDiagnosticsChange?: (snapshot: RuntimeDiagnosticsSnapshot) => void;
 }
 
 const controlBtn =
@@ -69,6 +76,7 @@ export function SessionLiveTestStage({
   onRunStart,
   onRequestRun,
   onConsole,
+  onDiagnosticsChange,
 }: SessionLiveTestStageProps) {
   const controlledMode =
     controlledCheckMode !== undefined && controlledEncounterMode !== undefined;
@@ -81,6 +89,7 @@ export function SessionLiveTestStage({
     sessionRequirements,
     onRunStart,
     onConsole,
+    onDiagnosticsChange,
   });
   latest.current = {
     source,
@@ -91,11 +100,16 @@ export function SessionLiveTestStage({
     sessionRequirements,
     onRunStart,
     onConsole,
+    onDiagnosticsChange,
   };
 
   const hostRef = useRef<HTMLDivElement>(null);
   const runtimeRef = useRef<MountedSessionSandbox | null>(null);
-  const disposingRef = useRef<Promise<void>>(Promise.resolve());
+  const launchCoordinator = useMemo(() => createLaunchGenerationCoordinator(), []);
+  const diagnosticsStore = useMemo(() => createRuntimeDiagnosticsStore(), []);
+  const [diagnostics, setDiagnostics] = useState<RuntimeDiagnosticsSnapshot>(() =>
+    diagnosticsStore.getSnapshot()
+  );
 
   const initialDefaults = resolveSessionSelectionDefaults({
     requirements: sessionRequirements,
@@ -164,7 +178,30 @@ export function SessionLiveTestStage({
   const sourceKey = JSON.stringify([source, supportedTypes, moduleName, reqKey, assetKey]);
 
   useEffect(() => {
-    let cancelled = false;
+    if (minimized) return;
+    const current = diagnosticsStore.getSnapshot();
+    setDiagnostics(current);
+    latest.current.onDiagnosticsChange?.(current);
+    return diagnosticsStore.subscribe((snap) => {
+      setDiagnostics(snap);
+      latest.current.onDiagnosticsChange?.(snap);
+    });
+  }, [diagnosticsStore, minimized]);
+
+  useEffect(() => {
+    const onPageHide = () => {
+      void launchCoordinator.disposeAll();
+    };
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      window.removeEventListener('pagehide', onPageHide);
+      void launchCoordinator.disposeAll();
+    };
+  }, [launchCoordinator]);
+
+  useEffect(() => {
+    const handle = launchCoordinator.beginLaunch();
+    diagnosticsStore.reset(handle.generation);
     setState(null);
     setActive(false);
     setDone(null);
@@ -172,27 +209,18 @@ export function SessionLiveTestStage({
     setMenuOpen(false);
 
     if (requirementsError) {
+      diagnosticsStore.recordHostFailure({ rawMessage: requirementsError });
       setError(requirementsError);
-      const prior = runtimeRef.current;
-      runtimeRef.current = null;
-      if (prior) {
-        disposingRef.current = disposingRef.current
-          .then(() => prior.dispose())
-          .catch(() => undefined);
-      }
-      return;
+      return () => {
+        void handle.dispose();
+      };
     }
 
     if (!previewRunnable) {
       setError('');
-      const prior = runtimeRef.current;
-      runtimeRef.current = null;
-      if (prior) {
-        disposingRef.current = disposingRef.current
-          .then(() => prior.dispose())
-          .catch(() => undefined);
-      }
-      return;
+      return () => {
+        void handle.dispose();
+      };
     }
 
     setError('');
@@ -219,7 +247,8 @@ export function SessionLiveTestStage({
     latest.current.onRunStart?.();
 
     const fail = (message: string) => {
-      if (!cancelled) {
+      if (handle.isCurrent()) {
+        diagnosticsStore.recordHostFailure({ rawMessage: message });
         setActive(false);
         setError(message);
         setRequest(null);
@@ -230,6 +259,7 @@ export function SessionLiveTestStage({
 
     async function start() {
       try {
+        diagnosticsStore.setLaunchPhase('preparing');
         if (snap.textures.length > 0 && snap.source.framework !== 'vanilla') {
           throw Error('Binary assets require a Vanilla JS session game.');
         }
@@ -246,10 +276,11 @@ export function SessionLiveTestStage({
           Promise.resolve(createSessionSampleQueue(snap.supportedTypes)),
           prepareLocalEngineSource(snap.source),
           preparedAssetsPromise,
-          disposingRef.current,
+          handle.previousDisposed,
         ]);
-        if (cancelled || !hostRef.current) return;
-        runtimeRef.current = mountSessionSandbox(hostRef.current, {
+        if (!handle.isCurrent() || !hostRef.current) return;
+        diagnosticsStore.setLaunchPhase(snap.assetSource ? 'loading_resources' : 'starting');
+        const mounted = mountSessionSandbox(hostRef.current, {
           source: { ...snap.source, ...bundles },
           assets: inspectedAssets?.map((item) => item.entry),
           assetSource: snap.assetSource,
@@ -263,33 +294,60 @@ export function SessionLiveTestStage({
             repeatIncorrect: resolved.encounterMode === 'completion',
           },
           onStarted: () => {
-            if (!cancelled) setActive(true);
+            if (handle.isCurrent()) {
+              diagnosticsStore.setLaunchPhase('active');
+              setActive(true);
+            }
           },
           onState: (nextState) => {
-            if (!cancelled) setState(nextState);
+            if (handle.isCurrent()) setState(nextState);
           },
           onRequest: (req) => {
-            if (!cancelled) {
+            if (handle.isCurrent()) {
               runtimeRef.current?.setPaused(true);
               setMenuOpen(false);
               setRequest(previous => previous === 'defeat_requested' ? previous : req);
             }
           },
           onComplete: (result) => {
-            if (!cancelled) {
+            if (handle.isCurrent()) {
               setActive(false);
               setDone(result);
               setRequest(null);
               setMenuOpen(false);
             }
           },
+          onDiagnostic: (payload) => {
+            if (handle.isCurrent()) {
+              diagnosticsStore.recordGuestDiagnostic(payload);
+            }
+          },
+          onAssetBrokerStats: (stats) => {
+            if (handle.isCurrent()) {
+              diagnosticsStore.updateBrokerStats({
+                activeRequests: stats.activeCount,
+                queuedRequests: stats.queuedCount,
+                reservedBytes: stats.inFlightBytes,
+                v2RangeSupported: stats.supportsRanges,
+              });
+            }
+          },
           onConsole: latest.current.onConsole
             ? (level, text) => {
-                if (!cancelled) latest.current.onConsole?.(level, text);
+                if (handle.isCurrent()) latest.current.onConsole?.(level, text);
               }
             : undefined,
           onError: fail,
         });
+        handle.onCleanup(async () => {
+          if (runtimeRef.current === mounted) runtimeRef.current = null;
+          await mounted.dispose();
+        });
+        if (!handle.isCurrent()) {
+          await handle.dispose();
+          return;
+        }
+        runtimeRef.current = mounted;
       } catch (err) {
         fail(err instanceof Error ? err.message : 'Preview failed.');
       }
@@ -298,14 +356,7 @@ export function SessionLiveTestStage({
     void start();
 
     return () => {
-      cancelled = true;
-      const prior = runtimeRef.current;
-      runtimeRef.current = null;
-      if (prior) {
-        disposingRef.current = disposingRef.current
-          .then(() => prior.dispose())
-          .catch(() => undefined);
-      }
+      void handle.dispose();
     };
   }, [
     previewRunnable,
@@ -315,6 +366,8 @@ export function SessionLiveTestStage({
     compatibility.encounterMode,
     runRequest,
     localRun,
+    launchCoordinator,
+    diagnosticsStore,
   ]);
 
   useEffect(() => {
@@ -509,6 +562,10 @@ export function SessionLiveTestStage({
             )}
           </div>
         </div>
+      )}
+
+      {!onDiagnosticsChange && (
+        <RuntimeDiagnosticsBar diagnostics={diagnostics} paused={minimized} />
       )}
 
       {error && (

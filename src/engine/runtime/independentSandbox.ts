@@ -25,7 +25,15 @@ export function mountIndependentSandbox(
   const { source, ...rest } = options;
   const token = crypto.randomUUID();
   const assetManifest = source.assetManifest ?? rest.assetSource?.list();
-  const effectiveSource = assetManifest ? { ...source, assetManifest } : source;
+  const v2RangeSupported = Boolean(rest.assetSource?.supportsRanges);
+  const runtimePolicy = v2RangeSupported
+    ? { ...source.runtimePolicy, v2RangeSupported: true }
+    : source.runtimePolicy;
+  const effectiveSource = {
+    ...source,
+    ...(assetManifest ? { assetManifest } : {}),
+    ...(runtimePolicy ? { runtimePolicy } : {}),
+  };
   return mountPreparedIndependentSandbox(host, {
     ...rest,
     token,

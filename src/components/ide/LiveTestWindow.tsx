@@ -30,7 +30,9 @@ import type { PreparedCandidateAsset } from '../../engine/runtime/assetPreflight
 import { getItemTypeLabel } from '../ui/ItemTypeIcon';
 import type { GameDevicePreset } from '../games/gameViewport';
 import { LiveTestViewportControls, resolveLiveTestSize } from './LiveTestViewportControls';
+import { RuntimeDiagnosticsBar } from './RuntimeDiagnosticsBar';
 import { useImmersivePresentation } from '../games/useImmersivePresentation';
+import type { RuntimeDiagnosticsSnapshot } from '../../engine/runtime/graphicsDiagnostics';
 import {
   parseSessionRequirements,
   resolveSessionSelectionDefaults,
@@ -107,6 +109,10 @@ export function LiveTestWindow({
   onClearConsole,
 }: LiveTestWindowProps) {
   const isSession = integrationType === 'study_session';
+  const [diagnostics, setDiagnostics] = useState<RuntimeDiagnosticsSnapshot | null>(null);
+  useEffect(() => {
+    setDiagnostics(null);
+  }, [module.id, integrationType]);
   const previewAssetSource = useMemo(() => {
     if (universalAssets?.length) {
       return createUniversalDraftAssetByteSource(universalAssets);
@@ -614,6 +620,9 @@ export function LiveTestWindow({
                   timestamp: new Date().toLocaleTimeString(),
                 })
               }
+              onDiagnosticsChange={(snap) => {
+                if (!minimized) setDiagnostics(snap);
+              }}
             />
           ) : !hasFiles ? (
             <div className="rounded-xl border border-dashed border-slate-300/70 dark:border-slate-700/80 p-6 text-center text-xs text-slate-500 dark:text-slate-400">
@@ -632,9 +641,14 @@ export function LiveTestWindow({
               stageSize={stageSize}
               stageHeightClass={expanded || floating ? 'h-full' : undefined}
               onConsoleMessage={onConsoleMessage}
+              onDiagnosticsChange={(snap) => {
+                if (!minimized) setDiagnostics(snap);
+              }}
             />
           )}
         </div>
+
+        <RuntimeDiagnosticsBar diagnostics={diagnostics} paused={minimized} />
 
         <div className="persistent-preview-status" hidden={!consoleVisible}>
           {consoleVisible && (

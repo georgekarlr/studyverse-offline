@@ -1,6 +1,10 @@
 import { isActiveStudyItemType, type ActivityCompletionReceipt, type AnswerCheckMode, type EvaluationResult, type LearnerAnswer, type StudyItemType } from '../../types/study';
 import type { GameSaveFailureReason } from './gameSaveTypes';
 import type { projectPublicGameItem } from '../localHtmlModuleSdk';
+import {
+  validateGuestDiagnosticPayload,
+  type GuestGraphicsDiagnosticPayload,
+} from './graphicsDiagnostics';
 
 export const ADVENTURE_PROTOCOL_VERSION = 1 as const;
 export const MAX_ADVENTURE_MESSAGE_BYTES = 96 * 1024;
@@ -89,6 +93,12 @@ export type AdventureGuestMessage =
       readonly type: 'STUDYVERSE_ADVENTURE_CONSOLE';
       readonly level: 'log' | 'info' | 'warn' | 'error';
       readonly text: string;
+    }
+  | {
+      readonly version: typeof ADVENTURE_PROTOCOL_VERSION;
+      readonly token: string;
+      readonly type: 'STUDYVERSE_ADVENTURE_DIAGNOSTIC';
+      readonly payload: GuestGraphicsDiagnosticPayload;
     }
   | {
       readonly version: typeof ADVENTURE_PROTOCOL_VERSION;
@@ -292,6 +302,25 @@ export function validateAdventureGuestMessage(input: {
           text: d.text.slice(0, 2000),
         },
       };
+
+    case 'STUDYVERSE_ADVENTURE_DIAGNOSTIC': {
+      if (!hasAllowedKeys(d, [...baseKeys, 'payload'])) {
+        return { ok: false, reason: 'invalid_envelope' };
+      }
+      const validated = validateGuestDiagnosticPayload(d.payload);
+      if (!validated.ok) {
+        return { ok: false, reason: 'invalid_envelope' };
+      }
+      return {
+        ok: true,
+        message: {
+          version: ADVENTURE_PROTOCOL_VERSION,
+          token,
+          type: 'STUDYVERSE_ADVENTURE_DIAGNOSTIC',
+          payload: validated.payload,
+        },
+      };
+    }
 
     case 'STUDYVERSE_ADVENTURE_SAVE_CHECKPOINT': {
       if (!hasAllowedKeys(d, [...baseKeys, 'requestId', 'state']) || !isValidPositiveInt(d.requestId)) {
