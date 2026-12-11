@@ -1,10 +1,11 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {ArrowLeft,ArrowRight,CheckCircle2,Clock,HelpCircle,Maximize2,Menu,RotateCcw,XCircle} from 'lucide-react';
+import {ArrowLeft,ArrowRight,CheckCircle2,HelpCircle,Maximize2,Menu,RotateCcw,XCircle} from 'lucide-react';
 import {normalizeGameAnswer} from '../../engine/localHtmlModuleSdk';
 import {evaluateStudyItem} from '../../engine/evaluator';
 import {formatRemainingTime,projectAnswerFeedback} from '../../engine/studySessionHelpers';
 import type {AnswerCheckMode,CanonicalStudyItem,EvaluationResult,GameModuleRecord,LearnerAnswer} from '../../types/study';
 import {CustomIdeGameRunner} from './GeneralModuleGames';
+import {FloatingGameMenu} from './FloatingGameMenu';
 import {useImmersivePresentation} from './useImmersivePresentation';
 import {
   presentPlayerRuntimeFailure,
@@ -95,10 +96,7 @@ export function ImmersiveGameHost(p:Props){
         onRuntimeError={message=>{const safe=presentPlayerRuntimeFailure({rawMessage:message});setError(safe.message);setOverlay(current=>current==='answer'?current:'error');}}/>
     </div>
     {overlay===null&&diagnostics?.launchPhase==='restoring_graphics'&&<p role="status" aria-live="polite" className="session-immersive-loading">Restoring graphics…</p>}
-    {overlay===null&&<button className="immersive-game-menu" type="button" onClick={()=>setOverlay('menu')} aria-label="Study session menu">
-      <Menu size={19}/><span>{p.index+1}/{p.total}</span>
-      {p.remainingSeconds!==undefined&&<span className="tabular-nums flex items-center gap-1"><Clock size={12}/>{formatRemainingTime(p.remainingSeconds)}</span>}
-    </button>}
+    {overlay===null&&<FloatingGameMenu label="Study session menu" description={`Item ${p.index+1} of ${p.total}. ${p.answeredCount} answered${p.remainingSeconds!==undefined?'. Time remaining '+formatRemainingTime(p.remainingSeconds):''}`} itemNumber={p.index+1} total={p.total} remainingSeconds={p.remainingSeconds} onOpen={()=>setOverlay('menu')}/>}
     {overlay!==null&&<div className="immersive-game-scrim">
       <div ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label={overlay==='answer'?(deferred?'Continue studying':'Answer feedback'):overlay==='menu'?'Study session menu':'Game problem'} className="immersive-game-panel">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300"><span className="min-w-0 break-words">{p.module.name}</span><span className="tabular-nums">Item {p.index+1}/{p.total} · {p.answeredCount} answered{p.remainingSeconds!==undefined?' · '+formatRemainingTime(p.remainingSeconds):''}</span></div>

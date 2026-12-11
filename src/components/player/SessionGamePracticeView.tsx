@@ -28,7 +28,8 @@ import type {GameModuleRecord,PracticeLaunchConfig,StudyQueueItem} from '../../t
 import {ConfirmDialog} from '../ui/ConfirmDialog';
 import {SESSION_DEFEAT_TITLE,SESSION_DEFEAT_MESSAGE} from '../../engine/runtime/sessionDefeatPresentation';
 import {useImmersivePresentation} from '../games/useImmersivePresentation';
-import {Menu,Maximize2} from 'lucide-react';
+import {Maximize2} from 'lucide-react';
+import {FloatingGameMenu} from '../games/FloatingGameMenu';
 import {SessionResultsView} from './SessionResultsView';
 
 interface Props{
@@ -242,17 +243,15 @@ function SessionGameRound(p:Props&{round:number;onNextReview:(entries:StudyQueue
     </div>}
     <div ref={host} hidden={!immersive} className="immersive-game-stage session-immersive-stage" aria-label="Session game stage"/>
     {immersive&&<>
-      {!currentConfirm&&<button type="button" className="immersive-game-menu session-immersive-menu" aria-label="Session game menu" onClick={openMenu}>
-        <Menu size={19} aria-hidden="true"/><span className="session-immersive-title">{launch.module.name}</span>
-        <span>{status}</span>{state&&<span>{state.answeredCount}/{state.total} answered</span>}
-        {state?.remainingSeconds!=null&&<span aria-label="Time remaining" className="tabular-nums">{formatRemainingTime(state.remainingSeconds)}</span>}
-      </button>}
+      {!currentConfirm&&<FloatingGameMenu label="Session game menu" description={launch.module.name+'. '+status+(state?'. '+state.answeredCount+'/'+state.total+' answered':'')+(state?.remainingSeconds!=null?'. Time remaining '+formatRemainingTime(state.remainingSeconds):'')} itemNumber={state?state.index+1:undefined} total={state?.total} remainingSeconds={state?.remainingSeconds??undefined} onOpen={openMenu}/>}
       {!active&&<p role="status" aria-live="polite" className="session-immersive-loading">{diagnostics.launchPhase==='restoring_graphics'?'Restoring graphics…':`${getLaunchPhaseLabel(diagnostics.launchPhase)}…`}</p>}
       {active&&diagnostics.launchPhase==='restoring_graphics'&&<p role="status" aria-live="polite" className="session-immersive-loading">Restoring graphics…</p>}
       <dialog ref={menu} aria-label="Session game controls" className="session-immersive-dialog app-confirm-dialog m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border-0 bg-transparent p-0 backdrop:bg-slate-950/60"
         onClose={()=>{if(!currentConfirm&&!hasTerminalDefeat())mounted.current?.setPaused(false);}} onClick={e=>{if(e.target===e.currentTarget)closeMenu();}}>
         <div className="holo-modal rounded-2xl p-4 space-y-3 text-slate-900 dark:text-slate-100">
-          <h1 className="text-lg font-bold">{launch.module.name}</h1><p className="text-sm">{status}</p>
+          <h1 className="text-lg font-bold">{launch.module.name}</h1>
+          <p className="text-sm tabular-nums">{status}{state&&<> · {state.answeredCount}/{state.total} answered</>}</p>
+          {state?.remainingSeconds!=null&&<p className="text-sm tabular-nums">Time remaining: {formatRemainingTime(state.remainingSeconds)}</p>}
           {feedback}
           {state?.editing&&<p className="text-sm">Your previous answer is retained until you submit a replacement.</p>}
           {!defeatPending&&<button type="button" className={primary+' w-full'} onClick={closeMenu}>Resume Game</button>}
