@@ -166,8 +166,8 @@ export class WorkerInstallGate {
   reserve(buildId:string, manual=false, now=Date.now()):boolean {
     const previous = this.read();
     const same = previous?.buildId === buildId;
-    if (!manual && same && now < previous.nextAt) return false;
-    const attempts = Math.min((same ? previous.attempts : 0) + 1, 8);
+    if (!manual && previous && same && now < previous.nextAt) return false;
+    const attempts = Math.min((previous && same ? previous.attempts : 0) + 1, 8);
     const nextAt = now + Math.min(30*60_000, 60_000 * 2 ** (attempts-1));
     this.memory = {buildId,attempts,nextAt};
     try { localStorage.setItem(ATTEMPT_KEY,JSON.stringify(this.memory)); } catch {}
@@ -182,9 +182,9 @@ export class WorkerInstallGate {
 
 // Web Locks serialize app-initiated update requests across tabs. The browser
 // still owns its navigation-triggered worker checks and lifecycle.
-export async function withWorkerUpdateLock(task:()=>Promise<void>):Promise<void> {
+export async function withWorkerUpdateLock(task:()=>Promise<void>, manual=false):Promise<void> {
   if (typeof navigator !== 'undefined' && navigator.locks) {
-    await navigator.locks.request('studyverse-pwa-worker-update-v1',{ifAvailable:true},async lock=>{
+    await navigator.locks.request('studyverse-pwa-worker-update-v1',{ifAvailable:!manual},async lock=>{
       if (lock) await task();
     });
     return;
