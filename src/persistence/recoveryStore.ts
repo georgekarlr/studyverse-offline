@@ -295,8 +295,10 @@ export async function putRecoveryCheckpoint<T>(params: {
             if (existing && typeof existing === 'object' && (existing as { ownerId?: string }).ownerId !== owner) {
               throw new RecoveryValidationError('Account ownership mismatch on recovery checkpoint.');
             }
-            const currentRev =
-              existing && isValidStoredRow(existing, owner) ? existing.revision : 0;
+            if(existing && !isValidStoredRow(existing,owner)) {
+              throw new RecoveryValidationError('The existing recovery checkpoint is invalid and has been retained.');
+            }
+            const currentRev = existing ? existing.revision : 0;
             if (
               params.expectedRevision !== undefined &&
               currentRev !== params.expectedRevision

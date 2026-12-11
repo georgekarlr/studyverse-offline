@@ -367,7 +367,7 @@ User/device observation only; no automated test/CI requirement. Record date, dev
 
 ## 19. Post-implementation audit and corrective progress (2026-12-11)
 
-Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/commit/2608251225cb682584c9b02c9941497851619d1d). Original source implementation exists; affected phases reopened. **Corrective progress: 0/7 phases fully closed; fourteen bounded corrective commits implemented, with further validation and integration pending.** This is not a rollback. Earlier completion checklists describe original implementation, not closure of audit findings.
+Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/commit/2608251225cb682584c9b02c9941497851619d1d). Original source implementation exists; affected phases reopened. **Corrective progress: 0/7 phases fully closed; fifteen bounded corrective commits implemented, with further validation and integration pending.** This is not a rollback. Earlier completion checklists describe original implementation, not closure of audit findings.
 
 | Corrective phase | Status | Remaining |
 | --- | --- | --- |
@@ -393,14 +393,15 @@ Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/co
 - [x] Apply revision-owned serialized writers, explicit flush and fenced discard to Adventure and Independent launch checkpoints; keep guest save semantics separate and show recovery failures.
 - [x] Persist first-attempt answer evidence for new continuous Session Game answers and verify it against first results on recovery; older snapshots without evidence remain compatible.
 - [x] Reject malformed IDE metadata, duplicate source/asset paths, invalid asset descriptors, unsupported draft versions and non-durable saves without truncating saved source.
-- [ ] Review remaining IDE discard paths and legacy checkpoint compatibility on devices.
+- [x] Coordinate same-view IDE checkpoint operations, reject stale staged writes after project hydration, wait for pending protection before project saves or confirmed discard, and avoid blind clean-state deletion.
+- [ ] Review legacy checkpoint compatibility, IDE navigation/restore and save behavior on devices.
 - [x] Explicit restart propagates rejected checkpoint writes through recovery store and lifecycle; registered study/editor handlers distinguish strict from background saves.
 - [x] Verify candidate resource SHA-256 hashes (including root HTML) at installation; isolate newly verified caches from legacy cache names; require expected controlling worker and ready matching build before explicit reload.
 - [x] Reconcile running vs active worker version even if controllerchange was missed, subject to readiness and latest metadata match.
 - [x] Defer explicit worker takeover when other origin windows are open; do not prune old shell caches during multi-window activation; flush again immediately before reload.
 - [x] Isolate IDE candidate asset protection by generation; stale writes cannot replace the prior checkpoint lease; guard deletes with a known revision and refuse incomplete asset recovery.
 - [x] Preserve unverified legacy study drafts without importing them; reject partial recovered item lists, serialize editor checkpoint writes, guard deletion by revision and validate saved-set baseline on SQLite writes; await protection before leaving the editor.
-- [ ] Review legacy/orphan lease cleanup, remaining same-view races, completion and multi-tab integration.
+- [ ] Review legacy/orphan lease cleanup and remaining completion/multi-tab integration. Retain uncertain leases rather than deleting assets without proof of non-use.
 
 Work log: direct main commit “Harden account identity gate and activity route restoration” (source changes only; no device verification). No tests or CI run. Original plan's device acceptance remains unverified.
 
@@ -429,3 +430,5 @@ Work log: direct main commit “Fence study discard and protect navigation recov
 Work log: direct main commit “Protect Adventure and Independent run recovery revisions”. Shared host launch checkpoint hook uses revision-owned writes, strict flush, visible retry and fenced discard. Actual game-save APIs remain unchanged. Conflicting discard preserves the newer run and allows explicit leave without deletion. No tests or CI run.
 
 Work log: direct main commit “Preserve first-answer evidence and validate IDE draft metadata”. First accepted answers are retained in host-only snapshots for future grading consistency checks. Older historical first results are not retroactively rewritten. IDE draft validation rejects malformed metadata rather than silently dropping source or accepting invalid asset references. Legacy leases remain retained where safe orphan ownership cannot be proven. No tests or CI run.
+
+Work log: direct main commit “Serialize IDE checkpoint operations and await guarded discard”. Three IDE workspaces now coordinate overlapping writes and explicit discard with existing revision ownership. Clean-state background cleanup is intentionally conservative; malformed checkpoint envelopes cannot be overwritten as revision zero. Asset leases whose ownership cannot safely be established remain retained. No tests or CI run.

@@ -141,6 +141,7 @@ import { IdeShortcutsModal } from '../ide/IdeShortcutsModal';
 import { LiveTestWindow, type LiveTestMode } from '../ide/LiveTestWindow';
 import {
   RecoveryConflictError,
+  releaseDraftAssetDigests,
   registerRecoveryFlushHandler,
   type StagedDraftAssetRef,
 } from '../../persistence/recoveryStore';
@@ -515,6 +516,9 @@ function SharedGameModulesIdeView({
     useState<RecoveredIdeDraftBundle | null>(null);
   const [draftConflictError, setDraftConflictError] = useState<string | null>(null);
   const checkpointRevisionRef = useRef<number | undefined>(undefined);
+  const checkpointWriteRef = useRef<Promise<void>|null>(null);
+  const checkpointDiscardingRef = useRef(false);
+  const checkpointEpochRef = useRef(0);
   const baselineUpdatedAtRef = useRef<string | null>(
     initialBootstrap.editingId
       ? editableSourceModules.find((m) => m.id === initialBootstrap.editingId)?.updated_at ?? null
@@ -899,7 +903,21 @@ function SharedGameModulesIdeView({
     [categoryModules, policy, repo, onSelectGameRoute]
   );
 
-  const flushIdeDraftCheckpointNow = useCallback(async (strict = false) => {
+  const flushIdeDraftCheckpointNow = useCallback(async (strict = false):Promise<void> => {
+    if(checkpointDiscardingRef.current){
+      if(strict)throw new Error('Draft discard is in progress.');
+      return;
+    }
+    const epoch=checkpointEpochRef.current;
+    const previous=checkpointWriteRef.current;
+    if(previous){
+      await previous.catch(()=>undefined);
+      if(epoch!==checkpointEpochRef.current || checkpointDiscardingRef.current){
+        if(strict)throw new Error('The editor changed while protecting its draft.');
+        return;
+      }
+      return flushIdeDraftCheckpointNow(strict);
+    }
     if (
       !recoveryReady ||
       pendingDraftRecovery ||
@@ -916,8 +934,11 @@ function SharedGameModulesIdeView({
       if (strict) throw new Error('Game editor draft is not ready.');
       return;
     }
+    const write=(async()=>{
     try {
       const expectedRevision = checkpointRevisionRef.current ?? 0;
+      const baselineUpdatedAt=baselineUpdatedAtRef.current;
+      const baselineSaveToken=baselineSaveTokenRef.current;
       const staged = await stageIdeDraftAssetsToCas({
         ownerId: owner,
         integrationType: policy.id,
@@ -927,6 +948,10 @@ function SharedGameModulesIdeView({
         legacyTextures: cur.draftTextures,
         cachedRefsBySha: stagedRefCacheRef.current,
       });
+      if(epoch!==checkpointEpochRef.current){
+        await releaseDraftAssetDigests(owner,staged.leaseKey);
+        throw new Error('The editor changed before the draft was saved.');
+      }
       const checkpointState: GameIdeDraftCheckpointState = {
         integrationType: policy.id,
         projectId: cur.editingId ?? null,
@@ -948,8 +973,8 @@ function SharedGameModulesIdeView({
         tab: cur.tab,
         workbenchLayout: cur.workbenchLayout,
         selectedAssetPath: cur.selectedAssetPath,
-        baselineUpdatedAt: baselineUpdatedAtRef.current,
-        baselineSaveToken: baselineSaveTokenRef.current,
+        baselineUpdatedAt,
+        baselineSaveToken,
         stagedAssets: staged.refs,
         assetLeaseKey: staged.leaseKey,
         liveTest: {
@@ -968,12 +993,15 @@ function SharedGameModulesIdeView({
         checkpointState,
         expectedRevision
       );
-      if (latestIdeStateRef.current?.editingId===cur.editingId) checkpointRevisionRef.current = saved.revision;
+      if (epoch===checkpointEpochRef.current && latestIdeStateRef.current?.editingId===cur.editingId) checkpointRevisionRef.current = saved.revision;
       setDraftConflictError(null);
     } catch (err) {
       setDraftConflictError(err instanceof RecoveryConflictError ? err.message : 'Could not protect the current draft. Keep this editor open and retry.');
       if (strict) throw err;
     }
+    })();
+    checkpointWriteRef.current=write;
+    try{await write;}finally{if(checkpointWriteRef.current===write)checkpointWriteRef.current=null;}
   }, [recoveryReady, pendingDraftRecovery, policyResult.ok, owner, policy, repo]);
 
   useEffect(() => {
@@ -999,6 +1027,7 @@ function SharedGameModulesIdeView({
       setRecoveryReady(true);
       return;
     }
+    checkpointEpochRef.current++;
     setRecoveryReady(false);
     setPendingDraftRecovery(null);
     checkpointRevisionRef.current = undefined;
@@ -1075,10 +1104,8 @@ function SharedGameModulesIdeView({
         window.clearTimeout(checkpointTimerRef.current);
         checkpointTimerRef.current = null;
       }
-      if (checkpointRevisionRef.current !== undefined) {
-        void deleteGameIdeDraftCheckpoint(owner, policy.id, editingId ?? null, checkpointRevisionRef.current);
-        checkpointRevisionRef.current = undefined;
-      }
+      // Do not race automatic cleanup with a pending write. Saved drafts are
+      // removed only by an explicit successful save or a confirmed discard.
       return;
     }
     if (checkpointTimerRef.current) window.clearTimeout(checkpointTimerRef.current);
@@ -1119,8 +1146,8 @@ function SharedGameModulesIdeView({
   ]);
 
   const guardWorkspaceCallback = useCallback((onProceed: () => void) => {
-    if (saveBusyRef.current) {
-      setErrorMessage('A project save is in progress.');
+    if (saveBusyRef.current || checkpointWriteRef.current || checkpointDiscardingRef.current) {
+      setErrorMessage('A project or recovery save is in progress.');
       return;
     }
     if (!isDraftDirtyRef.current) {
@@ -1583,8 +1610,8 @@ function SharedGameModulesIdeView({
 
   const requestGuardedTransition = useCallback(
     (transition: PendingTransition) => {
-      if (saveBusyRef.current) {
-        setErrorMessage('A project save is in progress.');
+      if (saveBusyRef.current || checkpointWriteRef.current || checkpointDiscardingRef.current) {
+        setErrorMessage('A project or recovery save is in progress.');
         return;
       }
       if (!isDraftDirty) {
@@ -2232,6 +2259,7 @@ function SharedGameModulesIdeView({
     saveBusyRef.current = true;
     setSaveBusy(true);
     try {
+      await checkpointWriteRef.current;
       const parsedReqs =
         policy.id === 'study_session' &&
         policy.capabilities.sessionRequirements &&
@@ -4222,11 +4250,23 @@ function SharedGameModulesIdeView({
             window.clearTimeout(checkpointTimerRef.current);
             checkpointTimerRef.current = null;
           }
-          void deleteGameIdeDraftCheckpoint(owner, policy.id, editingId ?? null, checkpointRevisionRef.current);
-          checkpointRevisionRef.current = undefined;
-          setDraftConflictError(null);
-          setPendingTransition(null);
-          executeTransition(next);
+          if(checkpointDiscardingRef.current)return;
+          checkpointDiscardingRef.current=true;
+          void (async()=>{
+            try{
+              await checkpointWriteRef.current?.catch(()=>undefined);
+              const removed=await deleteGameIdeDraftCheckpoint(owner,policy.id,editingId ?? null,checkpointRevisionRef.current??0);
+              if(!removed){
+                setDraftConflictError('The stored draft changed or could not be discarded. Load the newer draft before leaving.');
+                return;
+              }
+              checkpointEpochRef.current++;
+              checkpointRevisionRef.current=undefined;
+              setDraftConflictError(null);
+              setPendingTransition(null);
+              executeTransition(next);
+            }finally{checkpointDiscardingRef.current=false;}
+          })();
         }}
         onConfirm={() => {
           if (isSavingTransition || saveBusyRef.current || !pendingTransition) return;

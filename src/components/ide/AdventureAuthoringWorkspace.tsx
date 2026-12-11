@@ -66,6 +66,7 @@ import type {
 } from '../../types/study';
 import {
   RecoveryConflictError,
+  releaseDraftAssetDigests,
   registerRecoveryFlushHandler,
   type StagedDraftAssetRef,
 } from '../../persistence/recoveryStore';
@@ -182,6 +183,9 @@ export function AdventureAuthoringWorkspace({
     useState<RecoveredIdeDraftBundle | null>(null);
   const [draftConflictError, setDraftConflictError] = useState<string | null>(null);
   const checkpointRevisionRef = useRef<number | undefined>(undefined);
+  const checkpointWriteRef = useRef<Promise<void>|null>(null);
+  const checkpointDiscardingRef = useRef(false);
+  const checkpointEpochRef = useRef(0);
   const baselineUpdatedAtRef = useRef<string | null>(null);
   const baselineSaveTokenRef = useRef<string | null>(null);
   const stagedRefCacheRef = useRef<Map<string, StagedDraftAssetRef>>(new Map());
@@ -353,7 +357,21 @@ export function AdventureAuthoringWorkspace({
     );
   }
 
-  async function flushAdventureDraftCheckpointNow(strict = false) {
+  async function flushAdventureDraftCheckpointNow(strict = false):Promise<void> {
+    if(checkpointDiscardingRef.current){
+      if(strict)throw new Error('Draft discard is in progress.');
+      return;
+    }
+    const epoch=checkpointEpochRef.current;
+    const previous=checkpointWriteRef.current;
+    if(previous){
+      await previous.catch(()=>undefined);
+      if(epoch!==checkpointEpochRef.current || checkpointDiscardingRef.current){
+        if(strict)throw new Error('The editor changed while protecting its draft.');
+        return;
+      }
+      return flushAdventureDraftCheckpointNow(strict);
+    }
     if (
       !repo ||
       !recoveryReady ||
@@ -368,8 +386,11 @@ export function AdventureAuthoringWorkspace({
     const d = liveDraft.current;
     const t = liveTree.current;
     const ex = liveExtrasRef.current;
+    const write=(async()=>{
     try {
       const expectedRevision = checkpointRevisionRef.current ?? 0;
+      const baselineUpdatedAt=baselineUpdatedAtRef.current;
+      const baselineSaveToken=baselineSaveTokenRef.current;
       const staged = await stageIdeDraftAssetsToCas({
         ownerId: owner,
         integrationType: 'study_adventure',
@@ -379,6 +400,10 @@ export function AdventureAuthoringWorkspace({
         legacyTextures: [],
         cachedRefsBySha: stagedRefCacheRef.current,
       });
+      if(epoch!==checkpointEpochRef.current){
+        await releaseDraftAssetDigests(owner,staged.leaseKey);
+        throw new Error('The editor changed before the draft was saved.');
+      }
       const checkpointState: GameIdeDraftCheckpointState = {
         integrationType: 'study_adventure',
         projectId: d.projectId ?? null,
@@ -397,8 +422,8 @@ export function AdventureAuthoringWorkspace({
         ideStep: ex.step,
         tab: ex.library ? 'modules' : 'ide',
         selectedAssetPath: ex.selectedAssetPath,
-        baselineUpdatedAt: baselineUpdatedAtRef.current,
-        baselineSaveToken: baselineSaveTokenRef.current,
+        baselineUpdatedAt,
+        baselineSaveToken,
         stagedAssets: staged.refs,
         assetLeaseKey: staged.leaseKey,
         liveTest: ex.liveTestConfig,
@@ -409,12 +434,15 @@ export function AdventureAuthoringWorkspace({
         checkpointState,
         expectedRevision
       );
-      if (liveDraft.current.projectId===d.projectId) checkpointRevisionRef.current = saved.revision;
+      if (epoch===checkpointEpochRef.current && liveDraft.current.projectId===d.projectId) checkpointRevisionRef.current = saved.revision;
       setDraftConflictError(null);
     } catch (err) {
       setDraftConflictError(err instanceof RecoveryConflictError ? err.message : 'Could not protect the current draft. Keep this editor open and retry.');
       if (strict) throw err;
     }
+    })();
+    checkpointWriteRef.current=write;
+    try{await write;}finally{if(checkpointWriteRef.current===write)checkpointWriteRef.current=null;}
   }
 
   useEffect(() => {
@@ -432,6 +460,7 @@ export function AdventureAuthoringWorkspace({
       setRecoveryReady(true);
       return;
     }
+    checkpointEpochRef.current++;
     setRecoveryReady(false);
     setPendingDraftRecovery(null);
     checkpointRevisionRef.current = undefined;
@@ -484,7 +513,7 @@ export function AdventureAuthoringWorkspace({
           }
         }
       } catch {
-        if(active)setDraftConflictError('Saved draft recovery is unavailable. The stored draft has not been removed.');
+        if(activeLoad)setDraftConflictError('Saved draft recovery is unavailable. The stored draft has not been removed.');
       } finally {
         if (activeLoad) setRecoveryReady(true);
       }
@@ -501,10 +530,8 @@ export function AdventureAuthoringWorkspace({
         window.clearTimeout(checkpointTimerRef.current);
         checkpointTimerRef.current = null;
       }
-      if (checkpointRevisionRef.current !== undefined) {
-        void deleteGameIdeDraftCheckpoint(owner, 'study_adventure', draft.projectId ?? null, checkpointRevisionRef.current);
-        checkpointRevisionRef.current = undefined;
-      }
+      // Do not race automatic cleanup with a pending write. Saved drafts are
+      // removed only by an explicit successful save or a confirmed discard.
       return;
     }
     if (checkpointTimerRef.current) window.clearTimeout(checkpointTimerRef.current);
@@ -536,7 +563,8 @@ export function AdventureAuthoringWorkspace({
   ]);
 
   function guard(action: () => void, title = 'Discard unsaved adventure changes?') {
-    if (inFlight.current || assetBusy) return;
+    if (inFlight.current || assetBusy || checkpointDiscardingRef.current) return;
+    if(checkpointWriteRef.current){setError('A recovery save is in progress. Try again shortly.');return;}
     if (dirty) {
       setPending({
         title,
@@ -874,6 +902,7 @@ export function AdventureAuthoringWorkspace({
     setBusy(true);
     setError('');
     try {
+      await checkpointWriteRef.current;
       const snapshot = structuredClone(draft);
       const assetsSnapshot = liveUniversalAssets.current;
       const sourcePayload = {
@@ -1938,11 +1967,23 @@ export function AdventureAuthoringWorkspace({
             window.clearTimeout(checkpointTimerRef.current);
             checkpointTimerRef.current = null;
           }
-          void deleteGameIdeDraftCheckpoint(owner, 'study_adventure', draft.projectId ?? null, checkpointRevisionRef.current);
-          checkpointRevisionRef.current = undefined;
-          setDraftConflictError(null);
-          setPending(null);
-          action?.();
+          if(checkpointDiscardingRef.current)return;
+          checkpointDiscardingRef.current=true;
+          void (async()=>{
+            try{
+              await checkpointWriteRef.current?.catch(()=>undefined);
+              const removed=await deleteGameIdeDraftCheckpoint(owner,'study_adventure',draft.projectId ?? null,checkpointRevisionRef.current??0);
+              if(!removed){
+                setDraftConflictError('The stored draft changed or could not be discarded. Load the newer draft before leaving.');
+                return;
+              }
+              checkpointEpochRef.current++;
+              checkpointRevisionRef.current=undefined;
+              setDraftConflictError(null);
+              setPending(null);
+              action?.();
+            }finally{checkpointDiscardingRef.current=false;}
+          })();
         }}
         onCancel={() => setPending(null)}
       />
