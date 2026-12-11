@@ -1,4 +1,4 @@
-import { consolidateStudyVerseRegistrations, inspectStudyVerseRegistrations, isRootRegistration } from './workerRegistration';
+import { consolidateStudyVerseRegistrations, findCanonicalRegistration, inspectStudyVerseRegistrations, isRootRegistration } from './workerRegistration';
 import {
   readOfflineAssetCount,
   readOfflinePreparationProgress,
@@ -82,6 +82,7 @@ let updateInFlight: Promise<void> | null = null;
 let metaCheckInFlight: Promise<void> | null = null;
 let retryInFlight: Promise<void> | null = null;
 const watched = new WeakSet<ServiceWorker>();
+const announcedCandidates = new WeakSet<ServiceWorker>();
 const backoff = new UpdateCheckBackoff();
 let broadcast: ReturnType<typeof createUpdateBroadcastChannel> | null = null;
 
@@ -165,7 +166,8 @@ async function inspectCandidateWorker(): Promise<void> {
     } else if (!installing && state.updateStatus === 'downloading') {
       updateState({
         updateStatus: state.offlineReady
-          ? state.latestBuildId && state.runningBuildId && state.latestBuildId === state.runningBuildId
+          ? state.latestBuildId && state.runningBuildId && state.latestBuildId === state.runningBuildId &&
+              state.activeWorkerBuildId===state.latestBuildId && (state.registrationCount??1)<=1
             ? 'up_to_date'
             : 'idle'
           : 'idle',
@@ -205,9 +207,8 @@ async function inspectCandidateWorker(): Promise<void> {
         ? 'Detected newer deployment metadata than staged cache; rechecking worker.'
         : 'Staged update does not match the latest deployment metadata.',
     });
-    if (navigator.onLine) {
-      void registration.update().catch(() => undefined);
-    }
+    // The metadata-driven update check owns network update requests. Do not
+    // recursively start more worker updates during candidate inspection.
     return;
   }
 
@@ -231,10 +232,10 @@ async function inspectCandidateWorker(): Promise<void> {
     updateStatus: 'ready',
     updateError: null,
   });
-  broadcast?.post({
-    type: 'UPDATE_CANDIDATE_READY',
-    candidateBuildId,
-  });
+  if(!announcedCandidates.has(waiting)){
+    announcedCandidates.add(waiting);
+    broadcast?.post({type:'UPDATE_CANDIDATE_READY',candidateBuildId});
+  }
 }
 
 async function checkReadiness() {
@@ -319,21 +320,31 @@ async function registerOrUpdate(forceSwUpdate = false): Promise<void> {
   if (updateInFlight) return updateInFlight;
   updateInFlight = (async () => {
     try {
+      let registeredNow=false;
       if (!registration) {
-        registration = await navigator.serviceWorker.register('/sw.js', {
-          scope: '/',
-          updateViaCache: 'none',
-        });
-        registration.addEventListener('updatefound', () =>
-          watchInstalling(registration?.installing ?? null)
-        );
-        watchInstalling(registration.installing);
-        watchInstalling(registration.waiting);
-      } else if (navigator.onLine && (forceSwUpdate || !registration.installing)) {
-        await registration.update();
-        watchInstalling(registration.installing);
-        watchInstalling(registration.waiting);
+        registration=await findCanonicalRegistration();
+        if(!registration){
+          if(!navigator.onLine)return;
+          registration=await navigator.serviceWorker.register('/sw.js',{
+            scope:'/',updateViaCache:'none',
+          });
+          registeredNow=true;
+        }
+        const observed=registration;
+        observed.addEventListener('updatefound',()=>watchInstalling(observed.installing));
       }
+      // The browser already checks the registered worker on navigations.
+      // Explicitly fetch only when metadata indicates a different build or
+      // when the user requests a check/repair. Do not interrupt installation.
+      if(!registeredNow && forceSwUpdate && navigator.onLine && !registration.installing){
+        const newest=registration.waiting??registration.active;
+        const newestBuild=newest?await queryWorkerBuildId(newest):null;
+        if(!state.latestBuildId||newestBuild!==state.latestBuildId){
+          await registration.update();
+        }
+      }
+      watchInstalling(registration.installing);
+      watchInstalling(registration.waiting);
       await checkReadiness();
     } catch (error) {
       if (!state.offlineReady) {
@@ -401,10 +412,7 @@ async function runUpdateCheck(
       });
 
       const needsSwSync = Boolean(
-        force ||
-          !registration ||
-          (state.runningBuildId && meta.buildId !== state.runningBuildId) ||
-          (state.activeWorkerBuildId && meta.buildId !== state.activeWorkerBuildId)
+        force || !registration || state.activeWorkerBuildId!==meta.buildId
       );
       await registerOrUpdate(needsSwSync);
 
@@ -515,7 +523,9 @@ export function initOfflinePwa(): void {
           : {}),
       });
     } else if (msg.type === 'UPDATE_CANDIDATE_READY') {
-      void registerOrUpdate(false);
+      // A notification is not a request to install/update. Re-read local
+      // lifecycle state without initiating another registration or network job.
+      if(registration)void inspectCandidateWorker();
     } else if (msg.type === 'REQUEST_STATUS_SYNC' && state.latestBuildId && state.lastCheckedAt) {
       broadcast?.post({
         type: 'BUILD_META_SEEN',

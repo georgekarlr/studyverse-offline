@@ -8,6 +8,16 @@ export function isRootRegistration(reg:ServiceWorkerRegistration):boolean{
   return reg.scope===rootScope();
 }
 
+export async function findCanonicalRegistration():Promise<ServiceWorkerRegistration|null>{
+  const existing=(await navigator.serviceWorker.getRegistrations()).find(isRootRegistration);
+  if(!existing)return null;
+  // Reuse the exact root registration on every refresh. Only a missing or
+  // legacy script requires register(); a different scope is not canonical.
+  const newest=existing.installing??existing.waiting??existing.active;
+  return newest?.scriptURL===new URL('/sw.js',window.location.origin).href &&
+    existing.updateViaCache==='none'?existing:null;
+}
+
 /** Only positively identify StudyVerse registrations. Unknown same-origin
  * workers may belong to other applications; never unregister those blindly. */
 export async function inspectStudyVerseRegistrations(){

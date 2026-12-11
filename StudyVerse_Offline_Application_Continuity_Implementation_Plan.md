@@ -506,3 +506,11 @@ Architecture: update/repair → verified latest root worker → checkpoint prote
 
 - [x] Source implementation and manual updated.
 - [ ] Verify automatic deployment and normal-profile scope inventory, update adoption, one remaining StudyVerse registration and repeat refresh. Browser lifecycle may retain redundant version entries until clients release them. No manual CI or tests initiated.
+
+### Repeated refresh worker stacking (2026-12-12)
+
+User reports additional worker entries after every refresh. Cloudflare confirms `d393543` deployed successfully. Actual DevTools worker IDs, scopes, and Update on reload checkbox state are not available. Chrome DevTools can force installation on every reload when that option is enabled; browser-owned historical redundant entries are not removable through app code. Source audit also found redundant startup register calls, unconditional update checks when no worker was installing, and candidate-ready broadcasts triggering extra updates between windows.
+
+Goal: idempotent worker registration and version-gated update requests. Reuse an exact existing root registration using the stable canonical script and update-cache policy. Only register when no suitable registration exists; avoid interrupting an installing worker, and skip explicit network update if newest registered build matches current deployment. Candidate inspection no longer starts recursive network updates; emit candidate announcements only once per worker object, and receiving windows inspect local lifecycle without re-registering. Browser-native navigation checks remain intact. Offline startup continues reusing installed registration; no forced takeover, bulk cache deletion or data reset.
+
+Architecture: refresh → find existing canonical registration → reuse → read deployment identity → mismatch only → browser update/install → verified activation → existing safe cleanup/restart. Existing UI retained; manual updated to explain refresh reuse. No tests or manual CI initiated. Runtime verification requires Update on reload disabled, ordinary refreshes with one registration and unchanged build, then a genuine deployed update. User reports still open until confirmed; app cannot override DevTools debugging options.
