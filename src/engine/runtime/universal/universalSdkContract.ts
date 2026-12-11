@@ -95,7 +95,7 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   },
   {
     name: 'createWorldStreamer',
-    summary: 'Zone manifest streamer that pins active zones, prefetches bounded neighbor zones, cancels stale transitions, and protects checkpoints.',
+    summary: 'Zone manifest streamer with shared path ownership, bounded required reads, best-effort optional assets, neighbor prefetch, and loaded checkpoint protection. A zone is ready when its required assets are loaded.',
   },
   {
     name: 'createObjectPool',

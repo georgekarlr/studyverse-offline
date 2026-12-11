@@ -146,9 +146,17 @@ interface PendingBrokerJob {
   readonly reservedBytes: number;
 }
 
-function computeSha256Hex(bytes: Uint8Array): string {
-  // Use the existing portable hash implementation: no full-size staging copy
-  // and no fail-open when Web Crypto is unavailable in an offline context.
+async function computeSha256Hex(bytes: Uint8Array): Promise<string> {
+  // Web Crypto can hash the existing owned view without an extra staging copy.
+  // The portable bundled hash is a fail-closed fallback for offline contexts.
+  const subtle = globalThis.crypto?.subtle;
+  if (subtle && bytes.buffer instanceof ArrayBuffer) {
+    try {
+      const view = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const digest = await subtle.digest('SHA-256', view);
+      return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+    } catch { /* Fall back to the existing local hash. */ }
+  }
   return Array.from(sha256(bytes), b => b.toString(16).padStart(2, '0')).join('');
 }
 
@@ -368,7 +376,12 @@ export function attachScopedAssetBroker(
           return;
         }
         if (expectedDigest) {
-          const actualDigest = computeSha256Hex(bytes);
+          const actualDigest = await computeSha256Hex(bytes);
+          if (disposed || abortController.signal.aborted || getExpectedWindow() !== job.expectedWindow) return;
+          if (!isActive()) {
+            sendErrorResponse(currentExpected, token, ASSET_BROKER_PROTOCOL_VERSION, job.requestId, 'inactive', 'Game session is inactive.');
+            return;
+          }
           if (actualDigest !== expectedDigest) {
             const msg = 'Asset failed SHA-256 integrity verification.';
             sendErrorResponse(currentExpected, token, ASSET_BROKER_PROTOCOL_VERSION, job.requestId, 'integrity_failed', msg);
@@ -426,9 +439,9 @@ export function attachScopedAssetBroker(
           token,
           job.protocolVersion,
           job.requestId,
-          /integrity/i.test(msg) ? 'integrity_failed' : /revision/i.test(msg) ? 'revision_mismatch' : 'read_failed',
-          /integrity/i.test(msg)
-            ? 'Asset failed integrity verification.'
+          /range unsupported/i.test(msg) ? 'range_unsupported' : /integrity/i.test(msg) ? 'integrity_failed' : /revision/i.test(msg) ? 'revision_mismatch' : 'read_failed',
+          /range unsupported/i.test(msg) ? 'Verified ranges are unavailable for this asset. Use full asset delivery.'
+            : /integrity/i.test(msg) ? 'Asset failed integrity verification.'
             : 'Unable to read requested local asset.'
         );
       } finally {

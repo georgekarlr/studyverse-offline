@@ -1,6 +1,6 @@
 # StudyVerse Offline — Graphics, Asset and Game Runtime Improvement Plan
 
-Status: proposed, not implemented. Baseline: main at 6d5559b8d26d758b2400c1b29d46d816942944a7. Commit directly to main in bounded phases; no feature branches, PRs, CI, automated tests, test files or benchmarks. Preserve runtime validation. This plan is a development document, not a user-facing screen.
+Status: implementation present for phases 1–9; targeted Phase 10 source hardening in progress. Browser execution, mobile performance and complete import/backup/portable integration are unverified. Baseline: main at 6d5559b8d26d758b2400c1b29d46d816942944a7. Commit directly to main in bounded phases; no feature branches, PRs, CI, automated tests, test files or benchmarks. Preserve runtime validation. This plan is a development document, not a user-facing screen.
 
 ## 1. Goals and design decisions
 
@@ -164,4 +164,26 @@ Each phase: read current main and affected contracts; implement bounded composab
 
 Phases 1–3 are foundations; 4 before 5; 4–6 before 7; 3 and 6 before 8; UI after diagnostic/recovery contracts; final review last. Prefer additive protocol and SDK fields. Keep runtime validators active. Browser context loss can be nondeterministic; physical memory reclamation, FPS and actual performance are not guaranteed. Legacy games that do not use the optional SDK cannot automatically report GPU allocations or reconstruct on host demand. Larger assets and continuous multi-card parkour may require additional game-side architecture. The future game's category choice (Standard single-item versus Study Session/Adventure continuous world) requires explicit design based on existing contracts, not a host change hidden in this work.
 
-Definition of done: planned source changes committed directly to main, no new feature branches or CI; API compatibility documented, security/academic boundaries preserved by source review, user manual updated where required, known limitations disclosed. Device compatibility, end-to-end behavior and measured performance remain unverified unless separately authorized. This plan alone changes no app behavior.
+Definition of done: planned source changes committed directly to main, no new feature branches or CI; API compatibility documented, security/academic boundaries preserved by source review, user manual updated where required, known limitations disclosed. Device compatibility, end-to-end behavior and measured performance remain unverified unless separately authorized. This roadmap records implementation and known gaps; it is not proof of end-to-end verification.
+
+
+## 9. Implementation reconciliation — December 11, 2026
+
+Main implementation: `1aa69e458734eb599e102487775e9cc272aa870d`. Targeted hardening: `f3085565e24359d9dd9abda8c2fdaae4caac506d` and `3c583caa6404a193d8a757b7f5974727c5a0d277`, followed by the commit updating this section.
+
+| Phase | Source implementation status |
+| --- | --- |
+| 1 Diagnostics | Present: safe taxonomy, bounded diagnostic history, host/guest integration. |
+| 2 Capability policy | Present: advisory budgets and renderer requirements. Actual device limits remain device-dependent. |
+| 3 Lifecycle | Present: monotonic launch generations; teardown now retains prior disposal promises and abort reentrancy is fenced. |
+| 4 Broker | Present: bounded queue, cancellation reservations, full-file integrity and source/origin/token checks. |
+| 5 Range reads | Present: 1 MiB broker range limit, pinned project revision/digest, verified backend reads. Legacy IndexedDB objects without chunk hashes and non-range backends require full delivery. OPFS hashes the complete immutable File snapshot per request; this is bounded-memory but not optimal for repeated ranges. |
+| 6 Resource ownership | Present: leases and cache eviction; independent URL cancellation and stale GPU load invalidation corrected. |
+| 7 World streaming | Present: one shared load per path, four active loader calls, bounded active/checkpoint/neighbor horizon, required-before-entry and optional-after-entry loading. |
+| 8 Recovery | Present: duplicate restore events fenced, stale generations rejected, visibility resume guarded, invalid/long frame samples excluded. |
+| 9 IDE | Present: existing preview diagnostics surface and safe messages. |
+| 10 Integration | Partial source review and targeted fixes. Full cross-category import, standalone/portable export, backup/restore and real-device validation not performed. |
+
+World-streamer authoring: at most 256 zones, 128 distinct asset references per zone, 32 neighbors, four prefetched neighbors and four concurrent loader calls. Use canonical relative asset paths. Checkpoints must reference a loaded zone. The streamer owns one resource acquisition per shared path and calls releaseAsset once when no retained zone needs it; a loader must clean up any partial allocation when it rejects. Optional assets are best-effort and do not block transition. Game-owned renderer integration remains necessary. Zone and resource limits are advisory or local bounds, not exact GPU memory guarantees.
+
+Preserved public SDK names, existing UI design, category contracts, storage/import caps and backup formats. No CI, automated tests, benchmarks, new dependency or external telemetry added. The existing ManualView diagnostics workflow is unchanged; this developer roadmap and SDK service description document the new behavior. Remaining review: verify all launch consumers await their prior disposal, inspect range capability negotiation per asset, improve repeated OPFS verification without weakening integrity, verify standalone bundle size and device behavior, audit cross-category imports and restore. No claim of full roadmap completion.

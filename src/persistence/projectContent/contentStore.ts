@@ -215,9 +215,12 @@ export class MemoryContentObjectBackend implements ContentObjectBackend {
   }
 
   async getByteRange(digest: string, offset: number, length: number): Promise<Uint8Array | null> {
+    assertValidContentDigest(digest);
     const normalized = normalizeVerifiedRangeRequest(offset, length);
-    const bytes = await this.getBytes(digest);
+    // Private immutable content: verify directly, return only the requested copy.
+    const bytes = this.store.get(digest);
     if (!bytes) return null;
+    if (CONTENT_DIGEST_PREFIX + computeChunkSha256Hex(bytes) !== digest) throw new Error('Stored asset failed integrity verification.');
     assertRangeWithinLength(bytes.byteLength, normalized.offset, normalized.length);
     return bytes.slice(normalized.offset, normalized.offset + normalized.length);
   }
@@ -527,7 +530,9 @@ export class IndexedDbChunkContentBackend implements ContentObjectBackend {
       if (!rec) return null;
       assertRangeWithinLength(rec.byteLength, normalized.offset, normalized.length);
       if (!rec.chunkHashes) {
-        await this.verifyChunks(db, rec);
+        // Older records lack independently verifiable chunk metadata. Full-file
+        // delivery remains supported, without pretending it is a bounded range.
+        throw new Error('Verified asset range unsupported; use full asset delivery.');
       }
       const startChunk = Math.floor(normalized.offset / rec.chunkSize);
       const endChunk = Math.floor((normalized.offset + normalized.length - 1) / rec.chunkSize);
@@ -547,6 +552,7 @@ export class IndexedDbChunkContentBackend implements ContentObjectBackend {
         out.set(part, written);
         written += part.byteLength;
       }
+      if (written !== normalized.length) throw new Error('Stored asset range failed integrity verification.');
       return out;
     } finally {
       db.close();

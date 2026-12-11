@@ -942,8 +942,10 @@ export function buildGuestSdkFactoryCode(): string {
   function createResourceTracker(options) {
     var opts = options || {};
     var caps = detectCapabilities();
-    var maxBytes = Math.max(1024 * 1024, Number(opts.maxBytes) || caps.workingSetBudgetBytes || 96 * 1024 * 1024);
-    var maxEntries = Math.max(4, Math.floor(Number(opts.maxEntries) || 256));
+    var requestedBytes = Number(opts.maxBytes);
+    var maxBytes = Number.isFinite(requestedBytes) && requestedBytes > 0 ? Math.max(1024 * 1024, Math.min(16 * 1024 * 1024 * 1024, Math.floor(requestedBytes))) : (caps.workingSetBudgetBytes || 96 * 1024 * 1024);
+    var requestedEntries = Number(opts.maxEntries);
+    var maxEntries = Number.isFinite(requestedEntries) && requestedEntries > 0 ? Math.max(4, Math.min(4096, Math.floor(requestedEntries))) : 256;
     var entries = new Map();
     var inflight = new Map();
     var pinnedKeys = new Set();
@@ -1004,7 +1006,8 @@ export function buildGuestSdkFactoryCode(): string {
         return resource;
       }
       var k = String(key);
-      var bytes = Math.max(0, Math.floor(Number(meta && meta.bytes) || 0));
+      var rawBytes = Number(meta && meta.bytes);
+      var bytes = Number.isFinite(rawBytes) && rawBytes > 0 ? Math.min(16 * 1024 * 1024 * 1024, Math.floor(rawBytes)) : 0;
       var disposer = meta && typeof meta.disposer === 'function' ? meta.disposer : null;
       var category = normalizeCategory(meta && meta.category);
       var gpuGeneration = meta && typeof meta.gpuGeneration === 'number' ? Math.floor(meta.gpuGeneration) : null;
@@ -1049,26 +1052,39 @@ export function buildGuestSdkFactoryCode(): string {
         existing.lastUsed = seq++;
         return Promise.resolve(existing.resource);
       }
-      if (inflight.has(k)) {
-        return inflight.get(k).then(function(res) {
-          var settled = entries.get(k);
-          if (settled) { settled.refs += 1; settled.lastUsed = seq++; }
-          return res;
-        });
-      }
-      var promise = Promise.resolve().then(function() { return loader(); }).then(function(resource) {
-        inflight.delete(k);
-        if (disposed) {
+      var pending = inflight.get(k);
+      if (pending) { pending.refs++; return pending.promise; }
+      pending = {
+        refs: 1, category: normalizeCategory(meta && meta.category),
+        gpuGeneration: meta && typeof meta.gpuGeneration === 'number' ? Math.floor(meta.gpuGeneration) : null,
+        promise: null
+      };
+      pending.promise = Promise.resolve().then(function() {
+        if (disposed || inflight.get(k) !== pending) throw new Error('Resource load invalidated.');
+        return loader();
+      }).then(function(resource) {
+        if (disposed || inflight.get(k) !== pending) {
           disposeSingleResource(resource, meta && meta.disposer);
-          throw new Error('Resource tracker disposed during load.');
+          throw new Error('Resource load invalidated.');
         }
-        return retain(k, resource, meta);
-      }, function(err) {
         inflight.delete(k);
+        var current = entries.get(k);
+        // A synchronous retain may have published the key while loading.
+        if (current) {
+          if (resource !== current.resource) disposeSingleResource(resource, meta && meta.disposer);
+          current.refs += pending.refs; current.lastUsed = seq++;
+          return current.resource;
+        }
+        var result = retain(k, resource, meta);
+        var entry = entries.get(k);
+        if (entry) entry.refs += pending.refs - 1;
+        return result;
+      }, function(err) {
+        if (inflight.get(k) === pending) inflight.delete(k);
         throw err;
       });
-      inflight.set(k, promise);
-      return promise;
+      inflight.set(k, pending);
+      return pending.promise;
     }
 
     function release(key, releaseOpts) {
@@ -1115,7 +1131,14 @@ export function buildGuestSdkFactoryCode(): string {
       for (var i = 0; i < toDelete.length; i++) {
         disposeEntry(toDelete[i]);
       }
-      return toDelete.length;
+      // In-flight GPU resources from an invalid context must never republish.
+      var cancelled = 0;
+      inflight.forEach(function(entry,key) {
+        if (entry.category === 'gpu' && (targetGen === null || entry.gpuGeneration === null || entry.gpuGeneration < targetGen)) {
+          inflight.delete(key); cancelled++;
+        }
+      });
+      return toDelete.length + cancelled;
     }
 
     function setReportedGpuBytes(bytesOrNull) {
@@ -1128,7 +1151,8 @@ export function buildGuestSdkFactoryCode(): string {
       var k = String(key);
       var entry = entries.get(k);
       pinnedKeys.delete(k);
-      if (!entry) return false;
+      var invalidatedLoad = inflight.delete(k);
+      if (!entry) return invalidatedLoad;
       entries.delete(k);
       totalBytes = Math.max(0, totalBytes - entry.bytes);
       disposeSingleResource(entry.resource, entry.disposer);
@@ -1509,6 +1533,7 @@ export function buildGuestSdkFactoryCode(): string {
       if (locked || !shouldSample()) return false;
       var t = nowMs();
       var ms = Number(frameMs);
+      if (!Number.isFinite(ms) || ms <= 0 || ms > 250) { slowSamples = fastSamples = 0; return false; }
       var downThresh = Number(opts.downgradeThresholdMs) || 34;
       var upThresh = Number(opts.upgradeThresholdMs) || 17;
       var downCount = Number(opts.slowSamplesToDowngrade) || 8;
@@ -1530,7 +1555,7 @@ export function buildGuestSdkFactoryCode(): string {
           if (tier === 'medium') { lastAutoSwitchAt = t; setTier('high'); return true; }
         }
       } else {
-        slowSamples = Math.max(0, slowSamples - 1);
+        slowSamples = Math.max(0, slowSamples - 1); fastSamples = 0;
       }
       return false;
     }

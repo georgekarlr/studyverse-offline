@@ -632,16 +632,12 @@ export class StudyRepository {
       else if (manifest.storageBackend === 'opfs') contentStore = new OpfsContentObjectBackend();
       else throw new Error('Persistent asset backend is unavailable.');
     }
-    let bytes: Uint8Array | null = null;
-    if (typeof contentStore.getByteRange === 'function') {
-      bytes = await contentStore.getByteRange(entry.digest, range.offset, range.length);
-    } else {
-      const full = await contentStore.getBytes(entry.digest);
-      if (full) {
-        if (full.byteLength !== entry.byteLength) throw new Error('Stored asset byte length mismatch.');
-        bytes = full.slice(range.offset, range.offset + range.length);
-      }
+    if (typeof contentStore.getByteRange !== 'function' ||
+        typeof contentStore.supportsVerifiedRanges !== 'function' ||
+        !(await contentStore.supportsVerifiedRanges(entry.digest))) {
+      throw new Error('Verified asset range unsupported; use full asset delivery.');
     }
+    const bytes = await contentStore.getByteRange(entry.digest, range.offset, range.length);
     if (bytes && bytes.byteLength !== range.length) {
       throw new Error('Stored asset range byte length mismatch.');
     }
