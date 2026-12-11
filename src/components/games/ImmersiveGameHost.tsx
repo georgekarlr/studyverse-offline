@@ -132,7 +132,8 @@ export function ImmersiveGameHost(p:Props){
           <button type="button" className={secondary} onClick={()=>{if(window.confirm('End the session without finishing the review?'))p.onExit();}}>End Session</button>
         </>}
         {overlay==='error'&&<>
-          <h2 className="text-xl font-bold">Game could not continue</h2><p role="alert" className="text-sm break-words">{error}</p>
+          <h2 className="text-xl font-bold">{diagnostics?.launchPhase==='failed'&&diagnostics.lastError?diagnostics.lastError.title:'Game could not continue'}</h2><p role="alert" className="text-sm break-words">{diagnostics?.launchPhase==='failed'&&diagnostics.lastError?diagnostics.lastError.message:error}</p>
+          {diagnostics?.launchPhase==='failed'&&diagnostics.lastError&&<p className="text-xs text-slate-300">{diagnostics.lastError.remediation}</p>}
           <button type="button" className={primary} onClick={restart}><RotateCcw size={17}/>Restart Game</button>
           <button type="button" className={secondary} onClick={p.onFallback}>Switch to Study Standard</button>
           <button type="button" className={secondary} onClick={()=>setOverlay('menu')}>Session Menu</button>

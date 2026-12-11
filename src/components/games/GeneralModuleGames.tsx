@@ -577,8 +577,8 @@ function HtmlIdeGameRunner({
     });
 
   const safeRuntimeError = useMemo(
-    () => (runtimeError ? presentPlayerRuntimeFailure({ rawMessage: runtimeError }) : null),
-    [runtimeError]
+    () => (runtimeError ? (diagnosticsSnapshot.launchPhase === 'failed' && diagnosticsSnapshot.lastError ? diagnosticsSnapshot.lastError : presentPlayerRuntimeFailure({ rawMessage: runtimeError })) : null),
+    [runtimeError, diagnosticsSnapshot.launchPhase, diagnosticsSnapshot.lastError]
   );
 
   const isEmptyProject = !preparation.ok && preparation.code === 'empty_project';

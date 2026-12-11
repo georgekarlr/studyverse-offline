@@ -24,6 +24,9 @@ export type GraphicsErrorCode =
   | 'context_restore_failed'
   | 'startup_timeout'
   | 'runtime_interrupted'
+  | 'runtime_script_error'
+  | 'runtime_compile_error'
+  | 'shader_compile_failed'
   | 'unknown_error';
 
 export type GraphicsDiagnosticStage =
@@ -139,6 +142,9 @@ const VALID_STRING_CODES = new Set<GraphicsErrorCode>([
   'context_restore_failed',
   'startup_timeout',
   'runtime_interrupted',
+  'runtime_script_error',
+  'runtime_compile_error',
+  'shader_compile_failed',
   'unknown_error',
 ]);
 
@@ -239,6 +245,9 @@ export function classifyRawRuntimeErrorCode(rawMessage?: string | null): Graphic
     return 'capability_unsupported';
   }
   if (text.includes('did not start') || text.includes('timed out')) return 'startup_timeout';
+  if (text.includes('graphics shader setup failed')) return 'shader_compile_failed';
+  if (text.includes('syntaxerror:') || text.includes('unexpected token')) return 'runtime_compile_error';
+  if (/\b(?:referenceerror|typeerror|rangeerror):/.test(text) || /\bis not (?:a function|defined)\b|cannot read properties of/.test(text)) return 'runtime_script_error';
   return 'unknown_error';
 }
 
@@ -335,6 +344,12 @@ export function presentPlayerRuntimeFailure(input: {
         remediation: 'Retry launch or reduce startup asset preloading.',
         recoverable: true,
       };
+    case 'runtime_compile_error':
+      return {code, title: 'Game code could not start', message: 'The game source could not be compiled or loaded.', remediation: 'Update or re-import the complete game and check the IDE Problems or Console before retrying.', recoverable: true};
+    case 'runtime_script_error':
+      return {code, title: 'Game script error', message: 'A game script could not complete an operation.', remediation: 'Update the game and StudyVerse, then retry. Check the IDE Console if the problem persists.', recoverable: true};
+    case 'shader_compile_failed':
+      return {code, title: 'Graphics shader setup failed', message: 'The graphics program could not be created on this device.', remediation: 'Retry on a compatible WebGL 2 browser, or return to Study Standard.', recoverable: true};
     case 'runtime_interrupted':
       return {
         code,
@@ -632,7 +647,7 @@ export function createRuntimeDiagnosticsStore(
       };
       appendEvent({
         code: presentation.code,
-        stage: presentation.code === 'capability_unsupported' || presentation.code === 'runtime_interrupted' ? 'init' : 'render',
+        stage: presentation.code === 'runtime_compile_error' || presentation.code === 'shader_compile_failed' ? 'compile' : presentation.code === 'capability_unsupported' || presentation.code === 'runtime_interrupted' ? 'init' : 'render',
         severity: 'error',
         summary: presentation.message,
       });

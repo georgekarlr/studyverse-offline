@@ -853,6 +853,8 @@ ${cssTags.join('\n')}
 
   function __reportError(err) {
     var msg = err && err.message ? err.message : String(err);
+    var kind = err && err.name;
+    if (['SyntaxError','ReferenceError','TypeError','RangeError'].indexOf(kind) >= 0) msg = kind + ': ' + msg;
     window.parent.postMessage({ type: 'STUDYVERSE_ERROR', token: __token, message: msg }, '*');
   }
 

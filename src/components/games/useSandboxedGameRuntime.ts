@@ -222,7 +222,7 @@ export function useSandboxedGameRuntime({
           void handle.dispose();
         };
       }
-      diagnosticsStore.recordHostFailure({ rawMessage: preparation.error });
+      diagnosticsStore.recordHostFailure({ code: preparation.code === 'compile_error' ? 'runtime_compile_error' : undefined, rawMessage: preparation.error });
       setRuntimeError(preparation.error);
       setPhase('error');
       callbacksRef.current.onRuntimeError?.(preparation.error);
@@ -299,6 +299,16 @@ export function useSandboxedGameRuntime({
 
       if (decision.kind === 'diagnostic') {
         diagnosticsStore.recordGuestDiagnostic(decision.payload);
+        // Fatal graphics diagnostics are terminal for this attempt, not just
+        // telemetry. Do not let an unusable guest keep accepting submissions.
+        if (decision.payload.severity === 'fatal' && session.getPhase() !== 'submitted') {
+          const message = diagnosticsStore.getSnapshot().lastError?.message ?? 'The game could not continue.';
+          session.markError();
+          void coordinator.disposeCurrent();
+          setRuntimeError(message);
+          setPhase('error');
+          callbacksRef.current.onRuntimeError?.(message);
+        }
       } else if (decision.kind === 'error') {
         diagnosticsStore.recordHostFailure({ rawMessage: decision.message });
         setRuntimeError(decision.message);
