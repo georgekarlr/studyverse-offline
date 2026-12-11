@@ -21,12 +21,8 @@ import {
 import { buildSessionReviewPresentation } from '../../engine/sessionReviewModel';
 import { SessionResultsView } from './SessionResultsView';
 import type { StudyRepository } from '../../persistence/repository';
-import {
-  acquireLaunchAssetLease,
-  releaseLaunchAssetLease,
-} from '../../persistence/projectContent/casLeaseRegistry';
 import { createSessionCompletionRecorder } from '../../services/sessionCompletionRecorder';
-import { createRepositoryAssetByteSource } from '../../services/universalProjectAssetSource';
+import { usePracticeLaunchSnapshot } from '../games/usePracticeLaunchSnapshot';
 import { presentPlayerRuntimeFailure } from '../../engine/runtime/graphicsDiagnostics';
 import { playFeedbackTone } from '../../services/soundService';
 import type {
@@ -133,7 +129,7 @@ function StandardPracticePlayerView({
   );
 
   const currentEntry = queue[currentIdx] ?? null;
-  const activeModule = useMemo(() => {
+  const candidateModule = useMemo(() => {
     if (isPaperMode) return standardModule ?? null;
     if (!currentEntry) return standardModule ?? null;
     const mod = moduleMap.get(currentEntry.moduleId);
@@ -143,46 +139,17 @@ function StandardPracticePlayerView({
     return standardModule ?? null;
   }, [isPaperMode, currentEntry, moduleMap, standardModule]);
 
-  const savedAssets=useSavedPracticeAssets(repo,activeModule,!finished&&!isPaperMode);
-  const universalManifest = useMemo(() => {
-    if (
-      isPaperMode ||
-      savedAssets.kind !== 'plain' ||
-      !activeModule ||
-      activeModule.id === 'standard' ||
-      activeModule.is_builtin ||
-      activeModule.is_compiled_app ||
-      activeModule.portable_package !== undefined
-    ) {
-      return null;
-    }
-    const manifest = repo.getUniversalAssetManifest(activeModule.id);
-    return manifest && manifest.entries.length > 0 ? manifest : null;
-  }, [repo, activeModule, isPaperMode, savedAssets.kind]);
-
-  useEffect(() => {
-    if (!universalManifest || !activeModule || finished) return;
-    const leaseId = `launch:practice:${activeModule.id}:${crypto.randomUUID()}`;
-    let released = false;
-    const acquirePromise = acquireLaunchAssetLease(
-      leaseId,
-      universalManifest.entries.map((entry) => entry.digest)
-    ).catch(() => undefined);
-    void acquirePromise.then(() => {
-      if (released) {
-        void releaseLaunchAssetLease(leaseId);
-      }
-    });
-    return () => {
-      released = true;
-      void acquirePromise.finally(() => releaseLaunchAssetLease(leaseId));
-    };
-  }, [activeModule, universalManifest, finished]);
-
-  const universalAssetSource = useMemo(() => {
-    if (!universalManifest || !activeModule) return undefined;
-    return createRepositoryAssetByteSource(repo, activeModule.id, universalManifest);
-  }, [repo, activeModule, universalManifest]);
+  // Pin the installed source and manifest for this visit, not the catalog's
+  // referential identity. Returning to an item creates a fresh visit snapshot.
+  const visitKey = !finished && !isPaperMode && currentEntry
+    ? JSON.stringify([round, currentIdx, currentEntry.queueKey, currentEntry.moduleId])
+    : null;
+  const launch = usePracticeLaunchSnapshot(repo, candidateModule, visitKey);
+  const activeModule = visitKey ? launch.module : candidateModule;
+  // A captured universal asset source already passed saved-revision validation.
+  // Do not re-run legacy asset selection on every catalog update for it.
+  const savedAssets=useSavedPracticeAssets(repo,activeModule,!finished&&!isPaperMode&&!launch.assetSource);
+  const universalAssetSource = launch.assetSource;
   const uniqueSetTitles = useMemo(
     () => Array.from(new Set(queue.map((q) => q.studySetTitle))),
     [queue]

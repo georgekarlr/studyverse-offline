@@ -28,6 +28,7 @@ import {
 } from '../../engine/runtime/assets/scopedAssetBroker';
 import { buildAdvisoryRuntimePolicy } from '../../engine/runtime/universal/resourceBudget';
 import { createLaunchGenerationCoordinator } from '../../engine/runtime/launchGeneration';
+import { createPracticeFrameLoadGuard, PRACTICE_FRAME_INTERRUPTED } from '../../engine/runtime/practiceFrameLoadGuard';
 import {
   createRuntimeDiagnosticsStore,
   type RuntimeDiagnosticsSnapshot,
@@ -199,6 +200,7 @@ export function useSandboxedGameRuntime({
   }, [coordinator, diagnosticsStore]);
 
   const sessionRef = useRef<RuntimeMessageSession | null>(null);
+  const [frameLoads] = useState(() => createPracticeFrameLoadGuard<RuntimeMessageSession>());
 
   // Install the listener during commit, before an iframe's queued startup
   // messages can be delivered. No new readiness handshake for legacy apps.
@@ -326,13 +328,31 @@ export function useSandboxedGameRuntime({
   }, [preparation, assetSource, coordinator, diagnosticsStore]);
 
   const handleFrameLoad = useCallback(() => {
-    sessionRef.current?.markActive();
+    const session = sessionRef.current;
+    if (!session) return;
+    // Scope the interruption guard to asset-bearing immersive Standard Study.
+    // IDE previews, ordinary 2D games and whole-session games are unaffected.
+    if (purpose === 'practice' && immersive && assetSource) {
+      const decision = frameLoads.observe(session, session.getPhase());
+      if (decision === 'ignore') return;
+      if (decision === 'interrupted') {
+        session.markError();
+        void coordinator.disposeCurrent();
+        diagnosticsStore.recordHostFailure({ code: 'runtime_interrupted', rawMessage: PRACTICE_FRAME_INTERRUPTED });
+        setRuntimeError(PRACTICE_FRAME_INTERRUPTED);
+        setPhase('error');
+        callbacksRef.current.onRuntimeError?.(PRACTICE_FRAME_INTERRUPTED);
+        callbacksRef.current.onConsoleMessage?.(makeConsoleEntry('error', PRACTICE_FRAME_INTERRUPTED));
+        return;
+      }
+    }
+    session.markActive();
     setPhase((prev) => (prev === 'mounted' ? 'active' : prev));
     if (diagnosticsStore.getSnapshot().launchPhase !== 'failed') {
       diagnosticsStore.setLaunchPhase('active');
     }
     callbacksRef.current.sendViewport();
-  }, [diagnosticsStore]);
+  }, [assetSource, coordinator, diagnosticsStore, frameLoads, immersive, purpose]);
 
   return {
     iframeRef,

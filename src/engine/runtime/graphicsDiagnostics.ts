@@ -23,6 +23,7 @@ export type GraphicsErrorCode =
   | 'capability_unsupported'
   | 'context_restore_failed'
   | 'startup_timeout'
+  | 'runtime_interrupted'
   | 'unknown_error';
 
 export type GraphicsDiagnosticStage =
@@ -137,6 +138,7 @@ const VALID_STRING_CODES = new Set<GraphicsErrorCode>([
   'capability_unsupported',
   'context_restore_failed',
   'startup_timeout',
+  'runtime_interrupted',
   'unknown_error',
 ]);
 
@@ -220,6 +222,7 @@ export function normalizeGraphicsErrorCode(rawCode: unknown): GraphicsErrorCode 
 export function classifyRawRuntimeErrorCode(rawMessage?: string | null): GraphicsErrorCode {
   const text = String(rawMessage || '').toLowerCase();
   if (!text) return 'unknown_error';
+  if (text.includes('game document reloaded unexpectedly')) return 'runtime_interrupted';
   if (text.includes('1282') || text.includes('invalid_operation')) return 1282;
   if (text.includes('1285') || text.includes('out_of_memory') || text.includes('out of memory')) return 1285;
   if (text.includes('1286') || text.includes('invalid_framebuffer_operation')) return 1286;
@@ -323,6 +326,14 @@ export function presentPlayerRuntimeFailure(input: {
         message: 'This game requires graphics capabilities that are unavailable in this browser or device.',
         remediation: 'Enable hardware WebGL2/WebGPU graphics or use a supported browser, or return to Study Standard.',
         recoverable: false,
+      };
+    case 'runtime_interrupted':
+      return {
+        code,
+        title: 'Game interrupted',
+        message: 'The game document reloaded unexpectedly. Your current game attempt was interrupted.',
+        remediation: 'Restart Game or switch to Study Standard. Report repeated interruptions using Runtime Diagnostics.',
+        recoverable: true,
       };
     case 'startup_timeout':
       return {
