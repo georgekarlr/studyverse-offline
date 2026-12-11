@@ -498,8 +498,7 @@ body:has(.standard-study-layout:not([hidden] *)) .offline-indicator-floating { d
 .session-immersive-host:fullscreen { height: 100%; }
 .session-immersive-stage[hidden] { display: none; }
 .session-immersive-stage iframe { min-height: 0 !important; }
-.session-immersive-menu { max-width: min(11rem, 40vw); overflow-wrap: anywhere; }
-.session-immersive-title { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-immersive-menu { max-width: min(5rem, 40vw); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .session-immersive-loading { position: absolute; top: max(1rem, var(--app-safe-top)); left: 50%; transform: translateX(-50%); padding: .5rem 1rem; border-radius: .75rem; background: #0b172bea; }
 .session-immersive-dialog { color-scheme: light; }
 .dark .session-immersive-dialog { color-scheme: dark; }
