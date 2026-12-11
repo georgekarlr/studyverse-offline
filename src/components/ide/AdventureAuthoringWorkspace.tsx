@@ -353,17 +353,18 @@ export function AdventureAuthoringWorkspace({
     );
   }
 
-  async function flushAdventureDraftCheckpointNow() {
+  async function flushAdventureDraftCheckpointNow(strict = false) {
     if (
       !repo ||
       !recoveryReady ||
       pendingDraftRecovery ||
       inFlight.current ||
-      assetBusy ||
-      !dirtyRef.current
+      assetBusy
     ) {
+      if (strict) throw new Error('Resolve pending game editor operations before restarting.');
       return;
     }
+    if (!dirtyRef.current) return;
     const d = liveDraft.current;
     const t = liveTree.current;
     const ex = liveExtrasRef.current;
@@ -412,17 +413,18 @@ export function AdventureAuthoringWorkspace({
       if (err instanceof RecoveryConflictError) {
         setDraftConflictError(err.message);
       }
+      if (strict) throw err;
     }
   }
 
   useEffect(() => {
-    if (!repo || !recoveryReady || pendingDraftRecovery) return;
+    if (!repo) return;
     const key = buildGameIdeDraftActivityId('study_adventure', draft.projectId ?? null);
     return registerRecoveryFlushHandler(
       `adventure_ide_draft:${owner}:${key}`,
-      () => flushAdventureDraftCheckpointNow()
+      strict => flushAdventureDraftCheckpointNow(strict)
     );
-  }, [owner, repo, draft.projectId, recoveryReady, pendingDraftRecovery]);
+  }, [owner, repo, draft.projectId, recoveryReady, pendingDraftRecovery, assetBusy]);
 
   useEffect(() => {
     let activeLoad = true;

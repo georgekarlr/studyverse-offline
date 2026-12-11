@@ -77,14 +77,15 @@ export function createLifecycleCoordinator(): LifecycleCoordinator {
       try {
         const result = listener(reason);
         if (result && typeof (result as Promise<void>).then === 'function') {
-          promises.push(Promise.resolve(result).catch(() => undefined));
+          promises.push(Promise.resolve(result));
         }
-      } catch {
-        // Ignore synchronous flush failures during emergency hide/suspend.
+      } catch (error) {
+        promises.push(Promise.reject(error));
       }
     }
-    if (promises.length > 0) {
-      await Promise.allSettled(promises);
+    const outcomes = await Promise.allSettled(promises);
+    if (reason === 'explicit' && outcomes.some(outcome => outcome.status === 'rejected')) {
+      throw new Error('Current work could not be protected. Resolve the save problem before restarting.');
     }
   }
 

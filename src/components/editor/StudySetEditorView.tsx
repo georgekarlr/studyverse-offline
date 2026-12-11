@@ -242,8 +242,11 @@ export function StudySetEditorView({
     setSnapshot(next);
   };
 
-  const flushDraftCheckpointNow = async () => {
-    if (!recoveryReady || pendingRecovery) return;
+  const flushDraftCheckpointNow = async (strict = false) => {
+    if (!recoveryReady || pendingRecovery) {
+      if (strict) throw new Error('Resolve study draft recovery before restarting.');
+      return;
+    }
     const snapDirty = hasEditorSnapshotChanged(
       latestSnapshotRef.current,
       lastSavedSignatureRef.current
@@ -265,14 +268,14 @@ export function StudySetEditorView({
       if (err instanceof RecoveryConflictError) {
         setDraftConflictError(err.message);
       }
+      if (strict) throw err;
     }
   };
 
   useEffect(() => {
-    if (!recoveryReady || pendingRecovery) return;
     return registerRecoveryFlushHandler(
       `study_set_draft:${owner}:${studySet.id}`,
-      () => flushDraftCheckpointNow()
+      strict => flushDraftCheckpointNow(strict)
     );
   }, [owner, studySet.id, recoveryReady, pendingRecovery]);
 

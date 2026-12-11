@@ -462,12 +462,14 @@ function StandardPracticePlayerView({
         }
       : null;
 
-  const persistCheckpointNow = useCallback(() => {
+  const persistCheckpointNow = useCallback((strict = false) => {
     const snap = checkpointStateRef.current;
     if (!snap || recoveryGate !== 'active') return Promise.resolve();
     return saveStandardStudyCheckpoint(owner, snap)
       .then(() => undefined)
-      .catch(() => undefined);
+      .catch(error => {
+        if (strict) throw error;
+      });
   }, [owner, recoveryGate]);
 
   useEffect(() => {

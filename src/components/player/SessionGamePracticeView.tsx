@@ -192,7 +192,8 @@ function SessionGameRound(
     (
       snapshot: SessionControllerSnapshot,
       pendingCompletion: SessionCompletion | null,
-      savedToLedger: boolean
+      savedToLedger: boolean,
+      strict = false
     ) => {
       const payload: SessionStudyCheckpointState = {
         sessionId: p.sessionId,
@@ -209,7 +210,9 @@ function SessionGameRound(
       };
       return saveSessionStudyCheckpoint(p.owner, payload)
         .then(() => undefined)
-        .catch(() => undefined);
+        .catch(error => {
+          if (strict) throw error;
+        });
     },
     [p.sessionId, p.round, p.owner, launch.config, launch.module.id, launch.module.name]
   );
@@ -340,12 +343,12 @@ function SessionGameRound(
   confirmAndCompletionRef.current = { currentConfirm, completion };
 
   useEffect(() => {
-    const flushHandler = () => {
+    const flushHandler = (strict: boolean) => {
       if (recoveryGate !== 'active') return Promise.resolve();
       const snap = mounted.current?.exportSnapshot() ?? latestSnapshotRef.current;
       if (!snap) return Promise.resolve();
       latestSnapshotRef.current = snap;
-      return persistCheckpointState(snap, completionRef.current, savedToLedgerRef.current);
+      return persistCheckpointState(snap, completionRef.current, savedToLedgerRef.current, strict);
     };
     const unsubFlush = registerRecoveryFlushHandler(`session-study:${p.sessionId}`, flushHandler);
     const unsub = diagnosticsStore.subscribe(setDiagnostics);

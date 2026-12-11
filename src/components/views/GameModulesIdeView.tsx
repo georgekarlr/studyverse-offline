@@ -899,19 +899,23 @@ function SharedGameModulesIdeView({
     [categoryModules, policy, repo, onSelectGameRoute]
   );
 
-  const flushIdeDraftCheckpointNow = useCallback(async () => {
+  const flushIdeDraftCheckpointNow = useCallback(async (strict = false) => {
     if (
       !recoveryReady ||
       pendingDraftRecovery ||
       !policyResult.ok ||
       saveBusyRef.current ||
-      textureReadRef.current ||
-      !isDraftDirtyRef.current
+      textureReadRef.current
     ) {
+      if (strict) throw new Error('Resolve pending game editor operations before restarting.');
       return;
     }
+    if (!isDraftDirtyRef.current) return;
     const cur = latestIdeStateRef.current;
-    if (!cur) return;
+    if (!cur) {
+      if (strict) throw new Error('Game editor draft is not ready.');
+      return;
+    }
     try {
       const stagedAssets = await stageIdeDraftAssetsToCas({
         ownerId: owner,
@@ -968,15 +972,16 @@ function SharedGameModulesIdeView({
       if (err instanceof RecoveryConflictError) {
         setDraftConflictError(err.message);
       }
+      if (strict) throw err;
     }
   }, [recoveryReady, pendingDraftRecovery, policyResult.ok, owner, policy, repo]);
 
   useEffect(() => {
-    if (!policyResult.ok || !recoveryReady || pendingDraftRecovery) return;
+    if (!policyResult.ok) return;
     const key = buildGameIdeDraftActivityId(policy.id, editingId ?? null);
     return registerRecoveryFlushHandler(
       `game_ide_draft:${owner}:${key}`,
-      () => flushIdeDraftCheckpointNow()
+      strict => flushIdeDraftCheckpointNow(strict)
     );
   }, [
     policyResult.ok,

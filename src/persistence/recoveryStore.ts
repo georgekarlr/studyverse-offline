@@ -77,14 +77,14 @@ interface StoredCheckpointRow<T = unknown> extends RecoveryCheckpoint<T> {
 
 const memoryCheckpoints = new Map<string, StoredCheckpointRow>();
 const writeQueues = new Map<string, Promise<unknown>>();
-const flushHandlers = new Map<string, () => void | Promise<void>>();
+const flushHandlers = new Map<string, (strict: boolean) => void | Promise<void>>();
 let lifecycleFlushBound = false;
 
 function ensureLifecycleFlushBinding(): void {
   if (lifecycleFlushBound) return;
   lifecycleFlushBound = true;
-  getAppLifecycleCoordinator().onCheckpointFlush(async () => {
-    await flushAllRecoveryWrites();
+  getAppLifecycleCoordinator().onCheckpointFlush(async (reason) => {
+    await flushAllRecoveryWrites(reason === 'explicit');
   });
 }
 
@@ -192,7 +192,7 @@ function enqueueKeyWrite<R>(key: string, fn: () => Promise<R>): Promise<R> {
     }
   });
   writeQueues.set(key, tracked);
-  return next;
+  return tracked;
 }
 
 export async function getRecoveryCheckpoint<T>(
@@ -439,7 +439,7 @@ export async function releaseDraftAssetDigests(
 
 export function registerRecoveryFlushHandler(
   handlerId: string,
-  handler: () => void | Promise<void>
+  handler: (strict: boolean) => void | Promise<void>
 ): () => void {
   ensureLifecycleFlushBinding();
   flushHandlers.set(handlerId, handler);
@@ -448,22 +448,17 @@ export function registerRecoveryFlushHandler(
   };
 }
 
-export async function flushAllRecoveryWrites(): Promise<void> {
+export async function flushAllRecoveryWrites(strict = false): Promise<void> {
   const handlers = Array.from(flushHandlers.values());
-  if (handlers.length > 0) {
-    await Promise.allSettled(
-      handlers.map((fn) => {
-        try {
-          return Promise.resolve(fn());
-        } catch {
-          return Promise.resolve();
-        }
-      })
-    );
-  }
-  const pending = Array.from(writeQueues.values());
-  if (pending.length > 0) {
-    await Promise.allSettled(pending);
+  const priorWrites = Array.from(writeQueues.values());
+  const outcomes = await Promise.allSettled([
+    ...priorWrites,
+    ...handlers.map(fn => Promise.resolve().then(() => fn(strict))),
+  ]);
+  const trailing = await Promise.allSettled(Array.from(writeQueues.values()));
+  if (strict && ((!hasIndexedDb() && handlers.length > 0) ||
+      [...outcomes, ...trailing].some(outcome => outcome.status === 'rejected'))) {
+    throw new Error('Recovery could not be saved to durable storage.');
   }
 }
 
