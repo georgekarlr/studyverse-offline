@@ -47,7 +47,7 @@ export function createLaunchGenerationCoordinator(): LaunchGenerationCoordinator
         if (typeof callback !== 'function') return () => {};
         if (disposed) {
           try {
-            void callback();
+            void Promise.resolve(callback()).catch(() => {});
           } catch {
             // Cleanup hooks run best-effort once disposed
           }
@@ -65,14 +65,11 @@ export function createLaunchGenerationCoordinator(): LaunchGenerationCoordinator
       dispose() {
         if (disposePromise) return disposePromise;
         disposed = true;
-        if (!abortController.signal.aborted) {
-          abortController.abort();
-        }
-        if (activeHandle === handle) {
-          activeHandle = null;
-        }
         const pending = cleanups.splice(0, cleanups.length).reverse();
-        disposePromise = (async () => {
+        // Publish the promise before aborting: abort listeners may synchronously
+        // call dispose or begin a new launch. Preserve all older teardown work.
+        disposePromise = Promise.resolve().then(async () => {
+          await previousDisposed;
           for (const fn of pending) {
             try {
               await fn();
@@ -80,7 +77,10 @@ export function createLaunchGenerationCoordinator(): LaunchGenerationCoordinator
               // Ensure every registered teardown callback still runs
             }
           }
-        })();
+        });
+        if (activeHandle === handle) activeHandle = null;
+        pendingPreviousDisposal = Promise.all([pendingPreviousDisposal, disposePromise]).then(() => {});
+        if (!abortController.signal.aborted) abortController.abort();
         return disposePromise;
       },
     };
@@ -91,12 +91,12 @@ export function createLaunchGenerationCoordinator(): LaunchGenerationCoordinator
   return {
     beginLaunch() {
       const previous = activeHandle;
-      if (previous) {
-        pendingPreviousDisposal = previous.dispose();
-      }
-      latestGeneration += 1;
-      const next = createHandle(latestGeneration, pendingPreviousDisposal);
-      activeHandle = next;
+      const generation = ++latestGeneration;
+      if (previous) void previous.dispose();
+      const next = createHandle(generation, pendingPreviousDisposal);
+      // A synchronous abort listener may already have launched a newer generation.
+      if (latestGeneration === generation) activeHandle = next;
+      else void next.dispose();
       return next;
     },
     getCurrentGeneration: () => latestGeneration,
@@ -104,16 +104,14 @@ export function createLaunchGenerationCoordinator(): LaunchGenerationCoordinator
       generation === latestGeneration && activeHandle?.generation === generation && !activeHandle.isDisposed(),
     disposeCurrent() {
       if (!activeHandle) return pendingPreviousDisposal;
-      const disposing = activeHandle.dispose();
-      pendingPreviousDisposal = disposing;
-      return disposing;
+      void activeHandle.dispose();
+      return pendingPreviousDisposal;
     },
     disposeAll() {
       latestGeneration += 1;
       if (!activeHandle) return pendingPreviousDisposal;
-      const disposing = activeHandle.dispose();
-      pendingPreviousDisposal = disposing;
-      return disposing;
+      void activeHandle.dispose();
+      return pendingPreviousDisposal;
     },
   };
 }

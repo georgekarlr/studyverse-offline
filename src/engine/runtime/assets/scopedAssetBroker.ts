@@ -2,6 +2,8 @@
 // Must remain strictly decoupled from persistence (SQLite/OPFS) and compilers
 // so standalone category host bundles stay lean and isolated.
 
+import { sha256 } from '@noble/hashes/sha256';
+
 export const ASSET_BROKER_PROTOCOL_VERSION = 1;
 export const ASSET_BROKER_RANGE_PROTOCOL_VERSION = 2;
 export const DEFAULT_MAX_CONCURRENT_ASSET_REQUESTS = 4;
@@ -144,13 +146,10 @@ interface PendingBrokerJob {
   readonly reservedBytes: number;
 }
 
-async function computeSha256Hex(bytes: Uint8Array): Promise<string | null> {
-  const subtle = globalThis.crypto?.subtle;
-  if (!subtle || typeof subtle.digest !== 'function') return null;
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  const digestBuffer = await subtle.digest('SHA-256', copy.buffer);
-  return Array.from(new Uint8Array(digestBuffer), (b) => b.toString(16).padStart(2, '0')).join('');
+function computeSha256Hex(bytes: Uint8Array): string {
+  // Use the existing portable hash implementation: no full-size staging copy
+  // and no fail-open when Web Crypto is unavailable in an offline context.
+  return Array.from(sha256(bytes), b => b.toString(16).padStart(2, '0')).join('');
 }
 
 function normalizeExpectedSha256(digest?: string): string | null {
@@ -299,7 +298,7 @@ export function attachScopedAssetBroker(
             }
             return;
           }
-          if (job.expectedRevision && source.revision && job.expectedRevision !== source.revision) {
+          if (job.expectedRevision && job.expectedRevision !== source.revision) {
             const currentExpected = getExpectedWindow();
             if (currentExpected && currentExpected === job.expectedWindow) {
               sendErrorResponse(
@@ -364,10 +363,13 @@ export function attachScopedAssetBroker(
           return;
         }
         const expectedDigest = normalizeExpectedSha256(job.descriptor.digest);
+        if (job.descriptor.digest !== undefined && !expectedDigest) {
+          sendErrorResponse(currentExpected, token, ASSET_BROKER_PROTOCOL_VERSION, job.requestId, 'integrity_failed', 'Asset digest is invalid.');
+          return;
+        }
         if (expectedDigest) {
-          const actualDigest = await computeSha256Hex(bytes);
-          if (disposed || abortController.signal.aborted) return;
-          if (actualDigest !== null && actualDigest !== expectedDigest) {
+          const actualDigest = computeSha256Hex(bytes);
+          if (actualDigest !== expectedDigest) {
             const msg = 'Asset failed SHA-256 integrity verification.';
             sendErrorResponse(currentExpected, token, ASSET_BROKER_PROTOCOL_VERSION, job.requestId, 'integrity_failed', msg);
             emitDiagnostic('error', msg);
@@ -444,6 +446,10 @@ export function attachScopedAssetBroker(
     if (disposed) return;
     while (inFlight.size < maxConcurrentRequests && queued.length > 0) {
       const next = queued[0];
+      if (getExpectedWindow() !== next.expectedWindow) {
+        queued.shift();
+        continue;
+      }
       if (!isActive()) {
         queued.shift();
         sendErrorResponse(next.expectedWindow, token, next.protocolVersion, next.requestId, 'inactive', 'Game session is inactive.');
@@ -499,6 +505,7 @@ export function attachScopedAssetBroker(
       const qIdx = queued.findIndex((item) => item.requestId === requestId);
       if (qIdx >= 0) {
         queued.splice(qIdx, 1);
+        pumpQueue();
         emitStats();
         return;
       }
@@ -555,10 +562,15 @@ export function attachScopedAssetBroker(
         return;
       }
       if (
+        descriptor.path !== normalizedPath ||
+        !Number.isSafeInteger(descriptor.byteLength) ||
+        descriptor.byteLength <= 0 ||
+        descriptor.byteLength > maxAssetBytes ||
         !Number.isSafeInteger(offset) ||
         offset < 0 ||
         !Number.isSafeInteger(length) ||
         length <= 0 ||
+        length > maxInFlightBytes ||
         length > DEFAULT_MAX_BROKER_RANGE_BYTES ||
         offset > descriptor.byteLength - length
       ) {
@@ -664,8 +676,7 @@ export function attachScopedAssetBroker(
       for (const ctrl of inFlight.values()) {
         ctrl.abort();
       }
-      inFlight.clear();
-      inFlightBytes = 0;
+      // Outstanding reads retain their reservations until their finally blocks.
       bus?.removeEventListener('message', onMessage);
       emitStats();
     },

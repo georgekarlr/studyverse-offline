@@ -350,7 +350,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     if (!d || typeof d !== 'object' || (d.version !== 1 && d.version !== 2) || d.token !== ${options.tokenExpr}) return;
     if (d.type !== 'STUDYVERSE_ASSET_RESPONSE' && d.type !== 'STUDYVERSE_ASSET_RANGE_RESPONSE' && d.type !== 'STUDYVERSE_ASSET_ERROR') return;
     const tx = __pendingAssetRequests.get(d.requestId);
-    if (!tx) return;
+    if (!tx || d.version !== tx.protocolVersion) return;
     if (d.type === 'STUDYVERSE_ASSET_ERROR') {
       __settleTxFailure(tx, Error(typeof d.error === 'string' ? d.error : 'Host failed to read asset.'), typeof d.code === 'string' ? d.code : 'unknown');
       return;
@@ -363,6 +363,10 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       const meta = __assetManifest.get(tx.path);
       if (meta && d.totalByteLength !== meta.byteLength) {
         __settleTxFailure(tx, Error('Asset range response size mismatches manifest.'), 'revision_mismatch');
+        return;
+      }
+      if (tx.expectedRevision && d.revision !== tx.expectedRevision) {
+        __settleTxFailure(tx, Error('Project revision changed while streaming asset ranges.'), 'revision_mismatch');
         return;
       }
       if (typeof d.revision === 'string' && d.revision) {
@@ -390,8 +394,10 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       if (outBytes.byteLength <= Math.floor(__maxEncodedCacheBytes * 0.5)) {
         __cachedEncodedEntries.set(tx.path, { bytes: outBytes, byteLength: outBytes.byteLength, lastUsed: __useSeq++ });
         __evictUnprotectedEncodedCache(tx.path);
+        __settleTxSuccess(tx, Uint8Array.from(outBytes));
+      } else {
+        __settleTxSuccess(tx, outBytes);
       }
-      __settleTxSuccess(tx, Uint8Array.from(outBytes));
     } else {
       __settleTxFailure(tx, Error('Invalid asset transfer payload from host.'), 'read_failed');
     }
@@ -568,6 +574,8 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       __evictUnprotectedEncodedCache();
       return true;
     }
+    // A released token must never fall through to a different path lease.
+    if (/^lease_[0-9]+$/.test(tokenOrPath)) return false;
     try {
       const clean = __normAssetPath(tokenOrPath);
       const set = __leasesByPath.get(clean);
@@ -702,6 +710,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     },
     readRange: (path, offset, length, opts) => __requestRangeFromHost(path, offset, length, opts),
     readText: (path, opts) => {
+      if (__assetDisposed || opts?.signal?.aborted) return Promise.reject(Error('Asset request aborted.'));
       const clean = __normAssetPath(path);
       if (__inlineAssetStore.has(clean)) {
         return Promise.resolve(new TextDecoder('utf-8').decode(__inlineAssetStore.get(clean).bytes));
@@ -718,9 +727,17 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
         if (encHit) encHit.lastUsed = __useSeq++;
         return Promise.resolve(__cachedAssetUrls.get(clean));
       }
-      if (__pendingUrlPromises.has(clean)) return __pendingUrlPromises.get(clean);
-      const task = __requestFromHost(clean, 'bytes', opts).then(bytes => {
-        if (__assetDisposed || __pendingUrlPromises.get(clean) !== task) throw Error('Asset URL request released.');
+      // Each URL caller owns its own cancellation; the byte broker already
+      // coalesces the transport. A shared group fences release and disposal.
+      let group = __pendingUrlPromises.get(clean);
+      if (!group) {
+        group = { callers: 0 };
+        __pendingUrlPromises.set(clean, group);
+      }
+      group.callers++;
+      return __requestFromHost(clean, 'bytes', opts).then(bytes => {
+        if (__assetDisposed || __pendingUrlPromises.get(clean) !== group || opts?.signal?.aborted) throw Error('Asset URL request released.');
+        if (__cachedAssetUrls.has(clean)) return __cachedAssetUrls.get(clean);
         const meta = __assetManifest.get(clean);
         const mime = (meta && (meta.mimeType || meta.mediaType)) || 'application/octet-stream';
         const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
@@ -729,10 +746,9 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
         __evictUnprotectedEncodedCache(clean);
         return url;
       }).finally(() => {
-        if (__pendingUrlPromises.get(clean) === task) __pendingUrlPromises.delete(clean);
+        group.callers--;
+        if (group.callers === 0 && __pendingUrlPromises.get(clean) === group) __pendingUrlPromises.delete(clean);
       });
-      __pendingUrlPromises.set(clean, task);
-      return task;
     },
     acquireLease: path => {
       if (__assetDisposed) throw Error('Asset runtime disposed.');
