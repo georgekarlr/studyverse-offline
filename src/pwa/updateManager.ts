@@ -110,6 +110,8 @@ export function requestWorkerSkipWaiting(worker: ServiceWorker): Promise<boolean
     channel.port1.onmessage = (event) => {
       if (event.data?.type === 'STUDYVERSE_SKIP_WAITING_ACK') {
         finish(true);
+      } else if (event.data?.type === 'STUDYVERSE_SKIP_WAITING_REJECTED') {
+        finish(false);
       }
     };
     try {

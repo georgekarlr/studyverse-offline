@@ -8,10 +8,14 @@ const urls = [...new Set(manifest.map(entry => new URL(typeof entry === 'string'
   path !== '/sw.js' && path !== '/build-meta.json' && !/^\/(?:api|auth)(?:\/|$)/.test(path) && !path.startsWith('/_')
 );
 const paths = new Set(urls);
+const revisions = new Map(manifest.map(entry => [new URL(entry.url, origin).pathname, entry.revision]));
+const hexDigest = bytes => crypto.subtle.digest('SHA-256', bytes).then(hash =>
+  Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, '0')).join('')
+);
 const launch = '/';
 const required = [...new Set([launch, ...urls])];
 const cacheName = crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(manifest)))
-  .then(hash => CACHE_PREFIX + Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, '0')).join('').slice(0, 24));
+  .then(hash => CACHE_PREFIX + Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, '0')).join('').slice(0, 24) + '-verified-v1');
 
 function validResponse(response, path) {
   if (!response.ok || response.type === 'opaque' || new URL(response.url || origin, origin).origin !== origin) return false;
@@ -25,6 +29,13 @@ function validResponse(response, path) {
 async function fetchStatic(path) {
   const response = await fetch(new URL(path, origin).href, {cache: 'reload', credentials: 'omit'});
   if (!validResponse(response, path)) throw new Error('Invalid offline asset: ' + path);
+  // Match the actual decoded response body to the production manifest before caching.
+  // Root is a SPA alias for index.html, not an independent manifest entry.
+  const expected = revisions.get(path === '/' ? '/index.html' : path);
+  if (typeof expected !== 'string' || !/^[a-f0-9]{64}$/.test(expected) ||
+      await hexDigest(await response.clone().arrayBuffer()) !== expected) {
+    throw new Error('Offline asset revision mismatch');
+  }
   return response;
 }
 async function inspectCache(cache) {
@@ -117,11 +128,18 @@ self.addEventListener('message', event => {
   if (type === 'STUDYVERSE_SKIP_WAITING') {
     const port = event.ports && event.ports[0] ? event.ports[0] : null;
     event.waitUntil(
-      self.skipWaiting().then(() => {
+      (async () => {
+        const name = await cacheName;
+        const cache = await caches.has(name) ? await caches.open(name) : null;
+        if (!(await inspectCache(cache)).ready) {
+          if (port) port.postMessage({type: 'STUDYVERSE_SKIP_WAITING_REJECTED'});
+          return;
+        }
+        await self.skipWaiting();
         if (port) {
           try { port.postMessage({type: 'STUDYVERSE_SKIP_WAITING_ACK'}); } catch {}
         }
-      })
+      })()
     );
     return;
   }

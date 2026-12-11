@@ -148,7 +148,10 @@ async function inspectCandidateWorker(): Promise<void> {
 
   if (!waiting) {
     if (gen !== candidateChecking) return;
-    if (controllerSwappedFromRunning && state.runningBuildId && state.activeWorkerBuildId && state.activeWorkerBuildId !== state.runningBuildId) {
+    if (state.offlineReady && state.runningBuildId && state.activeWorkerBuildId &&
+        state.activeWorkerBuildId !== state.runningBuildId &&
+        (!state.latestBuildId || state.latestBuildId === state.activeWorkerBuildId)) {
+      controllerSwappedFromRunning = true;
       updateState({
         needRefresh: true,
         candidateBuildId: state.activeWorkerBuildId,
@@ -176,7 +179,7 @@ async function inspectCandidateWorker(): Promise<void> {
   if (gen !== candidateChecking) return;
 
   const candidateBuildId = buildInfo ?? cacheResult.buildId;
-  if (!cacheResult.ready) {
+  if (!cacheResult.ready || !candidateBuildId || (buildInfo && cacheResult.buildId && buildInfo !== cacheResult.buildId)) {
     updateState({
       needRefresh: false,
       candidateBuildId,
@@ -407,11 +410,12 @@ async function runUpdateCheck(
       }
 
       if (
-        controllerSwappedFromRunning &&
+        state.offlineReady &&
         state.runningBuildId &&
-        state.activeWorkerBuildId &&
+        state.activeWorkerBuildId === meta.buildId &&
         state.activeWorkerBuildId !== state.runningBuildId
       ) {
+        controllerSwappedFromRunning = true;
         updateState({
           needRefresh: true,
           candidateBuildId: state.activeWorkerBuildId,
@@ -674,7 +678,8 @@ export async function applyUpdateAndRestart(): Promise<{
   }
 
   const waiting = registration?.waiting ?? null;
-  if (!waiting && !controllerSwappedFromRunning) {
+  if (!waiting && !(state.offlineReady && state.runningBuildId && state.activeWorkerBuildId &&
+      state.runningBuildId !== state.activeWorkerBuildId)) {
     return {
       restarted: false,
       reason: 'No verified update build is staged yet. Check for updates while connected.',
@@ -699,41 +704,61 @@ export async function applyUpdateAndRestart(): Promise<{
       return { restarted: false, reason: recheckBlocked };
     }
 
-    if (waiting) {
-      const cacheCheck = await verifyOfflineCache(waiting);
-      if (!cacheCheck.ready) {
-        const msg = 'Staged update cache is incomplete. Check for updates again while connected.';
-        updateState({
-          applyingUpdate: false,
-          needRefresh: false,
-          updateStatus: 'failed',
-          updateError: msg,
-        });
-        return { restarted: false, reason: msg };
-      }
+    const candidate = waiting ?? navigator.serviceWorker.controller;
+    if (!candidate) throw new Error('No verified update worker is available.');
+    const [cacheCheck, expectedBuild] = await Promise.all([
+      verifyOfflineCache(candidate),
+      queryWorkerBuildId(candidate),
+    ]);
+    if (!cacheCheck.ready || !expectedBuild ||
+        (cacheCheck.buildId && cacheCheck.buildId !== expectedBuild) ||
+        (state.latestBuildId && state.latestBuildId !== expectedBuild) ||
+        expectedBuild === state.runningBuildId) {
+      throw new Error('Staged update is incomplete or does not match the expected deployment.');
+    }
 
+    if (waiting && navigator.serviceWorker.controller !== waiting) {
+      if (registration?.waiting !== waiting) throw new Error('The staged update changed. Check again.');
       explicitRestartPending = true;
-      await new Promise<void>((resolve) => {
+      const activated = await new Promise<boolean>((resolve) => {
         let settled = false;
-        const done = () => {
+        const done = (ok: boolean) => {
           if (settled) return;
           settled = true;
           window.clearTimeout(timer);
           navigator.serviceWorker.removeEventListener('controllerchange', onSwap);
-          resolve();
+          resolve(ok);
         };
         const onSwap = () => {
-          if (explicitRestartPending) done();
+          if (navigator.serviceWorker.controller === waiting) done(true);
         };
-        const timer = window.setTimeout(done, 4000);
+        const timer = window.setTimeout(() => done(false), 15000);
         navigator.serviceWorker.addEventListener('controllerchange', onSwap);
-        void requestWorkerSkipWaiting(waiting);
+        onSwap();
+        void requestWorkerSkipWaiting(waiting).then(ok => {
+          // An acknowledgement alone is insufficient; only the expected controller counts.
+          // A lost ack can occur during takeover, so wait for the actual controller until timeout.
+          if (!ok) onSwap();
+        });
       });
+      explicitRestartPending = false;
+      if (!activated) throw new Error('Update activation did not complete. Your current page is still open; check again.');
     }
+    const active = navigator.serviceWorker.controller;
+    if (!active || active !== candidate) throw new Error('The expected update is not controlling this page.');
+    const activeStatus = await verifyOfflineCache(active);
+    if (!activeStatus.ready || activeStatus.buildId !== expectedBuild ||
+        navigator.serviceWorker.controller !== active ||
+        (state.latestBuildId && state.latestBuildId !== expectedBuild)) {
+      throw new Error('The active update could not be verified. Check for updates again.');
+    }
+    const finalBlock = getUpdateRestartBlockedReason();
+    if (finalBlock) throw new Error(finalBlock);
 
     performSingleReload();
     return { restarted: true };
   } catch (error) {
+    explicitRestartPending = false;
     const msg =
       error instanceof Error
         ? error.message

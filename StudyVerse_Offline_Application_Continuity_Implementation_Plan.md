@@ -375,7 +375,7 @@ Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/co
 | 12 — Recovery validation and revisions | Pending | Strict state validation, consistent CAS revisions and conflict handling |
 | 13 — Checkpoint flush failures | Pending | Propagate explicit save failures across lifecycle, store and draft callers |
 | 14 — Activity routing and guards | In progress | Persist active routes and guard cross-project navigation; account history and popstate races remain |
-| 15 — PWA integrity and activation | Pending | Hash resources, verify controller build and readiness, prevent timeout reload |
+| 15 — PWA integrity and activation | In progress | Candidate download hashes, active-controller confirmation and timeout failure implemented; multi-client activation, retained caches, deployment verification remain |
 | 16 — Editor recovery hardening | Pending | Staged assets, revision ownership and error handling |
 | 17 — Integration and progress reconciliation | Pending | Source review, device acceptance and deployment verification |
 
@@ -385,8 +385,10 @@ Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/co
 - [ ] Review account history and history restoration edge cases.
 - [ ] Strict checkpoint schema validation and compare-and-swap for active study and draft writes.
 - [ ] Explicit restart must fail closed on checkpoint save rejection.
-- [ ] Verify content hashes and actual active worker version before restarting.
-- [ ] Reconcile missed worker controller transitions.
+- [x] Verify candidate resource SHA-256 hashes (including root HTML) at installation; isolate newly verified caches from legacy cache names; require expected controlling worker and ready matching build before explicit reload.
+- [x] Reconcile running vs active worker version even if controllerchange was missed, subject to readiness and latest metadata match.
 - [ ] Review editor drafts, asset leases, completion and multi-tab integration.
 
 Work log: direct main commit “Harden account identity gate and activity route restoration” (source changes only; no device verification). No tests or CI run. Original plan's device acceptance remains unverified.
+
+Work log: direct main commit “Verify offline shell revisions and gate restart on controller activation”. Candidate content hash validation and activation confirmation implemented. Explicit checkpoint flush rejection and coordinated cross-client activation remain open; old worker caches retain compatibility, and hosting/device behavior remains unverified. No tests or CI run.
