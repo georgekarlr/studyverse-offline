@@ -551,9 +551,10 @@ export function sanitizeStudySetDraftCheckpointState(
   const validItems: Array<{ localKey: string; id?: string; data: CanonicalStudyItem }> = [];
   for (let i = 0; i < s.snapshot.items.length; i++) {
     const entry = s.snapshot.items[i];
-    if (!entry || typeof entry !== 'object') continue;
+    if (!entry || typeof entry !== 'object') return null;
     const checked = CanonicalStudyItemSchema.safeParse(entry.data);
-    if (!checked.success || !isActiveStudyItemType(checked.data.item_type)) continue;
+    if (!checked.success || !isActiveStudyItemType(checked.data.item_type) ||
+        !textId(entry.localKey) || (entry.id !== undefined && !textId(entry.id))) return null;
     validItems.push({
       localKey:
         typeof entry.localKey === 'string' && entry.localKey.trim()
@@ -564,6 +565,8 @@ export function sanitizeStudySetDraftCheckpointState(
     });
   }
 
+  if (new Set(validItems.map(item=>item.localKey)).size !== validItems.length ||
+      new Set(validItems.filter(item=>item.id).map(item=>item.id)).size !== validItems.filter(item=>item.id).length) return null;
   const editorMode = s.editorMode === 'json' ? 'json' : 'visual';
   const mobileTab =
     s.mobileTab === 'items' || s.mobileTab === 'preview' ? s.mobileTab : 'edit';
@@ -609,9 +612,9 @@ export async function loadStudySetDraftCheckpoint(
 } | null> {
   const cp = await getRecoveryCheckpoint<unknown>(ownerId, 'study_set_draft', studySetId);
   if (!cp) return null;
-  if (cp.schemaVersion !== STUDY_RECOVERY_SCHEMA_VERSION) return null;
+  if (cp.schemaVersion !== STUDY_RECOVERY_SCHEMA_VERSION) throw new Error('Saved study draft has an unsupported version.');
   const state = sanitizeStudySetDraftCheckpointState(cp.state, studySetId);
-  if (!state) return null;
+  if (!state) throw new Error('Saved study draft is invalid. The original draft has been retained.');
   return {
     checkpoint: cp as RecoveryCheckpoint<StudySetDraftCheckpointState>,
     state,
@@ -621,8 +624,9 @@ export async function loadStudySetDraftCheckpoint(
 export async function saveStudySetDraftCheckpoint(
   ownerId: string,
   state: StudySetDraftCheckpointState,
-  expectedRevision?: number
+  expectedRevision = 0
 ): Promise<RecoveryCheckpoint<StudySetDraftCheckpointState>> {
+  if(typeof indexedDB === 'undefined') throw new Error('Durable recovery storage is unavailable.');
   return putRecoveryCheckpoint({
     ownerId,
     activityType: 'study_set_draft',
@@ -635,8 +639,9 @@ export async function saveStudySetDraftCheckpoint(
 
 export async function deleteStudySetDraftCheckpoint(
   ownerId: string,
-  studySetId: string
+  studySetId: string,
+  expectedRevision = 0
 ): Promise<void> {
-  await deleteRecoveryCheckpoint(ownerId, 'study_set_draft', studySetId);
+  await deleteRecoveryCheckpoint(ownerId, 'study_set_draft', studySetId, expectedRevision);
 }
 

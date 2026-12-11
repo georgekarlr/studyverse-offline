@@ -36,6 +36,7 @@ const MANUAL_SECTIONS: Array<{ title: string; body: string[] }> = [
     body: [
       'The Visual Editor is active by default, alongside a Live Learner Preview pane on the right so you can test every interaction before studying.',
       'Switch to the JSON tab inside the editor to inspect or edit the canonical StudyVerse item schema directly. Use Undo and Redo in the editor toolbar to step backward or forward.',
+      'Study Set Editor recovery is account-scoped. Older drafts without verified account ownership are retained but not automatically imported. When recovery or saving fails, stay in the editor or export your work. Confirm before applying a recovered draft over a changed saved Study Set; leaving for the Library or Study requires protecting current edits first.',
     ],
   },
   {

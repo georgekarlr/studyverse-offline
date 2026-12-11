@@ -2414,10 +2414,16 @@ export class StudyRepository {
     tags: string[];
     items: Array<{ id?: string; data: CanonicalStudyItem }>;
     recordRevisions?: boolean;
+    expectedUpdatedAt?: string;
   }): Promise<StudySetWithItems> {
     if (input.items.some(entry => !isActiveStudyItemType(entry.data.item_type))) throw new Error('A retired study item cannot be saved.');
     const now = new Date().toISOString();
     await this.sqlite.runInTransaction((db) => {
+      const baseline = queryOne<{updated_at:string}>(db,'SELECT updated_at FROM study_sets WHERE id = ?',[input.id]);
+      if(!baseline) throw new Error('This study set no longer exists.');
+      if(input.expectedUpdatedAt !== undefined && baseline.updated_at !== input.expectedUpdatedAt) {
+        throw new Error('The saved study set changed in another editor. Reopen it before saving; keep your recovery draft.');
+      }
       db.run(
         `UPDATE study_sets
          SET title = ?, description = ?, subject = ?, tags_json = ?, updated_at = ?

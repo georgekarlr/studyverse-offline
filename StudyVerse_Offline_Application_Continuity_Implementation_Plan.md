@@ -367,7 +367,7 @@ User/device observation only; no automated test/CI requirement. Record date, dev
 
 ## 19. Post-implementation audit and corrective progress (2026-12-11)
 
-Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/commit/2608251225cb682584c9b02c9941497851619d1d). Original source implementation exists; affected phases reopened. **Corrective progress: 0/7 phases fully closed; nine bounded corrective commits implemented, with further validation and integration pending.** This is not a rollback. Earlier completion checklists describe original implementation, not closure of audit findings.
+Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/commit/2608251225cb682584c9b02c9941497851619d1d). Original source implementation exists; affected phases reopened. **Corrective progress: 0/7 phases fully closed; ten bounded corrective commits implemented, with further validation and integration pending.** This is not a rollback. Earlier completion checklists describe original implementation, not closure of audit findings.
 
 | Corrective phase | Status | Remaining |
 | --- | --- | --- |
@@ -394,7 +394,8 @@ Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/co
 - [x] Reconcile running vs active worker version even if controllerchange was missed, subject to readiness and latest metadata match.
 - [x] Defer explicit worker takeover when other origin windows are open; do not prune old shell caches during multi-window activation; flush again immediately before reload.
 - [x] Isolate IDE candidate asset protection by generation; stale writes cannot replace the prior checkpoint lease; guard deletes with a known revision and refuse incomplete asset recovery.
-- [ ] Review Study Set Editor draft migration, legacy/orphan lease cleanup, same-view races, completion and remaining multi-tab integration.
+- [x] Preserve unverified legacy study drafts without importing them; reject partial recovered item lists, serialize editor checkpoint writes, guard deletion by revision and validate saved-set baseline on SQLite writes; await protection before leaving the editor.
+- [ ] Review legacy/orphan lease cleanup, remaining same-view races, completion and multi-tab integration.
 
 Work log: direct main commit “Harden account identity gate and activity route restoration” (source changes only; no device verification). No tests or CI run. Original plan's device acceptance remains unverified.
 
@@ -413,3 +414,5 @@ Work log: direct main commit “Show study recovery save failures without interr
 Work log: direct main commit “Integrate account overlay with guarded browser history”. Account remains a mounted-workspace overlay, but no longer assumes history length proves an in-app predecessor. Guarded indexed navigation waits for the exact restored entry and approves only its matching target. Unknown history offsets and a skipped account overlay use a conservative in-place replacement; device history behavior remains unverified. No tests or CI run.
 
 Work log: direct main commit “Protect IDE draft asset generations and revision ownership”. New IDE checkpoint writes own independent CAS leases and require expected revision; unknown-revision deletes leave stored drafts intact. Refuse partial asset restore and surface save failures. Older activity-level lease records and interrupted staging can retain storage until a safe orphan-cleanup policy is implemented. No tests or CI run.
+
+Work log: direct main commit “Protect Study Set Editor drafts and awaited navigation”. Legacy drafts lacking owner metadata are retained but not imported; scoped malformed drafts are preserved rather than truncated. Explicit revision and saved-set baseline checks, serialized recovery operations and awaited navigation protection added. Recovery of unowned legacy drafts requires a separate verified migration policy. No tests or CI run.

@@ -22,11 +22,8 @@ import { createDefaultItem } from '../../data/seedStudySet';
 import { CanonicalStudyItemSchema } from '../../engine/schemas';
 import { validateStudyItem } from '../../engine/validator';
 import {
-  clearLocalDraft,
   exportStudySetToBundle,
-  loadLocalDraft,
   triggerJsonDownload,
-  type SetDraftPayload,
 } from '../../services/studyService';
 import {
   deleteStudySetDraftCheckpoint,
@@ -49,7 +46,6 @@ import type {
 import {
   hasEditorSnapshotChanged,
   serializeEditorSnapshot,
-  syncSavedItemIds,
   type EditableStudyItem as EditableItem,
   type EditorSnapshotState as EditorSnapshot,
 } from '../../engine/editorSnapshot';
@@ -120,10 +116,6 @@ export function StudySetEditorView({
         revision: number;
         baselineChanged: boolean;
       }
-    | {
-        kind: 'legacy';
-        draft: SetDraftPayload;
-      }
     | null
   >(null);
   const [revisions, setRevisions] = useState<ItemRevision[]>([]);
@@ -134,7 +126,20 @@ export function StudySetEditorView({
   const hasSavedOnceRef = useRef(false);
   const saveTimerRef = useRef<number | null>(null);
   const checkpointTimerRef = useRef<number | null>(null);
-  const checkpointRevisionRef = useRef<number | undefined>(undefined);
+  const checkpointRevisionRef = useRef<number>(0);
+  const recoveryReadFailedRef = useRef(false);
+  const draftTailRef = useRef<Promise<unknown>>(Promise.resolve());
+  const saveInFlightRef = useRef<Promise<boolean>|null>(null);
+  const enqueueDraftOperation = <T,>(action:()=>Promise<T>):Promise<T> => {
+    const next=draftTailRef.current.catch(()=>undefined).then(action);
+    draftTailRef.current=next;
+    return next;
+  };
+  const reportDraftFailure = (error:unknown) => {
+    setDraftConflictError(error instanceof RecoveryConflictError
+      ? 'A newer draft exists in another window. Load it or explicitly keep your edits.'
+      : 'The recovery draft could not be read or saved. Keep this editor open or export your work.');
+  };
   const skipNextJsonResetRef = useRef(false);
   const itemListScrollRef = useRef<HTMLDivElement | null>(null);
   const latestSnapshotRef = useRef(snapshot);
@@ -175,7 +180,8 @@ export function StudySetEditorView({
     let active = true;
     setRecoveryReady(false);
     setPendingRecovery(null);
-    checkpointRevisionRef.current = undefined;
+    checkpointRevisionRef.current = 0;
+    recoveryReadFailedRef.current = false;
     void (async () => {
       try {
         const scoped = await loadStudySetDraftCheckpoint(owner, studySet.id);
@@ -201,13 +207,12 @@ export function StudySetEditorView({
           }
           checkpointRevisionRef.current = scoped.checkpoint.revision;
         }
-        const legacy = loadLocalDraft(studySet.id);
-        if (!active) return;
-        if (legacy && legacy.savedAt > studySet.updated_at) {
-          setPendingRecovery({ kind: 'legacy', draft: legacy });
+        // Unowned legacy drafts are retained, never imported automatically.
+      } catch (error) {
+        if(active) {
+          recoveryReadFailedRef.current = true;
+          reportDraftFailure(error);
         }
-      } catch {
-        // Non-fatal recovery read error
       } finally {
         if (active) setRecoveryReady(true);
       }
@@ -243,7 +248,7 @@ export function StudySetEditorView({
   };
 
   const flushDraftCheckpointNow = async (strict = false) => {
-    if (!recoveryReady || pendingRecovery) {
+    if (!recoveryReady || pendingRecovery || recoveryReadFailedRef.current) {
       if (strict) throw new Error('Resolve study draft recovery before restarting.');
       return;
     }
@@ -257,19 +262,29 @@ export function StudySetEditorView({
         latestSelectionRef.current.jsonText.trim().length > 0);
     if (!snapDirty && !hasPendingJson) return;
     try {
-      const saved = await saveStudySetDraftCheckpoint(
-        owner,
-        buildDraftCheckpointState(),
-        checkpointRevisionRef.current
-      );
-      checkpointRevisionRef.current = saved.revision;
-      setDraftConflictError(null);
+      const state=structuredClone(buildDraftCheckpointState());
+      await enqueueDraftOperation(async()=>{
+        const saved=await saveStudySetDraftCheckpoint(owner,state,checkpointRevisionRef.current);
+        checkpointRevisionRef.current=saved.revision;
+        setDraftConflictError(null);
+      });
     } catch (err) {
-      if (err instanceof RecoveryConflictError) {
-        setDraftConflictError(err.message);
-      }
+      reportDraftFailure(err);
       if (strict) throw err;
     }
+  };
+  const clearProtectedDraft = async () => {
+    try {
+      await enqueueDraftOperation(async()=>{
+        if(recoveryReadFailedRef.current || checkpointRevisionRef.current===0)return;
+        // Recheck at execution time: new edits may have arrived during saving.
+        if(hasEditorSnapshotChanged(latestSnapshotRef.current,lastSavedSignatureRef.current) ||
+           latestSelectionRef.current.jsonError ||
+           (latestSelectionRef.current.editorMode==='json' && latestSelectionRef.current.jsonText.trim()))return;
+        await deleteStudySetDraftCheckpoint(owner,studySet.id,checkpointRevisionRef.current);
+        checkpointRevisionRef.current=0;
+      });
+    } catch(error) {reportDraftFailure(error);}
   };
 
   useEffect(() => {
@@ -279,8 +294,8 @@ export function StudySetEditorView({
     );
   }, [owner, studySet.id, recoveryReady, pendingRecovery]);
 
-  const persistNow = async (snap: EditorSnapshot, isManualSave = false) => {
-    if (!recoveryReady || pendingRecovery) return;
+  const persistSnapshot = async (snap: EditorSnapshot, isManualSave = false):Promise<boolean> => {
+    if (!recoveryReady || pendingRecovery || recoveryReadFailedRef.current) return false;
     const savingSignature = serializeEditorSnapshot(snap);
     const hasUnsavedItemIds = snap.items.some((it) => !it.id);
     if (savingSignature === lastSavedSignatureRef.current && !hasUnsavedItemIds) {
@@ -289,16 +304,14 @@ export function StudySetEditorView({
         saveTimerRef.current = null;
       }
       if (!latestSelectionRef.current.jsonError) {
-        clearLocalDraft(studySet.id);
-        void deleteStudySetDraftCheckpoint(owner, studySet.id);
-        checkpointRevisionRef.current = undefined;
+        await clearProtectedDraft();
       }
       if (isManualSave || hasSavedOnceRef.current) {
         setAutosaveStatus('saved');
       } else {
         setAutosaveStatus('idle');
       }
-      return;
+      return true;
     }
 
     setAutosaveStatus('saving');
@@ -315,13 +328,18 @@ export function StudySetEditorView({
         subject: snap.subject,
         tags,
         items: snap.items.map((it) => ({ id: it.id, data: it.data })),
+        expectedUpdatedAt: baselineUpdatedAtRef.current,
       });
       lastSavedSignatureRef.current = savingSignature;
       baselineUpdatedAtRef.current = updated.updated_at;
       hasSavedOnceRef.current = true;
       // Sync generated IDs back without wiping undo stack or creating a new snapshot when IDs already match
       setSnapshot((curr) => {
-        const syncedItems = syncSavedItemIds(curr.items, updated.items);
+        const resolved = new Map(snap.items.map((it,index)=>[it.localKey,updated.items[index]?.id]));
+        const syncedItems = curr.items.map(it=>{
+          const id=resolved.get(it.localKey);
+          return id && it.id!==id ? {...it,id}:it;
+        });
         if (syncedItems === curr.items) return curr;
         return { ...curr, items: syncedItems };
       });
@@ -329,21 +347,30 @@ export function StudySetEditorView({
         !hasEditorSnapshotChanged(latestSnapshotRef.current, savingSignature) &&
         !latestSelectionRef.current.jsonError
       ) {
-        clearLocalDraft(studySet.id);
-        void deleteStudySetDraftCheckpoint(owner, studySet.id);
-        checkpointRevisionRef.current = undefined;
+        await clearProtectedDraft();
         setDraftConflictError(null);
         setAutosaveStatus('saved');
       }
       onSaved(updated);
+      return true;
     } catch (err) {
       setAutosaveStatus('error');
       setAutosaveError(
         err instanceof Error
-          ? `${err.message} Your local draft is preserved safely.`
-          : 'Failed to save to local SQLite. Your draft is preserved locally.'
+          ? `${err.message} Keep the editor open until recovery is confirmed.`
+          : 'Failed to save to local SQLite. Keep the editor open.'
       );
+      return false;
     }
+  };
+  const persistNow = async (_snap:EditorSnapshot,isManualSave=false):Promise<boolean>=>{
+    if(saveInFlightRef.current) {
+      if(!await saveInFlightRef.current)return false;
+      return persistNow(latestSnapshotRef.current,isManualSave);
+    }
+    const task=persistSnapshot(structuredClone(latestSnapshotRef.current),isManualSave);
+    saveInFlightRef.current=task;
+    try{return await task;}finally{if(saveInFlightRef.current===task)saveInFlightRef.current=null;}
   };
 
   // Debounced autosave + owner-scoped crash-safe recovery checkpoint
@@ -362,11 +389,7 @@ export function StudySetEditorView({
         window.clearTimeout(checkpointTimerRef.current);
         checkpointTimerRef.current = null;
       }
-      clearLocalDraft(studySet.id);
-      if (checkpointRevisionRef.current !== undefined) {
-        void deleteStudySetDraftCheckpoint(owner, studySet.id);
-        checkpointRevisionRef.current = undefined;
-      }
+      if(checkpointRevisionRef.current>0)void clearProtectedDraft();
       setAutosaveStatus((prev) =>
         prev === 'saving' ? (hasSavedOnceRef.current ? 'saved' : 'idle') : prev
       );
@@ -376,20 +399,7 @@ export function StudySetEditorView({
     if (checkpointTimerRef.current) window.clearTimeout(checkpointTimerRef.current);
     checkpointTimerRef.current = window.setTimeout(() => {
       checkpointTimerRef.current = null;
-      void saveStudySetDraftCheckpoint(
-        owner,
-        buildDraftCheckpointState(),
-        checkpointRevisionRef.current
-      )
-        .then((saved) => {
-          checkpointRevisionRef.current = saved.revision;
-          setDraftConflictError(null);
-        })
-        .catch((err) => {
-          if (err instanceof RecoveryConflictError) {
-            setDraftConflictError(err.message);
-          }
-        });
+      void flushDraftCheckpointNow();
     }, 220);
 
     if (snapDirty) {
@@ -424,34 +434,34 @@ export function StudySetEditorView({
     pendingRecovery,
   ]);
 
-  const jsonErrorRef = useRef<string | null>(jsonError);
-  jsonErrorRef.current = jsonError;
-  const autosaveStatusRef = useRef(autosaveStatus);
-  autosaveStatusRef.current = autosaveStatus;
-  const persistNowRef = useRef(persistNow);
-  persistNowRef.current = persistNow;
-
-  useEffect(() => {
-    if (!registerNavigationGuard) return;
-    registerNavigationGuard((onProceed) => {
-      if (saveTimerRef.current) {
-        window.clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
+  const leaveWithProtectedWork = async (onProceed:()=>void) => {
+    if(!recoveryReady || pendingRecovery || recoveryReadFailedRef.current) {
+      if(!hasEditorSnapshotChanged(latestSnapshotRef.current,lastSavedSignatureRef.current) &&
+         !latestSelectionRef.current.jsonError &&
+         window.confirm('Leave the existing recovery draft unchanged and return later?'))onProceed();
+      else if(hasEditorSnapshotChanged(latestSnapshotRef.current,lastSavedSignatureRef.current))setDraftConflictError('Resolve recovery or export your edits before leaving.');
+      return;
+    }
+    if(saveTimerRef.current){window.clearTimeout(saveTimerRef.current);saveTimerRef.current=null;}
+    if(checkpointTimerRef.current){window.clearTimeout(checkpointTimerRef.current);checkpointTimerRef.current=null;}
+    if(latestSelectionRef.current.jsonError &&
+        !window.confirm('Leave and retain your unapplied JSON in the recovery draft?'))return;
+    try {
+      await flushDraftCheckpointNow(true);
+      if(hasEditorSnapshotChanged(latestSnapshotRef.current,lastSavedSignatureRef.current) || saveInFlightRef.current) {
+        if(!await persistNow(latestSnapshotRef.current))return;
       }
-      if (jsonErrorRef.current) {
-        if (window.confirm('You have unapplied invalid JSON edits in this item. Leave and keep your protected draft?')) {
-          void flushDraftCheckpointNow();
-          onProceed();
-        }
-        return;
-      }
-      if (hasEditorSnapshotChanged(latestSnapshotRef.current, lastSavedSignatureRef.current)) {
-        void persistNowRef.current(latestSnapshotRef.current);
-      }
+      await flushDraftCheckpointNow(true);
       onProceed();
-    });
-    return () => registerNavigationGuard(null);
-  }, [registerNavigationGuard]);
+    }catch(error){reportDraftFailure(error);}
+  };
+  const guardRef=useRef(leaveWithProtectedWork);
+  guardRef.current=leaveWithProtectedWork;
+  useEffect(()=>{
+    if(!registerNavigationGuard)return;
+    registerNavigationGuard(onProceed=>{void guardRef.current(onProceed);});
+    return ()=>registerNavigationGuard(null);
+  },[registerNavigationGuard]);
 
   const currentItem = snapshot.items[selectedIndex] ?? null;
 
@@ -606,11 +616,7 @@ export function StudySetEditorView({
           <div className="flex items-center gap-2 min-w-0">
             <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0" aria-hidden="true" />
             <span>
-              {pendingRecovery.kind === 'legacy'
-                ? `An earlier local draft without account metadata (saved ${new Date(
-                    pendingRecovery.draft.savedAt
-                  ).toLocaleString()}) was found. Restore it into this account or discard it?`
-                : pendingRecovery.baselineChanged
+              {pendingRecovery.baselineChanged
                   ? `A protected local draft (saved ${new Date(
                       pendingRecovery.state.savedAt
                     ).toLocaleString()}) was found, but the saved Study Set changed since then. Restore Draft or keep the saved Study Set?`
@@ -623,36 +629,19 @@ export function StudySetEditorView({
             <button
               type="button"
               onClick={() => {
-                if (pendingRecovery.kind === 'legacy') {
-                  setSnapshot({
-                    title: pendingRecovery.draft.title,
-                    description: pendingRecovery.draft.description,
-                    subject: pendingRecovery.draft.subject,
-                    tagsInput: pendingRecovery.draft.tags.join(', '),
-                    items: pendingRecovery.draft.items.map((it) => ({
-                      localKey: it.id ?? makeLocalKey(),
-                      id: it.id,
-                      data: it.data,
-                    })),
-                  });
-                  clearLocalDraft(studySet.id);
-                } else {
-                  const st = pendingRecovery.state;
-                  skipNextJsonResetRef.current = st.editorMode === 'json';
-                  setSnapshot(st.snapshot);
-                  setSelectedIndex(st.selectedIndex);
-                  setEditorMode(st.editorMode);
-                  setJsonText(st.jsonText);
-                  setJsonError(st.jsonError);
-                  setMobileTab(st.mobileTab);
-                  if (typeof st.scrollTop === 'number') {
-                    window.requestAnimationFrame(() => {
-                      if (itemListScrollRef.current) {
-                        itemListScrollRef.current.scrollTop = st.scrollTop ?? 0;
-                      }
-                    });
-                  }
-                }
+                if(pendingRecovery.baselineChanged &&
+                   !window.confirm('The saved study set changed. Restore this draft as your new edits and allow it to replace the saved version?'))return;
+                const st=pendingRecovery.state;
+                skipNextJsonResetRef.current=st.editorMode==='json';
+                setSnapshot(st.snapshot);
+                setSelectedIndex(st.selectedIndex);
+                setEditorMode(st.editorMode);
+                setJsonText(st.jsonText);
+                setJsonError(st.jsonError);
+                setMobileTab(st.mobileTab);
+                if(typeof st.scrollTop==='number')window.requestAnimationFrame(()=>{
+                  if(itemListScrollRef.current)itemListScrollRef.current.scrollTop=st.scrollTop??0;
+                });
                 setPendingRecovery(null);
               }}
               className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-500"
@@ -662,10 +651,13 @@ export function StudySetEditorView({
             <button
               type="button"
               onClick={() => {
-                clearLocalDraft(studySet.id);
-                void deleteStudySetDraftCheckpoint(owner, studySet.id);
-                checkpointRevisionRef.current = undefined;
-                setPendingRecovery(null);
+                const expected=pendingRecovery.revision;
+                void enqueueDraftOperation(async()=>{
+                  await deleteStudySetDraftCheckpoint(owner,studySet.id,expected);
+                  checkpointRevisionRef.current=0;
+                  setPendingRecovery(null);
+                  setDraftConflictError(null);
+                }).catch(reportDraftFailure);
               }}
               className="rounded-lg border border-amber-400/50 px-3 py-1.5 text-xs font-medium"
             >
@@ -696,9 +688,10 @@ export function StudySetEditorView({
                     setJsonError(latest.state.jsonError);
                     setMobileTab(latest.state.mobileTab);
                     checkpointRevisionRef.current = latest.checkpoint.revision;
-                  }
+                  }else checkpointRevisionRef.current=0;
+                  recoveryReadFailedRef.current=false;
                   setDraftConflictError(null);
-                })();
+                })().catch(reportDraftFailure);
               }}
               className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-500"
             >
@@ -709,14 +702,15 @@ export function StudySetEditorView({
               onClick={() => {
                 void (async () => {
                   const latest = await loadStudySetDraftCheckpoint(owner, studySet.id);
-                  const saved = await saveStudySetDraftCheckpoint(
-                    owner,
-                    buildDraftCheckpointState(),
-                    latest?.checkpoint.revision
-                  );
-                  checkpointRevisionRef.current = saved.revision;
-                  setDraftConflictError(null);
-                })();
+                  if(!window.confirm('Replace the current recovery draft with your edits?'))return;
+                  const state=structuredClone(buildDraftCheckpointState());
+                  await enqueueDraftOperation(async()=>{
+                    const saved=await saveStudySetDraftCheckpoint(owner,state,latest?.checkpoint.revision??0);
+                    checkpointRevisionRef.current=saved.revision;
+                    recoveryReadFailedRef.current=false;
+                    setDraftConflictError(null);
+                  });
+                })().catch(reportDraftFailure);
               }}
               className="rounded-lg border border-amber-400/50 px-3 py-1.5 text-xs font-medium"
             >
@@ -731,16 +725,7 @@ export function StudySetEditorView({
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
-            onClick={() => {
-              if (saveTimerRef.current) {
-                window.clearTimeout(saveTimerRef.current);
-                saveTimerRef.current = null;
-              }
-              if (hasEditorSnapshotChanged(latestSnapshotRef.current, lastSavedSignatureRef.current)) {
-                void persistNow(latestSnapshotRef.current);
-              }
-              onBack();
-            }}
+            onClick={()=>void leaveWithProtectedWork(onBack)}
             className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
@@ -817,7 +802,7 @@ export function StudySetEditorView({
           <button
             type="button"
             disabled={snapshot.items.length === 0}
-            onClick={() => onStartPractice(studySet.id)}
+            onClick={()=>void leaveWithProtectedWork(()=>onStartPractice(studySet.id))}
             className="holo-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-40 whitespace-nowrap shrink-0"
           >
             <Play className="h-4 w-4" aria-hidden="true" />
