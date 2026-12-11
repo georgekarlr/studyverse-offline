@@ -391,7 +391,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       __settleTxSuccess(tx, d.text);
     } else if (d.mode === 'bytes' && d.buffer instanceof ArrayBuffer && d.buffer.byteLength === d.byteLength) {
       const outBytes = new Uint8Array(d.buffer);
-      if (outBytes.byteLength <= Math.floor(__maxEncodedCacheBytes * 0.5)) {
+      if (tx.cache !== false && outBytes.byteLength <= Math.floor(__maxEncodedCacheBytes * 0.5)) {
         __cachedEncodedEntries.set(tx.path, { bytes: outBytes, byteLength: outBytes.byteLength, lastUsed: __useSeq++ });
         __evictUnprotectedEncodedCache(tx.path);
         __settleTxSuccess(tx, Uint8Array.from(outBytes));
@@ -464,7 +464,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     if (mode === 'bytes' && __inlineAssetStore.has(path)) {
       return Promise.resolve(Uint8Array.from(__inlineAssetStore.get(path).bytes));
     }
-    if (mode === 'bytes' && __cachedEncodedEntries.has(path)) {
+    if (mode === 'bytes' && opts?.cache !== false && __cachedEncodedEntries.has(path)) {
       const hit = __cachedEncodedEntries.get(path);
       hit.lastUsed = __useSeq++;
       return Promise.resolve(Uint8Array.from(hit.bytes));
@@ -472,11 +472,13 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     if (!__assetManifest.has(path) && !__inlineAssetStore.has(path)) {
       return Promise.reject(Error('Unknown project asset: ' + path));
     }
-    const coalesceKey = 'full:' + mode + ':' + path;
+    const cache = opts?.cache !== false;
+    const coalesceKey = 'full:' + mode + ':' + path + ':' + (cache ? 'cached' : 'owned');
     let tx = __inflightByKey.get(coalesceKey);
     if (!tx) {
       tx = {
         kind: 'full',
+        cache,
         protocolVersion: 1,
         requestId: 'ar_' + (__assetReqSeq++),
         path,

@@ -714,6 +714,36 @@ function opfsHexFromDigest(digest: string): string {
 
 export class OpfsContentObjectBackend implements ContentObjectBackend {
   readonly backendKind = 'opfs' as const;
+  // Digest-keyed metadata only: no retained File handles or full asset buffers.
+  private readonly rangeTables = new Map<string, Promise<{ byteLength: number; hashes: string[] }>>();
+  private async verifiedRangeTable(digest: string, file: File): Promise<{ byteLength: number; hashes: string[] }> {
+    const cached = this.rangeTables.get(digest);
+    if (cached) {
+      this.rangeTables.delete(digest);
+      this.rangeTables.set(digest, cached);
+      return cached;
+    }
+    const task = (async () => {
+      const full = sha256.create(), hashes: string[] = [];
+      for (let offset = 0; offset < file.size; offset += DEFAULT_CHUNK_BYTES) {
+        const end = Math.min(file.size, offset + DEFAULT_CHUNK_BYTES);
+        const chunk = new Uint8Array(await file.slice(offset, end).arrayBuffer());
+        if (chunk.byteLength !== end - offset) throw new Error('Stored asset failed integrity verification.');
+        full.update(chunk); hashes.push(computeChunkSha256Hex(chunk));
+      }
+      const actual = CONTENT_DIGEST_PREFIX + Array.from(full.digest(), b => b.toString(16).padStart(2, '0')).join('');
+      if (actual !== digest) throw new Error('Stored asset failed integrity verification.');
+      return { byteLength: file.size, hashes };
+    })();
+    this.rangeTables.set(digest, task);
+    while (this.rangeTables.size > 8) {
+      const oldest = this.rangeTables.keys().next().value;
+      if (oldest === undefined) break;
+      this.rangeTables.delete(oldest);
+    }
+    try { return await task; }
+    catch (error) { if (this.rangeTables.get(digest) === task) this.rangeTables.delete(digest); throw error; }
+  }
 
   constructor(
     private readonly getRootDirectory: () => Promise<FileSystemDirectoryHandle> = async () => {
@@ -914,15 +944,23 @@ export class OpfsContentObjectBackend implements ContentObjectBackend {
     const file = await this.getFile(digest);
     if (!file) return null;
     assertRangeWithinLength(file.size, normalized.offset, normalized.length);
-    const verified = await digestContentStream(file.stream(), QUOTA_AWARE_MAX_FILE_BYTES);
-    if (verified.digest !== digest || verified.byteLength !== file.size) {
-      throw new Error('Stored asset failed integrity verification.');
+    const table = await this.verifiedRangeTable(digest, file);
+    if (file.size !== table.byteLength) throw new Error('Stored asset failed integrity verification.');
+    const end = normalized.offset + normalized.length;
+    const out = new Uint8Array(normalized.length);
+    let written = 0;
+    for (let i = Math.floor(normalized.offset / DEFAULT_CHUNK_BYTES); i <= Math.floor((end - 1) / DEFAULT_CHUNK_BYTES); i++) {
+      const start = i * DEFAULT_CHUNK_BYTES, stop = Math.min(file.size, start + DEFAULT_CHUNK_BYTES);
+      const chunk = new Uint8Array(await file.slice(start, stop).arrayBuffer());
+      if (chunk.byteLength !== stop - start || computeChunkSha256Hex(chunk) !== table.hashes[i]) {
+        this.rangeTables.delete(digest);
+        throw new Error('Stored asset failed integrity verification.');
+      }
+      const part = chunk.subarray(Math.max(0, normalized.offset - start), Math.min(chunk.byteLength, end - start));
+      out.set(part, written); written += part.byteLength;
     }
-    const slice = await file.slice(normalized.offset, normalized.offset + normalized.length).arrayBuffer();
-    if (slice.byteLength !== normalized.length) {
-      throw new Error('Stored asset range read returned an incomplete slice.');
-    }
-    return new Uint8Array(slice);
+    if (written !== normalized.length) throw new Error('Stored asset range failed integrity verification.');
+    return out;
   }
 
   async getStream(digest: string): Promise<ReadableStream<Uint8Array> | null> {
@@ -935,6 +973,7 @@ export class OpfsContentObjectBackend implements ContentObjectBackend {
 
   async delete(digest: string): Promise<boolean> {
     const hex = opfsHexFromDigest(digest);
+    this.rangeTables.delete(digest);
     try {
       const bucket = await this.getBucketDir(hex, false);
       await bucket.removeEntry(hex);
