@@ -104,15 +104,21 @@ export type AnyStudyRunRecovery =
  * cannot race their own expected-revision updates. */
 export interface RevisionedStudyCheckpointWriter<T> {
   write(state: T): Promise<void>;
+  discard(): Promise<void>;
 }
 export function createRevisionedStudyCheckpointWriter<T>(
   initialRevision: number,
-  save: (state: T, expectedRevision: number) => Promise<RecoveryCheckpoint<T>>
+  save: (state: T, expectedRevision: number) => Promise<RecoveryCheckpoint<T>>,
+  remove: (expectedRevision:number)=>Promise<void>
 ): RevisionedStudyCheckpointWriter<T> {
   let revision = initialRevision;
   let tail: Promise<void> = Promise.resolve();
+  let closing:Promise<void>|null=null;
+  let discarded=false;
   return {
     write(state) {
+      if(discarded)return Promise.resolve();
+      if(closing)return closing;
       const snapshot = structuredClone(state);
       const next = tail.catch(() => undefined).then(async () => {
         if (typeof indexedDB === 'undefined') throw new Error('Durable recovery storage is unavailable.');
@@ -121,6 +127,17 @@ export function createRevisionedStudyCheckpointWriter<T>(
       });
       tail = next;
       return next;
+    },
+    discard(){
+      if(discarded)return Promise.resolve();
+      if(closing)return closing;
+      // Drain already accepted writes and fence all later callbacks immediately.
+      // A stale view cannot delete a newer window's revision.
+      closing=tail.catch(()=>undefined).then(async()=>{
+        await remove(revision);
+        discarded=true;
+      }).finally(()=>{closing=null;});
+      return closing;
     },
   };
 }

@@ -52,12 +52,11 @@ import {
   type AppLocation,
 } from './routing/appRouter';
 import {
-  deleteRecoveryCheckpoint,
+  flushAllRecoveryWrites,
   getRecoveryCheckpoint,
   type RecoveryCheckpoint,
 } from './persistence/recoveryStore';
 import {
-  discardStudySessionCheckpoints,
   isValidAdventureRunState,
   isValidIndependentRunState,
   loadAnyStudySessionCheckpoint,
@@ -239,25 +238,32 @@ function Workspace({ owner, openAccount }: { owner: string; openAccount: () => v
         setPendingLeaveConfirm({
           title: 'Leave active session?',
           description:
-            'Leaving stops this live session view. Save or finish from the game menu first if you want to keep in-flight progress.',
+            'Leaving stops the live game. StudyVerse will protect available recovery progress first. Exact game state may require a separate in-game save.',
           confirmLabel: 'Leave Session',
           onLeave: () => {
-            if (curr.kind === 'study') {
-              void discardStudySessionCheckpoints(owner, curr.sessionId);
-            } else if (curr.kind === 'adventure_play') {
-              void deleteRecoveryCheckpoint(owner, 'adventure_run', curr.runId);
-            } else if (curr.kind === 'independent_play') {
-              void deleteRecoveryCheckpoint(owner, 'independent_run', curr.runId);
-            }
-            onProceed();
+            void flushAllRecoveryWrites(true).then(onProceed).catch(()=>{
+              window.alert('Current work could not be protected. Keep this session open and try again.');
+            });
           },
         });
         return;
       }
       onProceed();
     },
-    [owner]
+    []
   );
+
+  const clearUnrelatedRuns = useCallback((next:AppLocation)=>{
+    const sessionId=next.kind==='study'||next.kind==='study_results'?next.sessionId:null;
+    const adventureId=next.kind==='adventure_play'?next.runId:null;
+    const independentId=next.kind==='independent_play'?next.runId:null;
+    setActivePracticeRun(prev=>prev?.sessionId===sessionId?prev:null);
+    setRecoveredStudyLookup(prev=>prev?.sessionId===sessionId?prev:null);
+    setActiveAdventureRun(prev=>prev?.runId===adventureId?prev:null);
+    setRecoveredAdventureLookup(prev=>prev?.runId===adventureId?prev:null);
+    setActiveIndependentRun(prev=>prev?.runId===independentId?prev:null);
+    setRecoveredIndependentLookup(prev=>prev?.runId===independentId?prev:null);
+  },[]);
 
   const commitLocation = useCallback(
     (
@@ -270,20 +276,7 @@ function Workspace({ owner, openAccount }: { owner: string; openAccount: () => v
       if (nextLocation.kind === 'games') {
         setSelectedGameType(nextLocation.category);
       }
-      if (opts?.clearActiveRun) {
-        if (nextLocation.kind !== 'study' && nextLocation.kind !== 'study_results') {
-          setActivePracticeRun(null);
-          setRecoveredStudyLookup(null);
-        }
-        if (nextLocation.kind !== 'adventure_play') {
-          setActiveAdventureRun(null);
-          setRecoveredAdventureLookup(null);
-        }
-        if (nextLocation.kind !== 'independent_play') {
-          setActiveIndependentRun(null);
-          setRecoveredIndependentLookup(null);
-        }
-      }
+      clearUnrelatedRuns(nextLocation);
       if (nextLocation.kind !== 'study_setup') {
         setPracticeModalSetIds(null);
       }
@@ -311,7 +304,7 @@ function Workspace({ owner, openAccount }: { owner: string; openAccount: () => v
       setLocation(nextLocation);
       saveLastRoute(owner, nextLocation);
     },
-    [owner]
+    [owner,clearUnrelatedRuns]
   );
 
   const navigateTo = useCallback(
@@ -404,10 +397,12 @@ function Workspace({ owner, openAccount }: { owner: string; openAccount: () => v
         }
       }
       historyPathRef.current = window.location.pathname.replace(/\/+$/, '') || '/';
+      clearUnrelatedRuns(resolved);
+      if(resolved.kind!=='study_setup')setPracticeModalSetIds(null);
       setLocation(resolved);
       saveLastRoute(owner, resolved);
     },
-    [owner]
+    [owner,clearUnrelatedRuns]
   );
 
   // Initialize bundled local SQLite WASM + run migrations + register built-in modules + resolve initial route
@@ -1076,19 +1071,16 @@ function Workspace({ owner, openAccount }: { owner: string; openAccount: () => v
                 }
                 description={
                   recoveredStudyLookup.status === 'corrupt'
-                    ? 'The saved checkpoint for this session is incompatible or incomplete. Discard it cleanly or start a new session from Study Setup.'
+                    ? 'The saved checkpoint for this session is incompatible or incomplete. It will be retained. Start a new session from Study Setup or return to your Library.'
                     : 'This study session does not have a recoverable checkpoint in this account. Configure a new session from Study Setup or return to your Library.'
                 }
                 primaryLabel="Open Study Setup"
                 onPrimary={() => {
-                  void discardStudySessionCheckpoints(owner, location.sessionId);
-                  handleOpenPracticeSetup();
+                  navigateTo({kind:'study_setup'},{skipGuard:true});
+                  setPracticeModalSetIds(repositoryNonEmptyIds(repo));
                 }}
-                secondaryLabel={
-                  recoveredStudyLookup.status === 'corrupt' ? 'Discard and Back to Library' : 'Back to Library'
-                }
+                secondaryLabel="Back to Library"
                 onSecondary={() => {
-                  void discardStudySessionCheckpoints(owner, location.sessionId);
                   navigateTo({ kind: 'library' }, { skipGuard: true });
                 }}
               />
@@ -1156,12 +1148,10 @@ function Workspace({ owner, openAccount }: { owner: string; openAccount: () => v
                 }
                 primaryLabel="Study Adventure Games"
                 onPrimary={() => {
-                  void deleteRecoveryCheckpoint(owner, 'adventure_run', location.runId);
                   navigateTo({ kind: 'games', category: 'study_adventure' }, { skipGuard: true });
                 }}
                 secondaryLabel="Dashboard"
                 onSecondary={() => {
-                  void deleteRecoveryCheckpoint(owner, 'adventure_run', location.runId);
                   navigateTo({ kind: 'dashboard' }, { skipGuard: true });
                 }}
               />
@@ -1219,12 +1209,10 @@ function Workspace({ owner, openAccount }: { owner: string; openAccount: () => v
                 }
                 primaryLabel="Independent Games"
                 onPrimary={() => {
-                  void deleteRecoveryCheckpoint(owner, 'independent_run', location.runId);
                   navigateTo({ kind: 'games', category: 'independent' }, { skipGuard: true });
                 }}
                 secondaryLabel="Dashboard"
                 onSecondary={() => {
-                  void deleteRecoveryCheckpoint(owner, 'independent_run', location.runId);
                   navigateTo({ kind: 'dashboard' }, { skipGuard: true });
                 }}
               />

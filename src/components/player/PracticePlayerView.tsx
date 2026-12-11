@@ -103,7 +103,6 @@ export function PracticePlayerView(props: PracticePlayerViewProps) {
         config={effectiveConfig}
         sessionEnabled={isIntegrationTypeEnabled('study_session')}
         onRestartStandard={(queue) => {
-          void deleteRecoveryCheckpoint(props.owner, 'session_study', props.sessionId);
           setFallbackQueue(queue ?? effectiveConfig.queue);
         }}
       />
@@ -151,6 +150,7 @@ export function SessionPracticeLaunchView(
           : 'Study Session Games are not enabled.',
     };
   });
+  const [fallbackError,setFallbackError]=useState<string|null>(null);
   if (launch.selected && !launch.error) {
     return (
       <SessionGamePracticeView
@@ -172,20 +172,22 @@ export function SessionPracticeLaunchView(
     <div className="holo-card mx-auto max-w-xl rounded-2xl p-6 space-y-4">
       <h1 className="text-lg font-bold">Unable to start session game</h1>
       <p role="alert">{launch.error}</p>
+      {fallbackError&&<p role="alert">{fallbackError}</p>}
       <button
         type="button"
         className="holo-btn-primary rounded-xl px-4 py-2"
-        onClick={() => props.onRestartStandard()}
+        onClick={()=>{
+          void deleteRecoveryCheckpoint(props.owner,'session_study',props.sessionId,props.initialSessionCheckpoint?.revision??0)
+            .then(()=>props.onRestartStandard())
+            .catch(()=>setFallbackError('The saved session changed or could not be removed. Reopen it before switching games.'));
+        }}
       >
         Start with Study Standard
       </button>{' '}
       <button
         type="button"
         className="holo-btn-secondary rounded-xl px-4 py-2"
-        onClick={() => {
-          void deleteRecoveryCheckpoint(props.owner, 'session_study', props.sessionId);
-          props.onExit();
-        }}
+        onClick={props.onExit}
       >
         Back to Library
       </button>
@@ -247,7 +249,8 @@ function StandardPracticePlayerView({
   const [checkpointWriter] = useState(() =>
     createRevisionedStudyCheckpointWriter<StandardStudyCheckpointState>(
       initialStandardCheckpoint?.revision ?? 0,
-      (snapshot, revision) => saveStandardStudyCheckpoint(owner, snapshot, revision)
+      (snapshot, revision) => saveStandardStudyCheckpoint(owner, snapshot, revision),
+      revision=>deleteRecoveryCheckpoint(owner,'standard_study',sessionId,revision)
     )
   );
   const restoredCompletionHandled = useRef(false);
@@ -655,8 +658,10 @@ function StandardPracticePlayerView({
   };
 
   const handleDeliberateExit = () => {
-    void deleteRecoveryCheckpoint(owner, 'standard_study', sessionId);
-    onExit();
+    void checkpointWriter.discard().then(onExit).catch(error=>{
+      setCheckpointError(recoverySaveMessage(error));
+      if(window.confirm('The saved checkpoint could not be discarded. Leave without deleting the stored checkpoint?'))onExit();
+    });
   };
 
   const answeredCount = queue.filter(

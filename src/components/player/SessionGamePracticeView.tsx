@@ -87,7 +87,8 @@ export function SessionGamePracticeView(p: Props) {
   const [checkpointWriter] = useState(() =>
     createRevisionedStudyCheckpointWriter<SessionStudyCheckpointState>(
       p.initialCheckpoint?.revision ?? 0,
-      (snapshot, revision) => saveSessionStudyCheckpoint(p.owner, snapshot, revision)
+      (snapshot, revision) => saveSessionStudyCheckpoint(p.owner, snapshot, revision),
+      revision=>deleteRecoveryCheckpoint(p.owner,'session_study',p.sessionId,revision)
     )
   );
   const [config, setConfig] = useState(() =>
@@ -583,8 +584,16 @@ function SessionGameRound(
   ]);
 
   function handleDeliberateExit() {
-    void deleteRecoveryCheckpoint(p.owner, 'session_study', p.sessionId);
-    callbacks.current.onExit();
+    void p.checkpointWriter.discard().then(()=>callbacks.current.onExit()).catch(error=>{
+      setCheckpointError(recoverySaveMessage(error));
+      if(window.confirm('The saved checkpoint could not be discarded. Leave without deleting the stored checkpoint?'))callbacks.current.onExit();
+    });
+  }
+  function restartWithStandard(queue:StudyQueueItem[]){
+    void p.checkpointWriter.discard().then(()=>callbacks.current.onRestartStandard(queue)).catch(error=>{
+      setCheckpointError(recoverySaveMessage(error));
+      window.alert('The saved session changed or could not be removed. Reopen it before switching games.');
+    });
   }
 
   function confirmAction() {
@@ -595,12 +604,10 @@ function SessionGameRound(
       else mounted.current?.finish(action === 'defeat' ? 'defeat' : 'completed');
     } else if (action === 'exit' || action === 'standard') {
       void (async () => {
-        await mounted.current?.dispose();
-        void deleteRecoveryCheckpoint(p.owner, 'session_study', p.sessionId);
-        if (alive.current) {
-          if (action === 'standard') callbacks.current.onRestartStandard(launch.queue);
-          else callbacks.current.onExit();
-        }
+        // Keep the runtime available on failed discard; successful navigation
+        // owns its normal teardown, with the writer already fenced.
+        if (action === 'standard') restartWithStandard(launch.queue);
+        else handleDeliberateExit();
       })();
     }
   }
@@ -642,7 +649,7 @@ function SessionGameRound(
               <button
                 type="button"
                 className={primary}
-                onClick={() => callbacks.current.onRestartStandard(snap.queue)}
+                onClick={() => restartWithStandard(snap.queue)}
               >
                 Restart with Study Standard
               </button>
