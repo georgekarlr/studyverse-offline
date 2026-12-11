@@ -17,6 +17,8 @@ import {
   requestWorkerSkipWaiting,
   subscribeUpdateRestartBlockers,
   UpdateCheckBackoff,
+  WorkerInstallGate,
+  withWorkerUpdateLock,
   type PwaUpdateStatus,
 } from './updateManager';
 
@@ -82,8 +84,11 @@ let updateInFlight: Promise<void> | null = null;
 let metaCheckInFlight: Promise<void> | null = null;
 let retryInFlight: Promise<void> | null = null;
 const watched = new WeakSet<ServiceWorker>();
+const observedRegistrations = new WeakSet<ServiceWorkerRegistration>();
+const pruneRequested = new WeakMap<ServiceWorker,number>();
 const announcedCandidates = new WeakSet<ServiceWorker>();
 const backoff = new UpdateCheckBackoff();
+const installGate = new WorkerInstallGate();
 let broadcast: ReturnType<typeof createUpdateBroadcastChannel> | null = null;
 
 function updateState(patch: Partial<PwaRegistrationState>) {
@@ -212,6 +217,7 @@ async function inspectCandidateWorker(): Promise<void> {
     return;
   }
 
+  installGate.verified(candidateBuildId);
   if (state.runningBuildId && candidateBuildId === state.runningBuildId &&
       state.activeWorkerBuildId === candidateBuildId && state.offlineReady) {
     // Both the page and controlling worker are already on this verified build.
@@ -254,6 +260,15 @@ async function checkReadiness() {
   const resolvedWorkerBuildId = buildId ?? (await queryWorkerBuildId(worker));
   if (generation !== checking || navigator.serviceWorker.controller !== worker) return;
 
+  if (ready && resolvedWorkerBuildId) {
+    installGate.verified(resolvedWorkerBuildId);
+    if (resolvedWorkerBuildId === state.runningBuildId && Date.now() - (pruneRequested.get(worker) ?? 0) >= 60_000 &&
+        !registration?.installing && !registration?.waiting) {
+      // Only the page actually running the verified build may request cleanup.
+      // The worker independently checks that there is only one window.
+      try { worker.postMessage({type:'STUDYVERSE_PRUNE_SHELLS',buildId:resolvedWorkerBuildId}); pruneRequested.set(worker,Date.now()); } catch {}
+    }
+  }
   const pending = Boolean(registration?.installing || registration?.waiting || state.retrying);
   updateState({
     offlineReady: ready,
@@ -288,7 +303,6 @@ function watchInstalling(worker: ServiceWorker | null) {
         });
       }
       if (!state.needRefresh) {
-        backoff.recordFailure();
         updateState({
           candidateProgress: null,
           updateStatus: 'failed',
@@ -316,35 +330,51 @@ function watchInstalling(worker: ServiceWorker | null) {
   inspect();
 }
 
-async function registerOrUpdate(forceSwUpdate = false): Promise<void> {
+function observeRegistration(next: ServiceWorkerRegistration | null) {
+  registration=next;
+  if (!next) return;
+  if (!observedRegistrations.has(next)) {
+    observedRegistrations.add(next);
+    next.addEventListener('updatefound',()=>watchInstalling(next.installing));
+  }
+  watchInstalling(next.installing);
+  watchInstalling(next.waiting);
+}
+
+async function registerOrUpdate(forceSwUpdate = false, manual = false): Promise<void> {
   if (updateInFlight) return updateInFlight;
   updateInFlight = (async () => {
     try {
-      let registeredNow=false;
-      if (!registration) {
-        registration=await findCanonicalRegistration();
-        if(!registration){
-          if(!navigator.onLine)return;
-          registration=await navigator.serviceWorker.register('/sw.js',{
+      await withWorkerUpdateLock(async () => {
+        // Re-read the browser's registry, since a failed initial installation
+        // can leave a stale registration object in this page.
+        observeRegistration(await findCanonicalRegistration());
+        let registeredNow=false;
+        if (!registration) {
+          if (!navigator.onLine) return;
+          if (state.latestBuildId && !installGate.reserve(state.latestBuildId,manual)) return;
+          observeRegistration(await navigator.serviceWorker.register('/sw.js',{
             scope:'/',updateViaCache:'none',
-          });
+          }));
           registeredNow=true;
         }
-        const observed=registration;
-        observed.addEventListener('updatefound',()=>watchInstalling(observed.installing));
-      }
-      // The browser already checks the registered worker on navigations.
-      // Explicitly fetch only when metadata indicates a different build or
-      // when the user requests a check/repair. Do not interrupt installation.
-      if(!registeredNow && forceSwUpdate && navigator.onLine && !registration.installing){
-        const newest=registration.waiting??registration.active;
-        const newestBuild=newest?await queryWorkerBuildId(newest):null;
-        if(!state.latestBuildId||newestBuild!==state.latestBuildId){
-          await registration.update();
+        const current=registration;
+        if (!current) return;
+        // Browser-native navigation checks remain intact. Never interrupt a
+        // current install or retry a matching verified candidate needlessly.
+        if (!registeredNow && forceSwUpdate && navigator.onLine && !current.installing) {
+          const newest=current.waiting??current.active;
+          const newestBuild=newest?await queryWorkerBuildId(newest):null;
+          if (!current.installing && (!state.latestBuildId || newestBuild!==state.latestBuildId) &&
+              (!state.latestBuildId || installGate.reserve(state.latestBuildId,manual))) {
+            await current.update();
+          }
         }
-      }
-      watchInstalling(registration.installing);
-      watchInstalling(registration.waiting);
+        observeRegistration(current);
+      },manual);
+      // When another tab owns the lock, observe its work rather than starting
+      // another network update.
+      if (!registration) observeRegistration(await findCanonicalRegistration());
       await checkReadiness();
     } catch (error) {
       if (!state.offlineReady) {
@@ -414,7 +444,7 @@ async function runUpdateCheck(
       const needsSwSync = Boolean(
         force || !registration || state.activeWorkerBuildId!==meta.buildId
       );
-      await registerOrUpdate(needsSwSync);
+      await registerOrUpdate(needsSwSync, force);
 
       if (registration?.installing) {
         updateState({ updateStatus: 'downloading' });
@@ -673,7 +703,7 @@ export async function retryOfflinePreparation(): Promise<void> {
   updateState({ registrationError: null, retrying: true, progress: null });
   retryInFlight = (async () => {
     try {
-      await registerOrUpdate(true);
+      await registerOrUpdate(true, true);
       const worker = navigator.serviceWorker.controller;
       if (worker && !state.offlineReady && !registration?.installing && !registration?.waiting) {
         await verifyOfflineCache(worker, true);
@@ -750,7 +780,7 @@ async function restartWithVerifiedWorker(repair:boolean):Promise<RestartResult>{
       const meta=await fetchDeploymentBuildMeta();
       repairBuild=meta.buildId;
       updateState({latestBuildId:repairBuild,lastCheckedAt:Date.now(),updateStatus:'checking'});
-      await registerOrUpdate(true);
+      await registerOrUpdate(true, true);
       if(!registration)throw new Error('No offline registration could be prepared.');
       await waitForWorkerInstallation(registration);
       waiting=registration.waiting;

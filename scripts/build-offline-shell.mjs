@@ -133,6 +133,10 @@ export function writeOfflineShell(dist,workerSource,buildMeta={}){
   const source=readFileSync(workerSource,'utf8');
   if(source.split(marker).length!==2)throw Error('Expected exactly one offline worker manifest marker.');
   const entries=createPrecacheEntries(dist);
+  // Serve exact HTML bytes through a non-HTML, content-addressed URL. CDN
+  // navigation redirects and HTML transformations must not affect verification.
+  const shell=entries.find(entry=>entry.url==='index.html');
+  writeFileSync(join(dist,'assets',`offline-shell-${shell.revision}.bin`),readFileSync(join(dist,'index.html')));
   const resolvedBuildId=normalizeEnvBuildId(buildMeta.buildId)||('sv-'+digest(JSON.stringify(entries)).slice(0,12));
   const resolvedBuiltAt=typeof buildMeta.builtAt==='string'&&buildMeta.builtAt?buildMeta.builtAt:new Date().toISOString();
   let output=source.replace(marker,JSON.stringify(entries));

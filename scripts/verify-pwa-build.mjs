@@ -1,5 +1,6 @@
 // Build guard: fail deployment rather than publish an incomplete offline app.
 import fs from 'node:fs';
+import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 const dist=path.resolve('dist');
@@ -8,6 +9,16 @@ const manifest=JSON.parse(read('manifest.webmanifest'));
 const buildMeta=JSON.parse(read('build-meta.json'));
 const worker=read('sw.js');
 const index=read('index.html');
+const manifestMatch=worker.match(/const manifest = (\[[^\n]+\]);/);
+if(!manifestMatch)throw Error('Missing injected revision list');
+const entries=JSON.parse(manifestMatch[1]);
+const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+for(const entry of entries){
+  const asset=entry.url.split('/').map(decodeURIComponent).join('/');
+  if(digest(fs.readFileSync(path.join(dist,asset)))!==entry.revision)throw Error('Offline asset revision mismatch: '+asset);
+}
+const indexEntry=entries.find(entry=>entry.url==='index.html');
+if(!indexEntry||digest(fs.readFileSync(path.join(dist,'assets','offline-shell-'+indexEntry.revision+'.bin')))!==indexEntry.revision)throw Error('Offline shell revision mismatch');
 if(manifest.start_url!=='/'||manifest.scope!=='/'||manifest.display!=='standalone')throw Error('Invalid PWA launch configuration');
 if(!/rel=["']manifest["']/i.test(index))throw Error('Missing manifest link');
 if(worker.includes('__WB_MANIFEST')||worker.includes('__STUDYVERSE_PRECACHE_MANIFEST'))throw Error('Service worker precache list was not injected');

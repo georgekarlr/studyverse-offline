@@ -42,8 +42,9 @@ async function createServer() {
             filePath.endsWith(`${path.sep}index.html`)
           ) {
             res.setHeader('Cache-Control', 'no-cache, must-revalidate');
-          } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
-            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else if (filePath.includes(`${path.sep}assets${path.sep}`) || filePath.endsWith('.wasm')) {
+            // Some bundled resources keep stable paths across deployments.
+            res.setHeader('Cache-Control', 'no-cache, must-revalidate, no-transform');
           }
         },
       })
