@@ -1185,241 +1185,214 @@ export function buildGuestSdkFactoryCode(): string {
   function createWorldStreamer(options) {
     var opts = options || {};
     var manifest = Array.isArray(opts.zones) ? opts.zones : [];
-    if (manifest.length === 0) {
-      throw new Error('createWorldStreamer requires a non-empty zones manifest.');
+    if (!manifest.length || manifest.length > 256 || typeof opts.loadAsset !== 'function') {
+      throw new Error('Invalid world streaming configuration.');
     }
-    var loadAsset = typeof opts.loadAsset === 'function' ? opts.loadAsset : null;
-    if (!loadAsset) {
-      throw new Error('createWorldStreamer requires a loadAsset(path, signal) function.');
-    }
+    var loadAsset = opts.loadAsset;
     var releaseAsset = typeof opts.releaseAsset === 'function' ? opts.releaseAsset : null;
-    var maxPrefetch = Math.max(0, Math.min(4, Math.floor(opts.maxPrefetch !== undefined ? Number(opts.maxPrefetch) : 2)));
-    var zonesById = new Map();
+    var maxPrefetch = Number(opts.maxPrefetch === undefined ? 2 : opts.maxPrefetch);
+    maxPrefetch = Number.isFinite(maxPrefetch) ? Math.max(0, Math.min(4, Math.floor(maxPrefetch))) : 2;
+    var zonesById = new Map(), records = new Map(), assets = new Map(), queue = [];
+    var activeReads = 0, activeZoneId = null, checkpointZoneId = null, targetZoneId = null;
+    var pausedOnError = false, disposed = false, transitionSeq = 0;
+
+    function uniquePaths(value) {
+      if (value === undefined) return [];
+      if (!Array.isArray(value) || value.length > 128) throw new Error('Invalid zone asset list.');
+      var list = value.map(function(path) {
+        if (typeof path !== 'string' || !path || path.length > 240 || path.split('/').some(function(part) {
+          return !part || part === '.' || part === '..' || part !== part.trim();
+        }) || path.indexOf(':') >= 0 || path.indexOf(String.fromCharCode(92)) >= 0) throw new Error('Invalid zone asset reference.');
+        return path.normalize('NFC');
+      });
+      return Array.from(new Set(list));
+    }
     for (var i = 0; i < manifest.length; i++) {
       var z = manifest[i];
-      if (!z || typeof z.id !== 'string' || !/^[A-Za-z0-9_-]{1,48}$/.test(z.id.trim())) {
-        throw new Error('Invalid zone id in world manifest.');
+      if (!z || typeof z.id !== 'string' || !/^[A-Za-z0-9_-]{1,48}$/.test(z.id.trim()) || zonesById.has(z.id.trim())) {
+        throw new Error('Invalid or duplicate world zone.');
       }
-      var id = z.id.trim();
-      if (zonesById.has(id)) {
-        throw new Error('Duplicate zone id in world manifest: ' + id);
-      }
-      var neighbors = Array.isArray(z.neighbors) ? z.neighbors.map(function(n) { return String(n).trim(); }).filter(Boolean) : [];
-      var requiredAssets = Array.isArray(z.requiredAssets) ? z.requiredAssets.map(function(p) { return String(p); }) : [];
-      var optionalAssets = Array.isArray(z.optionalAssets) ? z.optionalAssets.map(function(p) { return String(p); }) : [];
-      zonesById.set(id, {
-        id: id,
-        neighbors: neighbors,
-        priority: typeof z.priority === 'number' ? z.priority : 0,
-        requiredAssets: requiredAssets,
-        optionalAssets: optionalAssets
-      });
+      var id = z.id.trim(), required = uniquePaths(z.requiredAssets);
+      var optional = uniquePaths(z.optionalAssets).filter(function(path) { return required.indexOf(path) < 0; });
+      if (required.length + optional.length > 128) throw new Error('Zone asset limit exceeded.');
+      var neighbors = Array.isArray(z.neighbors) ? Array.from(new Set(z.neighbors.map(function(n) { return String(n).trim(); }))) : [];
+      if (neighbors.length > 32) throw new Error('Zone neighbor limit exceeded.');
+      zonesById.set(id, Object.freeze({ id: id, neighbors: Object.freeze(neighbors),
+        priority: Number.isFinite(z.priority) ? z.priority : 0,
+        requiredAssets: Object.freeze(required), optionalAssets: Object.freeze(optional) }));
     }
     zonesById.forEach(function(zone) {
-      for (var k = 0; k < zone.neighbors.length; k++) {
-        if (!zonesById.has(zone.neighbors[k])) {
-          throw new Error('Zone "' + zone.id + '" references unknown neighbor "' + zone.neighbors[k] + '".');
-        }
-      }
+      zone.neighbors.forEach(function(id) {
+        if (!zonesById.has(id) || id === zone.id) throw new Error('Invalid world zone neighbor.');
+      });
     });
 
-    var activeZoneId = null;
-    var checkpointZoneId = null;
-    var targetZoneId = null;
-    var pausedOnError = false;
-    var disposed = false;
-    var loadedZones = new Set();
-    var zoneLoadControllers = new Map();
-    var transitionSeq = 0;
-
-    function isAssetProtectedByPinnedZone(path) {
-      var protectedIds = [];
-      if (activeZoneId) protectedIds.push(activeZoneId);
-      if (checkpointZoneId && checkpointZoneId !== activeZoneId) protectedIds.push(checkpointZoneId);
-      for (var p = 0; p < protectedIds.length; p++) {
-        var pz = zonesById.get(protectedIds[p]);
-        if (!pz) continue;
-        if (pz.requiredAssets.indexOf(path) >= 0 || pz.optionalAssets.indexOf(path) >= 0) {
-          return true;
-        }
-      }
-      return false;
+    function safeRelease(path) {
+      if (releaseAsset) { try { releaseAsset(path); } catch (_e) {} }
     }
-
-    function cancelPrefetchesExcept(keepIds) {
-      zoneLoadControllers.forEach(function(ctrl, zid) {
-        if (!keepIds.has(zid)) {
-          ctrl.abort();
-          zoneLoadControllers.delete(zid);
+    // One load and one ownership claim per path across all resident zones.
+    // Aborted reads keep their concurrency slot until the loader settles.
+    function pump() {
+      while (!disposed && activeReads < 4 && queue.length) {
+        var entry = queue.shift();
+        if (entry.state !== 'queued') continue;
+        if (!entry.owners.size) {
+          entry.state = 'failed'; if (assets.get(entry.path) === entry) assets.delete(entry.path);
+          entry.reject(new Error('Zone asset load cancelled.')); continue;
         }
+        entry.state = 'loading'; activeReads++;
+        (function(e) {
+          Promise.resolve().then(function() {
+            if (e.controller.signal.aborted) throw new Error('Zone asset load cancelled.');
+            return loadAsset(e.path, e.controller.signal);
+          }).then(function(value) {
+            e.state = 'ready';
+            if (disposed || !e.owners.size || e.controller.signal.aborted) {
+              safeRelease(e.path);
+              if (assets.get(e.path) === e) assets.delete(e.path);
+              e.reject(new Error('Zone asset load cancelled.'));
+            } else e.resolve(value);
+          }, function(error) {
+            e.state = 'failed';
+            if (assets.get(e.path) === e) assets.delete(e.path);
+            e.reject(error);
+          }).finally(function() { activeReads--; pump(); });
+        })(entry);
+      }
+    }
+    function claim(record, path) {
+      if (disposed || record.cancelled) return Promise.reject(new Error('Zone load cancelled.'));
+      var entry = assets.get(path);
+      if (entry && entry.controller.signal.aborted) {
+        // Never overlap a new acquisition with the abandoned load for this path.
+        return entry.promise.catch(function() {}).then(function() { return claim(record, path); });
+      }
+      if (!entry) {
+        var resolve, reject;
+        var promise = new Promise(function(ok, bad) { resolve = ok; reject = bad; });
+        entry = { path: path, state: 'queued', owners: new Set(), controller: new AbortController(),
+          promise: promise, resolve: resolve, reject: reject };
+        assets.set(path, entry); queue.push(entry);
+      }
+      entry.owners.add(record); record.claims.set(path, entry);
+      pump(); return entry.promise;
+    }
+    function releaseRecord(record) {
+      if (record.cancelled) return;
+      record.cancelled = true;
+      if (records.get(record.zone.id) === record) records.delete(record.zone.id);
+      record.claims.forEach(function(entry, path) {
+        entry.owners.delete(record);
+        if (entry.owners.size) return;
+        if (entry.state === 'ready') {
+          if (assets.get(path) === entry) assets.delete(path);
+          safeRelease(path);
+        } else if (entry.state === 'queued') {
+          entry.state = 'failed';
+          if (assets.get(path) === entry) assets.delete(path);
+          var index = queue.indexOf(entry); if (index >= 0) queue.splice(index, 1);
+          entry.reject(new Error('Zone asset load cancelled.'));
+        } else if (entry.state === 'loading') entry.controller.abort();
       });
+      record.claims.clear();
     }
-
-    function loadZoneAssets(zone, signal, requiredOnly) {
-      var list = requiredOnly ? zone.requiredAssets : zone.requiredAssets.concat(zone.optionalAssets);
-      var tasks = [];
-      for (var t = 0; t < list.length; t++) {
-        tasks.push(Promise.resolve(loadAsset(list[t], signal)));
-      }
-      return Promise.all(tasks);
+    function ensureZone(zone) {
+      var current = records.get(zone.id); if (current) return current;
+      var record = { zone: zone, claims: new Map(), cancelled: false, ready: false, optionalStarted: false, promise: null };
+      records.set(zone.id, record);
+      // Sequential per-zone admission avoids unbounded host requests; shared
+      // paths coalesce, while the common queue caps all active loader calls.
+      record.promise = Promise.resolve().then(async function() {
+        for (var j = 0; j < zone.requiredAssets.length; j++) await claim(record, zone.requiredAssets[j]);
+        if (record.cancelled || disposed) throw new Error('Zone load cancelled.');
+        record.ready = true; return zone;
+      }).catch(function(error) { releaseRecord(record); throw error; });
+      return record;
     }
-
+    function loadOptional(record) {
+      if (record.optionalStarted || record.cancelled) return;
+      record.optionalStarted = true;
+      void Promise.resolve().then(async function() {
+        for (var j = 0; j < record.zone.optionalAssets.length; j++) {
+          if (disposed || record.cancelled) return;
+          try { await claim(record, record.zone.optionalAssets[j]); } catch (_e) {}
+        }
+      }).catch(function() {});
+    }
     function emitZoneState(severity, note) {
-      if (typeof opts.onStateChange === 'function') {
-        try { opts.onStateChange(getZoneState()); } catch (_e) {}
-      }
-      emitSdkDiagnostic({
-        code: severity === 'error' ? 'asset_missing' : 'unknown_error',
-        stage: 'stream',
-        severity: severity || 'info',
-        ...(activeZoneId ? { activeZoneId: activeZoneId } : {}),
-        ...(note ? { safeNote: note } : {})
+      if (typeof opts.onStateChange === 'function') { try { opts.onStateChange(getZoneState()); } catch (_e) {} }
+      emitSdkDiagnostic({ code: severity === 'error' ? 'asset_missing' : 'unknown_error', stage: 'stream',
+        severity: severity || 'info', ...(activeZoneId ? { activeZoneId: activeZoneId } : {}), ...(note ? { safeNote: note } : {}) });
+    }
+    function neighborIds(zone) {
+      return zone.neighbors.slice().sort(function(a,b) { return zonesById.get(b).priority - zonesById.get(a).priority; }).slice(0,maxPrefetch);
+    }
+    function prune(keep) {
+      records.forEach(function(record,id) { if (!keep.has(id)) releaseRecord(record); });
+    }
+    function retainActiveHorizon() {
+      var keep = new Set([activeZoneId, checkpointZoneId, targetZoneId]);
+      var active = zonesById.get(activeZoneId);
+      var neighbors = active ? neighborIds(active) : [];
+      neighbors.forEach(function(id) { keep.add(id); });
+      prune(keep);
+      neighbors.forEach(function(id) {
+        var record = ensureZone(zonesById.get(id));
+        record.promise.catch(function() {});
       });
     }
-
-    function prefetchNeighbors(zone) {
-      if (disposed || maxPrefetch <= 0 || !zone) return;
-      var targets = zone.neighbors.slice(0, maxPrefetch);
-      for (var n = 0; n < targets.length; n++) {
-        var nid = targets[n];
-        if (loadedZones.has(nid) || zoneLoadControllers.has(nid)) continue;
-        var nZone = zonesById.get(nid);
-        if (!nZone) continue;
-        (function(neighbor) {
-          var ctrl = typeof AbortController === 'function' ? new AbortController() : { signal: { aborted: false }, abort: function() { this.signal.aborted = true; } };
-          zoneLoadControllers.set(neighbor.id, ctrl);
-          loadZoneAssets(neighbor, ctrl.signal, true).then(function() {
-            zoneLoadControllers.delete(neighbor.id);
-            if (!disposed && !ctrl.signal.aborted) {
-              loadedZones.add(neighbor.id);
-            }
-          }, function() {
-            zoneLoadControllers.delete(neighbor.id);
-          });
-        })(nZone);
-      }
-    }
-
     function transitionTo(rawZoneId) {
       if (disposed) return Promise.reject(new Error('World streamer has been disposed.'));
-      var nextId = String(rawZoneId || '').trim();
-      var zone = zonesById.get(nextId);
-      if (!zone) {
-        return Promise.reject(new Error('Unknown world zone: ' + nextId));
-      }
+      var zone = zonesById.get(String(rawZoneId || '').trim());
+      if (!zone) return Promise.reject(new Error('Unknown world zone.'));
       var seqId = ++transitionSeq;
-      targetZoneId = nextId;
-      pausedOnError = false;
-      var keepSet = new Set([nextId]);
-      if (activeZoneId) keepSet.add(activeZoneId);
-      if (checkpointZoneId) keepSet.add(checkpointZoneId);
-      cancelPrefetchesExcept(keepSet);
-
-      if (loadedZones.has(nextId)) {
-        activeZoneId = nextId;
-        targetZoneId = null;
-        emitZoneState('info');
-        prefetchNeighbors(zone);
-        return Promise.resolve(zone);
-      }
-
-      var ctrl = typeof AbortController === 'function' ? new AbortController() : { signal: { aborted: false }, abort: function() { this.signal.aborted = true; } };
-      if (zoneLoadControllers.has(nextId)) {
-        zoneLoadControllers.get(nextId).abort();
-      }
-      zoneLoadControllers.set(nextId, ctrl);
+      targetZoneId = zone.id; pausedOnError = false;
+      // Claim the next zone before pruning; any already prefetched record is reused.
+      var record = ensureZone(zone);
+      prune(new Set([zone.id, activeZoneId, checkpointZoneId]));
       emitZoneState('info');
-
-      return loadZoneAssets(zone, ctrl.signal, false).then(function() {
-        zoneLoadControllers.delete(nextId);
-        if (disposed || ctrl.signal.aborted || seqId !== transitionSeq) {
-          throw new Error('Zone transition cancelled.');
-        }
-        loadedZones.add(nextId);
-        activeZoneId = nextId;
-        targetZoneId = null;
-        emitZoneState('info');
-        prefetchNeighbors(zone);
+      return record.promise.then(function() {
+        if (disposed || seqId !== transitionSeq || record.cancelled) throw new Error('Zone transition cancelled.');
+        activeZoneId = zone.id; targetZoneId = null;
+        retainActiveHorizon(); loadOptional(record); emitZoneState('info');
         return zone;
-      }, function(err) {
-        zoneLoadControllers.delete(nextId);
-        if (disposed || ctrl.signal.aborted || seqId !== transitionSeq) {
-          throw err;
-        }
-        pausedOnError = true;
-        targetZoneId = null;
+      }, function(error) {
+        if (disposed || seqId !== transitionSeq) throw error;
+        pausedOnError = true; targetZoneId = null; retainActiveHorizon();
         emitZoneState('error', 'Failed to load required zone resources.');
-        if (typeof opts.onZoneError === 'function') {
-          try { opts.onZoneError(nextId, err); } catch (_e) {}
-        }
-        throw err;
+        if (typeof opts.onZoneError === 'function') { try { opts.onZoneError(zone.id,error); } catch (_e) {} }
+        throw error;
       });
     }
-
     function pinCheckpoint(rawZoneId) {
-      if (!rawZoneId) {
-        checkpointZoneId = null;
-        return null;
-      }
-      var zid = String(rawZoneId).trim();
-      if (!zonesById.has(zid)) throw new Error('Unknown checkpoint zone: ' + zid);
-      checkpointZoneId = zid;
-      return zid;
+      if (disposed) return null;
+      var id = rawZoneId ? String(rawZoneId).trim() : null;
+      if (id && (!records.has(id) || !records.get(id).ready)) throw new Error('Checkpoint zone must be loaded.');
+      checkpointZoneId = id; retainActiveHorizon(); return id;
     }
-
     function canReleaseZone(rawZoneId) {
-      var zid = String(rawZoneId || '').trim();
-      if (!zid) return false;
-      return zid !== activeZoneId && zid !== checkpointZoneId && zid !== targetZoneId && !zoneLoadControllers.has(zid);
+      var id = String(rawZoneId || '').trim();
+      return records.has(id) && id !== activeZoneId && id !== checkpointZoneId && id !== targetZoneId;
     }
-
     function releaseZone(rawZoneId) {
-      var zid = String(rawZoneId || '').trim();
-      if (!canReleaseZone(zid)) return false;
-      var zone = zonesById.get(zid);
-      if (!zone) return false;
-      loadedZones.delete(zid);
-      if (releaseAsset) {
-        var all = zone.requiredAssets.concat(zone.optionalAssets);
-        for (var i = 0; i < all.length; i++) {
-          if (!isAssetProtectedByPinnedZone(all[i])) {
-            try { releaseAsset(all[i]); } catch (_e) {}
-          }
-        }
-      }
-      return true;
+      if (!canReleaseZone(rawZoneId)) return false;
+      releaseRecord(records.get(String(rawZoneId).trim())); return true;
     }
-
     function getZoneState() {
-      return {
-        activeZoneId: activeZoneId,
-        checkpointZoneId: checkpointZoneId,
-        targetZoneId: targetZoneId,
-        loadedZones: Array.from(loadedZones),
-        loadingZones: Array.from(zoneLoadControllers.keys()),
-        pausedOnError: pausedOnError
-      };
+      var loaded = [], loading = [];
+      records.forEach(function(record,id) { (record.ready ? loaded : loading).push(id); });
+      return { activeZoneId: activeZoneId, checkpointZoneId: checkpointZoneId, targetZoneId: targetZoneId,
+        loadedZones: loaded, loadingZones: loading, pausedOnError: pausedOnError };
     }
-
     function dispose() {
       if (disposed) return;
-      disposed = true;
-      cancelPrefetchesExcept(new Set());
-      loadedZones.clear();
-      activeZoneId = null;
-      checkpointZoneId = null;
-      targetZoneId = null;
+      disposed = true; transitionSeq++;
+      records.forEach(releaseRecord); records.clear(); queue.length = 0;
+      activeZoneId = null; checkpointZoneId = null; targetZoneId = null;
     }
-
     if (registerGlobalCleanup) registerGlobalCleanup(dispose);
-    return Object.freeze({
-      transitionTo: transitionTo,
-      pinCheckpoint: pinCheckpoint,
-      canReleaseZone: canReleaseZone,
-      releaseZone: releaseZone,
-      getZoneState: getZoneState,
-      dispose: dispose
-    });
+    return Object.freeze({ transitionTo: transitionTo, pinCheckpoint: pinCheckpoint, canReleaseZone: canReleaseZone,
+      releaseZone: releaseZone, getZoneState: getZoneState, dispose: dispose });
   }
 
   function createObjectPool(factory, options) {
@@ -1610,6 +1583,8 @@ export function buildGuestSdkFactoryCode(): string {
     var disposed = false;
     var generation = 1;
     var restoring = false;
+    var rebuilding = false;
+    var recoveryFailed = false;
 
     function runSafe(fn, a, b) {
       if (typeof fn !== 'function') return undefined;
@@ -1620,7 +1595,7 @@ export function buildGuestSdkFactoryCode(): string {
       if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
       if (disposed) return;
       generation++;
-      restoring = true;
+      restoring = true; rebuilding = false; recoveryFailed = false;
       runSafe(h.onStopLoop);
       runSafe(h.onSuspendInput);
       emitSdkDiagnostic({
@@ -1633,16 +1608,17 @@ export function buildGuestSdkFactoryCode(): string {
     }
 
     function onRestored(ev) {
-      if (disposed) return;
+      if (disposed || !restoring || rebuilding) return;
       var activeGen = generation;
+      rebuilding = true;
       runSafe(h.onRestoring, activeGen);
       if (typeof h.onRebuildResources === 'function') {
         Promise.resolve().then(function() {
           return h.onRebuildResources(activeGen, ev);
         }).then(function() {
           if (disposed || activeGen !== generation) return;
-          restoring = false;
-          runSafe(h.onResumeLoop, activeGen);
+          restoring = false; rebuilding = false; recoveryFailed = false;
+          if (typeof document === 'undefined' || !document.hidden) runSafe(h.onResumeLoop, activeGen);
           emitSdkDiagnostic({
             code: 37442,
             stage: 'recovery',
@@ -1652,7 +1628,7 @@ export function buildGuestSdkFactoryCode(): string {
           if (typeof h.onRestored === 'function') h.onRestored(ev, activeGen);
         }, function(err) {
           if (disposed || activeGen !== generation) return;
-          restoring = false;
+          restoring = false; rebuilding = false; recoveryFailed = true;
           emitSdkDiagnostic({
             code: 'context_restore_failed',
             stage: 'recovery',
@@ -1662,8 +1638,8 @@ export function buildGuestSdkFactoryCode(): string {
           if (typeof h.onRestoreFailed === 'function') h.onRestoreFailed(err, activeGen);
         });
       } else {
-        restoring = false;
-        runSafe(h.onResumeLoop, activeGen);
+        restoring = false; rebuilding = false; recoveryFailed = false;
+        if (typeof document === 'undefined' || !document.hidden) runSafe(h.onResumeLoop, activeGen);
         emitSdkDiagnostic({
           code: 37442,
           stage: 'recovery',
@@ -1681,7 +1657,7 @@ export function buildGuestSdkFactoryCode(): string {
 
     function onPageShow(ev) {
       if (disposed) return;
-      if (ev && ev.persisted) {
+      if (ev && ev.persisted && !restoring && !recoveryFailed) {
         runSafe(h.onResume, true);
       }
     }
@@ -1689,7 +1665,7 @@ export function buildGuestSdkFactoryCode(): string {
     function onVisibilityChange() {
       if (disposed || typeof document === 'undefined') return;
       if (document.hidden) runSafe(h.onPause, false);
-      else runSafe(h.onResume, false);
+      else if (!restoring && !recoveryFailed) runSafe(h.onResume, false);
     }
 
     if (target && typeof target.addEventListener === 'function') {
