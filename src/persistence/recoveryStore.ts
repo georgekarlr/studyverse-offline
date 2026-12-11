@@ -81,6 +81,29 @@ const memoryCheckpoints = new Map<string, StoredCheckpointRow>();
 // valid activity key, and the metadata has no ownerId index entry.
 const revisionFloorKey = (key:string) => '::revision-floor::'+key;
 const memoryRevisionFloors = new Map<string,number>();
+
+// Retire only a generation that an atomic checkpoint transaction actually
+// replaced/deleted. Never infer that an unreferenced staging lease is orphaned.
+const retiredLeasePrefix=(owner:string)=>'::retired-draft-lease::'+owner+'::';
+const retiredLeaseKey=(owner:string,lease:string)=>retiredLeasePrefix(owner)+lease;
+function generationLease(state:unknown):string|null {
+  if(!state||typeof state!=='object')return null;
+  const lease=(state as {assetLeaseKey?:unknown}).assetLeaseKey;
+  return typeof lease==='string'&&/^draft-gen-[a-f0-9-]{36}$/.test(lease)?lease:null;
+}
+interface RetiredDraftLease {
+  key:string;
+  lease:string;
+  released:boolean;
+}
+function retireDraftLease(store:IDBObjectStore,owner:string,previous:StoredCheckpointRow|undefined,nextLease:string|null):void {
+  if(previous?.activityType!=='game_ide_draft')return;
+  const lease=generationLease(previous.state);
+  if(lease&&lease!==nextLease){
+    const marker:RetiredDraftLease={key:retiredLeaseKey(owner,lease),lease,released:false};
+    store.put(marker);
+  }
+}
 function readRevisionFloor(raw:unknown,key:string):number {
   if(raw===undefined)return 0;
   if(!raw||typeof raw!=='object')throw new RecoveryValidationError('Recovery revision metadata is invalid.');
@@ -313,6 +336,8 @@ export async function putRecoveryCheckpoint<T>(params: {
         const store = tx.objectStore(RECOVERY_STORE_NAME);
         const getReq = store.get(key);
         const floorReq = store.get(revisionFloorKey(key));
+        const candidateLease=params.activityType==='game_ide_draft'?generationLease(cleanState):null;
+        const retirementReq=candidateLease?store.get(retiredLeaseKey(owner,candidateLease)):null;
         let resultRow: StoredCheckpointRow<T> | null = null;
         let txErr: Error | null = null;
 
@@ -322,8 +347,10 @@ export async function putRecoveryCheckpoint<T>(params: {
         };
 
         const onRead=()=>{
-          if(getReq.readyState!=='done'||floorReq.readyState!=='done')return;
+          if(getReq.readyState!=='done'||floorReq.readyState!=='done'||
+             (retirementReq&&retirementReq.readyState!=='done'))return;
           try {
+            if(retirementReq?.result!==undefined)throw new RecoveryValidationError('A retired draft asset generation cannot be reused.');
             const floor=readRevisionFloor(floorReq.result,key);
             const existing = getReq.result;
             if (existing && typeof existing === 'object' && (existing as { ownerId?: string }).ownerId !== owner) {
@@ -352,6 +379,7 @@ export async function putRecoveryCheckpoint<T>(params: {
               state: cleanState,
             };
             assertCheckpointBounds(resultRow);
+            retireDraftLease(store,owner,existing,candidateLease);
             store.put(resultRow);
           } catch (err) {
             txErr = err instanceof Error ? err : new Error(String(err));
@@ -361,6 +389,7 @@ export async function putRecoveryCheckpoint<T>(params: {
 
         getReq.onsuccess=onRead;
         floorReq.onsuccess=onRead;
+        if(retirementReq)retirementReq.onsuccess=onRead;
         tx.oncomplete = () => {
           if (resultRow) resolve(structuredClone(stripKey(resultRow)));
           else reject(txErr ?? new Error('Failed to commit recovery checkpoint.'));
@@ -428,6 +457,7 @@ export async function deleteRecoveryCheckpoint(
             if(expectedRevision!==undefined&&revision!==expectedRevision)
               throw new RecoveryConflictError(key,expectedRevision,revision);
             if(existing){
+              retireDraftLease(store,owner,existing,null);
               store.put({key:revisionFloorKey(key),floor:Math.max(floor,revision)});
               store.delete(key);
             }
@@ -507,6 +537,63 @@ export async function releaseDraftAssetDigests(
   const owner = assertBoundedId(ownerId, 'ownerId');
   const ws = assertBoundedId(workspaceKey, 'workspaceKey');
   await removeWorkspaceAssetRecord(`draft:${owner}:${ws}`);
+}
+
+/**
+ * Retry only transaction-proven retirements. The marker stays after release
+ * to prevent a delayed writer from reattaching that generation. A failure
+ * retains the pending marker. No asset bytes, source or user contents are
+ * stored in retirement metadata.
+ */
+export async function drainRetiredDraftAssetLeases(ownerId:string):Promise<number>{
+  if(!hasIndexedDb())return 0;
+  const owner=assertBoundedId(ownerId,'ownerId');
+  const prefix=retiredLeasePrefix(owner);
+  const db=await openRecoveryDb();
+  try{
+    const pending=await new Promise<RetiredDraftLease[]>((resolve,reject)=>{
+      const tx=db.transaction(RECOVERY_STORE_NAME,'readonly');
+      const store=tx.objectStore(RECOVERY_STORE_NAME);
+      const marks=store.getAll(IDBKeyRange.bound(prefix,prefix+'\uffff'));
+      const checkpoints=store.index('ownerId').getAll(IDBKeyRange.only(owner));
+      tx.oncomplete=()=>{
+        try{
+          const live=new Set<string>();
+          for(const row of checkpoints.result){
+            if(!isValidStoredRow(row,owner)){resolve([]);return;}
+            if(row.activityType==='game_ide_draft'){
+              const lease=generationLease(row.state);
+              if(lease)live.add(lease);
+            }
+          }
+          const candidates=(marks.result as unknown[]).filter((raw):raw is RetiredDraftLease=>{
+            if(!raw||typeof raw!=='object')return false;
+            const m=raw as Partial<RetiredDraftLease>;
+            return typeof m.lease==='string'&&/^draft-gen-[a-f0-9-]{36}$/.test(m.lease)&&
+              m.key===retiredLeaseKey(owner,m.lease)&&m.released===false&&!live.has(m.lease);
+          });
+          resolve(candidates);
+        }catch(error){reject(error);}
+      };
+      tx.onabort=()=>reject(tx.error??new Error('Unable to inspect retired draft leases.'));
+    });
+    let count=0;
+    for(const marker of pending){
+      try{
+        // Releasing the same unique lease twice is harmless. Never delete
+        // actual CAS objects here; normal CAS GC still checks other leases.
+        await releaseDraftAssetDigests(owner,marker.lease);
+        await new Promise<void>((resolve,reject)=>{
+          const tx=db.transaction(RECOVERY_STORE_NAME,'readwrite');
+          tx.objectStore(RECOVERY_STORE_NAME).put({...marker,released:true});
+          tx.oncomplete=()=>resolve();
+          tx.onabort=()=>reject(tx.error??new Error('Unable to acknowledge retired draft lease.'));
+        });
+        count++;
+      }catch{/* Leave pending marker for a later retry. */}
+    }
+    return count;
+  }finally{db.close();}
 }
 
 export function registerRecoveryFlushHandler(

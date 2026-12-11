@@ -1,6 +1,7 @@
 import type { StudyRepository } from '../persistence/repository';
 import {
   deleteRecoveryCheckpoint,
+  drainRetiredDraftAssetLeases,
   getRecoveryCheckpoint,
   listRecoveryCheckpoints,
   protectDraftAssetDigests,
@@ -301,11 +302,9 @@ export async function saveGameIdeDraftCheckpoint(
   expectedRevision = 0
 ): Promise<RecoveryCheckpoint<GameIdeDraftCheckpointState>> {
   const activityId = buildGameIdeDraftActivityId(state.integrationType, state.projectId);
-  let previous: RecoveryCheckpoint<GameIdeDraftCheckpointState>|null;
   let saved: RecoveryCheckpoint<GameIdeDraftCheckpointState>;
   try {
     if(typeof indexedDB==='undefined')throw new Error('Durable recovery storage is unavailable.');
-    previous = await getRecoveryCheckpoint<GameIdeDraftCheckpointState>(ownerId,'game_ide_draft',activityId);
     saved = await putRecoveryCheckpoint({
       ownerId, activityType:'game_ide_draft', activityId,
       schemaVersion:GAME_IDE_DRAFT_SCHEMA_VERSION, state, expectedRevision,
@@ -314,12 +313,9 @@ export async function saveGameIdeDraftCheckpoint(
     if(state.assetLeaseKey) await releaseDraftAssetDigests(ownerId,state.assetLeaseKey).catch(()=>undefined);
     throw error;
   }
-  // A generation lease is immutable and unique; releasing the superseded
-  // generation cannot remove the new checkpoint's protection.
-  const oldLease = previous?.state.assetLeaseKey;
-  if(oldLease && /^draft-gen-[a-f0-9-]{36}$/.test(oldLease) && oldLease!==state.assetLeaseKey) {
-    await releaseDraftAssetDigests(ownerId,oldLease).catch(()=>undefined);
-  }
+  // Retirement was recorded atomically with the replacement. A closed
+  // window or failed lease cleanup cannot lose the pending retirement.
+  void drainRetiredDraftAssetLeases(ownerId).catch(()=>undefined);
   return saved;
 }
 
@@ -334,13 +330,9 @@ export async function deleteGameIdeDraftCheckpoint(
   if(expectedRevision===undefined)return false;
   const activityId = buildGameIdeDraftActivityId(integrationType, projectId);
   try {
-    const previous=await getRecoveryCheckpoint<GameIdeDraftCheckpointState>(ownerId,'game_ide_draft',activityId);
-    // Always check the expected revision in the transaction, including
-    // missing rows. A different window may create a draft after this read.
+    // The delete transaction records the exact retired generation.
     await deleteRecoveryCheckpoint(ownerId,'game_ide_draft',activityId,expectedRevision);
-    const lease=previous?.state.assetLeaseKey;
-    if(lease && /^draft-gen-[a-f0-9-]{36}$/.test(lease))
-      await releaseDraftAssetDigests(ownerId,lease).catch(()=>undefined);
+    void drainRetiredDraftAssetLeases(ownerId).catch(()=>undefined);
     return true;
   }catch{return false;}
 }
@@ -428,6 +420,7 @@ export async function loadGameIdeDraftCheckpoint(params: {
   currentModule?: GameModuleRecord | null;
 }): Promise<RecoveredIdeDraftBundle | null> {
   const activityId = buildGameIdeDraftActivityId(params.integrationType, params.projectId);
+  void drainRetiredDraftAssetLeases(params.ownerId).catch(()=>undefined);
   const cp = await getRecoveryCheckpoint<unknown>(params.ownerId, 'game_ide_draft', activityId);
   if (!cp) return null;
   return rehydrateIdeDraftBundle({
@@ -443,6 +436,7 @@ export async function findLatestCategoryIdeDraft(params: {
   repo: StudyRepository;
   integrationType: GameIntegrationType;
 }): Promise<RecoveredIdeDraftBundle | null> {
+  void drainRetiredDraftAssetLeases(params.ownerId).catch(()=>undefined);
   const list = await listRecoveryCheckpoints<unknown>(params.ownerId, 'game_ide_draft');
   const prefix = `${params.integrationType}:`;
   for (const cp of list) {
