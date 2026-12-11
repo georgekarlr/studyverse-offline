@@ -1,0 +1,129 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash,webcrypto} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+
+const workerSource=readFileSync(new URL('../../src/pwa/sw.js',import.meta.url),'utf8');
+const origin='https://studyverse.example';
+const html='<!doctype html><html><body>Verified build</body></html>';
+const assets={
+  'index.html':html,
+  'sql-wasm.wasm':'sqlite',
+  'sql-wasm-browser.wasm':'sqlite-browser',
+  'assets/studyverse-test.js':'export const ready=true;',
+};
+const digest=value=>createHash('sha256').update(value).digest('hex');
+const entries=Object.entries(assets).map(([url,bytes])=>({url,revision:digest(bytes)}));
+const shellPath='/assets/offline-shell-'+digest(html)+'.bin';
+const oldCache='studyverse-offline-shell-v2-old';
+const olderCache='studyverse-offline-shell-v2-older';
+
+function fixture({badShell=false,badAsset=false,windows=[{id:'window-a'}]}={}){
+  const stores=new Map();
+  const handlers=new Map();
+  const requested=[];
+  const registration={installing:null,waiting:null};
+  const caches={
+    async open(name){
+      if(!stores.has(name))stores.set(name,new Map());
+      const map=stores.get(name);
+      const key=value=>new URL(typeof value==='string'?value:value.url,origin).href;
+      return {
+        async keys(){return [...map.keys()].map(url=>new Request(url));},
+        async match(value){return map.get(key(value))?.clone();},
+        async put(value,response){map.set(key(value),response.clone());},
+      };
+    },
+    async has(name){return stores.has(name);},
+    async keys(){return [...stores.keys()];},
+    async delete(name){return stores.delete(name);},
+  };
+  const context=vm.createContext({
+    self:{
+      location:{origin},
+      registration,
+      clients:{matchAll:async()=>windows,claim:async()=>{}},
+      addEventListener:(type,handler)=>handlers.set(type,handler),
+    },
+    caches,crypto:webcrypto,TextEncoder,URL,Request,Response,Headers,
+    console:{warn(){}},
+    fetch:async value=>{
+      const url=new URL(value);
+      requested.push(url);
+      // Root HTML is deliberately changed by the hosting layer.
+      if(url.pathname==='/')return new Response('<html>Injected</html>',{headers:{'Content-Type':'text/html'}});
+      if(url.pathname===shellPath)return new Response(badShell?'corrupted':html,{headers:{'Content-Type':'application/octet-stream'}});
+      const key=url.pathname.slice(1);
+      if(!(key in assets))return new Response('not found',{status:404});
+      assert.equal(url.searchParams.get('__sv_revision'),digest(assets[key]));
+      const type=key.endsWith('.wasm')?'application/wasm':'application/javascript';
+      return new Response(badAsset&&key.endsWith('.js')?'stale':assets[key],{headers:{'Content-Type':type}});
+    },
+  });
+  vm.runInContext(workerSource.replace('self.__STUDYVERSE_PRECACHE_MANIFEST',JSON.stringify(entries))
+    .replace('/* __STUDYVERSE_BUILD_ID__ */ null','"test-build"'),context);
+  const invoke=(type,fields={})=>{
+    let pending;
+    handlers.get(type)({...fields,waitUntil:p=>{pending=p;}});
+    return pending;
+  };
+  return {caches,requested,registration,windows,install:()=>invoke('install'),invoke,cacheName:()=>vm.runInContext('cacheName',context)};
+}
+
+test('install verifies the canonical shell without fetching the transformed root',async()=>{
+  const f=fixture();
+  await f.install();
+  const cache=await f.caches.open(await f.cacheName());
+  for(const path of ['/','/index.html']){
+    const response=await cache.match(path);
+    assert.equal(await response.text(),html);
+    assert.match(response.headers.get('content-type'),/text\/html/);
+  }
+  assert.equal(f.requested.some(url=>url.pathname==='/'),false);
+  assert.equal(f.requested.filter(url=>url.pathname===shellPath).length,1);
+});
+
+for(const failure of ['badShell','badAsset']){
+  test(failure+' rejects installation and preserves the previous shell',async()=>{
+    const f=fixture({[failure]:true});
+    const previous=await f.caches.open(oldCache);
+    await previous.put('/',new Response('previous'));
+    await assert.rejects(f.install(),/Offline asset revision mismatch/);
+    assert.equal(await f.caches.has(await f.cacheName()),false);
+    assert.equal(await (await previous.match('/')).text(),'previous');
+  });
+}
+
+test('explicit repair uses the verified binary shell for a damaged navigation response',async()=>{
+  const f=fixture();
+  await f.install();
+  const cache=await f.caches.open(await f.cacheName());
+  await cache.put('/',new Response('damaged',{headers:{'Content-Type':'text/html'}}));
+  const messages=[];
+  await f.invoke('message',{data:{type:'STUDYVERSE_OFFLINE_REPAIR'},ports:[{postMessage:m=>messages.push(m)}]});
+  assert.equal(messages.at(-1).ready,true);
+  assert.equal(await (await cache.match('/')).text(),html);
+});
+
+test('pruning preserves a fallback, unrelated caches and any installing worker',async()=>{
+  const f=fixture();
+  await f.caches.open(olderCache);
+  await f.caches.open(oldCache);
+  await f.caches.open('unrelated-cache');
+  await f.install();
+  const prune=()=>f.invoke('message',{data:{type:'STUDYVERSE_PRUNE_SHELLS',buildId:'test-build'},source:{id:'window-a'}});
+  f.registration.installing={};
+  await prune();
+  assert.equal(await f.caches.has(olderCache),true);
+  f.registration.installing=null;
+  f.windows.push({id:'window-b'});
+  await prune();
+  assert.equal(await f.caches.has(olderCache),true);
+  f.windows.pop();
+  await prune();
+  assert.equal(await f.caches.has(olderCache),false);
+  assert.equal(await f.caches.has(oldCache),true);
+  assert.equal(await f.caches.has('unrelated-cache'),true);
+  assert.equal(await f.caches.has(await f.cacheName()),true);
+});
