@@ -98,6 +98,31 @@ export type AnyStudyRunRecovery =
       checkpoint: RecoveryCheckpoint<SessionStudyCheckpointState>;
     };
 
+/** A view owns its revision; never adopt a newer revision implicitly on conflict.
+ * Serialize snapshots within the live view so rapid transitions and review rounds
+ * cannot race their own expected-revision updates. */
+export interface RevisionedStudyCheckpointWriter<T> {
+  write(state: T): Promise<void>;
+}
+export function createRevisionedStudyCheckpointWriter<T>(
+  initialRevision: number,
+  save: (state: T, expectedRevision: number) => Promise<RecoveryCheckpoint<T>>
+): RevisionedStudyCheckpointWriter<T> {
+  let revision = initialRevision;
+  let tail: Promise<void> = Promise.resolve();
+  return {
+    write(state) {
+      const snapshot = structuredClone(state);
+      const next = tail.catch(() => undefined).then(async () => {
+        const saved = await save(snapshot, revision);
+        revision = saved.revision;
+      });
+      tail = next;
+      return next;
+    },
+  };
+}
+
 export function makeStudyCompletionId(sessionId: string, round: number): string {
   return `${sessionId}:r${Math.max(1, Math.floor(round))}`;
 }

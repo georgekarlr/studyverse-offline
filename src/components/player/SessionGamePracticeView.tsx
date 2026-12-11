@@ -54,6 +54,8 @@ import {
 } from '../../persistence/recoveryStore';
 import {
   capturePinnedModuleRevision,
+  createRevisionedStudyCheckpointWriter,
+  type RevisionedStudyCheckpointWriter,
   isPinnedSessionModuleStillCompatible,
   makeStudyCompletionId,
   saveSessionStudyCheckpoint,
@@ -81,6 +83,12 @@ const primary = 'holo-btn-primary rounded-xl px-4 py-2 text-sm font-semibold dis
 /** One mount per review round; never keyed by current item or layout. */
 export function SessionGamePracticeView(p: Props) {
   const [round, setRound] = useState(() => p.initialCheckpoint?.state.round ?? 1);
+  const [checkpointWriter] = useState(() =>
+    createRevisionedStudyCheckpointWriter<SessionStudyCheckpointState>(
+      p.initialCheckpoint?.revision ?? 0,
+      (snapshot, revision) => saveSessionStudyCheckpoint(p.owner, snapshot, revision)
+    )
+  );
   const [config, setConfig] = useState(() =>
     p.initialCheckpoint?.state.config ? structuredClone(p.initialCheckpoint.state.config) : p.config
   );
@@ -103,6 +111,7 @@ export function SessionGamePracticeView(p: Props) {
       key={round}
       {...p}
       initialCheckpoint={activeInitialCheckpoint}
+      checkpointWriter={checkpointWriter}
       config={config}
       round={round}
       onNextReview={nextReview}
@@ -112,7 +121,11 @@ export function SessionGamePracticeView(p: Props) {
 }
 
 function SessionGameRound(
-  p: Props & { round: number; onNextReview: (entries: StudyQueueItem[]) => void }
+  p: Props & {
+    round: number;
+    checkpointWriter: RevisionedStudyCheckpointWriter<SessionStudyCheckpointState>;
+    onNextReview: (entries: StudyQueueItem[]) => void;
+  }
 ) {
   const restored = p.initialCheckpoint?.state ?? null;
   const restoredCompleted = Boolean(restored?.pendingCompletion);
@@ -208,13 +221,11 @@ function SessionGameRound(
         completionId: makeStudyCompletionId(p.sessionId, p.round),
         savedToLedger,
       };
-      return saveSessionStudyCheckpoint(p.owner, payload)
-        .then(() => undefined)
-        .catch(error => {
-          if (strict) throw error;
-        });
+      return p.checkpointWriter.write(payload).catch(error => {
+        if (strict) throw error;
+      });
     },
-    [p.sessionId, p.round, p.owner, launch.config, launch.module.id, launch.module.name]
+    [p.sessionId, p.round, p.checkpointWriter, launch.config, launch.module.id, launch.module.name]
   );
 
   const completionRef = useRef(completion);

@@ -51,6 +51,7 @@ import {
 import {
   capturePinnedModuleRevision,
   computeRemainingAndAdjustDeadline,
+  createRevisionedStudyCheckpointWriter,
   findChangedPinnedModules,
   makeStudyCompletionId,
   saveStandardStudyCheckpoint,
@@ -239,6 +240,16 @@ function StandardPracticePlayerView({
     restored ? structuredClone(restored.reviewQueue) : []
   );
   const [round, setRound] = useState(() => restored?.round ?? 1);
+  const [completionId, setCompletionId] = useState(() =>
+    restored?.completionId ?? makeStudyCompletionId(sessionId, round)
+  );
+  const [checkpointWriter] = useState(() =>
+    createRevisionedStudyCheckpointWriter<StandardStudyCheckpointState>(
+      initialStandardCheckpoint?.revision ?? 0,
+      (snapshot, revision) => saveStandardStudyCheckpoint(owner, snapshot, revision)
+    )
+  );
+  const restoredCompletionHandled = useRef(false);
 
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>(() => {
     if (!restored?.finished) return 'idle';
@@ -400,7 +411,6 @@ function StandardPracticePlayerView({
         ? computed
         : computed.filter((a) => Boolean(resultsSnapshot[a.entry.queueKey] || a.answer));
 
-      const completionId = makeStudyCompletionId(sessionId, round);
       recorder.current = createSessionCompletionRecorder(
         repo,
         { reason: wasTimeout ? 'timeout' : 'completed', attempts: computed, recordable },
@@ -419,7 +429,7 @@ function StandardPracticePlayerView({
       onResultsRoute,
       sessionId,
       prefs.sound_enabled,
-      round,
+      completionId,
       repo,
       config.mode,
       startedAt,
@@ -457,7 +467,7 @@ function StandardPracticePlayerView({
           finished,
           timedOut,
           ...(finished ? { finalAttempts } : {}),
-          completionId: makeStudyCompletionId(sessionId, round),
+          completionId,
           savedToLedger,
         }
       : null;
@@ -465,12 +475,10 @@ function StandardPracticePlayerView({
   const persistCheckpointNow = useCallback((strict = false) => {
     const snap = checkpointStateRef.current;
     if (!snap || recoveryGate !== 'active') return Promise.resolve();
-    return saveStandardStudyCheckpoint(owner, snap)
-      .then(() => undefined)
-      .catch(error => {
-        if (strict) throw error;
-      });
-  }, [owner, recoveryGate]);
+    return checkpointWriter.write(snap).catch(error => {
+      if (strict) throw error;
+    });
+  }, [checkpointWriter, recoveryGate]);
 
   useEffect(() => {
     void persistCheckpointNow();
@@ -493,7 +501,8 @@ function StandardPracticePlayerView({
 
   // Ensure finished recovered sessions that hadn't saved to SQLite yet commit idempotently
   useEffect(() => {
-    if (!restored?.finished) return;
+    if (!restored?.finished || restoredCompletionHandled.current) return;
+    restoredCompletionHandled.current = true;
     onResultsRoute?.(sessionId);
     if (savedToLedger || saveState === 'saving' || recorder.current) return;
     const existing = repo.getStudySessionByCompletionId(restored.completionId);
@@ -602,6 +611,9 @@ function StandardPracticePlayerView({
   const handleResetSession = (nextQueue: StudyQueueItem[], nextRound = 1) => {
     if (saving.current || saveState !== 'saved') return;
     setRound(nextRound);
+    // A deliberate new practice attempt must never reuse a prior ledger receipt,
+    // even when the displayed review round resets to 1.
+    setCompletionId(sessionId + ':attempt:' + crypto.randomUUID());
     setReviewQueue([]);
     setSaveState('idle');
     setSaveError('');

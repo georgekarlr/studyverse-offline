@@ -72,7 +72,6 @@ let checking = 0;
 let candidateChecking = 0;
 let observedController: ServiceWorker | null = null;
 let controllerSwappedFromRunning = false;
-let explicitRestartPending = false;
 let reloadDispatched = false;
 let updateInFlight: Promise<void> | null = null;
 let metaCheckInFlight: Promise<void> | null = null;
@@ -719,7 +718,6 @@ export async function applyUpdateAndRestart(): Promise<{
 
     if (waiting && navigator.serviceWorker.controller !== waiting) {
       if (registration?.waiting !== waiting) throw new Error('The staged update changed. Check again.');
-      explicitRestartPending = true;
       const activated = await new Promise<boolean>((resolve) => {
         let settled = false;
         const done = (ok: boolean) => {
@@ -741,7 +739,6 @@ export async function applyUpdateAndRestart(): Promise<{
           if (!ok) onSwap();
         });
       });
-      explicitRestartPending = false;
       if (!activated) throw new Error('Update activation did not complete. Your current page is still open; check again.');
     }
     const active = navigator.serviceWorker.controller;
@@ -758,7 +755,6 @@ export async function applyUpdateAndRestart(): Promise<{
     performSingleReload();
     return { restarted: true };
   } catch (error) {
-    explicitRestartPending = false;
     const msg =
       error instanceof Error
         ? error.message

@@ -367,12 +367,12 @@ User/device observation only; no automated test/CI requirement. Record date, dev
 
 ## 19. Post-implementation audit and corrective progress (2026-12-11)
 
-Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/commit/2608251225cb682584c9b02c9941497851619d1d). Original source implementation exists; affected phases reopened. **Corrective progress: 0/7 phases closed; two bounded corrections committed in this change.** This is not a rollback. Earlier completion checklists describe original implementation, not closure of audit findings.
+Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/commit/2608251225cb682584c9b02c9941497851619d1d). Original source implementation exists; affected phases reopened. **Corrective progress: 0/7 phases fully closed; four bounded corrective commits implemented, with further validation and integration pending.** This is not a rollback. Earlier completion checklists describe original implementation, not closure of audit findings.
 
 | Corrective phase | Status | Remaining |
 | --- | --- | --- |
 | 11 — Account identity and authorization | In progress | Confirm online identity before showing cached account; authorization-only access gate implemented; audit stale-response and account navigation behavior |
-| 12 — Recovery validation and revisions | Pending | Strict state validation, consistent CAS revisions and conflict handling |
+| 12 — Recovery validation and revisions | In progress | Standard and Session writes now use serialized expected revisions; repeated practice gets unique completion ID; strict validation, visible conflict recovery and discard fencing remain |
 | 13 — Checkpoint flush failures | In progress | Strict explicit flush propagation implemented for study and editor handlers; audit pending writes, conflict and all navigation/exit paths |
 | 14 — Activity routing and guards | In progress | Persist active routes and guard cross-project navigation; account history and popstate races remain |
 | 15 — PWA integrity and activation | In progress | Candidate download hashes, active-controller confirmation and timeout failure implemented; multi-client activation, retained caches, deployment verification remain |
@@ -383,7 +383,9 @@ Audited baseline: [2608251](https://github.com/georgekarlr/studyverse-offline/co
 - [x] Access gate requires actual eligible state, rather than independently treating a valid cached record as authorization.
 - [x] Persist active study, results, setup and game run routes as per-account last location; same-category different-project navigation now uses dirty guard.
 - [ ] Review account history and history restoration edge cases.
-- [ ] Strict checkpoint schema validation and compare-and-swap for active study and draft writes.
+- [x] Standard and Session checkpoint writes use a view-owned serialized revision writer, including across Session review rounds.
+- [x] Practice Again and Retry Missed use unique durable completion IDs even if displayed round resets; restored completion replay effect runs once per mounted checkpoint.
+- [ ] Strict checkpoint schemas, draft conflict resolution, discard fencing and visible background save errors.
 - [x] Explicit restart propagates rejected checkpoint writes through recovery store and lifecycle; registered study/editor handlers distinguish strict from background saves.
 - [x] Verify candidate resource SHA-256 hashes (including root HTML) at installation; isolate newly verified caches from legacy cache names; require expected controlling worker and ready matching build before explicit reload.
 - [x] Reconcile running vs active worker version even if controllerchange was missed, subject to readiness and latest metadata match.
@@ -394,3 +396,5 @@ Work log: direct main commit “Harden account identity gate and activity route 
 Work log: direct main commit “Verify offline shell revisions and gate restart on controller activation”. Candidate content hash validation and activation confirmation implemented. Explicit checkpoint flush rejection and coordinated cross-client activation remain open; old worker caches retain compatibility, and hosting/device behavior remains unverified. No tests or CI run.
 
 Work log: direct main commit “Propagate explicit recovery flush failures before restart”. Strict update flush errors now reach the restart gate; background saves remain best effort. Further recovery conflict handling, navigation save semantics and all workspace/device verification remain pending. No tests or CI run.
+
+Work log: direct main commit “Fence study checkpoint revisions and repeated completion identities”. Active study writes now use expected revisions; repeated Standard practice no longer reuses the original completion receipt; restored completion processing is once per mount. Updated manual root-route guidance to match activity restoration. Broader draft conflict handling, checkpoint validation and device acceptance remain pending. No tests or CI run.
