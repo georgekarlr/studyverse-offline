@@ -477,3 +477,19 @@ Cloudflare confirmed production build `271cf72bc033` passed TypeScript, Vite, PW
 - [ ] Confirm actual normal-profile running/controller/latest IDs and repeat refreshes with matching builds; if needed compare a service-worker-bypassed navigation without clearing study storage. Do not infer resolution from incognito or a successful build alone.
 
 Containing commit: “Reconcile running app and offline controller versions”. Existing application caches and account/library data are preserved. No manual CI or tests run. Existing installed older clients may need an explicit update or all app windows closed before they adopt this fix; do not clear site storage. Device acceptance remains open.
+
+### Confirmed existing-profile service worker regression and repair (2026-12-12)
+
+User reports Ctrl+Shift+R displays the latest version but a normal refresh restores an older Settings screen and Dashboard. User then confirmed that unregistering the service worker made refresh work. This is direct user evidence that stale worker registration/cache was involved, not evidence of all 13 device acceptance cases. Build `bade5aa52c0a` was deployed successfully with TypeScript and PWA build verification.
+
+Goal: offer safe explicit recovery without DevTools or clearing user storage. Adapt existing Settings controls, confirmation dialog, update state, checkpoint/restart coordinator and worker protocol; do not introduce a new layout or change the router again.
+
+Before: a stale registered worker could continue serving an old shell, and ordinary readiness checked cache keys rather than bytes. After: explicit Repair Offline Application fetches fresh deployment metadata, requests a replacement worker, waits for installation, verifies/repairs every required cached static response against that worker’s build manifest, activates the expected worker using existing single-window safeguards, rechecks the latest deployment and restarts the current URL only after protection and verification. A hard-refreshed uncontrolled page may restart only if the verified worker is the activated registration and no conflicting controller exists. No registration unregistration, bulk cache clearing, SQLite, IndexedDB, OPFS, or account resets are introduced by repair.
+
+Architecture: Settings confirmation → shared restart coordinator → strict checkpoint flush → fresh deployment metadata → worker installation and digest repair → existing activation guard → confirm active registration/controller + latest build → reload current route. Failure keeps the page open and reports the reason. Old cached apps may need a forced refresh to expose the repair control. If registration replacement itself fails, manual unregister remains a fallback; do not delete study storage.
+
+- [x] User confirmed unregistering stale worker restores normal refresh.
+- [x] Shared repair operation and worker content repair implemented; reuse existing confirmation and update UI; update manual.
+- [ ] Verify automatic production build and real-device repair on a stale registration, subsequent normal refresh, offline relaunch, data preservation, and multi-window refusal. Existing overall checklist and other device acceptance cases remain open.
+
+Containing commit: “Add verified offline application repair without clearing user data”. No new branches, manual tests or CI initiated.

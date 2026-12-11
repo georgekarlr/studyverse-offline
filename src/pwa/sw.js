@@ -26,16 +26,15 @@ function validResponse(response, path) {
   if (/\.wasm$/i.test(path)) return /application\/(wasm|octet-stream)/.test(type);
   return !type.includes('text/html');
 }
+async function matchesRevision(response,path) {
+  if(!response || !validResponse(response,path))return false;
+  const expected=revisions.get(path==='/'?'/index.html':path);
+  return typeof expected==='string' && /^[a-f0-9]{64}$/.test(expected) &&
+    await hexDigest(await response.clone().arrayBuffer())===expected;
+}
 async function fetchStatic(path) {
   const response = await fetch(new URL(path, origin).href, {cache: 'reload', credentials: 'omit'});
-  if (!validResponse(response, path)) throw new Error('Invalid offline asset: ' + path);
-  // Match the actual decoded response body to the production manifest before caching.
-  // Root is a SPA alias for index.html, not an independent manifest entry.
-  const expected = revisions.get(path === '/' ? '/index.html' : path);
-  if (typeof expected !== 'string' || !/^[a-f0-9]{64}$/.test(expected) ||
-      await hexDigest(await response.clone().arrayBuffer()) !== expected) {
-    throw new Error('Offline asset revision mismatch');
-  }
+  if(!await matchesRevision(response,path))throw new Error('Offline asset revision mismatch');
   return response;
 }
 async function inspectCache(cache) {
@@ -57,7 +56,9 @@ async function publishProgress(phase, cached) {
   } catch {}
 }
 let preparation = null;
+let repairPreparation=null;
 function prepareShell() {
+  if(repairPreparation)return repairPreparation;
   if (!preparation) preparation = populateShell().finally(() => { preparation = null; });
   return preparation;
 }
@@ -93,6 +94,27 @@ async function populateShell() {
     await publishProgress('failed', 0);
     throw error;
   }
+}
+// Explicit repair checks content, not just key presence. Only replace an
+// invalid/missing static response after verifying its replacement.
+function repairShell(){
+  if(!repairPreparation)repairPreparation=(async()=>{
+    if(preparation)await preparation.catch(()=>undefined);
+    const cache=await caches.open(await cacheName);
+    for(let offset=0;offset<required.length;offset+=4){
+      const results=await Promise.allSettled(required.slice(offset,offset+4).map(async path=>{
+        const existing=await cache.match(path);
+        if(await matchesRevision(existing,path).catch(()=>false))return;
+        const replacement=await fetchStatic(path==='/index.html'?'/':path);
+        await cache.put(path,replacement);
+      }));
+      const failure=results.find(result=>result.status==='rejected');
+      if(failure)throw failure.reason;
+      await publishProgress('verifying',Math.min(offset+4,required.length));
+    }
+    if(!(await inspectCache(cache)).ready)throw new Error('Offline repair is incomplete');
+  })().finally(()=>{repairPreparation=null;});
+  return repairPreparation;
 }
 self.addEventListener('install', event => {
   event.waitUntil(prepareShell());
@@ -189,10 +211,11 @@ self.addEventListener('message', event => {
     })());
     return;
   }
-  if (!['STUDYVERSE_OFFLINE_STATUS', 'STUDYVERSE_OFFLINE_PREPARE'].includes(type)) return;
+  if (!['STUDYVERSE_OFFLINE_STATUS', 'STUDYVERSE_OFFLINE_PREPARE','STUDYVERSE_OFFLINE_REPAIR'].includes(type)) return;
   event.waitUntil((async () => {
     try {
       if (type === 'STUDYVERSE_OFFLINE_PREPARE') await prepareShell();
+      if (type === 'STUDYVERSE_OFFLINE_REPAIR') await repairShell();
       const name = await cacheName;
       const shellCache = await caches.has(name) ? await caches.open(name) : null;
       if (shellCache) await syncPackageBundles(shellCache);

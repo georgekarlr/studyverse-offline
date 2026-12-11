@@ -7,6 +7,7 @@ import {
   applyUpdateAndRestart,
   checkForAppUpdatesNow,
   registerUpdateRestartBlocker,
+  repairOfflineApplication,
   retryOfflinePreparation,
   type PwaUpdateStatus,
 } from '../../pwa/pwaRegistration';
@@ -48,6 +49,7 @@ export function SettingsView({
     null
   );
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [confirmRepairOpen,setConfirmRepairOpen]=useState(false);
 
   const [backupBusy,setBackupBusy]=useState(false);
   const [gcBusy,setGcBusy]=useState(false);
@@ -384,7 +386,7 @@ export function SettingsView({
             {pwa.updateError}
           </p>
         )}
-        {pwa.restartBlockedReason && pwa.needRefresh && (
+        {pwa.restartBlockedReason && (pwa.needRefresh || pwa.repairing) && (
           <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
             {pwa.restartBlockedReason}
           </p>
@@ -415,6 +417,15 @@ export function SettingsView({
               <span>
                 {pwa.updateStatus === 'checking' ? 'Checking for Updates…' : 'Check for Updates'}
               </span>
+            </button>
+          )}
+          {pwa.swSupported && (
+            <button type="button"
+              disabled={!isOnline || pwa.applyingUpdate || pwa.retrying || controlsLocked || Boolean(pwa.restartBlockedReason)}
+              onClick={()=>setConfirmRepairOpen(true)}
+              className="holo-btn-secondary inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-50">
+              <RotateCcw className="h-4 w-4" aria-hidden="true"/>
+              {pwa.repairing?'Repairing offline application…':'Repair Offline Application'}
             </button>
           )}
           {pwa.needRefresh && pwa.updateStatus === 'ready' && (
@@ -575,6 +586,20 @@ export function SettingsView({
         destructive
         onConfirm={()=>void handleConfirmRestore()}
         onCancel={()=>{if(!busyRef.current)setPendingBackup(null);}}
+      />
+      <ConfirmDialog
+        open={confirmRepairOpen}
+        title="Repair Offline Application?"
+        description="Verify the latest application and repair its offline cache. Your Study Sets, games, saves and account storage are not reset. Save your work and close other StudyVerse windows first. The current page restarts only after verification."
+        confirmLabel="Repair & Restart"
+        confirmDisabled={pwa.applyingUpdate || controlsLocked || !isOnline}
+        onConfirm={()=>{
+          setConfirmRepairOpen(false);
+          void repairOfflineApplication().then(result=>{
+            if(!result.restarted && mounted.current)setStatusMessage({kind:'err',text:result.reason??'Offline repair could not finish.'});
+          });
+        }}
+        onCancel={()=>setConfirmRepairOpen(false)}
       />
       <ConfirmDialog
         open={confirmResetOpen}

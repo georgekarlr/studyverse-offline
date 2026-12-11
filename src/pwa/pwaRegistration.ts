@@ -41,6 +41,7 @@ export interface PwaRegistrationState {
   updateError: string | null;
   candidateProgress: OfflinePreparationProgress | null;
   applyingUpdate: boolean;
+  repairing: boolean;
   restartBlockedReason: string | null;
 }
 
@@ -62,6 +63,7 @@ let state: PwaRegistrationState = {
   updateError: null,
   candidateProgress: null,
   applyingUpdate: false,
+  repairing: false,
   restartBlockedReason: null,
 };
 
@@ -99,7 +101,7 @@ type OfflineStatus = {
   buildId: string | null;
 };
 
-function verifyOfflineCache(worker: ServiceWorker, prepare = false): Promise<OfflineStatus> {
+function verifyOfflineCache(worker: ServiceWorker, prepare: boolean | 'repair' = false): Promise<OfflineStatus> {
   return new Promise((resolve) => {
     const channel = new MessageChannel();
     const unavailable: OfflineStatus = { ready: false, count: null, buildId: null };
@@ -123,7 +125,7 @@ function verifyOfflineCache(worker: ServiceWorker, prepare = false): Promise<Off
     };
     try {
       worker.postMessage(
-        { type: prepare ? 'STUDYVERSE_OFFLINE_PREPARE' : 'STUDYVERSE_OFFLINE_STATUS' },
+        { type: prepare === 'repair' ? 'STUDYVERSE_OFFLINE_REPAIR' : prepare ? 'STUDYVERSE_OFFLINE_PREPARE' : 'STUDYVERSE_OFFLINE_STATUS' },
         [channel.port2]
       );
     } catch {
@@ -344,7 +346,7 @@ async function registerOrUpdate(forceSwUpdate = false): Promise<void> {
 async function runUpdateCheck(
   reason: 'startup' | 'resume' | 'online' | 'periodic' | 'manual'
 ): Promise<void> {
-  if (!state.swSupported) return;
+  if (!state.swSupported || state.applyingUpdate) return;
   const force = reason === 'manual';
 
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -650,7 +652,7 @@ export async function checkForAppUpdatesNow(): Promise<void> {
 }
 
 export async function retryOfflinePreparation(): Promise<void> {
-  if (!state.swSupported || !navigator.onLine) return;
+  if (!state.swSupported || !navigator.onLine || state.applyingUpdate) return;
   if (retryInFlight) return retryInFlight;
   updateState({ registrationError: null, retrying: true, progress: null });
   retryInFlight = (async () => {
@@ -669,10 +671,33 @@ export async function retryOfflinePreparation(): Promise<void> {
   return retryInFlight;
 }
 
-export async function applyUpdateAndRestart(): Promise<{
-  restarted: boolean;
-  reason?: string;
-}> {
+type RestartResult = {restarted:boolean;reason?:string};
+
+async function waitForWorkerInstallation(reg:ServiceWorkerRegistration):Promise<void>{
+  const deadline=Date.now()+120000;
+  while(reg.installing){
+    if(Date.now()>=deadline)throw new Error('Offline preparation did not finish. Keep the current app open and try again.');
+    await new Promise<void>(resolve=>window.setTimeout(resolve,250));
+  }
+}
+
+function isVerifiedNavigationTarget(worker:ServiceWorker,repair:boolean):boolean {
+  const controller=navigator.serviceWorker.controller;
+  // A hard-refreshed page may be uncontrolled. Only repair may reload that
+  // page, and only when the verified worker is the actual activated registration.
+  return worker.state==='activated' && registration?.active===worker &&
+    (controller===worker || (repair && controller===null));
+}
+
+export function applyUpdateAndRestart():Promise<RestartResult>{
+  return restartWithVerifiedWorker(false);
+}
+
+export function repairOfflineApplication():Promise<RestartResult>{
+  return restartWithVerifiedWorker(true);
+}
+
+async function restartWithVerifiedWorker(repair:boolean):Promise<RestartResult>{
   const blocked = getUpdateRestartBlockedReason();
   if (blocked) {
     updateState({ restartBlockedReason: blocked, updateError: blocked });
@@ -683,8 +708,11 @@ export async function applyUpdateAndRestart(): Promise<{
     return { restarted: false, reason: 'Offline updates are unavailable in this environment.' };
   }
 
-  const waiting = registration?.waiting ?? null;
-  if (!waiting && !(state.offlineReady && state.runningBuildId && state.activeWorkerBuildId &&
+  if(repair && !navigator.onLine)
+    return {restarted:false,reason:'Connect to the internet to repair the offline application.'};
+
+  let waiting = registration?.waiting ?? null;
+  if (!repair && !waiting && !(state.offlineReady && state.runningBuildId && state.activeWorkerBuildId &&
       state.runningBuildId !== state.activeWorkerBuildId)) {
     return {
       restarted: false,
@@ -696,30 +724,44 @@ export async function applyUpdateAndRestart(): Promise<{
     return { restarted: false, reason: 'Update activation is already in progress.' };
   }
 
-  updateState({ applyingUpdate: true, updateError: null });
+  updateState({ applyingUpdate: true, repairing:repair, updateError: null });
   try {
     await getAppLifecycleCoordinator().flushCheckpoints('explicit');
+    let repairBuild:string|null=null;
+    if(repair){
+      await metaCheckInFlight;
+      await retryInFlight;
+      const meta=await fetchDeploymentBuildMeta();
+      repairBuild=meta.buildId;
+      updateState({latestBuildId:repairBuild,lastCheckedAt:Date.now(),updateStatus:'checking'});
+      await registerOrUpdate(true);
+      if(!registration)throw new Error('No offline registration could be prepared.');
+      await waitForWorkerInstallation(registration);
+      waiting=registration.waiting;
+      updateState({updateStatus:'verifying'});
+    }
 
     const recheckBlocked = getUpdateRestartBlockedReason();
     if (recheckBlocked) {
       updateState({
         applyingUpdate: false,
+        repairing: false,
         restartBlockedReason: recheckBlocked,
         updateError: recheckBlocked,
       });
       return { restarted: false, reason: recheckBlocked };
     }
 
-    const candidate = waiting ?? navigator.serviceWorker.controller;
+    const candidate=waiting??(repair?registration?.active:navigator.serviceWorker.controller);
     if (!candidate) throw new Error('No verified update worker is available.');
-    const [cacheCheck, expectedBuild] = await Promise.all([
-      verifyOfflineCache(candidate),
-      queryWorkerBuildId(candidate),
-    ]);
+    const expectedBuild=await queryWorkerBuildId(candidate);
+    if(repair && (!expectedBuild||expectedBuild!==repairBuild))
+      throw new Error('The latest offline worker is not available yet. Close other StudyVerse windows and try again.');
+    const cacheCheck=await verifyOfflineCache(candidate,repair?'repair':false);
     if (!cacheCheck.ready || !expectedBuild ||
         (cacheCheck.buildId && cacheCheck.buildId !== expectedBuild) ||
         (state.latestBuildId && state.latestBuildId !== expectedBuild) ||
-        (expectedBuild === state.runningBuildId && !waiting)) {
+        (!repair && expectedBuild === state.runningBuildId && !waiting)) {
       throw new Error('Staged update is incomplete or does not match the expected deployment.');
     }
 
@@ -732,13 +774,15 @@ export async function applyUpdateAndRestart(): Promise<{
           settled = true;
           window.clearTimeout(timer);
           navigator.serviceWorker.removeEventListener('controllerchange', onSwap);
+          waiting!.removeEventListener('statechange',onSwap);
           resolve(result);
         };
         const onSwap = () => {
-          if (navigator.serviceWorker.controller === waiting) done('activated');
+          if (isVerifiedNavigationTarget(waiting!,repair)) done('activated');
         };
         const timer = window.setTimeout(() => done('timeout'), 15000);
         navigator.serviceWorker.addEventListener('controllerchange', onSwap);
+        waiting!.addEventListener('statechange',onSwap);
         onSwap();
         void requestWorkerSkipWaiting(waiting).then(result => {
           onSwap();
@@ -750,11 +794,11 @@ export async function applyUpdateAndRestart(): Promise<{
       if (activation === 'rejected') throw new Error('The update worker rejected activation. Check for updates again.');
       if (activation !== 'activated') throw new Error('Update activation did not complete. Your current page is still open; check again.');
     }
-    const active = navigator.serviceWorker.controller;
-    if (!active || active !== candidate) throw new Error('The expected update is not controlling this page.');
+    const active=candidate;
+    if(!isVerifiedNavigationTarget(active,repair))throw new Error('The expected update is not ready to control navigation.');
     const activeStatus = await verifyOfflineCache(active);
     if (!activeStatus.ready || activeStatus.buildId !== expectedBuild ||
-        navigator.serviceWorker.controller !== active ||
+        !isVerifiedNavigationTarget(active,repair) ||
         (state.latestBuildId && state.latestBuildId !== expectedBuild)) {
       throw new Error('The active update could not be verified. Check for updates again.');
     }
@@ -765,7 +809,13 @@ export async function applyUpdateAndRestart(): Promise<{
     await getAppLifecycleCoordinator().flushCheckpoints('explicit');
     const restartBlock = getUpdateRestartBlockedReason();
     if (restartBlock) throw new Error(restartBlock);
-    if (navigator.serviceWorker.controller !== active) throw new Error('The active update changed. Check again.');
+    if(repair){
+      const fresh=await fetchDeploymentBuildMeta();
+      if(fresh.buildId!==expectedBuild)throw new Error('A newer deployment appeared during repair. Check again.');
+    }
+    if(!isVerifiedNavigationTarget(active,repair))throw new Error('The active update changed. Check again.');
+    const lastBlock=getUpdateRestartBlockedReason();
+    if(lastBlock)throw new Error(lastBlock);
     performSingleReload();
     return { restarted: true };
   } catch (error) {
@@ -773,7 +823,7 @@ export async function applyUpdateAndRestart(): Promise<{
       error instanceof Error
         ? error.message
         : 'Unable to flush pending progress before restarting.';
-    updateState({ applyingUpdate: false, updateError: msg });
+    updateState({ applyingUpdate: false, repairing:false, updateError: msg, ...(repair?{updateStatus:'failed' as const}:{}) });
     return { restarted: false, reason: msg };
   }
 }
