@@ -14,7 +14,7 @@ const hexDigest = bytes => crypto.subtle.digest('SHA-256', bytes).then(hash =>
 );
 const launch = '/';
 const required = [...new Set([launch, ...urls])];
-const cacheName = crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(manifest)))
+const cacheName = crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify({buildId:WORKER_BUILD_ID,manifest})))
   .then(hash => CACHE_PREFIX + Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, '0')).join('').slice(0, 24) + '-verified-v2');
 
 function validResponse(response, path) {
@@ -161,19 +161,34 @@ self.addEventListener('activate', event => {
     if (await caches.has(name)) {
       await syncPackageBundles(await caches.open(name));
     }
-    // A normal lifecycle activation may still find uncontrolled windows. Avoid
-    // pruning shells while multiple windows could be executing an older build.
-    const windows = await self.clients.matchAll({type:'window', includeUncontrolled:true});
-    if (windows.length <= 1) {
-      const names = await caches.keys();
-      const previous = names.filter(key => key.startsWith(CACHE_PREFIX) && key !== name);
-      await Promise.all(previous.slice(0, -1).map(key => caches.delete(key)));
-    }
+    // Activation may occur while the old page still executes. Defer pruning
+    // until the new running application confirms its verified controller.
     await self.clients.claim();
   })());
 });
 self.addEventListener('message', event => {
   const type = event.data?.type;
+  if (type === 'STUDYVERSE_PRUNE_SHELLS') {
+    event.waitUntil((async()=>{
+      try {
+        if(event.data.buildId!==WORKER_BUILD_ID || self.registration.installing || self.registration.waiting)return;
+        const requester=event.source;
+        const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});
+        if(!requester || windows.length!==1 || windows[0].id!==requester.id)return;
+        const name=await cacheName;
+        const cache=await caches.has(name)?await caches.open(name):null;
+        if(!(await inspectCache(cache)).ready)return;
+        const previous=(await caches.keys()).filter(key=>key.startsWith(CACHE_PREFIX)&&key!==name);
+        // Keep one previous verified shell as a compatibility fallback.
+        for(const key of previous.slice(0,-1)){
+          if(self.registration.installing||self.registration.waiting)return;
+          if((await self.clients.matchAll({type:'window',includeUncontrolled:true})).length!==1)return;
+          await caches.delete(key);
+        }
+      } catch {}
+    })());
+    return;
+  }
   if (type === 'STUDYVERSE_SKIP_WAITING') {
     const port = event.ports && event.ports[0] ? event.ports[0] : null;
     event.waitUntil(
