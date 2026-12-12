@@ -109,6 +109,13 @@ import { CodeEditorPane } from '../ide/CodeEditorPane';
 import { FileExplorer } from '../ide/FileExplorer';
 import { splitLocalProjectEntries } from '../../engine/localProjectImport';
 import { DraftTexturePanel } from '../ide/DraftTexturePanel';
+import { ModelConversionModal, type ApprovedModelConversion } from '../ide/ModelConversionModal';
+import {
+  convertAndMergeAuthoringModels,
+  inspectBatchForUniversalAndModels,
+  type PendingModelConversionCandidate,
+  type PreparationStage,
+} from '../../engine/runtime/assets/candidatePreparation';
 import {
   DRAFT_TEXTURE_LIMITS,
   EMPTY_DRAFT_TEXTURES,
@@ -118,7 +125,6 @@ import type { PreparedCandidateAsset } from '../../engine/runtime/assetPreflight
 import { validateUniversalAssetBytes } from '../../engine/runtime/assets/assetFormatRegistry';
 import {
   prepareUniversalProjectAssets,
-  readUniversalProjectAssetFiles,
   type UniversalDraftAsset,
 } from '../../engine/runtime/assets/universalSessionDraft';
 import {
@@ -531,6 +537,11 @@ function SharedGameModulesIdeView({
   const checkpointTimerRef = useRef<number | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [preparationStage, setPreparationStage] = useState<PreparationStage | null>(null);
+  const [pendingModelConversions, setPendingModelConversions] = useState<
+    readonly PendingModelConversionCandidate[]
+  >([]);
+  const [modelConversionError, setModelConversionError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<GameModuleRecord | null>(null);
   const [retainRunnableOnDelete, setRetainRunnableOnDelete] = useState(false);
   const [legacyEditTarget, setLegacyEditTarget] = useState<{
@@ -702,6 +713,7 @@ function SharedGameModulesIdeView({
         }
         let nextUniversal = universalDraftAssets;
         let nextTextures = draftTextures;
+        let pendingReviews: readonly PendingModelConversionCandidate[] = [];
         const sourcePaths = nextTree.files.map(f => f.path);
         const sourceLower = new Set(sourcePaths.map(p => p.toLowerCase()));
         if ([...universalDraftAssets, ...draftTextures].some(a => sourceLower.has(a.descriptor.path.toLowerCase()))) {
@@ -710,7 +722,19 @@ function SharedGameModulesIdeView({
         if (resourceItems.length) {
           if (!policy.capabilities.binaryAssets || framework !== 'vanilla') throw new Error('This project does not support binary assets.');
           if (useUniversalAssets) {
-            nextUniversal = await readUniversalProjectAssetFiles(sourcePaths, universalDraftAssets, resourceItems, { strictSessionGlb: policy.id === 'study_session' });
+            const inspected = await inspectBatchForUniversalAndModels({
+              sourcePaths,
+              existing: universalDraftAssets,
+              items: resourceItems,
+              strictSessionGlb: policy.id === 'study_session',
+              onStageChange: (stage) => {
+                if (mountedRef.current && textureReadRef.current === started) {
+                  setPreparationStage(stage);
+                }
+              },
+            });
+            nextUniversal = inspected.nextDirectAssets;
+            pendingReviews = inspected.pendingReviews;
           } else {
             const source = { ...draftPreviewModule, files: nextTree.files, entry_file: nextTree.entryFile, source_code: nextTree.files.find(f => f.path === nextTree.entryFile)?.content ?? '' };
             for (const item of resourceItems) nextTextures = await readDraftCategoryAsset(source, nextTextures, item.path, item.file);
@@ -729,11 +753,20 @@ function SharedGameModulesIdeView({
         setUniversalDraftAssets(nextUniversal);
         setDraftTextures(nextTextures);
         setInstalled(false);
+        if (pendingReviews.length > 0) {
+          setPendingModelConversions(pendingReviews);
+          setModelConversionError(null);
+        }
         if (autoRunLive) {
           setCommittedPreview({ files: nextTree.files, entryFile: nextTree.entryFile, framework, textures: nextTextures, universalAssets: nextUniversal });
           setTestRunTick(t => t + 1);
         }
-        const message = `Imported ${count} source file(s) and ${resourceItems.length} asset(s).` + (skipped ? ` ${skipped} unsupported file(s) skipped.` : '') + ' Save Module to keep changes.';
+        const attachedCount = resourceItems.length - pendingReviews.length;
+        const message =
+          `Imported ${count} source file(s) and ${attachedCount} direct asset(s).` +
+          (pendingReviews.length ? ` ${pendingReviews.length} 3D model(s) awaiting conversion review.` : '') +
+          (skipped ? ` ${skipped} unsupported file(s) skipped.` : '') +
+          ' Save Module to keep changes.';
         setStatusMessage(message);
         return message;
       } finally {
@@ -3063,25 +3096,45 @@ function SharedGameModulesIdeView({
       draftTextures !== (committedPreview.textures ?? EMPTY_DRAFT_TEXTURES) ||
       universalDraftAssets !== (committedPreview.universalAssets ?? EMPTY_UNIVERSAL_ASSETS));
 
-  const draftPreviewModule: GameModuleRecord = {
-    id: editingId ?? 'ide_preview',
-    name: name || 'IDE Preview',
-    bundle_name: bundleName || null,
-    description,
-    game_type: policy.id,
-    framework: previewFramework,
-    supported_types: [...supportedTypes],
-    ...(policy.capabilities.sessionRequirements && sessionRequirements
-      ? { session_requirements: sessionRequirements }
-      : {}),
-    installed: true,
-    is_builtin: false,
-    source_code: previewEntryContent,
-    files: previewFiles,
-    entry_file: previewEntryFile,
-    created_at: '',
-    updated_at: '',
-  };
+  const draftPreviewModule: GameModuleRecord = useMemo(
+    () => ({
+      id: editingId ?? 'ide_preview',
+      name: name || 'IDE Preview',
+      bundle_name: bundleName || null,
+      description,
+      game_type: policy.id,
+      framework: previewFramework,
+      supported_types: [...supportedTypes],
+      ...(policy.capabilities.sessionRequirements && sessionRequirements
+        ? { session_requirements: sessionRequirements }
+        : {}),
+      installed: true,
+      is_builtin: false,
+      source_code: previewEntryContent,
+      files: previewFiles,
+      entry_file: previewEntryFile,
+      created_at: '',
+      updated_at: '',
+    }),
+    [
+      editingId,
+      name,
+      bundleName,
+      description,
+      policy.id,
+      policy.capabilities.sessionRequirements,
+      previewFramework,
+      supportedTypes,
+      sessionRequirements,
+      previewEntryContent,
+      previewFiles,
+      previewEntryFile,
+    ]
+  );
+
+  const handleClearConsole = useCallback(() => {
+    setConsoleEntries([]);
+  }, []);
 
   const handleImportUniversalBatch = async (items: Array<{ path: string; file: File }>) => {
     if (
@@ -3095,30 +3148,103 @@ function SharedGameModulesIdeView({
     const started = beginFileImport();
     textureReadRef.current = started;
     setTextureBusy(true);
+    setPreparationStage('checking_resources');
     setErrorMessage(null);
+    setModelConversionError(null);
     try {
-      const next = await readUniversalProjectAssetFiles(
-        files.map((f) => f.path),
-        universalDraftAssets,
+      const inspected = await inspectBatchForUniversalAndModels({
+        sourcePaths: files.map((f) => f.path),
+        existing: universalDraftAssets,
         items,
-        { strictSessionGlb: policy.id === 'study_session' }
-      );
+        strictSessionGlb: policy.id === 'study_session',
+        onStageChange: (stage) => {
+          if (textureReadRef.current === started && isFileImportCurrent(started)) {
+            setPreparationStage(stage);
+          }
+        },
+      });
       if (textureReadRef.current !== started || !isFileImportCurrent(started)) {
         reportStaleFileImport(started);
         return;
       }
-      setUniversalDraftAssets(next);
+      if (inspected.nextDirectAssets !== universalDraftAssets) {
+        setUniversalDraftAssets(inspected.nextDirectAssets);
+        setInstalled(false);
+        if (autoRunLive) setTestRunTick((t) => t + 1);
+      }
+      if (inspected.pendingReviews.length > 0) {
+        setPendingModelConversions(inspected.pendingReviews);
+        setStatusMessage(
+          inspected.pendingReviews.length === 1
+            ? 'Review model conversion settings or Blender export checklist to finish importing.'
+            : `Review ${inspected.pendingReviews.length} 3D model conversion items.`
+        );
+      } else {
+        setStatusMessage(
+          items.length === 1
+            ? 'Asset ready. Save Module, then install the saved project from the module library.'
+            : `${items.length} project assets ready. Save Module, then install the saved project from the module library.`
+        );
+      }
+    } catch (error) {
+      if (textureReadRef.current === started && isFileImportCurrent(started)) {
+        setPreparationStage('needs_attention');
+        setErrorMessage(
+          error instanceof Error ? error.message : 'Unable to validate project asset.'
+        );
+      }
+    } finally {
+      if (textureReadRef.current === started) {
+        textureReadRef.current = null;
+        if (mountedRef.current) setTextureBusy(false);
+      }
+    }
+  };
+
+  const handleConfirmModelConversions = async (conversions: readonly ApprovedModelConversion[]) => {
+    if (
+      !useUniversalAssets ||
+      textureReadRef.current ||
+      saveBusyRef.current ||
+      conversions.length === 0
+    ) {
+      return;
+    }
+    const started = beginFileImport();
+    textureReadRef.current = started;
+    setTextureBusy(true);
+    setModelConversionError(null);
+    setPreparationStage('converting');
+    try {
+      const res = await convertAndMergeAuthoringModels({
+        sourcePaths: files.map((f) => f.path),
+        existing: universalDraftAssets,
+        conversions,
+        strictSessionGlb: policy.id === 'study_session',
+        onStageChange: (stage) => {
+          if (textureReadRef.current === started && isFileImportCurrent(started)) {
+            setPreparationStage(stage);
+          }
+        },
+      });
+      if (textureReadRef.current !== started || !isFileImportCurrent(started)) {
+        reportStaleFileImport(started);
+        return;
+      }
+      setUniversalDraftAssets(res.assets);
       setInstalled(false);
+      setPendingModelConversions([]);
       setStatusMessage(
-        items.length === 1
-          ? 'Asset ready. Save Module, then install the saved project from the module library.'
-          : `${items.length} project assets ready. Save Module, then install the saved project from the module library.`
+        res.convertedPaths.length === 1
+          ? `Converted and attached ${res.convertedPaths[0]}. Save Module, then install when ready.`
+          : `Converted and attached ${res.convertedPaths.length} GLB models. Save Module, then install when ready.`
       );
       if (autoRunLive) setTestRunTick((t) => t + 1);
     } catch (error) {
       if (textureReadRef.current === started && isFileImportCurrent(started)) {
-        setErrorMessage(
-          error instanceof Error ? error.message : 'Unable to validate project asset.'
+        setPreparationStage('needs_attention');
+        setModelConversionError(
+          error instanceof Error ? error.message : 'Unable to convert model to GLB.'
         );
       }
     } finally {
@@ -3891,6 +4017,7 @@ function SharedGameModulesIdeView({
                           busy={textureBusy || saveBusy}
                           mode={policy.id === 'study_session' ? 'session' : 'standard'}
                           universal={useUniversalAssets}
+                          preparationStage={useUniversalAssets ? preparationStage : undefined}
                           onImport={(path, file) => void handleImportTexture(path, file)}
                           onImportBatch={
                             useUniversalAssets
@@ -4031,7 +4158,7 @@ function SharedGameModulesIdeView({
                     onChangeStageViewport={setStageViewport}
                     onRunStage={handleRunStageNow}
                     onConsoleMessage={handleConsoleMessage}
-                    onClearConsole={() => setConsoleEntries([])}
+                    onClearConsole={handleClearConsole}
                   />
                 </div>
               </div>
@@ -4318,6 +4445,18 @@ function SharedGameModulesIdeView({
         onConfirm={() => void handleDeleteConfirm()}
         onCancel={() => {
           if (!saveBusyRef.current) setDeleteTarget(null);
+        }}
+      />
+      <ModelConversionModal
+        candidates={pendingModelConversions}
+        busy={textureBusy || saveBusy}
+        error={modelConversionError}
+        onConfirm={(conversions) => void handleConfirmModelConversions(conversions)}
+        onCancel={() => {
+          if (textureBusy || saveBusy) return;
+          setPendingModelConversions([]);
+          setModelConversionError(null);
+          setPreparationStage(null);
         }}
       />
     </div>

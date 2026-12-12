@@ -8,6 +8,7 @@ import { SESSION_DEFEAT_TITLE, SESSION_DEFEAT_MESSAGE } from '../../engine/runti
 import { createLaunchGenerationCoordinator } from '../../engine/runtime/launchGeneration';
 import {
   createRuntimeDiagnosticsStore,
+  summarizeAssetInventory,
   type RuntimeDiagnosticsSnapshot,
 } from '../../engine/runtime/graphicsDiagnostics';
 import { RuntimeDiagnosticsBar } from './RuntimeDiagnosticsBar';
@@ -110,6 +111,17 @@ export function SessionLiveTestStage({
   const [diagnostics, setDiagnostics] = useState<RuntimeDiagnosticsSnapshot>(() =>
     diagnosticsStore.getSnapshot()
   );
+  const [documentHidden, setDocumentHidden] = useState(
+    () => typeof document !== 'undefined' && document.hidden
+  );
+
+  useEffect(() => {
+    const onVisibility = () => {
+      setDocumentHidden(document.hidden);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
 
   const initialDefaults = resolveSessionSelectionDefaults({
     requirements: sessionRequirements,
@@ -165,20 +177,35 @@ export function SessionLiveTestStage({
     setRequest('finish_requested');
   };
 
-  const previewValidation = validateProjectTreeForSaveOrRun(
-    {
-      framework: source.framework,
-      files: source.files ?? [],
-      entryFile: source.entryFile ?? '',
-    },
-    SESSION_IDE_FILE_POLICY
+  const previewValidation = useMemo(
+    () =>
+      validateProjectTreeForSaveOrRun(
+        {
+          framework: source.framework,
+          files: source.files ?? [],
+          entryFile: source.entryFile ?? '',
+        },
+        SESSION_IDE_FILE_POLICY
+      ),
+    [source]
   );
   const previewRunnable = previewValidation.ok && !requirementsError;
-  const assetKey = JSON.stringify([textures.map(asset=>[asset.descriptor.path,asset.descriptor.sha256]),assetSource?.list().map(asset=>[asset.path,asset.digest,asset.byteLength])??[]]);
-  const sourceKey = JSON.stringify([source, supportedTypes, moduleName, reqKey, assetKey]);
+  const assetKey = useMemo(
+    () =>
+      JSON.stringify([
+        textures.map((asset) => [asset.descriptor.path, asset.descriptor.sha256]),
+        assetSource?.list().map((asset) => [asset.path, asset.digest, asset.byteLength]) ?? [],
+      ]),
+    [textures, assetSource]
+  );
+  const sourceKey = useMemo(
+    () => JSON.stringify([source, supportedTypes, moduleName, reqKey, assetKey]),
+    [source, supportedTypes, moduleName, reqKey, assetKey]
+  );
+  const diagnosticsPaused = minimized || documentHidden;
 
   useEffect(() => {
-    if (minimized) return;
+    if (diagnosticsPaused) return;
     const current = diagnosticsStore.getSnapshot();
     setDiagnostics(current);
     latest.current.onDiagnosticsChange?.(current);
@@ -186,7 +213,7 @@ export function SessionLiveTestStage({
       setDiagnostics(snap);
       latest.current.onDiagnosticsChange?.(snap);
     });
-  }, [diagnosticsStore, minimized]);
+  }, [diagnosticsStore, diagnosticsPaused]);
 
   useEffect(() => {
     const onPageHide = (event: PageTransitionEvent) => {
@@ -226,12 +253,16 @@ export function SessionLiveTestStage({
     }
 
     setError('');
+    const src = latest.current.source;
     const snap = {
-      source: structuredClone(latest.current.source),
+      source: {
+        ...src,
+        files: src.files?.map((file) => ({ path: file.path, content: file.content })),
+      },
       assetSource: latest.current.assetSource,
       textures: latest.current.textures.map((asset) => ({
         descriptor: { ...asset.descriptor },
-        bytes: Uint8Array.from(asset.bytes),
+        bytes: asset.bytes,
       })),
       supportedTypes: [...latest.current.supportedTypes],
       moduleName: latest.current.moduleName,
@@ -261,12 +292,19 @@ export function SessionLiveTestStage({
 
     async function start() {
       try {
+        const launchStartMs = performance.now();
         diagnosticsStore.setLaunchPhase('preparing');
         if (snap.textures.length > 0 && snap.source.framework !== 'vanilla') {
           throw Error('Binary assets require a Vanilla JS session game.');
         }
         const textPaths=new Set((snap.source.files??[]).map(f=>f.path.normalize('NFC').toLowerCase()));
         if(snap.assetSource?.list().some(a=>textPaths.has(a.path.normalize('NFC').toLowerCase())))throw Error('Asset path conflicts with a source file.');
+        diagnosticsStore.recordResourceInventory(
+          summarizeAssetInventory(
+            snap.assetSource ? snap.assetSource.list() : snap.textures.map((item) => item.descriptor)
+          )
+        );
+        const validationStartMs = performance.now();
         const preparedAssetsPromise = snap.textures.length
           ? encodeAssetBackupEntries(
               snap.textures,
@@ -281,6 +319,9 @@ export function SessionLiveTestStage({
           handle.previousDisposed,
         ]);
         if (!handle.isCurrent() || !hostRef.current) return;
+        diagnosticsStore.recordStageTimings({
+          validationMs: performance.now() - validationStartMs,
+        });
         diagnosticsStore.setLaunchPhase(snap.assetSource ? 'loading_resources' : 'starting');
         const mounted = mountSessionSandbox(hostRef.current, {
           source: { ...snap.source, ...bundles },
@@ -297,6 +338,9 @@ export function SessionLiveTestStage({
           },
           onStarted: () => {
             if (handle.isCurrent()) {
+              diagnosticsStore.recordStageTimings({
+                launchMs: performance.now() - launchStartMs,
+              });
               diagnosticsStore.setLaunchPhase('active');
               setActive(true);
             }
@@ -374,9 +418,11 @@ export function SessionLiveTestStage({
 
   useEffect(() => {
     if (active) {
-      runtimeRef.current?.setPaused(Boolean(currentRequest) || menuOpen || minimized);
+      runtimeRef.current?.setPaused(
+        Boolean(currentRequest) || menuOpen || minimized || documentHidden
+      );
     }
-  }, [active, currentRequest, menuOpen, minimized]);
+  }, [active, currentRequest, menuOpen, minimized, documentHidden]);
 
   useEffect(() => {
     if (minimized) setMenuOpen(false);
@@ -567,7 +613,7 @@ export function SessionLiveTestStage({
       )}
 
       {!onDiagnosticsChange && (
-        <RuntimeDiagnosticsBar diagnostics={diagnostics} paused={minimized} />
+        <RuntimeDiagnosticsBar diagnostics={diagnostics} paused={diagnosticsPaused} />
       )}
 
       {error && (

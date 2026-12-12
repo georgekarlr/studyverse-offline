@@ -31,6 +31,7 @@ import { createLaunchGenerationCoordinator } from '../../engine/runtime/launchGe
 import { createPracticeFrameLoadGuard, PRACTICE_FRAME_INTERRUPTED } from '../../engine/runtime/practiceFrameLoadGuard';
 import {
   createRuntimeDiagnosticsStore,
+  summarizeAssetInventory,
   type RuntimeDiagnosticsSnapshot,
 } from '../../engine/runtime/graphicsDiagnostics';
 import type { IdeConsoleEntry } from './GeneralModuleGames';
@@ -114,10 +115,12 @@ export function useSandboxedGameRuntime({
 
   const latestItemRef = useRef(item);
   latestItemRef.current = item;
+  const prepDurationMsRef = useRef<number | null>(null);
+  const launchStartMsRef = useRef<number>(0);
 
-  const preparation: RuntimePreparationResult = useMemo(
-    () =>
-      prepareStandardStudyRuntime({
+  const preparation: RuntimePreparationResult = useMemo(() => {
+    const startMs = performance.now();
+    const res = prepareStandardStudyRuntime({
         module,
         item: latestItemRef.current,
         purpose,
@@ -127,10 +130,13 @@ export function useSandboxedGameRuntime({
         packageBundles,
         assetManifest,
         runtimePolicy,
-        checkMode,
-        allowExitToStandard,
-        immersive,
-      }),
+      checkMode,
+      allowExitToStandard,
+      immersive,
+    });
+    prepDurationMsRef.current = performance.now() - startMs;
+    return res;
+  },
     // Deliberately exclude layout props, timer ticks, metadata display names, and callback identities
     // so resizing/sidebar transitions never recompile or reload the running game instance.
     [
@@ -208,7 +214,16 @@ export function useSandboxedGameRuntime({
   // messages can be delivered. No new readiness handshake for legacy apps.
   useLayoutEffect(() => {
     const handle = coordinator.beginLaunch();
+    launchStartMsRef.current = performance.now();
     diagnosticsStore.reset(handle.generation);
+    diagnosticsStore.recordResourceInventory(
+      summarizeAssetInventory(assetManifest)
+    );
+    if (prepDurationMsRef.current !== null) {
+      diagnosticsStore.recordStageTimings({
+        validationMs: prepDurationMsRef.current,
+      });
+    }
 
     if (!preparation.ok) {
       sessionRef.current = null;
@@ -234,6 +249,9 @@ export function useSandboxedGameRuntime({
     const { prepared } = preparation;
     if (prepared.transport === 'portable_package') {
       sessionRef.current = null;
+      diagnosticsStore.recordStageTimings({
+        launchMs: performance.now() - launchStartMsRef.current,
+      });
       diagnosticsStore.setLaunchPhase('active');
       setRuntimeError(null);
       setPhase('mounted');
@@ -350,6 +368,11 @@ export function useSandboxedGameRuntime({
     }
     session.markActive();
     setPhase((prev) => (prev === 'mounted' ? 'active' : prev));
+    if (launchStartMsRef.current > 0) {
+      diagnosticsStore.recordStageTimings({
+        launchMs: performance.now() - launchStartMsRef.current,
+      });
+    }
     if (diagnosticsStore.getSnapshot().launchPhase !== 'failed') {
       diagnosticsStore.setLaunchPhase('active');
     }

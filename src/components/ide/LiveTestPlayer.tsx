@@ -1,4 +1,4 @@
-import React,{useEffect,useRef,useState} from 'react';
+import React,{useEffect,useMemo,useRef,useState} from 'react';
 import { GeneralModulePlayer } from '../games/GeneralModuleGames';
 import { DRAFT_TEXTURE_LIMITS,EMPTY_DRAFT_TEXTURES } from '../../engine/runtime/draftTextureAssets';
 import { prepareNativeWebGlPreviewAssets,type NativeWebGlPreviewAssets } from '../../engine/runtime/nativeWebGlPreview';
@@ -11,7 +11,35 @@ export function LiveTestPlayer({textures=EMPTY_DRAFT_TEXTURES,...props}:Props) {
   const module=props.module;
   const assetSource=props.assetSource;
   // Do not re-decode when unrelated display metadata or layout changes.
-  const key=JSON.stringify([module.id,module.game_type,module.framework,module.is_builtin,module.is_compiled_app,module.compiled_html,module.portable_package,module.source_code,module.entry_file,module.files,module.supported_types]);
+  const key = useMemo(
+    () =>
+      JSON.stringify([
+        module.id,
+        module.game_type,
+        module.framework,
+        module.is_builtin,
+        module.is_compiled_app,
+        module.compiled_html,
+        module.portable_package,
+        module.source_code,
+        module.entry_file,
+        module.files,
+        module.supported_types,
+      ]),
+    [
+      module.id,
+      module.game_type,
+      module.framework,
+      module.is_builtin,
+      module.is_compiled_app,
+      module.compiled_html,
+      module.portable_package,
+      module.source_code,
+      module.entry_file,
+      module.files,
+      module.supported_types,
+    ]
+  );
   const latest=useRef(module);latest.current=module;
   const [prepared,setPrepared]=useState<Prepared|null>(null);
   useEffect(()=>{

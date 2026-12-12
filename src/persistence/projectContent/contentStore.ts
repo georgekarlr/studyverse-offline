@@ -70,8 +70,11 @@ export async function computeContentDigest(bytes: Uint8Array): Promise<string> {
   }
   const subtle = globalThis.crypto?.subtle;
   if (subtle) {
-    const cleanBuffer = new Uint8Array(bytes).buffer;
-    const hash = await subtle.digest('SHA-256', cleanBuffer);
+    const cleanSource: BufferSource =
+      bytes.buffer instanceof ArrayBuffer
+        ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+        : Uint8Array.from(bytes);
+    const hash = await subtle.digest('SHA-256', cleanSource);
     const hex = Array.from(new Uint8Array(hash))
       .map((b) => b.toString(16).padStart(2, '0'))
       .join('');
@@ -800,9 +803,13 @@ export class OpfsContentObjectBackend implements ContentObjectBackend {
     const tmpHandle = await bucket.getFileHandle(tmpName, { create: true });
     let moved = false;
     try {
+      const writeView: BufferSource =
+        bytes.buffer instanceof ArrayBuffer
+          ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+          : Uint8Array.from(bytes);
       const writable = await tmpHandle.createWritable();
       try {
-        await writable.write(new Uint8Array(bytes));
+        await writable.write(writeView);
         await writable.close();
       } catch (err) {
         try {
@@ -823,7 +830,7 @@ export class OpfsContentObjectBackend implements ContentObjectBackend {
         const finalHandle = await bucket.getFileHandle(hex, { create: true });
         const finalWritable = await finalHandle.createWritable();
         try {
-          await finalWritable.write(new Uint8Array(bytes));
+          await finalWritable.write(writeView);
           await finalWritable.close();
         } catch (err) {
           try {
@@ -872,7 +879,11 @@ export class OpfsContentObjectBackend implements ContentObjectBackend {
           if (!(value instanceof Uint8Array)) throw new Error('Invalid binary stream chunk.');
           length += value.byteLength;
           if (length > limit) throw new Error('Streamed asset exceeds the single-file safety bound.');
-          await writable.write(new Uint8Array(value));
+          const chunkView: BufferSource =
+            value.buffer instanceof ArrayBuffer
+              ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+              : Uint8Array.from(value);
+          await writable.write(chunkView);
         }
         await writable.close();
       } catch (error) {

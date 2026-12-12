@@ -109,7 +109,7 @@ import type { PreparedCandidateAsset } from '../engine/runtime/assetPreflight';
 import { decodeStaticPng } from '../engine/runtime/staticPngDecode.js';
 import { createDefaultContentObjectBackend, IndexedDbChunkContentBackend, OpfsContentObjectBackend, type ContentObjectBackend } from './projectContent/contentStore';
 import { requestPersistentStorage, assertQuotaForStagedBytes } from './projectContent/quotaManager';
-import { getUniversalAssetFormatSpec, validateUniversalAssetBytes, validateAssetReferenceGraph } from '../engine/runtime/assets/assetFormatRegistry';
+import { getUniversalAssetFormatSpec, validateAssetReferenceGraph, validateUniversalAssetBatchAsync } from '../engine/runtime/assets/assetFormatRegistry';
 import {
   collectReferencedAssetDigests,
   commitUniversalAssetManifest,
@@ -474,15 +474,15 @@ export class StudyRepository {
     if (!sourceToken) throw new LocalLibraryConflictError();
     const totalBytes = assets.reduce((sum, asset) => sum + asset.bytes.byteLength, 0);
     await assertQuotaForStagedBytes(totalBytes);
-    const checkedAssets = assets.map((asset) => {
+    const normalizedAssets = assets.map((asset) => {
       const normalizedPath = validateAssetPath(asset.path);
       if (textPaths.has(normalizedPath.toLowerCase())) {
         throw new Error(`Asset path "${normalizedPath}" collides with a project source file.`);
       }
-      // Derive MIME, dimensions and sanitized content from bytes, not caller metadata.
-      return validateUniversalAssetBytes(normalizedPath, Uint8Array.from(asset.bytes), {
-        strictSessionGlb: row.game_type === 'study_session',
-      });
+      return { path: normalizedPath, bytes: asset.bytes };
+    });
+    const checkedAssets = await validateUniversalAssetBatchAsync(normalizedAssets, {
+      strictSessionGlb: row.game_type === 'study_session',
     });
     validateAssetReferenceGraph(checkedAssets);
     const validatedAssets = checkedAssets.map(asset => ({
@@ -493,6 +493,7 @@ export class StudyRepository {
     if (!this.contentBackendOverride && contentStore.backendKind === 'memory') {
       throw new Error('Persistent binary storage is unavailable. Assets have not been saved.');
     }
+    const existingManifest = readUniversalAssetManifest(this.sqlite.raw, moduleId);
 
     let manifest: UniversalAssetManifest;
     if (legacyRef) {
@@ -505,6 +506,7 @@ export class StudyRepository {
         moduleId,
         targetRevision: nextRevision,
         assets: validatedAssets,
+        reuseFromManifest: existingManifest,
       });
       const serialized = JSON.stringify(stagedManifest);
       const journalId = `amj_${crypto.randomUUID()}`;
@@ -562,6 +564,7 @@ export class StudyRepository {
         moduleId,
         expectedRevision,
         deleteWhenEmpty: true,
+        reuseFromManifest: existingManifest,
         assets: validatedAssets,
         assertSourceCompatibility: (db) => {
           if (!sameProjectSaveToken(projectSaveToken(db, moduleId), sourceToken)) throw new LocalLibraryConflictError();
@@ -2024,17 +2027,19 @@ export class StudyRepository {
       const seenAssetPaths=new Set<string>();
       const totalBytes=universalInputs.reduce((sum,item)=>sum+item.bytes.byteLength,0);
       await assertQuotaForStagedBytes(totalBytes);
-      const checkedAssets=universalInputs.map(asset=>{
+      const normalizedInputs = universalInputs.map(asset=>{
         const normalizedPath=validateAssetPath(asset.path);
         const lower=normalizedPath.toLowerCase();
         if(textPaths.has(lower))throw Error(`Asset path "${normalizedPath}" collides with a project source file.`);
         if(seenAssetPaths.has(lower))throw Error(`Duplicate asset path collision: "${normalizedPath}".`);
         seenAssetPaths.add(lower);
-        return validateUniversalAssetBytes(normalizedPath,Uint8Array.from(asset.bytes),{strictSessionGlb:gameType==='study_session'});
+        return { path: normalizedPath, bytes: asset.bytes };
       });
+      const checkedAssets = await validateUniversalAssetBatchAsync(normalizedInputs, {strictSessionGlb:gameType==='study_session'});
       validateAssetReferenceGraph(checkedAssets);
       const contentStore=await this.getContentObjectBackend();
       if(!this.contentBackendOverride&&contentStore.backendKind==='memory')throw Error('Persistent binary storage is unavailable.');
+      const existingManifest = readUniversalAssetManifest(this.sqlite.raw, id);
       const commitInputs: UniversalAssetCommitInput[] = checkedAssets.map(a=>({
         path:a.path,mimeType:a.mimeType,bytes:a.bytes,
         ...(a.width!==undefined?{width:a.width}:{}),
@@ -2045,7 +2050,7 @@ export class StudyRepository {
       let manifest:UniversalAssetManifest;
       if(original?.assetRevision){
         const nextRevision=crypto.randomUUID();
-        const stagedManifest=await stageVerifiedUniversalAssets({contentStore,moduleId:id,targetRevision:nextRevision,assets:commitInputs});
+        const stagedManifest=await stageVerifiedUniversalAssets({contentStore,moduleId:id,targetRevision:nextRevision,assets:commitInputs,reuseFromManifest:existingManifest});
         const journalId=`amj_${crypto.randomUUID()}`;
         await this.sqlite.deleteProjectWithAssets(id,original.assetRevision,db=>{
           saved=saveSource(db);
@@ -2070,6 +2075,7 @@ export class StudyRepository {
         manifest=stagedManifest;
       }else{
         manifest=await commitUniversalAssetManifest({sqlite:this.sqlite,contentStore,moduleId:id,expectedRevision:expected?.universalRevision??null,deleteWhenEmpty:true,
+          reuseFromManifest:existingManifest,
           assets:commitInputs,
           assertSourceCompatibility:db=>{saved=saveSource(db);}});
       }

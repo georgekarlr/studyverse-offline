@@ -3,11 +3,13 @@ import {
   canonicalizeAssetPath,
   UNIVERSAL_ASSET_MAX_FILE_BYTES,
   validateAssetReferenceGraph,
+  validateUniversalAssetBatchAsync,
   validateUniversalAssetBytes,
   type UniversalAssetCategory,
   type ValidatedUniversalAsset,
 } from './assetFormatRegistry';
 import { decodeStaticPng } from '../staticPngDecode.js';
+import { decodeSessionGlbAsync } from '../sessionGlbDecode.js';
 
 // Editor working-set limits, not an allocation of the device's storage quota.
 export const UNIVERSAL_SESSION_DRAFT_BUDGET = Object.freeze({
@@ -45,9 +47,11 @@ export interface UniversalProjectAssetInput {
 }
 
 async function sha256Hex(bytes: Uint8Array): Promise<string> {
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  const digest = await crypto.subtle.digest('SHA-256', copy.buffer);
+  const source: BufferSource =
+    bytes.buffer instanceof ArrayBuffer
+      ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+      : Uint8Array.from(bytes);
+  const digest = await crypto.subtle.digest('SHA-256', source);
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
@@ -89,12 +93,6 @@ export async function prepareUniversalProjectAssets(
       strictSessionGlb: options.strictSessionGlb,
       maxFileBytes,
     });
-    if (validated.mimeType === 'image/png' && typeof createImageBitmap === 'function') {
-      const decoded = await decodeStaticPng(validated.bytes);
-      if (decoded.width !== validated.width || decoded.height !== validated.height) {
-        throw new Error(`PNG "${path}" decoded dimensions do not match its header.`);
-      }
-    }
     totalBytes += validated.byteLength;
     if (totalBytes > maxTotalBytes) {
       throw new Error(`Project editor asset working set exceeds ${(maxTotalBytes / (1024 * 1024)).toFixed(0)} MiB budget.`);
@@ -104,26 +102,40 @@ export async function prepareUniversalProjectAssets(
 
   validateAssetReferenceGraph(validatedList);
 
-  const out: UniversalDraftAsset[] = [];
-  for (const asset of validatedList) {
-    const sha256 = await sha256Hex(asset.bytes);
-    out.push(
-      Object.freeze({
-        descriptor: Object.freeze({
-          path: asset.path,
-          mimeType: asset.mimeType,
-          category: asset.category,
-          byteLength: asset.byteLength,
-          sha256,
-          ...(asset.width !== undefined ? { width: asset.width } : {}),
-          ...(asset.height !== undefined ? { height: asset.height } : {}),
-          ...(asset.sanitized ? { sanitized: true } : {}),
-          referencedPaths: asset.referencedPaths,
-        }),
-        bytes: asset.bytes,
-      }),
-    );
+  const hashes = new Array<string>(validatedList.length);
+  for (let i = 0; i < validatedList.length; i += 1) {
+    hashes[i] = await sha256Hex(validatedList[i].bytes);
   }
+
+  await validateUniversalAssetBatchAsync(
+    validatedList.map((asset, i) => ({
+      path: asset.path,
+      bytes: asset.bytes,
+      sha256: hashes[i],
+    })),
+    {
+      strictSessionGlb: options.strictSessionGlb,
+      maxFileBytes,
+      concurrency: 2,
+    },
+  );
+
+  const out: UniversalDraftAsset[] = validatedList.map((asset, i) =>
+    Object.freeze({
+      descriptor: Object.freeze({
+        path: asset.path,
+        mimeType: asset.mimeType,
+        category: asset.category,
+        byteLength: asset.byteLength,
+        sha256: hashes[i],
+        ...(asset.width !== undefined ? { width: asset.width } : {}),
+        ...(asset.height !== undefined ? { height: asset.height } : {}),
+        ...(asset.sanitized ? { sanitized: true } : {}),
+        referencedPaths: asset.referencedPaths,
+      }),
+      bytes: asset.bytes,
+    }),
+  );
   out.sort((a, b) => a.descriptor.path.localeCompare(b.descriptor.path));
   return Object.freeze(out);
 }
@@ -136,13 +148,21 @@ export async function readUniversalProjectAssetFiles(
 ): Promise<readonly UniversalDraftAsset[]> {
   if (additions.length === 0) return existing;
   const maxFileBytes = UNIVERSAL_PROJECT_DRAFT_BUDGET.maxFileBytes;
+  const maxFiles = UNIVERSAL_PROJECT_DRAFT_BUDGET.maxFiles;
+  const maxTotalBytes = UNIVERSAL_PROJECT_DRAFT_BUDGET.maxTotalBytes;
+  const sourceLower = new Set(sourcePaths.map((p) => canonicalizeAssetPath(p).toLowerCase()));
   const byPath = new Map<string, UniversalProjectAssetInput>(
     existing.map((a) => [a.descriptor.path, { path: a.descriptor.path, bytes: a.bytes }]),
   );
+
+  let projectedCount = byPath.size;
+  let projectedBytes = existing.reduce((sum, a) => sum + a.descriptor.byteLength, 0);
+  const stagedReads: Array<{ path: string; file: Pick<File, 'size' | 'arrayBuffer'> }> = [];
+
   for (const item of additions) {
     const path = canonicalizeAssetPath(item.path);
     const lower = path.toLowerCase();
-    if (sourcePaths.some((p) => canonicalizeAssetPath(p).toLowerCase() === lower)) {
+    if (sourceLower.has(lower)) {
       throw new Error(`Asset "${path}" conflicts with a source file.`);
     }
     for (const existingPath of byPath.keys()) {
@@ -153,11 +173,25 @@ export async function readUniversalProjectAssetFiles(
     if (!Number.isSafeInteger(item.file.size) || item.file.size <= 0 || item.file.size > maxFileBytes) {
       throw new Error(`Asset "${path}" must be greater than 0 bytes and at most ${Math.round(maxFileBytes / (1024 * 1024))} MiB.`);
     }
+    if (!byPath.has(path)) {
+      projectedCount += 1;
+    }
+    projectedBytes += item.file.size;
+    if (projectedCount > maxFiles) {
+      throw new Error(`Project cannot hold more than ${maxFiles} binary assets in the editor working set.`);
+    }
+    if (projectedBytes > maxTotalBytes) {
+      throw new Error(`Project editor asset working set exceeds ${(maxTotalBytes / (1024 * 1024)).toFixed(0)} MiB budget.`);
+    }
+    stagedReads.push({ path, file: item.file });
+  }
+
+  for (const item of stagedReads) {
     const bytes = new Uint8Array(await item.file.arrayBuffer());
     if (bytes.byteLength !== item.file.size) {
-      throw new Error(`Asset "${path}" changed while reading.`);
+      throw new Error(`Asset "${item.path}" changed while reading.`);
     }
-    byPath.set(path, { path, bytes });
+    byPath.set(item.path, { path: item.path, bytes });
   }
   return prepareUniversalProjectAssets([...byPath.values()], sourcePaths, options);
 }
@@ -188,6 +222,11 @@ export async function prepareUniversalSessionDraft(
     if (info.mimeType === 'image/png' && typeof createImageBitmap === 'function') {
       const decoded = await decodeStaticPng(asset.bytes);
       if (decoded.width !== info.width || decoded.height !== info.height) throw new Error('PNG decoded dimensions do not match its header.');
+    } else if (info.mimeType === 'model/gltf-binary') {
+      await decodeSessionGlbAsync(asset.bytes, {
+        profile: 'legacy',
+        sha256: asset.descriptor.sha256,
+      });
     }
     checked.push(info);
   }

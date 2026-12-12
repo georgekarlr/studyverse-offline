@@ -22,17 +22,90 @@ export interface LocalEngineBundles {
 export const LOCAL_ENGINE_LABELS={three:'Three.js',babylon:'Babylon.js',mixed:'Mixed 3D engines'} as const;
 export const MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES = 12 * 1024 * 1024;
 
+const MAX_SOURCE_INSPECTION_CACHE = 24;
+
+interface CachedSourceInspection {
+  readonly normalized: ReturnType<typeof normalizeProjectFiles>;
+  readonly graph: ResolvedModuleGraph;
+  readonly engine: LocalEngineSelection | undefined;
+  readonly allowThree: boolean;
+  readonly allowBabylon: boolean;
+  readonly hasValidationError: boolean;
+}
+
+const sourceInspectionCache = new Map<string, CachedSourceInspection>();
+
+function computeSourceFingerprint(project: LocalEngineSourceProject): string {
+  const files = project.files ?? [];
+  const parts = [
+    project.framework,
+    project.entryFile ?? '',
+    String(project.sourceCode.length),
+    project.sourceCode,
+    String(files.length),
+  ];
+  for (const file of files) {
+    parts.push(`${file.path}\u0000${file.content.length}\u0000${file.content}`);
+  }
+  return parts.join('\u0001');
+}
+
+function getOrInspectSource(project: LocalEngineSourceProject): CachedSourceInspection {
+  const key = computeSourceFingerprint(project);
+  const existing = sourceInspectionCache.get(key);
+  if (existing) {
+    sourceInspectionCache.delete(key);
+    sourceInspectionCache.set(key, existing);
+    return existing;
+  }
+  const normalized = normalizeProjectFiles(project.framework, project.files, project.entryFile, project.sourceCode);
+  const isHtmlEntry = normalized.entryFile.toLowerCase().endsWith('.html');
+  const graph = resolveModuleGraph({
+    entryFile: normalized.entryFile,
+    files: normalized.files,
+    allowThree: true,
+    allowBabylon: true,
+    allowBundledPackages: true,
+    isHtmlEntry,
+  });
+  const three = projectUsesLocalThree(project);
+  const babylon = projectUsesLocalBabylon(project);
+  const engine: LocalEngineSelection | undefined =
+    three && babylon ? 'mixed' : three ? 'three' : babylon ? 'babylon' : undefined;
+  const allowThree = engine === 'three' || graph.requiredBundleIds.includes('three');
+  const allowBabylon = engine === 'babylon' || graph.requiredBundleIds.includes('@babylonjs/core');
+  const hasValidationError =
+    (graph.requiredBundleIds.length > 0 || Boolean(engine)) &&
+    project.framework === 'vanilla' &&
+    normalized.entryFile.toLowerCase().endsWith('.js')
+      ? validateProjectFiles(project.framework, normalized.files, normalized.entryFile, allowThree, allowBabylon, true).some(
+          (d) => d.severity === 'error'
+        )
+      : false;
+  const record: CachedSourceInspection = {
+    normalized,
+    graph,
+    engine,
+    allowThree,
+    allowBabylon,
+    hasValidationError,
+  };
+  sourceInspectionCache.set(key, record);
+  while (sourceInspectionCache.size > MAX_SOURCE_INSPECTION_CACHE) {
+    const oldest = sourceInspectionCache.keys().next().value;
+    if (oldest === undefined) break;
+    sourceInspectionCache.delete(oldest);
+  }
+  return record;
+}
+
 export function inspectLocalProjectDependencies(project:LocalEngineSourceProject):{engine:LocalEngineSelection|undefined;graph:ResolvedModuleGraph;lock:PackageDependencyLock;requiredBundleIds:readonly PackageBundleId[];requiresWasm:boolean}{
-  const normalized=normalizeProjectFiles(project.framework,project.files,project.entryFile,project.sourceCode);
-  const graph=resolveModuleGraph({entryFile:normalized.entryFile,files:normalized.files,allowThree:true,allowBabylon:true,allowBundledPackages:true,isHtmlEntry:normalized.entryFile.toLowerCase().endsWith('.html')});
-  const engine=localEngineForProject(project);
-  return {engine,graph,lock:graph.lock,requiredBundleIds:graph.requiredBundleIds,requiresWasm:graph.requiresWasm};
+  const cached=getOrInspectSource(project);
+  return {engine:cached.engine,graph:cached.graph,lock:cached.graph.lock,requiredBundleIds:cached.graph.requiredBundleIds,requiresWasm:cached.graph.requiresWasm};
 }
 
 export function projectRequiredBundleIds(project:LocalEngineSourceProject):PackageBundleId[]{
-  const normalized=normalizeProjectFiles(project.framework,project.files,project.entryFile,project.sourceCode);
-  const graph=resolveModuleGraph({entryFile:normalized.entryFile,files:normalized.files,allowThree:true,allowBabylon:true,allowBundledPackages:true,isHtmlEntry:normalized.entryFile.toLowerCase().endsWith('.html')});
-  return [...graph.requiredBundleIds];
+  return [...getOrInspectSource(project).graph.requiredBundleIds];
 }
 
 export function moduleRequiredBundleIds(module:GameModuleRecord):PackageBundleId[]{
@@ -56,8 +129,7 @@ export async function loadRequiredProjectBundles(bundleIds:readonly PackageBundl
 }
 
 export function localEngineForProject(project:LocalEngineSourceProject):LocalEngineSelection|undefined{
-  const three=projectUsesLocalThree(project),babylon=projectUsesLocalBabylon(project);
-  return three&&babylon?'mixed':three?'three':babylon?'babylon':undefined;
+  return getOrInspectSource(project).engine;
 }
 export function localEngineForModule(module:GameModuleRecord):LocalEngineSelection|undefined{
   if(module.is_builtin||module.is_compiled_app||module.compiled_html||module.portable_package)return undefined;
@@ -69,25 +141,14 @@ export async function loadSelectedLocalEngine(engine:LocalEngineSelection):Promi
   return engine==='three'?loadRequiredProjectBundles(['three']):loadRequiredProjectBundles(['@babylonjs/core']);
 }
 export async function prepareLocalEngineSource(project:LocalEngineSourceProject):Promise<LocalEngineBundles>{
-  const normalized=normalizeProjectFiles(project.framework,project.files,project.entryFile,project.sourceCode);
-  const isHtmlEntry=normalized.entryFile.toLowerCase().endsWith('.html');
-  const graph=resolveModuleGraph({
-    entryFile:normalized.entryFile,
-    files:normalized.files,
-    allowThree:true,
-    allowBabylon:true,
-    allowBundledPackages:true,
-    isHtmlEntry,
-  });
-  const engine=localEngineForProject(project);
+  const cached=getOrInspectSource(project);
+  const {normalized,graph,engine,hasValidationError}=cached;
   if(engine==='mixed')throw Error('Choose one local 3D engine per project.');
   const conflict=graph.diagnostics.find(d=>d.message.includes('Incompatible package combination'));
   if(conflict)throw Error(conflict.message);
   if(!graph.requiredBundleIds.length&&!engine)return {};
   if(project.framework!=='vanilla'||!normalized.entryFile.toLowerCase().endsWith('.js'))throw Error('Local engine and physics packages require a Vanilla JavaScript entry.');
-  const allowThree=engine==='three'||graph.requiredBundleIds.includes('three');
-  const allowBabylon=engine==='babylon'||graph.requiredBundleIds.includes('@babylonjs/core');
-  if(validateProjectFiles(project.framework,normalized.files,normalized.entryFile,allowThree,allowBabylon,true).some(d=>d.severity==='error'))throw Error('Fix local engine/package project errors before compiling.');
+  if(hasValidationError)throw Error('Fix local engine/package project errors before compiling.');
   const loaded=await loadRequiredProjectBundles(graph.requiredBundleIds);
   return {...loaded,requiresWasm:graph.requiresWasm};
 }

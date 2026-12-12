@@ -10,7 +10,7 @@ import {
   type RecoveryCheckpoint,
   type StagedDraftAssetRef,
 } from '../persistence/recoveryStore';
-import { validateUniversalAssetBytes } from '../engine/runtime/assets/assetFormatRegistry';
+import { validateUniversalAssetAsync } from '../engine/runtime/assets/assetFormatRegistry';
 import type { UniversalDraftAsset } from '../engine/runtime/assets/universalSessionDraft';
 import type { PreparedCandidateAsset } from '../engine/runtime/assetPreflight';
 import { validateAssetPath } from '../engine/runtime/assetPreflight';
@@ -362,10 +362,11 @@ export async function rehydrateIdeDraftBundle(params: {
         continue;
       }
       if (ref.category === 'universal') {
-        const validated = validateUniversalAssetBytes(ref.path, bytes, {
-          strictSessionGlb: state.integrationType === 'study_session',
-        });
         const hexDigest = ref.digest.replace(/^sha256:/, '');
+        const validated = await validateUniversalAssetAsync(ref.path, bytes, {
+          strictSessionGlb: state.integrationType === 'study_session',
+          sha256: hexDigest,
+        });
         universalAssets.push(
           Object.freeze({
             descriptor: Object.freeze({

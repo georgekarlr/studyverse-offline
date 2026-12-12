@@ -172,6 +172,7 @@ export async function commitUniversalAssetManifest(options: {
   assets: readonly UniversalAssetCommitInput[];
   nextRevision?: string;
   deleteWhenEmpty?: boolean;
+  reuseFromManifest?: UniversalAssetManifest | null;
   assertSourceCompatibility?: (db: Database, paths: readonly string[]) => void;
 }): Promise<UniversalAssetManifest> {
   const { sqlite, contentStore, moduleId, expectedRevision } = options;
@@ -200,11 +201,49 @@ export async function commitUniversalAssetManifest(options: {
     totalBytes += asset.bytes.byteLength;
   }
 
-  // Snapshot only after validating the defensive count/byte bounds; callers cannot mutate staged data.
-  const assets = inputAssets.map(asset => ({...asset, bytes: Uint8Array.from(asset.bytes)}));
-  await assertQuotaForStagedBytes(totalBytes);
+  const reusableManifest =
+    options.reuseFromManifest &&
+    options.reuseFromManifest.moduleId === moduleId &&
+    options.reuseFromManifest.storageBackend === contentStore.backendKind
+      ? options.reuseFromManifest
+      : null;
+  const reusableByPath = new Map<string, UniversalAssetManifestEntry>();
+  if (reusableManifest) {
+    for (const entry of reusableManifest.entries) {
+      reusableByPath.set(entry.path, entry);
+    }
+  }
 
-  const plannedDigests = await Promise.all(assets.map(asset => computeContentDigest(asset.bytes)));
+  const plannedDigests = await Promise.all(inputAssets.map((asset) => computeContentDigest(asset.bytes)));
+  const reusableFlags = await Promise.all(
+    inputAssets.map(async (asset, index) => {
+      const prev = reusableByPath.get(asset.path);
+      if (
+        !prev ||
+        prev.mimeType !== asset.mimeType ||
+        prev.byteLength !== asset.bytes.byteLength ||
+        prev.digest !== plannedDigests[index] ||
+        prev.width !== asset.width ||
+        prev.height !== asset.height
+      ) {
+        return false;
+      }
+      const stat = await contentStore.stat(prev.digest);
+      return Boolean(stat && stat.byteLength === asset.bytes.byteLength);
+    })
+  );
+
+  // Snapshot only newly staged objects; reused digests skip writes completely.
+  let additionalStageBytes = 0;
+  const stagedInputs = inputAssets.map((asset, index) => {
+    if (reusableFlags[index]) {
+      return { ...asset, bytes: asset.bytes, reused: true };
+    }
+    additionalStageBytes += asset.bytes.byteLength;
+    return { ...asset, bytes: Uint8Array.from(asset.bytes), reused: false };
+  });
+  await assertQuotaForStagedBytes(additionalStageBytes);
+
   const targetRevision = options.nextRevision ?? crypto.randomUUID();
   const journalId = `amj_${crypto.randomUUID()}`;
   const createdAt = new Date().toISOString();
@@ -223,24 +262,38 @@ export async function commitUniversalAssetManifest(options: {
   });
 
   const manifestEntries: UniversalAssetManifestEntry[] = [];
+  const entriesToVerify: UniversalAssetManifestEntry[] = [];
   const stagedDigests: string[] = [];
 
   try {
-    for (const [index, asset] of assets.entries()) {
-      const put = await contentStore.putBytes(asset.bytes, plannedDigests[index]);
-      stagedDigests.push(put.digest);
-      manifestEntries.push({
+    for (const [index, asset] of stagedInputs.entries()) {
+      const expectedDigest = plannedDigests[index];
+      let byteLength = asset.bytes.byteLength;
+      let digest = expectedDigest;
+      if (!asset.reused) {
+        const put = await contentStore.putBytes(asset.bytes, expectedDigest);
+        byteLength = put.byteLength;
+        digest = put.digest;
+      }
+      stagedDigests.push(digest);
+      const entry: UniversalAssetManifestEntry = {
         path: asset.path,
         mimeType: asset.mimeType,
-        byteLength: put.byteLength,
-        digest: put.digest,
+        byteLength,
+        digest,
         ...(asset.mediaType ? { mediaType: asset.mediaType } : {}),
         ...(asset.width !== undefined ? { width: asset.width } : {}),
         ...(asset.height !== undefined ? { height: asset.height } : {}),
-      });
+      };
+      manifestEntries.push(entry);
+      if (!asset.reused) {
+        entriesToVerify.push(entry);
+      }
     }
 
-    await verifyStagedEntries(contentStore, manifestEntries, true);
+    if (entriesToVerify.length > 0) {
+      await verifyStagedEntries(contentStore, entriesToVerify, true);
+    }
 
     const verifiedAt = new Date().toISOString();
     const manifest: UniversalAssetManifest = {
@@ -644,6 +697,7 @@ export async function stageVerifiedUniversalAssets(options: {
   moduleId: string;
   targetRevision: string;
   assets: readonly UniversalAssetCommitInput[];
+  reuseFromManifest?: UniversalAssetManifest | null;
 }): Promise<UniversalAssetManifest> {
   const { contentStore, moduleId, targetRevision } = options;
   if (options.assets.length > QUOTA_AWARE_MAX_PROJECT_FILES) {
@@ -666,25 +720,77 @@ export async function stageVerifiedUniversalAssets(options: {
     totalBytes += asset.bytes.byteLength;
   }
 
-  const snapshot = options.assets.map((asset) => ({ ...asset, bytes: Uint8Array.from(asset.bytes) }));
-  await assertQuotaForStagedBytes(totalBytes);
-  const plannedDigests = await Promise.all(snapshot.map((asset) => computeContentDigest(asset.bytes)));
+  const reusableManifest =
+    options.reuseFromManifest &&
+    options.reuseFromManifest.moduleId === moduleId &&
+    options.reuseFromManifest.storageBackend === contentStore.backendKind
+      ? options.reuseFromManifest
+      : null;
+  const reusableByPath = new Map<string, UniversalAssetManifestEntry>();
+  if (reusableManifest) {
+    for (const entry of reusableManifest.entries) {
+      reusableByPath.set(entry.path, entry);
+    }
+  }
+
+  const plannedDigests = await Promise.all(options.assets.map((asset) => computeContentDigest(asset.bytes)));
+  const reusableFlags = await Promise.all(
+    options.assets.map(async (asset, index) => {
+      const prev = reusableByPath.get(asset.path);
+      if (
+        !prev ||
+        prev.mimeType !== asset.mimeType ||
+        prev.byteLength !== asset.bytes.byteLength ||
+        prev.digest !== plannedDigests[index] ||
+        prev.width !== asset.width ||
+        prev.height !== asset.height
+      ) {
+        return false;
+      }
+      const stat = await contentStore.stat(prev.digest);
+      return Boolean(stat && stat.byteLength === asset.bytes.byteLength);
+    })
+  );
+
+  let additionalStageBytes = 0;
+  const snapshot = options.assets.map((asset, index) => {
+    if (reusableFlags[index]) {
+      return { ...asset, bytes: asset.bytes, reused: true };
+    }
+    additionalStageBytes += asset.bytes.byteLength;
+    return { ...asset, bytes: Uint8Array.from(asset.bytes), reused: false };
+  });
+  await assertQuotaForStagedBytes(additionalStageBytes);
   const manifestEntries: UniversalAssetManifestEntry[] = [];
+  const entriesToVerify: UniversalAssetManifestEntry[] = [];
 
   for (const [index, asset] of snapshot.entries()) {
-    const put = await contentStore.putBytes(asset.bytes, plannedDigests[index]);
-    manifestEntries.push({
+    const expectedDigest = plannedDigests[index];
+    let byteLength = asset.bytes.byteLength;
+    let digest = expectedDigest;
+    if (!asset.reused) {
+      const put = await contentStore.putBytes(asset.bytes, expectedDigest);
+      byteLength = put.byteLength;
+      digest = put.digest;
+    }
+    const entry: UniversalAssetManifestEntry = {
       path: asset.path,
       mimeType: asset.mimeType,
-      byteLength: put.byteLength,
-      digest: put.digest,
+      byteLength,
+      digest,
       ...(asset.mediaType ? { mediaType: asset.mediaType } : {}),
       ...(asset.width !== undefined ? { width: asset.width } : {}),
       ...(asset.height !== undefined ? { height: asset.height } : {}),
-    });
+    };
+    manifestEntries.push(entry);
+    if (!asset.reused) {
+      entriesToVerify.push(entry);
+    }
   }
 
-  await verifyStagedEntries(contentStore, manifestEntries, true);
+  if (entriesToVerify.length > 0) {
+    await verifyStagedEntries(contentStore, entriesToVerify, true);
+  }
   return {
     schemaVersion: 1,
     moduleId,

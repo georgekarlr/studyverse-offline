@@ -1,5 +1,5 @@
-import { decodeSessionGlb } from '../sessionGlbDecode.js';
-import { inspectStaticPng } from '../staticPngDecode.js';
+import { decodeSessionGlb, decodeSessionGlbAsync } from '../sessionGlbDecode.js';
+import { inspectStaticPng, decodeStaticPng } from '../staticPngDecode.js';
 
 export type UniversalAssetCategory =
   | 'image'
@@ -88,7 +88,10 @@ const SPEC_BY_EXT = new Map<string, AssetFormatSpec>(
 
 const UNSUPPORTED_FORMAT_REASONS: Readonly<Record<string, string>> = {
   exr: 'OpenEXR (.exr) images are not supported offline without a local EXR decoder. Use .hdr, .ktx2, or .png instead.',
-  fbx: 'FBX (.fbx) models are not supported offline. Convert to .glb, .gltf, .obj, or .stl.',
+  fbx: 'FBX (.fbx) models are not directly runtime-ready. Import via the IDE model converter (ASCII FBX) or export to .glb in Blender.',
+  blend: 'Blender (.blend) files are authoring projects, not runtime models. Export to self-contained .glb inside Blender before saving.',
+  usdz: 'USDZ (.usdz) models must be converted to self-contained .glb in the IDE converter or exported from Blender.',
+  '3mf': '3MF (.3mf) manufacturing models must be converted to .glb in the IDE model converter before runtime playback.',
   dae: 'COLLADA (.dae) models are not supported offline. Convert to .glb or .gltf.',
   tga: 'TGA (.tga) textures are not supported natively. Convert to .png, .webp, or .ktx2.',
   m4a: 'AAC/M4A (.m4a) audio is not in the cross-browser verified offline registry. Use .ogg, .mp3, .wav, or .flac.',
@@ -500,9 +503,27 @@ function validateAndInspectObj(
   for (const rawLine of text.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line || line.startsWith('#')) continue;
-    if (line.startsWith('v ')) vertexCount++;
-    else if (line.startsWith('f ')) faceCount++;
-    else if (line.startsWith('mtllib ')) {
+    const parts = line.split(/\s+/);
+    const cmd = parts[0];
+    if (cmd === 'v') {
+      if (parts.length < 4 || !Number.isFinite(Number(parts[1])) || !Number.isFinite(Number(parts[2])) || !Number.isFinite(Number(parts[3]))) {
+        throw new Error('OBJ contains invalid non-finite vertex coordinates.');
+      }
+      vertexCount++;
+    } else if (cmd === 'vn') {
+      if (parts.length < 4 || !Number.isFinite(Number(parts[1])) || !Number.isFinite(Number(parts[2])) || !Number.isFinite(Number(parts[3]))) {
+        throw new Error('OBJ contains invalid normal coordinates.');
+      }
+    } else if (cmd === 'vt') {
+      if (parts.length < 3 || !Number.isFinite(Number(parts[1])) || !Number.isFinite(Number(parts[2]))) {
+        throw new Error('OBJ contains invalid texture coordinates.');
+      }
+    } else if (cmd === 'f') {
+      if (parts.length < 4 || parts.length - 1 > 64) {
+        throw new Error('OBJ face must have between 3 and 64 vertices.');
+      }
+      faceCount++;
+    } else if (cmd === 'mtllib') {
       const target = line.slice(7).trim();
       if (target) refs.push(resolveRelativeAssetReference(path, target));
     }
@@ -543,6 +564,14 @@ function validateAndInspectStl(bytes: Uint8Array): number {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const triCount = view.getUint32(80, true);
     if (triCount > 0 && triCount <= UNIVERSAL_ASSET_MAX_TRIANGLES && 84 + triCount * 50 === bytes.byteLength) {
+      for (let t = 0; t < triCount; t++) {
+        const base = 84 + t * 50;
+        for (let k = 0; k < 12; k++) {
+          if (!Number.isFinite(view.getFloat32(base + k * 4, true))) {
+            throw new Error('Binary STL contains invalid non-finite vertex or normal values.');
+          }
+        }
+      }
       return triCount * 48;
     }
   }
@@ -553,6 +582,22 @@ function validateAndInspectStl(bytes: Uint8Array): number {
   const text = decodeUtf8Strict(bytes.subarray(0, Math.min(bytes.length, 32 * 1024 * 1024)), 'ASCII STL');
   if (!/endsolid/i.test(text)) {
     throw new Error('Truncated ASCII STL file (missing endsolid).');
+  }
+  let vertexCount = 0;
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (line.startsWith('vertex ')) {
+      const parts = line.split(/\s+/);
+      if (parts.length < 4 || !Number.isFinite(Number(parts[1])) || !Number.isFinite(Number(parts[2])) || !Number.isFinite(Number(parts[3]))) {
+        throw new Error('ASCII STL contains non-finite vertex coordinates.');
+      }
+      if (++vertexCount > UNIVERSAL_ASSET_MAX_TRIANGLES * 3) {
+        throw new Error('ASCII STL exceeds vertex safety budget.');
+      }
+    }
+  }
+  if (vertexCount < 3 || vertexCount % 3 !== 0) {
+    throw new Error('ASCII STL does not contain complete triangle facets.');
   }
   return bytes.byteLength;
 }
@@ -869,6 +914,69 @@ export function validateUniversalAssetBytes(
     referencedPaths: Object.freeze(referencedPaths),
     ...(sanitized ? { sanitized: true } : {}),
   });
+}
+
+export async function validateUniversalAssetAsync(
+  rawPath: string,
+  rawBytes: Uint8Array,
+  options: { strictSessionGlb?: boolean; maxFileBytes?: number; sha256?: string } = {}
+): Promise<ValidatedUniversalAsset> {
+  const validated = validateUniversalAssetBytes(rawPath, rawBytes, options);
+  if (validated.mimeType === 'image/png' && typeof createImageBitmap === 'function') {
+    const decoded = await decodeStaticPng(validated.bytes);
+    if (decoded.width !== validated.width || decoded.height !== validated.height) {
+      throw new Error(`PNG "${validated.path}" decoded dimensions do not match its header.`);
+    }
+  } else if (
+    (validated.mimeType === 'image/jpeg' || validated.mimeType === 'image/webp' || validated.mimeType === 'image/avif') &&
+    typeof createImageBitmap === 'function' &&
+    typeof Blob === 'function'
+  ) {
+    let bitmap: ImageBitmap | null = null;
+    try {
+      const copy = new Uint8Array(validated.bytes.byteLength);
+      copy.set(validated.bytes);
+      bitmap = await createImageBitmap(new Blob([copy], { type: validated.mimeType }));
+      if (
+        (validated.width !== undefined && bitmap.width !== validated.width) ||
+        (validated.height !== undefined && bitmap.height !== validated.height)
+      ) {
+        throw new Error(`Image "${validated.path}" decoded dimensions do not match its header.`);
+      }
+    } finally {
+      try {
+        bitmap?.close?.();
+      } catch {}
+    }
+  } else if (validated.mimeType === 'model/gltf-binary') {
+    await decodeSessionGlbAsync(validated.bytes, {
+      profile: options.strictSessionGlb ? 'legacy' : 'universal',
+      sha256: options.sha256,
+    });
+  }
+  return validated;
+}
+
+export async function validateUniversalAssetBatchAsync(
+  items: ReadonlyArray<{ readonly path: string; readonly bytes: Uint8Array; readonly sha256?: string }>,
+  options: { strictSessionGlb?: boolean; maxFileBytes?: number; concurrency?: number } = {}
+): Promise<readonly ValidatedUniversalAsset[]> {
+  const limit = Math.max(1, Math.min(2, options.concurrency ?? 2));
+  const results: ValidatedUniversalAsset[] = new Array(items.length);
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (cursor < items.length) {
+      const idx = cursor++;
+      const item = items[idx];
+      results[idx] = await validateUniversalAssetAsync(item.path, item.bytes, {
+        strictSessionGlb: options.strictSessionGlb,
+        maxFileBytes: options.maxFileBytes,
+        sha256: item.sha256,
+      });
+    }
+  });
+  await Promise.all(workers);
+  return Object.freeze(results);
 }
 
 export function validateAssetReferenceGraph(

@@ -22,6 +22,7 @@ import {
   createRuntimeDiagnosticsStore,
   getLaunchPhaseLabel,
   presentPlayerRuntimeFailure,
+  summarizeAssetInventory,
   type RuntimeDiagnosticsSnapshot,
 } from '../../engine/runtime/graphicsDiagnostics';
 import type { GameModuleRecord, IndependentLaunchConfig } from '../../types/study';
@@ -180,6 +181,7 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
 
     async function start() {
       try {
+        const launchStartMs = performance.now();
         diagnosticsStore.setLaunchPhase('preparing');
         await handle.previousDisposed;
         if (!handle.isCurrent()) return;
@@ -262,10 +264,14 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
           entryFile: latest.entry_file,
           sourceCode: latest.source_code,
         };
+        const validationStartMs = performance.now();
         const bundles = latest.is_compiled_app
           ? undefined
           : await prepareLocalEngineSource(source);
         if (!handle.isCurrent() || !host.current) return;
+        diagnosticsStore.recordStageTimings({
+          validationMs: performance.now() - validationStartMs,
+        });
 
         if (props.repo.getAdventureLaunchToken(modId) !== launchToken) {
           throw new Error('The independent game changed while preparing. Return to Library and relaunch.');
@@ -293,6 +299,9 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
         const manifest = !latest.is_compiled_app
           ? props.repo.getUniversalAssetManifest(latest.id)
           : null;
+        diagnosticsStore.recordResourceInventory(
+          summarizeAssetInventory(manifest?.entries)
+        );
         if (manifest && manifest.entries.length > 0) {
           const leaseId = `launch:independent:${latest.id}:${crypto.randomUUID()}`;
           await acquireLaunchAssetLease(leaseId, manifest.entries.map((entry) => entry.digest));
@@ -324,6 +333,9 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
           },
           onStarted: () => {
             if (handle.isCurrent()) {
+              diagnosticsStore.recordStageTimings({
+                launchMs: performance.now() - launchStartMs,
+              });
               diagnosticsStore.setLaunchPhase('active');
               setActive(true);
             }

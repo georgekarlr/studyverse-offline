@@ -11,6 +11,7 @@ import type { AssetByteSource } from '../../engine/runtime/assets/scopedAssetBro
 import { createLaunchGenerationCoordinator } from '../../engine/runtime/launchGeneration';
 import {
   createRuntimeDiagnosticsStore,
+  summarizeAssetInventory,
   type RuntimeDiagnosticsSnapshot,
 } from '../../engine/runtime/graphicsDiagnostics';
 import {
@@ -62,6 +63,15 @@ export function AdventureLiveTest(props: Props) {
   const [diagnostics, setDiagnostics] = useState<RuntimeDiagnosticsSnapshot>(() =>
     diagnosticsStore.getSnapshot()
   );
+  const [documentHidden, setDocumentHidden] = useState(
+    () => typeof document !== 'undefined' && document.hidden
+  );
+
+  useEffect(() => {
+    const onVisibility = () => setDocumentHidden(document.hidden);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
   const saveStoreRef = useRef<InMemoryGameSaveStore | null>(null);
   const receiptStoreRef = useRef<InMemoryActivityReceiptStore | null>(null);
   if (!saveStoreRef.current) saveStoreRef.current = new InMemoryGameSaveStore();
@@ -114,14 +124,25 @@ export function AdventureLiveTest(props: Props) {
     });
   }, [display, minimized, preset, customSize, mode]);
 
-  const normalizedVersion = (() => {
+  const normalizedVersion = useMemo(() => {
     try {
       return normalizeSaveStateVersion(props.stateVersion);
     } catch {
       return 1;
     }
-  })();
-  const key = JSON.stringify([props.source, props.supportedTypes, props.moduleName, normalizedVersion, props.assetSignature ?? '']);
+  }, [props.stateVersion]);
+  const key = useMemo(
+    () =>
+      JSON.stringify([
+        props.source,
+        props.supportedTypes,
+        props.moduleName,
+        normalizedVersion,
+        props.assetSignature ?? '',
+      ]),
+    [props.source, props.supportedTypes, props.moduleName, normalizedVersion, props.assetSignature]
+  );
+  const diagnosticsPaused = minimized || documentHidden;
 
   function dock() {
     setDisplay('docked');
@@ -149,10 +170,10 @@ export function AdventureLiveTest(props: Props) {
   }, [display]);
 
   useEffect(() => {
-    if (minimized) return;
+    if (diagnosticsPaused) return;
     setDiagnostics(diagnosticsStore.getSnapshot());
     return diagnosticsStore.subscribe(setDiagnostics);
-  }, [diagnosticsStore, minimized]);
+  }, [diagnosticsStore, diagnosticsPaused]);
 
   useEffect(() => {
     const onPageHide = (event: PageTransitionEvent) => {
@@ -184,7 +205,15 @@ export function AdventureLiveTest(props: Props) {
         return 1;
       }
     })();
-    const snapshot = structuredClone({ source, supportedTypes, moduleName, version });
+    const snapshot = {
+      source: {
+        ...source,
+        files: source.files?.map((file) => ({ path: file.path, content: file.content })),
+      },
+      supportedTypes: [...supportedTypes],
+      moduleName,
+      version,
+    };
     const assetSource = latest.current.assetSource;
     const assetSignature = latest.current.assetSignature ?? '';
     latest.current.onRunStart?.();
@@ -203,11 +232,16 @@ export function AdventureLiveTest(props: Props) {
 
     async function start() {
       try {
+        const launchStartMs = performance.now();
         diagnosticsStore.setLaunchPhase('preparing');
+        diagnosticsStore.recordResourceInventory(
+          summarizeAssetInventory(assetSource?.list())
+        );
         const saveStore = saveStoreRef.current!;
         const receiptStore = receiptStoreRef.current!;
         saveStore.registerModule(PREVIEW_MODULE_ID, 'study_adventure', snapshot.version, null);
 
+        const validationStartMs = performance.now();
         const [queue, bundles, existingSave] = await Promise.all([
           Promise.resolve(createAdventureSampleQueue(snapshot.supportedTypes)),
           prepareLocalEngineSource(snapshot.source),
@@ -215,6 +249,9 @@ export function AdventureLiveTest(props: Props) {
           handle.previousDisposed,
         ]);
         if (!handle.isCurrent() || !host.current) return;
+        diagnosticsStore.recordStageTimings({
+          validationMs: performance.now() - validationStartMs,
+        });
 
         let initialRecord: GameSaveRecord | null = existingSave;
         if (initialRecord && initialRecord.stateVersion !== snapshot.version) {
@@ -244,6 +281,9 @@ export function AdventureLiveTest(props: Props) {
           },
           onStarted: () => {
             if (handle.isCurrent()) {
+              diagnosticsStore.recordStageTimings({
+                launchMs: performance.now() - launchStartMs,
+              });
               diagnosticsStore.setLaunchPhase('active');
               setActive(true);
             }
@@ -679,7 +719,7 @@ export function AdventureLiveTest(props: Props) {
             />
           </div>
 
-          <RuntimeDiagnosticsBar diagnostics={diagnostics} paused={minimized} />
+          <RuntimeDiagnosticsBar diagnostics={diagnostics} paused={diagnosticsPaused} />
 
     <div className="persistent-preview-status space-y-2">{fullscreenNotice&&display==='fullscreen'&&<p role="status" className="text-xs">{fullscreenNotice}</p>}
           {error && <p role="alert">{error}</p>}

@@ -22,9 +22,8 @@ import {
   canonicalizeAssetPath,
   UNIVERSAL_ASSET_MAX_FILE_BYTES,
   validateAssetReferenceGraph,
-  validateUniversalAssetBytes,
+  validateUniversalAssetBatchAsync,
 } from './assets/assetFormatRegistry';
-import { decodeStaticPng } from './staticPngDecode.js';
 import type { UniversalDraftAsset } from './assets/universalSessionDraft';
 import {
   validateSaveLibraryRecords,
@@ -100,9 +99,11 @@ export function crc32Bytes(bytes: Uint8Array): number {
 }
 
 async function sha256HexBytes(bytes: Uint8Array): Promise<string> {
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  const digest = await crypto.subtle.digest('SHA-256', copy.buffer);
+  const source: BufferSource =
+    bytes.buffer instanceof ArrayBuffer
+      ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+      : Uint8Array.from(bytes);
+  const digest = await crypto.subtle.digest('SHA-256', source);
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
@@ -750,7 +751,7 @@ export async function buildOfflinePackageZipBlob(
     throw new Error(`Asset count exceeds offline package limit (${OFFLINE_PACKAGE_LIMITS.maxAssetFiles}).`);
   }
 
-  const validatedAssets = [];
+  const normalizedInputs: { path: string; bytes: Uint8Array }[] = [];
   const seenAssetLower = new Set<string>();
   for (const asset of rawAssets) {
     const cleanPath = canonicalizeAssetPath(asset.path);
@@ -762,18 +763,12 @@ export async function buildOfflinePackageZipBlob(
       throw new Error(`Duplicate asset path "${cleanPath}".`);
     }
     seenAssetLower.add(lower);
-    const validated = validateUniversalAssetBytes(cleanPath, Uint8Array.from(asset.bytes), {
-      strictSessionGlb: gameType === 'study_session',
-      maxFileBytes: OFFLINE_PACKAGE_LIMITS.maxAssetFileBytes,
-    });
-    if (validated.mimeType === 'image/png' && typeof createImageBitmap === 'function') {
-      const pngInfo = await decodeStaticPng(validated.bytes);
-      if (pngInfo.width !== validated.width || pngInfo.height !== validated.height) {
-        throw new Error(`PNG "${cleanPath}" dimensions do not match header.`);
-      }
-    }
-    validatedAssets.push(validated);
+    normalizedInputs.push({ path: cleanPath, bytes: asset.bytes });
   }
+  const validatedAssets = await validateUniversalAssetBatchAsync(normalizedInputs, {
+    strictSessionGlb: gameType === 'study_session',
+    maxFileBytes: OFFLINE_PACKAGE_LIMITS.maxAssetFileBytes,
+  });
   validateAssetReferenceGraph(validatedAssets);
 
   const assetEntries: OfflinePackageAssetEntry[] = [];
@@ -978,8 +973,7 @@ export async function readOfflinePackageZip(
     entryFile: normalizedEntry,
   });
 
-  const draftAssets: UniversalDraftAsset[] = [];
-  const validatedForGraph = [];
+  const rawAssetBatch: { path: string; bytes: Uint8Array; actualSha: string }[] = [];
 
   for (const rawAsset of m.assets) {
     if (!rawAsset || typeof rawAsset !== 'object' || Array.isArray(rawAsset)) {
@@ -1012,35 +1006,34 @@ export async function readOfflinePackageZip(
     if (actualSha !== a.sha256) {
       throw new Error(`SHA-256 verification failed for package asset "${cleanPath}".`);
     }
-    const validated = validateUniversalAssetBytes(cleanPath, bytes, {
+    rawAssetBatch.push({ path: cleanPath, bytes, actualSha });
+  }
+
+  const validatedAssets = await validateUniversalAssetBatchAsync(
+    rawAssetBatch.map(({ path, bytes }) => ({ path, bytes })),
+    {
       strictSessionGlb: gameType === 'study_session',
       maxFileBytes: OFFLINE_PACKAGE_LIMITS.maxAssetFileBytes,
-    });
-    if (validated.mimeType === 'image/png' && typeof createImageBitmap === 'function') {
-      const pngInfo = await decodeStaticPng(validated.bytes);
-      if (pngInfo.width !== validated.width || pngInfo.height !== validated.height) {
-        throw new Error(`PNG asset "${cleanPath}" dimensions do not match header.`);
-      }
-    }
-    validatedForGraph.push(validated);
-    draftAssets.push(
-      Object.freeze({
-        descriptor: Object.freeze({
-          path: validated.path,
-          mimeType: validated.mimeType,
-          category: validated.category,
-          byteLength: validated.byteLength,
-          sha256: actualSha,
-          ...(validated.width !== undefined ? { width: validated.width } : {}),
-          ...(validated.height !== undefined ? { height: validated.height } : {}),
-          ...(validated.sanitized ? { sanitized: true } : {}),
-          referencedPaths: validated.referencedPaths,
-        }),
-        bytes: validated.bytes,
+    },
+  );
+  validateAssetReferenceGraph(validatedAssets);
+
+  const draftAssets: UniversalDraftAsset[] = validatedAssets.map((validated, index) =>
+    Object.freeze({
+      descriptor: Object.freeze({
+        path: validated.path,
+        mimeType: validated.mimeType,
+        category: validated.category,
+        byteLength: validated.byteLength,
+        sha256: rawAssetBatch[index].actualSha,
+        ...(validated.width !== undefined ? { width: validated.width } : {}),
+        ...(validated.height !== undefined ? { height: validated.height } : {}),
+        ...(validated.sanitized ? { sanitized: true } : {}),
+        referencedPaths: validated.referencedPaths,
       }),
-    );
-  }
-  validateAssetReferenceGraph(validatedForGraph);
+      bytes: validated.bytes,
+    }),
+  );
 
   // Reject undeclared/extra files in package archive
   for (const zipEntry of archive.entries) {

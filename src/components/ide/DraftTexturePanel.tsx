@@ -1,7 +1,7 @@
 import React,{useId,useState} from 'react';
 import { Box, Image, Trash2, Upload } from 'lucide-react';
 import type { PreparedCandidateAsset } from '../../engine/runtime/assetPreflight';
-import { UNIVERSAL_ASSET_ACCEPT_ATTRIBUTE } from '../../engine/runtime/assets/assetFormatRegistry';
+import { UNIVERSAL_AND_AUTHORING_ACCEPT_ATTRIBUTE, getPreparationStageLabel, type PreparationStage } from '../../engine/runtime/assets/candidatePreparation';
 import type { UniversalDraftAsset } from '../../engine/runtime/assets/universalSessionDraft';
 import { decodeSessionGlb } from '../../engine/runtime/sessionGlbDecode.js';
 
@@ -37,6 +37,7 @@ export function DraftTexturePanel({
   onImport,
   onImportBatch,
   onRemove,
+  preparationStage,
 }: {
   assets?: readonly PreparedCandidateAsset[];
   universalAssets?: readonly UniversalDraftAsset[];
@@ -46,6 +47,7 @@ export function DraftTexturePanel({
   onImport: (path: string, file: File) => void;
   onImportBatch?: (items: Array<{ path: string; file: File }>) => void;
   onRemove: (path: string) => void;
+  preparationStage?: PreparationStage | null;
 }) {
   const session = mode === 'session';
   const showUniversal = universal || universalAssets !== undefined;
@@ -72,11 +74,16 @@ export function DraftTexturePanel({
       </h3>
       <p className="text-[11px] text-slate-600 dark:text-slate-400">
         {showUniversal
-          ? 'Save Module commits source and assets together to quota-backed storage. Supports PNG/JPEG/WebP/AVIF/SVG, GLB/glTF+BIN/OBJ+MTL/STL, KTX2/DDS/HDR, WAV/MP3/OGG/FLAC, fonts, shaders, JSON, and WASM (up to 64 MiB/file). Multi-file .gltf/.obj sets can be selected together; use StudyVerseAssets async broker APIs.'
+          ? 'Save Module commits source and assets together to quota-backed storage. Supports PNG/JPEG/WebP/AVIF/SVG, GLB/glTF+BIN/OBJ+MTL/STL (plus .3mf/.usdz/.fbx review to .glb & Blender .blend export checklist), KTX2/DDS/HDR, WAV/MP3/OGG/FLAC, fonts, shaders, JSON, and WASM (up to 64 MiB/file). Multi-file sets can be selected together; use StudyVerseAssets async broker APIs.'
           : session
           ? 'Save Module preserves assets with source. Preview in Live Test, then install the saved project from the module library. Download App includes local PNG/GLB assets; use full library backup for editable projects. Up to 1 MiB each, 1.5 MiB total; PNG ≤ 1024 px (2 MP total); GLB 2.0 self-contained ≤ 500k scalars / 200k tris.'
           : 'Save Module preserves textures with source. Preview in Live Test, then install the saved project from the module library. Download App includes local PNG textures; use full library backup for editable projects. Up to 256 KiB each, 512 KiB total, 1024 px per side, 2 megapixels total.'}
       </p>
+      {showUniversal && preparationStage && (
+        <p className="text-[11px] font-medium text-indigo-600 dark:text-sky-400" role="status">
+          Status: {getPreparationStageLabel(preparationStage)}
+        </p>
+      )}
       <label htmlFor={pathId} className="block text-[11px] font-medium">
         {showUniversal || session ? 'Project asset path' : 'Project texture path'}
       </label>
@@ -108,7 +115,7 @@ export function DraftTexturePanel({
           multiple={showUniversal && Boolean(onImportBatch)}
           accept={
             showUniversal
-              ? UNIVERSAL_ASSET_ACCEPT_ATTRIBUTE
+              ? UNIVERSAL_AND_AUTHORING_ACCEPT_ATTRIBUTE
               : session
               ? 'image/png,.png,model/gltf-binary,.glb'
               : 'image/png,.png'

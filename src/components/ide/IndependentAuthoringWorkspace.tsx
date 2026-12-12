@@ -1,7 +1,14 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AiPromptGuideModal } from './AiPromptGuideModal';
 import { CodeEditorPane } from './CodeEditorPane';
 import { DraftTexturePanel } from './DraftTexturePanel';
+import { ModelConversionModal, type ApprovedModelConversion } from './ModelConversionModal';
+import {
+  convertAndMergeAuthoringModels,
+  inspectBatchForUniversalAndModels,
+  type PendingModelConversionCandidate,
+  type PreparationStage,
+} from '../../engine/runtime/assets/candidatePreparation';
 import { FileExplorer } from './FileExplorer';
 import { GameModuleLibrary } from './GameModuleLibrary';
 import { GameSetupStepper, type IdeStep } from './GameSetupSteps';
@@ -37,10 +44,7 @@ import {
   MAX_SESSION_PROJECT_TRANSFER_BYTES,
   parseSessionProjectTransfer,
 } from '../../engine/runtime/sessionProjectTransfer';
-import {
-  readUniversalProjectAssetFiles,
-  type UniversalDraftAsset,
-} from '../../engine/runtime/assets/universalSessionDraft';
+import { type UniversalDraftAsset } from '../../engine/runtime/assets/universalSessionDraft';
 import { normalizeSaveStateVersion } from '../../engine/runtime/gameSaveCodec';
 import type { GameSaveSummary } from '../../engine/runtime/gameSaveTypes';
 import { isIndependentEntryPath } from '../../engine/runtime/independentFrameworkPolicy';
@@ -205,6 +209,9 @@ export function IndependentAuthoringWorkspace({
   const [universalAssets, setUniversalAssets] = useState<readonly UniversalDraftAsset[]>(EMPTY_UNIVERSAL_ASSETS);
   const [selectedAssetPath, setSelectedAssetPath] = useState<string | null>(null);
   const [assetBusy, setAssetBusy] = useState(false);
+  const [preparationStage, setPreparationStage] = useState<PreparationStage | null>(null);
+  const [pendingModelConversions, setPendingModelConversions] = useState<readonly PendingModelConversionCandidate[]>([]);
+  const [modelConversionError, setModelConversionError] = useState<string | null>(null);
   const liveUniversalAssets = useRef(universalAssets);
   liveUniversalAssets.current = universalAssets;
   const selectedResourceAsset = useMemo(
@@ -253,6 +260,15 @@ export function IndependentAuthoringWorkspace({
   });
   liveExtrasRef.current = { step, library, selectedAssetPath, liveTestConfig };
 
+  const previewSource = useMemo(
+    () => ({
+      framework: draft.framework,
+      sourceCode: '',
+      files: draft.files,
+      entryFile: draft.entryFile,
+    }),
+    [draft.framework, draft.files, draft.entryFile]
+  );
   const assetSource = useMemo(
     () => (universalAssets.length ? createUniversalDraftAssetByteSource(universalAssets) : undefined),
     [universalAssets]
@@ -798,15 +814,20 @@ export function IndependentAuthoringWorkspace({
     const draftSnap = liveDraft.current;
     const existingAssets = liveUniversalAssets.current;
     setAssetBusy(true);
+    setPreparationStage('checking_resources');
     setError('');
     setStatus('');
+    setModelConversionError(null);
     try {
-      const next = await readUniversalProjectAssetFiles(
-        draftSnap.files.map((f) => f.path),
-        existingAssets,
+      const inspected = await inspectBatchForUniversalAndModels({
+        sourcePaths: draftSnap.files.map((f) => f.path),
+        existing: existingAssets,
         items,
-        { strictSessionGlb: false }
-      );
+        strictSessionGlb: false,
+        onStageChange: (stage) => {
+          if (alive.current && started === readVersion.current) setPreparationStage(stage);
+        },
+      });
       if (
         !alive.current ||
         inFlight.current ||
@@ -815,22 +836,84 @@ export function IndependentAuthoringWorkspace({
       ) {
         return;
       }
-      setUniversalAssets(next);
-      liveUniversalAssets.current = next;
+      if (inspected.nextDirectAssets !== existingAssets) {
+        setUniversalAssets(inspected.nextDirectAssets);
+        liveUniversalAssets.current = inspected.nextDirectAssets;
+        setDraft((p) => ({
+          ...p,
+          installed: false,
+          assets: inspected.nextDirectAssets.map((asset) => asset.descriptor),
+        }));
+        setRun((v) => v + 1);
+      }
+      if (inspected.pendingReviews.length > 0) {
+        setPendingModelConversions(inspected.pendingReviews);
+        setStatus(
+          inspected.pendingReviews.length === 1
+            ? 'Review model conversion settings or Blender export instructions to finish importing.'
+            : `Review ${inspected.pendingReviews.length} 3D model conversion items.`
+        );
+      } else {
+        setStatus(
+          items.length === 1
+            ? `Attached ${items[0].path} to draft. Save to persist to offline storage.`
+            : `Attached ${items.length} assets to draft. Save to persist to offline storage.`
+        );
+      }
+    } catch (e) {
+      if (alive.current) {
+        setPreparationStage('needs_attention');
+        setError(e instanceof Error ? e.message : 'Unable to attach project asset.');
+      }
+    } finally {
+      if (alive.current) setAssetBusy(false);
+    }
+  }
+
+  async function confirmPendingModelConversions(conversions: readonly ApprovedModelConversion[]) {
+    if (inFlight.current || assetBusy || conversions.length === 0) return;
+    const started = ++readVersion.current;
+    const draftSnap = liveDraft.current;
+    const existingAssets = liveUniversalAssets.current;
+    setAssetBusy(true);
+    setModelConversionError(null);
+    setPreparationStage('converting');
+    try {
+      const res = await convertAndMergeAuthoringModels({
+        sourcePaths: draftSnap.files.map((f) => f.path),
+        existing: existingAssets,
+        conversions,
+        strictSessionGlb: false,
+        onStageChange: (stage) => {
+          if (alive.current && started === readVersion.current) setPreparationStage(stage);
+        },
+      });
+      if (
+        !alive.current ||
+        inFlight.current ||
+        started !== readVersion.current ||
+        draftSnap !== liveDraft.current
+      ) {
+        return;
+      }
+      setUniversalAssets(res.assets);
+      liveUniversalAssets.current = res.assets;
       setDraft((p) => ({
         ...p,
         installed: false,
-        assets: next.map((asset) => asset.descriptor),
+        assets: res.assets.map((asset) => asset.descriptor),
       }));
+      setPendingModelConversions([]);
       setRun((v) => v + 1);
       setStatus(
-        items.length === 1
-          ? `Attached ${items[0].path} to draft. Save to persist to offline storage.`
-          : `Attached ${items.length} assets to draft. Save to persist to offline storage.`
+        res.convertedPaths.length === 1
+          ? `Converted and attached ${res.convertedPaths[0]}. Save to persist to offline storage.`
+          : `Converted and attached ${res.convertedPaths.length} GLB models. Save to persist to offline storage.`
       );
     } catch (e) {
       if (alive.current) {
-        setError(e instanceof Error ? e.message : 'Unable to attach project asset.');
+        setPreparationStage('needs_attention');
+        setModelConversionError(e instanceof Error ? e.message : 'Unable to convert model to GLB.');
       }
     } finally {
       if (alive.current) setAssetBusy(false);
@@ -1172,7 +1255,7 @@ export function IndependentAuthoringWorkspace({
     });
   }
 
-  function appendConsole(level: IdeConsoleEntry['level'], text: string) {
+  const appendConsole = useCallback((level: IdeConsoleEntry['level'], text: string) => {
     if (!alive.current) return;
     const entry: IdeConsoleEntry = {
       id: String(++logSequence.current),
@@ -1182,7 +1265,11 @@ export function IndependentAuthoringWorkspace({
     };
     setConsoleEntries((prev) => [...prev.slice(-199), entry]);
     if (level === 'error') setPanel('console');
-  }
+  }, []);
+
+  const handleLiveRunStart = useCallback(() => {
+    setConsoleEntries([]);
+  }, []);
 
   async function importGithubFolder(result: FolderImport) {
     if (!repo || inFlight.current || assetBusy) return;
@@ -1810,6 +1897,7 @@ export function IndependentAuthoringWorkspace({
                       universal
                       universalAssets={universalAssets}
                       busy={busy || assetBusy}
+                      preparationStage={preparationStage}
                       onImport={(path, file) => void importAssetBatch([{ path, file }])}
                       onImportBatch={(items) => void importAssetBatch(items)}
                       onRemove={removeAsset}
@@ -1891,14 +1979,9 @@ export function IndependentAuthoringWorkspace({
                   initialConfig={liveTestConfig}
                   configSyncTick={liveTestSyncTick}
                   onConfigChange={setLiveTestConfig}
-                  onRunStart={() => setConsoleEntries([])}
+                  onRunStart={handleLiveRunStart}
                   onConsole={appendConsole}
-                  source={{
-                    framework: draft.framework,
-                    sourceCode: '',
-                    files: draft.files,
-                    entryFile: draft.entryFile,
-                  }}
+                  source={previewSource}
                   assetSource={assetSource}
                   assetSignature={assetSignature}
                   moduleName={draft.name || 'Independent preview'}
@@ -2024,6 +2107,18 @@ export function IndependentAuthoringWorkspace({
           })();
         }}
         onCancel={() => setPending(null)}
+      />
+      <ModelConversionModal
+        candidates={pendingModelConversions}
+        busy={assetBusy}
+        error={modelConversionError}
+        onConfirm={(conversions) => void confirmPendingModelConversions(conversions)}
+        onCancel={() => {
+          if (assetBusy) return;
+          setPendingModelConversions([]);
+          setModelConversionError(null);
+          setPreparationStage(null);
+        }}
       />
     </section>
   );

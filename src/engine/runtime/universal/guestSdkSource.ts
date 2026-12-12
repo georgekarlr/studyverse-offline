@@ -245,6 +245,7 @@ export function buildGuestSdkFactoryCode(): string {
     var slowFrameMs = Math.max(18, Math.min(250, Number(opts.slowFrameMs) || 34));
     var slowFrameBurstLimit = Math.max(1, Math.min(30, Math.floor(Number(opts.slowFrameBurstLimit) || 5)));
     var pauseOnHidden = opts.pauseOnHidden !== false;
+    var emitTelemetry = opts.emitTelemetry !== false;
     var rafId = 0;
     var running = false;
     var paused = false;
@@ -254,16 +255,52 @@ export function buildGuestSdkFactoryCode(): string {
     var avgFrameMs = 16.67;
     var lastFrameMs = 0;
     var droppedFrames = 0;
+    var longFrameCount = 0;
+    var worstFrameIntervalMs = null;
+    var cpuSubmissionMs = null;
+    var gpuElapsedMs = null;
+    var lastTelemetryEmitMs = 0;
     var consecutiveSlowFrames = 0;
+    var RING_CAP = 120;
+    var intervalRing = new Float64Array(RING_CAP);
+    var ringCount = 0;
+    var ringHead = 0;
     function nowMs() {
       return typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
     }
+    function recordInterval(ms) {
+      intervalRing[ringHead] = ms;
+      ringHead = (ringHead + 1) % RING_CAP;
+      if (ringCount < RING_CAP) ringCount++;
+      if (worstFrameIntervalMs === null || ms > worstFrameIntervalMs) {
+        worstFrameIntervalMs = ms;
+      }
+    }
+    function readPercentile(sorted, p) {
+      if (!sorted.length) return null;
+      var idx = Math.min(sorted.length - 1, Math.max(0, Math.floor((sorted.length - 1) * p)));
+      return Math.round(sorted[idx] * 100) / 100;
+    }
+    function computePercentiles() {
+      if (ringCount === 0) return { p50: null, p95: null };
+      var arr = [];
+      for (var i = 0; i < ringCount; i++) arr.push(intervalRing[i]);
+      arr.sort(function(a, b) { return a - b; });
+      return { p50: readPercentile(arr, 0.5), p95: readPercentile(arr, 0.95) };
+    }
     function getStats() {
+      var pct = computePercentiles();
       return {
         fps: avgFrameMs > 0 ? Math.round((1000 / avgFrameMs) * 10) / 10 : 0,
         avgFrameMs: Math.round(avgFrameMs * 100) / 100,
         lastFrameMs: Math.round(lastFrameMs * 100) / 100,
         droppedFrames: droppedFrames,
+        longFrameCount: longFrameCount,
+        frameIntervalP50Ms: pct.p50,
+        frameIntervalP95Ms: pct.p95,
+        worstFrameIntervalMs: worstFrameIntervalMs !== null ? Math.round(worstFrameIntervalMs * 100) / 100 : null,
+        cpuSubmissionMs: cpuSubmissionMs !== null ? Math.round(cpuSubmissionMs * 100) / 100 : null,
+        gpuElapsedMs: gpuElapsedMs !== null ? Math.round(gpuElapsedMs * 100) / 100 : null,
         paused: paused,
         running: running && !paused && !disposed,
         elapsed: elapsed
@@ -278,6 +315,28 @@ export function buildGuestSdkFactoryCode(): string {
         cancelAnimationFrame(rafId);
         rafId = 0;
       }
+    }
+    function maybeEmitTelemetry(curMs) {
+      if (!emitTelemetry || ringCount === 0) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if (curMs - lastTelemetryEmitMs < 1000) return;
+      lastTelemetryEmitMs = curMs;
+      var s = getStats();
+      emitSdkDiagnostic({
+        code: 'unknown_error',
+        stage: 'render',
+        severity: 'info',
+        metrics: {
+          fps: s.fps,
+          droppedFrames: s.droppedFrames,
+          frameIntervalP50Ms: s.frameIntervalP50Ms,
+          frameIntervalP95Ms: s.frameIntervalP95Ms,
+          worstFrameIntervalMs: s.worstFrameIntervalMs,
+          longFrameCount: s.longFrameCount,
+          cpuSubmissionMs: s.cpuSubmissionMs,
+          gpuElapsedMs: s.gpuElapsedMs
+        }
+      });
     }
     function frame(ts) {
       rafId = 0;
@@ -294,8 +353,10 @@ export function buildGuestSdkFactoryCode(): string {
       if (rawMs > 0) {
         lastFrameMs = rawMs;
         avgFrameMs = avgFrameMs * 0.85 + Math.min(250, rawMs) * 0.15;
+        recordInterval(Math.min(60000, rawMs));
         if (rawMs > slowFrameMs) {
           droppedFrames++;
+          longFrameCount++;
           consecutiveSlowFrames++;
           if (consecutiveSlowFrames >= slowFrameBurstLimit && typeof opts.onSlowFrame === 'function') {
             consecutiveSlowFrames = 0;
@@ -306,7 +367,17 @@ export function buildGuestSdkFactoryCode(): string {
         }
       }
       elapsed += dt;
+      var tickStart = nowMs();
       tick(dt, elapsed);
+      var tickDur = Math.max(0, nowMs() - tickStart);
+      cpuSubmissionMs = cpuSubmissionMs === null ? tickDur : cpuSubmissionMs * 0.85 + tickDur * 0.15;
+      if (typeof opts.getGpuElapsedMs === 'function') {
+        try {
+          var measuredGpu = opts.getGpuElapsedMs();
+          gpuElapsedMs = typeof measuredGpu === 'number' && Number.isFinite(measuredGpu) && measuredGpu >= 0 ? measuredGpu : null;
+        } catch (_e) {}
+      }
+      maybeEmitTelemetry(cur);
       if (running && !disposed) schedule();
     }
     function onVisChange() {
@@ -367,6 +438,9 @@ export function buildGuestSdkFactoryCode(): string {
       stop: stop,
       pause: pause,
       resume: resume,
+      setGpuElapsedMs: function(ms) {
+        gpuElapsedMs = typeof ms === 'number' && Number.isFinite(ms) && ms >= 0 ? ms : null;
+      },
       getStats: getStats,
       isRunning: function() { return running && !paused && !disposed; },
       dispose: dispose

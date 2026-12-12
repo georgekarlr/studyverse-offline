@@ -25,6 +25,7 @@ import {
   createRuntimeDiagnosticsStore,
   getLaunchPhaseLabel,
   presentPlayerRuntimeFailure,
+  summarizeAssetInventory,
   type RuntimeDiagnosticsSnapshot,
 } from '../../engine/runtime/graphicsDiagnostics';
 import type {
@@ -405,6 +406,7 @@ function SessionGameRound(
       config = launch.config;
     async function start() {
       try {
+        const launchStartMs = performance.now();
         diagnosticsStore.setLaunchPhase('preparing');
         await handle.previousDisposed;
         if (!handle.isCurrent()) return;
@@ -420,6 +422,7 @@ function SessionGameRound(
         const expected = p.repo.getProjectAssetSaveToken(m.id);
         if (!saved || !expected || JSON.stringify(saved) !== JSON.stringify(m))
           throw Error('The saved session project changed. Reopen Practice Setup.');
+        const validationStartMs = performance.now();
         let assets: readonly AssetBackupEntry[] | undefined;
         if (!m.is_compiled_app && expected.assetRevision) {
           const loaded = await p.repo.readSavedProjectAssets(m.id, SESSION_ASSET_LIMITS.assets);
@@ -443,6 +446,9 @@ function SessionGameRound(
         // editable source may request a local engine bundle.
         const bundles = m.is_compiled_app ? undefined : await prepareLocalEngineSource(source);
         if (!handle.isCurrent() || !host.current) return;
+        diagnosticsStore.recordStageTimings({
+          validationMs: performance.now() - validationStartMs,
+        });
         const current = p.repo.getProjectAssetSaveToken(m.id);
         if (!sameProjectSaveToken(current, expected))
           throw Error('The saved session project changed while preparing. Reopen Practice Setup.');
@@ -472,6 +478,9 @@ function SessionGameRound(
           },
           onStarted: () => {
             if (handle.isCurrent()) {
+              diagnosticsStore.recordStageTimings({
+                launchMs: performance.now() - launchStartMs,
+              });
               diagnosticsStore.setLaunchPhase('active');
               setActive(true);
             }
@@ -520,6 +529,9 @@ function SessionGameRound(
         };
         const manifest =
           !m.is_compiled_app && !assets ? p.repo.getUniversalAssetManifest(m.id) : null;
+        diagnosticsStore.recordResourceInventory(
+          summarizeAssetInventory(manifest?.entries ?? assets)
+        );
         if (manifest && manifest.entries.length > 0) {
           const leaseId = `launch:session:${m.id}:${crypto.randomUUID()}`;
           await acquireLaunchAssetLease(

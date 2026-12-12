@@ -50,6 +50,14 @@ export type LaunchPhaseStatus =
   | 'failed'
   | 'disposed';
 
+export interface StageTimingsMs {
+  readonly importMs: number | null;
+  readonly validationMs: number | null;
+  readonly decodeMs: number | null;
+  readonly transferMs: number | null;
+  readonly launchMs: number | null;
+}
+
 export interface GraphicsDiagnosticMetrics {
   readonly encodedCachedBytes?: number;
   readonly decodedEstimatedBytes?: number;
@@ -62,6 +70,14 @@ export interface GraphicsDiagnosticMetrics {
   readonly v2RangeSupported?: boolean;
   readonly fps?: number;
   readonly droppedFrames?: number;
+  readonly frameIntervalP50Ms?: number | null;
+  readonly frameIntervalP95Ms?: number | null;
+  readonly worstFrameIntervalMs?: number | null;
+  readonly longFrameCount?: number;
+  readonly cpuSubmissionMs?: number | null;
+  readonly gpuElapsedMs?: number | null;
+  readonly modelCount?: number;
+  readonly imageCount?: number;
 }
 
 export interface GuestGraphicsDiagnosticPayload {
@@ -111,6 +127,15 @@ export interface RuntimeDiagnosticsSnapshot {
   readonly v2RangeSupported: boolean;
   readonly fps: number | null;
   readonly droppedFrames: number;
+  readonly frameIntervalP50Ms: number | null;
+  readonly frameIntervalP95Ms: number | null;
+  readonly worstFrameIntervalMs: number | null;
+  readonly longFrameCount: number;
+  readonly cpuSubmissionMs: number | null;
+  readonly gpuElapsedMs: number | null;
+  readonly modelCount: number;
+  readonly imageCount: number;
+  readonly stageTimingsMs: StageTimingsMs;
   readonly lastError: SafePlayerErrorPresentation | null;
   readonly events: readonly RuntimeDiagnosticEvent[];
 }
@@ -182,6 +207,38 @@ export function getLaunchPhaseLabel(phase: LaunchPhaseStatus): string {
   }
 }
 
+export function summarizeAssetInventory(
+  entries?: ReadonlyArray<{
+    readonly path?: string;
+    readonly mimeType?: string;
+    readonly mediaType?: string;
+  }> | null
+): { readonly modelCount: number; readonly imageCount: number } {
+  if (!entries || entries.length === 0) {
+    return { modelCount: 0, imageCount: 0 };
+  }
+  let modelCount = 0;
+  let imageCount = 0;
+  for (const entry of entries) {
+    const mime = String(entry.mimeType ?? entry.mediaType ?? '').toLowerCase();
+    const path = String(entry.path ?? '').toLowerCase();
+    if (
+      mime.startsWith('model/') ||
+      path.endsWith('.glb') ||
+      path.endsWith('.obj') ||
+      path.endsWith('.stl')
+    ) {
+      modelCount += 1;
+    } else if (
+      mime.startsWith('image/') ||
+      /\.(?:png|jpe?g|webp|gif|avif|svg|ktx2)$/.test(path)
+    ) {
+      imageCount += 1;
+    }
+  }
+  return { modelCount, imageCount };
+}
+
 /**
  * Redacts filenames, asset paths, URLs, shader source lines, and stack frames
  * before displaying any technical or diagnostic text.
@@ -230,8 +287,28 @@ export function classifyRawRuntimeErrorCode(rawMessage?: string | null): Graphic
   if (text.includes('1281') || text.includes('invalid_value')) return 1281;
   if (text.includes('37442') || text.includes('context_lost') || text.includes('context lost')) return 37442;
   if (text.includes('restore') && text.includes('context')) return 'context_restore_failed';
-  if (text.includes('sha-256') || text.includes('integrity') || text.includes('corrupt')) return 'asset_integrity';
-  if (text.includes('too large') || text.includes('budget reached') || text.includes('size limit')) return 'asset_too_large';
+  if (
+    text.includes('too large') ||
+    text.includes('budget reached') ||
+    text.includes('size limit') ||
+    (text.includes('embedded') && (text.includes('dimension') || text.includes('pixel') || text.includes('exceeds') || text.includes('limit') || text.includes('too many')))
+  ) {
+    return 'asset_too_large';
+  }
+  if (
+    text.includes('sha-256') ||
+    text.includes('integrity') ||
+    text.includes('corrupt') ||
+    text.includes('truncated') ||
+    text.includes('malformed') ||
+    text.includes('invalid png') ||
+    text.includes('invalid jpeg') ||
+    text.includes('invalid glb') ||
+    text.includes('unsupported image') ||
+    text.includes('doctype')
+  ) {
+    return 'asset_integrity';
+  }
   if (text.includes('asset') && (text.includes('not found') || text.includes('unknown') || text.includes('missing'))) {
     return 'asset_missing';
   }
@@ -364,6 +441,11 @@ function boundMetricInt(value: unknown, max = MAX_BOUNDED_METRIC_BYTES): number 
   return Math.min(max, Math.floor(value));
 }
 
+function boundMetricMs(value: unknown, max = 600_000): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return undefined;
+  return Math.round(Math.min(max, value) * 100) / 100;
+}
+
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const proto = Object.getPrototypeOf(value);
@@ -427,6 +509,18 @@ export function validateGuestDiagnosticPayload(
       typeof m.fps === 'number' && Number.isFinite(m.fps) && m.fps >= 0 && m.fps <= 500
         ? Math.round(m.fps * 10) / 10
         : undefined;
+    const frameIntervalP50Ms =
+      m.frameIntervalP50Ms === null ? null : boundMetricMs(m.frameIntervalP50Ms, 10_000);
+    const frameIntervalP95Ms =
+      m.frameIntervalP95Ms === null ? null : boundMetricMs(m.frameIntervalP95Ms, 10_000);
+    const worstFrameIntervalMs =
+      m.worstFrameIntervalMs === null ? null : boundMetricMs(m.worstFrameIntervalMs, 60_000);
+    const longFrameCount = boundMetricInt(m.longFrameCount, 1_000_000);
+    const cpuSubmissionMs =
+      m.cpuSubmissionMs === null ? null : boundMetricMs(m.cpuSubmissionMs, 10_000);
+    const gpuElapsedMs = m.gpuElapsedMs === null ? null : boundMetricMs(m.gpuElapsedMs, 10_000);
+    const modelCount = boundMetricInt(m.modelCount, 100_000);
+    const imageCount = boundMetricInt(m.imageCount, 100_000);
     const v2RangeSupported = typeof m.v2RangeSupported === 'boolean' ? m.v2RangeSupported : undefined;
     metrics = {
       ...(encodedCachedBytes !== undefined ? { encodedCachedBytes } : {}),
@@ -440,6 +534,14 @@ export function validateGuestDiagnosticPayload(
       ...(v2RangeSupported !== undefined ? { v2RangeSupported } : {}),
       ...(fps !== undefined ? { fps } : {}),
       ...(droppedFrames !== undefined ? { droppedFrames } : {}),
+      ...(frameIntervalP50Ms !== undefined ? { frameIntervalP50Ms } : {}),
+      ...(frameIntervalP95Ms !== undefined ? { frameIntervalP95Ms } : {}),
+      ...(worstFrameIntervalMs !== undefined ? { worstFrameIntervalMs } : {}),
+      ...(longFrameCount !== undefined ? { longFrameCount } : {}),
+      ...(cpuSubmissionMs !== undefined ? { cpuSubmissionMs } : {}),
+      ...(gpuElapsedMs !== undefined ? { gpuElapsedMs } : {}),
+      ...(modelCount !== undefined ? { modelCount } : {}),
+      ...(imageCount !== undefined ? { imageCount } : {}),
     };
   }
 
@@ -463,6 +565,8 @@ export interface RuntimeDiagnosticsStore {
   getSnapshot(): RuntimeDiagnosticsSnapshot;
   reset(generation?: number): void;
   setLaunchPhase(phase: LaunchPhaseStatus): void;
+  recordStageTimings(timings: Partial<StageTimingsMs>): void;
+  recordResourceInventory(inventory: { readonly modelCount?: number; readonly imageCount?: number }): void;
   updateBrokerStats(stats: {
     readonly activeRequests: number;
     readonly queuedRequests: number;
@@ -501,6 +605,21 @@ export function createRuntimeDiagnosticsStore(
       v2RangeSupported: false,
       fps: null,
       droppedFrames: 0,
+      frameIntervalP50Ms: null,
+      frameIntervalP95Ms: null,
+      worstFrameIntervalMs: null,
+      longFrameCount: 0,
+      cpuSubmissionMs: null,
+      gpuElapsedMs: null,
+      modelCount: 0,
+      imageCount: 0,
+      stageTimingsMs: Object.freeze({
+        importMs: null,
+        validationMs: null,
+        decodeMs: null,
+        transferMs: null,
+        launchMs: null,
+      }),
       lastError: null,
       events: [],
     };
@@ -547,6 +666,47 @@ export function createRuntimeDiagnosticsStore(
       if (state.launchPhase === launchPhase) return;
       state = { ...state, launchPhase };
       emit(true);
+    },
+
+    recordStageTimings(timings) {
+      const nextTimings: StageTimingsMs = Object.freeze({
+        importMs:
+          timings.importMs === null
+            ? null
+            : boundMetricMs(timings.importMs) ?? state.stageTimingsMs.importMs,
+        validationMs:
+          timings.validationMs === null
+            ? null
+            : boundMetricMs(timings.validationMs) ?? state.stageTimingsMs.validationMs,
+        decodeMs:
+          timings.decodeMs === null
+            ? null
+            : boundMetricMs(timings.decodeMs) ?? state.stageTimingsMs.decodeMs,
+        transferMs:
+          timings.transferMs === null
+            ? null
+            : boundMetricMs(timings.transferMs) ?? state.stageTimingsMs.transferMs,
+        launchMs:
+          timings.launchMs === null
+            ? null
+            : boundMetricMs(timings.launchMs) ?? state.stageTimingsMs.launchMs,
+      });
+      state = { ...state, stageTimingsMs: nextTimings };
+      emit(false);
+    },
+
+    recordResourceInventory(inventory) {
+      const nextModelCount =
+        boundMetricInt(inventory.modelCount, 100_000) ?? state.modelCount;
+      const nextImageCount =
+        boundMetricInt(inventory.imageCount, 100_000) ?? state.imageCount;
+      if (nextModelCount === state.modelCount && nextImageCount === state.imageCount) return;
+      state = {
+        ...state,
+        modelCount: nextModelCount,
+        imageCount: nextImageCount,
+      };
+      emit(false);
     },
 
     updateBrokerStats(stats) {
@@ -602,6 +762,19 @@ export function createRuntimeDiagnosticsStore(
         v2RangeSupported: m?.v2RangeSupported ?? state.v2RangeSupported,
         fps: m?.fps !== undefined ? m.fps : state.fps,
         droppedFrames: m?.droppedFrames ?? state.droppedFrames,
+        frameIntervalP50Ms:
+          m?.frameIntervalP50Ms !== undefined ? m.frameIntervalP50Ms : state.frameIntervalP50Ms,
+        frameIntervalP95Ms:
+          m?.frameIntervalP95Ms !== undefined ? m.frameIntervalP95Ms : state.frameIntervalP95Ms,
+        worstFrameIntervalMs:
+          m?.worstFrameIntervalMs !== undefined ? m.worstFrameIntervalMs : state.worstFrameIntervalMs,
+        longFrameCount: m?.longFrameCount ?? state.longFrameCount,
+        cpuSubmissionMs:
+          m?.cpuSubmissionMs !== undefined ? m.cpuSubmissionMs : state.cpuSubmissionMs,
+        gpuElapsedMs:
+          m?.gpuElapsedMs !== undefined ? m.gpuElapsedMs : state.gpuElapsedMs,
+        modelCount: m?.modelCount ?? state.modelCount,
+        imageCount: m?.imageCount ?? state.imageCount,
         lastError: nextError,
       };
 

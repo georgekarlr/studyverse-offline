@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   createCandidateAssetByteSource,
   createUniversalDraftAssetByteSource,
@@ -114,9 +114,18 @@ export function LiveTestWindow({
 }: LiveTestWindowProps) {
   const isSession = integrationType === 'study_session';
   const [diagnostics, setDiagnostics] = useState<RuntimeDiagnosticsSnapshot | null>(null);
+  const [documentHidden, setDocumentHidden] = useState(() =>
+    typeof document !== 'undefined' ? Boolean(document.hidden) : false
+  );
   useEffect(() => {
     setDiagnostics(null);
   }, [module.id, integrationType]);
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const onVis = () => setDocumentHidden(Boolean(document.hidden));
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, []);
   const previewAssetSource = useMemo(() => {
     if (universalAssets?.length) {
       return createUniversalDraftAssetByteSource(universalAssets);
@@ -126,8 +135,19 @@ export function LiveTestWindow({
     }
     return undefined;
   }, [universalAssets, universalSessionAssets, textures]);
-  const sessionTypes: readonly StudyItemType[] =
-    supportedTypes && supportedTypes.length > 0 ? supportedTypes : [supportedType];
+  const sessionTypes: readonly StudyItemType[] = useMemo(
+    () => (supportedTypes && supportedTypes.length > 0 ? supportedTypes : [supportedType]),
+    [supportedTypes, supportedType]
+  );
+  const sessionSource = useMemo(
+    () => ({
+      framework: module.framework,
+      files: module.files ?? [],
+      entryFile: module.entry_file ?? '',
+      sourceCode: module.source_code,
+    }),
+    [module.framework, module.files, module.entry_file, module.source_code]
+  );
   const logSequence = useRef(0);
 
   const rawSessionRequirements = sessionRequirements ?? module.session_requirements;
@@ -440,6 +460,26 @@ export function LiveTestWindow({
   const consoleVisible = expanded && showFullscreenConsole;
   const hasFiles = (module.files?.length ?? 0) > 0;
 
+  const handleSessionConsole = useCallback(
+    (level: IdeConsoleEntry['level'], text: string) => {
+      onConsoleMessage({
+        id: `${Date.now()}_${++logSequence.current}`,
+        level,
+        text,
+        timestamp: new Date().toLocaleTimeString(),
+      });
+    },
+    [onConsoleMessage]
+  );
+  const handleDiagnosticsSnapshot = useCallback(
+    (snap: RuntimeDiagnosticsSnapshot) => {
+      if (!minimized && !documentHidden) {
+        setDiagnostics(snap);
+      }
+    },
+    [minimized, documentHidden]
+  );
+
   return (
     <aside
       ref={panelRef}
@@ -600,12 +640,7 @@ export function LiveTestWindow({
         >
           {isSession ? (
             <SessionLiveTestStage
-              source={{
-                framework: module.framework,
-                files: module.files ?? [],
-                entryFile: module.entry_file ?? '',
-                sourceCode: module.source_code,
-              }}
+              source={sessionSource}
               supportedTypes={sessionTypes}
               moduleName={module.name}
               textures={universalSessionAssets || universalAssets?.length ? undefined : textures}
@@ -621,17 +656,8 @@ export function LiveTestWindow({
               hasPendingDraftChanges={hasPendingDraftChanges}
               onRunStart={onClearConsole}
               onRequestRun={onRunStage}
-              onConsole={(level, text) =>
-                onConsoleMessage({
-                  id: `${Date.now()}_${++logSequence.current}`,
-                  level,
-                  text,
-                  timestamp: new Date().toLocaleTimeString(),
-                })
-              }
-              onDiagnosticsChange={(snap) => {
-                if (!minimized) setDiagnostics(snap);
-              }}
+              onConsole={handleSessionConsole}
+              onDiagnosticsChange={handleDiagnosticsSnapshot}
             />
           ) : !hasFiles ? (
             <div className="rounded-xl border border-dashed border-slate-300/70 dark:border-slate-700/80 p-6 text-center text-xs text-slate-500 dark:text-slate-400">
@@ -650,14 +676,12 @@ export function LiveTestWindow({
               stageSize={stageSize}
               stageHeightClass={expanded || floating ? 'h-full' : undefined}
               onConsoleMessage={onConsoleMessage}
-              onDiagnosticsChange={(snap) => {
-                if (!minimized) setDiagnostics(snap);
-              }}
+              onDiagnosticsChange={handleDiagnosticsSnapshot}
             />
           )}
         </div>
 
-        <RuntimeDiagnosticsBar diagnostics={diagnostics} paused={minimized} />
+        <RuntimeDiagnosticsBar diagnostics={diagnostics} paused={minimized || documentHidden} />
 
         <div className="persistent-preview-status" hidden={!consoleVisible}>
           {consoleVisible && (

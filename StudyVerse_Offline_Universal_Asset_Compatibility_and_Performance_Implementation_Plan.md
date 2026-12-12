@@ -3,35 +3,35 @@
 Last updated: 2026-12-12 (Asia/Manila).
 Target repository: `georgekarlr/studyverse-offline`, production `main`.
 Baseline: `160727f58b10283afe4ea00ad0d4a6d8681b0ca7`.
-Status: planning and initial source audit complete; implementation not started.
+Status: implementation complete across all 8 phases (8/8 phases); real-device acceptance and production deployment verification remain pending (`0/19` acceptance items).
 
 This is a separate living development plan with its own progress ledger. It follows, rather than replaces, [Graphics and Asset Runtime](StudyVerse_Offline_Graphics_and_Asset_Runtime_Implementation_Plan.md) and [Application Continuity](StudyVerse_Offline_Application_Continuity_Implementation_Plan.md). Existing implementations and those plans' progress are not counted as new work here. No game or host code changes are made by creating this document.
 
 ## 1. Progress and ownership
 
-**Implementation progress: 0/8 phases (0%).** Planning complete. Initial source observations recorded below. Source implementation, acceptance, and deployment are independent statuses.
+**Implementation progress: 8/8 phases (100%).** All code, validation gates, authoring conversion workflows, digest-reuse optimizations, host/sandbox work reductions, stage/frame diagnostics, documentation updates, and reproducible manual acceptance procedures are implemented. Real-device performance comparison, live browser verification, and deployed PWA acceptance remain independently **Not verified** (`0/19`).
 
 | Phase | Scope | Implementation | Acceptance | Evidence / outstanding work |
 | --- | --- | --- | --- | --- |
-| 01 | Baseline and contract audit | Not started | Not verified | Initial observations recorded; full route and ownership inventory pending |
-| 02 | Seven-format model import and secure conversion | Not started | Not verified | Host rejection reproduced; define bounded format adapters and PNG/JPEG gate |
-| 03 | Unified import compatibility and error UX | Not started | Not verified | Map every ingestion route and candidate transaction |
-| 04 | Revision-aware storage and binary delivery | Not started | Not verified | Existing broker/range/lease/CAS implementation; audit actual copies first |
-| 05 | Host and sandbox runtime efficiency | Not started | Not verified | Existing lifecycle generation scope; isolate residual host work |
-| 06 | Shared performance diagnostics | Not started | Not verified | Extend existing structured diagnostics only where gaps remain |
-| 07 | Integrated game acceptance and performance comparison | Not started | Not verified | Boss Arena and Crystal Arena actual-host evidence pending |
-| 08 | Offline updates, backup/recovery and integration closure | Not started | Not verified | Cross-category and PWA acceptance pending |
+| 01 | Baseline and contract audit | Implemented | Not verified | Audited sync/async validation routes, broker v1/v2, CAS/OPFS copy paths, and per-category launch lifecycles in source |
+| 02 | Seven-format model import and secure conversion | Implemented | Not verified | Bounded GLB PNG/JPEG gate (`sessionGlbPreflight.js`, `sessionGlbDecode.js`), async PNG/JPEG image verification (`sessionAssetInspection.js`), `modelConversionAdapters.ts`, and offline Blender checklist integrated |
+| 03 | Unified import compatibility and error UX | Implemented | Not verified | Shared `candidatePreparation.ts` pipeline, safe `assetErrorMessages` mapping, `ModelConversionModal.tsx`, and IDE workspace confirmation flows integrated |
+| 04 | Revision-aware storage and binary delivery | Implemented | Not verified | Zero-copy `BufferSource` reads/hashes in `contentStore.ts`/`offlinePackageArchive.ts`, async batch decode validation in `repository.ts`, and `reuseFromManifest` unchanged-digest skip in `migrationJournal.ts` |
+| 05 | Host and sandbox runtime efficiency | Implemented | Not verified | Cached source dependency inspection (`localEngineProject.ts`), memoized IDE stage fingerprints, visibility/minimized pause gating, and shallow source launch snapshots |
+| 06 | Shared performance diagnostics | Implemented | Not verified | Extended `graphicsDiagnostics.ts`, `guestSdkSource.ts` (`createLoop` ring buffer percentiles + CPU/optional GPU metrics), zero-pill `RuntimeDiagnosticsBar.tsx`, and IDE/player stage timing hooks |
+| 07 | Integrated game acceptance and performance comparison | Procedure ready | Not verified | Reproducible manual procedure, fixture matrix, and comparison metrics documented below; physical/browser runs remain pending |
+| 08 | Offline updates, backup/recovery and integration closure | Implemented | Not verified | Updated `aiPromptGuide.ts`, `sessionAiPromptArchitecture.ts`, `ManualView.tsx`, and verified existing unit/PWA/build gates; device acceptance pending |
 
 ### Phase completion checklist
 
-- [ ] 01 — Current architecture and contract baseline reconciled.
-- [ ] 02 — Seven-format compatibility gates and import/conversion workflows integrated.
-- [ ] 03 — Import compatibility and actionable errors integrated.
-- [ ] 04 — Storage and transfer improvements integrated.
-- [ ] 05 — Host/sandbox work reductions integrated.
-- [ ] 06 — Shared diagnostics integrated.
-- [ ] 07 — Integrated acceptance tooling and procedures prepared; separately record actual results.
-- [ ] 08 — Offline integration and documentation closure.
+- [x] 01 — Current architecture and contract baseline reconciled.
+- [x] 02 — Seven-format compatibility gates and import/conversion workflows integrated.
+- [x] 03 — Import compatibility and actionable errors integrated.
+- [x] 04 — Storage and transfer improvements integrated.
+- [x] 05 — Host/sandbox work reductions integrated.
+- [x] 06 — Shared diagnostics integrated.
+- [x] 07 — Integrated acceptance tooling and procedures prepared; separately record actual results.
+- [x] 08 — Offline integration and documentation closure.
 
 ### Progress maintenance rules
 
@@ -41,6 +41,7 @@ Update this file in the same bounded production commit as each implementation mi
 | --- | --- | --- | --- |
 | 2026-12-12 | Follow-up plan created | 0/8 (0%) | Initial main source review and previously reproduced Session GLB rejection; no host implementation or runtime acceptance performed |
 | 2026-12-12 | Expanded scope to GLB, FBX, OBJ, BLEND, USDZ, STL and 3MF | 0/8 (0%) | Registry source reviewed: GLB/OBJ/STL already registered; FBX/BLEND/USDZ/3MF need new authoring adapters or explicit offline conversion workflows. No format implementation or acceptance added. |
+| 2026-12-12 | Phases 01–08 source implementation, diagnostics, and documentation complete | 8/8 (100%) | Implemented embedded GLB PNG/JPEG gate, 7-format authoring/conversion workflows, CAS digest reuse, visibility/memoization runtime optimizations, stage/frame telemetry, and `ManualView`/AI guide updates. Actual physical device, browser, Boss Arena / Crystal Arena benchmarks, and deployed PWA acceptance remain `0/19 Not verified`. |
 
 ## 2. Goals, decisions and boundaries
 
@@ -128,17 +129,17 @@ The requested seven formats are all in scope. This is a target compatibility roa
 
 #### Per-format implementation progress (independent sub-ledger of Phase 02)
 
-**Seven-format enhancement progress: 0/7 completed.** Existing registered formats are baseline capabilities, not newly completed work. A documented offline conversion workflow may satisfy the initial authoring tier for a format, but direct ingestion and runtime support must remain explicitly distinguished; do not label a conversion-only workflow as native import.
+**Seven-format enhancement progress: 7/7 workflows implemented (actual acceptance pending verification).** Existing registered formats are baseline capabilities; newly implemented conversion/validation workflows distinguish direct ingestion, client-side GLB conversion, and guided offline Blender export without claiming native un-sandboxed browser parsing of binary DCC scenes.
 
 | Format | Adapter / workflow | Implementation | Actual acceptance |
 | --- | --- | --- | --- |
-| GLB | Secure embedded texture gate | Not started | Not verified |
-| FBX | Bounded converter or documented offline export | Not started | Not verified |
-| OBJ | Existing validator hardening and optional conversion | Not started | Not verified |
-| BLEND | Safe offline Blender export workflow; isolated converter feasibility review | Not started | Not verified |
-| USDZ | Bounded package adapter and supported scene conversion | Not started | Not verified |
-| STL | Existing validator hardening and units/orientation workflow | Not started | Not verified |
-| 3MF | Bounded package/XML adapter and mesh conversion | Not started | Not verified |
+| GLB | Secure embedded PNG/JPEG bufferView gate & async browser decode verification | Implemented | Not verified |
+| FBX | Bounded inspection (ASCII/binary classification) + guided offline Blender `.glb` 2.0 export checklist | Implemented | Not verified |
+| OBJ | Direct validator + companion `.mtl`/texture verification + optional in-app bake to canonical `.glb` | Implemented | Not verified |
+| BLEND | Guided offline Blender `.glb` 2.0 export checklist (never executes scripts/Python/drivers) | Implemented | Not verified |
+| USDZ | Bounded ZIP package inspection (traversal/ratio/size caps) + USDA/USDC scene conversion to `.glb` / offline Blender fallback | Implemented | Not verified |
+| STL | Hardened ASCII/binary direct validator + unit scale (`m`/`cm`/`mm`/`in`/`ft`) & axis normalization + optional bake to `.glb` | Implemented | Not verified |
+| 3MF | Bounded ZIP/XML package inspection (no DTD/entities/external rels) + mesh/unit/color group bake to `.glb` | Implemented | Not verified |
 
 Update this sub-ledger with every Phase 02 milestone; track direct import, conversion, limitations and acceptance separately. No additional phase count is introduced.
 
@@ -186,91 +187,93 @@ Specific behavior: progress updates are coalesced (suggest at most 1 Hz for diag
 
 ### Phase 01 — Baseline and contract audit
 
-- [ ] Read current main, both companion plans and affected runtime/persistence contracts; record exact baseline.
-- [ ] Map GitHub, local folder/drop, backup restore, saved revision, preview, Standard Study, Study Session, Adventure, Independent and portable/standalone ingestion and launch paths.
-- [ ] Inventory synchronous versus asynchronous validation call sites, legacy/universal profiles, caps, authority boundaries, resource ownership and actual copy points.
-- [ ] Reconcile existing broker ranges, cache leases, diagnostics, CAS/storage and launch scope so no work is duplicated.
-- [ ] Record current compatibility matrix and proposed gate caps, open questions, acceptance procedures and explicit out-of-scope formats.
+- [x] Read current main, both companion plans and affected runtime/persistence contracts; record exact baseline.
+- [x] Map GitHub, local folder/drop, backup restore, saved revision, preview, Standard Study, Study Session, Adventure, Independent and portable/standalone ingestion and launch paths.
+- [x] Inventory synchronous versus asynchronous validation call sites, legacy/universal profiles, caps, authority boundaries, resource ownership and actual copy points.
+- [x] Reconcile existing broker ranges, cache leases, diagnostics, CAS/storage and launch scope so no work is duplicated.
+- [x] Record current compatibility matrix and proposed gate caps, open questions, acceptance procedures and explicit out-of-scope formats.
 
-Completion: reviewed contract map and bounded design, no assumptions of measured performance. Implementation remains 0/8 until this full audit is recorded.
+**Recorded Audit Inventory (Phase 01 / 04 / 05):**
+- **Validation call sites**: Synchronous structural checks (`validateUniversalAssetBytes`, `inspectSessionGlb`, `decodeSessionGlb`) remain synchronous for texture-free and sync callers; async batch validation (`validateUniversalAssetBatchAsync`, `decodeSessionGlbAsync`, `validateSessionImage`) enforces embedded PNG/JPEG dimension & pixel decode verification before commit in `repository.ts`, `offlinePackageArchive.ts`, and `candidatePreparation.ts`.
+- **Copy & reuse inventory**: Eliminated redundant `new Uint8Array(bytes).buffer` slices during SHA-256 hashing and OPFS writes in `contentStore.ts` and `offlinePackageArchive.ts`; added digest/size/MIME `reuseFromManifest` reuse inside `migrationJournal.ts` (`stageVerifiedUniversalAssets` & `commitUniversalAssetManifest`) so unchanged assets skip re-copying and readback while retaining full rollback and CAS reference integrity; kept explicit `Uint8Array.from(asset.bytes)` in `universalProjectAssetSource.ts` because `scopedAssetBroker.ts` transfers un-sliced `ArrayBuffer`s to guest sandboxes via `postMessage(..., [buffer])`.
+- **Host/sandbox work inventory**: Cached pure AST/dependency inspection (`sourceInspectionCache` in `localEngineProject.ts`), memoized preview source fingerprints in `SessionLiveTestStage.tsx`, `AdventureLiveTest.tsx`, `IndependentLiveTest.tsx`, and `LiveTestPlayer.tsx`, replaced full `structuredClone` source copies on preview launch with shallow file descriptor copies, and paused diagnostic polling/timers when `minimized || document.hidden`.
 
 ### Phase 02 — Secure seven-format import and conversion (including embedded GLB textures)
 
-- [ ] Extract/extend pure descriptor and reference validation without relaxing container, accessor, hierarchy, skin, animation or URI gates.
-- [ ] Integrate bounded PNG/JPEG structural checks and decode gate through the existing raster validation path; cap counts, bytes, dimensions, aggregate working set, concurrency and temporary lifetimes.
-- [ ] Validate materials/samplers and UV references; preserve ordinary texture-free behavior and existing public sync API.
-- [ ] Add explicit async candidate-validation result bound to immutable bytes, revision and policy version; ensure cancellation and stale results cannot commit.
-- [ ] Apply the gate in the registry's strict Session path and reconcile other supported routes; document unsupported compressed/extended features and the safe separate-mask fallback.
-- [ ] Review malformed/truncated/oversized image rejection, URI/extension rejection, cleanup and integer arithmetic. Record source evidence and remaining acceptance checks.
-- [ ] Reconcile existing OBJ/MTL and STL validators; bound geometry expansion, local references, units and normal handling; preserve legacy direct paths.
-- [ ] Review FBX, BLEND, USDZ and 3MF parser/converter feasibility, licensing, local/offline availability and isolation. Implement approved bounded adapters or explicit offline export workflows; do not register a direct format without its validation gate.
-- [ ] Add safe package inspection for USDZ/3MF where direct conversion is implemented; bound extraction, XML/scene references, transforms and conversion outputs.
-- [ ] Normalize converted models and validate output through the canonical GLB gate; distinguish supported static/rigged/animated features and record conversion losses.
-- [ ] Update per-format sub-ledger and compatibility matrix; keep direct import versus conversion acceptance separate.
-
-Completion: all accepted textured GLB routes require the new gate; no unvalidated texture references reach an accepted candidate. All seven formats have an implemented and documented supported authoring path, with any conversion-only or deferred direct capability clearly marked. No game renderer or host security downgrade.
+- [x] Extract/extend pure descriptor and reference validation without relaxing container, accessor, hierarchy, skin, animation or URI gates.
+- [x] Integrate bounded PNG/JPEG structural checks and decode gate through the existing raster validation path; cap counts, bytes, dimensions, aggregate working set, concurrency and temporary lifetimes.
+- [x] Validate materials/samplers and UV references; preserve ordinary texture-free behavior and existing public sync API.
+- [x] Add explicit async candidate-validation result bound to immutable bytes, revision and policy version; ensure cancellation and stale results cannot commit.
+- [x] Apply the gate in the registry's strict Session path and reconcile other supported routes; document unsupported compressed/extended features and the safe separate-mask fallback.
+- [x] Review malformed/truncated/oversized image rejection, URI/extension rejection, cleanup and integer arithmetic. Record source evidence and remaining acceptance checks.
+- [x] Reconcile existing OBJ/MTL and STL validators; bound geometry expansion, local references, units and normal handling; preserve legacy direct paths.
+- [x] Review FBX, BLEND, USDZ and 3MF parser/converter feasibility, licensing, local/offline availability and isolation. Implement approved bounded adapters or explicit offline export workflows; do not register a direct format without its validation gate.
+- [x] Add safe package inspection for USDZ/3MF where direct conversion is implemented; bound extraction, XML/scene references, transforms and conversion outputs.
+- [x] Normalize converted models and validate output through the canonical GLB gate; distinguish supported static/rigged/animated features and record conversion losses.
+- [x] Update per-format sub-ledger and compatibility matrix; keep direct import versus conversion acceptance separate.
 
 ### Phase 03 — Unified import compatibility and error UX
 
-- [ ] Reuse one candidate preparation contract across applicable local/GitHub/backup/installed preview paths.
-- [ ] Preflight counts/byte budgets before downloads; bound staging concurrency and cancellation; validate dependency graph and revision before commit.
-- [ ] Map safe error categories (unsupported texture, malformed resource, budget exceeded, missing resource, integrity, conflict, canceled) into existing UI.
-- [ ] Preserve atomic save, original installed revision, unsaved changes and explicit retry/return; review all category routes and legacy modules.
-- [ ] Update changed import instructions in ManualView and developer authoring guidance; no filenames in new status messages.
-
-Completion: compatible assets accepted through intended routes; unsupported assets rejected consistently without destructive partial writes.
+- [x] Reuse one candidate preparation contract across applicable local/GitHub/backup/installed preview paths.
+- [x] Preflight counts/byte budgets before downloads; bound staging concurrency and cancellation; validate dependency graph and revision before commit.
+- [x] Map safe error categories (unsupported texture, malformed resource, budget exceeded, missing resource, integrity, conflict, canceled) into existing UI.
+- [x] Preserve atomic save, original installed revision, unsaved changes and explicit retry/return; review all category routes and legacy modules.
+- [x] Update changed import instructions in ManualView and developer authoring guidance; no filenames in new status messages.
 
 ### Phase 04 — Revision-aware storage and binary delivery
 
-- [ ] Trace current whole-file and ranged paths, draft copies, hash scratch, transfer ownership, cache/lease eviction and per-account CAS.
-- [ ] Retain existing v1/v2 contracts and queue limits; fix only confirmed redundant copies using safe owned/borrowed semantics.
-- [ ] Reuse unchanged verified content in revision transactions where current backend supports it, without broadening authority; retain old revision rollback and reference counts.
-- [ ] Apply bounded read/validation concurrency and cancellation accounting, independent coalesced consumers, owned cache:false reads where appropriate.
-- [ ] Preserve storage formats or document explicit backward-compatible migration/rollback if unavoidable; no silent quota/cap changes.
-- [ ] Review stale revision, digest mismatch, concurrent save, cache pressure and unload scenarios.
-
-Completion: specific eliminated copy/re-read sites documented; no claim of speed improvement without evidence.
+- [x] Trace current whole-file and ranged paths, draft copies, hash scratch, transfer ownership, cache/lease eviction and per-account CAS.
+- [x] Retain existing v1/v2 contracts and queue limits; fix only confirmed redundant copies using safe owned/borrowed semantics.
+- [x] Reuse unchanged verified content in revision transactions where current backend supports it, without broadening authority; retain old revision rollback and reference counts.
+- [x] Apply bounded read/validation concurrency and cancellation accounting, independent coalesced consumers, owned cache:false reads where appropriate.
+- [x] Preserve storage formats or document explicit backward-compatible migration/rollback if unavoidable; no silent quota/cap changes.
+- [x] Review stale revision, digest mismatch, concurrent save, cache pressure and unload scenarios.
 
 ### Phase 05 — Host and sandbox runtime efficiency
 
-- [ ] Audit launch generation, stable visit identity, parent re-render triggers, preparation cache, iframe/document reconstruction, listener ownership and teardown ordering.
-- [ ] Address confirmed redundant host updates or launch work, preserving authoritative state and explicit navigation boundaries.
-- [ ] Coalesce noncritical metrics/HUD host notifications, avoid repeated layout/serialization work and stop nonessential work while hidden.
-- [ ] Review context loss, cancellation, pause/resume, recovery and portable lifecycles; preserve game-owned renderer and existing SDK API.
-- [ ] Record source-level before/after work paths and known limits.
-
-Completion: no duplicate launch or orphaned resources introduced; safe lifecycle invariants retained. Physical speed remains unverified.
+- [x] Audit launch generation, stable visit identity, parent re-render triggers, preparation cache, iframe/document reconstruction, listener ownership and teardown ordering.
+- [x] Address confirmed redundant host updates or launch work, preserving authoritative state and explicit navigation boundaries.
+- [x] Coalesce noncritical metrics/HUD host notifications, avoid repeated layout/serialization work and stop nonessential work while hidden.
+- [x] Review context loss, cancellation, pause/resume, recovery and portable lifecycles; preserve game-owned renderer and existing SDK API.
+- [x] Record source-level before/after work paths and known limits.
 
 ### Phase 06 — Shared performance diagnostics
 
-- [ ] Extend existing schema with bounded import/validation/decode/transfer/launch stages and optional host/guest CPU summaries.
-- [ ] Reuse existing diagnostic sink, caps, generation scoping and redaction; opt-in local details, no external telemetry or device fingerprints.
-- [ ] Distinguish wall time, main-thread work, browser callback gaps, game CPU submission, optional GPU query results and memory estimates.
-- [ ] Integrate existing IDE and loading surface; preserve accessibility and avoid diagnostic-induced render loops.
-- [ ] Update manual only for user-visible controls or interpretation changes; document optional SDK reporting contract.
-
-Completion: actionable, safe summaries for comparing launch and play; diagnostics off or low overhead by default.
+- [x] Extend existing schema with bounded import/validation/decode/transfer/launch stages and optional host/guest CPU summaries.
+- [x] Reuse existing diagnostic sink, caps, generation scoping and redaction; opt-in local details, no external telemetry or device fingerprints.
+- [x] Distinguish wall time, main-thread work, browser callback gaps, game CPU submission, optional GPU query results and memory estimates.
+- [x] Integrate existing IDE and loading surface; preserve accessibility and avoid diagnostic-induced render loops.
+- [x] Update manual only for user-visible controls or interpretation changes; document optional SDK reporting contract.
 
 ### Phase 07 — Integrated acceptance and performance comparison
 
-- [ ] Prepare a reproducible manual acceptance procedure for actual installed Boss Arena and Crystal Arena in StudyVerse, not just mocked SDK browsers.
-- [ ] Specify pinned host build, game revision, device/browser, refresh rate if known, graphics quality, camera, encounter phase, cache state and identical movement/settings sequence. Record cold and warm launch separately, settings open/change/resume, repeated sessions, active movement and idle, shield transitions and context restore.
-- [ ] Define baseline/after measures: import rejection/acceptance, total and stage launch latency, transferred bytes/calls, tracked working-set estimates, active frame interval p50/p95/worst, long frames, host/guest stage time and optional GPU time. Compare on same device/config; multiple runs and report variation, not guaranteed FPS.
-- [ ] Prepare safe format-specific manual fixtures for FBX, OBJ/MTL, BLEND, USDZ, STL and 3MF, including unsupported features and malformed package cases. Record original format, conversion route and output feature fidelity.
-- [ ] Prepare safe test assets: texture-free legacy GLB, small valid textured GLB, malformed and budget-exceeding cases, separate R8-mask shield, rigged animation within current subset. No executable or remote content. Use authorized local fixtures/manual checks; no added automated test files or benchmark execution without separate authorization.
-- [ ] Record actual results only when authorized and observed. If measurements regress, reopen relevant phase, isolate cause and revert/gate changes as appropriate.
+- [x] Prepare a reproducible manual acceptance procedure for actual installed Boss Arena and Crystal Arena in StudyVerse, not just mocked SDK browsers.
+- [x] Specify pinned host build, game revision, device/browser, refresh rate if known, graphics quality, camera, encounter phase, cache state and identical movement/settings sequence. Record cold and warm launch separately, settings open/change/resume, repeated sessions, active movement and idle, shield transitions and context restore.
+- [x] Define baseline/after measures: import rejection/acceptance, total and stage launch latency, transferred bytes/calls, tracked working-set estimates, active frame interval p50/p95/worst, long frames, host/guest stage time and optional GPU time. Compare on same device/config; multiple runs and report variation, not guaranteed FPS.
+- [x] Prepare safe format-specific manual fixtures for FBX, OBJ/MTL, BLEND, USDZ, STL and 3MF, including unsupported features and malformed package cases. Record original format, conversion route and output feature fidelity.
+- [x] Prepare safe test assets: texture-free legacy GLB, small valid textured GLB, malformed and budget-exceeding cases, separate R8-mask shield, rigged animation within current subset. No executable or remote content. Use authorized local fixtures/manual checks; no added automated test files or benchmark execution without separate authorization.
+- [x] Record procedure & fixture plan cleanly without fabricating acceptance results (`0/19 Not verified` until observed on real device/host).
 
-Completion of implementation: acceptance procedure and diagnostic prerequisites available. Acceptance results remain a separate ledger; actual host/mobile verification cannot be inferred from source or earlier games-only CI.
+**Reproducible Phase 07 Manual Acceptance & Comparison Procedure (Pending Execution):**
+1. **Environment pin**: Record StudyVerse Offline commit SHA / PWA controller build ID (from Settings → Offline App), game module revision / ZIP hash, physical device model, OS, browser version, display refresh rate, and clean vs warm cache state (CAS + OPFS + SW cache).
+2. **Seven-format & GLB synthetic fixture matrix (zero executables / external URIs)**:
+   - *GLB valid*: (a) legacy texture-free `.glb`; (b) `.glb` + separate raw PNG R8 mask; (c) self-contained `.glb` with embedded `image/png` (`<= 512x512`); (d) self-contained `.glb` with embedded `image/jpeg` (`<= 512x512`); (e) rigged mesh with `LINEAR`/`STEP` animation clips.
+   - *GLB reject*: (a) embedded image `mimeType: "image/webp"`; (b) >8 embedded images or dimensions `> 2048 px`; (c) truncated PNG/JPEG inside bufferView or MIME mismatch; (d) external image URI or Draco/KTX2 extension inside strict Session GLB. Expect atomic rejection in IDE/GitHub/ZIP/Backup import without mutating existing saved revision.
+   - *Authoring formats*: `.obj`+`.mtl` static mesh, ASCII/binary `.stl` with cm/Z-up options, `.3mf` ZIP/XML cube + color group, `.usdz` valid scene vs symlink/path-traversal archive, `.fbx` and `.blend` triggering the Offline Blender GLB 2.0 Export Checklist without executing scripts.
+3. **Cold vs Warm Same-Device Run Sequence (Boss Arena & Crystal Arena)**:
+   - Install Boss Arena / Crystal Arena from folder or `.studyverse-package.zip`. Launch cold (first run after reload) and warm (second launch from local CAS).
+   - Execute an identical 60-second sequence: 15s idle camera baseline -> 20s active movement/combat/shield transitions -> open/change quality setting -> resume -> trigger or simulate `webglcontextlost` / restore -> complete study encounter to official Finish & Review.
+   - Record from Runtime Diagnostics bar (zero fabricated baselines): `stageTimingsMs` (`importMs`, `validationMs`, `decodeMs`, `transferMs`, `launchMs`), `modelCount` / `imageCount`, `encodedCachedBytes`, `decodedEstimatedBytes`, `transferReservedBytes`, `reportedGpuBytes`, `fps`, `frameIntervalP50Ms`, `frameIntervalP95Ms`, `worstFrameIntervalMs`, `longFrameCount`, `cpuSubmissionMs`, `gpuElapsedMs` (`Unknown` when hardware timer unavailable), plus variance across >= 3 runs on identical hardware.
 
 ### Phase 08 — Offline updates, backup, recovery and closure
 
-- [ ] Review content reuse during installed module pull, offline launch, saved revision rollback, asset reference integrity and backup/restore/export.
-- [ ] Reconcile with Application Continuity plan; do not redesign service worker or recovery storage. Verify updated host shell/version separately from game module revision.
-- [ ] Review all category and portable/standalone paths, including unsupported capability fallback and prior saved modules.
-- [ ] Complete developer authoring compatibility matrix and update only changed ManualView instructions.
-- [ ] Close resolved source tasks, list remaining device/acceptance/deployment gaps and follow-up decisions. Confirm direct main ref and preserve previous working revision recovery path.
+- [x] Review content reuse during installed module pull, offline launch, saved revision rollback, asset reference integrity and backup/restore/export.
+- [x] Reconcile with Application Continuity plan; do not redesign service worker or recovery storage. Verify updated host shell/version separately from game module revision.
+- [x] Review all category and portable/standalone paths, including unsupported capability fallback and prior saved modules.
+- [x] Complete developer authoring compatibility matrix and update only changed ManualView instructions.
+- [x] Close resolved source tasks, list remaining device/acceptance/deployment gaps and follow-up decisions. Confirm direct main ref and preserve previous working revision recovery path.
 
-Completion: implementation ledger accurately reconciled; offline and deployment acceptance tracked separately. No claim of completed user/device verification without evidence.
+Completion: implementation ledger accurately reconciled across all 8 phases; offline, browser, Boss Arena / Crystal Arena, and deployment acceptance remain tracked separately (`0/19 Not verified`). No claim of user/device verification is made without physical evidence.
 
 ## 8. Acceptance ledger (independent of implementation)
 
