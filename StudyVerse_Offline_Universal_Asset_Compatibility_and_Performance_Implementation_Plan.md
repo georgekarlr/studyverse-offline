@@ -14,7 +14,7 @@ This is a separate living development plan with its own progress ledger. It foll
 | Phase | Scope | Implementation | Acceptance | Evidence / outstanding work |
 | --- | --- | --- | --- | --- |
 | 01 | Baseline and contract audit | Not started | Not verified | Initial observations recorded; full route and ownership inventory pending |
-| 02 | Embedded GLB texture compatibility | Not started | Not verified | Host rejection reproduced; define bounded PNG/JPEG gate |
+| 02 | Seven-format model import and secure conversion | Not started | Not verified | Host rejection reproduced; define bounded format adapters and PNG/JPEG gate |
 | 03 | Unified import compatibility and error UX | Not started | Not verified | Map every ingestion route and candidate transaction |
 | 04 | Revision-aware storage and binary delivery | Not started | Not verified | Existing broker/range/lease/CAS implementation; audit actual copies first |
 | 05 | Host and sandbox runtime efficiency | Not started | Not verified | Existing lifecycle generation scope; isolate residual host work |
@@ -25,7 +25,7 @@ This is a separate living development plan with its own progress ledger. It foll
 ### Phase completion checklist
 
 - [ ] 01 — Current architecture and contract baseline reconciled.
-- [ ] 02 — Bounded embedded-texture gate integrated.
+- [ ] 02 — Seven-format compatibility gates and import/conversion workflows integrated.
 - [ ] 03 — Import compatibility and actionable errors integrated.
 - [ ] 04 — Storage and transfer improvements integrated.
 - [ ] 05 — Host/sandbox work reductions integrated.
@@ -40,10 +40,11 @@ Update this file in the same bounded production commit as each implementation mi
 | Date | Milestone | Implementation progress | Evidence / limitations |
 | --- | --- | --- | --- |
 | 2026-12-12 | Follow-up plan created | 0/8 (0%) | Initial main source review and previously reproduced Session GLB rejection; no host implementation or runtime acceptance performed |
+| 2026-12-12 | Expanded scope to GLB, FBX, OBJ, BLEND, USDZ, STL and 3MF | 0/8 (0%) | Registry source reviewed: GLB/OBJ/STL already registered; FBX/BLEND/USDZ/3MF need new authoring adapters or explicit offline conversion workflows. No format implementation or acceptance added. |
 
 ## 2. Goals, decisions and boundaries
 
-- Support ordinary self-contained textured GLB models securely, including rigid assets, validated skins and animation clips. Accept a documented, deliberately bounded subset, not every glTF feature. Preserve existing untextured GLB and separately validated raw material assets.
+- Support seven requested 3D authoring/import formats: GLB, FBX, OBJ, BLEND, USDZ, STL and 3MF. Prefer validated GLB as the portable runtime representation for converted models; preserve existing game-owned native format handling where compatible. Support ordinary self-contained textured GLB models securely, including rigid assets, validated skins and animation clips. Accept a documented, deliberately bounded subset, not every glTF feature. Preserve existing untextured GLB and separately validated raw material assets.
 - Let games authored in Blender, Meshy or custom offline pipelines import compatible resources without requiring ad hoc format workarounds. The host validates and delivers assets; the game owns geometry/material interpretation, GPU upload, skeletal animation, rendering, LOD and resource reconstruction.
 - Improve repeat import, launch, game transitions and steady-state runtime by measuring or tracing work at its ownership boundary before optimizing. Preserve High graphics in the game where supported; do not force host-level quality or renderer substitutions.
 - Extend the existing registry, scoped broker v1/v2, revision-pinned source, cache/leases, resource budget, lifecycle and diagnostics. Do not create a competing runtime, asset store, protocol or state machine.
@@ -76,7 +77,11 @@ Before: compatible game-side rendering could still be rejected during host impor
 ```mermaid
 flowchart TD
   A[GitHub / local / backup import] --> B[Existing candidate and registry]
-  B --> C[GLB structural preflight]
+  B --> P[Format capability / bounded authoring adapters]
+  P --> Q[Optional isolated offline conversion]
+  P --> C[Canonical GLB structural preflight]
+  Q --> C
+  P --> E
   C --> D[Bounded embedded image gate]
   D --> E[Semantic model and material validation]
   E --> F[Dependency and budget summary]
@@ -94,7 +99,7 @@ flowchart TD
   K --> O[Host-owned study submission]
 ```
 
-Boundaries: structural validation is synchronous and allocation-bounded. Image decode may be asynchronous; the staging transaction awaits all required checks before committing. Existing synchronous APIs must remain compatible for texture-free assets; add an explicit async candidate/preparation contract rather than changing return types silently. The same immutable candidate revision is verified and saved; reject stale validation results. The guest gets only its authorized original bytes, not a new arbitrary image decoding service. Renderer-owned resources remain in the sandbox. No host manipulation of game WebGL state. Standalone/portable adapters retain their own bounded capability contracts.
+Boundaries: source-format parsing and optional conversion happen in the authoring/import workflow, not the active game loop. The direct P-to-E path is only for formats with existing or newly approved native validation contracts; converted output must go through complete canonical validation. Original source files are not exposed as runtime-ready assets merely because their extension is recognized. Structural validation is synchronous and allocation-bounded. Image decode may be asynchronous; the staging transaction awaits all required checks before committing. Existing synchronous APIs must remain compatible for texture-free assets; add an explicit async candidate/preparation contract rather than changing return types silently. The same immutable candidate revision is verified and saved; reject stale validation results. The guest gets only its authorized original bytes, not a new arbitrary image decoding service. Renderer-owned resources remain in the sandbox. No host manipulation of game WebGL state. Standalone/portable adapters retain their own bounded capability contracts.
 
 ## 5. General and specific logic
 
@@ -107,15 +112,56 @@ Boundaries: structural validation is synchronous and allocation-bounded. Image d
 5. Validate material texture slots, texture-coordinate selection, sampler enum legality, alpha modes, skin and animation limits. Return immutable summary (counts, dimensions, estimated CPU decode bytes, compatible features, stable error code). Keep encoded, decoded and cooperative GPU estimates distinct. Cache successful validation only by immutable digest, validator version/profile and capability; revalidate when policy changes. No permanent authority from a stale cache.
 6. KTX2/Basis, Draco, meshopt, other extensions, WebP inside strict GLB, external images and arbitrary glTF are explicitly deferred to separate decoder gates; independent existing format support is not proof of safe embedded support. Do not claim full PBR render support: game implements lighting and textures.
 
-### 5.2 Import and save
+### 5.2 Seven-format compatibility matrix and conversion architecture
+
+The requested seven formats are all in scope. This is a target compatibility roadmap, not a statement that every format is currently accepted or playable. The baseline registry already recognizes GLB, glTF, OBJ/MTL and STL; it does not register FBX, BLEND, USDZ or 3MF. Existing recognition does not establish end-to-end renderer support.
+
+| Format | Baseline | Target workflow | Supported target subset / specific limitations |
+| --- | --- | --- | --- |
+| GLB (.glb) | Registered; strict Session semantic gate rejects embedded textures | Direct validated runtime import; preferred canonical output | Rigid and skinned mesh geometry, bounded PNG/JPEG textures, materials, supported LINEAR/STEP animation; no arbitrary extensions or external references |
+| FBX (.fbx) | Not registered | Import via reviewed bounded offline converter to GLB; explicit desktop conversion fallback | Static mesh, UV, normals, supported materials, skeleton, sampled animation where faithfully convertible; unsupported constraints, deformers, scripts and proprietary material graphs rejected or explicitly baked offline |
+| OBJ (.obj, companion .mtl) | Registered text format and material reference validation | Preserve approved direct import; optional canonical GLB conversion | Static triangulated mesh, normals, UVs, supported local MTL and images; no native skeleton or animation; bounded face expansion and canonical local references |
+| BLEND (.blend) | Not registered | Treat as authoring project, convert offline to GLB using Blender or a separately reviewed isolated conversion environment | Export selected meshes, supported baked materials, skins and animations; never run embedded Python, drivers, add-ons or unsafe linked-library references. Desktop export is the initial feasible workflow, not native browser loading |
+| USDZ (.usdz) | Not registered | Bounded package inspection, supported scene conversion to GLB; offline external authoring fallback | Static scene hierarchy, transforms, geometry, supported textures/materials; skeletal animation only when explicitly supported by the chosen adapter and validated. Reject unsupported composition, references and executable features |
+| STL (.stl) | Registered | Preserve approved direct import; optional GLB conversion | ASCII/binary static triangle mesh, checked normals/coordinates and triangle budgets; no standard UV/material/rig/animation support; explicit unit and orientation choice |
+| 3MF (.3mf) | Not registered | Bounded ZIP/XML model-package import and conversion to GLB | Static meshes, supported component transforms, units and color/material groups; no assumed game animation support. Reject unsupported extensions, external relationships and unsafe XML/archive content |
+
+#### Per-format implementation progress (independent sub-ledger of Phase 02)
+
+**Seven-format enhancement progress: 0/7 completed.** Existing registered formats are baseline capabilities, not newly completed work. A documented offline conversion workflow may satisfy the initial authoring tier for a format, but direct ingestion and runtime support must remain explicitly distinguished; do not label a conversion-only workflow as native import.
+
+| Format | Adapter / workflow | Implementation | Actual acceptance |
+| --- | --- | --- | --- |
+| GLB | Secure embedded texture gate | Not started | Not verified |
+| FBX | Bounded converter or documented offline export | Not started | Not verified |
+| OBJ | Existing validator hardening and optional conversion | Not started | Not verified |
+| BLEND | Safe offline Blender export workflow; isolated converter feasibility review | Not started | Not verified |
+| USDZ | Bounded package adapter and supported scene conversion | Not started | Not verified |
+| STL | Existing validator hardening and units/orientation workflow | Not started | Not verified |
+| 3MF | Bounded package/XML adapter and mesh conversion | Not started | Not verified |
+
+Update this sub-ledger with every Phase 02 milestone; track direct import, conversion, limitations and acceptance separately. No additional phase count is introduced.
+
+#### Common conversion contract and security
+
+- Inspect extension, signature and actual structure; never use extension alone as validation. Maintain explicit format/profile/version capability matrix. Inspect source before allocation; bound input bytes, nodes, geometry, faces/indices, animation channels, texture dimensions, decoded memory, temporary output and elapsed work. Respect existing import caps; any increase requires separate approval.
+- Use composable adapters with inspect, convert, cancel/dispose and summary contracts. Conversion runs only in authoring/staging, never at gameplay startup or per frame. Prefer a vetted, pinned locally available parser or offline authoring tool with a compatible license. Review decoder availability, supply-chain risk, memory limits and browser compatibility before selecting a dependency. No automatic external upload or remote conversion. Do not assume native Blender or FBX tooling can run inside the installed PWA.
+- For USDZ and 3MF, bound archive entries, total expanded bytes, compression ratio, nesting and per-entry size before extraction. Reject path traversal, absolute paths, symlinks, duplicate canonical names, encrypted or unsupported entries and external dependencies. Apply format-specific USDZ packaging rules; use secure XML parsing for 3MF with no DTD, entity expansion or external resolution. No generic archive import bypass.
+- Normalize units, up axis, handedness, transforms, winding, normals, UVs and material references explicitly; preserve source scale where known. Warn and require confirmation for lossy conversion (material baking, animation omissions, unsupported features). Never silently substitute geometry or change gameplay collision rules. Keep authoring transforms separate from game state.
+- BLEND: never execute project scripts, Python, drivers, add-ons, external references or automatically loaded startup configuration. Initial target is a guided local export with auto-execution disabled; direct BLEND ingestion remains a separately reviewed feasibility gate. FBX and USDZ converters likewise must not execute embedded content or load external resources. If a safe local converter is unavailable, present the supported offline export route, not an unsupported direct import claim.
+- Validate generated GLB via the same complete structural, semantic and image gate as ordinary GLB imports. No renamed binaries or unchecked converter output. Preserve canonical digest/revision integrity and atomic save. Original authoring source retention is optional and separately quota-accounted; do not send unvalidated originals into the game sandbox.
+- Runtime asset broker delivers only authorized validated resources. No universal host renderer, no automatic conversion of installed assets during launch, no changes to game-owned animation or physics. Separate generated variants, collision metadata and textures according to game needs.
+- Before: formats absent from the registry cannot be safely imported directly; registered formats have differing validation depth. After: the user sees which formats support direct import, which require conversion, and which features are unsupported; accepted runtime output follows a common secure validation contract.
+
+### 5.3 Import and save
 
 Resolve pinned revision -> check metadata and quotas -> bounded candidate read -> structural/semantic/image validation -> dependency graph -> friendly compatibility summary -> user confirmation via existing workflow -> atomic save against expected revision -> refresh installed module. No mutation on rejected/canceled import. Preserve original project, prior asset revision and unsaved edits; surface conflict rather than overwrite. Optional resources may degrade only when the game declares that behavior; host does not guess optionality. Keep filename-free status text, with actionable remediation and existing IDE resource navigation. No half-validated model may enter saved or launched state through a different ingestion route.
 
-### 5.3 Storage and delivery
+### 5.4 Storage and delivery
 
 Inventory byte ownership from download -> draft -> hashing -> persistent snapshot -> broker -> guest -> decode. Reuse verified immutable digest references only within an authorized account/module scope and transactional lifetime. Reconcile existing content-addressed storage before introducing any new dedup index. No cross-account data sharing. Avoid copying owned transferable buffers twice; never detach shared cache, draft or persistent bytes. Coalesce compatible requests with independent cancellation; range reads require existing verified immutable revision/chunk integrity. Evict only unpinned data and preserve live leases and previous rollback revision. Keep queue and byte reservations until actual read settles. Compare unchanged-resource reuse by digest, not filename or untrusted metadata. Existing file-size limits, backup representations and offline retention stay intact.
 
-### 5.4 Runtime and diagnostics
+### 5.5 Runtime and diagnostics
 
 Inventory actual host preparation, iframe creation, context readiness, asset delivery, state messages, timer updates, visibility changes and teardown. Keep one launch generation per stable visit, reuse prepared immutable metadata only when revision/capabilities match, and do not remount on ordinary parent React renders or settings changes. Coalesce only non-authoritative UI/diagnostic updates; never throttle grading or lose study transitions. Cancel queued work on exit, pause nonessential host work when hidden, resume after lifecycle checks; never introduce a host-driven extra render loop. Do not consume guest gl.getError, create persistent probe contexts, or alter guest pixel-store settings. Optional SDK reports must be bounded, source/token validated, rate limited and reset per generation. Use existing metrics to distinguish transfer, decode, host task duration, guest callback intervals, CPU submission, optional GPU elapsed time and dropped simulation work. Unknown values explicitly unknown; no fingerprint collection or persistent telemetry.
 
@@ -125,6 +171,8 @@ Inventory actual host preparation, iframe creation, context readiness, asset del
 
 | Existing surface | Before | After |
 | --- | --- | --- |
+| Format selection | Existing registered types only | Existing picker shows direct support, conversion required, or unsupported features; existing dialog offers a local export route when needed |
+| Conversion review | No unified conversion workflow | Existing preview/status layout shows format, supported features, scale/axis choice where needed, warnings and explicit confirmation before save |
 | Import preview | Generic decoder failure may surface late | Bounded stages: Checking resources, Checking model compatibility, Ready / Needs attention; friendly reason and next action |
 | Import failure | Technical GLB error | "This model uses an unsupported texture format." / "Model textures exceed the supported size." / "A game resource is invalid. Re-import the complete game." No filenames in new player status |
 | Editor diagnostics | Existing resource and graphics summaries | Add compatible model/image counts, estimated decoded bytes, transfer/validation stage and safe error category where needed |
@@ -146,7 +194,7 @@ Specific behavior: progress updates are coalesced (suggest at most 1 Hz for diag
 
 Completion: reviewed contract map and bounded design, no assumptions of measured performance. Implementation remains 0/8 until this full audit is recorded.
 
-### Phase 02 — Secure embedded GLB texture support
+### Phase 02 — Secure seven-format import and conversion (including embedded GLB textures)
 
 - [ ] Extract/extend pure descriptor and reference validation without relaxing container, accessor, hierarchy, skin, animation or URI gates.
 - [ ] Integrate bounded PNG/JPEG structural checks and decode gate through the existing raster validation path; cap counts, bytes, dimensions, aggregate working set, concurrency and temporary lifetimes.
@@ -154,8 +202,13 @@ Completion: reviewed contract map and bounded design, no assumptions of measured
 - [ ] Add explicit async candidate-validation result bound to immutable bytes, revision and policy version; ensure cancellation and stale results cannot commit.
 - [ ] Apply the gate in the registry's strict Session path and reconcile other supported routes; document unsupported compressed/extended features and the safe separate-mask fallback.
 - [ ] Review malformed/truncated/oversized image rejection, URI/extension rejection, cleanup and integer arithmetic. Record source evidence and remaining acceptance checks.
+- [ ] Reconcile existing OBJ/MTL and STL validators; bound geometry expansion, local references, units and normal handling; preserve legacy direct paths.
+- [ ] Review FBX, BLEND, USDZ and 3MF parser/converter feasibility, licensing, local/offline availability and isolation. Implement approved bounded adapters or explicit offline export workflows; do not register a direct format without its validation gate.
+- [ ] Add safe package inspection for USDZ/3MF where direct conversion is implemented; bound extraction, XML/scene references, transforms and conversion outputs.
+- [ ] Normalize converted models and validate output through the canonical GLB gate; distinguish supported static/rigged/animated features and record conversion losses.
+- [ ] Update per-format sub-ledger and compatibility matrix; keep direct import versus conversion acceptance separate.
 
-Completion: all accepted textured GLB routes require the new gate; no unvalidated texture references reach an accepted candidate. No game renderer or host security downgrade.
+Completion: all accepted textured GLB routes require the new gate; no unvalidated texture references reach an accepted candidate. All seven formats have an implemented and documented supported authoring path, with any conversion-only or deferred direct capability clearly marked. No game renderer or host security downgrade.
 
 ### Phase 03 — Unified import compatibility and error UX
 
@@ -203,6 +256,7 @@ Completion: actionable, safe summaries for comparing launch and play; diagnostic
 - [ ] Prepare a reproducible manual acceptance procedure for actual installed Boss Arena and Crystal Arena in StudyVerse, not just mocked SDK browsers.
 - [ ] Specify pinned host build, game revision, device/browser, refresh rate if known, graphics quality, camera, encounter phase, cache state and identical movement/settings sequence. Record cold and warm launch separately, settings open/change/resume, repeated sessions, active movement and idle, shield transitions and context restore.
 - [ ] Define baseline/after measures: import rejection/acceptance, total and stage launch latency, transferred bytes/calls, tracked working-set estimates, active frame interval p50/p95/worst, long frames, host/guest stage time and optional GPU time. Compare on same device/config; multiple runs and report variation, not guaranteed FPS.
+- [ ] Prepare safe format-specific manual fixtures for FBX, OBJ/MTL, BLEND, USDZ, STL and 3MF, including unsupported features and malformed package cases. Record original format, conversion route and output feature fidelity.
 - [ ] Prepare safe test assets: texture-free legacy GLB, small valid textured GLB, malformed and budget-exceeding cases, separate R8-mask shield, rigged animation within current subset. No executable or remote content. Use authorized local fixtures/manual checks; no added automated test files or benchmark execution without separate authorization.
 - [ ] Record actual results only when authorized and observed. If measurements regress, reopen relevant phase, isolate cause and revert/gate changes as appropriate.
 
@@ -220,7 +274,7 @@ Completion: implementation ledger accurately reconciled; offline and deployment 
 
 ## 8. Acceptance ledger (independent of implementation)
 
-**Acceptance: 0/12 verified in this follow-up.** Prior games-only checks do not count. Check items only after actual authorized evidence; record host/game revisions, device, date and result.
+**Acceptance: 0/19 verified in this follow-up.** Prior games-only checks do not count. Check items only after actual authorized evidence; record host/game revisions, device, date and result.
 
 - [ ] Existing texture-free GLBs and separate alpha-mask shield import and launch unchanged.
 - [ ] Small valid embedded PNG GLB imports, saves, launches offline and renders in a supporting game.
@@ -234,6 +288,13 @@ Completion: implementation ledger accurately reconciled; offline and deployment 
 - [ ] Actual Crystal Arena same-device performance comparison recorded.
 - [ ] Offline reload, updated module, backup/restore and portable path accepted as applicable.
 - [ ] Production host deployment and installed PWA version verified independently.
+- [ ] GLB direct import supports the documented textured/rigged subset through the complete gate.
+- [ ] FBX supported local conversion produces validated GLB and preserves declared geometry/animation features.
+- [ ] OBJ/MTL static model and local materials import or convert with bounded reference handling.
+- [ ] BLEND documented local export produces validated GLB without executing project scripts; native ingestion, if later implemented, separately accepted.
+- [ ] USDZ supported package conversion preserves declared scene geometry and rejects unsafe archive/references.
+- [ ] STL ASCII/binary static geometry imports or converts with explicit units and orientation.
+- [ ] 3MF supported package conversion preserves units/components/material groups and rejects unsafe archive/XML content.
 
 ## 9. Dependencies and rollback
 
