@@ -77,6 +77,7 @@ const UNIT_SCALE_MULTIPLIERS: Readonly<Record<ModelUnitScale, number>> = {
 };
 
 const BLENDER_GLB_CHECKLIST: readonly string[] = Object.freeze([
+  'Disable automatic script execution and untrusted add-ons before opening the model. Do not execute embedded scripts or resolve untrusted external libraries.',
   'Open the source model in Blender (or DCC tool) and apply non-destructive modifiers before export.',
   'In Blender: File -> Export -> glTF 2.0 (.glb), choose Format: glTF Binary (.glb).',
   'Enable Apply Modifiers, +Y Up, Normals, UVs, and keep embedded textures as PNG or JPEG (<= 8 textures, <= 4 MiB and <= 2048 px each for Universal projects, or <= 512 KiB / <= 1024 px for legacy Session assets).',
@@ -231,12 +232,14 @@ function sanitizeZipEntryPath(rawPath: string): string {
   if (!rawPath || rawPath.length > 512 || /[\u0000-\u001f\u007f\\]/u.test(rawPath)) {
     throw new Error('Archive contains an invalid entry path.');
   }
-  const normalized = rawPath.replace(/^\/+/, '');
-  const parts = normalized.split('/');
+  if (rawPath.startsWith('/') || /^[A-Za-z]:/.test(rawPath)) {
+    throw new Error('Archive contains an absolute entry path.');
+  }
+  const parts = rawPath.split('/');
   if (parts.some((seg) => !seg || seg === '.' || seg === '..' || seg !== seg.trim())) {
     throw new Error(`Archive entry path "${rawPath}" uses unsafe path segments.`);
   }
-  return normalized;
+  return rawPath;
 }
 
 async function inflateRawBounded(
@@ -338,6 +341,8 @@ export async function readBoundedModelZipArchive(
   const entries: BoundedZipEntry[] = [];
   const byPath = new Map<string, BoundedZipEntry>();
   const seenLower = new Set<string>();
+  const localRanges: Array<{ start: number; end: number }> = [];
+  const entryOffsets = new Map<BoundedZipEntry, number>();
   let totalUncompressed = 0;
   let ptr = cdOffset;
 
@@ -371,13 +376,35 @@ export async function readBoundedModelZipArchive(
     const rawName = utf8.decode(zipBytes.subarray(ptr + 46, ptr + 46 + nameLen));
     ptr += 46 + nameLen + extraLen + commentLen;
 
-    if (rawName.endsWith('/')) continue;
-    const path = sanitizeZipEntryPath(rawName);
+    const directory = rawName.endsWith('/');
+    const path = sanitizeZipEntryPath(directory ? rawName.slice(0, -1) : rawName);
     const lower = path.toLowerCase();
     if (seenLower.has(lower)) {
       throw new Error(`Duplicate archive path collision "${path}".`);
     }
     seenLower.add(lower);
+
+    // Check even unused entries and directory records, not only extracted files.
+    const off = localHeaderOffset;
+    if (off + 30 > cdOffset || view.getUint32(off, true) !== 0x04034b50) {
+      throw new Error('Invalid archive local header.');
+    }
+    const localFlags = view.getUint16(off + 6, true);
+    const localMethod = view.getUint16(off + 8, true);
+    const lNameLen = view.getUint16(off + 26, true);
+    const lExtraLen = view.getUint16(off + 28, true);
+    const dataStart = off + 30 + lNameLen + lExtraLen;
+    const dataEnd = dataStart + compressedSize;
+    if (dataStart > cdOffset || dataEnd > cdOffset || localFlags !== flags || localMethod !== method ||
+        utf8.decode(zipBytes.subarray(off + 30, off + 30 + lNameLen)) !== rawName) {
+      throw new Error('Archive local and central entry headers disagree.');
+    }
+    if (!(flags & 8) && (view.getUint32(off + 14, true) !== crc32 ||
+        view.getUint32(off + 18, true) !== compressedSize || view.getUint32(off + 22, true) !== uncompressedSize)) {
+      throw new Error('Archive local and central entry sizes or CRC disagree.');
+    }
+    localRanges.push({ start: off, end: dataEnd });
+    if (directory && uncompressedSize !== 0) throw new Error('Archive directory contains unexpected data.');
 
     if (method !== 0 && (options.requireStoredOnly || method !== 8)) {
       throw new Error(
@@ -393,6 +420,10 @@ export async function readBoundedModelZipArchive(
     if (totalUncompressed > MODEL_ADAPTER_LIMITS.maxArchiveUncompressedBytes) {
       throw new Error('Archive total uncompressed size exceeds safety budget.');
     }
+    if (directory) continue;
+    if (uncompressedSize > 0 && (compressedSize === 0 || uncompressedSize / compressedSize > MODEL_ADAPTER_LIMITS.maxCompressionRatio)) {
+      throw new Error('Archive entry compression ratio exceeds safety limit.');
+    }
     const entry: BoundedZipEntry = Object.freeze({
       path,
       method,
@@ -403,20 +434,18 @@ export async function readBoundedModelZipArchive(
     });
     entries.push(entry);
     byPath.set(path, entry);
+    entryOffsets.set(entry, dataStart);
+  }
+  if (ptr !== cdOffset + cdSize) throw new Error('Archive central directory length mismatch.');
+  localRanges.sort((a,b) => a.start-b.start);
+  for (let i=1;i<localRanges.length;i++) {
+    if (localRanges[i].start < localRanges[i-1].end) throw new Error('Archive entries overlap.');
   }
 
   const readBytes = async (entry: BoundedZipEntry): Promise<Uint8Array> => {
-    const off = entry.localHeaderOffset;
-    if (off + 30 > cdOffset || view.getUint32(off, true) !== 0x04034b50) {
-      throw new Error(`Invalid local header for "${entry.path}".`);
-    }
-    const lNameLen = view.getUint16(off + 26, true);
-    const lExtraLen = view.getUint16(off + 28, true);
-    const dataStart = off + 30 + lNameLen + lExtraLen;
+    const dataStart = entryOffsets.get(entry);
+    if (dataStart === undefined) throw new Error('Unrecognized archive entry.');
     const dataEnd = dataStart + entry.compressedSize;
-    if (dataEnd > cdOffset) {
-      throw new Error(`Archive data out of bounds for "${entry.path}".`);
-    }
     const slice = zipBytes.subarray(dataStart, dataEnd);
     const out =
       entry.method === 0
@@ -873,7 +902,7 @@ function buildCanonicalGlb2(input: {
     writeAt += ch.byteLength;
   }
 
-  decodeSessionGlb(out, input.strictSessionGlb ? 'legacy' : 'universal');
+  decodeSessionGlb(out, 'universal');
   return out;
 }
 
@@ -1646,7 +1675,7 @@ export async function inspectAuthoringModelCandidate(
   switch (format) {
     case 'glb': {
       const summary = await decodeSessionGlbAsync(bytes, {
-        profile: options.strictSessionGlb ? 'legacy' : 'universal',
+        profile: 'universal',
       });
       return {
         sourcePath,
@@ -1784,7 +1813,7 @@ export async function convertAuthoringModelToGlb(
 
   if (format === 'glb') {
     const info = await decodeSessionGlbAsync(bytes, {
-      profile: options.strictSessionGlb ? 'legacy' : 'universal',
+      profile: 'universal',
     });
     glbBytes = Uint8Array.from(bytes);
     inspection = {
@@ -1902,7 +1931,7 @@ export async function convertAuthoringModelToGlb(
 
   // Final validation through canonical GLB async + universal registry gates.
   await decodeSessionGlbAsync(glbBytes, {
-    profile: options.strictSessionGlb ? 'legacy' : 'universal',
+    profile: 'universal',
   });
   validateUniversalAssetBytes(outputPath, glbBytes, {
     strictSessionGlb: options.strictSessionGlb,

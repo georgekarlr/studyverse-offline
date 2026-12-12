@@ -79,6 +79,9 @@ export async function inspectSessionAssetEntries(entries, decodePng = decodeStat
       candidates.push({ entry, raw, kind: 'png', metadata: { kind: 'png', ...size } });
     } else if (entry.mediaType === 'model/gltf-binary') {
       const model = decodeSessionGlb(raw, 'legacy');
+      // Embedded images share the existing legacy aggregate pixel budget.
+      pixels += (model.decodedImageBytes ?? 0) / 4;
+      if (pixels > limits.maxTotalPixels) throw Error('Aggregate embedded texture pixel budget exceeded.');
       scalars += model.decodedScalars;
       triangles += model.sceneTriangles;
       if (scalars > limits.maxModelScalars || triangles > limits.maxTriangles) {
@@ -98,16 +101,13 @@ export async function inspectSessionAssetEntries(entries, decodePng = decodeStat
       }
     } else if (c.kind === 'glb' && (c.metadata.images ?? 0) > 0) {
       const hasCustomPngDecoder = decodePng !== decodeStaticPng;
-      const canDecodeBitmap = typeof createImageBitmap === 'function';
-      if (hasCustomPngDecoder || canDecodeBitmap) {
-        await decodeSessionGlbAsync(c.raw, {
-          profile: 'legacy',
-          sha256: c.entry.sha256,
-          decodeImage: hasCustomPngDecoder
-            ? (slice, mimeType) => decodeGlbRasterViaDefault(slice, mimeType, decodePng)
-            : undefined,
-        });
-      }
+      await decodeSessionGlbAsync(c.raw, {
+        profile: 'legacy',
+        sha256: c.entry.sha256,
+        decodeImage: hasCustomPngDecoder
+          ? (slice, mimeType) => decodeGlbRasterViaDefault(slice, mimeType, decodePng)
+          : undefined,
+      });
     }
   }
 

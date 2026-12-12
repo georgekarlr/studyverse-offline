@@ -224,7 +224,7 @@ export async function prepareUniversalSessionDraft(
       if (decoded.width !== info.width || decoded.height !== info.height) throw new Error('PNG decoded dimensions do not match its header.');
     } else if (info.mimeType === 'model/gltf-binary') {
       await decodeSessionGlbAsync(asset.bytes, {
-        profile: 'legacy',
+        profile: 'universal',
         sha256: asset.descriptor.sha256,
       });
     }

@@ -291,6 +291,8 @@ export async function inspectBatchForUniversalAndModels(params: {
         });
         validatedSyncList.push(validated);
         shaByPath.set(input.path, prior.descriptor.sha256);
+        // Existing drafts may predate the current embedded-image policy.
+        if (validated.mimeType === 'model/gltf-binary') itemsToValidateAsync.push({path:validated.path, bytes:validated.bytes, sha256:prior.descriptor.sha256});
         continue;
       }
       const validated = validateUniversalAssetBytes(input.path, input.bytes, {
@@ -492,7 +494,7 @@ export async function convertAndMergeAuthoringModels(params: {
         : await computeSha256HexZeroCopy(validated.bytes);
     validatedList.push(validated);
     shaByPath.set(validated.path, sha256);
-    if (convertedSet.has(validated.path)) {
+    if (convertedSet.has(validated.path) || validated.mimeType === 'model/gltf-binary') {
       asyncQueue.push({ path: validated.path, bytes: validated.bytes, sha256 });
     }
   }

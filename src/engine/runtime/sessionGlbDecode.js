@@ -45,11 +45,19 @@ function rememberValidation(cacheKey, summary) {
   return summary;
 }
 
-export function decodeSessionGlb(bytes, profile = 'legacy') {
-  // Snapshot only after the cheap byte cap; preflight also bounds every allocation.
+function snapshotGlb(bytes, profile) {
+  if (profile !== 'legacy' && profile !== 'universal') fail('Unsupported validation profile.');
   const maxBytes = profile === 'universal' ? UNIVERSAL_SESSION_GLB_LIMITS.maxBytes : 1024 * 1024;
   if (!(bytes instanceof Uint8Array) || bytes.length > maxBytes) fail('Invalid byte budget.');
-  const raw = Uint8Array.from(bytes);
+  return Uint8Array.from(bytes);
+}
+
+// Synchronous structural/semantic inspection is not final texture acceptance.
+export function decodeSessionGlb(bytes, profile = 'legacy') {
+  return inspectOwnedGlb(snapshotGlb(bytes, profile), profile);
+}
+
+function inspectOwnedGlb(raw, profile) {
   const summary = inspectSessionGlb(raw, {}, profile);
   const v = new DataView(raw.buffer);
   const jsonLength = v.getUint32(12, true);
@@ -197,50 +205,46 @@ async function decodeRasterImageDimensions(slice, mimeType, decodeImageFn) {
 }
 
 /**
- * Validates a GLB 2.0 candidate and verifies every embedded PNG/JPEG image
- * via explicit raster decode when available (concurrency capped at 2).
+ * Final acceptance: the exact bounded snapshot is structurally inspected and
+ * every embedded image must decode. Only the default decoder may reuse cached
+ * results, keyed by an independently verified digest and validation profile.
  */
 export async function decodeSessionGlbAsync(bytes, options = {}) {
   const profile = options.profile ?? 'legacy';
-  const requireRasterDecode = options.requireRasterDecode === true;
+  const raw = snapshotGlb(bytes, profile);
   const decodeImageFn = options.decodeImage;
-  const sha256 = typeof options.sha256 === 'string' && /^[a-f0-9]{64}$/i.test(options.sha256)
+  const customDecoder = typeof decodeImageFn === 'function';
+  const hasDecoder = customDecoder ||
+    (typeof createImageBitmap === 'function' && typeof Blob === 'function');
+  const suppliedDigest = typeof options.sha256 === 'string' && /^[a-f0-9]{64}$/i.test(options.sha256)
     ? options.sha256.toLowerCase()
     : null;
-  const hasDecoder = typeof decodeImageFn === 'function' || typeof createImageBitmap === 'function';
-  const cacheKey = sha256 ? `${GLB_VALIDATOR_VERSION}:${profile}:${hasDecoder ? 'dec1' : 'dec0'}:${sha256}` : null;
-  if (cacheKey && validationCache.has(cacheKey)) {
-    return validationCache.get(cacheKey);
+  let cacheKey = null;
+  if (suppliedDigest && !customDecoder && globalThis.crypto?.subtle) {
+    const digest = await globalThis.crypto.subtle.digest('SHA-256', raw);
+    const actualDigest = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+    if (actualDigest !== suppliedDigest) fail('Asset digest does not match candidate bytes.');
+    cacheKey = `${GLB_VALIDATOR_VERSION}:${profile}:raster-required:${hasDecoder ? 'bitmap' : 'none'}:${actualDigest}`;
+    if (validationCache.has(cacheKey)) return validationCache.get(cacheKey);
   }
 
-  const summary = decodeSessionGlb(bytes, profile);
+  const summary = inspectOwnedGlb(raw, profile);
   const descriptors = summary.imageDescriptors ?? [];
-  if (descriptors.length > 0) {
-    if (requireRasterDecode && !hasDecoder) {
-      fail('Embedded texture decoder is unavailable in this environment.');
+  if (descriptors.length && !hasDecoder) fail('Embedded texture decoder is unavailable in this environment.');
+  // Process one image at a time per model; the existing batch validator runs
+  // at most two models concurrently. No decoded image is retained.
+  for (const desc of descriptors) {
+    const slice = raw.slice(desc.byteOffset, desc.byteOffset + desc.byteLength);
+    let decoded;
+    try {
+      decoded = await decodeRasterImageDimensions(slice, desc.mimeType, decodeImageFn);
+    } catch {
+      fail('Embedded texture image failed raster decode verification.');
     }
-    if (hasDecoder) {
-      let nextIdx = 0;
-      const maxConcurrency = Math.min(2, descriptors.length);
-      const workers = Array.from({ length: maxConcurrency }, async () => {
-        while (nextIdx < descriptors.length) {
-          const desc = descriptors[nextIdx++];
-          const slice = bytes.slice(desc.byteOffset, desc.byteOffset + desc.byteLength);
-          let decoded = null;
-          try {
-            decoded = await decodeRasterImageDimensions(slice, desc.mimeType, decodeImageFn);
-          } catch {
-            fail('Embedded texture image failed raster decode verification.');
-          }
-          if (!decoded || decoded.width !== desc.width || decoded.height !== desc.height) {
-            fail('Embedded texture decoded dimensions do not match container header.');
-          }
-        }
-      });
-      await Promise.all(workers);
+    if (!decoded || decoded.width !== desc.width || decoded.height !== desc.height) {
+      fail('Embedded texture decoded dimensions do not match container header.');
     }
   }
-
   return rememberValidation(cacheKey, summary);
 }
 

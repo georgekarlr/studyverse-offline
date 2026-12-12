@@ -43,6 +43,20 @@ Update this file in the same bounded production commit as each implementation mi
 | 2026-12-12 | Expanded scope to GLB, FBX, OBJ, BLEND, USDZ, STL and 3MF | 0/8 (0%) | Registry source reviewed: GLB/OBJ/STL already registered; FBX/BLEND/USDZ/3MF need new authoring adapters or explicit offline conversion workflows. No format implementation or acceptance added. |
 | 2026-12-12 | Phases 01–08 source implementation, diagnostics, and documentation complete | 8/8 (100%) | Implemented embedded GLB PNG/JPEG gate, 7-format authoring/conversion workflows, CAS digest reuse, visibility/memoization runtime optimizations, stage/frame telemetry, and `ManualView`/AI guide updates. Actual physical device, browser, Boss Arena / Crystal Arena benchmarks, and deployed PWA acceptance remain `0/19 Not verified`. |
 
+| 2026-12-12 | Post-implementation validation hardening | 8/8 (100%) source; 0/19 acceptance | Align Universal GLB validation profiles, require embedded raster decoding, verify digest-backed cache against the exact snapshot, revalidate existing GLB candidates, reject unsafe ZIP entry names and inconsistent headers. Source review only; no new test files, manual CI or real-device checks. |
+
+### Post-implementation correction ledger
+
+- [x] Registry, Universal Session draft and model conversion consistently use the existing universal profile; legacy Session entry inspection retains legacy limits.
+- [x] Embedded image acceptance requires successful actual raster decode and matching dimensions. Texture-free models remain usable without a raster decoder. Existing legacy aggregate pixel budget also includes embedded textures.
+- [x] Validation cache hashes the exact bounded snapshot before lookup, uses policy version/profile and default-decoder capability, and never caches custom-decoder results. Reused draft GLBs re-enter the async gate. Custom decoder calls are not assumed equivalent to the built-in decoder.
+- [x] Model ZIP paths reject absolute and drive-qualified names including directory entries; all central entries are checked against local headers and ranges, duplicates/overlaps rejected, and extraction is limited to inspected entries. Existing compression/size limits retained.
+- [x] Guided Blender checklist explicitly prohibits untrusted script execution and external references.
+- [ ] Verify actual browser import/save/restore for valid and malformed assets, profile boundaries, missing-decoder behavior, cache mismatch, absolute/duplicate/local-name mismatch archive entries and valid directory entries.
+- [ ] Compare installed Boss Arena and Crystal Arena on the same physical device; keep the current optimized game assets unchanged until evidence warrants migration.
+
+This correction does not increase the phase or acceptance count. It preserves existing UI and storage policy. Browser capability failures reject embedded textures instead of treating structural inspection as final acceptance. The application-wide concurrency/timeout and all ingestion paths still require integration acceptance; per-model raster decoding is sequential and the existing batch scheduler is bounded to two models. Non-strict Universal GLB async validation retains the previously implemented conservative self-contained subset. No claim of full glTF, all archive variants, or physical FPS improvement.
+
 ## 2. Goals, decisions and boundaries
 
 - Support seven requested 3D authoring/import formats: GLB, FBX, OBJ, BLEND, USDZ, STL and 3MF. Prefer validated GLB as the portable runtime representation for converted models; preserve existing game-owned native format handling where compatible. Support ordinary self-contained textured GLB models securely, including rigid assets, validated skins and animation clips. Accept a documented, deliberately bounded subset, not every glTF feature. Preserve existing untextured GLB and separately validated raw material assets.

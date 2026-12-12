@@ -3,7 +3,7 @@
 // image/png or image/jpeg textures via bufferViews (no external URIs or extensions).
 import { inspectStaticPng } from './staticPngDecode.js';
 
-export const GLB_VALIDATOR_VERSION = 2;
+export const GLB_VALIDATOR_VERSION = 3;
 const DEFAULT_LIMITS = Object.freeze({
   maxBytes: 1024 * 1024,
   maxJsonBytes: 256 * 1024,

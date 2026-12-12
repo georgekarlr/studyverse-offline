@@ -411,7 +411,7 @@ function validateAndInspectGlb(
     const info = decodeSessionGlb(bytes, 'universal');
     return {
       referencedPaths: [],
-      estimatedDecodedBytes: Math.max(bytes.byteLength, (info.decodedScalars ?? 0) * 4),
+      estimatedDecodedBytes: Math.max(bytes.byteLength, (info.decodedScalars ?? 0) * 4) + (info.decodedImageBytes ?? 0),
     };
   }
   if (bytes.byteLength < 20 || !startsWithBytes(bytes, [0x67, 0x6c, 0x54, 0x46])) {
@@ -950,7 +950,8 @@ export async function validateUniversalAssetAsync(
     }
   } else if (validated.mimeType === 'model/gltf-binary') {
     await decodeSessionGlbAsync(validated.bytes, {
-      profile: options.strictSessionGlb ? 'legacy' : 'universal',
+      // This registry serves Universal projects, including strict Session projects.
+      profile: 'universal',
       sha256: options.sha256,
     });
   }
