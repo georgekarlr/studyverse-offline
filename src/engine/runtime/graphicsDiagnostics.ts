@@ -76,6 +76,9 @@ export interface GraphicsDiagnosticMetrics {
   readonly longFrameCount?: number;
   readonly cpuSubmissionMs?: number | null;
   readonly gpuElapsedMs?: number | null;
+  /** Largest sampled canvas backing store; optional guest-reported values. */
+  readonly canvasWidth?: number;
+  readonly canvasHeight?: number;
   readonly modelCount?: number;
   readonly imageCount?: number;
 }
@@ -133,6 +136,8 @@ export interface RuntimeDiagnosticsSnapshot {
   readonly longFrameCount: number;
   readonly cpuSubmissionMs: number | null;
   readonly gpuElapsedMs: number | null;
+  readonly canvasWidth?: number | null;
+  readonly canvasHeight?: number | null;
   readonly modelCount: number;
   readonly imageCount: number;
   readonly stageTimingsMs: StageTimingsMs;
@@ -519,6 +524,8 @@ export function validateGuestDiagnosticPayload(
     const cpuSubmissionMs =
       m.cpuSubmissionMs === null ? null : boundMetricMs(m.cpuSubmissionMs, 10_000);
     const gpuElapsedMs = m.gpuElapsedMs === null ? null : boundMetricMs(m.gpuElapsedMs, 10_000);
+    const canvasWidth = boundMetricInt(m.canvasWidth, 32768);
+    const canvasHeight = boundMetricInt(m.canvasHeight, 32768);
     const modelCount = boundMetricInt(m.modelCount, 100_000);
     const imageCount = boundMetricInt(m.imageCount, 100_000);
     const v2RangeSupported = typeof m.v2RangeSupported === 'boolean' ? m.v2RangeSupported : undefined;
@@ -540,6 +547,7 @@ export function validateGuestDiagnosticPayload(
       ...(longFrameCount !== undefined ? { longFrameCount } : {}),
       ...(cpuSubmissionMs !== undefined ? { cpuSubmissionMs } : {}),
       ...(gpuElapsedMs !== undefined ? { gpuElapsedMs } : {}),
+      ...(canvasWidth && canvasHeight ? { canvasWidth,canvasHeight } : {}),
       ...(modelCount !== undefined ? { modelCount } : {}),
       ...(imageCount !== undefined ? { imageCount } : {}),
     };
@@ -611,6 +619,7 @@ export function createRuntimeDiagnosticsStore(
       longFrameCount: 0,
       cpuSubmissionMs: null,
       gpuElapsedMs: null,
+      canvasWidth: null,canvasHeight: null,
       modelCount: 0,
       imageCount: 0,
       stageTimingsMs: Object.freeze({
@@ -773,6 +782,8 @@ export function createRuntimeDiagnosticsStore(
           m?.cpuSubmissionMs !== undefined ? m.cpuSubmissionMs : state.cpuSubmissionMs,
         gpuElapsedMs:
           m?.gpuElapsedMs !== undefined ? m.gpuElapsedMs : state.gpuElapsedMs,
+        canvasWidth: m?.canvasWidth ?? state.canvasWidth,
+        canvasHeight: m?.canvasHeight ?? state.canvasHeight,
         modelCount: m?.modelCount ?? state.modelCount,
         imageCount: m?.imageCount ?? state.imageCount,
         lastError: nextError,

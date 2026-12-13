@@ -3,6 +3,7 @@ import {
   deleteRecoveryCheckpoint,
   getRecoveryCheckpoint,
   putRecoveryCheckpoint,
+  putOwnedRecoveryCheckpoint,
   type RecoveryCheckpoint,
 } from '../persistence/recoveryStore';
 import { getDefaultUnansweredResult, type EvaluatedSessionAttempt } from '../engine/studySessionHelpers';
@@ -100,6 +101,7 @@ export type AnyStudyRunRecovery =
     };
 
 /** A view owns its revision; never adopt a newer revision implicitly on conflict.
+ * The save callback receives an owned detached snapshot, never the caller's state.
  * Serialize snapshots within the live view so rapid transitions and review rounds
  * cannot race their own expected-revision updates. */
 export interface RevisionedStudyCheckpointWriter<T> {
@@ -520,9 +522,11 @@ export async function saveStandardStudyCheckpoint(
 export async function saveSessionStudyCheckpoint(
   ownerId: string,
   state: SessionStudyCheckpointState,
-  expectedRevision?: number
+  expectedRevision?: number,
+  ownership: 'copy'|'writer-owned' = 'copy'
 ): Promise<RecoveryCheckpoint<SessionStudyCheckpointState>> {
-  return putRecoveryCheckpoint({
+  const put = ownership === 'writer-owned' ? putOwnedRecoveryCheckpoint : putRecoveryCheckpoint;
+  return put({
     ownerId,
     activityType: 'session_study',
     activityId: state.sessionId,

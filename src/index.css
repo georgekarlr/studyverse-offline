@@ -724,3 +724,7 @@ html.immersive-game-active main.holo-view-enter { animation:none; transform:none
 @media (min-width:1280px) {
   .ide-project-desktop-layout { display: inline-flex; flex-wrap: wrap; max-width: 100%; }
 }
+
+/* The opaque immersive session stage covers the application aura completely. */
+html.immersive-game-active body:has(.session-immersive-host) .holo-canvas > .holo-aura-layer { display:none; }
+.session-immersive-dialog .holo-modal { max-height:calc(var(--app-viewport-height) - 2rem); overflow-y:auto; }

@@ -48,6 +48,7 @@ import { useImmersivePresentation } from '../games/useImmersivePresentation';
 import { Maximize2 } from 'lucide-react';
 import { FloatingGameMenu } from '../games/FloatingGameMenu';
 import { SessionResultsView } from './SessionResultsView';
+import { RuntimeDiagnosticsBar } from '../ide/RuntimeDiagnosticsBar';
 import { getAppLifecycleCoordinator } from '../../runtime/lifecycleCoordinator';
 import {
   deleteRecoveryCheckpoint,
@@ -88,7 +89,7 @@ export function SessionGamePracticeView(p: Props) {
   const [checkpointWriter] = useState(() =>
     createRevisionedStudyCheckpointWriter<SessionStudyCheckpointState>(
       p.initialCheckpoint?.revision ?? 0,
-      (snapshot, revision) => saveSessionStudyCheckpoint(p.owner, snapshot, revision),
+      (snapshot, revision) => saveSessionStudyCheckpoint(p.owner, snapshot, revision, 'writer-owned'),
       revision=>deleteRecoveryCheckpoint(p.owner,'session_study',p.sessionId,revision)
     )
   );
@@ -164,9 +165,9 @@ function SessionGameRound(
   );
   const launches = useMemo(() => createLaunchGenerationCoordinator(), []);
   const diagnosticsStore = useMemo(() => createRuntimeDiagnosticsStore(), []);
-  const [diagnostics, setDiagnostics] = useState<RuntimeDiagnosticsSnapshot>(() =>
-    diagnosticsStore.getSnapshot()
-  );
+  // Live metrics stay in the store; only presentation changes repaint the player.
+  const [diagnostics, setDiagnostics] = useState<Pick<RuntimeDiagnosticsSnapshot,'launchPhase'|'lastError'>>(() => diagnosticsStore.getSnapshot());
+  const [menuDiagnostics,setMenuDiagnostics]=useState<RuntimeDiagnosticsSnapshot|null>(null);
   const [retryCounter, setRetryCounter] = useState(0);
   const [state, setState] = useState<PublicSessionState | null>(null);
   const [active, setActive] = useState(false);
@@ -246,6 +247,7 @@ function SessionGameRound(
     if (currentConfirm || hasTerminalDefeat()) return;
     const d = menu.current;
     if (d && !d.open) {
+      setMenuDiagnostics(diagnosticsStore.getSnapshot());
       mounted.current?.setPaused(true);
       d.showModal();
     }
@@ -367,7 +369,13 @@ function SessionGameRound(
       return persistCheckpointState(snap, completionRef.current, savedToLedgerRef.current, strict);
     };
     const unsubFlush = registerRecoveryFlushHandler(`session-study:${p.sessionId}`, flushHandler);
-    const unsub = diagnosticsStore.subscribe(setDiagnostics);
+    let lastPresentation=diagnosticsStore.getSnapshot();
+    setDiagnostics(lastPresentation);
+    const unsub = diagnosticsStore.subscribe(next=>{
+      if(next.launchPhase===lastPresentation.launchPhase&&next.lastError===lastPresentation.lastError)return;
+      lastPresentation=next;
+      setDiagnostics({launchPhase:next.launchPhase,lastError:next.lastError});
+    });
     const lifecycle = getAppLifecycleCoordinator();
     const unsubSuspend = lifecycle.onSuspend((reason) => {
       if (reason === 'pagehide_unload') {
@@ -912,6 +920,7 @@ function SessionGameRound(
                   {nativeFullscreen ? 'Exit device fullscreen' : 'Device fullscreen'}
                 </button>
               )}
+              {!defeatPending && menuDiagnostics && <RuntimeDiagnosticsBar diagnostics={menuDiagnostics} paused />}
               {fullscreenNotice && (
                 <p role="status" className="text-xs">
                   {fullscreenNotice}

@@ -61,6 +61,8 @@ export interface SessionControllerSnapshot{
 }
 export interface SessionController{
   getState():PublicSessionState;
+  /** Clock-only read; does not project questions or scan answer records. */
+  getRemainingSeconds():number|null;
   exportSnapshot():SessionControllerSnapshot;
   handleMessage(input:{source:unknown;expectedSource:unknown;data:unknown}):SessionRequestDecision;
   navigate(index:number):boolean;
@@ -146,16 +148,30 @@ function buildSessionController(options:Options,seed?:InternalSeed):SessionContr
     defeatPending=seed?.defeatPending??false,
     attemptCount=seed?.attemptCount??0;
   const attemptLimit=Math.max(1000,queue.length*20);
-  const missIndices=()=>queue.flatMap((q,i)=>results[q.queueKey]&&!results[q.queueKey].isCompletionOnly&&results[q.queueKey].score<1?[i]:[]);
+  // Only answer-dependent aggregates are cached. Pass, pause and eligibility
+  // continue to use the current authoritative transition state.
+  let aggregateCache:{answered:number;misses:number[];mastered:number;firstPerfect:boolean}|null=null;
+  function aggregates(){
+    if(aggregateCache)return aggregateCache;
+    const misses:number[]=[];let mastered=0,answered=0,firstPerfect=true;
+    for(let i=0;i<queue.length;i++){
+      const key=queue[i].queueKey,result=results[key];
+      if(Object.hasOwn(answers,key))answered++;
+      if(result&&!result.isCompletionOnly){if(result.score<1)misses.push(i);else if(result.score===1)mastered++;}
+      if(!firstResults[key]?.isCorrect)firstPerfect=false;
+    }
+    return aggregateCache={answered,misses,mastered,firstPerfect};
+  }
+  const missIndices=()=>aggregates().misses.slice();
   function encounterStatus(){
-    const misses=missIndices();
-    const complete=Object.keys(answers).length===queue.length;
+    const {misses,answered,mastered,firstPerfect}=aggregates();
+    const complete=answered===queue.length;
     const reviewRequired=mode==='mastery'||(mode==='completion'&&Boolean(options.repeatIncorrect)&&pass===1);
     const remainingInPass=passPosition<passQueue.length-1;
     const eligible=complete&&!remainingInPass&&currentAccepted&&(!reviewRequired||!misses.length);
-    const perfect=eligible&&gradedTotal>0&&queue.every(q=>firstResults[q.queueKey]?.isCorrect);
+    const perfect=eligible&&gradedTotal>0&&firstPerfect;
     const limitReached=attemptCount>=attemptLimit;
-    return {mode:mode!,pass,mastered:queue.filter(q=>results[q.queueKey]&&!results[q.queueKey].isCompletionOnly&&results[q.queueKey].score===1).length,gradedTotal,pending:misses.length,eligible,perfect,canAdvance:!defeatPending&&currentAccepted&&!eligible&&!limitReached&&(remainingInPass||reviewRequired&&misses.length>0),paused,limitReached,...(defeatPending?{defeatPending:true}:{})};
+    return {mode:mode!,pass,mastered,gradedTotal,pending:misses.length,eligible,perfect,canAdvance:!defeatPending&&currentAccepted&&!eligible&&!limitReached&&(remainingInPass||reviewRequired&&misses.length>0),paused,limitReached,...(defeatPending?{defeatPending:true}:{})};
   }
   let index=seed?.index??0,revision=seed?.revision??0,phase:'active'|'finished'|'disposed'=seed?.phase??'active';
   function remainingMs():number|null{
@@ -175,7 +191,7 @@ function buildSessionController(options:Options,seed?:InternalSeed):SessionContr
     // No future items, queue/database IDs, grading keys or aggregate correctness.
     return structuredClone({
       version:SESSION_PROTOCOL_VERSION,revision,index,total:queue.length,
-      answeredCount:Object.keys(answers).length,remainingSeconds:remaining(),checkMode,
+      answeredCount:aggregates().answered,remainingSeconds:remaining(),checkMode,
       item:projectPublicGameItem(entry.item.data),answer:mode&&!currentAccepted?null:answers[entry.queueKey]??null,editing:!mode&&reopened.has(entry.queueKey),
       ...(mode?{encounter:encounterStatus()}:{}),
       feedback:result?{isCorrect:result.isCorrect,isCompletionOnly:result.isCompletionOnly,score:result.score,feedback:result.feedback,correctAnswerDisplay:result.correctAnswerDisplay,explanation:result.explanation}:null,
@@ -184,7 +200,7 @@ function buildSessionController(options:Options,seed?:InternalSeed):SessionContr
   function toPlainRecord<T>(src:Record<string,T>):Record<string,T>{
     const out:Record<string,T>={};
     for(const q of queue){
-      if(Object.hasOwn(src,q.queueKey))out[q.queueKey]=structuredClone(src[q.queueKey]);
+      if(Object.hasOwn(src,q.queueKey))Object.defineProperty(out,q.queueKey,{value:src[q.queueKey],enumerable:true,configurable:true,writable:true});
     }
     return out;
   }
@@ -266,7 +282,7 @@ function buildSessionController(options:Options,seed?:InternalSeed):SessionContr
           results[key]=result;
           if(mode){if(!Object.hasOwn(firstResults,key)){firstResults[key]=result;firstAnswers[key]=structuredClone(answer);}currentAccepted=true;attemptCount++;}
         }
-        answers[key]=answer;reopened.delete(key);revision++;
+        answers[key]=answer;aggregateCache=null;reopened.delete(key);revision++;
         return state();
       }
       case 'STUDYVERSE_SESSION_PREVIOUS':
@@ -292,7 +308,7 @@ function buildSessionController(options:Options,seed?:InternalSeed):SessionContr
       default:return {accepted:false,reason:'unknown_type'};
     }
   }
-  return {getState,exportSnapshot,handleMessage,navigate,reopenAnswer,setPaused(value){if(!mode||phase!=='active'||defeatPending||paused===value)return false;paused=value;return true;},finish,expireIfDue:()=>remaining()===0?finish('timeout'):null,dispose(){phase='disposed';revision++;}};
+  return {getState,getRemainingSeconds:remaining,exportSnapshot,handleMessage,navigate,reopenAnswer,setPaused(value){if(!mode||phase!=='active'||defeatPending||paused===value)return false;paused=value;return true;},finish,expireIfDue:()=>remaining()===0?finish('timeout'):null,dispose(){phase='disposed';revision++;}};
 }
 /** Host-only foundation. No frame, persistence or registry readiness changes. */
 export function createSessionController(options:Options):SessionController{

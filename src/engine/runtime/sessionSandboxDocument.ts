@@ -52,6 +52,7 @@ export function buildSessionSandboxDocument(source:SessionSourceOptions,token:st
   const report=error=>send('STUDYVERSE_SESSION_ERROR',{message:String(error&&error.message||error).slice(0,1000)});
   ${buildGuestPolicyAndDiagnosticsScript({
     diagnosticEventType: 'STUDYVERSE_SESSION_DIAGNOSTIC',
+    sampleCanvasDimensions: true,
     sendExpr: 'send',
     policy: { ...buildAdvisoryRuntimePolicy(), ...(source.runtimePolicy ?? {}) },
   })}

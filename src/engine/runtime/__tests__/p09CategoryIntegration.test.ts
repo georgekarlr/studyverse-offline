@@ -391,3 +391,30 @@ test('P09.06: standalone host runtime modules remain strictly decoupled from dat
     );
   }
 });
+
+test('session clock reads and cached aggregates preserve mastery transitions and detached snapshots',()=>{
+  const queue=makeStudyQueue();let now=0;
+  const source={};
+  const controller=createSessionController({queue,supportedTypes:['multiple_choice'],moduleName:'Performance test',token:'perf',now:()=>now,checkMode:'after_answering',encounterMode:'mastery',timerSeconds:60});
+  const send=(type:string,answer?:unknown)=>controller.handleMessage({source,expectedSource:source,data:{version:1,token:'perf',revision:controller.getState().revision,type,...(answer===undefined?{}:{answer})}});
+  assert.equal(controller.getRemainingSeconds(),60);now=1250;assert.equal(controller.getRemainingSeconds(),59);
+  assert(send('STUDYVERSE_SESSION_SUBMIT',{kind:'single_choice',choiceId:'a'}).accepted);
+  assert.equal(controller.getState().answeredCount,1);assert.equal(controller.getState().encounter?.pending,1);
+  const snap=controller.exportSnapshot();snap.queue[0].studySetTitle='changed';delete snap.answers[queue[0].queueKey];
+  assert.equal(controller.exportSnapshot().queue[0].studySetTitle,queue[0].studySetTitle);
+  assert.equal(controller.getState().answeredCount,1);
+  assert(send('STUDYVERSE_SESSION_NEXT').accepted);
+  assert(send('STUDYVERSE_SESSION_SUBMIT',{kind:'single_choice',choiceId:'b'}).accepted);
+  assert.equal(controller.getState().encounter?.mastered,1);
+  assert(send('STUDYVERSE_SESSION_NEXT').accepted);
+  assert.equal(controller.getState().encounter?.pass,2);
+  assert(send('STUDYVERSE_SESSION_SUBMIT',{kind:'single_choice',choiceId:'b'}).accepted);
+  assert.equal(controller.getState().encounter?.pending,0);
+  assert.equal(controller.getState().encounter?.mastered,2);
+  assert.equal(controller.getState().encounter?.eligible,true);
+  assert.equal(controller.getState().encounter?.perfect,false);
+  assert(controller.setPaused(true));assert.equal(controller.getState().encounter?.paused,true);
+  now=61000;assert.equal(controller.getRemainingSeconds(),0);assert.equal(controller.expireIfDue()?.reason,'timeout');
+  const untimed=createSessionController({queue,supportedTypes:['multiple_choice'],moduleName:'Untimed',token:'u',now:()=>now,checkMode:'review_at_end'});
+  assert.equal(untimed.getRemainingSeconds(),null);
+});

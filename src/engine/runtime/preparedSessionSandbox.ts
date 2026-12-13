@@ -115,7 +115,8 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
   function publish(state=controller.getState(),emitSnapshot=false){
     lastSecond=state.remainingSeconds;
     post('STUDYVERSE_SESSION_STATE',{state});
-    options.onState?.(structuredClone(state));
+    // getState is already detached; postMessage copies it before host delivery.
+    options.onState?.(state);
     if(emitSnapshot)options.onSnapshot?.(controller.exportSnapshot());
   }
   function complete(reason:SessionFinishReason){
@@ -124,11 +125,12 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
     if(result){options.onSnapshot?.(controller.exportSnapshot());void dispose();options.onComplete?.(result);}
     return result;
   }
+  const isActivePhase=()=>phase==='active';
   function tick(){
     if(phase!=='active')return;
-    const state=controller.getState();
-    if(state.remainingSeconds===0){complete('timeout');return;}
-    if(state.remainingSeconds!==lastSecond)publish(state,false);
+    const second=controller.getRemainingSeconds();
+    if(second===0){complete('timeout');return;}
+    if(second!==lastSecond)publish(controller.getState(),false);
   }
   function onLoad(){
     loads++;
@@ -168,7 +170,11 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
     }
     if(d.type==='STUDYVERSE_SESSION_STARTED'&&phase==='starting'&&exact(common)){
       phase='active';window.clearTimeout(startupTimeout);options.onStarted?.();tick();
-      options.onSnapshot?.(controller.exportSnapshot());
+      // tick can complete a restored expired session synchronously.
+      if(isActivePhase()){
+        if(controller.getRemainingSeconds()!==null)interval=window.setInterval(tick,250);
+        options.onSnapshot?.(controller.exportSnapshot());
+      }
       return;
     }
     if(phase!=='active')return;
@@ -186,7 +192,6 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
   window.addEventListener('message',receive);
   frame.addEventListener('load',onLoad);
   startupTimeout=window.setTimeout(()=>fail('Session game did not start.'),10000);
-  interval=window.setInterval(tick,250);
   host.append(frame);
   return {frame,getPhase:()=>phase,getState:controller.getState,exportSnapshot:controller.exportSnapshot,
     navigate(index){if(phase!=='active'||!controller.navigate(index))return false;publish(controller.getState(),true);return true;},

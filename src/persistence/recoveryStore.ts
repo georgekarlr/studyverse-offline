@@ -286,14 +286,26 @@ export async function getRecoveryCheckpoint<T>(
   }
 }
 
-export async function putRecoveryCheckpoint<T>(params: {
+type RecoveryWriteParams<T> = {
   ownerId: string;
   activityType: RecoveryActivityType;
   activityId: string;
   schemaVersion: number;
   state: T;
   expectedRevision?: number;
-}): Promise<RecoveryCheckpoint<T>> {
+};
+
+export function putRecoveryCheckpoint<T>(params: RecoveryWriteParams<T>): Promise<RecoveryCheckpoint<T>> {
+  return writeRecoveryCheckpoint(params,false);
+}
+
+/** Trusted serialized writer only: state is a detached snapshot that the
+ * caller must not mutate or expose after transfer. */
+export function putOwnedRecoveryCheckpoint<T>(params: RecoveryWriteParams<T>): Promise<RecoveryCheckpoint<T>> {
+  return writeRecoveryCheckpoint(params,true);
+}
+
+async function writeRecoveryCheckpoint<T>(params: RecoveryWriteParams<T>,owned:boolean): Promise<RecoveryCheckpoint<T>> {
   ensureLifecycleFlushBinding();
   const owner = assertBoundedId(params.ownerId, 'ownerId');
   assertValidType(params.activityType);
@@ -301,7 +313,7 @@ export async function putRecoveryCheckpoint<T>(params: {
   const key = buildCheckpointId(owner, params.activityType, activityId);
 
   return enqueueKeyWrite(key, async () => {
-    const cleanState = structuredClone(params.state);
+    const cleanState = owned ? params.state : structuredClone(params.state);
     const now = Date.now();
 
     if (!hasIndexedDb()) {
@@ -391,7 +403,8 @@ export async function putRecoveryCheckpoint<T>(params: {
         floorReq.onsuccess=onRead;
         if(retirementReq)retirementReq.onsuccess=onRead;
         tx.oncomplete = () => {
-          if (resultRow) resolve(structuredClone(stripKey(resultRow)));
+          // IndexedDB already took a detached copy at store.put; no in-memory row is retained.
+          if (resultRow) resolve(stripKey(resultRow));
           else reject(txErr ?? new Error('Failed to commit recovery checkpoint.'));
         };
         tx.onabort = () => {
