@@ -284,7 +284,7 @@ export function QueueInspector({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto justify-end">
+                  <div className="flex min-w-0 items-center gap-2 w-full sm:w-auto justify-end">
                     {isStandard && (
                       <select
                         aria-label={`Module for item ${idx + 1}`}
@@ -294,7 +294,7 @@ export function QueueInspector({
                           const chosen = moduleMap.get(e.target.value);
                           if (chosen) onAssignModule(entry.queueKey, chosen);
                         }}
-                        className="holo-input min-h-[44px] rounded-xl px-2.5 py-1 text-xs font-medium max-w-[200px] text-slate-900 dark:text-slate-100 disabled:opacity-50"
+                        className="holo-input min-h-[44px] rounded-xl px-2.5 py-1 text-xs font-medium min-w-0 flex-1 sm:flex-none max-w-[200px] text-slate-900 dark:text-slate-100 disabled:opacity-50"
                       >
                         {compatibleMods.map((m) => (
                           <option key={m.id} value={m.id}>
@@ -304,7 +304,7 @@ export function QueueInspector({
                       </select>
                     )}
 
-                    <div className="flex items-center gap-1">
+                    <div className="flex shrink-0 items-center gap-1">
                       <button
                         type="button"
                         aria-label={`Move item ${idx + 1} earlier`}

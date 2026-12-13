@@ -1,3 +1,4 @@
+import { IdePaneSwitcher, type IdePane } from './IdePaneSwitcher';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AiPromptGuideModal } from './AiPromptGuideModal';
 import { CodeEditorPane } from './CodeEditorPane';
@@ -161,6 +162,7 @@ export function IndependentAuthoringWorkspace({
   const [active, setActive] = useState(draft.entryFile);
   const [tabs, setTabs] = useState(() => draft.files.map((f) => f.path));
   const [folders, setFolders] = useState<string[]>([]);
+  const [mobilePane, setMobilePane] = useState<IdePane>('files');
   const [sidebar, setSidebar] = useState<'explorer' | 'search'>('explorer');
   const [jump, setJump] = useState<{ filePath: string; line: number; tick: number } | null>(null);
   const [searchFocus, setSearchFocus] = useState(0);
@@ -760,6 +762,7 @@ export function IndependentAuthoringWorkspace({
   }
 
   function openFile(path: string, line?: number) {
+    setMobilePane('editor');
     setSelectedAssetPath(null);
     setTabs((prev) => (prev.includes(path) ? prev : [...prev, path]));
     setActive(path);
@@ -783,6 +786,7 @@ export function IndependentAuthoringWorkspace({
     setFolders(next.folders);
     setTabs(next.tabs);
     setActive(next.active);
+    if (action.kind === 'create' || action.kind === 'duplicate') setMobilePane('editor');
     setError('');
     return { ok: true };
   }
@@ -1499,6 +1503,7 @@ export function IndependentAuthoringWorkspace({
         setQuickOpen(true);
       } else if (event.shiftKey && key === 'f') {
         event.preventDefault();
+        setMobilePane('files');
         setSidebar('search');
         setSearchFocus((v) => v + 1);
       } else if (!event.shiftKey && key === 's' && repo) {
@@ -1516,7 +1521,7 @@ export function IndependentAuthoringWorkspace({
   const current: GameModuleFile | null = draft.files.find((f) => f.path === active) ?? null;
 
   return (
-    <section className="space-y-4">
+    <section className="app-mobile-page min-w-0 space-y-4">
       {sharedWorkspace && (
         <GameWorkspaceHeader
           policy={independentPolicy}
@@ -1889,8 +1894,9 @@ export function IndependentAuthoringWorkspace({
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-[minmax(220px,1fr)_minmax(0,2fr)] xl:grid-cols-[minmax(220px,1fr)_minmax(0,2fr)_minmax(0,2fr)] gap-4">
-                <FileExplorer
+              <IdePaneSwitcher pane={mobilePane} onChange={setMobilePane} />
+              <div className="ide-responsive-workbench" data-ide-pane={mobilePane}>
+                <div className="ide-files-pane min-w-0"><FileExplorer
                   projectName={draft.name}
                   assetPanel={
                     <DraftTexturePanel
@@ -1905,7 +1911,7 @@ export function IndependentAuthoringWorkspace({
                   }
                   resourceAssets={universalAssets}
                   selectedAssetPath={selectedAssetPath}
-                  onSelectAsset={(assetPath) => setSelectedAssetPath(assetPath)}
+                  onSelectAsset={(assetPath) => {setSelectedAssetPath(assetPath);setMobilePane('editor');}}
                   onRemoveAsset={removeAsset}
                   onImportResourceEntries={(items) => void importAssetBatch(items)}
                   files={draft.files}
@@ -1942,9 +1948,9 @@ export function IndependentAuthoringWorkspace({
                   onLoadModule={open}
                   onStartNewModule={create}
                   onImportModuleJson={importModuleJsonFile}
-                />
+                /></div>
 
-                <div className="min-w-0 space-y-2">
+                <div className="ide-editor-pane min-w-0 space-y-2">
                   <CodeEditorPane
                     jumpToLineRequest={jump}
                     openTabs={tabs}
@@ -1970,11 +1976,11 @@ export function IndependentAuthoringWorkspace({
                     onSaveModule={() => {
                       if (repo) void save();
                     }}
-                    onRunStage={() => setRun((v) => v + 1)}
+                    onRunStage={() => {setMobilePane('preview');setRun((v) => v + 1);}}
                   />
                 </div>
 
-                <IndependentLiveTest
+                <div className="ide-preview-pane ide-world-preview min-w-0"><IndependentLiveTest
                   runRequest={run}
                   initialConfig={liveTestConfig}
                   configSyncTick={liveTestSyncTick}
@@ -1986,7 +1992,7 @@ export function IndependentAuthoringWorkspace({
                   assetSignature={assetSignature}
                   moduleName={draft.name || 'Independent preview'}
                   stateVersion={draft.stateVersion ?? 1}
-                />
+                /></div>
               </div>
 
               <IdeConsolePanel

@@ -274,13 +274,13 @@ export function PracticeSetupModal({
       aria-modal="true"
       aria-labelledby="practice-setup-title"
     >
-      <div className="app-setup-panel holo-modal min-w-0 w-full max-w-5xl rounded-2xl overflow-hidden flex flex-col">
+      <div className="app-setup-panel app-mobile-page holo-modal min-w-0 w-full max-w-5xl rounded-2xl overflow-hidden flex flex-col">
         {/* Compact Modal Header */}
-        <div className="app-setup-heading flex items-center justify-between border-b border-slate-200/70 dark:border-slate-700/50 px-3 sm:px-6 py-3.5 shrink-0">
+        <div className="app-setup-heading flex items-center justify-between gap-2 border-b border-slate-200/70 dark:border-slate-700/50 px-3 sm:px-6 py-3.5 shrink-0">
           <div className="min-w-0">
             <h2
               id="practice-setup-title"
-              className="text-base sm:text-lg font-semibold text-slate-900 dark:text-slate-100 truncate"
+              className="text-base sm:text-lg font-semibold text-slate-900 dark:text-slate-100 break-words"
             >
               Configure Study Session
             </h2>

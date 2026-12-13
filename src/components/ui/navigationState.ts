@@ -14,40 +14,23 @@ export type AppRoute =
   | 'manual'
   | 'settings';
 
-type VisibleSidebarMode = 'expanded' | 'collapsed';
-export type SidebarPreference = {
-  mode: VisibleSidebarMode | 'hidden';
-  lastVisible: VisibleSidebarMode;
-};
+export type SidebarPreference = { mode: 'expanded' | 'hidden' };
 
 export const SIDEBAR_PREFERENCE_KEY = 'studyverse:sidebar-mode:v1';
 
 export function parseSidebarPreference(raw: string | null): SidebarPreference {
-  const fallback: SidebarPreference = { mode: 'expanded', lastVisible: 'expanded' };
   try {
     const value = raw ? JSON.parse(raw) : null;
-    if (value?.mode === 'expanded' || value?.mode === 'collapsed') {
-      return { mode: value.mode, lastVisible: value.mode };
-    }
-    if (value?.mode === 'hidden' && (value.lastVisible === 'expanded' || value.lastVisible === 'collapsed')) {
-      return { mode: 'hidden', lastVisible: value.lastVisible };
-    }
+    // Old collapsed preferences migrate to full navigation; hidden remains hidden.
+    if (value?.mode === 'hidden') return { mode: 'hidden' };
   } catch {
     // Invalid or outdated preferences should not block navigation.
   }
-  return fallback;
+  return { mode: 'expanded' };
 }
 
 export function toggleSidebarVisibility(preference: SidebarPreference): SidebarPreference {
-  return preference.mode === 'hidden'
-    ? { mode: preference.lastVisible, lastVisible: preference.lastVisible }
-    : { mode: 'hidden', lastVisible: preference.mode };
-}
-
-export function toggleSidebarCompact(preference: SidebarPreference): SidebarPreference {
-  if (preference.mode === 'hidden') return preference;
-  const next = preference.mode === 'expanded' ? 'collapsed' : 'expanded';
-  return { mode: next, lastVisible: next };
+  return { mode: preference.mode === 'hidden' ? 'expanded' : 'hidden' };
 }
 
 export function isNavigationActive(current: AppRoute, destination: AppRoute): boolean {

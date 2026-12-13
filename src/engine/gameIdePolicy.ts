@@ -285,7 +285,7 @@ export const SESSION_STUDY_IDE_POLICY: SharedGameIdePolicy = {
   frameworks: SESSION_FRAMEWORKS,
   defaultFramework: 'vanilla',
   defaultSupportedType: 'multiple_choice',
-  defaultSupportedTypes: ['multiple_choice'],
+  defaultSupportedTypes: [...ACTIVE_STUDY_ITEM_TYPES],
   defaultModuleName: 'Custom Session Game',
   defaultBundleName: '',
   defaultDescription: 'Custom continuous multi-item game built in the StudyVerse IDE.',

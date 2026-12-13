@@ -7,7 +7,7 @@ import {ItemTypeIcon} from '../ui/ItemTypeIcon';
 /** Shared single/multi-selection surface; selection policy belongs to caller. */
 export function StudyItemSupportPicker({selectedTypes,onSelectType}:{selectedTypes:readonly StudyItemType[];onSelectType:(type:StudyItemType)=>void}){
 return (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
             {ITEM_TYPE_CATALOG.map((cat) => {
               const selected = selectedTypes.includes(cat.type);
               return (
@@ -16,19 +16,19 @@ return (
                   type="button"
                   aria-pressed={selected}
                   onClick={() => onSelectType(cat.type)}
-                  className={`holo-card-interactive rounded-2xl p-4 text-left flex flex-col justify-between gap-2 ${
+                  className={`holo-card-interactive min-w-0 rounded-2xl p-3 sm:p-4 text-left flex flex-col justify-between gap-2 ${
                     selected
                       ? '!border-indigo-500 ring-2 ring-sky-400/30 bg-indigo-500/8 dark:bg-sky-500/10'
                       : ''
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    <span className="inline-flex min-w-0 items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
                       <ItemTypeIcon
                         type={cat.type}
                         className="h-4 w-4 text-indigo-500 dark:text-sky-400 shrink-0"
                       />
-                      <span>{cat.label}</span>
+                      <span className="min-w-0 break-words">{cat.label}</span>
                     </span>
                     {selected && (
                       <Check

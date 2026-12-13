@@ -7,7 +7,7 @@ export function DeviceFullscreenSetting() {
   const active = fullscreen.mode === 'app';
   return (
     <div className="space-y-2 border-t border-slate-200/70 pt-4 dark:border-slate-700/50">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 flex-1">
           <h3 className="text-sm font-medium text-slate-900 dark:text-slate-100">Device Fullscreen</h3>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
@@ -31,14 +31,16 @@ export function DeviceFullscreenSetting() {
   );
 }
 
-export function DeviceFullscreenExitButton() {
+export function DeviceFullscreenToggleButton() {
   const fullscreen = useDeviceFullscreen();
-  if (fullscreen.mode !== 'app') return null;
+  const active = fullscreen.mode === 'app';
+  const unavailable = fullscreen.mode === 'other' || (!fullscreen.supported && !active);
+  const label = active ? 'Exit app fullscreen' : 'Enter app fullscreen';
   return (
-    <button type="button" aria-label="Exit app fullscreen" title="Exit app fullscreen"
-      disabled={fullscreen.pending} onClick={() => void fullscreen.toggle()}
-      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-sky-500 disabled:opacity-50">
-      <Minimize2 className="h-5 w-5" aria-hidden="true" />
+    <button type="button" aria-label={label} title={fullscreen.notice || (unavailable ? 'Device fullscreen is unavailable or owned by a game' : label)}
+      aria-pressed={active} disabled={fullscreen.pending || unavailable} onClick={() => void fullscreen.toggle()}
+      className="app-header-fullscreen inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-sky-500 disabled:opacity-50">
+      {active ? <Minimize2 className="h-5 w-5" aria-hidden="true" /> : <Maximize2 className="h-5 w-5" aria-hidden="true" />}
     </button>
   );
 }

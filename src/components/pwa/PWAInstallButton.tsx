@@ -96,10 +96,10 @@ export function PWAInstallButton({
         aria-controls={!canPrompt && showGuide ? guideId : undefined}
         className={variant === 'card'
           ? 'holo-btn-primary inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold min-h-11 disabled:opacity-50'
-          : 'holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-50'}
+          : 'app-header-install holo-btn-secondary inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-50'}
       >
         <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span>{installing ? 'Installing…' : 'Install App'}</span>
+        <span className={variant === 'compact' ? 'app-header-install-label' : undefined}>{installing ? 'Installing…' : 'Install App'}</span>
       </button>
       {variant === 'card' && notice && <p role="status" className="text-xs text-slate-600 dark:text-slate-300">{notice}</p>}
       {variant === 'card' && showGuide && (

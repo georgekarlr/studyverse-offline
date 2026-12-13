@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
+import { readFileSync } from 'node:fs';
 import { extractFilesFromTarGz } from '../../../../server/tarParser';
 import { pushInput } from '../../../../server/githubPush';
 import { reviewGithubPullEntries } from '../../githubPullReview';
@@ -10,7 +11,9 @@ import {
   prepareGithubImportedAssets,
   verifyProjectDependencyLock,
 } from '../../sharedIdeTransfers';
-import { STANDARD_STUDY_IDE_POLICY } from '../../gameIdePolicy';
+import { STANDARD_STUDY_IDE_POLICY, SESSION_STUDY_IDE_POLICY } from '../../gameIdePolicy';
+import { ACTIVE_STUDY_ITEM_TYPES } from '../../../types/study';
+import { parseSidebarPreference, toggleSidebarVisibility } from '../../../components/ui/navigationState';
 import { adventureGameLaunchEligibility } from '../adventureEligibility';
 import { independentGameLaunchEligibility } from '../independentEligibility';
 import { MemoryPersistenceBackend, OfflineSqliteDatabase } from '../../../persistence/sqliteDatabase';
@@ -247,4 +250,32 @@ test('P10.05/P10.06: CAS universal assets allow Adventure and Independent launch
     /changed|conflict/i,
   );
   assert.equal(repo.getSavedAdventureProject(advInstalled.id)?.installed, true);
+});
+
+test('new session authoring defaults to all active study item types',()=>{
+  assert.deepEqual(SESSION_STUDY_IDE_POLICY.defaultSupportedTypes, [...ACTIVE_STUDY_ITEM_TYPES]);
+  assert.deepEqual(STANDARD_STUDY_IDE_POLICY.defaultSupportedTypes,['multiple_choice']);
+});
+test('sidebar migration preserves hide/show and retires collapsed mode',()=>{
+  assert.deepEqual(parseSidebarPreference('{"mode":"collapsed","lastVisible":"collapsed"}'),{mode:'expanded'});
+  const hidden=parseSidebarPreference('{"mode":"hidden","lastVisible":"collapsed"}');
+  assert.deepEqual(hidden,{mode:'hidden'});
+  assert.deepEqual(toggleSidebarVisibility(hidden),{mode:'expanded'});
+  assert.deepEqual(toggleSidebarVisibility({mode:'expanded'}),{mode:'hidden'});
+  assert.deepEqual(parseSidebarPreference('invalid'),{mode:'expanded'});
+});
+
+test('mobile IDE uses one persistent responsive workbench in each authoring category',()=>{
+  const read=(path:string)=>readFileSync(new URL('../../../components/'+path,import.meta.url),'utf8');
+  for(const path of ['views/GameModulesIdeView.tsx','ide/AdventureAuthoringWorkspace.tsx','ide/IndependentAuthoringWorkspace.tsx']){
+    const source=read(path);
+    assert(source.includes('<IdePaneSwitcher pane={mobilePane}'));
+    assert(source.includes('data-ide-pane={mobilePane}'));
+    for(const cls of ['ide-files-pane','ide-editor-pane','ide-preview-pane'])assert(source.includes(cls));
+    assert(source.includes("setMobilePane('editor')"));
+  }
+  const shell=read('ui/AppShell.tsx'),fullscreen=read('ui/DeviceFullscreenSetting.tsx'),settings=read('views/SettingsView.tsx');
+  assert(!shell.includes('Collapse sidebar'));assert(shell.includes('<DeviceFullscreenToggleButton />'));
+  assert(fullscreen.includes("'Enter app fullscreen'"));assert(fullscreen.includes("'Exit app fullscreen'"));
+  assert(settings.indexOf('>Display</h2>')<settings.indexOf('{/* Appearance & Accessibility */}'));
 });

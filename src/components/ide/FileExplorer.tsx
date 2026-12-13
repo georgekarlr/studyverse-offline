@@ -647,7 +647,7 @@ export function FileExplorer({
       onDragOver={handleExplorerDragOver}
       onDragLeave={handleExplorerDragLeave}
       onDrop={(e) => void handleExplorerDrop(e)}
-      className={`holo-card relative min-w-0 flex flex-col rounded-2xl overflow-hidden transition-colors ${
+      className={`ide-file-explorer holo-card relative min-w-0 flex flex-col rounded-2xl overflow-hidden transition-colors ${
         isDraggingOver ? '!border-sky-400 ring-2 ring-sky-400/40' : ''
       }`}
     >
@@ -683,7 +683,7 @@ export function FileExplorer({
       {sidebarTab === 'explorer' ? (
         <>
           {/* Explorer Toolbar */}
-          <div className="flex items-center justify-between gap-1.5 border-b border-slate-200/70 dark:border-slate-800/80 px-3 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-slate-200/70 dark:border-slate-800/80 px-3 py-2">
             <span
               className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate tabular-nums"
               title={projectName}
@@ -691,7 +691,7 @@ export function FileExplorer({
               Files ({files.length})
             </span>
 
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="flex flex-wrap min-w-0 items-center gap-1">
               <button
                 type="button"
                 onClick={() =>

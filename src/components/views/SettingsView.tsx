@@ -167,7 +167,7 @@ export function SettingsView({
   };
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 space-y-6">
+    <div className="app-mobile-page mx-auto max-w-4xl px-3 py-4 sm:px-6 sm:py-8 space-y-4 sm:space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Settings</h1>
         <p className="text-sm text-slate-600 dark:text-slate-400">
@@ -188,8 +188,14 @@ export function SettingsView({
         </div>
       )}
 
+      {/* Device fullscreen is a presentation action, not an account preference. */}
+      <section className="holo-card min-w-0 rounded-2xl p-4 sm:p-6 space-y-4">
+        <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">Display</h2>
+        <DeviceFullscreenSetting />
+      </section>
+
       {/* Appearance & Accessibility */}
-      <section className="holo-card rounded-2xl p-6 space-y-5">
+      <section className="holo-card min-w-0 rounded-2xl p-4 sm:p-6 space-y-5">
         <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
           Appearance & Accessibility
         </h2>
@@ -240,7 +246,7 @@ export function SettingsView({
             checked={prefs.sound_enabled}
             disabled={controlsLocked}
             onChange={(e) => void onSavePrefs({ ...prefs, sound_enabled: e.target.checked })}
-            className="h-4 w-4 rounded accent-indigo-600"
+            className="h-4 w-4 shrink-0 rounded accent-indigo-600"
           />
         </label>
 
@@ -258,7 +264,7 @@ export function SettingsView({
             checked={prefs.reduced_motion}
             disabled={controlsLocked}
             onChange={(e) => void onSavePrefs({ ...prefs, reduced_motion: e.target.checked })}
-            className="h-4 w-4 rounded accent-indigo-600"
+            className="h-4 w-4 shrink-0 rounded accent-indigo-600"
           />
         </label>
 
@@ -278,19 +284,13 @@ export function SettingsView({
             onChange={(e) =>
               void onSavePrefs({ ...prefs, default_timer_enabled: e.target.checked })
             }
-            className="h-4 w-4 rounded accent-indigo-600"
+            className="h-4 w-4 shrink-0 rounded accent-indigo-600"
           />
         </label>
       </section>
 
-      {/* Device fullscreen is a presentation action, not an account preference. */}
-      <section className="holo-card rounded-2xl p-6 space-y-4">
-        <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">Display</h2>
-        <DeviceFullscreenSetting />
-      </section>
-
       {/* Offline App & Device Installation */}
-      <section className="holo-card rounded-2xl p-6 space-y-4">
+      <section className="holo-card min-w-0 rounded-2xl p-4 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
@@ -454,7 +454,7 @@ export function SettingsView({
       </section>
 
       {/* Local Storage & Backups */}
-      <section className="holo-card rounded-2xl p-6 space-y-5">
+      <section className="holo-card min-w-0 rounded-2xl p-4 sm:p-6 space-y-5">
         <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
           Local SQLite Storage & Backups
         </h2>

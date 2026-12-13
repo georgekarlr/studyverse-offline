@@ -634,3 +634,50 @@ html.immersive-game-active main.holo-view-enter { animation:none; transform:none
 .app-top-layer-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;overflow-wrap:anywhere}
 .app-top-layer-dialog button{max-width:100%;white-space:normal;min-height:44px}
 @media(max-height:300px){.app-top-layer-panel{max-height:none}.app-top-layer-body{overflow:visible}}
+
+/* Mobile-first authoring: single active workbench pane on phones/tablets.
+   Keep preview nodes mounted; floating/expanded stages remain outside pane hiding. */
+.ide-pane-switcher { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .25rem; }
+.ide-responsive-workbench { display:grid; grid-template-columns:minmax(0,1fr); gap:1rem; align-items:start; min-width:0; }
+.ide-responsive-workbench > * { min-width:0; }
+@media (max-width:1279px) {
+  .ide-responsive-workbench:not([data-ide-pane="files"]) > .ide-files-pane,
+  .ide-responsive-workbench:not([data-ide-pane="editor"]) > .ide-editor-pane,
+  .ide-responsive-workbench:not([data-ide-pane="preview"]) > .ide-preview-pane[data-ide-docked="true"],
+  .ide-responsive-workbench:not([data-ide-pane="preview"]) > .ide-world-preview:has(> [data-adventure-preview-display="docked"]),
+  .ide-responsive-workbench:not([data-ide-pane="preview"]) > .ide-world-preview:has(> [data-independent-preview-display="docked"]) { display:none; }
+  .ide-pane-switcher { position:sticky; top:calc(var(--app-header-height) + var(--app-safe-top) + .25rem); z-index:12; }
+  .ide-code-surface { height:clamp(16rem,50dvh,32rem); }
+  .ide-code-tools { max-width:100%; }
+  .ide-code-tools button { min-height:36px; }
+  .ide-file-explorer button:where([aria-label="New File"],[aria-label="New Folder"]) { min-height:44px; }
+}
+@media (min-width:1280px) {
+  .ide-pane-switcher { display:none; }
+  .ide-responsive-workbench { grid-template-columns:minmax(0,240px) minmax(0,1fr); }
+  .ide-responsive-workbench > .ide-preview-pane { grid-column:1 / -1; }
+  .ide-responsive-workbench[data-ide-layout="focus-code"] { grid-template-columns:minmax(0,1fr); }
+}
+@media (min-width:1600px) {
+  .ide-responsive-workbench:has(> .ide-preview-pane:not([hidden])):not([data-ide-layout="focus-code"]) { grid-template-columns:minmax(0,250px) minmax(0,1fr) minmax(0,380px); }
+  .ide-responsive-workbench > .ide-preview-pane { grid-column:auto; }
+}
+@media (max-width:639px) {
+  .app-shell-header { gap: .125rem; }
+  .app-shell-header .app-header-install-label { display:none; }
+  .app-shell-header .app-header-install { width:2.75rem; padding-inline:0; }
+  .app-shell-header .app-header-fullscreen { width:2.75rem; }
+  .app-shell-header .app-header-account { width:2.75rem; padding-inline:0; }
+  .app-shell-header > button[aria-label="StudyVerse Offline dashboard"] { gap:.25rem; }
+  .app-shell-header > button[aria-label="StudyVerse Offline dashboard"] .holo-emblem { width:1.75rem; height:1.75rem; }
+  .app-mobile-page { min-width:0; max-width:100%; overflow-wrap:anywhere; }
+  .app-mobile-page :where(.holo-card,.holo-card-interactive,.holo-hero,.holo-card-subtle) { min-width:0; max-width:100%; }
+  .app-mobile-page :where(input:not([type=checkbox]):not([type=radio]),select,textarea) { min-width:0; max-width:100%; }
+  .app-mobile-page :where(button.holo-btn-primary,button.holo-btn-secondary,label.holo-btn-secondary) { max-width:100%; min-width:0; white-space:normal; overflow-wrap:anywhere; }
+  .app-mobile-page :where(button.holo-btn-primary,button.holo-btn-secondary) > svg { flex-shrink:0; }
+  .ide-header-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); width:100%; gap:.5rem; }
+  .ide-header-actions button { min-height:44px; justify-content:center; text-align:center; }
+  .ide-header-actions button:last-child:nth-child(odd) { grid-column:1 / -1; }
+  .ide-code-pane :where(button) { max-width:100%; }
+  .app-mobile-page .app-setup-heading h2 { overflow-wrap:anywhere; }
+}

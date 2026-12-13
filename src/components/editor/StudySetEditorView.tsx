@@ -605,7 +605,7 @@ export function StudySetEditorView({
   };
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-5">
+    <div className="app-mobile-page mx-auto max-w-7xl px-3 py-4 sm:px-6 sm:py-6 space-y-4 sm:space-y-5">
       {/* Draft recovery notice */}
       {pendingRecovery && (
         <div
@@ -726,7 +726,7 @@ export function StudySetEditorView({
           <button
             type="button"
             onClick={()=>void leaveWithProtectedWork(onBack)}
-            className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
+            className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 whitespace-normal max-w-full"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             <span>Library</span>
@@ -785,16 +785,16 @@ export function StudySetEditorView({
           <button
             type="button"
             onClick={handleExportSet}
-            className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
+            className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 whitespace-normal max-w-full"
           >
             <Download className="h-4 w-4" aria-hidden="true" />
             <span>Export JSON</span>
           </button>
-          <button type="button" disabled={!snapshot.items.length} onClick={()=>setWordSource({id:studySet.id,title:snapshot.title,items:snapshot.items.map(it=>({id:it.id??it.localKey,data:it.data}))})} className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium whitespace-nowrap shrink-0 disabled:opacity-40"><Download className="h-4 w-4" aria-hidden="true"/> Export to Word</button>
+          <button type="button" disabled={!snapshot.items.length} onClick={()=>setWordSource({id:studySet.id,title:snapshot.title,items:snapshot.items.map(it=>({id:it.id??it.localKey,data:it.data}))})} className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium whitespace-normal max-w-full disabled:opacity-40"><Download className="h-4 w-4" aria-hidden="true"/> Export to Word</button>
           <button
             type="button"
             onClick={() => void persistNow(snapshot, true)}
-            className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
+            className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 whitespace-normal max-w-full"
           >
             <Check className="h-4 w-4" aria-hidden="true" />
             <span>Save Now</span>
@@ -803,7 +803,7 @@ export function StudySetEditorView({
             type="button"
             disabled={snapshot.items.length === 0}
             onClick={()=>void leaveWithProtectedWork(()=>onStartPractice(studySet.id))}
-            className="holo-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-40 whitespace-nowrap shrink-0"
+            className="holo-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-40 whitespace-normal max-w-full"
           >
             <Play className="h-4 w-4" aria-hidden="true" />
             <span>Study Set</span>
@@ -814,7 +814,7 @@ export function StudySetEditorView({
       {autosaveError && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-4 rounded-xl border border-rose-300 dark:border-rose-500/40 bg-rose-50 dark:bg-rose-950/40 px-4 py-3 text-sm text-rose-900 dark:text-rose-100"
+          className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-rose-300 dark:border-rose-500/40 bg-rose-50 dark:bg-rose-950/40 px-4 py-3 text-sm text-rose-900 dark:text-rose-100"
         >
           <span>{autosaveError}</span>
           <button
@@ -909,7 +909,7 @@ export function StudySetEditorView({
       </div>
 
       {/* 3-Pane Studio Workspace */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 sm:gap-5 items-start min-w-0">
         {/* Left Pane: Searchable Item List */}
         <aside
           className={`holo-card lg:col-span-3 rounded-2xl overflow-hidden ${
@@ -924,7 +924,7 @@ export function StudySetEditorView({
               <button
                 type="button"
                 onClick={() => setPickerOpen(true)}
-                className="holo-btn-primary inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0"
+                className="holo-btn-primary inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold whitespace-normal max-w-full"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Add Item</span>

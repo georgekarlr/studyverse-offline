@@ -53,7 +53,7 @@ export function GameWorkspaceHeader({
 }: GameWorkspaceHeaderProps) {
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="ide-header flex min-w-0 flex-wrap items-center justify-between gap-4">
         <div className="min-w-0 space-y-1">
           <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
             <button
@@ -81,12 +81,12 @@ export function GameWorkspaceHeader({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="ide-header-actions flex min-w-0 flex-wrap items-center gap-2.5">
           {onOpenGithubImport&&<button
             type="button"
             disabled={busy}
             onClick={onOpenGithubImport}
-            className="holo-btn-secondary rounded-xl px-3 py-2 text-sm font-semibold flex items-center gap-2 whitespace-nowrap shrink-0"
+            className="holo-btn-secondary rounded-xl px-3 py-2 text-sm font-semibold flex items-center gap-2 min-w-0 max-w-full whitespace-normal"
           >
             <FolderGit2 size={16} aria-hidden="true" />
             <span>Import from GitHub</span>
@@ -97,7 +97,7 @@ export function GameWorkspaceHeader({
               type="button"
               disabled={busy}
               onClick={onOpenGithubPull}
-              className="holo-btn-secondary rounded-xl px-3 py-2 text-sm font-semibold flex items-center gap-2 whitespace-nowrap shrink-0"
+              className="holo-btn-secondary rounded-xl px-3 py-2 text-sm font-semibold flex items-center gap-2 min-w-0 max-w-full whitespace-normal"
             >
               <Download size={16} aria-hidden="true" />
               <span>Pull from GitHub</span>
@@ -109,7 +109,7 @@ export function GameWorkspaceHeader({
               type="button"
               disabled={busy||!canPushFiles}
               onClick={onOpenGithubPush}
-              className="holo-btn-secondary rounded-xl px-3 py-2 text-sm font-semibold flex items-center gap-2 disabled:opacity-50 whitespace-nowrap shrink-0"
+              className="holo-btn-secondary rounded-xl px-3 py-2 text-sm font-semibold flex items-center gap-2 disabled:opacity-50 min-w-0 max-w-full whitespace-normal"
             >
               <Upload size={16} aria-hidden="true" />
               <span>Push to GitHub</span>
@@ -120,9 +120,9 @@ export function GameWorkspaceHeader({
             type="button"
             disabled={busy}
             onClick={onOpenAiGuide}
-            className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl border border-indigo-400/40 px-3.5 py-2 text-sm font-semibold text-indigo-700 dark:text-sky-300 whitespace-nowrap shrink-0"
+            className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl border border-indigo-400/40 px-3.5 py-2 text-sm font-semibold text-indigo-700 dark:text-sky-300 min-w-0 max-w-full whitespace-normal"
           >
-            <Sparkles className="h-4 w-4" aria-hidden="true" />
+            <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>AI Prompt Guide</span>
           </button>
 
@@ -130,9 +130,9 @@ export function GameWorkspaceHeader({
             type="button"
             disabled={newProjectBusy}
             onClick={onStartNewGame}
-            className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
+            className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-semibold text-slate-700 dark:text-slate-200 min-w-0 max-w-full whitespace-normal"
           >
-            <Plus className="h-4 w-4" aria-hidden="true" />
+            <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>New Game Module</span>
           </button>
 
@@ -141,9 +141,9 @@ export function GameWorkspaceHeader({
               type="button"
               disabled={busy}
             onClick={onOpenStudyConfigurator}
-              className="holo-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold whitespace-nowrap shrink-0"
+              className="holo-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold min-w-0 max-w-full whitespace-normal"
             >
-              <Play className="h-4 w-4" aria-hidden="true" />
+              <Play className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Configure Study Session</span>
             </button>
           )}
@@ -162,7 +162,7 @@ export function GameWorkspaceHeader({
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
-          <Package className="h-4 w-4" aria-hidden="true" />
+          <Package className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span className="tabular-nums">
             Installed Modules ({installedCount}/{totalCount})
           </span>
@@ -184,7 +184,7 @@ export function GameWorkspaceHeader({
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
-          <Code2 className="h-4 w-4" aria-hidden="true" />
+          <Code2 className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>Game Module IDE</span>
           {tab === 'ide' && (
             <span

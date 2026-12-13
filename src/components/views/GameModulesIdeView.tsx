@@ -1,3 +1,4 @@
+import { IdePaneSwitcher, type IdePane } from '../ide/IdePaneSwitcher';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppWindow,
@@ -313,7 +314,7 @@ export function SessionGameModulesIdeView(props: GameModulesIdeViewProps) {
 
 export function AdventureGameModulesIdeView(props: GameModulesIdeViewProps) {
   return (
-    <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 space-y-4">
+    <div className="app-mobile-page mx-auto max-w-[1440px] px-3 py-4 sm:px-6 sm:py-6 space-y-4">
       <AdventureAuthoringWorkspace
         key="study_adventure"
         owner={props.owner}
@@ -331,7 +332,7 @@ export function AdventureGameModulesIdeView(props: GameModulesIdeViewProps) {
 
 export function IndependentGameModulesIdeView(props: GameModulesIdeViewProps) {
   return (
-    <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 space-y-4">
+    <div className="app-mobile-page mx-auto max-w-[1440px] px-3 py-4 sm:px-6 sm:py-6 space-y-4">
       <IndependentAuthoringWorkspace
         key="independent"
         owner={props.owner}
@@ -480,6 +481,7 @@ function SharedGameModulesIdeView({
   const [consoleTab, setConsoleTab] = useState<'problems' | 'console'>('problems');
   const [consoleEntries, setConsoleEntries] = useState<IdeConsoleEntry[]>([]);
 
+  const [mobilePane, setMobilePane] = useState<IdePane>(() => initialBootstrap.files.length ? 'editor' : 'files');
   const [sidebarTab, setSidebarTab] = useState<'explorer' | 'search'>('explorer');
   const [searchFocusTick, setSearchFocusTick] = useState(0);
   const [quickOpen, setQuickOpen] = useState(false);
@@ -1319,6 +1321,7 @@ function SharedGameModulesIdeView({
         setQuickOpen(true);
       } else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
         e.preventDefault();
+        setMobilePane('files');
         setSidebarTab('search');
         setSearchFocusTick((t) => t + 1);
         if (workbenchLayout === 'focus-code') {
@@ -2039,6 +2042,7 @@ function SharedGameModulesIdeView({
 
   const handleSelectFile = (path: string, line?: number) => {
     if (!files.some((f) => f.path === path)) return;
+    setMobilePane('editor');
     setSelectedAssetPath(null);
     applyTreeMutation({ kind: 'select', path });
     if (line && line > 0) {
@@ -2058,8 +2062,11 @@ function SharedGameModulesIdeView({
     applyTreeMutation({ kind: 'changeContent', path, content: nextContent });
   };
 
-  const handleCreateFile = (rawPath: string) =>
-    applyTreeMutation({ kind: 'create', path: rawPath });
+  const handleCreateFile = (rawPath: string) => {
+    const result = applyTreeMutation({ kind: 'create', path: rawPath });
+    if (result.ok) setMobilePane('editor');
+    return result;
+  };
 
   const handleDuplicateFile = (sourcePath: string) =>
     applyTreeMutation({ kind: 'duplicate', path: sourcePath });
@@ -2173,6 +2180,7 @@ function SharedGameModulesIdeView({
   };
 
   const handleRunStageNow = () => {
+    setMobilePane('preview');
     setCommittedPreview({
       files,
       entryFile,
@@ -3050,7 +3058,7 @@ function SharedGameModulesIdeView({
 
   if (!policyResult.ok) {
     return (
-      <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 space-y-4">
+      <div className="app-mobile-page mx-auto max-w-[1440px] px-3 py-4 sm:px-6 sm:py-6 space-y-4">
         <div
           role="alert"
           className="rounded-2xl border border-amber-400/50 bg-amber-50 p-6 text-amber-950 dark:bg-amber-950/30 dark:text-amber-100 space-y-3"
@@ -3334,7 +3342,7 @@ function SharedGameModulesIdeView({
   };
 
   return (
-    <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 space-y-5">
+    <div className="app-mobile-page mx-auto max-w-[1440px] px-3 py-4 sm:px-6 sm:py-6 space-y-5">
       <GameWorkspaceHeader
         policy={policy}
         busy={saveBusy || textureBusy}
@@ -3935,7 +3943,7 @@ function SharedGameModulesIdeView({
 
                     {policy.capabilities.sessionRequirements && (
                       <div className="md:col-span-12 flex flex-wrap items-center gap-3 pt-2 border-t border-slate-200/60 dark:border-slate-800/70">
-                        <div className="min-w-[260px]">
+                        <div className="w-full min-w-0 sm:w-auto sm:min-w-[260px]">
                           <label
                             htmlFor="ide-session-requirements"
                             className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1"
@@ -3974,7 +3982,7 @@ function SharedGameModulesIdeView({
                             </option>
                           </select>
                         </div>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 flex-1 min-w-[220px]">
+                        <p className="text-xs text-slate-500 dark:text-slate-400 flex-1 min-w-0 sm:min-w-[220px]">
                           Unmarked Session Games default to Continuous Completion with After Answering. Choose an option here for Mastery-only games or explicitly compatible legacy Normal modules.
                         </p>
                       </div>
@@ -3997,17 +4005,14 @@ function SharedGameModulesIdeView({
                 )}
               </div>
 
-              <div
-                className={`grid grid-cols-1 gap-4 items-start min-w-0 ${
-                  workbenchLayout === 'focus-code'
-                    ? 'lg:grid-cols-1'
-                    : liveTestMode === 'docked'
-                    ? 'lg:grid-cols-[260px_minmax(0,1fr)_370px] xl:grid-cols-[270px_minmax(0,1fr)_400px]'
-                    : 'lg:grid-cols-[260px_minmax(0,1fr)] xl:grid-cols-[270px_minmax(0,1fr)]'
-                }`}
-              >
+              <IdePaneSwitcher pane={mobilePane} onChange={(pane) => {
+                setMobilePane(pane);
+                if (pane !== 'editor') setWorkbenchLayout('explorer-code');
+                if (pane === 'preview') { setLiveTestMode('docked'); setLiveTestWindowOpen(true); setLiveTestMinimized(false); }
+              }} />
+              <div className="ide-responsive-workbench" data-ide-pane={mobilePane} data-ide-layout={workbenchLayout}>
                 {workbenchLayout !== 'focus-code' && (
-                  <FileExplorer
+                  <div className="ide-files-pane min-w-0"><FileExplorer
                     projectName={name}
                     assetPanel={
                       policy.capabilities.binaryAssets && framework === 'vanilla' ? (
@@ -4032,6 +4037,7 @@ function SharedGameModulesIdeView({
                     selectedAssetPath={selectedAssetPath}
                     onSelectAsset={(assetPath) => {
                       setSelectedAssetPath(assetPath);
+                      setMobilePane('editor');
                     }}
                     onRemoveAsset={handleRemoveTexture}
                     onImportResourceEntries={
@@ -4075,10 +4081,10 @@ function SharedGameModulesIdeView({
                     onLoadModule={requestLoadModule}
                     onStartNewModule={handleStartNewGameWizard}
                     onImportModuleJson={handleImportModuleJson}
-                  />
+                  /></div>
                 )}
 
-                <div className="min-w-0 space-y-3">
+                <div className="ide-editor-pane min-w-0 space-y-3">
                   <CodeEditorPane
                     openTabs={openTabs}
                     activeFile={selectedResourceAsset ? null : activeFile}
@@ -4113,7 +4119,8 @@ function SharedGameModulesIdeView({
                 {/* One persistent preview: display changes never reparent the iframe. */}
                 <div
                   hidden={liveTestMode === 'docked' && workbenchLayout === 'focus-code'}
-                  className={liveTestMode === 'docked' ? 'min-w-0' : 'contents'}
+                  className={liveTestMode === 'docked' ? 'ide-preview-pane min-w-0' : 'contents'}
+                  data-ide-docked={liveTestMode === 'docked' ? 'true' : 'false'}
                 >
                   <LiveTestWindow
                     integrationType={policy.id}

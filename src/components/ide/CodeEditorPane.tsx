@@ -441,8 +441,8 @@ export function CodeEditorPane({
 
   if (!activeFile) {
     return (
-      <div className="min-w-0 flex flex-col rounded-2xl border border-slate-200/80 dark:border-sky-400/20 bg-[#090E1C] text-slate-100 overflow-hidden shadow-lg">
-        <div className="flex items-center justify-between border-b border-slate-800/90 bg-[#0D1528] px-3 py-2 text-xs text-slate-400">
+      <div className="ide-code-pane min-w-0 flex flex-col rounded-2xl border border-slate-200/80 dark:border-sky-400/20 bg-[#090E1C] text-slate-100 overflow-hidden shadow-lg">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/90 bg-[#0D1528] px-3 py-2 text-xs text-slate-400">
           <span>{totalFilesCount === 0 ? 'Empty Project (0 files)' : 'No File Open'}</span>
           <button
             type="button"
@@ -488,7 +488,7 @@ export function CodeEditorPane({
   const activeLineTopPx = 12 + (cursorPos.line - 1) * 24 - scrollTop;
 
   return (
-    <div className="min-w-0 flex flex-col rounded-2xl border border-slate-200/80 dark:border-sky-400/20 bg-[#090E1C] text-slate-100 overflow-hidden shadow-lg">
+    <div className="ide-code-pane min-w-0 flex flex-col rounded-2xl border border-slate-200/80 dark:border-sky-400/20 bg-[#090E1C] text-slate-100 overflow-hidden shadow-lg">
       {/* Open File Tabs Strip */}
       <div className="flex items-center justify-between border-b border-slate-800/90 bg-[#0D1528]">
         <div
@@ -583,7 +583,7 @@ export function CodeEditorPane({
           ) : null}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+        <div className="ide-code-tools flex min-w-0 flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => setFindOpen((v) => !v)}
@@ -821,7 +821,7 @@ export function CodeEditorPane({
           </div>
         </div>
       ) : (
-        <div className="relative flex h-[410px] min-w-0 bg-[#0B1120] overflow-hidden">
+        <div className="ide-code-surface relative flex h-[410px] min-w-0 bg-[#0B1120] overflow-hidden">
           {/* Gutter with click-to-jump line numbers & error highlights */}
           <div
             ref={gutterRef}

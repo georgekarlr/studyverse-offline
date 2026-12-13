@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   BookOpen, ChevronDown, ChevronRight, Gamepad2, LayoutDashboard, LibraryBig,
-  Menu, PanelLeftClose, PanelLeftOpen, Plus, Settings, UserRound, Wifi, WifiOff, X,
+  Menu, Plus, Settings, UserRound, Wifi, WifiOff, X,
 } from 'lucide-react';
 import { useAuth } from '../../auth/AuthProvider';
 import {
@@ -9,13 +9,12 @@ import {
   type GameIntegrationType,
 } from '../../engine/gameIntegrationTypes';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
-import { DeviceFullscreenExitButton } from './DeviceFullscreenSetting';
+import { DeviceFullscreenToggleButton } from './DeviceFullscreenSetting';
 import {
   isGamesSubmenuItemActive,
   isNavigationActive,
   parseSidebarPreference,
   SIDEBAR_PREFERENCE_KEY,
-  toggleSidebarCompact,
   toggleSidebarVisibility,
   type AppRoute,
 } from './navigationState';
@@ -43,7 +42,7 @@ const SUPPORT_LINKS = [
   { route: 'settings', label: 'Settings', Icon: Settings },
 ] as const;
 
-const iconButton = 'h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white focus-visible:outline-2 focus-visible:outline-sky-500';
+const iconButton = 'h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white focus-visible:outline-2 focus-visible:outline-sky-500';
 const navButton = 'flex min-h-11 w-full min-w-0 items-center gap-3 rounded-xl py-2 text-left text-sm font-medium focus-visible:outline-2 focus-visible:outline-sky-500';
 const activeStyle = 'bg-indigo-500/12 text-indigo-700 dark:bg-sky-400/12 dark:text-sky-300 font-semibold';
 const idleStyle = 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/70 dark:hover:text-white';
@@ -54,7 +53,6 @@ function NavigationContent({
   onNavigate,
   onOpenGames,
   onCreateStudySet,
-  compact,
   gamesOpen,
   onToggleGames,
 }: {
@@ -63,7 +61,6 @@ function NavigationContent({
   onNavigate: (route: AppRoute) => void;
   onOpenGames: (categoryId: GameIntegrationType) => void;
   onCreateStudySet: () => void;
-  compact: boolean;
   gamesOpen: boolean;
   onToggleGames: () => void;
 }) {
@@ -74,10 +71,9 @@ function NavigationContent({
     return (
       <button key={route} type="button" onClick={() => onNavigate(route)}
         aria-label={label} aria-current={active ? 'page' : undefined}
-        title={compact ? label : undefined}
-        className={navButton + ' ' + (compact ? 'justify-center px-0 ' : 'px-3 ') + (active ? activeStyle : idleStyle)}>
+        className={navButton + ' ' + 'px-3 ' + (active ? activeStyle : idleStyle)}>
         <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
-        {!compact && <span className="min-w-0">{label}</span>}
+        <span className="min-w-0 break-words">{label}</span>
       </button>
     );
   };
@@ -85,24 +81,23 @@ function NavigationContent({
   return (
     <nav aria-label="Primary navigation" className="app-shell-navigation flex min-w-0 flex-col gap-2">
       <button type="button" onClick={onCreateStudySet} aria-label="Create Study Set"
-        title={compact ? 'Create Study Set' : undefined}
-        className={'holo-btn-primary flex min-h-11 w-full items-center gap-2 rounded-xl py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-sky-400 ' + (compact ? 'justify-center px-0' : 'px-3')}>
+        className={'holo-btn-primary flex min-h-11 w-full items-center gap-2 rounded-xl py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-sky-400 ' + 'px-3'}>
         <Plus className="h-5 w-5 shrink-0" aria-hidden="true" />
-        {!compact && <span>Create Study Set</span>}
+        <span>Create Study Set</span>
       </button>
       <div className="app-shell-main-links mt-2 space-y-1">
         {MAIN_LINKS.map(renderLink)}
         <button type="button" onClick={onToggleGames}
-          aria-label="Games" aria-expanded={!compact && gamesOpen}
-          aria-controls={gameGroupId} title={compact ? 'Games' : undefined}
-          className={navButton + ' ' + (compact ? 'justify-center px-0 ' : 'px-3 ') + (currentRoute === 'games' ? activeStyle : idleStyle)}>
+          aria-label="Games" aria-expanded={gamesOpen}
+          aria-controls={gameGroupId}
+          className={navButton + ' ' + 'px-3 ' + (currentRoute === 'games' ? activeStyle : idleStyle)}>
           <Gamepad2 className="h-5 w-5 shrink-0" aria-hidden="true" />
-          {!compact && <>
+          <>
             <span className="min-w-0 flex-1">Games</span>
             {gamesOpen ? <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" /> : <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />}
-          </>}
+          </>
         </button>
-        <div id={gameGroupId} hidden={compact || !gamesOpen} className="app-shell-game-links ml-4 border-l border-slate-300/60 pl-2 dark:border-slate-700/70">
+        <div id={gameGroupId} hidden={!gamesOpen} className="app-shell-game-links ml-4 border-l border-slate-300/60 pl-2 dark:border-slate-700/70">
           {enabledGameCategories.map((category) => {
             const categoryActive = isGamesSubmenuItemActive(currentRoute, selectedGameType, category.id);
             return (
@@ -153,7 +148,6 @@ export function AppShell({
   const desktopSidebarId = useId();
   const mobileDrawerId = useId();
   const drawerTitleId = useId();
-  const compact = preference.mode === 'collapsed';
   const hidden = preference.mode === 'hidden';
 
   useEffect(() => {
@@ -223,7 +217,7 @@ export function AppShell({
               StudyVerse Offline
             </span>
           </button>
-          <DeviceFullscreenExitButton />
+          <DeviceFullscreenToggleButton />
           <PWAInstallButton variant="compact" />
           <button
             type="button"
@@ -244,7 +238,7 @@ export function AppShell({
                     ? 'Offline access · membership'
                     : 'Verification needed · membership'
             }
-            className="flex h-10 shrink-0 items-center gap-1 rounded-lg px-2 focus-visible:outline-2 focus-visible:outline-sky-500"
+            className="app-header-account flex h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-lg px-2 focus-visible:outline-2 focus-visible:outline-sky-500"
           >
             {auth.mode === 'online' ? (
               <Wifi className="hidden h-4 w-4 text-emerald-500 sm:block" aria-hidden="true" />
@@ -260,31 +254,15 @@ export function AppShell({
         {!focusStudy && (
           <aside id={desktopSidebarId}
             hidden={hidden}
-            className={'app-shell-sidebar sticky z-20 shrink-0 overflow-y-auto border-r border-slate-200/70 bg-slate-50/90 p-2 dark:border-slate-800/80 dark:bg-slate-950/75 ' + (compact ? 'w-16' : 'w-60')}>
-            <div className={'mb-2 flex ' + (compact ? 'justify-center' : 'justify-end')}>
-              <button type="button" className={iconButton + ' inline-flex'}
-                aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'}
-                title={compact ? 'Expand sidebar' : 'Collapse sidebar'}
-                onClick={() => setPreference(toggleSidebarCompact)}>
-                {compact ? <PanelLeftOpen className="h-5 w-5" aria-hidden="true" /> : <PanelLeftClose className="h-5 w-5" aria-hidden="true" />}
-              </button>
-            </div>
+            className="app-shell-sidebar sticky z-20 w-60 shrink-0 overflow-y-auto border-r border-slate-200/70 bg-slate-50/90 p-2 dark:border-slate-800/80 dark:bg-slate-950/75">
             <NavigationContent
               currentRoute={currentRoute}
               selectedGameType={selectedGameType}
               onNavigate={(route) => onNavigate(route)}
               onOpenGames={(categoryId) => onOpenGames(categoryId)}
               onCreateStudySet={() => onCreateStudySet()}
-              compact={compact}
               gamesOpen={gamesOpen}
-              onToggleGames={() => {
-                if (compact) {
-                  setPreference(toggleSidebarCompact);
-                  setGamesOpen(true);
-                } else {
-                  setGamesOpen((open) => !open);
-                }
-              }}
+              onToggleGames={() => setGamesOpen((open) => !open)}
             />
           </aside>
         )}
@@ -312,7 +290,6 @@ export function AppShell({
               onNavigate={navigateFromDrawer}
               onOpenGames={openGamesFromDrawer}
               onCreateStudySet={createSetFromDrawer}
-              compact={false}
               gamesOpen={gamesOpen}
               onToggleGames={() => setGamesOpen((open) => !open)}
             />

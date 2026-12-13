@@ -97,7 +97,7 @@ export function LibraryView({
   const hasAnyItems = sets.some((s) => s.itemCount > 0);
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 space-y-6">
+    <div className="app-mobile-page mx-auto max-w-7xl px-3 py-4 sm:px-6 sm:py-8 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
@@ -108,7 +108,7 @@ export function LibraryView({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
           {hasAnyItems&&<button type="button" onClick={()=>openWord()} className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-medium whitespace-nowrap"><Download className="h-4 w-4" aria-hidden="true"/> Export to Word</button>}
           {hasAnyItems && (
             <button
@@ -229,7 +229,7 @@ export function LibraryView({
             return (
               <article
                 key={set.id}
-                className="holo-card-interactive rounded-2xl p-5 flex flex-col justify-between gap-4"
+                className="holo-card-interactive min-w-0 rounded-2xl p-3 sm:p-5 flex flex-col justify-between gap-4"
               >
                 <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">

@@ -27,7 +27,7 @@ export function WizardStepper({ currentStep, stepValid, onSelectStep }: WizardSt
 
   return (
     <nav aria-label="Study session setup steps" className="px-3 sm:px-6 pt-3 pb-2 border-b border-slate-200/70 dark:border-slate-700/50 shrink-0">
-      <ol className="grid grid-cols-4 gap-1.5 sm:gap-2.5">
+      <ol className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2.5">
         {STEPS.map((step) => {
           const active = step.num === currentStep;
           const completed = step.num < currentStep && stepValid[step.num];
@@ -62,7 +62,7 @@ export function WizardStepper({ currentStep, stepValid, onSelectStep }: WizardSt
                 >
                   {completed ? <Check className="h-3.5 w-3.5" /> : step.num}
                 </span>
-                <span className="min-w-0 truncate text-[11px] sm:text-xs">
+                <span className="min-w-0 break-words text-xs">
                   <span className="sm:hidden">{step.shortLabel}</span>
                   <span className="hidden sm:inline">{step.label}</span>
                 </span>

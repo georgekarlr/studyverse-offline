@@ -151,7 +151,7 @@ export function DashboardView({
   }
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 space-y-8">
+    <div className="app-mobile-page mx-auto max-w-7xl px-3 py-4 sm:px-6 sm:py-8 space-y-8">
       {/* Primary Hero / Continue Studying Row */}
       <section className="holo-hero rounded-2xl p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
         <div className="space-y-2 max-w-2xl">
@@ -172,7 +172,7 @@ export function DashboardView({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
           {continueSet && (
             <button
               type="button"
@@ -212,10 +212,10 @@ export function DashboardView({
       </section>
 
       {/* Local Progress Summary Strip */}
-      <section aria-label="Local learning progress" className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="holo-card rounded-2xl p-5">
+      <section aria-label="Local learning progress" className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-4">
+        <div className="holo-card min-w-0 rounded-2xl p-3 sm:p-5">
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Study Sets</div>
-          <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+          <div className="mt-1.5 text-lg sm:text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
             {sets.length}
           </div>
           <div className="mt-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
@@ -223,21 +223,21 @@ export function DashboardView({
           </div>
         </div>
 
-        <div className="holo-card rounded-2xl p-5">
+        <div className="holo-card min-w-0 rounded-2xl p-3 sm:p-5">
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
             Items Practiced
           </div>
-          <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+          <div className="mt-1.5 text-lg sm:text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
             {totalAttempted}
           </div>
           <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">Tracked locally</div>
         </div>
 
-        <div className="holo-card rounded-2xl p-5">
+        <div className="holo-card min-w-0 rounded-2xl p-3 sm:p-5">
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
             Graded Accuracy
           </div>
-          <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+          <div className="mt-1.5 text-lg sm:text-2xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
             {overallAccuracy !== null ? `${overallAccuracy}%` : '—'}
           </div>
           <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
@@ -245,11 +245,11 @@ export function DashboardView({
           </div>
         </div>
 
-        <div className="holo-card rounded-2xl p-5">
+        <div className="holo-card min-w-0 rounded-2xl p-3 sm:p-5">
           <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
             Needs Review
           </div>
-          <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-amber-600 dark:text-amber-400">
+          <div className="mt-1.5 text-lg sm:text-2xl font-bold font-mono tabular-nums text-amber-600 dark:text-amber-400">
             {totalReviewDue}
           </div>
           <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">Ready for retry</div>
@@ -346,7 +346,7 @@ export function DashboardView({
 
         {/* Recent Activity & Backup Shortcuts */}
         <aside className="lg:col-span-4 space-y-5">
-          <div className="holo-card rounded-2xl p-5 space-y-4">
+          <div className="holo-card min-w-0 rounded-2xl p-3 sm:p-5 space-y-4">
             <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Recent Activity
             </h2>
@@ -375,7 +375,7 @@ export function DashboardView({
             )}
           </div>
 
-          <div className="holo-card rounded-2xl p-5 space-y-3">
+          <div className="holo-card min-w-0 rounded-2xl p-3 sm:p-5 space-y-3">
             <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               Import & Backups
             </h2>

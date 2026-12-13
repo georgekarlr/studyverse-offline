@@ -72,12 +72,12 @@ export function GameSetupStepper({
         })}
       </div>
 
-      <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+      <div className="min-w-0 break-words text-xs text-slate-500 dark:text-slate-400 tabular-nums">
         {frameworkLabel ?? activeFrameworkInfo.name} ·{' '}
         {supportedTypes
           ? supportedTypes.length === 0
             ? 'No study items'
-            : supportedTypes.map(getItemTypeLabel).join(', ')
+            : `${supportedTypes.length} study ${supportedTypes.length===1?'type':'types'}`
           : supportedType
           ? getItemTypeLabel(supportedType)
           : 'No supported types'}{' '}
@@ -186,7 +186,7 @@ export function GameSetupSteps({
         </div>
       </aside>
 
-      <section className="lg:col-span-9 holo-card rounded-2xl p-6 space-y-5">
+      <section className="lg:col-span-9 min-w-0 holo-card rounded-2xl p-4 sm:p-6 space-y-5">
         <div className="space-y-1">
           <div className="text-xs font-semibold text-indigo-600 dark:text-sky-400">
             Step 1 of 2 · {activeFrameworkInfo.name}
@@ -208,10 +208,10 @@ export function GameSetupSteps({
           <button
             type="button"
             onClick={onProceedToCode}
-            className="holo-btn-primary inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold"
+            className="holo-btn-primary inline-flex items-center gap-2 rounded-xl min-w-0 max-w-full min-h-11 px-4 py-2.5 text-sm font-semibold"
           >
             <span>
-              Next: Code &amp; Live Test ({selectedTypes.map(getItemTypeLabel).join(', ')})
+              Next: Code &amp; Live Test ({selectedTypes.length} selected)
             </span>
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </button>
