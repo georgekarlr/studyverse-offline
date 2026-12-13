@@ -29,6 +29,8 @@ export interface PreparedSessionSandboxOptions{
   assetSource?:AssetByteSource;
   session:Omit<ControllerOptions,'token'|'now'>;
   initialSnapshot?:SessionControllerSnapshot;
+  /** Trusted recovery consumers only; the public guest never sees this. */
+  reuseRecoveryQueue?:boolean;
   onState?:(state:PublicSessionState)=>void;
   onSnapshot?:(snapshot:SessionControllerSnapshot)=>void;
   onStarted?:()=>void;
@@ -61,6 +63,7 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
   const controller=options.initialSnapshot
     ? restoreSessionController(options.initialSnapshot,{token,now:()=>performance.now()})
     : createSessionController({...options.session,token,now:()=>performance.now()});
+  const exportSnapshot=()=>controller.exportSnapshot(Boolean(options.reuseRecoveryQueue));
   const frame=document.createElement('iframe');
   frame.setAttribute('sandbox','allow-scripts');
   frame.title=options.session.moduleName;
@@ -117,12 +120,12 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
     post('STUDYVERSE_SESSION_STATE',{state});
     // getState is already detached; postMessage copies it before host delivery.
     options.onState?.(state);
-    if(emitSnapshot)options.onSnapshot?.(controller.exportSnapshot());
+    if(emitSnapshot)options.onSnapshot?.(exportSnapshot());
   }
   function complete(reason:SessionFinishReason){
     if(phase!=='active')return null;
     const result=controller.finish(reason);
-    if(result){options.onSnapshot?.(controller.exportSnapshot());void dispose();options.onComplete?.(result);}
+    if(result){options.onSnapshot?.(exportSnapshot());void dispose();options.onComplete?.(result);}
     return result;
   }
   const isActivePhase=()=>phase==='active';
@@ -173,7 +176,7 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
       // tick can complete a restored expired session synchronously.
       if(isActivePhase()){
         if(controller.getRemainingSeconds()!==null)interval=window.setInterval(tick,250);
-        options.onSnapshot?.(controller.exportSnapshot());
+        options.onSnapshot?.(exportSnapshot());
       }
       return;
     }
@@ -193,7 +196,7 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
   frame.addEventListener('load',onLoad);
   startupTimeout=window.setTimeout(()=>fail('Session game did not start.'),10000);
   host.append(frame);
-  return {frame,getPhase:()=>phase,getState:controller.getState,exportSnapshot:controller.exportSnapshot,
+  return {frame,getPhase:()=>phase,getState:controller.getState,exportSnapshot,
     navigate(index){if(phase!=='active'||!controller.navigate(index))return false;publish(controller.getState(),true);return true;},
     reopenAnswer(){if(phase!=='active'||!controller.reopenAnswer())return false;publish(controller.getState(),true);return true;},
     setPaused(paused){if(phase==='active'&&controller.setPaused(paused))publish(controller.getState(),false);},

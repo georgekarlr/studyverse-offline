@@ -1,4 +1,6 @@
-import {checkpointBytesWithStateSize,measureOwnedSessionCheckpointState} from './sessionCheckpointSize';
+import {digestSessionQueues,restoreSessionQueues,sessionQueueKey,splitSessionQueues} from './sessionRecoveryQueues';
+import {writeOwnedSessionRecovery} from './sessionRecoveryWorkerClient';
+import {SessionWriteError,SESSION_RECOVERY_DB,SESSION_RECOVERY_STORE} from './sessionRecoveryCommit';
 import {
   recordWorkspaceAssetDigests,
   removeWorkspaceAssetRecord,
@@ -59,8 +61,8 @@ export class RecoveryValidationError extends Error {
   }
 }
 
-const RECOVERY_DB_NAME = 'studyverse_recovery_v1';
-const RECOVERY_STORE_NAME = 'checkpoints';
+const RECOVERY_DB_NAME = SESSION_RECOVERY_DB;
+const RECOVERY_STORE_NAME = SESSION_RECOVERY_STORE;
 const MAX_ID_LENGTH = 160;
 const MAX_CHECKPOINT_BYTES = 10 * 1024 * 1024;
 const ALLOWED_TYPES: ReadonlySet<RecoveryActivityType> = new Set([
@@ -74,6 +76,10 @@ const ALLOWED_TYPES: ReadonlySet<RecoveryActivityType> = new Set([
 
 interface StoredCheckpointRow<T = unknown> extends RecoveryCheckpoint<T> {
   key: string;
+  /** Present only on compact Session Study rows. The public record is hydrated. */
+  sessionQueueRef?:string;
+  sessionQueueOverhead?:number;
+  sessionWriteId?:string;
 }
 
 const memoryCheckpoints = new Map<string, StoredCheckpointRow>();
@@ -166,7 +172,7 @@ export function buildCheckpointId(
   return `${o}::${activityType}::${a}`;
 }
 
-function assertCheckpointBounds<T>(checkpoint: RecoveryCheckpoint<T>,measuredStateBytes?:number): void {
+function assertCheckpointBounds<T>(checkpoint: RecoveryCheckpoint<T>): void {
   if (
     !checkpoint ||
     typeof checkpoint !== 'object' ||
@@ -178,9 +184,7 @@ function assertCheckpointBounds<T>(checkpoint: RecoveryCheckpoint<T>,measuredSta
   ) {
     throw new RecoveryValidationError('Recovery checkpoint header is invalid.');
   }
-  const bytes = measuredStateBytes===undefined
-    ? new TextEncoder().encode(JSON.stringify(checkpoint)).byteLength
-    : checkpointBytesWithStateSize(checkpoint,measuredStateBytes);
+  const bytes = new TextEncoder().encode(JSON.stringify(checkpoint)).byteLength;
   if (bytes > MAX_CHECKPOINT_BYTES) {
     throw new RecoveryValidationError(
       'Draft checkpoint exceeds the 10 MiB metadata limit. Large binary files are stored separately.'
@@ -268,12 +272,13 @@ export async function getRecoveryCheckpoint<T>(
 
   const db = await openRecoveryDb();
   try {
-    const {raw,floor}=await new Promise<{raw:unknown;floor:number}>((resolve,reject)=>{
+    const {raw,floor,queues}=await new Promise<{raw:unknown;floor:number;queues:unknown}>((resolve,reject)=>{
       const tx=db.transaction(RECOVERY_STORE_NAME,'readonly');
       const store=tx.objectStore(RECOVERY_STORE_NAME);
       const req=store.get(key), floorReq=store.get(revisionFloorKey(key));
+      const queueReq=activityType==='session_study'?store.get(sessionQueueKey(key)):null;
       tx.oncomplete=()=>{
-        try{resolve({raw:req.result??null,floor:readRevisionFloor(floorReq.result,key)});}
+        try{resolve({raw:req.result??null,floor:readRevisionFloor(floorReq.result,key),queues:queueReq?.result});}
         catch(error){reject(error);}
       };
       tx.onabort=()=>reject(tx.error??new Error('Unable to read recovery checkpoint.'));
@@ -281,8 +286,23 @@ export async function getRecoveryCheckpoint<T>(
     if (!raw) return null;
     if (!isValidStoredRow(raw, owner) || raw.key !== key) throw new RecoveryValidationError('Saved recovery checkpoint is invalid.');
     assertRevisionAboveFloor(raw.revision,floor);
-    assertCheckpointBounds(raw);
-    return structuredClone(stripKey(raw)) as RecoveryCheckpoint<T>;
+    let hydrated=raw;
+    if(raw.sessionQueueRef!==undefined){
+      if(activityType!=='session_study'||typeof raw.sessionQueueRef!=='string')throw new RecoveryValidationError('Saved session queue reference is invalid.');
+      try{
+        const state=restoreSessionQueues(raw.state,queues,key,raw.sessionQueueRef);
+        // Validate the content-addressed sidecar on recovery, not every save.
+        if(/^[a-f0-9]{64}$/.test(raw.sessionQueueRef)){
+          const bundle=splitSessionQueues(state);const digest=bundle?await digestSessionQueues(bundle.queues):null;
+          if(digest!==null&&digest!==raw.sessionQueueRef)throw Error('Saved session queue integrity check failed.');
+        }
+        const {sessionQueueRef:_ref,sessionQueueOverhead:_overhead,sessionWriteId:_write,...header}=raw;hydrated={...header,state};
+      }catch(error){throw new RecoveryValidationError(error instanceof Error?error.message:'Saved session queue data is invalid.');}
+    }
+    // Internal transaction identifiers never count toward the public metadata budget.
+    const {sessionWriteId:_write,sessionQueueOverhead:_overhead,...logical}=hydrated;
+    assertCheckpointBounds(logical);
+    return structuredClone(stripKey(hydrated)) as RecoveryCheckpoint<T>;
   } finally {
     db.close();
   }
@@ -343,13 +363,20 @@ async function writeRecoveryCheckpoint<T>(params: RecoveryWriteParams<T>,owned:b
       return structuredClone(stripKey(next));
     }
 
-    // Keep serialization out of the IndexedDB transaction. Only the owned
-    // session state can be measured in advance; other recovery callers retain
-    // the original validation path and schema.
-    const measuredStateBytes=owned&&params.activityType==='session_study'
-      ? await measureOwnedSessionCheckpointState(cleanState) : undefined;
-    if(measuredStateBytes!==undefined&&measuredStateBytes>MAX_CHECKPOINT_BYTES)
-      throw new RecoveryValidationError('Draft checkpoint exceeds the 10 MiB metadata limit. Large binary files are stored separately.');
+    if(owned&&params.activityType==='session_study'&&params.expectedRevision!==undefined){
+      try{
+        const saved=await writeOwnedSessionRecovery({key,ownerId:owner,activityId,schemaVersion:params.schemaVersion,expectedRevision:params.expectedRevision,state:cleanState});
+        return {checkpointId:key,ownerId:owner,activityId,activityType:params.activityType,schemaVersion:params.schemaVersion,revision:saved.revision,updatedAt:saved.updatedAt,state:cleanState};
+      }catch(error){
+        if(error instanceof SessionWriteError){
+          if(error.code==='conflict')throw new RecoveryConflictError(key,params.expectedRevision,error.actualRevision??0);
+          throw new RecoveryValidationError(error.message);
+        }
+        if(isQuotaExceededError(error))throw normalizeStorageError(error,'saving a recovery checkpoint');
+        throw error;
+      }
+    }
+
     const db = await openRecoveryDb();
     try {
       const saved = await new Promise<RecoveryCheckpoint<T>>((resolve, reject) => {
@@ -399,8 +426,9 @@ async function writeRecoveryCheckpoint<T>(params: RecoveryWriteParams<T>,owned:b
               updatedAt: now,
               state: cleanState,
             };
-            assertCheckpointBounds(resultRow,measuredStateBytes);
+            assertCheckpointBounds(resultRow);
             retireDraftLease(store,owner,existing,candidateLease);
+            if(params.activityType==='session_study')store.delete(sessionQueueKey(key));
             store.put(resultRow);
           } catch (err) {
             txErr = err instanceof Error ? err : new Error(String(err));
@@ -483,6 +511,8 @@ export async function deleteRecoveryCheckpoint(
               store.put({key:revisionFloorKey(key),floor:Math.max(floor,revision)});
               store.delete(key);
             }
+            // Also remove an orphan left by a legacy client after a fenced delete.
+            if(activityType==='session_study')store.delete(sessionQueueKey(key));
           }catch(error){failure=error;tx.abort();}
         };
         req.onsuccess=onRead;
@@ -645,6 +675,6 @@ export async function flushAllRecoveryWrites(strict = false): Promise<void> {
 }
 
 function stripKey<T>(row: StoredCheckpointRow<T>): RecoveryCheckpoint<T> {
-  const { key: _key, ...checkpoint } = row;
+  const {key:_key,sessionQueueRef:_ref,sessionQueueOverhead:_overhead,sessionWriteId:_write,...checkpoint}=row;
   return checkpoint;
 }

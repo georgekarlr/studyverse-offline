@@ -1,3 +1,4 @@
+import {immutableSessionQueue} from '../../engine/runtime/immutableSessionQueue';
 import { RecoverySaveNotice, recoverySaveMessage } from './RecoverySaveNotice';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -58,6 +59,7 @@ import {
 import {
   capturePinnedModuleRevision,
   createRevisionedStudyCheckpointWriter,
+  captureSessionStudyCheckpoint,
   type RevisionedStudyCheckpointWriter,
   isPinnedSessionModuleStillCompatible,
   makeStudyCompletionId,
@@ -90,7 +92,8 @@ export function SessionGamePracticeView(p: Props) {
     createRevisionedStudyCheckpointWriter<SessionStudyCheckpointState>(
       p.initialCheckpoint?.revision ?? 0,
       (snapshot, revision) => saveSessionStudyCheckpoint(p.owner, snapshot, revision, 'writer-owned'),
-      revision=>deleteRecoveryCheckpoint(p.owner,'session_study',p.sessionId,revision)
+      revision=>deleteRecoveryCheckpoint(p.owner,'session_study',p.sessionId,revision),
+      captureSessionStudyCheckpoint
     )
   );
   const [config, setConfig] = useState(() =>
@@ -144,7 +147,7 @@ function SessionGameRound(
   }, [restored, restoredCompleted, p.repo]);
 
   const [launch] = useState(() => ({
-    config: structuredClone(p.config),
+    config: {...structuredClone({...p.config,queue:[]}),queue:immutableSessionQueue(p.config.queue)},
     module: structuredClone(p.module),
     queue: restored
       ? structuredClone(restored.controllerSnapshot.queue)
@@ -475,6 +478,7 @@ function SessionGameRound(
             timerSeconds: config.timerEnabled ? config.timerSeconds : undefined,
           },
           ...(latestSnapshotRef.current ? { initialSnapshot: latestSnapshotRef.current } : {}),
+          reuseRecoveryQueue:true,
           onState: (s) => {
             if (handle.isCurrent()) setState(s);
           },

@@ -1,3 +1,4 @@
+import {immutableSessionQueue} from './immutableSessionQueue';
 import type {AnswerCheckMode,EvaluationResult,LearnerAnswer,StudyItemType,StudyQueueItem} from '../../types/study';
 import {normalizeGameAnswer,projectPublicGameItem} from '../localHtmlModuleSdk';
 import {evaluateStudyItem} from '../evaluator';
@@ -63,7 +64,7 @@ export interface SessionController{
   getState():PublicSessionState;
   /** Clock-only read; does not project questions or scan answer records. */
   getRemainingSeconds():number|null;
-  exportSnapshot():SessionControllerSnapshot;
+  exportSnapshot(reuseRecoveryQueue?:boolean):SessionControllerSnapshot;
   handleMessage(input:{source:unknown;expectedSource:unknown;data:unknown}):SessionRequestDecision;
   navigate(index:number):boolean;
   reopenAnswer():boolean;
@@ -204,10 +205,11 @@ function buildSessionController(options:Options,seed?:InternalSeed):SessionContr
     }
     return out;
   }
-  function exportSnapshot():SessionControllerSnapshot{
-    return structuredClone({
+  let recoveryQueue:StudyQueueItem[]|undefined;
+  function exportSnapshot(reuseRecoveryQueue=false):SessionControllerSnapshot{
+    const snapshot=structuredClone({
       version:SESSION_CONTROLLER_SNAPSHOT_VERSION,
-      queue,
+      queue:reuseRecoveryQueue?[]:queue,
       supportedTypes:Array.from(supported),
       moduleName,
       checkMode,
@@ -232,7 +234,8 @@ function buildSessionController(options:Options,seed?:InternalSeed):SessionContr
       paused,
       defeatPending,
       attemptCount,
-    });
+    }) as SessionControllerSnapshot;
+    return reuseRecoveryQueue?{...snapshot,queue:recoveryQueue??=immutableSessionQueue(queue)}:snapshot;
   }
   function navigate(next:number){
     if(mode||!active()||!Number.isSafeInteger(next)||next<0||next>=queue.length)return false;

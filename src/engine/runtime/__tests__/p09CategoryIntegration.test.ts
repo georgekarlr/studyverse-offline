@@ -426,3 +426,22 @@ test('checkpoint worker state measurement preserves exact JSON UTF-8 metadata bo
     assert.equal(checkpointBytesWithStateSize(row,measureCheckpointStateSync(state)),new TextEncoder().encode(JSON.stringify(row)).byteLength);
   }
 });
+
+test('session recovery queue sidecar round trips and rejects missing or mismatched references',async()=>{
+  const {splitSessionQueues,restoreSessionQueues,sessionQueueKey}=await import('../../../persistence/sessionRecoveryQueues');
+  const state={round:1,config:{queue:makeStudyQueue(),shuffle:true},controllerSnapshot:{queue:makeStudyQueue().reverse(),answers:{'set1:item1':{kind:'single_choice',choiceId:'b'}}},savedToLedger:false};
+  const key='owner::session_study::run',split=splitSessionQueues(state)!;
+  assert(!Object.hasOwn(split.state.config as object,'queue'));assert(!Object.hasOwn(split.state.controllerSnapshot as object,'queue'));
+  const sidecar={key:sessionQueueKey(key),checkpointKey:key,ref:'revision-1',...split.queues};
+  assert.deepEqual(restoreSessionQueues(split.state,sidecar,key,'revision-1'),state);
+  assert.throws(()=>restoreSessionQueues(split.state,null,key,'revision-1'));
+  assert.throws(()=>restoreSessionQueues(split.state,sidecar,key,'revision-2'));
+  assert.throws(()=>restoreSessionQueues(split.state,sidecar,'other','revision-1'));
+});
+
+test('trusted recovery snapshots reuse only immutable queues, ordinary exports remain detached',async()=>{
+  const controller=createSessionController({queue:makeStudyQueue(),supportedTypes:['multiple_choice'],moduleName:'Recovery test',token:'recovery',now:()=>0,checkMode:'after_answering'});
+  const a=controller.exportSnapshot(true),b=controller.exportSnapshot(true),normal=controller.exportSnapshot();
+  assert.equal(a.queue,b.queue);assert(Object.isFrozen(a.queue));assert(Object.isFrozen(a.queue[0].item.data));
+  normal.queue[0].studySetTitle='changed';assert.notEqual(a.queue[0].studySetTitle,'changed');assert.notEqual(a.answers,b.answers);
+});

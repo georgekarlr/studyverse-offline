@@ -1,0 +1,11 @@
+# Session recovery storage
+
+The existing public checkpoint schema and study controller protocol remain unchanged. Session Study recovery writes are serialized in accepted-transition order. A trusted round captures deeply immutable copies of the configuration queue and controller queue, and detaches mutable answers/progression synchronously. Ordinary controller snapshot exports and other activity recovery remain unchanged.
+
+A dedicated local module worker performs metadata size validation, queue digest calculation and the IndexedDB transaction. The same commit function is used on the main thread when a worker is unavailable or interrupted. No delay or coalescing of accepted transitions is introduced. Retries reuse the write identifier and expected revision; they cannot silently adopt a newer revision. Storage quota and revision conflicts remain visible to the caller.
+
+In the existing checkpoints object store, the session row stores changing metadata, a queue reference and a private write identifier. The reserved key `::session-queues::<checkpoint key>` stores the configuration queue and controller queue. It is not listed as an activity. The first write (or changed queue) and its sidecar commit atomically; unchanged deeply immutable queues can use a compact message and reuse the sidecar. Recovery reads both rows in the same transaction, checks the reference and digest, and restores the original logical state before existing study validation. The logical 10 MiB checkpoint limit still includes both queues. Explicit delete removes the sidecar with the checkpoint and preserves the existing revision floor.
+
+Legacy full checkpoints are read without migration and converted on their next successful owned session save. Older application versions do not understand compact rows; update all tabs and avoid downgrading while a compact session is pending. The new reader retains invalid or missing queue records for recovery rather than treating them as empty sessions.
+
+Local regression command: `npx tsx --test tests/recovery/session-recovery-worker.test.mjs`. This uses a deterministic transaction test double. Full build, real IndexedDB worker integration, PWA offline reload and device performance should be verified separately.

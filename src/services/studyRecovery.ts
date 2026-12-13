@@ -1,3 +1,4 @@
+import {immutableSessionQueue} from '../engine/runtime/immutableSessionQueue';
 import type { StudyRepository } from '../persistence/repository';
 import {
   deleteRecoveryCheckpoint,
@@ -111,7 +112,8 @@ export interface RevisionedStudyCheckpointWriter<T> {
 export function createRevisionedStudyCheckpointWriter<T>(
   initialRevision: number,
   save: (state: T, expectedRevision: number) => Promise<RecoveryCheckpoint<T>>,
-  remove: (expectedRevision:number)=>Promise<void>
+  remove: (expectedRevision:number)=>Promise<void>,
+  capture:(state:T)=>T=structuredClone
 ): RevisionedStudyCheckpointWriter<T> {
   let revision = initialRevision;
   let tail: Promise<void> = Promise.resolve();
@@ -121,7 +123,7 @@ export function createRevisionedStudyCheckpointWriter<T>(
     write(state) {
       if(discarded)return Promise.resolve();
       if(closing)return closing;
-      const snapshot = structuredClone(state);
+      const snapshot = capture(state);
       const next = tail.catch(() => undefined).then(async () => {
         if (typeof indexedDB === 'undefined') throw new Error('Durable recovery storage is unavailable.');
         const saved = await save(snapshot, revision);
@@ -142,6 +144,14 @@ export function createRevisionedStudyCheckpointWriter<T>(
       return closing;
     },
   };
+}
+
+/** Round-owned immutable queues can be shared; all mutable answers and config
+ * fields are still synchronously detached at the accepted write boundary. */
+export function captureSessionStudyCheckpoint(state:SessionStudyCheckpointState):SessionStudyCheckpointState{
+  const configQueue=immutableSessionQueue(state.config.queue),controllerQueue=immutableSessionQueue(state.controllerSnapshot.queue);
+  const snapshot=structuredClone({...state,config:{...state.config,queue:[]},controllerSnapshot:{...state.controllerSnapshot,queue:[]}});
+  return {...snapshot,config:{...snapshot.config,queue:configQueue},controllerSnapshot:{...snapshot.controllerSnapshot,queue:controllerQueue}};
 }
 
 export function makeStudyCompletionId(sessionId: string, round: number): string {
