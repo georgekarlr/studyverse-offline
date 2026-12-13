@@ -175,7 +175,6 @@ export interface GameModulesIdeViewProps {
   routeGameId?: string;
   onSelectGameRoute?: (gameId: string | undefined) => void;
   onModulesChanged: () => void;
-  onOpenStudyConfigurator: () => void;
   registerNavigationGuard?: (guard: ((onProceed: () => void) => void) | null) => void;
   onReturnToSafeCategory?: () => void;
   onPlayAdventure?: (mod: GameModuleRecord) => void;
@@ -357,7 +356,6 @@ function SharedGameModulesIdeView({
   routeGameId,
   onSelectGameRoute,
   onModulesChanged,
-  onOpenStudyConfigurator,
   registerNavigationGuard,
   onReturnToSafeCategory,
 }: GameModulesIdeViewProps) {
@@ -3351,7 +3349,6 @@ function SharedGameModulesIdeView({
         ideStep={ideStep}
         installedCount={categoryModules.filter((m) => m.installed).length}
         totalCount={categoryModules.length}
-        canConfigureStudy={sets.some((s) => s.items.length > 0)}
         canPushFiles={
           policy.capabilities.githubTransfer &&
           files.length > 0 &&
@@ -3422,7 +3419,6 @@ function SharedGameModulesIdeView({
         }
         onOpenAiGuide={() => setAiGuideOpen(true)}
         onStartNewGame={handleStartNewGameWizard}
-        onOpenStudyConfigurator={onOpenStudyConfigurator}
       />
 
       {pendingDraftRecovery && (

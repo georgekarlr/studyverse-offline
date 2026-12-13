@@ -1530,7 +1530,6 @@ export function IndependentAuthoringWorkspace({
           ideStep={step}
           installedCount={catalog.filter((m) => m.installed).length}
           totalCount={catalog.length}
-          canConfigureStudy={false}
           canPushFiles={draft.files.length > 0 && !busy && !assetBusy}
           onChangeTab={changeWorkspaceTab}
           onOpenGithubImport={
@@ -1574,7 +1573,6 @@ export function IndependentAuthoringWorkspace({
           }}
           onOpenAiGuide={() => setGuideOpen(true)}
           onStartNewGame={create}
-          onOpenStudyConfigurator={() => {}}
         />
       )}
 

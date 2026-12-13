@@ -290,3 +290,11 @@ test('project toolbar separates metadata from primary actions and wraps long typ
   assert(css.includes('grid-template-columns: minmax(0,1fr) max-content'));
   assert(css.includes('@container ide-project-toolbar (min-width: 48rem)'));
 });
+
+test('games workspace header is authoring-only; study launch remains in the Library',()=>{
+  const header=readFileSync(new URL('../../../components/ide/GameWorkspaceHeader.tsx',import.meta.url),'utf8');
+  const app=readFileSync(new URL('../../../App.tsx',import.meta.url),'utf8');
+  assert(!header.includes('Configure Study Session'));
+  assert(!header.includes('onOpenStudyConfigurator'));
+  assert(app.includes('onConfigureMultiSetStudy={() => handleOpenPracticeSetup()}'));
+});

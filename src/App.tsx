@@ -1214,7 +1214,6 @@ function Workspace({ owner, openAccount, bootEntry }: { owner: string; openAccou
               routeGameId={location.gameId}
               onSelectGameRoute={handleSelectGameRoute}
               onModulesChanged={triggerRefresh}
-              onOpenStudyConfigurator={() => handleOpenPracticeSetup()}
               registerNavigationGuard={registerGamesNavigationGuard}
               onReturnToSafeCategory={() => {
                 setNavigationNotice(null);

@@ -5,7 +5,6 @@ import {
   Download,
   FolderGit2,
   Package,
-  Play,
   Plus,
   Sparkles,
   Upload,
@@ -22,7 +21,6 @@ interface GameWorkspaceHeaderProps {
   ideStep: IdeStep;
   installedCount: number;
   totalCount: number;
-  canConfigureStudy: boolean;
   canPushFiles: boolean;
   onChangeTab: (tab: 'modules' | 'ide') => void;
   onOpenGithubImport?: () => void;
@@ -30,7 +28,6 @@ interface GameWorkspaceHeaderProps {
   onOpenGithubPush?: () => void;
   onOpenAiGuide: () => void;
   onStartNewGame: () => void;
-  onOpenStudyConfigurator: () => void;
 }
 
 export function GameWorkspaceHeader({
@@ -41,7 +38,6 @@ export function GameWorkspaceHeader({
   ideStep,
   installedCount,
   totalCount,
-  canConfigureStudy,
   canPushFiles,
   onChangeTab,
   onOpenGithubImport,
@@ -49,7 +45,6 @@ export function GameWorkspaceHeader({
   onOpenGithubPush,
   onOpenAiGuide,
   onStartNewGame,
-  onOpenStudyConfigurator,
 }: GameWorkspaceHeaderProps) {
   return (
     <>
@@ -136,17 +131,6 @@ export function GameWorkspaceHeader({
             <span>New Game Module</span>
           </button>
 
-          {canConfigureStudy && (
-            <button
-              type="button"
-              disabled={busy}
-            onClick={onOpenStudyConfigurator}
-              className="holo-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold min-w-0 max-w-full whitespace-normal"
-            >
-              <Play className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Configure Study Session</span>
-            </button>
-          )}
         </div>
       </div>
 
