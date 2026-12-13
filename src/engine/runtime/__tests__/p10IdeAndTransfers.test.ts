@@ -279,3 +279,14 @@ test('mobile IDE uses one persistent responsive workbench in each authoring cate
   assert(fullscreen.includes("'Enter app fullscreen'"));assert(fullscreen.includes("'Exit app fullscreen'"));
   assert(settings.indexOf('>Display</h2>')<settings.indexOf('{/* Appearance & Accessibility */}'));
 });
+
+test('project toolbar separates metadata from primary actions and wraps long type labels',()=>{
+  const source=readFileSync(new URL('../../../components/views/GameModulesIdeView.tsx',import.meta.url),'utf8');
+  const css=readFileSync(new URL('../../../index.css',import.meta.url),'utf8');
+  const toolbar=source.slice(source.indexOf('className="ide-project-toolbar'),source.indexOf('{detailsOpen && (',source.indexOf('className="ide-project-toolbar')));
+  for(const name of ['ide-project-heading','ide-project-identity','ide-project-name','ide-project-meta','ide-project-support','ide-project-primary-actions','ide-project-export-tools'])assert(toolbar.includes(name),name);
+  assert(!toolbar.includes('whitespace-nowrap'));
+  assert(css.includes('.ide-project-support { flex: 0 0 100%;'));
+  assert(css.includes('grid-template-columns: minmax(0,1fr) max-content'));
+  assert(css.includes('@container ide-project-toolbar (min-width: 48rem)'));
+});

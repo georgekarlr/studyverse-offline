@@ -35,9 +35,9 @@ export function GameSetupStepper({
   return (
     <nav
       aria-label="Game creation steps"
-      className="holo-card rounded-2xl p-3 flex flex-wrap items-center justify-between gap-3"
+      className="holo-card min-w-0 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-3"
     >
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
         {(
           [
             { id: 'types', num: 1, label: step2Label },
@@ -51,7 +51,7 @@ export function GameSetupStepper({
               <button
                 type="button"
                 onClick={() => onSelectStep(step.id)}
-                className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                className={`inline-flex min-w-0 max-w-full items-center gap-2 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors ${
                   active
                     ? 'holo-btn-primary'
                     : completed

@@ -3625,9 +3625,9 @@ function SharedGameModulesIdeView({
           ) : (
             /* Step 3: Unified Shared IDE Workbench */
             <div className="space-y-3 min-w-0">
-              <div className="holo-card rounded-2xl p-3.5 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-3 min-w-0 flex-1">
+              <div className="ide-project-toolbar holo-card rounded-2xl p-3.5 space-y-3">
+                <div className="ide-project-heading">
+                  <div className="ide-project-identity">
                     <label htmlFor="ide-mod-name" className="sr-only">
                       Module Name
                     </label>
@@ -3637,16 +3637,16 @@ function SharedGameModulesIdeView({
                       value={name}
                       onChange={(e) => setName(e.target.value)}
                       placeholder="Module Name"
-                      className="holo-input w-full sm:w-56 md:w-64 rounded-xl px-3 py-1.5 text-sm font-semibold text-slate-900 dark:text-slate-100 shrink-0"
+                      className="ide-project-name holo-input rounded-xl px-3 py-1.5 text-sm font-semibold text-slate-900 dark:text-slate-100"
                     />
 
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 dark:text-slate-400">
-                      <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                    <div className="ide-project-meta text-xs text-slate-600 dark:text-slate-400">
+                      <span className="ide-project-framework inline-flex items-center gap-1.5">
                         <Layers
                           className="h-3.5 w-3.5 text-indigo-500 dark:text-sky-400 shrink-0"
                           aria-hidden="true"
                         />
-                        <span className="font-medium text-slate-800 dark:text-slate-200">
+                        <span className="min-w-0 font-medium text-slate-800 dark:text-slate-200">
                           {activeFrameworkInfo.name}
                           {localEngine ? ' · ' + LOCAL_ENGINE_LABELS[localEngine] : ''}
                         </span>
@@ -3655,34 +3655,31 @@ function SharedGameModulesIdeView({
                       <button
                         type="button"
                         onClick={handleRegenerateProject}
-                        className="holo-btn-secondary rounded-xl px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap"
+                        className="ide-project-starter holo-btn-secondary rounded-xl px-2.5 py-1.5 text-xs font-semibold"
                       >
                         {files.length === 0 ? 'Generate Starter' : 'Reset Starter'}
                       </button>
 
-                      <span aria-hidden="true" className="text-slate-400">
-                        ·
-                      </span>
-                      <span className="whitespace-nowrap">
+                      <div className="ide-project-support">
                         {policy.wizardMode === 'multiple_item_types'
                           ? 'Study Item Support:'
                           : 'Study Type:'}{' '}
                         <strong className="text-slate-800 dark:text-slate-200">
                           {supportedTypes.map(getItemTypeLabel).join(', ')}
                         </strong>
-                      </span>
+                      </div>
                       <button
                         type="button"
                         onClick={() => setIdeStep('types')}
-                        className="text-indigo-600 dark:text-sky-400 font-semibold hover:underline whitespace-nowrap"
+                        className="ide-project-change-type text-indigo-600 dark:text-sky-400 font-semibold hover:underline"
                       >
                         Change Type
                       </button>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-xs text-slate-500 dark:text-slate-400 hidden sm:inline">
+                  <div className="ide-project-primary-actions">
+                    <span className="ide-project-status text-xs text-slate-500 dark:text-slate-400">
                       {isDraftDirty
                         ? 'Unsaved changes'
                         : editingId
@@ -3695,9 +3692,9 @@ function SharedGameModulesIdeView({
                     <button
                       type="button"
                       onClick={handleRunStageNow}
-                      className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                      className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200"
                     >
-                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                      <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span>Run Stage</span>
                     </button>
 
@@ -3705,33 +3702,33 @@ function SharedGameModulesIdeView({
                       type="button"
                       disabled={saveBusy || textureBusy}
                       onClick={() => void handleSaveModule()}
-                      className="holo-btn-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap"
+                      className="holo-btn-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold"
                     >
-                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                      <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span>Save Module</span>
                     </button>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-200/70 dark:border-slate-800/80">
-                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <div className="ide-project-secondary-actions pt-2.5 border-t border-slate-200/70 dark:border-slate-800/80">
+                  <div className="ide-project-tools">
                     <div
                       role="group"
                       aria-label="Workspace layout"
-                      className="holo-card-subtle hidden lg:inline-flex items-center rounded-xl p-0.5"
+                      className="ide-project-desktop-layout holo-card-subtle items-center rounded-xl p-0.5"
                     >
                       <button
                         type="button"
                         aria-pressed={workbenchLayout === 'explorer-code'}
                         onClick={() => setWorkbenchLayout('explorer-code')}
                         title="Show Explorer and Code Editor"
-                        className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                        className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors ${
                           workbenchLayout === 'explorer-code'
                             ? 'holo-btn-primary'
                             : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                         }`}
                       >
-                        <PanelLeft className="h-3 w-3" aria-hidden="true" />
+                        <PanelLeft className="h-3 w-3 shrink-0" aria-hidden="true" />
                         <span>Explorer</span>
                       </button>
                       <button
@@ -3739,13 +3736,13 @@ function SharedGameModulesIdeView({
                         aria-pressed={workbenchLayout === 'focus-code'}
                         onClick={() => setWorkbenchLayout('focus-code')}
                         title="Focus Code Editor"
-                        className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                        className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors ${
                           workbenchLayout === 'focus-code'
                             ? 'holo-btn-primary'
                             : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                         }`}
                       >
-                        <Code2 className="h-3 w-3" aria-hidden="true" />
+                        <Code2 className="h-3 w-3 shrink-0" aria-hidden="true" />
                         <span>Focus</span>
                       </button>
                       <button
@@ -3758,13 +3755,13 @@ function SharedGameModulesIdeView({
                           }
                         }}
                         title="Dock Live Test Stage in Right Sidebar"
-                        className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                        className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors ${
                           liveTestMode === 'docked'
                             ? 'holo-btn-primary'
                             : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                         }`}
                       >
-                        <PanelRight className="h-3 w-3" aria-hidden="true" />
+                        <PanelRight className="h-3 w-3 shrink-0" aria-hidden="true" />
                         <span>Dock</span>
                       </button>
                     </div>
@@ -3773,9 +3770,9 @@ function SharedGameModulesIdeView({
                       type="button"
                       onClick={() => setQuickOpen(true)}
                       title="Quick Open File (Ctrl/Cmd + P)"
-                      className="holo-btn-secondary inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                      className="holo-btn-secondary inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200"
                     >
-                      <Search className="h-3.5 w-3.5" aria-hidden="true" />
+                      <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span>Quick Open</span>
                     </button>
 
@@ -3784,35 +3781,35 @@ function SharedGameModulesIdeView({
                       onClick={() => setShortcutsOpen(true)}
                       aria-label="Keyboard Shortcuts"
                       title="Keyboard Shortcuts"
-                      className="holo-btn-secondary inline-flex items-center gap-1 rounded-xl px-2 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                      className="holo-btn-secondary inline-flex items-center gap-1 rounded-xl px-2 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200"
                     >
-                      <Keyboard className="h-3.5 w-3.5" aria-hidden="true" />
+                      <Keyboard className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     </button>
 
                     <button
                       type="button"
                       onClick={() => setDetailsOpen((v) => !v)}
                       aria-expanded={detailsOpen}
-                      className="holo-btn-secondary inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                      className="holo-btn-secondary inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200"
                     >
-                      <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                      <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span>Details</span>
                       {detailsOpen ? (
-                        <ChevronUp className="h-3 w-3" aria-hidden="true" />
+                        <ChevronUp className="h-3 w-3 shrink-0" aria-hidden="true" />
                       ) : (
-                        <ChevronDown className="h-3 w-3" aria-hidden="true" />
+                        <ChevronDown className="h-3 w-3 shrink-0" aria-hidden="true" />
                       )}
                     </button>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                  <div className="ide-project-export-tools">
                     <button
                       type="button"
                       onClick={handleExportModuleJson}
                       title="Export editable IDE project JSON, including supported quota-backed assets"
-                      className="holo-btn-secondary inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                      className="holo-btn-secondary inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200"
                     >
-                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                      <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span>Export Source</span>
                     </button>
 
@@ -3820,9 +3817,9 @@ function SharedGameModulesIdeView({
                       type="button"
                       onClick={() => void handleDownloadPackageFromIde()}
                       title="Download verifiable offline package (.studyverse-package.zip)"
-                      className="holo-btn-secondary inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                      className="holo-btn-secondary inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200"
                     >
-                      <PackageCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                      <PackageCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span>Export Package (.zip)</span>
                     </button>
 
@@ -3830,9 +3827,9 @@ function SharedGameModulesIdeView({
                       type="button"
                       onClick={handleDownloadRunnableAppFromIde}
                       title="Build and download standalone runnable application (.studyverse-app.html) without editable source code"
-                      className="holo-btn-secondary inline-flex items-center gap-1 rounded-xl border border-emerald-500/50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 whitespace-nowrap"
+                      className="holo-btn-secondary inline-flex items-center gap-1 rounded-xl border border-emerald-500/50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
                     >
-                      <PackageCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                      <PackageCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span>Download App</span>
                     </button>
 
@@ -3843,13 +3840,13 @@ function SharedGameModulesIdeView({
                         liveTestMode === 'window' && liveTestWindowOpen && !liveTestMinimized
                       }
                       title="Open Live Test in floating Second Window"
-                      className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                      className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors ${
                         liveTestMode === 'window' && liveTestWindowOpen && !liveTestMinimized
                           ? 'holo-btn-secondary !border-sky-400/60 text-indigo-700 dark:text-sky-300'
                           : 'holo-btn-secondary text-slate-700 dark:text-slate-200'
                       }`}
                     >
-                      <AppWindow className="h-3.5 w-3.5" aria-hidden="true" />
+                      <AppWindow className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span>Second Window</span>
                     </button>
 
@@ -3857,9 +3854,9 @@ function SharedGameModulesIdeView({
                       type="button"
                       onClick={handleOpenFullscreenStage}
                       title="Open Live Test Stage in Full Screen"
-                      className="holo-btn-secondary inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                      className="holo-btn-secondary inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200"
                     >
-                      <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      <Maximize2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span>Full Screen</span>
                     </button>
                   </div>

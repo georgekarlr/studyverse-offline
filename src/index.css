@@ -681,3 +681,46 @@ html.immersive-game-active main.holo-view-enter { animation:none; transform:none
   .ide-code-pane :where(button) { max-width:100%; }
   .app-mobile-page .app-setup-heading h2 { overflow-wrap:anywhere; }
 }
+
+/* Project toolbar: independent grid tracks avoid intrinsic-width competition
+   between project metadata and Run/Save. Narrow is the safe fallback. */
+.ide-project-toolbar { container: ide-project-toolbar / inline-size; min-width: 0; max-width: 100%; }
+.ide-project-heading, .ide-project-identity, .ide-project-meta,
+.ide-project-primary-actions, .ide-project-secondary-actions,
+.ide-project-tools, .ide-project-export-tools { min-width: 0; }
+.ide-project-heading, .ide-project-identity { display: grid; grid-template-columns: minmax(0,1fr); gap: .75rem; }
+.ide-project-name { width: 100%; min-width: 0; max-width: 100%; min-height: 44px; }
+.ide-project-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem .625rem; }
+.ide-project-framework { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.ide-project-support { flex: 0 0 100%; min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; line-height: 1.5; }
+.ide-project-change-type { text-align: left; }
+.ide-project-primary-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .5rem; align-items: center; }
+.ide-project-status { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.ide-project-secondary-actions { display: grid; gap: .625rem; }
+.ide-project-tools { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); gap: .375rem; }
+.ide-project-export-tools { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .375rem; }
+.ide-project-export-tools > button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.ide-project-desktop-layout { display: none; }
+.ide-project-toolbar :is(.ide-project-primary-actions,.ide-project-tools,.ide-project-export-tools) > button,
+.ide-project-starter, .ide-project-change-type {
+  min-width: 0; max-width: 100%; min-height: 44px; white-space: normal; overflow-wrap: anywhere;
+}
+.ide-project-toolbar :is(.ide-project-primary-actions,.ide-project-tools,.ide-project-export-tools) > button {
+  justify-content: center; text-align: center;
+}
+.ide-project-toolbar button > span { min-width: 0; overflow-wrap: anywhere; }
+.ide-project-toolbar button > svg { flex-shrink: 0; }
+.ide-project-tools > button[aria-label="Keyboard Shortcuts"] { min-width: 44px; }
+@container ide-project-toolbar (min-width: 48rem) {
+  .ide-project-heading { grid-template-columns: minmax(0,1fr) max-content; align-items: center; }
+  .ide-project-name { width: min(100%,16rem); }
+  .ide-project-primary-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
+  .ide-project-secondary-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+  .ide-project-tools, .ide-project-export-tools { display: flex; flex-wrap: wrap; align-items: center; }
+  .ide-project-toolbar :is(.ide-project-primary-actions,.ide-project-tools,.ide-project-export-tools) > button,
+  .ide-project-starter, .ide-project-change-type { min-height: 32px; }
+  .ide-project-name { min-height: 36px; }
+}
+@media (min-width:1280px) {
+  .ide-project-desktop-layout { display: inline-flex; flex-wrap: wrap; max-width: 100%; }
+}
