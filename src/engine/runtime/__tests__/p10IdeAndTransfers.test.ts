@@ -296,5 +296,10 @@ test('games workspace header is authoring-only; study launch remains in the Libr
   const app=readFileSync(new URL('../../../App.tsx',import.meta.url),'utf8');
   assert(!header.includes('Configure Study Session'));
   assert(!header.includes('onOpenStudyConfigurator'));
+  for (const path of ['ide/SessionAuthoringWorkspace.tsx','ide/AdventureAuthoringWorkspace.tsx','ide/IndependentAuthoringWorkspace.tsx','views/GameModulesIdeView.tsx']) {
+    const source = readFileSync(new URL('../../../components/'+path,import.meta.url),'utf8');
+    assert(!/onOpenStudyConfigurator|canConfigureStudy/.test(source), path);
+  }
+  assert(!/onOpenStudyConfigurator|canConfigureStudy/.test(app));
   assert(app.includes('onConfigureMultiSetStudy={() => handleOpenPracticeSetup()}'));
 });

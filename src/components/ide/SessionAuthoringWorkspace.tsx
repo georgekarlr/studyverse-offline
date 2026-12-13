@@ -7,8 +7,6 @@ interface Props {
   onModulesChanged?: () => void;
   registerNavigationGuard?: (guard: ((proceed: () => void) => void) | null) => void;
   sharedWorkspace?: boolean;
-  onOpenStudyConfigurator?: () => void;
-  canConfigureStudy?: boolean;
 }
 
 /** Compatibility delegate routing directly into the shared GameModulesIdeView workbench. */
@@ -18,7 +16,6 @@ export function SessionAuthoringWorkspace({
   onModulesChanged,
   registerNavigationGuard,
   sharedWorkspace = false,
-  onOpenStudyConfigurator,
 }: Props) {
   if (!repo) return null;
   const content = (
@@ -29,7 +26,6 @@ export function SessionAuthoringWorkspace({
       sets={[]}
       repo={repo}
       onModulesChanged={() => onModulesChanged?.()}
-      onOpenStudyConfigurator={() => onOpenStudyConfigurator?.()}
       registerNavigationGuard={registerNavigationGuard}
     />
   );
