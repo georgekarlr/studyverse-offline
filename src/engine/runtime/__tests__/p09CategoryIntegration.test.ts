@@ -418,3 +418,11 @@ test('session clock reads and cached aggregates preserve mastery transitions and
   const untimed=createSessionController({queue,supportedTypes:['multiple_choice'],moduleName:'Untimed',token:'u',now:()=>now,checkMode:'review_at_end'});
   assert.equal(untimed.getRemainingSeconds(),null);
 });
+
+test('checkpoint worker state measurement preserves exact JSON UTF-8 metadata bounds',async()=>{
+  const {measureCheckpointStateSync,checkpointBytesWithStateSize}=await import('../../../persistence/sessionCheckpointSize');
+  for(const state of [{queue:[{title:'漢字 😀',answer:'\\"'}],results:{}},{array:[null,1,true],ignored:undefined},null]){
+    const row={key:'owner::session_study::run',schemaVersion:1,revision:123,updatedAt:Date.now(),state};
+    assert.equal(checkpointBytesWithStateSize(row,measureCheckpointStateSync(state)),new TextEncoder().encode(JSON.stringify(row)).byteLength);
+  }
+});

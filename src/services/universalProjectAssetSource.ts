@@ -33,6 +33,18 @@ export function createRepositoryAssetByteSource(
     )
   );
   const byPath = new Map(descriptors.map((d) => [d.path, d]));
+  // Coalesce concurrent reads of small, revision-pinned pages. Never retain
+  // completed bytes or share a transferable buffer across guest requests.
+  const pending=new Map<string,Promise<Uint8Array|null>>();
+  function readShared(key:string,length:number,load:()=>Promise<Uint8Array|null>):Promise<Uint8Array|null>{
+    if(length>256*1024)return load();
+    const existing=pending.get(key);
+    if(existing)return existing.then(bytes=>bytes?.slice()??null);
+    if(pending.size>=8)return load();
+    const task=load();pending.set(key,task);
+    void task.then(()=>pending.delete(key),()=>pending.delete(key));
+    return task.then(bytes=>bytes?.slice()??null);
+  }
 
   return Object.freeze<AssetByteSource>({
     revision: manifest.revision,
@@ -52,7 +64,7 @@ export function createRepositoryAssetByteSource(
         throw new Error(`Asset "${cleanPath}" not found in project manifest.`);
       }
       if (!desc.digest) throw new Error('Missing asset digest in project manifest.');
-      const bytes = await repo.readUniversalProjectAssetBytes(moduleId, desc.path, { revision: manifest.revision, digest: desc.digest });
+      const bytes = await readShared('full:'+desc.path,desc.byteLength,()=>repo.readUniversalProjectAssetBytes(moduleId, desc.path, { revision: manifest.revision, digest: desc.digest }));
       if (signal?.aborted) {
         throw new Error('Asset read aborted.');
       }
@@ -71,12 +83,12 @@ export function createRepositoryAssetByteSource(
         throw new Error(`Asset "${cleanPath}" not found in project manifest.`);
       }
       if (!desc.digest) throw new Error('Missing asset digest in project manifest.');
-      const bytes = await repo.readUniversalProjectAssetRange(
+      const bytes = await readShared(JSON.stringify(['range',desc.path,offset,length]),length,()=>repo.readUniversalProjectAssetRange(
         moduleId,
         desc.path,
         { offset, length },
         { revision: manifest.revision, digest: desc.digest }
-      );
+      ));
       if (signal?.aborted) {
         throw new Error('Asset range read aborted.');
       }

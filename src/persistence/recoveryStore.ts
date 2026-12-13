@@ -1,3 +1,4 @@
+import {checkpointBytesWithStateSize,measureOwnedSessionCheckpointState} from './sessionCheckpointSize';
 import {
   recordWorkspaceAssetDigests,
   removeWorkspaceAssetRecord,
@@ -165,7 +166,7 @@ export function buildCheckpointId(
   return `${o}::${activityType}::${a}`;
 }
 
-function assertCheckpointBounds<T>(checkpoint: RecoveryCheckpoint<T>): void {
+function assertCheckpointBounds<T>(checkpoint: RecoveryCheckpoint<T>,measuredStateBytes?:number): void {
   if (
     !checkpoint ||
     typeof checkpoint !== 'object' ||
@@ -177,8 +178,9 @@ function assertCheckpointBounds<T>(checkpoint: RecoveryCheckpoint<T>): void {
   ) {
     throw new RecoveryValidationError('Recovery checkpoint header is invalid.');
   }
-  const encoded = JSON.stringify(checkpoint);
-  const bytes = new TextEncoder().encode(encoded).byteLength;
+  const bytes = measuredStateBytes===undefined
+    ? new TextEncoder().encode(JSON.stringify(checkpoint)).byteLength
+    : checkpointBytesWithStateSize(checkpoint,measuredStateBytes);
   if (bytes > MAX_CHECKPOINT_BYTES) {
     throw new RecoveryValidationError(
       'Draft checkpoint exceeds the 10 MiB metadata limit. Large binary files are stored separately.'
@@ -341,6 +343,13 @@ async function writeRecoveryCheckpoint<T>(params: RecoveryWriteParams<T>,owned:b
       return structuredClone(stripKey(next));
     }
 
+    // Keep serialization out of the IndexedDB transaction. Only the owned
+    // session state can be measured in advance; other recovery callers retain
+    // the original validation path and schema.
+    const measuredStateBytes=owned&&params.activityType==='session_study'
+      ? await measureOwnedSessionCheckpointState(cleanState) : undefined;
+    if(measuredStateBytes!==undefined&&measuredStateBytes>MAX_CHECKPOINT_BYTES)
+      throw new RecoveryValidationError('Draft checkpoint exceeds the 10 MiB metadata limit. Large binary files are stored separately.');
     const db = await openRecoveryDb();
     try {
       const saved = await new Promise<RecoveryCheckpoint<T>>((resolve, reject) => {
@@ -390,7 +399,7 @@ async function writeRecoveryCheckpoint<T>(params: RecoveryWriteParams<T>,owned:b
               updatedAt: now,
               state: cleanState,
             };
-            assertCheckpointBounds(resultRow);
+            assertCheckpointBounds(resultRow,measuredStateBytes);
             retireDraftLease(store,owner,existing,candidateLease);
             store.put(resultRow);
           } catch (err) {

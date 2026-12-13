@@ -106,7 +106,9 @@ export function buildSessionSandboxDocument(source:SessionSourceOptions,token:st
       return;
     }
     if(d.type!=='STUDYVERSE_SESSION_STATE'||!d.state||d.state.version!==version||!Number.isSafeInteger(d.state.revision)||state&&d.state.revision<state.revision)return;
-    state=structuredClone(d.state);
+    // postMessage already detached this snapshot. Public SDK reads and each
+    // subscription still receive independent structured clones.
+    state=d.state;
     try{
       if(!started){
         started=true;
