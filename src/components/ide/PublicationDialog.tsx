@@ -19,14 +19,14 @@ function defaults(module:GameModuleRecord):Metadata{
  return {title:module.name,description:module.description,tags:[],youtubeUrl:'',visibility:'private',pricing:{kind:'free'},versionLabel:'1.0.0',releaseNotes:'Initial release'};
 }
 
-export function PublicationDialog({owner,repo,module,destination=NEW,onClose,onPublished}:{
- owner:string;repo:StudyRepository;module:GameModuleRecord;destination?:PublicationDestination;onClose:()=>void;onPublished?:()=>void;
+export function PublicationDialog({owner,repo,module,destination=NEW,initialMetadata,onClose,onPublished}:{
+ owner:string;repo:StudyRepository;module:GameModuleRecord;destination?:PublicationDestination;initialMetadata?:Metadata;onClose:()=>void;onPublished?:()=>void;
 }){
  const titleId=useId();
  const [store,setStore]=useState<PublicationDraftStore|null>(null);
  const [draft,setDraft]=useState<PublicationDraft|null>(null);
- const [metadata,setMetadata]=useState<Metadata>(()=>defaults(module));
- const [tags,setTags]=useState('');
+ const [metadata,setMetadata]=useState<Metadata>(()=>initialMetadata??defaults(module));
+ const [tags,setTags]=useState(()=>initialMetadata?.tags.join(', ')??'');
  const [busy,setBusy]=useState(false);
  const [loading,setLoading]=useState(true);
  const [error,setError]=useState('');
@@ -106,7 +106,7 @@ export function PublicationDialog({owner,repo,module,destination=NEW,onClose,onP
   if(!store||!draft)return;
   void run(async()=>{
    await store.discard(draft);
-   if(mounted.current){setDraft(null);setPreview(false);setProgress(null);setMetadata(defaults(module));setTags('');}
+   if(mounted.current){setDraft(null);setPreview(false);setProgress(null);setMetadata(initialMetadata??defaults(module));setTags(initialMetadata?.tags.join(', ')??'');}
   });
  }
  return <TopLayerDialog titleId={titleId} onCancel={onClose} busy={busy}>

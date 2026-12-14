@@ -1,6 +1,7 @@
 import React from 'react';
 import type {StudyRepository} from '../../persistence/repository';
 import {marketplaceUiEnabled} from '../../marketplace/releasePolicy';
+const MarketplaceLibraryPanel=React.lazy(()=>import('./MarketplaceLibraryPanel').then(m=>({default:m.MarketplaceLibraryPanel})));
 const PublicationDialog=React.lazy(()=>import('./PublicationDialog').then(m=>({default:m.PublicationDialog})));
 import { Code2, Download, FolderGit2, Gamepad2, PackageCheck, Plus, Trash2, Upload } from 'lucide-react';
 import {localEngineForModule,LOCAL_ENGINE_LABELS} from '../../engine/runtime/localEngineProject';
@@ -15,7 +16,7 @@ import { independentGameLaunchEligibility } from '../../engine/runtime/independe
 import { getItemTypeLabel } from '../ui/ItemTypeIcon';
 
 interface GameModuleLibraryProps {
-  marketplaceContext?:{owner:string;repo:StudyRepository};
+  marketplaceContext?:{owner:string;repo:StudyRepository;onChanged?:()=>void};
   policy: Pick<GameIdePolicy,'formatSupportedTypesSummary'|'inspectStoredModuleForEditing'|'emptyStateDescription'|'installTargetLabel'>;
   sessionLibrary?:boolean;
   adventureLibrary?: boolean;
@@ -70,8 +71,18 @@ export function GameModuleLibrary({
   onStartNewGame,
 }: GameModuleLibraryProps) {
   const [publicationTarget,setPublicationTarget]=React.useState<GameModuleRecord|null>(null);
+  const [marketplaceTab,setMarketplaceTab]=React.useState<'installed'|'owned'|'publications'>('installed');
+  const category=independentLibrary?'independent':adventureLibrary?'study_adventure':sessionLibrary?'study_session':'standard_study';
+  const marketplace=marketplaceUiEnabled()&&marketplaceContext;
   return (
     <div className="space-y-4">
+      {marketplace&&<div role="group" aria-label="Game library views" className="holo-card rounded-2xl p-2 flex flex-wrap gap-2">
+        {([{id:'installed',label:'Installed Modules'},{id:'owned',label:'Owned Games'},{id:'publications',label:'My Publications'}] as const).map(item=><button key={item.id} type="button" aria-pressed={marketplaceTab===item.id} className={(marketplaceTab===item.id?'holo-btn-primary':'holo-btn-secondary')+' rounded-xl px-3 py-2 text-sm font-semibold'} onClick={()=>setMarketplaceTab(item.id)}>{item.label}</button>)}
+      </div>}
+      {marketplace&&<React.Suspense fallback={<p role="status" className="text-sm">Opening game library…</p>}>
+        <MarketplaceLibraryPanel key={marketplace.owner+':'+category} {...marketplace} category={category} tab={marketplaceTab} sourceModules={modules} installationBusy={installationBusy} onPlayAdventure={onPlayAdventure} onPlayIndependent={onPlayIndependent}/>
+      </React.Suspense>}
+      {(!marketplace||marketplaceTab==='installed')&&<>
       <div className="holo-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3.5">
         <div className="text-xs text-slate-600 dark:text-slate-300">
           {independentLibrary
@@ -375,6 +386,7 @@ export function GameModuleLibrary({
           </article>
         )}
       </div>
+      </>}
       {marketplaceUiEnabled()&&marketplaceContext&&publicationTarget&&(
         <React.Suspense fallback={<p role="status" className="text-sm">Opening publication workspace…</p>}>
           <PublicationDialog key={marketplaceContext.owner+':'+publicationTarget.id} {...marketplaceContext}

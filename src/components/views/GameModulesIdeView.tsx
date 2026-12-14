@@ -3534,7 +3534,7 @@ function SharedGameModulesIdeView({
 
       {tab === 'modules' ? (
         <GameModuleLibrary
-          marketplaceContext={repo?{owner,repo}:undefined}
+          marketplaceContext={repo?{owner,repo,onChanged:onModulesChanged}:undefined}
           policy={policy}
           sessionLibrary={policy.id === 'study_session'}
           modules={categoryModules}
