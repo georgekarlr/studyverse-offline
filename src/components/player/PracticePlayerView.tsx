@@ -1,58 +1,51 @@
-import {immutableSessionQueue} from '../../engine/runtime/immutableSessionQueue';
 import { RecoverySaveNotice, recoverySaveMessage } from './RecoverySaveNotice';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  mountSessionSandbox,
-  mountImportedSessionSandbox,
-  type MountedSessionSandbox,
-} from '../../engine/runtime/sessionSandbox';
-import type { PreparedSessionSandboxOptions } from '../../engine/runtime/preparedSessionSandbox';
-import { prepareLocalEngineSource } from '../../engine/runtime/localEngineProject';
-import { sessionGameEligibility } from '../../engine/runtime/sessionEligibility';
-import {
-  prepareSessionAssetCandidate,
-  assertSessionAssetCandidate,
-} from '../../engine/runtime/sessionAssetPreparation';
-import { SESSION_ASSET_LIMITS } from '../../engine/runtime/sessionAssetInspection.js';
-import type { AssetBackupEntry } from '../../engine/runtime/assetBackupEntries';
-import { sameProjectSaveToken } from '../../persistence/repository';
-import {
-  acquireLaunchAssetLease,
-  releaseLaunchAssetLease,
-} from '../../persistence/projectContent/casLeaseRegistry';
-import { createRepositoryAssetByteSource } from '../../services/universalProjectAssetSource';
-import { createLaunchGenerationCoordinator } from '../../engine/runtime/launchGeneration';
-import {
-  createRuntimeDiagnosticsStore,
-  getLaunchPhaseLabel,
-  presentPlayerRuntimeFailure,
-  summarizeAssetInventory,
-  type RuntimeDiagnosticsSnapshot,
-} from '../../engine/runtime/graphicsDiagnostics';
-import type {
-  PublicSessionState,
-  SessionCompletion,
-  SessionControllerSnapshot,
-} from '../../engine/runtime/sessionController';
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  Clock,
+  EyeOff,
+  FileText,
+  Gamepad2,
+  RotateCcw,
+} from 'lucide-react';
+import { isModuleCompatibleWithItem } from '../../engine/gameRegistry';
 import {
   buildSessionQueue,
   buildIncorrectReviewQueue,
+  evaluateSessionResponses,
   formatRemainingTime,
+  paginateQueue,
+  type EvaluatedSessionAttempt,
 } from '../../engine/studySessionHelpers';
 import { buildSessionReviewPresentation } from '../../engine/sessionReviewModel';
-import { createSessionCompletionRecorder } from '../../services/sessionCompletionRecorder';
 import type { StudyRepository } from '../../persistence/repository';
+import { createSessionCompletionRecorder } from '../../services/sessionCompletionRecorder';
+import { usePracticeLaunchSnapshot } from '../games/usePracticeLaunchSnapshot';
+import { useManagedPracticeLaunch } from '../../marketplace/useManagedPracticeLaunch';
 import { isReservedMarketplaceModuleId } from '../../marketplace/managedLifecycle';
-import { resolveManagedLaunch } from '../../marketplace/launch';
-import type { GameModuleRecord, PracticeLaunchConfig, StudyQueueItem } from '../../types/study';
+import { presentPlayerRuntimeFailure } from '../../engine/runtime/graphicsDiagnostics';
+import { playFeedbackTone } from '../../services/soundService';
+import type {
+  EvaluationResult,
+  GameModuleRecord,
+  LearnerAnswer,
+  PracticeLaunchConfig,
+  StudyQueueItem,
+  UserPreferences,
+} from '../../types/study';
+import { GeneralModulePlayer } from '../games/GeneralModuleGames';
+import { ImmersiveGameHost } from '../games/ImmersiveGameHost';
+import { useSavedPracticeAssets } from '../games/useSavedPracticeAssets';
+import { getItemTypeLabel, ItemTypeIcon } from '../ui/ItemTypeIcon';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
-import { SESSION_DEFEAT_TITLE, SESSION_DEFEAT_MESSAGE } from '../../engine/runtime/sessionDefeatPresentation';
-import { useImmersivePresentation } from '../games/useImmersivePresentation';
-import { Maximize2 } from 'lucide-react';
-import { FloatingGameMenu } from '../games/FloatingGameMenu';
+import { ItemPlayer } from './ItemPlayer';
+import { OfflineIndicator } from '../pwa/OfflineIndicator';
+import { SessionGamePracticeView } from './SessionGamePracticeView';
 import { SessionResultsView } from './SessionResultsView';
-import { RuntimeDiagnosticsBar } from '../ide/RuntimeDiagnosticsBar';
-import { getAppLifecycleCoordinator } from '../../runtime/lifecycleCoordinator';
+import { isIntegrationTypeEnabled } from '../../engine/gameIntegrationTypes';
+import { sessionGameEligibility } from '../../engine/runtime/sessionEligibility';
 import {
   deleteRecoveryCheckpoint,
   registerRecoveryFlushHandler,
@@ -60,639 +53,692 @@ import {
 } from '../../persistence/recoveryStore';
 import {
   capturePinnedModuleRevision,
+  computeRemainingAndAdjustDeadline,
   createRevisionedStudyCheckpointWriter,
-  captureSessionStudyCheckpoint,
-  type RevisionedStudyCheckpointWriter,
-  isPinnedSessionModuleStillCompatible,
+  findChangedPinnedModules,
   makeStudyCompletionId,
-  saveSessionStudyCheckpoint,
+  saveStandardStudyCheckpoint,
+  type PinnedModuleRevision,
   type SessionStudyCheckpointState,
+  type StandardStudyCheckpointState,
 } from '../../services/studyRecovery';
+import { getAppLifecycleCoordinator } from '../../runtime/lifecycleCoordinator';
 
-interface Props {
+interface PracticePlayerViewProps {
   owner: string;
   sessionId: string;
   config: PracticeLaunchConfig;
-  module: GameModuleRecord;
+  modules: GameModuleRecord[];
+  prefs: UserPreferences;
   repo: StudyRepository;
-  initialCheckpoint?: RecoveryCheckpoint<SessionStudyCheckpointState> | null;
+  initialStandardCheckpoint?: RecoveryCheckpoint<StandardStudyCheckpointState> | null;
+  initialSessionCheckpoint?: RecoveryCheckpoint<SessionStudyCheckpointState> | null;
   onActiveStudyRoute?: (sessionId: string) => void;
   onResultsRoute?: (sessionId: string) => void;
   onExit: () => void;
   onSessionRecorded: () => void;
-  onRestartStandard: (queue?: StudyQueueItem[]) => void;
 }
-type Confirm = 'finish' | 'exit' | 'standard' | 'defeat' | null;
-type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
-const secondary = 'holo-btn-secondary rounded-xl px-4 py-2 text-sm font-medium disabled:opacity-50';
-const primary = 'holo-btn-primary rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-50';
 
-/** One mount per review round; never keyed by current item or layout. */
-export function SessionGamePracticeView(p: Props) {
-  const [round, setRound] = useState(() => p.initialCheckpoint?.state.round ?? 1);
-  const [checkpointWriter] = useState(() =>
-    createRevisionedStudyCheckpointWriter<SessionStudyCheckpointState>(
-      p.initialCheckpoint?.revision ?? 0,
-      (snapshot, revision) => {
-        p.repo.assertManagedRecoveryCurrent(p.owner,[snapshot.moduleId]);
-        return saveSessionStudyCheckpoint(p.owner, snapshot, revision, 'writer-owned');
-      },
-      revision=>deleteRecoveryCheckpoint(p.owner,'session_study',p.sessionId,revision),
-      captureSessionStudyCheckpoint
-    )
+export function PracticePlayerView(props: PracticePlayerViewProps) {
+  const [fallbackQueue, setFallbackQueue] = useState<StudyQueueItem[] | null>(null);
+  const effectiveConfig = props.initialSessionCheckpoint
+    ? props.initialSessionCheckpoint.state.config
+    : props.initialStandardCheckpoint
+      ? props.initialStandardCheckpoint.state.config
+      : props.config;
+  const fallbackConfig = useMemo(
+    () => ({
+      ...effectiveConfig,
+      sessionModuleId: undefined,
+      queue: (fallbackQueue ?? effectiveConfig.queue).map((q) => ({
+        ...q,
+        moduleId: 'standard',
+      })),
+    }),
+    [effectiveConfig, fallbackQueue]
   );
-  const [config, setConfig] = useState(() =>
-    p.initialCheckpoint?.state.config ? structuredClone(p.initialCheckpoint.state.config) : p.config
-  );
-  function nextReview(entries: StudyQueueItem[]) {
-    const original = new Map(config.queue.map((e) => [e.queueKey, e]));
-    // Completion's moduleId is a grading label; retain original assignments and review order.
-    const queue = entries.flatMap((e) => {
-      const entry = original.get(e.queueKey);
-      return entry ? [entry] : [];
-    });
-    if (!queue.length) return;
-    setConfig({ ...config, queue, shuffle: false });
-    setRound((n) => n + 1);
-    p.onActiveStudyRoute?.(p.sessionId);
+
+  if (!fallbackQueue && (props.initialSessionCheckpoint || effectiveConfig.sessionModuleId)) {
+    return (
+      <SessionPracticeLaunchView
+        {...props}
+        config={effectiveConfig}
+        sessionEnabled={isIntegrationTypeEnabled('study_session')}
+        onRestartStandard={(queue) => {
+          setFallbackQueue(queue ?? effectiveConfig.queue);
+        }}
+      />
+    );
   }
-  const activeInitialCheckpoint =
-    p.initialCheckpoint && p.initialCheckpoint.state.round === round ? p.initialCheckpoint : null;
   return (
-    <SessionGameRound
-      key={round}
-      {...p}
-      initialCheckpoint={activeInitialCheckpoint}
-      checkpointWriter={checkpointWriter}
-      config={config}
-      round={round}
-      onNextReview={nextReview}
-      onRestartStandard={(q) => p.onRestartStandard(q ?? config.queue)}
+    <StandardPracticePlayerView
+      {...props}
+      config={fallbackQueue ? fallbackConfig : effectiveConfig}
     />
   );
 }
 
-function SessionGameRound(
-  p: Props & {
-    round: number;
-    checkpointWriter: RevisionedStudyCheckpointWriter<SessionStudyCheckpointState>;
-    onNextReview: (entries: StudyQueueItem[]) => void;
+/** Shared production launch boundary, also exercised with internal fixtures.
+ * A missing or invalid session game never silently becomes a Standard game. */
+export function SessionPracticeLaunchView(
+  props: PracticePlayerViewProps & {
+    sessionEnabled: boolean;
+    onRestartStandard: (queue?: StudyQueueItem[]) => void;
   }
 ) {
-  const restored = p.initialCheckpoint?.state ?? null;
-  const restoredCompleted = Boolean(restored?.pendingCompletion);
+  const [launch] = useState(() => {
+    const selectedId=props.config.sessionModuleId;
+    const managed=Boolean(selectedId&&isReservedMarketplaceModuleId(selectedId));
+    const selected = props.sessionEnabled
+      ? managed&&selectedId?props.repo.getManagedLaunchProjection(props.owner,selectedId)??undefined:props.repo.getSavedSessionProject(selectedId)
+      : undefined;
+    const queueForEligibility = props.initialSessionCheckpoint
+      ? props.initialSessionCheckpoint.state.controllerSnapshot.queue
+      : props.config.queue;
+    // Managed projection has no HTML until the child launch boundary resolves it.
+    // Full existing eligibility runs there on the actual validated runtime.
+    const result = managed&&selected?.game_type==='study_session'&&selected.installed
+      ? {ok:true as const} : sessionGameEligibility(
+      selected,
+      queueForEligibility,
+      props.config.layout,
+      props.repo.listAssetBearingModuleIds(),
+      {
+        checkMode: props.config.checkMode,
+        encounterMode: props.config.encounterMode ?? 'standard',
+      }
+    );
+    return {
+      selected,
+      error: result.ok
+        ? null
+        : props.sessionEnabled
+          ? result.reason
+          : 'Study Session Games are not enabled.',
+    };
+  });
+  const [fallbackError,setFallbackError]=useState<string|null>(null);
+  if (launch.selected && !launch.error) {
+    return (
+      <SessionGamePracticeView
+        owner={props.owner}
+        sessionId={props.sessionId}
+        config={props.config}
+        module={launch.selected}
+        repo={props.repo}
+        initialCheckpoint={props.initialSessionCheckpoint}
+        onActiveStudyRoute={props.onActiveStudyRoute}
+        onResultsRoute={props.onResultsRoute}
+        onExit={props.onExit}
+        onSessionRecorded={props.onSessionRecorded}
+        onRestartStandard={props.onRestartStandard}
+      />
+    );
+  }
+  return (
+    <div className="holo-card mx-auto max-w-xl rounded-2xl p-6 space-y-4">
+      <h1 className="text-lg font-bold">Unable to start session game</h1>
+      <p role="alert">{launch.error}</p>
+      {fallbackError&&<p role="alert">{fallbackError}</p>}
+      <button
+        type="button"
+        className="holo-btn-primary rounded-xl px-4 py-2"
+        onClick={()=>{
+          void deleteRecoveryCheckpoint(props.owner,'session_study',props.sessionId,props.initialSessionCheckpoint?.revision??0)
+            .then(()=>props.onRestartStandard())
+            .catch(()=>setFallbackError('The saved session changed or could not be removed. Reopen it before switching games.'));
+        }}
+      >
+        Start with Study Standard
+      </button>{' '}
+      <button
+        type="button"
+        className="holo-btn-secondary rounded-xl px-4 py-2"
+        onClick={props.onExit}
+      >
+        Back to Library
+      </button>
+    </div>
+  );
+}
+
+function StandardPracticePlayerView({
+  owner,
+  sessionId,
+  config,
+  modules,
+  prefs,
+  repo,
+  initialStandardCheckpoint,
+  onActiveStudyRoute,
+  onResultsRoute,
+  onExit,
+  onSessionRecorded,
+}: PracticePlayerViewProps) {
+  const restored = initialStandardCheckpoint?.state ?? null;
+
   const [recoveryGate, setRecoveryGate] = useState<'prompt' | 'active'>(() =>
-    restored && !restoredCompleted ? 'prompt' : 'active'
+    restored && !restored.finished ? 'prompt' : 'active'
   );
   const [confirmDiscardPrompt, setConfirmDiscardPrompt] = useState(false);
 
-  const pinnedMismatch = useMemo(() => {
-    if (!restored || restoredCompleted) return false;
-    return !isPinnedSessionModuleStillCompatible(p.repo, restored.pinnedModule,p.owner);
-  }, [restored, restoredCompleted, p.repo]);
+  const [initialQueue] = useState<StudyQueueItem[]>(() =>
+    restored ? structuredClone(restored.initialQueue) : buildSessionQueue(config.queue, config.shuffle)
+  );
 
-  const [launch] = useState(() => ({
-    config: {...structuredClone({...p.config,queue:[]}),queue:immutableSessionQueue(p.config.queue)},
-    module: structuredClone(p.module),
-    queue: restored
-      ? structuredClone(restored.controllerSnapshot.queue)
-      : buildSessionQueue(p.config.queue, p.config.shuffle),
-  }));
-  const pinnedModuleRef = useRef(
-    restored?.pinnedModule ?? capturePinnedModuleRevision(p.repo, launch.module)
+  const [queue, setQueue] = useState<StudyQueueItem[]>(() =>
+    restored ? structuredClone(restored.queue) : initialQueue
   );
-  const host = useRef<HTMLDivElement>(null),
-    mounted = useRef<MountedSessionSandbox | null>(null);
-  const alive = useRef(false),
-    callbacks = useRef(p);
-  callbacks.current = p;
-  const recorder = useRef<ReturnType<typeof createSessionCompletionRecorder> | null>(null);
-  const startedAt = useRef(restored?.startedAt ?? new Date().toISOString());
-  const latestSnapshotRef = useRef<SessionControllerSnapshot | null>(
-    restored?.controllerSnapshot ?? null
+  const [currentIdx, setCurrentIdx] = useState(() =>
+    restored ? Math.min(Math.max(0, restored.currentIdx), Math.max(0, restored.queue.length - 1)) : 0
   );
-  const launches = useMemo(() => createLaunchGenerationCoordinator(), []);
-  const diagnosticsStore = useMemo(() => createRuntimeDiagnosticsStore(), []);
-  // Live metrics stay in the store; only presentation changes repaint the player.
-  const [diagnostics, setDiagnostics] = useState<Pick<RuntimeDiagnosticsSnapshot,'launchPhase'|'lastError'>>(() => diagnosticsStore.getSnapshot());
-  const [menuDiagnostics,setMenuDiagnostics]=useState<RuntimeDiagnosticsSnapshot|null>(null);
-  const [retryCounter, setRetryCounter] = useState(0);
-  const [state, setState] = useState<PublicSessionState | null>(null);
-  const [active, setActive] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [errorDetail, setErrorDetail] = useState<string | null>(null);
-  const [recovery, setRecovery] = useState<SessionCompletion | null>(null);
-  const [completion, setCompletion] = useState<SessionCompletion | null>(
-    () => restored?.pendingCompletion ?? null
+  const [pageIdx, setPageIdx] = useState(() => (restored ? Math.max(0, restored.pageIdx) : 0));
+  const [savedAnswers, setSavedAnswers] = useState<Record<string, LearnerAnswer>>(() =>
+    restored ? structuredClone(restored.savedAnswers) : {}
   );
-  const [confirm, setConfirm] = useState<Confirm>(null);
-  const hasTerminalDefeat = () => Boolean(mounted.current?.getState().encounter?.defeatPending);
-  const defeatPending =
-    !completion &&
-    ((active && Boolean(state?.encounter?.defeatPending)) ||
-      confirm === 'defeat' ||
-      recovery?.reason === 'defeat');
-  const currentConfirm: Confirm = defeatPending ? 'defeat' : confirm;
-  const [saveStatus, setSaveStatus] = useState<SaveStatus>(() => {
-    if (!restored?.pendingCompletion) return 'idle';
+  const [checkedResults, setCheckedResults] = useState<Record<string, EvaluationResult>>(() =>
+    restored ? structuredClone(restored.checkedResults) : {}
+  );
+  const [retryCounts, setRetryCounts] = useState<Record<string, number>>(() =>
+    restored ? structuredClone(restored.retryCounts) : {}
+  );
+  const [finalAttempts, setFinalAttempts] = useState<EvaluatedSessionAttempt[]>(() =>
+    restored?.finalAttempts ? structuredClone(restored.finalAttempts) : []
+  );
+  const [finished, setFinished] = useState(() => Boolean(restored?.finished));
+  const [reviewQueue, setReviewQueue] = useState<StudyQueueItem[]>(() =>
+    restored ? structuredClone(restored.reviewQueue) : []
+  );
+  const [round, setRound] = useState(() => restored?.round ?? 1);
+  const [completionId, setCompletionId] = useState(() =>
+    restored?.completionId ?? makeStudyCompletionId(sessionId, round)
+  );
+  const [checkpointWriter] = useState(() =>
+    createRevisionedStudyCheckpointWriter<StandardStudyCheckpointState>(
+      initialStandardCheckpoint?.revision ?? 0,
+      (snapshot, revision) => {
+        repo.assertManagedRecoveryCurrent(owner,snapshot.queue.map(item=>item.moduleId));
+        return saveStandardStudyCheckpoint(owner,snapshot,revision);
+      },
+      revision=>deleteRecoveryCheckpoint(owner,'standard_study',sessionId,revision)
+    )
+  );
+  const restoredCompletionHandled = useRef(false);
+
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>(() => {
+    if (!restored?.finished) return 'idle';
     if (restored.savedToLedger) return 'saved';
-    return p.repo.getStudySessionByCompletionId(restored.completionId) ? 'saved' : 'idle';
+    return repo.getStudySessionByCompletionId(restored.completionId) ? 'saved' : 'idle';
   });
   const [saveError, setSaveError] = useState('');
-  const notified = useRef(
-    Boolean(
-      restored?.pendingCompletion &&
-        (restored.savedToLedger || p.repo.getStudySessionByCompletionId(restored.completionId))
-    )
-  );
-  const saving = useRef(false);
-  const savedToLedgerRef = useRef(
-    Boolean(
-      restored?.pendingCompletion &&
-        (restored.savedToLedger || p.repo.getStudySessionByCompletionId(restored.completionId))
-    )
-  );
+  const [savedToLedger, setSavedToLedger] = useState<boolean>(() => {
+    if (!restored?.finished) return false;
+    return restored.savedToLedger || Boolean(repo.getStudySessionByCompletionId(restored.completionId));
+  });
 
-  const [checkpointError, setCheckpointError] = useState<string | null>(null);
-  const persistCheckpointState = useCallback(
-    (
-      snapshot: SessionControllerSnapshot,
-      pendingCompletion: SessionCompletion | null,
-      savedToLedger: boolean,
-      strict = false
-    ) => {
-      const payload: SessionStudyCheckpointState = {
-        sessionId: p.sessionId,
-        round: p.round,
-        config: launch.config,
-        moduleId: launch.module.id,
-        moduleName: launch.module.name,
-        pinnedModule: pinnedModuleRef.current,
-        startedAt: startedAt.current,
-        controllerSnapshot: snapshot,
-        pendingCompletion,
-        completionId: makeStudyCompletionId(p.sessionId, p.round),
-        savedToLedger,
-      };
-      return p.checkpointWriter.write(payload).then(()=>setCheckpointError(null)).catch(error => {
-        setCheckpointError(recoverySaveMessage(error));
-        if (strict) throw error;
-      });
-    },
-    [p.sessionId, p.round, p.checkpointWriter, launch.config, launch.module.id, launch.module.name]
-  );
-
-  const completionRef = useRef(completion);
-  completionRef.current = completion;
-
-  const immersive = recoveryGate === 'active' && !error && !completion;
-  const { root, nativeFullscreen, fullscreenSupported, fullscreenNotice, toggleFullscreen } =
-    useImmersivePresentation(immersive);
-  const menu = useRef<HTMLDialogElement>(null);
-  const errorPanelRef = useRef<HTMLDivElement>(null);
-  const previousState = useRef<PublicSessionState | null>(null);
-  const openMenu = () => {
-    if (currentConfirm || hasTerminalDefeat()) return;
-    const d = menu.current;
-    if (d && !d.open) {
-      setMenuDiagnostics(diagnosticsStore.getSnapshot());
-      mounted.current?.setPaused(true);
-      d.showModal();
+  const [pinnedModules, setPinnedModules] = useState<Record<string, PinnedModuleRevision>>(() => {
+    if (restored?.pinnedModules) return structuredClone(restored.pinnedModules);
+    const map: Record<string, PinnedModuleRevision> = {};
+    for (const q of initialQueue) {
+      if (q.moduleId && q.moduleId !== 'standard' && !map[q.moduleId]) {
+        const mod = modules.find((m) => m.id === q.moduleId);
+        if (mod) map[q.moduleId] = capturePinnedModuleRevision(repo, mod);
+      }
     }
-  };
-  const closeMenu = () => {
-    if (menu.current?.open) menu.current.close();
-  };
-  useEffect(() => {
-    if (currentConfirm) mounted.current?.setPaused(true);
-    else if (!menu.current?.open) mounted.current?.setPaused(false);
-  }, [currentConfirm]);
-  useEffect(() => {
-    const before = previousState.current;
-    previousState.current = state;
-    // Immediate grading stays visible after a new/replacement response.
-    // Merely navigating to a previously answered item does not open a panel.
-    if (
-      !launch.config.encounterMode &&
-      immersive &&
-      !currentConfirm &&
-      state?.feedback &&
-      before?.index === state.index &&
-      (!before.answer || before.editing) &&
-      !state.editing
-    )
-      openMenu();
-  }, [state, immersive, currentConfirm, launch.config.encounterMode]);
-  useEffect(() => {
-    if (currentConfirm || !immersive) closeMenu();
-  }, [currentConfirm, immersive]);
-  useEffect(() => {
-    if (!completion && error && !defeatPending) errorPanelRef.current?.focus({ preventScroll: true });
-  }, [completion, error, defeatPending]);
+    return map;
+  });
 
-  const save = useCallback(async () => {
+  const changedModules = useMemo(
+    () =>
+      recoveryGate === 'prompt'
+        ? findChangedPinnedModules(
+            repo,
+            pinnedModules,
+            queue.map((q) => q.moduleId),owner
+          )
+        : [],
+    [recoveryGate, repo, pinnedModules, queue,owner]
+  );
+
+  const recorder = useRef<ReturnType<typeof createSessionCompletionRecorder> | null>(null);
+  const saving = useRef(false);
+  const finishingRef = useRef(false);
+  const studyContentRef = useRef<HTMLDivElement>(null);
+  const [timedOut, setTimedOut] = useState(() => Boolean(restored?.timedOut));
+  const [startedAt, setStartedAt] = useState(() => restored?.startedAt ?? new Date().toISOString());
+
+  const timerDeadlineRef = useRef<number | null>(
+    config.timerEnabled
+      ? restored?.timerDeadlineMs ?? Date.now() + config.timerSeconds * 1000
+      : null
+  );
+  const lastClockWallRef = useRef<number>(restored?.lastClockWallMs ?? Date.now());
+
+  const [remainingSeconds, setRemainingSeconds] = useState<number>(() => {
+    if (!config.timerEnabled || timerDeadlineRef.current === null) {
+      return config.timerSeconds;
+    }
+    const next = computeRemainingAndAdjustDeadline({
+      nowMs: Date.now(),
+      lastWallMs: lastClockWallRef.current,
+      deadlineMs: timerDeadlineRef.current,
+    });
+    timerDeadlineRef.current = next.deadlineMs;
+    lastClockWallRef.current = next.lastWallMs;
+    return next.remainingSeconds;
+  });
+
+  const saveRound = useCallback(async () => {
     if (!recorder.current || saving.current) return;
     saving.current = true;
-    setSaveStatus('saving');
+    setSaveState('saving');
     setSaveError('');
     try {
       const saved = await recorder.current.save();
-      savedToLedgerRef.current = true;
-      const snap = latestSnapshotRef.current;
-      if (snap) {
-        void persistCheckpointState(snap, completionRef.current, true);
-      }
-      if (alive.current) {
-        setSaveStatus('saved');
-        if (saved && !notified.current) {
-          notified.current = true;
-          callbacks.current.onSessionRecorded();
-        }
-      }
+      setSaveState('saved');
+      setSavedToLedger(true);
+      if (saved) onSessionRecorded();
     } catch (e) {
-      if (alive.current) {
-        setSaveStatus('error');
-        setSaveError(e instanceof Error ? e.message : 'Unable to save study results.');
-      }
+      setSaveState('error');
+      setSaveError(e instanceof Error ? e.message : 'Unable to save study results.');
     } finally {
       saving.current = false;
     }
-  }, [persistCheckpointState]);
+  }, [onSessionRecorded]);
 
-  function finish(result: SessionCompletion) {
-    if (!alive.current || recorder.current) return;
-    const completionId = makeStudyCompletionId(p.sessionId, p.round);
-    recorder.current = createSessionCompletionRecorder(
-      p.repo,
-      result,
-      launch.config.mode,
-      startedAt.current,
-      completionId
-    );
-    completionRef.current = result;
-    const snap = mounted.current?.exportSnapshot() ?? latestSnapshotRef.current;
-    if (snap) {
-      latestSnapshotRef.current = snap;
-      void persistCheckpointState(snap, result, false);
+  const moduleMap = useMemo(() => new Map(modules.map((m) => [m.id, m])), [modules]);
+  const moduleNamesById = useMemo(
+    () => new Map(modules.map((m) => [m.id, m.name])),
+    [modules]
+  );
+  const standardModule = moduleMap.get('standard');
+
+  const isPaperMode = config.layout === 'paper_mode';
+  const isReviewAtEnd = config.checkMode === 'review_at_end';
+
+  const pages = useMemo(
+    () => (isPaperMode ? paginateQueue(queue, config.itemsPerPage) : []),
+    [isPaperMode, queue, config.itemsPerPage]
+  );
+
+  const currentEntry = queue[currentIdx] ?? null;
+  const candidateModule = useMemo(() => {
+    if (isPaperMode) return standardModule ?? null;
+    if (!currentEntry) return standardModule ?? null;
+    const mod = moduleMap.get(currentEntry.moduleId);
+    if (mod && isModuleCompatibleWithItem(mod, currentEntry.item.item_type)) {
+      return mod;
     }
-    setCompletion(result);
-    setActive(false);
-    setConfirm(null);
-    p.onResultsRoute?.(p.sessionId);
-    void save();
-  }
+    return standardModule ?? null;
+  }, [isPaperMode, currentEntry, moduleMap, standardModule]);
 
-  // Ensure recovered completed sessions commit idempotently if previously interrupted mid-save
+  // Pin the installed source and manifest for this visit, not the catalog's
+  // referential identity. Returning to an item creates a fresh visit snapshot.
+  const visitKey =
+    recoveryGate === 'active' && !finished && !isPaperMode && currentEntry
+      ? JSON.stringify([round, currentIdx, currentEntry.queueKey, currentEntry.moduleId])
+      : null;
+  const launch = usePracticeLaunchSnapshot(repo, candidateModule, visitKey);
+  const activeModule = visitKey ? launch.module : candidateModule;
+  const managedLaunch = useManagedPracticeLaunch(repo,owner,activeModule,visitKey);
+  const savedAssets = useSavedPracticeAssets(
+    repo,
+    activeModule,
+    recoveryGate === 'active' && !finished && !isPaperMode && !launch.assetSource && managedLaunch.kind==='plain'
+  );
+  const universalAssetSource = launch.assetSource;
+  const uniqueSetTitles = useMemo(
+    () => Array.from(new Set(queue.map((q) => q.studySetTitle))),
+    [queue]
+  );
+  const sessionTitle =
+    uniqueSetTitles.length === 1
+      ? uniqueSetTitles[0]
+      : `${uniqueSetTitles.length} Combined Study Sets`;
+
+  const finishSession = useCallback(
+    async (
+      answersSnapshot: Record<string, LearnerAnswer>,
+      resultsSnapshot: Record<string, EvaluationResult>,
+      wasTimeout = false
+    ) => {
+      if (finished || finishingRef.current) return;
+      finishingRef.current = true;
+      const computed = evaluateSessionResponses(
+        queue,
+        answersSnapshot,
+        moduleNamesById,
+        isPaperMode,
+        isReviewAtEnd ? undefined : resultsSnapshot
+      );
+      setFinalAttempts(computed);
+      setReviewQueue(
+        buildIncorrectReviewQueue(
+          computed.filter((a) => isReviewAtEnd || Boolean(resultsSnapshot[a.entry.queueKey]))
+        )
+      );
+      setTimedOut(wasTimeout);
+      setFinished(true);
+      onResultsRoute?.(sessionId);
+      playFeedbackTone('complete', prefs.sound_enabled);
+
+      const recordable = isReviewAtEnd
+        ? computed
+        : computed.filter((a) => Boolean(resultsSnapshot[a.entry.queueKey] || a.answer));
+
+      recorder.current = createSessionCompletionRecorder(
+        repo,
+        { reason: wasTimeout ? 'timeout' : 'completed', attempts: computed, recordable },
+        config.mode,
+        startedAt,
+        completionId
+      );
+      await saveRound();
+    },
+    [
+      finished,
+      queue,
+      moduleNamesById,
+      isPaperMode,
+      isReviewAtEnd,
+      onResultsRoute,
+      sessionId,
+      prefs.sound_enabled,
+      completionId,
+      repo,
+      config.mode,
+      startedAt,
+      saveRound,
+    ]
+  );
+
+  // Refs so countdown timer and checkpoint flushers always observe latest state
+  const latestAnswersRef = useRef(savedAnswers);
+  const latestResultsRef = useRef(checkedResults);
+  const finishRef = useRef(finishSession);
+  latestAnswersRef.current = savedAnswers;
+  latestResultsRef.current = checkedResults;
+  finishRef.current = finishSession;
+
+  const checkpointStateRef = useRef<StandardStudyCheckpointState | null>(null);
+  checkpointStateRef.current =
+    queue.length > 0
+      ? {
+          sessionId,
+          round,
+          config,
+          initialQueue,
+          queue,
+          currentIdx,
+          pageIdx,
+          savedAnswers,
+          checkedResults,
+          retryCounts,
+          reviewQueue,
+          startedAt,
+          timerDeadlineMs: timerDeadlineRef.current,
+          lastClockWallMs: lastClockWallRef.current,
+          pinnedModules,
+          finished,
+          timedOut,
+          ...(finished ? { finalAttempts } : {}),
+          completionId,
+          savedToLedger,
+        }
+      : null;
+
+  const [checkpointError, setCheckpointError] = useState<string | null>(null);
+  const persistCheckpointNow = useCallback((strict = false) => {
+    const snap = checkpointStateRef.current;
+    if (!snap || recoveryGate !== 'active') return Promise.resolve();
+    return checkpointWriter.write(snap).then(() => setCheckpointError(null)).catch(error => {
+      setCheckpointError(recoverySaveMessage(error));
+      if (strict) throw error;
+    });
+  }, [checkpointWriter, recoveryGate]);
+
   useEffect(() => {
-    alive.current = true;
-    if (!restored?.pendingCompletion) return;
-    p.onResultsRoute?.(p.sessionId);
-    if (savedToLedgerRef.current || recorder.current) return;
-    const existing = p.repo.getStudySessionByCompletionId(restored.completionId);
+    void persistCheckpointNow();
+  }, [
+    persistCheckpointNow,
+    queue,
+    currentIdx,
+    pageIdx,
+    savedAnswers,
+    checkedResults,
+    retryCounts,
+    round,
+    finished,
+    savedToLedger,
+  ]);
+
+  useEffect(() => {
+    return registerRecoveryFlushHandler(`standard-study:${sessionId}`, persistCheckpointNow);
+  }, [sessionId, persistCheckpointNow]);
+
+  // Ensure finished recovered sessions that hadn't saved to SQLite yet commit idempotently
+  useEffect(() => {
+    if (!restored?.finished || restoredCompletionHandled.current) return;
+    restoredCompletionHandled.current = true;
+    onResultsRoute?.(sessionId);
+    if (savedToLedger || saveState === 'saving' || recorder.current) return;
+    const existing = repo.getStudySessionByCompletionId(restored.completionId);
     if (existing) {
-      savedToLedgerRef.current = true;
-      notified.current = true;
-      setSaveStatus('saved');
+      setSaveState('saved');
+      setSavedToLedger(true);
       return;
     }
+    const attempts = restored.finalAttempts ?? [];
+    if (!attempts.length) {
+      setSaveState('saved');
+      setSavedToLedger(true);
+      return;
+    }
+    const recordable = isReviewAtEnd
+      ? attempts
+      : attempts.filter((a) => Boolean(restored.checkedResults[a.entry.queueKey] || a.answer));
     recorder.current = createSessionCompletionRecorder(
-      p.repo,
-      restored.pendingCompletion,
-      launch.config.mode,
+      repo,
+      { reason: restored.timedOut ? 'timeout' : 'completed', attempts, recordable },
+      config.mode,
       restored.startedAt,
       restored.completionId
     );
-    void save();
-  }, [restored, p, launch.config.mode, save]);
-
-  const confirmAndCompletionRef = useRef({ currentConfirm, completion });
-  confirmAndCompletionRef.current = { currentConfirm, completion };
-
-  useEffect(() => {
-    const flushHandler = (strict: boolean) => {
-      if (recoveryGate !== 'active') return Promise.resolve();
-      const snap = mounted.current?.exportSnapshot() ?? latestSnapshotRef.current;
-      if (!snap) return Promise.resolve();
-      latestSnapshotRef.current = snap;
-      return persistCheckpointState(snap, completionRef.current, savedToLedgerRef.current, strict);
-    };
-    const unsubFlush = registerRecoveryFlushHandler(`session-study:${p.sessionId}`, flushHandler);
-    let lastPresentation=diagnosticsStore.getSnapshot();
-    setDiagnostics(lastPresentation);
-    const unsub = diagnosticsStore.subscribe(next=>{
-      if(next.launchPhase===lastPresentation.launchPhase&&next.lastError===lastPresentation.lastError)return;
-      lastPresentation=next;
-      setDiagnostics({launchPhase:next.launchPhase,lastError:next.lastError});
-    });
-    const lifecycle = getAppLifecycleCoordinator();
-    const unsubSuspend = lifecycle.onSuspend((reason) => {
-      if (reason === 'pagehide_unload') {
-        void launches.disposeAll();
-        return;
-      }
-      if (!confirmAndCompletionRef.current.completion && mounted.current) {
-        mounted.current.setPaused(true);
-      }
-    });
-    const unsubResume = lifecycle.onResume(() => {
-      if (confirmAndCompletionRef.current.completion || !mounted.current) return;
-      if (!confirmAndCompletionRef.current.currentConfirm && !hasTerminalDefeat() && !menu.current?.open) {
-        mounted.current.setPaused(false);
-      }
-    });
-    return () => {
-      unsubFlush();
-      unsubSuspend();
-      unsubResume();
-      unsub();
-      void launches.disposeAll();
-    };
-  }, [diagnosticsStore, launches, p.sessionId, persistCheckpointState, recoveryGate]);
-
-  useEffect(() => {
-    if (recoveryGate !== 'active' || completion) return;
-    const handle = launches.beginLaunch();
-    diagnosticsStore.reset(handle.generation);
-    alive.current = true;
-    setActive(false);
-    setError(null);
-    setErrorDetail(null);
-    setState(null);
-    const selected = launch.module,
-      config = launch.config;
-    async function start() {
-      try {
-        const launchStartMs = performance.now();
-        diagnosticsStore.setLaunchPhase('preparing');
-        await handle.previousDisposed;
-        if (!handle.isCurrent()) return;
-        const managed=isReservedMarketplaceModuleId(selected.id)
-          ? await resolveManagedLaunch(p.repo,p.owner,selected,'study_session'):null;
-        if(!handle.isCurrent())return;
-        const m=managed?.module??selected;
-        const eligibility = sessionGameEligibility(
-          m,
-          launch.queue,
-          config.layout,
-          p.repo.listAssetBearingModuleIds(),
-          { checkMode: config.checkMode, encounterMode: config.encounterMode ?? 'standard' }
-        );
-        if (!eligibility.ok) throw Error(eligibility.reason);
-        const saved = p.repo.getSavedSessionProject(m.id);
-        const expected = p.repo.getProjectAssetSaveToken(m.id);
-        if (!managed && (!saved || !expected || JSON.stringify(saved) !== JSON.stringify(m)))
-          throw Error('The saved session project changed. Reopen Practice Setup.');
-        const validationStartMs = performance.now();
-        let assets: readonly AssetBackupEntry[] | undefined;
-        if (!m.is_compiled_app && expected?.assetRevision) {
-          const loaded = await p.repo.readSavedProjectAssets(m.id, SESSION_ASSET_LIMITS.assets);
-          if (!sameProjectSaveToken(loaded.token, expected) || !loaded.revision)
-            throw Error('The saved session project changed. Reopen Practice Setup.');
-          const candidate = await prepareSessionAssetCandidate(
-            loaded.module,
-            loaded.revision.assets,
-            expected.assetRevision
-          );
-          assertSessionAssetCandidate(loaded.module, candidate, expected.assetRevision);
-          assets = candidate.entries.map((item) => item.entry);
-        }
-        const source = {
-          framework: m.framework,
-          files: m.files,
-          entryFile: m.entry_file,
-          sourceCode: m.source_code,
-        };
-        // Compiled artifacts already contain their guest dependencies. Only
-        // editable source may request a local engine bundle.
-        const bundles = m.is_compiled_app ? undefined : await prepareLocalEngineSource(source);
-        if (!handle.isCurrent() || !host.current) return;
-        diagnosticsStore.recordStageTimings({
-          validationMs: performance.now() - validationStartMs,
-        });
-        const current = p.repo.getProjectAssetSaveToken(m.id);
-        if(managed)await managed.recheck();
-        if(!handle.isCurrent()||!host.current)return;
-        if (!managed && !sameProjectSaveToken(current, expected))
-          throw Error('The saved session project changed while preparing. Reopen Practice Setup.');
-        if (!restored?.startedAt) {
-          startedAt.current = new Date().toISOString();
-        }
-        const options: Omit<PreparedSessionSandboxOptions, 'srcdoc' | 'token'> = {
-          session: {
-            queue: launch.queue,
-            supportedTypes: m.supported_types,
-            moduleName: m.name,
-            checkMode: config.checkMode,
-            showCorrectAnswer: config.showCorrectAnswer,
-            encounterMode: config.encounterMode,
-            repeatIncorrect: config.repeatIncorrect,
-            timerSeconds: config.timerEnabled ? config.timerSeconds : undefined,
-          },
-          ...(latestSnapshotRef.current ? { initialSnapshot: latestSnapshotRef.current } : {}),
-          reuseRecoveryQueue:true,
-          onState: (s) => {
-            if (handle.isCurrent()) setState(s);
-          },
-          onSnapshot: (snapshot) => {
-            if (handle.isCurrent()) {
-              latestSnapshotRef.current = snapshot;
-              void persistCheckpointState(snapshot, completionRef.current, savedToLedgerRef.current);
-            }
-          },
-          onStarted: () => {
-            if (handle.isCurrent()) {
-              diagnosticsStore.recordStageTimings({
-                launchMs: performance.now() - launchStartMs,
-              });
-              diagnosticsStore.setLaunchPhase('active');
-              setActive(true);
-            }
-          },
-          onRequest: (k) => {
-            if (handle.isCurrent()) {
-              mounted.current?.setPaused(true);
-              closeMenu();
-              setConfirm((previous) =>
-                previous === 'defeat'
-                  ? 'defeat'
-                  : k === 'finish_requested'
-                    ? 'finish'
-                    : k === 'defeat_requested'
-                      ? 'defeat'
-                      : 'exit'
-              );
-            }
-          },
-          onComplete: (r) => {
-            if (handle.isCurrent()) finish(r);
-          },
-          onDiagnostic: (payload) => {
-            if (handle.isCurrent()) diagnosticsStore.recordGuestDiagnostic(payload);
-          },
-          onAssetBrokerStats: (stats) => {
-            if (handle.isCurrent())
-              diagnosticsStore.updateBrokerStats({
-                activeRequests: stats.activeCount,
-                queuedRequests: stats.queuedCount,
-                reservedBytes: stats.inFlightBytes,
-                v2RangeSupported: stats.supportsRanges,
-              });
-          },
-          onError: (message, snapshot) => {
-            if (handle.isCurrent()) {
-              const safe = presentPlayerRuntimeFailure({ rawMessage: message });
-              diagnosticsStore.recordHostFailure({ rawMessage: message });
-              setActive(false);
-              setConfirm(null);
-              setError(safe.message);
-              setErrorDetail(safe.remediation);
-              setRecovery(snapshot);
-            }
-          },
-        };
-        const manifest =
-          !m.is_compiled_app && !assets ? p.repo.getUniversalAssetManifest(m.id) : null;
-        diagnosticsStore.recordResourceInventory(
-          summarizeAssetInventory(manifest?.entries ?? assets)
-        );
-        if (manifest && manifest.entries.length > 0) {
-          const leaseId = `launch:session:${m.id}:${crypto.randomUUID()}`;
-          await acquireLaunchAssetLease(
-            leaseId,
-            manifest.entries.map((entry) => entry.digest)
-          );
-          handle.onCleanup(() => releaseLaunchAssetLease(leaseId));
-          if (!handle.isCurrent() || !host.current) {
-            await handle.dispose();
-            return;
-          }
-        }
-        diagnosticsStore.setLaunchPhase(
-          manifest?.entries.length ? 'loading_resources' : 'starting'
-        );
-        const assetSource =
-          manifest && manifest.entries.length > 0
-            ? createRepositoryAssetByteSource(p.repo, m.id, manifest)
-            : undefined;
-        managed?.assertCurrent();
-        const instance = m.is_compiled_app
-          ? mountImportedSessionSandbox(host.current, m.compiled_html!, options)
-          : mountSessionSandbox(host.current, {
-              ...options,
-              assets,
-              assetSource,
-              source: { ...source, ...bundles },
-            });
-        handle.onCleanup(async () => {
-          if (mounted.current === instance) mounted.current = null;
-          await instance.dispose();
-        });
-        if (!handle.isCurrent()) {
-          await handle.dispose();
-          return;
-        }
-        mounted.current = instance;
-      } catch (e) {
-        if (handle.isCurrent()) {
-          const raw = e instanceof Error ? e.message : 'Unable to start session game.';
-          const safe = presentPlayerRuntimeFailure({ rawMessage: raw });
-          diagnosticsStore.recordHostFailure({ rawMessage: raw });
-          setError(safe.message);
-          setErrorDetail(safe.remediation);
-        }
-      }
-    }
-    void start();
-    return () => {
-      alive.current = false;
-      void handle.dispose();
-    };
+    void saveRound();
   }, [
-    launch,
-    p.repo,
-    retryCounter,
-    launches,
-    diagnosticsStore,
-    recoveryGate,
-    completion,
-    persistCheckpointState,
-    restored?.startedAt,
+    restored,
+    sessionId,
+    onResultsRoute,
+    savedToLedger,
+    saveState,
+    repo,
+    isReviewAtEnd,
+    config.mode,
+    saveRound,
   ]);
 
-  function handleDeliberateExit() {
-    void p.checkpointWriter.discard().then(()=>callbacks.current.onExit()).catch(error=>{
-      setCheckpointError(recoverySaveMessage(error));
-      if(window.confirm('The saved checkpoint could not be discarded. Leave without deleting the stored checkpoint?'))callbacks.current.onExit();
-    });
-  }
-  function restartWithStandard(queue:StudyQueueItem[]){
-    void p.checkpointWriter.discard().then(()=>callbacks.current.onRestartStandard(queue)).catch(error=>{
-      setCheckpointError(recoverySaveMessage(error));
-      window.alert('The saved session changed or could not be removed. Reopen it before switching games.');
-    });
-  }
-
-  function confirmAction() {
-    const action = hasTerminalDefeat() ? 'defeat' : currentConfirm;
-    setConfirm(null);
-    if (action === 'finish' || action === 'defeat') {
-      if (recovery) finish(recovery);
-      else mounted.current?.finish(action === 'defeat' ? 'defeat' : 'completed');
-    } else if (action === 'exit' || action === 'standard') {
-      void (async () => {
-        // Keep the runtime available on failed discard; successful navigation
-        // owns its normal teardown, with the writer already fenced.
-        if (action === 'standard') restartWithStandard(launch.queue);
-        else handleDeliberateExit();
-      })();
+  useEffect(() => {
+    if (!config.timerEnabled || finished || queue.length === 0 || recoveryGate !== 'active') {
+      return;
     }
-  }
+    const syncTimer = () => {
+      if (timerDeadlineRef.current === null) return;
+      const next = computeRemainingAndAdjustDeadline({
+        nowMs: Date.now(),
+        lastWallMs: lastClockWallRef.current,
+        deadlineMs: timerDeadlineRef.current,
+      });
+      timerDeadlineRef.current = next.deadlineMs;
+      lastClockWallRef.current = next.lastWallMs;
+      setRemainingSeconds(next.remainingSeconds);
+      if (next.remainingSeconds <= 0) {
+        void finishRef.current(latestAnswersRef.current, latestResultsRef.current, true);
+      }
+    };
+    syncTimer();
+    const id = window.setInterval(syncTimer, 500);
+    const unsubResume = getAppLifecycleCoordinator().onResume(syncTimer);
+    return () => {
+      window.clearInterval(id);
+      unsubResume();
+    };
+  }, [config.timerEnabled, finished, queue.length, recoveryGate]);
 
-  if (recoveryGate === 'prompt' && p.initialCheckpoint) {
-    const snap = p.initialCheckpoint.state.controllerSnapshot;
-    const answered = Object.keys(snap.answers).length;
+  const handleAnswerChange = useCallback((queueKey: string, answer: LearnerAnswer) => {
+    latestAnswersRef.current = { ...latestAnswersRef.current, [queueKey]: answer };
+    setSavedAnswers((prev) => ({ ...prev, [queueKey]: answer }));
+  }, []);
+
+  const handleItemEvaluated = useCallback(
+    (entry: StudyQueueItem, result: EvaluationResult, answer: LearnerAnswer) => {
+      latestAnswersRef.current = { ...latestAnswersRef.current, [entry.queueKey]: answer };
+      setSavedAnswers((prev) => ({ ...prev, [entry.queueKey]: answer }));
+      if (isReviewAtEnd) {
+        playFeedbackTone('flip', prefs.sound_enabled);
+        return;
+      }
+      playFeedbackTone(
+        result.isCompletionOnly ? 'flip' : result.isCorrect ? 'correct' : 'incorrect',
+        prefs.sound_enabled
+      );
+      latestResultsRef.current = { ...latestResultsRef.current, [entry.queueKey]: result };
+      setCheckedResults((prev) => ({ ...prev, [entry.queueKey]: result }));
+    },
+    [isReviewAtEnd, prefs.sound_enabled]
+  );
+
+  const handleRetryItem = (queueKey: string) => {
+    const remaining = { ...latestResultsRef.current };
+    delete remaining[queueKey];
+    latestResultsRef.current = remaining;
+    setCheckedResults((prev) => {
+      const next = { ...prev };
+      delete next[queueKey];
+      return next;
+    });
+    setRetryCounts((prev) => ({ ...prev, [queueKey]: (prev[queueKey] ?? 0) + 1 }));
+  };
+
+  const handleFallbackToStandard = (targetIdx: number) => {
+    setQueue((prev) =>
+      prev.map((q, idx) => (idx === targetIdx ? { ...q, moduleId: 'standard' } : q))
+    );
+  };
+
+  const handleResetSession = (nextQueue: StudyQueueItem[], nextRound = 1) => {
+    if (saving.current || saveState !== 'saved') return;
+    setRound(nextRound);
+    // A deliberate new practice attempt must never reuse a prior ledger receipt,
+    // even when the displayed review round resets to 1.
+    setCompletionId(sessionId + ':attempt:' + crypto.randomUUID());
+    setReviewQueue([]);
+    setSaveState('idle');
+    setSaveError('');
+    setSavedToLedger(false);
+    recorder.current = null;
+    setQueue(nextQueue);
+    setCurrentIdx(0);
+    setPageIdx(0);
+    latestAnswersRef.current = {};
+    latestResultsRef.current = {};
+    setSavedAnswers({});
+    setCheckedResults({});
+    setRetryCounts({});
+    setFinalAttempts([]);
+    setTimedOut(false);
+    finishingRef.current = false;
+    setFinished(false);
+    setStartedAt(new Date().toISOString());
+    onActiveStudyRoute?.(sessionId);
+    if (config.timerEnabled) {
+      const nowMs = Date.now();
+      lastClockWallRef.current = nowMs;
+      timerDeadlineRef.current = nowMs + config.timerSeconds * 1000;
+      setRemainingSeconds(config.timerSeconds);
+    }
+  };
+
+  const handleRetryMissed = () => {
+    const missed = config.repeatIncorrect
+      ? reviewQueue
+      : finalAttempts
+          .filter((a) => !a.result.isCompletionOnly && a.result.score < 1)
+          .map((a) => a.entry);
+    if (missed.length === 0) return;
+    handleResetSession(missed, config.repeatIncorrect ? round + 1 : 1);
+  };
+
+  const handleDeliberateExit = () => {
+    void checkpointWriter.discard().then(onExit).catch(error=>{
+      setCheckpointError(recoverySaveMessage(error));
+      if(window.confirm('The saved checkpoint could not be discarded. Leave without deleting the stored checkpoint?'))onExit();
+    });
+  };
+
+  const answeredCount = queue.filter(
+    (q) => Boolean(savedAnswers[q.queueKey]) || Boolean(checkedResults[q.queueKey])
+  ).length;
+
+  if (recoveryGate === 'prompt' && initialStandardCheckpoint) {
+    const positionLabel = isPaperMode
+      ? `Page ${pageIdx + 1} of ${Math.max(1, pages.length)}`
+      : `Item ${currentIdx + 1} of ${queue.length}`;
     return (
       <div className="mx-auto max-w-xl px-4 py-12">
         <div className="holo-card rounded-2xl p-6 space-y-4">
           <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">
-            Continue Saved Session Game?
+            Continue Saved Study Session?
           </h1>
           <div className="space-y-1 text-sm text-slate-600 dark:text-slate-300">
             <p className="font-semibold text-slate-900 dark:text-slate-100">
-              {p.initialCheckpoint.state.moduleName}
-              {snap.encounterMode ? ` · Pass ${snap.pass}` : ` · Round ${p.round}`}
+              {sessionTitle}
+              {config.repeatIncorrect ? ` · Round ${round}` : ''}
             </p>
             <p>
-              Item {snap.index + 1} of {snap.queue.length} · {answered}/{snap.queue.length} answered
+              {positionLabel} · {answeredCount}/{queue.length} answered
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Last protected: {new Date(p.initialCheckpoint.updatedAt).toLocaleString()}
+              Last protected: {new Date(initialStandardCheckpoint.updatedAt).toLocaleString()}
             </p>
           </div>
-          {pinnedMismatch && (
+          {changedModules.length > 0 && (
             <div
               role="alert"
               className="rounded-xl border border-amber-400/50 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:bg-amber-950/30 dark:text-amber-100 space-y-1"
             >
-              <p className="font-semibold">This Session Game changed since it was paused.</p>
+              <p className="font-semibold">A queued custom game changed or is unavailable.</p>
               <p>
-                Switch to Study Standard using the same study queue, or discard this saved session.
+                {changedModules.map((m) => m.name).join(', ')} changed since this session was paused.
+                Continue with Study Standard for those items, or discard the saved checkpoint.
               </p>
             </div>
           )}
           <div className="flex flex-wrap gap-3 pt-1">
-            {pinnedMismatch ? (
+            {changedModules.length > 0 ? (
               <button
                 type="button"
-                className={primary}
-                onClick={() => restartWithStandard(snap.queue)}
+                className="holo-btn-primary rounded-xl px-5 py-2.5 text-sm font-semibold"
+                onClick={() => {
+                  const changedSet = new Set(changedModules.map((m) => m.moduleId));
+                  setQueue((prev) =>
+                    prev.map((q) =>
+                      changedSet.has(q.moduleId) ? { ...q, moduleId: 'standard' } : q
+                    )
+                  );
+                  setPinnedModules((prev) => {
+                    const next = { ...prev };
+                    for (const id of changedSet) delete next[id];
+                    return next;
+                  });
+                  setRecoveryGate('active');
+                }}
               >
-                Restart with Study Standard
+                Continue with Study Standard
               </button>
             ) : (
               <button
                 type="button"
-                className={primary}
+                className="holo-btn-primary rounded-xl px-5 py-2.5 text-sm font-semibold"
                 onClick={() => setRecoveryGate('active')}
               >
                 Continue Study
@@ -700,7 +746,7 @@ function SessionGameRound(
             )}
             <button
               type="button"
-              className={secondary}
+              className="holo-btn-secondary rounded-xl px-4 py-2.5 text-sm font-medium"
               onClick={() => setConfirmDiscardPrompt(true)}
             >
               Discard Session
@@ -709,8 +755,8 @@ function SessionGameRound(
         </div>
         <ConfirmDialog
           open={confirmDiscardPrompt}
-          title="Discard saved session game?"
-          description="Accepted progress from this interrupted session game will be permanently removed."
+          title="Discard saved study progress?"
+          description="Your saved answers for this interrupted session will be permanently removed."
           confirmLabel="Discard Session"
           destructive
           onConfirm={() => {
@@ -723,305 +769,401 @@ function SessionGameRound(
     );
   }
 
-  const reviewQueue =
-    completion && launch.config.repeatIncorrect && !launch.config.encounterMode
-      ? buildIncorrectReviewQueue(completion.attempts)
-      : [];
-  const reviewModel = completion
-    ? buildSessionReviewPresentation({
-        title: launch.module.name,
-        reason: completion.reason,
-        attempts: completion.attempts,
-        recordableCount: completion.recordable.length,
-        showCorrectAnswer: launch.config.showCorrectAnswer,
-        gameName: launch.module.name,
-        encounter: completion.encounter,
-        isSample: false,
-        saveStatus,
-        saveError,
-        repeatIncorrect: Boolean(launch.config.repeatIncorrect && !launch.config.encounterMode),
-        round: p.round,
-        retryCount: reviewQueue.length,
-      })
-    : null;
-  const controls = (
-    <div className="flex flex-wrap gap-2">
-      {!launch.config.encounterMode && (
-        <>
-          <button
-            type="button"
-            className={secondary}
-            disabled={!active || !state || state.index === 0}
-            onClick={() => {
-              closeMenu();
-              mounted.current?.navigate((state?.index ?? 0) - 1);
-            }}
-          >
-            Previous
-          </button>
-          <button
-            type="button"
-            className={secondary}
-            disabled={!active || !state || state.index >= state.total - 1}
-            onClick={() => {
-              closeMenu();
-              mounted.current?.navigate((state?.index ?? 0) + 1);
-            }}
-          >
-            Next
-          </button>
-          <button
-            type="button"
-            className={secondary}
-            disabled={!active || !state?.answer || state.editing}
-            onClick={() => {
-              closeMenu();
-              mounted.current?.reopenAnswer();
-            }}
-          >
-            {launch.config.checkMode === 'review_at_end' ? 'Edit Answer' : 'Retry Item'}
-          </button>
-        </>
-      )}
-      <button
-        type="button"
-        className={primary}
-        disabled={!active && !recovery}
-        onClick={() => {
-          closeMenu();
-          setConfirm('finish');
-        }}
-      >
-        Finish &amp; Review
-      </button>
-      <button
-        type="button"
-        className={secondary}
-        onClick={() => {
-          closeMenu();
-          setConfirm('exit');
-        }}
-      >
-        Exit Session
-      </button>
-    </div>
-  );
-  const feedback = !completion && state?.feedback && (
-    <div className="holo-card rounded-xl p-3 text-sm">
-      <p role="status">{state.feedback.feedback}</p>
-      {launch.config.showCorrectAnswer !== false && !state.feedback.isCompletionOnly && (
-        <p>Expected: {state.feedback.correctAnswerDisplay}</p>
-      )}
-      {launch.config.showCorrectAnswer !== false && state.feedback.explanation && (
-        <p>Explanation: {state.feedback.explanation}</p>
-      )}
-    </div>
-  );
-  const status =
-    (state ? 'Item ' + (state.index + 1) + ' of ' + state.total : 'Preparing session game') +
-    (state?.encounter
-      ? ' · Pass ' + state.encounter.pass
-      : launch.config.repeatIncorrect
-        ? ' · Round ' + p.round
-        : '');
-  return (
-    <div
-      ref={root}
-      className={
-        immersive
-          ? 'immersive-game-host session-immersive-host'
-          : 'mx-auto max-w-5xl px-4 py-6 space-y-4'
-      }
-      aria-label={launch.module.name + ' session game'}
-    >
-      <RecoverySaveNotice message={checkpointError} immersive={immersive} onRetry={()=>{
-        const snapshot=mounted.current?.exportSnapshot()??latestSnapshotRef.current;
-        if(snapshot)void persistCheckpointState(snapshot,completionRef.current,savedToLedgerRef.current);
-      }}/>
-      {!immersive && (
-        <div className="holo-card rounded-2xl p-4 space-y-3">
-          <h1 className="text-lg font-bold">{launch.module.name}</h1>
-          <p className="text-sm">{completion ? 'Session Complete' : status}</p>
-          {!completion && !defeatPending && controls}
-          {feedback}
-        </div>
-      )}
-      <div
-        ref={host}
-        hidden={!immersive}
-        className="immersive-game-stage session-immersive-stage"
-        aria-label="Session game stage"
-      />
-      {immersive && (
-        <>
-          {!currentConfirm && (
-            <FloatingGameMenu
-              label="Session game menu"
-              description={
-                launch.module.name +
-                '. ' +
-                status +
-                (state ? '. ' + state.answeredCount + '/' + state.total + ' answered' : '') +
-                (state?.remainingSeconds != null
-                  ? '. Time remaining ' + formatRemainingTime(state.remainingSeconds)
-                  : '')
-              }
-              itemNumber={state ? state.index + 1 : undefined}
-              total={state?.total}
-              remainingSeconds={state?.remainingSeconds ?? undefined}
-              onOpen={openMenu}
-            />
-          )}
-          {!active && (
-            <p role="status" aria-live="polite" className="session-immersive-loading">
-              {diagnostics.launchPhase === 'restoring_graphics'
-                ? 'Restoring graphics…'
-                : `${getLaunchPhaseLabel(diagnostics.launchPhase)}…`}
-            </p>
-          )}
-          {active && diagnostics.launchPhase === 'restoring_graphics' && (
-            <p role="status" aria-live="polite" className="session-immersive-loading">
-              Restoring graphics…
-            </p>
-          )}
-          <dialog
-            ref={menu}
-            aria-label="Session game controls"
-            className="session-immersive-dialog app-confirm-dialog m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border-0 bg-transparent p-0 backdrop:bg-slate-950/60"
-            onClose={() => {
-              if (!currentConfirm && !hasTerminalDefeat()) mounted.current?.setPaused(false);
-            }}
-            onClick={(e) => {
-              if (e.target === e.currentTarget) closeMenu();
-            }}
-          >
-            <div className="holo-modal rounded-2xl p-4 space-y-3 text-slate-900 dark:text-slate-100">
-              <h1 className="text-lg font-bold">{launch.module.name}</h1>
-              <p className="text-sm tabular-nums">
-                {status}
-                {state && (
-                  <>
-                    {' '}
-                    · {state.answeredCount}/{state.total} answered
-                  </>
-                )}
-              </p>
-              {state?.remainingSeconds != null && (
-                <p className="text-sm tabular-nums">
-                  Time remaining: {formatRemainingTime(state.remainingSeconds)}
-                </p>
-              )}
-              {feedback}
-              {state?.editing && (
-                <p className="text-sm">
-                  Your previous answer is retained until you submit a replacement.
-                </p>
-              )}
-              {!defeatPending && (
-                <button type="button" className={primary + ' w-full'} onClick={closeMenu}>
-                  Resume Game
-                </button>
-              )}
-              {!defeatPending && controls}
-              {!defeatPending && fullscreenSupported && (
-                <button
-                  type="button"
-                  className={secondary + ' w-full flex items-center justify-center gap-2'}
-                  onClick={() => {
-                    closeMenu();
-                    void toggleFullscreen();
-                  }}
-                >
-                  <Maximize2 size={17} />
-                  {nativeFullscreen ? 'Exit device fullscreen' : 'Device fullscreen'}
-                </button>
-              )}
-              {!defeatPending && menuDiagnostics && <RuntimeDiagnosticsBar diagnostics={menuDiagnostics} paused />}
-              {fullscreenNotice && (
-                <p role="status" className="text-xs">
-                  {fullscreenNotice}
-                </p>
-              )}
-            </div>
-          </dialog>
-        </>
-      )}
-      {!completion && error && !defeatPending && (
-        <div ref={errorPanelRef} tabIndex={-1} className="holo-card rounded-2xl p-4 space-y-3">
-          <h2 className="font-semibold">Unable to continue game</h2>
-          <p role="alert">{error}</p>
-          {errorDetail && <p className="text-sm text-slate-600 dark:text-slate-300">{errorDetail}</p>}
-          <p className="text-sm">
-            Retry launching the game, finish and review accepted responses, or discard this session
-            and start Study Standard.
+  if (queue.length === 0) {
+    return (
+      <div className="mx-auto max-w-2xl px-4 py-12 text-center">
+        <div className="holo-card rounded-2xl p-8 space-y-4">
+          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">
+            No Items Selected for Session
+          </h1>
+          <p className="text-sm text-slate-600 dark:text-slate-400">
+            Include at least one valid study item to begin studying.
           </p>
-          <div className="flex flex-wrap gap-2">
-            {diagnostics.lastError?.recoverable !== false && (
-              <button
-                type="button"
-                className={primary}
-                onClick={() => {
-                  setError(null);
-                  setErrorDetail(null);
-                  setRecovery(null);
-                  setRetryCounter((c) => c + 1);
-                }}
+          <button
+            type="button"
+            onClick={handleDeliberateExit}
+            className="holo-btn-primary rounded-xl px-5 py-2 text-sm font-semibold"
+          >
+            Back to Library
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (finished) {
+    const retryCount = config.repeatIncorrect ? reviewQueue.length : undefined;
+    const reviewModel = buildSessionReviewPresentation({
+      title: sessionTitle,
+      subtitle: isReviewAtEnd
+        ? 'Device-calculated scores revealed offline upon completion.'
+        : null,
+      reason: timedOut ? 'timeout' : 'completed',
+      attempts: finalAttempts,
+      showCorrectAnswer: config.showCorrectAnswer,
+      isSample: false,
+      saveStatus: saveState,
+      saveError,
+      repeatIncorrect: Boolean(config.repeatIncorrect),
+      round,
+      retryCount,
+    });
+    const resolvedRetryCount = config.repeatIncorrect
+      ? reviewQueue.length
+      : reviewModel.summary.missedCount;
+
+    return (
+      <>
+      <RecoverySaveNotice message={checkpointError} onRetry={()=>void persistCheckpointNow()}/>
+      <SessionResultsView
+        model={reviewModel}
+        retryCount={resolvedRetryCount}
+        retryLabel={`${config.repeatIncorrect ? 'Continue Review' : 'Retry Missed'} (${resolvedRetryCount})`}
+        retryDisabled={saveState !== 'saved'}
+        onRetryMissed={handleRetryMissed}
+        practiceAgainDisabled={saveState !== 'saved'}
+        onPracticeAgain={() => handleResetSession(initialQueue)}
+        onRetrySave={() => void saveRound()}
+        exitDisabled={saveState === 'saving' || saveState === 'error'}
+        onExit={handleDeliberateExit}
+      />
+      </>
+    );
+  }
+
+  const progressPct = Math.round((answeredCount / queue.length) * 100);
+
+  const currentPageItems = isPaperMode ? pages[pageIdx] ?? [] : [];
+  const pageStartNumber = isPaperMode ? pageIdx * config.itemsPerPage + 1 : currentIdx + 1;
+  const pageEndNumber = isPaperMode
+    ? Math.min(queue.length, pageStartNumber + currentPageItems.length - 1)
+    : currentIdx + 1;
+
+  const isFirstStep = isPaperMode ? pageIdx === 0 : currentIdx === 0;
+  const isLastStep = isPaperMode
+    ? pageIdx >= pages.length - 1
+    : currentIdx >= queue.length - 1;
+
+  const handlePrevious = () => {
+    if (isPaperMode) {
+      if (pageIdx > 0) {
+        setPageIdx((p) => p - 1);
+        studyContentRef.current?.scrollTo({top:0});
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    } else if (currentIdx > 0) {
+      setCurrentIdx((i) => i - 1);
+      studyContentRef.current?.scrollTo({top:0});
+    }
+  };
+
+  const handleNext = () => {
+    if (isPaperMode) {
+      if (pageIdx + 1 < pages.length) {
+        setPageIdx((p) => p + 1);
+        studyContentRef.current?.scrollTo({top:0});
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    } else if (currentIdx + 1 < queue.length) {
+      setCurrentIdx((i) => i + 1);
+      studyContentRef.current?.scrollTo({top:0});
+    }
+  };
+
+  const currentItemResult = currentEntry
+    ? checkedResults[currentEntry.queueKey] ?? null
+    : null;
+
+  if(!isPaperMode&&currentEntry&&(savedAssets.kind==='loading'||savedAssets.kind==='error')) {
+    const safeAssetError = savedAssets.kind==='error' ? presentPlayerRuntimeFailure({ rawMessage: savedAssets.message }) : null;
+    return <div className="mx-auto max-w-xl p-6 space-y-4">
+      <h2 className="text-lg font-semibold">{savedAssets.kind==='loading'?'Loading saved game textures…':'Unable to open saved game'}</h2>
+      <p role={safeAssetError?'alert':'status'} aria-live={safeAssetError?undefined:'polite'} className="text-sm">{safeAssetError?safeAssetError.message:'Checking the saved project and its local textures.'}</p>
+      {safeAssetError&&<p className="text-sm text-slate-600 dark:text-slate-300">{safeAssetError.remediation}</p>}
+      <button type="button" className="holo-btn-primary rounded-xl px-4 py-2" onClick={()=>handleFallbackToStandard(currentIdx)}>Switch to Study Standard</button>
+      <button type="button" className="holo-btn-secondary rounded-xl px-4 py-2" onClick={handleDeliberateExit}>End Session</button>
+    </div>;
+  }
+  if(!isPaperMode&&currentEntry&&(managedLaunch.kind==='loading'||managedLaunch.kind==='error')){
+    return <div className="mx-auto max-w-xl p-6 space-y-4">
+      <h2 className="text-lg font-semibold">{managedLaunch.kind==='loading'?'Preparing installed game…':'Unable to open managed game'}</h2>
+      <p role={managedLaunch.kind==='error'?'alert':'status'} className="text-sm">{managedLaunch.kind==='error'?managedLaunch.message:'Checking account access and installed runtime.'}</p>
+      <button type="button" className="holo-btn-primary rounded-xl px-4 py-2" onClick={()=>handleFallbackToStandard(currentIdx)}>Switch to Study Standard</button>
+      <button type="button" className="holo-btn-secondary rounded-xl px-4 py-2" onClick={handleDeliberateExit}>End Session</button>
+    </div>;
+  }
+  const runtimeModule=managedLaunch.kind==='ready'?managedLaunch.module:savedAssets.kind==='ready'?savedAssets.value.module:activeModule;
+  const textureBundle=savedAssets.kind==='ready'?savedAssets.value.bundle:undefined;
+  if(!isPaperMode&&currentEntry&&runtimeModule&&runtimeModule.id!=='standard'&&!runtimeModule.is_builtin){
+    return <ImmersiveGameHost key={currentEntry.queueKey+'_'+runtimeModule.id+'_'+currentIdx}
+      item={currentEntry.item.data} module={runtimeModule} nativeWebGlPreview={textureBundle} assetSource={textureBundle?undefined:universalAssetSource} checkMode={config.checkMode} showCorrectAnswer={config.showCorrectAnswer}
+      initialAnswer={savedAnswers[currentEntry.queueKey]} savedResult={currentItemResult}
+      index={currentIdx} total={queue.length} answeredCount={answeredCount} remainingSeconds={config.timerEnabled?remainingSeconds:undefined}
+      onEvaluated={(res,ans)=>handleItemEvaluated(currentEntry,res,ans)} onRetry={()=>handleRetryItem(currentEntry.queueKey)}
+      onPrevious={handlePrevious} onNext={handleNext} onFinish={()=>void finishSession(latestAnswersRef.current,latestResultsRef.current,false)}
+      onFallback={()=>handleFallbackToStandard(currentIdx)} onExit={handleDeliberateExit} recoveryError={checkpointError} onRetryRecovery={()=>void persistCheckpointNow()}/>;
+  }
+
+  return (
+    <div className="standard-study-layout app-viewport-min flex flex-col">
+      <RecoverySaveNotice message={checkpointError} onRetry={()=>void persistCheckpointNow()}/>
+      {/* Focus Study Bar (replaces global TopNav while studying) */}
+      <header className="standard-study-header holo-header sticky top-0 z-30 shrink-0">
+        <div className="standard-study-header-row mx-auto w-full min-w-0 max-w-4xl px-3 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+          <button
+            type="button"
+            onClick={handleDeliberateExit}
+            className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <span>End Session</span>
+          </button>
+
+          <div className="order-last w-full min-w-0 text-center sm:order-none sm:w-auto sm:flex-1">
+            <div className="text-xs font-semibold text-indigo-600 dark:text-sky-300 truncate">
+              Focus Study · {sessionTitle}{config.repeatIncorrect?' · Round '+round:''}
+            </div>
+            <div className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-300">
+              {isPaperMode
+                ? `Page ${pageIdx + 1} of ${pages.length} · Items ${pageStartNumber}–${pageEndNumber} of ${queue.length}`
+                : `Item ${currentIdx + 1} of ${queue.length}`}
+            </div>
+          </div>
+
+          <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
+            <OfflineIndicator variant="inline" />
+            {isReviewAtEnd && (
+              <span
+                title="Results hidden until you finish"
+                className="hidden sm:inline-flex items-center gap-1 rounded-lg border border-sky-400/30 bg-sky-500/10 px-2.5 py-1 text-[11px] font-medium text-sky-700 dark:text-sky-300"
               >
-                Retry Launch
-              </button>
+                <EyeOff className="h-3 w-3" aria-hidden="true" />
+                <span>Review at end</span>
+              </span>
             )}
-            <button type="button" className={secondary} onClick={() => setConfirm('standard')}>
-              Restart with Study Standard
-            </button>
+            {config.timerEnabled && (
+              <span
+                aria-label="Time remaining"
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-mono text-xs font-semibold tabular-nums ${
+                  remainingSeconds <= 30
+                    ? 'border-rose-400/60 bg-rose-500/15 text-rose-600 dark:text-rose-300'
+                    : 'border-slate-300/60 dark:border-slate-700/60 text-slate-700 dark:text-slate-200'
+                }`}
+              >
+                <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{formatRemainingTime(remainingSeconds)}</span>
+              </span>
+            )}
+            <span className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">
+              {answeredCount}/{queue.length}
+            </span>
           </div>
         </div>
-      )}
-      {completion && reviewModel && (
-        <SessionResultsView
-          model={reviewModel}
-          retryCount={reviewQueue.length}
-          retryLabel={`Continue Review (${reviewQueue.length})`}
-          retryDisabled={saveStatus !== 'saved'}
-          onRetryMissed={() => p.onNextReview(reviewQueue)}
-          onRetrySave={() => void save()}
-          exitDisabled={saveStatus !== 'saved'}
-          onExit={handleDeliberateExit}
-        />
-      )}
-      <ConfirmDialog
-        open={currentConfirm !== null}
-        title={
-          currentConfirm === 'defeat'
-            ? SESSION_DEFEAT_TITLE
-            : currentConfirm === 'finish'
-              ? 'Finish study session?'
-              : currentConfirm === 'standard'
-                ? 'Restart with Study Standard?'
-                : 'Exit study session?'
-        }
-        description={
-          currentConfirm === 'defeat'
-            ? SESSION_DEFEAT_MESSAGE + ' Your accepted responses will be saved.'
-            : currentConfirm === 'finish'
-              ? state?.encounter && !state.encounter.eligible
-                ? 'End the encounter early and save accepted responses without completing its study victory requirement.'
-                : 'Review and save the accepted responses using StudyVerse grading.'
-              : 'Current session responses will be discarded if you continue.'
-        }
-        confirmOnly={currentConfirm === 'defeat'}
-        confirmLabel={
-          currentConfirm === 'defeat' || currentConfirm === 'finish'
-            ? 'Finish & Review'
-            : currentConfirm === 'standard'
-              ? 'Discard and Restart'
-              : 'Discard and Exit'
-        }
-        destructive={currentConfirm === 'exit' || currentConfirm === 'standard'}
-        onConfirm={confirmAction}
-        onCancel={() => {
-          if (!hasTerminalDefeat() && !defeatPending) setConfirm(null);
-        }}
-      />
+      </header>
+
+      <div ref={studyContentRef} className="standard-study-content mx-auto w-full min-w-0 max-w-4xl px-4 py-6 sm:py-8 space-y-6 flex-1" role="region" aria-label="Study questions" tabIndex={0}>
+        {/* Progress bar */}
+        <div
+          className="holo-progress-track h-2 w-full rounded-full overflow-hidden"
+          role="progressbar"
+          aria-valuenow={progressPct}
+          aria-valuemin={0}
+          aria-valuemax={100}
+        >
+          <div
+            className="holo-progress-fill h-full rounded-full transition-all duration-200"
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
+
+        {/* One Item at a Time Layout */}
+        {!isPaperMode && currentEntry && (
+          <div className="standard-study-card holo-card min-w-0 rounded-2xl p-4 sm:p-8 space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-indigo-600 dark:text-sky-300">
+                <ItemTypeIcon type={currentEntry.item.item_type} className="h-4 w-4" />
+                <span>{getItemTypeLabel(currentEntry.item.item_type)}</span>
+              </span>
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <span className="inline-flex min-w-0 items-center gap-1 text-slate-700 dark:text-slate-200 font-medium">
+                  <Gamepad2 className="h-3.5 w-3.5 text-indigo-500 dark:text-sky-400" aria-hidden="true" />
+                  <span className="min-w-0 break-words">{activeModule?.name ?? 'Study Standard'}</span>
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="min-w-0 break-words">{currentEntry.studySetTitle}</span>
+              </div>
+            </div>
+
+            {!activeModule || activeModule.id === 'standard' ? (
+              <ItemPlayer
+                item={currentEntry.item.data}
+                itemKey={`${currentEntry.queueKey}_${currentIdx}_${retryCounts[currentEntry.queueKey] ?? 0}`}
+                mode="practice"
+                checkMode={config.checkMode} showCorrectAnswer={config.showCorrectAnswer}
+                initialAnswer={savedAnswers[currentEntry.queueKey]}
+                savedResult={currentItemResult}
+                onAnswerChange={(ans) => handleAnswerChange(currentEntry.queueKey, ans)}
+                onEvaluated={(res, ans) => handleItemEvaluated(currentEntry, res, ans)}
+              />
+            ) : (
+              <GeneralModulePlayer
+                item={currentEntry.item.data}
+                itemKey={`${currentEntry.queueKey}_${activeModule.id}_${currentIdx}_${retryCounts[currentEntry.queueKey] ?? 0}`}
+                module={runtimeModule??activeModule}
+                nativeWebGlPreview={textureBundle}
+                assetSource={textureBundle?undefined:universalAssetSource}
+                mode="practice"
+                checkMode={config.checkMode} showCorrectAnswer={config.showCorrectAnswer}
+                initialAnswer={savedAnswers[currentEntry.queueKey]}
+                savedResult={currentItemResult}
+                onAnswerChange={(ans) => handleAnswerChange(currentEntry.queueKey, ans)}
+                onEvaluated={(res, ans) => handleItemEvaluated(currentEntry, res, ans)}
+                onFallbackToStandard={() => handleFallbackToStandard(currentIdx)}
+              />
+            )}
+
+            {!isReviewAtEnd &&
+              currentItemResult &&
+              !currentItemResult.isCorrect &&
+              !currentItemResult.isCompletionOnly && (
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => handleRetryItem(currentEntry.queueKey)}
+                    className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200"
+                  >
+                    <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                    <span>Retry Question</span>
+                  </button>
+                </div>
+              )}
+
+
+          </div>
+        )}
+
+        {/* Paper Mode Layout (multiple questions per page, Study Standard only) */}
+        {isPaperMode && (
+          <div className="standard-study-paper space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-slate-500 dark:text-slate-400">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-indigo-600 dark:text-sky-300">
+                <FileText className="h-4 w-4" aria-hidden="true" />
+                <span>Paper Mode · Study Standard</span>
+              </span>
+              <span className="tabular-nums">
+                {isReviewAtEnd
+                  ? 'Answer each question, then select Finish & Review.'
+                  : 'Submit each question to check as you go, or move across pages anytime.'}
+              </span>
+            </div>
+
+            {currentPageItems.map((entry, idxOnPage) => {
+              const globalIdx = pageIdx * config.itemsPerPage + idxOnPage;
+              const itemResult = checkedResults[entry.queueKey] ?? null;
+              const hasSaved = Boolean(savedAnswers[entry.queueKey]);
+
+              return (
+                <article
+                  key={entry.queueKey}
+                  className="standard-study-card holo-card min-w-0 rounded-2xl p-4 sm:p-7 space-y-5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 border-b border-slate-200/60 dark:border-slate-700/50 pb-3">
+                    <span className="inline-flex items-center gap-2 font-semibold text-indigo-600 dark:text-sky-300">
+                      <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                        Q{globalIdx + 1}.
+                      </span>
+                      <ItemTypeIcon type={entry.item.item_type} className="h-4 w-4" />
+                      <span>{getItemTypeLabel(entry.item.item_type)}</span>
+                    </span>
+
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <span className="min-w-0 break-words">{entry.studySetTitle}</span>
+                      {isReviewAtEnd && (
+                        <span
+                          className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${
+                            hasSaved
+                              ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                              : 'bg-slate-200/60 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          {hasSaved ? 'Answered' : 'Unanswered'}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <ItemPlayer
+                    item={entry.item.data}
+                    itemKey={`${entry.queueKey}_paper_${retryCounts[entry.queueKey] ?? 0}`}
+                    mode="practice"
+                    checkMode={config.checkMode} showCorrectAnswer={config.showCorrectAnswer}
+                    initialAnswer={savedAnswers[entry.queueKey]}
+                    savedResult={itemResult}
+                    onAnswerChange={(ans) => handleAnswerChange(entry.queueKey, ans)}
+                    onEvaluated={(res, ans) => handleItemEvaluated(entry, res, ans)}
+                  />
+
+                  {!isReviewAtEnd &&
+                    itemResult &&
+                    !itemResult.isCorrect &&
+                    !itemResult.isCompletionOnly && (
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => handleRetryItem(entry.queueKey)}
+                          className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Retry Question</span>
+                        </button>
+                      </div>
+                    )}
+                </article>
+              );
+            })}
+
+          </div>
+        )}
+      </div>
+      <nav aria-label="Study navigation" className="standard-study-navigation mx-auto w-full min-w-0 max-w-4xl px-4 pb-6 sm:pb-8 shrink-0">
+        <div className="holo-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            disabled={isFirstStep}
+            onClick={handlePrevious}
+            className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 disabled:opacity-40"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <span>Previous</span>
+          </button>
+          {isPaperMode && (
+            <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
+              Page {pageIdx + 1} of {pages.length}
+            </span>
+          )}
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              disabled={isLastStep}
+              onClick={handleNext}
+              className={`${isLastStep ? 'holo-btn-secondary' : 'holo-btn-primary'} inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-sm font-semibold disabled:opacity-40`}
+            >
+              <span>Next</span>
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+            {(isLastStep || (isReviewAtEnd && (isPaperMode || answeredCount === queue.length))) && (
+              <button
+                type="button"
+                onClick={() => void finishSession(latestAnswersRef.current, latestResultsRef.current, false)}
+                className="holo-btn-primary inline-flex items-center gap-1.5 rounded-xl px-5 py-2.5 text-sm font-semibold"
+              >
+                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                <span>{isReviewAtEnd ? 'Finish & Review' : 'View Results'}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </nav>
     </div>
   );
 }
