@@ -271,6 +271,49 @@ export const MIGRATIONS: Migration[] = [
         ON study_sessions(completion_id) WHERE completion_id IS NOT NULL;
     `,
   },
+  {
+    id: '017_managed_marketplace_namespace',
+    sql: `
+      CREATE TABLE IF NOT EXISTS marketplace_metadata_cache (
+        account_id TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK(kind IN ('owned','publications')),
+        generation TEXT NOT NULL,
+        fetched_at TEXT NOT NULL,
+        items_json TEXT NOT NULL,
+        PRIMARY KEY(account_id,kind)
+      );
+      CREATE TABLE IF NOT EXISTS marketplace_local_transfers (
+        session_id TEXT PRIMARY KEY,
+        account_id TEXT NOT NULL,
+        publication_id TEXT NOT NULL,
+        target_json TEXT NOT NULL,
+        expected_install_generation TEXT,
+        expires_at TEXT NOT NULL,
+        state TEXT NOT NULL CHECK(state IN ('staging','installed','retired')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        cleaned_at TEXT
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_marketplace_active_download
+        ON marketplace_local_transfers(account_id,publication_id) WHERE state='staging';
+      CREATE TABLE IF NOT EXISTS marketplace_installations (
+        account_id TEXT NOT NULL,
+        publication_id TEXT NOT NULL,
+        category TEXT NOT NULL CHECK(category IN ('standard_study','study_session','study_adventure','independent')),
+        revision INTEGER NOT NULL CHECK(revision>0),
+        sha256 TEXT NOT NULL CHECK(length(sha256)=64),
+        byte_length INTEGER NOT NULL CHECK(byte_length>0),
+        generation TEXT NOT NULL UNIQUE,
+        module_id TEXT NOT NULL UNIQUE,
+        session_id TEXT NOT NULL UNIQUE REFERENCES marketplace_local_transfers(session_id) ON DELETE RESTRICT,
+        descriptor_json TEXT NOT NULL,
+        installed_at TEXT NOT NULL,
+        PRIMARY KEY(account_id,publication_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_marketplace_cleanup
+        ON marketplace_local_transfers(account_id,state,cleaned_at);
+    `,
+  },
 ];
 
 export function runMigrations(db: Database): string[] {
