@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StudySetEditorView } from './components/editor/StudySetEditorView';
 import { AdventureLaunchModal } from './components/player/AdventureLaunchModal';
+import { isReservedMarketplaceModuleId } from './marketplace/managedLifecycle';
 import { AdventurePlayView } from './components/player/AdventurePlayView';
 import { IndependentLaunchModal } from './components/player/IndependentLaunchModal';
 import { IndependentPlayView } from './components/player/IndependentPlayView';
@@ -582,8 +583,10 @@ function Workspace({ owner, openAccount, bootEntry }: { owner: string; openAccou
             return;
           }
           const typedCp = cp as RecoveryCheckpoint<AdventureRunCheckpointState>;
-          const mod = repo.getSavedAdventureProject(typedCp.state.moduleId);
-          if (!mod) {
+          const mod = isReservedMarketplaceModuleId(typedCp.state.moduleId)
+            ? repo.getManagedLaunchProjection(owner,typedCp.state.moduleId)
+            : repo.getSavedAdventureProject(typedCp.state.moduleId);
+          if (!mod||mod.game_type!=='study_adventure') {
             setRecoveredAdventureLookup({ runId: rid, status: 'missing' });
             return;
           }
@@ -621,8 +624,10 @@ function Workspace({ owner, openAccount, bootEntry }: { owner: string; openAccou
             return;
           }
           const typedCp = cp as RecoveryCheckpoint<IndependentRunCheckpointState>;
-          const mod = repo.getSavedIndependentProject(typedCp.state.moduleId);
-          if (!mod) {
+          const mod = isReservedMarketplaceModuleId(typedCp.state.moduleId)
+            ? repo.getManagedLaunchProjection(owner,typedCp.state.moduleId)
+            : repo.getSavedIndependentProject(typedCp.state.moduleId);
+          if (!mod||mod.game_type!=='independent') {
             setRecoveredIndependentLookup({ runId: rid, status: 'missing' });
             return;
           }
@@ -993,7 +998,7 @@ function Workspace({ owner, openAccount, bootEntry }: { owner: string; openAccou
                 owner={owner}
                 sessionId={activePracticeRun.sessionId}
                 config={activePracticeRun.config}
-                modules={standardModules}
+                modules={[...standardModules,...[...new Set(activePracticeRun.config.queue.map(q=>q.moduleId))].filter(isReservedMarketplaceModuleId).flatMap(id=>{const mod=repo.getManagedLaunchProjection(owner,id);return mod?.game_type==='standard_study'?[mod]:[];})]}
                 prefs={prefs}
                 repo={repo}
                 onActiveStudyRoute={(sid) =>
@@ -1014,7 +1019,7 @@ function Workspace({ owner, openAccount, bootEntry }: { owner: string; openAccou
                 owner={owner}
                 sessionId={location.sessionId}
                 config={recoveredStudyLookup.recovery.checkpoint.state.config}
-                modules={standardModules}
+                modules={[...standardModules,...[...new Set(recoveredStudyLookup.recovery.checkpoint.state.config.queue.map(q=>q.moduleId))].filter(isReservedMarketplaceModuleId).flatMap(id=>{const mod=repo.getManagedLaunchProjection(owner,id);return mod?.game_type==='standard_study'?[mod]:[];})]}
                 prefs={prefs}
                 repo={repo}
                 initialStandardCheckpoint={
