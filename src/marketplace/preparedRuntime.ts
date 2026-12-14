@@ -1,3 +1,4 @@
+import { sha256 } from '@noble/hashes/sha256';
 import type { GameIntegrationType } from '../engine/gameIntegrationTypes';
 
 /**
@@ -20,9 +21,13 @@ export interface LiveTestConfirmation {
 }
 
 export async function sha256Blob(bytes: Blob): Promise<string> {
-  if (!globalThis.crypto?.subtle) throw new Error('Secure runtime verification is unavailable.');
-  const digest = await globalThis.crypto.subtle.digest('SHA-256', await bytes.arrayBuffer());
-  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+  // Bounded reads even on mobile devices. Never allocate the whole runtime
+  // merely to hash it. Same SHA-256 fingerprint as the previous implementation.
+  const hash=sha256.create();
+  for(let offset=0;offset<bytes.size;offset+=1024*1024){
+    hash.update(new Uint8Array(await bytes.slice(offset,offset+1024*1024).arrayBuffer()));
+  }
+  return Array.from(hash.digest(),byte=>byte.toString(16).padStart(2,'0')).join('');
 }
 
 /** Call after safe minification and format/source exclusion checks, before Live Test. */

@@ -1,0 +1,159 @@
+import {sha256Blob} from './preparedRuntime';
+import {isActiveStudyItemType,type StudyItemType,type SessionRequirements} from '../types/study';
+import {canonicalizeAssetPath,getUniversalAssetFormatSpec,validateUniversalAssetAsync} from '../engine/runtime/assets/assetFormatRegistry';
+import type {AssetByteSource,AssetDescriptorEntry} from '../engine/runtime/assets/scopedAssetBroker';
+import {buildSandboxDocumentPrefix} from '../engine/runtime/universal/sandboxBootstrap';
+import {instantiateSessionGuest} from '../engine/runtime/sessionRunnableContract';
+import {instantiateAdventureGuest} from '../engine/runtime/adventureRunnableContract';
+import {instantiateIndependentGuest} from '../engine/runtime/independentRunnableContract';
+import {parseSessionRequirements} from '../engine/runtime/sessionCompatibility';
+
+export const RUNNABLE_PACKAGE_MAGIC='SVRUN001';
+export const RUNNABLE_PACKAGE_MAX_BYTES=269*1024*1024;
+const MAX_HEADER=256*1024,MAX_GUEST=12*1024*1024,MAX_ASSETS=256,MAX_ASSET_BYTES=64*1024*1024,MAX_TOTAL_ASSETS=256*1024*1024;
+const MAX_READ_RANGE=1024*1024;
+const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
+type Category='study_session'|'study_adventure'|'independent';
+export interface PackageMetadata {
+ readonly category:Category;readonly framework:'vanilla';readonly supportedTypes:readonly StudyItemType[];
+ readonly name:string;readonly bundleName:string|null;readonly description:string;readonly stateVersion:number;
+ readonly sessionRequirements?:SessionRequirements;
+}
+export interface PackageAsset extends AssetDescriptorEntry {readonly digest:string;readonly byteLength:number}
+interface PackageHeader {readonly format:'studyverse-runnable-package';readonly version:1;readonly metadata:PackageMetadata;
+ readonly guest:{readonly byteLength:number;readonly sha256:string};readonly assets:readonly PackageAsset[]}
+function fail():never{throw new Error('Invalid or unsupported runnable asset package.');}
+function object(value:unknown):Record<string,unknown>{
+ if(!value||typeof value!=='object'||Array.isArray(value))return fail();
+ return value as Record<string,unknown>;
+}
+function keys(value:Record<string,unknown>,required:readonly string[],optional:readonly string[]=[]){
+ if(required.some(k=>!Object.prototype.hasOwnProperty.call(value,k))||Object.keys(value).some(k=>!required.includes(k)&&!optional.includes(k)))fail();
+}
+function size(value:unknown,max:number):number{
+ if(typeof value!=='number'||!Number.isSafeInteger(value)||value<1||value>max)return fail();return value;
+}
+function boundedString(value:unknown,max:number,empty=false):string{
+ if(typeof value!=='string'||(!empty&&!value.trim())||value.length>max||value.includes('\u0000'))return fail();return value;
+}
+function hex(value:unknown):string{
+ if(typeof value!=='string'||!/^[a-f0-9]{64}$/.test(value))return fail();return value;
+}
+function metadata(value:unknown):PackageMetadata{
+ const m=object(value);keys(m,['category','framework','supportedTypes','name','bundleName','description','stateVersion'],['sessionRequirements']);
+ if(m.category!=='study_session'&&m.category!=='study_adventure'&&m.category!=='independent')return fail();
+ if(m.framework!=='vanilla'||!Array.isArray(m.supportedTypes)||!m.supportedTypes.every(isActiveStudyItemType)||new Set(m.supportedTypes).size!==m.supportedTypes.length)return fail();
+ if(m.category==='independent'?m.supportedTypes.length!==0:m.supportedTypes.length<1)return fail();
+ if(m.category!=='study_session'&&m.sessionRequirements!==undefined)return fail();
+ return {category:m.category,framework:'vanilla',supportedTypes:[...m.supportedTypes] as StudyItemType[],
+  name:boundedString(m.name,120),bundleName:m.bundleName===null?null:boundedString(m.bundleName,120,true),
+  description:boundedString(m.description,12000,true),stateVersion:size(m.stateVersion,1000000000),
+  ...(m.sessionRequirements===undefined?{}:{sessionRequirements:parseSessionRequirements(m.sessionRequirements)})};
+}
+function asset(value:unknown):PackageAsset{
+ const a=object(value);keys(a,['path','mimeType','byteLength','digest'],['width','height']);
+ const path=boundedString(a.path,240);
+ if(canonicalizeAssetPath(path)!==path||/(?:^|\/)(?:package\.json|tsconfig\.json|\.git[^\/]*|\.env[^\/]*)(?:\/|$)/i.test(path))return fail();
+ const spec=getUniversalAssetFormatSpec(path);
+ if(a.mimeType!==spec.mimeType||typeof a.digest!=='string'||!/^sha256:[a-f0-9]{64}$/.test(a.digest))return fail();
+ return {path,mimeType:spec.mimeType,byteLength:size(a.byteLength,MAX_ASSET_BYTES),digest:a.digest,
+  ...(a.width===undefined?{}:{width:size(a.width,4096)}),...(a.height===undefined?{}:{height:size(a.height,4096)})};
+}
+function header(value:unknown):PackageHeader{
+ const h=object(value);keys(h,['format','version','metadata','guest','assets']);
+ if(h.format!=='studyverse-runnable-package'||h.version!==1||!Array.isArray(h.assets)||h.assets.length>MAX_ASSETS)return fail();
+ const m=metadata(h.metadata),g=object(h.guest);keys(g,['byteLength','sha256']);
+ const assets=h.assets.map(asset);
+ if(new Set(assets.map(a=>a.path.toLowerCase())).size!==assets.length||assets.reduce((n,a)=>n+a.byteLength,0)>MAX_TOTAL_ASSETS)return fail();
+ return {format:'studyverse-runnable-package',version:1,metadata:m,guest:{byteLength:size(g.byteLength,MAX_GUEST),sha256:hex(g.sha256)},assets};
+}
+const allowedPrefixes=[false,true].flatMap(allowWasm=>[false,true].map(allowWorkerBlob=>buildSandboxDocumentPrefix({allowWasm,allowWorkerBlob})));
+function validateGuest(guest:string,category:Category):void{
+ if(!allowedPrefixes.some(prefix=>guest.startsWith(prefix))||!guest.endsWith('</script></body></html>')||
+  /(?:\/\/[#@]|\/\*[#@]|<!--[#@])\s*sourceMappingURL\s*=/i.test(guest))fail();
+ // Existing token substitution contracts require a unique, category-specific slot.
+ const instantiate=category==='study_session'?instantiateSessionGuest:category==='study_adventure'?instantiateAdventureGuest:instantiateIndependentGuest;
+ instantiate(guest,'validation-token');
+}
+function abort(signal?:AbortSignal){if(signal?.aborted)throw signal.reason??new DOMException('Aborted','AbortError');}
+export interface OpenedRunnablePackage {
+ readonly metadata:PackageMetadata;readonly guestDocument:string;readonly assetSource:AssetByteSource;
+}
+/** Not a ZIP/project archive. Exact layout: 8-byte magic, uint32 LE header
+ * length, UTF-8 manifest, compiled guest, then contiguous raw asset bytes.
+ * No extraction, compressed entries, arbitrary trailing data or source records.
+ * Full integrity/asset validation happens before a source is returned.
+ */
+export async function openRunnablePackage(bytes:Blob,revision:string,signal?:AbortSignal):Promise<OpenedRunnablePackage>{
+ abort(signal);
+ if(bytes.size<13||bytes.size>RUNNABLE_PACKAGE_MAX_BYTES)return fail();
+ const fixed=await bytes.slice(0,12).arrayBuffer();
+ if(decoder.decode(fixed.slice(0,8))!==RUNNABLE_PACKAGE_MAGIC)return fail();
+ const length=size(new DataView(fixed).getUint32(8,true),MAX_HEADER);
+ if(12+length>=bytes.size)return fail();
+ const h=header(JSON.parse(decoder.decode(await bytes.slice(12,12+length).arrayBuffer())));
+ const guestStart=12+length,guestEnd=guestStart+h.guest.byteLength;
+ if(guestEnd+h.assets.reduce((n,a)=>n+a.byteLength,0)!==bytes.size)return fail();
+ const guestBytes=bytes.slice(guestStart,guestEnd);
+ if(await sha256Blob(guestBytes)!==h.guest.sha256)return fail();
+ const guestDocument=decoder.decode(await guestBytes.arrayBuffer());
+ validateGuest(guestDocument,h.metadata.category);
+ let offset=guestEnd;
+ const ranges=new Map<string,{descriptor:PackageAsset;start:number}>();
+ const refs=new Set<string>();
+ for(const d of h.assets){
+  abort(signal);
+  const part=bytes.slice(offset,offset+d.byteLength);
+  if(await sha256Blob(part)!==d.digest.slice(7))return fail();
+  const checked=await validateUniversalAssetAsync(d.path,new Uint8Array(await part.arrayBuffer()),{strictSessionGlb:h.metadata.category==='study_session'});
+  if(checked.mimeType!==d.mimeType||checked.byteLength!==d.byteLength||checked.width!==d.width||checked.height!==d.height||
+     await sha256Blob(new Blob([Uint8Array.from(checked.bytes)]))!==d.digest.slice(7))return fail();
+  for(const ref of checked.referencedPaths)refs.add(ref);
+  ranges.set(d.path,{descriptor:Object.freeze(d),start:offset});offset+=d.byteLength;
+ }
+ if([...refs].some(ref=>!ranges.has(ref)))return fail();
+ const descriptors=Object.freeze([...ranges.values()].map(r=>r.descriptor));
+ function lookup(path:string){const entry=ranges.get(path);if(!entry)throw new Error('Asset unavailable in installed runtime.');return entry;}
+ const assetSource:AssetByteSource=Object.freeze({
+  revision,supportsRanges:true,list:()=>descriptors,getDescriptor:(path:string)=>ranges.get(path)?.descriptor??null,
+  async readBytes(path:string,readSignal?:AbortSignal){
+   abort(readSignal);const r=lookup(path);const result=new Uint8Array(await bytes.slice(r.start,r.start+r.descriptor.byteLength).arrayBuffer());abort(readSignal);return result;
+  },
+  async readRange(path:string,start:number,count:number,readSignal?:AbortSignal){
+   abort(readSignal);const r=lookup(path);size(count,MAX_READ_RANGE);
+   if(!Number.isSafeInteger(start)||start<0||start>r.descriptor.byteLength-count)return fail();
+   const result=new Uint8Array(await bytes.slice(r.start+start,r.start+start+count).arrayBuffer());abort(readSignal);return result;
+  }
+ });
+ abort(signal);
+ return {metadata:h.metadata,guestDocument,assetSource};
+}
+/** Build from compiler output plus revision-pinned assets, never from
+ * arbitrary user-provided project ZIPs. Asset reads are sequential. */
+export async function buildRunnablePackage(input:PackageMetadata,guestDocument:string,source:AssetByteSource,signal?:AbortSignal):Promise<Blob>{
+ const m=metadata(input);validateGuest(guestDocument,m.category);
+ const guest=new Blob([guestDocument]);size(guest.size,MAX_GUEST);
+ const descriptors=source.list().map(d=>asset({path:d.path,mimeType:d.mimeType,byteLength:d.byteLength,digest:d.digest,
+  ...(d.width===undefined?{}:{width:d.width}),...(d.height===undefined?{}:{height:d.height})}));
+ const h=header({format:'studyverse-runnable-package',version:1,metadata:m,guest:{byteLength:guest.size,sha256:await sha256Blob(guest)},assets:descriptors});
+ const encoded=encoder.encode(JSON.stringify(h));size(encoded.byteLength,MAX_HEADER);
+ const fixed=new Uint8Array(12);fixed.set(encoder.encode(RUNNABLE_PACKAGE_MAGIC));new DataView(fixed.buffer).setUint32(8,encoded.byteLength,true);
+ const parts:BlobPart[]=[fixed,encoded,guest];
+ for(const d of h.assets){
+  abort(signal);
+  // A pinned source may support ranged reads without loading an entire model.
+  const pieces:BlobPart[]=[];
+  if(source.supportsRanges&&source.readRange){
+   for(let start=0;start<d.byteLength;start+=MAX_READ_RANGE){
+    abort(signal);const count=Math.min(MAX_READ_RANGE,d.byteLength-start),chunk=await source.readRange(d.path,start,count,signal);
+    if(chunk.byteLength!==count)return fail();pieces.push(Uint8Array.from(chunk));
+   }
+  }else pieces.push(Uint8Array.from(await source.readBytes(d.path,signal)));
+  const blob=new Blob(pieces);
+  if(blob.size!==d.byteLength||await sha256Blob(blob)!==d.digest.slice(7))return fail();
+  parts.push(blob);
+ }
+ const result=new Blob(parts,{type:'application/octet-stream'});
+ await openRunnablePackage(result,'preparation',signal);
+ return result;
+}
