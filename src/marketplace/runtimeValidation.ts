@@ -1,3 +1,4 @@
+import {openRunnablePackage,RUNNABLE_PACKAGE_MAGIC,type OpenedRunnablePackage} from './runnablePackage';
 import { parseRunnableAppHtml } from '../engine/runnableAppBuilder';
 import { validateRunnableTextureApp } from '../engine/runnableTextureApp';
 import { parseSessionRunnableApp, verifyParsedSessionRunnableAssets } from '../engine/runtime/sessionRunnableImport';
@@ -49,4 +50,22 @@ export async function inspectManagedRunnable(bytes: Blob, expected: RunnableDesc
  if(manifest.framework!==expected.framework || [...manifest.supported_types].sort().join(',')!==[...expected.supportedTypes].sort().join(','))
   throw new Error('Runnable does not match its marketplace metadata.');
  return {html,manifest,descriptor:{category:expected.category,framework:manifest.framework,supportedTypes:[...manifest.supported_types]}};
+}
+
+/** Package-aware inspection is deliberately separate from the existing
+ * HTML-only upload/installation validator until the backend format contract
+ * and protected storage limits are ready. No magic sniffing bypass of HTML limits. */
+export type InspectedPreparedArtifact=
+ |{kind:'html';html:string;manifest:RunnableManifestMetadata;descriptor:RunnableDescriptor}
+ |{kind:'package';package:OpenedRunnablePackage;manifest:RunnableManifestMetadata;descriptor:RunnableDescriptor};
+export async function inspectPreparedArtifact(bytes:Blob,expected:RunnableDescriptor,revision:string,signal?:AbortSignal):Promise<InspectedPreparedArtifact>{
+ const prefix=new TextDecoder().decode(await bytes.slice(0,8).arrayBuffer());
+ if(prefix!==RUNNABLE_PACKAGE_MAGIC)return {kind:'html',...await inspectManagedRunnable(bytes,expected)};
+ const p=await openRunnablePackage(bytes,revision,signal),m=p.metadata;
+ if(m.category!==expected.category||m.framework!==expected.framework||
+  [...m.supportedTypes].sort().join(',')!==[...expected.supportedTypes].sort().join(','))
+  throw new Error('Runnable package does not match its marketplace metadata.');
+ const manifest:RunnableManifestMetadata={name:m.name,bundle_name:m.bundleName,description:m.description,framework:m.framework,
+  supported_types:m.supportedTypes,state_version:m.stateVersion,...(m.sessionRequirements?{session_requirements:m.sessionRequirements}:{})};
+ return {kind:'package',package:p,manifest,descriptor:{category:m.category,framework:m.framework,supportedTypes:m.supportedTypes}};
 }

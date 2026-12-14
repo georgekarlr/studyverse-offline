@@ -1,10 +1,11 @@
+import type {OpenedRunnablePackage} from '../../marketplace/runnablePackage';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AppWindow, Maximize2, Minimize2, PanelRight } from 'lucide-react';
 import { createAdventureSampleQueue } from '../../engine/runtime/adventureAuthoring';
 import { normalizeSaveStateVersion } from '../../engine/runtime/gameSaveCodec';
 import type { GameSaveRecord } from '../../engine/runtime/gameSaveTypes';
 import type { PublicAdventureState } from '../../engine/runtime/adventureProtocol';
-import { mountAdventureSandbox, mountImportedAdventureSandbox, type MountedAdventureSandbox } from '../../engine/runtime/adventureSandbox';
+import { mountAdventureSandbox, mountImportedAdventureSandbox, mountPackagedAdventureSandbox, type MountedAdventureSandbox } from '../../engine/runtime/adventureSandbox';
 import { prepareLocalEngineSource, type LocalEngineSourceProject } from '../../engine/runtime/localEngineProject';
 import type { RuntimeConsoleLevel } from '../../engine/runtime/runtimeTypes';
 import type { AssetByteSource } from '../../engine/runtime/assets/scopedAssetBroker';
@@ -29,6 +30,7 @@ import type { GameIdeLiveTestConfig } from '../../services/ideDraftRecovery';
 interface Props {
   source: LocalEngineSourceProject;
   preparedHtml?: string;
+  preparedPackage?:OpenedRunnablePackage;
   onPreviewStatus?: (status:'starting'|'ready'|'failed')=>void;
   assetSource?: AssetByteSource;
   assetSignature?: string;
@@ -209,6 +211,7 @@ export function AdventureLiveTest(props: Props) {
     })();
     const snapshot = {
       preparedHtml: latest.current.preparedHtml,
+      preparedPackage: latest.current.preparedPackage,
       source: {
         ...source,
         files: source.files?.map((file) => ({ path: file.path, content: file.content })),
@@ -217,7 +220,7 @@ export function AdventureLiveTest(props: Props) {
       moduleName,
       version,
     };
-    const assetSource = latest.current.assetSource;
+    const assetSource = snapshot.preparedPackage?.assetSource??latest.current.assetSource;
     const assetSignature = latest.current.assetSignature ?? '';
     latest.current.onRunStart?.();
     latest.current.onPreviewStatus?.('starting');
@@ -249,7 +252,7 @@ export function AdventureLiveTest(props: Props) {
         const validationStartMs = performance.now();
         const [queue, bundles, existingSave] = await Promise.all([
           Promise.resolve(createAdventureSampleQueue(snapshot.supportedTypes)),
-          snapshot.preparedHtml?Promise.resolve(undefined):prepareLocalEngineSource(snapshot.source),
+          (snapshot.preparedHtml||snapshot.preparedPackage)?Promise.resolve(undefined):prepareLocalEngineSource(snapshot.source),
           saveStore.read(PREVIEW_SCOPE),
           handle.previousDisposed,
         ]);
@@ -338,7 +341,7 @@ export function AdventureLiveTest(props: Props) {
           onError: fail,
         };
         const {source: _source,...importedOptions}=options;
-        const mounted=snapshot.preparedHtml?mountImportedAdventureSandbox(host.current,snapshot.preparedHtml,importedOptions):mountAdventureSandbox(host.current,options);
+        const mounted=snapshot.preparedPackage?mountPackagedAdventureSandbox(host.current,snapshot.preparedPackage,importedOptions):snapshot.preparedHtml?mountImportedAdventureSandbox(host.current,snapshot.preparedHtml,importedOptions):mountAdventureSandbox(host.current,options);
         handle.onCleanup(async () => {
           if (runtime.current === mounted) runtime.current = null;
           await mounted.dispose();
@@ -357,7 +360,7 @@ export function AdventureLiveTest(props: Props) {
     return () => {
       void handle.dispose();
     };
-  }, [run, mode, props.runRequest, props.preparedHtml, launchCoordinator, diagnosticsStore]);
+  }, [run, mode, props.runRequest, props.preparedHtml, props.preparedPackage, launchCoordinator, diagnosticsStore]);
 
   async function handleSaveCheckpoint() {
     const sb = runtime.current;

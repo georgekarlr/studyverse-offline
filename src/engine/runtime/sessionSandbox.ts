@@ -1,3 +1,4 @@
+import type {OpenedRunnablePackage} from '../../marketplace/runnablePackage';
 import {buildSessionSandboxDocument,type SessionSourceOptions} from './sessionSandboxDocument';
 import {mountPreparedSessionSandbox,type PreparedSessionSandboxOptions,type MountedSessionSandbox} from './preparedSessionSandbox';
 import {parseSessionRunnableApp} from './sessionRunnableImport';
@@ -23,4 +24,14 @@ export function mountImportedSessionSandbox(host:HTMLElement,raw:string,options:
   if(options.session.supportedTypes.length!==declared.length||declared.some(t=>!options.session.supportedTypes.includes(t)))throw Error('Imported session game supported types do not match the saved manifest.');
   const token=crypto.randomUUID();
   return mountPreparedSessionSandbox(host,{...options,assets:parsed.assets,token,srcdoc:instantiateSessionGuest(parsed.guestDocument,token)});
+}
+
+/** Validated binary package, mounted with the existing controller and scoped broker. */
+export function mountPackagedSessionSandbox(host:HTMLElement,p:OpenedRunnablePackage,options:Omit<PreparedSessionSandboxOptions,'srcdoc'|'token'>):MountedSessionSandbox{
+ const m=p.metadata;
+ if(m.category!=='study_session'||m.framework!=='vanilla')throw new Error('Wrong runnable package category.');
+ const types=options.session.supportedTypes;
+ if(types.length!==m.supportedTypes.length||m.supportedTypes.some(t=>!types.includes(t)))throw new Error('Session package study types do not match.');
+ const token=crypto.randomUUID();
+ return mountPreparedSessionSandbox(host,{...options,assets:undefined,assetSource:p.assetSource,token,srcdoc:instantiateSessionGuest(p.guestDocument,token)});
 }

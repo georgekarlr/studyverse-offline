@@ -1,7 +1,8 @@
+import type {OpenedRunnablePackage} from '../../marketplace/runnablePackage';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Menu } from 'lucide-react';
 import { createSessionSampleQueue } from '../../engine/runtime/sessionAuthoring';
-import { mountSessionSandbox, mountImportedSessionSandbox, type MountedSessionSandbox } from '../../engine/runtime/sessionSandbox';
+import { mountSessionSandbox, mountImportedSessionSandbox, mountPackagedSessionSandbox, type MountedSessionSandbox } from '../../engine/runtime/sessionSandbox';
 import { prepareLocalEngineSource, type LocalEngineSourceProject } from '../../engine/runtime/localEngineProject';
 import type { PublicSessionState, SessionCompletion, SessionRequestKind } from '../../engine/runtime/sessionController';
 import { SESSION_DEFEAT_TITLE, SESSION_DEFEAT_MESSAGE } from '../../engine/runtime/sessionDefeatPresentation';
@@ -36,6 +37,7 @@ import { validateProjectTreeForSaveOrRun, SESSION_IDE_FILE_POLICY } from '../../
 interface SessionLiveTestStageProps {
   source: LocalEngineSourceProject;
   preparedHtml?:string;
+  preparedPackage?:OpenedRunnablePackage;
   onPreviewStatus?: (status:'starting'|'ready'|'failed')=>void;
   textures?: readonly PreparedCandidateAsset[];
   assetSource?: AssetByteSource;
@@ -64,6 +66,7 @@ const controlBtn =
 export function SessionLiveTestStage({
   source,
   preparedHtml,
+  preparedPackage,
   onPreviewStatus,
   textures = [],
   assetSource,
@@ -88,6 +91,7 @@ export function SessionLiveTestStage({
   const latest = useRef({
     source,
     preparedHtml,
+    preparedPackage,
     onPreviewStatus,
     textures,
     assetSource,
@@ -101,6 +105,7 @@ export function SessionLiveTestStage({
   latest.current = {
     source,
     preparedHtml,
+    preparedPackage,
     onPreviewStatus,
     textures,
     assetSource,
@@ -187,7 +192,7 @@ export function SessionLiveTestStage({
 
   const previewValidation = useMemo(
     () =>
-      preparedHtml?{ok:true as const}:validateProjectTreeForSaveOrRun(
+      (preparedHtml||preparedPackage)?{ok:true as const}:validateProjectTreeForSaveOrRun(
         {
           framework: source.framework,
           files: source.files ?? [],
@@ -195,7 +200,7 @@ export function SessionLiveTestStage({
         },
         SESSION_IDE_FILE_POLICY
       ),
-    [source,preparedHtml]
+    [source,preparedHtml,preparedPackage]
   );
   const previewRunnable = previewValidation.ok && !requirementsError;
   const assetKey = useMemo(
@@ -264,11 +269,12 @@ export function SessionLiveTestStage({
     const src = latest.current.source;
     const snap = {
       preparedHtml:latest.current.preparedHtml,
+      preparedPackage:latest.current.preparedPackage,
       source: {
         ...src,
         files: src.files?.map((file) => ({ path: file.path, content: file.content })),
       },
-      assetSource: latest.current.assetSource,
+      assetSource: latest.current.preparedPackage?.assetSource??latest.current.assetSource,
       textures: latest.current.textures.map((asset) => ({
         descriptor: { ...asset.descriptor },
         bytes: asset.bytes,
@@ -325,7 +331,7 @@ export function SessionLiveTestStage({
           : Promise.resolve(undefined);
         const [queue, bundles, inspectedAssets] = await Promise.all([
           Promise.resolve(createSessionSampleQueue(snap.supportedTypes)),
-          snap.preparedHtml?Promise.resolve(undefined):prepareLocalEngineSource(snap.source),
+          (snap.preparedHtml||snap.preparedPackage)?Promise.resolve(undefined):prepareLocalEngineSource(snap.source),
           preparedAssetsPromise,
           handle.previousDisposed,
         ]);
@@ -398,7 +404,7 @@ export function SessionLiveTestStage({
           onError: fail,
         };
         const {source:_source,assets:_assets,...importedOptions}=options;
-        const mounted=snap.preparedHtml?mountImportedSessionSandbox(hostRef.current,snap.preparedHtml,importedOptions):mountSessionSandbox(hostRef.current,options);
+        const mounted=snap.preparedPackage?mountPackagedSessionSandbox(hostRef.current,snap.preparedPackage,importedOptions):snap.preparedHtml?mountImportedSessionSandbox(hostRef.current,snap.preparedHtml,importedOptions):mountSessionSandbox(hostRef.current,options);
         handle.onCleanup(async () => {
           if (runtimeRef.current === mounted) runtimeRef.current = null;
           await mounted.dispose();
@@ -423,6 +429,7 @@ export function SessionLiveTestStage({
     requirementsError,
     sourceKey,
     preparedHtml,
+    preparedPackage,
     compatibility.checkMode,
     compatibility.encounterMode,
     runRequest,

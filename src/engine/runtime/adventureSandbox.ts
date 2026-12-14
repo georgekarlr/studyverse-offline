@@ -1,3 +1,4 @@
+import type {OpenedRunnablePackage} from '../../marketplace/runnablePackage';
 import {parseAdventureRunnableApp} from './adventureRunnableImport';
 import {instantiateAdventureGuest} from './adventureRunnableContract';
 import {validateAdventureSupportedTypes} from './adventureAuthoring';
@@ -46,4 +47,13 @@ export function mountImportedAdventureSandbox(host:HTMLElement,raw:string,option
   if(options.adventure.stateVersion!==m.state_version||JSON.stringify(validateAdventureSupportedTypes(options.adventure.supportedTypes))!==JSON.stringify(m.supported_types))throw Error('Imported Adventure manifest does not match launch configuration.');
   const token=crypto.randomUUID();
   return mountPreparedAdventureSandbox(host,{...options,token,srcdoc:instantiateAdventureGuest(parsed.guestDocument,token)});
+}
+
+/** Validated binary package, mounted with the existing controller and scoped broker. */
+export function mountPackagedAdventureSandbox(host:HTMLElement,p:OpenedRunnablePackage,options:Omit<PreparedAdventureSandboxOptions,'srcdoc'|'token'>):MountedAdventureSandbox{
+ const m=p.metadata;
+ if(m.category!=='study_adventure'||m.framework!=='vanilla')throw new Error('Wrong runnable package category.');
+ if(options.adventure.stateVersion!==m.stateVersion||JSON.stringify(validateAdventureSupportedTypes(options.adventure.supportedTypes))!==JSON.stringify(m.supportedTypes))throw new Error('Adventure package configuration changed.');
+ const token=crypto.randomUUID();
+ return mountPreparedAdventureSandbox(host,{...options,assetSource:p.assetSource,token,srcdoc:instantiateAdventureGuest(p.guestDocument,token)});
 }

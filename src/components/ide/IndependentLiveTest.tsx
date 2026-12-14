@@ -1,10 +1,11 @@
+import type {OpenedRunnablePackage} from '../../marketplace/runnablePackage';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AppWindow, Maximize2, Minimize2, PanelRight } from 'lucide-react';
 import { normalizeSaveStateVersion } from '../../engine/runtime/gameSaveCodec';
 import type { GameSaveRecord } from '../../engine/runtime/gameSaveTypes';
 import type { PublicIndependentState } from '../../engine/runtime/independentTypes';
 import {
-  mountIndependentSandbox, mountImportedIndependentSandbox,
+  mountIndependentSandbox, mountImportedIndependentSandbox, mountPackagedIndependentSandbox,
   type MountedIndependentSandbox,
 } from '../../engine/runtime/independentSandbox';
 import {
@@ -30,6 +31,7 @@ import type { GameIdeLiveTestConfig } from '../../services/ideDraftRecovery';
 interface Props {
   source: LocalEngineSourceProject;
   preparedHtml?: string;
+  preparedPackage?:OpenedRunnablePackage;
   onPreviewStatus?: (status:'starting'|'ready'|'failed')=>void;
   assetSource?: AssetByteSource;
   assetSignature?: string;
@@ -204,6 +206,7 @@ export function IndependentLiveTest(props: Props) {
     })();
     const snapshot = {
       preparedHtml: latest.current.preparedHtml,
+      preparedPackage: latest.current.preparedPackage,
       source: {
         ...source,
         files: source.files?.map((file) => ({ path: file.path, content: file.content })),
@@ -211,7 +214,7 @@ export function IndependentLiveTest(props: Props) {
       moduleName,
       version,
     };
-    const assetSource = latest.current.assetSource;
+    const assetSource = snapshot.preparedPackage?.assetSource??latest.current.assetSource;
     const assetSignature = latest.current.assetSignature ?? '';
     latest.current.onRunStart?.();
     latest.current.onPreviewStatus?.('starting');
@@ -239,7 +242,7 @@ export function IndependentLiveTest(props: Props) {
 
         const validationStartMs = performance.now();
         const [bundles, existingSave] = await Promise.all([
-          snapshot.preparedHtml?Promise.resolve(undefined):prepareLocalEngineSource(snapshot.source),
+          (snapshot.preparedHtml||snapshot.preparedPackage)?Promise.resolve(undefined):prepareLocalEngineSource(snapshot.source),
           allowSave ? saveStore.read(PREVIEW_SCOPE) : Promise.resolve(null),
           handle.previousDisposed,
         ]);
@@ -317,7 +320,7 @@ export function IndependentLiveTest(props: Props) {
           onError: fail,
         };
         const {source: _source,...importedOptions}=options;
-        const mounted=snapshot.preparedHtml?mountImportedIndependentSandbox(host.current,snapshot.preparedHtml,importedOptions):mountIndependentSandbox(host.current,options);
+        const mounted=snapshot.preparedPackage?mountPackagedIndependentSandbox(host.current,snapshot.preparedPackage,importedOptions):snapshot.preparedHtml?mountImportedIndependentSandbox(host.current,snapshot.preparedHtml,importedOptions):mountIndependentSandbox(host.current,options);
         handle.onCleanup(async () => {
           if (runtime.current === mounted) runtime.current = null;
           await mounted.dispose();
@@ -336,7 +339,7 @@ export function IndependentLiveTest(props: Props) {
     return () => {
       void handle.dispose();
     };
-  }, [run, allowSave, props.runRequest, props.preparedHtml, launchCoordinator, diagnosticsStore]);
+  }, [run, allowSave, props.runRequest, props.preparedHtml, props.preparedPackage, launchCoordinator, diagnosticsStore]);
 
   async function handleSaveCheckpoint() {
     const sb = runtime.current;

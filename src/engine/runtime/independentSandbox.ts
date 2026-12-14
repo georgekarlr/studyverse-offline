@@ -1,3 +1,4 @@
+import type {OpenedRunnablePackage} from '../../marketplace/runnablePackage';
 import { parseIndependentRunnableApp } from './independentRunnableImport';
 import { instantiateIndependentGuest } from './independentRunnableContract';
 import { validateIndependentSupportedTypes } from './independentAuthoring';
@@ -58,4 +59,14 @@ export function mountImportedIndependentSandbox(
     token,
     srcdoc: instantiateIndependentGuest(parsed.guestDocument, token),
   });
+}
+
+/** Validated binary package, mounted with the existing controller and scoped broker. */
+export function mountPackagedIndependentSandbox(host:HTMLElement,p:OpenedRunnablePackage,options:Omit<PreparedIndependentSandboxOptions,'srcdoc'|'token'>):MountedIndependentSandbox{
+ const m=p.metadata;
+ if(m.category!=='independent'||m.framework!=='vanilla')throw new Error('Wrong runnable package category.');
+ if(options.independent.stateVersion!==m.stateVersion)throw new Error('Independent package save schema changed.');
+ validateIndependentSupportedTypes(m.supportedTypes);
+ const token=crypto.randomUUID();
+ return mountPreparedIndependentSandbox(host,{...options,assetSource:p.assetSource,token,srcdoc:instantiateIndependentGuest(p.guestDocument,token)});
 }
