@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Menu } from 'lucide-react';
 import { createSessionSampleQueue } from '../../engine/runtime/sessionAuthoring';
-import { mountSessionSandbox, type MountedSessionSandbox } from '../../engine/runtime/sessionSandbox';
+import { mountSessionSandbox, mountImportedSessionSandbox, type MountedSessionSandbox } from '../../engine/runtime/sessionSandbox';
 import { prepareLocalEngineSource, type LocalEngineSourceProject } from '../../engine/runtime/localEngineProject';
 import type { PublicSessionState, SessionCompletion, SessionRequestKind } from '../../engine/runtime/sessionController';
 import { SESSION_DEFEAT_TITLE, SESSION_DEFEAT_MESSAGE } from '../../engine/runtime/sessionDefeatPresentation';
@@ -35,6 +35,8 @@ import { validateProjectTreeForSaveOrRun, SESSION_IDE_FILE_POLICY } from '../../
 
 interface SessionLiveTestStageProps {
   source: LocalEngineSourceProject;
+  preparedHtml?:string;
+  onPreviewStatus?: (status:'starting'|'ready'|'failed')=>void;
   textures?: readonly PreparedCandidateAsset[];
   assetSource?: AssetByteSource;
   supportedTypes: readonly StudyItemType[];
@@ -61,6 +63,8 @@ const controlBtn =
  * Disposable sample-only execution; zero persistence or official history writes. */
 export function SessionLiveTestStage({
   source,
+  preparedHtml,
+  onPreviewStatus,
   textures = [],
   assetSource,
   supportedTypes,
@@ -83,6 +87,8 @@ export function SessionLiveTestStage({
     controlledCheckMode !== undefined && controlledEncounterMode !== undefined;
   const latest = useRef({
     source,
+    preparedHtml,
+    onPreviewStatus,
     textures,
     assetSource,
     supportedTypes,
@@ -94,6 +100,8 @@ export function SessionLiveTestStage({
   });
   latest.current = {
     source,
+    preparedHtml,
+    onPreviewStatus,
     textures,
     assetSource,
     supportedTypes,
@@ -179,7 +187,7 @@ export function SessionLiveTestStage({
 
   const previewValidation = useMemo(
     () =>
-      validateProjectTreeForSaveOrRun(
+      preparedHtml?{ok:true as const}:validateProjectTreeForSaveOrRun(
         {
           framework: source.framework,
           files: source.files ?? [],
@@ -187,7 +195,7 @@ export function SessionLiveTestStage({
         },
         SESSION_IDE_FILE_POLICY
       ),
-    [source]
+    [source,preparedHtml]
   );
   const previewRunnable = previewValidation.ok && !requirementsError;
   const assetKey = useMemo(
@@ -255,6 +263,7 @@ export function SessionLiveTestStage({
     setError('');
     const src = latest.current.source;
     const snap = {
+      preparedHtml:latest.current.preparedHtml,
       source: {
         ...src,
         files: src.files?.map((file) => ({ path: file.path, content: file.content })),
@@ -278,12 +287,14 @@ export function SessionLiveTestStage({
     });
 
     latest.current.onRunStart?.();
+    latest.current.onPreviewStatus?.('starting');
 
     const fail = (message: string) => {
       if (handle.isCurrent()) {
         diagnosticsStore.recordHostFailure({ rawMessage: message });
         setActive(false);
         setError(message);
+        latest.current.onPreviewStatus?.('failed');
         setRequest(null);
         setMenuOpen(false);
         latest.current.onConsole?.('error', message);
@@ -314,7 +325,7 @@ export function SessionLiveTestStage({
           : Promise.resolve(undefined);
         const [queue, bundles, inspectedAssets] = await Promise.all([
           Promise.resolve(createSessionSampleQueue(snap.supportedTypes)),
-          prepareLocalEngineSource(snap.source),
+          snap.preparedHtml?Promise.resolve(undefined):prepareLocalEngineSource(snap.source),
           preparedAssetsPromise,
           handle.previousDisposed,
         ]);
@@ -323,7 +334,7 @@ export function SessionLiveTestStage({
           validationMs: performance.now() - validationStartMs,
         });
         diagnosticsStore.setLaunchPhase(snap.assetSource ? 'loading_resources' : 'starting');
-        const mounted = mountSessionSandbox(hostRef.current, {
+        const options:Parameters<typeof mountSessionSandbox>[1]={
           source: { ...snap.source, ...bundles },
           assets: inspectedAssets?.map((item) => item.entry),
           assetSource: snap.assetSource,
@@ -343,6 +354,7 @@ export function SessionLiveTestStage({
               });
               diagnosticsStore.setLaunchPhase('active');
               setActive(true);
+              latest.current.onPreviewStatus?.('ready');
             }
           },
           onState: (nextState) => {
@@ -384,7 +396,9 @@ export function SessionLiveTestStage({
               }
             : undefined,
           onError: fail,
-        });
+        };
+        const {source:_source,assets:_assets,...importedOptions}=options;
+        const mounted=snap.preparedHtml?mountImportedSessionSandbox(hostRef.current,snap.preparedHtml,importedOptions):mountSessionSandbox(hostRef.current,options);
         handle.onCleanup(async () => {
           if (runtimeRef.current === mounted) runtimeRef.current = null;
           await mounted.dispose();
@@ -408,6 +422,7 @@ export function SessionLiveTestStage({
     previewRunnable,
     requirementsError,
     sourceKey,
+    preparedHtml,
     compatibility.checkMode,
     compatibility.encounterMode,
     runRequest,

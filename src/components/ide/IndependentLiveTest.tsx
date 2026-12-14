@@ -4,7 +4,7 @@ import { normalizeSaveStateVersion } from '../../engine/runtime/gameSaveCodec';
 import type { GameSaveRecord } from '../../engine/runtime/gameSaveTypes';
 import type { PublicIndependentState } from '../../engine/runtime/independentTypes';
 import {
-  mountIndependentSandbox,
+  mountIndependentSandbox, mountImportedIndependentSandbox,
   type MountedIndependentSandbox,
 } from '../../engine/runtime/independentSandbox';
 import {
@@ -29,6 +29,8 @@ import type { GameIdeLiveTestConfig } from '../../services/ideDraftRecovery';
 
 interface Props {
   source: LocalEngineSourceProject;
+  preparedHtml?: string;
+  onPreviewStatus?: (status:'starting'|'ready'|'failed')=>void;
   assetSource?: AssetByteSource;
   assetSignature?: string;
   moduleName: string;
@@ -201,6 +203,7 @@ export function IndependentLiveTest(props: Props) {
       }
     })();
     const snapshot = {
+      preparedHtml: latest.current.preparedHtml,
       source: {
         ...source,
         files: source.files?.map((file) => ({ path: file.path, content: file.content })),
@@ -211,6 +214,7 @@ export function IndependentLiveTest(props: Props) {
     const assetSource = latest.current.assetSource;
     const assetSignature = latest.current.assetSignature ?? '';
     latest.current.onRunStart?.();
+    latest.current.onPreviewStatus?.('starting');
     setRunKey(JSON.stringify([snapshot.source, snapshot.moduleName, snapshot.version, assetSignature]));
 
     function fail(message: string) {
@@ -218,6 +222,7 @@ export function IndependentLiveTest(props: Props) {
         diagnosticsStore.recordHostFailure({ rawMessage: message });
         setActive(false);
         setError(message);
+        latest.current.onPreviewStatus?.('failed');
         latest.current.onConsole?.('error', message);
       }
     }
@@ -234,7 +239,7 @@ export function IndependentLiveTest(props: Props) {
 
         const validationStartMs = performance.now();
         const [bundles, existingSave] = await Promise.all([
-          prepareLocalEngineSource(snapshot.source),
+          snapshot.preparedHtml?Promise.resolve(undefined):prepareLocalEngineSource(snapshot.source),
           allowSave ? saveStore.read(PREVIEW_SCOPE) : Promise.resolve(null),
           handle.previousDisposed,
         ]);
@@ -252,7 +257,7 @@ export function IndependentLiveTest(props: Props) {
         }
 
         diagnosticsStore.setLaunchPhase(assetSource ? 'loading_resources' : 'starting');
-        const mounted = mountIndependentSandbox(host.current, {
+        const options:Parameters<typeof mountIndependentSandbox>[1] = {
           source: { ...snapshot.source, ...bundles },
           savePort: allowSave ? saveStore : null,
           assetSource,
@@ -272,6 +277,7 @@ export function IndependentLiveTest(props: Props) {
               });
               diagnosticsStore.setLaunchPhase('active');
               setActive(true);
+              latest.current.onPreviewStatus?.('ready');
             }
           },
           onState: (s) => {
@@ -309,7 +315,9 @@ export function IndependentLiveTest(props: Props) {
               }
             : undefined,
           onError: fail,
-        });
+        };
+        const {source: _source,...importedOptions}=options;
+        const mounted=snapshot.preparedHtml?mountImportedIndependentSandbox(host.current,snapshot.preparedHtml,importedOptions):mountIndependentSandbox(host.current,options);
         handle.onCleanup(async () => {
           if (runtime.current === mounted) runtime.current = null;
           await mounted.dispose();
@@ -328,7 +336,7 @@ export function IndependentLiveTest(props: Props) {
     return () => {
       void handle.dispose();
     };
-  }, [run, allowSave, props.runRequest, launchCoordinator, diagnosticsStore]);
+  }, [run, allowSave, props.runRequest, props.preparedHtml, launchCoordinator, diagnosticsStore]);
 
   async function handleSaveCheckpoint() {
     const sb = runtime.current;
