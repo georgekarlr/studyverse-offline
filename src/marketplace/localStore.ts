@@ -11,7 +11,7 @@ import { ManagedBinaryStore } from './managedBytes';
 import type { DownloadStage } from './transferDriver';
 import { inspectManagedRunnable, type RunnableDescriptor } from './runtimeValidation';
 import { managedGameLifecycle } from './managedLifecycle';
-import {withManagedLifecycleLock} from './lifecycleLock';
+import {withManagedLifecycleLock,withManagedPlaybackMutation} from './lifecycleLock';
 
 type Row=Record<string,unknown>;
 type Param=string|number|null;
@@ -287,7 +287,7 @@ export class MarketplaceLocalStore {
   const blob=await this.downloads.getBlob(target);
   const parsed=await inspectManagedRunnable(blob,descriptor);
   await this.binaries.seal(target);
-  return withManagedLifecycleLock(this.owner,'exclusive',()=>this.sqlite.runInTransaction(db=>{
+  return withManagedPlaybackMutation(this.owner,()=>withManagedLifecycleLock(this.owner,'exclusive',()=>this.sqlite.runInTransaction(db=>{
    const current=this.journal(db,target.sessionId),old=this.findInstallation(db,target.publicationId);
    if(!current||current.state!=='staging'||!matchesTransferTarget(current.target,target)
     ||current.expectedInstallGeneration!==j.expectedInstallGeneration||(old?.generation??null)!==j.expectedInstallGeneration)
@@ -313,7 +313,7 @@ export class MarketplaceLocalStore {
    db.run("UPDATE marketplace_local_transfers SET state='installed',updated_at=? WHERE account_id=? AND session_id=?",[now(),this.owner,target.sessionId]);
    db.run('DELETE FROM marketplace_download_intents WHERE account_id=? AND publication_id=? AND session_id=?',[this.owner,target.publicationId,target.sessionId]);
    return next;
-  }));
+  })));
  }
  /** Local retirement only; caller must cancel the corresponding live request when possible. */
  async retireDownload(target:TransferTarget):Promise<void>{
@@ -326,7 +326,7 @@ export class MarketplaceLocalStore {
  }
  async uninstall(id:string,expectedGeneration:string):Promise<void>{
   this.requireWorkspace();
-  await withManagedLifecycleLock(this.owner,'exclusive',()=>this.sqlite.runInTransaction(db=>{
+  await withManagedPlaybackMutation(this.owner,()=>withManagedLifecycleLock(this.owner,'exclusive',()=>this.sqlite.runInTransaction(db=>{
    const old=this.findInstallation(db,id);
    if(!old||old.generation!==expectedGeneration)throw new Error('Installation changed.');
    if(this.intent(db,id))throw new Error('Cancel the pending update before uninstalling.');
@@ -334,7 +334,7 @@ export class MarketplaceLocalStore {
    db.run('DELETE FROM marketplace_installations WHERE account_id=? AND publication_id=?',[this.owner,id]);
    db.run("UPDATE marketplace_local_transfers SET state='retired',updated_at=? WHERE account_id=? AND session_id=?",[now(),this.owner,old.sessionId]);
    // Ownership metadata intentionally preserved.
-  }));
+  })));
  }
  /** Never retire an object until the SQLite transaction has durably made it
   * unreachable. A retired session cannot be reused even after cleanup.

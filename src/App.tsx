@@ -3,10 +3,10 @@ import { StudySetEditorView } from './components/editor/StudySetEditorView';
 import { AdventureLaunchModal } from './components/player/AdventureLaunchModal';
 import { isReservedMarketplaceModuleId } from './marketplace/managedLifecycle';
 import {marketplaceUiEnabled} from './marketplace/releasePolicy';
-import { AdventurePlayView } from './components/player/AdventurePlayView';
+import { ManagedAdventurePlayView as AdventurePlayView } from './marketplace/ManagedPlayerBoundary';
 import { IndependentLaunchModal } from './components/player/IndependentLaunchModal';
-import { IndependentPlayView } from './components/player/IndependentPlayView';
-import { PracticePlayerView } from './components/player/PracticePlayerView';
+import { ManagedIndependentPlayView as IndependentPlayView } from './marketplace/ManagedPlayerBoundary';
+import { ManagedPracticePlayerView as PracticePlayerView } from './marketplace/ManagedPlayerBoundary';
 import {
   PracticeSetupModal,
   type PracticeLaunchConfig,
