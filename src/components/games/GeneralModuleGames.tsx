@@ -1,3 +1,4 @@
+import type {OpenedRunnablePackage} from '../../marketplace/runnablePackage';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -54,6 +55,7 @@ export interface IdeConsoleEntry {
 interface GeneralModulePlayerProps {
   nativeWebGlPreview?: import('../../engine/runtime/nativeWebGlPreview').NativeWebGlPreviewAssets;
   assetSource?: AssetByteSource;
+  preparedPackage?:OpenedRunnablePackage;
   item: CanonicalStudyItem;
   itemKey: string;
   module: GameModuleRecord;
@@ -78,6 +80,7 @@ export function GeneralModulePlayer({
   module,
   mode = 'practice',
   nativeWebGlPreview,
+  preparedPackage,
   assetSource,
   checkMode = 'after_answering',
   showCorrectAnswer = true,
@@ -200,7 +203,8 @@ export function GeneralModulePlayer({
           module={module}
           purpose={mode}
           nativeWebGlPreview={nativeWebGlPreview}
-          assetSource={assetSource}
+          assetSource={preparedPackage?.assetSource??assetSource}
+          preparedPackage={preparedPackage}
           checkMode={checkMode}
           disabled={checkMode === 'after_answering' && result !== null}
           stageHeightClass={stageHeightClass}
@@ -294,6 +298,7 @@ export function GeneralModulePlayer({
 export interface CustomIdeGameRunnerProps {
   nativeWebGlPreview?: import('../../engine/runtime/nativeWebGlPreview').NativeWebGlPreviewAssets;
   assetSource?: AssetByteSource;
+  preparedPackage?:OpenedRunnablePackage;
   item: CanonicalStudyItem;
   module: GameModuleRecord;
   purpose?: RuntimePurpose;
@@ -540,6 +545,7 @@ function HtmlIdeGameRunner({
   module,
   purpose = 'practice',
   nativeWebGlPreview,
+  preparedPackage,
   assetSource,
   checkMode,
   disabled,
@@ -561,7 +567,8 @@ function HtmlIdeGameRunner({
       item,
       purpose,
       nativeWebGlPreview,
-      assetSource,
+      preparedPackage,
+      assetSource:preparedPackage?.assetSource??assetSource,
       threeBundle,
       babylonBundle,
       packageBundles,

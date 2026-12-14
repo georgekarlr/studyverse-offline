@@ -6,6 +6,7 @@ import {buildSandboxDocumentPrefix} from '../engine/runtime/universal/sandboxBoo
 import {instantiateSessionGuest} from '../engine/runtime/sessionRunnableContract';
 import {instantiateAdventureGuest} from '../engine/runtime/adventureRunnableContract';
 import {instantiateIndependentGuest} from '../engine/runtime/independentRunnableContract';
+import {validateStandardGuest} from './standardPackageGuest';
 import {parseSessionRequirements} from '../engine/runtime/sessionCompatibility';
 
 export const RUNNABLE_PACKAGE_MAGIC='SVRUN001';
@@ -13,7 +14,7 @@ export const RUNNABLE_PACKAGE_MAX_BYTES=269*1024*1024;
 const MAX_HEADER=256*1024,MAX_GUEST=12*1024*1024,MAX_ASSETS=256,MAX_ASSET_BYTES=64*1024*1024,MAX_TOTAL_ASSETS=256*1024*1024;
 const MAX_READ_RANGE=1024*1024;
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
-type Category='study_session'|'study_adventure'|'independent';
+type Category='standard_study'|'study_session'|'study_adventure'|'independent';
 export interface PackageMetadata {
  readonly category:Category;readonly framework:'vanilla';readonly supportedTypes:readonly StudyItemType[];
  readonly name:string;readonly bundleName:string|null;readonly description:string;readonly stateVersion:number;
@@ -41,7 +42,7 @@ function hex(value:unknown):string{
 }
 function metadata(value:unknown):PackageMetadata{
  const m=object(value);keys(m,['category','framework','supportedTypes','name','bundleName','description','stateVersion'],['sessionRequirements']);
- if(m.category!=='study_session'&&m.category!=='study_adventure'&&m.category!=='independent')return fail();
+ if(m.category!=='standard_study'&&m.category!=='study_session'&&m.category!=='study_adventure'&&m.category!=='independent')return fail();
  if(m.framework!=='vanilla'||!Array.isArray(m.supportedTypes)||!m.supportedTypes.every(isActiveStudyItemType)||new Set(m.supportedTypes).size!==m.supportedTypes.length)return fail();
  if(m.category==='independent'?m.supportedTypes.length!==0:m.supportedTypes.length<1)return fail();
  if(m.category!=='study_session'&&m.sessionRequirements!==undefined)return fail();
@@ -69,8 +70,9 @@ function header(value:unknown):PackageHeader{
 }
 const allowedPrefixes=[false,true].flatMap(allowWasm=>[false,true].map(allowWorkerBlob=>buildSandboxDocumentPrefix({allowWasm,allowWorkerBlob})));
 function validateGuest(guest:string,category:Category):void{
- if(!allowedPrefixes.some(prefix=>guest.startsWith(prefix))||!guest.endsWith('</script></body></html>')||
-  /(?:\/\/[#@]|\/\*[#@]|<!--[#@])\s*sourceMappingURL\s*=/i.test(guest))fail();
+ if(/(?:\/\/[#@]|\/\*[#@]|<!--[#@])\s*sourceMappingURL\s*=/i.test(guest))fail();
+ if(category==='standard_study'){validateStandardGuest(guest);return;}
+ if(!allowedPrefixes.some(prefix=>guest.startsWith(prefix))||!guest.endsWith('</script></body></html>'))fail();
  // Existing token substitution contracts require a unique, category-specific slot.
  const instantiate=category==='study_session'?instantiateSessionGuest:category==='study_adventure'?instantiateAdventureGuest:instantiateIndependentGuest;
  instantiate(guest,'validation-token');

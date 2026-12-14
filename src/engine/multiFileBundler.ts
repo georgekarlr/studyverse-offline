@@ -496,6 +496,7 @@ export interface MultiFileSandboxOptions {
   sourceCode: string;
   publicItemPayload: unknown;
   token: string;
+  opaqueModuleIds?:boolean;
   immersive?: boolean;
   threeBundle?: LocalThreeBundle;
   babylonBundle?: LocalBabylonBundle;
@@ -780,7 +781,7 @@ export function buildMultiFileSandboxWithCapabilities(opts: MultiFileSandboxOpti
     files: opts.files,
     entryFile: opts.entryFile,
     sourceCode: opts.sourceCode,
-    opaqueModuleIds: false,
+    opaqueModuleIds: opts.opaqueModuleIds??false,
     immersive,
     threeBundle: opts.threeBundle,
     babylonBundle: opts.babylonBundle,

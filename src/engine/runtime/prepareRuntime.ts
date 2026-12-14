@@ -38,6 +38,8 @@ import type {
   RuntimePurpose,
 } from './runtimeTypes';
 
+import type {OpenedRunnablePackage} from '../../marketplace/runnablePackage';
+import {instantiateStandardGuest} from '../../marketplace/standardPackageGuest';
 import { buildSandboxCspPolicy, SANDBOX_CSP_POLICY, type SandboxCspOptions } from './sandboxPolicy';
 export { SANDBOX_CSP_POLICY } from './sandboxPolicy';
 
@@ -131,6 +133,7 @@ export function createRuntimeContext(options: CreateRuntimeContextOptions): Runt
 }
 
 export interface PrepareStandardStudyRuntimeOptions {
+  preparedPackage?:OpenedRunnablePackage;
   module: GameModuleRecord;
   item: CanonicalStudyItem;
   purpose: RuntimePurpose;
@@ -210,6 +213,21 @@ export function prepareStandardStudyRuntime(
     instanceId: options.instanceId,
     token: options.token,
   });
+
+  if(options.preparedPackage){
+    try{
+      const p=options.preparedPackage,m=p.metadata;
+      if(m.category!=='standard_study'||m.framework!==module.framework||!module.is_compiled_app||hasPortable||hasCompiledHtml||
+         [...m.supportedTypes].sort().join(',')!==[...module.supported_types].sort().join(','))
+        throw new Error('Prepared package does not match this Standard Study game.');
+      const guest=instantiateStandardGuest(p.guestDocument,context.token,context.publicItem);
+      // The validated package already carries the restrictive CSP. Reapply
+      // the host policy before the viewport bridge; do not change guest logic.
+      const prefix=guest.slice(0,2048);
+      const srcDoc=finalizeSandboxedHtmlDocument(guest,context.token,{allowWasm:prefix.includes('wasm-unsafe-eval'),allowWorkerBlob:prefix.includes('worker-src blob:')});
+      return {ok:true,prepared:{transport:'compiled_html',context,framework:'vanilla',srcDoc}};
+    }catch(error){return {ok:false,code:'invalid_compiled_app',error:error instanceof Error?error.message:'Invalid prepared package.'};}
+  }
 
   if (hasPortable) {
     const rawPackage = module.portable_package;

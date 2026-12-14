@@ -1,6 +1,8 @@
 import {sameProjectSaveToken,type StudyRepository} from '../persistence/repository';
 import type {GameModuleRecord} from '../types/study';
 import {createRepositoryAssetByteSource} from '../services/universalProjectAssetSource';
+import {buildMultiFileSandboxWithCapabilities} from '../engine/multiFileBundler';
+import {STANDARD_PACKAGE_TOKEN,STANDARD_PACKAGE_ITEM,sealStandardGuest} from './standardPackageGuest';
 import {prepareLocalEngineSource} from '../engine/runtime/localEngineProject';
 import {buildSessionSandboxDocument} from '../engine/runtime/sessionSandboxDocument';
 import {buildAdventureSandboxDocument} from '../engine/runtime/adventureSandboxDocument';
@@ -22,7 +24,6 @@ import {assertPublicationSourceCurrent} from './publicationPreparation';
 /** Dormant preparation adapter, not an upload or export API. It produces only
  * compiled guest bytes and pinned runtime resources, with no editable project
  * record, original file tree, study data or backup payload.
- * Standard Study needs its separate prepared-player protocol adapter first.
  */
 export async function prepareSavedAssetPackage(repo:StudyRepository,owner:string,displayed:GameModuleRecord,signal?:AbortSignal){
  const workspace=await repo.openMarketplaceLocalStore(owner);
@@ -30,7 +31,7 @@ export async function prepareSavedAssetPackage(repo:StudyRepository,owner:string
  if(mod.is_builtin||mod.is_compiled_app||mod.portable_package||mod.framework!=='vanilla'||isReservedMarketplaceModuleId(mod.id))
   throw new Error('Choose a saved editable Vanilla game.');
  const category=mod.game_type;
- if(category!=='study_session'&&category!=='study_adventure'&&category!=='independent')
+ if(category!=='standard_study'&&category!=='study_session'&&category!=='study_adventure'&&category!=='independent')
   throw new Error('This game category does not yet support runnable asset packages.');
  const token=repo.verifyDisplayedModuleToken(mod),manifest=repo.getUniversalAssetManifest(mod.id);
  if(!token.universalRevision||!manifest||manifest.revision!==token.universalRevision)
@@ -52,12 +53,13 @@ export async function prepareSavedAssetPackage(repo:StudyRepository,owner:string
  const bundles=await prepareLocalEngineSource(original);
  assertCurrent();
  const source={...original,...bundles,assetManifest:assets.list(),runtimePolicy:{v2RangeSupported:true}};
- const supportedTypes=category==='study_session'?validateSessionSupportedTypes(mod.supported_types):
+ const supportedTypes=category==='standard_study'?[...mod.supported_types]:category==='study_session'?validateSessionSupportedTypes(mod.supported_types):
   category==='study_adventure'?validateAdventureSupportedTypes(mod.supported_types):validateIndependentSupportedTypes(mod.supported_types);
  const requirements=category==='study_session'?parseSessionRequirements(mod.session_requirements):undefined;
  const metadata:PackageMetadata={category,framework:'vanilla',supportedTypes,name:mod.name,bundleName:mod.bundle_name,
   description:mod.description,stateVersion:normalizeSaveStateVersion(mod.state_version??1),...(requirements?{sessionRequirements:requirements}:{})};
- const guest=category==='study_session'?buildSessionSandboxDocument(source,SESSION_GUEST_TOKEN_SLOT):
+ const standard=category==='standard_study'?buildMultiFileSandboxWithCapabilities({...source,publicItemPayload:STANDARD_PACKAGE_ITEM,token:STANDARD_PACKAGE_TOKEN,opaqueModuleIds:true}):null;
+ const guest=standard?sealStandardGuest(standard.html,{allowWasm:standard.requiresWasm,allowWorkerBlob:standard.requiresWorkerBlob}):category==='study_session'?buildSessionSandboxDocument(source,SESSION_GUEST_TOKEN_SLOT):
   category==='study_adventure'?buildAdventureSandboxDocument(source,ADVENTURE_TOKEN_SLOT):buildIndependentSandboxDocument(source,INDEPENDENT_TOKEN_SLOT);
  const estimate=manifest.totalBytes+new TextEncoder().encode(guest).byteLength+256*1024+12;
  await assertQuotaForStagedBytes(estimate);

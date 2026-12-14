@@ -38,7 +38,10 @@ import type { IdeConsoleEntry } from './GeneralModuleGames';
 import { useGameViewport } from './gameViewport';
 import { getAppLifecycleCoordinator } from '../../runtime/lifecycleCoordinator';
 
+import type {OpenedRunnablePackage} from '../../marketplace/runnablePackage';
+
 export interface UseSandboxedGameRuntimeOptions {
+  preparedPackage?:OpenedRunnablePackage;
   module: GameModuleRecord;
   item: CanonicalStudyItem;
   purpose: RuntimePurpose;
@@ -75,6 +78,7 @@ export function useSandboxedGameRuntime({
   item,
   purpose,
   nativeWebGlPreview,
+  preparedPackage,
   assetSource,
   threeBundle,
   babylonBundle,
@@ -122,6 +126,7 @@ export function useSandboxedGameRuntime({
     const startMs = performance.now();
     const res = prepareStandardStudyRuntime({
         module,
+        preparedPackage,
         item: latestItemRef.current,
         purpose,
         nativeWebGlPreview,
@@ -150,6 +155,7 @@ export function useSandboxedGameRuntime({
       module.entry_file,
       filesKey,
       module.portable_package,
+      preparedPackage,
       itemIdentityKey,
       purpose,
       nativeWebGlPreview,
