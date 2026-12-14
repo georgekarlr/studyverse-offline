@@ -89,6 +89,23 @@ export class MarketplaceLocalStore {
   return r?installation(r):null;
  }
  getInstallation(id:string):LocalManagedInstallation|null{this.requireWorkspace();return this.findInstallation(this.sqlite.raw,id);}
+ getInstallationForModule(moduleId:string):LocalManagedInstallation|null{
+  this.requireWorkspace();
+  const r=one(this.sqlite.raw,'SELECT * FROM marketplace_installations WHERE account_id=? AND module_id=?',[this.owner,moduleId]);
+  return r?installation(r):null;
+ }
+ /** Cached entitlement permits offline play, including already-installed deleted
+  * publications. Missing, restricted, revoked or suspended access fails closed.
+  * No per-game expiry timer is added to the existing account policy. */
+ assertInstalledEntitlement(id:string,generation:string):void{
+  this.requireWorkspace();
+  const installed=this.getInstallation(id);
+  if(!installed||installed.generation!==generation)throw new Error('The game installation changed.');
+  const game=this.readOwned()?.items.find(g=>g.publicationId===id);
+  if(!game||game.accountId!==this.owner||game.category!==installed.category||
+     game.entitlement!=='active'||(game.availability!=='available'&&game.availability!=='deleted'))
+   throw new Error('This managed game is not currently authorized for your account.');
+ }
  listInstallations():LocalManagedInstallation[]{
   this.requireWorkspace();
   return rows(this.sqlite.raw,'SELECT * FROM marketplace_installations WHERE account_id=? ORDER BY installed_at DESC',[this.owner]).map(installation);

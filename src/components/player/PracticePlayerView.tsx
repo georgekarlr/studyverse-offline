@@ -23,6 +23,7 @@ import { buildSessionReviewPresentation } from '../../engine/sessionReviewModel'
 import type { StudyRepository } from '../../persistence/repository';
 import { createSessionCompletionRecorder } from '../../services/sessionCompletionRecorder';
 import { usePracticeLaunchSnapshot } from '../games/usePracticeLaunchSnapshot';
+import { useManagedPracticeLaunch } from '../../marketplace/useManagedPracticeLaunch';
 import { presentPlayerRuntimeFailure } from '../../engine/runtime/graphicsDiagnostics';
 import { playFeedbackTone } from '../../services/soundService';
 import type {
@@ -370,10 +371,11 @@ function StandardPracticePlayerView({
       : null;
   const launch = usePracticeLaunchSnapshot(repo, candidateModule, visitKey);
   const activeModule = visitKey ? launch.module : candidateModule;
+  const managedLaunch = useManagedPracticeLaunch(repo,owner,activeModule,visitKey);
   const savedAssets = useSavedPracticeAssets(
     repo,
     activeModule,
-    recoveryGate === 'active' && !finished && !isPaperMode && !launch.assetSource
+    recoveryGate === 'active' && !finished && !isPaperMode && !launch.assetSource && managedLaunch.kind==='plain'
   );
   const universalAssetSource = launch.assetSource;
   const uniqueSetTitles = useMemo(
@@ -873,7 +875,15 @@ function StandardPracticePlayerView({
       <button type="button" className="holo-btn-secondary rounded-xl px-4 py-2" onClick={handleDeliberateExit}>End Session</button>
     </div>;
   }
-  const runtimeModule=savedAssets.kind==='ready'?savedAssets.value.module:activeModule;
+  if(!isPaperMode&&currentEntry&&(managedLaunch.kind==='loading'||managedLaunch.kind==='error')){
+    return <div className="mx-auto max-w-xl p-6 space-y-4">
+      <h2 className="text-lg font-semibold">{managedLaunch.kind==='loading'?'Preparing installed game…':'Unable to open managed game'}</h2>
+      <p role={managedLaunch.kind==='error'?'alert':'status'} className="text-sm">{managedLaunch.kind==='error'?managedLaunch.message:'Checking account access and installed runtime.'}</p>
+      <button type="button" className="holo-btn-primary rounded-xl px-4 py-2" onClick={()=>handleFallbackToStandard(currentIdx)}>Switch to Study Standard</button>
+      <button type="button" className="holo-btn-secondary rounded-xl px-4 py-2" onClick={handleDeliberateExit}>End Session</button>
+    </div>;
+  }
+  const runtimeModule=managedLaunch.kind==='ready'?managedLaunch.module:savedAssets.kind==='ready'?savedAssets.value.module:activeModule;
   const textureBundle=savedAssets.kind==='ready'?savedAssets.value.bundle:undefined;
   if(!isPaperMode&&currentEntry&&runtimeModule&&runtimeModule.id!=='standard'&&!runtimeModule.is_builtin){
     return <ImmersiveGameHost key={currentEntry.queueKey+'_'+runtimeModule.id+'_'+currentIdx}

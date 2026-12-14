@@ -42,6 +42,8 @@ import {
 import { buildSessionReviewPresentation } from '../../engine/sessionReviewModel';
 import { createSessionCompletionRecorder } from '../../services/sessionCompletionRecorder';
 import type { StudyRepository } from '../../persistence/repository';
+import { isReservedMarketplaceModuleId } from '../../marketplace/managedLifecycle';
+import { resolveManagedLaunch } from '../../marketplace/launch';
 import type { GameModuleRecord, PracticeLaunchConfig, StudyQueueItem } from '../../types/study';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { SESSION_DEFEAT_TITLE, SESSION_DEFEAT_MESSAGE } from '../../engine/runtime/sessionDefeatPresentation';
@@ -91,7 +93,10 @@ export function SessionGamePracticeView(p: Props) {
   const [checkpointWriter] = useState(() =>
     createRevisionedStudyCheckpointWriter<SessionStudyCheckpointState>(
       p.initialCheckpoint?.revision ?? 0,
-      (snapshot, revision) => saveSessionStudyCheckpoint(p.owner, snapshot, revision, 'writer-owned'),
+      (snapshot, revision) => {
+        p.repo.assertManagedRecoveryCurrent(p.owner,[snapshot.moduleId]);
+        return saveSessionStudyCheckpoint(p.owner, snapshot, revision, 'writer-owned');
+      },
       revision=>deleteRecoveryCheckpoint(p.owner,'session_study',p.sessionId,revision),
       captureSessionStudyCheckpoint
     )
@@ -413,7 +418,7 @@ function SessionGameRound(
     setError(null);
     setErrorDetail(null);
     setState(null);
-    const m = launch.module,
+    const selected = launch.module,
       config = launch.config;
     async function start() {
       try {
@@ -421,6 +426,10 @@ function SessionGameRound(
         diagnosticsStore.setLaunchPhase('preparing');
         await handle.previousDisposed;
         if (!handle.isCurrent()) return;
+        const managed=isReservedMarketplaceModuleId(selected.id)
+          ? await resolveManagedLaunch(p.repo,p.owner,selected,'study_session'):null;
+        if(!handle.isCurrent())return;
+        const m=managed?.module??selected;
         const eligibility = sessionGameEligibility(
           m,
           launch.queue,
@@ -431,11 +440,11 @@ function SessionGameRound(
         if (!eligibility.ok) throw Error(eligibility.reason);
         const saved = p.repo.getSavedSessionProject(m.id);
         const expected = p.repo.getProjectAssetSaveToken(m.id);
-        if (!saved || !expected || JSON.stringify(saved) !== JSON.stringify(m))
+        if (!managed && (!saved || !expected || JSON.stringify(saved) !== JSON.stringify(m)))
           throw Error('The saved session project changed. Reopen Practice Setup.');
         const validationStartMs = performance.now();
         let assets: readonly AssetBackupEntry[] | undefined;
-        if (!m.is_compiled_app && expected.assetRevision) {
+        if (!m.is_compiled_app && expected?.assetRevision) {
           const loaded = await p.repo.readSavedProjectAssets(m.id, SESSION_ASSET_LIMITS.assets);
           if (!sameProjectSaveToken(loaded.token, expected) || !loaded.revision)
             throw Error('The saved session project changed. Reopen Practice Setup.');
@@ -461,7 +470,9 @@ function SessionGameRound(
           validationMs: performance.now() - validationStartMs,
         });
         const current = p.repo.getProjectAssetSaveToken(m.id);
-        if (!sameProjectSaveToken(current, expected))
+        if(managed)await managed.recheck();
+        if(!handle.isCurrent()||!host.current)return;
+        if (!managed && !sameProjectSaveToken(current, expected))
           throw Error('The saved session project changed while preparing. Reopen Practice Setup.');
         if (!restored?.startedAt) {
           startedAt.current = new Date().toISOString();
@@ -563,6 +574,7 @@ function SessionGameRound(
           manifest && manifest.entries.length > 0
             ? createRepositoryAssetByteSource(p.repo, m.id, manifest)
             : undefined;
+        managed?.assertCurrent();
         const instance = m.is_compiled_app
           ? mountImportedSessionSandbox(host.current, m.compiled_html!, options)
           : mountSessionSandbox(host.current, {

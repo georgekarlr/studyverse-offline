@@ -12,6 +12,8 @@ import {
 import type { PublicIndependentState } from '../../engine/runtime/independentTypes';
 import { prepareLocalEngineSource } from '../../engine/runtime/localEngineProject';
 import type { StudyRepository } from '../../persistence/repository';
+import { isReservedMarketplaceModuleId } from '../../marketplace/managedLifecycle';
+import { resolveManagedLaunch } from '../../marketplace/launch';
 import {
   acquireLaunchAssetLease,
   releaseLaunchAssetLease,
@@ -83,7 +85,10 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
   const [saveAndExitBusy, setSaveAndExitBusy] = useState(false);
   const [hostNotice, setHostNotice] = useState<string | null>(null);
   const recovery = useRunRecovery<IndependentRunCheckpointState>(
-    props.owner,props.runId,'independent_run',props.initialCheckpoint,saveIndependentRunCheckpoint
+    props.owner,props.runId,'independent_run',props.initialCheckpoint,(owner,state,revision)=>{
+      props.repo.assertManagedRecoveryCurrent(owner,[state.moduleId]);
+      return saveIndependentRunCheckpoint(owner,state,revision);
+    }
   );
   const startedAt=useRef(props.initialCheckpoint?.state.startedAt??new Date().toISOString());
   const [retryCounter, setRetryCounter] = useState(0);
@@ -186,9 +191,12 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
         await handle.previousDisposed;
         if (!handle.isCurrent()) return;
         const modId = launch.module.id;
-        const latest = props.repo.getSavedIndependentProject(modId);
+        const managed = isReservedMarketplaceModuleId(modId)
+          ? await resolveManagedLaunch(props.repo,props.owner,launch.module,'independent') : null;
+        if(!handle.isCurrent())return;
+        const latest = managed?.module ?? props.repo.getSavedIndependentProject(modId);
         const launchToken = props.repo.getAdventureLaunchToken(modId);
-        if (!latest || !launchToken || !latest.installed || JSON.stringify(latest) !== JSON.stringify(launch.module)) {
+        if (!latest || !launchToken || !latest.installed || (managed===null&&JSON.stringify(latest)!==JSON.stringify(launch.module))) {
           throw new Error('The selected independent game is no longer available.');
         }
 
@@ -273,6 +281,8 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
           validationMs: performance.now() - validationStartMs,
         });
 
+        if(managed)await managed.recheck();
+        if(!handle.isCurrent()||!host.current)return;
         if (props.repo.getAdventureLaunchToken(modId) !== launchToken) {
           throw new Error('The independent game changed while preparing. Return to Library and relaunch.');
         }
@@ -393,6 +403,7 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
           },
         };
         const { source: preparedSource, ...trustedOptions } = mountOptions;
+        managed?.assertCurrent();
         const instance = latest.is_compiled_app
           ? mountImportedIndependentSandbox(host.current, latest.compiled_html!, trustedOptions)
           : mountIndependentSandbox(host.current, { ...trustedOptions, source: preparedSource });

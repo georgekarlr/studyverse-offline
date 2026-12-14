@@ -405,6 +405,31 @@ export class StudyRepository {
     return new MarketplaceLocalStore(this.sqlite, owner);
   }
 
+  /** Metadata-only access for the managed launch boundary, never the IDE catalog.
+   * Runtime bytes are resolved separately by the account-scoped launch service.
+   */
+  getManagedLaunchProjection(owner: string, moduleId: string): GameModuleRecord | null {
+    const row=queryOne(this.sqlite.raw,`SELECT g.* FROM game_modules g
+      JOIN marketplace_module_generations m ON m.module_id=g.id
+      JOIN marketplace_installations i ON i.module_id=g.id AND i.generation=m.generation
+        AND i.account_id=m.account_id AND i.publication_id=m.publication_id
+      WHERE g.id=? AND m.account_id=? AND m.state='active' AND g.installed=1`,[moduleId,owner]);
+    if(!row)return null;
+    if(Number(row.is_builtin)!==0||Number(row.is_compiled_app)!==1||row.compiled_html!==null||
+       row.portable_package!==null||row.source_code!==''||row.files_json!==null||row.entry_file!==null)
+      throw new Error('Invalid managed game projection.');
+    return rowToGameModule(row);
+  }
+
+  /** Guard generation-specific recovery writes; never allow an old module ID
+   * to be silently interpreted as a new installation. */
+  assertManagedRecoveryCurrent(owner:string,moduleIds:readonly string[]):void {
+    for(const id of new Set(moduleIds)){
+      if(!isReservedMarketplaceModuleId(id))continue;
+      if(!this.getManagedLaunchProjection(owner,id))throw new Error('The managed game changed. Reopen the current installation.');
+    }
+  }
+
   private async getContentObjectBackend(): Promise<ContentObjectBackend> {
     if (this.contentBackendOverride) return this.contentBackendOverride;
     if (!this.contentStorePromise) {
