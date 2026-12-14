@@ -69,6 +69,7 @@ export class MarketplaceLocalStore {
    getBlob:(target:TransferTarget)=>this.binaries.getBlob(target),
   });
  }
+ assertWorkspaceCurrent():void{this.requireWorkspace();}
  private requireWorkspace():void{
   if(!UUID.test(this.owner)||this.sqlite.workspaceId!==LIBRARY_IDB_NAME+':account:'+this.owner)
    throw new Error('Open your StudyVerse account library first.');

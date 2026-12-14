@@ -23,7 +23,7 @@ interface BinaryStage {
 interface RetiredStage { readonly state:'retired' }
 type StoredStage=BinaryStage|RetiredStage;
 
-function openLibrary():Promise<IDBDatabase>{
+export function openMarketplaceLibrary():Promise<IDBDatabase>{
  return new Promise((resolve,reject)=>{
   if(typeof indexedDB==='undefined'){reject(new Error('Local game storage is unavailable.'));return;}
   const request=indexedDB.open(LIBRARY_IDB_NAME,LIBRARY_IDB_VERSION);
@@ -54,7 +54,7 @@ export class ManagedBinaryStore implements DownloadStage {
  constructor(private readonly owner:string,private readonly requireWorkspace:()=>void,private readonly requireStaging:(t:TransferTarget)=>void,private readonly requireRetired:(t:TransferTarget)=>void){}
  private async access<T>(target:TransferTarget,mode:IDBTransactionMode,fn:(value:StoredStage|undefined,put:(v:StoredStage)=>void)=>T):Promise<T>{
   this.requireWorkspace();validateTarget(this.owner,target);
-  const db=await openLibrary();
+  const db=await openMarketplaceLibrary();
   try{
    this.requireWorkspace();
    return await new Promise<T>((resolve,reject)=>{

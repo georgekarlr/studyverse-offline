@@ -1,4 +1,5 @@
 import { parseRunnableAppHtml } from '../engine/runnableAppBuilder';
+import { validateRunnableTextureApp } from '../engine/runnableTextureApp';
 import { parseSessionRunnableApp, verifyParsedSessionRunnableAssets } from '../engine/runtime/sessionRunnableImport';
 import { parseAdventureRunnableApp } from '../engine/runtime/adventureRunnableImport';
 import { parseIndependentRunnableApp } from '../engine/runtime/independentRunnableImport';
@@ -33,6 +34,7 @@ export async function inspectManagedRunnable(bytes: Blob, expected: RunnableDesc
   case 'standard_study': {
    const parsed=parseRunnableAppHtml(html);
    if (!parsed.ok) throw new Error('Invalid Standard Study runnable.');
+   await validateRunnableTextureApp(html);
    manifest=parsed.manifest;break;
   }
   case 'study_session': {
