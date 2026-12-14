@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   mountSessionSandbox,
   mountImportedSessionSandbox,
+  mountPackagedSessionSandbox,
   type MountedSessionSandbox,
 } from '../../engine/runtime/sessionSandbox';
 import type { PreparedSessionSandboxOptions } from '../../engine/runtime/preparedSessionSandbox';
@@ -434,7 +435,7 @@ function SessionGameRound(
           launch.queue,
           config.layout,
           p.repo.listAssetBearingModuleIds(),
-          { checkMode: config.checkMode, encounterMode: config.encounterMode ?? 'standard' }
+          { checkMode: config.checkMode, encounterMode: config.encounterMode ?? 'standard',metadataOnlySelection:Boolean(managed?.preparedPackage) }
         );
         if (!eligibility.ok) throw Error(eligibility.reason);
         const saved = p.repo.getSavedSessionProject(m.id);
@@ -574,7 +575,7 @@ function SessionGameRound(
             ? createRepositoryAssetByteSource(p.repo, m.id, manifest)
             : undefined;
         managed?.assertCurrent();
-        const instance = m.is_compiled_app
+        const instance = managed?.preparedPackage?mountPackagedSessionSandbox(host.current,managed.preparedPackage,options):m.is_compiled_app
           ? mountImportedSessionSandbox(host.current, m.compiled_html!, options)
           : mountSessionSandbox(host.current, {
               ...options,

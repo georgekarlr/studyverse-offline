@@ -6,7 +6,8 @@ import type { TransferOperation, TransferStatus } from './transferState';
 
 const BASE=(import.meta.env.VITE_STUDYVERSE_API_URL||'https://studyapi.ceintelly.com').replace(/\/$/,'')+'/v1/game-marketplace';
 export const MARKETPLACE_CHUNK_BYTES=8*1024*1024;
-export const MARKETPLACE_MAX_HTML_BYTES=14*1024*1024;
+import {marketplaceRuntimeByteLimit} from './runtimeLimits';
+export {MARKETPLACE_MAX_HTML_BYTES} from './runtimeLimits';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const OPERATIONS:readonly TransferOperation[]=['publish','publish_update','install','update'];
 const STATUSES:readonly TransferStatus[]=['staging','paused','verifying','committing','cleanup','complete','failed','canceled'];
@@ -56,7 +57,7 @@ function text(v:unknown):string{if(typeof v!=='string')invalid();return v;}
 function count(v:unknown,min=0):number{if(typeof v!=='number'||!Number.isSafeInteger(v)||v<min)invalid();return v;}
 function runtime(v:unknown):RuntimeFingerprint{
  const r=record(v),out={revision:count(r.revision,1),sha256:text(r.sha256),byteLength:count(r.byteLength,1)};
- if(!isRuntimeFingerprint(out)||out.byteLength>MARKETPLACE_MAX_HTML_BYTES)invalid();
+ if(!isRuntimeFingerprint(out)||out.byteLength>marketplaceRuntimeByteLimit())invalid();
  return out;
 }
 function metadata(v:unknown):PublicationMetadata{

@@ -2,10 +2,12 @@ import { allowed, readAccess, accessGeneration } from '../auth/offlineAccess';
 import type { StudyRepository } from '../persistence/repository';
 import type { GameModuleRecord, GameIntegrationType } from '../types/study';
 import { isReservedMarketplaceModuleId } from './managedLifecycle';
-import { inspectManagedRunnable } from './runtimeValidation';
+import type {OpenedRunnablePackage} from './runnablePackage';
+import { inspectInstallableRuntime } from './runtimeValidation';
 
 export interface ResolvedManagedLaunch {
  readonly module:GameModuleRecord;
+ readonly preparedPackage?:OpenedRunnablePackage;
  readonly generation:string;
  /** Synchronous generation and entitlement fence for use immediately before mounting. */
  assertCurrent():void;
@@ -51,7 +53,7 @@ export async function resolveManagedLaunch(repo:StudyRepository,owner:string,sel
  };
  assertCurrent();
  const bytes=await store.readInstalledRuntime(installed.publicationId,installed.generation,assertCurrent);
- const parsed=await inspectManagedRunnable(bytes,installed.descriptor);
+ const parsed=await inspectInstallableRuntime(bytes,installed.descriptor);
  await recheck();
- return {module:{...projection,compiled_html:parsed.html},generation:installed.generation,assertCurrent,recheck};
+ return {...(parsed.kind==='package'?{module:projection,preparedPackage:parsed.package}:{module:{...projection,compiled_html:parsed.html}}),generation:installed.generation,assertCurrent,recheck};
 }

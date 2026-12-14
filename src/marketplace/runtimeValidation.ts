@@ -69,3 +69,11 @@ export async function inspectPreparedArtifact(bytes:Blob,expected:RunnableDescri
   supported_types:m.supportedTypes,state_version:m.stateVersion,...(m.sessionRequirements?{session_requirements:m.sessionRequirements}:{})};
  return {kind:'package',package:p,manifest,descriptor:{category:m.category,framework:m.framework,supportedTypes:m.supportedTypes}};
 }
+
+/** Both the wire ceiling and the actual byte format are gated. Small binary
+ * packages cannot masquerade as HTML to bypass the release boundary. */
+export async function inspectInstallableRuntime(bytes:Blob,expected:RunnableDescriptor):Promise<InspectedPreparedArtifact>{
+ const {marketplaceBinaryPackageEnabled}=await import('./releasePolicy');
+ if(!marketplaceBinaryPackageEnabled())return {kind:'html',...await inspectManagedRunnable(bytes,expected)};
+ return inspectPreparedArtifact(bytes,expected,'installed-runtime');
+}

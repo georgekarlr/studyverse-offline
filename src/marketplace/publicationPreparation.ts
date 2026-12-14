@@ -7,6 +7,7 @@ import {SESSION_ASSET_LIMITS} from '../engine/runtime/sessionAssetInspection.js'
 import {DRAFT_TEXTURE_LIMITS} from '../engine/runtime/draftTextureAssets';
 import {inspectManagedRunnable,type RunnableDescriptor,type RunnableManifestMetadata} from './runtimeValidation';
 import {sealPreparedRuntime,sha256Blob,type PreparedRuntime} from './preparedRuntime';
+import {marketplaceBinaryPackageEnabled} from './releasePolicy';
 import {isReservedMarketplaceModuleId} from './managedLifecycle';
 
 const BLOCKS={
@@ -64,7 +65,15 @@ export async function preparePublication(repo:StudyRepository,owner:string,modul
  if(module.is_builtin||module.is_compiled_app||module.portable_package||isReservedMarketplaceModuleId(module.id)||module.framework!=='vanilla')
   throw new Error('Choose a saved editable Vanilla game project.');
  const token=repo.verifyDisplayedModuleToken(module);
- if(token.universalRevision)throw new Error('This project requires larger runnable-only asset packaging, which is not available yet.');
+ if(token.universalRevision){
+  if(!marketplaceBinaryPackageEnabled())throw new Error('This project requires larger runnable-only asset packaging, which is not available yet.');
+  const {prepareSavedAssetPackage}=await import('./packagePreparation');
+  const result=await prepareSavedAssetPackage(repo,owner,module);
+  const descriptor:RunnableDescriptor={category:result.metadata.category,framework:'vanilla',supportedTypes:result.metadata.supportedTypes};
+  const {inspectPreparedArtifact}=await import('./runtimeValidation');
+  const parsed=await inspectPreparedArtifact(result.prepared.bytes,descriptor,result.prepared.sha256);
+  return {projectId:result.projectId,sourceFingerprint:result.sourceFingerprint,descriptor:parsed.descriptor,manifest:parsed.manifest,prepared:result.prepared,originalBytes:result.prepared.byteLength};
+ }
  for(const source of [module.source_code,...(module.files??[]).map(f=>f.content)])rejectSourceMaps(source);
  let html:string;
  if(module.game_type==='study_adventure'||module.game_type==='independent'){

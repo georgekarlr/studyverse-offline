@@ -5,6 +5,7 @@ import { LogOut, Maximize2, Menu, Save, ShieldAlert } from 'lucide-react';
 import { independentGameLaunchEligibility } from '../../engine/runtime/independentEligibility';
 import {
   mountImportedIndependentSandbox,
+  mountPackagedIndependentSandbox,
   mountIndependentSandbox,
   type IndependentSandboxOptions,
   type MountedIndependentSandbox,
@@ -232,7 +233,7 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
         const eligibility = independentGameLaunchEligibility(
           latest,
           currentSummary,
-          props.repo.listLegacyAssetBearingModuleIds()
+          props.repo.listLegacyAssetBearingModuleIds(),Boolean(managed?.preparedPackage)
         );
         if (!eligibility.ok && launch.config.allowSave) {
           throw new Error(eligibility.reason ?? 'Independent game cannot be launched right now.');
@@ -403,7 +404,7 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
         };
         const { source: preparedSource, ...trustedOptions } = mountOptions;
         managed?.assertCurrent();
-        const instance = latest.is_compiled_app
+        const instance = managed?.preparedPackage?mountPackagedIndependentSandbox(host.current,managed.preparedPackage,trustedOptions):latest.is_compiled_app
           ? mountImportedIndependentSandbox(host.current, latest.compiled_html!, trustedOptions)
           : mountIndependentSandbox(host.current, { ...trustedOptions, source: preparedSource });
         handle.onCleanup(async () => {

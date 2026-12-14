@@ -7,7 +7,7 @@ import {
   buildAdventureStudySelection,
 } from '../../engine/runtime/adventureEligibility';
 import type { PublicAdventureState } from '../../engine/runtime/adventureProtocol';
-import { mountAdventureSandbox,mountImportedAdventureSandbox, type AdventureSandboxOptions,type MountedAdventureSandbox } from '../../engine/runtime/adventureSandbox';
+import { mountAdventureSandbox,mountImportedAdventureSandbox,mountPackagedAdventureSandbox, type AdventureSandboxOptions,type MountedAdventureSandbox } from '../../engine/runtime/adventureSandbox';
 import { prepareLocalEngineSource } from '../../engine/runtime/localEngineProject';
 import type { StudyRepository } from '../../persistence/repository';
 import { isReservedMarketplaceModuleId } from '../../marketplace/managedLifecycle';
@@ -220,7 +220,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
         const eligibility = adventureGameLaunchEligibility(
           latest,
           currentSummary,
-          props.repo.listLegacyAssetBearingModuleIds()
+          props.repo.listLegacyAssetBearingModuleIds(),Boolean(managed?.preparedPackage)
         );
         if (!eligibility.ok) {
           throw new Error(eligibility.reason ?? 'Adventure game cannot be launched right now.');
@@ -395,7 +395,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
         };
         const {source:preparedSource,...trustedOptions}=mountOptions;
         managed?.assertCurrent();
-        const instance=latest.is_compiled_app?mountImportedAdventureSandbox(host.current,latest.compiled_html!,trustedOptions):mountAdventureSandbox(host.current,{...trustedOptions,source:preparedSource});
+        const instance=managed?.preparedPackage?mountPackagedAdventureSandbox(host.current,managed.preparedPackage,trustedOptions):latest.is_compiled_app?mountImportedAdventureSandbox(host.current,latest.compiled_html!,trustedOptions):mountAdventureSandbox(host.current,{...trustedOptions,source:preparedSource});
         handle.onCleanup(async () => {
           if (mounted.current === instance) mounted.current = null;
           await instance.dispose();

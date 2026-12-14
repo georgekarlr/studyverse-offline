@@ -1,3 +1,4 @@
+import {marketplaceRuntimeByteLimit} from './runtimeLimits';
 import type { Database } from 'sql.js';
 import { LIBRARY_IDB_NAME, type OfflineSqliteDatabase } from '../persistence/sqliteDatabase';
 import { assertQuotaForStagedBytes } from '../persistence/projectContent/quotaManager';
@@ -5,11 +6,10 @@ import { isGameIntegrationType } from '../engine/gameIntegrationTypes';
 import type { OwnedGame, ManagedInstallation, RuntimeFingerprint } from './domain';
 import { isRuntimeFingerprint, sameRuntime } from './domain';
 import type { MarketplaceApi, MarketplacePage, PublicationSummary, TransferStatusReceipt } from './api';
-import { MARKETPLACE_MAX_HTML_BYTES } from './api';
 import { matchesTransferTarget, type TransferTarget } from './transferState';
 import { ManagedBinaryStore } from './managedBytes';
 import type { DownloadStage } from './transferDriver';
-import { inspectManagedRunnable, type RunnableDescriptor } from './runtimeValidation';
+import { inspectInstallableRuntime, type RunnableDescriptor } from './runtimeValidation';
 import { managedGameLifecycle } from './managedLifecycle';
 import {withManagedLifecycleLock,withManagedPlaybackMutation} from './lifecycleLock';
 
@@ -194,7 +194,7 @@ export class MarketplaceLocalStore {
  async createDownloadIntent(game:OwnedGame,confirmReset:boolean,expectedGeneration:string|null):Promise<DownloadIntent>{
   this.requireWorkspace();
   if(game.accountId!==this.owner||game.entitlement!=='active'||game.availability!=='available'||
-     !game.runtime||!isRuntimeFingerprint(game.runtime)||game.runtime.byteLength>MARKETPLACE_MAX_HTML_BYTES||game.framework!=='vanilla')
+     !game.runtime||!isRuntimeFingerprint(game.runtime)||game.runtime.byteLength>marketplaceRuntimeByteLimit()||game.framework!=='vanilla')
    throw new Error('Refresh Owned Games before installing.');
   const runtime=game.runtime;
   await assertQuotaForStagedBytes(runtime.byteLength);
@@ -265,7 +265,7 @@ export class MarketplaceLocalStore {
  async beginDownload(target:TransferTarget,expectedInstallGeneration:string|null,expiresAt:string):Promise<void>{
   this.requireWorkspace();
   if(target.accountId!==this.owner||!UUID.test(target.sessionId)||!UUID.test(target.publicationId)||!isRuntimeFingerprint(target.runtime)
-   ||target.runtime.byteLength>MARKETPLACE_MAX_HTML_BYTES||!['install','update'].includes(target.operation)
+   ||target.runtime.byteLength>marketplaceRuntimeByteLimit()||!['install','update'].includes(target.operation)
    ||!Number.isFinite(Date.parse(expiresAt)))throw new Error('Invalid local installation request.');
   const existing=this.journal(this.sqlite.raw,target.sessionId);
   if(existing){
@@ -299,7 +299,7 @@ export class MarketplaceLocalStore {
    throw new Error('The verified download has not been acknowledged.');
   if(target.operation==='update'&&!confirmReset)throw new Error('Confirm the saved-progress reset before updating.');
   const blob=await this.downloads.getBlob(target);
-  const parsed=await inspectManagedRunnable(blob,descriptor);
+  const parsed=await inspectInstallableRuntime(blob,descriptor);
   await this.binaries.seal(target);
   return withManagedPlaybackMutation(this.owner,()=>withManagedLifecycleLock(this.owner,'exclusive',()=>this.sqlite.runInTransaction(db=>{
    const current=this.journal(db,target.sessionId),old=this.findInstallation(db,target.publicationId);

@@ -894,9 +894,10 @@ function StandardPracticePlayerView({
   }
   const runtimeModule=managedLaunch.kind==='ready'?managedLaunch.module:savedAssets.kind==='ready'?savedAssets.value.module:activeModule;
   const textureBundle=savedAssets.kind==='ready'?savedAssets.value.bundle:undefined;
+  const preparedPackage=managedLaunch.kind==='ready'?managedLaunch.preparedPackage:undefined;
   if(!isPaperMode&&currentEntry&&runtimeModule&&runtimeModule.id!=='standard'&&!runtimeModule.is_builtin){
     return <ImmersiveGameHost key={currentEntry.queueKey+'_'+runtimeModule.id+'_'+currentIdx}
-      item={currentEntry.item.data} module={runtimeModule} nativeWebGlPreview={textureBundle} assetSource={textureBundle?undefined:universalAssetSource} checkMode={config.checkMode} showCorrectAnswer={config.showCorrectAnswer}
+      item={currentEntry.item.data} module={runtimeModule} preparedPackage={preparedPackage} nativeWebGlPreview={textureBundle} assetSource={textureBundle?undefined:universalAssetSource} checkMode={config.checkMode} showCorrectAnswer={config.showCorrectAnswer}
       initialAnswer={savedAnswers[currentEntry.queueKey]} savedResult={currentItemResult}
       index={currentIdx} total={queue.length} answeredCount={answeredCount} remainingSeconds={config.timerEnabled?remainingSeconds:undefined}
       onEvaluated={(res,ans)=>handleItemEvaluated(currentEntry,res,ans)} onRetry={()=>handleRetryItem(currentEntry.queueKey)}
@@ -1010,6 +1011,7 @@ function StandardPracticePlayerView({
                 item={currentEntry.item.data}
                 itemKey={`${currentEntry.queueKey}_${activeModule.id}_${currentIdx}_${retryCounts[currentEntry.queueKey] ?? 0}`}
                 module={runtimeModule??activeModule}
+                preparedPackage={preparedPackage}
                 nativeWebGlPreview={textureBundle}
                 assetSource={textureBundle?undefined:universalAssetSource}
                 mode="practice"

@@ -10,7 +10,8 @@ import {validateStandardGuest} from './standardPackageGuest';
 import {parseSessionRequirements} from '../engine/runtime/sessionCompatibility';
 
 export const RUNNABLE_PACKAGE_MAGIC='SVRUN001';
-export const RUNNABLE_PACKAGE_MAX_BYTES=269*1024*1024;
+import {RUNNABLE_PACKAGE_MAX_BYTES} from './runtimeLimits';
+export {RUNNABLE_PACKAGE_MAX_BYTES} from './runtimeLimits';
 const MAX_HEADER=256*1024,MAX_GUEST=12*1024*1024,MAX_ASSETS=256,MAX_ASSET_BYTES=64*1024*1024,MAX_TOTAL_ASSETS=256*1024*1024;
 const MAX_READ_RANGE=1024*1024;
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});

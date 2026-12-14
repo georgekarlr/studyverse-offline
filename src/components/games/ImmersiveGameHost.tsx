@@ -1,3 +1,4 @@
+import type {OpenedRunnablePackage} from '../../marketplace/runnablePackage';
 import { RecoverySaveNotice } from '../player/RecoverySaveNotice';
 import React,{useEffect,useRef,useState} from 'react';
 import {ArrowLeft,ArrowRight,CheckCircle2,HelpCircle,Maximize2,Menu,RotateCcw,XCircle} from 'lucide-react';
@@ -19,6 +20,7 @@ interface Props {
   item:CanonicalStudyItem; module:GameModuleRecord; checkMode:AnswerCheckMode; showCorrectAnswer?:boolean;
   nativeWebGlPreview?: import('../../engine/runtime/nativeWebGlPreview').NativeWebGlPreviewAssets;
   assetSource?: AssetByteSource;
+  preparedPackage?:OpenedRunnablePackage;
   initialAnswer?:LearnerAnswer; savedResult:EvaluationResult|null;
   index:number; total:number; answeredCount:number; remainingSeconds?:number;
   onEvaluated:(result:EvaluationResult,answer:LearnerAnswer)=>void;
@@ -30,7 +32,7 @@ type Overlay='answer'|'menu'|'error'|null;
 
 // Host navigation and display props remain live; only attempt launch inputs are fixed.
 function captureLaunch(p:Props){
-  return {item:p.item,module:p.module,nativeWebGlPreview:p.nativeWebGlPreview,assetSource:p.assetSource,checkMode:p.checkMode};
+  return {item:p.item,module:p.module,nativeWebGlPreview:p.nativeWebGlPreview,assetSource:p.preparedPackage?.assetSource??p.assetSource,preparedPackage:p.preparedPackage,checkMode:p.checkMode};
 }
 
 export function ImmersiveGameHost(p:Props){
