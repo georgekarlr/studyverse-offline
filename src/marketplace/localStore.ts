@@ -250,6 +250,36 @@ export class MarketplaceLocalStore {
   }
   return count;
  }
+ /** Post-commit cleanup of obsolete host-run checkpoints. The generation
+  * tombstone is authoritative; never delete a checkpoint for a current or
+  * unrelated module. This is repeatable, and never changes completed study
+  * sessions or attempts. Future player integration must also fence stale
+  * in-flight recovery writers before enabling managed gameplay.
+  */
+ async drainRetiredRunCheckpoints(limit=20):Promise<{removed:number;deferred:number}>{
+  this.requireWorkspace();
+  if(!Number.isInteger(limit)||limit<1||limit>20)throw new Error('Invalid cleanup batch.');
+  const retired=new Set(rows(this.sqlite.raw,"SELECT module_id FROM marketplace_module_generations WHERE account_id=? AND state='retired'",[this.owner]).map(r=>String(r.module_id)));
+  if(!retired.size)return {removed:0,deferred:0};
+  const {listRecoveryCheckpoints,deleteRecoveryCheckpoint}=await import('../persistence/recoveryStore');
+  const checkpoints=await listRecoveryCheckpoints<unknown>(this.owner);
+  const referencesRetired=(v:unknown):boolean=>{
+   if(!v||typeof v!=='object'||Array.isArray(v))return false;
+   const s=v as Record<string,unknown>;
+   if(typeof s.moduleId==='string'&&retired.has(s.moduleId))return true;
+   const pinned=s.pinnedModules;
+   return !!pinned&&typeof pinned==='object'&&!Array.isArray(pinned)&&Object.keys(pinned).some(id=>retired.has(id));
+  };
+  let removed=0,deferred=0;
+  for(const checkpoint of checkpoints.filter(c=>['standard_study','session_study','adventure_run','independent_run'].includes(c.activityType)&&referencesRetired(c.state)).slice(0,limit)){
+   this.requireWorkspace();
+   try{
+    await deleteRecoveryCheckpoint(this.owner,checkpoint.activityType,checkpoint.activityId,checkpoint.revision);
+    removed++;
+   }catch{deferred++;}
+  }
+  return {removed,deferred};
+ }
  /** Internal launch only. The caller supplies the current existing account
   * lifecycle and entitlement check; cached metadata alone is not authority.
   */

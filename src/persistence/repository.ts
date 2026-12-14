@@ -3734,7 +3734,7 @@ export class StudyRepository {
       // Fail closed until restore can preserve the managed generation, receipts
       // and the related study history together. No destructive restore attempt.
       if(db.exec("SELECT 1 FROM marketplace_module_generations WHERE state='active' LIMIT 1")[0]?.values.length)
-        throw Error('Uninstall managed marketplace games before restoring a library backup. Existing data was preserved.');
+        throw Error('Library restore is temporarily unavailable while managed games are installed. Existing data was preserved.');
       if(saveRecords&&(saveRecords.game_saves.some(s=>isReservedMarketplaceModuleId(s.moduleId)||isManagedModuleGeneration(db,s.moduleId))||
         saveRecords.activity_receipts.some(s=>isReservedMarketplaceModuleId(s.moduleId)||isManagedModuleGeneration(db,s.moduleId))))
         throw Error('Managed game saves cannot be imported from a backup.');
