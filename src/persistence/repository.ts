@@ -395,6 +395,14 @@ export class StudyRepository {
     private readonly contentBackendOverride?: ContentObjectBackend
   ) {}
 
+  /** Marketplace persistence stays scoped to the same mounted account workspace.
+   * Lazy import keeps existing local game and startup paths independent.
+   */
+  async openMarketplaceLocalStore(owner: string) {
+    const { MarketplaceLocalStore } = await import('../marketplace/localStore');
+    return new MarketplaceLocalStore(this.sqlite, owner);
+  }
+
   private async getContentObjectBackend(): Promise<ContentObjectBackend> {
     if (this.contentBackendOverride) return this.contentBackendOverride;
     if (!this.contentStorePromise) {

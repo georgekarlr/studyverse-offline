@@ -8,6 +8,7 @@ import type { MarketplaceApi, MarketplacePage, PublicationSummary, TransferStatu
 import { MARKETPLACE_MAX_HTML_BYTES } from './api';
 import { matchesTransferTarget, type TransferTarget } from './transferState';
 import { ManagedBinaryStore } from './managedBytes';
+import type { DownloadStage } from './transferDriver';
 import { inspectManagedRunnable, type RunnableDescriptor } from './runtimeValidation';
 
 type Row=Record<string,unknown>;
@@ -60,10 +61,22 @@ export interface ManagedLifecycleAdapter {
 }
 
 export class MarketplaceLocalStore {
- readonly downloads:ManagedBinaryStore;
+ private readonly binaries:ManagedBinaryStore;
+ readonly downloads:DownloadStage;
  constructor(private readonly sqlite:OfflineSqliteDatabase,readonly owner:string){
   this.requireWorkspace();
-  this.downloads=new ManagedBinaryStore(owner,()=>this.requireWorkspace(),t=>{this.requireStaging(t);});
+  this.binaries=new ManagedBinaryStore(owner,()=>this.requireWorkspace(),t=>{this.requireStaging(t);},t=>{
+   const j=this.journal(this.sqlite.raw,t.sessionId);
+   if(!j||j.state!=='retired'||!matchesTransferTarget(j.target,t)
+    ||one(this.sqlite.raw,'SELECT session_id FROM marketplace_installations WHERE session_id=?',[t.sessionId]))
+    throw new Error('Managed game data is still referenced.');
+  });
+  // Expose only the staging port; no public raw retirement/read-sealed methods.
+  this.downloads=Object.freeze({
+   getOffset:(target:TransferTarget)=>this.binaries.getOffset(target),
+   append:(target:TransferTarget,offset:number,chunk:Blob)=>this.binaries.append(target,offset,chunk),
+   getBlob:(target:TransferTarget)=>this.binaries.getBlob(target),
+  });
  }
  private requireWorkspace():void{
   if(!UUID.test(this.owner)||this.sqlite.workspaceId!==LIBRARY_IDB_NAME+':account:'+this.owner)
@@ -178,13 +191,19 @@ export class MarketplaceLocalStore {
   if(target.operation==='update'&&!confirmReset)throw new Error('Confirm the saved-progress reset before updating.');
   const blob=await this.downloads.getBlob(target);
   await inspectManagedRunnable(blob,descriptor);
-  await this.downloads.seal(target);
+  await this.binaries.seal(target);
   return this.sqlite.runInTransaction(db=>{
    const current=this.journal(db,target.sessionId),old=this.findInstallation(db,target.publicationId);
    if(!current||current.state!=='staging'||!matchesTransferTarget(current.target,target)
     ||current.expectedInstallGeneration!==j.expectedInstallGeneration||(old?.generation??null)!==j.expectedInstallGeneration)
     throw new Error('Installation changed. Refresh and try again.');
    if(old&&(old.category!==descriptor.category||target.runtime.revision<=old.runtime.revision))throw new Error('Game version or category changed.');
+   const cached=one(db,"SELECT items_json FROM marketplace_metadata_cache WHERE account_id=? AND kind='owned'",[this.owner]);
+   const game=(cached?JSON.parse(String(cached.items_json)) as OwnedGame[]:[]).find(g=>g.publicationId===target.publicationId);
+   if(!game||game.accountId!==this.owner||game.entitlement!=='active'||game.availability!=='available'||!game.runtime
+    ||!sameRuntime(game.runtime,target.runtime)||game.category!==descriptor.category||game.framework!==descriptor.framework
+    ||[...game.supportedTypes].sort().join(',')!==[...descriptor.supportedTypes].sort().join(','))
+    throw new Error('Owned game metadata changed. Refresh before installing.');
    const generation=crypto.randomUUID();
    const next:LocalManagedInstallation={accountId:this.owner,publicationId:target.publicationId,category:descriptor.category,
     runtime:target.runtime,generation,moduleId:'marketplace_'+generation,sessionId:target.sessionId,descriptor,installedAt:now()};
@@ -232,7 +251,7 @@ export class MarketplaceLocalStore {
   let count=0;
   for(const r of due){
    const j=parseJournal(r);
-   await this.downloads.retire(j.target);
+   await this.binaries.retire(j.target);
    await this.sqlite.runInTransaction(db=>{
     db.run("UPDATE marketplace_local_transfers SET cleaned_at=? WHERE account_id=? AND session_id=? AND state='retired'",[now(),this.owner,j.target.sessionId]);
    });
@@ -249,7 +268,7 @@ export class MarketplaceLocalStore {
   if(!installed||installed.generation!==generation)throw new Error('The game installation changed.');
   const j=this.journal(this.sqlite.raw,installed.sessionId);
   if(!j||j.state!=='installed'||!sameRuntime(j.target.runtime,installed.runtime))throw new Error('Installed runtime is unavailable.');
-  const blob=await this.downloads.readSealed(j.target);
+  const blob=await this.binaries.readSealed(j.target);
   this.requireWorkspace();assertAccess();
   if(this.getInstallation(id)?.generation!==generation)throw new Error('The game installation changed.');
   return blob;

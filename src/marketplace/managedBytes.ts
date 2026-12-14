@@ -51,7 +51,7 @@ function assertRecord(value:StoredStage|undefined,t:TransferTarget):BinaryStage{
 function empty(t:TransferTarget):BinaryStage{return {target:structuredClone(t),chunks:[],length:0,version:crypto.randomUUID(),state:'staging'};}
 
 export class ManagedBinaryStore implements DownloadStage {
- constructor(private readonly owner:string,private readonly requireWorkspace:()=>void,private readonly requireStaging:(t:TransferTarget)=>void){}
+ constructor(private readonly owner:string,private readonly requireWorkspace:()=>void,private readonly requireStaging:(t:TransferTarget)=>void,private readonly requireRetired:(t:TransferTarget)=>void){}
  private async access<T>(target:TransferTarget,mode:IDBTransactionMode,fn:(value:StoredStage|undefined,put:(v:StoredStage)=>void)=>T):Promise<T>{
   this.requireWorkspace();validateTarget(this.owner,target);
   const db=await openLibrary();
@@ -116,7 +116,9 @@ export class ManagedBinaryStore implements DownloadStage {
   * prevents a stale tab or delayed write from recreating canceled bytes.
   */
  async retire(t:TransferTarget):Promise<void>{
+  this.requireRetired(t);
   await this.access(t,'readwrite',(v,put)=>{
+   this.requireRetired(t);
    if(v&&v.state!=='retired')assertRecord(v,t);
    put({state:'retired'});
   });

@@ -1,4 +1,4 @@
-import { MARKETPLACE_CHUNK_BYTES, MARKETPLACE_MAX_HTML_BYTES, type MarketplaceApi, type PublicationInput, type TransferReceipt } from './api';
+import { MARKETPLACE_CHUNK_BYTES, MARKETPLACE_MAX_HTML_BYTES, type MarketplaceApi, type PublicationInput, type TransferReceipt, type TransferStatusReceipt } from './api';
 import { sameRuntime, type RuntimeFingerprint } from './domain';
 import { assertSubmissionRuntime, sha256Blob, type PreparedRuntime, type LiveTestConfirmation } from './preparedRuntime';
 import type { TransferTarget } from './transferState';
@@ -79,7 +79,7 @@ export type ValidateDownloadedRuntime=(bytes:Blob,target:TransferTarget)=>Promis
  * saves, expose a file export, or claim an installation is committed.
  */
 export async function continueManagedDownload(api:MarketplaceApi,target:TransferTarget,stage:DownloadStage,
- validate:ValidateDownloadedRuntime,onProgress:TransferProgress,signal?:AbortSignal):Promise<Blob>{
+ validate:ValidateDownloadedRuntime,onProgress:TransferProgress,signal?:AbortSignal):Promise<{bytes:Blob;acknowledgment:TransferStatusReceipt}>{
  assertOwner(api,target);
  if(!['install','update'].includes(target.operation)||target.runtime.byteLength>MARKETPLACE_MAX_HTML_BYTES)throw new Error('Invalid installation transfer.');
  const status=await api.transfer(target.sessionId,signal);assertReceipt(status,target);
@@ -103,5 +103,5 @@ export async function continueManagedDownload(api:MarketplaceApi,target:Transfer
  const acknowledged=await api.acknowledgeDownload(target.sessionId,target.runtime,signal);
  assertReceipt(acknowledged,target);
  if(acknowledged.status!=='complete')throw new Error('The download was not acknowledged.');
- return bytes;
+ return {bytes,acknowledgment:acknowledged};
 }
