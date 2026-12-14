@@ -1802,6 +1802,7 @@ export function IndependentAuthoringWorkspace({
 
       {library ? (
         <GameModuleLibrary
+          marketplaceContext={repo?{owner,repo}:undefined}
           policy={libraryPolicy}
           independentLibrary
           modules={catalog}

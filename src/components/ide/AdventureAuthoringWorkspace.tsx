@@ -1774,6 +1774,7 @@ export function AdventureAuthoringWorkspace({
 
       {library ? (
         <GameModuleLibrary
+          marketplaceContext={repo?{owner,repo}:undefined}
           policy={libraryPolicy}
           adventureLibrary
           modules={catalog}

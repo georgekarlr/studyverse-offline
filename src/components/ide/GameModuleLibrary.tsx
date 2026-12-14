@@ -1,4 +1,7 @@
 import React from 'react';
+import type {StudyRepository} from '../../persistence/repository';
+import {marketplaceUiEnabled} from '../../marketplace/releasePolicy';
+const PublicationDialog=React.lazy(()=>import('./PublicationDialog').then(m=>({default:m.PublicationDialog})));
 import { Code2, Download, FolderGit2, Gamepad2, PackageCheck, Plus, Trash2, Upload } from 'lucide-react';
 import {localEngineForModule,LOCAL_ENGINE_LABELS} from '../../engine/runtime/localEngineProject';
 import { OFFLINE_PACKAGE_EXTENSION } from '../../engine/runtime/offlinePackageArchive';
@@ -12,6 +15,7 @@ import { independentGameLaunchEligibility } from '../../engine/runtime/independe
 import { getItemTypeLabel } from '../ui/ItemTypeIcon';
 
 interface GameModuleLibraryProps {
+  marketplaceContext?:{owner:string;repo:StudyRepository};
   policy: Pick<GameIdePolicy,'formatSupportedTypesSummary'|'inspectStoredModuleForEditing'|'emptyStateDescription'|'installTargetLabel'>;
   sessionLibrary?:boolean;
   adventureLibrary?: boolean;
@@ -39,6 +43,7 @@ interface GameModuleLibraryProps {
 }
 
 export function GameModuleLibrary({
+  marketplaceContext,
   policy,
   sessionLibrary=false,
   adventureLibrary=false,
@@ -64,6 +69,7 @@ export function GameModuleLibrary({
   onRequestDeleteCode,
   onStartNewGame,
 }: GameModuleLibraryProps) {
+  const [publicationTarget,setPublicationTarget]=React.useState<GameModuleRecord|null>(null);
   return (
     <div className="space-y-4">
       <div className="holo-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3.5">
@@ -257,6 +263,12 @@ export function GameModuleLibrary({
 
                 {!mod.is_builtin && (
                   <div className="flex flex-wrap items-center gap-1.5">
+                    {marketplaceUiEnabled()&&marketplaceContext&&!mod.is_compiled_app&&!mod.portable_package&&mod.framework==='vanilla'&&(
+                      <button type="button" disabled={installationBusy} onClick={()=>setPublicationTarget(mod)}
+                        className="holo-btn-primary rounded-xl px-2.5 py-1.5 text-xs font-semibold">
+                        Submit to Marketplace
+                      </button>
+                    )}
                     {onDownloadPackage && !mod.is_compiled_app && !mod.portable_package && (
                       <button
                         type="button"
@@ -363,6 +375,12 @@ export function GameModuleLibrary({
           </article>
         )}
       </div>
+      {marketplaceUiEnabled()&&marketplaceContext&&publicationTarget&&(
+        <React.Suspense fallback={<p role="status" className="text-sm">Opening publication workspace…</p>}>
+          <PublicationDialog key={marketplaceContext.owner+':'+publicationTarget.id} {...marketplaceContext}
+            module={publicationTarget} onClose={()=>setPublicationTarget(null)}/>
+        </React.Suspense>
+      )}
     </div>
   );
 }

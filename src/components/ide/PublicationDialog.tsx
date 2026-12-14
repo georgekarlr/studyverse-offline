@@ -1,0 +1,169 @@
+import {useEffect,useId,useRef,useState} from 'react';
+import type {FormEvent} from 'react';
+import {TopLayerDialog} from '../ui/TopLayerDialog';
+import {PublicationLiveTest} from './PublicationLiveTest';
+import type {StudyRepository} from '../../persistence/repository';
+import type {GameModuleRecord} from '../../types/study';
+import {preparePublication} from '../../marketplace/publicationPreparation';
+import {openPublicationDrafts,type PublicationDestination,type PublicationDraft,type PublicationDraftStore} from '../../marketplace/publicationDrafts';
+import type {PublicationInput} from '../../marketplace/api';
+
+const NEW:PublicationDestination={publicationId:null,expectedBaseRevision:0,expectedMetadataGeneration:null};
+type Metadata=PublicationInput['metadata'];
+const secondary='holo-btn-secondary rounded-xl px-3 py-2 text-sm font-medium disabled:opacity-50';
+const primary='holo-btn-primary rounded-xl px-3 py-2 text-sm font-semibold disabled:opacity-50';
+const inputClass='holo-card-subtle w-full rounded-xl border px-3 py-2 text-sm';
+const mb=(bytes:number)=>(bytes/(1024*1024)).toFixed(2)+' MiB';
+
+function defaults(module:GameModuleRecord):Metadata{
+ return {title:module.name,description:module.description,tags:[],youtubeUrl:'',visibility:'private',pricing:{kind:'free'},versionLabel:'1.0.0',releaseNotes:'Initial release'};
+}
+
+export function PublicationDialog({owner,repo,module,destination=NEW,onClose,onPublished}:{
+ owner:string;repo:StudyRepository;module:GameModuleRecord;destination?:PublicationDestination;onClose:()=>void;onPublished?:()=>void;
+}){
+ const titleId=useId();
+ const [store,setStore]=useState<PublicationDraftStore|null>(null);
+ const [draft,setDraft]=useState<PublicationDraft|null>(null);
+ const [metadata,setMetadata]=useState<Metadata>(()=>defaults(module));
+ const [tags,setTags]=useState('');
+ const [busy,setBusy]=useState(false);
+ const [loading,setLoading]=useState(true);
+ const [error,setError]=useState('');
+ const [preview,setPreview]=useState(false);
+ const [previewStatus,setPreviewStatus]=useState<'starting'|'ready'|'failed'>('starting');
+ const [progress,setProgress]=useState<{done:number;total:number}|null>(null);
+ const mounted=useRef(false);
+ const working=useRef(false);
+ const controller=useRef<AbortController|null>(null);
+ useEffect(()=>{
+  mounted.current=true;
+  let active=true;
+  void openPublicationDrafts(repo,owner).then(async service=>{
+   const saved=await service.read(module.id);
+   if(!active)return;
+   setStore(service);setDraft(saved);
+   if(saved?.input){setMetadata(saved.input.metadata);setTags(saved.input.metadata.tags.join(', '));}
+   setLoading(false);
+  }).catch(e=>{if(active){setError(e instanceof Error?e.message:'Unable to open publication workspace.');setLoading(false);}});
+  return()=>{active=false;mounted.current=false;controller.current?.abort();};
+ },[repo,owner,module.id]);
+ const matchesDestination=!draft||(draft.destination.publicationId===destination.publicationId
+  &&draft.destination.expectedBaseRevision===destination.expectedBaseRevision
+  &&draft.destination.expectedMetadataGeneration===destination.expectedMetadataGeneration);
+ const frozen=Boolean(draft?.input);
+ const update=<K extends keyof Metadata,>(key:K,value:Metadata[K])=>setMetadata(old=>({...old,[key]:value}));
+ async function run(work:()=>Promise<void>){
+  if(working.current||!store)return;
+  working.current=true;setBusy(true);setError('');
+  try{await work();}
+  catch(e){
+   if(!mounted.current)return;
+   const paused=controller.current?.signal.aborted;
+   setError(paused?'Transfer paused. Resume when ready.':e instanceof Error?e.message:'Publication operation failed.');
+   try{
+    const saved=await store.read(module.id);
+    if(mounted.current){setDraft(saved);if(saved?.input){setMetadata(saved.input.metadata);setTags(saved.input.metadata.tags.join(', '));}}
+   }catch{/* Retain the displayed journal; do not invent a successful outcome. */}
+  }finally{
+   working.current=false;controller.current=null;
+   if(mounted.current)setBusy(false);
+  }
+ }
+ function prepare(){
+  if(!store)return;
+  void run(async()=>{
+   const preparation=await preparePublication(repo,owner,module);
+   const saved=await store.create(preparation,destination,draft?.generation??null);
+   if(mounted.current){setDraft(saved);setPreview(false);setPreviewStatus('starting');setProgress(null);}
+  });
+ }
+ function confirm(){
+  if(!draft||!store||previewStatus!=='ready')return;
+  void run(async()=>{
+   const saved=await store.confirm(draft);
+   if(mounted.current){setDraft(saved);setPreview(false);}
+  });
+ }
+ function submit(event:FormEvent){
+  event.preventDefault();
+  if(!store||!draft?.confirmation||!matchesDestination)return;
+  const value={...metadata,tags:tags.split(',').map(t=>t.trim()).filter(Boolean)};
+  void run(async()=>{
+   const abort=new AbortController();controller.current=abort;
+   const saved=await store.submit(draft,value,(done,total)=>{if(mounted.current)setProgress({done,total});},abort.signal);
+   if(mounted.current){setDraft(saved);onPublished?.();}
+  });
+ }
+ function discard(){
+  if(!store||!draft)return;
+  void run(async()=>{
+   await store.discard(draft);
+   if(mounted.current){setDraft(null);setPreview(false);setProgress(null);setMetadata(defaults(module));setTags('');}
+  });
+ }
+ return <TopLayerDialog titleId={titleId} onCancel={onClose} busy={busy}>
+  <div className="holo-card max-h-[85dvh] overflow-y-auto rounded-2xl p-4 sm:p-6 space-y-4">
+   <header className="flex items-start justify-between gap-3">
+    <div><h2 id={titleId} className="text-lg font-semibold">{destination.publicationId?'Publish Game Update':'Submit to Marketplace'}</h2>
+     <p className="text-sm text-slate-600 dark:text-slate-300 break-words">{module.name}</p></div>
+    <button type="button" className={secondary} disabled={busy} onClick={onClose}>Close</button>
+   </header>
+   <p className="text-xs text-slate-600 dark:text-slate-300">Only the prepared runnable is submitted. Your editable project and study history stay local.</p>
+   {error&&<p role="alert" className="rounded-xl border border-rose-400 p-3 text-sm text-rose-700 dark:text-rose-300">{error}</p>}
+   {loading?<p role="status">Loading saved publication…</p>:!store?null:!draft?(
+    <div className="holo-card-subtle rounded-xl p-4 space-y-3">
+     <h3 className="font-semibold text-sm">Prepare runnable</h3>
+     <p className="text-sm">Use the saved project to prepare a distributable application. You must Live Test this exact version before submitting it.</p>
+     <button className={primary} disabled={busy} type="button" onClick={prepare}>{busy?'Preparing…':'Prepare Game'}</button>
+    </div>
+   ):<>
+    <div className="holo-card-subtle rounded-xl p-3 text-sm flex flex-wrap justify-between gap-2">
+     <span>Prepared runnable · {mb(draft.prepared.byteLength)}</span>
+     <span>{draft.confirmation?'Live Test confirmed':'Live Test required'}</span>
+    </div>
+    {!matchesDestination?<p role="alert" className="text-sm">This saved preparation belongs to a different publication or version. Finish its existing workflow or discard it before preparing another version.</p>:null}
+    {draft.outcome?<div className="holo-card-subtle rounded-xl p-4 space-y-2">
+     <h3 className="font-semibold">Publication committed</h3>
+     <p className="text-sm">Version {draft.outcome.runtime.revision} is committed. {draft.outcome.status==='cleanup'?'Previous runtime cleanup is pending.':''}</p>
+     <button type="button" className={secondary} disabled={busy} onClick={discard}>Clear Local Preparation</button>
+    </div>:<>
+     {!draft.confirmation&&matchesDestination&&<section className="space-y-3">
+      <h3 className="font-semibold">Live Test prepared game</h3>
+      {!preview?<button className={primary} type="button" disabled={busy} onClick={()=>{setPreviewStatus('starting');setPreview(true);}}>Open Live Test</button>:<>
+       <PublicationLiveTest key={draft.generation} draft={draft} onStatus={setPreviewStatus}/>
+       <p className="text-xs" role="status">{previewStatus==='ready'?'Runtime started. Check the gameplay before confirming.':previewStatus==='failed'?'Live Test failed. Prepare a corrected game.':'Waiting for the runtime to start…'}</p>
+       <button className={primary} type="button" disabled={busy||previewStatus!=='ready'} onClick={confirm}>Confirm I Tested This Runnable</button>
+      </>}
+     </section>}
+     {matchesDestination&&<form className="space-y-3" onSubmit={submit}>
+      <fieldset disabled={busy||frozen||!draft.confirmation} className="space-y-3">
+       <h3 className="font-semibold text-sm">Publication details</h3>
+       <label className="block text-xs font-medium">Title<input className={inputClass} required maxLength={120} value={metadata.title} onChange={e=>update('title',e.target.value)}/></label>
+       <label className="block text-xs font-medium">Description<textarea className={inputClass} rows={3} required maxLength={12000} value={metadata.description} onChange={e=>update('description',e.target.value)}/></label>
+       <label className="block text-xs font-medium">Tags (comma separated)<input className={inputClass} required value={tags} onChange={e=>setTags(e.target.value)}/></label>
+       <label className="block text-xs font-medium">YouTube gameplay URL<input className={inputClass} type="url" required value={metadata.youtubeUrl} onChange={e=>update('youtubeUrl',e.target.value)}/></label>
+       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <label className="block text-xs font-medium">Visibility<select className={inputClass} value={metadata.visibility} onChange={e=>update('visibility',e.target.value==='public'?'public':'private')}><option value="private">Only me</option><option value="public">Public</option></select></label>
+        <label className="block text-xs font-medium">Version<input className={inputClass} required maxLength={80} value={metadata.versionLabel} onChange={e=>update('versionLabel',e.target.value)}/></label>
+       </div>
+       <label className="block text-xs font-medium">Release notes<textarea className={inputClass} required maxLength={6000} rows={3} value={metadata.releaseNotes} onChange={e=>update('releaseNotes',e.target.value)}/></label>
+       <p className="text-xs">Free publication. Paid publication is not available.</p>
+      </fieldset>
+      {frozen&&<p className="text-xs">Submission details are locked for this transfer. Resume using the same runnable and request.</p>}
+      {progress&&<div className="space-y-1">
+       <progress className="w-full" value={progress.done} max={progress.total}/>
+       <p className="text-xs" role="status">{mb(progress.done)} / {mb(progress.total)} acknowledged</p>
+      </div>}
+      <div className="flex flex-wrap gap-2">
+       <button type="submit" className={primary} disabled={busy||!draft.confirmation}>{busy?'Submitting…':frozen?'Resume Submission':'Publish Game'}</button>
+       {busy&&controller.current&&<button type="button" className={secondary} onClick={()=>controller.current?.abort()}>Pause Transfer</button>}
+       {!frozen&&<button type="button" className={secondary} disabled={busy} onClick={discard}>Discard Preparation</button>}
+      </div>
+     </form>}
+     {!matchesDestination&&!frozen&&<button type="button" className={secondary} disabled={busy} onClick={discard}>Discard Preparation</button>}
+    </>}
+   </>}
+  </div>
+ </TopLayerDialog>;
+}
