@@ -3,7 +3,7 @@
 **Plan ID:** SV-GAME-MARKETPLACE-001  
 **Date:** 2026-12-14 (Asia/Manila)  
 **Status:** PLANNED — architecture approved; implementation not started; no agent claim established  
-**Delivery:** Direct production on existing branches only; product-first construction; consolidated testing, error correction and CI after feature completion.
+**Delivery:** Direct production on existing branches only; complete product construction, final production release first, then optional modular verification, targeted error correction and full-application testing. Additional CI is optional; existing mandatory native deployment controls remain intact.
 
 ## 1. Goals, scope and ownership
 
@@ -13,7 +13,7 @@ StudyVerse is an educational platform; games support learning rather than being 
 |---|---|---|
 | [studyverse-offline](https://github.com/georgekarlr/studyverse-offline) | main | Primary implementation and canonical home of this plan: IDE, publication, ownership, installation, transfers, persistence, runtime and manual |
 | [studyverse-hyperdrive-worker](https://github.com/georgekarlr/studyverse-hyperdrive-worker) | stage-1 | Dedicated marketplace module, database integration, shared account quota, authorization, private object storage |
-| [studyverse-games](https://github.com/georgekarlr/studyverse-games) | Existing branch, confirm when needed | Read reference games for final compatibility validation; no source edits by default |
+| [studyverse-games](https://github.com/georgekarlr/studyverse-games) | Existing branch, confirm when needed | Read reference games for optional post-release compatibility verification; no source edits by default |
 | [CStudyVerse](https://github.com/georgekarlr/CStudyVerse) | main | Independent Online planning and implementation; outside this plan's scope |
 
 **Hard scope boundary:** Implement Offline and its required backend support only. Do not modify Online application code, public storefront, payment flows, Online gameplay, existing Online plans, portfolio indexes, other agents' claims, or their assigned tasks under this plan. The Online agent independently decides and implements its future storefront/acquisition work. Share compatible contracts through normal coordination when needed; do not assume authority over its work. The existing retired Online game runtime and public locks remain intact. Backend changes must preserve unrelated Study Set, Course, Classroom, authentication, billing, storage and API behavior.
@@ -41,7 +41,7 @@ Offline supports creator publication (Only me/Public metadata) and legitimate ac
 | G15 | Standard security, minification only | Safe minification, no obfuscation, DRM, anti-debugging or additional runtime encryption. Keep existing sandbox, authentication, privacy, quota, integrity and export restrictions. Supersedes original obfuscation requirement. |
 | G16 | Dedicated module inside existing backend | Reuse Worker, shared authentication, database, quota and private object storage; no separate backend. |
 | G17 | Safe replacement with resumable transfers | Stage, resume, verify, commit then clean up. Preserve old runtime and saves until success. Bounded temporary storage, no permanent old runtime archive. |
-| G18 | Shared architecture first, product first | Construct all phases before running development tests, CI and comprehensive correction. No per-phase test/CI gates; final consolidated testing/fixing and CI. |
+| G18 | Shared architecture first; production-first release with optional modular verification | Complete construction across all phases, update changed documentation, release directly to production on existing refs, then optionally verify one feature/module at a time, correct discovered defects, reverify affected dependencies and finally perform optional full-application integration/regression verification. No mandatory per-phase tests or additional pre-release/final CI gates. Preserve existing required native builds and release controls. |
 
 **Subsequent owner decision:** Direct production only, no new branches. This supersedes the earlier isolated-branch suggestion. All future implementation commits use existing native production refs.
 
@@ -74,7 +74,7 @@ These are design gaps or potential failures, not assertions that all failures ex
 | Updates | Local project workflow | Manual replacement, save reset only on success |
 | Storage | Existing persistence and quotas | Same infrastructure, managed namespace/current runtime pointer |
 | Gameplay | Existing category engines | Same engines and sandbox; no new protection overhead |
-| Development | Existing native production workflow | Existing branches, construction first, final test/fix/CI |
+| Development | Existing native production workflow | Existing branches, complete construction, final production release, optional feature-by-feature verification/fixes, then optional full-application verification |
 | Online | Retired game runtime and independently owned work | Unchanged by this plan |
 
 ## 4. Architecture
@@ -264,9 +264,33 @@ Standard Study and Study Session retain existing Practice integration. Adventure
 
 Owner explicitly requires **no new branches, no branching workflow, no separate staging deployment, and direct production delivery**. Offline main and Worker stage-1 are existing native refs; CStudyVerse main is outside the implementation and documentation scope for this Offline plan. Follow existing repository deployment mechanisms; do not create branches, PR-based workflow or new staging environment. Consult [shared agent protocol](https://github.com/georgekarlr/CStudyVerse/blob/main/AGENTS.md), [direct production rules](https://github.com/georgekarlr/CStudyVerse/blob/main/docs/DIRECT_PRODUCTION_RELEASE.md) and current coordination before implementation; preserve live peer ownership and obtain any required exact claims for cross-repo/shared contracts. This document is not a claim.
 
-Build the complete product first. No phase-by-phase unit/integration/E2E tests, typecheck gates, performance benchmarks, security scans or manually initiated CI. Defer systematic error fixing until feature completion; record nonblocking errors, fix only blockers necessary to continue construction. Do not repeatedly stop each phase for validation. Source inspection and implementation reasoning are allowed. After feature completion run consolidated tests, fix defects, rerun affected checks and run final CI.
+Build the complete product first. No phase-by-phase unit/integration/E2E tests, additional typecheck gates, performance benchmarks, security scans or manually initiated CI are required during construction. Record nonblocking defects and fix blockers necessary to finish the product or satisfy existing native deployment requirements. Source inspection and implementation reasoning are allowed. Complete all feature integration and changed documentation, then deliver the final production release directly on existing production refs. Do not impose an additional comprehensive testing or CI gate before that release.
 
-Direct production does not mean bypassing authentication, provider protections or mandatory native build/deployment mechanisms. Automatic build/deploy triggers may execute when production refs change; inspect existing configuration and do not globally disable CI, alter peer workflows or bypass existing required controls. Prefer complete compatible changes before pushing executable code; keep unfinished marketplace access disabled until complete validation where existing release controls permit. Use additive/backward-compatible DB/API ordering and scoped forward corrections; do not expose partially functioning marketplace to real users or destructively roll back peer work. No claim that delaying tests guarantees faster total delivery; risks include accumulated integration faults and production disruption.
+**Revised G18 (owner decision, 2026-12-14):** After production release, optional verification is modular rather than a single mandatory testing event. Select a feature, verify its defined behavior and dependencies, record actual results, correct discovered defects in that scope and reverify affected behavior before marking that feature VERIFIED and moving to the next selected module. A full-application integration, regression and performance pass may follow the selected module checks; comprehensive testing and additional CI remain optional, not a condition of production release. Known serious defects require appropriate scoped correction or containment; optional testing is not permission to knowingly expose users to data loss, authorization failures or unsafe behavior.
+
+Direct production does not mean bypassing authentication, provider protections or mandatory native build/deployment mechanisms. Automatic build/deploy triggers may execute when production refs change; inspect existing configuration and do not globally disable CI, alter peer workflows or bypass existing required controls. Keep unfinished features inaccessible while construction is incomplete using existing release controls where applicable. Use additive/backward-compatible DB/API ordering and scoped forward corrections; do not destructively roll back peer work. Mandatory creator Live Test, backend integrity validation, account/entitlement checks, quota checks and sandbox protections remain product functionality, not optional developer tests. Delaying optional tests may reduce interruptions but does not guarantee faster total delivery and increases the risk of production defects.
+
+A successful native deployment establishes RELEASED status for the deployed source, not VERIFIED behavior. Record actual release revision and native deployment outcome. Optional feature verification records should distinguish NOT RUN, PASS, FAIL, BLOCKED and SKIPPED, along with the exact deployed revision, module, evidence and unresolved issue. A module is VERIFIED only after its selected acceptance checks pass; full application verification is a separate result and cannot be inferred from individual module passes. Mark skipped coverage honestly. Use legitimate authorized accounts, isolated creator-owned fixtures and nondestructive checks on production; never test destructive lifecycle actions against real user data or initiate unauthorized payments. Do not fabricate acceptance.
+
+```mermaid
+flowchart TD
+ A[Complete shared architecture and feature construction] --> B[Update changed manual sections]
+ B --> C[Native production build and deployment on existing refs]
+ C --> D[Final production release]
+ D --> E{Optional verification selected?}
+ E -->|No| F[Released - not fully verified]
+ E -->|Yes| G[Select feature module]
+ G --> H[Verify feature and dependencies]
+ H --> I{Actual checks pass?}
+ I -->|No| J[Scoped correction or record blocker]
+ J --> K[Reverify affected behavior]
+ K --> I
+ I -->|Yes| L[Record feature verified]
+ L --> M{More selected modules?}
+ M -->|Yes| G
+ M -->|No| N[Optional full application verification]
+ N --> O[Record coverage and remaining defects]
+```
 
 ## 10. Step-by-step implementation
 
@@ -287,34 +311,41 @@ Direct production does not mean bypassing authentication, provider protections o
 | P10 | Implement resumable upload/download, durable journals, progress, cancel/retry, expiration and recovery on app closure. |
 | P11 | Implement atomic/recoverable replacement, successful-only save resets, complete uninstall and reference-aware cleanup. |
 | P12 | Integrate all four game category launch adapters and existing sandbox/host study contracts. Preserve local workflows. |
-| P13 | Finish responsive UI, error/empty/loading/offline states, account switching and remaining product integration. All feature construction complete before Stage B. |
+| P13 | Finish responsive UI, error/empty/loading/offline states, account switching and remaining product integration. All feature construction complete before direct production release in Stage B. |
 
-### Stage B — End-stage testing and corrections only
-
-| Phase | Validation and correction |
-|---|---|
-| P14 | Full compilation/type validation and resolve accumulated blocking implementation errors. |
-| P15 | Backend schema/API authorization, metadata, entitlement, idempotency, concurrency and shared quota integration. |
-| P16 | Complete creator publication → own metadata fetch → install → play → update → uninstall → reinstall → delete lifecycle. |
-| P17 | All four runtime categories, minification compatibility, exact Live Test digest, assets, save resets and host study results. |
-| P18 | Interrupted upload/download, resume after reopen, cancellation, stale revision, low storage, invalid digest, cleanup and concurrent operations. |
-| P19 | Account isolation, existing sandbox/CSP/message gates, managed export/backup exclusion, private storage and unrelated service regressions. |
-| P20 | Compare gameplay startup/frame behavior and size where measurable; verify local IDE/import/export/backups, existing study and account workflows. |
-| P21 | Correct discovered errors, rerun affected checks and complete consolidated acceptance. Do not fabricate real user/device or third-party entitlement evidence. |
-
-### Stage C — Documentation and final release
+### Stage B — Documentation and final direct production release
 
 | Phase | Work |
 |---|---|
-| P22 | Update only affected Offline user manual sections; preserve unchanged behavior documentation. |
-| P23 | Run final applicable CI and resolve failures; verify native builds/deployment, health and required acceptance. |
-| P24 | Complete direct-production delivery/forward corrections on existing refs; report exact deployed versions, pass/fail/skipped/blocked checks and remaining dependencies. Do not claim completion where acceptance is blocked. |
+| P14 | Update only affected Offline user manual sections; preserve unchanged behavior documentation. |
+| P15 | Complete native production build/deployment requirements on existing Offline main and Worker stage-1; resolve release-blocking errors, preserve mandatory controls and compatible migration/API ordering. No additional developer test or CI gate. |
+| P16 | Deliver final direct production release; record actual deployed versions and deployment outcome, plus any known limitations. Release does not depend on optional Stage C/D verification. |
 
-No intermediate phase is a mandatory test gate. Existing automated native deployment requirements may be unavoidable. No Online development phases, online storefront/purchase implementation or peer task modifications.
+### Stage C — Optional post-release modular verification and correction
 
-## 11. Final acceptance matrix
+Perform selected verification modules individually. The sequence below is the recommended dependency order, not a mandatory release gate. For each selected module, establish expected behavior, execute appropriate checks on the released revision using authorized fixtures, record evidence, fix discovered defects within scope, deploy scoped forward corrections directly on existing refs if needed, reverify impacted behavior, and record PASS/FAIL/BLOCKED/SKIPPED before advancing. A failed or blocked module is not verified; dependent checks may be blocked or limited. Unselected modules remain NOT RUN or SKIPPED. Reopen affected verified modules after changes.
 
-All checks below are deferred until product feature completion. Mark only actual results, not planned outcomes.
+| Phase | Feature module and optional verification scope |
+|---|---|
+| P17 | Backend and storage foundation: schema/API authorization, entitlement, metadata, idempotency, concurrency, private storage and shared quota. |
+| P18 | Publication preparation and IDE: safe minification, exact Live Test digest, metadata, upload, immediate eligible publication, My Publications edits and deletion using creator-owned fixtures. |
+| P19 | Owned Games and managed installation: metadata-only fetch, account isolation, entitlement, install, protected storage, export/backup restrictions and offline access. |
+| P20 | Transfer recovery and game lifecycle: interruption, resume after reopen, cancellation, stale revision, low storage, integrity, cleanup, manual update and successful-only save reset, uninstall/reinstall. |
+| P21 | Runtime category modules: verify Standard Study, Study Session, Adventure/RPG and Independent separately, including assets, existing launch flow, sandbox/message gates and host study results; verify gameplay performance where selected. |
+| P22 | Remaining UI and shared integration modules: responsive/navigation states, account switching, local IDE/import/export/backups, existing study/account workflows and unrelated backend compatibility. |
+
+### Stage D — Optional full-application verification
+
+| Phase | Work |
+|---|---|
+| P23 | After selected module checks, optionally run full end-to-end creator publication → fetch → install → play → update → uninstall → reinstall → delete, cross-module regression, performance checks and additional CI where useful. This is not a release gate. |
+| P24 | Record actual verification coverage and full-application results separately from released status; perform scoped error correction and reverify affected modules/integration as necessary. Report pass/fail/not run/skipped/blocked and remaining dependencies honestly. |
+
+No intermediate construction phase, comprehensive developer test suite or additional CI is a mandatory release gate. Existing automated native build/deployment requirements may be unavoidable. No Online development phases, online storefront/purchase implementation or peer task modifications.
+
+## 11. Optional post-release verification matrix
+
+The following remain expected product behavior and define optional verification coverage after final production release. Group checks by the feature modules in Stage C, verify each selected module separately, and optionally perform full-application checks in Stage D. This matrix is not an additional release gate. Mark only actual verified results, not planned outcomes; untested items remain unchecked and explicitly NOT RUN or SKIPPED.
 
 - [ ] All four category tabs expose the agreed responsibilities and adapt the existing UI.
 - [ ] Local IDE project remains unchanged; only minified runnable and required assets published; no source maps or obfuscation.
@@ -333,7 +364,7 @@ All checks below are deferred until product feature completion. Mark only actual
 - [ ] Existing sandbox, CSP, capability messaging and host study records preserved.
 - [ ] Standard Study, Study Session, Adventure/RPG and Independent all run with existing adapters.
 - [ ] Unrelated backend products, legacy Online locks, account/billing behavior and peer contracts unchanged.
-- [ ] User manual reflects changed behavior; final tests, CI and native deployment evidence recorded honestly.
+- [ ] User manual reflects changed behavior; actual native deployment outcome and any optional module tests, full-application checks or additional CI evidence recorded honestly.
 
 Reference games: Boss Arena, Crystal Arena, Car Parking 3D, Cargo Crane 3D, Maze Quest and suitable Adventure/RPG/Independent fixtures; verify actual category/availability from source first. No measured benchmarks yet. Third-party acquisition/payment acceptance is deferred, not an initial Offline implementation requirement; do not manufacture grants or real charges.
 
@@ -343,6 +374,6 @@ Update Offline ManualView and associated actual manual source only for changed b
 
 Technical details awaiting P00 confirmation: existing runnable formats and safe minifier compatibility, resumable provider multipart/range support, local atomic/journal semantics, quota staging limits and TTL, entitlement tombstones, previous-install behavior after deletion, peer API/DB contracts, actual native deployment and automatic CI triggers. Proposed record/route names, same-hash no-op, deletion-vs-revocation handling, completed-study-history retention and staging limits are implementation refinements, not separately confirmed grills. Resolve without weakening confirmed decisions. If actual paid publishing cannot be supported under existing eligibility, keep it unavailable and report blocker.
 
-Recovery: preserve working runtime pointers and data, use additive schema and recoverable state transitions, forward-fix scoped production changes on existing refs, reconcile orphan objects/reservations and retain legitimate historical financial/ownership records. No destructive schema rollback or peer revert. Keep current operational safeguards, privacy and release locks. If direct-production or end-stage-only testing conflicts with mandatory repository/platform constraints, record the exact conflict and coordinate resolution; do not bypass them.
+Recovery: preserve working runtime pointers and data, use additive schema and recoverable state transitions, forward-fix scoped production changes on existing refs, reconcile orphan objects/reservations and retain legitimate historical financial/ownership records. No destructive schema rollback or peer revert. Keep current operational safeguards, privacy and release locks. If direct-production or optional post-release verification conflicts with mandatory repository/platform constraints, record the exact conflict and coordinate resolution; do not bypass them.
 
 This plan is maintained in the Offline repository as the canonical plan for Offline and its required Worker integration. Online maintains its own implementation plans independently; no duplicate marketplace plan is kept in Online. Existing Online portfolio/progress and agent registers remain untouched. Shared backend contracts still require coordination where applicable. This document does not create an active agent assignment. No application code, production database, cloud storage, CI configuration, deployment or user manual has been changed by creating this document.
