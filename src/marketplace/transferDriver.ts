@@ -1,0 +1,107 @@
+import { MARKETPLACE_CHUNK_BYTES, MARKETPLACE_MAX_HTML_BYTES, type MarketplaceApi, type PublicationInput, type TransferReceipt } from './api';
+import { sameRuntime, type RuntimeFingerprint } from './domain';
+import { assertSubmissionRuntime, sha256Blob, type PreparedRuntime, type LiveTestConfirmation } from './preparedRuntime';
+import type { TransferTarget } from './transferState';
+
+export type TransferProgress=(completedBytes:number,totalBytes:number)=>void;
+
+function assertReceipt(receipt:TransferReceipt,target:TransferTarget):void{
+ if(receipt.transferId!==target.sessionId||receipt.publicationId!==target.publicationId||!sameRuntime(receipt.runtime,target.runtime))
+  throw new Error('The marketplace transfer target changed.');
+}
+function assertOwner(api:MarketplaceApi,target:TransferTarget):void{
+ if(api.owner!==target.accountId)throw new Error('This transfer belongs to another account.');
+}
+function abort(signal?:AbortSignal){if(signal?.aborted)throw signal.reason??new DOMException('Aborted','AbortError');}
+function uploadRuntime(prepared:PreparedRuntime,revision:number):RuntimeFingerprint{
+ if(prepared.byteLength>MARKETPLACE_MAX_HTML_BYTES)throw new Error('The runnable exceeds the current 14 MiB limit.');
+ return {revision,sha256:prepared.sha256,byteLength:prepared.byteLength};
+}
+
+/** Caller must persist the request key and exact prepared bytes before starting
+ * so a lost response or reopened application can resume the same publication.
+ */
+export async function startPublication(api:MarketplaceApi,publicationId:string|null,
+ input:Omit<PublicationInput,'runtime'>,prepared:PreparedRuntime,confirmation:LiveTestConfirmation|null,signal?:AbortSignal){
+ await assertSubmissionRuntime(prepared,confirmation);abort(signal);
+ if(input.descriptor.category!==prepared.category)throw new Error('The runnable category changed.');
+ const expected=uploadRuntime(prepared,input.expectedBaseRevision+1);
+ const r=await api.beginPublication(publicationId,{...input,runtime:expected},signal);
+ if(!sameRuntime(r.runtime,expected)||(publicationId!==null&&r.publicationId!==publicationId))throw new Error('Invalid publication transfer.');
+ return r;
+}
+
+/** Resume from server-acknowledged bytes using the same immutable, tested blob.
+ * Pause = abort current request and retain the journal. No automatic update.
+ */
+export async function continuePublication(api:MarketplaceApi,target:TransferTarget,prepared:PreparedRuntime,
+ confirmation:LiveTestConfirmation|null,onProgress:TransferProgress,signal?:AbortSignal):Promise<TransferReceipt>{
+ assertOwner(api,target);
+ if(!['publish','publish_update'].includes(target.operation)||!sameRuntime(uploadRuntime(prepared,target.runtime.revision),target.runtime))
+  throw new Error('Choose the exact runnable used for this submission.');
+ await assertSubmissionRuntime(prepared,confirmation);
+ const s=await api.transfer(target.sessionId,signal);assertReceipt(s,target);
+ if(s.operation!==target.operation)throw new Error('Invalid publication transfer.');
+ if(s.status==='complete'||s.status==='cleanup')return s;
+ if(s.status!=='staging'&&s.status!=='verifying')throw new Error('This publication cannot be resumed.');
+ let offset=s.acknowledgedBytes;
+ const total=target.runtime.byteLength;
+ if(offset!==total&&offset%MARKETPLACE_CHUNK_BYTES!==0)throw new Error('Invalid acknowledged upload position.');
+ onProgress(offset,total);
+ while(offset<total){
+  abort(signal);
+  if(s.status==='verifying')throw new Error('The upload is incomplete.');
+  const end=Math.min(total,offset+MARKETPLACE_CHUNK_BYTES);
+  const result=await api.uploadPart(target.sessionId,Math.floor(offset/MARKETPLACE_CHUNK_BYTES)+1,prepared.bytes.slice(offset,end),signal);
+  assertReceipt(result,target);
+  if(result.acknowledgedBytes<end||result.acknowledgedBytes>total||(result.acknowledgedBytes!==total&&result.acknowledgedBytes%MARKETPLACE_CHUNK_BYTES!==0))
+   throw new Error('Invalid acknowledged upload position.');
+  offset=result.acknowledgedBytes;onProgress(offset,total);
+ }
+ const result=await api.completePublication(target.sessionId,signal);assertReceipt(result,target);
+ if(result.status!=='complete'&&result.status!=='cleanup')throw new Error('The publication was not committed.');
+ return result;
+}
+
+/** Account-scoped durable staging port, to be implemented using existing local
+ * persistence. append must be atomic with the expected offset and target;
+ * getBlob must return exactly the durable acknowledged prefix. Never store
+ * marketplace bytes in editable or exportable project records.
+ */
+export interface DownloadStage {
+ getOffset(target:TransferTarget):Promise<number>;
+ append(target:TransferTarget,expectedOffset:number,chunk:Blob):Promise<void>;
+ getBlob(target:TransferTarget):Promise<Blob>;
+}
+export type ValidateDownloadedRuntime=(bytes:Blob,target:TransferTarget)=>Promise<void>;
+
+/** Returns verified staged data only. Does not replace installations, delete
+ * saves, expose a file export, or claim an installation is committed.
+ */
+export async function continueManagedDownload(api:MarketplaceApi,target:TransferTarget,stage:DownloadStage,
+ validate:ValidateDownloadedRuntime,onProgress:TransferProgress,signal?:AbortSignal):Promise<Blob>{
+ assertOwner(api,target);
+ if(!['install','update'].includes(target.operation)||target.runtime.byteLength>MARKETPLACE_MAX_HTML_BYTES)throw new Error('Invalid installation transfer.');
+ const status=await api.transfer(target.sessionId,signal);assertReceipt(status,target);
+ if(status.operation!==target.operation||!['staging','paused','complete'].includes(status.status))throw new Error('This installation cannot be resumed.');
+ const total=target.runtime.byteLength;
+ let offset=await stage.getOffset(target);
+ if(!Number.isSafeInteger(offset)||offset<0||offset>total||(offset!==total&&offset%MARKETPLACE_CHUNK_BYTES!==0))throw new Error('Invalid local transfer position.');
+ if(status.status==='complete'&&offset!==total)throw new Error('Start a new transfer to restore the incomplete local application.');
+ onProgress(offset,total);
+ while(offset<total){
+  abort(signal);
+  const end=Math.min(total,offset+MARKETPLACE_CHUNK_BYTES);
+  const chunk=await api.downloadRange(target.sessionId,target.runtime,offset,end-1,signal);
+  abort(signal);
+  await stage.append(target,offset,chunk);
+  offset=end;onProgress(offset,total);
+ }
+ const bytes=await stage.getBlob(target);
+ if(bytes.size!==total||await sha256Blob(bytes)!==target.runtime.sha256)throw new Error('Runtime integrity verification failed.');
+ await validate(bytes,target);abort(signal);
+ const acknowledged=await api.acknowledgeDownload(target.sessionId,target.runtime,signal);
+ assertReceipt(acknowledged,target);
+ if(acknowledged.status!=='complete')throw new Error('The download was not acknowledged.');
+ return bytes;
+}
