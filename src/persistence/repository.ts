@@ -81,7 +81,7 @@ import type {
 } from '../types/study';
 import { LIBRARY_IDB_NAME, LocalLibraryConflictError, type OfflineSqliteDatabase } from './sqliteDatabase';
 import type {OwnedGame} from '../marketplace/domain';
-import {withManagedLifecycleLock} from '../marketplace/lifecycleLock';
+import {withManagedLifecycleLock,withManagedPlaybackMutation} from '../marketplace/lifecycleLock';
 import { getAssetReference } from './projectAssetRecords';
 import { DRAFT_TEXTURE_LIMITS } from '../engine/runtime/draftTextureAssets';
 import { prepareSavedNativeWebGlAssets } from '../engine/runtime/nativeWebGlPreview';
@@ -3795,10 +3795,21 @@ export class StudyRepository {
       }
     }
     const restoreRecords=(db:Database):void=>{
-      // Fail closed until restore can preserve the managed generation, receipts
-      // and the related study history together. No destructive restore attempt.
-      if(db.exec("SELECT 1 FROM marketplace_module_generations WHERE state='active' LIMIT 1")[0]?.values.length)
-        throw Error('Library restore is temporarily unavailable while managed games are installed. Existing data was preserved.');
+      // Preserve private managed installations and their game-local state.
+      // Ordinary study history retains the explicit restore semantics.
+      const retainedReceipts=queryAll(db,`SELECT r.* FROM activity_completion_receipts r
+        JOIN marketplace_module_generations m ON m.module_id=r.module_id WHERE m.state='active'`).map(r=>this.rowToActivityReceipt(r));
+      const incomingSessions=new Map(backup.study_sessions.map(s=>[s.id,s]));
+      const retainedActivityIds=new Set(retainedReceipts.map(r=>r.activityId));
+      const retainedSessionIds=new Set(retainedReceipts.map(r=>r.sessionId));
+      for(const receipt of retainedReceipts){
+        const session=incomingSessions.get(receipt.sessionId);
+        if(session&&(session.mode!=='custom'||session.completed_items!==receipt.summary.completedCount||
+          session.correct_items!==receipt.summary.correctCount))
+          throw Error('Backup history conflicts with a retained managed game receipt. Existing data was preserved.');
+      }
+      if(saveRecords?.activity_receipts.some(r=>retainedActivityIds.has(r.activityId)||retainedSessionIds.has(r.sessionId)))
+        throw Error('Backup reward receipts conflict with a managed game. Existing data was preserved.');
       if(saveRecords&&(saveRecords.game_saves.some(s=>isReservedMarketplaceModuleId(s.moduleId)||isManagedModuleGeneration(db,s.moduleId))||
         saveRecords.activity_receipts.some(s=>isReservedMarketplaceModuleId(s.moduleId)||isManagedModuleGeneration(db,s.moduleId))))
         throw Error('Managed game saves cannot be imported from a backup.');
@@ -3933,9 +3944,9 @@ export class StudyRepository {
       }
 
       if (backup.game_modules && backup.game_modules.length > 0) {
-        if(saveRecords){db.run('DELETE FROM activity_completion_receipts');db.run('DELETE FROM game_saves');}
+        if(saveRecords){db.run('DELETE FROM activity_completion_receipts WHERE NOT EXISTS(SELECT 1 FROM marketplace_module_generations m WHERE m.module_id=activity_completion_receipts.module_id)');db.run('DELETE FROM game_saves WHERE NOT EXISTS(SELECT 1 FROM marketplace_module_generations m WHERE m.module_id=game_saves.module_id)');}
         if(universalManifests!==undefined){db.run('DELETE FROM asset_migration_journal');db.run('DELETE FROM project_asset_manifests');}
-        db.run('DELETE FROM game_modules');
+        db.run('DELETE FROM game_modules WHERE NOT EXISTS(SELECT 1 FROM marketplace_module_generations m WHERE m.module_id=game_modules.id)');
         for (const mod of backup.game_modules) {
           const gameType = resolveStoredGameIntegrationType(mod.game_type);
           const fw = normalizeFramework(mod.framework);
@@ -3992,6 +4003,9 @@ export class StudyRepository {
             [receipt.activityId,receipt.moduleId,receipt.integrationType,receipt.completionFingerprint,receipt.sessionId,JSON.stringify({...receipt,acknowledgedAt:null}),receipt.completedAt,receipt.acknowledgedAt]);
         }
       }
+      const restoredSaves=queryAll(db,'SELECT state_json FROM game_saves');
+      if(restoredSaves.length>GAME_SAVE_LIMITS.maxSavesPerAccount||restoredSaves.reduce((n,row)=>n+utf8ByteLength(String(row.state_json)),0)>GAME_SAVE_LIMITS.maxAccountBytes)
+        throw Error('The restored and retained game saves exceed the account save limit. Existing data was preserved.');
       if(universalManifests!==undefined){
         for(const manifest of universalManifests){
           const row=queryOne(db,'SELECT * FROM game_modules WHERE id=?',[manifest.moduleId]);
@@ -4023,8 +4037,15 @@ export class StudyRepository {
         ]
       );
     };
-    if(assets!==undefined) await this.sqlite.restoreAssetLibrary(restoreRecords,assets);
-    else await this.sqlite.runInTransaction(restoreRecords);
+    const restore=async()=>{
+      if(assets!==undefined)await this.sqlite.restoreAssetLibrary(restoreRecords,assets);
+      else await this.sqlite.runInTransaction(restoreRecords);
+    };
+    const prefix=LIBRARY_IDB_NAME+':account:';
+    const owner=this.sqlite.workspaceId.startsWith(prefix)?this.sqlite.workspaceId.slice(prefix.length):null;
+    const hasManaged=Boolean(this.sqlite.raw.exec("SELECT 1 FROM marketplace_module_generations WHERE state='active' LIMIT 1")[0]?.values.length);
+    if(owner&&hasManaged)await withManagedPlaybackMutation(owner,()=>withManagedLifecycleLock(owner,'exclusive',restore));
+    else await restore();
   }
 
   getStorageStats(): {
