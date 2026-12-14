@@ -3,6 +3,7 @@ import {assertQuotaForStagedBytes,normalizeStorageError} from '../persistence/pr
 import {openMarketplaceLibrary} from './managedBytes';
 import {createMarketplaceApi,type PublicationInput,type TransferReceipt} from './api';
 import {sameRuntime} from './domain';
+import {normalizePublicationDetails} from './publicationDetails';
 import {assertPublicationSourceCurrent,type PublicationPreparation} from './publicationPreparation';
 import {assertSubmissionRuntime,recordLiveTestConfirmation,type LiveTestConfirmation} from './preparedRuntime';
 import {startPublication,continuePublication,type TransferProgress} from './transferDriver';
@@ -87,7 +88,7 @@ export async function openPublicationDrafts(repo:StudyRepository,owner:string){
    // Freeze the intent before ANY network write. Retries reuse the same key and fields.
    current=await change(current,{input:{expectedBaseRevision:current.destination.expectedBaseRevision,
     expectedMetadataGeneration:current.destination.expectedMetadataGeneration,requestKey:current.requestKey,
-    metadata,descriptor:current.descriptor}});
+    metadata:normalizePublicationDetails(metadata),descriptor:current.descriptor}});
   }
   const api=createMarketplaceApi(owner);
   if(!current.target){
@@ -109,6 +110,24 @@ export async function openPublicationDrafts(repo:StudyRepository,owner:string){
    put(null);
   });
  }
- return {read,create,confirm,submit,discard};
+ /** Cancel only a known server session. A lost begin receipt must be reconciled
+  * by replaying its frozen request; never guess or discard an uncertain intent.
+  */
+ async function cancel(draft:PublicationDraft):Promise<PublicationDraft|null>{
+  if(!draft.target||draft.outcome)throw new Error('Resume the submission first to reconcile its transfer.');
+  const api=createMarketplaceApi(owner);
+  const status=await api.transfer(draft.target.sessionId);
+  if(status.transferId!==draft.target.sessionId||status.publicationId!==draft.target.publicationId||
+     status.operation!==draft.target.operation||!sameRuntime(status.runtime,draft.target.runtime))conflict();
+  if(status.status==='complete'||status.status==='cleanup')return change(draft,{outcome:status});
+  if(status.status!=='failed'&&status.status!=='canceled')await api.cancelTransfer(draft.target.sessionId);
+  // The server has confirmed terminal cancellation or failure. A newer local
+  // journal must be reconciled separately rather than overwritten.
+  return access(draft.projectId,'readwrite',(current,put)=>{
+   if(!current||current.generation!==draft.generation||current.revision!==draft.revision)conflict();
+   put(null);return null;
+  });
+ }
+ return {read,create,confirm,submit,discard,cancel};
 }
 export type PublicationDraftStore=Awaited<ReturnType<typeof openPublicationDrafts>>;
