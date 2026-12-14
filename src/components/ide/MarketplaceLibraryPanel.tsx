@@ -133,7 +133,7 @@ export function MarketplaceLibraryPanel(props:Props){
      {game&&<Details metadata={game.metadata}/>}
      <div className="flex flex-wrap items-center gap-2">
       {canPlay&&<button type="button" className={primary} disabled={locked||!playable} onClick={()=>play(g)}>Play</button>}
-      {!canPlay&&<span className="text-xs">Study setup selection is not available yet.</span>}
+      {!canPlay&&<span className="text-xs">Select this installed game when configuring a compatible Study Set practice session.</span>}
       <button type="button" className={btn} disabled={locked||intents.some(i=>i.publicationId===g.publicationId)} onClick={()=>uninstall(g)}>Uninstall</button>
      </div>
     </article>;

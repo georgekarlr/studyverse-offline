@@ -20,6 +20,7 @@ import { sessionGameEligibility } from './runtime/sessionEligibility';
 import { validateSessionSupportedTypes } from './runtime/sessionAuthoring';
 import { isSessionFrameworkSupported } from './runtime/sessionFrameworkPolicy';
 import { assertSessionRunnableRecord } from './runtime/sessionSourceValidation';
+import {isManagedSelectionProjection} from '../marketplace/selection';
 
 export type PracticeExperienceKind = 'standard' | 'session_game';
 
@@ -168,7 +169,7 @@ export function assessSessionGameCandidate(
 
   if (module.is_compiled_app) {
     try {
-      assertSessionRunnableRecord(module);
+      if(!isManagedSelectionProjection(module))assertSessionRunnableRecord(module);
     } catch {
       return {
         module,
@@ -406,6 +407,7 @@ export function resolveEffectivePracticeConfig(input: {
           {
             checkMode: effectiveCheckMode,
             encounterMode: effectiveEncounterMode,
+            metadataOnlySelection: isManagedSelectionProjection(selectedSessionModule),
           }
         )
       : null;

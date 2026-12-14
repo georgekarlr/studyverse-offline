@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StudySetEditorView } from './components/editor/StudySetEditorView';
 import { AdventureLaunchModal } from './components/player/AdventureLaunchModal';
 import { isReservedMarketplaceModuleId } from './marketplace/managedLifecycle';
+import {marketplaceUiEnabled} from './marketplace/releasePolicy';
 import { AdventurePlayView } from './components/player/AdventurePlayView';
 import { IndependentLaunchModal } from './components/player/IndependentLaunchModal';
 import { IndependentPlayView } from './components/player/IndependentPlayView';
@@ -813,9 +814,10 @@ function Workspace({ owner, openAccount, bootEntry }: { owner: string; openAccou
   const recentActivity = repo.listRecentActivity(8);
   const { modules: allModules, issues: gameCatalogIssues } = repo.getGameModuleCatalog();
   const standardModules = filterModulesByIntegrationType(allModules, 'standard_study');
-  const installedModules = standardModules.filter((m) => m.installed);
+  const managedSelections=marketplaceUiEnabled()?repo.listAuthorizedManagedSelections(owner):[];
+  const installedModules = [...standardModules.filter((m) => m.installed),...filterModulesByIntegrationType(managedSelections,'standard_study')];
   const installedSessionProjects = filterModulesByIntegrationType(
-    allModules,
+    [...allModules,...managedSelections],
     'study_session'
   ).filter((m) => m.installed);
 
@@ -1296,6 +1298,11 @@ function Workspace({ owner, openAccount, bootEntry }: { owner: string; openAccou
           defaultTimerSeconds={prefs.default_timer_seconds}
           onLaunch={(cfg) => {
             runWithNavigationGuard(() => {
+              const ids=[...cfg.queue.map(q=>q.moduleId),...(cfg.sessionModuleId?[cfg.sessionModuleId]:[])];
+              const authorized=new Set((marketplaceUiEnabled()?repo.listAuthorizedManagedSelections(owner):[]).map(m=>m.id));
+              if(ids.some(id=>isReservedMarketplaceModuleId(id)&&!authorized.has(id))){
+                setNavigationNotice('A managed game changed or is no longer authorized. Reopen Practice Setup.');return;
+              }
               const sessionId = createSessionRunId('sess');
               setActivePracticeRun({ sessionId, config: cfg });
               setPracticeModalSetIds(null);
@@ -1317,10 +1324,12 @@ function Workspace({ owner, openAccount, bootEntry }: { owner: string; openAccou
           saveSummary={adventureLaunchTarget.saveSummary}
           sets={allFullSets}
           onLaunch={(cfg) => {
-            const latestMod =
-              repo
-                .listGameModules({ integrationType: 'study_adventure' })
-                .find((m) => m.id === cfg.moduleId) ?? adventureLaunchTarget.mod;
+            const managed=isReservedMarketplaceModuleId(cfg.moduleId);
+            const latestMod=managed?repo.listAuthorizedManagedSelections(owner).find(m=>m.id===cfg.moduleId&&m.game_type==='study_adventure'):
+              repo.listGameModules({ integrationType: 'study_adventure' }).find(m=>m.id===cfg.moduleId)??adventureLaunchTarget.mod;
+            if(!latestMod||managed&&!marketplaceUiEnabled()){
+              setNavigationNotice('This managed game changed or is no longer authorized.');return;
+            }
             const runId = createSessionRunId('adv');
             setActiveAdventureRun({ runId, config: cfg, module: latestMod });
             setAdventureLaunchTarget(null);
@@ -1335,10 +1344,12 @@ function Workspace({ owner, openAccount, bootEntry }: { owner: string; openAccou
           module={independentLaunchTarget.mod}
           saveSummary={independentLaunchTarget.saveSummary}
           onLaunch={(cfg) => {
-            const latestMod =
-              repo
-                .listGameModules({ integrationType: 'independent' })
-                .find((m) => m.id === cfg.moduleId) ?? independentLaunchTarget.mod;
+            const managed=isReservedMarketplaceModuleId(cfg.moduleId);
+            const latestMod=managed?repo.listAuthorizedManagedSelections(owner).find(m=>m.id===cfg.moduleId&&m.game_type==='independent'):
+              repo.listGameModules({ integrationType: 'independent' }).find(m=>m.id===cfg.moduleId)??independentLaunchTarget.mod;
+            if(!latestMod||managed&&!marketplaceUiEnabled()){
+              setNavigationNotice('This managed game changed or is no longer authorized.');return;
+            }
             const runId = createSessionRunId('ind');
             setActiveIndependentRun({ runId, config: cfg, module: latestMod });
             setIndependentLaunchTarget(null);

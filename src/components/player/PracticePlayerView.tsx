@@ -137,8 +137,7 @@ export function SessionPracticeLaunchView(
       : props.config.queue;
     // Managed projection has no HTML until the child launch boundary resolves it.
     // Full existing eligibility runs there on the actual validated runtime.
-    const result = managed&&selected?.game_type==='study_session'&&selected.installed
-      ? {ok:true as const} : sessionGameEligibility(
+    const result = sessionGameEligibility(
       selected,
       queueForEligibility,
       props.config.layout,
@@ -146,6 +145,7 @@ export function SessionPracticeLaunchView(
       {
         checkMode: props.config.checkMode,
         encounterMode: props.config.encounterMode ?? 'standard',
+        metadataOnlySelection:managed,
       }
     );
     return {

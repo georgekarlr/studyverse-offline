@@ -79,7 +79,8 @@ import type {
   StudySetWithItems,
   UserPreferences,
 } from '../types/study';
-import { LocalLibraryConflictError, type OfflineSqliteDatabase } from './sqliteDatabase';
+import { LIBRARY_IDB_NAME, LocalLibraryConflictError, type OfflineSqliteDatabase } from './sqliteDatabase';
+import type {OwnedGame} from '../marketplace/domain';
 import { getAssetReference } from './projectAssetRecords';
 import { DRAFT_TEXTURE_LIMITS } from '../engine/runtime/draftTextureAssets';
 import { prepareSavedNativeWebGlAssets } from '../engine/runtime/nativeWebGlPreview';
@@ -409,6 +410,7 @@ export class StudyRepository {
    * Runtime bytes are resolved separately by the account-scoped launch service.
    */
   getManagedLaunchProjection(owner: string, moduleId: string): GameModuleRecord | null {
+    if(this.sqlite.workspaceId!==LIBRARY_IDB_NAME+':account:'+owner)return null;
     const row=queryOne(this.sqlite.raw,`SELECT g.* FROM game_modules g
       JOIN marketplace_module_generations m ON m.module_id=g.id
       JOIN marketplace_installations i ON i.module_id=g.id AND i.generation=m.generation
@@ -419,6 +421,25 @@ export class StudyRepository {
        row.portable_package!==null||row.source_code!==''||row.files_json!==null||row.entry_file!==null)
       throw new Error('Invalid managed game projection.');
     return rowToGameModule(row);
+  }
+
+  /** Selection metadata only, scoped to the active account and cached entitlement.
+   * Launch still requires the existing account access policy and runtime validation.
+   * Never include these projections in editable catalogs or backups. */
+  listAuthorizedManagedSelections(owner:string):GameModuleRecord[]{
+    if(this.sqlite.workspaceId!==LIBRARY_IDB_NAME+':account:'+owner)return [];
+    const db=this.sqlite.raw;
+    const cache=queryOne(db,"SELECT items_json FROM marketplace_metadata_cache WHERE account_id=? AND kind='owned'",[owner]);
+    if(!cache)return [];
+    let owned:OwnedGame[];
+    try{const parsed=JSON.parse(String(cache.items_json));if(!Array.isArray(parsed))return [];owned=parsed;}catch{return [];}
+    const allowed=new Map(owned.filter(g=>g&&g.accountId===owner&&g.entitlement==='active'&&(g.availability==='available'||g.availability==='deleted')).map(g=>[g.publicationId,g]));
+    return queryAll(db,'SELECT module_id,publication_id,category FROM marketplace_installations WHERE account_id=? ORDER BY installed_at DESC',[owner]).flatMap(row=>{
+      const game=allowed.get(String(row.publication_id));
+      if(!game||game.category!==row.category)return [];
+      const module=this.getManagedLaunchProjection(owner,String(row.module_id));
+      return module&&module.game_type===game.category?[module]:[];
+    });
   }
 
   /** Guard generation-specific recovery writes; never allow an old module ID
