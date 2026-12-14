@@ -81,6 +81,7 @@ import type {
 } from '../types/study';
 import { LIBRARY_IDB_NAME, LocalLibraryConflictError, type OfflineSqliteDatabase } from './sqliteDatabase';
 import type {OwnedGame} from '../marketplace/domain';
+import {withManagedLifecycleLock} from '../marketplace/lifecycleLock';
 import { getAssetReference } from './projectAssetRecords';
 import { DRAFT_TEXTURE_LIMITS } from '../engine/runtime/draftTextureAssets';
 import { prepareSavedNativeWebGlAssets } from '../engine/runtime/nativeWebGlPreview';
@@ -449,6 +450,23 @@ export class StudyRepository {
       if(!isReservedMarketplaceModuleId(id))continue;
       if(!this.getManagedLaunchProjection(owner,id))throw new Error('The managed game changed. Reopen the current installation.');
     }
+  }
+
+  async assertManagedWorkspaceDurable(owner:string):Promise<void>{
+    if(this.sqlite.workspaceId!==LIBRARY_IDB_NAME+':account:'+owner)throw new Error('Account workspace changed.');
+    await this.sqlite.assertDurableSnapshotCurrent();
+  }
+
+  /** Serialize the external recovery transaction with managed generation
+   * retirement, including in different tabs. Normal local-game writers
+   * retain their existing path. */
+  async withManagedRecoveryWrite<T>(owner:string,moduleIds:readonly string[],write:()=>Promise<T>):Promise<T>{
+    if(!moduleIds.some(isReservedMarketplaceModuleId))return write();
+    return withManagedLifecycleLock(owner,'shared',async()=>{
+      await this.assertManagedWorkspaceDurable(owner);
+      this.assertManagedRecoveryCurrent(owner,moduleIds);
+      return write();
+    });
   }
 
   private async getContentObjectBackend(): Promise<ContentObjectBackend> {

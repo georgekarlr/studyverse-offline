@@ -31,6 +31,7 @@ export async function resolveManagedLaunch(repo:StudyRepository,owner:string,sel
  if(!isReservedMarketplaceModuleId(selected.id)||selected.game_type!==category)
   throw new Error('Invalid managed game selection.');
  const access=await assertExistingAccountAccess(owner);
+ await repo.assertManagedWorkspaceDurable(owner);
  const store=await repo.openMarketplaceLocalStore(owner);
  const installed=store.getInstallationForModule(selected.id);
  const projection=repo.getManagedLaunchProjection(owner,selected.id);
@@ -45,6 +46,7 @@ export async function resolveManagedLaunch(repo:StudyRepository,owner:string,sel
  };
  const recheck=async()=>{
   await assertExistingAccountAccess(owner,access);
+  await repo.assertManagedWorkspaceDurable(owner);
   assertCurrent();
  };
  assertCurrent();

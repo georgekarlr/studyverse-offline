@@ -86,8 +86,7 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
   const [hostNotice, setHostNotice] = useState<string | null>(null);
   const recovery = useRunRecovery<IndependentRunCheckpointState>(
     props.owner,props.runId,'independent_run',props.initialCheckpoint,(owner,state,revision)=>{
-      props.repo.assertManagedRecoveryCurrent(owner,[state.moduleId]);
-      return saveIndependentRunCheckpoint(owner,state,revision);
+      return props.repo.withManagedRecoveryWrite(owner,[state.moduleId],()=>saveIndependentRunCheckpoint(owner,state,revision));
     }
   );
   const startedAt=useRef(props.initialCheckpoint?.state.startedAt??new Date().toISOString());

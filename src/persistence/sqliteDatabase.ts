@@ -341,6 +341,16 @@ export class OfflineSqliteDatabase {
     return result;
   }
 
+  /** A read-only freshness check for operations whose durable writes live
+   * outside SQLite. A stale tab may not recreate retired game checkpoints.
+   * No polling or render-loop work is performed. */
+  async assertDurableSnapshotCurrent():Promise<void>{
+    await this.enqueue(async()=>{
+      if(!sameBytes(await this.backend.loadBytes(),this.baseline))throw new LocalLibraryConflictError();
+      this.assertOpen();
+    });
+  }
+
   async persist(): Promise<void> {
     // Explicit raw snapshot persistence (no live callers); regular mutations
     // must use runInTransaction for in-memory rollback on storage failure.

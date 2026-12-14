@@ -257,8 +257,8 @@ function StandardPracticePlayerView({
     createRevisionedStudyCheckpointWriter<StandardStudyCheckpointState>(
       initialStandardCheckpoint?.revision ?? 0,
       (snapshot, revision) => {
-        repo.assertManagedRecoveryCurrent(owner,snapshot.queue.map(item=>item.moduleId));
-        return saveStandardStudyCheckpoint(owner,snapshot,revision);
+        const ids=[...snapshot.queue,...snapshot.initialQueue,...snapshot.reviewQueue].map(item=>item.moduleId);
+        return repo.withManagedRecoveryWrite(owner,[...ids,...Object.keys(snapshot.pinnedModules)],()=>saveStandardStudyCheckpoint(owner,snapshot,revision));
       },
       revision=>deleteRecoveryCheckpoint(owner,'standard_study',sessionId,revision)
     )

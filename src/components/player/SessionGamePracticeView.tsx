@@ -94,8 +94,7 @@ export function SessionGamePracticeView(p: Props) {
     createRevisionedStudyCheckpointWriter<SessionStudyCheckpointState>(
       p.initialCheckpoint?.revision ?? 0,
       (snapshot, revision) => {
-        p.repo.assertManagedRecoveryCurrent(p.owner,[snapshot.moduleId]);
-        return saveSessionStudyCheckpoint(p.owner, snapshot, revision, 'writer-owned');
+        return p.repo.withManagedRecoveryWrite(p.owner,[snapshot.moduleId],()=>saveSessionStudyCheckpoint(p.owner,snapshot,revision,'writer-owned'));
       },
       revision=>deleteRecoveryCheckpoint(p.owner,'session_study',p.sessionId,revision),
       captureSessionStudyCheckpoint

@@ -11,6 +11,7 @@ import { ManagedBinaryStore } from './managedBytes';
 import type { DownloadStage } from './transferDriver';
 import { inspectManagedRunnable, type RunnableDescriptor } from './runtimeValidation';
 import { managedGameLifecycle } from './managedLifecycle';
+import {withManagedLifecycleLock} from './lifecycleLock';
 
 type Row=Record<string,unknown>;
 type Param=string|number|null;
@@ -286,7 +287,7 @@ export class MarketplaceLocalStore {
   const blob=await this.downloads.getBlob(target);
   const parsed=await inspectManagedRunnable(blob,descriptor);
   await this.binaries.seal(target);
-  return this.sqlite.runInTransaction(db=>{
+  return withManagedLifecycleLock(this.owner,'exclusive',()=>this.sqlite.runInTransaction(db=>{
    const current=this.journal(db,target.sessionId),old=this.findInstallation(db,target.publicationId);
    if(!current||current.state!=='staging'||!matchesTransferTarget(current.target,target)
     ||current.expectedInstallGeneration!==j.expectedInstallGeneration||(old?.generation??null)!==j.expectedInstallGeneration)
@@ -312,7 +313,7 @@ export class MarketplaceLocalStore {
    db.run("UPDATE marketplace_local_transfers SET state='installed',updated_at=? WHERE account_id=? AND session_id=?",[now(),this.owner,target.sessionId]);
    db.run('DELETE FROM marketplace_download_intents WHERE account_id=? AND publication_id=? AND session_id=?',[this.owner,target.publicationId,target.sessionId]);
    return next;
-  });
+  }));
  }
  /** Local retirement only; caller must cancel the corresponding live request when possible. */
  async retireDownload(target:TransferTarget):Promise<void>{
@@ -325,7 +326,7 @@ export class MarketplaceLocalStore {
  }
  async uninstall(id:string,expectedGeneration:string):Promise<void>{
   this.requireWorkspace();
-  await this.sqlite.runInTransaction(db=>{
+  await withManagedLifecycleLock(this.owner,'exclusive',()=>this.sqlite.runInTransaction(db=>{
    const old=this.findInstallation(db,id);
    if(!old||old.generation!==expectedGeneration)throw new Error('Installation changed.');
    if(this.intent(db,id))throw new Error('Cancel the pending update before uninstalling.');
@@ -333,7 +334,7 @@ export class MarketplaceLocalStore {
    db.run('DELETE FROM marketplace_installations WHERE account_id=? AND publication_id=?',[this.owner,id]);
    db.run("UPDATE marketplace_local_transfers SET state='retired',updated_at=? WHERE account_id=? AND session_id=?",[now(),this.owner,old.sessionId]);
    // Ownership metadata intentionally preserved.
-  });
+  }));
  }
  /** Never retire an object until the SQLite transaction has durably made it
   * unreachable. A retired session cannot be reused even after cleanup.
@@ -367,13 +368,20 @@ export class MarketplaceLocalStore {
   const retired=new Set(rows(this.sqlite.raw,"SELECT module_id FROM marketplace_module_generations WHERE account_id=? AND state='retired'",[this.owner]).map(r=>String(r.module_id)));
   if(!retired.size)return {removed:0,deferred:0};
   const {listRecoveryCheckpoints,deleteRecoveryCheckpoint}=await import('../persistence/recoveryStore');
+  return withManagedLifecycleLock(this.owner,'exclusive',async()=>{
+  await this.sqlite.assertDurableSnapshotCurrent();
   const checkpoints=await listRecoveryCheckpoints<unknown>(this.owner);
   const referencesRetired=(v:unknown):boolean=>{
    if(!v||typeof v!=='object'||Array.isArray(v))return false;
    const s=v as Record<string,unknown>;
    if(typeof s.moduleId==='string'&&retired.has(s.moduleId))return true;
    const pinned=s.pinnedModules;
-   return !!pinned&&typeof pinned==='object'&&!Array.isArray(pinned)&&Object.keys(pinned).some(id=>retired.has(id));
+   if(pinned&&typeof pinned==='object'&&!Array.isArray(pinned)&&Object.keys(pinned).some(id=>retired.has(id)))return true;
+   const single=s.pinnedModule;
+   if(single&&typeof single==='object'&&'moduleId'in single&&typeof single.moduleId==='string'&&retired.has(single.moduleId))return true;
+   // Older standard-study checkpoints may reference a module through the queue.
+   return ['queue','initialQueue','reviewQueue'].some(key=>Array.isArray(s[key])&&(s[key] as unknown[]).some(item=>
+    !!item&&typeof item==='object'&&'moduleId'in item&&typeof item.moduleId==='string'&&retired.has(item.moduleId)));
   };
   let removed=0,deferred=0;
   for(const checkpoint of checkpoints.filter(c=>['standard_study','session_study','adventure_run','independent_run'].includes(c.activityType)&&referencesRetired(c.state)).slice(0,limit)){
@@ -384,6 +392,7 @@ export class MarketplaceLocalStore {
    }catch{deferred++;}
   }
   return {removed,deferred};
+  });
  }
  /** Internal launch only. The caller supplies the current existing account
   * lifecycle and entitlement check; cached metadata alone is not authority.

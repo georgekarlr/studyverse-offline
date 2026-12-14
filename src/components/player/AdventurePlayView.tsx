@@ -108,8 +108,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
   const [hostNotice, setHostNotice] = useState<string | null>(null);
   const recovery = useRunRecovery<AdventureRunCheckpointState>(
     props.owner,props.runId,'adventure_run',props.initialCheckpoint,(owner,state,revision)=>{
-      props.repo.assertManagedRecoveryCurrent(owner,[state.moduleId]);
-      return saveAdventureRunCheckpoint(owner,state,revision);
+      return props.repo.withManagedRecoveryWrite(owner,[state.moduleId],()=>saveAdventureRunCheckpoint(owner,state,revision));
     }
   );
   const startedAt=useRef(props.initialCheckpoint?.state.startedAt??new Date().toISOString());
