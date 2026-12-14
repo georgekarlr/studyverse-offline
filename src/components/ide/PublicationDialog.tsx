@@ -96,7 +96,7 @@ export function PublicationDialog({owner,repo,module,destination=NEW,initialMeta
   });
  }
  function cancel(){
-  if(!store||!draft?.target||!window.confirm('Cancel this publication transfer? The saved editable project and any existing published version will be kept.'))return;
+  if(!store||!draft?.input||draft.outcome||!window.confirm('Cancel this publication transfer? The saved editable project and any existing published version will be kept.'))return;
   void run(async()=>{
    const result=await store.cancel(draft);
    if(mounted.current){setDraft(result);setPreview(false);setProgress(null);if(result?.outcome)onPublished?.();}
@@ -165,12 +165,12 @@ export function PublicationDialog({owner,repo,module,destination=NEW,initialMeta
       <div className="flex flex-wrap gap-2">
        <button type="submit" className={primary} disabled={busy||!draft.confirmation}>{busy?'Submitting…':frozen?'Resume Submission':'Publish Game'}</button>
        {busy&&controller.current&&<button type="button" className={secondary} onClick={()=>controller.current?.abort()}>Pause Transfer</button>}
-       {draft.target&&!draft.outcome&&<button type="button" className={secondary} disabled={busy} onClick={cancel}>Cancel Submission</button>}
+       {draft.input&&!draft.outcome&&<button type="button" className={secondary} disabled={busy} onClick={cancel}>Cancel Submission</button>}
        {!frozen&&<button type="button" className={secondary} disabled={busy} onClick={discard}>Discard Preparation</button>}
       </div>
      </form>}
      {!matchesDestination&&!frozen&&<button type="button" className={secondary} disabled={busy} onClick={discard}>Discard Preparation</button>}
-     {!matchesDestination&&draft.target&&<button type="button" className={secondary} disabled={busy} onClick={cancel}>Cancel Previous Submission</button>}
+     {!matchesDestination&&draft.input&&!draft.outcome&&<button type="button" className={secondary} disabled={busy} onClick={cancel}>Cancel Previous Submission</button>}
     </>}
    </>}
   </div>

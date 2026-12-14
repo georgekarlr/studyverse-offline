@@ -1,3 +1,4 @@
+import {EditorPublicationAction} from './EditorPublicationAction';
 import { IdePaneSwitcher, type IdePane } from './IdePaneSwitcher';
 import { readAdventureRunnableFile } from '../../engine/runtime/adventureRunnableImport';
 import { buildSavedAdventureRunnableApp } from '../../engine/runtime/adventureRunnableBuilder';
@@ -1643,6 +1644,9 @@ export function AdventureAuthoringWorkspace({
                     >
                       Save Adventure Module
                     </button>
+                    <EditorPublicationAction repo={repo} owner={owner} category="study_adventure"
+                      projectId={draft.projectId??undefined} expected={token.current} disabled={busy||dirty||assetBusy}
+                      onPublished={onModulesChanged}/>
                     <button
                       type="button"
                       className={secondary}

@@ -1,3 +1,4 @@
+import {EditorPublicationAction} from '../ide/EditorPublicationAction';
 import { IdePaneSwitcher, type IdePane } from '../ide/IdePaneSwitcher';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -3800,6 +3801,9 @@ function SharedGameModulesIdeView({
                   </div>
 
                   <div className="ide-project-export-tools">
+                    {repo&&<EditorPublicationAction repo={repo} owner={owner} category={policy.id} projectId={editingId}
+                      expected={projectTokenRef.current} disabled={isDraftDirty||saveBusy||Boolean(textureReadRef.current)}
+                      onPublished={onModulesChanged}/>} 
                     <button
                       type="button"
                       onClick={handleExportModuleJson}

@@ -1,3 +1,4 @@
+import {EditorPublicationAction} from './EditorPublicationAction';
 import { IdePaneSwitcher, type IdePane } from './IdePaneSwitcher';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AiPromptGuideModal } from './AiPromptGuideModal';
@@ -1671,6 +1672,9 @@ export function IndependentAuthoringWorkspace({
                     >
                       Save Independent Game
                     </button>
+                    <EditorPublicationAction repo={repo} owner={owner} category="independent"
+                      projectId={draft.projectId??undefined} expected={token.current} disabled={busy||dirty||assetBusy}
+                      onPublished={onModulesChanged}/>
                     <button
                       type="button"
                       className={secondary}
