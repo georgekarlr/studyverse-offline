@@ -2,7 +2,7 @@ import type { Database } from 'sql.js';
 import { LIBRARY_IDB_NAME, type OfflineSqliteDatabase } from '../persistence/sqliteDatabase';
 import { assertQuotaForStagedBytes } from '../persistence/projectContent/quotaManager';
 import { isGameIntegrationType } from '../engine/gameIntegrationTypes';
-import type { OwnedGame, ManagedInstallation } from './domain';
+import type { OwnedGame, ManagedInstallation, RuntimeFingerprint } from './domain';
 import { isRuntimeFingerprint, sameRuntime } from './domain';
 import type { MarketplaceApi, MarketplacePage, PublicationSummary, TransferStatusReceipt } from './api';
 import { MARKETPLACE_MAX_HTML_BYTES } from './api';
@@ -28,6 +28,24 @@ export interface LocalManagedInstallation extends ManagedInstallation{
  readonly sessionId:string;
  readonly descriptor:RunnableDescriptor;
  readonly installedAt:string;
+}
+export interface DownloadIntent {
+ readonly accountId:string;
+ readonly publicationId:string;
+ readonly requestKey:string;
+ readonly runtime:RuntimeFingerprint;
+ readonly descriptor:RunnableDescriptor;
+ readonly expectedInstallGeneration:string|null;
+ readonly installedRevision:number;
+ readonly confirmReset:boolean;
+ readonly sessionId:string|null;
+}
+function parseIntent(r:Row):DownloadIntent{
+ const v=JSON.parse(String(r.intent_json)) as DownloadIntent;
+ if(v.accountId!==r.account_id||v.publicationId!==r.publication_id||v.requestKey!==r.request_key||
+    !isRuntimeFingerprint(v.runtime)||!isGameIntegrationType(v.descriptor.category))
+  throw new Error('Managed download request is inconsistent.');
+ return {...v,sessionId:r.session_id===null?null:String(r.session_id)};
 }
 export interface LocalDownloadJournal {
  readonly target:TransferTarget;
@@ -161,6 +179,68 @@ export class MarketplaceLocalStore {
   if(api.owner!==this.owner)throw new Error('Account changed.');
   return this.refresh('publications',cursor=>api.publications(cursor,signal));
  }
+ private intent(db:Database,id:string):DownloadIntent|null{
+  const r=one(db,'SELECT * FROM marketplace_download_intents WHERE account_id=? AND publication_id=?',[this.owner,id]);
+  return r?parseIntent(r):null;
+ }
+ listDownloadIntents():DownloadIntent[]{
+  this.requireWorkspace();
+  return rows(this.sqlite.raw,'SELECT * FROM marketplace_download_intents WHERE account_id=? ORDER BY created_at',[this.owner]).map(parseIntent);
+ }
+ getDownloadIntent(id:string):DownloadIntent|null{this.requireWorkspace();return this.intent(this.sqlite.raw,id);}
+ /** Persist the immutable request BEFORE contacting the backend. No lost begin
+  * response may silently create a different request key. */
+ async createDownloadIntent(game:OwnedGame,confirmReset:boolean):Promise<DownloadIntent>{
+  this.requireWorkspace();
+  if(game.accountId!==this.owner||game.entitlement!=='active'||game.availability!=='available'||
+     !game.runtime||!isRuntimeFingerprint(game.runtime)||game.runtime.byteLength>MARKETPLACE_MAX_HTML_BYTES||game.framework!=='vanilla')
+   throw new Error('Refresh Owned Games before installing.');
+  const runtime=game.runtime;
+  await assertQuotaForStagedBytes(runtime.byteLength);
+  return this.sqlite.runInTransaction(db=>{
+   if(this.intent(db,game.publicationId))throw new Error('Resume or cancel the existing download first.');
+   if(one(db,"SELECT session_id FROM marketplace_local_transfers WHERE account_id=? AND publication_id=? AND state='staging'",[this.owner,game.publicationId]))
+    throw new Error('Resolve the previous staged download first.');
+   const old=this.findInstallation(db,game.publicationId);
+   if(old&&(old.category!==game.category||old.runtime.revision>=runtime.revision||!confirmReset))
+    throw new Error('Confirm the current game update and progress reset.');
+   const v:DownloadIntent={accountId:this.owner,publicationId:game.publicationId,requestKey:crypto.randomUUID(),runtime,
+    descriptor:{category:game.category,framework:'vanilla',supportedTypes:[...game.supportedTypes]},
+    expectedInstallGeneration:old?.generation??null,installedRevision:old?.runtime.revision??0,confirmReset,sessionId:null};
+   db.run('INSERT INTO marketplace_download_intents(account_id,publication_id,request_key,intent_json,session_id,created_at) VALUES(?,?,?,?,NULL,?)',
+    [this.owner,v.publicationId,v.requestKey,JSON.stringify(v),now()]);
+   return v;
+  });
+ }
+ async bindDownloadIntent(intent:DownloadIntent,target:TransferTarget):Promise<DownloadIntent>{
+  this.requireWorkspace();
+  if(target.accountId!==this.owner||target.publicationId!==intent.publicationId||!sameRuntime(target.runtime,intent.runtime)||
+     target.operation!==(intent.installedRevision?'update':'install')||!UUID.test(target.sessionId))
+    throw new Error('Download target changed.');
+  return this.sqlite.runInTransaction(db=>{
+   const current=this.intent(db,intent.publicationId);
+   if(!current||current.requestKey!==intent.requestKey||(current.sessionId&&current.sessionId!==target.sessionId))
+    throw new Error('Download request changed.');
+   db.run('UPDATE marketplace_download_intents SET session_id=? WHERE account_id=? AND publication_id=? AND request_key=?',
+    [target.sessionId,this.owner,intent.publicationId,intent.requestKey]);
+   return {...current,sessionId:target.sessionId};
+  });
+ }
+ /** Only after server-confirmed terminal state or delivery completion.
+  * Retire staged bytes, never the current installation. */
+ async abandonDownloadIntent(intent:DownloadIntent,target:TransferTarget):Promise<void>{
+  this.requireWorkspace();
+  await this.sqlite.runInTransaction(db=>{
+   const current=this.intent(db,intent.publicationId);
+   if(!current||current.requestKey!==intent.requestKey||current.sessionId!==target.sessionId||
+      target.accountId!==this.owner||target.publicationId!==current.publicationId||!sameRuntime(current.runtime,target.runtime))
+    throw new Error('Download request changed.');
+   const j=this.journal(db,target.sessionId);
+   if(j&&(!matchesTransferTarget(j.target,target)||j.state==='installed'))throw new Error('Installation already committed or changed.');
+   if(j?.state==='staging')db.run("UPDATE marketplace_local_transfers SET state='retired',updated_at=? WHERE account_id=? AND session_id=?",[now(),this.owner,target.sessionId]);
+   db.run('DELETE FROM marketplace_download_intents WHERE account_id=? AND publication_id=? AND request_key=?',[this.owner,intent.publicationId,intent.requestKey]);
+  });
+ }
  /** Record the exact authorized transfer before downloading any bytes. */
  async beginDownload(target:TransferTarget,expectedInstallGeneration:string|null,expiresAt:string):Promise<void>{
   this.requireWorkspace();
@@ -225,6 +305,7 @@ export class MarketplaceLocalStore {
     module_id=excluded.module_id,session_id=excluded.session_id,descriptor_json=excluded.descriptor_json,installed_at=excluded.installed_at`,
     [this.owner,next.publicationId,next.category,next.runtime.revision,next.runtime.sha256,next.runtime.byteLength,next.generation,next.moduleId,next.sessionId,JSON.stringify(next.descriptor),next.installedAt]);
    db.run("UPDATE marketplace_local_transfers SET state='installed',updated_at=? WHERE account_id=? AND session_id=?",[now(),this.owner,target.sessionId]);
+   db.run('DELETE FROM marketplace_download_intents WHERE account_id=? AND publication_id=? AND session_id=?',[this.owner,target.publicationId,target.sessionId]);
    return next;
   });
  }
@@ -242,6 +323,7 @@ export class MarketplaceLocalStore {
   await this.sqlite.runInTransaction(db=>{
    const old=this.findInstallation(db,id);
    if(!old||old.generation!==expectedGeneration)throw new Error('Installation changed.');
+   if(this.intent(db,id))throw new Error('Cancel the pending update before uninstalling.');
    managedGameLifecycle.uninstall(db,old);
    db.run('DELETE FROM marketplace_installations WHERE account_id=? AND publication_id=?',[this.owner,id]);
    db.run("UPDATE marketplace_local_transfers SET state='retired',updated_at=? WHERE account_id=? AND session_id=?",[now(),this.owner,old.sessionId]);

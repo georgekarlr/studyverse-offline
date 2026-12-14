@@ -1,0 +1,88 @@
+import type {StudyRepository} from '../persistence/repository';
+import {createMarketplaceApi,type TransferStatusReceipt,type PublicationSummary,type PublicationInput} from './api';
+import {deriveOwnedGameState,sameRuntime,type OwnedGame} from './domain';
+import {normalizePublicationDetails} from './publicationDetails';
+import {continueManagedDownload,type TransferProgress} from './transferDriver';
+import {inspectManagedRunnable} from './runtimeValidation';
+import type {DownloadIntent} from './localStore';
+import type {TransferTarget} from './transferState';
+
+export async function openMarketplaceManagement(repo:StudyRepository,owner:string){
+ const local=await repo.openMarketplaceLocalStore(owner),api=createMarketplaceApi(owner);
+ const fetchOwned=(signal?:AbortSignal)=>local.fetchOwned(api,signal);
+ const fetchPublications=(signal?:AbortSignal)=>local.fetchPublications(api,signal);
+ async function cleanup():Promise<string|null>{
+  try{
+   await local.drainRetiredBytes();
+   const result=await local.drainRetiredRunCheckpoints();
+   return result.deferred?'Some obsolete checkpoints still need cleanup.':null;
+  }catch{return 'Installation state is saved; obsolete local data cleanup is pending.';}
+ }
+ function assertStatus(status:TransferStatusReceipt,target:TransferTarget){
+  if(status.transferId!==target.sessionId||status.publicationId!==target.publicationId||
+     status.operation!==target.operation||!sameRuntime(status.runtime,target.runtime))throw new Error('Download receipt changed.');
+ }
+ async function resolveIntent(intent:DownloadIntent,signal?:AbortSignal){
+  const operation=intent.installedRevision?'update':'install';
+  let current=intent;
+  if(!intent.sessionId){
+   const r=await api.beginDownload(intent.publicationId,intent.runtime.revision,intent.installedRevision,intent.requestKey,signal);
+   if(r.publicationId!==intent.publicationId||!sameRuntime(r.runtime,intent.runtime))throw new Error('The game version changed.');
+   current=await local.bindDownloadIntent(intent,{accountId:owner,publicationId:intent.publicationId,sessionId:r.transferId,operation,runtime:intent.runtime});
+  }
+  const target:TransferTarget={accountId:owner,publicationId:current.publicationId,sessionId:current.sessionId!,operation,runtime:current.runtime};
+  const status=await api.transfer(target.sessionId,signal);
+  assertStatus(status,target);
+  return {current,target,status};
+ }
+ async function runDownload(id:string,confirmReset:boolean,progress:TransferProgress,signal?:AbortSignal){
+  local.assertWorkspaceCurrent();
+  let intent=local.getDownloadIntent(id);
+  if(!intent){
+   // Fetch only metadata; start the transfer after a specific Install/Update action.
+   const snapshot=await fetchOwned(signal),game=snapshot.items.find(g=>g.publicationId===id);
+   if(!game)throw new Error('This game is no longer in Owned Games.');
+   const state=deriveOwnedGameState(game,local.getInstallation(id));
+   if(state!=='not_installed'&&state!=='update_available')throw new Error('This game cannot be installed or updated.');
+   intent=await local.createDownloadIntent(game,confirmReset);
+  }
+  if(intent.installedRevision&&!confirmReset)throw new Error('Confirm the saved-progress reset before resuming this update.');
+  const {current,target,status}=await resolveIntent(intent,signal);
+  if(!['staging','paused','complete'].includes(status.status))throw new Error('This transfer ended. Cancel it before starting a new request.');
+  const snapshot=await fetchOwned(signal);
+  const game=snapshot.items.find(g=>g.publicationId===id);
+  if(!game||game.entitlement!=='active'||game.availability!=='available'||!game.runtime||!sameRuntime(game.runtime,current.runtime))
+   throw new Error('The available runtime changed. Cancel the old transfer and refresh.');
+  await local.beginDownload(target,current.expectedInstallGeneration,status.expiresAt);
+  const result=await continueManagedDownload(api,target,local.downloads,async bytes=>{await inspectManagedRunnable(bytes,current.descriptor);},progress,signal);
+  if(signal?.aborted)throw signal.reason??new DOMException('Aborted','AbortError');
+  const installed=await local.commitInstallation(target,current.descriptor,result.acknowledgment,confirmReset);
+  return {installed,warning:await cleanup()};
+ }
+ async function cancelDownload(id:string,signal?:AbortSignal){
+  const intent=local.getDownloadIntent(id);
+  if(!intent)throw new Error('No pending download.');
+  // If begin response was lost, replay the exact request to discover the
+  // session first; never discard an uncertain remote reservation.
+  const {current,target,status}=await resolveIntent(intent,signal);
+  if(!['failed','canceled','complete'].includes(status.status))await api.cancelTransfer(target.sessionId,signal);
+  await local.abandonDownloadIntent(current,target);
+  return cleanup();
+ }
+ async function uninstall(id:string,generation:string){await local.uninstall(id,generation);return cleanup();}
+ async function editPublication(p:PublicationSummary,metadata:PublicationInput['metadata']){
+  if(p.creatorAccountId!==owner||p.status!=='published')throw new Error('Refresh My Publications.');
+  await api.editMetadata(p.publicationId,p.metadataGeneration,normalizePublicationDetails(metadata));
+ }
+ async function deletePublication(p:PublicationSummary){
+  if(p.creatorAccountId!==owner||p.status==='deleted')throw new Error('Refresh My Publications.');
+  await api.deletePublication(p.publicationId);
+ }
+ return {local,fetchOwned,fetchPublications,runDownload,cancelDownload,uninstall,editPublication,deletePublication,cleanup};
+}
+export type MarketplaceManagement=Awaited<ReturnType<typeof openMarketplaceManagement>>;
+export function editablePublicationDetails(p:PublicationSummary):PublicationInput['metadata']{
+ const m=p.metadata;
+ return {title:m.title,description:m.description,tags:m.tags,youtubeUrl:'https://www.youtube.com/watch?v='+m.youtubeVideoId,
+  visibility:m.visibility,pricing:m.pricing,versionLabel:m.versionLabel,releaseNotes:m.releaseNotes};
+}

@@ -340,6 +340,20 @@ export const MIGRATIONS: Migration[] = [
       BEGIN SELECT RAISE(ABORT,'Use the managed game lifecycle'); END;
     `,
   },
+  {
+    id: '019_marketplace_download_intent',
+    sql: `
+      CREATE TABLE marketplace_download_intents (
+        account_id TEXT NOT NULL,
+        publication_id TEXT NOT NULL,
+        request_key TEXT NOT NULL UNIQUE,
+        intent_json TEXT NOT NULL,
+        session_id TEXT UNIQUE,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY(account_id,publication_id)
+      );
+    `,
+  },
 ];
 
 export function runMigrations(db: Database): string[] {
