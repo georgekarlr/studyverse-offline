@@ -390,7 +390,7 @@ export function GameModuleLibrary({
       {marketplaceUiEnabled()&&marketplaceContext&&publicationTarget&&(
         <React.Suspense fallback={<p role="status" className="text-sm">Opening publication workspace…</p>}>
           <PublicationDialog key={marketplaceContext.owner+':'+publicationTarget.id} {...marketplaceContext}
-            module={publicationTarget} onClose={()=>setPublicationTarget(null)}/>
+            module={publicationTarget} onClose={()=>setPublicationTarget(null)} onPublished={marketplaceContext.onChanged}/>
         </React.Suspense>
       )}
     </div>

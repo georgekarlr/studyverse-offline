@@ -190,7 +190,7 @@ export class MarketplaceLocalStore {
  getDownloadIntent(id:string):DownloadIntent|null{this.requireWorkspace();return this.intent(this.sqlite.raw,id);}
  /** Persist the immutable request BEFORE contacting the backend. No lost begin
   * response may silently create a different request key. */
- async createDownloadIntent(game:OwnedGame,confirmReset:boolean):Promise<DownloadIntent>{
+ async createDownloadIntent(game:OwnedGame,confirmReset:boolean,expectedGeneration:string|null):Promise<DownloadIntent>{
   this.requireWorkspace();
   if(game.accountId!==this.owner||game.entitlement!=='active'||game.availability!=='available'||
      !game.runtime||!isRuntimeFingerprint(game.runtime)||game.runtime.byteLength>MARKETPLACE_MAX_HTML_BYTES||game.framework!=='vanilla')
@@ -202,6 +202,11 @@ export class MarketplaceLocalStore {
    if(one(db,"SELECT session_id FROM marketplace_local_transfers WHERE account_id=? AND publication_id=? AND state='staging'",[this.owner,game.publicationId]))
     throw new Error('Resolve the previous staged download first.');
    const old=this.findInstallation(db,game.publicationId);
+   if((old?.generation??null)!==expectedGeneration)throw new Error('The selected installation changed.');
+   const cached=one(db,"SELECT items_json FROM marketplace_metadata_cache WHERE account_id=? AND kind='owned'",[this.owner]);
+   const latest=(cached?JSON.parse(String(cached.items_json)) as OwnedGame[]:[]).find(g=>g.publicationId===game.publicationId);
+   if(!latest||latest.accountId!==this.owner||latest.entitlement!=='active'||latest.availability!=='available'||!latest.runtime||!sameRuntime(latest.runtime,runtime)||latest.category!==game.category||latest.framework!==game.framework||JSON.stringify(latest.supportedTypes)!==JSON.stringify(game.supportedTypes))
+    throw new Error('The selected ownership metadata changed. Fetch Games and choose again.');
    if(old&&(old.category!==game.category||old.runtime.revision>=runtime.revision||!confirmReset))
     throw new Error('Confirm the current game update and progress reset.');
    const v:DownloadIntent={accountId:this.owner,publicationId:game.publicationId,requestKey:crypto.randomUUID(),runtime,

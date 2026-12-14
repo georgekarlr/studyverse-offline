@@ -1,11 +1,13 @@
 import type {StudyRepository} from '../persistence/repository';
 import {createMarketplaceApi,type TransferStatusReceipt,type PublicationSummary,type PublicationInput} from './api';
-import {deriveOwnedGameState,sameRuntime,type OwnedGame} from './domain';
+import {deriveOwnedGameState,sameRuntime,type RuntimeFingerprint} from './domain';
 import {normalizePublicationDetails} from './publicationDetails';
 import {continueManagedDownload,type TransferProgress} from './transferDriver';
 import {inspectManagedRunnable} from './runtimeValidation';
 import type {DownloadIntent} from './localStore';
 import type {TransferTarget} from './transferState';
+
+export interface DownloadSelection {readonly runtime:RuntimeFingerprint;readonly generation:string|null}
 
 export async function openMarketplaceManagement(repo:StudyRepository,owner:string){
  const local=await repo.openMarketplaceLocalStore(owner),api=createMarketplaceApi(owner);
@@ -35,17 +37,22 @@ export async function openMarketplaceManagement(repo:StudyRepository,owner:strin
   assertStatus(status,target);
   return {current,target,status};
  }
- async function runDownload(id:string,confirmReset:boolean,progress:TransferProgress,signal?:AbortSignal){
+ async function runDownload(id:string,selection:DownloadSelection,confirmReset:boolean,progress:TransferProgress,signal?:AbortSignal){
   local.assertWorkspaceCurrent();
   let intent=local.getDownloadIntent(id);
   if(!intent){
    // Fetch only metadata; start the transfer after a specific Install/Update action.
    const snapshot=await fetchOwned(signal),game=snapshot.items.find(g=>g.publicationId===id);
    if(!game)throw new Error('This game is no longer in Owned Games.');
-   const state=deriveOwnedGameState(game,local.getInstallation(id));
+   const currentInstallation=local.getInstallation(id);
+   if(!game.runtime||!sameRuntime(game.runtime,selection.runtime)||(currentInstallation?.generation??null)!==selection.generation)
+    throw new Error('The selected game version or installation changed. Fetch Games and choose again.');
+   const state=deriveOwnedGameState(game,currentInstallation);
    if(state!=='not_installed'&&state!=='update_available')throw new Error('This game cannot be installed or updated.');
-   intent=await local.createDownloadIntent(game,confirmReset);
+   intent=await local.createDownloadIntent(game,confirmReset,selection.generation);
   }
+  if(!sameRuntime(intent.runtime,selection.runtime)||intent.expectedInstallGeneration!==selection.generation)
+   throw new Error('The download selection changed. Resume the saved request.');
   if(intent.installedRevision&&!confirmReset)throw new Error('Confirm the saved-progress reset before resuming this update.');
   const {current,target,status}=await resolveIntent(intent,signal);
   if(!['staging','paused','complete'].includes(status.status))throw new Error('This transfer ended. Cancel it before starting a new request.');
