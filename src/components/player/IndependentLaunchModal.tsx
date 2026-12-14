@@ -22,7 +22,7 @@ export function IndependentLaunchModal({
   onClose,
 }: IndependentLaunchModalProps) {
   const eligibility = useMemo(
-    () => independentGameLaunchEligibility(module, saveSummary),
+    () => independentGameLaunchEligibility(module, saveSummary,[],true),
     [module, saveSummary]
   );
 

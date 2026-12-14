@@ -33,7 +33,7 @@ export function AdventureLaunchModal({
   onClose,
 }: AdventureLaunchModalProps) {
   const eligibility = useMemo(
-    () => adventureGameLaunchEligibility(module, saveSummary),
+    () => adventureGameLaunchEligibility(module, saveSummary,[],true),
     [module, saveSummary]
   );
 

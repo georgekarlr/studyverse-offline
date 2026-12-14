@@ -84,8 +84,8 @@ export function MarketplaceLibraryPanel(props:Props){
   // Launch-only preflight; raw runtime never enters editable library state.
   const resolved=await resolveManagedLaunch(repo,owner,mod,g.category);await resolved.recheck();
   if(!active.current)return;
-  if(g.category==='study_adventure')props.onPlayAdventure?.(resolved.module);
-  else if(g.category==='independent')props.onPlayIndependent?.(resolved.module);
+  if(g.category==='study_adventure')props.onPlayAdventure?.(mod);
+  else if(g.category==='independent')props.onPlayIndependent?.(mod);
  });}
  function deletePublication(p:PublicationSummary){setConfirm({title:'Delete publication?',description:'The published runtime will no longer be available for new installations or updates. Your original local project and existing ownership history remain. Already installed authorized copies follow the existing access policy.',label:'Delete Publication',destructive:true,action:()=>{void run(async(s,signal)=>{await s.deletePublication(p);notify('Publication deleted.');try{await s.fetchPublications(signal);await s.fetchOwned(signal);}catch{notify('Publication deleted. Fetch Publications and Fetch Games to refresh cached metadata.');}onChanged?.();});}});}
  const refresh=()=>void run(async(s,signal)=>{
