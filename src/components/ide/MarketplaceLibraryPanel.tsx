@@ -3,6 +3,7 @@ import {ConfirmDialog} from '../ui/ConfirmDialog';
 import {TopLayerDialog} from '../ui/TopLayerDialog';
 import {MarketplaceMetadataDialog} from './MarketplaceMetadataDialog';
 import {PublicationDialog} from './PublicationDialog';
+import {PendingPublicationPanel} from './PendingPublicationPanel';
 import {openMarketplaceManagement,editablePublicationDetails,type MarketplaceManagement,type DownloadSelection} from '../../marketplace/management';
 import {deriveOwnedGameState,type OwnedGame,type PublicationMetadata} from '../../marketplace/domain';
 import type {PublicationSummary} from '../../marketplace/api';
@@ -140,6 +141,7 @@ export function MarketplaceLibraryPanel(props:Props){
    })}
   </>}
   {tab==='publications'&&<>
+   <PendingPublicationPanel repo={repo} owner={owner} category={category} disabled={locked} onChanged={onChanged}/>
    {!publications.length&&<p className="holo-card rounded-xl p-4 text-sm">No cached publications in this category. Submit a saved game from the library or fetch your publications.</p>}
    {publications.map(p=><article key={p.publicationId} className="holo-card rounded-2xl p-4 space-y-3">
     <h3 className="font-semibold break-words">{p.metadata.title}</h3><p className="text-xs">{p.status==='published'?'Published':p.status==='draft'?'Draft':p.status==='deleted'?'Deleted':'Suspended'} · {p.metadata.visibility==='private'?'Only me':'Public'} · {p.metadata.versionLabel}</p>

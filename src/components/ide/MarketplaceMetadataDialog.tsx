@@ -26,8 +26,9 @@ export function MarketplaceMetadataDialog({publication,onClose,onSave}:{publicat
     <label className="block text-xs font-medium">Tags<input className={field} required value={tags} onChange={e=>setTags(e.target.value)}/></label>
     <label className="block text-xs font-medium">YouTube gameplay URL<input className={field} required type="url" value={value.youtubeUrl} onChange={e=>update('youtubeUrl',e.target.value)}/></label>
     <label className="block text-xs font-medium">Visibility<select className={field} value={value.visibility} onChange={e=>update('visibility',e.target.value==='public'?'public':'private')}><option value="private">Only me</option><option value="public">Public</option></select></label>
-    <label className="block text-xs font-medium">Version label<input className={field} required maxLength={80} value={value.versionLabel} onChange={e=>update('versionLabel',e.target.value)}/></label>
-    <label className="block text-xs font-medium">Release notes<textarea className={field} required rows={3} maxLength={6000} value={value.releaseNotes} onChange={e=>update('releaseNotes',e.target.value)}/></label>
+    <label className="block text-xs font-medium">Version label<input className={field} readOnly value={value.versionLabel}/></label>
+    <label className="block text-xs font-medium">Release notes<textarea className={field} readOnly rows={3} value={value.releaseNotes}/></label>
+    <p className="text-xs">Version and release notes change only with a runtime update.</p>
     <p className="text-xs">Free publication.</p>
    </fieldset>
    <div className="flex justify-end gap-2"><button type="button" className={button} disabled={busy} onClick={onClose}>Cancel</button><button className="holo-btn-primary rounded-xl px-3 py-2 text-sm font-semibold" disabled={busy} type="submit">{busy?'Saving…':'Save Details'}</button></div>

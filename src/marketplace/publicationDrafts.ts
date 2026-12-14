@@ -23,7 +23,9 @@ export interface PublicationDraft extends PublicationPreparation{
  readonly outcome:TransferReceipt|null;
 }
 const STORE='database';
-const key=(owner:string,id:string)=>'marketplace:account:'+owner+':publication:'+encodeURIComponent(id);
+const prefix=(owner:string)=>'marketplace:account:'+owner+':publication:';
+const key=(owner:string,id:string)=>prefix(owner)+encodeURIComponent(id);
+export type PublicationDraftSummary=Pick<PublicationDraft,'projectId'|'generation'|'revision'|'destination'|'descriptor'|'target'|'outcome'>&{title:string;byteLength:number;submitted:boolean;tested:boolean};
 type Mutation<T>=(current:PublicationDraft|null,put:(value:PublicationDraft|null)=>void)=>T;
 function conflict():never{throw new Error('The publication draft changed in another window. Reopen it.');}
 
@@ -54,6 +56,44 @@ export async function openPublicationDrafts(repo:StudyRepository,owner:string){
   }catch(e){throw normalizeStorageError(e,'saving publication preparation');}finally{db.close();}
  }
  const read=(id:string)=>access(id,'readonly',current=>current);
+ /** Read only this account's journal namespace. Return summaries, never blobs,
+  * to listing components; the cursor releases each record before advancing. */
+ async function list():Promise<PublicationDraftSummary[]>{
+  workspace.assertWorkspaceCurrent();
+  const db=await openMarketplaceLibrary();
+  try{
+   workspace.assertWorkspaceCurrent();
+   return await new Promise<PublicationDraftSummary[]>((resolve,reject)=>{
+    const tx=db.transaction(STORE,'readonly'),p=prefix(owner);
+    const request=tx.objectStore(STORE).openCursor(IDBKeyRange.bound(p,p+'\uffff'));
+    const results:PublicationDraftSummary[]=[];let failure:unknown;
+    request.onsuccess=()=>{
+     try{
+      workspace.assertWorkspaceCurrent();
+      const cursor=request.result;if(!cursor)return;
+      const d=cursor.value as PublicationDraft;
+      if(d.owner!==owner||key(owner,d.projectId)!==cursor.key||!(d.prepared.bytes instanceof Blob))conflict();
+      results.push({projectId:d.projectId,generation:d.generation,revision:d.revision,destination:d.destination,
+       descriptor:d.descriptor,target:d.target,outcome:d.outcome,title:d.input?.metadata.title??d.manifest.name,
+       byteLength:d.prepared.byteLength,submitted:!!d.input,tested:!!d.confirmation});
+      cursor.continue();
+     }catch(e){failure=e;tx.abort();}
+    };
+    tx.oncomplete=()=>resolve(results);
+    tx.onabort=tx.onerror=()=>reject(failure??tx.error??new Error('Unable to read saved submissions.'));
+   });
+  }finally{db.close();}
+ }
+ async function exclusive<T>(d:PublicationDraft,work:(current:PublicationDraft)=>Promise<T>):Promise<T>{
+  if(typeof navigator==='undefined'||!navigator.locks)throw new Error('Publication recovery requires browser storage coordination support.');
+  return navigator.locks.request('studyverse:marketplace:publication:'+owner+':'+encodeURIComponent(d.projectId),
+   {mode:'exclusive',ifAvailable:true},async lock=>{
+    if(!lock)throw new Error('This submission is being managed in another window.');
+    const current=await read(d.projectId);
+    if(!current||current.generation!==d.generation||current.revision!==d.revision)conflict();
+    return work(current);
+   });
+ }
  async function change(draft:PublicationDraft,patch:Partial<Pick<PublicationDraft,'confirmation'|'input'|'target'|'outcome'>>):Promise<PublicationDraft>{
   return access(draft.projectId,'readwrite',(current,put)=>{
    if(!current||current.generation!==draft.generation||current.revision!==draft.revision)conflict();
@@ -80,6 +120,9 @@ export async function openPublicationDrafts(repo:StudyRepository,owner:string){
   return change(draft,{confirmation});
  }
  async function submit(draft:PublicationDraft,metadata:PublicationInput['metadata'],progress:TransferProgress,signal?:AbortSignal):Promise<PublicationDraft>{
+  return exclusive(draft,current=>submitCurrent(current,metadata,progress,signal));
+ }
+ async function submitCurrent(draft:PublicationDraft,metadata:PublicationInput['metadata'],progress:TransferProgress,signal?:AbortSignal):Promise<PublicationDraft>{
   if(draft.outcome)return draft;
   await assertSubmissionRuntime(draft.prepared,draft.confirmation);
   let current=draft;
@@ -110,24 +153,40 @@ export async function openPublicationDrafts(repo:StudyRepository,owner:string){
    put(null);
   });
  }
- /** Cancel only a known server session. A lost begin receipt must be reconciled
-  * by replaying its frozen request; never guess or discard an uncertain intent.
-  */
+ /** Replay a lost begin receipt using the frozen request before canceling.
+  * This may create the original reservation if begin never reached the server;
+  * it never uploads bytes or commits a publication. Unknown failures retain
+  * the journal, rather than guessing that a reservation does not exist. */
  async function cancel(draft:PublicationDraft):Promise<PublicationDraft|null>{
-  if(!draft.target||draft.outcome)throw new Error('Resume the submission first to reconcile its transfer.');
-  const api=createMarketplaceApi(owner);
-  const status=await api.transfer(draft.target.sessionId);
-  if(status.transferId!==draft.target.sessionId||status.publicationId!==draft.target.publicationId||
-     status.operation!==draft.target.operation||!sameRuntime(status.runtime,draft.target.runtime))conflict();
-  if(status.status==='complete'||status.status==='cleanup')return change(draft,{outcome:status});
-  if(status.status!=='failed'&&status.status!=='canceled')await api.cancelTransfer(draft.target.sessionId);
-  // The server has confirmed terminal cancellation or failure. A newer local
-  // journal must be reconciled separately rather than overwritten.
-  return access(draft.projectId,'readwrite',(current,put)=>{
-   if(!current||current.generation!==draft.generation||current.revision!==draft.revision)conflict();
-   put(null);return null;
+  return exclusive(draft,async current=>{
+   if(!current.input||current.outcome)throw new Error('No pending publication transfer.');
+   const api=createMarketplaceApi(owner);
+   if(!current.target){
+    const r=await startPublication(api,current.destination.publicationId,current.input,current.prepared,current.confirmation);
+    current=await change(current,{target:{accountId:owner,publicationId:r.publicationId,sessionId:r.transferId,
+     operation:current.destination.publicationId===null?'publish':'publish_update',runtime:r.runtime}});
+   }
+   const target=current.target!;
+   const verify=async()=>{
+    const s=await api.transfer(target.sessionId);
+    if(s.transferId!==target.sessionId||s.publicationId!==target.publicationId||s.operation!==target.operation||
+       !sameRuntime(s.runtime,target.runtime))conflict();
+    return s;
+   };
+   let status=await verify();
+   if(status.status==='complete'||status.status==='cleanup')return change(current,{outcome:status});
+   if(status.status!=='failed'&&status.status!=='canceled'){
+    await api.cancelTransfer(target.sessionId);
+    status=await verify();
+   }
+   if(status.status==='complete'||status.status==='cleanup')return change(current,{outcome:status});
+   if(status.status!=='failed'&&status.status!=='canceled')throw new Error('Cancellation is not yet confirmed. Retain the saved request.');
+   return access(current.projectId,'readwrite',(saved,put)=>{
+    if(!saved||saved.generation!==current.generation||saved.revision!==current.revision)conflict();
+    put(null);return null;
+   });
   });
  }
- return {read,create,confirm,submit,discard,cancel};
+ return {read,list,create,confirm,submit,discard,cancel};
 }
 export type PublicationDraftStore=Awaited<ReturnType<typeof openPublicationDrafts>>;
