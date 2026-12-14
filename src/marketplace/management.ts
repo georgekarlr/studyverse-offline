@@ -37,7 +37,17 @@ export async function openMarketplaceManagement(repo:StudyRepository,owner:strin
   assertStatus(status,target);
   return {current,target,status};
  }
+ async function withDownloadRequest<T>(id:string,work:()=>Promise<T>):Promise<T>{
+  if(typeof navigator==='undefined'||!navigator.locks)throw new Error('Managed downloads require browser storage coordination support.');
+  return navigator.locks.request('studyverse:marketplace:download:'+owner+':'+id,{mode:'exclusive',ifAvailable:true},lock=>{
+   if(!lock)throw new Error('This download is being managed in another window.');
+   return work();
+  });
+ }
  async function runDownload(id:string,selection:DownloadSelection,confirmReset:boolean,progress:TransferProgress,signal?:AbortSignal){
+  return withDownloadRequest(id,()=>runDownloadCurrent(id,selection,confirmReset,progress,signal));
+ }
+ async function runDownloadCurrent(id:string,selection:DownloadSelection,confirmReset:boolean,progress:TransferProgress,signal?:AbortSignal){
   local.assertWorkspaceCurrent();
   let intent=local.getDownloadIntent(id);
   if(!intent){
@@ -67,14 +77,35 @@ export async function openMarketplaceManagement(repo:StudyRepository,owner:strin
   return {installed,warning:await cleanup()};
  }
  async function cancelDownload(id:string,signal?:AbortSignal){
-  const intent=local.getDownloadIntent(id);
-  if(!intent)throw new Error('No pending download.');
-  // If begin response was lost, replay the exact request to discover the
-  // session first; never discard an uncertain remote reservation.
-  const {current,target,status}=await resolveIntent(intent,signal);
-  if(!['failed','canceled','complete'].includes(status.status))await api.cancelTransfer(target.sessionId,signal);
-  await local.abandonDownloadIntent(current,target);
-  return cleanup();
+  return withDownloadRequest(id,async()=>{
+   let intent=local.getDownloadIntent(id);
+   if(!intent)throw new Error('No pending download.');
+   if(!intent.sessionId){
+    const result=await api.abandonRequest(intent.requestKey,signal);
+    if(result.kind==='abandoned'){
+     await local.clearUnboundDownloadIntent(intent);
+     return cleanup();
+    }
+    const r=result.transfer;
+    const operation=intent.installedRevision?'update':'install';
+    if(r.operation!==operation||r.publicationId!==id||!sameRuntime(r.runtime,intent.runtime))
+     throw new Error('Download receipt changed.');
+    intent=await local.bindDownloadIntent(intent,{accountId:owner,publicationId:id,sessionId:r.transferId,operation,runtime:intent.runtime});
+   }
+   const {current,target,status}=await resolveIntent(intent,signal);
+   let final=status;
+   if(!['failed','canceled','complete'].includes(status.status)){
+    try{await api.cancelTransfer(target.sessionId,signal);}
+    catch(error){
+     final=await api.transfer(target.sessionId,signal);assertStatus(final,target);
+     if(!['failed','canceled','complete'].includes(final.status))throw error;
+    }
+    final=await api.transfer(target.sessionId,signal);assertStatus(final,target);
+   }
+   if(!['failed','canceled','complete'].includes(final.status))throw new Error('Cancellation is not yet confirmed.');
+   await local.abandonDownloadIntent(current,target);
+   return cleanup();
+  });
  }
  async function uninstall(id:string,generation:string){await local.uninstall(id,generation);return cleanup();}
  async function editPublication(p:PublicationSummary,metadata:PublicationInput['metadata']){

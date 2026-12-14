@@ -156,6 +156,15 @@ export function createMarketplaceApi(owner:string){
   async beginDownload(publicationId:string,expectedRevision:number,installedRevision:number,requestKey:string,signal?:AbortSignal){
    return receipt(await jsonRequest('/owned/'+id(publicationId)+'/install','POST',{expectedRevision,installedRevision,requestKey},signal));
   },
+  /** Explicit cancellation reconciliation: absence is authoritative only
+   * after the server has durably fenced the original begin request. */
+  async abandonRequest(requestKey:string,signal?:AbortSignal):Promise<{kind:'abandoned'}|{kind:'transfer';transfer:TransferStatusReceipt}>{
+   if(!/^[A-Za-z0-9_-]{16,128}$/.test(requestKey))throw new Error('Invalid request identity.');
+   const r=record(await jsonRequest('/requests/abandon','POST',{requestKey},signal));
+   if(r.kind==='abandoned')return {kind:'abandoned'};
+   if(r.kind==='transfer')return {kind:'transfer',transfer:transferStatus(r.transfer)};
+   return invalid();
+  },
   async transfer(session:string,signal?:AbortSignal){return transferStatus(await jsonRequest(transferPath(session),'GET',undefined,signal));},
   async uploadPart(session:string,part:number,blob:Blob,signal?:AbortSignal){
    if(!Number.isInteger(part)||part<1||part>10000||blob.size<1||blob.size>MARKETPLACE_CHUNK_BYTES)throw new Error('Invalid transfer part.');

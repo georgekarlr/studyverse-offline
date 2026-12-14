@@ -234,6 +234,20 @@ export class MarketplaceLocalStore {
  }
  /** Only after server-confirmed terminal state or delivery completion.
   * Retire staged bytes, never the current installation. */
+ /** Only after the server has fenced the request key and confirmed that no
+  * transfer exists. Never clear a bound or staged request here. */
+ async clearUnboundDownloadIntent(intent:DownloadIntent):Promise<void>{
+  this.requireWorkspace();
+  await this.sqlite.runInTransaction(db=>{
+   const current=this.intent(db,intent.publicationId);
+   if(!current||current.requestKey!==intent.requestKey||current.sessionId!==null||intent.sessionId!==null||
+      current.accountId!==this.owner||!sameRuntime(current.runtime,intent.runtime))
+    throw new Error('Download request changed.');
+   if(one(db,"SELECT session_id FROM marketplace_local_transfers WHERE account_id=? AND publication_id=? AND state='staging'",[this.owner,intent.publicationId]))
+    throw new Error('A staged transfer still exists.');
+   db.run('DELETE FROM marketplace_download_intents WHERE account_id=? AND publication_id=? AND request_key=? AND session_id IS NULL',[this.owner,intent.publicationId,intent.requestKey]);
+  });
+ }
  async abandonDownloadIntent(intent:DownloadIntent,target:TransferTarget):Promise<void>{
   this.requireWorkspace();
   await this.sqlite.runInTransaction(db=>{
