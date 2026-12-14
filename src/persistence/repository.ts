@@ -3,6 +3,7 @@ import {computeAdventureRewardSummary,MAX_ADVENTURE_ACTIVITY_ITEMS} from '../eng
 import {assertAdventureRunnableRecord,parseAdventureRunnableApp} from '../engine/runtime/adventureRunnableImport';
 import {buildSavedAdventureRunnableApp} from '../engine/runtime/adventureRunnableBuilder';
 import type { Database } from 'sql.js';
+import { isManagedModuleGeneration, isReservedMarketplaceModuleId } from '../marketplace/managedLifecycle';
 import { BUILTIN_GAME_MODULES, ALL_ITEM_TYPES } from '../engine/gameRegistry';
 import { assertValidModuleAuthoringSupportedTypes } from '../engine/gameIdePolicy';
 import {validateSessionSupportedTypes} from '../engine/runtime/sessionAuthoring';
@@ -173,6 +174,7 @@ export interface ProjectAssetSaveToken {
 }
 
 function projectSaveToken(db:Database,moduleId:string):ProjectAssetSaveToken|null {
+  if(isManagedModuleGeneration(db,moduleId))return null;
   const row=queryOne(db,'SELECT * FROM game_modules WHERE id=?',[moduleId]);
   if(!row)return null;
   const assetRevision=getAssetReference(db,moduleId);
@@ -742,7 +744,7 @@ export class StudyRepository {
   getGameModuleCatalog(): { modules: GameModuleRecord[]; issues: string[] } {
     const rows = queryAll(
       this.sqlite.raw,
-      'SELECT * FROM game_modules ORDER BY is_builtin DESC, created_at ASC'
+      'SELECT * FROM game_modules WHERE NOT EXISTS(SELECT 1 FROM marketplace_module_generations m WHERE m.module_id=game_modules.id) ORDER BY is_builtin DESC, created_at ASC'
     );
     const modules: GameModuleRecord[] = [];
     const issues: string[] = [];
@@ -917,7 +919,7 @@ export class StudyRepository {
 
   /** Session-specific source lifecycle, with exact revision checks. */
   listSessionSourceProjects():GameModuleRecord[]{
-    return queryAll(this.sqlite.raw,"SELECT * FROM game_modules WHERE game_type='study_session' AND is_builtin=0 AND COALESCE(is_compiled_app,0)=0 ORDER BY created_at ASC").map(rowToGameModule);
+    return queryAll(this.sqlite.raw,"SELECT * FROM game_modules WHERE game_type='study_session' AND is_builtin=0 AND COALESCE(is_compiled_app,0)=0 AND NOT EXISTS(SELECT 1 FROM marketplace_module_generations m WHERE m.module_id=game_modules.id) ORDER BY created_at ASC").map(rowToGameModule);
   }
 
   async saveSessionSourceProject(input:SaveCustomGameModuleInput,expected:ProjectAssetSaveToken|null):Promise<GameModuleRecord>{
@@ -1125,14 +1127,14 @@ export class StudyRepository {
    * Each import creates a distinct uninstalled record; source replacement is a
    * separate operation and is deliberately not available here. */
   listSessionRunnableProjects():GameModuleRecord[]{
-    return queryAll(this.sqlite.raw,"SELECT * FROM game_modules WHERE game_type='study_session' AND is_builtin=0 AND is_compiled_app=1 ORDER BY created_at ASC").map(rowToGameModule);
+    return queryAll(this.sqlite.raw,"SELECT * FROM game_modules WHERE game_type='study_session' AND is_builtin=0 AND is_compiled_app=1 AND NOT EXISTS(SELECT 1 FROM marketplace_module_generations m WHERE m.module_id=game_modules.id) ORDER BY created_at ASC").map(rowToGameModule);
   }
 
   /** Read only the requested session record, including compiled projects. Public
    * readiness is still enforced at the Practice route. */
   getSavedSessionProject(moduleId:string|undefined):GameModuleRecord|undefined{
     if(!moduleId)return undefined;
-    const row=queryOne(this.sqlite.raw,"SELECT * FROM game_modules WHERE id=? AND game_type='study_session' AND is_builtin=0",[moduleId]);
+    const row=queryOne(this.sqlite.raw,"SELECT * FROM game_modules WHERE id=? AND game_type='study_session' AND is_builtin=0 AND NOT EXISTS(SELECT 1 FROM marketplace_module_generations m WHERE m.module_id=game_modules.id)",[moduleId]);
     return row?rowToGameModule(row):undefined;
   }
 
@@ -1290,7 +1292,7 @@ export class StudyRepository {
   listAdventureProjects(): GameModuleRecord[] {
     return queryAll(
       this.sqlite.raw,
-      "SELECT * FROM game_modules WHERE game_type='study_adventure' AND is_builtin=0 ORDER BY created_at ASC"
+      "SELECT * FROM game_modules WHERE game_type='study_adventure' AND is_builtin=0 AND NOT EXISTS(SELECT 1 FROM marketplace_module_generations m WHERE m.module_id=game_modules.id) ORDER BY created_at ASC"
     ).map((row) => {
       const mod = rowToGameModule(row);
       normalizeSaveStateVersion(mod.state_version ?? 1);
@@ -1310,7 +1312,7 @@ export class StudyRepository {
     if (!moduleId) return undefined;
     const row = queryOne(
       this.sqlite.raw,
-      "SELECT * FROM game_modules WHERE id=? AND game_type='study_adventure' AND is_builtin=0",
+      "SELECT * FROM game_modules WHERE id=? AND game_type='study_adventure' AND is_builtin=0 AND NOT EXISTS(SELECT 1 FROM marketplace_module_generations m WHERE m.module_id=game_modules.id)",
       [moduleId]
     );
     return row ? rowToGameModule(row) : undefined;
@@ -1418,7 +1420,7 @@ export class StudyRepository {
   listIndependentProjects(): GameModuleRecord[] {
     return queryAll(
       this.sqlite.raw,
-      "SELECT * FROM game_modules WHERE game_type='independent' AND is_builtin=0 ORDER BY created_at ASC"
+      "SELECT * FROM game_modules WHERE game_type='independent' AND is_builtin=0 AND NOT EXISTS(SELECT 1 FROM marketplace_module_generations m WHERE m.module_id=game_modules.id) ORDER BY created_at ASC"
     ).map((row) => {
       const mod = rowToGameModule(row);
       normalizeSaveStateVersion(mod.state_version ?? 1);
@@ -1438,7 +1440,7 @@ export class StudyRepository {
     if (!moduleId) return undefined;
     const row = queryOne(
       this.sqlite.raw,
-      "SELECT * FROM game_modules WHERE id=? AND game_type='independent' AND is_builtin=0",
+      "SELECT * FROM game_modules WHERE id=? AND game_type='independent' AND is_builtin=0 AND NOT EXISTS(SELECT 1 FROM marketplace_module_generations m WHERE m.module_id=game_modules.id)",
       [moduleId]
     );
     return row ? rowToGameModule(row) : undefined;
@@ -1721,6 +1723,9 @@ export class StudyRepository {
           error: `Game module "${scope.moduleId}" cannot store "${scope.integrationType}" save state.`,
         };
       }
+      if(isManagedModuleGeneration(db,scope.moduleId)&&(!input.expectedLaunchToken||Number(modRow.installed)!==1)){
+        return {ok:false,reason:'stale_launch',error:'Reopen the managed game before changing its saved state.'};
+      }
       if (input.expectedLaunchToken !== undefined && input.expectedLaunchToken !== null) {
         const currentToken = computeAdventureLaunchToken(modRow, getEffectiveAssetRevisionToken(db, scope.moduleId));
         if (currentToken !== input.expectedLaunchToken) {
@@ -1851,6 +1856,9 @@ export class StudyRepository {
           reason: 'wrong_category',
           error: `Game module "${scope.moduleId}" does not match "${scope.integrationType}".`,
         };
+      }
+      if(isManagedModuleGeneration(db,scope.moduleId)&&(!input.expectedLaunchToken||Number(modRow.installed)!==1)){
+        return {ok:false,reason:'stale_launch',error:'Reopen the managed game before changing its saved state.'};
       }
       if (input.expectedLaunchToken !== undefined && input.expectedLaunchToken !== null) {
         const currentToken = computeAdventureLaunchToken(modRow, getEffectiveAssetRevisionToken(db, scope.moduleId));
@@ -2726,6 +2734,7 @@ export class StudyRepository {
       if (!modRow || Number(modRow.is_builtin) === 1 || resolveStoredGameIntegrationType(modRow.game_type) !== 'study_adventure') {
         throw new Error('Official study receipts require a Study Adventure game module.');
       }
+      if(isManagedModuleGeneration(db,input.moduleId)&&!input.expectedLaunchToken)throw Error('Reopen the managed game before recording progress.');
       if(input.expectedLaunchToken!==undefined&&(Number(modRow.installed)!==1||computeAdventureLaunchToken(modRow,getEffectiveAssetRevisionToken(db,input.moduleId))!==input.expectedLaunchToken))throw Error('Adventure launch changed before activity completion.');
 
       const existing = queryOne(
@@ -3202,19 +3211,19 @@ export class StudyRepository {
 
   hasSaveBearingRecords(db: Database = this.sqlite.raw): boolean {
     return Boolean(
-      db.exec('SELECT 1 FROM game_saves LIMIT 1')[0]?.values.length ||
-        db.exec('SELECT 1 FROM activity_completion_receipts LIMIT 1')[0]?.values.length ||
-        db.exec("SELECT 1 FROM game_modules WHERE game_type IN ('study_adventure', 'independent') LIMIT 1")[0]
+      db.exec('SELECT 1 FROM game_saves WHERE NOT EXISTS(SELECT 1 FROM marketplace_module_generations m WHERE m.module_id=game_saves.module_id) LIMIT 1')[0]?.values.length ||
+        db.exec('SELECT 1 FROM activity_completion_receipts WHERE NOT EXISTS(SELECT 1 FROM marketplace_module_generations m WHERE m.module_id=activity_completion_receipts.module_id) LIMIT 1')[0]?.values.length ||
+        db.exec("SELECT 1 FROM game_modules WHERE game_type IN ('study_adventure', 'independent') AND NOT EXISTS(SELECT 1 FROM marketplace_module_generations m WHERE m.module_id=game_modules.id) LIMIT 1")[0]
           ?.values.length
     );
   }
 
   private buildSaveLibraryRecords(db:Database):SaveLibraryRecords{
-      const saves=queryAll(db,'SELECT * FROM game_saves ORDER BY module_id').map(row=>decodeStoredGameSaveRow({
+      const saves=queryAll(db,'SELECT * FROM game_saves WHERE NOT EXISTS(SELECT 1 FROM marketplace_module_generations m WHERE m.module_id=game_saves.module_id) ORDER BY module_id').map(row=>decodeStoredGameSaveRow({
         module_id:String(row.module_id),game_type:String(row.game_type),state_version:Number(row.state_version),revision:Number(row.revision),
         state_json:String(row.state_json),created_at:String(row.created_at),updated_at:String(row.updated_at)
       }).record);
-      const receipts=queryAll(db,'SELECT * FROM activity_completion_receipts ORDER BY activity_id').map(row=>this.rowToActivityReceipt(row));
+      const receipts=queryAll(db,'SELECT * FROM activity_completion_receipts WHERE NOT EXISTS(SELECT 1 FROM marketplace_module_generations m WHERE m.module_id=activity_completion_receipts.module_id) ORDER BY activity_id').map(row=>this.rowToActivityReceipt(row));
       return {game_saves:saves,activity_receipts:receipts};
   }
 
@@ -3655,7 +3664,7 @@ export class StudyRepository {
         plays_count: Number(r.plays_count),
         last_played_at: String(r.last_played_at),
       })),
-      game_modules: queryAll(db, 'SELECT * FROM game_modules ORDER BY is_builtin DESC, created_at ASC').map((row): StoredGameModuleRecord => ({...rowToGameModule(row), supported_types: String(row.id)==='standard' ? [...ALL_ITEM_TYPES] : JSON.parse(String(row.supported_types_json ?? '[]')) as StoredStudyItemType[]})),
+      game_modules: queryAll(db, 'SELECT * FROM game_modules WHERE NOT EXISTS(SELECT 1 FROM marketplace_module_generations m WHERE m.module_id=game_modules.id) ORDER BY is_builtin DESC, created_at ASC').map((row): StoredGameModuleRecord => ({...rowToGameModule(row), supported_types: String(row.id)==='standard' ? [...ALL_ITEM_TYPES] : JSON.parse(String(row.supported_types_json ?? '[]')) as StoredStudyItemType[]})),
     };
   }
 
@@ -3675,6 +3684,7 @@ export class StudyRepository {
     backup=uninstalledSessionBackupLibrary(structuredClone(backup));
     const seenModuleIds = new Set<string>();
     for (const mod of backup.game_modules ?? []) {
+      if(isReservedMarketplaceModuleId(mod.id)||isManagedModuleGeneration(this.sqlite.raw,mod.id))throw Error('Managed game installations cannot be restored from a library backup.');
       const gameType = resolveStoredGameIntegrationType(mod.game_type);
       if (gameType==='study_session')assertSessionBackupModule(mod);
       else if(gameType==='study_adventure'&&saveRecords)assertAdventureBackupModule(mod);
@@ -3721,6 +3731,13 @@ export class StudyRepository {
       }
     }
     const restoreRecords=(db:Database):void=>{
+      // Fail closed until restore can preserve the managed generation, receipts
+      // and the related study history together. No destructive restore attempt.
+      if(db.exec("SELECT 1 FROM marketplace_module_generations WHERE state='active' LIMIT 1")[0]?.values.length)
+        throw Error('Uninstall managed marketplace games before restoring a library backup. Existing data was preserved.');
+      if(saveRecords&&(saveRecords.game_saves.some(s=>isReservedMarketplaceModuleId(s.moduleId)||isManagedModuleGeneration(db,s.moduleId))||
+        saveRecords.activity_receipts.some(s=>isReservedMarketplaceModuleId(s.moduleId)||isManagedModuleGeneration(db,s.moduleId))))
+        throw Error('Managed game saves cannot be imported from a backup.');
       if(universalManifests===undefined)this.assertLegacyBackupCanRepresentAssets(db);
       if (assets===undefined && db.exec('SELECT 1 FROM game_asset_refs LIMIT 1')[0]?.values.length) throw new Error('A compatible binary asset restore is required. Existing data was preserved.');
       if (!saveRecords && backup.game_modules && backup.game_modules.length > 0 && this.hasSaveBearingRecords(db)) {

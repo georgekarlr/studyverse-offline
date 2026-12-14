@@ -3,7 +3,7 @@ import { parseSessionRunnableApp, verifyParsedSessionRunnableAssets } from '../e
 import { parseAdventureRunnableApp } from '../engine/runtime/adventureRunnableImport';
 import { parseIndependentRunnableApp } from '../engine/runtime/independentRunnableImport';
 import type { GameIntegrationType } from '../engine/gameIntegrationTypes';
-import type { StudyItemType } from '../types/study';
+import type { StudyItemType, SessionRequirements } from '../types/study';
 import { MARKETPLACE_MAX_HTML_BYTES } from './api';
 
 export interface RunnableDescriptor {
@@ -12,13 +12,23 @@ export interface RunnableDescriptor {
  readonly supportedTypes: readonly StudyItemType[];
 }
 
+export interface RunnableManifestMetadata {
+ readonly name:string;
+ readonly bundle_name:string|null;
+ readonly description:string;
+ readonly framework:'vanilla';
+ readonly supported_types:readonly StudyItemType[];
+ readonly state_version?:number;
+ readonly session_requirements?:SessionRequirements;
+}
+
 /** Reuse the actual existing category parsers and Session asset decoder.
  * Never mount the submitted standalone host during import or validation.
  */
-export async function inspectManagedRunnable(bytes: Blob, expected: RunnableDescriptor): Promise<{html:string;descriptor:RunnableDescriptor}> {
+export async function inspectManagedRunnable(bytes: Blob, expected: RunnableDescriptor): Promise<{html:string;descriptor:RunnableDescriptor;manifest:RunnableManifestMetadata}> {
  if (bytes.size < 1 || bytes.size > MARKETPLACE_MAX_HTML_BYTES) throw new Error('Unsupported runnable size.');
  const html = new TextDecoder('utf-8',{fatal:true}).decode(await bytes.arrayBuffer());
- let manifest: {framework:'vanilla';supported_types:StudyItemType[]};
+ let manifest: RunnableManifestMetadata;
  switch (expected.category) {
   case 'standard_study': {
    const parsed=parseRunnableAppHtml(html);
@@ -36,5 +46,5 @@ export async function inspectManagedRunnable(bytes: Blob, expected: RunnableDesc
  }
  if(manifest.framework!==expected.framework || [...manifest.supported_types].sort().join(',')!==[...expected.supportedTypes].sort().join(','))
   throw new Error('Runnable does not match its marketplace metadata.');
- return {html,descriptor:{category:expected.category,framework:manifest.framework,supportedTypes:[...manifest.supported_types]}};
+ return {html,manifest,descriptor:{category:expected.category,framework:manifest.framework,supportedTypes:[...manifest.supported_types]}};
 }

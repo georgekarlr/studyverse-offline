@@ -314,6 +314,32 @@ export const MIGRATIONS: Migration[] = [
         ON marketplace_local_transfers(account_id,state,cleaned_at);
     `,
   },
+  {
+    id: '018_managed_game_lifecycle',
+    sql: `
+      CREATE TABLE marketplace_module_generations (
+        module_id TEXT PRIMARY KEY,
+        account_id TEXT NOT NULL,
+        publication_id TEXT NOT NULL,
+        generation TEXT NOT NULL UNIQUE,
+        state TEXT NOT NULL CHECK(state IN ('creating','active','retired')),
+        retired_at TEXT
+      );
+      CREATE TRIGGER marketplace_module_insert_guard BEFORE INSERT ON game_modules
+      WHEN (substr(NEW.id,1,12)='marketplace_' OR EXISTS(
+        SELECT 1 FROM marketplace_module_generations WHERE module_id=NEW.id))
+        AND NOT EXISTS(SELECT 1 FROM marketplace_module_generations
+          WHERE module_id=NEW.id AND state='creating')
+      BEGIN SELECT RAISE(ABORT,'Managed game identity cannot be imported or edited'); END;
+      CREATE TRIGGER marketplace_module_update_guard BEFORE UPDATE ON game_modules
+      WHEN EXISTS(SELECT 1 FROM marketplace_module_generations WHERE module_id=OLD.id OR module_id=NEW.id)
+        OR (NEW.id<>OLD.id AND substr(NEW.id,1,12)='marketplace_')
+      BEGIN SELECT RAISE(ABORT,'Use the managed game lifecycle'); END;
+      CREATE TRIGGER marketplace_module_delete_guard BEFORE DELETE ON game_modules
+      WHEN EXISTS(SELECT 1 FROM marketplace_module_generations WHERE module_id=OLD.id AND state<>'retired')
+      BEGIN SELECT RAISE(ABORT,'Use the managed game lifecycle'); END;
+    `,
+  },
 ];
 
 export function runMigrations(db: Database): string[] {

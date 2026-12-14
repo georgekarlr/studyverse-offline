@@ -10,6 +10,7 @@ import { matchesTransferTarget, type TransferTarget } from './transferState';
 import { ManagedBinaryStore } from './managedBytes';
 import type { DownloadStage } from './transferDriver';
 import { inspectManagedRunnable, type RunnableDescriptor } from './runtimeValidation';
+import { managedGameLifecycle } from './managedLifecycle';
 
 type Row=Record<string,unknown>;
 type Param=string|number|null;
@@ -48,16 +49,6 @@ function installation(r:Row):LocalManagedInstallation{
  if(descriptor.category!==r.category||descriptor.framework!=='vanilla')throw new Error('Managed game category is inconsistent.');
  return {accountId:String(r.account_id),publicationId:String(r.publication_id),category:r.category,runtime,
   generation:String(r.generation),moduleId:String(r.module_id),sessionId:String(r.session_id),descriptor,installedAt:String(r.installed_at)};
-}
-
-/** Required adapter for the existing runtime/save lifecycle. It must retire
- * all old-generation game progress and reject stale writers in the SAME
- * SQLite transaction. No standalone save engine is created here.
- * Not wired to game_modules, launch, backups or recovery checkpoints yet.
- */
-export interface ManagedLifecycleAdapter {
- replace(db:Database,previous:LocalManagedInstallation|null,next:LocalManagedInstallation):void;
- uninstall(db:Database,previous:LocalManagedInstallation):void;
 }
 
 export class MarketplaceLocalStore {
@@ -183,14 +174,14 @@ export class MarketplaceLocalStore {
   * The old bytes remain until the committed retirement is cleaned.
   */
  async commitInstallation(target:TransferTarget,descriptor:RunnableDescriptor,ack:TransferStatusReceipt,
-  confirmReset:boolean,lifecycle:ManagedLifecycleAdapter):Promise<LocalManagedInstallation>{
+  confirmReset:boolean):Promise<LocalManagedInstallation>{
   const j=this.requireStaging(target);
   if(ack.status!=='complete'||ack.operation!==target.operation||ack.transferId!==target.sessionId
    ||ack.publicationId!==target.publicationId||!sameRuntime(ack.runtime,target.runtime)||ack.acknowledgedBytes!==target.runtime.byteLength)
    throw new Error('The verified download has not been acknowledged.');
   if(target.operation==='update'&&!confirmReset)throw new Error('Confirm the saved-progress reset before updating.');
   const blob=await this.downloads.getBlob(target);
-  await inspectManagedRunnable(blob,descriptor);
+  const parsed=await inspectManagedRunnable(blob,descriptor);
   await this.binaries.seal(target);
   return this.sqlite.runInTransaction(db=>{
    const current=this.journal(db,target.sessionId),old=this.findInstallation(db,target.publicationId);
@@ -208,7 +199,7 @@ export class MarketplaceLocalStore {
    const next:LocalManagedInstallation={accountId:this.owner,publicationId:target.publicationId,category:descriptor.category,
     runtime:target.runtime,generation,moduleId:'marketplace_'+generation,sessionId:target.sessionId,descriptor,installedAt:now()};
    // Must reset old game-local progress and update the runtime projection atomically.
-   lifecycle.replace(db,old,next);
+   managedGameLifecycle.replace(db,old,next,parsed.manifest);
    if(old)db.run("UPDATE marketplace_local_transfers SET state='retired',updated_at=? WHERE account_id=? AND session_id=? AND state='installed'",[now(),this.owner,old.sessionId]);
    db.run(`INSERT INTO marketplace_installations(account_id,publication_id,category,revision,sha256,byte_length,generation,module_id,session_id,descriptor_json,installed_at)
     VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account_id,publication_id) DO UPDATE SET
@@ -228,12 +219,12 @@ export class MarketplaceLocalStore {
    db.run("UPDATE marketplace_local_transfers SET state='retired',updated_at=? WHERE account_id=? AND session_id=?",[now(),this.owner,target.sessionId]);
   });
  }
- async uninstall(id:string,expectedGeneration:string,lifecycle:ManagedLifecycleAdapter):Promise<void>{
+ async uninstall(id:string,expectedGeneration:string):Promise<void>{
   this.requireWorkspace();
   await this.sqlite.runInTransaction(db=>{
    const old=this.findInstallation(db,id);
    if(!old||old.generation!==expectedGeneration)throw new Error('Installation changed.');
-   lifecycle.uninstall(db,old);
+   managedGameLifecycle.uninstall(db,old);
    db.run('DELETE FROM marketplace_installations WHERE account_id=? AND publication_id=?',[this.owner,id]);
    db.run("UPDATE marketplace_local_transfers SET state='retired',updated_at=? WHERE account_id=? AND session_id=?",[now(),this.owner,old.sessionId]);
    // Ownership metadata intentionally preserved.
