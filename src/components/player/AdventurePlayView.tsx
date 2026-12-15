@@ -11,6 +11,7 @@ import { mountAdventureSandbox,mountImportedAdventureSandbox,mountPackagedAdvent
 import { prepareLocalEngineSource } from '../../engine/runtime/localEngineProject';
 import type { StudyRepository } from '../../persistence/repository';
 import { isReservedMarketplaceModuleId } from '../../marketplace/managedLifecycle';
+import {collectCheckpointModuleIds} from '../../marketplace/retiredCheckpointReferences';
 import { resolveManagedLaunch } from '../../marketplace/launch';
 import {
   acquireLaunchAssetLease,
@@ -108,7 +109,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
   const [hostNotice, setHostNotice] = useState<string | null>(null);
   const recovery = useRunRecovery<AdventureRunCheckpointState>(
     props.owner,props.runId,'adventure_run',props.initialCheckpoint,(owner,state,revision)=>{
-      return props.repo.withManagedRecoveryWrite(owner,[state.moduleId],()=>saveAdventureRunCheckpoint(owner,state,revision));
+      return props.repo.withManagedRecoveryWrite(owner,collectCheckpointModuleIds(state),()=>saveAdventureRunCheckpoint(owner,state,revision));
     }
   );
   const startedAt=useRef(props.initialCheckpoint?.state.startedAt??new Date().toISOString());

@@ -441,6 +441,12 @@ export class StudyRepository {
     });
   }
 
+  /** Also recognizes damaged registry/installation identities, not only the
+   * reserved prefix. These must not fall through to ordinary playback. */
+  isProtectedGameModule(moduleId:string):boolean{
+    return isProtectedMarketplaceModuleId(this.sqlite.raw,moduleId);
+  }
+
   /** Guard generation-specific recovery writes; never allow an old module ID
    * to be silently interpreted as a new installation. */
   assertManagedRecoveryCurrent(owner:string,moduleIds:readonly string[]):void {

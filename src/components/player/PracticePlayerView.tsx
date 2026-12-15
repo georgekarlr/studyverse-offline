@@ -25,6 +25,7 @@ import { createSessionCompletionRecorder } from '../../services/sessionCompletio
 import { usePracticeLaunchSnapshot } from '../games/usePracticeLaunchSnapshot';
 import { useManagedPracticeLaunch } from '../../marketplace/useManagedPracticeLaunch';
 import { isReservedMarketplaceModuleId } from '../../marketplace/managedLifecycle';
+import {collectCheckpointModuleIds} from '../../marketplace/retiredCheckpointReferences';
 import { presentPlayerRuntimeFailure } from '../../engine/runtime/graphicsDiagnostics';
 import { playFeedbackTone } from '../../services/soundService';
 import type {
@@ -257,8 +258,7 @@ function StandardPracticePlayerView({
     createRevisionedStudyCheckpointWriter<StandardStudyCheckpointState>(
       initialStandardCheckpoint?.revision ?? 0,
       (snapshot, revision) => {
-        const ids=[...snapshot.queue,...snapshot.initialQueue,...snapshot.reviewQueue].map(item=>item.moduleId);
-        return repo.withManagedRecoveryWrite(owner,[...ids,...Object.keys(snapshot.pinnedModules)],()=>saveStandardStudyCheckpoint(owner,snapshot,revision));
+        return repo.withManagedRecoveryWrite(owner,collectCheckpointModuleIds(snapshot),()=>saveStandardStudyCheckpoint(owner,snapshot,revision));
       },
       revision=>deleteRecoveryCheckpoint(owner,'standard_study',sessionId,revision)
     )

@@ -44,6 +44,7 @@ import { buildSessionReviewPresentation } from '../../engine/sessionReviewModel'
 import { createSessionCompletionRecorder } from '../../services/sessionCompletionRecorder';
 import type { StudyRepository } from '../../persistence/repository';
 import { isReservedMarketplaceModuleId } from '../../marketplace/managedLifecycle';
+import {collectCheckpointModuleIds} from '../../marketplace/retiredCheckpointReferences';
 import { resolveManagedLaunch } from '../../marketplace/launch';
 import type { GameModuleRecord, PracticeLaunchConfig, StudyQueueItem } from '../../types/study';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -95,7 +96,7 @@ export function SessionGamePracticeView(p: Props) {
     createRevisionedStudyCheckpointWriter<SessionStudyCheckpointState>(
       p.initialCheckpoint?.revision ?? 0,
       (snapshot, revision) => {
-        return p.repo.withManagedRecoveryWrite(p.owner,[snapshot.moduleId],()=>saveSessionStudyCheckpoint(p.owner,snapshot,revision,'writer-owned'));
+        return p.repo.withManagedRecoveryWrite(p.owner,collectCheckpointModuleIds(snapshot),()=>saveSessionStudyCheckpoint(p.owner,snapshot,revision,'writer-owned'));
       },
       revision=>deleteRecoveryCheckpoint(p.owner,'session_study',p.sessionId,revision),
       captureSessionStudyCheckpoint

@@ -14,6 +14,7 @@ import type { PublicIndependentState } from '../../engine/runtime/independentTyp
 import { prepareLocalEngineSource } from '../../engine/runtime/localEngineProject';
 import type { StudyRepository } from '../../persistence/repository';
 import { isReservedMarketplaceModuleId } from '../../marketplace/managedLifecycle';
+import {collectCheckpointModuleIds} from '../../marketplace/retiredCheckpointReferences';
 import { resolveManagedLaunch } from '../../marketplace/launch';
 import {
   acquireLaunchAssetLease,
@@ -87,7 +88,7 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
   const [hostNotice, setHostNotice] = useState<string | null>(null);
   const recovery = useRunRecovery<IndependentRunCheckpointState>(
     props.owner,props.runId,'independent_run',props.initialCheckpoint,(owner,state,revision)=>{
-      return props.repo.withManagedRecoveryWrite(owner,[state.moduleId],()=>saveIndependentRunCheckpoint(owner,state,revision));
+      return props.repo.withManagedRecoveryWrite(owner,collectCheckpointModuleIds(state),()=>saveIndependentRunCheckpoint(owner,state,revision));
     }
   );
   const startedAt=useRef(props.initialCheckpoint?.state.startedAt??new Date().toISOString());
