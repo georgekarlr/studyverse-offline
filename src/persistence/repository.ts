@@ -1,3 +1,4 @@
+import {isSupportedRuntime} from '../marketplace/runtimeLimits';
 import {hasAppliedAdventureReceipt} from '../engine/runtime/adventureReceiptCheckpoint';
 import {computeAdventureRewardSummary,MAX_ADVENTURE_ACTIVITY_ITEMS} from '../engine/runtime/adventureController';
 import {assertAdventureRunnableRecord,parseAdventureRunnableApp} from '../engine/runtime/adventureRunnableImport';
@@ -435,9 +436,11 @@ export class StudyRepository {
     let owned:OwnedGame[];
     try{const parsed=JSON.parse(String(cache.items_json));if(!Array.isArray(parsed))return [];owned=parsed;}catch{return [];}
     const allowed=new Map(owned.filter(g=>g&&g.accountId===owner&&g.entitlement==='active'&&(g.availability==='available'||g.availability==='deleted')).map(g=>[g.publicationId,g]));
-    return queryAll(db,'SELECT module_id,publication_id,category FROM marketplace_installations WHERE account_id=? ORDER BY installed_at DESC',[owner]).flatMap(row=>{
+    return queryAll(db,'SELECT module_id,publication_id,category,runtime_format,revision,sha256,byte_length FROM marketplace_installations WHERE account_id=? ORDER BY installed_at DESC',[owner]).flatMap(row=>{
       const game=allowed.get(String(row.publication_id));
       if(!game||game.category!==row.category)return [];
+      if(row.runtime_format!=='html-v1'&&row.runtime_format!=='binary-v1')return [];
+      if(!isSupportedRuntime({format:row.runtime_format,revision:Number(row.revision),sha256:String(row.sha256),byteLength:Number(row.byte_length)}))return [];
       const module=this.getManagedLaunchProjection(owner,String(row.module_id));
       return module&&module.game_type===game.category?[module]:[];
     });

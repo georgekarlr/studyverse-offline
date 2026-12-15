@@ -1,3 +1,4 @@
+import {isSupportedRuntime} from '../../marketplace/runtimeLimits';
 import {useEffect,useId,useRef,useState} from 'react';
 import {ConfirmDialog} from '../ui/ConfirmDialog';
 import {TopLayerDialog} from '../ui/TopLayerDialog';
@@ -109,7 +110,7 @@ export function MarketplaceLibraryPanel(props:Props){
    {intents.map(intent=><article key={intent.requestKey} className="holo-card rounded-xl p-4 space-y-2">
     <h3 className="font-semibold">{owned.find(g=>g.publicationId===intent.publicationId)?.metadata.title??'Pending game transfer'}</h3>
     <p className="text-xs">Pending {intent.installedRevision?'update':'installation'} · {mb(intent.runtime.byteLength)}</p>
-    <div className="flex flex-wrap gap-2"><button type="button" className={primary} disabled={locked} onClick={()=>requestDownload(intent.publicationId,{runtime:intent.runtime,generation:intent.expectedInstallGeneration},Boolean(intent.installedRevision))}>Resume</button><button type="button" className={btn} disabled={locked} onClick={()=>cancelDownload(intent.publicationId)}>Cancel Transfer</button></div>
+    <div className="flex flex-wrap gap-2"><button type="button" className={primary} disabled={locked||!isSupportedRuntime(intent.runtime)} onClick={()=>requestDownload(intent.publicationId,{runtime:intent.runtime,generation:intent.expectedInstallGeneration},Boolean(intent.installedRevision))}>Resume</button><button type="button" className={btn} disabled={locked} onClick={()=>cancelDownload(intent.publicationId)}>Cancel Transfer</button></div>
    </article>)}
    {!owned.length&&!intents.length&&<p className="holo-card rounded-xl p-4 text-sm">No owned games in this category. Fetch Games to refresh your ownership.</p>}
    {owned.map(game=>{
@@ -118,7 +119,7 @@ export function MarketplaceLibraryPanel(props:Props){
      <p className="text-xs">Version {game.metadata.versionLabel}{game.runtime?' · '+mb(game.runtime.byteLength):''} · {game.metadata.visibility==='private'?'Private':'Public'}</p>
      <p className="text-xs font-medium">{({not_installed:'Not installed',installed:'Installed',update_available:'Update available',unavailable:'No longer available for download',restricted:'Access restricted',inconsistent:'Refresh required'} as const)[state]}</p>
      <Details metadata={game.metadata}/>
-     {!pending&&game.runtime&&(state==='not_installed'||state==='update_available')&&<button type="button" className={primary} disabled={locked} onClick={()=>requestDownload(game.publicationId,{runtime:game.runtime!,generation:local?.generation??null},state==='update_available')}>{state==='update_available'?'Update':'Install'}</button>}
+     {!pending&&game.runtime&&(state==='not_installed'||state==='update_available')&&<button type="button" className={primary} disabled={locked||!isSupportedRuntime(game.runtime!)} onClick={()=>requestDownload(game.publicationId,{runtime:game.runtime!,generation:local?.generation??null},state==='update_available')}>{state==='update_available'?'Update':'Install'}</button>}
     </article>;
    })}
   </>}
@@ -126,15 +127,16 @@ export function MarketplaceLibraryPanel(props:Props){
    {!installed.length&&<p className="holo-card-subtle rounded-xl p-3 text-xs">No marketplace games installed in this category. Local modules are listed below.</p>}
    {installed.map(g=>{
     const game=owned.find(x=>x.publicationId===g.publicationId),projection=repo.getManagedLaunchProjection(owner,g.moduleId);
-    const playable=Boolean(game&&game.entitlement==='active'&&(game.availability==='available'||game.availability==='deleted'));
+    const formatAvailable=isSupportedRuntime(g.runtime);
+    const playable=Boolean(formatAvailable&&game&&game.entitlement==='active'&&(game.availability==='available'||game.availability==='deleted'));
     const canPlay=g.category==='study_adventure'?Boolean(props.onPlayAdventure):g.category==='independent'?Boolean(props.onPlayIndependent):false;
     return <article key={g.generation} className="holo-card rounded-2xl p-4 space-y-2">
      <h3 className="font-semibold break-words">{game?.metadata.title??projection?.name??'Managed game'}</h3>
-     <p className="text-xs">Installed revision {g.runtime.revision} · {mb(g.runtime.byteLength)} · {playable?'Authorized':'Access unavailable'}</p>
+     <p className="text-xs">Installed revision {g.runtime.revision} · {mb(g.runtime.byteLength)} · {!formatAvailable?'Runtime format temporarily unavailable':playable?'Authorized':'Access unavailable'}</p>
      {game&&<Details metadata={game.metadata}/>}
      <div className="flex flex-wrap items-center gap-2">
       {canPlay&&<button type="button" className={primary} disabled={locked||!playable} onClick={()=>play(g)}>Play</button>}
-      {!canPlay&&<span className="text-xs">Select this installed game when configuring a compatible Study Set practice session.</span>}
+      {!canPlay&&formatAvailable&&<span className="text-xs">Select this installed game when configuring a compatible Study Set practice session.</span>}
       <button type="button" className={btn} disabled={locked||intents.some(i=>i.publicationId===g.publicationId)} onClick={()=>uninstall(g)}>Uninstall</button>
      </div>
     </article>;

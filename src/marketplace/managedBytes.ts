@@ -1,4 +1,4 @@
-import {isSupportedRuntime} from './runtimeLimits';
+import {isSupportedRuntime,isRuntimeWithinFormatLimit} from './runtimeLimits';
 import { LIBRARY_IDB_NAME, LIBRARY_IDB_VERSION } from '../persistence/sqliteDatabase';
 import { assertQuotaForStagedBytes, normalizeStorageError } from '../persistence/projectContent/quotaManager';
 import { MARKETPLACE_CHUNK_BYTES } from './api';
@@ -34,9 +34,9 @@ export function openMarketplaceLibrary():Promise<IDBDatabase>{
   request.onsuccess=()=>{const db=request.result;if(blocked){db.close();return;}db.onversionchange=()=>db.close();resolve(db);};
  });
 }
-function validateTarget(owner:string,t:TransferTarget){
+function validateTarget(owner:string,t:TransferTarget,cleanupOnly=false){
  if(t.accountId!==owner||!UUID.test(owner)||!UUID.test(t.sessionId)||!UUID.test(t.publicationId)
-  ||!['install','update'].includes(t.operation)||!isSupportedRuntime(t.runtime))
+  ||!['install','update'].includes(t.operation)||!(cleanupOnly?isRuntimeWithinFormatLimit(t.runtime):isSupportedRuntime(t.runtime)))
   throw new Error('Invalid managed game transfer.');
 }
 function key(owner:string,session:string){return 'marketplace:account:'+owner+':runtime:'+session;}
@@ -52,8 +52,8 @@ function empty(t:TransferTarget):BinaryStage{return {target:structuredClone(t),c
 
 export class ManagedBinaryStore implements DownloadStage {
  constructor(private readonly owner:string,private readonly requireWorkspace:()=>void,private readonly requireStaging:(t:TransferTarget)=>void,private readonly requireRetired:(t:TransferTarget)=>void){}
- private async access<T>(target:TransferTarget,mode:IDBTransactionMode,fn:(value:StoredStage|undefined,put:(v:StoredStage)=>void)=>T):Promise<T>{
-  this.requireWorkspace();validateTarget(this.owner,target);
+ private async access<T>(target:TransferTarget,mode:IDBTransactionMode,fn:(value:StoredStage|undefined,put:(v:StoredStage)=>void)=>T,cleanupOnly=false):Promise<T>{
+  this.requireWorkspace();validateTarget(this.owner,target,cleanupOnly);
   const db=await openMarketplaceLibrary();
   try{
    this.requireWorkspace();
@@ -121,6 +121,6 @@ export class ManagedBinaryStore implements DownloadStage {
    this.requireRetired(t);
    if(v&&v.state!=='retired')assertRecord(v,t);
    put({state:'retired'});
-  });
+  },true);
  }
 }

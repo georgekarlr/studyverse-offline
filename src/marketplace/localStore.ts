@@ -123,6 +123,7 @@ export class MarketplaceLocalStore {
   this.requireWorkspace();
   const installed=this.getInstallation(id);
   if(!installed||installed.generation!==generation)throw new Error('The game installation changed.');
+  if(!isSupportedRuntime(installed.runtime))throw new Error('This installed game format is temporarily unavailable. Your installation and saves are retained.');
   const game=this.readOwned()?.items.find(g=>g.publicationId===id);
   if(!game||game.accountId!==this.owner||game.category!==installed.category||
      game.entitlement!=='active'||(game.availability!=='available'&&game.availability!=='deleted'))

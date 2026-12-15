@@ -6,7 +6,7 @@ import type { TransferOperation, TransferStatus } from './transferState';
 
 const BASE=(import.meta.env.VITE_STUDYVERSE_API_URL||'https://studyapi.ceintelly.com').replace(/\/$/,'')+'/v1/game-marketplace';
 export const MARKETPLACE_CHUNK_BYTES=8*1024*1024;
-import {isSupportedRuntime} from './runtimeLimits';
+import {isSupportedRuntime,isRuntimeWithinFormatLimit} from './runtimeLimits';
 export {MARKETPLACE_MAX_HTML_BYTES} from './runtimeLimits';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const OPERATIONS:readonly TransferOperation[]=['publish','publish_update','install','update'];
@@ -59,7 +59,7 @@ function runtime(v:unknown):RuntimeFingerprint{
  const r=record(v),format=r.format===undefined?'html-v1':r.format;
  if(format!=='html-v1'&&format!=='binary-v1')invalid();
  const out:RuntimeFingerprint={revision:count(r.revision,1),sha256:text(r.sha256),byteLength:count(r.byteLength,1),format};
- if(!isSupportedRuntime(out))invalid();
+ if(!isRuntimeWithinFormatLimit(out))invalid();
  return out;
 }
 function metadata(v:unknown):PublicationMetadata{

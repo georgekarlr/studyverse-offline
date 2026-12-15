@@ -1,3 +1,4 @@
+import {isSupportedRuntime} from './runtimeLimits';
 import type {StudyRepository} from '../persistence/repository';
 import {createMarketplaceApi,type TransferStatusReceipt,type PublicationSummary,type PublicationInput} from './api';
 import {deriveOwnedGameState,sameRuntime,type RuntimeFingerprint} from './domain';
@@ -49,6 +50,7 @@ export async function openMarketplaceManagement(repo:StudyRepository,owner:strin
  }
  async function runDownloadCurrent(id:string,selection:DownloadSelection,confirmReset:boolean,progress:TransferProgress,signal?:AbortSignal){
   local.assertWorkspaceCurrent();
+  if(!isSupportedRuntime(selection.runtime))throw new Error('This runtime format is temporarily unavailable. Cancel a pending request or wait for support to return.');
   let intent=local.getDownloadIntent(id);
   if(!intent){
    // Fetch only metadata; start the transfer after a specific Install/Update action.
