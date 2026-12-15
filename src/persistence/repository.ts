@@ -4,8 +4,8 @@ import {computeAdventureRewardSummary,MAX_ADVENTURE_ACTIVITY_ITEMS} from '../eng
 import {assertAdventureRunnableRecord,parseAdventureRunnableApp} from '../engine/runtime/adventureRunnableImport';
 import {buildSavedAdventureRunnableApp} from '../engine/runtime/adventureRunnableBuilder';
 import type { Database } from 'sql.js';
-import { assertOrdinaryModuleMutation, isManagedModuleGeneration, isProtectedMarketplaceModuleId, isReservedMarketplaceModuleId } from '../marketplace/managedLifecycle';
-import { assertOrdinaryBackupAssetIdentity, assertOrdinaryBackupStorage, ordinaryModuleSql } from '../marketplace/ordinaryStorageBoundary';
+import { assertOrdinaryModuleMutation, isProtectedMarketplaceModuleId } from '../marketplace/managedLifecycle';
+import { assertOrdinaryBackupAssetIdentity, assertOrdinaryBackupStorage, ordinaryModuleSql, managedProjectionFromSql, managedProjectionIntegritySql, hasConsistentManagedProjection } from '../marketplace/ordinaryStorageBoundary';
 import { BUILTIN_GAME_MODULES, ALL_ITEM_TYPES } from '../engine/gameRegistry';
 import { assertValidModuleAuthoringSupportedTypes } from '../engine/gameIdePolicy';
 import {validateSessionSupportedTypes} from '../engine/runtime/sessionAuthoring';
@@ -414,15 +414,9 @@ export class StudyRepository {
    */
   getManagedLaunchProjection(owner: string, moduleId: string): GameModuleRecord | null {
     if(this.sqlite.workspaceId!==LIBRARY_IDB_NAME+':account:'+owner)return null;
-    const row=queryOne(this.sqlite.raw,`SELECT g.* FROM game_modules g
-      JOIN marketplace_module_generations m ON m.module_id=g.id
-      JOIN marketplace_installations i ON i.module_id=g.id AND i.generation=m.generation
-        AND i.account_id=m.account_id AND i.publication_id=m.publication_id
-      WHERE g.id=? AND m.account_id=? AND m.state='active' AND g.installed=1`,[moduleId,owner]);
+    const row=queryOne(this.sqlite.raw,`SELECT g.* ${managedProjectionFromSql}
+      WHERE g.id=? AND m.account_id=? AND ${managedProjectionIntegritySql}`,[moduleId,owner]);
     if(!row)return null;
-    if(Number(row.is_builtin)!==0||Number(row.is_compiled_app)!==1||row.compiled_html!==null||
-       row.portable_package!==null||row.source_code!==''||row.files_json!==null||row.entry_file!==null)
-      throw new Error('Invalid managed game projection.');
     return rowToGameModule(row);
   }
 
@@ -451,7 +445,7 @@ export class StudyRepository {
    * to be silently interpreted as a new installation. */
   assertManagedRecoveryCurrent(owner:string,moduleIds:readonly string[]):void {
     for(const id of new Set(moduleIds)){
-      if(!isReservedMarketplaceModuleId(id))continue;
+      if(!isProtectedMarketplaceModuleId(this.sqlite.raw,id))continue;
       if(!this.getManagedLaunchProjection(owner,id))throw new Error('The managed game changed. Reopen the current installation.');
     }
   }
@@ -465,7 +459,7 @@ export class StudyRepository {
    * retirement, including in different tabs. Normal local-game writers
    * retain their existing path. */
   async withManagedRecoveryWrite<T>(owner:string,moduleIds:readonly string[],write:()=>Promise<T>):Promise<T>{
-    if(!moduleIds.some(isReservedMarketplaceModuleId))return write();
+    if(!moduleIds.some(id=>isProtectedMarketplaceModuleId(this.sqlite.raw,id)))return write();
     return withManagedLifecycleLock(owner,'shared',async()=>{
       await this.assertManagedWorkspaceDurable(owner);
       this.assertManagedRecoveryCurrent(owner,moduleIds);
@@ -1792,7 +1786,7 @@ export class StudyRepository {
           error: `Game module "${scope.moduleId}" cannot store "${scope.integrationType}" save state.`,
         };
       }
-      if(isManagedModuleGeneration(db,scope.moduleId)&&(!input.expectedLaunchToken||Number(modRow.installed)!==1)){
+      if(isProtectedMarketplaceModuleId(db,scope.moduleId)&&(!input.expectedLaunchToken||!hasConsistentManagedProjection(db,scope.moduleId))){
         return {ok:false,reason:'stale_launch',error:'Reopen the managed game before changing its saved state.'};
       }
       if (input.expectedLaunchToken !== undefined && input.expectedLaunchToken !== null) {
@@ -1926,7 +1920,7 @@ export class StudyRepository {
           error: `Game module "${scope.moduleId}" does not match "${scope.integrationType}".`,
         };
       }
-      if(isManagedModuleGeneration(db,scope.moduleId)&&(!input.expectedLaunchToken||Number(modRow.installed)!==1)){
+      if(isProtectedMarketplaceModuleId(db,scope.moduleId)&&(!input.expectedLaunchToken||!hasConsistentManagedProjection(db,scope.moduleId))){
         return {ok:false,reason:'stale_launch',error:'Reopen the managed game before changing its saved state.'};
       }
       if (input.expectedLaunchToken !== undefined && input.expectedLaunchToken !== null) {
@@ -2811,7 +2805,7 @@ export class StudyRepository {
       if (!modRow || Number(modRow.is_builtin) === 1 || resolveStoredGameIntegrationType(modRow.game_type) !== 'study_adventure') {
         throw new Error('Official study receipts require a Study Adventure game module.');
       }
-      if(isManagedModuleGeneration(db,input.moduleId)&&!input.expectedLaunchToken)throw Error('Reopen the managed game before recording progress.');
+      if(isProtectedMarketplaceModuleId(db,input.moduleId)&&(!input.expectedLaunchToken||!hasConsistentManagedProjection(db,input.moduleId)))throw Error('Reopen the managed game before recording progress.');
       if(input.expectedLaunchToken!==undefined&&(Number(modRow.installed)!==1||computeAdventureLaunchToken(modRow,getEffectiveAssetRevisionToken(db,input.moduleId))!==input.expectedLaunchToken))throw Error('Adventure launch changed before activity completion.');
 
       const existing = queryOne(
@@ -3765,7 +3759,7 @@ export class StudyRepository {
     backup=uninstalledSessionBackupLibrary(structuredClone(backup));
     const seenModuleIds = new Set<string>();
     for (const mod of backup.game_modules ?? []) {
-      if(isReservedMarketplaceModuleId(mod.id)||isManagedModuleGeneration(this.sqlite.raw,mod.id))throw Error('Managed game installations cannot be restored from a library backup.');
+      if(isProtectedMarketplaceModuleId(this.sqlite.raw,mod.id))throw Error('Managed game installations cannot be restored from a library backup.');
       const gameType = resolveStoredGameIntegrationType(mod.game_type);
       if (gameType==='study_session')assertSessionBackupModule(mod);
       else if(gameType==='study_adventure'&&saveRecords)assertAdventureBackupModule(mod);
@@ -3834,8 +3828,8 @@ export class StudyRepository {
       }
       if(saveRecords?.activity_receipts.some(r=>retainedActivityIds.has(r.activityId)||retainedSessionIds.has(r.sessionId)))
         throw Error('Backup reward receipts conflict with a managed game. Existing data was preserved.');
-      if(saveRecords&&(saveRecords.game_saves.some(s=>isReservedMarketplaceModuleId(s.moduleId)||isManagedModuleGeneration(db,s.moduleId))||
-        saveRecords.activity_receipts.some(s=>isReservedMarketplaceModuleId(s.moduleId)||isManagedModuleGeneration(db,s.moduleId))))
+      if(saveRecords&&(saveRecords.game_saves.some(s=>isProtectedMarketplaceModuleId(db,s.moduleId))||
+        saveRecords.activity_receipts.some(s=>isProtectedMarketplaceModuleId(db,s.moduleId))))
         throw Error('Managed game saves cannot be imported from a backup.');
       if(universalManifests===undefined)this.assertLegacyBackupCanRepresentAssets(db);
       if (assets===undefined && db.exec('SELECT 1 FROM game_asset_refs LIMIT 1')[0]?.values.length) throw new Error('A compatible binary asset restore is required. Existing data was preserved.');

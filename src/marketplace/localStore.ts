@@ -11,6 +11,7 @@ import { ManagedBinaryStore } from './managedBytes';
 import type { DownloadStage } from './transferDriver';
 import { inspectInstallableRuntime, type RunnableDescriptor } from './runtimeValidation';
 import { managedGameLifecycle } from './managedLifecycle';
+import {hasConsistentManagedProjection} from './ordinaryStorageBoundary';
 import {referencesRetiredGeneration} from './retiredCheckpointReferences';
 import {withManagedLifecycleLock,withManagedPlaybackMutation} from './lifecycleLock';
 
@@ -58,7 +59,8 @@ export interface LocalDownloadJournal {
 function parseJournal(r:Row):LocalDownloadJournal{
  const target=JSON.parse(String(r.target_json)) as TransferTarget;
  if(target.accountId!==r.account_id||target.sessionId!==r.session_id||target.publicationId!==r.publication_id
-  ||!isRuntimeFingerprint(target.runtime)||!['install','update'].includes(target.operation))throw new Error('Managed transfer journal is inconsistent.');
+  ||!isRuntimeFingerprint(target.runtime)||!['install','update'].includes(target.operation)
+  ||!['staging','installed','retired'].includes(String(r.state))||(r.state!=='retired'&&r.cleaned_at!==null))throw new Error('Managed transfer journal is inconsistent.');
  return {target,expectedInstallGeneration:r.expected_install_generation===null?null:String(r.expected_install_generation),
   expiresAt:String(r.expires_at),state:r.state as LocalDownloadJournal['state']};
 }
@@ -460,10 +462,15 @@ export class MarketplaceLocalStore {
   const installed=this.getInstallation(id);
   if(!installed||installed.generation!==generation)throw new Error('The game installation changed.');
   const j=this.journal(this.sqlite.raw,installed.sessionId);
-  if(!j||j.state!=='installed'||!sameRuntime(j.target.runtime,installed.runtime))throw new Error('Installed runtime is unavailable.');
+  if(!hasConsistentManagedProjection(this.sqlite.raw,installed.moduleId,this.owner)||
+     !j||j.state!=='installed'||j.target.publicationId!==installed.publicationId||!sameRuntime(j.target.runtime,installed.runtime))
+   throw new Error('Installed runtime is unavailable.');
   const blob=await this.binaries.readSealed(j.target);
   this.requireWorkspace();assertAccess();
-  if(this.getInstallation(id)?.generation!==generation)throw new Error('The game installation changed.');
+  const current=this.getInstallation(id),journal=this.journal(this.sqlite.raw,installed.sessionId);
+  if(!current||current.generation!==generation||current.moduleId!==installed.moduleId||current.sessionId!==installed.sessionId
+   ||!sameRuntime(current.runtime,installed.runtime)||!journal||journal.state!=='installed'||!matchesTransferTarget(journal.target,j.target)
+   ||!hasConsistentManagedProjection(this.sqlite.raw,installed.moduleId,this.owner))throw new Error('The game installation changed.');
   return blob;
  }
 }

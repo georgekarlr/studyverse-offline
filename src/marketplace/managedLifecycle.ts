@@ -4,6 +4,7 @@ import type { RunnableManifestMetadata } from './runtimeValidation';
 import { serializeSessionRequirements } from '../engine/runtime/sessionCompatibility';
 
 import {isReservedMarketplaceModuleId} from './moduleIdentity';
+import {hasConsistentManagedProjection} from './ordinaryStorageBoundary';
 
 // Preserve the existing public import for persistence and launch callers.
 export {isReservedMarketplaceModuleId} from './moduleIdentity';
@@ -13,7 +14,8 @@ export function isManagedModuleGeneration(db:Database,id:string):boolean{
 /** Both namespace and registry protect identities, including retired generations.
  * A null ordinary revision token does not authorize creating or modifying one. */
 export function isProtectedMarketplaceModuleId(db:Database,id:string):boolean{
- return isReservedMarketplaceModuleId(id)||isManagedModuleGeneration(db,id);
+ return isReservedMarketplaceModuleId(id)||isManagedModuleGeneration(db,id)||
+  Boolean(db.exec('SELECT 1 FROM marketplace_installations WHERE module_id=?',[id])[0]?.values.length);
 }
 
 export function assertOrdinaryModuleMutation(db:Database,id:string):void{
@@ -25,8 +27,8 @@ function retire(db:Database,old:LocalManagedInstallation):void{
  const row=db.exec("SELECT generation FROM marketplace_module_generations WHERE module_id=? AND account_id=? AND publication_id=? AND state='active'",
  [old.moduleId,old.accountId,old.publicationId])[0]?.values[0];
  if(row?.[0]!==old.generation)throw new Error('Managed installation generation changed.');
- if(!db.exec('SELECT 1 FROM game_modules WHERE id=?',[old.moduleId])[0]?.values.length)throw new Error('Managed game projection is missing.');
- if(db.exec('SELECT 1 FROM game_asset_refs WHERE module_id=? UNION SELECT 1 FROM project_asset_manifests WHERE module_id=?',[old.moduleId,old.moduleId])[0]?.values.length)
+ if(!hasConsistentManagedProjection(db,old.moduleId,old.accountId))throw new Error('Managed game storage is inconsistent. Existing data was preserved.');
+ if(db.exec('SELECT 1 FROM game_asset_refs WHERE module_id=? UNION SELECT 1 FROM project_asset_manifests WHERE module_id=? UNION SELECT 1 FROM asset_migration_journal WHERE module_id=?',[old.moduleId,old.moduleId,old.moduleId])[0]?.values.length)
   throw new Error('Unexpected editable assets on a managed installation.');
  // The study session/attempt ledger is intentionally retained.
  db.run('DELETE FROM activity_completion_receipts WHERE module_id=?',[old.moduleId]);
@@ -42,6 +44,7 @@ function retire(db:Database,old:LocalManagedInstallation):void{
 export const managedGameLifecycle=Object.freeze({
  replace(db:Database,previous:LocalManagedInstallation|null,next:LocalManagedInstallation,manifest:RunnableManifestMetadata):void{
   if(next.moduleId!=='marketplace_'+next.generation||isManagedModuleGeneration(db,next.moduleId)
+    ||db.exec('SELECT 1 FROM marketplace_installations WHERE module_id=?',[next.moduleId])[0]?.values.length
     ||db.exec('SELECT 1 FROM game_modules WHERE id=?',[next.moduleId])[0]?.values.length)
    throw new Error('Managed installation identity already exists.');
   if(previous)retire(db,previous);
