@@ -356,13 +356,14 @@ export function useSandboxedGameRuntime({
     };
 
     window.addEventListener('message', onMessage);
-    handle.onCleanup(() => {
+    handle.onCleanup(async () => {
       window.removeEventListener('message', onMessage);
       assetBroker?.dispose();
       session.dispose();
       if (sessionRef.current === session) {
         sessionRef.current = null;
       }
+      if(managedTeardown)await assetBroker?.drainDisposed();
     });
 
     return () => {

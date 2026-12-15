@@ -134,6 +134,8 @@ export interface AttachedScopedAssetBroker {
   readonly activeRequestCount: () => number;
   readonly getStats: () => ScopedAssetBrokerStats;
   dispose(): void;
+  /** Resolve only after delivery is closed and all accepted reads settle. */
+  drainDisposed():Promise<void>;
 }
 
 interface PendingBrokerJob {
@@ -253,6 +255,9 @@ export function attachScopedAssetBroker(
   }
 
   let disposed = false;
+  let resolveDrain:(()=>void)|undefined;
+  const drained=new Promise<void>(resolve=>{resolveDrain=resolve;});
+  const notifyDrained=()=>{if(disposed&&inFlight.size===0)resolveDrain?.();};
   let inFlightBytes = 0;
   let diagnosticCount = 0;
   const inFlight = new Map<string, AbortController>();
@@ -470,6 +475,7 @@ export function attachScopedAssetBroker(
           inFlightBytes = Math.max(0, inFlightBytes - job.reservedBytes);
           pumpQueue();
           emitStats();
+          notifyDrained();
         }
       }
     })();
@@ -703,6 +709,7 @@ export function attachScopedAssetBroker(
   return {
     activeRequestCount: () => inFlight.size,
     getStats: getStatsSnapshot,
+    drainDisposed:()=>drained,
     dispose() {
       if (disposed) return;
       disposed = true;
@@ -713,6 +720,7 @@ export function attachScopedAssetBroker(
       // Outstanding reads retain their reservations until their finally blocks.
       bus?.removeEventListener('message', onMessage);
       emitStats();
+      notifyDrained();
     },
   };
 }

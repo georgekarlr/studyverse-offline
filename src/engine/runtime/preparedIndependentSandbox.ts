@@ -222,7 +222,7 @@ export function mountPreparedIndependentSandbox(
     // Remove the iframe on the existing deadline; do not wait for storage
     // before stopping guest execution. Only subsequent launch waits for IO.
     disposal = options.settleAcceptedSave
-      ? Promise.all([frameDisposed,coordinator.drainAccepted()]).then(()=>undefined)
+      ? Promise.all([frameDisposed,coordinator.drainAccepted(),assetBroker?.drainDisposed()]).then(()=>undefined)
       : frameDisposed;
     if (notify) {
       frame.style.display = 'none';

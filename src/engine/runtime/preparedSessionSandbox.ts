@@ -103,7 +103,9 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
     if(phase==='disposed')return Promise.resolve();
     const notify=phase==='active'||phase==='starting';
     phase='disposing';controller.dispose();stopTimers();assetBroker?.dispose();
-    disposal=new Promise<void>(resolve=>{resolveDisposal=resolve;});
+    const frameDisposed=new Promise<void>(resolve=>{resolveDisposal=resolve;});
+    disposal=options.preserveFailureSnapshot
+      ?Promise.all([frameDisposed,assetBroker?.drainDisposed()]).then(()=>undefined):frameDisposed;
     if(notify){
       frame.style.display='none';
       disposalTimeout=window.setTimeout(remove,350);
