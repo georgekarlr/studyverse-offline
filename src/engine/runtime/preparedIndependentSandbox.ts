@@ -28,6 +28,8 @@ export interface PreparedIndependentSandboxOptions {
   readonly srcdoc: string;
   readonly token: string;
   readonly launchToken?: string | null;
+  /** Managed player only: wait for an accepted save to settle on teardown. */
+  readonly settleAcceptedSave?: boolean;
   readonly savePort: GameSavePort | null;
   readonly assetSource?: AssetByteSource;
   readonly independent: Omit<IndependentControllerOptions, 'token'>;
@@ -165,7 +167,12 @@ export function mountPreparedIndependentSandbox(
       };
     }
 
-    if (isClosing()) return result;
+    if (isClosing()) {
+      // Never publish state to a closing guest. A still-current managed host
+      // may record the durable revision for recovery; stale handles ignore it.
+      if(options.settleAcceptedSave&&result.ok)options.onSaveResult?.(result);
+      return result;
+    }
 
     if (result.ok) {
       currentRevision = result.record.revision;
@@ -209,9 +216,14 @@ export function mountPreparedIndependentSandbox(
     coordinator.dispose();
     assetBroker?.dispose();
     window.clearTimeout(startupTimeout);
-    disposal = new Promise<void>((resolve) => {
+    const frameDisposed = new Promise<void>((resolve) => {
       resolveDisposal = resolve;
     });
+    // Remove the iframe on the existing deadline; do not wait for storage
+    // before stopping guest execution. Only subsequent launch waits for IO.
+    disposal = options.settleAcceptedSave
+      ? Promise.all([frameDisposed,coordinator.drainAccepted()]).then(()=>undefined)
+      : frameDisposed;
     if (notify) {
       frame.style.display = 'none';
       disposalTimeout = window.setTimeout(remove, 350);

@@ -202,6 +202,8 @@ export interface CoalescedSaveCoordinatorOptions {
 export interface CoalescedSaveCoordinator {
   requestSave(state: unknown, options?: { bypassRateLimit?: boolean }): Promise<GameSaveWriteResult>;
   flush(): Promise<GameSaveWriteResult | null>;
+  /** Call after dispose to await only an already-started durable write. */
+  drainAccepted(): Promise<void>;
   dispose(): void;
   hasPending(): boolean;
 }
@@ -364,6 +366,7 @@ export function createCoalescedGameSaveCoordinator(
   return {
     requestSave,
     flush,
+    drainAccepted: async () => { await inFlight; },
     dispose,
     hasPending: () => Boolean(queued || inFlight),
   };

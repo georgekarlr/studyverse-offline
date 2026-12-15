@@ -31,6 +31,8 @@ export interface PreparedSessionSandboxOptions{
   initialSnapshot?:SessionControllerSnapshot;
   /** Trusted recovery consumers only; the public guest never sees this. */
   reuseRecoveryQueue?:boolean;
+  /** Managed failure recovery keeps the pre-completion controller checkpoint. */
+  preserveFailureSnapshot?:boolean;
   onState?:(state:PublicSessionState)=>void;
   onSnapshot?:(snapshot:SessionControllerSnapshot)=>void;
   onStarted?:()=>void;
@@ -63,7 +65,8 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
   const controller=options.initialSnapshot
     ? restoreSessionController(options.initialSnapshot,{token,now:()=>performance.now()})
     : createSessionController({...options.session,token,now:()=>performance.now()});
-  const exportSnapshot=()=>controller.exportSnapshot(Boolean(options.reuseRecoveryQueue));
+  let failureSnapshot:SessionControllerSnapshot|undefined;
+  const exportSnapshot=()=>failureSnapshot??controller.exportSnapshot(Boolean(options.reuseRecoveryQueue));
   const frame=document.createElement('iframe');
   frame.setAttribute('sandbox','allow-scripts');
   frame.title=options.session.moduleName;
@@ -112,8 +115,14 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
     if(phase==='disposing'||phase==='disposed')return;
     // Retain the trusted completion snapshot for an explicit host recovery
     // decision. Never record automatically on a guest error.
+    if(options.preserveFailureSnapshot){
+      // Capture before finish mutates the controller. Subsequent lifecycle
+      // flushes and explicit retries must not persist a synthetic completion.
+      failureSnapshot=controller.exportSnapshot(Boolean(options.reuseRecoveryQueue));
+    }
     const recovery=controller.finish('completed');
     void dispose();
+    if(failureSnapshot)options.onSnapshot?.(failureSnapshot);
     options.onError?.(sanitizeRuntimeText(message,MAX_RUNTIME_ERROR_MESSAGE_LENGTH),recovery);
   }
   function publish(state=controller.getState(),emitSnapshot=false){

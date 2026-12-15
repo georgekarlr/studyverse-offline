@@ -490,6 +490,7 @@ function SessionGameRound(
           },
           ...(latestSnapshotRef.current ? { initialSnapshot: latestSnapshotRef.current } : {}),
           reuseRecoveryQueue:true,
+          preserveFailureSnapshot:Boolean(managed),
           onState: (s) => {
             if (handle.isCurrent()) setState(s);
           },

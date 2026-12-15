@@ -304,6 +304,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
         const mountOptions:AdventureSandboxOptions = {
           source: { ...source, ...bundles },
           launchToken,
+          settleAcceptedSave:Boolean(managed),
           savePort,
           assetSource,
           adventure: {
@@ -534,7 +535,11 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
   }
 
   function handleDeliberateExit() {
-    void recovery.discard().then(()=>callbacks.current.onExit()).catch(()=>{
+    // Failure recovery must not discard the run checkpoint while an accepted
+    // managed save is still settling. Existing deliberate active-run exit is unchanged.
+    const settled=isReservedMarketplaceModuleId(launch.module.id)&&mountError
+      ? mounted.current?.dispose()??Promise.resolve():Promise.resolve();
+    void settled.then(()=>recovery.discard()).then(()=>callbacks.current.onExit()).catch(()=>{
       setSaveAndExitBusy(false);
       if(window.confirm('The saved run changed in another window or could not be discarded. Leave without deleting its recovery checkpoint?'))callbacks.current.onExit();
       else setHostNotice('Recovery checkpoint retained. You can continue or retry exit.');

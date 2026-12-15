@@ -28,6 +28,8 @@ export interface PreparedAdventureSandboxOptions {
   readonly srcdoc: string;
   readonly token: string;
   readonly launchToken?: string | null;
+  /** Managed player only: wait for an accepted save to settle on teardown. */
+  readonly settleAcceptedSave?: boolean;
   readonly savePort: GameSavePort;
   readonly assetSource?: AssetByteSource;
   readonly adventure: Omit<AdventureControllerOptions, 'token'>;
@@ -163,7 +165,12 @@ export function mountPreparedAdventureSandbox(
     });}catch(error){result={ok:false,reason:'storage_error',error:error instanceof Error?error.message:'Checkpoint storage failed.'};}
 
     const isDisposedNow = () => mountPhase === 'disposed'||mountPhase==='disposing';
-    if (isDisposedNow()) return result;
+    if (isDisposedNow()) {
+      // Never publish state to a closing guest. A still-current managed host
+      // may record the durable revision for recovery; stale handles ignore it.
+      if(options.settleAcceptedSave&&result.ok)options.onSaveResult?.(result);
+      return result;
+    }
 
     if (result.ok) {
       currentRevision = result.record.revision;
@@ -207,9 +214,14 @@ export function mountPreparedAdventureSandbox(
     coordinator.dispose();
     assetBroker?.dispose();
     window.clearTimeout(startupTimeout);
-    disposal = new Promise<void>((resolve) => {
+    const frameDisposed = new Promise<void>((resolve) => {
       resolveDisposal = resolve;
     });
+    // Remove the iframe on the existing deadline; do not wait for storage
+    // before stopping guest execution. Only subsequent launch waits for IO.
+    disposal = options.settleAcceptedSave
+      ? Promise.all([frameDisposed,coordinator.drainAccepted()]).then(()=>undefined)
+      : frameDisposed;
     if (notify) {
       frame.style.display = 'none';
       disposalTimeout = window.setTimeout(remove, 350);
