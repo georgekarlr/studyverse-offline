@@ -13,8 +13,8 @@ export function assertLaunchActive(signal?:AbortSignal):void{
 export function guardManagedAssetSource(source:AssetByteSource,assertCurrent:()=>void,launchSignal?:AbortSignal):AssetByteSource{
  let bytes=BYTE_BURST,requests=REQUEST_BURST,last=performance.now();
  function check(signal?:AbortSignal){
-  assertLaunchActive(launchSignal);assertLaunchActive(signal);
-  try{assertCurrent();}catch{assertLaunchActive(launchSignal);assertLaunchActive(signal);throw new ManagedAssetFault('managed_access_changed');}
+  assertLaunchActive(signal);
+  try{assertLaunchActive(launchSignal);assertCurrent();}catch{assertLaunchActive(signal);throw new ManagedAssetFault('managed_access_changed');}
  }
  function charge(length:number){
   if(!Number.isSafeInteger(length)||length<1)throw new Error('Invalid managed asset request.');
@@ -35,15 +35,29 @@ export function guardManagedAssetSource(source:AssetByteSource,assertCurrent:()=
   charge(count);
   // Blob arrayBuffer reads cannot be physically interrupted; discard their
   // results if the launch, broker request or entitlement becomes obsolete.
-  let result:Uint8Array;
-  try{result=offset===undefined?await source.readBytes(path,signal):await source.readRange!(path,offset,count,signal);}
-  catch{check(signal);throw new ManagedAssetFault('managed_asset_read_failed');}
-  check(signal);
-  if(result.byteLength!==count)throw new ManagedAssetFault('managed_asset_read_failed');
-  return result;
+  // Forward either cancellation source without requiring AbortSignal.any
+  // support on older device WebViews. Always remove listeners on settlement.
+  const controller=new AbortController();
+  const cancelRequest=()=>controller.abort(signal?.reason);
+  const cancelLaunch=()=>controller.abort(launchSignal?.reason);
+  signal?.addEventListener('abort',cancelRequest,{once:true});
+  launchSignal?.addEventListener('abort',cancelLaunch,{once:true});
+  try{
+   check(signal);
+   let result:Uint8Array;
+   try{result=offset===undefined?await source.readBytes(path,controller.signal):await source.readRange!(path,offset,count,controller.signal);}
+   catch{check(signal);throw new ManagedAssetFault('managed_asset_read_failed');}
+   check(signal);
+   if(result.byteLength!==count)throw new ManagedAssetFault('managed_asset_read_failed');
+   return result;
+  }finally{
+   signal?.removeEventListener('abort',cancelRequest);
+   launchSignal?.removeEventListener('abort',cancelLaunch);
+  }
  }
  return Object.freeze<AssetByteSource>({
   revision:source.revision,supportsRanges:source.supportsRanges,
+  assertDeliveryCurrent:()=>check(),
   list:()=>source.list(),getDescriptor:path=>source.getDescriptor(path),
   readBytes:(path,signal)=>read(path,undefined,undefined,signal),
   ...(source.readRange?{readRange:(path:string,offset:number,length:number,signal?:AbortSignal)=>read(path,offset,length,signal)}:{}),

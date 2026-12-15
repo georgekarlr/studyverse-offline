@@ -40,6 +40,8 @@ export interface AssetDescriptorEntry {
 export interface AssetByteSource {
   readonly revision?: string;
   readonly supportsRanges?: boolean;
+  /** Optional synchronous last-mile authorization, including after broker hashing. */
+  assertDeliveryCurrent?(): void;
   list(): readonly AssetDescriptorEntry[];
   getDescriptor(path: string): AssetDescriptorEntry | null;
   readBytes(path: string, signal?: AbortSignal): Promise<Uint8Array>;
@@ -336,6 +338,7 @@ export function attachScopedAssetBroker(
             emitDiagnostic('error', msg);
             return;
           }
+          source.assertDeliveryCurrent?.();
           const buffer = toSafeTransferableBuffer(bytes);
           currentExpected.postMessage(
             {
@@ -399,6 +402,7 @@ export function attachScopedAssetBroker(
         }
         if (job.mode === 'text') {
           const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+          source.assertDeliveryCurrent?.();
           currentExpected.postMessage(
             {
               version: ASSET_BROKER_PROTOCOL_VERSION,
@@ -414,6 +418,7 @@ export function attachScopedAssetBroker(
             '*'
           );
         } else {
+          source.assertDeliveryCurrent?.();
           const buffer = toSafeTransferableBuffer(bytes);
           currentExpected.postMessage(
             {
@@ -529,7 +534,8 @@ export function attachScopedAssetBroker(
     }
 
     if (d.type === 'STUDYVERSE_ASSET_CANCEL') {
-      const requestId = typeof d.requestId === 'string' ? d.requestId : '';
+      const requestId = typeof d.requestId === 'string' ? d.requestId.trim() : '';
+      if(!requestId||requestId.length>128)return;
       const qIdx = queued.findIndex((item) => item.requestId === requestId);
       if (qIdx >= 0) {
         queued.splice(qIdx, 1);

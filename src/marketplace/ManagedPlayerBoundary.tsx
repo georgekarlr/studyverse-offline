@@ -36,9 +36,12 @@ function ManagedLeaseBoundary({repo,owner,moduleIds:ids,onExit,children,scope:ke
    release=await acquireManagedPlayback(owner,controller.signal);
    if(controller.signal.aborted){release();return;}
    const access=await assertExistingAccountAccess(owner);
+   if(controller.signal.aborted)return;
    async function check(){
     await assertExistingAccountAccess(owner,access);
+    if(controller.signal.aborted)return;
     await repo.assertManagedWorkspaceDurable(owner);
+    if(controller.signal.aborted)return;
     const authorized=new Set(repo.listAuthorizedManagedSelections(owner).map(m=>m.id));
     if(ids.some(id=>!authorized.has(id)))throw new Error('A selected managed game is no longer authorized or installed.');
    }
