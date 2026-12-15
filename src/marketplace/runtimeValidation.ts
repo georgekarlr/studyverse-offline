@@ -1,7 +1,7 @@
 import type {RuntimeFingerprint} from './domain';
 import {sha256Blob} from './preparedRuntime';
 import {isSupportedRuntime,preparedRuntimeFormat} from './runtimeLimits';
-import {openRunnablePackage,RUNNABLE_PACKAGE_MAGIC,type OpenedRunnablePackage} from './runnablePackage';
+import {openRunnablePackage,openPreparedRunnablePackage,RUNNABLE_PACKAGE_MAGIC,type OpenedRunnablePackage} from './runnablePackage';
 import { parseRunnableAppHtml } from '../engine/runnableAppBuilder';
 import { validateRunnableTextureApp } from '../engine/runnableTextureApp';
 import { parseSessionRunnableApp, verifyParsedSessionRunnableAssets } from '../engine/runtime/sessionRunnableImport';
@@ -61,10 +61,10 @@ export async function inspectManagedRunnable(bytes: Blob, expected: RunnableDesc
 export type InspectedPreparedArtifact=
  |{kind:'html';html:string;manifest:RunnableManifestMetadata;descriptor:RunnableDescriptor}
  |{kind:'package';package:OpenedRunnablePackage;manifest:RunnableManifestMetadata;descriptor:RunnableDescriptor};
-export async function inspectPreparedArtifact(bytes:Blob,expected:RunnableDescriptor,revision:string,signal?:AbortSignal):Promise<InspectedPreparedArtifact>{
+export async function inspectPreparedArtifact(bytes:Blob,expected:RunnableDescriptor,revision:string,signal?:AbortSignal,reusePrepared=true):Promise<InspectedPreparedArtifact>{
  const prefix=new TextDecoder().decode(await bytes.slice(0,8).arrayBuffer());
  if(prefix!==RUNNABLE_PACKAGE_MAGIC)return {kind:'html',...await inspectManagedRunnable(bytes,expected)};
- const p=await openRunnablePackage(bytes,revision,signal),m=p.metadata;
+ const p=await (reusePrepared?openPreparedRunnablePackage:openRunnablePackage)(bytes,revision,signal),m=p.metadata;
  if(m.category!==expected.category||m.framework!==expected.framework||
   [...m.supportedTypes].sort().join(',')!==[...expected.supportedTypes].sort().join(','))
   throw new Error('Runnable package does not match its marketplace metadata.');
@@ -83,5 +83,5 @@ export async function inspectInstallableRuntime(bytes:Blob,expected:RunnableDesc
  if(await sha256Blob(bytes)!==runtime.sha256)
   throw new Error('The runtime integrity does not match the authorized fingerprint.');
  if((runtime.format??'html-v1')==='html-v1')return {kind:'html',...await inspectManagedRunnable(bytes,expected)};
- return inspectPreparedArtifact(bytes,expected,runtime.sha256);
+ return inspectPreparedArtifact(bytes,expected,runtime.sha256,undefined,false);
 }

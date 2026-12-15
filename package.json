@@ -11,6 +11,7 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
+    "verify:binary-policy": "node scripts/verify-binary-policy.mjs",
     "tauri": "tauri",
     "test:pwa": "tsx --test tests/pwa/offline-shell.test.mjs tests/pwa/worker-install-gate.test.mjs"
   },

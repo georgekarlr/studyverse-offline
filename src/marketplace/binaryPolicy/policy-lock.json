@@ -1,0 +1,82 @@
+{
+  "workerRepository": "georgekarlr/studyverse-hyperdrive-worker",
+  "workerRevision": "1a0b87f54532e885fe254117923cf8bd7625e26b",
+  "files": [
+    {
+      "name": "binary-asset-references.ts",
+      "localBlob": "bce53ee3bb7f90cb24e937458a8621d23e892ef5",
+      "workerPath": "src/offline-game-marketplace/binary-asset-references.ts",
+      "workerBlob": "bce53ee3bb7f90cb24e937458a8621d23e892ef5"
+    },
+    {
+      "name": "binary-glb-inspection.ts",
+      "localBlob": "990b6e4e406606c227b6289895b419ce695202e2",
+      "workerPath": "src/offline-game-marketplace/binary-glb-inspection.ts",
+      "workerBlob": "990b6e4e406606c227b6289895b419ce695202e2"
+    },
+    {
+      "name": "binary-glb-session-scene.ts",
+      "localBlob": "4c62f9d7f54ebec9d13cac2bcb1433ee635ba51a",
+      "workerPath": "src/offline-game-marketplace/binary-glb-session-scene.ts",
+      "workerBlob": "4c62f9d7f54ebec9d13cac2bcb1433ee635ba51a"
+    },
+    {
+      "name": "binary-glb-session-values.ts",
+      "localBlob": "12bac6f259151ec387f91514e163dc07ada0e403",
+      "workerPath": "src/offline-game-marketplace/binary-glb-session-values.ts",
+      "workerBlob": "12bac6f259151ec387f91514e163dc07ada0e403"
+    },
+    {
+      "name": "binary-image-inspection.ts",
+      "localBlob": "ca5e7fe8f37f35142a5ecc77bf027e294461fe61",
+      "workerPath": "src/offline-game-marketplace/binary-image-inspection.ts",
+      "workerBlob": "ca5e7fe8f37f35142a5ecc77bf027e294461fe61"
+    },
+    {
+      "name": "binary-json-budget.ts",
+      "localBlob": "c15df4fb9817b779d1c7186e50ab95a39f0ee7ae",
+      "workerPath": "src/offline-game-marketplace/binary-json-budget.ts",
+      "workerBlob": "c15df4fb9817b779d1c7186e50ab95a39f0ee7ae"
+    },
+    {
+      "name": "binary-prefix-inspection.ts",
+      "localBlob": "1ef98b1a1180a215c3ffab06d99bea49ed0c0441",
+      "workerPath": null,
+      "workerBlob": null
+    },
+    {
+      "name": "binary-stl-inspection.ts",
+      "localBlob": "d3a51bf08585aa6a1b56b4fd6169cc3303d48b64",
+      "workerPath": "src/offline-game-marketplace/binary-stl-inspection.ts",
+      "workerBlob": "d3a51bf08585aa6a1b56b4fd6169cc3303d48b64"
+    },
+    {
+      "name": "binary-svg-inspection.ts",
+      "localBlob": "04f02f54f5d9e35f258a0728b8c5fcad1f931981",
+      "workerPath": "src/offline-game-marketplace/binary-svg-inspection.ts",
+      "workerBlob": "04f02f54f5d9e35f258a0728b8c5fcad1f931981"
+    },
+    {
+      "name": "binary-texture-budget.ts",
+      "localBlob": "d86ddbf873000599515aa389642e2b0507a4da1b",
+      "workerPath": "src/offline-game-marketplace/binary-texture-budget.ts",
+      "workerBlob": "d86ddbf873000599515aa389642e2b0507a4da1b"
+    },
+    {
+      "name": "binary-validation-budget.ts",
+      "localBlob": "c140e1df8a67035ee512146155a75f1c76d029c9",
+      "workerPath": "src/offline-game-marketplace/binary-validation-budget.ts",
+      "workerBlob": "c140e1df8a67035ee512146155a75f1c76d029c9"
+    },
+    {
+      "name": "binary-wavefront-inspection.ts",
+      "localBlob": "f0e3bac697f314a122238413c6ccf32a3d29fefc",
+      "workerPath": "src/offline-game-marketplace/binary-wavefront-inspection.ts",
+      "workerBlob": "f0e3bac697f314a122238413c6ccf32a3d29fefc"
+    }
+  ],
+  "extractedPrefixSource": {
+    "path": "src/offline-game-marketplace/binary-runtime.ts",
+    "blob": "f6796af78838dae89efc3843f35442f6145c2574"
+  }
+}

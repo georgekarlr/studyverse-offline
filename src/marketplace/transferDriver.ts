@@ -65,8 +65,8 @@ export async function continuePublication(api:MarketplaceApi,target:TransferTarg
  if(!isSupportedRuntime(target.runtime))throw new Error('This runtime format is temporarily unavailable. Cancel the pending request or wait for support to return.');
  await assertSubmissionRuntime(prepared,confirmation);abort(signal);
  if(target.runtime.format==='binary-v1'){
-  const {openRunnablePackage}=await import('./runnablePackage');
-  const checked=await openRunnablePackage(prepared.bytes,prepared.sha256,signal);
+  const {openPreparedRunnablePackage}=await import('./runnablePackage');
+  const checked=await openPreparedRunnablePackage(prepared.bytes,prepared.sha256,signal);
   if(checked.metadata.category!==prepared.category)throw new Error('The runnable category changed.');
  }
  abort(signal);

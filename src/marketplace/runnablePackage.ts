@@ -94,7 +94,8 @@ export interface OpenedRunnablePackage {
  * No extraction, compressed entries, arbitrary trailing data or source records.
  * Full integrity/asset validation happens before a source is returned.
  */
-export async function openRunnablePackage(bytes:Blob,revision:string,signal?:AbortSignal):Promise<OpenedRunnablePackage>{
+interface VerifiedPackage {metadata:PackageMetadata;guestDocument:string;ranges:Map<string,{descriptor:PackageAsset;start:number}>}
+async function inspectPackage(bytes:Blob,signal?:AbortSignal):Promise<VerifiedPackage>{
  abort(signal);
  if(bytes.size<13||bytes.size>RUNNABLE_PACKAGE_MAX_BYTES)return fail();
  const fixed=await bytes.slice(0,12).arrayBuffer();
@@ -130,6 +131,12 @@ export async function openRunnablePackage(bytes:Blob,revision:string,signal?:Abo
  }
  policy.finish();
  if([...refs].some(ref=>!ranges.has(ref)))return fail();
+ abort(signal);
+ return {metadata:h.metadata,guestDocument,ranges};
+}
+function bindVerifiedPackage(bytes:Blob,revision:string,verified:VerifiedPackage,signal?:AbortSignal):OpenedRunnablePackage{
+ abort(signal);
+ const {ranges,guestDocument}=verified;
  const descriptors=Object.freeze([...ranges.values()].map(r=>r.descriptor));
  function lookup(path:string){const entry=ranges.get(path);if(!entry)throw new Error('Asset unavailable in installed runtime.');return entry;}
  const assetSource:AssetByteSource=Object.freeze({
@@ -144,7 +151,28 @@ export async function openRunnablePackage(bytes:Blob,revision:string,signal?:Abo
   }
  });
  abort(signal);
- return {metadata:h.metadata,guestDocument,assetSource};
+ // Do not expose the private cached metadata or mutable range map.
+ return {metadata:structuredClone(verified.metadata),guestDocument,assetSource};
+}
+/** Installed/downloaded runtimes always receive fresh package inspection. */
+export async function openRunnablePackage(bytes:Blob,revision:string,signal?:AbortSignal):Promise<OpenedRunnablePackage>{
+ return bindVerifiedPackage(bytes,revision,await inspectPackage(bytes,signal),signal);
+}
+// Keep at most one successful preparation snapshot, weakly keyed by the
+// exact native immutable Blob. Never cache a digest claim, failure, promise,
+// account/entitlement decision or externally returned asset source.
+let preparedCache=new WeakMap<Blob,VerifiedPackage>();
+export async function openPreparedRunnablePackage(bytes:Blob,revision:string,signal?:AbortSignal):Promise<OpenedRunnablePackage>{
+ abort(signal);
+ if(Object.getPrototypeOf(bytes)!==Blob.prototype||Object.getOwnPropertyNames(bytes).length!==0)
+  return openRunnablePackage(bytes,revision,signal);
+ let verified=preparedCache.get(bytes);
+ if(!verified){
+  verified=await inspectPackage(bytes,signal);
+  abort(signal);
+  preparedCache=new WeakMap([[bytes,verified]]);
+ }
+ return bindVerifiedPackage(bytes,revision,verified,signal);
 }
 /** Build from compiler output plus revision-pinned assets, never from
  * arbitrary user-provided project ZIPs. Asset reads are sequential. */
@@ -177,6 +205,6 @@ export async function buildRunnablePackage(input:PackageMetadata,guestDocument:s
   parts.push(blob);
  }
  const result=new Blob(parts,{type:'application/octet-stream'});
- await openRunnablePackage(result,'preparation',signal);
+ await openPreparedRunnablePackage(result,'preparation',signal);
  return result;
 }
