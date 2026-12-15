@@ -12,6 +12,7 @@ import { prepareLocalEngineSource } from '../../engine/runtime/localEngineProjec
 import type { StudyRepository } from '../../persistence/repository';
 import { isReservedMarketplaceModuleId } from '../../marketplace/managedLifecycle';
 import {collectCheckpointModuleIds} from '../../marketplace/retiredCheckpointReferences';
+import {useManagedPlaybackTeardown} from '../../marketplace/playbackTeardown';
 import { resolveManagedLaunch } from '../../marketplace/launch';
 import {
   acquireLaunchAssetLease,
@@ -85,6 +86,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
   const mounted = useRef<MountedAdventureSandbox | null>(null);
   const alive = useRef(false);
   const launches = useMemo(() => createLaunchGenerationCoordinator(), []);
+  const managedTeardown=useManagedPlaybackTeardown(launches);
   const diagnosticsStore = useMemo(() => createRuntimeDiagnosticsStore(), []);
   const [diagnostics, setDiagnostics] = useState<RuntimeDiagnosticsSnapshot>(() =>
     diagnosticsStore.getSnapshot()
@@ -165,6 +167,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
 
   useEffect(() => {
     if (recoveryGate !== 'active') return;
+    if(managedTeardown?.closed)return;
     const handle = launches.beginLaunch();
     diagnosticsStore.reset(handle.generation);
     alive.current = true;
@@ -418,12 +421,13 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
       }
     }
 
-    void start();
+    const startup=start();
+    managedTeardown?.track(startup);
     return () => {
       alive.current = false;
       void handle.dispose();
     };
-  }, [launch, props.repo, retryCounter, launches, diagnosticsStore, recoveryGate, props.owner, props.runId, props.initialCheckpoint]);
+  }, [launch, props.repo, retryCounter, launches, managedTeardown, diagnosticsStore, recoveryGate, props.owner, props.runId, props.initialCheckpoint]);
 
   const activeEntry: StudyQueueItem | null = useMemo(() => {
     void state?.activity?.itemRevision;

@@ -45,6 +45,7 @@ import { createSessionCompletionRecorder } from '../../services/sessionCompletio
 import type { StudyRepository } from '../../persistence/repository';
 import { isReservedMarketplaceModuleId } from '../../marketplace/managedLifecycle';
 import {collectCheckpointModuleIds} from '../../marketplace/retiredCheckpointReferences';
+import {useManagedPlaybackTeardown} from '../../marketplace/playbackTeardown';
 import { resolveManagedLaunch } from '../../marketplace/launch';
 import type { GameModuleRecord, PracticeLaunchConfig, StudyQueueItem } from '../../types/study';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -173,6 +174,7 @@ function SessionGameRound(
     restored?.controllerSnapshot ?? null
   );
   const launches = useMemo(() => createLaunchGenerationCoordinator(), []);
+  const managedTeardown=useManagedPlaybackTeardown(launches);
   const diagnosticsStore = useMemo(() => createRuntimeDiagnosticsStore(), []);
   // Live metrics stay in the store; only presentation changes repaint the player.
   const [diagnostics, setDiagnostics] = useState<Pick<RuntimeDiagnosticsSnapshot,'launchPhase'|'lastError'>>(() => diagnosticsStore.getSnapshot());
@@ -412,6 +414,7 @@ function SessionGameRound(
 
   useEffect(() => {
     if (recoveryGate !== 'active' || completion) return;
+    if(managedTeardown?.closed)return;
     const handle = launches.beginLaunch();
     diagnosticsStore.reset(handle.generation);
     alive.current = true;
@@ -604,7 +607,8 @@ function SessionGameRound(
         }
       }
     }
-    void start();
+    const startup=start();
+    managedTeardown?.track(startup);
     return () => {
       alive.current = false;
       void handle.dispose();
@@ -614,6 +618,7 @@ function SessionGameRound(
     p.repo,
     retryCounter,
     launches,
+    managedTeardown,
     diagnosticsStore,
     recoveryGate,
     completion,

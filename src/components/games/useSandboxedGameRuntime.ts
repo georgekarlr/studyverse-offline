@@ -40,6 +40,7 @@ import { getAppLifecycleCoordinator } from '../../runtime/lifecycleCoordinator';
 
 import type {OpenedRunnablePackage} from '../../marketplace/runnablePackage';
 import {isReservedMarketplaceModuleId} from '../../marketplace/moduleIdentity';
+import {useManagedPlaybackTeardown} from '../../marketplace/playbackTeardown';
 
 export interface UseSandboxedGameRuntimeOptions {
   preparedPackage?:OpenedRunnablePackage;
@@ -98,6 +99,7 @@ export function useSandboxedGameRuntime({
   const [phase, setPhase] = useState<RuntimeLifecyclePhase>('preparing');
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const coordinator = useMemo(() => createLaunchGenerationCoordinator(), []);
+  const managedTeardown=useManagedPlaybackTeardown(coordinator);
   const diagnosticsStore = useMemo(() => createRuntimeDiagnosticsStore(), []);
   const [diagnosticsSnapshot, setDiagnosticsSnapshot] = useState<RuntimeDiagnosticsSnapshot>(() =>
     diagnosticsStore.getSnapshot()
@@ -220,6 +222,7 @@ export function useSandboxedGameRuntime({
   // Install the listener during commit, before an iframe's queued startup
   // messages can be delivered. No new readiness handshake for legacy apps.
   useLayoutEffect(() => {
+    if(managedTeardown?.closed)return;
     const handle = coordinator.beginLaunch();
     launchStartMsRef.current = performance.now();
     diagnosticsStore.reset(handle.generation);
@@ -365,7 +368,7 @@ export function useSandboxedGameRuntime({
     return () => {
       void handle.dispose();
     };
-  }, [preparation, assetSource, coordinator, diagnosticsStore, module.id]);
+  }, [preparation, assetSource, coordinator, managedTeardown, diagnosticsStore, module.id]);
 
   const handleFrameLoad = useCallback(() => {
     const session = sessionRef.current;

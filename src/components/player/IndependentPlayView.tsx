@@ -15,6 +15,7 @@ import { prepareLocalEngineSource } from '../../engine/runtime/localEngineProjec
 import type { StudyRepository } from '../../persistence/repository';
 import { isReservedMarketplaceModuleId } from '../../marketplace/managedLifecycle';
 import {collectCheckpointModuleIds} from '../../marketplace/retiredCheckpointReferences';
+import {useManagedPlaybackTeardown} from '../../marketplace/playbackTeardown';
 import { resolveManagedLaunch } from '../../marketplace/launch';
 import {
   acquireLaunchAssetLease,
@@ -71,6 +72,7 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
   const mounted = useRef<MountedIndependentSandbox | null>(null);
   const alive = useRef(false);
   const launches = useMemo(() => createLaunchGenerationCoordinator(), []);
+  const managedTeardown=useManagedPlaybackTeardown(launches);
   const diagnosticsStore = useMemo(() => createRuntimeDiagnosticsStore(), []);
   const [diagnostics, setDiagnostics] = useState<RuntimeDiagnosticsSnapshot>(() =>
     diagnosticsStore.getSnapshot()
@@ -176,6 +178,7 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
 
   useEffect(() => {
     if (recoveryGate !== 'active') return;
+    if(managedTeardown?.closed)return;
     const handle = launches.beginLaunch();
     diagnosticsStore.reset(handle.generation);
     alive.current = true;
@@ -429,12 +432,13 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
       }
     }
 
-    void start();
+    const startup=start();
+    managedTeardown?.track(startup);
     return () => {
       alive.current = false;
       void handle.dispose();
     };
-  }, [launch, props.repo, retryCounter, launches, diagnosticsStore, recoveryGate, props.owner, props.runId, props.initialCheckpoint]);
+  }, [launch, props.repo, retryCounter, launches, managedTeardown, diagnosticsStore, recoveryGate, props.owner, props.runId, props.initialCheckpoint]);
 
   function handleDeliberateExit() {
     // Failure recovery must not discard the run checkpoint while an accepted
