@@ -1,3 +1,4 @@
+import {assertOrdinaryProjectIdentity} from '../../marketplace/moduleIdentity';
 import type {RunnableCodeOptimizer} from './runnableCodeOptimizer';
 import type { GameModuleRecord } from '../../types/study';
 import { MAX_RUNNABLE_APP_BYTES } from '../runnableAppBuilder';
@@ -32,6 +33,7 @@ const htmlEscape = (v: string) =>
   v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 export async function buildSavedIndependentRunnableApp(input: GameModuleRecord,codeOptimizer?:RunnableCodeOptimizer): Promise<string> {
+  assertOrdinaryProjectIdentity(input.id);
   const mod = structuredClone(input);
   if (mod.game_type !== 'independent' || mod.is_builtin || mod.portable_package !== undefined) {
     throw Error('Choose a saved Independent game.');

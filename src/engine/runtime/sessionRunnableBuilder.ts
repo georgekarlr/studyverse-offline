@@ -1,3 +1,4 @@
+import {assertOrdinaryProjectIdentity} from '../../marketplace/moduleIdentity';
 import type {RunnableCodeOptimizer} from './runnableCodeOptimizer';
 import type {GameFrameworkId,GameModuleRecord,SessionRequirements,StudyItemType} from '../../types/study';
 import {MAX_RUNNABLE_APP_BYTES} from '../runnableAppBuilder';
@@ -87,6 +88,7 @@ export async function buildSavedSessionRunnableApp(
   decoder?:typeof decodeStaticPng,
   codeOptimizer?:RunnableCodeOptimizer
 ):Promise<string>{
+  assertOrdinaryProjectIdentity(module.id);
   const snapshot=structuredClone(module);
   if(snapshot.game_type!=='study_session'||snapshot.is_builtin||snapshot.portable_package!==undefined)throw Error('Choose a saved session game.');
   if(snapshot.is_compiled_app){

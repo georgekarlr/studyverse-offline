@@ -1,3 +1,4 @@
+import {assertOrdinaryProjectIdentity} from '../marketplace/moduleIdentity';
 import type {RunnableCodeOptimizer} from './runtime/runnableCodeOptimizer';
 import {SESSION_ASSET_LIMITS} from './runtime/sessionAssetInspection.js';
 import {
@@ -963,6 +964,7 @@ export async function buildSavedCategoryRunnableHtml(
   textures: readonly PreparedCandidateAsset[] = [],
   codeOptimizer?:RunnableCodeOptimizer
 ): Promise<string> {
+  assertOrdinaryProjectIdentity(mod.id);
   if (policyId === 'study_session') {
     if (!mod.is_compiled_app && !mod.session_requirements) {
       return buildSavedSessionRunnableApp(

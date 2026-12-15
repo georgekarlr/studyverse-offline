@@ -177,7 +177,7 @@ export interface ProjectAssetSaveToken {
 }
 
 function projectSaveToken(db:Database,moduleId:string):ProjectAssetSaveToken|null {
-  if(isManagedModuleGeneration(db,moduleId))return null;
+  if(isReservedMarketplaceModuleId(moduleId)||isManagedModuleGeneration(db,moduleId))return null;
   const row=queryOne(db,'SELECT * FROM game_modules WHERE id=?',[moduleId]);
   if(!row)return null;
   const assetRevision=getAssetReference(db,moduleId);
@@ -512,6 +512,7 @@ export class StudyRepository {
   }
 
   getUniversalAssetManifest(moduleId: string): UniversalAssetManifest | null {
+    if(isReservedMarketplaceModuleId(moduleId)||isManagedModuleGeneration(this.sqlite.raw,moduleId))return null;
     const manifest = readUniversalAssetManifest(this.sqlite.raw, moduleId);
     const legacy = getAssetReference(this.sqlite.raw,moduleId);
     // Never serve a stale migration mirror over a newer legacy revision.

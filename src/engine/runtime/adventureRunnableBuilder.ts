@@ -1,3 +1,4 @@
+import {assertOrdinaryProjectIdentity} from '../../marketplace/moduleIdentity';
 import type {RunnableCodeOptimizer} from './runnableCodeOptimizer';
 import type {GameModuleRecord} from '../../types/study';
 import {MAX_RUNNABLE_APP_BYTES} from '../runnableAppBuilder';
@@ -15,6 +16,7 @@ const host=createLocalEngineCapability({version:'1',path:'/assets/studyverse-adv
 const json=(v:unknown)=>JSON.stringify(v).replace(/</g,'\\u003c');
 const htmlEscape=(v:string)=>v.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 export async function buildSavedAdventureRunnableApp(input:GameModuleRecord,codeOptimizer?:RunnableCodeOptimizer):Promise<string>{
+  assertOrdinaryProjectIdentity(input.id);
   const mod=structuredClone(input);
   if(mod.game_type!=='study_adventure'||mod.is_builtin||mod.portable_package!==undefined)throw Error('Choose a saved Adventure game.');
   let manifest:AdventureRunnableManifest,guestDocument:string;
