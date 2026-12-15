@@ -1,6 +1,6 @@
 import {sha256Blob} from './preparedRuntime';
 import {isActiveStudyItemType,type StudyItemType,type SessionRequirements} from '../types/study';
-import {canonicalizeAssetPath,getUniversalAssetFormatSpec,validateUniversalAssetAsync} from '../engine/runtime/assets/assetFormatRegistry';
+import {canonicalizeAssetPath,getUniversalAssetFormatSpec,validateUniversalAssetAsync,UNIVERSAL_ASSET_MAX_TEXT_BYTES,UNIVERSAL_ASSET_MAX_SVG_BYTES} from '../engine/runtime/assets/assetFormatRegistry';
 import type {AssetByteSource,AssetDescriptorEntry} from '../engine/runtime/assets/scopedAssetBroker';
 import {buildSandboxDocumentPrefix} from '../engine/runtime/universal/sandboxBootstrap';
 import {instantiateSessionGuest} from '../engine/runtime/sessionRunnableContract';
@@ -14,6 +14,9 @@ import {RUNNABLE_PACKAGE_MAX_BYTES} from './runtimeLimits';
 export {RUNNABLE_PACKAGE_MAX_BYTES} from './runtimeLimits';
 const MAX_HEADER=256*1024,MAX_GUEST=12*1024*1024,MAX_ASSETS=256,MAX_ASSET_BYTES=64*1024*1024,MAX_TOTAL_ASSETS=256*1024*1024;
 const MAX_READ_RANGE=1024*1024;
+// Marketplace wire limits are stricter than the ordinary local OBJ budget.
+// Keep these checks scoped to distributable binary-v1 artifacts.
+const SOURCE_MAP_DIRECTIVE=/(?:\/\/[#@]|\/\*[#@]|<!--[#@])\s*sourceMappingURL\s*=/i;
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
 type Category='standard_study'|'study_session'|'study_adventure'|'independent';
 export interface PackageMetadata {
@@ -46,7 +49,7 @@ function metadata(value:unknown):PackageMetadata{
  if(m.category!=='standard_study'&&m.category!=='study_session'&&m.category!=='study_adventure'&&m.category!=='independent')return fail();
  if(m.framework!=='vanilla'||!Array.isArray(m.supportedTypes)||!m.supportedTypes.every(isActiveStudyItemType)||new Set(m.supportedTypes).size!==m.supportedTypes.length)return fail();
  if(m.category==='independent'?m.supportedTypes.length!==0:m.category==='standard_study'?m.supportedTypes.length!==1:m.supportedTypes.length<1)return fail();
- if(m.category!=='study_session'&&m.sessionRequirements!==undefined)return fail();
+ if(m.sessionRequirements!==undefined&&(m.category!=='study_session'||m.sessionRequirements===null))return fail();
  return {category:m.category,framework:'vanilla',supportedTypes:[...m.supportedTypes] as StudyItemType[],
   name:boundedString(m.name,120),bundleName:m.bundleName===null?null:boundedString(m.bundleName,120,true),
   description:boundedString(m.description,12000,true),stateVersion:size(m.stateVersion,1000000000),
@@ -58,7 +61,8 @@ function asset(value:unknown):PackageAsset{
  if(canonicalizeAssetPath(path)!==path||/(?:^|\/)(?:package\.json|tsconfig\.json|\.git[^\/]*|\.env[^\/]*)(?:\/|$)/i.test(path))return fail();
  const spec=getUniversalAssetFormatSpec(path);
  if(a.mimeType!==spec.mimeType||typeof a.digest!=='string'||!/^sha256:[a-f0-9]{64}$/.test(a.digest))return fail();
- return {path,mimeType:spec.mimeType,byteLength:size(a.byteLength,MAX_ASSET_BYTES),digest:a.digest,
+ const byteLimit=spec.extension==='svg'?UNIVERSAL_ASSET_MAX_SVG_BYTES:spec.isText?UNIVERSAL_ASSET_MAX_TEXT_BYTES:MAX_ASSET_BYTES;
+ return {path,mimeType:spec.mimeType,byteLength:size(a.byteLength,byteLimit),digest:a.digest,
   ...(a.width===undefined?{}:{width:size(a.width,4096)}),...(a.height===undefined?{}:{height:size(a.height,4096)})};
 }
 function header(value:unknown):PackageHeader{
@@ -70,8 +74,19 @@ function header(value:unknown):PackageHeader{
  return {format:'studyverse-runnable-package',version:1,metadata:m,guest:{byteLength:size(g.byteLength,MAX_GUEST),sha256:hex(g.sha256)},assets};
 }
 const allowedPrefixes=[false,true].flatMap(allowWasm=>[false,true].map(allowWorkerBlob=>buildSandboxDocumentPrefix({allowWasm,allowWorkerBlob})));
+function validateWireText(text:string):void{
+ if(text.includes('\u0000')||SOURCE_MAP_DIRECTIVE.test(text))fail();
+}
+function validateWireAssetText(path:string,bytes:Uint8Array):void{
+ const spec=getUniversalAssetFormatSpec(path);
+ if(!spec.isText)return;
+ const text=decoder.decode(bytes);
+ validateWireText(text);
+ // The Worker requires valid JSON in both data and glTF text entries.
+ if(spec.extension==='json'||spec.extension==='gltf')JSON.parse(text);
+}
 function validateGuest(guest:string,category:Category):void{
- if(/(?:\/\/[#@]|\/\*[#@]|<!--[#@])\s*sourceMappingURL\s*=/i.test(guest))fail();
+ validateWireText(guest);
  if(category==='standard_study'){validateStandardGuest(guest);return;}
  if(!allowedPrefixes.some(prefix=>guest.startsWith(prefix))||!guest.endsWith('</script></body></html>'))fail();
  // Existing token substitution contracts require a unique, category-specific slot.
@@ -108,7 +123,9 @@ export async function openRunnablePackage(bytes:Blob,revision:string,signal?:Abo
   abort(signal);
   const part=bytes.slice(offset,offset+d.byteLength);
   if(await sha256Blob(part)!==d.digest.slice(7))return fail();
-  const checked=await validateUniversalAssetAsync(d.path,new Uint8Array(await part.arrayBuffer()),{strictSessionGlb:h.metadata.category==='study_session'});
+  const raw=new Uint8Array(await part.arrayBuffer());
+  validateWireAssetText(d.path,raw);
+  const checked=await validateUniversalAssetAsync(d.path,raw,{strictSessionGlb:h.metadata.category==='study_session'});
   if(checked.mimeType!==d.mimeType||checked.byteLength!==d.byteLength||checked.width!==d.width||checked.height!==d.height||
      await sha256Blob(new Blob([Uint8Array.from(checked.bytes)]))!==d.digest.slice(7))return fail();
   for(const ref of checked.referencedPaths)refs.add(ref);
