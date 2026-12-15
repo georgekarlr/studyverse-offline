@@ -45,7 +45,7 @@ function metadata(value:unknown):PackageMetadata{
  const m=object(value);keys(m,['category','framework','supportedTypes','name','bundleName','description','stateVersion'],['sessionRequirements']);
  if(m.category!=='standard_study'&&m.category!=='study_session'&&m.category!=='study_adventure'&&m.category!=='independent')return fail();
  if(m.framework!=='vanilla'||!Array.isArray(m.supportedTypes)||!m.supportedTypes.every(isActiveStudyItemType)||new Set(m.supportedTypes).size!==m.supportedTypes.length)return fail();
- if(m.category==='independent'?m.supportedTypes.length!==0:m.supportedTypes.length<1)return fail();
+ if(m.category==='independent'?m.supportedTypes.length!==0:m.category==='standard_study'?m.supportedTypes.length!==1:m.supportedTypes.length<1)return fail();
  if(m.category!=='study_session'&&m.sessionRequirements!==undefined)return fail();
  return {category:m.category,framework:'vanilla',supportedTypes:[...m.supportedTypes] as StudyItemType[],
   name:boundedString(m.name,120),bundleName:m.bundleName===null?null:boundedString(m.bundleName,120,true),
