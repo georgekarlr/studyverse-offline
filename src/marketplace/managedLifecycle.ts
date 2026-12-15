@@ -3,11 +3,24 @@ import type { LocalManagedInstallation } from './localStore';
 import type { RunnableManifestMetadata } from './runtimeValidation';
 import { serializeSessionRequirements } from '../engine/runtime/sessionCompatibility';
 
+import {isReservedMarketplaceModuleId} from './moduleIdentity';
+
 // Preserve the existing public import for persistence and launch callers.
 export {isReservedMarketplaceModuleId} from './moduleIdentity';
 export function isManagedModuleGeneration(db:Database,id:string):boolean{
  return Boolean(db.exec('SELECT 1 FROM marketplace_module_generations WHERE module_id=?',[id])[0]?.values.length);
 }
+/** Both namespace and registry protect identities, including retired generations.
+ * A null ordinary revision token does not authorize creating or modifying one. */
+export function isProtectedMarketplaceModuleId(db:Database,id:string):boolean{
+ return isReservedMarketplaceModuleId(id)||isManagedModuleGeneration(db,id);
+}
+
+export function assertOrdinaryModuleMutation(db:Database,id:string):void{
+ if(isProtectedMarketplaceModuleId(db,id))
+  throw new Error('Managed games must be changed through the marketplace library. Existing data was preserved.');
+}
+
 function retire(db:Database,old:LocalManagedInstallation):void{
  const row=db.exec("SELECT generation FROM marketplace_module_generations WHERE module_id=? AND account_id=? AND publication_id=? AND state='active'",
  [old.moduleId,old.accountId,old.publicationId])[0]?.values[0];

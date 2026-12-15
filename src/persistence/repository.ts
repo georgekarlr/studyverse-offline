@@ -4,7 +4,7 @@ import {computeAdventureRewardSummary,MAX_ADVENTURE_ACTIVITY_ITEMS} from '../eng
 import {assertAdventureRunnableRecord,parseAdventureRunnableApp} from '../engine/runtime/adventureRunnableImport';
 import {buildSavedAdventureRunnableApp} from '../engine/runtime/adventureRunnableBuilder';
 import type { Database } from 'sql.js';
-import { isManagedModuleGeneration, isReservedMarketplaceModuleId } from '../marketplace/managedLifecycle';
+import { assertOrdinaryModuleMutation, isManagedModuleGeneration, isProtectedMarketplaceModuleId, isReservedMarketplaceModuleId } from '../marketplace/managedLifecycle';
 import { BUILTIN_GAME_MODULES, ALL_ITEM_TYPES } from '../engine/gameRegistry';
 import { assertValidModuleAuthoringSupportedTypes } from '../engine/gameIdePolicy';
 import {validateSessionSupportedTypes} from '../engine/runtime/sessionAuthoring';
@@ -177,7 +177,7 @@ export interface ProjectAssetSaveToken {
 }
 
 function projectSaveToken(db:Database,moduleId:string):ProjectAssetSaveToken|null {
-  if(isReservedMarketplaceModuleId(moduleId)||isManagedModuleGeneration(db,moduleId))return null;
+  if(isProtectedMarketplaceModuleId(db,moduleId))return null;
   const row=queryOne(db,'SELECT * FROM game_modules WHERE id=?',[moduleId]);
   if(!row)return null;
   const assetRevision=getAssetReference(db,moduleId);
@@ -512,7 +512,7 @@ export class StudyRepository {
   }
 
   getUniversalAssetManifest(moduleId: string): UniversalAssetManifest | null {
-    if(isReservedMarketplaceModuleId(moduleId)||isManagedModuleGeneration(this.sqlite.raw,moduleId))return null;
+    if(isProtectedMarketplaceModuleId(this.sqlite.raw,moduleId))return null;
     const manifest = readUniversalAssetManifest(this.sqlite.raw, moduleId);
     const legacy = getAssetReference(this.sqlite.raw,moduleId);
     // Never serve a stale migration mirror over a newer legacy revision.
@@ -1991,6 +1991,7 @@ export class StudyRepository {
     }
     const now = new Date().toISOString();
     const id = input.id?.trim() || generateId('gmod');
+    assertOrdinaryModuleMutation(this.sqlite.raw,id);
     const existing = queryOne(
       this.sqlite.raw,
       'SELECT id, created_at, portable_package, is_builtin, is_compiled_app, game_type FROM game_modules WHERE id = ?',
@@ -2065,6 +2066,7 @@ export class StudyRepository {
     const sessionRequirementsJson=internalSession?serializeSessionRequirements(input.session_requirements):null;
     const supportedTypesJson=JSON.stringify(validatedSupportedTypes);
     const saveSource=(db:Database):GameModuleRecord=>{
+      assertOrdinaryModuleMutation(db,id);
       if(!sameProjectSaveToken(projectSaveToken(db,id),expected)) throw new LocalLibraryConflictError();
       if(!coordinated&&!(universalInputs!==undefined)&&getAssetReference(db,id)) throw new Error('This project requires a coordinated source and asset save.');
       if(Number(queryOne(db,'SELECT is_compiled_app FROM game_modules WHERE id=?',[id])?.is_compiled_app)===1) throw new Error('Choose an editable Game project.');
@@ -2227,6 +2229,7 @@ export class StudyRepository {
     }
     const now = new Date().toISOString();
     const id = input.id?.trim() || generateId('gapp');
+    assertOrdinaryModuleMutation(this.sqlite.raw,id);
     const existing = queryOne(
       this.sqlite.raw,
       'SELECT id, created_at, portable_package, is_builtin, game_type FROM game_modules WHERE id = ?',
@@ -2255,6 +2258,7 @@ export class StudyRepository {
     await validateRunnableTextureApp(input.compiled_html);
 
     await this.sqlite.runInTransaction((db) => {
+      assertOrdinaryModuleMutation(db,id);
       if(getAssetReference(db,id)) throw new Error('Asset-bearing projects require coordinated source and asset editing.');
       db.run(
         `INSERT INTO game_modules (
@@ -2294,8 +2298,10 @@ export class StudyRepository {
   async installPortableGamePackage(raw: string, name = ''): Promise<GameModuleRecord> {
     const game = await parsePortableGamePackage(raw);
     const id = portableModuleId(game);
+    assertOrdinaryModuleMutation(this.sqlite.raw,id);
     const now = new Date().toISOString();
     await this.sqlite.runInTransaction((db) => {
+      assertOrdinaryModuleMutation(db,id);
       const existing = queryOne(
         db,
         'SELECT portable_package, is_builtin, game_type FROM game_modules WHERE id = ?',
@@ -2395,7 +2401,9 @@ export class StudyRepository {
   }
 
   async deleteCustomGameModule(moduleId: string, expected?:ProjectAssetSaveToken): Promise<void> {
+    assertOrdinaryModuleMutation(this.sqlite.raw,moduleId);
     await this.sqlite.runInTransaction((db) => {
+      assertOrdinaryModuleMutation(db,moduleId);
       if(expected&&!sameProjectSaveToken(projectSaveToken(db,moduleId),expected))throw new LocalLibraryConflictError();
       if(getAssetReference(db,moduleId))throw Error('FOREIGN KEY protection: use coordinated project and asset deletion.');
       if (moduleId === 'standard') return;
