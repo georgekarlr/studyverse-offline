@@ -676,7 +676,9 @@ export class StudyRepository {
     }
     const bytes = await contentStore.getBytes(entry.digest);
     if (bytes && bytes.byteLength !== entry.byteLength) throw new Error('Stored asset byte length mismatch.');
-    if (expected && this.getUniversalAssetManifest(moduleId)?.revision !== expected.revision) {
+    const current=this.getUniversalAssetManifest(moduleId);
+    if(!current||current.revision!==manifest.revision||current.storageBackend!==manifest.storageBackend
+      ||!current.entries.some(e=>e.path===entry.path&&e.digest===entry.digest&&e.byteLength===entry.byteLength)) {
       throw new LocalLibraryConflictError();
     }
     return bytes;
@@ -717,7 +719,9 @@ export class StudyRepository {
     if (bytes && bytes.byteLength !== range.length) {
       throw new Error('Stored asset range byte length mismatch.');
     }
-    if (expected && this.getUniversalAssetManifest(moduleId)?.revision !== expected.revision) {
+    const current=this.getUniversalAssetManifest(moduleId);
+    if(!current||current.revision!==manifest.revision||current.storageBackend!==manifest.storageBackend
+      ||!current.entries.some(e=>e.path===entry.path&&e.digest===entry.digest&&e.byteLength===entry.byteLength)) {
       throw new LocalLibraryConflictError();
     }
     return bytes;
@@ -3302,11 +3306,21 @@ export class StudyRepository {
     return Boolean(db.exec('SELECT 1 FROM project_asset_manifests p WHERE p.file_count>0 AND NOT EXISTS (SELECT 1 FROM game_asset_refs r WHERE r.module_id=p.module_id AND r.revision=p.revision) LIMIT 1')[0]?.values.length);
   }
 
+  /** A committed local transaction replaces the mounted connection. Do not
+   * query a captured connection after an await. Cross-tab CAS is checked at
+   * the final boundary; this deliberately rejects intervening library writes. */
+  private async assertExportSnapshotCurrent(snapshot:Database):Promise<void>{
+    if(this.sqlite.raw!==snapshot)throw new LocalLibraryConflictError();
+    await this.sqlite.assertDurableSnapshotCurrent();
+    if(this.sqlite.raw!==snapshot)throw new LocalLibraryConflictError();
+    assertOrdinaryBackupStorage(this.sqlite.raw);
+  }
+
   async exportUniversalLibraryBackupJson(limits:AssetLibraryBackupLimits):Promise<string>{
     const {library:snapshot,projects}=await this.sqlite.readAssetLibrarySnapshot(()=>{
       const db=this.sqlite.raw;
       const manifests=queryAll(db,'SELECT p.module_id,p.revision,p.total_bytes,p.file_count FROM project_asset_manifests p WHERE p.file_count>0 AND NOT EXISTS (SELECT 1 FROM game_asset_refs r WHERE r.module_id=p.module_id AND r.revision=p.revision) ORDER BY p.module_id');
-      return {library:this.buildLibraryBackup(db),...this.buildSaveLibraryRecords(db),manifests,tokens:manifests.map(row=>projectSaveToken(db,String(row.module_id)))};
+      return {connection:db,library:this.buildLibraryBackup(db),...this.buildSaveLibraryRecords(db),manifests,tokens:manifests.map(row=>projectSaveToken(db,String(row.module_id)))};
     },limits);
     const total=snapshot.manifests.reduce((n,row)=>n+Number(row.total_bytes),0),count=snapshot.manifests.reduce((n,row)=>n+Number(row.file_count),0);
     if(!Number.isSafeInteger(total)||total>UNIVERSAL_LIBRARY_BACKUP_MAX_ASSET_BYTES||snapshot.manifests.length>32||count>512)throw Error('Quota-backed library exceeds the bounded version 4 JSON backup transfer budget (64 MiB binary). Export a .studyverse-backup.zip archive instead.');
@@ -3324,11 +3338,14 @@ export class StudyRepository {
     const raw=JSON.stringify({backup_version:4,app:'StudyVerse Offline',library:{...snapshot.library,game_modules:snapshot.library.game_modules?.map(m=>ids.has(m.id)?{...m,installed:false}:m)},game_assets:projects,game_saves:snapshot.game_saves,activity_receipts:snapshot.activity_receipts,universal_assets});
     assertUniversalBackupSize(raw);
     await decodeUniversalLibraryBackup(raw,limits);
+    await this.assertExportSnapshotCurrent(snapshot.connection);
     return raw;
   }
 
   async restoreUniversalLibraryBackupJson(raw:string,limits:AssetLibraryBackupLimits):Promise<void>{
     const decoded=await decodeUniversalLibraryBackup(raw,limits);
+    for(const mod of decoded.library.game_modules??[])assertOrdinaryModuleMutation(this.sqlite.raw,mod.id);
+    for(const project of [...decoded.projects,...decoded.universalProjects])assertOrdinaryBackupAssetIdentity(this.sqlite.raw,project.moduleId);
     const contentStore=await this.getContentObjectBackend();
     if(!this.contentBackendOverride&&contentStore.backendKind==='memory')throw Error('Persistent binary storage is unavailable. Existing library was preserved.');
     const total=decoded.universalProjects.reduce((n,p)=>n+p.assets.reduce((m,a)=>m+a.bytes.byteLength,0),0);
@@ -3382,7 +3399,7 @@ export class StudyRepository {
         assets.push({ path: a.descriptor.path, bytes: a.bytes });
       }
     }
-    return buildOfflinePackageZipBlob({
+    const archive=await buildOfflinePackageZipBlob({
       packageKind: 'source',
       name: mod.name,
       bundle_name: mod.bundle_name,
@@ -3397,6 +3414,11 @@ export class StudyRepository {
       source_code: mod.source_code,
       assets,
     });
+    // The archive builder is asynchronous even without attached assets.
+    // Never return an archive for a project that became protected or changed.
+    await this.sqlite.assertDurableSnapshotCurrent();
+    if(!sameProjectSaveToken(token,this.getProjectAssetSaveToken(moduleId)))throw new LocalLibraryConflictError();
+    return archive;
   }
 
   async importProjectPackageZip(
@@ -3447,31 +3469,32 @@ export class StudyRepository {
     const db = this.sqlite.raw;
     const library = this.buildLibraryBackup(db);
     const saveRecords = this.buildSaveLibraryRecords(db);
-    const legacyRows = queryAll(db, 'SELECT module_id FROM game_asset_refs ORDER BY module_id');
-    const legacyProjects: RestoredAssetProject[] = [];
-    for (const row of legacyRows) {
-      const moduleId = String(row.module_id);
-      const mod = library.game_modules?.find((m) => m.id === moduleId);
-      const budget = mod?.game_type === 'study_session' ? SESSION_ASSET_LIMITS.assets : DRAFT_TEXTURE_LIMITS.assets;
-      const loaded = await this.readSavedProjectAssets(moduleId, budget);
-      if (loaded.revision) {
-        legacyProjects.push({ moduleId, assets: loaded.revision.assets });
-      }
-    }
+    const legacyRows = queryAll(db, 'SELECT module_id FROM game_asset_refs ORDER BY module_id')
+      .map(row=>({moduleId:String(row.module_id),token:projectSaveToken(db,String(row.module_id))}));
     const manifestRows = queryAll(
       db,
       'SELECT p.module_id, p.revision FROM project_asset_manifests p WHERE p.file_count > 0 AND NOT EXISTS (SELECT 1 FROM game_asset_refs r WHERE r.module_id = p.module_id AND r.revision = p.revision) ORDER BY p.module_id',
-    );
+    ).map(row=>({moduleId:String(row.module_id),revision:String(row.revision),token:projectSaveToken(db,String(row.module_id))}));
+    // All SQL snapshot metadata is captured synchronously above.
+    const legacyProjects: RestoredAssetProject[] = [];
+    for (const {moduleId,token} of legacyRows) {
+      const mod = library.game_modules?.find((m) => m.id === moduleId);
+      if(!mod||!token?.assetRevision)throw new LocalLibraryConflictError();
+      const budget = mod.game_type === 'study_session' ? SESSION_ASSET_LIMITS.assets : DRAFT_TEXTURE_LIMITS.assets;
+      const loaded = await this.readSavedProjectAssets(moduleId, budget);
+      if(!loaded.revision||!sameProjectSaveToken(token,loaded.token)||loaded.revision.revision!==token.assetRevision)
+        throw new LocalLibraryConflictError();
+      legacyProjects.push({ moduleId, assets: loaded.revision.assets });
+    }
     const universalProjects: BackupZipUniversalProject[] = [];
     const casBlobs = new Map<string, Uint8Array>();
-    for (const row of manifestRows) {
-      const moduleId = String(row.module_id);
-      const token = projectSaveToken(db, moduleId);
-      if (!token?.universalRevision || token.universalRevision !== String(row.revision)) {
+    for (const {moduleId,revision,token} of manifestRows) {
+      if (!token?.universalRevision || token.universalRevision !== revision
+        ||!sameProjectSaveToken(token,this.getProjectAssetSaveToken(moduleId))) {
         throw new LocalLibraryConflictError();
       }
       const manifest = this.getUniversalAssetManifest(moduleId);
-      if (!manifest) throw new LocalLibraryConflictError();
+      if (!manifest||manifest.revision!==revision) throw new LocalLibraryConflictError();
       for (const entry of manifest.entries) {
         if (!casBlobs.has(entry.digest)) {
           const bytes = await this.readUniversalProjectAssetBytes(moduleId, entry.path, {
@@ -3495,13 +3518,15 @@ export class StudyRepository {
         })),
       });
     }
-    return buildBackupZipArchiveBlob({
+    const archive=await buildBackupZipArchiveBlob({
       library,
       saveRecords,
       legacyProjects,
       universalProjects,
       casBlobs,
     });
+    await this.assertExportSnapshotCurrent(db);
+    return archive;
   }
 
   async restoreBackupArchiveFile(file: ZipReadableBlob): Promise<{
@@ -3514,6 +3539,9 @@ export class StudyRepository {
     casObjects: number;
   }> {
     const decoded = await readBackupZipArchive(file);
+    for(const mod of decoded.manifest.library.game_modules??[])assertOrdinaryModuleMutation(this.sqlite.raw,mod.id);
+    for(const project of [...decoded.manifest.legacy_projects,...decoded.manifest.universal_projects])
+      assertOrdinaryBackupAssetIdentity(this.sqlite.raw,project.moduleId);
     const contentStore = await this.getContentObjectBackend();
     if (!this.contentBackendOverride && contentStore.backendKind === 'memory') {
       throw new Error('Persistent binary storage is unavailable. Existing library was preserved.');
