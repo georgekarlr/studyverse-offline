@@ -113,13 +113,13 @@ export async function openMarketplaceManagement(repo:StudyRepository,owner:strin
   });
  }
  async function uninstall(id:string,generation:string){await local.uninstall(id,generation);return cleanup();}
- async function editPublication(p:PublicationSummary,metadata:PublicationInput['metadata']){
+ async function editPublication(p:PublicationSummary,metadata:PublicationInput['metadata'],signal?:AbortSignal){
   if(p.creatorAccountId!==owner||p.status!=='published')throw new Error('Refresh My Publications.');
-  await api.editMetadata(p.publicationId,p.metadataGeneration,normalizePublicationDetails(metadata));
+  await api.editMetadata(p.publicationId,p.metadataGeneration,normalizePublicationDetails(metadata),signal);
  }
- async function deletePublication(p:PublicationSummary){
+ async function deletePublication(p:PublicationSummary,signal?:AbortSignal){
   if(p.creatorAccountId!==owner||p.status==='deleted')throw new Error('Refresh My Publications.');
-  await api.deletePublication(p.publicationId);
+  await api.deletePublication(p.publicationId,signal);
  }
  const initialCleanupWarning=await cleanup();
  return {local,fetchOwned,fetchPublications,runDownload,cancelDownload,uninstall,editPublication,deletePublication,cleanup,initialCleanupWarning};

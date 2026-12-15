@@ -10,7 +10,7 @@ import {deriveOwnedGameState,type OwnedGame,type PublicationMetadata} from '../.
 import type {PublicationSummary} from '../../marketplace/api';
 import type {LocalManagedInstallation,DownloadIntent} from '../../marketplace/localStore';
 import {resolveManagedLaunch} from '../../marketplace/launch';
-import {isReservedMarketplaceModuleId} from '../../marketplace/managedLifecycle';
+import {useMarketplaceConnection,useMarketplaceWorkspaceKey} from '../../marketplace/workspaceUi';
 import type {StudyRepository} from '../../persistence/repository';
 import type {GameIntegrationType} from '../../engine/gameIntegrationTypes';
 import type {GameModuleRecord} from '../../types/study';
@@ -39,7 +39,12 @@ function Details({metadata}:{metadata:PublicationMetadata}){
  </details>;
 }
 export function MarketplaceLibraryPanel(props:Props){
+ const key=useMarketplaceWorkspaceKey(props.repo,props.owner,props.category);
+ return <ScopedMarketplaceLibraryPanel key={key} {...props}/>;
+}
+function ScopedMarketplaceLibraryPanel(props:Props){
  const {repo,owner,category,tab,onChanged}=props;
+ const online=useMarketplaceConnection();
  const [service,setService]=useState<MarketplaceManagement|null>(null),[snapshot,setSnapshot]=useState<Snapshot>(EMPTY);
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [confirm,setConfirm]=useState<Confirmation|null>(null),[edit,setEdit]=useState<PublicationSummary|null>(null);
@@ -56,43 +61,45 @@ export function MarketplaceLibraryPanel(props:Props){
  },[repo,owner]);
  function sync(s:MarketplaceManagement){if(active.current)setSnapshot(read(s));}
  async function run(work:(s:MarketplaceManagement,signal:AbortSignal)=>Promise<void>){
-  if(!service||working.current)return;
+  if(!active.current||!service||working.current||props.installationBusy)return;
   const s=service,c=new AbortController();abort.current=c;working.current=true;setBusy(true);setError('');setNotice('');
   try{await work(s,c.signal);}
   catch(e){if(active.current)setError(c.signal.aborted?'Transfer paused. Resume when ready.':e instanceof Error?e.message:'Marketplace operation failed.');}
   finally{working.current=false;abort.current=null;if(active.current){try{sync(s);}catch{setError('Local marketplace state could not be refreshed. Reopen the library.');}setBusy(false);setProgress(null);}}
  }
  const locked=busy||Boolean(props.installationBusy)||!service;
+ const networkLocked=locked||!online;
  const owned=snapshot.owned.filter(g=>g.category===category);
  const installed=snapshot.installed.filter(g=>g.category===category);
  const publications=snapshot.publications.filter(g=>g.category===category);
  const intents=snapshot.intents.filter(g=>g.descriptor.category===category);
- const sourceCandidates=props.sourceModules.filter(m=>m.game_type===category&&!m.is_builtin&&!m.is_compiled_app&&!m.portable_package&&m.framework==='vanilla'&&!isReservedMarketplaceModuleId(m.id));
+ const sourceCandidates=props.sourceModules.filter(m=>m.game_type===category&&!m.is_builtin&&!m.is_compiled_app&&!m.portable_package&&m.framework==='vanilla'&&!repo.isProtectedGameModule(m.id));
  function notify(text:string){if(active.current)setNotice(text);}
+ function changed(){if(active.current)onChanged?.();}
  function download(id:string,selection:DownloadSelection,reset:boolean){void run(async(s,signal)=>{
   const result=await s.runDownload(id,selection,reset,(done,total)=>{if(active.current)setProgress({id,done,total});},signal);
-  notify((reset?'Game updated.':'Game installed.')+(result.warning?' '+result.warning:''));onChanged?.();
+  notify((reset?'Game updated.':'Game installed.')+(result.warning?' '+result.warning:''));changed();
  });}
  function requestDownload(id:string,selection:DownloadSelection,reset:boolean){
   if(reset)setConfirm({title:'Update installed game?',description:'A successful runtime update permanently resets this game’s local saves and progress. Completed study history and ownership remain. The old installation stays intact if the update fails.',label:'Update Game',destructive:true,action:()=>download(id,selection,true)});
   else download(id,selection,false);
  }
  function cancelDownload(id:string){setConfirm({title:'Cancel download?',description:'Discard staged download data. The current installed game and saves will not be changed.',label:'Cancel Download',destructive:true,action:()=>{void run(async(s,signal)=>{const warning=await s.cancelDownload(id,signal);notify(warning??'Download canceled.');});}});}
- function uninstall(g:LocalManagedInstallation){setConfirm({title:'Uninstall game?',description:'The installed runtime and game-local progress will be removed. Ownership and completed study history remain. Reinstallation is possible only if the publication is still available.',label:'Uninstall',destructive:true,action:()=>{void run(async s=>{const warning=await s.uninstall(g.publicationId,g.generation);notify(warning??'Game uninstalled.');onChanged?.();});}});}
- function play(g:LocalManagedInstallation){void run(async s=>{
+ function uninstall(g:LocalManagedInstallation){setConfirm({title:'Uninstall game?',description:'The installed runtime and game-local progress will be removed. Ownership and completed study history remain. Reinstallation is possible only if the publication is still available.',label:'Uninstall',destructive:true,action:()=>{void run(async s=>{const warning=await s.uninstall(g.publicationId,g.generation);notify(warning??'Game uninstalled.');changed();});}});}
+ function play(g:LocalManagedInstallation){void run(async(s,signal)=>{
   s.local.assertInstalledEntitlement(g.publicationId,g.generation);
   const mod=repo.getManagedLaunchProjection(owner,g.moduleId);
   if(!mod)throw new Error('The installed game changed.');
   // Launch-only preflight; raw runtime never enters editable library state.
-  const resolved=await resolveManagedLaunch(repo,owner,mod,g.category);await resolved.recheck();
-  if(!active.current)return;
+  const resolved=await resolveManagedLaunch(repo,owner,mod,g.category,signal);await resolved.recheck();
+  if(!active.current||signal.aborted)return;
   if(g.category==='study_adventure')props.onPlayAdventure?.(mod);
   else if(g.category==='independent')props.onPlayIndependent?.(mod);
  });}
- function deletePublication(p:PublicationSummary){setConfirm({title:'Delete publication?',description:'The published runtime will no longer be available for new installations or updates. Your original local project and existing ownership history remain. Already installed authorized copies follow the existing access policy.',label:'Delete Publication',destructive:true,action:()=>{void run(async(s,signal)=>{await s.deletePublication(p);notify('Publication deleted.');try{await s.fetchPublications(signal);await s.fetchOwned(signal);}catch{notify('Publication deleted. Fetch Publications and Fetch Games to refresh cached metadata.');}onChanged?.();});}});}
+ function deletePublication(p:PublicationSummary){setConfirm({title:'Delete publication?',description:'The published runtime will no longer be available for new installations or updates. Your original local project and existing ownership history remain. Already installed authorized copies follow the existing access policy.',label:'Delete Publication',destructive:true,action:()=>{void run(async(s,signal)=>{await s.deletePublication(p,signal);notify('Publication deleted.');try{await s.fetchPublications(signal);await s.fetchOwned(signal);}catch{notify('Publication deleted. Fetch Publications and Fetch Games to refresh cached metadata.');}changed();});}});}
  const refresh=()=>void run(async(s,signal)=>{
   if(tab==='publications')await s.fetchPublications(signal);else await s.fetchOwned(signal);
-  notify(tab==='publications'?'Publications refreshed.':'Ownership metadata refreshed. No runtimes downloaded.');onChanged?.();
+  notify(tab==='publications'?'Publications refreshed.':'Ownership metadata refreshed. No runtimes downloaded.');changed();
  });
  if(loading)return <p role="status" className="text-sm">Loading managed games…</p>;
  return <section className="space-y-3" aria-label={tab==='owned'?'Owned Games':tab==='publications'?'My Publications':'Managed installed modules'}>
@@ -101,16 +108,17 @@ export function MarketplaceLibraryPanel(props:Props){
     <p className="text-xs text-slate-600 dark:text-slate-300">{tab==='publications'?'Manage your published games. Public discovery and acquisition are outside the Offline library.':tab==='owned'?'Fetch games already owned by your account, then install or update them. Public discovery and acquisition are outside the Offline library.':'Installed games are playable locally under your account access policy and are managed separately from editable projects.'}</p>
     {tab!=='installed'&&<p className="text-xs">{(tab==='owned'?snapshot.ownedAt:snapshot.publicationsAt)?'Cached metadata · '+new Date((tab==='owned'?snapshot.ownedAt:snapshot.publicationsAt)!).toLocaleString():'No cached metadata yet.'}</p>}
    </div>
-   <button type="button" className={btn} disabled={locked} onClick={refresh}>{tab==='publications'?'Fetch Publications':'Fetch Games'}</button>
+   <button type="button" className={btn} disabled={networkLocked} onClick={refresh}>{tab==='publications'?'Fetch Publications':'Fetch Games'}</button>
   </div>
+  {!online&&<p role="status" className="holo-card-subtle rounded-xl p-3 text-xs">Offline. Cached metadata and local installations remain available. Fetching, transfers and publication changes require a connection.</p>}
   {error&&<p role="alert" className="text-sm text-rose-600 dark:text-rose-300">{error}</p>}
   {notice&&<p role="status" className="text-sm">{notice}</p>}
-  {progress&&<div className="holo-card rounded-xl p-3 space-y-2"><progress className="w-full" value={progress.done} max={progress.total}/><p className="text-xs" role="status">{mb(progress.done)} / {mb(progress.total)} stored</p><button type="button" className={btn} onClick={()=>abort.current?.abort()}>Pause Transfer</button></div>}
+  {progress&&<div className="holo-card rounded-xl p-3 space-y-2"><progress aria-label="Download progress" className="w-full" value={progress.done} max={progress.total}/><p className="text-xs" role="status">{mb(progress.done)} / {mb(progress.total)} stored</p><button type="button" className={btn} onClick={()=>abort.current?.abort()}>Pause Transfer</button></div>}
   {tab==='owned'&&<>
    {intents.map(intent=><article key={intent.requestKey} className="holo-card rounded-xl p-4 space-y-2">
     <h3 className="font-semibold">{owned.find(g=>g.publicationId===intent.publicationId)?.metadata.title??'Pending game transfer'}</h3>
     <p className="text-xs">Pending {intent.installedRevision?'update':'installation'} · {mb(intent.runtime.byteLength)}</p>
-    <div className="flex flex-wrap gap-2"><button type="button" className={primary} disabled={locked||!isSupportedRuntime(intent.runtime)} onClick={()=>requestDownload(intent.publicationId,{runtime:intent.runtime,generation:intent.expectedInstallGeneration},Boolean(intent.installedRevision))}>Resume</button><button type="button" className={btn} disabled={locked} onClick={()=>cancelDownload(intent.publicationId)}>Cancel Transfer</button></div>
+    <div className="flex flex-wrap gap-2"><button type="button" className={primary} disabled={networkLocked||!isSupportedRuntime(intent.runtime)} onClick={()=>requestDownload(intent.publicationId,{runtime:intent.runtime,generation:intent.expectedInstallGeneration},Boolean(intent.installedRevision))}>Resume</button><button type="button" className={btn} disabled={networkLocked} onClick={()=>cancelDownload(intent.publicationId)}>Cancel Transfer</button></div>
    </article>)}
    {!owned.length&&!intents.length&&<p className="holo-card rounded-xl p-4 text-sm">No owned games in this category. Fetch Games refreshes existing account ownership; it does not browse a public catalog or acquire new games.</p>}
    {owned.map(game=>{
@@ -119,7 +127,7 @@ export function MarketplaceLibraryPanel(props:Props){
      <p className="text-xs">Version {game.metadata.versionLabel}{game.runtime?' · '+mb(game.runtime.byteLength):''} · {game.metadata.visibility==='private'?'Private':'Public'}</p>
      <p className="text-xs font-medium">{({not_installed:'Not installed',installed:'Installed',update_available:'Update available',unavailable:'No longer available for download',restricted:'Access restricted',inconsistent:'Refresh required'} as const)[state]}</p>
      <Details metadata={game.metadata}/>
-     {!pending&&game.runtime&&(state==='not_installed'||state==='update_available')&&<button type="button" className={primary} disabled={locked||!isSupportedRuntime(game.runtime!)} onClick={()=>requestDownload(game.publicationId,{runtime:game.runtime!,generation:local?.generation??null},state==='update_available')}>{state==='update_available'?'Update':'Install'}</button>}
+     {!pending&&game.runtime&&(state==='not_installed'||state==='update_available')&&<button type="button" className={primary} disabled={networkLocked||!isSupportedRuntime(game.runtime!)} onClick={()=>requestDownload(game.publicationId,{runtime:game.runtime!,generation:local?.generation??null},state==='update_available')}>{state==='update_available'?'Update':'Install'}</button>}
     </article>;
    })}
   </>}
@@ -128,7 +136,7 @@ export function MarketplaceLibraryPanel(props:Props){
    {installed.map(g=>{
     const game=owned.find(x=>x.publicationId===g.publicationId),projection=repo.getManagedLaunchProjection(owner,g.moduleId);
     const formatAvailable=isSupportedRuntime(g.runtime);
-    const playable=Boolean(formatAvailable&&game&&game.entitlement==='active'&&(game.availability==='available'||game.availability==='deleted'));
+    const playable=Boolean(projection&&formatAvailable&&game&&game.entitlement==='active'&&(game.availability==='available'||game.availability==='deleted'));
     const canPlay=g.category==='study_adventure'?Boolean(props.onPlayAdventure):g.category==='independent'?Boolean(props.onPlayIndependent):false;
     return <article key={g.generation} className="holo-card rounded-2xl p-4 space-y-2">
      <h3 className="font-semibold break-words">{game?.metadata.title??projection?.name??'Managed game'}</h3>
@@ -143,26 +151,30 @@ export function MarketplaceLibraryPanel(props:Props){
    })}
   </>}
   {tab==='publications'&&<>
-   <PendingPublicationPanel repo={repo} owner={owner} category={category} disabled={locked} onChanged={onChanged}/>
+   <PendingPublicationPanel repo={repo} owner={owner} category={category} disabled={locked} onChanged={changed}/>
    {!publications.length&&<p className="holo-card rounded-xl p-4 text-sm">No cached publications in this category. Submit a saved game from the library or fetch your publications.</p>}
    {publications.map(p=><article key={p.publicationId} className="holo-card rounded-2xl p-4 space-y-3">
     <h3 className="font-semibold break-words">{p.metadata.title}</h3><p className="text-xs">{p.status==='published'?'Published':p.status==='draft'?'Draft':p.status==='deleted'?'Deleted':'Suspended'} · {p.metadata.visibility==='private'?'Only me':'Public'} · {p.metadata.versionLabel}</p>
     <Details metadata={p.metadata}/>
     <div className="flex flex-wrap gap-2">
-     {p.status==='published'&&p.metadata.pricing.kind==='free'&&<><button type="button" className={btn} disabled={locked} onClick={()=>setEdit(p)}>Edit Details</button>
+     {p.status==='published'&&p.metadata.pricing.kind==='free'&&<><button type="button" className={btn} disabled={networkLocked} onClick={()=>setEdit(p)}>Edit Details</button>
       <button type="button" className={primary} disabled={locked||!p.runtime} onClick={()=>{setChoose(p);setSourceId('');}}>Publish Update</button></>}
-     {p.status!=='deleted'&&p.metadata.pricing.kind==='free'&&<button type="button" className={btn} disabled={locked} onClick={()=>deletePublication(p)}>Delete</button>}
+     {p.status!=='deleted'&&p.metadata.pricing.kind==='free'&&<button type="button" className={btn} disabled={networkLocked} onClick={()=>deletePublication(p)}>Delete</button>}
     </div>
    </article>)}
   </>}
   <ConfirmDialog open={!!confirm} title={confirm?.title??''} description={confirm?.description??''} confirmLabel={confirm?.label??'Confirm'} destructive={confirm?.destructive}
-   onCancel={()=>setConfirm(null)} onConfirm={()=>{const action=confirm?.action;setConfirm(null);action?.();}}/>
+   onCancel={()=>setConfirm(null)} onConfirm={()=>{const action=confirm?.action;setConfirm(null);if(active.current&&!locked)action?.();}}/>
   {edit&&service&&<MarketplaceMetadataDialog key={edit.publicationId} publication={edit} onClose={()=>setEdit(null)} onSave={async value=>{
-   await service.editPublication(edit,value);
-   // A failed refresh must not cause the committed mutation to be retried.
-   try{await service.fetchPublications();sync(service);notify('Publication details updated.');}
-   catch{notify('Details saved. Fetch Publications to refresh the cached listing.');}
-   onChanged?.();
+   if(!active.current||working.current||!online)throw new Error('Reconnect to save publication details.');
+   const c=new AbortController();abort.current=c;working.current=true;setBusy(true);
+   try{
+    await service.editPublication(edit,value,c.signal);
+    // A failed refresh must not cause the committed mutation to be retried.
+    try{await service.fetchPublications(c.signal);sync(service);notify('Publication details updated.');}
+    catch{notify('Details saved. Fetch Publications to refresh the cached listing.');}
+    changed();
+   }finally{working.current=false;abort.current=null;if(active.current)setBusy(false);}
   }}/>}
   {choose&&<TopLayerDialog titleId={chooseId} onCancel={()=>setChoose(null)}><div className="holo-card rounded-2xl p-5 space-y-4">
    <h2 id={chooseId} className="font-semibold">Choose saved project for update</h2><p className="text-sm">Prepare and Live Test a new runnable for {choose.metadata.title}. The published version remains available until replacement succeeds.</p>
@@ -173,6 +185,6 @@ export function MarketplaceLibraryPanel(props:Props){
   {update&&update.publication.runtime&&<PublicationDialog owner={owner} repo={repo} module={update.source}
    destination={{publicationId:update.publication.publicationId,expectedBaseRevision:update.publication.runtime.revision,expectedMetadataGeneration:update.publication.metadataGeneration}}
    initialMetadata={{...editablePublicationDetails(update.publication),releaseNotes:''}} onClose={()=>setUpdate(null)}
-   onPublished={()=>{notify('Publication update committed. Fetch Publications to refresh the listing.');onChanged?.();}}/>}
+   onPublished={()=>{notify('Publication update committed. Fetch Publications to refresh the listing.');changed();}}/>}
  </section>;
 }

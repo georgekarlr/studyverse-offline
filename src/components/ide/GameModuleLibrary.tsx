@@ -70,7 +70,7 @@ export function GameModuleLibrary({
   onRequestDeleteCode,
   onStartNewGame,
 }: GameModuleLibraryProps) {
-  const [publicationTarget,setPublicationTarget]=React.useState<GameModuleRecord|null>(null);
+  const [publicationTarget,setPublicationTarget]=React.useState<{module:GameModuleRecord;repo:StudyRepository;owner:string;category:string}|null>(null);
   const [marketplaceTab,setMarketplaceTab]=React.useState<'installed'|'owned'|'publications'>('installed');
   const category=independentLibrary?'independent':adventureLibrary?'study_adventure':sessionLibrary?'study_session':'standard_study';
   const marketplace=marketplaceUiEnabled()&&marketplaceContext;
@@ -275,7 +275,7 @@ export function GameModuleLibrary({
                 {!mod.is_builtin && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     {marketplaceUiEnabled()&&marketplaceContext&&!mod.is_compiled_app&&!mod.portable_package&&mod.framework==='vanilla'&&(
-                      <button type="button" disabled={installationBusy} onClick={()=>setPublicationTarget(mod)}
+                      <button type="button" disabled={installationBusy} onClick={()=>setPublicationTarget({module:mod,repo:marketplaceContext.repo,owner:marketplaceContext.owner,category})}
                         className="holo-btn-primary rounded-xl px-2.5 py-1.5 text-xs font-semibold">
                         Submit to Marketplace
                       </button>
@@ -387,10 +387,10 @@ export function GameModuleLibrary({
         )}
       </div>
       </>}
-      {marketplaceUiEnabled()&&marketplaceContext&&publicationTarget&&(
+      {marketplaceUiEnabled()&&marketplaceContext&&publicationTarget&&publicationTarget.repo===marketplaceContext.repo&&publicationTarget.owner===marketplaceContext.owner&&publicationTarget.category===category&&(
         <React.Suspense fallback={<p role="status" className="text-sm">Opening publication workspace…</p>}>
-          <PublicationDialog key={marketplaceContext.owner+':'+publicationTarget.id} {...marketplaceContext}
-            module={publicationTarget} onClose={()=>setPublicationTarget(null)} onPublished={marketplaceContext.onChanged}/>
+          <PublicationDialog key={marketplaceContext.owner+':'+publicationTarget.module.id} {...marketplaceContext}
+            module={publicationTarget.module} onClose={()=>setPublicationTarget(null)} onPublished={marketplaceContext.onChanged}/>
         </React.Suspense>
       )}
     </div>
