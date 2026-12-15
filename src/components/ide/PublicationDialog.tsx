@@ -152,6 +152,7 @@ export function PublicationDialog({owner,repo,module,destination=NEW,initialMeta
        <label className="block text-xs font-medium">YouTube gameplay URL<input className={inputClass} type="url" required value={metadata.youtubeUrl} onChange={e=>update('youtubeUrl',e.target.value)}/></label>
        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <label className="block text-xs font-medium">Visibility<select className={inputClass} value={metadata.visibility} onChange={e=>update('visibility',e.target.value==='public'?'public':'private')}><option value="private">Only me</option><option value="public">Public</option></select></label>
+        <p className="text-xs">Public is publication metadata for Online discovery when available. It does not enable public browsing or purchases in Offline.</p>
         <label className="block text-xs font-medium">Version<input className={inputClass} required maxLength={80} value={metadata.versionLabel} onChange={e=>update('versionLabel',e.target.value)}/></label>
        </div>
        <label className="block text-xs font-medium">Release notes<textarea className={inputClass} required maxLength={6000} rows={3} value={metadata.releaseNotes} onChange={e=>update('releaseNotes',e.target.value)}/></label>

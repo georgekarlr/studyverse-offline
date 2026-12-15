@@ -26,6 +26,7 @@ export function MarketplaceMetadataDialog({publication,onClose,onSave}:{publicat
     <label className="block text-xs font-medium">Tags<input className={field} required value={tags} onChange={e=>setTags(e.target.value)}/></label>
     <label className="block text-xs font-medium">YouTube gameplay URL<input className={field} required type="url" value={value.youtubeUrl} onChange={e=>update('youtubeUrl',e.target.value)}/></label>
     <label className="block text-xs font-medium">Visibility<select className={field} value={value.visibility} onChange={e=>update('visibility',e.target.value==='public'?'public':'private')}><option value="private">Only me</option><option value="public">Public</option></select></label>
+    <p className="text-xs">Public is publication metadata for Online discovery when available. It does not enable public browsing or purchases in Offline.</p>
     <label className="block text-xs font-medium">Version label<input className={field} readOnly value={value.versionLabel}/></label>
     <label className="block text-xs font-medium">Release notes<textarea className={field} readOnly rows={3} value={value.releaseNotes}/></label>
     <p className="text-xs">Version and release notes change only with a runtime update.</p>

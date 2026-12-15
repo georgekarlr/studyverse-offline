@@ -98,7 +98,7 @@ export function MarketplaceLibraryPanel(props:Props){
  return <section className="space-y-3" aria-label={tab==='owned'?'Owned Games':tab==='publications'?'My Publications':'Managed installed modules'}>
   <div className="holo-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
    <div><h2 className="font-semibold">{tab==='owned'?'Owned Games':tab==='publications'?'My Publications':'Managed installations'}</h2>
-    <p className="text-xs text-slate-600 dark:text-slate-300">{tab==='publications'?'Manage the games you have published.':tab==='owned'?'Fetch metadata, then install or update individual games.':'Marketplace runtimes are managed separately from editable projects.'}</p>
+    <p className="text-xs text-slate-600 dark:text-slate-300">{tab==='publications'?'Manage your published games. Public discovery and acquisition are outside the Offline library.':tab==='owned'?'Fetch games already owned by your account, then install or update them. Public discovery and acquisition are outside the Offline library.':'Installed games are playable locally under your account access policy and are managed separately from editable projects.'}</p>
     {tab!=='installed'&&<p className="text-xs">{(tab==='owned'?snapshot.ownedAt:snapshot.publicationsAt)?'Cached metadata · '+new Date((tab==='owned'?snapshot.ownedAt:snapshot.publicationsAt)!).toLocaleString():'No cached metadata yet.'}</p>}
    </div>
    <button type="button" className={btn} disabled={locked} onClick={refresh}>{tab==='publications'?'Fetch Publications':'Fetch Games'}</button>
@@ -112,7 +112,7 @@ export function MarketplaceLibraryPanel(props:Props){
     <p className="text-xs">Pending {intent.installedRevision?'update':'installation'} · {mb(intent.runtime.byteLength)}</p>
     <div className="flex flex-wrap gap-2"><button type="button" className={primary} disabled={locked||!isSupportedRuntime(intent.runtime)} onClick={()=>requestDownload(intent.publicationId,{runtime:intent.runtime,generation:intent.expectedInstallGeneration},Boolean(intent.installedRevision))}>Resume</button><button type="button" className={btn} disabled={locked} onClick={()=>cancelDownload(intent.publicationId)}>Cancel Transfer</button></div>
    </article>)}
-   {!owned.length&&!intents.length&&<p className="holo-card rounded-xl p-4 text-sm">No owned games in this category. Fetch Games to refresh your ownership.</p>}
+   {!owned.length&&!intents.length&&<p className="holo-card rounded-xl p-4 text-sm">No owned games in this category. Fetch Games refreshes existing account ownership; it does not browse a public catalog or acquire new games.</p>}
    {owned.map(game=>{
     const local=installed.find(i=>i.publicationId===game.publicationId)??null,state=deriveOwnedGameState(game,local),pending=intents.some(i=>i.publicationId===game.publicationId);
     return <article key={game.publicationId} className="holo-card rounded-2xl p-4 space-y-3"><h3 className="font-semibold break-words">{game.metadata.title}</h3>
