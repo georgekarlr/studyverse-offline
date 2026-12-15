@@ -359,19 +359,28 @@ export class MarketplaceLocalStore {
  async drainRetiredBytes(limit=20):Promise<number>{
   this.requireWorkspace();
   if(!Number.isInteger(limit)||limit<1||limit>20)throw new Error('Invalid cleanup batch.');
-  const due=rows(this.sqlite.raw,`SELECT t.* FROM marketplace_local_transfers t WHERE t.account_id=? AND t.state='retired'
-   AND t.cleaned_at IS NULL AND NOT EXISTS(SELECT 1 FROM marketplace_installations i WHERE i.session_id=t.session_id)
-   ORDER BY t.updated_at LIMIT ?`,[this.owner,limit]);
-  let count=0;
-  for(const r of due){
-   const j=parseJournal(r);
-   await this.binaries.retire(j.target);
-   await this.sqlite.runInTransaction(db=>{
-    db.run("UPDATE marketplace_local_transfers SET cleaned_at=? WHERE account_id=? AND session_id=? AND state='retired'",[now(),this.owner,j.target.sessionId]);
-   });
-   count++;
-  }
-  return count;
+  return withManagedLifecycleLock(this.owner,'exclusive',async()=>{
+   await this.sqlite.assertDurableSnapshotCurrent();
+   const due=rows(this.sqlite.raw,`SELECT t.* FROM marketplace_local_transfers t WHERE t.account_id=? AND t.state='retired'
+    AND t.cleaned_at IS NULL AND NOT EXISTS(SELECT 1 FROM marketplace_installations i WHERE i.session_id=t.session_id)
+    ORDER BY t.updated_at LIMIT ?`,[this.owner,limit]);
+   let count=0;
+   for(const r of due){
+    this.requireWorkspace();
+    await this.sqlite.assertDurableSnapshotCurrent();
+    const j=parseJournal(r);
+    await this.binaries.retire(j.target);
+    await this.sqlite.runInTransaction(db=>{
+     const current=this.journal(db,j.target.sessionId);
+     if(!current||current.state!=='retired'||!matchesTransferTarget(current.target,j.target)||
+        one(db,'SELECT session_id FROM marketplace_installations WHERE session_id=?',[j.target.sessionId]))
+      throw new Error('Managed game data is still referenced.');
+     db.run("UPDATE marketplace_local_transfers SET cleaned_at=? WHERE account_id=? AND session_id=? AND state='retired'",[now(),this.owner,j.target.sessionId]);
+    });
+    count++;
+   }
+   return count;
+  });
  }
  /** Post-commit cleanup of obsolete host-run checkpoints. The generation
   * tombstone is authoritative; never delete a checkpoint for a current or

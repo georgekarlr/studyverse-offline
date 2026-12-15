@@ -82,7 +82,7 @@ import type {
 } from '../types/study';
 import { LIBRARY_IDB_NAME, LocalLibraryConflictError, type OfflineSqliteDatabase } from './sqliteDatabase';
 import type {OwnedGame} from '../marketplace/domain';
-import {withManagedLifecycleLock,withManagedPlaybackMutation} from '../marketplace/lifecycleLock';
+import {withManagedLifecycleLock,withLibraryRestoreCoordination} from '../marketplace/lifecycleLock';
 import { getAssetReference } from './projectAssetRecords';
 import { DRAFT_TEXTURE_LIMITS } from '../engine/runtime/draftTextureAssets';
 import { prepareSavedNativeWebGlAssets } from '../engine/runtime/nativeWebGlPreview';
@@ -3797,7 +3797,10 @@ export class StudyRepository {
         }
       }
     }
-    const restoreRecords=(db:Database):void=>{
+    const restoreRecords=(db:Database,managedLockHeld:boolean):void=>{
+      // Check the actual staged transaction, not an earlier catalog snapshot.
+      if(!managedLockHeld&&db.exec("SELECT 1 FROM marketplace_module_generations WHERE state='active' LIMIT 1")[0]?.values.length)
+        throw new Error('Managed games require browser storage coordination support. Existing data was preserved.');
       // Preserve private managed installations and their game-local state.
       // Ordinary study history retains the explicit restore semantics.
       const retainedReceipts=queryAll(db,`SELECT r.* FROM activity_completion_receipts r
@@ -4048,15 +4051,14 @@ export class StudyRepository {
         ]
       );
     };
-    const restore=async()=>{
-      if(assets!==undefined)await this.sqlite.restoreAssetLibrary(restoreRecords,assets);
-      else await this.sqlite.runInTransaction(restoreRecords);
-    };
     const prefix=LIBRARY_IDB_NAME+':account:';
     const owner=this.sqlite.workspaceId.startsWith(prefix)?this.sqlite.workspaceId.slice(prefix.length):null;
-    const hasManaged=Boolean(this.sqlite.raw.exec("SELECT 1 FROM marketplace_module_generations WHERE state='active' LIMIT 1")[0]?.values.length);
-    if(owner&&hasManaged)await withManagedPlaybackMutation(owner,()=>withManagedLifecycleLock(owner,'exclusive',restore));
-    else await restore();
+    await withLibraryRestoreCoordination(owner,async managedLockHeld=>{
+      if(managedLockHeld)await this.sqlite.assertDurableSnapshotCurrent();
+      const write=(db:Database)=>restoreRecords(db,managedLockHeld);
+      if(assets!==undefined)await this.sqlite.restoreAssetLibrary(write,assets);
+      else await this.sqlite.runInTransaction(write);
+    });
   }
 
   getStorageStats(): {

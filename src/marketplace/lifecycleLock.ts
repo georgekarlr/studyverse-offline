@@ -8,6 +8,14 @@ export async function withManagedLifecycleLock<T>(owner:string,mode:'shared'|'ex
  return navigator.locks.request('studyverse:marketplace:lifecycle:'+owner,{mode},()=>work());
 }
 
+/** Ordinary restores can still run without Web Locks when the staged database
+ * has no managed generations. When available, acquire the same locks even
+ * for an empty library so first installation cannot race a restore. */
+export async function withLibraryRestoreCoordination<T>(owner:string|null,work:(managedLockHeld:boolean)=>Promise<T>):Promise<T>{
+ if(!owner||typeof navigator==='undefined'||!navigator.locks)return work(false);
+ return withManagedPlaybackMutation(owner,()=>withManagedLifecycleLock(owner,'exclusive',()=>work(true)));
+}
+
 /** Separate lock from checkpoint coordination: a player can save while
  * holding its shared playback lease. Retirement never queues behind a run.
  */
