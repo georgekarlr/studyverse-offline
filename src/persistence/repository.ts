@@ -4009,6 +4009,14 @@ export class StudyRepository {
       const restoredSaves=queryAll(db,'SELECT state_json FROM game_saves');
       if(restoredSaves.length>GAME_SAVE_LIMITS.maxSavesPerAccount||restoredSaves.reduce((n,row)=>n+utf8ByteLength(String(row.state_json)),0)>GAME_SAVE_LIMITS.maxAccountBytes)
         throw Error('The restored and retained game saves exceed the account save limit. Existing data was preserved.');
+      if(saveRecords){
+        // Incoming records were checked in isolation by the backup decoder.
+        // Retained managed receipts still consume the same account budget.
+        const restoredReceipts=queryAll<{receipt_json:string}>(db,'SELECT receipt_json FROM activity_completion_receipts');
+        if(restoredReceipts.length>ACTIVITY_RECEIPT_LIMITS.maxReceiptsPerAccount||
+          restoredReceipts.reduce((n,row)=>n+utf8ByteLength(String(row.receipt_json)),0)>ACTIVITY_RECEIPT_LIMITS.maxTotalReceiptBytes)
+          throw Error('The restored and retained activity receipts exceed the account receipt limit. Existing data was preserved.');
+      }
       if(universalManifests!==undefined){
         for(const manifest of universalManifests){
           const row=queryOne(db,'SELECT * FROM game_modules WHERE id=?',[manifest.moduleId]);

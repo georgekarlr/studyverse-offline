@@ -1,3 +1,4 @@
+import {isReservedMarketplaceModuleId} from '../../marketplace/moduleIdentity';
 import type {FullLibraryBackup,StoredGameModuleRecord,GameFrameworkId,GameModuleFile} from '../../types/study';
 import {normalizeFilePath,validateProjectFiles,projectUsesLocalThree,projectUsesLocalBabylon} from '../multiFileBundler';
 import {isSessionFrameworkSupported,isSessionEntryPath,isSessionSourcePath} from './sessionFrameworkPolicy';
@@ -44,7 +45,12 @@ export function assertSessionBackupModule(module:StoredGameModuleRecord):void{
   assertSessionSourceFiles(module.framework,module.files,module.entry_file,module.source_code);
 }
 export function validateSessionBackupLibrary(library:FullLibraryBackup):void{
-  for(const module of library.game_modules??[])assertSessionBackupModule(module);
+  // This library validation boundary is shared by JSON v1–v4 and ZIP v5.
+  // Managed identities must never enter ordinary backup review or restore.
+  for(const module of library.game_modules??[]){
+    if(isReservedMarketplaceModuleId(module.id))throw new Error('Managed game installations cannot be restored from a library backup.');
+    assertSessionBackupModule(module);
+  }
 }
 export function uninstalledSessionBackupLibrary(library:FullLibraryBackup):FullLibraryBackup{
   validateSessionBackupLibrary(library);

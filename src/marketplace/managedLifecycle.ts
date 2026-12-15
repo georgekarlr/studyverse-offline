@@ -3,7 +3,8 @@ import type { LocalManagedInstallation } from './localStore';
 import type { RunnableManifestMetadata } from './runtimeValidation';
 import { serializeSessionRequirements } from '../engine/runtime/sessionCompatibility';
 
-export function isReservedMarketplaceModuleId(id:string):boolean{return id.startsWith('marketplace_');}
+// Preserve the existing public import for persistence and launch callers.
+export {isReservedMarketplaceModuleId} from './moduleIdentity';
 export function isManagedModuleGeneration(db:Database,id:string):boolean{
  return Boolean(db.exec('SELECT 1 FROM marketplace_module_generations WHERE module_id=?',[id])[0]?.values.length);
 }
