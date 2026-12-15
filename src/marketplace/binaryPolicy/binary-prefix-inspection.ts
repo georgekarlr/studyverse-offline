@@ -1,4 +1,4 @@
-// Portable prefix checks extracted from Worker 1a0b87f54532e885fe254117923cf8bd7625e26b; keep in sync.
+// Portable prefix checks extracted from Worker 139281cfcd0b006b838b129444201651772252de; keep in sync.
 import {BINARY_WIRE_LIMITS,type BinaryWorkBudget} from './binary-validation-budget.ts';
 import {inspectKtxMipBudget,inspectDdsMipBudget,inspectHdrBudget} from './binary-texture-budget.ts';
 interface Asset {ext:string;byteLength:number;width?:number;height?:number}
@@ -64,7 +64,6 @@ export function signature(a:Asset,b:Uint8Array,budget:BinaryWorkBudget){
   case 'woff2':if(b.length<48||!ascii(0,'wOF2'))invalid();break;
   case 'otf':if(b.length<12||!ascii(0,'OTTO'))invalid();break;
   case 'ttf':if(b.length<12||(!starts([0,1,0,0])&&!ascii(0,'true')))invalid();break;
-  case 'wasm':if(!starts([0,97,115,109,1,0,0,0]))invalid();break;
   // Raw buffers and text formats have no universal magic. Full asset decoding
   // and graph validation remain the existing client validator's responsibility.
  }

@@ -1,6 +1,6 @@
 {
   "workerRepository": "georgekarlr/studyverse-hyperdrive-worker",
-  "workerRevision": "1a0b87f54532e885fe254117923cf8bd7625e26b",
+  "workerRevision": "139281cfcd0b006b838b129444201651772252de",
   "files": [
     {
       "name": "binary-asset-references.ts",
@@ -40,7 +40,7 @@
     },
     {
       "name": "binary-prefix-inspection.ts",
-      "localBlob": "1ef98b1a1180a215c3ffab06d99bea49ed0c0441",
+      "localBlob": "284427ad09c2264720719805adf95169144df93f",
       "workerPath": null,
       "workerBlob": null
     },
@@ -64,9 +64,15 @@
     },
     {
       "name": "binary-validation-budget.ts",
-      "localBlob": "c140e1df8a67035ee512146155a75f1c76d029c9",
+      "localBlob": "89971d69a6f1faec270c9baad44c955a7fdfcaf7",
       "workerPath": "src/offline-game-marketplace/binary-validation-budget.ts",
-      "workerBlob": "c140e1df8a67035ee512146155a75f1c76d029c9"
+      "workerBlob": "89971d69a6f1faec270c9baad44c955a7fdfcaf7"
+    },
+    {
+      "name": "binary-wasm-inspection.ts",
+      "localBlob": "808daa71c99ffb3576cd331b3805175e2c369f17",
+      "workerPath": "src/offline-game-marketplace/binary-wasm-inspection.ts",
+      "workerBlob": "808daa71c99ffb3576cd331b3805175e2c369f17"
     },
     {
       "name": "binary-wavefront-inspection.ts",
@@ -77,6 +83,6 @@
   ],
   "extractedPrefixSource": {
     "path": "src/offline-game-marketplace/binary-runtime.ts",
-    "blob": "f6796af78838dae89efc3843f35442f6145c2574"
+    "blob": "5f4f134b1d20f849d05fae7c19a9105779451bc8"
   }
 }

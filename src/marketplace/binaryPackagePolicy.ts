@@ -3,6 +3,7 @@ import {parseBudgetedJson} from './binaryPolicy/binary-json-budget';
 import {inspectStandaloneGltf,inspectStreamedGlb} from './binaryPolicy/binary-glb-inspection';
 import {inspectStreamedImageDimensions} from './binaryPolicy/binary-image-inspection';
 import {inspectStreamedStl} from './binaryPolicy/binary-stl-inspection';
+import {inspectWasmModule} from './binaryPolicy/binary-wasm-inspection';
 import {inspectStaticSvg} from './binaryPolicy/binary-svg-inspection';
 import {createWavefrontInspector} from './binaryPolicy/binary-wavefront-inspection';
 import {matchDimensions,signature} from './binaryPolicy/binary-prefix-inspection';
@@ -23,6 +24,10 @@ export function prechargePackage(guestLength:number,assets:readonly Descriptor[]
   for(const a of assets){
    const spec=getUniversalAssetFormatSpec(a.path);
    if(spec.isText)budget.charge('textBytes',a.byteLength);
+   if(spec.extension==='wasm'){
+    if(a.byteLength>BINARY_WIRE_LIMITS.wasm)fail();
+    budget.charge('wasmBytes',a.byteLength);
+   }
    const dimensions=dimensionFormats.has(spec.extension);
    if(dimensions?(a.width===undefined||a.height===undefined):(a.width!==undefined||a.height!==undefined))fail();
    if(a.width!==undefined&&a.height!==undefined)budget.charge('imagePixels',a.width*a.height);
@@ -53,6 +58,11 @@ export function createLocalPackageInspector(assets:readonly Descriptor[],session
      else if(ext==='gltf')inspectStandaloneGltf(a.path,parseBudgetedJson(text,budget),sizes,budget);
      else if(ext==='obj'||ext==='mtl')wavefront.inspect(a.path,ext,text);
      else if(ext==='json')parseBudgetedJson(text,budget);
+    }else if(ext==='wasm'){
+     inspectWasmModule(raw,budget);
+     // Native browser validation checks instruction and segment semantics.
+     // No module is instantiated or executed during package inspection.
+     if(!WebAssembly.validate(Uint8Array.from(raw)))fail();
     }else if(ext==='stl'){
      await inspectStreamedStl(raw.length,budget,read);
      if(offset!==raw.length)fail();
