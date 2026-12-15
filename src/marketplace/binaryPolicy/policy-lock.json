@@ -1,6 +1,6 @@
 {
   "workerRepository": "georgekarlr/studyverse-hyperdrive-worker",
-  "workerRevision": "139281cfcd0b006b838b129444201651772252de",
+  "workerRevision": "fc4cb8b8b8da3a2d3202d8361682000d13af6659",
   "files": [
     {
       "name": "binary-asset-references.ts",
@@ -83,6 +83,6 @@
   ],
   "extractedPrefixSource": {
     "path": "src/offline-game-marketplace/binary-runtime.ts",
-    "blob": "5f4f134b1d20f849d05fae7c19a9105779451bc8"
+    "blob": "ed3d092a3fcab770a08a3808521cc2df982c2f75"
   }
 }

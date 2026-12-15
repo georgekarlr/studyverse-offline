@@ -2,7 +2,7 @@ import {sha256Blob} from './preparedRuntime';
 import {isActiveStudyItemType,type StudyItemType,type SessionRequirements} from '../types/study';
 import {canonicalizeAssetPath,getUniversalAssetFormatSpec,validateUniversalAssetAsync,UNIVERSAL_ASSET_MAX_TEXT_BYTES,UNIVERSAL_ASSET_MAX_SVG_BYTES} from '../engine/runtime/assets/assetFormatRegistry';
 import type {AssetByteSource,AssetDescriptorEntry} from '../engine/runtime/assets/scopedAssetBroker';
-import {buildSandboxDocumentPrefix} from '../engine/runtime/universal/sandboxBootstrap';
+import {requiresPackagedWasm,hasUniversalGuestPolicy} from './binaryGuestCapabilities';
 import {instantiateSessionGuest} from '../engine/runtime/sessionRunnableContract';
 import {instantiateAdventureGuest} from '../engine/runtime/adventureRunnableContract';
 import {instantiateIndependentGuest} from '../engine/runtime/independentRunnableContract';
@@ -73,14 +73,13 @@ function header(value:unknown):PackageHeader{
  if(new Set(assets.map(a=>a.path.toLowerCase())).size!==assets.length||assets.reduce((n,a)=>n+a.byteLength,0)>MAX_TOTAL_ASSETS)return fail();
  return {format:'studyverse-runnable-package',version:1,metadata:m,guest:{byteLength:size(g.byteLength,MAX_GUEST),sha256:hex(g.sha256)},assets};
 }
-const allowedPrefixes=[false,true].flatMap(allowWasm=>[false,true].map(allowWorkerBlob=>buildSandboxDocumentPrefix({allowWasm,allowWorkerBlob})));
 function validateWireText(text:string):void{
  if(text.includes('\u0000')||SOURCE_MAP_DIRECTIVE.test(text))fail();
 }
-function validateGuest(guest:string,category:Category):void{
+function validateGuest(guest:string,category:Category,requiresWasm:boolean):void{
  validateWireText(guest);
- if(category==='standard_study'){validateStandardGuest(guest);return;}
- if(!allowedPrefixes.some(prefix=>guest.startsWith(prefix))||!guest.endsWith('</script></body></html>'))fail();
+ if(category==='standard_study'){validateStandardGuest(guest,requiresWasm);return;}
+ if(!hasUniversalGuestPolicy(guest,requiresWasm)||!guest.endsWith('</script></body></html>'))fail();
  // Existing token substitution contracts require a unique, category-specific slot.
  const instantiate=category==='study_session'?instantiateSessionGuest:category==='study_adventure'?instantiateAdventureGuest:instantiateIndependentGuest;
  instantiate(guest,'validation-token');
@@ -111,7 +110,7 @@ async function inspectPackage(bytes:Blob,signal?:AbortSignal):Promise<VerifiedPa
  const guestBytes=bytes.slice(guestStart,guestEnd);
  if(await sha256Blob(guestBytes)!==h.guest.sha256)return fail();
  const guestDocument=decoder.decode(await guestBytes.arrayBuffer());
- validateGuest(guestDocument,h.metadata.category);
+ validateGuest(guestDocument,h.metadata.category,requiresPackagedWasm(h.assets));
  let offset=guestEnd;
  const ranges=new Map<string,{descriptor:PackageAsset;start:number}>();
  const refs=new Set<string>();
@@ -177,10 +176,11 @@ export async function openPreparedRunnablePackage(bytes:Blob,revision:string,sig
 /** Build from compiler output plus revision-pinned assets, never from
  * arbitrary user-provided project ZIPs. Asset reads are sequential. */
 export async function buildRunnablePackage(input:PackageMetadata,guestDocument:string,source:AssetByteSource,signal?:AbortSignal):Promise<Blob>{
- const m=metadata(input);validateGuest(guestDocument,m.category);
+ const m=metadata(input);
  const guest=new Blob([guestDocument]);size(guest.size,MAX_GUEST);
  const descriptors=source.list().map(d=>asset({path:d.path,mimeType:d.mimeType,byteLength:d.byteLength,digest:d.digest,
   ...(d.width===undefined?{}:{width:d.width}),...(d.height===undefined?{}:{height:d.height})}));
+ validateGuest(guestDocument,m.category,requiresPackagedWasm(descriptors));
  const h=header({format:'studyverse-runnable-package',version:1,metadata:m,guest:{byteLength:guest.size,sha256:await sha256Blob(guest)},assets:descriptors});
  const encoded=encoder.encode(JSON.stringify(h));size(encoded.byteLength,MAX_HEADER);
  // Early manifest-only rejection before reading/copying any asset payload.

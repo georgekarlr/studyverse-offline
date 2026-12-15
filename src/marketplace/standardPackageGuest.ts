@@ -20,8 +20,8 @@ export function sealStandardGuest(html:string,options:{allowWasm:boolean;allowWo
  validateStandardGuest(result);
  return result;
 }
-export function validateStandardGuest(guest:string):void{
- const allowed=[false,true].flatMap(allowWasm=>[false,true].map(allowWorkerBlob=>HEAD+csp({allowWasm,allowWorkerBlob})));
+export function validateStandardGuest(guest:string,requiresWasm=false):void{
+ const allowed=(requiresWasm?[true]:[false,true]).flatMap(allowWasm=>[false,true].map(allowWorkerBlob=>HEAD+csp({allowWasm,allowWorkerBlob})));
  if(!allowed.some(prefix=>guest.startsWith(prefix))||!guest.endsWith('</script>\n</body>\n</html>'))
   throw new Error('Invalid isolated Standard Study guest document.');
  once(guest,TOKEN);once(guest,ITEM);

@@ -20,6 +20,7 @@ import {isReservedMarketplaceModuleId} from './managedLifecycle';
 import {buildRunnablePackage,type PackageMetadata,RUNNABLE_PACKAGE_MAX_BYTES} from './runnablePackage';
 import {sealPreparedRuntime,sha256Blob} from './preparedRuntime';
 import {assertPublicationSourceCurrent} from './publicationPreparation';
+import {requiresPackagedWasm,enablePackagedWasm} from './binaryGuestCapabilities';
 
 /** Dormant preparation adapter, not an upload or export API. It produces only
  * compiled guest bytes and pinned runtime resources, with no editable project
@@ -60,9 +61,11 @@ export async function prepareSavedAssetPackage(repo:StudyRepository,owner:string
  const requirements=category==='study_session'?parseSessionRequirements(mod.session_requirements):undefined;
  const metadata:PackageMetadata={category,framework:'vanilla',supportedTypes,name:mod.name,bundleName:mod.bundle_name,
   description:mod.description,stateVersion:normalizeSaveStateVersion(mod.state_version??1),...(requirements?{sessionRequirements:requirements}:{})};
+ const assetWasm=requiresPackagedWasm(source.assetManifest);
  const standard=category==='standard_study'?buildMultiFileSandboxWithCapabilities({...source,publicItemPayload:STANDARD_PACKAGE_ITEM,token:STANDARD_PACKAGE_TOKEN,opaqueModuleIds:true}):null;
- const guest=standard?sealStandardGuest(standard.html,{allowWasm:standard.requiresWasm,allowWorkerBlob:standard.requiresWorkerBlob}):category==='study_session'?buildSessionSandboxDocument(source,SESSION_GUEST_TOKEN_SLOT):
-  category==='study_adventure'?buildAdventureSandboxDocument(source,ADVENTURE_TOKEN_SLOT):buildIndependentSandboxDocument(source,INDEPENDENT_TOKEN_SLOT);
+ const guest=standard?sealStandardGuest(standard.html,{allowWasm:standard.requiresWasm||assetWasm,allowWorkerBlob:standard.requiresWorkerBlob}):enablePackagedWasm(
+  category==='study_session'?buildSessionSandboxDocument(source,SESSION_GUEST_TOKEN_SLOT):
+  category==='study_adventure'?buildAdventureSandboxDocument(source,ADVENTURE_TOKEN_SLOT):buildIndependentSandboxDocument(source,INDEPENDENT_TOKEN_SLOT),assetWasm);
  const estimate=manifest.totalBytes+new TextEncoder().encode(guest).byteLength+256*1024+12;
  await assertQuotaForStagedBytes(estimate);
  const bytes=await buildRunnablePackage(metadata,guest,assets,signal);
