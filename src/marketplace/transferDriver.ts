@@ -1,5 +1,4 @@
-import {marketplaceRuntimeByteLimit,MARKETPLACE_MAX_HTML_BYTES} from './runtimeLimits';
-import {marketplaceBinaryPackageEnabled} from './releasePolicy';
+import {isSupportedRuntime,preparedRuntimeFormat} from './runtimeLimits';
 import { MARKETPLACE_CHUNK_BYTES, type MarketplaceApi, type PublicationInput, type TransferReceipt, type TransferStatusReceipt } from './api';
 import { sameRuntime, type RuntimeFingerprint } from './domain';
 import { assertSubmissionRuntime, sha256Blob, type PreparedRuntime, type LiveTestConfirmation } from './preparedRuntime';
@@ -16,11 +15,10 @@ function assertOwner(api:MarketplaceApi,target:TransferTarget):void{
 }
 function abort(signal?:AbortSignal){if(signal?.aborted)throw signal.reason??new DOMException('Aborted','AbortError');}
 async function uploadRuntime(prepared:PreparedRuntime,revision:number):Promise<RuntimeFingerprint>{
- const binary=new TextDecoder().decode(await prepared.bytes.slice(0,8).arrayBuffer())==='SVRUN001';
- if(binary&&!marketplaceBinaryPackageEnabled())throw new Error('Runnable asset package uploads are not available yet.');
- if(!binary&&prepared.byteLength>MARKETPLACE_MAX_HTML_BYTES)throw new Error('The HTML runnable exceeds the 14 MiB limit.');
- if(prepared.byteLength>marketplaceRuntimeByteLimit())throw new Error('The runnable exceeds the current marketplace limit.');
- return {revision,sha256:prepared.sha256,byteLength:prepared.byteLength};
+ const format=await preparedRuntimeFormat(prepared.bytes);
+ const runtime:RuntimeFingerprint={revision,sha256:prepared.sha256,byteLength:prepared.byteLength,format};
+ if(!isSupportedRuntime(runtime))throw new Error('The runnable format or size is not currently supported.');
+ return runtime;
 }
 
 /** Caller must persist the request key and exact prepared bytes before starting
@@ -86,7 +84,7 @@ export type ValidateDownloadedRuntime=(bytes:Blob,target:TransferTarget)=>Promis
 export async function continueManagedDownload(api:MarketplaceApi,target:TransferTarget,stage:DownloadStage,
  validate:ValidateDownloadedRuntime,onProgress:TransferProgress,signal?:AbortSignal):Promise<{bytes:Blob;acknowledgment:TransferStatusReceipt}>{
  assertOwner(api,target);
- if(!['install','update'].includes(target.operation)||target.runtime.byteLength>marketplaceRuntimeByteLimit())throw new Error('Invalid installation transfer.');
+ if(!['install','update'].includes(target.operation)||!isSupportedRuntime(target.runtime))throw new Error('Invalid installation transfer.');
  const status=await api.transfer(target.sessionId,signal);assertReceipt(status,target);
  if(status.operation!==target.operation||!['staging','paused','complete'].includes(status.status))throw new Error('This installation cannot be resumed.');
  const total=target.runtime.byteLength;

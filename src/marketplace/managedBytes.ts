@@ -1,8 +1,7 @@
-import {marketplaceRuntimeByteLimit} from './runtimeLimits';
+import {isSupportedRuntime} from './runtimeLimits';
 import { LIBRARY_IDB_NAME, LIBRARY_IDB_VERSION } from '../persistence/sqliteDatabase';
 import { assertQuotaForStagedBytes, normalizeStorageError } from '../persistence/projectContent/quotaManager';
 import { MARKETPLACE_CHUNK_BYTES } from './api';
-import { isRuntimeFingerprint } from './domain';
 import { sha256Blob } from './preparedRuntime';
 import { matchesTransferTarget, type TransferTarget } from './transferState';
 import type { DownloadStage } from './transferDriver';
@@ -37,7 +36,7 @@ export function openMarketplaceLibrary():Promise<IDBDatabase>{
 }
 function validateTarget(owner:string,t:TransferTarget){
  if(t.accountId!==owner||!UUID.test(owner)||!UUID.test(t.sessionId)||!UUID.test(t.publicationId)
-  ||!['install','update'].includes(t.operation)||!isRuntimeFingerprint(t.runtime)||t.runtime.byteLength>marketplaceRuntimeByteLimit())
+  ||!['install','update'].includes(t.operation)||!isSupportedRuntime(t.runtime))
   throw new Error('Invalid managed game transfer.');
 }
 function key(owner:string,session:string){return 'marketplace:account:'+owner+':runtime:'+session;}

@@ -53,7 +53,7 @@ export async function resolveManagedLaunch(repo:StudyRepository,owner:string,sel
  };
  assertCurrent();
  const bytes=await store.readInstalledRuntime(installed.publicationId,installed.generation,assertCurrent);
- const parsed=await inspectInstallableRuntime(bytes,installed.descriptor);
+ const parsed=await inspectInstallableRuntime(bytes,installed.descriptor,installed.runtime);
  await recheck();
  return {...(parsed.kind==='package'?{module:projection,preparedPackage:parsed.package}:{module:{...projection,compiled_html:parsed.html}}),generation:installed.generation,assertCurrent,recheck};
 }

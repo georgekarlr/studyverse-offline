@@ -3,6 +3,7 @@ import {assertQuotaForStagedBytes,normalizeStorageError} from '../persistence/pr
 import {openMarketplaceLibrary} from './managedBytes';
 import {createMarketplaceApi,type PublicationInput,type TransferReceipt} from './api';
 import {sameRuntime} from './domain';
+import {preparedRuntimeFormat} from './runtimeLimits';
 import {normalizePublicationDetails} from './publicationDetails';
 import {assertPublicationSourceCurrent,type PublicationPreparation} from './publicationPreparation';
 import {assertSubmissionRuntime,recordLiveTestConfirmation,type LiveTestConfirmation} from './preparedRuntime';
@@ -169,7 +170,7 @@ export async function openPublicationDrafts(repo:StudyRepository,owner:string){
     if(result.kind==='abandoned')return clear();
     const r=result.transfer;
     const operation=current.destination.publicationId===null?'publish':'publish_update';
-    const expected={revision:current.destination.expectedBaseRevision+1,sha256:current.prepared.sha256,byteLength:current.prepared.byteLength};
+    const expected={revision:current.destination.expectedBaseRevision+1,sha256:current.prepared.sha256,byteLength:current.prepared.byteLength,format:await preparedRuntimeFormat(current.prepared.bytes)};
     if(r.operation!==operation||!sameRuntime(r.runtime,expected)||
        (current.destination.publicationId!==null&&r.publicationId!==current.destination.publicationId))conflict();
     current=await change(current,{target:{accountId:owner,publicationId:r.publicationId,sessionId:r.transferId,operation,runtime:r.runtime}});

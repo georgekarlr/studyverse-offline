@@ -354,6 +354,13 @@ export const MIGRATIONS: Migration[] = [
       );
     `,
   },
+  {
+    id:'020_marketplace_runtime_format',
+    sql:`
+      ALTER TABLE marketplace_installations ADD COLUMN runtime_format TEXT NOT NULL DEFAULT 'html-v1'
+        CHECK(runtime_format IN ('html-v1','binary-v1') AND byte_length<=CASE runtime_format WHEN 'html-v1' THEN 14680064 ELSE 282066944 END);
+    `,
+  },
 ];
 
 export function runMigrations(db: Database): string[] {

@@ -71,7 +71,7 @@ export async function openMarketplaceManagement(repo:StudyRepository,owner:strin
   if(!game||game.entitlement!=='active'||game.availability!=='available'||!game.runtime||!sameRuntime(game.runtime,current.runtime))
    throw new Error('The available runtime changed. Cancel the old transfer and refresh.');
   await local.beginDownload(target,current.expectedInstallGeneration,status.expiresAt);
-  const result=await continueManagedDownload(api,target,local.downloads,async bytes=>{await inspectInstallableRuntime(bytes,current.descriptor);},progress,signal);
+  const result=await continueManagedDownload(api,target,local.downloads,async bytes=>{await inspectInstallableRuntime(bytes,current.descriptor,target.runtime);},progress,signal);
   if(signal?.aborted)throw signal.reason??new DOMException('Aborted','AbortError');
   const installed=await local.commitInstallation(target,current.descriptor,result.acknowledgment,confirmReset);
   return {installed,warning:await cleanup()};

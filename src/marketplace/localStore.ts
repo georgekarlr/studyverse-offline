@@ -1,4 +1,4 @@
-import {marketplaceRuntimeByteLimit} from './runtimeLimits';
+import {isSupportedRuntime} from './runtimeLimits';
 import type { Database } from 'sql.js';
 import { LIBRARY_IDB_NAME, type OfflineSqliteDatabase } from '../persistence/sqliteDatabase';
 import { assertQuotaForStagedBytes } from '../persistence/projectContent/quotaManager';
@@ -62,7 +62,9 @@ function parseJournal(r:Row):LocalDownloadJournal{
   expiresAt:String(r.expires_at),state:r.state as LocalDownloadJournal['state']};
 }
 function installation(r:Row):LocalManagedInstallation{
- const runtime={revision:Number(r.revision),sha256:String(r.sha256),byteLength:Number(r.byte_length)};
+ const format=r.runtime_format;
+ if(format!=='html-v1'&&format!=='binary-v1')throw new Error('Managed runtime format is invalid.');
+ const runtime:RuntimeFingerprint={revision:Number(r.revision),sha256:String(r.sha256),byteLength:Number(r.byte_length),format};
  if(!isGameIntegrationType(r.category)||!isRuntimeFingerprint(runtime))throw new Error('Managed game record is invalid.');
  const descriptor=JSON.parse(String(r.descriptor_json)) as RunnableDescriptor;
  if(descriptor.category!==r.category||descriptor.framework!=='vanilla')throw new Error('Managed game category is inconsistent.');
@@ -194,7 +196,7 @@ export class MarketplaceLocalStore {
  async createDownloadIntent(game:OwnedGame,confirmReset:boolean,expectedGeneration:string|null):Promise<DownloadIntent>{
   this.requireWorkspace();
   if(game.accountId!==this.owner||game.entitlement!=='active'||game.availability!=='available'||
-     !game.runtime||!isRuntimeFingerprint(game.runtime)||game.runtime.byteLength>marketplaceRuntimeByteLimit()||game.framework!=='vanilla')
+     !game.runtime||!isSupportedRuntime(game.runtime)||game.framework!=='vanilla')
    throw new Error('Refresh Owned Games before installing.');
   const runtime=game.runtime;
   await assertQuotaForStagedBytes(runtime.byteLength);
@@ -264,8 +266,8 @@ export class MarketplaceLocalStore {
  /** Record the exact authorized transfer before downloading any bytes. */
  async beginDownload(target:TransferTarget,expectedInstallGeneration:string|null,expiresAt:string):Promise<void>{
   this.requireWorkspace();
-  if(target.accountId!==this.owner||!UUID.test(target.sessionId)||!UUID.test(target.publicationId)||!isRuntimeFingerprint(target.runtime)
-   ||target.runtime.byteLength>marketplaceRuntimeByteLimit()||!['install','update'].includes(target.operation)
+  if(target.accountId!==this.owner||!UUID.test(target.sessionId)||!UUID.test(target.publicationId)||!isSupportedRuntime(target.runtime)
+   ||!['install','update'].includes(target.operation)
    ||!Number.isFinite(Date.parse(expiresAt)))throw new Error('Invalid local installation request.');
   const existing=this.journal(this.sqlite.raw,target.sessionId);
   if(existing){
@@ -299,7 +301,7 @@ export class MarketplaceLocalStore {
    throw new Error('The verified download has not been acknowledged.');
   if(target.operation==='update'&&!confirmReset)throw new Error('Confirm the saved-progress reset before updating.');
   const blob=await this.downloads.getBlob(target);
-  const parsed=await inspectInstallableRuntime(blob,descriptor);
+  const parsed=await inspectInstallableRuntime(blob,descriptor,target.runtime);
   await this.binaries.seal(target);
   return withManagedPlaybackMutation(this.owner,()=>withManagedLifecycleLock(this.owner,'exclusive',()=>this.sqlite.runInTransaction(db=>{
    const current=this.journal(db,target.sessionId),old=this.findInstallation(db,target.publicationId);
@@ -319,11 +321,11 @@ export class MarketplaceLocalStore {
    // Must reset old game-local progress and update the runtime projection atomically.
    managedGameLifecycle.replace(db,old,next,parsed.manifest);
    if(old)db.run("UPDATE marketplace_local_transfers SET state='retired',updated_at=? WHERE account_id=? AND session_id=? AND state='installed'",[now(),this.owner,old.sessionId]);
-   db.run(`INSERT INTO marketplace_installations(account_id,publication_id,category,revision,sha256,byte_length,generation,module_id,session_id,descriptor_json,installed_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account_id,publication_id) DO UPDATE SET
-    category=excluded.category,revision=excluded.revision,sha256=excluded.sha256,byte_length=excluded.byte_length,generation=excluded.generation,
+   db.run(`INSERT INTO marketplace_installations(account_id,publication_id,category,revision,sha256,byte_length,runtime_format,generation,module_id,session_id,descriptor_json,installed_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account_id,publication_id) DO UPDATE SET
+    category=excluded.category,revision=excluded.revision,sha256=excluded.sha256,byte_length=excluded.byte_length,runtime_format=excluded.runtime_format,generation=excluded.generation,
     module_id=excluded.module_id,session_id=excluded.session_id,descriptor_json=excluded.descriptor_json,installed_at=excluded.installed_at`,
-    [this.owner,next.publicationId,next.category,next.runtime.revision,next.runtime.sha256,next.runtime.byteLength,next.generation,next.moduleId,next.sessionId,JSON.stringify(next.descriptor),next.installedAt]);
+    [this.owner,next.publicationId,next.category,next.runtime.revision,next.runtime.sha256,next.runtime.byteLength,next.runtime.format??'html-v1',next.generation,next.moduleId,next.sessionId,JSON.stringify(next.descriptor),next.installedAt]);
    db.run("UPDATE marketplace_local_transfers SET state='installed',updated_at=? WHERE account_id=? AND session_id=?",[now(),this.owner,target.sessionId]);
    db.run('DELETE FROM marketplace_download_intents WHERE account_id=? AND publication_id=? AND session_id=?',[this.owner,target.publicationId,target.sessionId]);
    return next;

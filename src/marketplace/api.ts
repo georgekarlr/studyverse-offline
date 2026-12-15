@@ -1,12 +1,12 @@
 import { liveToken } from '../services/billingService';
 import { isGameIntegrationType, type GameIntegrationType } from '../engine/gameIntegrationTypes';
 import { isActiveStudyItemType, type StudyItemType } from '../types/study';
-import { isRuntimeFingerprint, type OwnedGame, type PublicationMetadata, type RuntimeFingerprint } from './domain';
+import { type OwnedGame, type PublicationMetadata, type RuntimeFingerprint } from './domain';
 import type { TransferOperation, TransferStatus } from './transferState';
 
 const BASE=(import.meta.env.VITE_STUDYVERSE_API_URL||'https://studyapi.ceintelly.com').replace(/\/$/,'')+'/v1/game-marketplace';
 export const MARKETPLACE_CHUNK_BYTES=8*1024*1024;
-import {marketplaceRuntimeByteLimit} from './runtimeLimits';
+import {isSupportedRuntime} from './runtimeLimits';
 export {MARKETPLACE_MAX_HTML_BYTES} from './runtimeLimits';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const OPERATIONS:readonly TransferOperation[]=['publish','publish_update','install','update'];
@@ -56,8 +56,10 @@ function id(v:unknown):string{if(typeof v!=='string'||!UUID.test(v))invalid();re
 function text(v:unknown):string{if(typeof v!=='string')invalid();return v;}
 function count(v:unknown,min=0):number{if(typeof v!=='number'||!Number.isSafeInteger(v)||v<min)invalid();return v;}
 function runtime(v:unknown):RuntimeFingerprint{
- const r=record(v),out={revision:count(r.revision,1),sha256:text(r.sha256),byteLength:count(r.byteLength,1)};
- if(!isRuntimeFingerprint(out)||out.byteLength>marketplaceRuntimeByteLimit())invalid();
+ const r=record(v),format=r.format===undefined?'html-v1':r.format;
+ if(format!=='html-v1'&&format!=='binary-v1')invalid();
+ const out:RuntimeFingerprint={revision:count(r.revision,1),sha256:text(r.sha256),byteLength:count(r.byteLength,1),format};
+ if(!isSupportedRuntime(out))invalid();
  return out;
 }
 function metadata(v:unknown):PublicationMetadata{
@@ -174,7 +176,7 @@ export function createMarketplaceApi(owner:string){
   },
   async completePublication(session:string,signal?:AbortSignal){return receipt(await jsonRequest(transferPath(session)+'/complete','POST',{},signal));},
   async downloadRange(session:string,target:RuntimeFingerprint,start:number,end:number,signal?:AbortSignal):Promise<Blob>{
-   if(!isRuntimeFingerprint(target)||!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<start||end>=target.byteLength||end-start+1>MARKETPLACE_CHUNK_BYTES)throw new Error('Invalid transfer range.');
+   if(!isSupportedRuntime(target)||!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<start||end>=target.byteLength||end-start+1>MARKETPLACE_CHUNK_BYTES)throw new Error('Invalid transfer range.');
    const res=await request(transferPath(session)+'/content?start='+start+'&end='+end,'GET',undefined,undefined,signal);
    const expected=end-start+1;
    if(res.status!==206||res.headers.get('Content-Range')!=='bytes '+start+'-'+end+'/'+target.byteLength

@@ -1,3 +1,5 @@
+import type {RuntimeFingerprint} from './domain';
+import {isSupportedRuntime,preparedRuntimeFormat} from './runtimeLimits';
 import {openRunnablePackage,RUNNABLE_PACKAGE_MAGIC,type OpenedRunnablePackage} from './runnablePackage';
 import { parseRunnableAppHtml } from '../engine/runnableAppBuilder';
 import { validateRunnableTextureApp } from '../engine/runnableTextureApp';
@@ -72,8 +74,9 @@ export async function inspectPreparedArtifact(bytes:Blob,expected:RunnableDescri
 
 /** Both the wire ceiling and the actual byte format are gated. Small binary
  * packages cannot masquerade as HTML to bypass the release boundary. */
-export async function inspectInstallableRuntime(bytes:Blob,expected:RunnableDescriptor):Promise<InspectedPreparedArtifact>{
- const {marketplaceBinaryPackageEnabled}=await import('./releasePolicy');
- if(!marketplaceBinaryPackageEnabled())return {kind:'html',...await inspectManagedRunnable(bytes,expected)};
- return inspectPreparedArtifact(bytes,expected,'installed-runtime');
+export async function inspectInstallableRuntime(bytes:Blob,expected:RunnableDescriptor,runtime:RuntimeFingerprint):Promise<InspectedPreparedArtifact>{
+ if(!isSupportedRuntime(runtime)||bytes.size!==runtime.byteLength||await preparedRuntimeFormat(bytes)!==(runtime.format??'html-v1'))
+  throw new Error('The runtime format or size does not match the authorized fingerprint.');
+ if((runtime.format??'html-v1')==='html-v1')return {kind:'html',...await inspectManagedRunnable(bytes,expected)};
+ return inspectPreparedArtifact(bytes,expected,runtime.sha256);
 }

@@ -7,7 +7,10 @@ export interface MarketplaceIdentity {
   readonly publicationId: string;
 }
 
+export type RuntimeFormat='html-v1'|'binary-v1';
 export interface RuntimeFingerprint {
+  /** Older local journals omit the field and represent HTML only. */
+  readonly format?:RuntimeFormat;
   readonly revision: number;
   readonly sha256: string;
   readonly byteLength: number;
@@ -61,11 +64,12 @@ export function sameMarketplaceIdentity(a: MarketplaceIdentity, b: MarketplaceId
 export function isRuntimeFingerprint(value: RuntimeFingerprint): boolean {
   return Number.isSafeInteger(value.revision) && value.revision > 0
     && Number.isSafeInteger(value.byteLength) && value.byteLength > 0
+    && (value.format===undefined||value.format==='html-v1'||value.format==='binary-v1')
     && /^[a-f0-9]{64}$/.test(value.sha256);
 }
 
 export function sameRuntime(a: RuntimeFingerprint, b: RuntimeFingerprint): boolean {
-  return a.revision === b.revision && a.sha256 === b.sha256 && a.byteLength === b.byteLength;
+  return a.revision === b.revision && a.sha256 === b.sha256 && a.byteLength === b.byteLength && (a.format??'html-v1')===(b.format??'html-v1');
 }
 
 /** Metadata is not an authorization to launch or transfer. Recheck at the appropriate boundary. */
