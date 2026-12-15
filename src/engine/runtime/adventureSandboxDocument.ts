@@ -1,3 +1,4 @@
+import type {RunnableCodeOptimizer} from './runnableCodeOptimizer';
 import { compileMultiFileRuntime, normalizeProjectFiles, validateProjectFiles } from '../multiFileBundler';
 import { MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES, type LocalEngineBundles, type LocalEngineSourceProject } from './localEngineProject';
 import { ADVENTURE_PROTOCOL_VERSION } from './adventureProtocol';
@@ -24,6 +25,7 @@ export const MAX_ADVENTURE_DOCUMENT_BYTES = 2 * 1024 * 1024;
 export const ADVENTURE_DOCUMENT_PREFIX = SANDBOX_DOCUMENT_PREFIX;
 export type AdventureSourceOptions = LocalEngineSourceProject &
   LocalEngineBundles & {
+    readonly codeOptimizer?:RunnableCodeOptimizer;
     readonly assetManifest?: readonly AssetDescriptorEntry[];
     readonly runtimePolicy?: Partial<AdvisoryRuntimePolicy>;
   };

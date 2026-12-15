@@ -75,18 +75,20 @@ export async function preparePublication(repo:StudyRepository,owner:string,modul
   return {projectId:result.projectId,sourceFingerprint:result.sourceFingerprint,descriptor:parsed.descriptor,manifest:parsed.manifest,prepared:result.prepared,originalBytes:result.prepared.byteLength};
  }
  for(const source of [module.source_code,...(module.files??[]).map(f=>f.content)])rejectSourceMaps(source);
+ const {createMarketplaceCodeOptimizer}=await import('./codeOptimization');
+ const optimizer=createMarketplaceCodeOptimizer();
  let html:string;
  if(module.game_type==='study_adventure'||module.game_type==='independent'){
   if(token.assetRevision)throw new Error('This project requires a compatible runnable asset package.');
-  html=module.game_type==='study_adventure'?await buildSavedAdventureRunnableApp(module):await buildSavedIndependentRunnableApp(module);
+  html=module.game_type==='study_adventure'?await buildSavedAdventureRunnableApp(module,optimizer):await buildSavedIndependentRunnableApp(module,optimizer);
  }else{
   const category=module.game_type;
   if(category!=='standard_study'&&category!=='study_session')throw new Error('Unsupported game category.');
   if(token.assetRevision){
    const loaded=await repo.readSavedProjectAssets(module.id,category==='study_session'?SESSION_ASSET_LIMITS.assets:DRAFT_TEXTURE_LIMITS.assets);
    if(!loaded.revision||!sameProjectSaveToken(loaded.token,token))throw new Error('Project resources changed. Reopen the saved project.');
-   html=await buildSavedCategoryRunnableHtml(category,loaded.module,loaded.revision.assets);
-  }else html=await buildSavedCategoryRunnableHtml(category,module);
+   html=await buildSavedCategoryRunnableHtml(category,loaded.module,loaded.revision.assets,optimizer);
+  }else html=await buildSavedCategoryRunnableHtml(category,module,[],optimizer);
  }
  workspace.assertWorkspaceCurrent();
  if(!sameProjectSaveToken(repo.getProjectAssetSaveToken(module.id),token))throw new Error('Project changed during preparation.');

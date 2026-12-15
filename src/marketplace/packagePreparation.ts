@@ -51,8 +51,10 @@ export async function prepareSavedAssetPackage(repo:StudyRepository,owner:string
  }
  const assets=createRepositoryAssetByteSource(repo,mod.id,manifest);
  const bundles=await prepareLocalEngineSource(original);
+ const {createMarketplaceCodeOptimizer}=await import('./codeOptimization');
+ const codeOptimizer=createMarketplaceCodeOptimizer();
  assertCurrent();
- const source={...original,...bundles,assetManifest:assets.list(),runtimePolicy:{v2RangeSupported:true}};
+ const source={...original,...bundles,codeOptimizer,assetManifest:assets.list(),runtimePolicy:{v2RangeSupported:true}};
  const supportedTypes=category==='standard_study'?[...mod.supported_types]:category==='study_session'?validateSessionSupportedTypes(mod.supported_types):
   category==='study_adventure'?validateAdventureSupportedTypes(mod.supported_types):validateIndependentSupportedTypes(mod.supported_types);
  const requirements=category==='study_session'?parseSessionRequirements(mod.session_requirements):undefined;

@@ -1,3 +1,4 @@
+import type {RunnableCodeOptimizer} from './runnableCodeOptimizer';
 import type {GameModuleRecord} from '../../types/study';
 import {MAX_RUNNABLE_APP_BYTES} from '../runnableAppBuilder';
 import {prepareLocalEngineSource} from './localEngineProject';
@@ -13,7 +14,7 @@ import {STANDALONE_PRESENTATION_CSS,standalonePresentationMarkup} from './standa
 const host=createLocalEngineCapability({version:'1',path:'/assets/studyverse-adventure-host-v1.js',globalName:'StudyVerseAdventureStandalone',moduleId:'__host:adventure',label:'Adventure host'});
 const json=(v:unknown)=>JSON.stringify(v).replace(/</g,'\\u003c');
 const htmlEscape=(v:string)=>v.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-export async function buildSavedAdventureRunnableApp(input:GameModuleRecord):Promise<string>{
+export async function buildSavedAdventureRunnableApp(input:GameModuleRecord,codeOptimizer?:RunnableCodeOptimizer):Promise<string>{
   const mod=structuredClone(input);
   if(mod.game_type!=='study_adventure'||mod.is_builtin||mod.portable_package!==undefined)throw Error('Choose a saved Adventure game.');
   let manifest:AdventureRunnableManifest,guestDocument:string;
@@ -21,7 +22,7 @@ export async function buildSavedAdventureRunnableApp(input:GameModuleRecord):Pro
   else{
     const source={framework:mod.framework,files:mod.files,entryFile:mod.entry_file,sourceCode:mod.source_code};
     const bundles=await prepareLocalEngineSource(source);
-    guestDocument=buildAdventureSandboxDocument({...source,...bundles},ADVENTURE_TOKEN_SLOT);
+    guestDocument=buildAdventureSandboxDocument({...source,...bundles,codeOptimizer},ADVENTURE_TOKEN_SLOT);
     manifest={format:ADVENTURE_RUNNABLE_FORMAT,version:ADVENTURE_RUNNABLE_VERSION,game_type:'study_adventure',name:mod.name,bundle_name:mod.bundle_name,description:mod.description,framework:mod.framework,supported_types:validateAdventureSupportedTypes(mod.supported_types),state_version:normalizeSaveStateVersion(mod.state_version??1),built_at:new Date().toISOString()};
   }
   const config:AdventureStandaloneConfig={manifest,guestDocument,queue:createAdventureSampleQueue(manifest.supported_types)};

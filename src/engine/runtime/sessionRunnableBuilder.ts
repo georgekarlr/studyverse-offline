@@ -1,3 +1,4 @@
+import type {RunnableCodeOptimizer} from './runnableCodeOptimizer';
 import type {GameFrameworkId,GameModuleRecord,SessionRequirements,StudyItemType} from '../../types/study';
 import {MAX_RUNNABLE_APP_BYTES} from '../runnableAppBuilder';
 import {normalizeProjectFiles} from '../multiFileBundler';
@@ -42,7 +43,7 @@ const escapeHtml=(value:string)=>value.replace(/&/g,'&amp;').replace(/</g,'&lt;'
 
 /** Internal standalone candidate. Produces v3 when binary assets are attached
  * to an editable Vanilla Session game, preserving v1/v2 for source-only builds. */
-export async function buildPreparedSessionRunnableApp(input:BuildSessionRunnableOptions):Promise<string>{
+export async function buildPreparedSessionRunnableApp(input:BuildSessionRunnableOptions,codeOptimizer?:RunnableCodeOptimizer):Promise<string>{
   const snapshot={
     ...structuredClone({...input,assets:undefined,decoder:undefined}),
     assets:input.assets?.map(a=>({descriptor:{...a.descriptor},bytes:Uint8Array.from(a.bytes)})),
@@ -62,7 +63,7 @@ export async function buildPreparedSessionRunnableApp(input:BuildSessionRunnable
   }
   const source={framework:snapshot.framework,files:project.files,entryFile:project.entryFile,sourceCode};
   const bundles=await prepareLocalEngineSource(source);
-  const guestDocument=buildSessionSandboxDocument({...source,...bundles},SESSION_GUEST_TOKEN_SLOT);
+  const guestDocument=buildSessionSandboxDocument({...source,...bundles,codeOptimizer},SESSION_GUEST_TOKEN_SLOT);
   const manifest:SessionRunnableManifest={
     format:SESSION_RUNNABLE_FORMAT,
     version:assetEntries?.length?SESSION_RUNNABLE_V3_VERSION:requirements?SESSION_RUNNABLE_V2_VERSION:SESSION_RUNNABLE_VERSION,
@@ -83,7 +84,8 @@ export async function buildPreparedSessionRunnableApp(input:BuildSessionRunnable
 export async function buildSavedSessionRunnableApp(
   module:GameModuleRecord,
   assets:readonly PreparedCandidateAsset[]=[],
-  decoder?:typeof decodeStaticPng
+  decoder?:typeof decodeStaticPng,
+  codeOptimizer?:RunnableCodeOptimizer
 ):Promise<string>{
   const snapshot=structuredClone(module);
   if(snapshot.game_type!=='study_session'||snapshot.is_builtin||snapshot.portable_package!==undefined)throw Error('Choose a saved session game.');
@@ -103,7 +105,7 @@ export async function buildSavedSessionRunnableApp(
     sourceCode:snapshot.source_code,
     assets,
     decoder,
-  });
+  },codeOptimizer);
 }
 
 async function buildTrustedStandaloneDocument(

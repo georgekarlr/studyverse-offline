@@ -1,3 +1,4 @@
+import type {RunnableCodeOptimizer} from './runtime/runnableCodeOptimizer';
 import {
   detectCrossCategoryRunnableMismatch,
   STANDARD_MANIFEST_START_MARKER,
@@ -55,6 +56,7 @@ export interface BuildRunnableAppOptions {
   files?: GameModuleFile[];
   entryFile?: string;
   sourceCode: string;
+  codeOptimizer?:RunnableCodeOptimizer;
   sampleItem?: CanonicalStudyItem;
   threeBundle?:LocalThreeBundle;
   babylonBundle?:LocalBabylonBundle;
@@ -90,6 +92,7 @@ export function buildRunnableAppHtml(opts: BuildRunnableAppOptions): string {
     entryFile: opts.entryFile,
     sourceCode: opts.sourceCode,
     opaqueModuleIds: true,
+    codeOptimizer:opts.codeOptimizer,
     standaloneResponsive: true,
     threeBundle:opts.threeBundle,
     babylonBundle:opts.babylonBundle,

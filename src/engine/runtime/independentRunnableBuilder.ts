@@ -1,3 +1,4 @@
+import type {RunnableCodeOptimizer} from './runnableCodeOptimizer';
 import type { GameModuleRecord } from '../../types/study';
 import { MAX_RUNNABLE_APP_BYTES } from '../runnableAppBuilder';
 import { prepareLocalEngineSource } from './localEngineProject';
@@ -30,7 +31,7 @@ const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
 const htmlEscape = (v: string) =>
   v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-export async function buildSavedIndependentRunnableApp(input: GameModuleRecord): Promise<string> {
+export async function buildSavedIndependentRunnableApp(input: GameModuleRecord,codeOptimizer?:RunnableCodeOptimizer): Promise<string> {
   const mod = structuredClone(input);
   if (mod.game_type !== 'independent' || mod.is_builtin || mod.portable_package !== undefined) {
     throw Error('Choose a saved Independent game.');
@@ -47,7 +48,7 @@ export async function buildSavedIndependentRunnableApp(input: GameModuleRecord):
       sourceCode: mod.source_code,
     };
     const bundles = await prepareLocalEngineSource(source);
-    guestDocument = buildIndependentSandboxDocument({ ...source, ...bundles }, INDEPENDENT_TOKEN_SLOT);
+    guestDocument = buildIndependentSandboxDocument({ ...source, ...bundles,codeOptimizer }, INDEPENDENT_TOKEN_SLOT);
     manifest = {
       format: INDEPENDENT_RUNNABLE_FORMAT,
       version: INDEPENDENT_RUNNABLE_VERSION,

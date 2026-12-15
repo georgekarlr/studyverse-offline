@@ -1,3 +1,4 @@
+import type {RunnableCodeOptimizer} from './runtime/runnableCodeOptimizer';
 import {SESSION_ASSET_LIMITS} from './runtime/sessionAssetInspection.js';
 import {
   isActiveStudyItemType,
@@ -922,6 +923,7 @@ export async function buildCategorySampleRunnableHtml(
     sourceCode: string;
     sessionRequirements?: SessionRequirements;
     textures?: readonly PreparedCandidateAsset[];
+    codeOptimizer?:RunnableCodeOptimizer;
   }
 ): Promise<string> {
   if (policyId === 'study_session') {
@@ -937,7 +939,7 @@ export async function buildCategorySampleRunnableHtml(
       entryFile: params.entryFile ?? getDefaultEntryFilePath(params.framework),
       sourceCode: params.sourceCode,
       assets: params.textures,
-    });
+    },params.codeOptimizer);
   }
   return buildPreparedRunnableApp(
     {
@@ -949,6 +951,7 @@ export async function buildCategorySampleRunnableHtml(
       files: params.files,
       entryFile: params.entryFile,
       sourceCode: params.sourceCode,
+      codeOptimizer:params.codeOptimizer,
     },
     params.textures ?? []
   );
@@ -957,7 +960,8 @@ export async function buildCategorySampleRunnableHtml(
 export async function buildSavedCategoryRunnableHtml(
   policyId: 'standard_study' | 'study_session',
   mod: GameModuleRecord,
-  textures: readonly PreparedCandidateAsset[] = []
+  textures: readonly PreparedCandidateAsset[] = [],
+  codeOptimizer?:RunnableCodeOptimizer
 ): Promise<string> {
   if (policyId === 'study_session') {
     if (!mod.is_compiled_app && !mod.session_requirements) {
@@ -966,10 +970,10 @@ export async function buildSavedCategoryRunnableHtml(
           ...mod,
           session_requirements: CONTINUOUS_ENCOUNTER_SESSION_REQUIREMENTS,
         },
-        textures
+        textures,undefined,codeOptimizer
       );
     }
-    return buildSavedSessionRunnableApp(mod, textures);
+    return buildSavedSessionRunnableApp(mod, textures,undefined,codeOptimizer);
   }
   return buildCategorySampleRunnableHtml('standard_study', {
     name: mod.name,
@@ -980,6 +984,6 @@ export async function buildSavedCategoryRunnableHtml(
     files: mod.files,
     entryFile: mod.entry_file,
     sourceCode: mod.source_code,
-    textures,
+    textures,codeOptimizer,
   });
 }

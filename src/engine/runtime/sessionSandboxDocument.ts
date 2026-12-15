@@ -1,3 +1,4 @@
+import type {RunnableCodeOptimizer} from './runnableCodeOptimizer';
 import {compileMultiFileRuntime,normalizeProjectFiles,validateProjectFiles} from '../multiFileBundler';
 import {MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES,type LocalEngineBundles,type LocalEngineSourceProject} from './localEngineProject';
 import {SESSION_PROTOCOL_VERSION} from './sessionController';
@@ -18,7 +19,7 @@ import { buildAdvisoryRuntimePolicy, type AdvisoryRuntimePolicy } from './univer
 
 export const MAX_SESSION_DOCUMENT_BYTES=2*1024*1024;
 export const SESSION_DOCUMENT_PREFIX=SANDBOX_DOCUMENT_PREFIX;
-export type SessionSourceOptions=LocalEngineSourceProject&LocalEngineBundles&{assetManifest?:readonly AssetDescriptorEntry[];runtimePolicy?:Partial<AdvisoryRuntimePolicy>};
+export type SessionSourceOptions=LocalEngineSourceProject&LocalEngineBundles&{codeOptimizer?:RunnableCodeOptimizer;assetManifest?:readonly AssetDescriptorEntry[];runtimePolicy?:Partial<AdvisoryRuntimePolicy>};
 
 /** The guest bootstrap is inert on the host. Only compiled source inside
  * an opaque-origin iframe executes it. No legacy item SDK or answer keys. */

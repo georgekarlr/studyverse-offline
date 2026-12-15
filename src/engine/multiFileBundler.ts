@@ -1,3 +1,4 @@
+import type {RunnableCodeOptimizer} from './runtime/runnableCodeOptimizer';
 import type {
   GameFileLanguage,
   GameFrameworkId,
@@ -497,6 +498,7 @@ export interface MultiFileSandboxOptions {
   publicItemPayload: unknown;
   token: string;
   opaqueModuleIds?:boolean;
+  codeOptimizer?:RunnableCodeOptimizer;
   immersive?: boolean;
   threeBundle?: LocalThreeBundle;
   babylonBundle?: LocalBabylonBundle;
@@ -567,6 +569,7 @@ export function compileMultiFileRuntime(opts: {
   entryFile?: string;
   sourceCode: string;
   opaqueModuleIds?: boolean;
+  codeOptimizer?:RunnableCodeOptimizer;
   immersive?: boolean;
   standaloneResponsive?: boolean;
   threeBundle?: LocalThreeBundle;
@@ -675,7 +678,7 @@ export function compileMultiFileRuntime(opts: {
     const keyLiteral = JSON.stringify(moduleId);
 
     if (lang === 'css') {
-      const safeCss = file.content.replace(/<\/style>/gi, '<\\/style>');
+      const safeCss = (opts.codeOptimizer?.css(file.content)??file.content).replace(/<\/style>/gi, '<\\/style>');
       if(!html||html.styles.includes(file.path))cssTags.push(
         opaqueModuleIds
           ? `<style>\n${safeCss}\n</style>`
@@ -721,15 +724,15 @@ export function compileMultiFileRuntime(opts: {
       true
     );
     if(transformed.imports.some(entry=>entry.resolvedPath==='__builtin:studyverse/sdk'))usesSdk=true;
-    const safeCode = transformed.code.replace(/<\/script>/gi, '<\\/script>');
     const entryAutoExport =
       file.path === project.entryFile
         ? `\nif (!exports.default && !exports.renderGame && typeof renderGame === 'function') exports.renderGame = renderGame;`
         : '';
 
-    moduleFactories.push(
-      `${keyLiteral}: function(module, exports, __require) {\nvar require = __require;\n${safeCode}${entryAutoExport}\n}`
-    );
+    const body='\nvar require = __require;\n'+transformed.code+entryAutoExport+'\n';
+    // Only user module bodies, never the trusted runtime or bundled libraries.
+    const optimized=(opts.codeOptimizer?.javascript(body)??body).replace(/<\/script>/gi,'<\\/script>');
+    moduleFactories.push(`${keyLiteral}: function(module, exports, __require) {${optimized}}`);
   }
 
   if (usesSdk || resolvedGraph.builtinIds.includes('__builtin:studyverse/sdk')) {
@@ -782,6 +785,7 @@ export function buildMultiFileSandboxWithCapabilities(opts: MultiFileSandboxOpti
     entryFile: opts.entryFile,
     sourceCode: opts.sourceCode,
     opaqueModuleIds: opts.opaqueModuleIds??false,
+    codeOptimizer:opts.codeOptimizer,
     immersive,
     threeBundle: opts.threeBundle,
     babylonBundle: opts.babylonBundle,
