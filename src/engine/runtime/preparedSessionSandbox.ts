@@ -79,6 +79,7 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
     source:options.assetSource,
     isActive:()=>phase!=='disposing'&&phase!=='disposed',
     onStatsChange:options.onAssetBrokerStats,
+    onManagedFailure:(_code,message)=>fail(message),
     onDiagnostic:(level,text)=>{
       if(options.onConsole&&consoleCount<200){
         consoleCount++;

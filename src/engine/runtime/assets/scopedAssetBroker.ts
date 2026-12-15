@@ -3,6 +3,7 @@
 // so standalone category host bundles stay lean and isolated.
 
 import { sha256 } from '@noble/hashes/sha256';
+import {ManagedAssetFault,MANAGED_ASSET_FAULT_MESSAGES,type ManagedAssetFaultCode} from './managedAssetFault';
 
 export const ASSET_BROKER_PROTOCOL_VERSION = 1;
 export const ASSET_BROKER_RANGE_PROTOCOL_VERSION = 2;
@@ -123,6 +124,7 @@ export interface ScopedAssetBrokerOptions {
   readonly maxInFlightBytes?: number;
   readonly hostWindow?: ScopedAssetBrokerHostBus;
   readonly onDiagnostic?: (level: 'warn' | 'error', message: string) => void;
+  readonly onManagedFailure?: (code:ManagedAssetFaultCode,message:string)=>void;
   readonly onStatsChange?: (stats: ScopedAssetBrokerStats) => void;
 }
 
@@ -433,6 +435,19 @@ export function attachScopedAssetBroker(
         if (disposed || abortController.signal.aborted) return;
         const currentExpected = getExpectedWindow();
         if (!currentExpected || currentExpected !== job.expectedWindow) return;
+        if(err instanceof ManagedAssetFault){
+          if(!isActive())return;
+          const message=MANAGED_ASSET_FAULT_MESSAGES[err.code];
+          sendErrorResponse(currentExpected,token,job.protocolVersion,job.requestId,err.code==='managed_resource_pressure'?'backpressure':err.code==='managed_access_changed'?'inactive':'read_failed',message);
+          emitDiagnostic('error',message);
+          // Close broker delivery synchronously, before another queued read can start.
+          disposed=true;queued.length=0;
+          for(const ctrl of inFlight.values())ctrl.abort();
+          bus?.removeEventListener('message',onMessage);
+          emitStats();
+          try{options.onManagedFailure?.(err.code,message);}catch{/* Host recovery must not reopen delivery. */}
+          return;
+        }
         const msg = err instanceof Error ? err.message : 'Unable to read asset bytes.';
         sendErrorResponse(
           currentExpected,

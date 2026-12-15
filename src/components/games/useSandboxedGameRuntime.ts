@@ -292,6 +292,13 @@ export function useSandboxedGameRuntime({
               v2RangeSupported: stats.supportsRanges,
             });
           },
+          onManagedFailure: (code,message) => {
+            if(!handle.isCurrent())return;
+            session.markError();setPhase('error');setRuntimeError(message);
+            void handle.dispose();
+            diagnosticsStore.recordHostFailure({code,rawMessage:message});
+            callbacksRef.current.onRuntimeError?.(message);
+          },
           onDiagnostic: (level, text) => {
             if (!handle.isCurrent()) return;
             callbacksRef.current.onConsoleMessage?.(makeConsoleEntry(level, text));

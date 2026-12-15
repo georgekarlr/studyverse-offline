@@ -20,6 +20,9 @@ export type GraphicsErrorCode =
   | 'asset_missing'
   | 'asset_integrity'
   | 'asset_too_large'
+  | 'managed_resource_pressure'
+  | 'managed_access_changed'
+  | 'managed_asset_read_failed'
   | 'capability_unsupported'
   | 'context_restore_failed'
   | 'startup_timeout'
@@ -165,6 +168,9 @@ const VALID_STRING_CODES = new Set<GraphicsErrorCode>([
   'asset_missing',
   'asset_integrity',
   'asset_too_large',
+  'managed_resource_pressure',
+  'managed_access_changed',
+  'managed_asset_read_failed',
   'capability_unsupported',
   'context_restore_failed',
   'startup_timeout',
@@ -284,6 +290,9 @@ export function normalizeGraphicsErrorCode(rawCode: unknown): GraphicsErrorCode 
 export function classifyRawRuntimeErrorCode(rawMessage?: string | null): GraphicsErrorCode {
   const text = String(rawMessage || '').toLowerCase();
   if (!text) return 'unknown_error';
+  if(text.includes('managed asset delivery budget exceeded'))return 'managed_resource_pressure';
+  if(text.includes('managed game access or installation changed'))return 'managed_access_changed';
+  if(text.includes('managed game resource could not be read'))return 'managed_asset_read_failed';
   if (text.includes('game document reloaded unexpectedly')) return 'runtime_interrupted';
   if (text.includes('1282') || text.includes('invalid_operation')) return 1282;
   if (text.includes('1285') || text.includes('out_of_memory') || text.includes('out of memory')) return 1285;
@@ -393,6 +402,12 @@ export function presentPlayerRuntimeFailure(input: {
         remediation: 'Reinstall or re-save the module assets before retrying.',
         recoverable: false,
       };
+    case 'managed_resource_pressure':
+      return {code,title:'Game resource limit reached',message:'This game requested local resources too quickly and was stopped.',remediation:'Retry the game after closing other demanding apps, or return to the library. Existing saved progress is not reset by this failure.',recoverable:true};
+    case 'managed_access_changed':
+      return {code,title:'Game access changed',message:'Managed game access or installation changed. Return to the library and reopen the current game.',remediation:'Refresh account access or select the current installation. Do not uninstall or reset saves to resolve access errors.',recoverable:false};
+    case 'managed_asset_read_failed':
+      return {code,title:'Game resource unavailable',message:'A managed game resource could not be read. The game was stopped.',remediation:'Retry the game or return to the library. If the problem persists, review the installation before changing it.',recoverable:true};
     case 'asset_too_large':
       return {
         code,

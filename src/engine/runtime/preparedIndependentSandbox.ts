@@ -101,6 +101,7 @@ export function mountPreparedIndependentSandbox(
         source: options.assetSource,
         isActive: () => mountPhase !== 'disposing' && mountPhase !== 'disposed',
         onStatsChange: options.onAssetBrokerStats,
+        onManagedFailure: (_code,message)=>fail(message),
         onDiagnostic: (level, text) => {
           if (options.onConsole && consoleCount < 200) {
             consoleCount += 1;

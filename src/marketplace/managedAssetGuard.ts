@@ -1,4 +1,5 @@
 import type {AssetByteSource} from '../engine/runtime/assets/scopedAssetBroker';
+import {ManagedAssetFault} from '../engine/runtime/assets/managedAssetFault';
 const MiB=1024*1024;
 // Host delivery limits only, not a bound on guest JS/WASM CPU or memory.
 // A refillable budget avoids imposing a fixed maximum play duration.
@@ -12,7 +13,8 @@ export function assertLaunchActive(signal?:AbortSignal):void{
 export function guardManagedAssetSource(source:AssetByteSource,assertCurrent:()=>void,launchSignal?:AbortSignal):AssetByteSource{
  let bytes=BYTE_BURST,requests=REQUEST_BURST,last=performance.now();
  function check(signal?:AbortSignal){
-  assertLaunchActive(launchSignal);assertLaunchActive(signal);assertCurrent();
+  assertLaunchActive(launchSignal);assertLaunchActive(signal);
+  try{assertCurrent();}catch{assertLaunchActive(launchSignal);assertLaunchActive(signal);throw new ManagedAssetFault('managed_access_changed');}
  }
  function charge(length:number){
   if(!Number.isSafeInteger(length)||length<1)throw new Error('Invalid managed asset request.');
@@ -20,7 +22,7 @@ export function guardManagedAssetSource(source:AssetByteSource,assertCurrent:()=
   last=Math.max(now,last);
   bytes=Math.min(BYTE_BURST,bytes+elapsed*BYTES_PER_SECOND);
   requests=Math.min(REQUEST_BURST,requests+elapsed*REQUESTS_PER_SECOND);
-  if(length>bytes||requests<1)throw new Error('Managed asset delivery budget exceeded. Retry the game with fewer active assets.');
+  if(length>bytes||requests<1)throw new ManagedAssetFault('managed_resource_pressure');
   bytes-=length;requests--;
  }
  async function read(path:string,offset:number|undefined,length:number|undefined,signal?:AbortSignal){
@@ -33,9 +35,11 @@ export function guardManagedAssetSource(source:AssetByteSource,assertCurrent:()=
   charge(count);
   // Blob arrayBuffer reads cannot be physically interrupted; discard their
   // results if the launch, broker request or entitlement becomes obsolete.
-  const result=offset===undefined?await source.readBytes(path,signal):await source.readRange!(path,offset,count,signal);
+  let result:Uint8Array;
+  try{result=offset===undefined?await source.readBytes(path,signal):await source.readRange!(path,offset,count,signal);}
+  catch{check(signal);throw new ManagedAssetFault('managed_asset_read_failed');}
   check(signal);
-  if(result.byteLength!==count)throw new Error('Managed asset length changed.');
+  if(result.byteLength!==count)throw new ManagedAssetFault('managed_asset_read_failed');
   return result;
  }
  return Object.freeze<AssetByteSource>({
