@@ -15,11 +15,12 @@ export async function openMarketplaceManagement(repo:StudyRepository,owner:strin
  const fetchOwned=(signal?:AbortSignal)=>local.fetchOwned(api,signal);
  const fetchPublications=(signal?:AbortSignal)=>local.fetchPublications(api,signal);
  async function cleanup():Promise<string|null>{
-  try{
-   await local.drainRetiredBytes();
-   const result=await local.drainRetiredRunCheckpoints();
-   return result.deferred?'Some obsolete checkpoints still need cleanup.':null;
-  }catch{return 'Installation state is saved; obsolete local data cleanup is pending.';}
+  // Independent retryable cleanup paths; a binary failure must not suppress
+  // checkpoint cleanup or turn a durable uninstall into an operation failure.
+  let pending=false;
+  try{await local.drainRetiredBytes();pending=local.hasPendingRetiredBytes();}catch{pending=true;}
+  try{const result=await local.drainRetiredRunCheckpoints();pending=pending||result.deferred>0;}catch{pending=true;}
+  return pending?'Obsolete local data cleanup is pending. Reopening the library retries cleanup.':null;
  }
  function assertStatus(status:TransferStatusReceipt,target:TransferTarget){
   if(status.transferId!==target.sessionId||status.publicationId!==target.publicationId||
@@ -120,7 +121,8 @@ export async function openMarketplaceManagement(repo:StudyRepository,owner:strin
   if(p.creatorAccountId!==owner||p.status==='deleted')throw new Error('Refresh My Publications.');
   await api.deletePublication(p.publicationId);
  }
- return {local,fetchOwned,fetchPublications,runDownload,cancelDownload,uninstall,editPublication,deletePublication,cleanup};
+ const initialCleanupWarning=await cleanup();
+ return {local,fetchOwned,fetchPublications,runDownload,cancelDownload,uninstall,editPublication,deletePublication,cleanup,initialCleanupWarning};
 }
 export type MarketplaceManagement=Awaited<ReturnType<typeof openMarketplaceManagement>>;
 export function editablePublicationDetails(p:PublicationSummary):PublicationInput['metadata']{

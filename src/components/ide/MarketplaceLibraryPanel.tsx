@@ -50,7 +50,7 @@ export function MarketplaceLibraryPanel(props:Props){
  const chooseId=useId();
  useEffect(()=>{
   active.current=true;let current=true;setLoading(true);setService(null);setSnapshot(EMPTY);setError('');setNotice('');
-  void openMarketplaceManagement(repo,owner).then(s=>{if(current){setService(s);setSnapshot(read(s));setLoading(false);}})
+  void openMarketplaceManagement(repo,owner).then(s=>{if(current){setService(s);setSnapshot(read(s));setNotice(s.initialCleanupWarning??'');setLoading(false);}})
    .catch(e=>{if(current){setError(e instanceof Error?e.message:'Unable to open marketplace library.');setLoading(false);}});
   return()=>{current=false;active.current=false;abort.current?.abort();};
  },[repo,owner]);

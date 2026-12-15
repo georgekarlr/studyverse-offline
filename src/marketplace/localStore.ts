@@ -11,6 +11,7 @@ import { ManagedBinaryStore } from './managedBytes';
 import type { DownloadStage } from './transferDriver';
 import { inspectInstallableRuntime, type RunnableDescriptor } from './runtimeValidation';
 import { managedGameLifecycle } from './managedLifecycle';
+import {referencesRetiredGeneration} from './retiredCheckpointReferences';
 import {withManagedLifecycleLock,withManagedPlaybackMutation} from './lifecycleLock';
 
 type Row=Record<string,unknown>;
@@ -311,6 +312,15 @@ export class MarketplaceLocalStore {
     VALUES(?,?,?,?,?,?,'staging',?,?)`,[target.sessionId,this.owner,target.publicationId,JSON.stringify(target),expectedInstallGeneration,expiresAt,stamp,stamp]);
   });
  }
+ /** Require the exact installed journal before retiring a generation. A missing
+  * or inconsistent journal must not turn a successful uninstall into orphaned bytes. */
+ private retireInstalledJournal(db:Database,old:LocalManagedInstallation):void{
+  const j=this.journal(db,old.sessionId);
+  if(!j||j.state!=='installed'||j.target.publicationId!==old.publicationId||!sameRuntime(j.target.runtime,old.runtime))
+   throw new Error('Installed game storage is inconsistent. Reopen the library before changing this installation.');
+  db.run("UPDATE marketplace_local_transfers SET state='retired',updated_at=? WHERE account_id=? AND session_id=? AND state='installed'",[now(),this.owner,old.sessionId]);
+  if(db.getRowsModified()!==1)throw new Error('Installed game retirement changed.');
+ }
  /** Atomic installation pointer swap with required existing save lifecycle adapter.
   * The old bytes remain until the committed retirement is cleaned.
   */
@@ -346,7 +356,7 @@ export class MarketplaceLocalStore {
     runtime:target.runtime,generation,moduleId:'marketplace_'+generation,sessionId:target.sessionId,descriptor,installedAt:now()};
    // Must reset old game-local progress and update the runtime projection atomically.
    managedGameLifecycle.replace(db,old,next,parsed.manifest);
-   if(old)db.run("UPDATE marketplace_local_transfers SET state='retired',updated_at=? WHERE account_id=? AND session_id=? AND state='installed'",[now(),this.owner,old.sessionId]);
+   if(old)this.retireInstalledJournal(db,old);
    db.run(`INSERT INTO marketplace_installations(account_id,publication_id,category,revision,sha256,byte_length,runtime_format,generation,module_id,session_id,descriptor_json,installed_at)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(account_id,publication_id) DO UPDATE SET
     category=excluded.category,revision=excluded.revision,sha256=excluded.sha256,byte_length=excluded.byte_length,runtime_format=excluded.runtime_format,generation=excluded.generation,
@@ -374,7 +384,7 @@ export class MarketplaceLocalStore {
    if(this.intent(db,id))throw new Error('Cancel the pending update before uninstalling.');
    managedGameLifecycle.uninstall(db,old);
    db.run('DELETE FROM marketplace_installations WHERE account_id=? AND publication_id=?',[this.owner,id]);
-   db.run("UPDATE marketplace_local_transfers SET state='retired',updated_at=? WHERE account_id=? AND session_id=?",[now(),this.owner,old.sessionId]);
+   this.retireInstalledJournal(db,old);
    // Ownership metadata intentionally preserved.
   })));
  }
@@ -388,7 +398,7 @@ export class MarketplaceLocalStore {
    await this.sqlite.assertDurableSnapshotCurrent();
    const due=rows(this.sqlite.raw,`SELECT t.* FROM marketplace_local_transfers t WHERE t.account_id=? AND t.state='retired'
     AND t.cleaned_at IS NULL AND NOT EXISTS(SELECT 1 FROM marketplace_installations i WHERE i.session_id=t.session_id)
-    ORDER BY t.updated_at LIMIT ?`,[this.owner,limit]);
+    ORDER BY t.updated_at,t.session_id LIMIT ?`,[this.owner,limit]);
    let count=0;
    for(const r of due){
     this.requireWorkspace();
@@ -407,41 +417,38 @@ export class MarketplaceLocalStore {
    return count;
   });
  }
+ /** Includes inconsistent referenced retirements so the UI never reports them
+  * as reclaimed. Does not enumerate or touch unjournaled storage. */
+ hasPendingRetiredBytes():boolean{
+  this.requireWorkspace();
+  return Boolean(one(this.sqlite.raw,"SELECT session_id FROM marketplace_local_transfers WHERE account_id=? AND state='retired' AND cleaned_at IS NULL LIMIT 1",[this.owner]));
+ }
  /** Post-commit cleanup of obsolete host-run checkpoints. The generation
   * tombstone is authoritative; never delete a checkpoint for a current or
   * unrelated module. This is repeatable, and never changes completed study
-  * sessions or attempts. Future player integration must also fence stale
-  * in-flight recovery writers before enabling managed gameplay.
+  * sessions or attempts. Managed recovery writers take the shared lifecycle
+  * lock and check current generations before committing.
   */
  async drainRetiredRunCheckpoints(limit=20):Promise<{removed:number;deferred:number}>{
   this.requireWorkspace();
   if(!Number.isInteger(limit)||limit<1||limit>20)throw new Error('Invalid cleanup batch.');
-  const retired=new Set(rows(this.sqlite.raw,"SELECT module_id FROM marketplace_module_generations WHERE account_id=? AND state='retired'",[this.owner]).map(r=>String(r.module_id)));
-  if(!retired.size)return {removed:0,deferred:0};
   const {listRecoveryCheckpoints,deleteRecoveryCheckpoint}=await import('../persistence/recoveryStore');
   return withManagedLifecycleLock(this.owner,'exclusive',async()=>{
-  await this.sqlite.assertDurableSnapshotCurrent();
-  const checkpoints=await listRecoveryCheckpoints<unknown>(this.owner);
-  const referencesRetired=(v:unknown):boolean=>{
-   if(!v||typeof v!=='object'||Array.isArray(v))return false;
-   const s=v as Record<string,unknown>;
-   if(typeof s.moduleId==='string'&&retired.has(s.moduleId))return true;
-   const pinned=s.pinnedModules;
-   if(pinned&&typeof pinned==='object'&&!Array.isArray(pinned)&&Object.keys(pinned).some(id=>retired.has(id)))return true;
-   const single=s.pinnedModule;
-   if(single&&typeof single==='object'&&'moduleId'in single&&typeof single.moduleId==='string'&&retired.has(single.moduleId))return true;
-   // Older standard-study checkpoints may reference a module through the queue.
-   return ['queue','initialQueue','reviewQueue'].some(key=>Array.isArray(s[key])&&(s[key] as unknown[]).some(item=>
-    !!item&&typeof item==='object'&&'moduleId'in item&&typeof item.moduleId==='string'&&retired.has(item.moduleId)));
-  };
-  let removed=0,deferred=0;
-  for(const checkpoint of checkpoints.filter(c=>['standard_study','session_study','adventure_run','independent_run'].includes(c.activityType)&&referencesRetired(c.state)).slice(0,limit)){
+   await this.sqlite.assertDurableSnapshotCurrent();
    this.requireWorkspace();
-   try{
-    await deleteRecoveryCheckpoint(this.owner,checkpoint.activityType,checkpoint.activityId,checkpoint.revision);
-    removed++;
-   }catch{deferred++;}
-  }
+   const retired=new Set(rows(this.sqlite.raw,"SELECT g.module_id FROM marketplace_module_generations g WHERE g.account_id=? AND g.state='retired' AND NOT EXISTS(SELECT 1 FROM marketplace_installations i WHERE i.module_id=g.module_id) AND NOT EXISTS(SELECT 1 FROM game_modules m WHERE m.id=g.module_id)",[this.owner]).map(r=>String(r.module_id)));
+   if(!retired.size)return {removed:0,deferred:0};
+   const checkpoints=await listRecoveryCheckpoints<unknown>(this.owner);
+   const due=checkpoints.filter(c=>['standard_study','session_study','adventure_run','independent_run'].includes(c.activityType)&&referencesRetiredGeneration(c.state,retired)).sort((a,b)=>a.updatedAt-b.updatedAt||a.checkpointId.localeCompare(b.checkpointId));
+   let removed=0,deferred=Math.max(0,due.length-limit);
+   for(const checkpoint of due.slice(0,limit)){
+    this.requireWorkspace();
+    await this.sqlite.assertDurableSnapshotCurrent();
+    try{
+     await deleteRecoveryCheckpoint(this.owner,checkpoint.activityType,checkpoint.activityId,checkpoint.revision);
+     removed++;
+    }catch{deferred++;}
+   }
   return {removed,deferred};
   });
  }
