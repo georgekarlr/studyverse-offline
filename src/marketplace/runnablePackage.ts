@@ -125,7 +125,9 @@ export async function openRunnablePackage(bytes:Blob,revision:string,signal?:Abo
   if(await sha256Blob(part)!==d.digest.slice(7))return fail();
   const raw=new Uint8Array(await part.arrayBuffer());
   validateWireAssetText(d.path,raw);
-  const checked=await validateUniversalAssetAsync(d.path,raw,{strictSessionGlb:h.metadata.category==='study_session'});
+  // Supply the already verified digest so the existing decoder can use its
+  // bounded validation cache. The decoder independently checks digest identity.
+  const checked=await validateUniversalAssetAsync(d.path,raw,{strictSessionGlb:h.metadata.category==='study_session',sha256:d.digest.slice(7)});
   if(checked.mimeType!==d.mimeType||checked.byteLength!==d.byteLength||checked.width!==d.width||checked.height!==d.height||
      await sha256Blob(new Blob([Uint8Array.from(checked.bytes)]))!==d.digest.slice(7))return fail();
   for(const ref of checked.referencedPaths)refs.add(ref);
