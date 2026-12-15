@@ -12,7 +12,7 @@ import { prepareLocalEngineSource } from '../../engine/runtime/localEngineProjec
 import type { StudyRepository } from '../../persistence/repository';
 import { isReservedMarketplaceModuleId } from '../../marketplace/managedLifecycle';
 import {collectCheckpointModuleIds} from '../../marketplace/retiredCheckpointReferences';
-import {useManagedPlaybackTeardown} from '../../marketplace/playbackTeardown';
+import {trackPlaybackWork,useManagedPlaybackTeardown} from '../../marketplace/playbackTeardown';
 import { resolveManagedLaunch } from '../../marketplace/launch';
 import {
   acquireLaunchAssetLease,
@@ -351,7 +351,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
               menuButtonRef.current?.focus({preventScroll:true});
             }
           },
-          onAckReceipt: async (activityId,committedRevision) => Boolean(await props.repo.acknowledgeActivityReceipt(latest.id, activityId,{expectedLaunchToken:launchToken,committedRevision})),
+          onAckReceipt: async (activityId,committedRevision) => Boolean(await trackPlaybackWork(managedTeardown,props.repo.acknowledgeActivityReceipt(latest.id, activityId,{expectedLaunchToken:launchToken,committedRevision}))),
           onSaveResult: (res) => {
             if (!handle.isCurrent()) return;
             if (!res.ok) {
@@ -422,7 +422,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
     }
 
     const startup=start();
-    managedTeardown?.track(startup);
+    if(managedTeardown)managedTeardown.track(startup.finally(()=>handle.drainLateCleanup()));
     return () => {
       alive.current = false;
       void handle.dispose();
@@ -504,7 +504,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
     setSavingCompletion(true);
     setActivityError(null);
     try {
-      const receipt = await callbacks.current.repo.recordAdventureActivityCompletion({
+      const receipt = await trackPlaybackWork(managedTeardown,callbacks.current.repo.recordAdventureActivityCompletion({
         expectedLaunchToken:launchFence.current,
         activityId: snapshot.activityId,
         moduleId: snapshot.moduleId,
@@ -513,7 +513,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
         startedAt: snapshot.startedAt,
         summary: snapshot.summary,
         attempts: snapshot.attempts,
-      });
+      }));
       if (!alive.current||mounted.current!==sb) return;
       sb.applyCompletionCommitted(receipt);
       setCommittedReceipt(receipt);

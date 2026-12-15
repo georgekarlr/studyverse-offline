@@ -45,7 +45,7 @@ import { createSessionCompletionRecorder } from '../../services/sessionCompletio
 import type { StudyRepository } from '../../persistence/repository';
 import { isReservedMarketplaceModuleId } from '../../marketplace/managedLifecycle';
 import {collectCheckpointModuleIds} from '../../marketplace/retiredCheckpointReferences';
-import {useManagedPlaybackTeardown} from '../../marketplace/playbackTeardown';
+import {trackPlaybackWork,useManagedPlaybackTeardown} from '../../marketplace/playbackTeardown';
 import { resolveManagedLaunch } from '../../marketplace/launch';
 import type { GameModuleRecord, PracticeLaunchConfig, StudyQueueItem } from '../../types/study';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -237,12 +237,12 @@ function SessionGameRound(
         completionId: makeStudyCompletionId(p.sessionId, p.round),
         savedToLedger,
       };
-      return p.checkpointWriter.write(payload).then(()=>setCheckpointError(null)).catch(error => {
+      return trackPlaybackWork(managedTeardown,p.checkpointWriter.write(payload)).then(()=>setCheckpointError(null)).catch(error => {
         setCheckpointError(recoverySaveMessage(error));
         if (strict) throw error;
       });
     },
-    [p.sessionId, p.round, p.checkpointWriter, launch.config, launch.module.id, launch.module.name]
+    [p.sessionId, p.round, p.checkpointWriter, launch.config, launch.module.id, launch.module.name,managedTeardown]
   );
 
   const completionRef = useRef(completion);
@@ -299,7 +299,7 @@ function SessionGameRound(
     setSaveStatus('saving');
     setSaveError('');
     try {
-      const saved = await recorder.current.save();
+      const saved = await trackPlaybackWork(managedTeardown,recorder.current.save());
       savedToLedgerRef.current = true;
       const snap = latestSnapshotRef.current;
       if (snap) {
@@ -320,7 +320,7 @@ function SessionGameRound(
     } finally {
       saving.current = false;
     }
-  }, [persistCheckpointState]);
+  }, [persistCheckpointState,managedTeardown]);
 
   function finish(result: SessionCompletion) {
     if (!alive.current || recorder.current) return;
@@ -608,7 +608,7 @@ function SessionGameRound(
       }
     }
     const startup=start();
-    managedTeardown?.track(startup);
+    if(managedTeardown)managedTeardown.track(startup.finally(()=>handle.drainLateCleanup()));
     return () => {
       alive.current = false;
       void handle.dispose();
@@ -627,13 +627,13 @@ function SessionGameRound(
   ]);
 
   function handleDeliberateExit() {
-    void p.checkpointWriter.discard().then(()=>callbacks.current.onExit()).catch(error=>{
+    void trackPlaybackWork(managedTeardown,p.checkpointWriter.discard()).then(()=>callbacks.current.onExit()).catch(error=>{
       setCheckpointError(recoverySaveMessage(error));
       if(window.confirm('The saved checkpoint could not be discarded. Leave without deleting the stored checkpoint?'))callbacks.current.onExit();
     });
   }
   function restartWithStandard(queue:StudyQueueItem[]){
-    void p.checkpointWriter.discard().then(()=>callbacks.current.onRestartStandard(queue)).catch(error=>{
+    void trackPlaybackWork(managedTeardown,p.checkpointWriter.discard()).then(()=>callbacks.current.onRestartStandard(queue)).catch(error=>{
       setCheckpointError(recoverySaveMessage(error));
       window.alert('The saved session changed or could not be removed. Reopen it before switching games.');
     });

@@ -26,6 +26,7 @@ import { usePracticeLaunchSnapshot } from '../games/usePracticeLaunchSnapshot';
 import { useManagedPracticeLaunch } from '../../marketplace/useManagedPracticeLaunch';
 import { isReservedMarketplaceModuleId } from '../../marketplace/managedLifecycle';
 import {collectCheckpointModuleIds} from '../../marketplace/retiredCheckpointReferences';
+import {trackPlaybackWork,useManagedPlaybackScope} from '../../marketplace/playbackTeardown';
 import { presentPlayerRuntimeFailure } from '../../engine/runtime/graphicsDiagnostics';
 import { playFeedbackTone } from '../../services/soundService';
 import type {
@@ -216,6 +217,7 @@ function StandardPracticePlayerView({
   onExit,
   onSessionRecorded,
 }: PracticePlayerViewProps) {
+  const managedTeardown=useManagedPlaybackScope();
   const restored = initialStandardCheckpoint?.state ?? null;
 
   const [recoveryGate, setRecoveryGate] = useState<'prompt' | 'active'>(() =>
@@ -334,7 +336,7 @@ function StandardPracticePlayerView({
     setSaveState('saving');
     setSaveError('');
     try {
-      const saved = await recorder.current.save();
+      const saved = await trackPlaybackWork(managedTeardown,recorder.current.save());
       setSaveState('saved');
       setSavedToLedger(true);
       if (saved) onSessionRecorded();
@@ -344,7 +346,7 @@ function StandardPracticePlayerView({
     } finally {
       saving.current = false;
     }
-  }, [onSessionRecorded]);
+  }, [onSessionRecorded,managedTeardown]);
 
   const moduleMap = useMemo(() => new Map(modules.map((m) => [m.id, m])), [modules]);
   const moduleNamesById = useMemo(
@@ -491,7 +493,7 @@ function StandardPracticePlayerView({
   const persistCheckpointNow = useCallback((strict = false) => {
     const snap = checkpointStateRef.current;
     if (!snap || recoveryGate !== 'active') return Promise.resolve();
-    return checkpointWriter.write(snap).then(() => setCheckpointError(null)).catch(error => {
+    return trackPlaybackWork(managedTeardown,checkpointWriter.write(snap)).then(() => setCheckpointError(null)).catch(error => {
       setCheckpointError(recoverySaveMessage(error));
       if (strict) throw error;
     });
@@ -669,7 +671,7 @@ function StandardPracticePlayerView({
   };
 
   const handleDeliberateExit = () => {
-    void checkpointWriter.discard().then(onExit).catch(error=>{
+    void trackPlaybackWork(managedTeardown,checkpointWriter.discard()).then(onExit).catch(error=>{
       setCheckpointError(recoverySaveMessage(error));
       if(window.confirm('The saved checkpoint could not be discarded. Leave without deleting the stored checkpoint?'))onExit();
     });

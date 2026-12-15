@@ -433,7 +433,7 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
     }
 
     const startup=start();
-    managedTeardown?.track(startup);
+    if(managedTeardown)managedTeardown.track(startup.finally(()=>handle.drainLateCleanup()));
     return () => {
       alive.current = false;
       void handle.dispose();

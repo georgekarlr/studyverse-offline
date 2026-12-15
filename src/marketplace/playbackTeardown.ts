@@ -7,17 +7,18 @@ import type {LaunchGenerationCoordinator} from '../engine/runtime/launchGenerati
 export interface ManagedPlaybackTeardown {
  readonly closed:boolean;
  register(coordinator:LaunchGenerationCoordinator):()=>void;
- track(work:Promise<unknown>):void;
+ track<T>(work:Promise<T>):Promise<T>;
  close():Promise<void>;
 }
 export function createManagedPlaybackTeardown():ManagedPlaybackTeardown{
  const coordinators=new Set<LaunchGenerationCoordinator>();
  const pending=new Set<Promise<void>>();
  let closed=false,drain:Promise<void>|undefined;
- function track(work:Promise<unknown>){
+ function track<T>(work:Promise<T>):Promise<T>{
   const task=Promise.resolve(work).then(()=>{},()=>{});
   pending.add(task);
   void task.then(()=>pending.delete(task));
+  return work;
  }
  function dispose(coordinator:LaunchGenerationCoordinator){
   track(coordinator.disposeAll());
@@ -46,6 +47,10 @@ export function createManagedPlaybackTeardown():ManagedPlaybackTeardown{
  };
 }
 export const ManagedPlaybackTeardownContext=createContext<ManagedPlaybackTeardown|null>(null);
+export function useManagedPlaybackScope(){return useContext(ManagedPlaybackTeardownContext);}
+export function trackPlaybackWork<T>(scope:ManagedPlaybackTeardown|null,work:Promise<T>):Promise<T>{
+ return scope?scope.track(work):work;
+}
 
 /** Registered before the caller's launch effect. Ordinary players have no
  * scope and retain the original lifecycle. Keep pending disposal tracked even

@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {deleteRecoveryCheckpoint,registerRecoveryFlushHandler,type RecoveryCheckpoint} from '../../persistence/recoveryStore';
 import {createRevisionedStudyCheckpointWriter} from '../../services/studyRecovery';
 import {recoverySaveMessage} from './RecoverySaveNotice';
+import {trackPlaybackWork,useManagedPlaybackScope} from '../../marketplace/playbackTeardown';
 
 type RunType='adventure_run'|'independent_run';
 
@@ -10,6 +11,7 @@ export function useRunRecovery<T>(
   owner:string,runId:string,type:RunType,initial:RecoveryCheckpoint<T>|null|undefined,
   save:(owner:string,state:T,revision:number)=>Promise<RecoveryCheckpoint<T>>
 ){
+  const managedTeardown=useManagedPlaybackScope();
   const latest=useRef<T|null>(initial?.state??null);
   const [error,setError]=useState<string|null>(null);
   const [writer]=useState(()=>createRevisionedStudyCheckpointWriter<T>(
@@ -22,7 +24,7 @@ export function useRunRecovery<T>(
       if(strict)throw new Error('Game recovery is not ready yet.');
       return;
     }
-    try{await writer.write(latest.current);setError(null);}
+    try{await trackPlaybackWork(managedTeardown,writer.write(latest.current));setError(null);}
     catch(error){setError(recoverySaveMessage(error));if(strict)throw error;}
   };
   const persistRef=useRef(persist);
@@ -34,6 +36,6 @@ export function useRunRecovery<T>(
     error,
     capture(state:T){latest.current=structuredClone(state);void persist();},
     retry(){void persist();},
-    discard:()=>writer.discard(),
+    discard:()=>trackPlaybackWork(managedTeardown,writer.discard()),
   };
 }

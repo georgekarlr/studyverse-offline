@@ -16,6 +16,8 @@ export interface LaunchGenerationHandle {
   isDisposed(): boolean;
   onCleanup(callback: TeardownCallback): () => void;
   dispose(): Promise<void>;
+  /** Drain cleanup registered after cancellation by already accepted setup. */
+  drainLateCleanup():Promise<void>;
 }
 
 export interface LaunchGenerationCoordinator {
@@ -36,6 +38,7 @@ export function createLaunchGenerationCoordinator(): LaunchGenerationCoordinator
     const cleanups: TeardownCallback[] = [];
     let disposed = false;
     let disposePromise: Promise<void> | null = null;
+    const lateCleanups=new Set<Promise<void>>();
 
     const handle: LaunchGenerationHandle = {
       generation,
@@ -47,7 +50,9 @@ export function createLaunchGenerationCoordinator(): LaunchGenerationCoordinator
         if (typeof callback !== 'function') return () => {};
         if (disposed) {
           try {
-            void Promise.resolve(callback()).catch(() => {});
+            const late=Promise.resolve(callback()).then(()=>{},()=>{});
+            lateCleanups.add(late);
+            void late.then(()=>lateCleanups.delete(late));
           } catch {
             // Cleanup hooks run best-effort once disposed
           }
@@ -61,6 +66,9 @@ export function createLaunchGenerationCoordinator(): LaunchGenerationCoordinator
           const idx = cleanups.indexOf(callback);
           if (idx >= 0) cleanups.splice(idx, 1);
         };
+      },
+      async drainLateCleanup(){
+        while(lateCleanups.size)await Promise.all([...lateCleanups]);
       },
       dispose() {
         if (disposePromise) return disposePromise;
