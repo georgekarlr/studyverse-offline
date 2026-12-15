@@ -132,6 +132,7 @@ export function createPrecacheEntries(dist){
 export function writeOfflineShell(dist,workerSource,buildMeta={}){
   const source=readFileSync(workerSource,'utf8');
   if(source.split(marker).length!==2)throw Error('Expected exactly one offline worker manifest marker.');
+  if(source.split(buildIdMarker).length!==2)throw Error('Expected exactly one offline worker build identity marker.');
   const entries=createPrecacheEntries(dist);
   // All HTML documents, including nested documents, need exact bytes from a
   // non-HTML URL: static hosts can canonicalize any .html request.
@@ -141,10 +142,7 @@ export function writeOfflineShell(dist,workerSource,buildMeta={}){
   }
   const resolvedBuildId=normalizeEnvBuildId(buildMeta.buildId)||('sv-'+digest(JSON.stringify(entries)).slice(0,12));
   const resolvedBuiltAt=typeof buildMeta.builtAt==='string'&&buildMeta.builtAt?buildMeta.builtAt:new Date().toISOString();
-  let output=source.replace(marker,JSON.stringify(entries));
-  if(output.includes(buildIdMarker)){
-    output=output.replace(buildIdMarker,JSON.stringify(resolvedBuildId));
-  }
+  const output=source.replace(marker,JSON.stringify(entries)).replace(buildIdMarker,JSON.stringify(resolvedBuildId));
   writeFileSync(join(dist,'sw.js'),output,'utf8');
   writeFileSync(
     join(dist,'build-meta.json'),
