@@ -7,7 +7,7 @@ import {preparedRuntimeFormat} from './runtimeLimits';
 import {normalizePublicationDetails} from './publicationDetails';
 import {assertPublicationSourceCurrent,type PublicationPreparation} from './publicationPreparation';
 import {assertSubmissionRuntime,recordLiveTestConfirmation,type LiveTestConfirmation} from './preparedRuntime';
-import {startPublication,continuePublication,type TransferProgress} from './transferDriver';
+import {startPublication,continuePublication,assertCommittedPublicationReceipt,type TransferProgress} from './transferDriver';
 import type {TransferTarget} from './transferState';
 
 type Input=Omit<PublicationInput,'runtime'>;
@@ -125,9 +125,9 @@ export async function openPublicationDrafts(repo:StudyRepository,owner:string){
  }
  async function submitCurrent(draft:PublicationDraft,metadata:PublicationInput['metadata'],progress:TransferProgress,signal?:AbortSignal):Promise<PublicationDraft>{
   if(draft.outcome)return draft;
-  await assertSubmissionRuntime(draft.prepared,draft.confirmation);
   let current=draft;
   if(!current.input){
+   await assertSubmissionRuntime(draft.prepared,draft.confirmation);
    await assertPublicationSourceCurrent(repo,current.projectId,current.sourceFingerprint);
    // Freeze the intent before ANY network write. Retries reuse the same key and fields.
    current=await change(current,{input:{expectedBaseRevision:current.destination.expectedBaseRevision,
@@ -183,7 +183,10 @@ export async function openPublicationDrafts(repo:StudyRepository,owner:string){
     return s;
    };
    let status=await verify();
-   if(status.status==='complete'||status.status==='cleanup')return change(current,{outcome:status});
+   if(status.status==='complete'||status.status==='cleanup'){
+    assertCommittedPublicationReceipt(status,target);
+    return change(current,{outcome:status});
+   }
    if(status.status!=='failed'&&status.status!=='canceled'){
     // Even expired staging/verifying requests may be canceled by the server.
     // If completion won the race, reconcile its receipt instead of guessing.
@@ -194,7 +197,10 @@ export async function openPublicationDrafts(repo:StudyRepository,owner:string){
     }
     status=await verify();
    }
-   if(status.status==='complete'||status.status==='cleanup')return change(current,{outcome:status});
+   if(status.status==='complete'||status.status==='cleanup'){
+    assertCommittedPublicationReceipt(status,target);
+    return change(current,{outcome:status});
+   }
    if(status.status!=='failed'&&status.status!=='canceled')throw new Error('Cancellation is not yet confirmed. Retain the saved request.');
    return clear();
   });

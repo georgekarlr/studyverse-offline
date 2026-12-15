@@ -1,7 +1,7 @@
-import {isSupportedRuntime,preparedRuntimeFormat} from './runtimeLimits';
+import {isSupportedRuntime,isRuntimeWithinFormatLimit,preparedRuntimeFormat} from './runtimeLimits';
 import { MARKETPLACE_CHUNK_BYTES, type MarketplaceApi, type PublicationInput, type TransferReceipt, type TransferStatusReceipt } from './api';
 import { sameRuntime, type RuntimeFingerprint } from './domain';
-import { assertSubmissionRuntime, sha256Blob, type PreparedRuntime, type LiveTestConfirmation } from './preparedRuntime';
+import { assertSubmissionRuntime, matchesLiveTest, sha256Blob, type PreparedRuntime, type LiveTestConfirmation } from './preparedRuntime';
 import type { TransferTarget } from './transferState';
 
 export type TransferProgress=(completedBytes:number,totalBytes:number)=>void;
@@ -14,10 +14,10 @@ function assertOwner(api:MarketplaceApi,target:TransferTarget):void{
  if(api.owner!==target.accountId)throw new Error('This transfer belongs to another account.');
 }
 function abort(signal?:AbortSignal){if(signal?.aborted)throw signal.reason??new DOMException('Aborted','AbortError');}
-async function uploadRuntime(prepared:PreparedRuntime,revision:number):Promise<RuntimeFingerprint>{
+async function uploadRuntime(prepared:PreparedRuntime,revision:number,activationRequired=true):Promise<RuntimeFingerprint>{
  const format=await preparedRuntimeFormat(prepared.bytes);
  const runtime:RuntimeFingerprint={revision,sha256:prepared.sha256,byteLength:prepared.byteLength,format};
- if(!isSupportedRuntime(runtime))throw new Error('The runnable format or size is not currently supported.');
+ if(!(activationRequired?isSupportedRuntime(runtime):isRuntimeWithinFormatLimit(runtime)))throw new Error('The runnable format or size is not currently supported.');
  return runtime;
 }
 
@@ -34,19 +34,31 @@ export async function startPublication(api:MarketplaceApi,publicationId:string|n
  return r;
 }
 
+/** A committed publication receipt is metadata, not permission to upload. */
+export function assertCommittedPublicationReceipt(status:TransferStatusReceipt,target:TransferTarget):void{
+ assertReceipt(status,target);
+ if(!['publish','publish_update'].includes(target.operation)||status.operation!==target.operation||
+    !['complete','cleanup'].includes(status.status)||status.acknowledgedBytes!==target.runtime.byteLength)
+  throw new Error('The publication completion receipt is inconsistent.');
+}
+
 /** Resume from server-acknowledged bytes using the same immutable, tested blob.
  * Pause = abort current request and retain the journal. No automatic update.
  */
 export async function continuePublication(api:MarketplaceApi,target:TransferTarget,prepared:PreparedRuntime,
  confirmation:LiveTestConfirmation|null,onProgress:TransferProgress,signal?:AbortSignal):Promise<TransferReceipt>{
  assertOwner(api,target);
- if(!['publish','publish_update'].includes(target.operation)||!sameRuntime(await uploadRuntime(prepared,target.runtime.revision),target.runtime))
+ if(!['publish','publish_update'].includes(target.operation)||!matchesLiveTest(prepared,confirmation)||
+    !sameRuntime(await uploadRuntime(prepared,target.runtime.revision,false),target.runtime))
   throw new Error('Choose the exact runnable used for this submission.');
- await assertSubmissionRuntime(prepared,confirmation);
  const s=await api.transfer(target.sessionId,signal);assertReceipt(s,target);
  if(s.operation!==target.operation)throw new Error('Invalid publication transfer.');
- if(s.status==='complete'||s.status==='cleanup')return s;
+ if(s.status==='complete'||s.status==='cleanup'){
+  assertCommittedPublicationReceipt(s,target);onProgress(target.runtime.byteLength,target.runtime.byteLength);return s;
+ }
  if(s.status!=='staging'&&s.status!=='verifying')throw new Error('This publication cannot be resumed.');
+ if(!isSupportedRuntime(target.runtime))throw new Error('This runtime format is temporarily unavailable. Cancel the pending request or wait for support to return.');
+ await assertSubmissionRuntime(prepared,confirmation);abort(signal);
  let offset=s.acknowledgedBytes;
  const total=target.runtime.byteLength;
  if(offset!==total&&offset%MARKETPLACE_CHUNK_BYTES!==0)throw new Error('Invalid acknowledged upload position.');
@@ -63,7 +75,11 @@ export async function continuePublication(api:MarketplaceApi,target:TransferTarg
  }
  const result=await api.completePublication(target.sessionId,signal);assertReceipt(result,target);
  if(result.status!=='complete'&&result.status!=='cleanup')throw new Error('The publication was not committed.');
- return result;
+ // The mutation response does not always carry operation and byte progress.
+ // Persist only the authoritative, fully matched status receipt.
+ const committed=await api.transfer(target.sessionId,signal);
+ assertCommittedPublicationReceipt(committed,target);
+ return committed;
 }
 
 /** Account-scoped durable staging port, to be implemented using existing local
