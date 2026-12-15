@@ -157,7 +157,7 @@ export async function openPublicationDrafts(repo:StudyRepository,owner:string){
  /** A missing begin receipt is reconciled without replaying begin or
   * creating a reservation. Only an authoritative fence or a terminal
   * transfer receipt permits clearing the local journal. */
- async function cancel(draft:PublicationDraft):Promise<PublicationDraft|null>{
+ async function cancel(draft:PublicationDraft,signal?:AbortSignal):Promise<PublicationDraft|null>{
   return exclusive(draft,async current=>{
    if(!current.input||current.outcome)throw new Error('No pending publication transfer.');
    const api=createMarketplaceApi(owner);
@@ -166,7 +166,7 @@ export async function openPublicationDrafts(repo:StudyRepository,owner:string){
     put(null);return null;
    });
    if(!current.target){
-    const result=await api.abandonRequest(current.requestKey);
+    const result=await api.abandonRequest(current.requestKey,signal);
     if(result.kind==='abandoned')return clear();
     const r=result.transfer;
     const operation=current.destination.publicationId===null?'publish':'publish_update';
@@ -177,7 +177,7 @@ export async function openPublicationDrafts(repo:StudyRepository,owner:string){
    }
    const target=current.target!;
    const verify=async()=>{
-    const s=await api.transfer(target.sessionId);
+    const s=await api.transfer(target.sessionId,signal);
     if(s.transferId!==target.sessionId||s.publicationId!==target.publicationId||s.operation!==target.operation||
        !sameRuntime(s.runtime,target.runtime))conflict();
     return s;
@@ -190,7 +190,7 @@ export async function openPublicationDrafts(repo:StudyRepository,owner:string){
    if(status.status!=='failed'&&status.status!=='canceled'){
     // Even expired staging/verifying requests may be canceled by the server.
     // If completion won the race, reconcile its receipt instead of guessing.
-    try{await api.cancelTransfer(target.sessionId);}
+    try{await api.cancelTransfer(target.sessionId,signal);}
     catch(error){
      status=await verify();
      if(!['complete','cleanup','failed','canceled'].includes(status.status))throw error;

@@ -7,6 +7,7 @@ import type {GameModuleRecord} from '../../types/study';
 import {preparePublication} from '../../marketplace/publicationPreparation';
 import {openPublicationDrafts,type PublicationDestination,type PublicationDraft,type PublicationDraftStore} from '../../marketplace/publicationDrafts';
 import type {PublicationInput} from '../../marketplace/api';
+import {useMarketplaceConnection,useMarketplaceWorkspaceKey} from '../../marketplace/workspaceUi';
 
 const NEW:PublicationDestination={publicationId:null,expectedBaseRevision:0,expectedMetadataGeneration:null};
 type Metadata=PublicationInput['metadata'];
@@ -19,9 +20,16 @@ function defaults(module:GameModuleRecord):Metadata{
  return {title:module.name,description:module.description,tags:[],youtubeUrl:'',visibility:'private',pricing:{kind:'free'},versionLabel:'1.0.0',releaseNotes:'Initial release'};
 }
 
-export function PublicationDialog({owner,repo,module,destination=NEW,initialMetadata,onClose,onPublished}:{
+type Props={
  owner:string;repo:StudyRepository;module:GameModuleRecord;destination?:PublicationDestination;initialMetadata?:Metadata;onClose:()=>void;onPublished?:()=>void;
-}){
+};
+export function PublicationDialog(props:Props){
+ const destination=props.destination??NEW;
+ const key=useMarketplaceWorkspaceKey(props.repo,props.owner,JSON.stringify([props.module.id,destination.publicationId,destination.expectedBaseRevision,destination.expectedMetadataGeneration]));
+ return <ScopedPublicationDialog key={key} {...props}/>;
+}
+function ScopedPublicationDialog({owner,repo,module,destination=NEW,initialMetadata,onClose,onPublished}:Props){
+ const online=useMarketplaceConnection();
  const titleId=useId();
  const [store,setStore]=useState<PublicationDraftStore|null>(null);
  const [draft,setDraft]=useState<PublicationDraft|null>(null);
@@ -54,7 +62,7 @@ export function PublicationDialog({owner,repo,module,destination=NEW,initialMeta
  const frozen=Boolean(draft?.input);
  const update=<K extends keyof Metadata,>(key:K,value:Metadata[K])=>setMetadata(old=>({...old,[key]:value}));
  async function run(work:()=>Promise<void>){
-  if(working.current||!store)return;
+  if(!mounted.current||working.current||!store)return;
   working.current=true;setBusy(true);setError('');
   try{await work();}
   catch(e){
@@ -74,6 +82,7 @@ export function PublicationDialog({owner,repo,module,destination=NEW,initialMeta
   if(!store)return;
   void run(async()=>{
    const preparation=await preparePublication(repo,owner,module);
+   if(!mounted.current)return;
    const saved=await store.create(preparation,destination,draft?.generation??null);
    if(mounted.current){setDraft(saved);setPreview(false);setPreviewStatus('starting');setProgress(null);}
   });
@@ -87,18 +96,19 @@ export function PublicationDialog({owner,repo,module,destination=NEW,initialMeta
  }
  function submit(event:FormEvent){
   event.preventDefault();
-  if(!store||!draft?.confirmation||!matchesDestination)return;
+  if(!online||!store||!draft?.confirmation||!matchesDestination)return;
   const value={...metadata,tags:tags.split(',').map(t=>t.trim()).filter(Boolean)};
   void run(async()=>{
    const abort=new AbortController();controller.current=abort;
    const saved=await store.submit(draft,value,(done,total)=>{if(mounted.current)setProgress({done,total});},abort.signal);
-   if(mounted.current){setDraft(saved);onPublished?.();}
+   if(mounted.current){setDraft(saved);if(saved.outcome)onPublished?.();}
   });
  }
  function cancel(){
-  if(!store||!draft?.input||draft.outcome||!window.confirm('Cancel this publication transfer? The saved editable project and any existing published version will be kept.'))return;
+  if(!online||!store||!draft?.input||draft.outcome||!window.confirm('Cancel this publication transfer? The saved editable project and any existing published version will be kept.'))return;
   void run(async()=>{
-   const result=await store.cancel(draft);
+   const abort=new AbortController();controller.current=abort;
+   const result=await store.cancel(draft,abort.signal);
    if(mounted.current){setDraft(result);setPreview(false);setProgress(null);if(result?.outcome)onPublished?.();}
   });
  }
@@ -117,6 +127,7 @@ export function PublicationDialog({owner,repo,module,destination=NEW,initialMeta
     <button type="button" className={secondary} disabled={busy} onClick={onClose}>Close</button>
    </header>
    <p className="text-xs text-slate-600 dark:text-slate-300">Only the prepared runnable is submitted. Your editable project and study history stay local.</p>
+   {!online&&<p role="status" className="holo-card-subtle rounded-xl p-3 text-xs">Offline. Prepare and Live Test locally; connect to publish, resume or cancel a submitted transfer.</p>}
    {error&&<p role="alert" className="rounded-xl border border-rose-400 p-3 text-sm text-rose-700 dark:text-rose-300">{error}</p>}
    {loading?<p role="status">Loading saved publication…</p>:!store?null:!draft?(
     <div className="holo-card-subtle rounded-xl p-4 space-y-3">
@@ -164,14 +175,14 @@ export function PublicationDialog({owner,repo,module,destination=NEW,initialMeta
        <p className="text-xs" role="status">{mb(progress.done)} / {mb(progress.total)} acknowledged</p>
       </div>}
       <div className="flex flex-wrap gap-2">
-       <button type="submit" className={primary} disabled={busy||!draft.confirmation}>{busy?'Submitting…':frozen?'Resume Submission':'Publish Game'}</button>
-       {busy&&controller.current&&<button type="button" className={secondary} onClick={()=>controller.current?.abort()}>Pause Transfer</button>}
-       {draft.input&&!draft.outcome&&<button type="button" className={secondary} disabled={busy} onClick={cancel}>Cancel Submission</button>}
+       <button type="submit" className={primary} disabled={busy||!online||!draft.confirmation}>{busy?'Submitting…':frozen?'Resume Submission':'Publish Game'}</button>
+       {busy&&controller.current&&progress&&<button type="button" className={secondary} onClick={()=>controller.current?.abort()}>Pause Transfer</button>}
+       {draft.input&&!draft.outcome&&<button type="button" className={secondary} disabled={busy||!online} onClick={cancel}>Cancel Submission</button>}
        {!frozen&&<button type="button" className={secondary} disabled={busy} onClick={discard}>Discard Preparation</button>}
       </div>
      </form>}
      {!matchesDestination&&!frozen&&<button type="button" className={secondary} disabled={busy} onClick={discard}>Discard Preparation</button>}
-     {!matchesDestination&&draft.input&&!draft.outcome&&<button type="button" className={secondary} disabled={busy} onClick={cancel}>Cancel Previous Submission</button>}
+     {!matchesDestination&&draft.input&&!draft.outcome&&<button type="button" className={secondary} disabled={busy||!online} onClick={cancel}>Cancel Previous Submission</button>}
     </>}
    </>}
   </div>

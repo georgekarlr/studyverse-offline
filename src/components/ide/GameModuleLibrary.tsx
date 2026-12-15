@@ -1,6 +1,7 @@
 import React from 'react';
 import type {StudyRepository} from '../../persistence/repository';
 import {marketplaceUiEnabled} from '../../marketplace/releasePolicy';
+import {useMarketplaceWorkspaceKey} from '../../marketplace/workspaceUi';
 const MarketplaceLibraryPanel=React.lazy(()=>import('./MarketplaceLibraryPanel').then(m=>({default:m.MarketplaceLibraryPanel})));
 const PublicationDialog=React.lazy(()=>import('./PublicationDialog').then(m=>({default:m.PublicationDialog})));
 import { Code2, Download, FolderGit2, Gamepad2, PackageCheck, Plus, Trash2, Upload } from 'lucide-react';
@@ -70,10 +71,11 @@ export function GameModuleLibrary({
   onRequestDeleteCode,
   onStartNewGame,
 }: GameModuleLibraryProps) {
-  const [publicationTarget,setPublicationTarget]=React.useState<{module:GameModuleRecord;repo:StudyRepository;owner:string;category:string}|null>(null);
+  const [publicationTarget,setPublicationTarget]=React.useState<{module:GameModuleRecord;repo:StudyRepository;owner:string;category:string;epoch:number}|null>(null);
   const [marketplaceTab,setMarketplaceTab]=React.useState<'installed'|'owned'|'publications'>('installed');
   const category=independentLibrary?'independent':adventureLibrary?'study_adventure':sessionLibrary?'study_session':'standard_study';
   const marketplace=marketplaceUiEnabled()&&marketplaceContext;
+  const workspaceEpoch=useMarketplaceWorkspaceKey(marketplaceContext?.repo,marketplaceContext?.owner,category);
   return (
     <div className="space-y-4">
       {marketplace&&<div role="group" aria-label="Game library views" className="holo-card rounded-2xl p-2 flex flex-wrap gap-2">
@@ -275,7 +277,7 @@ export function GameModuleLibrary({
                 {!mod.is_builtin && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     {marketplaceUiEnabled()&&marketplaceContext&&!mod.is_compiled_app&&!mod.portable_package&&mod.framework==='vanilla'&&(
-                      <button type="button" disabled={installationBusy} onClick={()=>setPublicationTarget({module:mod,repo:marketplaceContext.repo,owner:marketplaceContext.owner,category})}
+                      <button type="button" disabled={installationBusy} onClick={()=>setPublicationTarget({module:mod,repo:marketplaceContext.repo,owner:marketplaceContext.owner,category,epoch:workspaceEpoch})}
                         className="holo-btn-primary rounded-xl px-2.5 py-1.5 text-xs font-semibold">
                         Submit to Marketplace
                       </button>
@@ -387,7 +389,7 @@ export function GameModuleLibrary({
         )}
       </div>
       </>}
-      {marketplaceUiEnabled()&&marketplaceContext&&publicationTarget&&publicationTarget.repo===marketplaceContext.repo&&publicationTarget.owner===marketplaceContext.owner&&publicationTarget.category===category&&(
+      {marketplaceUiEnabled()&&marketplaceContext&&publicationTarget&&publicationTarget.repo===marketplaceContext.repo&&publicationTarget.owner===marketplaceContext.owner&&publicationTarget.category===category&&publicationTarget.epoch===workspaceEpoch&&(
         <React.Suspense fallback={<p role="status" className="text-sm">Opening publication workspace…</p>}>
           <PublicationDialog key={marketplaceContext.owner+':'+publicationTarget.module.id} {...marketplaceContext}
             module={publicationTarget.module} onClose={()=>setPublicationTarget(null)} onPublished={marketplaceContext.onChanged}/>
