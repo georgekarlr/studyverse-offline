@@ -108,7 +108,7 @@ async function inspectPackage(bytes:Blob,signal?:AbortSignal):Promise<VerifiedPa
  const guestStart=12+length,guestEnd=guestStart+h.guest.byteLength;
  if(guestEnd+h.assets.reduce((n,a)=>n+a.byteLength,0)!==bytes.size)return fail();
  const guestBytes=bytes.slice(guestStart,guestEnd);
- if(await sha256Blob(guestBytes)!==h.guest.sha256)return fail();
+ if(await sha256Blob(guestBytes,signal)!==h.guest.sha256)return fail();
  const guestDocument=decoder.decode(await guestBytes.arrayBuffer());
  validateGuest(guestDocument,h.metadata.category,requiresPackagedWasm(h.assets));
  let offset=guestEnd;
@@ -117,14 +117,14 @@ async function inspectPackage(bytes:Blob,signal?:AbortSignal):Promise<VerifiedPa
  for(const d of h.assets){
   abort(signal);
   const part=bytes.slice(offset,offset+d.byteLength);
-  if(await sha256Blob(part)!==d.digest.slice(7))return fail();
+  if(await sha256Blob(part,signal)!==d.digest.slice(7))return fail();
   const raw=new Uint8Array(await part.arrayBuffer());
   await policy.inspect(d,raw,signal);
   // Supply the already verified digest so the existing decoder can use its
   // bounded validation cache. The decoder independently checks digest identity.
   const checked=await validateUniversalAssetAsync(d.path,raw,{strictSessionGlb:h.metadata.category==='study_session',sha256:d.digest.slice(7)});
   if(checked.mimeType!==d.mimeType||checked.byteLength!==d.byteLength||checked.width!==d.width||checked.height!==d.height||
-     await sha256Blob(new Blob([Uint8Array.from(checked.bytes)]))!==d.digest.slice(7))return fail();
+     await sha256Blob(new Blob([Uint8Array.from(checked.bytes)]),signal)!==d.digest.slice(7))return fail();
   for(const ref of checked.referencedPaths)refs.add(ref);
   ranges.set(d.path,{descriptor:Object.freeze(d),start:offset});offset+=d.byteLength;
  }

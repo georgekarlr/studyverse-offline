@@ -1,3 +1,4 @@
+import {isReservedMarketplaceModuleId} from '../../marketplace/moduleIdentity';
 import type {OpenedRunnablePackage} from '../../marketplace/runnablePackage';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -561,7 +562,7 @@ function HtmlIdeGameRunner({
   babylonBundle,
   packageBundles,
 }: CustomIdeGameRunnerProps & LocalEngineBundles) {
-  const { iframeRef, probeRef, preparation, runtimeError, diagnosticsSnapshot, handleFrameLoad } =
+  const { iframeRef, probeRef, preparation, phase, runtimeError, diagnosticsSnapshot, handleFrameLoad } =
     useSandboxedGameRuntime({
       module,
       item,
@@ -590,6 +591,7 @@ function HtmlIdeGameRunner({
 
   const isEmptyProject = !preparation.ok && preparation.code === 'empty_project';
   const preparedHtml =
+    !(isReservedMarketplaceModuleId(module.id)&&phase==='error') &&
     preparation.ok &&
     (preparation.prepared.transport === 'source_html' ||
       preparation.prepared.transport === 'compiled_html')

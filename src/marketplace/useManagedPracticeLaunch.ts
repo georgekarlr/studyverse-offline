@@ -17,11 +17,12 @@ export function useManagedPracticeLaunch(repo:StudyRepository,owner:string,modul
  useEffect(()=>{
   if(!key||!module){setEntry(null);return;}
   let active=true;
-  void resolveManagedLaunch(repo,owner,module,'standard_study').then(
+  const controller=new AbortController();
+  void resolveManagedLaunch(repo,owner,module,'standard_study',controller.signal).then(
    launch=>{if(active)setEntry({repo,owner,key,result:{launch}});},
    error=>{if(active)setEntry({repo,owner,key,result:{error:error instanceof Error?error.message:'Unable to prepare installed game.'}});}
   );
-  return()=>{active=false;};
+  return()=>{active=false;controller.abort();};
  },[repo,owner,key,module]);
  if(!key)return {kind:'plain'};
  if(entry?.repo!==repo||entry.owner!==owner||entry.key!==key)return {kind:'loading'};

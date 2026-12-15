@@ -192,7 +192,7 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
         if (!handle.isCurrent()) return;
         const modId = launch.module.id;
         const managed = isReservedMarketplaceModuleId(modId)
-          ? await resolveManagedLaunch(props.repo,props.owner,launch.module,'independent') : null;
+          ? await resolveManagedLaunch(props.repo,props.owner,launch.module,'independent',handle.signal) : null;
         if(!handle.isCurrent())return;
         const latest = managed?.module ?? props.repo.getSavedIndependentProject(modId);
         const launchToken = props.repo.getAdventureLaunchToken(modId);

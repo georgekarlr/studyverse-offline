@@ -39,6 +39,7 @@ import { useGameViewport } from './gameViewport';
 import { getAppLifecycleCoordinator } from '../../runtime/lifecycleCoordinator';
 
 import type {OpenedRunnablePackage} from '../../marketplace/runnablePackage';
+import {isReservedMarketplaceModuleId} from '../../marketplace/moduleIdentity';
 
 export interface UseSandboxedGameRuntimeOptions {
   preparedPackage?:OpenedRunnablePackage;
@@ -321,6 +322,12 @@ export function useSandboxedGameRuntime({
       if (decision.kind === 'diagnostic') {
         diagnosticsStore.recordGuestDiagnostic(decision.payload);
       } else if (decision.kind === 'error') {
+        if(isReservedMarketplaceModuleId(module.id)){
+          session.markError();
+          setPhase('error');
+          assetBroker?.dispose();
+          void handle.dispose();
+        }
         diagnosticsStore.recordHostFailure({ rawMessage: decision.message });
         setRuntimeError(decision.message);
         callbacksRef.current.onRuntimeError?.(decision.message);
@@ -351,7 +358,7 @@ export function useSandboxedGameRuntime({
     return () => {
       void handle.dispose();
     };
-  }, [preparation, assetSource, coordinator, diagnosticsStore]);
+  }, [preparation, assetSource, coordinator, diagnosticsStore, module.id]);
 
   const handleFrameLoad = useCallback(() => {
     const session = sessionRef.current;

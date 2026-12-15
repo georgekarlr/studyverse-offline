@@ -181,7 +181,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
         if (!handle.isCurrent()) return;
         const modId = launch.module.id;
         const managed = isReservedMarketplaceModuleId(modId)
-          ? await resolveManagedLaunch(props.repo,props.owner,launch.module,'study_adventure') : null;
+          ? await resolveManagedLaunch(props.repo,props.owner,launch.module,'study_adventure',handle.signal) : null;
         if(!handle.isCurrent())return;
         const latest = managed?.module ?? props.repo.getSavedAdventureProject(modId);
         const launchToken = props.repo.getAdventureLaunchToken(modId);

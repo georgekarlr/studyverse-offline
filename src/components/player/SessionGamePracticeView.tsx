@@ -427,7 +427,7 @@ function SessionGameRound(
         await handle.previousDisposed;
         if (!handle.isCurrent()) return;
         const managed=isReservedMarketplaceModuleId(selected.id)
-          ? await resolveManagedLaunch(p.repo,p.owner,selected,'study_session'):null;
+          ? await resolveManagedLaunch(p.repo,p.owner,selected,'study_session',handle.signal):null;
         if(!handle.isCurrent())return;
         const m=managed?.module??selected;
         const eligibility = sessionGameEligibility(

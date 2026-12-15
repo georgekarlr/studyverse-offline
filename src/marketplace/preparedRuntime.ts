@@ -20,12 +20,15 @@ export interface LiveTestConfirmation {
   readonly confirmedAt: string;
 }
 
-export async function sha256Blob(bytes: Blob): Promise<string> {
+export async function sha256Blob(bytes: Blob,signal?:AbortSignal): Promise<string> {
   // Bounded reads even on mobile devices. Never allocate the whole runtime
   // merely to hash it. Same SHA-256 fingerprint as the previous implementation.
   const hash=sha256.create();
   for(let offset=0;offset<bytes.size;offset+=1024*1024){
-    hash.update(new Uint8Array(await bytes.slice(offset,offset+1024*1024).arrayBuffer()));
+    if(signal?.aborted)throw signal.reason??new DOMException('Aborted','AbortError');
+    const chunk=new Uint8Array(await bytes.slice(offset,offset+1024*1024).arrayBuffer());
+    if(signal?.aborted)throw signal.reason??new DOMException('Aborted','AbortError');
+    hash.update(chunk);
   }
   return Array.from(hash.digest(),byte=>byte.toString(16).padStart(2,'0')).join('');
 }

@@ -77,11 +77,11 @@ export async function inspectPreparedArtifact(bytes:Blob,expected:RunnableDescri
  * packages cannot masquerade as HTML to bypass the release boundary.
  * Verify the entire immutable Blob on every inspection, including playback:
  * package-internal hashes alone cannot authenticate the outer header. */
-export async function inspectInstallableRuntime(bytes:Blob,expected:RunnableDescriptor,runtime:RuntimeFingerprint):Promise<InspectedPreparedArtifact>{
+export async function inspectInstallableRuntime(bytes:Blob,expected:RunnableDescriptor,runtime:RuntimeFingerprint,signal?:AbortSignal):Promise<InspectedPreparedArtifact>{
  if(!isSupportedRuntime(runtime)||bytes.size!==runtime.byteLength||await preparedRuntimeFormat(bytes)!==(runtime.format??'html-v1'))
   throw new Error('The runtime format or size does not match the authorized fingerprint.');
- if(await sha256Blob(bytes)!==runtime.sha256)
+ if(await sha256Blob(bytes,signal)!==runtime.sha256)
   throw new Error('The runtime integrity does not match the authorized fingerprint.');
  if((runtime.format??'html-v1')==='html-v1')return {kind:'html',...await inspectManagedRunnable(bytes,expected)};
- return inspectPreparedArtifact(bytes,expected,runtime.sha256,undefined,false);
+ return inspectPreparedArtifact(bytes,expected,runtime.sha256,signal,false);
 }

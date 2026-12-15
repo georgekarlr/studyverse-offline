@@ -6,6 +6,8 @@ import type {StudyRepository} from '../persistence/repository';
 import {isReservedMarketplaceModuleId} from './managedLifecycle';
 import {marketplaceUiEnabled} from './releasePolicy';
 import {acquireManagedPlayback} from './lifecycleLock';
+import {assertExistingAccountAccess} from './launch';
+import {getAppLifecycleCoordinator} from '../runtime/lifecycleCoordinator';
 
 type Props={repo:StudyRepository;owner:string;moduleIds:readonly string[];onExit:()=>void;children:ReactNode};
 type State={key:string;repo:StudyRepository;error:string|null};
@@ -21,21 +23,38 @@ function ManagedPlayerBoundary({repo,owner,moduleIds,onExit,children}:Props){
  useEffect(()=>{
   if(!key)return;
   const controller=new AbortController();
-  let release:(()=>void)|undefined;
+  let release:(()=>void)|undefined,unsubscribe:(()=>void)|undefined;
+  let checking=false,failed=false;
   void (async()=>{
    if(!marketplaceUiEnabled())throw new Error('The game marketplace is not available.');
    release=await acquireManagedPlayback(owner,controller.signal);
    if(controller.signal.aborted){release();return;}
-   await repo.assertManagedWorkspaceDurable(owner);
-   // Current generation and authorization must still match the selected run.
-   const authorized=new Set(repo.listAuthorizedManagedSelections(owner).map(m=>m.id));
-   if(ids.some(id=>!authorized.has(id)))throw new Error('A selected managed game is no longer authorized or installed.');
-   if(!controller.signal.aborted)setState({key,repo,error:null});
+   const access=await assertExistingAccountAccess(owner);
+   async function check(){
+    await assertExistingAccountAccess(owner,access);
+    await repo.assertManagedWorkspaceDurable(owner);
+    const authorized=new Set(repo.listAuthorizedManagedSelections(owner).map(m=>m.id));
+    if(ids.some(id=>!authorized.has(id)))throw new Error('A selected managed game is no longer authorized or installed.');
+   }
+   await check();
+   if(controller.signal.aborted)return;
+   // Reuse the existing app lifecycle; no network polling or new expiry timer.
+   // On failure unmount the player, keeping the playback lease until exit.
+   unsubscribe=getAppLifecycleCoordinator().onResume(()=>{
+    if(checking||failed||controller.signal.aborted)return;
+    checking=true;
+    void check().catch(()=>{
+     if(controller.signal.aborted)return;
+     failed=true;
+     setState({key,repo,error:'Managed game access or local installation changed. Return to the library and reopen the game.'});
+    }).finally(()=>{checking=false;});
+   });
+   setState({key,repo,error:null});
   })().catch(error=>{
    release?.();
    if(!controller.signal.aborted)setState({key,repo,error:error instanceof Error?error.message:'Unable to protect this managed run.'});
   });
-  return()=>{controller.abort();release?.();};
+  return()=>{controller.abort();unsubscribe?.();release?.();};
  },[key,repo,owner]);
  if(!key)return <>{children}</>;
  const current=state?.key===key&&state.repo===repo?state:null;

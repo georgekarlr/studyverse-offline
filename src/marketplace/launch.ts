@@ -4,6 +4,7 @@ import type { GameModuleRecord, GameIntegrationType } from '../types/study';
 import { isReservedMarketplaceModuleId } from './managedLifecycle';
 import type {OpenedRunnablePackage} from './runnablePackage';
 import { inspectInstallableRuntime } from './runtimeValidation';
+import {assertLaunchActive,guardManagedAssetSource} from './managedAssetGuard';
 
 export interface ResolvedManagedLaunch {
  readonly module:GameModuleRecord;
@@ -14,7 +15,7 @@ export interface ResolvedManagedLaunch {
  /** Recheck the existing account-access lifecycle as well as local generation. */
  recheck():Promise<void>;
 }
-async function assertExistingAccountAccess(owner:string,expectedGeneration?:string):Promise<string>{
+export async function assertExistingAccountAccess(owner:string,expectedGeneration?:string):Promise<string>{
  const before=await accessGeneration();
  const record=await readAccess();
  const after=await accessGeneration();
@@ -29,7 +30,8 @@ async function assertExistingAccountAccess(owner:string,expectedGeneration?:stri
  * parsers and imported-runtime sandboxes remain the authority for execution.
  */
 export async function resolveManagedLaunch(repo:StudyRepository,owner:string,selected:GameModuleRecord,
- category:GameIntegrationType):Promise<ResolvedManagedLaunch>{
+ category:GameIntegrationType,signal?:AbortSignal):Promise<ResolvedManagedLaunch>{
+ assertLaunchActive(signal);
  if(!isReservedMarketplaceModuleId(selected.id)||selected.game_type!==category)
   throw new Error('Invalid managed game selection.');
  const access=await assertExistingAccountAccess(owner);
@@ -41,6 +43,7 @@ export async function resolveManagedLaunch(repo:StudyRepository,owner:string,sel
     JSON.stringify({...selected,compiled_html:undefined})!==JSON.stringify(projection))
   throw new Error('The managed game changed. Select the current installation.');
  const assertCurrent=()=>{
+  assertLaunchActive(signal);
   store.assertInstalledEntitlement(installed.publicationId,installed.generation);
   const current=repo.getManagedLaunchProjection(owner,selected.id);
   if(!current||JSON.stringify(current)!==JSON.stringify(projection))
@@ -53,7 +56,8 @@ export async function resolveManagedLaunch(repo:StudyRepository,owner:string,sel
  };
  assertCurrent();
  const bytes=await store.readInstalledRuntime(installed.publicationId,installed.generation,assertCurrent);
- const parsed=await inspectInstallableRuntime(bytes,installed.descriptor,installed.runtime);
+ assertCurrent();
+ const parsed=await inspectInstallableRuntime(bytes,installed.descriptor,installed.runtime,signal);
  await recheck();
- return {...(parsed.kind==='package'?{module:projection,preparedPackage:parsed.package}:{module:{...projection,compiled_html:parsed.html}}),generation:installed.generation,assertCurrent,recheck};
+ return {...(parsed.kind==='package'?{module:projection,preparedPackage:{...parsed.package,assetSource:guardManagedAssetSource(parsed.package.assetSource,assertCurrent,signal)}}:{module:{...projection,compiled_html:parsed.html}}),generation:installed.generation,assertCurrent,recheck};
 }
