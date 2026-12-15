@@ -104,6 +104,7 @@ export class MarketplaceLocalStore {
   this.requireWorkspace();
   const j=this.journal(this.sqlite.raw,t.sessionId);
   if(!j||j.state!=='staging'||!matchesTransferTarget(j.target,t))throw new Error('Managed transfer is no longer active.');
+  this.requireBoundIntent(this.sqlite.raw,t,j.expectedInstallGeneration);
   return j;
  }
  private findInstallation(db:Database,id:string):LocalManagedInstallation|null{
@@ -186,6 +187,17 @@ export class MarketplaceLocalStore {
  private intent(db:Database,id:string):DownloadIntent|null{
   const r=one(db,'SELECT * FROM marketplace_download_intents WHERE account_id=? AND publication_id=?',[this.owner,id]);
   return r?parseIntent(r):null;
+ }
+ /** Durable request is the authority for the session, base generation and reset intent. */
+ private requireBoundIntent(db:Database,target:TransferTarget,expectedGeneration:string|null):DownloadIntent{
+  const intent=this.intent(db,target.publicationId);
+  if(!intent||intent.accountId!==this.owner||target.accountId!==this.owner||intent.sessionId!==target.sessionId||
+     !sameRuntime(intent.runtime,target.runtime)||intent.expectedInstallGeneration!==expectedGeneration||
+     target.operation!==(intent.installedRevision?'update':'install')||
+     (target.operation==='update'&&(!intent.confirmReset||expectedGeneration===null))||
+     (target.operation==='install'&&expectedGeneration!==null))
+   throw new Error('The saved download request changed. Resume or cancel the current request.');
+  return intent;
  }
  listDownloadIntents():DownloadIntent[]{
   this.requireWorkspace();
@@ -270,6 +282,7 @@ export class MarketplaceLocalStore {
   if(target.accountId!==this.owner||!UUID.test(target.sessionId)||!UUID.test(target.publicationId)||!isSupportedRuntime(target.runtime)
    ||!['install','update'].includes(target.operation)
    ||!Number.isFinite(Date.parse(expiresAt)))throw new Error('Invalid local installation request.');
+  this.requireBoundIntent(this.sqlite.raw,target,expectedInstallGeneration);
   const existing=this.journal(this.sqlite.raw,target.sessionId);
   if(existing){
    if(existing.state!=='staging'||!matchesTransferTarget(existing.target,target)||existing.expectedInstallGeneration!==expectedInstallGeneration)
@@ -279,8 +292,15 @@ export class MarketplaceLocalStore {
   if(Date.parse(expiresAt)<=Date.now())throw new Error('The installation request expired.');
   await assertQuotaForStagedBytes(target.runtime.byteLength);
   await this.sqlite.runInTransaction(db=>{
+   const intent=this.requireBoundIntent(db,target,expectedInstallGeneration);
+   const current=this.journal(db,target.sessionId);
+   if(current){
+    if(current.state!=='staging'||!matchesTransferTarget(current.target,target)||current.expectedInstallGeneration!==expectedInstallGeneration)
+     throw new Error('This transfer cannot be reused.');
+    return;
+   }
    const old=this.findInstallation(db,target.publicationId);
-   if((old?.generation??null)!==expectedInstallGeneration||(target.operation==='install')!==!old
+   if((old?.runtime.revision??0)!==intent.installedRevision||(old?.generation??null)!==expectedInstallGeneration||(target.operation==='install')!==!old
     ||(old&&target.runtime.revision<=old.runtime.revision))throw new Error('The installed game changed.');
    const cached=one(db,"SELECT items_json FROM marketplace_metadata_cache WHERE account_id=? AND kind='owned'",[this.owner]);
    const game=(cached?JSON.parse(String(cached.items_json)) as OwnedGame[]:[]).find(g=>g.publicationId===target.publicationId);
@@ -309,6 +329,11 @@ export class MarketplaceLocalStore {
    if(!current||current.state!=='staging'||!matchesTransferTarget(current.target,target)
     ||current.expectedInstallGeneration!==j.expectedInstallGeneration||(old?.generation??null)!==j.expectedInstallGeneration)
     throw new Error('Installation changed. Refresh and try again.');
+   const intent=this.requireBoundIntent(db,target,j.expectedInstallGeneration);
+   if((old?.runtime.revision??0)!==intent.installedRevision||intent.descriptor.category!==descriptor.category||
+      intent.descriptor.framework!==descriptor.framework||
+      [...intent.descriptor.supportedTypes].sort().join(',')!==[...descriptor.supportedTypes].sort().join(','))
+    throw new Error('The saved download request or game descriptor changed.');
    if(old&&(old.category!==descriptor.category||target.runtime.revision<=old.runtime.revision))throw new Error('Game version or category changed.');
    const cached=one(db,"SELECT items_json FROM marketplace_metadata_cache WHERE account_id=? AND kind='owned'",[this.owner]);
    const game=(cached?JSON.parse(String(cached.items_json)) as OwnedGame[]:[]).find(g=>g.publicationId===target.publicationId);

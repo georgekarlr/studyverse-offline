@@ -103,8 +103,12 @@ export async function continueManagedDownload(api:MarketplaceApi,target:Transfer
  const bytes=await stage.getBlob(target);
  if(bytes.size!==total||await sha256Blob(bytes)!==target.runtime.sha256)throw new Error('Runtime integrity verification failed.');
  await validate(bytes,target);abort(signal);
- const acknowledged=await api.acknowledgeDownload(target.sessionId,target.runtime,signal);
+ // A lost acknowledgment response or interrupted local commit may leave a
+ // completed remote receipt. Revalidate local bytes above; do not replay the
+ // completion mutation when the exact authoritative receipt already exists.
+ const acknowledged=status.status==='complete'?status:await api.acknowledgeDownload(target.sessionId,target.runtime,signal);
  assertReceipt(acknowledged,target);
- if(acknowledged.status!=='complete')throw new Error('The download was not acknowledged.');
+ if(acknowledged.status!=='complete'||acknowledged.operation!==target.operation||acknowledged.acknowledgedBytes!==total)
+  throw new Error('The download was not acknowledged.');
  return {bytes,acknowledgment:acknowledged};
 }

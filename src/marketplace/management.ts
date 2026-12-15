@@ -68,6 +68,8 @@ export async function openMarketplaceManagement(repo:StudyRepository,owner:strin
   if(intent.installedRevision&&!confirmReset)throw new Error('Confirm the saved-progress reset before resuming this update.');
   const {current,target,status}=await resolveIntent(intent,signal);
   if(!['staging','paused','complete'].includes(status.status))throw new Error('This transfer ended. Cancel it before starting a new request.');
+  if(status.status!=='complete'&&Date.parse(status.expiresAt)<=Date.now())
+   throw new Error('The installation request expired. Cancel it before starting a new request.');
   const snapshot=await fetchOwned(signal);
   const game=snapshot.items.find(g=>g.publicationId===id);
   if(!game||game.entitlement!=='active'||game.availability!=='available'||!game.runtime||!sameRuntime(game.runtime,current.runtime))
