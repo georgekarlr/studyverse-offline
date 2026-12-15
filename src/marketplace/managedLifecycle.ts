@@ -3,8 +3,7 @@ import type { LocalManagedInstallation } from './localStore';
 import type { RunnableManifestMetadata } from './runtimeValidation';
 import { serializeSessionRequirements } from '../engine/runtime/sessionCompatibility';
 
-import {isReservedMarketplaceModuleId} from './moduleIdentity';
-import {hasConsistentManagedProjection} from './ordinaryStorageBoundary';
+import {hasConsistentManagedProjection,isProtectedMarketplaceStorageId} from './ordinaryStorageBoundary';
 
 // Preserve the existing public import for persistence and launch callers.
 export {isReservedMarketplaceModuleId} from './moduleIdentity';
@@ -14,8 +13,7 @@ export function isManagedModuleGeneration(db:Database,id:string):boolean{
 /** Both namespace and registry protect identities, including retired generations.
  * A null ordinary revision token does not authorize creating or modifying one. */
 export function isProtectedMarketplaceModuleId(db:Database,id:string):boolean{
- return isReservedMarketplaceModuleId(id)||isManagedModuleGeneration(db,id)||
-  Boolean(db.exec('SELECT 1 FROM marketplace_installations WHERE module_id=?',[id])[0]?.values.length);
+ return isProtectedMarketplaceStorageId(db,id);
 }
 
 export function assertOrdinaryModuleMutation(db:Database,id:string):void{

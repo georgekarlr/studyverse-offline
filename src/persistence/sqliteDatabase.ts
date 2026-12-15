@@ -375,6 +375,7 @@ export class OfflineSqliteDatabase {
       let published = false;
       try {
         staged.exec('PRAGMA foreign_keys = ON; BEGIN TRANSACTION;');
+        if(assetChange)assertOrdinaryBackupAssetIdentity(staged,assetChange.moduleId);
         const refsBefore=assetReferenceSignature(staged);
         let libraryChanges:ProjectAssetMutation[]|undefined;
         if(replacement!==undefined) {
@@ -391,9 +392,11 @@ export class OfflineSqliteDatabase {
           staged.run('DELETE FROM game_asset_refs');
         }
         const result = fn(staged);
+        if(assetChange)assertOrdinaryBackupAssetIdentity(staged,assetChange.moduleId);
         if(replacement!==undefined) {
           if(assetReferenceSignature(staged)!=='[]') throw new Error('Unexpected asset references during restore.');
           for(const change of libraryChanges!) {
+            assertOrdinaryBackupAssetIdentity(staged,change.moduleId);
             if(!change.next) continue;
             const paths=new Set(this.projectTextPaths(staged,change.moduleId).map(path=>validateAssetPath(path).toLowerCase()));
             if(staged.exec('SELECT installed FROM game_modules WHERE id=?',[change.moduleId])[0]?.values[0]?.[0]) throw new Error('Asset-bearing games cannot be installed until the compatible runtime is ready.');
@@ -506,6 +509,7 @@ export class OfflineSqliteDatabase {
   async readProjectAssets(moduleId: string, budget: AssetBudget): Promise<AssetRevision | null> {
     return this.enqueue(async()=>{
       if (!this.backend.readProjectAssetRevision || !this.baseline) throw new Error('Binary asset storage unavailable.');
+      assertOrdinaryBackupAssetIdentity(this.db,moduleId);
       const ref=getAssetReference(this.db,moduleId);
       const paths=this.projectTextPaths(this.db,moduleId);
       const revision=await this.backend.readProjectAssetRevision(this.baseline,moduleId);
@@ -523,6 +527,7 @@ export class OfflineSqliteDatabase {
   }
 
   private projectTextPaths(db: Database,moduleId: string): string[] {
+    assertOrdinaryBackupAssetIdentity(db,moduleId);
     const row=db.exec('SELECT is_builtin, is_compiled_app, game_type, files_json, entry_file, framework, portable_package FROM game_modules WHERE id = ?', [moduleId])[0]?.values[0];
     const gameType=row?String(row[2]??''):'';
     const framework=row?String(row[5]??''):'';
@@ -543,6 +548,7 @@ export class OfflineSqliteDatabase {
   ):Promise<{value:T;revision:AssetRevision|null}> {
     this.assertOpen();
     if(!this.backend.compareAndSwapProjectAssets) throw new Error('Binary asset storage unavailable.');
+    assertOrdinaryBackupAssetIdentity(this.db,moduleId);
     const assets=await prepareCandidateAssetBytes(inputs,textPaths,budget);
     const next:AssetRevision|null=assets.length?{revision:crypto.randomUUID(),assets}:null;
     const value=await this.stageTransaction(staged=>{
@@ -563,6 +569,8 @@ export class OfflineSqliteDatabase {
   }
 
   async deleteProjectWithAssets(moduleId:string,expectedRevision:string,deleteSource:(db:Database)=>void):Promise<void> {
+    this.assertOpen();
+    assertOrdinaryBackupAssetIdentity(this.db,moduleId);
     if(!this.backend.compareAndSwapProjectAssets)throw Error('Binary asset storage unavailable.');
     await this.stageTransaction(staged=>{
       if(getAssetReference(staged,moduleId)!==expectedRevision)throw new LocalLibraryConflictError();

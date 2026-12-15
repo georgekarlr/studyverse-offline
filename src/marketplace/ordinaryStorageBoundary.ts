@@ -3,7 +3,7 @@ import { isReservedMarketplaceModuleId } from './moduleIdentity';
 
 // Fixed internal column names only; case-sensitive prefix matches the
 // JavaScript namespace and existing SQLite triggers.
-type OrdinaryModuleColumn = 'game_modules.id' | 'game_saves.module_id' | 'activity_completion_receipts.module_id' | 'g.id' | 'r.module_id' | 'a.module_id';
+type OrdinaryModuleColumn = 'game_modules.id' | 'game_saves.module_id' | 'activity_completion_receipts.module_id' | 'g.id' | 'r.module_id' | 'a.module_id' | 'asset_migration_journal.module_id';
 export function ordinaryModuleSql(column: OrdinaryModuleColumn): string {
   return `substr(${column},1,12)<>'marketplace_' AND NOT EXISTS(
     SELECT 1 FROM marketplace_module_generations m WHERE m.module_id=${column})
@@ -12,6 +12,24 @@ export function ordinaryModuleSql(column: OrdinaryModuleColumn): string {
 
 function hasRow(db: Database, sql: string, params: string[]=[]): boolean {
   return Boolean(db.exec(sql,params)[0]?.values.length);
+}
+
+/** Protect identities independently of projection shape, even when only an
+ * installation row or a retired registry entry survives. */
+export function isProtectedMarketplaceStorageId(db:Database,moduleId:string):boolean {
+  return isReservedMarketplaceModuleId(moduleId)||hasRow(db,
+    'SELECT 1 FROM marketplace_module_generations WHERE module_id=? UNION ALL SELECT 1 FROM marketplace_installations WHERE module_id=?',
+    [moduleId,moduleId]);
+}
+
+/** Ordinary CAS collection must not discard evidence attached to a protected
+ * identity. Keep raw manifest/lease inventory separate from editable reads. */
+export function hasUnexpectedManagedAssetRecords(db:Database):boolean {
+  return hasRow(db,`SELECT 1 FROM (
+      SELECT module_id FROM game_asset_refs
+      UNION ALL SELECT module_id FROM project_asset_manifests
+      UNION ALL SELECT module_id FROM asset_migration_journal
+    ) a WHERE NOT (${ordinaryModuleSql('a.module_id')}) LIMIT 1`);
 }
 
 /** An installation, active generation, metadata-only projection and
@@ -67,12 +85,7 @@ export function assertOrdinaryBackupStorage(db: Database): void {
       SELECT 1 ${managedProjectionFromSql}
       WHERE g.id=r.module_id AND ${managedProjectionIntegritySql}
     ) LIMIT 1`);
-  const unexpectedEditableAssets = hasRow(db, `
-    SELECT 1 FROM (
-      SELECT module_id FROM game_asset_refs
-      UNION ALL SELECT module_id FROM project_asset_manifests
-      UNION ALL SELECT module_id FROM asset_migration_journal
-    ) a WHERE NOT (${ordinaryModuleSql('a.module_id')}) LIMIT 1`);
+  const unexpectedEditableAssets = hasUnexpectedManagedAssetRecords(db);
   if (inconsistentLifecycle || invalidSaveOrReceipt || unexpectedEditableAssets) {
     throw new Error('Managed game storage needs recovery before a library backup or restore. Existing data was preserved.');
   }
@@ -80,9 +93,7 @@ export function assertOrdinaryBackupStorage(db: Database): void {
 
 /** Check incoming asset identities before staged replacement clears old refs. */
 export function assertOrdinaryBackupAssetIdentity(db: Database, moduleId: string): void {
-  if (isReservedMarketplaceModuleId(moduleId) || hasRow(db,
-    'SELECT 1 FROM marketplace_module_generations WHERE module_id=? UNION ALL SELECT 1 FROM marketplace_installations WHERE module_id=?', [moduleId,moduleId]
-  )) {
+  if (isProtectedMarketplaceStorageId(db,moduleId)) {
     throw new Error('Managed game assets cannot be transferred through a library backup. Existing data was preserved.');
   }
 }

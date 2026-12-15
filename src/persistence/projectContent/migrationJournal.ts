@@ -1,4 +1,6 @@
 import type { Database } from 'sql.js';
+import {assertOrdinaryBackupAssetIdentity,hasUnexpectedManagedAssetRecords,isProtectedMarketplaceStorageId,ordinaryModuleSql} from '../../marketplace/ordinaryStorageBoundary';
+import {isReservedMarketplaceModuleId} from '../../marketplace/moduleIdentity';
 import { canonicalizeAssetPath, getUniversalAssetFormatSpec } from '../../engine/runtime/assets/assetFormatRegistry';
 import type { AssetRevision } from '../assetRevisionStore';
 import { LocalLibraryConflictError, type OfflineSqliteDatabase } from '../sqliteDatabase';
@@ -83,6 +85,7 @@ export function readUniversalAssetManifest(
   db: Database,
   moduleId: string
 ): UniversalAssetManifest | null {
+  assertOrdinaryBackupAssetIdentity(db,moduleId);
   const rows = db.exec(
     'SELECT manifest_json FROM project_asset_manifests WHERE module_id = ?',
     [moduleId]
@@ -176,6 +179,7 @@ export async function commitUniversalAssetManifest(options: {
   assertSourceCompatibility?: (db: Database, paths: readonly string[]) => void;
 }): Promise<UniversalAssetManifest> {
   const { sqlite, contentStore, moduleId, expectedRevision } = options;
+  assertOrdinaryBackupAssetIdentity(sqlite.raw,moduleId);
   const inputAssets = options.assets;
 
   if (inputAssets.length > QUOTA_AWARE_MAX_PROJECT_FILES) {
@@ -249,6 +253,7 @@ export async function commitUniversalAssetManifest(options: {
   const createdAt = new Date().toISOString();
 
   await sqlite.runInTransaction((db) => {
+    assertOrdinaryBackupAssetIdentity(db,moduleId);
     const current = readUniversalAssetManifest(db, moduleId)?.revision ?? null;
     if (current !== expectedRevision) {
       throw new LocalLibraryConflictError();
@@ -308,6 +313,7 @@ export async function commitUniversalAssetManifest(options: {
     const serializedManifest = JSON.stringify(manifest);
 
     await sqlite.runInTransaction((db) => {
+      assertOrdinaryBackupAssetIdentity(db,moduleId);
       const current = readUniversalAssetManifest(db, moduleId)?.revision ?? null;
       if (current !== expectedRevision) {
         throw new LocalLibraryConflictError();
@@ -358,6 +364,7 @@ export async function commitUniversalAssetManifest(options: {
     const failedAt = new Date().toISOString();
     try {
       await sqlite.runInTransaction((db) => {
+        assertOrdinaryBackupAssetIdentity(db,moduleId);
         db.run(
           `UPDATE asset_migration_journal
            SET state = 'rolled_back', staged_digests_json = ?, error_text = ?, updated_at = ?
@@ -405,6 +412,11 @@ export async function migrateLegacyVanillaRevisions(options: {
     const legacyRevisionId = String(row[1] ?? '');
     const framework = String(row[2] ?? 'vanilla');
 
+    // Do not read or annotate protected legacy evidence as an editable project.
+    if(isProtectedMarketplaceStorageId(sqlite.raw,moduleId)){
+      failed.push({moduleId,error:'Managed game asset records require recovery. Existing data was preserved.'});
+      continue;
+    }
     // Plan invariant: never migrate non-Vanilla data
     if (framework !== 'vanilla') {
       skippedNonVanilla.push(moduleId);
@@ -427,6 +439,7 @@ export async function migrateLegacyVanillaRevisions(options: {
       const plannedDigests = await Promise.all(legacy.assets.map(asset => computeContentDigest(asset.bytes)));
 
       await sqlite.runInTransaction((db) => {
+        assertOrdinaryBackupAssetIdentity(db,moduleId);
         const currentLegacy = db.exec('SELECT revision FROM game_asset_refs WHERE module_id = ?', [moduleId])[0]?.values[0]?.[0];
         if (currentLegacy !== legacyRevisionId) throw new LocalLibraryConflictError();
         const existing = readUniversalAssetManifest(db,moduleId);
@@ -473,6 +486,7 @@ export async function migrateLegacyVanillaRevisions(options: {
       const manifestJson = JSON.stringify(manifest);
 
       await sqlite.runInTransaction((db) => {
+        assertOrdinaryBackupAssetIdentity(db,moduleId);
         // Non-destructive: retain original game_asset_refs row while recording verified manifest & grace window.
         const currentLegacy = db.exec('SELECT revision FROM game_asset_refs WHERE module_id = ?', [moduleId])[0]?.values[0]?.[0];
         if (currentLegacy !== legacyRevisionId) throw new LocalLibraryConflictError();
@@ -513,6 +527,7 @@ export async function migrateLegacyVanillaRevisions(options: {
       failed.push({ moduleId, error: errorText });
       try {
         await sqlite.runInTransaction((db) => {
+          assertOrdinaryBackupAssetIdentity(db,moduleId);
           db.run(
             `UPDATE asset_migration_journal
              SET state = 'rolled_back', staged_digests_json = ?, error_text = ?, updated_at = ?
@@ -551,6 +566,7 @@ export async function recoverIncompleteAssetMigrations(options: {
   for (const row of candidates) {
     const moduleId = String(row[0]),
       revision = String(row[1]);
+    if(isProtectedMarketplaceStorageId(sqlite.raw,moduleId))continue;
     const manifest = readUniversalAssetManifest(sqlite.raw, moduleId);
     if (!manifest || manifest.revision !== revision || manifest.storageBackend !== contentStore.backendKind) {
       continue;
@@ -566,7 +582,8 @@ export async function recoverIncompleteAssetMigrations(options: {
   await sqlite.runInTransaction((db) => {
     const staleStaging =
       db.exec(
-        "SELECT id FROM asset_migration_journal WHERE state = 'staging' AND updated_at <= ?",
+        `SELECT id FROM asset_migration_journal WHERE state = 'staging' AND updated_at <= ?
+          AND ${ordinaryModuleSql('asset_migration_journal.module_id')}`,
         [new Date(nowMs - DEFAULT_MIGRATION_GRACE_MS).toISOString()]
       )[0]?.values ?? [];
     for (const row of staleStaging) {
@@ -585,6 +602,7 @@ export async function recoverIncompleteAssetMigrations(options: {
     for (const row of verifiedRows) {
       const id = String(row[0]);
       const moduleId = String(row[1]);
+      if(isProtectedMarketplaceStorageId(db,moduleId))continue;
       const targetRev = String(row[2]);
       const graceUntil = row[3] ? Date.parse(String(row[3])) : 0;
       if (graceUntil <= nowMs) {
@@ -616,7 +634,8 @@ export async function recoverIncompleteAssetMigrations(options: {
     }
   });
 
-  const purgedTempFiles = (await contentStore.purgeStaleTempFiles?.(options.purgeTempFilesMaxAgeMs)) ?? 0;
+  const purgedTempFiles = hasUnexpectedManagedAssetRecords(sqlite.raw)?0:
+    (await contentStore.purgeStaleTempFiles?.(options.purgeTempFilesMaxAgeMs)) ?? 0;
   return { rolledBackCount, finalizedCount, purgedTempFiles };
 }
 
@@ -631,6 +650,9 @@ export async function runSafeAssetGarbageCollection(options: {
   const { sqlite, contentStore } = options;
   const nowMs = options.nowMs ?? Date.now();
   const stored = await contentStore.listDigests();
+  const deferred=():AssetGarbageCollectionResult=>({scannedObjects:stored.length,preservedObjects:stored.length,
+    deletedObjects:0,reclaimedBytes:0,purgedTempFiles:0,cleanupDeferred:true});
+  if(hasUnexpectedManagedAssetRecords(sqlite.raw))return deferred();
   const referenced = collectReferencedAssetDigests(sqlite.raw, nowMs);
 
   if (options.protectedDigests) {
@@ -664,6 +686,7 @@ export async function runSafeAssetGarbageCollection(options: {
     }
   }
 
+  if(hasUnexpectedManagedAssetRecords(sqlite.raw))return deferred();
   const purgedTempFiles = (await contentStore.purgeStaleTempFiles?.(options.purgeTempFilesMaxAgeMs)) ?? 0;
 
   let deletedObjects = 0;
@@ -671,11 +694,15 @@ export async function runSafeAssetGarbageCollection(options: {
   let reclaimedBytes = 0;
 
   for (const digest of stored) {
+    if(hasUnexpectedManagedAssetRecords(sqlite.raw))return {scannedObjects:stored.length,
+      preservedObjects:stored.length-deletedObjects,deletedObjects,reclaimedBytes,purgedTempFiles,cleanupDeferred:true};
     if (referenced.has(digest)) {
       preservedObjects++;
       continue;
     }
     const stat = await contentStore.stat(digest);
+    if(hasUnexpectedManagedAssetRecords(sqlite.raw))return {scannedObjects:stored.length,
+      preservedObjects:stored.length-deletedObjects,deletedObjects,reclaimedBytes,purgedTempFiles,cleanupDeferred:true};
     const deleted = await contentStore.delete(digest);
     if (deleted) {
       deletedObjects++;
@@ -700,6 +727,9 @@ export async function stageVerifiedUniversalAssets(options: {
   reuseFromManifest?: UniversalAssetManifest | null;
 }): Promise<UniversalAssetManifest> {
   const { contentStore, moduleId, targetRevision } = options;
+  // Detached staging has no database; callers must also check the registry
+  // and installation identity at their authoritative transaction boundary.
+  if(isReservedMarketplaceModuleId(moduleId))throw Error('Managed game assets cannot be staged as editable projects.');
   if (options.assets.length > QUOTA_AWARE_MAX_PROJECT_FILES) {
     throw new Error(`Project exceeds the defensive asset count bound (${QUOTA_AWARE_MAX_PROJECT_FILES} files).`);
   }
