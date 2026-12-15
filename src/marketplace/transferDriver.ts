@@ -29,6 +29,11 @@ export async function startPublication(api:MarketplaceApi,publicationId:string|n
  await assertSubmissionRuntime(prepared,confirmation);abort(signal);
  if(input.descriptor.category!==prepared.category)throw new Error('The runnable category changed.');
  const expected=await uploadRuntime(prepared,input.expectedBaseRevision+1);
+ if(expected.format==='binary-v1'){
+  const {inspectPreparedArtifact}=await import('./runtimeValidation');
+  await inspectPreparedArtifact(prepared.bytes,input.descriptor,prepared.sha256,signal);
+ }
+ abort(signal);
  const r=await api.beginPublication(publicationId,{...input,runtime:expected},signal);
  if(!sameRuntime(r.runtime,expected)||(publicationId!==null&&r.publicationId!==publicationId))throw new Error('Invalid publication transfer.');
  return r;
@@ -59,6 +64,12 @@ export async function continuePublication(api:MarketplaceApi,target:TransferTarg
  if(s.status!=='staging'&&s.status!=='verifying')throw new Error('This publication cannot be resumed.');
  if(!isSupportedRuntime(target.runtime))throw new Error('This runtime format is temporarily unavailable. Cancel the pending request or wait for support to return.');
  await assertSubmissionRuntime(prepared,confirmation);abort(signal);
+ if(target.runtime.format==='binary-v1'){
+  const {openRunnablePackage}=await import('./runnablePackage');
+  const checked=await openRunnablePackage(prepared.bytes,prepared.sha256,signal);
+  if(checked.metadata.category!==prepared.category)throw new Error('The runnable category changed.');
+ }
+ abort(signal);
  let offset=s.acknowledgedBytes;
  const total=target.runtime.byteLength;
  if(offset!==total&&offset%MARKETPLACE_CHUNK_BYTES!==0)throw new Error('Invalid acknowledged upload position.');

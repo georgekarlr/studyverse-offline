@@ -1,0 +1,25 @@
+/** Candidate package-wide ceilings, independent of storage/account quota.
+ * These are deterministic work proxies, not measured CPU or memory limits.
+ * One ledger per validation attempt, never shared across requests. */
+export const MiB=1024*1024;
+export const BINARY_WIRE_LIMITS=Object.freeze({
+ header:256*1024,guest:12*MiB,asset:64*MiB,totalAssets:256*MiB,count:256,
+ text:8*MiB,svg:2*MiB,slice:MiB,imageAxis:4096,imagePixels:4096*4096,
+});
+export const BINARY_PACKAGE_WORK_LIMITS=Object.freeze({
+ textBytes:64*MiB, imagePixels:128*MiB, jsonEntries:1000000,
+ sessionScalars:8000000, triangles:4000000, structuralRecords:1000000,
+ providerReads:65536,textureDecodedBytes:512*MiB,
+});
+type WorkKind=keyof typeof BINARY_PACKAGE_WORK_LIMITS;
+export interface BinaryWorkBudget{charge(kind:WorkKind,amount:number):void;}
+export function createBinaryWorkBudget():BinaryWorkBudget{
+ const used:Record<WorkKind,number>={
+  textBytes:0,imagePixels:0,jsonEntries:0,sessionScalars:0,triangles:0,structuralRecords:0,providerReads:0,textureDecodedBytes:0,
+ };
+ return {charge(kind,amount){
+  if(!Number.isSafeInteger(amount)||amount<0||amount>BINARY_PACKAGE_WORK_LIMITS[kind]-used[kind])
+   throw new Error('Runnable package processing budget exceeded.');
+  used[kind]+=amount;
+ }};
+}

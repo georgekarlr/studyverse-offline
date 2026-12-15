@@ -8,12 +8,12 @@ import {instantiateAdventureGuest} from '../engine/runtime/adventureRunnableCont
 import {instantiateIndependentGuest} from '../engine/runtime/independentRunnableContract';
 import {validateStandardGuest} from './standardPackageGuest';
 import {parseSessionRequirements} from '../engine/runtime/sessionCompatibility';
+import {BINARY_WIRE_LIMITS,createBinaryWorkBudget,parseBudgetedJson,prechargePackage,createLocalPackageInspector} from './binaryPackagePolicy';
 
 export const RUNNABLE_PACKAGE_MAGIC='SVRUN001';
 import {RUNNABLE_PACKAGE_MAX_BYTES} from './runtimeLimits';
 export {RUNNABLE_PACKAGE_MAX_BYTES} from './runtimeLimits';
-const MAX_HEADER=256*1024,MAX_GUEST=12*1024*1024,MAX_ASSETS=256,MAX_ASSET_BYTES=64*1024*1024,MAX_TOTAL_ASSETS=256*1024*1024;
-const MAX_READ_RANGE=1024*1024;
+const {header:MAX_HEADER,guest:MAX_GUEST,count:MAX_ASSETS,asset:MAX_ASSET_BYTES,totalAssets:MAX_TOTAL_ASSETS,slice:MAX_READ_RANGE}=BINARY_WIRE_LIMITS;
 // Marketplace wire limits are stricter than the ordinary local OBJ budget.
 // Keep these checks scoped to distributable binary-v1 artifacts.
 const SOURCE_MAP_DIRECTIVE=/(?:\/\/[#@]|\/\*[#@]|<!--[#@])\s*sourceMappingURL\s*=/i;
@@ -77,14 +77,6 @@ const allowedPrefixes=[false,true].flatMap(allowWasm=>[false,true].map(allowWork
 function validateWireText(text:string):void{
  if(text.includes('\u0000')||SOURCE_MAP_DIRECTIVE.test(text))fail();
 }
-function validateWireAssetText(path:string,bytes:Uint8Array):void{
- const spec=getUniversalAssetFormatSpec(path);
- if(!spec.isText)return;
- const text=decoder.decode(bytes);
- validateWireText(text);
- // The Worker requires valid JSON in both data and glTF text entries.
- if(spec.extension==='json'||spec.extension==='gltf')JSON.parse(text);
-}
 function validateGuest(guest:string,category:Category):void{
  validateWireText(guest);
  if(category==='standard_study'){validateStandardGuest(guest);return;}
@@ -109,7 +101,10 @@ export async function openRunnablePackage(bytes:Blob,revision:string,signal?:Abo
  if(decoder.decode(fixed.slice(0,8))!==RUNNABLE_PACKAGE_MAGIC)return fail();
  const length=size(new DataView(fixed).getUint32(8,true),MAX_HEADER);
  if(12+length>=bytes.size)return fail();
- const h=header(JSON.parse(decoder.decode(await bytes.slice(12,12+length).arrayBuffer())));
+ const budget=createBinaryWorkBudget();
+ const h=header(parseBudgetedJson(decoder.decode(await bytes.slice(12,12+length).arrayBuffer()),budget));
+ prechargePackage(h.guest.byteLength,h.assets,budget);
+ const policy=createLocalPackageInspector(h.assets,h.metadata.category==='study_session',budget);
  const guestStart=12+length,guestEnd=guestStart+h.guest.byteLength;
  if(guestEnd+h.assets.reduce((n,a)=>n+a.byteLength,0)!==bytes.size)return fail();
  const guestBytes=bytes.slice(guestStart,guestEnd);
@@ -124,7 +119,7 @@ export async function openRunnablePackage(bytes:Blob,revision:string,signal?:Abo
   const part=bytes.slice(offset,offset+d.byteLength);
   if(await sha256Blob(part)!==d.digest.slice(7))return fail();
   const raw=new Uint8Array(await part.arrayBuffer());
-  validateWireAssetText(d.path,raw);
+  await policy.inspect(d,raw,signal);
   // Supply the already verified digest so the existing decoder can use its
   // bounded validation cache. The decoder independently checks digest identity.
   const checked=await validateUniversalAssetAsync(d.path,raw,{strictSessionGlb:h.metadata.category==='study_session',sha256:d.digest.slice(7)});
@@ -133,6 +128,7 @@ export async function openRunnablePackage(bytes:Blob,revision:string,signal?:Abo
   for(const ref of checked.referencedPaths)refs.add(ref);
   ranges.set(d.path,{descriptor:Object.freeze(d),start:offset});offset+=d.byteLength;
  }
+ policy.finish();
  if([...refs].some(ref=>!ranges.has(ref)))return fail();
  const descriptors=Object.freeze([...ranges.values()].map(r=>r.descriptor));
  function lookup(path:string){const entry=ranges.get(path);if(!entry)throw new Error('Asset unavailable in installed runtime.');return entry;}
@@ -159,6 +155,11 @@ export async function buildRunnablePackage(input:PackageMetadata,guestDocument:s
   ...(d.width===undefined?{}:{width:d.width}),...(d.height===undefined?{}:{height:d.height})}));
  const h=header({format:'studyverse-runnable-package',version:1,metadata:m,guest:{byteLength:guest.size,sha256:await sha256Blob(guest)},assets:descriptors});
  const encoded=encoder.encode(JSON.stringify(h));size(encoded.byteLength,MAX_HEADER);
+ // Early manifest-only rejection before reading/copying any asset payload.
+ // The actual opened package uses a fresh ledger, not a double charge.
+ const preflight=createBinaryWorkBudget();
+ parseBudgetedJson(decoder.decode(encoded),preflight);
+ prechargePackage(h.guest.byteLength,h.assets,preflight);
  const fixed=new Uint8Array(12);fixed.set(encoder.encode(RUNNABLE_PACKAGE_MAGIC));new DataView(fixed.buffer).setUint32(8,encoded.byteLength,true);
  const parts:BlobPart[]=[fixed,encoded,guest];
  for(const d of h.assets){
