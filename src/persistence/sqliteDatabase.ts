@@ -1,5 +1,6 @@
 import initSqlJs, { type Database, type SqlJsStatic } from 'sql.js';
 import { runMigrations } from './migrations';
+import { assertOrdinaryBackupAssetIdentity, assertOrdinaryBackupStorage } from '../marketplace/ordinaryStorageBoundary';
 import type { AssetRevision } from './assetRevisionStore';
 import { assetReferenceSignature, copyAssetRevision, getAssetReference, projectAssetKey, readAssetRevision, type ProjectAssetMutation } from './projectAssetRecords';
 import { prepareCandidateAssetBytes, validateAssetPath, type AssetBudget, type CandidateAssetInput } from '../engine/runtime/assetPreflight';
@@ -377,6 +378,9 @@ export class OfflineSqliteDatabase {
         const refsBefore=assetReferenceSignature(staged);
         let libraryChanges:ProjectAssetMutation[]|undefined;
         if(replacement!==undefined) {
+          // Check before staged removal hides any protected legacy reference.
+          assertOrdinaryBackupStorage(staged);
+          for(const project of replacement)assertOrdinaryBackupAssetIdentity(staged,project.moduleId);
           const old=new Map<string,string>((staged.exec('SELECT module_id, revision FROM game_asset_refs')[0]?.values??[]).map(row=>[String(row[0]),String(row[1])]));
           const incoming=new Map<string,AssetRevision>();
           for(const project of replacement) {
@@ -438,6 +442,7 @@ export class OfflineSqliteDatabase {
   // before its durable commit. A competing tab invalidates the baseline CAS.
   private async validateStagedAssetBackup(staged:Database,change:ProjectAssetMutation,policy:StagedAssetBackupPolicy):Promise<void> {
     const {limits}=policy;
+    assertOrdinaryBackupStorage(staged);
     assertAssetLibraryLimits(limits);
     const refs=staged.exec('SELECT module_id,revision FROM game_asset_refs ORDER BY module_id')[0]?.values??[];
     if(!refs.length)return; // removing the last asset remains a recovery path
@@ -467,6 +472,7 @@ export class OfflineSqliteDatabase {
     assertAssetLibraryLimits(limits);
     return this.enqueue(async()=>{
       if(!this.backend.readProjectAssetRevision||!this.baseline) throw new Error('Binary backup storage unavailable.');
+      assertOrdinaryBackupStorage(this.db);
       const library=readLibrary();
       const refs=this.db.exec('SELECT module_id,revision FROM game_asset_refs ORDER BY module_id')[0]?.values??[];
       if(refs.length>limits.maxProjects) throw new Error('Library asset project limit exceeded.');
