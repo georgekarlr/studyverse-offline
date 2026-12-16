@@ -4,6 +4,12 @@
 
 [Offline](13-offline-repo.md) · [Backend](13-backend-repo.md) · [Supabase SQL](13-supabase-update.sql) · [Cloudflare](13-cloudflare.md)
 
+[Full files for step 13](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
+**Complete replacements**
+
+- [src/components/ide/MarketplaceMetadataDialog.tsx](complete/src/components/ide/MarketplaceMetadataDialog.tsx.txt)
+
 **Target** [studyverse-offline / main](https://github.com/georgekarlr/studyverse-offline/tree/main) · [Source snapshot 6d1b835](https://github.com/georgekarlr/studyverse-offline/tree/6d1b835d95b0bb70bd8a3c9dfb89a7a2ed711c36)
 
 Use the existing connectivity hook inside the editor. Keep typed values during disconnection. Leave the parent mutation guard in place. The service passes the expected generation on metadata edits.

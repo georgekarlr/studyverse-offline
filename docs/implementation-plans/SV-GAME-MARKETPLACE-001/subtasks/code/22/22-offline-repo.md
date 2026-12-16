@@ -4,6 +4,12 @@
 
 [Offline](22-offline-repo.md) · [Backend](22-backend-repo.md) · [Supabase · no SQL](22-supabase-update.sql) · [Cloudflare](22-cloudflare.md)
 
+[Full files for step 22](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
+**Complete replacements**
+
+- [src-tauri/build.rs](complete/src-tauri/build.rs.txt)
+
 **Target** [studyverse-offline / main](https://github.com/georgekarlr/studyverse-offline/tree/main) · [Source snapshot 6d1b835](https://github.com/georgekarlr/studyverse-offline/tree/6d1b835d95b0bb70bd8a3c9dfb89a7a2ed711c36)
 
 Align the existing Tauri configuration with the Cargo build dependency. Add the small build entry below only if the distribution owner confirms Tauri packaging and the file remains absent. Keep the existing shell and production controls unchanged.

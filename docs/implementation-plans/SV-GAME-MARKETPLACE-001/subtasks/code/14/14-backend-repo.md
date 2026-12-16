@@ -4,6 +4,8 @@
 
 [Offline](14-offline-repo.md) · [Backend](14-backend-repo.md) · [Supabase SQL](14-supabase-update.sql) · [Cloudflare](14-cloudflare.md)
 
+[Full files for step 14](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
 **Target** [studyverse-hyperdrive-worker / stage-1](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1) · [Source snapshot 0ab933b](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/0ab933b62387e2e3dbbe452935b9ea9c1a420ebb)
 
 Use the account-filtered list below and the independent installation authorization. An entry in the cache never grants access to a runtime.

@@ -4,6 +4,8 @@
 
 [Offline](03-offline-repo.md) · [Backend](03-backend-repo.md) · [Supabase SQL](03-supabase-update.sql) · [Cloudflare](03-cloudflare.md) · [Review-only DDL](03-review-only.sql)
 
+[Full files for step 03](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
 **Target** [studyverse-offline / main](https://github.com/georgekarlr/studyverse-offline/tree/main) · [Source snapshot 6d1b835](https://github.com/georgekarlr/studyverse-offline/tree/6d1b835d95b0bb70bd8a3c9dfb89a7a2ed711c36)
 
 Keep schema installation outside the application. Send requests through the account-bound API. The following migration belongs to local SQLite only. Never paste it into the Supabase editor.

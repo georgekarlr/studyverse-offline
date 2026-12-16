@@ -4,6 +4,8 @@
 
 [Offline](07-offline-repo.md) · [Backend](07-backend-repo.md) · [Supabase SQL](07-supabase-update.sql) · [Cloudflare](07-cloudflare.md)
 
+[Full files for step 07](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
 **Target** [studyverse-hyperdrive-worker / stage-1](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1) · [Source snapshot 0ab933b](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/0ab933b62387e2e3dbbe452935b9ea9c1a420ebb)
 
 Keep one object charge query in totals and inventory. Match the positive net reservation to full physical staging exposure. Do not count the current request twice during commit.

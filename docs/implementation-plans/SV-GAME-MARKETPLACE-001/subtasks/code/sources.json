@@ -1,0 +1,523 @@
+{
+  "baselines": {
+    "o": "4d9285b310b7d61ae5bed91759cec363fd23416f",
+    "w": "ec446ebff2fd671b78878266b82444cba1b66a1f"
+  },
+  "steps": {
+    "10": {
+      "o": [
+        "src/marketplace/publicationPreparation.ts",
+        "src/persistence/repository.ts",
+        "src/marketplace/preparedRuntime.ts",
+        "src/engine/sharedIdeTransfers.ts",
+        "src/engine/runnableAppBuilder.ts",
+        "src/marketplace/codeOptimization.ts",
+        "src/marketplace/packagePreparation.ts",
+        "src/components/ide/PublicationLiveTest.tsx",
+        "src/marketplace/publicationDrafts.ts"
+      ],
+      "w": [
+        "src/offline-game-marketplace/runtime-format.ts"
+      ],
+      "guide": "10-prepare-runnable.md",
+      "changes": {
+        "o": [
+          "src/marketplace/publicationPreparation.ts"
+        ],
+        "w": []
+      }
+    },
+    "11": {
+      "o": [
+        "src/marketplace/runtimeLimits.ts",
+        "src/marketplace/runtimeValidation.ts",
+        "src/marketplace/binaryPackagePolicy.ts",
+        "src/marketplace/runnablePackage.ts",
+        "src/marketplace/binaryPolicy/policy-lock.json",
+        "src/marketplace/binaryPolicy/README.md",
+        "src/marketplace/binaryGuestCapabilities.ts",
+        "src/engine/runtime/sandboxPolicy.ts",
+        "src/marketplace/binaryPolicy/binary-asset-references.ts",
+        "src/marketplace/binaryPolicy/binary-glb-inspection.ts",
+        "src/marketplace/binaryPolicy/binary-glb-session-scene.ts",
+        "src/marketplace/binaryPolicy/binary-glb-session-values.ts",
+        "src/marketplace/binaryPolicy/binary-image-inspection.ts",
+        "src/marketplace/binaryPolicy/binary-json-budget.ts",
+        "src/marketplace/binaryPolicy/binary-prefix-inspection.ts",
+        "src/marketplace/binaryPolicy/binary-stl-inspection.ts",
+        "src/marketplace/binaryPolicy/binary-svg-inspection.ts",
+        "src/marketplace/binaryPolicy/binary-texture-budget.ts",
+        "src/marketplace/binaryPolicy/binary-validation-budget.ts",
+        "src/marketplace/binaryPolicy/binary-wasm-inspection.ts",
+        "src/marketplace/binaryPolicy/binary-wavefront-inspection.ts"
+      ],
+      "w": [
+        "src/offline-game-marketplace/release-policy.ts",
+        "src/offline-game-marketplace/runtime-format.ts",
+        "src/offline-game-marketplace/binary-runtime.ts",
+        "src/offline-game-marketplace/binary-asset-references.ts",
+        "src/offline-game-marketplace/binary-read-deadline.ts",
+        "src/offline-game-marketplace/binary-glb-inspection.ts",
+        "src/offline-game-marketplace/binary-glb-session-scene.ts",
+        "src/offline-game-marketplace/binary-glb-session-values.ts",
+        "src/offline-game-marketplace/binary-image-inspection.ts",
+        "src/offline-game-marketplace/binary-json-budget.ts",
+        "src/offline-game-marketplace/binary-stl-inspection.ts",
+        "src/offline-game-marketplace/binary-svg-inspection.ts",
+        "src/offline-game-marketplace/binary-texture-budget.ts",
+        "src/offline-game-marketplace/binary-validation-budget.ts",
+        "src/offline-game-marketplace/binary-wasm-inspection.ts",
+        "src/offline-game-marketplace/binary-wavefront-inspection.ts"
+      ],
+      "guide": "11-format-parity.md",
+      "changes": {
+        "o": [],
+        "w": []
+      }
+    },
+    "12": {
+      "o": [
+        "src/components/ide/PendingPublicationPanel.tsx",
+        "src/components/ide/PublicationDialog.tsx",
+        "src/marketplace/publicationDrafts.ts",
+        "src/components/ide/EditorPublicationAction.tsx",
+        "src/components/ui/ConfirmDialog.tsx"
+      ],
+      "w": [
+        "src/offline-game-marketplace/request-reconciliation.ts",
+        "src/offline-game-marketplace/metadata.ts"
+      ],
+      "guide": "12-ide-submission.md",
+      "changes": {
+        "o": [
+          "src/components/ide/PendingPublicationPanel.tsx",
+          "src/components/ide/PublicationDialog.tsx"
+        ],
+        "w": []
+      }
+    },
+    "13": {
+      "o": [
+        "src/components/ide/MarketplaceMetadataDialog.tsx",
+        "src/marketplace/management.ts",
+        "src/marketplace/publicationDetails.ts",
+        "src/components/ide/MarketplaceLibraryPanel.tsx"
+      ],
+      "w": [
+        "src/offline-game-marketplace/publication-writes.ts"
+      ],
+      "guide": "13-my-publications.md",
+      "changes": {
+        "o": [
+          "src/components/ide/MarketplaceMetadataDialog.tsx"
+        ],
+        "w": []
+      }
+    },
+    "14": {
+      "o": [
+        "src/marketplace/domain.ts",
+        "src/marketplace/localStore.ts",
+        "src/components/ide/MarketplaceLibraryPanel.tsx",
+        "src/marketplace/management.ts"
+      ],
+      "w": [
+        "src/offline-game-marketplace/reads.ts",
+        "src/offline-game-marketplace/transfer-access.ts"
+      ],
+      "guide": "14-owned-games.md",
+      "changes": {
+        "o": [],
+        "w": []
+      }
+    },
+    "15": {
+      "o": [
+        "src/marketplace/ordinaryStorageBoundary.ts",
+        "src/marketplace/managedBytes.ts",
+        "src/persistence/migrations.ts",
+        "src/marketplace/localStore.ts",
+        "src/persistence/accountWorkspace.ts",
+        "src/persistence/projectContent/quotaManager.ts",
+        "src/persistence/repository.ts",
+        "src/marketplace/managedAssetGuard.ts",
+        "src/marketplace/capabilities.ts",
+        "src/services/libraryBackupService.ts",
+        "src/engine/runtime/assetLibraryBackup.ts",
+        "src/engine/runtime/gameSaveLibraryBackup.ts",
+        "src/engine/runtime/universalLibraryBackup.ts",
+        "src/persistence/projectContent/contentStore.ts"
+      ],
+      "w": [
+        "src/offline-game-marketplace/contracts.ts"
+      ],
+      "guide": "15-managed-storage.md",
+      "changes": {
+        "o": [],
+        "w": []
+      }
+    },
+    "16": {
+      "o": [
+        "src/marketplace/transferDriver.ts",
+        "src/marketplace/publicationDrafts.ts",
+        "src/marketplace/localStore.ts",
+        "src/marketplace/management.ts",
+        "src/marketplace/transferState.ts"
+      ],
+      "w": [
+        "src/offline-game-marketplace/routes.ts",
+        "src/offline-game-marketplace/request-reconciliation.ts",
+        "src/offline-game-marketplace/transfer-status.ts",
+        "src/offline-game-marketplace/coordinator.ts"
+      ],
+      "guide": "16-resumable-transfers.md",
+      "changes": {
+        "o": [],
+        "w": []
+      }
+    },
+    "17": {
+      "o": [
+        "src/marketplace/lifecycleLock.ts",
+        "src/marketplace/localStore.ts",
+        "src/marketplace/management.ts",
+        "src/marketplace/managedLifecycle.ts",
+        "src/persistence/gameSaveService.ts",
+        "src/persistence/recoveryStore.ts",
+        "src/marketplace/retiredCheckpointReferences.ts"
+      ],
+      "w": [
+        "src/offline-game-marketplace/transfer-status.ts"
+      ],
+      "guide": "17-swap-and-uninstall.md",
+      "changes": {
+        "o": [],
+        "w": []
+      }
+    },
+    "18": {
+      "o": [
+        "src/marketplace/launch.ts",
+        "src/marketplace/useManagedPracticeLaunch.ts",
+        "src/marketplace/playbackTeardown.ts",
+        "src/marketplace/selection.ts",
+        "src/marketplace/ManagedPlayerBoundary.tsx",
+        "src/components/player/PracticeSetupModal.tsx",
+        "src/components/games/GeneralModuleGames.tsx",
+        "src/components/player/SessionGamePracticeView.tsx",
+        "src/marketplace/standardPackageGuest.ts",
+        "src/components/player/AdventureLaunchModal.tsx",
+        "src/components/player/IndependentLaunchModal.tsx",
+        "src/components/player/AdventurePlayView.tsx",
+        "src/components/player/IndependentPlayView.tsx",
+        "src/engine/runtime/preparedSessionSandbox.ts",
+        "src/engine/runtime/preparedAdventureSandbox.ts",
+        "src/engine/runtime/preparedIndependentSandbox.ts",
+        "src/engine/runtime/runtimeMessageGate.ts",
+        "src/engine/runtime/sandboxPolicy.ts"
+      ],
+      "w": [
+        "src/offline-game-marketplace/contracts.ts"
+      ],
+      "guide": "18-category-launch.md",
+      "changes": {
+        "o": [],
+        "w": []
+      }
+    },
+    "19": {
+      "o": [
+        "src/components/ide/MarketplaceLibraryPanel.tsx",
+        "src/marketplace/workspaceUi.ts",
+        "src/auth/AuthProvider.tsx",
+        "src/persistence/accountWorkspace.ts",
+        "src/runtime/lifecycleCoordinator.ts",
+        "src/components/views/GameModulesIdeView.tsx",
+        "src/components/ide/GameModuleLibrary.tsx",
+        "src/components/ide/MarketplaceMetadataDialog.tsx",
+        "src/components/ide/PublicationDialog.tsx",
+        "src/components/ide/PendingPublicationPanel.tsx"
+      ],
+      "w": [
+        "src/index.ts",
+        "src/offline-game-marketplace/transfer-status.ts"
+      ],
+      "guide": "19-workspace-lifecycle.md",
+      "changes": {
+        "o": [
+          "src/components/ide/MarketplaceLibraryPanel.tsx"
+        ],
+        "w": []
+      }
+    },
+    "20": {
+      "o": [
+        "src/components/ide/GameModuleLibrary.tsx",
+        "src/components/ide/PublicationDialog.tsx",
+        "src/components/ide/PendingPublicationPanel.tsx",
+        "src/components/ide/MarketplaceLibraryPanel.tsx",
+        "src/components/ui/TopLayerDialog.tsx",
+        "src/components/ui/ConfirmDialog.tsx"
+      ],
+      "w": [
+        "src/offline-game-marketplace/transfer-status.ts"
+      ],
+      "guide": "20-accessible-layout.md",
+      "changes": {
+        "o": [
+          "src/components/ide/GameModuleLibrary.tsx",
+          "src/components/ide/PublicationDialog.tsx",
+          "src/components/ide/PendingPublicationPanel.tsx",
+          "src/components/ide/MarketplaceLibraryPanel.tsx"
+        ],
+        "w": []
+      }
+    },
+    "21": {
+      "o": [
+        "src/components/views/ManualView.tsx"
+      ],
+      "w": [
+        "src/offline-game-marketplace/metadata.ts"
+      ],
+      "guide": "21-manual.md",
+      "changes": {
+        "o": [
+          "src/components/views/ManualView.tsx"
+        ],
+        "w": []
+      }
+    },
+    "22": {
+      "o": [
+        "src-tauri/Cargo.toml",
+        "src-tauri/src/main.rs",
+        "src-tauri/tauri.conf.json",
+        "package.json",
+        "vite.config.ts",
+        "scripts/build-offline-shell.mjs",
+        "scripts/verify-pwa-build.mjs",
+        "src-tauri/build.rs"
+      ],
+      "w": [
+        "src/db-routing.ts",
+        "wrangler.jsonc"
+      ],
+      "guide": "22-native-readiness.md",
+      "changes": {
+        "o": [
+          "src-tauri/build.rs"
+        ],
+        "w": []
+      }
+    },
+    "23": {
+      "o": [
+        "src/marketplace/releasePolicy.ts"
+      ],
+      "w": [
+        "src/offline-game-marketplace/release-policy.ts",
+        "src/index.ts",
+        "src/offline-game-marketplace/routes.ts",
+        "src/offline-game-marketplace/accounting.ts",
+        "src/account-storage.ts",
+        "src/account-storage-inventory.ts"
+      ],
+      "guide": "23-release-order.md",
+      "changes": {
+        "o": [],
+        "w": [
+          "src/offline-game-marketplace/release-policy.ts",
+          "src/index.ts",
+          "src/offline-game-marketplace/routes.ts"
+        ]
+      }
+    },
+    "24": {
+      "o": [
+        "src/marketplace/releasePolicy.ts"
+      ],
+      "w": [
+        "src/offline-game-marketplace/release-policy.ts"
+      ],
+      "guide": "24-release-record.md",
+      "changes": {
+        "o": [],
+        "w": []
+      }
+    },
+    "01": {
+      "o": [
+        "src/marketplace/releasePolicy.ts",
+        "src/marketplace/runtimeLimits.ts",
+        "src/marketplace/api.ts",
+        "src/persistence/migrations.ts"
+      ],
+      "w": [
+        "src/offline-game-marketplace/release-policy.ts",
+        "src/db-routing.ts",
+        "AGENTS.md",
+        "docs/offline-game-marketplace-operations.md",
+        "wrangler.jsonc"
+      ],
+      "guide": "01-scope-and-ownership.md",
+      "changes": {
+        "o": [],
+        "w": []
+      }
+    },
+    "02": {
+      "o": [
+        "src/marketplace/domain.ts",
+        "src/marketplace/api.ts",
+        "src/marketplace/runtimeLimits.ts"
+      ],
+      "w": [
+        "src/offline-game-marketplace/contracts.ts",
+        "src/offline-game-marketplace/metadata.ts",
+        "src/offline-game-marketplace/routes.ts",
+        "src/offline-game-marketplace/reads.ts",
+        "src/offline-game-marketplace/release-policy.ts"
+      ],
+      "guide": "02-contracts.md",
+      "changes": {
+        "o": [],
+        "w": []
+      }
+    },
+    "03": {
+      "o": [
+        "src/persistence/migrations.ts",
+        "src/marketplace/api.ts"
+      ],
+      "w": [
+        "src/offline-game-marketplace/transactions.ts",
+        "src/offline-game-marketplace/maintenance-schedule.ts",
+        "sql/review/offline_game_marketplace_foundation.sql"
+      ],
+      "guide": "03-private-schema.md",
+      "changes": {
+        "o": [],
+        "w": []
+      }
+    },
+    "04": {
+      "o": [
+        "src/marketplace/api.ts"
+      ],
+      "w": [
+        "src/offline-game-marketplace/transactions.ts",
+        "src/offline-game-marketplace/quota.ts",
+        "sql/review/offline_game_marketplace_accounting_candidate.sql",
+        "src/offline-game-marketplace/publication-writes.ts",
+        "src/offline-game-marketplace/transfer-access.ts",
+        "src/account-database-storage.ts",
+        "src/classroom-b1-accounting-status.ts"
+      ],
+      "guide": "04-shared-meter.md",
+      "changes": {
+        "o": [],
+        "w": []
+      }
+    },
+    "05": {
+      "o": [
+        "src/marketplace/publicationDrafts.ts"
+      ],
+      "w": [
+        "src/offline-game-marketplace/quota.ts",
+        "src/offline-game-marketplace/request-reconciliation.ts",
+        "sql/review/offline_game_marketplace_accounting_candidate.sql",
+        "src/offline-game-marketplace/accounting.ts",
+        "src/offline-game-marketplace/publication-writes.ts",
+        "src/offline-game-marketplace/recovery.ts"
+      ],
+      "guide": "05-reserve-retention.md",
+      "changes": {
+        "o": [],
+        "w": [
+          "src/offline-game-marketplace/quota.ts"
+        ]
+      }
+    },
+    "06": {
+      "o": [
+        "src/marketplace/api.ts"
+      ],
+      "w": [
+        "src/index.ts",
+        "src/offline-game-marketplace/routes.ts",
+        "src/db-routing.ts",
+        "src/offline-game-marketplace/publication-writes.ts",
+        "src/offline-game-marketplace/reads.ts",
+        "src/offline-game-marketplace/transfer-access.ts"
+      ],
+      "guide": "06-authenticated-api.md",
+      "changes": {
+        "o": [],
+        "w": []
+      }
+    },
+    "07": {
+      "o": [
+        "src/marketplace/publicationDrafts.ts"
+      ],
+      "w": [
+        "src/offline-game-marketplace/accounting.ts",
+        "src/offline-game-marketplace/quota.ts",
+        "src/account-storage-inventory.ts",
+        "src/account-storage.ts",
+        "src/offline-game-marketplace/publication-writes.ts",
+        "src/offline-game-marketplace/coordinator.ts",
+        "src/offline-game-marketplace/transactions.ts"
+      ],
+      "guide": "07-object-quota.md",
+      "changes": {
+        "o": [],
+        "w": []
+      }
+    },
+    "08": {
+      "o": [
+        "src/marketplace/api.ts"
+      ],
+      "w": [
+        "src/object-storage-backblaze.ts",
+        "src/offline-game-marketplace/storage.ts",
+        "src/offline-game-marketplace/provider-operation.ts",
+        "wrangler.jsonc",
+        "src/offline-game-marketplace/coordinator.ts",
+        "src/offline-game-marketplace/recovery.ts",
+        "docs/offline-game-marketplace-operations.md"
+      ],
+      "guide": "08-private-storage.md",
+      "changes": {
+        "o": [],
+        "w": []
+      }
+    },
+    "09": {
+      "o": [
+        "src/marketplace/transferDriver.ts"
+      ],
+      "w": [
+        "src/types.ts",
+        "src/index.ts",
+        "src/offline-game-marketplace/maintenance-schedule.ts",
+        "src/offline-game-marketplace/recovery.ts",
+        "wrangler.jsonc",
+        "src/qrph-expiry-sweep.ts",
+        "docs/offline-game-marketplace-operations.md"
+      ],
+      "guide": "09-maintenance.md",
+      "changes": {
+        "o": [],
+        "w": [
+          "src/types.ts",
+          "src/index.ts"
+        ]
+      }
+    }
+  }
+}

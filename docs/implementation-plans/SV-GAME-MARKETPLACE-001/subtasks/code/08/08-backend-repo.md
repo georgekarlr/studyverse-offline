@@ -4,6 +4,8 @@
 
 [Offline](08-offline-repo.md) · [Backend](08-backend-repo.md) · [Supabase SQL](08-supabase-update.sql) · [Cloudflare](08-cloudflare.md)
 
+[Full files for step 08](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
 **Target** [studyverse-hyperdrive-worker / stage-1](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1) · [Source snapshot 0ab933b](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/0ab933b62387e2e3dbbe452935b9ea9c1a420ebb)
 
 Keep single-attempt provider calls behind the durable guard. Persist the version returned after multipart completion. On a lost response, use the operator procedure before retrying any provider mutation.

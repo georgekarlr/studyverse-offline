@@ -10,28 +10,10 @@
 
 Use the proposed binding and expression only after approval. The Worker source patch and configuration below are a pair. Keep the payment trigger untouched.
 
-## Proposed configuration change
+## Generate the complete configuration
 
-1. Coordinate the restricted database login and policies in 03 and 09. The candidate login is **studyverse_game_maintenance**. Use a dedicated uncached connection to the approved primary. Keep database credentials inside its Hyperdrive configuration.
+[Copy the command and enter the real binding ID](../CLOUDFLARE.md#09--dedicated-maintenance-connection). The generator outputs a complete Worker configuration file and keeps the private binding array local. Use this instead of hand-editing the sample below.
 
-2. Add the following single object to the existing **hyperdrive** array of [wrangler.jsonc](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/wrangler.jsonc). Replace the placeholder with the actual approved Hyperdrive configuration ID. Do not replace any existing array entry.
+## Binding and trigger contract
 
-```json
-{
-  "binding": "MARKETPLACE_MAINTENANCE_HYPERDRIVE",
-  "id": "REPLACE_WITH_APPROVED_UNCACHED_HYPERDRIVE_ID"
-}
-```
-
-3. Pair the [Worker dispatcher patch](09-backend-repo.md) with the approved trigger list. Preserve any additional schedules that have appeared since this baseline.
-
-```diff
--  "triggers": { "crons": ["*/5 * * * *"] },
-+  "triggers": { "crons": ["*/5 * * * *", "*/10 * * * *"] },
-```
-
-4. Preserve five-minute QR expiry. Route the separate ten-minute expression by the exact cron string. The expressions can coincide in time. Do not dispatch by wall-clock minutes. Keep **offlineGameMaintenanceEnabled** false during construction. Registration and activation belong to the authorized release in 23.
-
-No new raw database secret is required in the Worker. The binding ID is a configuration reference. Resource availability and the production account have not been established by this guide.
-
-[Hyperdrive configuration](https://developers.cloudflare.com/hyperdrive/configuration/connect-to-postgres/) · [Cron triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/)
+Use `MARKETPLACE_MAINTENANCE_HYPERDRIVE` with an approved, dedicated, uncached primary connection. The existing `*/5 * * * *` expression remains dedicated to QR expiry. The proposed `*/10 * * * *` expression calls the maintenance adapter only under its separate source switch. [Open the exact Worker files](README.md#worker--stage-1).

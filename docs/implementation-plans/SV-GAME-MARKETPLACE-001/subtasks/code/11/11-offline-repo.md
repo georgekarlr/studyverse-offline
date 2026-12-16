@@ -4,6 +4,8 @@
 
 [Offline](11-offline-repo.md) · [Backend](11-backend-repo.md) · [Supabase SQL](11-supabase-update.sql) · [Cloudflare](11-cloudflare.md)
 
+[Full files for step 11](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
 **Target** [studyverse-offline / main](https://github.com/georgekarlr/studyverse-offline/tree/main) · [Source snapshot 6d1b835](https://github.com/georgekarlr/studyverse-offline/tree/6d1b835d95b0bb70bd8a3c9dfb89a7a2ed711c36)
 
 Use the same declared format and bounded metadata for local inspection and installation. Keep browser decoding in the client. Mirror portable policy changes only after reviewing the corresponding Worker revision.

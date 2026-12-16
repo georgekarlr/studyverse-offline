@@ -4,6 +4,14 @@
 
 [Offline](23-offline-repo.md) · [Backend](23-backend-repo.md) · [Supabase SQL](23-supabase-update.sql) · [Cloudflare](23-cloudflare.md)
 
+[Full files for step 23](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
+**Generate complete private files** from the Offline checkout root using the authorized Worker checkout.
+
+```sh
+node docs/implementation-plans/SV-GAME-MARKETPLACE-001/subtasks/code/assemble.mjs 23 ../studyverse-hyperdrive-worker
+```
+
 **Target** [studyverse-hyperdrive-worker / stage-1](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1) · [Source snapshot 0ab933b](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/0ab933b62387e2e3dbbe452935b9ea9c1a420ebb)
 
 Introduce a separate request gate while preserving object accounting in both account queries. This patch denies the entire request namespace when closed. Keep the independent maintenance path for outstanding work. Do not enable the switches as part of this patch.

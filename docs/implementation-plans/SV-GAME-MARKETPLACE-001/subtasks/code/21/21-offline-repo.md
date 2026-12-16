@@ -4,6 +4,12 @@
 
 [Offline](21-offline-repo.md) · [Backend](21-backend-repo.md) · [Supabase · no SQL](21-supabase-update.sql) · [Cloudflare](21-cloudflare.md)
 
+[Full files for step 21](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
+**Complete replacements**
+
+- [src/components/views/ManualView.tsx](complete/src/components/views/ManualView.tsx.txt)
+
 **Target** [studyverse-offline / main](https://github.com/georgekarlr/studyverse-offline/tree/main) · [Source snapshot 6d1b835](https://github.com/georgekarlr/studyverse-offline/tree/6d1b835d95b0bb70bd8a3c9dfb89a7a2ed711c36)
 
 Use the manual patch only once the displayed actions match the final product. Keep ordinary import guidance. Restrict further edits to sections whose user-visible behavior changed.

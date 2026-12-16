@@ -4,6 +4,13 @@
 
 [Offline](12-offline-repo.md) · [Backend](12-backend-repo.md) · [Supabase · no SQL](12-supabase-update.sql) · [Cloudflare](12-cloudflare.md)
 
+[Full files for step 12](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
+**Complete replacements**
+
+- [src/components/ide/PendingPublicationPanel.tsx](complete/src/components/ide/PendingPublicationPanel.tsx.txt)
+- [src/components/ide/PublicationDialog.tsx](complete/src/components/ide/PublicationDialog.tsx.txt)
+
 **Target** [studyverse-offline / main](https://github.com/georgekarlr/studyverse-offline/tree/main) · [Source snapshot 6d1b835](https://github.com/georgekarlr/studyverse-offline/tree/6d1b835d95b0bb70bd8a3c9dfb89a7a2ed711c36)
 
 Use the existing confirmation dialog for both remote cancellation and local discard. Notify the parent only on a committed outcome. Keep the pending intent visible after a lost reply.

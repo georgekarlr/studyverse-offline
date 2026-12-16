@@ -4,6 +4,8 @@
 
 [Offline](02-offline-repo.md) · [Backend](02-backend-repo.md) · [Supabase SQL](02-supabase-update.sql) · [Cloudflare](02-cloudflare.md)
 
+[Full files for step 02](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
 **Target** [studyverse-offline / main](https://github.com/georgekarlr/studyverse-offline/tree/main) · [Source snapshot 6d1b835](https://github.com/georgekarlr/studyverse-offline/tree/6d1b835d95b0bb70bd8a3c9dfb89a7a2ed711c36)
 
 Keep identity and the runtime fingerprint in the domain module. Use the API decoder before persisting a receipt. Retain the legacy HTML default only for a missing format in old local records.

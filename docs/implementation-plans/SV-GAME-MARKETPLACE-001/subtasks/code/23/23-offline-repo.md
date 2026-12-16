@@ -4,6 +4,8 @@
 
 [Offline](23-offline-repo.md) · [Backend](23-backend-repo.md) · [Supabase SQL](23-supabase-update.sql) · [Cloudflare](23-cloudflare.md)
 
+[Full files for step 23](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
 **Target** [studyverse-offline / main](https://github.com/georgekarlr/studyverse-offline/tree/main) · [Source snapshot 6d1b835](https://github.com/georgekarlr/studyverse-offline/tree/6d1b835d95b0bb70bd8a3c9dfb89a7a2ed711c36)
 
 Keep the client controls off until the compatible backend and database are available. Binary compatibility is a separate decision and remains off in the example.

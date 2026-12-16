@@ -4,6 +4,8 @@
 
 [Offline](20-offline-repo.md) · [Backend](20-backend-repo.md) · [Supabase · no SQL](20-supabase-update.sql) · [Cloudflare](20-cloudflare.md)
 
+[Full files for step 20](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
 **Target** [studyverse-hyperdrive-worker / stage-1](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1) · [Source snapshot 0ab933b](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/0ab933b62387e2e3dbbe452935b9ea9c1a420ebb)
 
 Progress is rendered locally. Continue to use the server receipt contract. No Worker UI implementation or new progress endpoint is needed.

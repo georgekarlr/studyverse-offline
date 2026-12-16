@@ -6,9 +6,11 @@
 
 ## Open the code for a step
 
+[Complete files and copy-paste commands](code/COMPLETE.md) · [SQL Editor sequence](code/DATABASE.md) · [Cloudflare setup](code/CLOUDFLARE.md)
+
 [Browse all 24 tasks by repository, Supabase and Cloudflare](code/README.md)
 
-Each numbered guide links to four files in its own [code folder](code/). Use [01](code/01/) to start and return to the table below after each step. The same number identifies the same task across all four targets.
+Each numbered guide links to four targets in its own [code folder](code/). Use [01](code/01/) to start and return to the table below after each step. The same number identifies the same task across all four targets.
 
 | File pattern | How to use it |
 | --- | --- |

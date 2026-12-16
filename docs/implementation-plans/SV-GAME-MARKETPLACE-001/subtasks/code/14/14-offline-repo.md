@@ -4,6 +4,8 @@
 
 [Offline](14-offline-repo.md) · [Backend](14-backend-repo.md) · [Supabase SQL](14-supabase-update.sql) · [Cloudflare](14-cloudflare.md)
 
+[Full files for step 14](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
 **Target** [studyverse-offline / main](https://github.com/georgekarlr/studyverse-offline/tree/main) · [Source snapshot 6d1b835](https://github.com/georgekarlr/studyverse-offline/tree/6d1b835d95b0bb70bd8a3c9dfb89a7a2ed711c36)
 
 Keep the existing whole-snapshot refresh and state derivation. A partial page cannot replace a complete cached result. Compare the selected publication against the current installation when offering Update.

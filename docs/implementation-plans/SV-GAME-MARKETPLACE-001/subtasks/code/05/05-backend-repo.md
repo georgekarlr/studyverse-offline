@@ -4,6 +4,14 @@
 
 [Offline](05-offline-repo.md) · [Backend](05-backend-repo.md) · [Supabase SQL](05-supabase-update.sql) · [Cloudflare](05-cloudflare.md)
 
+[Full files for step 05](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
+**Generate complete private files** from the Offline checkout root using the authorized Worker checkout.
+
+```sh
+node docs/implementation-plans/SV-GAME-MARKETPLACE-001/subtasks/code/assemble.mjs 05 ../studyverse-hyperdrive-worker
+```
+
 **Target** [studyverse-hyperdrive-worker / stage-1](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1) · [Source snapshot 0ab933b](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/0ab933b62387e2e3dbbe452935b9ea9c1a420ebb)
 
 Use the existing logical quota policy below. Its inputs must come from the same locked transaction and an approved obligation model. Untrusted requests cannot choose the safety classification. Retain request-fence ownership during account removal.

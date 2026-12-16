@@ -4,6 +4,8 @@
 
 [Offline](04-offline-repo.md) · [Backend](04-backend-repo.md) · [Supabase SQL](04-supabase-update.sql) · [Cloudflare](04-cloudflare.md) · [Review-only DDL](04-review-only.sql)
 
+[Full files for step 04](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
 **Target** [studyverse-offline / main](https://github.com/georgekarlr/studyverse-offline/tree/main) · [Source snapshot 6d1b835](https://github.com/georgekarlr/studyverse-offline/tree/6d1b835d95b0bb70bd8a3c9dfb89a7a2ed711c36)
 
 Surface the existing typed quota error through the application API. Do not create a second PostgreSQL counter in browser storage.

@@ -4,6 +4,8 @@
 
 [Offline](15-offline-repo.md) · [Backend](15-backend-repo.md) · [Supabase · no SQL](15-supabase-update.sql) · [Cloudflare](15-cloudflare.md)
 
+[Full files for step 15](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
 **Target** [studyverse-offline / main](https://github.com/georgekarlr/studyverse-offline/tree/main) · [Source snapshot 6d1b835](https://github.com/georgekarlr/studyverse-offline/tree/6d1b835d95b0bb70bd8a3c9dfb89a7a2ed711c36)
 
 Use the common backup guard for ordinary imports, restorations and exports. Preserve the protected generation registry and the account-specific byte store. Reject identity collisions before staging binary data.

@@ -4,6 +4,8 @@
 
 [Offline](17-offline-repo.md) · [Backend](17-backend-repo.md) · [Supabase · no SQL](17-supabase-update.sql) · [Cloudflare](17-cloudflare.md)
 
+[Full files for step 17](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
 **Target** [studyverse-offline / main](https://github.com/georgekarlr/studyverse-offline/tree/main) · [Source snapshot 6d1b835](https://github.com/georgekarlr/studyverse-offline/tree/6d1b835d95b0bb70bd8a3c9dfb89a7a2ed711c36)
 
 Use the existing exclusive mutation lease. Commit the new generation and retire the old generation together. Keep deferred cleanup safe to resume. Uninstall remains a local operation.

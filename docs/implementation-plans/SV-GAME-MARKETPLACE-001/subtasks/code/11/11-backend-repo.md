@@ -4,6 +4,8 @@
 
 [Offline](11-offline-repo.md) · [Backend](11-backend-repo.md) · [Supabase SQL](11-supabase-update.sql) · [Cloudflare](11-cloudflare.md)
 
+[Full files for step 11](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
 **Target** [studyverse-hyperdrive-worker / stage-1](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1) · [Source snapshot 0ab933b](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/0ab933b62387e2e3dbbe452935b9ea9c1a420ebb)
 
 Keep the supplied runtime validator and size rules synchronized. Provider deadlines stay on the server. Record the source revision in the Offline policy mirror only when updating it.

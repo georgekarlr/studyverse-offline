@@ -4,6 +4,8 @@
 
 [Offline](01-offline-repo.md) · [Backend](01-backend-repo.md) · [Supabase SQL](01-supabase-update.sql) · [Cloudflare](01-cloudflare.md)
 
+[Full files for step 01](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
 **Target** [studyverse-hyperdrive-worker / stage-1](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1) · [Source snapshot 0ab933b](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/0ab933b62387e2e3dbbe452935b9ea9c1a420ebb)
 
 Trace the Worker switch and the database selector. Identify the owner of the fresh binding, the provider and shared accounting. Keep the switch closed.

@@ -4,6 +4,8 @@
 
 [Offline](07-offline-repo.md) · [Backend](07-backend-repo.md) · [Supabase SQL](07-supabase-update.sql) · [Cloudflare](07-cloudflare.md)
 
+[Full files for step 07](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
 **Target** [studyverse-offline / main](https://github.com/georgekarlr/studyverse-offline/tree/main) · [Source snapshot 6d1b835](https://github.com/georgekarlr/studyverse-offline/tree/6d1b835d95b0bb70bd8a3c9dfb89a7a2ed711c36)
 
 Capacity denial must leave a pending submission recoverable. Use the existing input and receipt journal. Never mark publication complete on a successful begin request.

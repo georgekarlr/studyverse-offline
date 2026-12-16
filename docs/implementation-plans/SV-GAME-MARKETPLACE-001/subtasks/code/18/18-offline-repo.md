@@ -4,6 +4,8 @@
 
 [Offline](18-offline-repo.md) · [Backend](18-backend-repo.md) · [Supabase · no SQL](18-supabase-update.sql) · [Cloudflare](18-cloudflare.md)
 
+[Full files for step 18](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
 **Target** [studyverse-offline / main](https://github.com/georgekarlr/studyverse-offline/tree/main) · [Source snapshot 6d1b835](https://github.com/georgekarlr/studyverse-offline/tree/6d1b835d95b0bb70bd8a3c9dfb89a7a2ed711c36)
 
 Resolve access and generation again at launch. Reuse the Practice selection hook for Standard and Session. Pass the resolved projection to the existing Adventure and Independent launch paths. Hold the lease until accepted work drains.

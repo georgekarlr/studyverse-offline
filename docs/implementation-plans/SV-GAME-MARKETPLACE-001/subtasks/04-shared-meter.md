@@ -9,6 +9,8 @@
 
 ## Code and settings
 
+[Full source files and exact commands](code/04/README.md) · [SQL sequence](code/DATABASE.md) · [Cloudflare values](code/CLOUDFLARE.md)
+
 [Offline](code/04/04-offline-repo.md) · [Backend](code/04/04-backend-repo.md) · [Supabase SQL](code/04/04-supabase-update.sql) · [Cloudflare](code/04/04-cloudflare.md) · [Review-only DDL](code/04/04-review-only.sql)
 
 The first SQL file is read-only. The separate review candidate contains persistent DDL and requires explicit database approval.

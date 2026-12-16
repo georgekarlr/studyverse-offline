@@ -2,6 +2,8 @@
 
 [Step-by-step guide and single progress tracker](../README.md#progress) · [Parent plan](../../IMPLEMENTATION_PLAN.md)
 
+[Full files and copy-paste commands](COMPLETE.md) · [SQL Editor sequence](DATABASE.md) · [Cloudflare setup](CLOUDFLARE.md)
+
 Choose a row, then open the column for the system you are working on. **Source** shows existing code with a link to the complete file. **Proposed diff** shows changes to make in that repository after earlier dependencies. These pages are implementation instructions. They do not update production.
 
 | Task | Offline · `main` | Worker · `stage-1` | Supabase | Cloudflare |
@@ -10,11 +12,11 @@ Choose a row, then open the column for the system you are working on. **Source**
 | [02 · Align client and Worker contracts](../02-contracts.md) | [Source](02/02-offline-repo.md) | [Source](02/02-backend-repo.md) | [Read only](02/02-supabase-update.sql) | [No change](02/02-cloudflare.md) |
 | [03 · Prepare the private schema and role boundaries](../03-private-schema.md) | [Source](03/03-offline-repo.md) | [Source](03/03-backend-repo.md) | [Read only](03/03-supabase-update.sql) · [DDL candidate](03/03-review-only.sql) | [Configuration](03/03-cloudflare.md) |
 | [04 · Integrate shared PostgreSQL usage and enforcement](../04-shared-meter.md) | [Source](04/04-offline-repo.md) | [Source](04/04-backend-repo.md) | [Read only](04/04-supabase-update.sql) · [DDL candidate](04/04-review-only.sql) · [Owner query](04/04-owner-comparison.sql) | [Configuration](04/04-cloudflare.md) |
-| [05 · Bound recovery space and account retention](../05-reserve-retention.md) | [Source](05/05-offline-repo.md) | [Quota helper](05/05-backend-repo.md) | [Read only](05/05-supabase-update.sql) | [No change](05/05-cloudflare.md) |
+| [05 · Bound recovery space and account retention](../05-reserve-retention.md) | [Source](05/05-offline-repo.md) | [Quota helper](05/05-backend-repo.md) | [Read only](05/05-supabase-update.sql) · [DDL](05/README.md#supabase-and-cloudflare) | [No change](05/05-cloudflare.md) |
 | [06 · Connect publication and ownership routes](../06-authenticated-api.md) | [Source](06/06-offline-repo.md) | [Source](06/06-backend-repo.md) | [Read only](06/06-supabase-update.sql) | [Configuration](06/06-cloudflare.md) |
-| [07 · Reconcile object quota and staging](../07-object-quota.md) | [Source](07/07-offline-repo.md) | [Source](07/07-backend-repo.md) | [Read only](07/07-supabase-update.sql) | [No change](07/07-cloudflare.md) |
+| [07 · Reconcile object quota and staging](../07-object-quota.md) | [Source](07/07-offline-repo.md) | [Source](07/07-backend-repo.md) | [Read only](07/07-supabase-update.sql) · [DDL](07/README.md#supabase-and-cloudflare) | [No change](07/07-cloudflare.md) |
 | [08 · Pin Backblaze objects and recover ambiguous writes](../08-private-storage.md) | [Source](08/08-offline-repo.md) | [Source](08/08-backend-repo.md) | [Read only](08/08-supabase-update.sql) | [B2 credentials](08/08-cloudflare.md) |
-| [09 · Register isolated Cloudflare maintenance](../09-maintenance.md) | [Source](09/09-offline-repo.md) | [Proposed diff](09/09-backend-repo.md) | [Read only](09/09-supabase-update.sql) | [Binding and cron](09/09-cloudflare.md) |
+| [09 · Register isolated Cloudflare maintenance](../09-maintenance.md) | [Source](09/09-offline-repo.md) | [Proposed diff](09/09-backend-repo.md) | [Read only](09/09-supabase-update.sql) · [DDL](09/README.md#supabase-and-cloudflare) | [Binding and cron](09/09-cloudflare.md) |
 | [10 · Seal the exact creator runnable](../10-prepare-runnable.md) | [Proposed diff](10/10-offline-repo.md) | [Source](10/10-backend-repo.md) | [No SQL](10/10-supabase-update.sql) | [No change](10/10-cloudflare.md) |
 | [11 · Align binary asset policy and runtime limits](../11-format-parity.md) | [Source](11/11-offline-repo.md) | [Source](11/11-backend-repo.md) | [Read only](11/11-supabase-update.sql) | [No change](11/11-cloudflare.md) |
 | [12 · Finish IDE submission and pending drafts](../12-ide-submission.md) | [Proposed diff](12/12-offline-repo.md) | [Source](12/12-backend-repo.md) | [No SQL](12/12-supabase-update.sql) | [No change](12/12-cloudflare.md) |
@@ -34,10 +36,10 @@ Choose a row, then open the column for the system you are working on. **Source**
 ## SQL Editor order
 
 1. Confirm the authorized project and database using 01. Read the header of each SQL file. Use read-only files in full so their transaction settings apply. Keep query results private.
-2. Run the inventory for 03 before any change. **The two DDL candidates persist changes.** Use only the owner-approved version from the Worker release process. The 03 candidate is for an initial installation with the approved prerequisites. If any objects exist, prepare a reviewed delta instead of replaying it.
+2. Run the inventory for 03 before any change. **All DDL candidates persist changes. Follow the [full SQL order](DATABASE.md).** Use only the owner-approved version from the Worker release process. The 03 candidate is for an initial installation with the approved prerequisites. If any objects exist, prepare a reviewed delta instead of replaying it.
 3. Review 04 against the current shared definitions. Its DDL creates diagnostic functions after the foundation exists. Only use the owner comparison and 05 after those functions are available. Replace the owner marker in your private editor.
 4. Keep authorization, private-schema enforcement, reserve limits and account-removal policy in their coordinated migrations. The candidates do not grant runtime access or complete shared accounting. Never execute the whole directory in bulk.
 
 ## Configuration ownership
 
-Current client builds use a public API origin. The Worker manages private credentials. The 09 example contains a placeholder for the dedicated Hyperdrive ID. Preserve the existing QR trigger. Record actual deployment outcomes in the parent history only when available.
+Current client builds use a public API origin. The Worker manages private credentials. The [09 generator](CLOUDFLARE.md#09--dedicated-maintenance-connection) requires a real, dedicated Hyperdrive ID for configuration output. Preserve the existing QR trigger. Record actual deployment outcomes in the parent history only when available.

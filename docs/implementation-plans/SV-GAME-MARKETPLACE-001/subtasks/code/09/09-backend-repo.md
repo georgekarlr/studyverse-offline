@@ -4,6 +4,14 @@
 
 [Offline](09-offline-repo.md) · [Backend](09-backend-repo.md) · [Supabase SQL](09-supabase-update.sql) · [Cloudflare](09-cloudflare.md)
 
+[Full files for step 09](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
+**Generate complete private files** from the Offline checkout root using the authorized Worker checkout.
+
+```sh
+node docs/implementation-plans/SV-GAME-MARKETPLACE-001/subtasks/code/assemble.mjs 09 ../studyverse-hyperdrive-worker
+```
+
 **Target** [studyverse-hyperdrive-worker / stage-1](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1) · [Source snapshot 0ab933b](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/0ab933b62387e2e3dbbe452935b9ea9c1a420ebb)
 
 Apply the dispatcher and Env change together after the maintenance contract is agreed. The QR handler remains on its existing schedule. The new adapter checks its own release gate before opening a connection. Keep that switch false during construction.

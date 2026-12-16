@@ -4,6 +4,8 @@
 
 [Offline](04-offline-repo.md) · [Backend](04-backend-repo.md) · [Supabase SQL](04-supabase-update.sql) · [Cloudflare](04-cloudflare.md) · [Review-only DDL](04-review-only.sql)
 
+[Full files for step 04](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
 **Target** [studyverse-hyperdrive-worker / stage-1](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1) · [Source snapshot 0ab933b](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/0ab933b62387e2e3dbbe452935b9ea9c1a420ebb)
 
 The profile lock below is the integration point. Insert the agreed nonwaiting policy lock before the existing profile lock, in the same transaction. Coordinate the shared predecessor definitions with their owners. The review SQL supplies diagnostic functions only. Never attach a public-only trigger to private tables.

@@ -4,6 +4,12 @@
 
 [Offline](19-offline-repo.md) · [Backend](19-backend-repo.md) · [Supabase · no SQL](19-supabase-update.sql) · [Cloudflare](19-cloudflare.md)
 
+[Full files for step 19](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
+**Complete replacements**
+
+- [src/components/ide/MarketplaceLibraryPanel.tsx](complete/src/components/ide/MarketplaceLibraryPanel.tsx.txt)
+
 **Target** [studyverse-offline / main](https://github.com/georgekarlr/studyverse-offline/tree/main) · [Source snapshot 6d1b835](https://github.com/georgekarlr/studyverse-offline/tree/6d1b835d95b0bb70bd8a3c9dfb89a7a2ed711c36)
 
 Classify every confirmation by whether the action requires connectivity. Block network mutations after disconnect. Keep local uninstall available. Preserve the workspace key and abort handling when remounting.

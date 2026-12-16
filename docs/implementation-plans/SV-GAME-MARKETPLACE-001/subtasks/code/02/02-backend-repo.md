@@ -4,6 +4,8 @@
 
 [Offline](02-offline-repo.md) · [Backend](02-backend-repo.md) · [Supabase SQL](02-supabase-update.sql) · [Cloudflare](02-cloudflare.md)
 
+[Full files for step 02](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
 **Target** [studyverse-hyperdrive-worker / stage-1](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1) · [Source snapshot 0ab933b](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/0ab933b62387e2e3dbbe452935b9ea9c1a420ebb)
 
 Use the Worker wire types for the server response and the metadata parser for untrusted input. Compare revision, digest, length and format together when adjusting a DTO. Preserve the PHP price model and the current free-only eligibility restriction.

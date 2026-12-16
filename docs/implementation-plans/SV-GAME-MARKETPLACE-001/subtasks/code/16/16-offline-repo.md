@@ -4,6 +4,8 @@
 
 [Offline](16-offline-repo.md) · [Backend](16-backend-repo.md) · [Supabase SQL](16-supabase-update.sql) · [Cloudflare](16-cloudflare.md)
 
+[Full files for step 16](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
 **Target** [studyverse-offline / main](https://github.com/georgekarlr/studyverse-offline/tree/main) · [Source snapshot 6d1b835](https://github.com/georgekarlr/studyverse-offline/tree/6d1b835d95b0bb70bd8a3c9dfb89a7a2ed711c36)
 
 Use the persisted request identity during resume. Advance only to acknowledged bytes. Keep committed upload state and download approval separate from local installation.

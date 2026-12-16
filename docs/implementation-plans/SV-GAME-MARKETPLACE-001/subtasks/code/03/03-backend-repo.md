@@ -4,6 +4,8 @@
 
 [Offline](03-offline-repo.md) · [Backend](03-backend-repo.md) · [Supabase SQL](03-supabase-update.sql) · [Cloudflare](03-cloudflare.md) · [Review-only DDL](03-review-only.sql)
 
+[Full files for step 03](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
 **Target** [studyverse-hyperdrive-worker / stage-1](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1) · [Source snapshot 0ab933b](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/0ab933b62387e2e3dbbe452935b9ea9c1a420ebb)
 
 Use the foundation candidate linked in this task. Its tables are deny-only. Derive the request and maintenance role requirements from these actual calls. The profile lock and grants require an approved role design before any grant migration can be written.

@@ -4,6 +4,8 @@
 
 [Offline](06-offline-repo.md) · [Backend](06-backend-repo.md) · [Supabase SQL](06-supabase-update.sql) · [Cloudflare](06-cloudflare.md)
 
+[Full files for step 06](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
 **Target** [studyverse-hyperdrive-worker / stage-1](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1) · [Source snapshot 0ab933b](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/0ab933b62387e2e3dbbe452935b9ea9c1a420ebb)
 
 Keep the membership check before dispatch. Reuse the existing authenticated namespace for metadata, reconciliation and publication. Route-specific code must never derive creator identity from JSON.

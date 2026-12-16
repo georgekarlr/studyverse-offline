@@ -4,6 +4,8 @@
 
 [Offline](18-offline-repo.md) · [Backend](18-backend-repo.md) · [Supabase · no SQL](18-supabase-update.sql) · [Cloudflare](18-cloudflare.md)
 
+[Full files for step 18](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
 **Target** [studyverse-hyperdrive-worker / stage-1](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1) · [Source snapshot 0ab933b](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/0ab933b62387e2e3dbbe452935b9ea9c1a420ebb)
 
 The Worker supplies authorized metadata and compatible descriptors only. Preserve the four category IDs. No executable gameplay or new scoring endpoint belongs here.

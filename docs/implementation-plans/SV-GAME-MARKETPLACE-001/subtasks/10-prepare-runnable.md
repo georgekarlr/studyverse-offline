@@ -9,6 +9,8 @@
 
 ## Code and settings
 
+[Full source files and exact commands](code/10/README.md) · [SQL sequence](code/DATABASE.md) · [Cloudflare values](code/CLOUDFLARE.md)
+
 [Offline](code/10/10-offline-repo.md) · [Backend](code/10/10-backend-repo.md) · [Supabase · no SQL](code/10/10-supabase-update.sql) · [Cloudflare](code/10/10-cloudflare.md)
 
 ## What changes

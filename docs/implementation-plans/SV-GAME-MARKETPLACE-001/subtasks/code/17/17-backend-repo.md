@@ -4,6 +4,8 @@
 
 [Offline](17-offline-repo.md) · [Backend](17-backend-repo.md) · [Supabase · no SQL](17-supabase-update.sql) · [Cloudflare](17-cloudflare.md)
 
+[Full files for step 17](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
 **Target** [studyverse-hyperdrive-worker / stage-1](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1) · [Source snapshot 0ab933b](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/0ab933b62387e2e3dbbe452935b9ea9c1a420ebb)
 
 The final server download receipt acknowledges transfer bytes only. Never call the creator deletion endpoint during local uninstall.

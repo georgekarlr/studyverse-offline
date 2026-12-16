@@ -4,6 +4,8 @@
 
 [Offline](12-offline-repo.md) · [Backend](12-backend-repo.md) · [Supabase · no SQL](12-supabase-update.sql) · [Cloudflare](12-cloudflare.md)
 
+[Full files for step 12](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
 **Target** [studyverse-hyperdrive-worker / stage-1](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1) · [Source snapshot 0ab933b](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/0ab933b62387e2e3dbbe452935b9ea9c1a420ebb)
 
 Use the existing authoritative abandonment path. Keep the original key bound to the authenticated owner. Never start a new publication to resolve a cancellation.

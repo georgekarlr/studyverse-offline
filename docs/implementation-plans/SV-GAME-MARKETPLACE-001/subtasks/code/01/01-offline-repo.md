@@ -4,6 +4,8 @@
 
 [Offline](01-offline-repo.md) · [Backend](01-backend-repo.md) · [Supabase SQL](01-supabase-update.sql) · [Cloudflare](01-cloudflare.md)
 
+[Full files for step 01](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
 **Target** [studyverse-offline / main](https://github.com/georgekarlr/studyverse-offline/tree/main) · [Source snapshot 6d1b835](https://github.com/georgekarlr/studyverse-offline/tree/6d1b835d95b0bb70bd8a3c9dfb89a7a2ed711c36)
 
 Read the local release gates and the two wire limits. Record branch identity and ownership in the existing tracker. No app edit is required for this inventory.

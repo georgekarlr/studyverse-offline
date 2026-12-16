@@ -4,6 +4,8 @@
 
 [Offline](05-offline-repo.md) · [Backend](05-backend-repo.md) · [Supabase SQL](05-supabase-update.sql) · [Cloudflare](05-cloudflare.md)
 
+[Full files for step 05](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
 **Target** [studyverse-offline / main](https://github.com/georgekarlr/studyverse-offline/tree/main) · [Source snapshot 6d1b835](https://github.com/georgekarlr/studyverse-offline/tree/6d1b835d95b0bb70bd8a3c9dfb89a7a2ed711c36)
 
 Keep the submitted draft until the cancellation request returns a terminal outcome. Preserve the original request fingerprint while a response is uncertain.

@@ -4,6 +4,15 @@
 
 [Offline](20-offline-repo.md) · [Backend](20-backend-repo.md) · [Supabase · no SQL](20-supabase-update.sql) · [Cloudflare](20-cloudflare.md)
 
+[Full files for step 20](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+
+**Complete replacements**
+
+- [src/components/ide/GameModuleLibrary.tsx](complete/src/components/ide/GameModuleLibrary.tsx.txt)
+- [src/components/ide/PublicationDialog.tsx](complete/src/components/ide/PublicationDialog.tsx.txt)
+- [src/components/ide/PendingPublicationPanel.tsx](complete/src/components/ide/PendingPublicationPanel.tsx.txt)
+- [src/components/ide/MarketplaceLibraryPanel.tsx](complete/src/components/ide/MarketplaceLibraryPanel.tsx.txt)
+
 **Target** [studyverse-offline / main](https://github.com/georgekarlr/studyverse-offline/tree/main) · [Source snapshot 6d1b835](https://github.com/georgekarlr/studyverse-offline/tree/6d1b835d95b0bb70bd8a3c9dfb89a7a2ed711c36)
 
 Apply after the dialog changes in 12 and the confirmation changes in 19. This patch connects the view controls, labels cards, makes the picker scrollable and exposes Pause before the first progress report. Keep existing layout tokens. Retain the full accessibility requirements in the parent task.
