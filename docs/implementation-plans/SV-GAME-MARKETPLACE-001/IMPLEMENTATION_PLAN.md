@@ -2,7 +2,7 @@
 
 **Plan ID:** SV-GAME-MARKETPLACE-001  
 **Date:** 2026-12-14 (Asia/Manila)  
-**Status:** PLANNED — architecture approved; implementation not started; no agent claim established  
+**Status** · Construction in progress. See the [step-by-step subtasks and progress tracker](subtasks/README.md) and [source history](PROGRESS.md).  
 **Delivery:** Direct production on existing branches only; complete product construction, final production release first, then optional modular verification, targeted error correction and full-application testing. Additional CI is optional; existing mandatory native deployment controls remain intact.
 
 ## 1. Goals, scope and ownership
