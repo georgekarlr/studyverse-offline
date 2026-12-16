@@ -7,6 +7,10 @@
 **Targets** Offline  
 [Offline `main`](https://github.com/georgekarlr/studyverse-offline/tree/main) is the application and documentation branch. Backend reference only · [Worker `stage-1`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1). No backend edit in this step.
 
+## Code and settings
+
+[Offline](code/17/17-offline-repo.md) · [Backend](code/17/17-backend-repo.md) · [Supabase · no SQL](code/17/17-supabase-update.sql) · [Cloudflare](code/17/17-cloudflare.md)
+
 ## What changes
 
 A remote completion receipt can arrive while an older generation is playing. Existing saves must survive until local replacement succeeds.

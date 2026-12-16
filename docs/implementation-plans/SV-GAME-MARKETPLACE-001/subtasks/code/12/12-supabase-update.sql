@@ -1,0 +1,4 @@
+-- 12 | Finish IDE submission and pending drafts
+-- Companion guide: ../../12-ide-submission.md
+-- NO SQL TO RUN. Submit through the authenticated Worker. Never insert an upload or entitlement directly.
+-- Continue with the repository guide for this step.

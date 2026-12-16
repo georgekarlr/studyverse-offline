@@ -1,0 +1,4 @@
+-- 22 | Resolve native packaging and hosting gaps
+-- Companion guide: ../../22-native-readiness.md
+-- NO SQL TO RUN. Packaging and public client configuration require no SQL.
+-- Continue with the repository guide for this step.

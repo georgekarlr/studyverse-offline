@@ -7,6 +7,10 @@
 **Targets** Offline + Worker  
 [Offline `main`](https://github.com/georgekarlr/studyverse-offline/tree/main) is the application and documentation branch. Backend edits go to [Worker `stage-1`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1).
 
+## Code and settings
+
+[Offline](code/02/02-offline-repo.md) · [Backend](code/02/02-backend-repo.md) · [Supabase SQL](code/02/02-supabase-update.sql) · [Cloudflare](code/02/02-cloudflare.md)
+
 ## What changes
 
 A locally saved intent must still mean the same thing after a reconnect, a server update or a category switch.

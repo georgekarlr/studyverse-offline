@@ -7,6 +7,10 @@
 **Targets** Offline  
 [Offline `main`](https://github.com/georgekarlr/studyverse-offline/tree/main) is the application and documentation branch. Backend reference only · [Worker `stage-1`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1). No backend edit in this step.
 
+## Code and settings
+
+[Offline](code/20/20-offline-repo.md) · [Backend](code/20/20-backend-repo.md) · [Supabase · no SQL](code/20/20-supabase-update.sql) · [Cloudflare](code/20/20-cloudflare.md)
+
 ## What changes
 
 Current controls can repeat without game context. A pause button can appear too late or persist during a different operation. Reuse the existing theme and dialog system.

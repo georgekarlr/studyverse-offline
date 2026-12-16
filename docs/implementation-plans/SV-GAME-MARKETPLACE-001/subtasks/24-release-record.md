@@ -7,6 +7,10 @@
 **Targets** Offline + Worker  
 [Offline `main`](https://github.com/georgekarlr/studyverse-offline/tree/main) is the application and documentation branch. Record the deployed backend revision from [Worker `stage-1`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1).
 
+## Code and settings
+
+[Offline](code/24/24-offline-repo.md) · [Backend](code/24/24-backend-repo.md) · [Supabase SQL](code/24/24-supabase-update.sql) · [Cloudflare](code/24/24-cloudflare.md)
+
 ## What changes
 
 A source revision does not establish that Cloudflare or the installed client serves it. Close the rollout with actual delivery records.

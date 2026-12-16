@@ -1,0 +1,4 @@
+-- 17 | Commit replacements and retire local generations
+-- Companion guide: ../../17-swap-and-uninstall.md
+-- NO SQL TO RUN. Retire the local installation through the app. Do not delete the cloud entitlement.
+-- Continue with the repository guide for this step.

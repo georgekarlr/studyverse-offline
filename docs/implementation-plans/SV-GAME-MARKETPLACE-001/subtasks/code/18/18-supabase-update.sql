@@ -1,0 +1,4 @@
+-- 18 | Connect all four launch and teardown paths
+-- Companion guide: ../../18-category-launch.md
+-- NO SQL TO RUN. Use local launch authorization and the existing sandbox. No server schema changes.
+-- Continue with the repository guide for this step.

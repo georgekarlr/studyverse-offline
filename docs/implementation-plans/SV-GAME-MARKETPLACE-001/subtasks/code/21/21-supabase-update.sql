@@ -1,0 +1,4 @@
+-- 21 | Update only changed manual instructions
+-- Companion guide: ../../21-manual.md
+-- NO SQL TO RUN. The user manual is bundled with Offline. Keep database content unchanged.
+-- Continue with the repository guide for this step.

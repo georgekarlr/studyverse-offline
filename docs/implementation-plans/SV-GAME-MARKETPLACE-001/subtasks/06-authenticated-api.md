@@ -7,6 +7,10 @@
 **Targets** Worker + Offline  
 [Offline `main`](https://github.com/georgekarlr/studyverse-offline/tree/main) is the application and documentation branch. Backend edits go to [Worker `stage-1`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1).
 
+## Code and settings
+
+[Offline](code/06/06-offline-repo.md) · [Backend](code/06/06-backend-repo.md) · [Supabase SQL](code/06/06-supabase-update.sql) · [Cloudflare](code/06/06-cloudflare.md)
+
 ## What changes
 
 The dispatcher already handles the marketplace prefix behind a release switch. Finish the authenticated contract in place. Preserve existing Online locks.

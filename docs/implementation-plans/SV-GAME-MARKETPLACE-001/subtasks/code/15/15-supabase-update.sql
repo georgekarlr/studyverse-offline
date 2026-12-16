@@ -1,0 +1,4 @@
+-- 15 | Protect managed storage and ordinary backups
+-- Companion guide: ../../15-managed-storage.md
+-- NO SQL TO RUN. Migrations 017 through 020 are local SQLite migrations. They do not run on PostgreSQL.
+-- Continue with the repository guide for this step.

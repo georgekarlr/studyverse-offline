@@ -7,6 +7,10 @@
 **Targets** Worker + Cloudflare + Supabase  
 [Offline `main`](https://github.com/georgekarlr/studyverse-offline/tree/main) is the application and documentation branch. Backend edits go to [Worker `stage-1`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1).
 
+## Code and settings
+
+[Offline](code/09/09-offline-repo.md) · [Backend](code/09/09-backend-repo.md) · [Supabase SQL](code/09/09-supabase-update.sql) · [Cloudflare](code/09/09-cloudflare.md)
+
 ## What changes
 
 The maintenance adapter exists. The current Worker scheduled entry runs QR expiry only. Replacing that entry indiscriminately would interrupt billing.

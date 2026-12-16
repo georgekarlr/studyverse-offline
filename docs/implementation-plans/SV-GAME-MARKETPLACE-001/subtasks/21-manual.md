@@ -7,6 +7,10 @@
 **Targets** Offline  
 [Offline `main`](https://github.com/georgekarlr/studyverse-offline/tree/main) is the application and documentation branch. Backend reference only · [Worker `stage-1`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1). No backend edit in this step.
 
+## Code and settings
+
+[Offline](code/21/21-offline-repo.md) · [Backend](code/21/21-backend-repo.md) · [Supabase · no SQL](code/21/21-supabase-update.sql) · [Cloudflare](code/21/21-cloudflare.md)
+
 ## What changes
 
 The manual still directs users to an Online download for a Standard game. The finished marketplace uses authenticated ownership and explicit installation.

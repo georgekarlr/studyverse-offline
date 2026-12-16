@@ -7,6 +7,10 @@
 **Targets** Offline  
 [Offline `main`](https://github.com/georgekarlr/studyverse-offline/tree/main) is the application and documentation branch. Backend reference only · [Worker `stage-1`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1). No backend edit in this step.
 
+## Code and settings
+
+[Offline](code/19/19-offline-repo.md) · [Backend](code/19/19-backend-repo.md) · [Supabase · no SQL](code/19/19-supabase-update.sql) · [Cloudflare](code/19/19-cloudflare.md)
+
 ## What changes
 
 An account switch, category change or return to an earlier account can make a previously opened confirmation unsafe.

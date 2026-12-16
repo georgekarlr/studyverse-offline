@@ -7,6 +7,12 @@
 **Targets** Worker + Supabase  
 [Offline `main`](https://github.com/georgekarlr/studyverse-offline/tree/main) is the application and documentation branch. Backend edits go to [Worker `stage-1`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1).
 
+## Code and settings
+
+[Offline](code/04/04-offline-repo.md) · [Backend](code/04/04-backend-repo.md) · [Supabase SQL](code/04/04-supabase-update.sql) · [Cloudflare](code/04/04-cloudflare.md) · [Review-only DDL](code/04/04-review-only.sql)
+
+The first SQL file is read-only. The separate review candidate contains persistent DDL and requires explicit database approval.
+
 ## What changes
 
 The shared quota trigger expects public tables. Classroom also pins shared definitions. A separate games total would allow concurrent writes to exceed one account limit.

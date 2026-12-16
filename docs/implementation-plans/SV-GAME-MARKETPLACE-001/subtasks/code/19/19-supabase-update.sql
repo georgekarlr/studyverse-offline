@@ -1,0 +1,4 @@
+-- 19 | Isolate account changes and network recovery
+-- Companion guide: ../../19-workspace-lifecycle.md
+-- NO SQL TO RUN. Keep account-switch handling in the app. Do not edit profiles or session policy.
+-- Continue with the repository guide for this step.

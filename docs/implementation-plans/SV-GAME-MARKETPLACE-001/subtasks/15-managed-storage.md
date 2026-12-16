@@ -7,6 +7,10 @@
 **Targets** Offline  
 [Offline `main`](https://github.com/georgekarlr/studyverse-offline/tree/main) is the application and documentation branch. Backend reference only · [Worker `stage-1`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1). No backend edit in this step.
 
+## Code and settings
+
+[Offline](code/15/15-offline-repo.md) · [Backend](code/15/15-backend-repo.md) · [Supabase · no SQL](code/15/15-supabase-update.sql) · [Cloudflare](code/15/15-cloudflare.md)
+
 ## What changes
 
 Managed runtimes share account storage infrastructure with editable projects. A hidden export button alone cannot prevent a protected identity from entering an ordinary backup.

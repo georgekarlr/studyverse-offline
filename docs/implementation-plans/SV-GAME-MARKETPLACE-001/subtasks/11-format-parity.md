@@ -7,6 +7,10 @@
 **Targets** Offline + Worker  
 [Offline `main`](https://github.com/georgekarlr/studyverse-offline/tree/main) is the application and documentation branch. Backend edits go to [Worker `stage-1`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1).
 
+## Code and settings
+
+[Offline](code/11/11-offline-repo.md) · [Backend](code/11/11-backend-repo.md) · [Supabase SQL](code/11/11-supabase-update.sql) · [Cloudflare](code/11/11-cloudflare.md)
+
 ## What changes
 
 The browser reads local bytes while the Worker validates a pinned remote object. They need one structural contract and separate environment-specific resource limits.

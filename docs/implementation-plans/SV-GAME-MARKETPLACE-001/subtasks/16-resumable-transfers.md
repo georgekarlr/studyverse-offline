@@ -7,6 +7,10 @@
 **Targets** Offline + Worker  
 [Offline `main`](https://github.com/georgekarlr/studyverse-offline/tree/main) is the application and documentation branch. Backend edits go to [Worker `stage-1`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1).
 
+## Code and settings
+
+[Offline](code/16/16-offline-repo.md) · [Backend](code/16/16-backend-repo.md) · [Supabase SQL](code/16/16-supabase-update.sql) · [Cloudflare](code/16/16-cloudflare.md)
+
 ## What changes
 
 A paused transfer, a missing begin receipt and a successful remote operation awaiting local commit must recover differently.

@@ -7,6 +7,10 @@
 **Targets** Worker + Cloudflare  
 [Offline `main`](https://github.com/georgekarlr/studyverse-offline/tree/main) is the application and documentation branch. Backend edits go to [Worker `stage-1`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1).
 
+## Code and settings
+
+[Offline](code/08/08-offline-repo.md) · [Backend](code/08/08-backend-repo.md) · [Supabase SQL](code/08/08-supabase-update.sql) · [Cloudflare](code/08/08-cloudflare.md)
+
 ## What changes
 
 The provider may finish a write before the Worker can save its receipt. Unconditional retries could create an extra version or delete the wrong object.

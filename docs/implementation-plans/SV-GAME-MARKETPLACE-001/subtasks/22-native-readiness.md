@@ -7,6 +7,10 @@
 **Targets** Offline + Cloudflare  
 [Offline `main`](https://github.com/georgekarlr/studyverse-offline/tree/main) is the application and documentation branch. Backend reference only · [Worker `stage-1`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1). No backend edit in this step.
 
+## Code and settings
+
+[Offline](code/22/22-offline-repo.md) · [Backend](code/22/22-backend-repo.md) · [Supabase · no SQL](code/22/22-supabase-update.sql) · [Cloudflare](code/22/22-cloudflare.md)
+
 ## What changes
 
 The source tree includes a web build and Tauri configuration. The exact production delivery mechanism and desktop packaging inputs need to be established.

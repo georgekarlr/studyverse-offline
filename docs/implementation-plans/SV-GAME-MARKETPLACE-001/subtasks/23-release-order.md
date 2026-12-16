@@ -7,6 +7,10 @@
 **Targets** Worker + Supabase + Cloudflare + Offline  
 [Offline `main`](https://github.com/georgekarlr/studyverse-offline/tree/main) is the application and documentation branch. Backend edits go to [Worker `stage-1`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1).
 
+## Code and settings
+
+[Offline](code/23/23-offline-repo.md) · [Backend](code/23/23-backend-repo.md) · [Supabase SQL](code/23/23-supabase-update.sql) · [Cloudflare](code/23/23-cloudflare.md)
+
 ## What changes
 
 The current Worker switch controls both route access and object accounting. Turning it off after rollout could hide charged objects. Set an independent containment path before activation.

@@ -1,0 +1,4 @@
+-- 20 | Finish keyboard, narrow-screen and progress states
+-- Companion guide: ../../20-accessible-layout.md
+-- NO SQL TO RUN. Keyboard focus and progress rendering change the React components only.
+-- Continue with the repository guide for this step.

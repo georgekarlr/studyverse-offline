@@ -7,6 +7,10 @@
 **Targets** Worker + Supabase  
 [Offline `main`](https://github.com/georgekarlr/studyverse-offline/tree/main) is the application and documentation branch. Backend edits go to [Worker `stage-1`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1).
 
+## Code and settings
+
+[Offline](code/05/05-offline-repo.md) · [Backend](code/05/05-backend-repo.md) · [Supabase SQL](code/05/05-supabase-update.sql) · [Cloudflare](code/05/05-cloudflare.md)
+
 ## What changes
 
 An account can reach capacity while an upload still needs cancellation or cleanup. A different account can hold an entitlement or download that references the same publication.

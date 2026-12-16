@@ -4,6 +4,23 @@
 
 **Start with [01 · Confirm scope and shared ownership](01-scope-and-ownership.md).** This guide turns P00–P16 into ordered changes to the Offline application, its Worker and the services they use. Each page names the files, the change, the dependencies and the result to record.
 
+## Open the code for a step
+
+[Browse all 24 tasks by repository, Supabase and Cloudflare](code/README.md)
+
+Each numbered guide links to four files in its own [code folder](code/). Use [01](code/01/) to start and return to the table below after each step. The same number identifies the same task across all four targets.
+
+| File pattern | How to use it |
+| --- | --- |
+| [01-offline-repo.md](code/01/01-offline-repo.md) | Open the application path on Offline `main`. Reuse the existing source shown. Apply only explicitly proposed changes. |
+| [01-backend-repo.md](code/01/01-backend-repo.md) | Open the Worker path on `stage-1`. Keep API, quota and release controls paired with their Offline callers. |
+| [01-supabase-update.sql](code/01/01-supabase-update.sql) | Use the raw SQL in the authorized project’s SQL Editor. Read the header first. Run a read-only script as one block. A comments-only file means there is no database step. Replace owner markers privately. |
+| [01-cloudflare.md](code/01/01-cloudflare.md) | Check the configuration and secret decision. Preserve existing values unless a specific change is approved. |
+
+**Database changes require separate review.** [03 foundation](code/03/03-review-only.sql) and [04 accounting diagnostics](code/04/04-review-only.sql) are complete, pinned Worker candidates. Both contain persistent DDL and end in `COMMIT`. Neither is an automatic installation step. Use the read-only inventory files first. Existing objects require an approved delta. Live request grants, the shared meter, approved reserve amounts and retention decisions remain open. The [04 comparison](code/04/04-owner-comparison.sql) and [05 inventory](code/05/05-supabase-update.sql) depend on approved diagnostic functions. See [Supabase row security](https://supabase.com/docs/guides/database/postgres/row-level-security).
+
+**Examples of proposed changes** include the [Worker scheduler](code/09/09-backend-repo.md) and [Cloudflare binding](code/09/09-cloudflare.md), [submission confirmation](code/12/12-offline-repo.md), [connectivity handling](code/19/19-offline-repo.md), [accessible progress](code/20/20-offline-repo.md) and [separate request switch](code/23/23-backend-repo.md). Apply the changes in dependency order. Source excerpts reflect the linked commits. Reconcile newer edits before applying a diff. None of these examples changes running services or marks a row complete.
+
 ## Progress
 
 **0 of 24 subtasks closed** · Next up is [01](01-scope-and-ownership.md).

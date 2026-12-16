@@ -7,6 +7,10 @@
 **Targets** Offline  
 [Offline `main`](https://github.com/georgekarlr/studyverse-offline/tree/main) is the application and documentation branch. Backend reference only · [Worker `stage-1`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1). No backend edit in this step.
 
+## Code and settings
+
+[Offline](code/12/12-offline-repo.md) · [Backend](code/12/12-backend-repo.md) · [Supabase · no SQL](code/12/12-supabase-update.sql) · [Cloudflare](code/12/12-cloudflare.md)
+
 ## What changes
 
 A submission can outlive its editor or lose a response. Distinguish local preparation, confirmed content, an active request and a committed publication.

@@ -7,6 +7,10 @@
 **Targets** Offline  
 [Offline `main`](https://github.com/georgekarlr/studyverse-offline/tree/main) is the application and documentation branch. Backend reference only · [Worker `stage-1`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1). No backend edit in this step.
 
+## Code and settings
+
+[Offline](code/10/10-offline-repo.md) · [Backend](code/10/10-backend-repo.md) · [Supabase · no SQL](code/10/10-supabase-update.sql) · [Cloudflare](code/10/10-cloudflare.md)
+
 ## What changes
 
 Each category already builds runnable content. Publication must bind the saved project, prepared bytes and creator confirmation without changing ordinary exports.

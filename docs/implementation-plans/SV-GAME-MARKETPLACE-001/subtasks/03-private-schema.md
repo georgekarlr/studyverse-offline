@@ -7,6 +7,12 @@
 **Targets** Worker + Supabase  
 [Offline `main`](https://github.com/georgekarlr/studyverse-offline/tree/main) is the application and documentation branch. Backend edits go to [Worker `stage-1`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1).
 
+## Code and settings
+
+[Offline](code/03/03-offline-repo.md) · [Backend](code/03/03-backend-repo.md) · [Supabase SQL](code/03/03-supabase-update.sql) · [Cloudflare](code/03/03-cloudflare.md) · [Review-only DDL](code/03/03-review-only.sql)
+
+The first SQL file is read-only. The separate review candidate contains persistent DDL and requires explicit database approval.
+
 ## What changes
 
 The eight-table foundation is review SQL. Request access and maintenance access still need separate, approved database paths.

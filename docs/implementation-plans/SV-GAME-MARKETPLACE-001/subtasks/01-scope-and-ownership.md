@@ -7,6 +7,10 @@
 **Targets** Offline + Worker  
 [Offline `main`](https://github.com/georgekarlr/studyverse-offline/tree/main) is the application and documentation branch. Read both heads here. Backend changes belong on [Worker `stage-1`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1).
 
+## Code and settings
+
+[Offline](code/01/01-offline-repo.md) · [Backend](code/01/01-backend-repo.md) · [Supabase SQL](code/01/01-supabase-update.sql) · [Cloudflare](code/01/01-cloudflare.md)
+
 ## What changes
 
 The parent plan lists proposed routes and older integration points. The two codebases already contain gated implementations. This step fixes the baseline for the next edits.

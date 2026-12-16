@@ -1,0 +1,4 @@
+-- 10 | Seal the exact creator runnable
+-- Companion guide: ../../10-prepare-runnable.md
+-- NO SQL TO RUN. Sealing and digest confirmation use the local draft store. No database change.
+-- Continue with the repository guide for this step.

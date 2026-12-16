@@ -7,6 +7,10 @@
 **Targets** Offline  
 [Offline `main`](https://github.com/georgekarlr/studyverse-offline/tree/main) is the application and documentation branch. Backend reference only · [Worker `stage-1`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1). No backend edit in this step.
 
+## Code and settings
+
+[Offline](code/14/14-offline-repo.md) · [Backend](code/14/14-backend-repo.md) · [Supabase SQL](code/14/14-supabase-update.sql) · [Cloudflare](code/14/14-cloudflare.md)
+
 ## What changes
 
 Ownership can be cached without an installation. A failed fetch must leave the last successful account snapshot intact.

@@ -7,6 +7,10 @@
 **Targets** Worker + Supabase  
 [Offline `main`](https://github.com/georgekarlr/studyverse-offline/tree/main) is the application and documentation branch. Backend edits go to [Worker `stage-1`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1).
 
+## Code and settings
+
+[Offline](code/07/07-offline-repo.md) · [Backend](code/07/07-backend-repo.md) · [Supabase SQL](code/07/07-supabase-update.sql) · [Cloudflare](code/07/07-cloudflare.md)
+
 ## What changes
 
 Current runtime bytes, growth reservations and temporary multipart data have different lifetimes. Totals and inventory must describe the same owner obligations.

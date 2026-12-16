@@ -7,6 +7,10 @@
 **Targets** Offline  
 [Offline `main`](https://github.com/georgekarlr/studyverse-offline/tree/main) is the application and documentation branch. Backend reference only · [Worker `stage-1`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1). No backend edit in this step.
 
+## Code and settings
+
+[Offline](code/18/18-offline-repo.md) · [Backend](code/18/18-backend-repo.md) · [Supabase · no SQL](code/18/18-supabase-update.sql) · [Cloudflare](code/18/18-cloudflare.md)
+
 ## What changes
 
 A selection card contains metadata only. Resolve the authorized active generation at launch, then retain the existing player and host scoring logic.
