@@ -4,7 +4,7 @@
 
 ## Progress
 
-**15 of 24 steps implemented · 9 still open · Marketplace switches closed in reviewed source**
+**15 of 24 steps implemented · 9 still open · Offline marketplace UI enabled · Online access and binary packages pending**
 
 Updated 17 December 2026 against [Offline main · 6cd44b8](https://github.com/georgekarlr/studyverse-offline/commit/6cd44b8158bacf71e243537784d6dc409eee2fe0) and [Worker stage-1 · c6655f6](https://github.com/georgekarlr/studyverse-hyperdrive-worker/commit/c6655f69acc3bb9c129f33175188f71571644580). This is a source and configuration inventory. End-user behavior and a marketplace production release have not been established.
 
@@ -52,13 +52,13 @@ Updated 17 December 2026 against [Offline main · 6cd44b8](https://github.com/ge
 
 ### 22 Desktop packaging
 
-[Open 22 and prepare desktop icons](code/22/README.md).
+[Confirm desktop signing and delivery](code/22/README.md). The five bundle icons are included.
 
 **Complete when** every agreed target has its packaging inputs and delivery path ready for 23. [Detailed guide](22-native-readiness.md)
 
 ### 23 Production activation
 
-[Open 23 and release in order](code/23/README.md).
+[Finish online activation](code/23/README.md). The Offline client exposes the library tabs and local preparation. The reviewed Worker still declines online requests. A first submission checks access before locking its details.
 
 **Complete when** the release owner has actual deployment results for the database, Worker and agreed client targets. Record any partial delivery as open. [Detailed guide](23-release-order.md)
 

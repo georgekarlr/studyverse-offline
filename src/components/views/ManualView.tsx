@@ -2,6 +2,7 @@ import React from 'react';
 import { marketplaceUiEnabled } from '../../marketplace/releasePolicy';
 
 const marketplaceHelp = marketplaceUiEnabled() ? [
+  'You can prepare and Live Test a saved game locally. Fetching lists, publishing and installing require the online marketplace. If the service is unavailable, try again later. A failed access check leaves your preparation editable. For a submission already in progress, use Pending Submissions with the same account.',
   'Open the game category and select Owned Games → Fetch Games while connected. Fetching refreshes your account list. Select Install to download a game, then open Installed Modules. Standard and Session games are available in compatible practice sessions. Adventure and Independent games have their own Play controls.',
   'To publish, save an editable project in Game Module IDE. Choose Submit to Marketplace → Prepare Game → Open Live Test. Play the prepared game, then confirm that version. Prepare and confirm again if you change the runnable. Enter a title, description, tags, a YouTube gameplay link, visibility, version and release notes. Only me also requires the link. Publication is free. Select Publish Game while connected.',
   'My Publications → Fetch Publications shows your listings. Edit Metadata changes the listing without replacing the game or clearing saves. To publish a new version, choose Publish Update and a compatible saved project. Keep your local project. Deleting the publication prevents future installs and updates.',

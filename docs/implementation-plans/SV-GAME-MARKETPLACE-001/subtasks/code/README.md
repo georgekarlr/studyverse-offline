@@ -12,8 +12,8 @@ The folder numbers identify parts of the original plan. Follow this order becaus
 | [04 · apply the shared quota migration](04/README.md) | Supabase SQL Editor | Use the approved reserve and save the meter fingerprint. |
 | [07 · prepare the backend code](07/README.md) | Offline terminal → backend files | Apply the backend edits once with the limits and fingerprint. |
 | [09 · connect scheduled cleanup](09/README.md) | Database owner, Cloudflare and Offline terminal | Prepare the dedicated connection and the ten-minute job. |
-| [22 · prepare desktop icons](22/README.md) | Offline IDE | Desktop only. You can do this independently. |
-| [23 · release in order](23/README.md) | Offline terminal and production deployments | Deliver recovery, requests, approved formats and then the UI. |
+| [22 · desktop delivery](22/README.md) | Desktop release owner | Confirm signing and distribution for each target. Icons are included. |
+| [23 · release in order](23/README.md) | Offline terminal and production deployments | Deliver recovery, requests and approved formats. The Offline UI is enabled in source. |
 | [24 · record the actual delivery](24/README.md) | Offline plan history | Only after an actual release attempt. |
 
 **No action needed** in 01, 02, 06 or 10–21. Their code is already present. [One progress tracker](../README.md#progress) records the status. The production app is already connected. Marketplace settings and delivery are tracked separately.

@@ -129,6 +129,10 @@ export function createMarketplaceApi(owner:string){
   const res=await fetch(BASE+path,{method,headers,body,cache:'no-store',signal:combined});
   if(!res.ok){
    const v=await res.json().catch(()=>null);
+   if(res.status===503&&v?.error?.code==='offline_game_unavailable'){
+    throw new MarketplaceApiError(res.status,v.error.code,
+     'Online marketplace services are unavailable. You can still prepare and test games locally. Try again later.');
+   }
    throw new MarketplaceApiError(res.status,typeof v?.error?.code==='string'?v.error.code:'marketplace_request_failed',
     typeof v?.error?.message==='string'?v.error.message:'StudyVerse marketplace request failed.');
   }
@@ -144,6 +148,11 @@ export function createMarketplaceApi(owner:string){
  function paging(cursor:string|null){return '?limit=100'+(cursor?'&cursor='+encodeURIComponent(id(cursor)):'');}
  return {
   owner,
+  async checkPublicationAccess(signal?:AbortSignal){
+   // Only on an explicit first submission. Read one page entry without
+   // replacing the user's cached list or creating a transfer.
+   page(await jsonRequest('/publications?limit=1','GET',undefined,signal),v=>publication(v,owner));
+  },
   async publications(cursor:string|null=null,signal?:AbortSignal){return page(await jsonRequest('/publications'+paging(cursor),'GET',undefined,signal),v=>publication(v,owner));},
   async owned(cursor:string|null=null,signal?:AbortSignal){return page(await jsonRequest('/owned'+paging(cursor),'GET',undefined,signal),v=>owned(v,owner));},
   async beginPublication(publicationId:string|null,input:PublicationInput,signal?:AbortSignal){

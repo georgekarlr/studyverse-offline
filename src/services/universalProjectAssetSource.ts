@@ -19,7 +19,7 @@ export function createRepositoryAssetByteSource(
   moduleId: string,
   manifest: UniversalAssetManifest
 ): AssetByteSource {
-  const descriptors: readonly AssetDescriptorEntry[] = Object.freeze(
+  const descriptors = Object.freeze(
     manifest.entries.map((entry) =>
       Object.freeze({
         path: entry.path,

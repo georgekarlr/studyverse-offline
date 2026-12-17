@@ -126,15 +126,20 @@ export async function openPublicationDrafts(repo:StudyRepository,owner:string){
  async function submitCurrent(draft:PublicationDraft,metadata:PublicationInput['metadata'],progress:TransferProgress,signal?:AbortSignal):Promise<PublicationDraft>{
   if(draft.outcome)return draft;
   let current=draft;
+  const api=createMarketplaceApi(owner);
   if(!current.input){
    await assertSubmissionRuntime(draft.prepared,draft.confirmation);
+   const details=normalizePublicationDetails(metadata);
+   // Keep the preparation editable if the server is closed. Never clear
+   // or re-key a previous attempt whose outcome may still be unknown.
+   await api.checkPublicationAccess(signal);
    await assertPublicationSourceCurrent(repo,current.projectId,current.sourceFingerprint);
+   signal?.throwIfAborted();
    // Freeze the intent before ANY network write. Retries reuse the same key and fields.
    current=await change(current,{input:{expectedBaseRevision:current.destination.expectedBaseRevision,
     expectedMetadataGeneration:current.destination.expectedMetadataGeneration,requestKey:current.requestKey,
-    metadata:normalizePublicationDetails(metadata),descriptor:current.descriptor}});
+    metadata:details,descriptor:current.descriptor}});
   }
-  const api=createMarketplaceApi(owner);
   if(!current.target){
    const r=await startPublication(api,current.destination.publicationId,current.input!,current.prepared,current.confirmation,signal);
    const target:TransferTarget={accountId:owner,publicationId:r.publicationId,sessionId:r.transferId,

@@ -2,7 +2,7 @@
 
 **This is the release step.** Skip any stage already delivered. Your current app can be live while the marketplace stays closed. Do not enable a switch to work around missing permissions or a blocked cleanup job.
 
-Before you start, the shared database changes must be in place, provider recovery accepted, the approved 07 edits ready and the dedicated 09 connection provisioned. Include [22](../22/README.md) for any desktop target being released. If a requirement is still open, keep the feature closed.
+Before you start, the shared database changes must be in place, provider recovery accepted, the approved 07 edits ready and the dedicated 09 connection provisioned. Include [22](../22/README.md) for any desktop target being released. If a requirement is still open, keep online requests closed.
 
 ## How to use each command
 
@@ -43,7 +43,9 @@ node docs/implementation-plans/SV-GAME-MARKETPLACE-001/subtasks/code/local-ide.m
 
 Commit the local change to `src/marketplace/releasePolicy.ts` in **Offline**. Keep it for the same client delivery as D.
 
-## D. Offline · show the marketplace last
+## D. Offline · confirm marketplace access
+
+The client UI is enabled in source. Skip the command below unless restoring access after a pause. While the Worker is unavailable, creators can prepare and test games locally. New submissions check availability before recording an upload request. After Worker activation, verify authenticated fetches against the deployed client.
 
 ```sh
 node docs/implementation-plans/SV-GAME-MARKETPLACE-001/subtasks/code/local-ide.mjs client-open

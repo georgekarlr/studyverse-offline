@@ -118,8 +118,10 @@ test('P12.03: ManualView reflects current Universal runtime, backups, ZIP packag
   assert.equal(manual.includes("title: '1. Creating a Study Set'"), true);
   assert.equal(manual.includes("title: '2. Adding Each Study Item Type'"), true);
   assert.equal(manual.includes("title: '4. Configuring a Multi-Set Study Session'"), true);
-  assert.equal(manual.includes("title: '6. How Grading and Progress Work'"), true);
-  assert.equal(manual.includes("title: '9. Using StudyVerse Offline Without Internet'"), true);
+  assert.equal(manual.includes("title: '6. How Grading, Progress & Continuity Work'"), true);
+  assert.equal(manual.includes("title: '9. Using StudyVerse Offline & Updating the PWA'"), true);
+  assert.ok(manual.includes('...marketplaceHelp'));
+  assert.ok(manual.includes('A failed access check leaves your preparation editable.'));
 
   // Stale statements removed
   assert.equal(manual.includes('Standalone export remains unavailable'), false);

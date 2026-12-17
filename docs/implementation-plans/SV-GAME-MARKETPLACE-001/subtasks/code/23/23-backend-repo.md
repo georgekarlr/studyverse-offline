@@ -2,7 +2,7 @@
 
 [Guide](../../23-release-order.md) · [Current status](../../README.md#progress) · [Local export](../COMPLETE.md)
 
-Accounting, request admission, binary format and maintenance remain independently controlled. Keep the client and Worker switches closed until the applicable access, quota, recovery and delivery requirements above are satisfied.
+Accounting, request admission, binary format and maintenance remain independently controlled. The Offline UI is enabled for local use. Keep Worker admission and binary formats closed until their respective access, quota, recovery and delivery requirements are met.
 
 ## Committed Worker · stage-1
 

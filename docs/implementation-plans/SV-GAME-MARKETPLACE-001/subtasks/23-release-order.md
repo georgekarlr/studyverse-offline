@@ -27,12 +27,12 @@ The current Worker switch controls both route access and object accounting. Turn
 
 3. **Cloudflare** — Bind the approved request and maintenance connections, private B2 provider settings and scheduler from 08–09. Retain the existing QR trigger. Record the target Worker version and resource names without credentials. Keep provider recovery available before admitting new obligations.
 
-4. **Worker then Offline** — Use the existing production path for a backward-compatible Worker first. Enable only approved capabilities after their dependencies are in place. Coordinate `offlineGameBinaryEnabled` with [`src/marketplace/releasePolicy.ts#marketplaceBinaryPackageEnabled`](https://github.com/georgekarlr/studyverse-offline/blob/main/src/marketplace/releasePolicy.ts). Expose `marketplaceUiEnabled` last. Keep unavailable paid capabilities closed.
+4. **Worker then Offline** — Use the existing production path for a backward-compatible Worker first. Enable only approved capabilities after their dependencies are in place. Coordinate `offlineGameBinaryEnabled` with [`src/marketplace/releasePolicy.ts#marketplaceBinaryPackageEnabled`](https://github.com/georgekarlr/studyverse-offline/blob/main/src/marketplace/releasePolicy.ts). The client UI is already enabled. Verify online actions after Worker activation. Keep unavailable paid capabilities closed.
 
 5. If delivery is interrupted, pause new requests and UI exposure. Retain the accounting, reconciliation and authorized cleanup paths, current objects, installed copies and saves. Use scoped forward corrections on the existing refs. Never drop the schema or revert unrelated work.
 
 ## Current outcome
 
-Accounting, request admission, binary format and maintenance remain independently controlled. Keep the client and Worker switches closed until the applicable access, quota, recovery and delivery requirements above are satisfied.
+Accounting, request admission, binary format and maintenance remain independently controlled. The Offline UI is enabled for local use. Keep Worker admission and binary formats closed until their respective access, quota, recovery and delivery requirements are met.
 
 [Return to the shared tracker](README.md#progress).

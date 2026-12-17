@@ -2,7 +2,7 @@
 
 [Guide](../../22-native-readiness.md) · [Current status](../../README.md#progress) · [Local export](../COMPLETE.md)
 
-Pages is configured for the Offline web client. The desktop build entry and Tauri CLI declaration are committed. Desktop distribution inputs, including bundle icons, and native delivery remain unresolved.
+Pages is configured for the Offline web client. The desktop build entry and Tauri CLI declaration are committed. The bundle references three PNG sizes, a Windows ICO and a macOS ICNS generated from the existing StudyVerse artwork. Native compilation, signing and delivery remain unconfirmed.
 
 ## Committed Offline · main
 

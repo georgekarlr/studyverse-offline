@@ -33,6 +33,6 @@ The source tree includes a web build and Tauri configuration. The exact producti
 
 ## Current outcome
 
-Pages is configured for the Offline web client. The desktop build entry and Tauri CLI declaration are committed. Desktop distribution inputs, including bundle icons, and native delivery remain unresolved.
+Pages is configured for the Offline web client. The desktop build entry and Tauri CLI declaration are committed. The bundle references three PNG sizes, a Windows ICO and a macOS ICNS generated from the existing StudyVerse artwork. Native compilation, signing and delivery remain unconfirmed.
 
 [Return to the shared tracker](README.md#progress).
