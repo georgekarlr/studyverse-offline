@@ -1,74 +1,18 @@
 # 22 · Offline application
 
-[Resolve native packaging and hosting gaps](../../22-native-readiness.md) · [Shared progress](../../README.md#progress)
+[Guide](../../22-native-readiness.md) · [Current status](../../README.md#progress) · [Local export](../COMPLETE.md)
 
-[Offline](22-offline-repo.md) · [Backend](22-backend-repo.md) · [Supabase · no SQL](22-supabase-update.sql) · [Cloudflare](22-cloudflare.md)
+Pages is configured for the Offline web client. The desktop build entry and Tauri CLI declaration are committed. Desktop distribution inputs, including bundle icons, and native delivery remain unresolved.
 
-[Full files for step 22](README.md) · [Configuration](../CLOUDFLARE.md) · [SQL order](../DATABASE.md)
+## Committed Offline · main
 
-**Complete replacements**
+- [src-tauri/Cargo.toml](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src-tauri/Cargo.toml)
+- [src-tauri/src/main.rs](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src-tauri/src/main.rs)
+- [src-tauri/tauri.conf.json](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src-tauri/tauri.conf.json)
+- [package.json](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/package.json)
+- [vite.config.ts](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/vite.config.ts)
+- [scripts/build-offline-shell.mjs](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/scripts/build-offline-shell.mjs)
+- [scripts/verify-pwa-build.mjs](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/scripts/verify-pwa-build.mjs)
+- [src-tauri/build.rs](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src-tauri/build.rs)
 
-- [src-tauri/build.rs](complete/src-tauri/build.rs.txt)
-
-**Target** [studyverse-offline / main](https://github.com/georgekarlr/studyverse-offline/tree/main) · [Source snapshot 6d1b835](https://github.com/georgekarlr/studyverse-offline/tree/6d1b835d95b0bb70bd8a3c9dfb89a7a2ed711c36)
-
-Align the existing Tauri configuration with the Cargo build dependency. Add the small build entry below only if the distribution owner confirms Tauri packaging and the file remains absent. Keep the existing shell and production controls unchanged.
-
-## Proposed new file
-
-Create `src-tauri/build.rs` only under the condition above. The Cargo build dependency already exists.
-
-```rust
-fn main() {
-    tauri_build::build();
-}
-```
-
-## Existing code to reuse
-
-These are source excerpts. Open each heading for the complete implementation and imports. Do not paste a second copy into the project.
-
-### [src-tauri/Cargo.toml](https://github.com/georgekarlr/studyverse-offline/blob/6d1b835d95b0bb70bd8a3c9dfb89a7a2ed711c36/src-tauri/Cargo.toml#L1-L17)
-
-```toml
-[package]
-name = "studyverse-offline"
-version = "1.0.0"
-description = "100% Offline Study Sets, Interactive Activities, and Educational Games"
-edition = "2021"
-
-[build-dependencies]
-tauri-build = { version = "2.0", features = [] }
-
-[dependencies]
-tauri = { version = "2.0", features = [] }
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
-
-[features]
-default = ["custom-protocol"]
-custom-protocol = ["tauri/custom-protocol"]
-```
-
-### [src-tauri/src/main.rs](https://github.com/georgekarlr/studyverse-offline/blob/6d1b835d95b0bb70bd8a3c9dfb89a7a2ed711c36/src-tauri/src/main.rs#L1-L7)
-
-```rs
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-
-fn main() {
-    tauri::Builder::default()
-        .run(tauri::generate_context!())
-        .expect("error while running StudyVerse Offline");
-}
-```
-
-### [src-tauri/tauri.conf.json](https://github.com/georgekarlr/studyverse-offline/blob/6d1b835d95b0bb70bd8a3c9dfb89a7a2ed711c36/src-tauri/tauri.conf.json#L6-L11)
-
-```json
-  "build": {
-    "beforeDevCommand": "npm run dev",
-    "devUrl": "http://localhost:3000",
-    "beforeBuildCommand": "npm run build",
-    "frontendDist": "../dist"
-  },
-```
+Copy the complete source only when restoring the corresponding revision. These edits are already present. Do not apply the original proposed patch again.

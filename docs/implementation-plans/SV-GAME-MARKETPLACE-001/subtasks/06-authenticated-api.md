@@ -1,5 +1,7 @@
 # 06 · Connect publication and ownership routes
 
+> Implementation reference. The changes are in source. [See current status](README.md#progress) before using these instructions.
+
 [Progress and step guide](README.md) · [Previous · 05](05-reserve-retention.md) · [Next · 07](07-object-quota.md)
 
 **Parent phase** P03 &nbsp; · &nbsp; **Depends on** [02](02-contracts.md), [03](03-private-schema.md)
@@ -17,7 +19,7 @@
 
 The dispatcher already handles the marketplace prefix behind a release switch. Finish the authenticated contract in place. Preserve existing Online locks.
 
-## Steps
+## Implementation reference
 
 1. **Worker** — In [`src/index.ts`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/src/index.ts) retain `isOfflineGameMarketplacePath`, membership enforcement and `handleOfflineGameMarketplace`. Keep [`src/db-routing.ts`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/src/db-routing.ts) on the uncached authenticated path. Keep legacy `/v1/game-sdk` and public catalog behavior unchanged.
 
@@ -29,8 +31,8 @@ The dispatcher already handles the marketplace prefix behind a release switch. F
 
 5. **Supabase** — Use 03 policies and 04–05 accounting for writes. **Cloudflare** — Preserve `DB_CONNECTION_MODE` split routing and `FRESH_HYPERDRIVE`. Never add this namespace to anonymous caching. Leave the gate closed.
 
-## Finish this step
+## Current outcome
 
-Link the aligned client and Worker handlers. Identify the exact role and route dependencies still awaiting activation.
+Authenticated metadata, publication and transfer handlers are wired through the Worker dispatcher. Effective access is tracked in 03.
 
-[Update row 06 in the shared tracker](README.md#progress).
+[Return to the shared tracker](README.md#progress).

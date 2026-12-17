@@ -1,5 +1,7 @@
 # 24 · Record the actual production outcome
 
+> Open work is limited to the items in the tracker. [See current status](README.md#progress) before using these instructions.
+
 [Progress and step guide](README.md) · [Previous · 23](23-release-order.md)
 
 **Parent phase** P16 &nbsp; · &nbsp; **Depends on** [23](23-release-order.md)
@@ -17,7 +19,7 @@
 
 A source revision does not establish that Cloudflare or the installed client serves it. Close the rollout with actual delivery records.
 
-## Steps
+## Implementation reference
 
 1. **Worker and Cloudflare** — In row 24 of the tracker link the deployed `stage-1` commit, Worker deployment identifier, time and outcome. Include the registered maintenance state and marketplace, accounting and binary decisions. Keep identifiers free of credentials.
 
@@ -29,8 +31,8 @@ A source revision does not establish that Cloudflare or the installed client ser
 
 5. Preserve existing ownership boundaries. Close only this work’s coordination scope when eligible. Do not change Online application code or other owners’ records.
 
-## Finish this step
+## Current outcome
 
-The release entry identifies the actual production outcome for each agreed target and any remaining restrictions. A source commit alone cannot close this row.
+Record deployed versions and the release outcome after actual delivery. A source commit does not establish production availability.
 
-[Update row 24 in the shared tracker](README.md#progress).
+[Return to the shared tracker](README.md#progress).

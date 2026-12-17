@@ -8,11 +8,11 @@
 
 **Secrets** No new Worker secret. A separate Hyperdrive connection requires an approved restricted login.
 
-Use the proposed binding and expression only after approval. The Worker source patch and configuration below are a pair. Keep the payment trigger untouched.
+Use the proposed binding and expression only after approval. The Worker dispatcher is committed. Only the approved connection and schedule remain. Keep the payment trigger untouched.
 
 ## Generate the complete configuration
 
-[Copy the command and enter the real binding ID](../CLOUDFLARE.md#09--dedicated-maintenance-connection). The generator outputs a complete Worker configuration file and keeps the private binding array local. Use this instead of hand-editing the sample below.
+[Copy the command and enter the real binding ID](../CLOUDFLARE.md#09--dedicated-maintenance-connection). The exporter outputs a proposed Worker configuration file and keeps the private binding array local. Use the dedicated ID supplied for the approved connection.
 
 ## Binding and trigger contract
 

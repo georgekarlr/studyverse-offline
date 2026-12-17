@@ -1,5 +1,7 @@
 # 04 · Integrate shared PostgreSQL usage and enforcement
 
+> Open work is limited to the items in the tracker. [See current status](README.md#progress) before using these instructions.
+
 [Progress and step guide](README.md) · [Previous · 03](03-private-schema.md) · [Next · 05](05-reserve-retention.md)
 
 **Parent phase** P02 · P04 &nbsp; · &nbsp; **Depends on** [03](03-private-schema.md)
@@ -13,13 +15,13 @@
 
 [Offline](code/04/04-offline-repo.md) · [Backend](code/04/04-backend-repo.md) · [Supabase SQL](code/04/04-supabase-update.sql) · [Cloudflare](code/04/04-cloudflare.md) · [Review-only DDL](code/04/04-review-only.sql)
 
-The first SQL file is read-only. The separate review candidate contains persistent DDL and requires explicit database approval.
+The SQL inventory is read-only. The original installation already exists. Do not rerun its DDL.
 
 ## What changes
 
 The shared quota trigger expects public tables. Classroom also pins shared definitions. A separate games total would allow concurrent writes to exceed one account limit.
 
-## Steps
+## Implementation reference
 
 1. **Supabase** — Obtain the exact current shared usage, breakdown, owner resolver and quota enforcement definitions with their grants and peer pins. Use `offline_game_shared_meter_review` from Worker [`sql/review/offline_game_marketplace_accounting_candidate.sql`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/sql/review/offline_game_marketplace_accounting_candidate.sql) as a comparison specification. Stop on unknown drift.
 
@@ -31,8 +33,8 @@ The shared quota trigger expects public tables. Classroom also pins shared defin
 
 5. Reconcile [`src/account-database-storage.ts`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/src/account-database-storage.ts) and [`src/classroom-b1-accounting-status.ts`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/src/classroom-b1-accounting-status.ts) with the existing shared breakdown shape. Include the bounded reserve from 05 in the admission design. **Offline and Cloudflare** require no new meter or binding.
 
-## Finish this step
+## Current outcome
 
-Link the migration and paired Worker changes, including the lock order, attribution map and shared-definition agreement. Leave final reserve amounts to 05.
+The diagnostic functions exist. The shared usage, breakdown and enforcement functions still need the games contribution, peer definition updates and a common policy-before-profile lock order.
 
-[Update row 04 in the shared tracker](README.md#progress).
+[Return to the shared tracker](README.md#progress).

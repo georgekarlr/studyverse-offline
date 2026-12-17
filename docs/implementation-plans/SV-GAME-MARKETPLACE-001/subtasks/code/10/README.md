@@ -1,12 +1,12 @@
 # 10 · Seal the exact creator runnable
 
-[Task steps](../../10-prepare-runnable.md) · [Complete file instructions](../COMPLETE.md) · [Shared progress](../../README.md#progress)
+[Guide](../../10-prepare-runnable.md) · [Shared tracker](../../README.md#progress) · [Export instructions](../COMPLETE.md)
 
-[Offline instructions](10-offline-repo.md) · [Worker instructions](10-backend-repo.md) · [SQL Editor](10-supabase-update.sql) · [Cloudflare](10-cloudflare.md)
+Shared preparation rejects protected projects and binds confirmation to the saved runnable.
 
-## Generate the files
+## Complete source
 
-From the Offline root with both pinned checkouts available, copy this block. For Offline alone, omit the Worker path.
+These links open the full committed files. To export this step locally from the Offline checkout, use the command below. Omit the final argument for Offline only.
 
 ```sh
 node docs/implementation-plans/SV-GAME-MARKETPLACE-001/subtasks/code/assemble.mjs 10 ../studyverse-hyperdrive-worker
@@ -14,33 +14,26 @@ node docs/implementation-plans/SV-GAME-MARKETPLACE-001/subtasks/code/assemble.mj
 
 ## Offline · main
 
-Use these complete replacements. The files under `complete/` are stored as text to keep them outside the app build. Copy their contents into the exact target paths below.
+- [src/marketplace/publicationPreparation.ts](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src/marketplace/publicationPreparation.ts)
+- [src/persistence/repository.ts](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src/persistence/repository.ts)
+- [src/marketplace/preparedRuntime.ts](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src/marketplace/preparedRuntime.ts)
+- [src/engine/sharedIdeTransfers.ts](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src/engine/sharedIdeTransfers.ts)
+- [src/engine/runnableAppBuilder.ts](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src/engine/runnableAppBuilder.ts)
+- [src/marketplace/codeOptimization.ts](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src/marketplace/codeOptimization.ts)
+- [src/marketplace/packagePreparation.ts](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src/marketplace/packagePreparation.ts)
+- [src/components/ide/PublicationLiveTest.tsx](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src/components/ide/PublicationLiveTest.tsx)
+- [src/marketplace/publicationDrafts.ts](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src/marketplace/publicationDrafts.ts)
 
-- [Copy full src/marketplace/publicationPreparation.ts](complete/src/marketplace/publicationPreparation.ts.txt)
-
-**Full baseline files for reference**
-
-- [src/persistence/repository.ts](https://github.com/georgekarlr/studyverse-offline/blob/4d9285b310b7d61ae5bed91759cec363fd23416f/src/persistence/repository.ts)
-- [src/marketplace/preparedRuntime.ts](https://github.com/georgekarlr/studyverse-offline/blob/4d9285b310b7d61ae5bed91759cec363fd23416f/src/marketplace/preparedRuntime.ts)
-- [src/engine/sharedIdeTransfers.ts](https://github.com/georgekarlr/studyverse-offline/blob/4d9285b310b7d61ae5bed91759cec363fd23416f/src/engine/sharedIdeTransfers.ts)
-- [src/engine/runnableAppBuilder.ts](https://github.com/georgekarlr/studyverse-offline/blob/4d9285b310b7d61ae5bed91759cec363fd23416f/src/engine/runnableAppBuilder.ts)
-- [src/marketplace/codeOptimization.ts](https://github.com/georgekarlr/studyverse-offline/blob/4d9285b310b7d61ae5bed91759cec363fd23416f/src/marketplace/codeOptimization.ts)
-- [src/marketplace/packagePreparation.ts](https://github.com/georgekarlr/studyverse-offline/blob/4d9285b310b7d61ae5bed91759cec363fd23416f/src/marketplace/packagePreparation.ts)
-- [src/components/ide/PublicationLiveTest.tsx](https://github.com/georgekarlr/studyverse-offline/blob/4d9285b310b7d61ae5bed91759cec363fd23416f/src/components/ide/PublicationLiveTest.tsx)
-- [src/marketplace/publicationDrafts.ts](https://github.com/georgekarlr/studyverse-offline/blob/4d9285b310b7d61ae5bed91759cec363fd23416f/src/marketplace/publicationDrafts.ts)
+[Application notes](10-offline-repo.md)
 
 ## Worker · stage-1
 
-No new Worker replacement is supplied in this step. Reuse the existing implementation below.
+- [src/offline-game-marketplace/runtime-format.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/offline-game-marketplace/runtime-format.ts)
 
-**Full baseline files for reference**
-
-- [src/offline-game-marketplace/runtime-format.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/ec446ebff2fd671b78878266b82444cba1b66a1f/src/offline-game-marketplace/runtime-format.ts)
+[Backend notes](10-backend-repo.md)
 
 ## Supabase and Cloudflare
 
-No database edit. The SQL file is comments only. [Open the step SQL](10-supabase-update.sql).
+[SQL reference](10-supabase-update.sql) · [Step configuration](10-cloudflare.md) · [Environment settings](../CLOUDFLARE.md)
 
-[Step configuration](10-cloudflare.md) · [Environment instructions and secrets](../CLOUDFLARE.md)
-
-Return to the [task outcome](../../10-prepare-runnable.md#finish-this-step) before updating progress.
+Only change service settings identified in the [remaining work](../../README.md#progress).

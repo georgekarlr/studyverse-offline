@@ -1,12 +1,12 @@
 # 24 · Record the actual production outcome
 
-[Task steps](../../24-release-record.md) · [Complete file instructions](../COMPLETE.md) · [Shared progress](../../README.md#progress)
+[Guide](../../24-release-record.md) · [Shared tracker](../../README.md#progress) · [Export instructions](../COMPLETE.md)
 
-[Offline instructions](24-offline-repo.md) · [Worker instructions](24-backend-repo.md) · [SQL Editor](24-supabase-update.sql) · [Cloudflare](24-cloudflare.md)
+Record deployed versions and the release outcome after actual delivery. A source commit does not establish production availability.
 
-## Generate the files
+## Complete source
 
-From the Offline root with both pinned checkouts available, copy this block. For Offline alone, omit the Worker path. This task records real delivery evidence. Both source files describe switches only.
+These links open the full committed files. To export this step locally from the Offline checkout, use the command below. Omit the final argument for Offline only.
 
 ```sh
 node docs/implementation-plans/SV-GAME-MARKETPLACE-001/subtasks/code/assemble.mjs 24 ../studyverse-hyperdrive-worker
@@ -14,24 +14,18 @@ node docs/implementation-plans/SV-GAME-MARKETPLACE-001/subtasks/code/assemble.mj
 
 ## Offline · main
 
-No new Offline replacement is supplied in this step. Reuse the existing implementation below.
+- [src/marketplace/releasePolicy.ts](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src/marketplace/releasePolicy.ts)
 
-**Full baseline files for reference**
-
-- [src/marketplace/releasePolicy.ts](https://github.com/georgekarlr/studyverse-offline/blob/4d9285b310b7d61ae5bed91759cec363fd23416f/src/marketplace/releasePolicy.ts)
+[Application notes](24-offline-repo.md)
 
 ## Worker · stage-1
 
-No new Worker replacement is supplied in this step. Reuse the existing implementation below.
+- [src/offline-game-marketplace/release-policy.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/offline-game-marketplace/release-policy.ts)
 
-**Full baseline files for reference**
-
-- [src/offline-game-marketplace/release-policy.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/ec446ebff2fd671b78878266b82444cba1b66a1f/src/offline-game-marketplace/release-policy.ts)
+[Backend notes](24-backend-repo.md)
 
 ## Supabase and Cloudflare
 
-Use the read-only SQL file only when its stated prerequisites are present. [Open the step SQL](24-supabase-update.sql).
+[SQL reference](24-supabase-update.sql) · [Step configuration](24-cloudflare.md) · [Environment settings](../CLOUDFLARE.md)
 
-[Step configuration](24-cloudflare.md) · [Environment instructions and secrets](../CLOUDFLARE.md)
-
-Use the [Offline release entry](24-offline-repo.md) and [Worker record](24-cloudflare.md) in the parent history. A source commit alone cannot close delivery.
+Only change service settings identified in the [remaining work](../../README.md#progress).

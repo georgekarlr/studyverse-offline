@@ -1,5 +1,7 @@
 # 02 · Align client and Worker contracts
 
+> Implementation reference. The changes are in source. [See current status](README.md#progress) before using these instructions.
+
 [Progress and step guide](README.md) · [Previous · 01](01-scope-and-ownership.md) · [Next · 03](03-private-schema.md)
 
 **Parent phase** P01 &nbsp; · &nbsp; **Depends on** [01](01-scope-and-ownership.md)
@@ -17,7 +19,7 @@
 
 A locally saved intent must still mean the same thing after a reconnect, a server update or a category switch.
 
-## Steps
+## Implementation reference
 
 1. **Offline** — In [`src/marketplace/domain.ts`](https://github.com/georgekarlr/studyverse-offline/blob/main/src/marketplace/domain.ts) keep account, publication and category identity separate from installation generation. Use `sameRuntime` for format, revision, byte length and SHA-256 comparisons. Use `deriveOwnedGameState` for display decisions across all categories.
 
@@ -29,8 +31,8 @@ A locally saved intent must still mean the same thing after a reconnect, a serve
 
 5. **Supabase and Cloudflare** — No resource changes. Carry any changed persisted fields into 03 before changing client writes. Keep the existing API origin and `/v1/game-marketplace` prefix.
 
-## Finish this step
+## Current outcome
 
-Record the paired source references and any compatibility mapping. All four categories consume one contract and a stale request cannot silently select a new revision.
+Client and Worker use the same account/publication identity, runtime format, revision, byte count and SHA-256. Missing historical format maps to HTML.
 
-[Update row 02 in the shared tracker](README.md#progress).
+[Return to the shared tracker](README.md#progress).

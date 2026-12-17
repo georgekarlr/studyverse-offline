@@ -29,7 +29,7 @@ This action depends on the approved isolated login. The [SQL preparation](DATABA
 
 1. Open the Cloudflare account that owns the existing Worker, then **Hyperdrive → Create configuration**. Suggested name is `studyverse-game-maintenance`. Select PostgreSQL. Use the same approved primary as the fresh route and a distinct `studyverse_game_maintenance` login. Use the host, port, database, user format and TLS details supplied for that connection by the database owner. For a Supabase pooler, use the approved session endpoint. Do not infer a password or reuse an application credential.
 2. Disable query caching for this configuration. Preserve TLS requirements. Keep the credential inside the Hyperdrive connection. Save only under deployment authorization and copy the new configuration ID. This ID is different from a Worker ID, project ref or database URL.
-3. From the Offline checkout root, use the following POSIX shell block. Enter **only the new configuration ID** at the prompt. This produces a complete `wrangler.jsonc` alongside the dispatcher and environment types in a new local folder. It performs no deployment.
+3. From the Offline checkout root, use the following POSIX shell block. Enter **only the new configuration ID** at the prompt. This produces a complete `wrangler.jsonc` alongside the committed dispatcher and environment types in a new local folder. It performs no deployment.
 
 ```sh
 printf 'Dedicated maintenance Hyperdrive ID > '
@@ -38,7 +38,7 @@ node docs/implementation-plans/SV-GAME-MARKETPLACE-001/subtasks/code/assemble.mj
 unset maintenance_id
 ```
 
-4. Use the generated `changes/backend/wrangler.jsonc` with `changes/backend/src/index.ts` and `changes/backend/src/types.ts` in the Worker checkout. Reconcile later configuration changes first. The generator preserves the existing binding array and QR expiry schedule and adds the distinct maintenance entry below.
+4. The dispatcher and environment type are already integrated. Review the generated `configuration/backend/wrangler.jsonc` against the current Worker checkout before any approved configuration change. Reconcile later configuration changes first. The generator preserves the existing binding array and QR expiry schedule and adds the distinct maintenance entry below.
 
 | Binding or trigger | Exact value | Handler |
 | --- | --- | --- |
@@ -46,7 +46,7 @@ unset maintenance_id
 | QR expiry | `*/5 * * * *` | `runQrExpirySchedule` |
 | Marketplace | `*/10 * * * *` | `runOfflineGameMaintenanceSchedule` |
 
-5. Keep `offlineGameMaintenanceEnabled()` false until the approved activation. Do not register a duplicate schedule manually if Wrangler manages it. An omitted ID leaves the configuration unchanged. The other files can still be prepared for review.
+5. Keep `offlineGameMaintenanceEnabled()` false until the approved activation. Do not register a duplicate schedule manually if Wrangler manages it. An omitted ID leaves the configuration unchanged. The source export still runs without a binding ID.
 
 [Hyperdrive setup](https://developers.cloudflare.com/hyperdrive/get-started/) · [Query caching](https://developers.cloudflare.com/hyperdrive/configuration/query-caching/) · [Cron triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/)
 

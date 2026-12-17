@@ -1,5 +1,7 @@
 # 16 · Resume and cancel without losing receipts
 
+> Implementation reference. The changes are in source. [See current status](README.md#progress) before using these instructions.
+
 [Progress and step guide](README.md) · [Previous · 15](15-managed-storage.md) · [Next · 17](17-swap-and-uninstall.md)
 
 **Parent phase** P10 &nbsp; · &nbsp; **Depends on** [06](06-authenticated-api.md), [08](08-private-storage.md), [12](12-ide-submission.md), [14](14-owned-games.md), [15](15-managed-storage.md)
@@ -17,7 +19,7 @@
 
 A paused transfer, a missing begin receipt and a successful remote operation awaiting local commit must recover differently.
 
-## Steps
+## Implementation reference
 
 1. **Offline** — In [`src/marketplace/publicationDrafts.ts`](https://github.com/georgekarlr/studyverse-offline/blob/main/src/marketplace/publicationDrafts.ts) and [`localStore.ts`](https://github.com/georgekarlr/studyverse-offline/blob/main/src/marketplace/localStore.ts), save the request key, account, operation, publication target, fingerprint and expected generation before beginning. Use [`management.ts`](https://github.com/georgekarlr/studyverse-offline/blob/main/src/marketplace/management.ts) to bind the recovered session to that exact intent.
 
@@ -29,8 +31,8 @@ A paused transfer, a missing begin receipt and a successful remote operation awa
 
 5. Complete through `POST /transfers/:id/complete`. Revalidate bytes and the final receipt before 17. **Supabase** retains receipts and fences per 05. **Cloudflare** schedules expiry through 09. No new public download URL.
 
-## Finish this step
+## Current outcome
 
-Link both recovery paths and record the state transition for a lost reply before begin, after a part and after completion.
+A missing begin response uses the request key. Uploads use acknowledged offsets, downloads use stored offsets and a lost final receipt is reconciled before local commit.
 
-[Update row 16 in the shared tracker](README.md#progress).
+[Return to the shared tracker](README.md#progress).

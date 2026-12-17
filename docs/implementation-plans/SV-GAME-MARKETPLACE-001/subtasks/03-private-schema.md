@@ -1,5 +1,7 @@
 # 03 · Prepare the private schema and role boundaries
 
+> Open work is limited to the items in the tracker. [See current status](README.md#progress) before using these instructions.
+
 [Progress and step guide](README.md) · [Previous · 02](02-contracts.md) · [Next · 04](04-shared-meter.md)
 
 **Parent phase** P02 &nbsp; · &nbsp; **Depends on** [01](01-scope-and-ownership.md), [02](02-contracts.md)
@@ -13,13 +15,13 @@
 
 [Offline](code/03/03-offline-repo.md) · [Backend](code/03/03-backend-repo.md) · [Supabase SQL](code/03/03-supabase-update.sql) · [Cloudflare](code/03/03-cloudflare.md) · [Review-only DDL](code/03/03-review-only.sql)
 
-The first SQL file is read-only. The separate review candidate contains persistent DDL and requires explicit database approval.
+The SQL inventory is read-only. The original installation already exists. Do not rerun its DDL.
 
 ## What changes
 
 The eight-table foundation is review SQL. Request access and maintenance access still need separate, approved database paths.
 
-## Steps
+## Implementation reference
 
 1. **Worker** — Read [`sql/review/offline_game_marketplace_foundation.sql`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/sql/review/offline_game_marketplace_foundation.sql) alongside [`src/offline-game-marketplace/transactions.ts`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/src/offline-game-marketplace/transactions.ts) and [`maintenance-schedule.ts`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/src/offline-game-marketplace/maintenance-schedule.ts). Classify each statement by request, maintenance or owner-only use. Keep the review file as a candidate.
 
@@ -31,8 +33,8 @@ The eight-table foundation is review SQL. Request access and maintenance access 
 
 5. **Cloudflare** — Map those role names to the request path and the proposed dedicated maintenance binding in 09. Keep provisioning separate from schema authoring. **Offline** keeps using the authenticated API. No client SQL or direct table reads.
 
-## Finish this step
+## Current outcome
 
-Link the reviewed migration, role-to-operation mapping and chosen profile lock approach. Record live application separately in 21.
+The eight private tables have row security. The maintenance role and its private policies exist. The request role still lacks table access. The database owner must approve the narrow request policies and profile-lock design. Do not rerun setup.
 
-[Update row 03 in the shared tracker](README.md#progress).
+[Return to the shared tracker](README.md#progress).

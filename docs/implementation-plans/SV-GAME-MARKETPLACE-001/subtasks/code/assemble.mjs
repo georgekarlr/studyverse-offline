@@ -18,9 +18,6 @@ if (bindingArg && (!worker || !/^[0-9a-f]{32}$/i.test(bindingArg)))
 const roots = {o:offline, w:worker};
 const names = {o:'offline', w:'backend'};
 const selected = Object.keys(plan.steps).sort().filter(id => step === 'all' || step === id);
-const last = selected.at(-1);
-const editIds = Object.keys(plan.steps).sort().filter(id => id <= last);
-const splitLines = s => s.replace(/\r\n/g,'\n').split('\n');
 function git(root, ...args) {
   return execFileSync('git',['-C',root,...args],{encoding:'utf8',maxBuffer:16*1024*1024});
 }
@@ -38,30 +35,6 @@ function put(root,path,body) {
   const target=safe(root,path);
   mkdirSync(dirname(target),{recursive:true,mode:0o700});
   writeFileSync(target,body,{flag:'wx',mode:0o600});
-}
-function applyDiff(text, getSource, save) {
-  const block=text.match(/```diff\n([\s\S]*?)\n```/);
-  if (!block) throw Error('Missing change block');
-  for (const section of block[1].split(/^--- a\//m).slice(1)) {
-    const path=section.split('\n')[0];
-    if(section.split('\n')[1]!=='+++ b/'+path) throw Error('Unexpected rename');
-    const rows=splitLines(getSource(path));
-    let offset=0;
-    for(const hunk of section.split(/^@@ /m).slice(1)){
-      const [head,...changes]=hunk.split('\n');
-      if(changes.at(-1)==='') changes.pop();
-      const [,line,before,,after]=head.match(/^-(\d+),(\d+) \+(\d+),(\d+) @@/);
-      const from=changes.filter(x=>!x.startsWith('+')).map(x=>x.slice(1));
-      const to=changes.filter(x=>!x.startsWith('-')).map(x=>x.slice(1));
-      const index=Number(line)-1+offset;
-      if(from.length!==Number(before)||to.length!==Number(after)||
-         from.some((v,i)=>rows[index+i]!==v))
-        throw Error('Source context differs in '+path+' at '+head+'. Stop and reconcile.');
-      rows.splice(index,from.length,...to);
-      offset+=to.length-from.length;
-    }
-    save(path,rows.join('\n'));
-  }
 }
 function bind(config,id) {
   // This pinned Wrangler file is JSON with a .jsonc extension. Preserve source formatting.
@@ -90,46 +63,20 @@ for(const [side,root] of Object.entries(roots)){
   if(!root){ notes.push('Worker not supplied. Only Offline files assembled.');continue; }
   const sha=plan.baselines[side];
   git(root,'rev-parse','--verify',sha+'^{commit}');
-  const changed=new Map(), sources=new Map();
-  const base=p=>{
-    if(!sources.has(p)) sources.set(p,get(root,sha,p));
-    return sources.get(p);
-  };
-  const current=p=>changed.has(p)?changed.get(p):base(p);
-  for(const id of editIds) {
-    const task=plan.steps[id], edits=task.changes[side];
-    if(!edits.length && !(side==='w'&&id==='09'&&bindingArg)) continue;
-    if(side==='o'){
-      for(const p of edits) changed.set(p,readFileSync(safe(here,id+'/complete/'+p+'.txt'),'utf8').replace(/\r\n/g,'\n'));
-    } else {
-      const doc=readFileSync(join(here,id,id+'-backend-repo.md'),'utf8').replace(/\r\n/g,'\n');
-      if(id==='05'){
-        const fn=doc.match(/```ts\n(export async function withMeteredGameWrite[\s\S]*?)\n```/);
-        if(!fn) throw Error('Missing quota helper');
-        changed.set(edits[0],current(edits[0]).trimEnd()+'\n\n'+fn[1]+'\n');
-      } else {
-        applyDiff(doc,current,(p,s)=>{
-          if(!edits.includes(p)) throw Error('Unexpected change for '+p);
-          changed.set(p,s);
-        });
-      }
-      if(id==='09'&&bindingArg)changed.set('wrangler.jsonc',bind(current('wrangler.jsonc'),bindingArg));
-    }
-  }
-  const references=new Set(selected.flatMap(id=>plan.steps[id][side]));
-  const replacements=new Set(selected.flatMap(id=>plan.steps[id].changes[side]));
-  if(side==='w'&&selected.includes('09')){
-    if(bindingArg)replacements.add('wrangler.jsonc');
-    else notes.push('09 configuration omitted. A dedicated approved Hyperdrive ID is required. Do not register the cron yet.');
-  }
-  for(const path of new Set([...references,...replacements])){
-    const modify=replacements.has(path);
-    if(modify&&!changed.has(path))throw Error('Missing replacement '+path);
-    const bucket=modify?'changes':'reference';
-    const dest=bucket+'/'+names[side]+'/'+path;
-    put(output,dest,modify?changed.get(path):base(path));
+  const paths=new Set(selected.flatMap(id=>plan.steps[id][side]));
+  for(const path of paths){
+    const dest='source/'+names[side]+'/'+path;
+    const source=get(root,sha,path);
+    put(output,dest,source);
     notes.push(dest);
+    if(side==='w' && path==='wrangler.jsonc' && selected.includes('09')){
+      if(bindingArg){
+        const draft='configuration/backend/wrangler.jsonc';
+        put(output,draft,bind(source,bindingArg));
+        notes.push(draft+' (proposed binding and schedule only)');
+      }else notes.push('Maintenance configuration omitted. No dedicated binding ID supplied.');
+    }
   }
 }
 put(output,'CONTENTS.txt',notes.join('\n')+'\n');
-console.log('Only changes/ contains proposed replacements. Read CONTENTS.txt before using any output.');
+console.log('Source snapshots exported. No repository or service changed.');

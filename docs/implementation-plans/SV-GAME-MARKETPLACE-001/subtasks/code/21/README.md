@@ -1,12 +1,12 @@
 # 21 · Update only changed manual instructions
 
-[Task steps](../../21-manual.md) · [Complete file instructions](../COMPLETE.md) · [Shared progress](../../README.md#progress)
+[Guide](../../21-manual.md) · [Shared tracker](../../README.md#progress) · [Export instructions](../COMPLETE.md)
 
-[Offline instructions](21-offline-repo.md) · [Worker instructions](21-backend-repo.md) · [SQL Editor](21-supabase-update.sql) · [Cloudflare](21-cloudflare.md)
+Manual sections 5 and 8 preserve local import help. Marketplace instructions follow feature availability.
 
-## Generate the files
+## Complete source
 
-From the Offline root with both pinned checkouts available, copy this block. For Offline alone, omit the Worker path.
+These links open the full committed files. To export this step locally from the Offline checkout, use the command below. Omit the final argument for Offline only.
 
 ```sh
 node docs/implementation-plans/SV-GAME-MARKETPLACE-001/subtasks/code/assemble.mjs 21 ../studyverse-hyperdrive-worker
@@ -14,22 +14,18 @@ node docs/implementation-plans/SV-GAME-MARKETPLACE-001/subtasks/code/assemble.mj
 
 ## Offline · main
 
-Use these complete replacements. The files under `complete/` are stored as text to keep them outside the app build. Copy their contents into the exact target paths below.
+- [src/components/views/ManualView.tsx](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src/components/views/ManualView.tsx)
 
-- [Copy full src/components/views/ManualView.tsx](complete/src/components/views/ManualView.tsx.txt)
+[Application notes](21-offline-repo.md)
 
 ## Worker · stage-1
 
-No new Worker replacement is supplied in this step. Reuse the existing implementation below.
+- [src/offline-game-marketplace/metadata.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/offline-game-marketplace/metadata.ts)
 
-**Full baseline files for reference**
-
-- [src/offline-game-marketplace/metadata.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/ec446ebff2fd671b78878266b82444cba1b66a1f/src/offline-game-marketplace/metadata.ts)
+[Backend notes](21-backend-repo.md)
 
 ## Supabase and Cloudflare
 
-No database edit. The SQL file is comments only. [Open the step SQL](21-supabase-update.sql).
+[SQL reference](21-supabase-update.sql) · [Step configuration](21-cloudflare.md) · [Environment settings](../CLOUDFLARE.md)
 
-[Step configuration](21-cloudflare.md) · [Environment instructions and secrets](../CLOUDFLARE.md)
-
-Return to the [task outcome](../../21-manual.md#finish-this-step) before updating progress.
+Only change service settings identified in the [remaining work](../../README.md#progress).

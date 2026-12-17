@@ -1,12 +1,12 @@
 # 20 · Finish keyboard, narrow-screen and progress states
 
-[Task steps](../../20-accessible-layout.md) · [Complete file instructions](../COMPLETE.md) · [Shared progress](../../README.md#progress)
+[Guide](../../20-accessible-layout.md) · [Shared tracker](../../README.md#progress) · [Export instructions](../COMPLETE.md)
 
-[Offline instructions](20-offline-repo.md) · [Worker instructions](20-backend-repo.md) · [SQL Editor](20-supabase-update.sql) · [Cloudflare](20-cloudflare.md)
+Library controls, named cards, narrow dialogs and a shared progress component cover uploads, resumes and downloads. Finalizing remains separate from completion.
 
-## Generate the files
+## Complete source
 
-From the Offline root with both pinned checkouts available, copy this block. For Offline alone, omit the Worker path. The full files incorporate 12 and 19 and avoid offering Practice for an unavailable installed game.
+These links open the full committed files. To export this step locally from the Offline checkout, use the command below. Omit the final argument for Offline only.
 
 ```sh
 node docs/implementation-plans/SV-GAME-MARKETPLACE-001/subtasks/code/assemble.mjs 20 ../studyverse-hyperdrive-worker
@@ -14,30 +14,24 @@ node docs/implementation-plans/SV-GAME-MARKETPLACE-001/subtasks/code/assemble.mj
 
 ## Offline · main
 
-Use these complete replacements. The files under `complete/` are stored as text to keep them outside the app build. Copy their contents into the exact target paths below.
+- [src/components/ide/GameModuleLibrary.tsx](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src/components/ide/GameModuleLibrary.tsx)
+- [src/components/ide/PublicationDialog.tsx](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src/components/ide/PublicationDialog.tsx)
+- [src/components/ide/PendingPublicationPanel.tsx](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src/components/ide/PendingPublicationPanel.tsx)
+- [src/components/ide/MarketplaceLibraryPanel.tsx](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src/components/ide/MarketplaceLibraryPanel.tsx)
+- [src/components/ui/TopLayerDialog.tsx](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src/components/ui/TopLayerDialog.tsx)
+- [src/components/ui/ConfirmDialog.tsx](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src/components/ui/ConfirmDialog.tsx)
+- [src/components/ide/MarketplaceTransferPanel.tsx](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src/components/ide/MarketplaceTransferPanel.tsx)
 
-- [Copy full src/components/ide/GameModuleLibrary.tsx](complete/src/components/ide/GameModuleLibrary.tsx.txt)
-- [Copy full src/components/ide/PublicationDialog.tsx](complete/src/components/ide/PublicationDialog.tsx.txt)
-- [Copy full src/components/ide/PendingPublicationPanel.tsx](complete/src/components/ide/PendingPublicationPanel.tsx.txt)
-- [Copy full src/components/ide/MarketplaceLibraryPanel.tsx](complete/src/components/ide/MarketplaceLibraryPanel.tsx.txt)
-
-**Full baseline files for reference**
-
-- [src/components/ui/TopLayerDialog.tsx](https://github.com/georgekarlr/studyverse-offline/blob/4d9285b310b7d61ae5bed91759cec363fd23416f/src/components/ui/TopLayerDialog.tsx)
-- [src/components/ui/ConfirmDialog.tsx](https://github.com/georgekarlr/studyverse-offline/blob/4d9285b310b7d61ae5bed91759cec363fd23416f/src/components/ui/ConfirmDialog.tsx)
+[Application notes](20-offline-repo.md)
 
 ## Worker · stage-1
 
-No new Worker replacement is supplied in this step. Reuse the existing implementation below.
+- [src/offline-game-marketplace/transfer-status.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/offline-game-marketplace/transfer-status.ts)
 
-**Full baseline files for reference**
-
-- [src/offline-game-marketplace/transfer-status.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/ec446ebff2fd671b78878266b82444cba1b66a1f/src/offline-game-marketplace/transfer-status.ts)
+[Backend notes](20-backend-repo.md)
 
 ## Supabase and Cloudflare
 
-No database edit. The SQL file is comments only. [Open the step SQL](20-supabase-update.sql).
+[SQL reference](20-supabase-update.sql) · [Step configuration](20-cloudflare.md) · [Environment settings](../CLOUDFLARE.md)
 
-[Step configuration](20-cloudflare.md) · [Environment instructions and secrets](../CLOUDFLARE.md)
-
-Return to the [task outcome](../../20-accessible-layout.md#finish-this-step) before updating progress.
+Only change service settings identified in the [remaining work](../../README.md#progress).

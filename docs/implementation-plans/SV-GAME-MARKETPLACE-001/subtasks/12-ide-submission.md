@@ -1,5 +1,7 @@
 # 12 · Finish IDE submission and pending drafts
 
+> Implementation reference. The changes are in source. [See current status](README.md#progress) before using these instructions.
+
 [Progress and step guide](README.md) · [Previous · 11](11-format-parity.md) · [Next · 13](13-my-publications.md)
 
 **Parent phase** P06 &nbsp; · &nbsp; **Depends on** [02](02-contracts.md), [10](10-prepare-runnable.md), [11](11-format-parity.md)
@@ -17,7 +19,7 @@
 
 A submission can outlive its editor or lose a response. Distinguish local preparation, confirmed content, an active request and a committed publication.
 
-## Steps
+## Implementation reference
 
 1. **Offline** — Connect [`src/components/ide/EditorPublicationAction.tsx`](https://github.com/georgekarlr/studyverse-offline/blob/main/src/components/ide/EditorPublicationAction.tsx) and [`PublicationDialog.tsx`](https://github.com/georgekarlr/studyverse-offline/blob/main/src/components/ide/PublicationDialog.tsx) to the saved, editable project only. Require title, description, tags, YouTube gameplay URL even for Only me, visibility, pricing, version label and release notes. No image upload. Keep unsupported paid actions unavailable.
 
@@ -29,8 +31,8 @@ A submission can outlive its editor or lose a response. Distinguish local prepar
 
 5. **Worker** — Reuse [`src/offline-game-marketplace/request-reconciliation.ts`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/src/offline-game-marketplace/request-reconciliation.ts) and the publication routes from 06. **Supabase and Cloudflare** have no additional setup.
 
-## Finish this step
+## Current outcome
 
-Record the IDE and pending-panel changes. Both paths announce publication only on a committed receipt and preserve an unresolved submission.
+The IDE and pending panel preserve uncertain requests, confirm discard and cancellation, and report a publication only with a committed outcome.
 
-[Update row 12 in the shared tracker](README.md#progress).
+[Return to the shared tracker](README.md#progress).

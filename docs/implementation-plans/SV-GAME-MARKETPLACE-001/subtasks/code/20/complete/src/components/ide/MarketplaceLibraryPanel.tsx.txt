@@ -1,3 +1,4 @@
+import {MarketplaceTransferPanel} from './MarketplaceTransferPanel';
 import {isSupportedRuntime} from '../../marketplace/runtimeLimits';
 import {useEffect,useId,useRef,useState} from 'react';
 import {ConfirmDialog} from '../ui/ConfirmDialog';
@@ -51,16 +52,16 @@ function ScopedMarketplaceLibraryPanel(props:Props){
  const [choose,setChoose]=useState<PublicationSummary|null>(null),[sourceId,setSourceId]=useState('');
  const [update,setUpdate]=useState<{publication:PublicationSummary;source:GameModuleRecord}|null>(null);
  const [downloading,setDownloading]=useState<string|null>(null);
- const [pausing,setPausing]=useState(false);
- const [progress,setProgress]=useState<{id:string;done:number;total:number}|null>(null);
+ const [progress,setProgress]=useState<{done:number;total:number}|null>(null);
  const active=useRef(false),working=useRef(false),abort=useRef<AbortController|null>(null);
  const chooseId=useId();
+ const [openAttempt,retryOpen]=useState(0);
  useEffect(()=>{
   active.current=true;let current=true;setLoading(true);setService(null);setSnapshot(EMPTY);setError('');setNotice('');
-  void openMarketplaceManagement(repo,owner).then(s=>{if(current){setService(s);setSnapshot(read(s));setNotice(s.initialCleanupWarning??'');setLoading(false);}})
+  void openMarketplaceManagement(repo,owner).then(s=>{if(current){setSnapshot(read(s));setService(s);setNotice(s.initialCleanupWarning??'');setLoading(false);}})
    .catch(e=>{if(current){setError(e instanceof Error?e.message:'Unable to open marketplace library.');setLoading(false);}});
   return()=>{current=false;active.current=false;abort.current?.abort();};
- },[repo,owner]);
+ },[repo,owner,openAttempt]);
  function sync(s:MarketplaceManagement){if(active.current)setSnapshot(read(s));}
  async function run(work:(s:MarketplaceManagement,signal:AbortSignal)=>Promise<void>){
   if(!active.current||!service||working.current||props.installationBusy)return;
@@ -78,10 +79,9 @@ function ScopedMarketplaceLibraryPanel(props:Props){
  const sourceCandidates=props.sourceModules.filter(m=>m.game_type===category&&!m.is_builtin&&!m.is_compiled_app&&!m.portable_package&&m.framework==='vanilla'&&!repo.isProtectedGameModule(m.id));
  function notify(text:string){if(active.current)setNotice(text);}
  function changed(){if(active.current)onChanged?.();}
- function download(id:string,selection:DownloadSelection,reset:boolean){void run(async(s,signal)=>{
+ function download(id:string,selection:DownloadSelection,reset:boolean){if(!online||working.current)return;void run(async(s,signal)=>{
   setDownloading(owned.find(g=>g.publicationId===id)?.metadata.title??'Game');
-  setPausing(false);
-  const result=await s.runDownload(id,selection,reset,(done,total)=>{if(active.current)setProgress({id,done,total});},signal);
+  const result=await s.runDownload(id,selection,reset,(done,total)=>{if(active.current)setProgress({done,total});},signal);
   notify((reset?'Game updated.':'Game installed.')+(result.warning?' '+result.warning:''));changed();
  });}
  function requestDownload(id:string,selection:DownloadSelection,reset:boolean){
@@ -106,30 +106,30 @@ function ScopedMarketplaceLibraryPanel(props:Props){
   notify(tab==='publications'?'Publications refreshed.':'Ownership metadata refreshed. No runtimes downloaded.');changed();
  });
  if(loading)return <p role="status" className="text-sm">Loading managed games…</p>;
- return <section className="space-y-3" aria-label={tab==='owned'?'Owned Games':tab==='publications'?'My Publications':'Managed installed modules'}>
+ if(!service)return <section className="holo-card rounded-xl p-4 space-y-2">
+  <p role="alert" className="text-sm">{error||'Unable to open the game library.'}</p>
+  <button type="button" className={btn} onClick={()=>retryOpen(n=>n+1)}>Retry</button>
+ </section>;
+ return <section className="min-w-0 space-y-3 [overflow-wrap:anywhere]" aria-label={tab==='owned'?'Owned Games':tab==='publications'?'My Publications':'Managed installed modules'}>
   <div className="holo-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
    <div><h2 className="font-semibold">{tab==='owned'?'Owned Games':tab==='publications'?'My Publications':'Managed installations'}</h2>
     <p className="text-xs text-slate-600 dark:text-slate-300">{tab==='publications'?'Manage your published games. Public discovery and acquisition are outside the Offline library.':tab==='owned'?'Fetch games already owned by your account, then install or update them. Public discovery and acquisition are outside the Offline library.':'Installed games are playable locally under your account access policy and are managed separately from editable projects.'}</p>
     {tab!=='installed'&&<p className="text-xs">{(tab==='owned'?snapshot.ownedAt:snapshot.publicationsAt)?'Cached metadata · '+new Date((tab==='owned'?snapshot.ownedAt:snapshot.publicationsAt)!).toLocaleString():'No cached metadata yet.'}</p>}
    </div>
-   <button type="button" className={btn} disabled={networkLocked} onClick={refresh}>{tab==='publications'?'Fetch Publications':'Fetch Games'}</button>
+   {tab!=='installed'&&<button type="button" className={btn} disabled={networkLocked} onClick={refresh}>{tab==='publications'?'Fetch Publications':'Fetch Games'}</button>}
   </div>
   {!online&&<p role="status" className="holo-card-subtle rounded-xl p-3 text-xs">Offline. Cached metadata and local installations remain available. Fetching, transfers and publication changes require a connection.</p>}
   {error&&<p role="alert" className="text-sm text-rose-600 dark:text-rose-300">{error}</p>}
   {notice&&<p role="status" className="text-sm">{notice}</p>}
-  {downloading!==null&&<div className="holo-card rounded-xl p-3 space-y-2">
-   <progress aria-label={'Download '+downloading} className="w-full" value={progress?.done} max={progress?.total}/>
-   <p role="status">{pausing?'Pausing…':progress?mb(progress.done)+' / '+mb(progress.total)+' stored':'Starting download…'}</p>
-   <button type="button" className={btn} disabled={pausing}
-    onClick={()=>{setPausing(true);abort.current?.abort();}}>Pause Transfer</button>
-  </div>}
+  {downloading!==null&&<MarketplaceTransferPanel direction="Download" game={downloading} progress={progress}
+   onPause={()=>abort.current?.abort()}/>}
   {tab==='owned'&&<>
    {intents.map(intent=><article aria-label={owned.find(g=>g.publicationId===intent.publicationId)?.metadata.title??'Pending transfer'} key={intent.requestKey} className="holo-card rounded-xl p-4 space-y-2">
     <h3 className="font-semibold">{owned.find(g=>g.publicationId===intent.publicationId)?.metadata.title??'Pending game transfer'}</h3>
     <p className="text-xs">Pending {intent.installedRevision?'update':'installation'} · {mb(intent.runtime.byteLength)}</p>
     <div className="flex flex-wrap gap-2"><button type="button" className={primary} disabled={networkLocked||!isSupportedRuntime(intent.runtime)} onClick={()=>requestDownload(intent.publicationId,{runtime:intent.runtime,generation:intent.expectedInstallGeneration},Boolean(intent.installedRevision))}>Resume</button><button type="button" className={btn} disabled={networkLocked} onClick={()=>cancelDownload(intent.publicationId)}>Cancel Transfer</button></div>
    </article>)}
-   {!owned.length&&!intents.length&&<p className="holo-card rounded-xl p-4 text-sm">No owned games in this category. Fetch Games refreshes existing account ownership; it does not browse a public catalog or acquire new games.</p>}
+   {!owned.length&&!intents.length&&<p className="holo-card rounded-xl p-4 text-sm">{snapshot.ownedAt?'No owned games in this category.':'Choose Fetch Games while connected to load the games on this account.'}</p>}
    {owned.map(game=>{
     const local=installed.find(i=>i.publicationId===game.publicationId)??null,state=deriveOwnedGameState(game,local),pending=intents.some(i=>i.publicationId===game.publicationId);
     return <article aria-label={game.metadata.title} key={game.publicationId} className="holo-card rounded-2xl p-4 space-y-3"><h3 className="font-semibold break-words">{game.metadata.title}</h3>

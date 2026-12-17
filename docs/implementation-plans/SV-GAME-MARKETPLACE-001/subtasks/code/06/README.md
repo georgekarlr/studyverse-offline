@@ -1,12 +1,12 @@
 # 06 · Connect publication and ownership routes
 
-[Task steps](../../06-authenticated-api.md) · [Complete file instructions](../COMPLETE.md) · [Shared progress](../../README.md#progress)
+[Guide](../../06-authenticated-api.md) · [Shared tracker](../../README.md#progress) · [Export instructions](../COMPLETE.md)
 
-[Offline instructions](06-offline-repo.md) · [Worker instructions](06-backend-repo.md) · [SQL Editor](06-supabase-update.sql) · [Cloudflare](06-cloudflare.md)
+Authenticated metadata, publication and transfer handlers are wired through the Worker dispatcher. Effective access is tracked in 03.
 
-## Generate the files
+## Complete source
 
-From the Offline root with both pinned checkouts available, copy this block. For Offline alone, omit the Worker path.
+These links open the full committed files. To export this step locally from the Offline checkout, use the command below. Omit the final argument for Offline only.
 
 ```sh
 node docs/implementation-plans/SV-GAME-MARKETPLACE-001/subtasks/code/assemble.mjs 06 ../studyverse-hyperdrive-worker
@@ -14,29 +14,23 @@ node docs/implementation-plans/SV-GAME-MARKETPLACE-001/subtasks/code/assemble.mj
 
 ## Offline · main
 
-No new Offline replacement is supplied in this step. Reuse the existing implementation below.
+- [src/marketplace/api.ts](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src/marketplace/api.ts)
 
-**Full baseline files for reference**
-
-- [src/marketplace/api.ts](https://github.com/georgekarlr/studyverse-offline/blob/4d9285b310b7d61ae5bed91759cec363fd23416f/src/marketplace/api.ts)
+[Application notes](06-offline-repo.md)
 
 ## Worker · stage-1
 
-No new Worker replacement is supplied in this step. Reuse the existing implementation below.
+- [src/index.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/index.ts)
+- [src/offline-game-marketplace/routes.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/offline-game-marketplace/routes.ts)
+- [src/db-routing.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/db-routing.ts)
+- [src/offline-game-marketplace/publication-writes.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/offline-game-marketplace/publication-writes.ts)
+- [src/offline-game-marketplace/reads.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/offline-game-marketplace/reads.ts)
+- [src/offline-game-marketplace/transfer-access.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/offline-game-marketplace/transfer-access.ts)
 
-**Full baseline files for reference**
-
-- [src/index.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/ec446ebff2fd671b78878266b82444cba1b66a1f/src/index.ts)
-- [src/offline-game-marketplace/routes.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/ec446ebff2fd671b78878266b82444cba1b66a1f/src/offline-game-marketplace/routes.ts)
-- [src/db-routing.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/ec446ebff2fd671b78878266b82444cba1b66a1f/src/db-routing.ts)
-- [src/offline-game-marketplace/publication-writes.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/ec446ebff2fd671b78878266b82444cba1b66a1f/src/offline-game-marketplace/publication-writes.ts)
-- [src/offline-game-marketplace/reads.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/ec446ebff2fd671b78878266b82444cba1b66a1f/src/offline-game-marketplace/reads.ts)
-- [src/offline-game-marketplace/transfer-access.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/ec446ebff2fd671b78878266b82444cba1b66a1f/src/offline-game-marketplace/transfer-access.ts)
+[Backend notes](06-backend-repo.md)
 
 ## Supabase and Cloudflare
 
-Use the read-only SQL file only when its stated prerequisites are present. [Open the step SQL](06-supabase-update.sql).
+[SQL reference](06-supabase-update.sql) · [Step configuration](06-cloudflare.md) · [Environment settings](../CLOUDFLARE.md)
 
-[Step configuration](06-cloudflare.md) · [Environment instructions and secrets](../CLOUDFLARE.md)
-
-Return to the [task outcome](../../06-authenticated-api.md#finish-this-step) before updating progress.
+Only change service settings identified in the [remaining work](../../README.md#progress).

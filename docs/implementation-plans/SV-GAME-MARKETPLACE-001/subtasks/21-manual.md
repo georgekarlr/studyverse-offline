@@ -1,5 +1,7 @@
 # 21 · Update only changed manual instructions
 
+> Implementation reference. The changes are in source. [See current status](README.md#progress) before using these instructions.
+
 [Progress and step guide](README.md) · [Previous · 20](20-accessible-layout.md) · [Next · 22](22-native-readiness.md)
 
 **Parent phase** P14 &nbsp; · &nbsp; **Depends on** [01](01-scope-and-ownership.md)–[20](20-accessible-layout.md)
@@ -17,7 +19,7 @@
 
 The manual still directs users to an Online download for a Standard game. The finished marketplace uses authenticated ownership and explicit installation.
 
-## Steps
+## Implementation reference
 
 1. **Offline** — Once construction is complete, open [`src/components/views/ManualView.tsx`](https://github.com/georgekarlr/studyverse-offline/blob/main/src/components/views/ManualView.tsx). Compare Navigation and section 5, “Study Standard & Game Module IDE”, with the final category labels. Replace obsolete Online acquisition guidance while retaining working ordinary Import Runnable App instructions.
 
@@ -29,8 +31,8 @@ The manual still directs users to an Online download for a Standard game. The fi
 
 5. **Worker, Supabase and Cloudflare** — No changes. Keep internal paths and operational procedures out of the application. Leave the Online manual untouched.
 
-## Finish this step
+## Current outcome
 
-Link the manual diff with the changed section names. Document only features included in the agreed release scope.
+Manual sections 5 and 8 preserve local import help. Marketplace instructions follow feature availability.
 
-[Update row 21 in the shared tracker](README.md#progress).
+[Return to the shared tracker](README.md#progress).

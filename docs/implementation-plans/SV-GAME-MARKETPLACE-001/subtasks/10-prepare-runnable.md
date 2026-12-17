@@ -1,5 +1,7 @@
 # 10 · Seal the exact creator runnable
 
+> Implementation reference. The changes are in source. [See current status](README.md#progress) before using these instructions.
+
 [Progress and step guide](README.md) · [Previous · 09](09-maintenance.md) · [Next · 11](11-format-parity.md)
 
 **Parent phase** P05 &nbsp; · &nbsp; **Depends on** [02](02-contracts.md)
@@ -17,7 +19,7 @@
 
 Each category already builds runnable content. Publication must bind the saved project, prepared bytes and creator confirmation without changing ordinary exports.
 
-## Steps
+## Implementation reference
 
 1. **Offline** — In [`src/marketplace/publicationPreparation.ts`](https://github.com/georgekarlr/studyverse-offline/blob/main/src/marketplace/publicationPreparation.ts) call the existing builders through [`src/engine/sharedIdeTransfers.ts`](https://github.com/georgekarlr/studyverse-offline/blob/main/src/engine/sharedIdeTransfers.ts). Keep Standard on [`src/engine/runnableAppBuilder.ts`](https://github.com/georgekarlr/studyverse-offline/blob/main/src/engine/runnableAppBuilder.ts) and the Session, Adventure and Independent builders in [`src/engine/runtime/`](https://github.com/georgekarlr/studyverse-offline/tree/main/src/engine/runtime). Reject protected sources before reading project content.
 
@@ -29,8 +31,8 @@ Each category already builds runnable content. Publication must bind the saved p
 
 5. **Worker** consumes the descriptor through [`src/offline-game-marketplace/runtime-format.ts`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/src/offline-game-marketplace/runtime-format.ts). **Supabase and Cloudflare** require no configuration changes.
 
-## Finish this step
+## Current outcome
 
-Link the shared preparation entry and the draft-to-upload handoff. Only the confirmed distributable can leave the IDE.
+Shared preparation rejects protected projects and binds confirmation to the saved runnable.
 
-[Update row 10 in the shared tracker](README.md#progress).
+[Return to the shared tracker](README.md#progress).

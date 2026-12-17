@@ -1,12 +1,12 @@
 # 22 · Resolve native packaging and hosting gaps
 
-[Task steps](../../22-native-readiness.md) · [Complete file instructions](../COMPLETE.md) · [Shared progress](../../README.md#progress)
+[Guide](../../22-native-readiness.md) · [Shared tracker](../../README.md#progress) · [Export instructions](../COMPLETE.md)
 
-[Offline instructions](22-offline-repo.md) · [Worker instructions](22-backend-repo.md) · [SQL Editor](22-supabase-update.sql) · [Cloudflare](22-cloudflare.md)
+Pages is configured for the Offline web client. The desktop build entry and Tauri CLI declaration are committed. Desktop distribution inputs, including bundle icons, and native delivery remain unresolved.
 
-## Generate the files
+## Complete source
 
-From the Offline root with both pinned checkouts available, copy this block. For Offline alone, omit the Worker path. Use the desktop entry only for the approved Tauri distribution.
+These links open the full committed files. To export this step locally from the Offline checkout, use the command below. Omit the final argument for Offline only.
 
 ```sh
 node docs/implementation-plans/SV-GAME-MARKETPLACE-001/subtasks/code/assemble.mjs 22 ../studyverse-hyperdrive-worker
@@ -14,33 +14,26 @@ node docs/implementation-plans/SV-GAME-MARKETPLACE-001/subtasks/code/assemble.mj
 
 ## Offline · main
 
-Use these complete replacements. The files under `complete/` are stored as text to keep them outside the app build. Copy their contents into the exact target paths below.
+- [src-tauri/Cargo.toml](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src-tauri/Cargo.toml)
+- [src-tauri/src/main.rs](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src-tauri/src/main.rs)
+- [src-tauri/tauri.conf.json](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src-tauri/tauri.conf.json)
+- [package.json](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/package.json)
+- [vite.config.ts](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/vite.config.ts)
+- [scripts/build-offline-shell.mjs](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/scripts/build-offline-shell.mjs)
+- [scripts/verify-pwa-build.mjs](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/scripts/verify-pwa-build.mjs)
+- [src-tauri/build.rs](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src-tauri/build.rs)
 
-- [Copy full src-tauri/build.rs](complete/src-tauri/build.rs.txt)
-
-**Full baseline files for reference**
-
-- [src-tauri/Cargo.toml](https://github.com/georgekarlr/studyverse-offline/blob/4d9285b310b7d61ae5bed91759cec363fd23416f/src-tauri/Cargo.toml)
-- [src-tauri/src/main.rs](https://github.com/georgekarlr/studyverse-offline/blob/4d9285b310b7d61ae5bed91759cec363fd23416f/src-tauri/src/main.rs)
-- [src-tauri/tauri.conf.json](https://github.com/georgekarlr/studyverse-offline/blob/4d9285b310b7d61ae5bed91759cec363fd23416f/src-tauri/tauri.conf.json)
-- [package.json](https://github.com/georgekarlr/studyverse-offline/blob/4d9285b310b7d61ae5bed91759cec363fd23416f/package.json)
-- [vite.config.ts](https://github.com/georgekarlr/studyverse-offline/blob/4d9285b310b7d61ae5bed91759cec363fd23416f/vite.config.ts)
-- [scripts/build-offline-shell.mjs](https://github.com/georgekarlr/studyverse-offline/blob/4d9285b310b7d61ae5bed91759cec363fd23416f/scripts/build-offline-shell.mjs)
-- [scripts/verify-pwa-build.mjs](https://github.com/georgekarlr/studyverse-offline/blob/4d9285b310b7d61ae5bed91759cec363fd23416f/scripts/verify-pwa-build.mjs)
+[Application notes](22-offline-repo.md)
 
 ## Worker · stage-1
 
-No new Worker replacement is supplied in this step. Reuse the existing implementation below.
+- [src/db-routing.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/db-routing.ts)
+- [wrangler.jsonc](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/wrangler.jsonc)
 
-**Full baseline files for reference**
-
-- [src/db-routing.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/ec446ebff2fd671b78878266b82444cba1b66a1f/src/db-routing.ts)
-- [wrangler.jsonc](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/ec446ebff2fd671b78878266b82444cba1b66a1f/wrangler.jsonc)
+[Backend notes](22-backend-repo.md)
 
 ## Supabase and Cloudflare
 
-No database edit. The SQL file is comments only. [Open the step SQL](22-supabase-update.sql).
+[SQL reference](22-supabase-update.sql) · [Step configuration](22-cloudflare.md) · [Environment settings](../CLOUDFLARE.md)
 
-[Step configuration](22-cloudflare.md) · [Environment instructions and secrets](../CLOUDFLARE.md)
-
-Return to the [task outcome](../../22-native-readiness.md#finish-this-step) before updating progress.
+Only change service settings identified in the [remaining work](../../README.md#progress).

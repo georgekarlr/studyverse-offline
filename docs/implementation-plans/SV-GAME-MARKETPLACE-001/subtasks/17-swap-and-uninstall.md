@@ -1,5 +1,7 @@
 # 17 · Commit replacements and retire local generations
 
+> Implementation reference. The changes are in source. [See current status](README.md#progress) before using these instructions.
+
 [Progress and step guide](README.md) · [Previous · 16](16-resumable-transfers.md) · [Next · 18](18-category-launch.md)
 
 **Parent phase** P11 &nbsp; · &nbsp; **Depends on** [15](15-managed-storage.md), [16](16-resumable-transfers.md)
@@ -17,7 +19,7 @@
 
 A remote completion receipt can arrive while an older generation is playing. Existing saves must survive until local replacement succeeds.
 
-## Steps
+## Implementation reference
 
 1. **Offline** — In [`src/marketplace/lifecycleLock.ts`](https://github.com/georgekarlr/studyverse-offline/blob/main/src/marketplace/lifecycleLock.ts) coordinate the shared play lease with exclusive install, update, restore and uninstall. Return a clear busy state when another tab owns playback. Preserve the existing generation until the exclusive lease succeeds.
 
@@ -29,8 +31,8 @@ A remote completion receipt can arrive while an older generation is playing. Exi
 
 5. **Worker, Supabase and Cloudflare** — Local uninstall sends no publication deletion or entitlement revocation. Reinstallation requires current availability and a new authorization.
 
-## Finish this step
+## Current outcome
 
-Record the commit boundary, scoped preference inventory and recovery ownership for every retired resource. A successful reinstall starts fresh.
+Replacement retires the previous generation in the installation transaction. Cleanup handles saves and retired checkpoints while retaining global settings and study history.
 
-[Update row 17 in the shared tracker](README.md#progress).
+[Return to the shared tracker](README.md#progress).

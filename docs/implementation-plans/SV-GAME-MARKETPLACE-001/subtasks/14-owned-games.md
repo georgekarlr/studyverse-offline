@@ -1,5 +1,7 @@
 # 14 · Separate Owned Games from installed copies
 
+> Implementation reference. The changes are in source. [See current status](README.md#progress) before using these instructions.
+
 [Progress and step guide](README.md) · [Previous · 13](13-my-publications.md) · [Next · 15](15-managed-storage.md)
 
 **Parent phase** P08 &nbsp; · &nbsp; **Depends on** [02](02-contracts.md), [06](06-authenticated-api.md)
@@ -17,7 +19,7 @@
 
 Ownership can be cached without an installation. A failed fetch must leave the last successful account snapshot intact.
 
-## Steps
+## Implementation reference
 
 1. **Offline** — In [`src/marketplace/localStore.ts`](https://github.com/georgekarlr/studyverse-offline/blob/main/src/marketplace/localStore.ts) refresh all pages for the active account before replacing its cached snapshot and fetch timestamp. Reject duplicate identities, stale workspace responses and incompatible descriptors.
 
@@ -29,8 +31,8 @@ Ownership can be cached without an installation. A failed fetch must leave the l
 
 5. **Worker** — Reuse [`src/offline-game-marketplace/reads.ts`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/src/offline-game-marketplace/reads.ts) and [`transfer-access.ts`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/src/offline-game-marketplace/transfer-access.ts). **Supabase and Cloudflare** need no new tables, routes or public assets.
 
-## Finish this step
+## Current outcome
 
-Link the cache and view changes. An empty successful fetch, an offline cached list, a restricted game and an available update each have a distinct state.
+The account cache updates after all pages arrive. Fetch, explicit install, revision comparison and reset consent are separate operations.
 
-[Update row 14 in the shared tracker](README.md#progress).
+[Return to the shared tracker](README.md#progress).

@@ -1,12 +1,12 @@
 # 04 · Integrate shared PostgreSQL usage and enforcement
 
-[Task steps](../../04-shared-meter.md) · [Complete file instructions](../COMPLETE.md) · [Shared progress](../../README.md#progress)
+[Guide](../../04-shared-meter.md) · [Shared tracker](../../README.md#progress) · [Export instructions](../COMPLETE.md)
 
-[Offline instructions](04-offline-repo.md) · [Worker instructions](04-backend-repo.md) · [SQL Editor](04-supabase-update.sql) · [Cloudflare](04-cloudflare.md)
+The diagnostic functions exist. The shared usage, breakdown and enforcement functions still need the games contribution, peer definition updates and a common policy-before-profile lock order.
 
-## Generate the files
+## Complete source
 
-From the Offline root with both pinned checkouts available, copy this block. For Offline alone, omit the Worker path.
+These links open the full committed files. To export this step locally from the Offline checkout, use the command below. Omit the final argument for Offline only.
 
 ```sh
 node docs/implementation-plans/SV-GAME-MARKETPLACE-001/subtasks/code/assemble.mjs 04 ../studyverse-hyperdrive-worker
@@ -14,34 +14,24 @@ node docs/implementation-plans/SV-GAME-MARKETPLACE-001/subtasks/code/assemble.mj
 
 ## Offline · main
 
-No new Offline replacement is supplied in this step. Reuse the existing implementation below.
+- [src/marketplace/api.ts](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src/marketplace/api.ts)
 
-**Full baseline files for reference**
-
-- [src/marketplace/api.ts](https://github.com/georgekarlr/studyverse-offline/blob/4d9285b310b7d61ae5bed91759cec363fd23416f/src/marketplace/api.ts)
+[Application notes](04-offline-repo.md)
 
 ## Worker · stage-1
 
-No new Worker replacement is supplied in this step. Keep shared live edits pending the decisions in the database guide. Reuse the existing implementation below.
+- [src/offline-game-marketplace/transactions.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/offline-game-marketplace/transactions.ts)
+- [src/offline-game-marketplace/quota.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/offline-game-marketplace/quota.ts)
+- [sql/review/offline_game_marketplace_accounting_candidate.sql](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/sql/review/offline_game_marketplace_accounting_candidate.sql)
+- [src/offline-game-marketplace/publication-writes.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/offline-game-marketplace/publication-writes.ts)
+- [src/offline-game-marketplace/transfer-access.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/offline-game-marketplace/transfer-access.ts)
+- [src/account-database-storage.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/account-database-storage.ts)
+- [src/classroom-b1-accounting-status.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/classroom-b1-accounting-status.ts)
 
-**Full baseline files for reference**
-
-- [src/offline-game-marketplace/transactions.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/ec446ebff2fd671b78878266b82444cba1b66a1f/src/offline-game-marketplace/transactions.ts)
-- [src/offline-game-marketplace/quota.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/ec446ebff2fd671b78878266b82444cba1b66a1f/src/offline-game-marketplace/quota.ts)
-- [sql/review/offline_game_marketplace_accounting_candidate.sql](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/ec446ebff2fd671b78878266b82444cba1b66a1f/sql/review/offline_game_marketplace_accounting_candidate.sql)
-- [src/offline-game-marketplace/publication-writes.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/ec446ebff2fd671b78878266b82444cba1b66a1f/src/offline-game-marketplace/publication-writes.ts)
-- [src/offline-game-marketplace/transfer-access.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/ec446ebff2fd671b78878266b82444cba1b66a1f/src/offline-game-marketplace/transfer-access.ts)
-- [src/account-database-storage.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/ec446ebff2fd671b78878266b82444cba1b66a1f/src/account-database-storage.ts)
-- [src/classroom-b1-accounting-status.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/ec446ebff2fd671b78878266b82444cba1b66a1f/src/classroom-b1-accounting-status.ts)
+[Backend notes](04-backend-repo.md)
 
 ## Supabase and Cloudflare
 
-Read the inventory first. The persistent SQL below requires separate approval. [Open the step SQL](04-supabase-update.sql).
+[SQL reference](04-supabase-update.sql) · [Step configuration](04-cloudflare.md) · [Environment settings](../CLOUDFLARE.md)
 
-[Full accounting diagnostics migration candidate](04-review-only.sql) · [Execution order and stop conditions](../DATABASE.md)
-
-[Owner comparison after the diagnostic functions exist](04-owner-comparison.sql)
-
-[Step configuration](04-cloudflare.md) · [Environment instructions and secrets](../CLOUDFLARE.md)
-
-Return to the [task outcome](../../04-shared-meter.md#finish-this-step) before updating progress.
+The initial setup is present. Do not replay existing objects. See the [database inventory and remaining access decisions](../DATABASE.md).

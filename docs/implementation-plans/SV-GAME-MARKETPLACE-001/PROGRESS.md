@@ -1,8 +1,12 @@
-# Offline Game Marketplace — implementation checkpoint
+# Offline Game Marketplace — source history
 
-Status: IN PROGRESS; construction underway. No final production release or functional verification.
+**17 December 2026** · [Offline main · 6cd44b8](https://github.com/georgekarlr/studyverse-offline/commit/6cd44b8158bacf71e243537784d6dc409eee2fe0) and [Worker stage-1 · c6655f6](https://github.com/georgekarlr/studyverse-hyperdrive-worker/commit/c6655f69acc3bb9c129f33175188f71571644580). The [shared tracker](subtasks/README.md#progress) is the current status. Earlier entries below are historical.
 
-## Current construction scope
+The Offline app now uses protected preparation, shared pausable transfer presentation, explicit cancellation and discard confirmations, connection-aware controls and a workspace retry. Manual sections 5 and 8 follow feature availability. The desktop CLI declaration and build entry are present. The Worker dispatches the existing QR job separately from the dormant marketplace schedule. Request admission can be disabled while retaining object accounting.
+
+The database inventory shows the private foundation, diagnostics, quota primitives, maintenance role and scoped private policies. No initial migration was replayed. Runtime grants, shared enforcement, role activation, provider readiness and the dedicated binding remain open. No marketplace release or functional verification is claimed.
+
+## Earlier construction checkpoints
 
 | Phase | State | Current scope |
 |---|---|---|
@@ -23,7 +27,7 @@ Status: IN PROGRESS; construction underway. No final production release or funct
 | P14–P16 | NOT STARTED | Final product completion and production release. |
 | P17–P24 | NOT RUN | Optional post-release verification only. |
 
-## Current source and coordination
+## Earlier source and coordination
 
 - Worker source commit [008f6e7](https://github.com/georgekarlr/studyverse-hyperdrive-worker/commit/008f6e707251ee061f22a73b92915fd869a5ebea) on existing stage-1: new isolated src/offline-game-marketplace modules and sql/review/offline_game_marketplace_foundation.sql.
 - Exact shared preparation claim SV-OFFLINE-MARKETPLACE-20261215-01 in canonical cross-repository register; initial CAS commit [167ddab](https://github.com/georgekarlr/CStudyVerse/commit/167ddab2806761f8c6388e43d1b187c55a5412cb). Scope is new isolated files and own register row, not live DDL, role grants, shared dispatcher or quota changes.

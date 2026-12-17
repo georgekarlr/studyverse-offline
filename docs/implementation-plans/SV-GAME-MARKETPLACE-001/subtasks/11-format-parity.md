@@ -1,5 +1,7 @@
 # 11 · Align binary asset policy and runtime limits
 
+> Implementation reference. The changes are in source. [See current status](README.md#progress) before using these instructions.
+
 [Progress and step guide](README.md) · [Previous · 10](10-prepare-runnable.md) · [Next · 12](12-ide-submission.md)
 
 **Parent phase** P05 · P12 &nbsp; · &nbsp; **Depends on** [02](02-contracts.md), [10](10-prepare-runnable.md)
@@ -17,7 +19,7 @@
 
 The browser reads local bytes while the Worker validates a pinned remote object. They need one structural contract and separate environment-specific resource limits.
 
-## Steps
+## Implementation reference
 
 1. **Worker** — Map [`src/offline-game-marketplace/binary-runtime.ts`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/src/offline-game-marketplace/binary-runtime.ts), [`runtime-format.ts`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/src/offline-game-marketplace/runtime-format.ts) and [`binary-asset-references.ts`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/src/offline-game-marketplace/binary-asset-references.ts) to the package manifest and final dependency resolution. Keep read deadlines and provider budgets in [`binary-read-deadline.ts`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/src/offline-game-marketplace/binary-read-deadline.ts). Never execute uploaded code on the server.
 
@@ -29,8 +31,8 @@ The browser reads local bytes while the Worker validates a pinned remote object.
 
 5. **Cloudflare** — Document constraints on streamed reads and memory for the deployed Worker. **Supabase** keeps the format in the immutable fingerprint. Leave both binary switches off while differences remain.
 
-## Finish this step
+## Current outcome
 
-Record the paired policy revisions and any unsupported format or capability. Keep the binary decision separate from general marketplace readiness.
+The twelve mirrored validator blobs and prefix source match the pinned policy. Binary exposure remains a separate decision in 23.
 
-[Update row 11 in the shared tracker](README.md#progress).
+[Return to the shared tracker](README.md#progress).

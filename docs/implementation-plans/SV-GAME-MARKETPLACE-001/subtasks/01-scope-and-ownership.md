@@ -1,5 +1,7 @@
 # 01 · Confirm scope and shared ownership
 
+> Implementation reference. The changes are in source. [See current status](README.md#progress) before using these instructions.
+
 [Progress and step guide](README.md) · [Next · 02](02-contracts.md)
 
 **Parent phase** P00 &nbsp; · &nbsp; **Depends on** None
@@ -17,7 +19,7 @@
 
 The parent plan lists proposed routes and older integration points. The two codebases already contain gated implementations. This step fixes the baseline for the next edits.
 
-## Steps
+## Implementation reference
 
 1. Read [the plan](../IMPLEMENTATION_PLAN.md) §§1–3 and 9, then the latest entries in [the source log](../PROGRESS.md). Refresh both branch heads. Use the actual observed heads as write leases. Never force a ref or create a new branch.
 
@@ -29,8 +31,8 @@ The parent plan lists proposed routes and older integration points. The two code
 
 5. **Cloudflare** — Map [`wrangler.jsonc`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/wrangler.jsonc), [`src/db-routing.ts`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/src/db-routing.ts), Worker deployment ownership and Offline hosting to their current production targets. Identify who can approve the private storage and scheduler changes. No setting changes in this step.
 
-## Finish this step
+## Current outcome
 
-Record both heads, shared owners, coordination reference and outstanding decisions in row 01. Move any unresolved external dependency to its affected row. Never copy secrets into these documents.
+Both source revisions, repository scope and service inventory reconciled. Shared ownership recorded in the coordination register.
 
-[Update row 01 in the shared tracker](README.md#progress).
+[Return to the shared tracker](README.md#progress).

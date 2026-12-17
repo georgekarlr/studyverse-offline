@@ -1,5 +1,7 @@
 # 05 · Bound recovery space and account retention
 
+> Open work is limited to the items in the tracker. [See current status](README.md#progress) before using these instructions.
+
 [Progress and step guide](README.md) · [Previous · 04](04-shared-meter.md) · [Next · 06](06-authenticated-api.md)
 
 **Parent phase** P02 · P04 · P10 &nbsp; · &nbsp; **Depends on** [03](03-private-schema.md), [04](04-shared-meter.md)
@@ -17,7 +19,7 @@
 
 An account can reach capacity while an upload still needs cancellation or cleanup. A different account can hold an entitlement or download that references the same publication.
 
-## Steps
+## Implementation reference
 
 1. **Worker** — In [`sql/review/offline_game_marketplace_accounting_candidate.sql`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/sql/review/offline_game_marketplace_accounting_candidate.sql), trace `offline_game_journal_envelope`, `offline_game_transition_growth` and `offline_game_safety_reserve_review`. Derive a bounded obligation budget covering part receipts, provider guards, request fences and cleanup. Record the approved units, limits and expiry rules.
 
@@ -29,8 +31,8 @@ An account can reach capacity while an upload still needs cancellation or cleanu
 
 5. **Cloudflare** — Give the maintenance adapter only approved recovery transitions. **Offline** keeps pending intent until a terminal receipt. No new account timer.
 
-## Finish this step
+## Current outcome
 
-Record the approved budget, retention decisions, account-removal integration path and source references. Outstanding policy decisions keep this row blocked.
+The SQL exposure function and Worker helper exist. Agree the reserve ceiling, authenticated obligation rules, terminal history retention and account removal behavior before connecting the locked reader.
 
-[Update row 05 in the shared tracker](README.md#progress).
+[Return to the shared tracker](README.md#progress).

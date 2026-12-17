@@ -1,12 +1,12 @@
 # 03 · Prepare the private schema and role boundaries
 
-[Task steps](../../03-private-schema.md) · [Complete file instructions](../COMPLETE.md) · [Shared progress](../../README.md#progress)
+[Guide](../../03-private-schema.md) · [Shared tracker](../../README.md#progress) · [Export instructions](../COMPLETE.md)
 
-[Offline instructions](03-offline-repo.md) · [Worker instructions](03-backend-repo.md) · [SQL Editor](03-supabase-update.sql) · [Cloudflare](03-cloudflare.md)
+The eight private tables have row security. The maintenance role and its private policies exist. The request role still lacks table access. The database owner must approve the narrow request policies and profile-lock design. Do not rerun setup.
 
-## Generate the files
+## Complete source
 
-From the Offline root with both pinned checkouts available, copy this block. For Offline alone, omit the Worker path.
+These links open the full committed files. To export this step locally from the Offline checkout, use the command below. Omit the final argument for Offline only.
 
 ```sh
 node docs/implementation-plans/SV-GAME-MARKETPLACE-001/subtasks/code/assemble.mjs 03 ../studyverse-hyperdrive-worker
@@ -14,29 +14,21 @@ node docs/implementation-plans/SV-GAME-MARKETPLACE-001/subtasks/code/assemble.mj
 
 ## Offline · main
 
-No new Offline replacement is supplied in this step. Reuse the existing implementation below.
+- [src/persistence/migrations.ts](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src/persistence/migrations.ts)
+- [src/marketplace/api.ts](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src/marketplace/api.ts)
 
-**Full baseline files for reference**
-
-- [src/persistence/migrations.ts](https://github.com/georgekarlr/studyverse-offline/blob/4d9285b310b7d61ae5bed91759cec363fd23416f/src/persistence/migrations.ts)
-- [src/marketplace/api.ts](https://github.com/georgekarlr/studyverse-offline/blob/4d9285b310b7d61ae5bed91759cec363fd23416f/src/marketplace/api.ts)
+[Application notes](03-offline-repo.md)
 
 ## Worker · stage-1
 
-No new Worker replacement is supplied in this step. Keep shared live edits pending the decisions in the database guide. Reuse the existing implementation below.
+- [src/offline-game-marketplace/transactions.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/offline-game-marketplace/transactions.ts)
+- [src/offline-game-marketplace/maintenance-schedule.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/offline-game-marketplace/maintenance-schedule.ts)
+- [sql/review/offline_game_marketplace_foundation.sql](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/sql/review/offline_game_marketplace_foundation.sql)
 
-**Full baseline files for reference**
-
-- [src/offline-game-marketplace/transactions.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/ec446ebff2fd671b78878266b82444cba1b66a1f/src/offline-game-marketplace/transactions.ts)
-- [src/offline-game-marketplace/maintenance-schedule.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/ec446ebff2fd671b78878266b82444cba1b66a1f/src/offline-game-marketplace/maintenance-schedule.ts)
-- [sql/review/offline_game_marketplace_foundation.sql](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/ec446ebff2fd671b78878266b82444cba1b66a1f/sql/review/offline_game_marketplace_foundation.sql)
+[Backend notes](03-backend-repo.md)
 
 ## Supabase and Cloudflare
 
-Read the inventory first. The persistent SQL below requires separate approval. [Open the step SQL](03-supabase-update.sql).
+[SQL reference](03-supabase-update.sql) · [Step configuration](03-cloudflare.md) · [Environment settings](../CLOUDFLARE.md)
 
-[Full foundation migration candidate](03-review-only.sql) · [Execution order and stop conditions](../DATABASE.md)
-
-[Step configuration](03-cloudflare.md) · [Environment instructions and secrets](../CLOUDFLARE.md)
-
-Return to the [task outcome](../../03-private-schema.md#finish-this-step) before updating progress.
+The initial setup is present. Do not replay existing objects. See the [database inventory and remaining access decisions](../DATABASE.md).

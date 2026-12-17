@@ -1,5 +1,7 @@
 # 15 · Protect managed storage and ordinary backups
 
+> Implementation reference. The changes are in source. [See current status](README.md#progress) before using these instructions.
+
 [Progress and step guide](README.md) · [Previous · 14](14-owned-games.md) · [Next · 16](16-resumable-transfers.md)
 
 **Parent phase** P09 &nbsp; · &nbsp; **Depends on** [02](02-contracts.md)
@@ -17,7 +19,7 @@
 
 Managed runtimes share account storage infrastructure with editable projects. A hidden export button alone cannot prevent a protected identity from entering an ordinary backup.
 
-## Steps
+## Implementation reference
 
 1. **Offline** — In [`src/persistence/migrations.ts`](https://github.com/georgekarlr/studyverse-offline/blob/main/src/persistence/migrations.ts) preserve 017 namespace, 018 lifecycle, 019 download intent and 020 format compatibility. Use a subsequent additive migration for any missing field. Keep historical HTML defaults and generation identities intact.
 
@@ -29,8 +31,8 @@ Managed runtimes share account storage infrastructure with editable projects. A 
 
 5. **Worker, Supabase and Cloudflare** — No changes. Keep private installation bytes local and outside normal project sync or export.
 
-## Finish this step
+## Current outcome
 
-Record each covered entry point, the protected-identity guard it uses and any remaining storage limitation. Ordinary projects keep their existing capabilities.
+The protected namespace and repository guards cover ordinary backup, restore, managed identities and asset references.
 
-[Update row 15 in the shared tracker](README.md#progress).
+[Return to the shared tracker](README.md#progress).

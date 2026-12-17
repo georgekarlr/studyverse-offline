@@ -1,5 +1,7 @@
 # 13 · Complete My Publications in each category
 
+> Implementation reference. The changes are in source. [See current status](README.md#progress) before using these instructions.
+
 [Progress and step guide](README.md) · [Previous · 12](12-ide-submission.md) · [Next · 14](14-owned-games.md)
 
 **Parent phase** P07 &nbsp; · &nbsp; **Depends on** [06](06-authenticated-api.md), [12](12-ide-submission.md)
@@ -17,7 +19,7 @@
 
 Listing edits, runtime replacement and cloud deletion have different consequences. Keep those actions separate in the existing cards.
 
-## Steps
+## Implementation reference
 
 1. **Offline** — In [`src/components/ide/MarketplaceLibraryPanel.tsx`](https://github.com/georgekarlr/studyverse-offline/blob/main/src/components/ide/MarketplaceLibraryPanel.tsx) show creator-only titles for the active category, version, visibility, pricing, status, current runtime size, storage context and release notes. Fetch Publications must request metadata only.
 
@@ -29,8 +31,8 @@ Listing edits, runtime replacement and cloud deletion have different consequence
 
 5. **Worker** — Keep creator checks and tombstones in [`src/offline-game-marketplace/publication-writes.ts`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/src/offline-game-marketplace/publication-writes.ts). **Supabase** preserves ownership history. **Cloudflare** relies on 08–09 for deferred private-object cleanup. No additional resources.
 
-## Finish this step
+## Current outcome
 
-Link the editor, update picker and deletion handling. The UI separates listing changes, runtime replacement and local uninstall.
+Category listings, connectivity-aware editing, explicit replacement and confirmed deletion are integrated.
 
-[Update row 13 in the shared tracker](README.md#progress).
+[Return to the shared tracker](README.md#progress).

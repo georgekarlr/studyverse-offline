@@ -1,5 +1,7 @@
 # 22 · Resolve native packaging and hosting gaps
 
+> Open work is limited to the items in the tracker. [See current status](README.md#progress) before using these instructions.
+
 [Progress and step guide](README.md) · [Previous · 21](21-manual.md) · [Next · 23](23-release-order.md)
 
 **Parent phase** P15 &nbsp; · &nbsp; **Depends on** [01](01-scope-and-ownership.md), [10](10-prepare-runnable.md), [11](11-format-parity.md), [18](18-category-launch.md)
@@ -17,7 +19,7 @@
 
 The source tree includes a web build and Tauri configuration. The exact production delivery mechanism and desktop packaging inputs need to be established.
 
-## Steps
+## Implementation reference
 
 1. **Offline** — Reconcile [`package.json`](https://github.com/georgekarlr/studyverse-offline/blob/main/package.json), [`.npmrc`](https://github.com/georgekarlr/studyverse-offline/blob/main/.npmrc) and [`vite.config.ts`](https://github.com/georgekarlr/studyverse-offline/blob/main/vite.config.ts) with the established install policy. Resolve React and type compatibility, Terser, CSS Tree and hashing dependencies. Determine the project’s lockfile policy before adding one. Keep compiler imports out of ordinary startup where possible.
 
@@ -29,8 +31,8 @@ The source tree includes a web build and Tauri configuration. The exact producti
 
 5. **Worker** — Read [`wrangler.jsonc`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/wrangler.jsonc) for production identity and resource constraints. **Supabase** requires no change. Limit this step to source and configuration readiness.
 
-## Finish this step
+## Current outcome
 
-Record the supported delivery targets, dependency decisions, existing delivery mechanism and any externally owned blocker. No package or release command belongs to this guide.
+Pages is configured for the Offline web client. The desktop build entry and Tauri CLI declaration are committed. Desktop distribution inputs, including bundle icons, and native delivery remain unresolved.
 
-[Update row 22 in the shared tracker](README.md#progress).
+[Return to the shared tracker](README.md#progress).

@@ -1,5 +1,7 @@
 # 07 · Reconcile object quota and staging
 
+> Open work is limited to the items in the tracker. [See current status](README.md#progress) before using these instructions.
+
 [Progress and step guide](README.md) · [Previous · 06](06-authenticated-api.md) · [Next · 08](08-private-storage.md)
 
 **Parent phase** P04 &nbsp; · &nbsp; **Depends on** [04](04-shared-meter.md), [05](05-reserve-retention.md), [06](06-authenticated-api.md)
@@ -17,7 +19,7 @@
 
 Current runtime bytes, growth reservations and temporary multipart data have different lifetimes. Totals and inventory must describe the same owner obligations.
 
-## Steps
+## Implementation reference
 
 1. **Worker** — Keep [`src/offline-game-marketplace/accounting.ts#gameChargedRowsSql`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/src/offline-game-marketplace/accounting.ts) as the common source for [`src/account-storage.ts`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/src/account-storage.ts) and [`src/account-storage-inventory.ts`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/src/account-storage-inventory.ts). Charge the creator once regardless of entitlement count. Exclude only the current transfer reservation during its own commit calculation.
 
@@ -29,8 +31,8 @@ Current runtime bytes, growth reservations and temporary multipart data have dif
 
 5. **Cloudflare** — Maintain accounting for existing obligations if access is suspended. Resolve the shared use of `offlineGameAccountingEnabled` by dispatch and totals before rollout in 21. **Offline** shows actionable capacity feedback without exposing object names.
 
-## Finish this step
+## Current outcome
 
-Record agreed physical exposure bounds, reservation arithmetic and the common inventory query. A suspended service must still account for retained objects.
+Net growth and peak staging calculations are present. Confirm the physical staging limit and provider accounting for current, pending and retained deletion bytes before admitting uploads.
 
-[Update row 07 in the shared tracker](README.md#progress).
+[Return to the shared tracker](README.md#progress).

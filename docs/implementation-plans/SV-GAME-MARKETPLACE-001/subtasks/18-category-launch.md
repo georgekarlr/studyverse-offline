@@ -1,5 +1,7 @@
 # 18 · Connect all four launch and teardown paths
 
+> Implementation reference. The changes are in source. [See current status](README.md#progress) before using these instructions.
+
 [Progress and step guide](README.md) · [Previous · 17](17-swap-and-uninstall.md) · [Next · 19](19-workspace-lifecycle.md)
 
 **Parent phase** P12 &nbsp; · &nbsp; **Depends on** [11](11-format-parity.md), [15](15-managed-storage.md), [17](17-swap-and-uninstall.md)
@@ -17,7 +19,7 @@
 
 A selection card contains metadata only. Resolve the authorized active generation at launch, then retain the existing player and host scoring logic.
 
-## Steps
+## Implementation reference
 
 1. **Offline** — In [`src/marketplace/selection.ts`](https://github.com/georgekarlr/studyverse-offline/blob/main/src/marketplace/selection.ts), [`launch.ts`](https://github.com/georgekarlr/studyverse-offline/blob/main/src/marketplace/launch.ts) and [`ManagedPlayerBoundary.tsx`](https://github.com/georgekarlr/studyverse-offline/blob/main/src/marketplace/ManagedPlayerBoundary.tsx) keep the metadata projection separate from runtime bytes. Recheck account access, category, active generation, format and fingerprint inside `resolveManagedLaunch`.
 
@@ -29,8 +31,8 @@ A selection card contains metadata only. Resolve the authorized active generatio
 
 5. **Worker, Supabase and Cloudflare** — No new launch API, runtime engine, direct cloud stream or per-game access timer. Reuse the existing account policy.
 
-## Finish this step
+## Current outcome
 
-Record the selection, resolver, player and teardown path for each category. Ordinary local games keep their existing launch flow.
+Standard and Session use the Practice path. Adventure and Independent use their existing players. All four resolve managed generations and use scoped teardown.
 
-[Update row 18 in the shared tracker](README.md#progress).
+[Return to the shared tracker](README.md#progress).

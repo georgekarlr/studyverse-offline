@@ -1,12 +1,12 @@
 # 08 · Pin Backblaze objects and recover ambiguous writes
 
-[Task steps](../../08-private-storage.md) · [Complete file instructions](../COMPLETE.md) · [Shared progress](../../README.md#progress)
+[Guide](../../08-private-storage.md) · [Shared tracker](../../README.md#progress) · [Export instructions](../COMPLETE.md)
 
-[Offline instructions](08-offline-repo.md) · [Worker instructions](08-backend-repo.md) · [SQL Editor](08-supabase-update.sql) · [Cloudflare](08-cloudflare.md)
+Exact-version reads, receipts and ambiguous-operation guards are in source. Obtain the provider capability and recovery decision for version listing, abort and quiescence before enabling transfers.
 
-## Generate the files
+## Complete source
 
-From the Offline root with both pinned checkouts available, copy this block. For Offline alone, omit the Worker path.
+These links open the full committed files. To export this step locally from the Offline checkout, use the command below. Omit the final argument for Offline only.
 
 ```sh
 node docs/implementation-plans/SV-GAME-MARKETPLACE-001/subtasks/code/assemble.mjs 08 ../studyverse-hyperdrive-worker
@@ -14,30 +14,24 @@ node docs/implementation-plans/SV-GAME-MARKETPLACE-001/subtasks/code/assemble.mj
 
 ## Offline · main
 
-No new Offline replacement is supplied in this step. Reuse the existing implementation below.
+- [src/marketplace/api.ts](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src/marketplace/api.ts)
 
-**Full baseline files for reference**
-
-- [src/marketplace/api.ts](https://github.com/georgekarlr/studyverse-offline/blob/4d9285b310b7d61ae5bed91759cec363fd23416f/src/marketplace/api.ts)
+[Application notes](08-offline-repo.md)
 
 ## Worker · stage-1
 
-No new Worker replacement is supplied in this step. Keep shared live edits pending the decisions in the database guide. Reuse the existing implementation below.
+- [src/object-storage-backblaze.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/object-storage-backblaze.ts)
+- [src/offline-game-marketplace/storage.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/offline-game-marketplace/storage.ts)
+- [src/offline-game-marketplace/provider-operation.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/offline-game-marketplace/provider-operation.ts)
+- [wrangler.jsonc](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/wrangler.jsonc)
+- [src/offline-game-marketplace/coordinator.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/offline-game-marketplace/coordinator.ts)
+- [src/offline-game-marketplace/recovery.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/offline-game-marketplace/recovery.ts)
+- [docs/offline-game-marketplace-operations.md](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/docs/offline-game-marketplace-operations.md)
 
-**Full baseline files for reference**
-
-- [src/object-storage-backblaze.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/ec446ebff2fd671b78878266b82444cba1b66a1f/src/object-storage-backblaze.ts)
-- [src/offline-game-marketplace/storage.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/ec446ebff2fd671b78878266b82444cba1b66a1f/src/offline-game-marketplace/storage.ts)
-- [src/offline-game-marketplace/provider-operation.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/ec446ebff2fd671b78878266b82444cba1b66a1f/src/offline-game-marketplace/provider-operation.ts)
-- [wrangler.jsonc](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/ec446ebff2fd671b78878266b82444cba1b66a1f/wrangler.jsonc)
-- [src/offline-game-marketplace/coordinator.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/ec446ebff2fd671b78878266b82444cba1b66a1f/src/offline-game-marketplace/coordinator.ts)
-- [src/offline-game-marketplace/recovery.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/ec446ebff2fd671b78878266b82444cba1b66a1f/src/offline-game-marketplace/recovery.ts)
-- [docs/offline-game-marketplace-operations.md](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/ec446ebff2fd671b78878266b82444cba1b66a1f/docs/offline-game-marketplace-operations.md)
+[Backend notes](08-backend-repo.md)
 
 ## Supabase and Cloudflare
 
-Use the read-only SQL file only when its stated prerequisites are present. [Open the step SQL](08-supabase-update.sql).
+[SQL reference](08-supabase-update.sql) · [Step configuration](08-cloudflare.md) · [Environment settings](../CLOUDFLARE.md)
 
-[Step configuration](08-cloudflare.md) · [Environment instructions and secrets](../CLOUDFLARE.md)
-
-Return to the [task outcome](../../08-private-storage.md#finish-this-step) before updating progress.
+Only change service settings identified in the [remaining work](../../README.md#progress).

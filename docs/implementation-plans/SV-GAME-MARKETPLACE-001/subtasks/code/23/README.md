@@ -1,12 +1,12 @@
 # 23 · Sequence database, Worker and client activation
 
-[Task steps](../../23-release-order.md) · [Complete file instructions](../COMPLETE.md) · [Shared progress](../../README.md#progress)
+[Guide](../../23-release-order.md) · [Shared tracker](../../README.md#progress) · [Export instructions](../COMPLETE.md)
 
-[Offline instructions](23-offline-repo.md) · [Worker instructions](23-backend-repo.md) · [SQL Editor](23-supabase-update.sql) · [Cloudflare](23-cloudflare.md)
+Accounting, request admission, binary format and maintenance remain independently controlled. Keep the client and Worker switches closed until the applicable access, quota, recovery and delivery requirements above are satisfied.
 
-## Generate the files
+## Complete source
 
-From the Offline root with both pinned checkouts available, copy this block. For Offline alone, omit the Worker path. The Worker entry point includes step 09. Preserve the earlier dedicated binding and scheduler configuration.
+These links open the full committed files. To export this step locally from the Offline checkout, use the command below. Omit the final argument for Offline only.
 
 ```sh
 node docs/implementation-plans/SV-GAME-MARKETPLACE-001/subtasks/code/assemble.mjs 23 ../studyverse-hyperdrive-worker
@@ -14,30 +14,23 @@ node docs/implementation-plans/SV-GAME-MARKETPLACE-001/subtasks/code/assemble.mj
 
 ## Offline · main
 
-No new Offline replacement is supplied in this step. Reuse the existing implementation below.
+- [src/marketplace/releasePolicy.ts](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src/marketplace/releasePolicy.ts)
 
-**Full baseline files for reference**
-
-- [src/marketplace/releasePolicy.ts](https://github.com/georgekarlr/studyverse-offline/blob/4d9285b310b7d61ae5bed91759cec363fd23416f/src/marketplace/releasePolicy.ts)
+[Application notes](23-offline-repo.md)
 
 ## Worker · stage-1
 
-The generated private files include their imports and unchanged surrounding code. Use the full files under `changes/backend/` in the local output. Do not upload that directory to the public repository.
+- [src/offline-game-marketplace/release-policy.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/offline-game-marketplace/release-policy.ts)
+- [src/index.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/index.ts)
+- [src/offline-game-marketplace/routes.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/offline-game-marketplace/routes.ts)
+- [src/offline-game-marketplace/accounting.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/offline-game-marketplace/accounting.ts)
+- [src/account-storage.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/account-storage.ts)
+- [src/account-storage-inventory.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/account-storage-inventory.ts)
 
-- `changes/backend/src/offline-game-marketplace/release-policy.ts`
-- `changes/backend/src/index.ts`
-- `changes/backend/src/offline-game-marketplace/routes.ts`
-
-**Full baseline files for reference**
-
-- [src/offline-game-marketplace/accounting.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/ec446ebff2fd671b78878266b82444cba1b66a1f/src/offline-game-marketplace/accounting.ts)
-- [src/account-storage.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/ec446ebff2fd671b78878266b82444cba1b66a1f/src/account-storage.ts)
-- [src/account-storage-inventory.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/ec446ebff2fd671b78878266b82444cba1b66a1f/src/account-storage-inventory.ts)
+[Backend notes](23-backend-repo.md)
 
 ## Supabase and Cloudflare
 
-Use the read-only SQL file only when its stated prerequisites are present. [Open the step SQL](23-supabase-update.sql).
+[SQL reference](23-supabase-update.sql) · [Step configuration](23-cloudflare.md) · [Environment settings](../CLOUDFLARE.md)
 
-[Step configuration](23-cloudflare.md) · [Environment instructions and secrets](../CLOUDFLARE.md)
-
-Return to the [task outcome](../../23-release-order.md#finish-this-step) before updating progress.
+Only change service settings identified in the [remaining work](../../README.md#progress).

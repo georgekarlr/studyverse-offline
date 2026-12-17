@@ -1,5 +1,7 @@
 # 19 · Isolate account changes and network recovery
 
+> Implementation reference. The changes are in source. [See current status](README.md#progress) before using these instructions.
+
 [Progress and step guide](README.md) · [Previous · 18](18-category-launch.md) · [Next · 20](20-accessible-layout.md)
 
 **Parent phase** P13 &nbsp; · &nbsp; **Depends on** [12](12-ide-submission.md), [13](13-my-publications.md), [14](14-owned-games.md), [16](16-resumable-transfers.md), [18](18-category-launch.md)
@@ -17,7 +19,7 @@
 
 An account switch, category change or return to an earlier account can make a previously opened confirmation unsafe.
 
-## Steps
+## Implementation reference
 
 1. **Offline** — In [`src/auth/AuthProvider.tsx`](https://github.com/georgekarlr/studyverse-offline/blob/main/src/auth/AuthProvider.tsx), [`src/persistence/accountWorkspace.ts`](https://github.com/georgekarlr/studyverse-offline/blob/main/src/persistence/accountWorkspace.ts) and [`src/runtime/lifecycleCoordinator.ts`](https://github.com/georgekarlr/studyverse-offline/blob/main/src/runtime/lifecycleCoordinator.ts) trace sign-out, expiry, reconnect and workspace replacement into [`src/marketplace/workspaceUi.ts`](https://github.com/georgekarlr/studyverse-offline/blob/main/src/marketplace/workspaceUi.ts). Keep one lifecycle source and a monotonically changing workspace key.
 
@@ -29,8 +31,8 @@ An account switch, category change or return to an earlier account can make a pr
 
 5. **Worker** — Keep authenticated authorization decisive even if the browser reports connectivity. **Supabase and Cloudflare** require no new session, cache or route.
 
-## Finish this step
+## Current outcome
 
-Record the workspace invalidation path, actions available offline and how unresolved remote outcomes are recovered.
+Workspace changes invalidate dialogs and requests. Confirmations recheck network requirements and local uninstall stays available offline.
 
-[Update row 19 in the shared tracker](README.md#progress).
+[Return to the shared tracker](README.md#progress).

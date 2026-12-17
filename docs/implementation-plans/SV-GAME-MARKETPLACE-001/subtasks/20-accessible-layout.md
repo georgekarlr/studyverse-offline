@@ -1,5 +1,7 @@
 # 20 · Finish keyboard, narrow-screen and progress states
 
+> Implementation reference. The changes are in source. [See current status](README.md#progress) before using these instructions.
+
 [Progress and step guide](README.md) · [Previous · 19](19-workspace-lifecycle.md) · [Next · 21](21-manual.md)
 
 **Parent phase** P13 &nbsp; · &nbsp; **Depends on** [12](12-ide-submission.md), [13](13-my-publications.md), [14](14-owned-games.md), [19](19-workspace-lifecycle.md)
@@ -17,7 +19,7 @@
 
 Current controls can repeat without game context. A pause button can appear too late or persist during a different operation. Reuse the existing theme and dialog system.
 
-## Steps
+## Implementation reference
 
 1. **Offline** — In [`src/components/ide/GameModuleLibrary.tsx`](https://github.com/georgekarlr/studyverse-offline/blob/main/src/components/ide/GameModuleLibrary.tsx) keep Installed Modules, Owned Games and My Publications reachable by keyboard. Preserve the existing pressed-button group, label the controlled region, expose the active choice and retain visible focus. Keep the existing IDE entry and category navigation.
 
@@ -29,8 +31,8 @@ Current controls can repeat without game context. A pause button can appear too 
 
 5. Give loading, empty, offline, sign-in, restricted, quota, stale revision, incompatible format, retry and completion states distinct messages. Announce changes without reading every chunk. Hide filenames, storage keys and internal errors. **Worker, Supabase and Cloudflare** require no changes.
 
-## Finish this step
+## Current outcome
 
-Record the shared controls, focus behavior and state mapping. Completion must follow a durable install or committed publication.
+Library controls, named cards, narrow dialogs and a shared progress component cover uploads, resumes and downloads. Finalizing remains separate from completion.
 
-[Update row 20 in the shared tracker](README.md#progress).
+[Return to the shared tracker](README.md#progress).

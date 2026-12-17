@@ -1,5 +1,7 @@
 # 23 · Sequence database, Worker and client activation
 
+> Open work is limited to the items in the tracker. [See current status](README.md#progress) before using these instructions.
+
 [Progress and step guide](README.md) · [Previous · 22](22-native-readiness.md) · [Next · 24](24-release-record.md)
 
 **Parent phase** P15 &nbsp; · &nbsp; **Depends on** [01](01-scope-and-ownership.md)–[22](22-native-readiness.md)
@@ -17,7 +19,7 @@
 
 The current Worker switch controls both route access and object accounting. Turning it off after rollout could hide charged objects. Set an independent containment path before activation.
 
-## Steps
+## Implementation reference
 
 1. **Worker** — In [`src/offline-game-marketplace/release-policy.ts`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/src/offline-game-marketplace/release-policy.ts), [`src/index.ts`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/src/index.ts) and [`src/offline-game-marketplace/routes.ts`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/src/offline-game-marketplace/routes.ts) separate authenticated request admission from continued accounting when obligations exist. Preserve the [`src/account-storage.ts`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/src/account-storage.ts) and [`src/account-storage-inventory.ts`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/src/account-storage-inventory.ts) contribution during containment. Keep maintenance and binary controls independent. Leave all new exposure disabled during construction.
 
@@ -29,8 +31,8 @@ The current Worker switch controls both route access and object accounting. Turn
 
 5. If delivery is interrupted, pause new requests and UI exposure. Retain the accounting, reconciliation and authorized cleanup paths, current objects, installed copies and saves. Use scoped forward corrections on the existing refs. Never drop the schema or revert unrelated work.
 
-## Finish this step
+## Current outcome
 
-Record actual migration order, deployed source refs, effective gate decisions, resource owner and containment path. If authorization or a required outcome is missing, leave the row open.
+Accounting, request admission, binary format and maintenance remain independently controlled. Keep the client and Worker switches closed until the applicable access, quota, recovery and delivery requirements above are satisfied.
 
-[Update row 23 in the shared tracker](README.md#progress).
+[Return to the shared tracker](README.md#progress).

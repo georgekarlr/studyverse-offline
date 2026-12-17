@@ -1,5 +1,7 @@
 # 09 · Register isolated Cloudflare maintenance
 
+> Open work is limited to the items in the tracker. [See current status](README.md#progress) before using these instructions.
+
 [Progress and step guide](README.md) · [Previous · 08](08-private-storage.md) · [Next · 10](10-prepare-runnable.md)
 
 **Parent phase** P04 · P10 &nbsp; · &nbsp; **Depends on** [03](03-private-schema.md), [05](05-reserve-retention.md), [08](08-private-storage.md)
@@ -17,7 +19,7 @@
 
 The maintenance adapter exists. The current Worker scheduled entry runs QR expiry only. Replacing that entry indiscriminately would interrupt billing.
 
-## Steps
+## Implementation reference
 
 1. **Supabase** — Agree the restricted login with the database owner. The candidate `studyverse_game_maintenance` must match [`src/offline-game-marketplace/maintenance-schedule.ts`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/src/offline-game-marketplace/maintenance-schedule.ts). Constrain profile locking, row visibility, column grants and transition guards to the operations in [`recovery.ts`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/src/offline-game-marketplace/recovery.ts). Reject privileged fallback.
 
@@ -29,8 +31,8 @@ The maintenance adapter exists. The current Worker scheduled entry runs QR expir
 
 5. Keep `offlineGameMaintenanceEnabled` independent and off during construction. Bound work in [`recovery.ts`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/src/offline-game-marketplace/recovery.ts) against Worker duration limits and provider deadlines. Record aggregate counts only. Document deferral, retries and shutdown handling in [`docs/offline-game-marketplace-operations.md`](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/stage-1/docs/offline-game-marketplace-operations.md). **Offline** needs no scheduler changes.
 
-## Finish this step
+## Current outcome
 
-Record the approved role, binding name, schedule, dispatcher change and operational owner. Record actual registration and enabled state only in the release rows.
+The dispatcher and private permissions are present. The dedicated role cannot log in and lacks the approved profile lock. Provision its isolated connection and register the separate ten-minute trigger only after authorization. Preserve the existing QR schedule.
 
-[Update row 09 in the shared tracker](README.md#progress).
+[Return to the shared tracker](README.md#progress).
