@@ -3,7 +3,7 @@ import {assertQuotaForStagedBytes,normalizeStorageError} from '../persistence/pr
 import {openMarketplaceLibrary} from './managedBytes';
 import {createMarketplaceApi,type PublicationInput,type TransferReceipt} from './api';
 import {sameRuntime} from './domain';
-import {preparedRuntimeFormat} from './runtimeLimits';
+import {preparedRuntimeFormat,publicationSizeWarning} from './runtimeLimits';
 import {normalizePublicationDetails} from './publicationDetails';
 import {assertPublicationSourceCurrent,type PublicationPreparation} from './publicationPreparation';
 import {assertSubmissionRuntime,recordLiveTestConfirmation,type LiveTestConfirmation} from './preparedRuntime';
@@ -128,6 +128,8 @@ export async function openPublicationDrafts(repo:StudyRepository,owner:string){
   let current=draft;
   const api=createMarketplaceApi(owner);
   if(!current.input){
+   const warning=publicationSizeWarning(current.prepared.bytes.size);
+   if(warning)throw new Error(warning);
    await assertSubmissionRuntime(draft.prepared,draft.confirmation);
    const details=normalizePublicationDetails(metadata);
    // Keep the preparation editable if the server is closed. Never clear

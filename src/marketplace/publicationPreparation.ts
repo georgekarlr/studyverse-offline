@@ -66,7 +66,7 @@ export async function preparePublication(repo:StudyRepository,owner:string,modul
   throw new Error('Choose a saved editable Vanilla game project.');
  const token=repo.verifyDisplayedModuleToken(module);
  if(token.universalRevision){
-  if(!marketplaceBinaryPackageEnabled())throw new Error('This project requires larger runnable-only asset packaging, which is not available yet.');
+  if(!marketplaceBinaryPackageEnabled())throw new Error('Game asset packages are temporarily unavailable. Your saved project is unchanged.');
   const {prepareSavedAssetPackage}=await import('./packagePreparation');
   const result=await prepareSavedAssetPackage(repo,owner,module);
   const descriptor:RunnableDescriptor={category:result.metadata.category,framework:'vanilla',supportedTypes:result.metadata.supportedTypes};

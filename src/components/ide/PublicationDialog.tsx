@@ -6,6 +6,7 @@ import {TopLayerDialog} from '../ui/TopLayerDialog';
 import {PublicationLiveTest} from './PublicationLiveTest';
 import type {StudyRepository} from '../../persistence/repository';
 import type {GameModuleRecord} from '../../types/study';
+import {publicationSizeWarning} from '../../marketplace/runtimeLimits';
 import {preparePublication} from '../../marketplace/publicationPreparation';
 import {openPublicationDrafts,type PublicationDestination,type PublicationDraft,type PublicationDraftStore} from '../../marketplace/publicationDrafts';
 import type {PublicationInput} from '../../marketplace/api';
@@ -64,6 +65,7 @@ function ScopedPublicationDialog({owner,repo,module,destination=NEW,initialMetad
   &&draft.destination.expectedBaseRevision===destination.expectedBaseRevision
   &&draft.destination.expectedMetadataGeneration===destination.expectedMetadataGeneration);
  const frozen=Boolean(draft?.input);
+ const sizeWarning=draft&&!draft.outcome&&!frozen?publicationSizeWarning(draft.prepared.byteLength):null;
  const update=<K extends keyof Metadata,>(key:K,value:Metadata[K])=>setMetadata(old=>({...old,[key]:value}));
  async function run(work:()=>Promise<void>){
   if(!mounted.current||working.current||!store)return;
@@ -131,13 +133,13 @@ function ScopedPublicationDialog({owner,repo,module,destination=NEW,initialMetad
      <p className="text-sm text-slate-600 dark:text-slate-300 break-words">{module.name}</p></div>
     <button type="button" className={secondary} disabled={busy} onClick={onClose}>Close</button>
    </header>
-   <p className="text-xs text-slate-600 dark:text-slate-300">Only the prepared runnable is submitted. Your editable project and study history stay local.</p>
+   <p className="text-xs text-slate-600 dark:text-slate-300">Only the playable game and its packaged assets are submitted. Your editable project and study history stay local.</p>
    {!online&&<p role="status" className="holo-card-subtle rounded-xl p-3 text-xs">Offline. Prepare and preview locally. Connect to publish, resume or cancel a submission.</p>}
    {error&&<p role="alert" className="rounded-xl border border-rose-400 p-3 text-sm text-rose-700 dark:text-rose-300">{error}</p>}
    {loading?<p role="status">Loading saved publication…</p>:!store?null:!draft?(
     <div className="holo-card-subtle rounded-xl p-4 space-y-3">
      <h3 className="font-semibold text-sm">Prepare runnable</h3>
-     <p className="text-sm">Use the saved project to prepare a distributable application. You must Live Test this exact version before submitting it.</p>
+     <p className="text-sm">Prepare Game automatically includes assets from your saved project. Open Live Test and confirm this version before publishing.</p>
      <button className={primary} disabled={busy} type="button" onClick={prepare}>{busy?'Preparing…':'Prepare Game'}</button>
     </div>
    ):<>
@@ -145,6 +147,7 @@ function ScopedPublicationDialog({owner,repo,module,destination=NEW,initialMetad
      <span>Prepared runnable · {mb(draft.prepared.byteLength)}</span>
      <span>{draft.confirmation?'Live Test confirmed':'Live Test required'}</span>
     </div>
+    {sizeWarning&&<p role="alert" className="text-sm text-amber-800 dark:text-amber-300">{sizeWarning}</p>}
     {!matchesDestination?<p role="alert" className="text-sm">This saved preparation belongs to a different publication or version. Finish its existing workflow or discard it before preparing another version.</p>:null}
     {draft.outcome?<div className="holo-card-subtle rounded-xl p-4 space-y-2">
      <h3 className="font-semibold">Publication committed</h3>
@@ -178,7 +181,7 @@ function ScopedPublicationDialog({owner,repo,module,destination=NEW,initialMetad
       {uploading&&<MarketplaceTransferPanel direction="Upload" game={module.name} progress={progress}
        onPause={()=>controller.current?.abort()}/>}
       <div className="flex flex-wrap gap-2">
-       <button type="submit" className={primary} disabled={busy||!online||!draft.confirmation}>{uploading?'Submitting…':frozen?'Resume Submission':'Publish Game'}</button>
+       <button type="submit" className={primary} disabled={busy||!online||!draft.confirmation||Boolean(sizeWarning)}>{uploading?'Submitting…':frozen?'Resume Submission':'Publish Game'}</button>
        {draft.input&&!draft.outcome&&<button type="button" className={secondary} disabled={busy||!online} onClick={()=>setDecision('cancel')}>Cancel Submission</button>}
        {!frozen&&<button type="button" className={secondary} disabled={busy} onClick={()=>setDecision('discard')}>Discard Preparation</button>}
       </div>

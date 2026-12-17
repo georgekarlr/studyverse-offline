@@ -17,12 +17,13 @@ import {parseSessionRequirements} from '../engine/runtime/sessionCompatibility';
 import {normalizeSaveStateVersion} from '../engine/runtime/gameSaveCodec';
 import {assertQuotaForStagedBytes} from '../persistence/projectContent/quotaManager';
 import {isReservedMarketplaceModuleId} from './managedLifecycle';
-import {buildRunnablePackage,type PackageMetadata,RUNNABLE_PACKAGE_MAX_BYTES} from './runnablePackage';
+import {buildRunnablePackage,type PackageMetadata} from './runnablePackage';
+import {BINARY_WIRE_LIMITS,MiB} from './binaryPolicy/binary-validation-budget';
 import {sealPreparedRuntime,sha256Blob} from './preparedRuntime';
 import {assertPublicationSourceCurrent} from './publicationPreparation';
 import {requiresPackagedWasm,enablePackagedWasm} from './binaryGuestCapabilities';
 
-/** Dormant preparation adapter, not an upload or export API. It produces only
+/** Prepare a game with separately saved assets. The package contains only
  * compiled guest bytes and pinned runtime resources, with no editable project
  * record, original file tree, study data or backup payload.
  */
@@ -37,8 +38,10 @@ export async function prepareSavedAssetPackage(repo:StudyRepository,owner:string
  const token=repo.verifyDisplayedModuleToken(mod),manifest=repo.getUniversalAssetManifest(mod.id);
  if(!token.universalRevision||!manifest||manifest.revision!==token.universalRevision)
   throw new Error('Save the quota-backed project assets before preparing a runnable package.');
- if(!Number.isSafeInteger(manifest.totalBytes)||manifest.totalBytes<1||manifest.totalBytes>=RUNNABLE_PACKAGE_MAX_BYTES)
-  throw new Error('The saved assets exceed the runnable package budget.');
+ if(!Number.isSafeInteger(manifest.totalBytes)||manifest.totalBytes<1)
+  throw new Error('Save the game assets again before preparing this game.');
+ if(manifest.totalBytes>BINARY_WIRE_LIMITS.totalAssets)
+  throw new Error(`Reduce the saved game assets to ${BINARY_WIRE_LIMITS.totalAssets/MiB} MiB or less before preparing this game.`);
  const assertCurrent=()=>{
   workspace.assertWorkspaceCurrent();
   if(signal?.aborted)throw signal.reason??new DOMException('Aborted','AbortError');
@@ -51,11 +54,14 @@ export async function prepareSavedAssetPackage(repo:StudyRepository,owner:string
    throw new Error('Remove source maps before preparing a marketplace runnable.');
  }
  const assets=createRepositoryAssetByteSource(repo,mod.id,manifest);
+ const assetManifest=assets.list();
+ if(assetManifest.length>BINARY_WIRE_LIMITS.count)
+  throw new Error(`Reduce the number of game assets to ${BINARY_WIRE_LIMITS.count} or fewer before preparing this game.`);
  const bundles=await prepareLocalEngineSource(original);
  const {createMarketplaceCodeOptimizer}=await import('./codeOptimization');
  const codeOptimizer=createMarketplaceCodeOptimizer();
  assertCurrent();
- const source={...original,...bundles,codeOptimizer,assetManifest:assets.list(),runtimePolicy:{v2RangeSupported:true}};
+ const source={...original,...bundles,codeOptimizer,assetManifest,runtimePolicy:{v2RangeSupported:true}};
  const supportedTypes=category==='standard_study'?[...mod.supported_types]:category==='study_session'?validateSessionSupportedTypes(mod.supported_types):
   category==='study_adventure'?validateAdventureSupportedTypes(mod.supported_types):validateIndependentSupportedTypes(mod.supported_types);
  const requirements=category==='study_session'?parseSessionRequirements(mod.session_requirements):undefined;
@@ -66,7 +72,10 @@ export async function prepareSavedAssetPackage(repo:StudyRepository,owner:string
  const guest=standard?sealStandardGuest(standard.html,{allowWasm:standard.requiresWasm||assetWasm,allowWorkerBlob:standard.requiresWorkerBlob}):enablePackagedWasm(
   category==='study_session'?buildSessionSandboxDocument(source,SESSION_GUEST_TOKEN_SLOT):
   category==='study_adventure'?buildAdventureSandboxDocument(source,ADVENTURE_TOKEN_SLOT):buildIndependentSandboxDocument(source,INDEPENDENT_TOKEN_SLOT),assetWasm);
- const estimate=manifest.totalBytes+new TextEncoder().encode(guest).byteLength+256*1024+12;
+ const guestBytes=new TextEncoder().encode(guest).byteLength;
+ if(guestBytes>BINARY_WIRE_LIMITS.guest)
+  throw new Error(`The compiled game exceeds ${BINARY_WIRE_LIMITS.guest/MiB} MiB. Move embedded media into separate game assets and prepare it again.`);
+ const estimate=manifest.totalBytes+guestBytes+BINARY_WIRE_LIMITS.header+12;
  await assertQuotaForStagedBytes(estimate);
  const bytes=await buildRunnablePackage(metadata,guest,assets,signal);
  assertCurrent();
