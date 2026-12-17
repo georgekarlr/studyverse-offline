@@ -72,6 +72,7 @@ export function GameModuleLibrary({
   onStartNewGame,
 }: GameModuleLibraryProps) {
   const [publicationTarget,setPublicationTarget]=React.useState<{module:GameModuleRecord;repo:StudyRepository;owner:string;category:string;epoch:number}|null>(null);
+  const viewId=React.useId();
   const [marketplaceTab,setMarketplaceTab]=React.useState<'installed'|'owned'|'publications'>('installed');
   const category=independentLibrary?'independent':adventureLibrary?'study_adventure':sessionLibrary?'study_session':'standard_study';
   const marketplace=marketplaceUiEnabled()&&marketplaceContext;
@@ -79,8 +80,9 @@ export function GameModuleLibrary({
   return (
     <div className="space-y-4">
       {marketplace&&<div role="group" aria-label="Game library views" className="holo-card rounded-2xl p-2 flex flex-wrap gap-2">
-        {([{id:'installed',label:'Installed Modules'},{id:'owned',label:'Owned Games'},{id:'publications',label:'My Publications'}] as const).map(item=><button key={item.id} type="button" aria-pressed={marketplaceTab===item.id} className={(marketplaceTab===item.id?'holo-btn-primary':'holo-btn-secondary')+' rounded-xl px-3 py-2 text-sm font-semibold'} onClick={()=>setMarketplaceTab(item.id)}>{item.label}</button>)}
+        {([{id:'installed',label:'Installed Modules'},{id:'owned',label:'Owned Games'},{id:'publications',label:'My Publications'}] as const).map(item=><button key={item.id} type="button" aria-controls={viewId} aria-pressed={marketplaceTab===item.id} className={(marketplaceTab===item.id?'holo-btn-primary':'holo-btn-secondary')+' rounded-xl px-3 py-2 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2'} onClick={()=>setMarketplaceTab(item.id)}>{item.label}</button>)}
       </div>}
+      <div id={viewId} className="min-w-0 space-y-3" role="region" aria-label="Game library content">
       {marketplace&&<React.Suspense fallback={<p role="status" className="text-sm">Opening game library…</p>}>
         <MarketplaceLibraryPanel key={marketplace.owner+':'+category} {...marketplace} category={category} tab={marketplaceTab} sourceModules={modules} installationBusy={installationBusy} onPlayAdventure={onPlayAdventure} onPlayIndependent={onPlayIndependent}/>
       </React.Suspense>}
@@ -389,6 +391,7 @@ export function GameModuleLibrary({
         )}
       </div>
       </>}
+      </div>
       {marketplaceUiEnabled()&&marketplaceContext&&publicationTarget&&publicationTarget.repo===marketplaceContext.repo&&publicationTarget.owner===marketplaceContext.owner&&publicationTarget.category===category&&publicationTarget.epoch===workspaceEpoch&&(
         <React.Suspense fallback={<p role="status" className="text-sm">Opening publication workspace…</p>}>
           <PublicationDialog key={marketplaceContext.owner+':'+publicationTarget.module.id} {...marketplaceContext}

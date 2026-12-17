@@ -1,3 +1,4 @@
+import {MarketplaceTransferPanel} from './MarketplaceTransferPanel';
 import {useEffect,useRef,useState} from 'react';
 import {ConfirmDialog} from '../ui/ConfirmDialog';
 import {useMarketplaceConnection,useMarketplaceWorkspaceKey} from '../../marketplace/workspaceUi';
@@ -24,6 +25,7 @@ function ScopedPendingPublicationPanel({repo,owner,category,disabled,onChanged}:
  const [loading,setLoading]=useState(true),[loadAttempt,setLoadAttempt]=useState(0);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [confirm,setConfirm]=useState<{item:PublicationDraftSummary;action:Action}|null>(null);
+ const [resuming,setResuming]=useState<string|null>(null);
  const [progress,setProgress]=useState<{done:number;total:number}|null>(null);
  const mounted=useRef(false),working=useRef(false),abort=useRef<AbortController|null>(null);
  useEffect(()=>{
@@ -38,15 +40,16 @@ function ScopedPendingPublicationPanel({repo,owner,category,disabled,onChanged}:
   if((action==='resume'||action==='cancel')&&!online){setError('Reconnect to manage this submission.');return;}
   const s=store,c=new AbortController();abort.current=c;working.current=true;
   setBusy(true);setError('');setNotice('');
+  setResuming(action==='resume'&&item?item.title:null);
   try{
    if(item&&action){
     const d=await s.read(item.projectId);
-    if(c.signal.aborted)return;
+    if(c.signal.aborted){if(mounted.current)setNotice('Upload paused. Resume when ready.');return;}
     if(!d||d.generation!==item.generation||d.revision!==item.revision)throw new Error('The saved submission changed. Refresh and choose again.');
     if(action==='resume'){
      if(!d.input||!d.confirmation||d.outcome)throw new Error('This preparation must be opened in the IDE.');
      const result=await s.submit(d,d.input.metadata,(done,total)=>{if(mounted.current)setProgress({done,total});},c.signal);
-     if(mounted.current){setNotice(result.outcome?'Publication committed. Fetch Publications to refresh.':'Submission saved.');onChanged?.();}
+     if(mounted.current){setNotice(result.outcome?'Publication committed. Fetch Publications to refresh.':'Submission saved.');if(result.outcome)onChanged?.();}
     }else if(action==='cancel'){
      const result=await s.cancel(d,c.signal);
      if(mounted.current){setNotice(result?.outcome?'Publication was already committed. Fetch Publications to refresh.':'Submission canceled.');if(result?.outcome)onChanged?.();}
@@ -56,7 +59,7 @@ function ScopedPendingPublicationPanel({repo,owner,category,disabled,onChanged}:
   finally{
    try{const list=await s.list();if(mounted.current)setItems(list);}
    catch{if(mounted.current)setError('Unable to refresh the saved submission list.');}
-   working.current=false;abort.current=null;if(mounted.current){setBusy(false);setProgress(null);}
+   working.current=false;abort.current=null;if(mounted.current){setBusy(false);setProgress(null);setResuming(null);}
   }
  }
  const visible=items.filter(d=>d.descriptor.category===category),locked=disabled||busy||!store,networkLocked=locked||!online;
@@ -66,16 +69,17 @@ function ScopedPendingPublicationPanel({repo,owner,category,disabled,onChanged}:
   <p className="text-xs">Resume or cancel a saved transfer even when its original editable project is unavailable.</p>
   {error&&<p role="alert" className="text-sm text-rose-600 dark:text-rose-300">{error}</p>}
   {notice&&<p role="status" className="text-sm">{notice}</p>}
-  {progress&&<div><progress aria-label="Submission progress" className="w-full" value={progress.done} max={progress.total}/><p className="text-xs" role="status">{progress.done.toLocaleString()} / {progress.total.toLocaleString()} bytes acknowledged</p><button className={btn} type="button" onClick={()=>abort.current?.abort()}>Pause Transfer</button></div>}
+  {resuming!==null&&<MarketplaceTransferPanel direction="Upload" game={resuming} progress={progress}
+   onPause={()=>abort.current?.abort()}/>}
   {loading?<p role="status" className="text-xs">Loading saved submissions…</p>:store&&!visible.length&&<p className="text-xs">No saved submissions in this category.</p>}
-  {visible.map(d=><article key={d.generation} className="holo-card rounded-xl p-3 space-y-2">
+  {visible.map(d=><article aria-label={d.title} key={d.generation} className="holo-card rounded-xl p-3 space-y-2">
    <h4 className="text-sm font-semibold break-words">{d.title}</h4>
    <p className="text-xs">{d.outcome?'Publication committed':d.submitted?'Submission saved':d.tested?'Live Test confirmed; open saved project to submit':'Prepared; open saved project to Live Test'} · {(d.byteLength/1048576).toFixed(2)} MiB</p>
    <div className="flex flex-wrap gap-2">
     {d.submitted&&!d.outcome?<><button type="button" className={primary} disabled={networkLocked} onClick={()=>void run(d,'resume')}>Resume Submission</button><button type="button" className={btn} disabled={networkLocked} onClick={()=>setConfirm({item:d,action:'cancel'})}>Cancel Submission</button></>:<button type="button" className={btn} disabled={locked} onClick={()=>setConfirm({item:d,action:'discard'})}>Clear Local Preparation</button>}
    </div>
   </article>)}
-  <ConfirmDialog open={!!confirm} title={confirm?.action==='cancel'?'Cancel submission?':'Clear local preparation?'}
+  <ConfirmDialog open={!!confirm} confirmDisabled={locked||(confirm?.action==='cancel'&&!online)} title={confirm?.action==='cancel'?'Cancel submission?':'Clear local preparation?'}
    description={confirm?.action==='cancel'?'Reconcile the original request and cancel it if it has not committed. A published version and your editable project will not be deleted.':'Remove this local prepared copy only. Any published version and original project remain.'}
    confirmLabel={confirm?.action==='cancel'?'Cancel Submission':'Clear Preparation'} destructive
    onCancel={()=>setConfirm(null)} onConfirm={()=>{const selected=confirm;setConfirm(null);if(selected)void run(selected.item,selected.action);}}/>

@@ -62,7 +62,7 @@ function rejectSourceMaps(text:string):void{
  */
 export async function preparePublication(repo:StudyRepository,owner:string,module:GameModuleRecord):Promise<PublicationPreparation>{
  const workspace=await repo.openMarketplaceLocalStore(owner);
- if(module.is_builtin||module.is_compiled_app||module.portable_package||isReservedMarketplaceModuleId(module.id)||module.framework!=='vanilla')
+ if(module.is_builtin||module.is_compiled_app||module.portable_package||isReservedMarketplaceModuleId(module.id)||repo.isProtectedGameModule(module.id)||module.framework!=='vanilla')
   throw new Error('Choose a saved editable Vanilla game project.');
  const token=repo.verifyDisplayedModuleToken(module);
  if(token.universalRevision){

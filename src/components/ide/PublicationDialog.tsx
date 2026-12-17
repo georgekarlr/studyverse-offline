@@ -1,5 +1,7 @@
+import {MarketplaceTransferPanel} from './MarketplaceTransferPanel';
 import {useEffect,useId,useRef,useState} from 'react';
 import type {FormEvent} from 'react';
+import {ConfirmDialog} from '../ui/ConfirmDialog';
 import {TopLayerDialog} from '../ui/TopLayerDialog';
 import {PublicationLiveTest} from './PublicationLiveTest';
 import type {StudyRepository} from '../../persistence/repository';
@@ -31,6 +33,7 @@ export function PublicationDialog(props:Props){
 function ScopedPublicationDialog({owner,repo,module,destination=NEW,initialMetadata,onClose,onPublished}:Props){
  const online=useMarketplaceConnection();
  const titleId=useId();
+ const [decision,setDecision]=useState<'cancel'|'discard'|null>(null);
  const [store,setStore]=useState<PublicationDraftStore|null>(null);
  const [draft,setDraft]=useState<PublicationDraft|null>(null);
  const [metadata,setMetadata]=useState<Metadata>(()=>initialMetadata??defaults(module));
@@ -40,6 +43,7 @@ function ScopedPublicationDialog({owner,repo,module,destination=NEW,initialMetad
  const [error,setError]=useState('');
  const [preview,setPreview]=useState(false);
  const [previewStatus,setPreviewStatus]=useState<'starting'|'ready'|'failed'>('starting');
+ const [uploading,setUploading]=useState(false);
  const [progress,setProgress]=useState<{done:number;total:number}|null>(null);
  const mounted=useRef(false);
  const working=useRef(false);
@@ -68,14 +72,14 @@ function ScopedPublicationDialog({owner,repo,module,destination=NEW,initialMetad
   catch(e){
    if(!mounted.current)return;
    const paused=controller.current?.signal.aborted;
-   setError(paused?'Transfer paused. Resume when ready.':e instanceof Error?e.message:'Publication operation failed.');
+   setError(paused?'Upload paused. Resume with this account when ready.':e instanceof Error?e.message:'Publication operation failed.');
    try{
     const saved=await store.read(module.id);
-    if(mounted.current){setDraft(saved);if(saved?.input){setMetadata(saved.input.metadata);setTags(saved.input.metadata.tags.join(', '));}}
+    if(mounted.current){setDraft(saved);if(saved?.outcome&&!draft?.outcome){setError('');onPublished?.();}if(saved?.input){setMetadata(saved.input.metadata);setTags(saved.input.metadata.tags.join(', '));}}
    }catch{/* Retain the displayed journal; do not invent a successful outcome. */}
   }finally{
    working.current=false;controller.current=null;
-   if(mounted.current)setBusy(false);
+   if(mounted.current){setBusy(false);setUploading(false);setProgress(null);}
   }
  }
  function prepare(){
@@ -96,16 +100,17 @@ function ScopedPublicationDialog({owner,repo,module,destination=NEW,initialMetad
  }
  function submit(event:FormEvent){
   event.preventDefault();
-  if(!online||!store||!draft?.confirmation||!matchesDestination)return;
+  if(!online||!store||!draft?.confirmation||draft.outcome||!matchesDestination||decision)return;
   const value={...metadata,tags:tags.split(',').map(t=>t.trim()).filter(Boolean)};
   void run(async()=>{
    const abort=new AbortController();controller.current=abort;
+   setUploading(true);setProgress(null);
    const saved=await store.submit(draft,value,(done,total)=>{if(mounted.current)setProgress({done,total});},abort.signal);
    if(mounted.current){setDraft(saved);if(saved.outcome)onPublished?.();}
   });
  }
  function cancel(){
-  if(!online||!store||!draft?.input||draft.outcome||!window.confirm('Cancel this publication transfer? The saved editable project and any existing published version will be kept.'))return;
+  if(!online||!store||!draft?.input||draft.outcome)return;
   void run(async()=>{
    const abort=new AbortController();controller.current=abort;
    const result=await store.cancel(draft,abort.signal);
@@ -127,7 +132,7 @@ function ScopedPublicationDialog({owner,repo,module,destination=NEW,initialMetad
     <button type="button" className={secondary} disabled={busy} onClick={onClose}>Close</button>
    </header>
    <p className="text-xs text-slate-600 dark:text-slate-300">Only the prepared runnable is submitted. Your editable project and study history stay local.</p>
-   {!online&&<p role="status" className="holo-card-subtle rounded-xl p-3 text-xs">Offline. Prepare and Live Test locally; connect to publish, resume or cancel a submitted transfer.</p>}
+   {!online&&<p role="status" className="holo-card-subtle rounded-xl p-3 text-xs">Offline. Prepare and preview locally. Connect to publish, resume or cancel a submission.</p>}
    {error&&<p role="alert" className="rounded-xl border border-rose-400 p-3 text-sm text-rose-700 dark:text-rose-300">{error}</p>}
    {loading?<p role="status">Loading saved publication…</p>:!store?null:!draft?(
     <div className="holo-card-subtle rounded-xl p-4 space-y-3">
@@ -144,7 +149,7 @@ function ScopedPublicationDialog({owner,repo,module,destination=NEW,initialMetad
     {draft.outcome?<div className="holo-card-subtle rounded-xl p-4 space-y-2">
      <h3 className="font-semibold">Publication committed</h3>
      <p className="text-sm">Version {draft.outcome.runtime.revision} is committed. {draft.outcome.status==='cleanup'?'Previous runtime cleanup is pending.':''}</p>
-     <button type="button" className={secondary} disabled={busy} onClick={discard}>Clear Local Preparation</button>
+     <button type="button" className={secondary} disabled={busy} onClick={()=>setDecision('discard')}>Clear Local Preparation</button>
     </div>:<>
      {!draft.confirmation&&matchesDestination&&<section className="space-y-3">
       <h3 className="font-semibold">Live Test prepared game</h3>
@@ -170,21 +175,33 @@ function ScopedPublicationDialog({owner,repo,module,destination=NEW,initialMetad
        <p className="text-xs">Free publication. Paid publication is not available.</p>
       </fieldset>
       {frozen&&<p className="text-xs">Submission details are locked for this transfer. Resume using the same runnable and request.</p>}
-      {progress&&<div className="space-y-1">
-       <progress className="w-full" value={progress.done} max={progress.total}/>
-       <p className="text-xs" role="status">{mb(progress.done)} / {mb(progress.total)} acknowledged</p>
-      </div>}
+      {uploading&&<MarketplaceTransferPanel direction="Upload" game={module.name} progress={progress}
+       onPause={()=>controller.current?.abort()}/>}
       <div className="flex flex-wrap gap-2">
-       <button type="submit" className={primary} disabled={busy||!online||!draft.confirmation}>{busy?'Submitting…':frozen?'Resume Submission':'Publish Game'}</button>
-       {busy&&controller.current&&progress&&<button type="button" className={secondary} onClick={()=>controller.current?.abort()}>Pause Transfer</button>}
-       {draft.input&&!draft.outcome&&<button type="button" className={secondary} disabled={busy||!online} onClick={cancel}>Cancel Submission</button>}
-       {!frozen&&<button type="button" className={secondary} disabled={busy} onClick={discard}>Discard Preparation</button>}
+       <button type="submit" className={primary} disabled={busy||!online||!draft.confirmation}>{uploading?'Submitting…':frozen?'Resume Submission':'Publish Game'}</button>
+       {draft.input&&!draft.outcome&&<button type="button" className={secondary} disabled={busy||!online} onClick={()=>setDecision('cancel')}>Cancel Submission</button>}
+       {!frozen&&<button type="button" className={secondary} disabled={busy} onClick={()=>setDecision('discard')}>Discard Preparation</button>}
       </div>
      </form>}
-     {!matchesDestination&&!frozen&&<button type="button" className={secondary} disabled={busy} onClick={discard}>Discard Preparation</button>}
-     {!matchesDestination&&draft.input&&!draft.outcome&&<button type="button" className={secondary} disabled={busy||!online} onClick={cancel}>Cancel Previous Submission</button>}
+     {!matchesDestination&&!frozen&&<button type="button" className={secondary} disabled={busy} onClick={()=>setDecision('discard')}>Discard Preparation</button>}
+     {!matchesDestination&&draft.input&&!draft.outcome&&<button type="button" className={secondary} disabled={busy||!online} onClick={()=>setDecision('cancel')}>Cancel Previous Submission</button>}
     </>}
    </>}
   </div>
+  <ConfirmDialog open={decision!==null} destructive
+   title={decision==='cancel'?'Cancel submission?':'Clear preparation?'}
+   description={decision==='cancel'
+    ?'Cancel the submission if it is still pending. This keeps your editable project and any published version.'
+    :'Remove only the locally prepared copy. Your editable project and published version stay available.'}
+   confirmLabel={decision==='cancel'?'Cancel Submission':'Clear Preparation'}
+   confirmDisabled={busy||(decision==='cancel'&&!online)}
+   onCancel={()=>setDecision(null)}
+   onConfirm={()=>{
+    const action=decision;
+    setDecision(null);
+    if(!draft||working.current)return;
+    if(action==='cancel')cancel();
+    if(action==='discard'&&(!draft.input||draft.outcome))discard();
+   }}/>
  </TopLayerDialog>;
 }
