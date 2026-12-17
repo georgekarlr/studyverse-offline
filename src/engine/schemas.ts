@@ -45,6 +45,10 @@ export const MultipleChoiceSchema = z.object({
   }),
 });
 
+const PartialCreditSchema = z.object({
+  mode: z.enum(['proportional', 'exact_only']),
+}).optional();
+
 export const MultipleSelectSchema = z.object({
   item_type: z.literal('multiple_select'),
   content: z.object({
@@ -58,11 +62,7 @@ export const MultipleSelectSchema = z.object({
       strategy: z.literal('multiple_select'),
       correct_choice_ids: z.array(z.string().min(1)).min(1),
     }),
-    partial_credit_rules: z
-      .object({
-        mode: z.enum(['proportional', 'exact_only']),
-      })
-      .optional(),
+    partial_credit_rules: PartialCreditSchema,
     explanation: ExplanationSchema,
   }),
 });
@@ -153,6 +153,7 @@ export const MatchingSchema = z.object({
         )
         .min(2),
     }),
+    partial_credit_rules: PartialCreditSchema,
     explanation: ExplanationSchema,
   }),
 });
@@ -201,6 +202,7 @@ export const OrderingSchema = z.object({
       strategy: z.literal('sequence_order'),
       correct_order: z.array(z.string().min(1)).min(2),
     }),
+    partial_credit_rules: PartialCreditSchema,
     explanation: ExplanationSchema,
   }),
 });

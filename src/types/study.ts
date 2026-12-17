@@ -183,6 +183,7 @@ export interface MatchingItem {
       strategy: 'matching_pairs';
       correct_pairs: MatchingPair[];
     };
+    partial_credit_rules?: { mode: 'proportional' | 'exact_only' };
     explanation?: {
       general?: string;
     };
@@ -220,6 +221,7 @@ export interface OrderingItem {
       strategy: 'sequence_order';
       correct_order: string[];
     };
+    partial_credit_rules?: { mode: 'proportional' | 'exact_only' };
     explanation?: {
       general?: string;
     };

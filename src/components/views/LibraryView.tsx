@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
+  CloudDownload,
+  ExternalLink,
   Copy,
   Download,
   Pencil,
@@ -15,8 +17,11 @@ import type { SetProgressSummary, StudySet } from '../../types/study';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { StudyWordExportDialog } from '../editor/StudyWordExportDialog';
 import type { WordSource } from '../../engine/studyWordExport';
+import { OnlineSetsDialog } from './OnlineSetsDialog';
+import { creatorStudySetsUrl } from '../../services/onlineStudySets';
 
 interface LibraryViewProps {
+  owner: string;
   sets: Array<StudySet & { itemCount: number }>;
   progressMap: Map<string, SetProgressSummary>;
   repo: StudyRepository;
@@ -29,6 +34,7 @@ interface LibraryViewProps {
 }
 
 export function LibraryView({
+  owner,
   sets,
   progressMap,
   repo,
@@ -39,6 +45,7 @@ export function LibraryView({
   onConfigureMultiSetStudy,
   onRefresh,
 }: LibraryViewProps) {
+  const [onlineSetsOpen, setOnlineSetsOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [subjectFilter, setSubjectFilter] = useState('All');
   const [sortBy, setSortBy] = useState<'updated' | 'title' | 'items'>('updated');
@@ -104,39 +111,51 @@ export function LibraryView({
             Study Sets Library
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 tabular-nums">
-            {sets.length} Study Set(s) stored locally in SQLite
+            {sets.length} {sets.length === 1 ? 'study set' : 'study sets'} on this device
           </p>
         </div>
 
-        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-          {hasAnyItems&&<button type="button" onClick={()=>openWord()} className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-medium whitespace-nowrap"><Download className="h-4 w-4" aria-hidden="true"/> Export to Word</button>}
-          {hasAnyItems && (
-            <button
-              type="button"
-              onClick={onConfigureMultiSetStudy}
-              className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
-            >
-              <Play className="h-4 w-4" aria-hidden="true" />
-              <span>Multi-Set Study</span>
-            </button>
-          )}
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <button type="button" onClick={() => setOnlineSetsOpen(true)} aria-haspopup="dialog"
+            className="holo-btn-primary inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold">
+            <CloudDownload size={17} aria-hidden="true" />Get Online Sets
+          </button>
+          <a href={creatorStudySetsUrl} target="_blank" rel="noopener noreferrer"
+            className="holo-btn-secondary inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium">
+            Edit Online Sets<ExternalLink size={15} aria-hidden="true" />
+            <span className="sr-only"> in StudyVerse Creator (opens in a new tab)</span>
+          </a>
+        </div>
+      </div>
+
+      <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+        {hasAnyItems&&<button type="button" onClick={()=>openWord()} className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-medium whitespace-nowrap"><Download className="h-4 w-4" aria-hidden="true"/> Export to Word</button>}
+        {hasAnyItems && (
           <button
             type="button"
-            onClick={onOpenImport}
+            onClick={onConfigureMultiSetStudy}
             className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
           >
-            <Upload className="h-4 w-4" aria-hidden="true" />
-            <span>Import JSON</span>
+            <Play className="h-4 w-4" aria-hidden="true" />
+            <span>Multi-Set Study</span>
           </button>
-          <button
-            type="button"
-            onClick={onCreateSet}
-            className="holo-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold whitespace-nowrap shrink-0"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>Create Study Set</span>
-          </button>
-        </div>
+        )}
+        <button
+          type="button"
+          onClick={onOpenImport}
+          className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
+        >
+          <Upload className="h-4 w-4" aria-hidden="true" />
+          <span>Import JSON</span>
+        </button>
+        <button
+          type="button"
+          onClick={onCreateSet}
+          className="holo-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold whitespace-nowrap shrink-0"
+        >
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          <span>Create Study Set</span>
+        </button>
       </div>
 
       {/* Search, Subject Filter, Sort */}
@@ -330,6 +349,14 @@ export function LibraryView({
         </div>
       )}
 
+      {onlineSetsOpen && <OnlineSetsDialog owner={owner} repo={repo} sets={sets}
+        onClose={() => setOnlineSetsOpen(false)}
+        onSaved={() => {
+          setSearch('');
+          setSubjectFilter('All');
+          setSortBy('updated');
+          onRefresh();
+        }} />}
       {wordExport&&<StudyWordExportDialog {...wordExport} onClose={()=>setWordExport(null)}/>}
       <ConfirmDialog
         open={deleteTarget !== null}

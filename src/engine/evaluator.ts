@@ -314,6 +314,12 @@ function evaluateFillBlank(item: FillBlankItem, answer: LearnerAnswer): Evaluati
   };
 }
 
+function structuredScore(item: MatchingItem | OrderingItem, correct: number, total: number) {
+  // Existing local sets award partial credit. Online sets can explicitly require a perfect match.
+  if (item.answer_key.partial_credit_rules?.mode === 'exact_only') return correct === total ? 1 : 0;
+  return Number(clamp01(correct / total).toFixed(4));
+}
+
 function evaluateMatching(item: MatchingItem, answer: LearnerAnswer): EvaluationResult {
   const correctPairs = item.answer_key.evaluator.correct_pairs;
   const leftLabels = new Map(item.content.left.map((l) => [l.id, l.label]));
@@ -359,7 +365,7 @@ function evaluateMatching(item: MatchingItem, answer: LearnerAnswer): Evaluation
     }
   }
 
-  const score = Number(clamp01(matchedCount / correctPairs.length).toFixed(4));
+  const score = structuredScore(item, matchedCount, correctPairs.length);
   const isCorrect = matchedCount === correctPairs.length;
 
   return {
@@ -405,7 +411,7 @@ function evaluateOrdering(item: OrderingItem, answer: LearnerAnswer): Evaluation
   }
 
   const isCorrect = inPosition === expectedOrder.length;
-  const score = Number(clamp01(inPosition / expectedOrder.length).toFixed(4));
+  const score = structuredScore(item, inPosition, expectedOrder.length);
 
   return {
     valid: true,

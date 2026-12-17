@@ -965,6 +965,7 @@ function Workspace({ owner, openAccount, bootEntry }: { owner: string; openAccou
 
           {(location.kind === 'library' || location.kind === 'study_setup') && (
             <LibraryView
+              owner={owner}
               sets={sets}
               progressMap={progressMap}
               repo={repo}
