@@ -12,7 +12,7 @@ Open **Workers & Pages → studyverse-offline → Settings**. Keep the productio
 | Root directory | `/` |
 | Output directory | `dist` |
 | Public API origin under production variables | `VITE_STUDYVERSE_API_URL=https://studyapi.ceintelly.com` |
-| Build settings | Keep the existing value `npm install --include=dev --no-package-lock && npm run typecheck && npm run build`. This is a settings reference only. Do not invoke it for these steps. |
+| Build settings | Pages automatically runs `npm install --include=dev --no-package-lock && npm exec -- vite build` on eligible pushes to main. This builds the offline shell without a separate CI job, typecheck or automated tests. Local development scripts remain available. |
 
 Enter the variable name and value in separate fields. The client adds the API prefix once. Keep all private credentials out of client variables. [Pages configuration](https://developers.cloudflare.com/pages/configuration/build-configuration/)
 

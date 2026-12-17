@@ -1,5 +1,13 @@
 # Offline Game Marketplace — source history
 
+## Direct production and database policies
+
+**17 December 2026 · Partial release.** Cloudflare Pages uses the existing automatic main deployment and [Vite build command](subtasks/code/CLOUDFLARE.md) without running CI, typechecking or automated tests. The earlier client delivery checks below belong to the earlier release.
+
+Supabase applied the [03A migration](subtasks/code/03/03-request-and-profile.sql) to production. The catalog shows the profile write guard active, 15 request policies across eight protected tables, no request grants and a disabled maintenance login. The role checks recognize the PostgreSQL 17 administrator grant without accepting inherited privileges or role switching.
+
+[03B](subtasks/code/03/README.md#c-grant-request-access-once) remains pending confirmation of exclusive backend custody. No online activation, shared quota edits, storage changes or maintenance credentials were included. Local game preparation and the user workflow are unchanged.
+
 ## Offline client delivery
 
 **17 December 2026, 13:25 Asia/Manila · Partial release.** Cloudflare Pages reported a successful production deployment of [Offline 3934d66](https://github.com/georgekarlr/studyverse-offline/commit/3934d66695738ed18b0fe5eb8dd5edb8c1758b6e) on `main` under deployment `2ef6d1dd-9f35-4109-b117-cf4ef6df3112`. The Offline UI is enabled. Online transactions remain unavailable. Both binary switches remain closed in reviewed source.

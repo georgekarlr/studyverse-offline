@@ -1,6 +1,8 @@
 # 03 · Give the backend access to the existing game tables
 
-**Start here. The first two queries only read the production database.** Your production app can be online while its marketplace is disabled. The eight game tables, row security and private maintenance policies already exist. Skip the old setup SQL.
+**03A is installed. Do not replay it.** The [policy migration](03-request-and-profile.sql) installed the profile guard and 15 request policies. The request login has no access to the eight tables yet. The following two queries read the catalog only.
+
+The owner-only PostgreSQL 17 role administration grant is accepted only for the database administrator when the bootstrap role granted it without inheritance or permission to switch roles. All other memberships still block maintenance.
 
 **Where** — Open the production Supabase project used by the backend, then **SQL Editor → New query**. Keep the result private. No IDE file edits or Cloudflare changes in this step.
 
@@ -25,7 +27,7 @@ SELECT
 
 | Result | What you do |
 | --- | --- |
-| 8 protected tables, 0 request tables, guard false, meter false and login false | Matches the earlier inventory. Continue to B. |
+| 8 protected tables, 0 request tables, guard true, meter false and login false | 03A installed. Review B before maintenance and C for request access. |
 | 8 request tables and guard true | Check the recorded migration. If this exact 03 change was applied, skip C. The meter belongs to 04. |
 | Partial grants, missing roles, unexpected table count or a login already enabled without a recorded setup | Stop before making changes. Compare the live permissions with [the proposed change](03-request-and-profile.sql) and the production change record. Never replay the installer to fix a mismatch. |
 
@@ -55,15 +57,15 @@ ORDER BY 1,2;
 
 The earlier inventory found temporary database access and unrelated routines. Any returned row needs review before the maintenance login in 09. If `granted_to` is `PUBLIC`, that permission is shared with other apps. Removing it from one user will not isolate this role. Have the database owner preserve the other apps’ access before changing shared permissions. Do not revoke permissions globally or turn on the login here. An empty result covers only the privileges listed in this query.
 
-## C. Apply the missing access change once
+## C. Grant request access once
 
-**Live database change.** Only proceed when the database owner accepts the request permissions and shared profile lock, the trusted backend is the only holder of the request login, and the production change window is open. Otherwise keep the result of A and B and gather the inputs in 05 and 08. Leave 03 open.
+The backend sets the account identity inside each transaction. Anyone with the raw login could set that identity too. The observed Worker binding and connections cannot establish whether a credential was copied elsewhere. Confirm the login is held only by the trusted backend using the private credential inventory. If custody is uncertain, coordinate a managed credential replacement with the backend owner. Never put credentials into this guide.
 
-1. In **Offline** open [03-request-and-profile.sql](03-request-and-profile.sql) beside this README. Ignore `03-supabase-update.sql` for this change.
-2. Select the entire file from `BEGIN` through `COMMIT` and paste into a fresh **Supabase SQL Editor** tab as the approved database owner. Run once. This grants scoped access to the existing backend role and limits maintenance to locking profile IDs. It does not enable login.
-3. If Supabase reports an error, stop and preserve the message privately. Do not bypass the preconditions. Record the successful change in the private database change history.
+1. Confirm the installed 03A migration in private change history and the expected catalog result above. Leave maintenance disabled.
+2. Once credential custody and the production change are approved, apply [03-request-grants.sql](03-request-grants.sql) as the database owner in a single transaction. It checks the installed policy fingerprint, role, guard and absence of existing grants. A mismatch requires review. Do not remove a guard or repeat the policy installation.
+3. Record the migration privately. Request admission still depends on quota, recovery and maintenance. Continue with the backend integration in 07 after those decisions.
 
-**Done when** the access migration is recorded and profile updates by the maintenance role are denied. Leave the marketplace switches as they are. The backend code for this access is applied once in 07.
+**Done when** the request grants have been recorded and the guard is active.
 
 **Next** — [05 · collect the storage limits](../05/README.md) · [All folders](../README.md) · [Progress](../../README.md#progress)
 

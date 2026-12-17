@@ -8,7 +8,7 @@
 
 **Target** [studyverse-hyperdrive-worker / stage-1](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/stage-1) · [Source snapshot 0ab933b](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/0ab933b62387e2e3dbbe452935b9ea9c1a420ebb)
 
-Use the foundation candidate linked in this task. Its tables are deny-only. Derive the request and maintenance role requirements from these actual calls. The profile lock and grants require an approved role design before any grant migration can be written.
+The profile guard and account policies are installed. Request grants are a separate [03B change](03-request-grants.sql). The Worker must bind the authenticated account inside each transaction as described in 07.
 
 ## Database source
 

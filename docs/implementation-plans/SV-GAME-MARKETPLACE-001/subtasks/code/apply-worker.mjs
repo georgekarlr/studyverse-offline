@@ -99,6 +99,10 @@ once(a,'(policy candidate)','and the approved per-account staging ceiling');
 // One additional routine, pinned to its exact reviewed owner, signature and definition.
 // Retain every other isolation check, including TEMPORARY and inherited PUBLIC rights.
 const schedule='maintenance-schedule';
+// Keep the role check aligned with the exact PostgreSQL 17 administrator grant in 03 and 09.
+once(schedule,'WHERE m.roleid=r.oid) AS delegated_role',`WHERE m.roleid=r.oid
+    AND NOT (m.member='postgres'::regrole AND m.grantor=10 AND m.admin_option
+      AND NOT m.inherit_option AND NOT m.set_option)) AS delegated_role`);
 once(schedule,'AND (p.proowner=r.oid OR has_function_privilege',`AND NOT (p.oid='studyverse_private.game_locked_meter(uuid)'::regprocedure
       AND p.proowner='postgres'::regrole AND p.prosecdef AND p.prokind='f'
       AND CASE WHEN p.oid='studyverse_private.game_locked_meter(uuid)'::regprocedure

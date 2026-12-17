@@ -20,7 +20,10 @@ DECLARE m oid;
 BEGIN
  SELECT oid INTO STRICT m FROM pg_roles WHERE rolname='studyverse_game_maintenance'
  AND NOT (rolcanlogin OR rolinherit OR rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls);
- IF EXISTS(SELECT FROM pg_auth_members WHERE roleid=m OR member=m)
+ IF EXISTS(SELECT FROM pg_auth_members a
+     WHERE a.member=m OR (a.roleid=m AND NOT (
+       a.member='postgres'::regrole AND a.grantor=10 AND a.admin_option
+       AND NOT a.inherit_option AND NOT a.set_option)))
  OR has_database_privilege(m,current_database(),'CREATE,TEMPORARY,CONNECT WITH GRANT OPTION')
  OR NOT has_column_privilege(m,'public.profiles','id','SELECT')
  OR NOT has_column_privilege(m,'public.profiles','id','UPDATE')

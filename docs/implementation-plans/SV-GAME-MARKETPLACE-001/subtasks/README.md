@@ -16,9 +16,9 @@
 
 ### 03 Database access
 
-[Open 03 and review the missing database access](code/03/README.md). Both read-only checks ran on 17 December. The database owner still needs to review permissions and the profile lock.
+[Open 03 and review the missing database access](code/03/README.md). The [03A profile guard and policies](../PROGRESS.md#direct-production-and-database-policies) are live. Confirm backend-only login custody before the 03B grants. Maintenance remains disabled.
 
-**Complete when** the approved request access and profile lock migration is recorded on the target database. [Detailed guide](03-private-schema.md)
+**Complete when** both the profile guard and approved request grants are recorded on the target database. [Detailed guide](03-private-schema.md)
 
 ### 05 Recovery space and retention
 

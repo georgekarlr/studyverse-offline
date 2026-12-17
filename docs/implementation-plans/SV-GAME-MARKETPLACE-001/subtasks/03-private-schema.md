@@ -19,7 +19,7 @@ The SQL inventory is read-only. The original installation already exists. Do not
 
 ## What changes
 
-The eight-table foundation is review SQL. Request access and maintenance access still need separate, approved database paths.
+The eight tables and their access policies exist. The separate request grants and the maintenance connection remain pending.
 
 ## Implementation reference
 
@@ -35,6 +35,6 @@ The eight-table foundation is review SQL. Request access and maintenance access 
 
 ## Current outcome
 
-The eight private tables have row security. The maintenance role and its private policies exist. The request role still lacks table access. The database owner must approve the narrow request policies and profile-lock design. Do not rerun setup.
+The eight private tables have row security. The maintenance role and its private policies exist. The request role still lacks table access. The profile guard and request policies are installed. Follow [03B](code/03/README.md#c-grant-request-access-once) only after confirming exclusive backend custody of the login. Do not rerun setup.
 
 [Return to the shared tracker](README.md#progress).

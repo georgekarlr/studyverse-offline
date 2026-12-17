@@ -15,7 +15,7 @@
 
 ## Remaining integration
 
-The request connection still lacks access to the private records. Maintenance cannot authenticate or take the required profile lock. The existing private triggers cover identity and maintenance transitions. The shared usage, breakdown and enforcement path still needs marketplace integration.
+The [03A policies and profile guard](03/03-request-and-profile.sql) are installed. Maintenance has the ID lock permissions and cannot sign in. The request role still lacks the [03B table grants](03/03-request-grants.sql). Confirm backend-only credential custody before granting them. The existing private triggers cover identity and maintenance transitions. The shared usage, breakdown and enforcement path still needs marketplace integration.
 
 | Required input | Integration point | While unresolved |
 | --- | --- | --- |
