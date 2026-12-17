@@ -3348,8 +3348,6 @@ function SharedGameModulesIdeView({
         newProjectBusy={saveBusy}
         tab={tab}
         ideStep={ideStep}
-        installedCount={categoryModules.filter((m) => m.installed).length}
-        totalCount={categoryModules.length}
         canPushFiles={
           policy.capabilities.githubTransfer &&
           files.length > 0 &&

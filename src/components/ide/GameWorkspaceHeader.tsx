@@ -4,7 +4,7 @@ import {
   Code2,
   Download,
   FolderGit2,
-  Package,
+  Library,
   Plus,
   Sparkles,
   Upload,
@@ -19,8 +19,6 @@ interface GameWorkspaceHeaderProps {
   newProjectBusy?:boolean;
   tab: 'modules' | 'ide';
   ideStep: IdeStep;
-  installedCount: number;
-  totalCount: number;
   canPushFiles: boolean;
   onChangeTab: (tab: 'modules' | 'ide') => void;
   onOpenGithubImport?: () => void;
@@ -36,8 +34,6 @@ export function GameWorkspaceHeader({
   newProjectBusy=busy,
   tab,
   ideStep,
-  installedCount,
-  totalCount,
   canPushFiles,
   onChangeTab,
   onOpenGithubImport,
@@ -47,7 +43,6 @@ export function GameWorkspaceHeader({
   onStartNewGame,
 }: GameWorkspaceHeaderProps) {
   return (
-    <>
       <div className="ide-header flex min-w-0 flex-wrap items-center justify-between gap-4">
         <div className="min-w-0 space-y-1">
           <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
@@ -77,7 +72,17 @@ export function GameWorkspaceHeader({
         </div>
 
         <div className="ide-header-actions flex min-w-0 flex-wrap items-center gap-2.5">
-          {onOpenGithubImport&&<button
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onChangeTab(tab === 'modules' ? 'ide' : 'modules')}
+            className="holo-btn-primary inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold disabled:opacity-50"
+          >
+            {tab === 'modules'
+              ? <><Code2 size={16} aria-hidden="true" />Game Module IDE</>
+              : <><Library size={16} aria-hidden="true" />Game Library</>}
+          </button>
+          {onOpenGithubImport && tab === 'ide' && <button
             type="button"
             disabled={busy}
             onClick={onOpenGithubImport}
@@ -133,51 +138,5 @@ export function GameWorkspaceHeader({
 
         </div>
       </div>
-
-      {/* Mode Tabs */}
-      <div className="flex min-w-0 flex-wrap items-center gap-2 border-b border-slate-200/80 dark:border-slate-800/80">
-        <button
-          type="button"
-          disabled={busy}
-              onClick={() => onChangeTab('modules')}
-          className={`relative inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold transition-colors ${
-            tab === 'modules'
-              ? 'text-indigo-700 dark:text-sky-300'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-          }`}
-        >
-          <Package className="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span className="tabular-nums">
-            Installed Modules ({installedCount}/{totalCount})
-          </span>
-          {tab === 'modules' && (
-            <span
-              aria-hidden="true"
-              className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-gradient-to-r from-indigo-500 via-sky-400 to-purple-500"
-            />
-          )}
-        </button>
-
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => onChangeTab('ide')}
-          className={`relative inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold transition-colors ${
-            tab === 'ide'
-              ? 'text-indigo-700 dark:text-sky-300'
-              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-          }`}
-        >
-          <Code2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>Game Module IDE</span>
-          {tab === 'ide' && (
-            <span
-              aria-hidden="true"
-              className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-gradient-to-r from-indigo-500 via-sky-400 to-purple-500"
-            />
-          )}
-        </button>
-      </div>
-    </>
   );
 }

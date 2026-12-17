@@ -1491,6 +1491,7 @@ export function AdventureAuthoringWorkspace({
     return () => window.removeEventListener('keydown', keyboard);
   }, [library, step, pending, deleteTarget, resetSaveTarget, guideOpen, quickOpen, shortcuts, repo, draft, diagnostics]);
 
+  const openLibraryGithubImport = repo ? () => guard(() => setGithubImportOpen(true), 'Discard unsaved adventure changes?') : undefined;
   const current: GameModuleFile | null = draft.files.find((f) => f.path === active) ?? null;
 
   return (
@@ -1501,15 +1502,9 @@ export function AdventureAuthoringWorkspace({
           busy={busy || assetBusy}
           tab={library ? 'modules' : 'ide'}
           ideStep={step}
-          installedCount={catalog.filter((m) => m.installed).length}
-          totalCount={catalog.length}
           canPushFiles={draft.files.length > 0 && !busy && !assetBusy}
           onChangeTab={changeWorkspaceTab}
-          onOpenGithubImport={
-            repo
-              ? () => guard(() => setGithubImportOpen(true), 'Discard unsaved adventure changes?')
-              : undefined
-          }
+          onOpenGithubImport={openLibraryGithubImport}
           onOpenGithubPull={() =>
             setGithubPullTarget({
               projectId: draft.projectId,
@@ -1778,6 +1773,7 @@ export function AdventureAuthoringWorkspace({
 
       {library ? (
         <GameModuleLibrary
+          onOpenGithubImport={openLibraryGithubImport}
           marketplaceContext={repo?{owner,repo,onChanged:onModulesChanged}:undefined}
           policy={libraryPolicy}
           adventureLibrary

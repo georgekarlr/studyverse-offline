@@ -1,4 +1,6 @@
 import React from 'react';
+import { GameLibrarySegments, InstallationBadge, InstallationFilter, type LibrarySection } from './GameLibraryControls';
+import { isReservedMarketplaceModuleId } from '../../marketplace/moduleIdentity';
 import type {StudyRepository} from '../../persistence/repository';
 import {marketplaceUiEnabled} from '../../marketplace/releasePolicy';
 import {useMarketplaceWorkspaceKey} from '../../marketplace/workspaceUi';
@@ -73,34 +75,34 @@ export function GameModuleLibrary({
 }: GameModuleLibraryProps) {
   const [publicationTarget,setPublicationTarget]=React.useState<{module:GameModuleRecord;repo:StudyRepository;owner:string;category:string;epoch:number}|null>(null);
   const viewId=React.useId();
-  const [marketplaceTab,setMarketplaceTab]=React.useState<'installed'|'owned'|'publications'>('installed');
+  const [section, setSection] = React.useState<LibrarySection>('local');
+  const [installedOnly, setInstalledOnly] = React.useState(false);
+  const localModules = modules.filter(mod => !isReservedMarketplaceModuleId(mod.id));
+  const localInstalled = localModules.filter(mod => mod.installed);
+  const visibleModules = installedOnly ? localInstalled : localModules;
   const category=independentLibrary?'independent':adventureLibrary?'study_adventure':sessionLibrary?'study_session':'standard_study';
   const marketplace=marketplaceUiEnabled()&&marketplaceContext;
   const workspaceEpoch=useMarketplaceWorkspaceKey(marketplaceContext?.repo,marketplaceContext?.owner,category);
   return (
     <div className="space-y-4">
-      {marketplace&&<div role="group" aria-label="Game library views" className="holo-card rounded-2xl p-2 flex flex-wrap gap-2">
-        {([{id:'installed',label:'Installed Modules'},{id:'owned',label:'Owned Games'},{id:'publications',label:'My Publications'}] as const).map(item=><button key={item.id} type="button" aria-controls={viewId} aria-pressed={marketplaceTab===item.id} className={(marketplaceTab===item.id?'holo-btn-primary':'holo-btn-secondary')+' rounded-xl px-3 py-2 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2'} onClick={()=>setMarketplaceTab(item.id)}>{item.label}</button>)}
-      </div>}
+      {marketplace && <GameLibrarySegments value={section} onChange={setSection} panelId={viewId} />}
       <div id={viewId} className="min-w-0 space-y-3" role="region" aria-label="Game library content">
-      {marketplace&&<React.Suspense fallback={<p role="status" className="text-sm">Opening game library…</p>}>
-        <MarketplaceLibraryPanel key={marketplace.owner+':'+category} {...marketplace} category={category} tab={marketplaceTab} sourceModules={modules} installationBusy={installationBusy} onPlayAdventure={onPlayAdventure} onPlayIndependent={onPlayIndependent}/>
+      {marketplace && <React.Suspense fallback={section === 'local' ? null : <p role="status" className="text-sm">Opening game library…</p>}>
+        <MarketplaceLibraryPanel key={marketplace.owner+':'+category} {...marketplace} category={category}
+          tab={section} sourceModules={localModules} installationBusy={installationBusy}
+          onPlayAdventure={onPlayAdventure} onPlayIndependent={onPlayIndependent}/>
       </React.Suspense>}
-      {(!marketplace||marketplaceTab==='installed')&&<>
-      <div className="holo-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3.5">
-        <div className="text-xs text-slate-600 dark:text-slate-300">
-          {independentLibrary
-            ? 'Install an independent game to play standalone outside Study Sets, with optional versioned local saves.'
-            : adventureLibrary
-            ? 'Install an adventure game to launch a persistent world with versioned local saves and optional Study Sets.'
-            : sessionLibrary
-            ? 'Import a downloaded session game, then install it for Practice. Standalone exports use sample items only.'
-            : 'Import a GitHub folder or install a downloaded Game.'}
+      {(!marketplace || section === 'local') && <>
+      <div className="holo-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <h2 className="text-sm font-semibold">On this device ({localModules.length})</h2>
+          <InstallationFilter count={localInstalled.length} checked={installedOnly} onChange={setInstalledOnly} />
         </div>
         {(onOpenGithubImport || onImportPackageZip || onImportRunnableApp) && (
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             {onOpenGithubImport&&<button
               type="button"
+              disabled={installationBusy}
               onClick={onOpenGithubImport}
               className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-indigo-700 dark:text-sky-300 whitespace-nowrap shrink-0"
             >
@@ -110,7 +112,7 @@ export function GameModuleLibrary({
             {onImportPackageZip && (
               <label className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-indigo-700 dark:text-sky-300 cursor-pointer whitespace-nowrap shrink-0">
                 <PackageCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Import Package (.zip)</span>
+                <span>Import Package</span>
                 <input
                   type="file"
                   accept={`.zip,${OFFLINE_PACKAGE_EXTENSION},application/zip`}
@@ -138,7 +140,12 @@ export function GameModuleLibrary({
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {modules.map((mod) => {
+        {installedOnly && !visibleModules.length && (
+          <p className="holo-card-subtle col-span-full rounded-xl p-4 text-sm">
+            No local games installed in this category. <button type="button" className="font-semibold underline" onClick={() => setInstalledOnly(false)}>Show all local games</button>
+          </p>
+        )}
+        {visibleModules.map((mod) => {
           const protectedAsset=protectedAssetIds?.has(mod.id)??false;
           const quotaAsset=quotaAssetIds?.has(mod.id)??false;
           const fileCount = mod.files?.length ?? 1;
@@ -159,7 +166,7 @@ export function GameModuleLibrary({
           return (
             <article
               key={mod.id}
-              className="holo-card-interactive rounded-2xl p-5 flex flex-col justify-between gap-4"
+              className="holo-card-interactive min-w-0 rounded-2xl p-5 flex flex-col justify-between gap-4 [overflow-wrap:anywhere]"
             >
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
@@ -171,17 +178,8 @@ export function GameModuleLibrary({
                           ? ' · Online Game package'
                           : ' · Compiled App (Runnable)'
                         : ` · ${fileCount} ${fileCount === 1 ? 'file' : 'files'}`)}
-                    {mod.bundle_name ? ` · ${mod.bundle_name}` : ''}
                   </span>
-                  <span
-                    className={`font-semibold shrink-0 ${
-                      mod.installed
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-slate-400'
-                    }`}
-                  >
-                    {mod.installed ? 'Installed' : 'Not Installed'}
-                  </span>
+                  <InstallationBadge installed={mod.installed} />
                 </div>
 
                 <div className="flex items-center gap-2.5">
@@ -225,7 +223,13 @@ export function GameModuleLibrary({
                       )}
                     </div>
                   )}
-                  {protectedAsset&&<p className="text-xs text-amber-700 dark:text-amber-300">{quotaAsset?'Quota-backed assets. Edit, preview and install the saved revision. Use Download Package (.studyverse-package.zip) for offline package transfer, Export Source in the IDE for JSON, or Settings for a full .studyverse-backup.zip archive.':sessionLibrary?'Saved binary assets. Editable Vanilla Session PNG/GLB projects can be edited, previewed and installed into Practice after validation. Saving a new revision requires reinstalling. Download Package or Download App includes local PNG/GLB assets; use Settings for a full library backup.':'Saved binary assets. Compatible PNG projects can be edited, previewed and installed into Practice after validation. Saving a new revision requires reinstalling. Download Package or Download App includes compatible local assets; use Settings for a full library backup.'}</p>}
+                  {protectedAsset && (
+                    <p className="text-xs text-amber-700 dark:text-amber-300">
+                      {quotaAsset
+                        ? 'Saved with game assets. Use Download Package to move this project to another device.'
+                        : 'Saved with game assets. Reinstall after saving changes to use the latest version in Practice.'}
+                    </p>
+                  )}
                   {!protectedAsset && compatibility && !compatibility.compatible && (
                     <p className="text-[11px] text-amber-700 dark:text-amber-300">
                       Legacy multi-type metadata stored intact; single-type IDE editing will prompt before changing.
@@ -289,7 +293,7 @@ export function GameModuleLibrary({
                         type="button"
                         disabled={installationBusy}
                         onClick={() => onDownloadPackage(mod)}
-                        title={`Download verifiable offline package (${OFFLINE_PACKAGE_EXTENSION})`}
+                        title="Download an offline package"
                         className="holo-btn-secondary inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200"
                       >
                         <PackageCheck className="h-3.5 w-3.5" aria-hidden="true" />
@@ -304,7 +308,7 @@ export function GameModuleLibrary({
                         title={
                           mod.portable_package
                             ? 'Download Game package'
-                            : 'Download compiled runnable application (.studyverse-app.html)'
+                            : 'Download compiled runnable application'
                         }
                         className="holo-btn-secondary inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200"
                       >
@@ -361,7 +365,7 @@ export function GameModuleLibrary({
           );
         })}
 
-        {customModulesCount === 0 && (
+        {!installedOnly && customModulesCount === 0 && (
           <article className="holo-card-subtle rounded-2xl border border-dashed border-slate-300/80 dark:border-slate-700/80 p-5 flex flex-col justify-between gap-4">
             <div className="space-y-2">
               <div className="flex items-center gap-2.5">
