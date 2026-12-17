@@ -1,3 +1,4 @@
+import {GameId,MarketplaceTitle} from './GameIdentity';
 import {MarketplaceTransferPanel} from './MarketplaceTransferPanel';
 import {useEffect,useId,useRef,useState} from 'react';
 import type {FormEvent} from 'react';
@@ -56,7 +57,8 @@ function ScopedPublicationDialog({owner,repo,module,destination=NEW,initialMetad
    const saved=await service.read(module.id);
    if(!active)return;
    setStore(service);setDraft(saved);
-   if(saved?.input){setMetadata(saved.input.metadata);setTags(saved.input.metadata.tags.join(', '));}
+   const details=saved?.input?.metadata??saved?.rejectedDetails;
+   if(details){setMetadata(details);setTags(details.tags.join(', '));}
    setLoading(false);
   }).catch(e=>{if(active){setError(e instanceof Error?e.message:'Unable to open publication workspace.');setLoading(false);}});
   return()=>{active=false;mounted.current=false;controller.current?.abort();};
@@ -151,6 +153,7 @@ function ScopedPublicationDialog({owner,repo,module,destination=NEW,initialMetad
     {!matchesDestination?<p role="alert" className="text-sm">This saved preparation belongs to a different publication or version. Finish its existing workflow or discard it before preparing another version.</p>:null}
     {draft.outcome?<div className="holo-card-subtle rounded-xl p-4 space-y-2">
      <h3 className="font-semibold">Publication committed</h3>
+     <GameId id={draft.outcome.publicationId}/>
      <p className="text-sm">Version {draft.outcome.runtime.revision} is committed. {draft.outcome.status==='cleanup'?'Previous runtime cleanup is pending.':''}</p>
      <button type="button" className={secondary} disabled={busy} onClick={()=>setDecision('discard')}>Clear Local Preparation</button>
     </div>:<>
@@ -165,13 +168,15 @@ function ScopedPublicationDialog({owner,repo,module,destination=NEW,initialMetad
      {matchesDestination&&<form className="space-y-3" onSubmit={submit}>
       <fieldset disabled={busy||frozen||!draft.confirmation} className="space-y-3">
        <h3 className="font-semibold text-sm">Publication details</h3>
-       <label className="block text-xs font-medium">Title<input className={inputClass} required maxLength={120} value={metadata.title} onChange={e=>update('title',e.target.value)}/></label>
+       <MarketplaceTitle className={inputClass} value={metadata.title}
+        taken={!busy && !frozen && !!draft.rejectedDetails && draft.rejectedDetails.title===metadata.title.trim()}
+        onChange={title=>{update('title',title);if(draft.rejectedDetails)setError('');}}/>
        <label className="block text-xs font-medium">Description<textarea className={inputClass} rows={3} required maxLength={12000} value={metadata.description} onChange={e=>update('description',e.target.value)}/></label>
        <label className="block text-xs font-medium">Tags (comma separated)<input className={inputClass} required value={tags} onChange={e=>setTags(e.target.value)}/></label>
        <label className="block text-xs font-medium">YouTube gameplay URL<input className={inputClass} type="url" required value={metadata.youtubeUrl} onChange={e=>update('youtubeUrl',e.target.value)}/></label>
        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <label className="block text-xs font-medium">Visibility<select className={inputClass} value={metadata.visibility} onChange={e=>update('visibility',e.target.value==='public'?'public':'private')}><option value="private">Only me</option><option value="public">Public</option></select></label>
-        <p className="text-xs">Public is publication metadata for Online discovery when available. It does not enable public browsing or purchases in Offline.</p>
+        <p className="text-xs">Public games can appear in Marketplace → Offline Games. Only me keeps the listing private. Both require a unique title.</p>
         <label className="block text-xs font-medium">Version<input className={inputClass} required maxLength={80} value={metadata.versionLabel} onChange={e=>update('versionLabel',e.target.value)}/></label>
        </div>
        <label className="block text-xs font-medium">Release notes<textarea className={inputClass} required maxLength={6000} rows={3} value={metadata.releaseNotes} onChange={e=>update('releaseNotes',e.target.value)}/></label>

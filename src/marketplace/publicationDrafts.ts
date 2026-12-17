@@ -1,7 +1,7 @@
 import type {StudyRepository} from '../persistence/repository';
 import {assertQuotaForStagedBytes,normalizeStorageError} from '../persistence/projectContent/quotaManager';
 import {openMarketplaceLibrary} from './managedBytes';
-import {createMarketplaceApi,type PublicationInput,type TransferReceipt} from './api';
+import {createMarketplaceApi,MarketplaceApiError,type PublicationInput,type TransferReceipt} from './api';
 import {sameRuntime} from './domain';
 import {preparedRuntimeFormat,publicationSizeWarning} from './runtimeLimits';
 import {normalizePublicationDetails} from './publicationDetails';
@@ -20,6 +20,8 @@ export interface PublicationDraft extends PublicationPreparation{
  readonly requestKey:string;
  readonly confirmation:LiveTestConfirmation|null;
  readonly input:Input|null;
+ /** Editable metadata retained after a confirmed title conflict. */
+ readonly rejectedDetails?:Input['metadata'];
  readonly target:TransferTarget|null;
  readonly outcome:TransferReceipt|null;
 }
@@ -75,7 +77,7 @@ export async function openPublicationDrafts(repo:StudyRepository,owner:string){
       const d=cursor.value as PublicationDraft;
       if(d.owner!==owner||key(owner,d.projectId)!==cursor.key||!(d.prepared.bytes instanceof Blob))conflict();
       results.push({projectId:d.projectId,generation:d.generation,revision:d.revision,destination:d.destination,
-       descriptor:d.descriptor,target:d.target,outcome:d.outcome,title:d.input?.metadata.title??d.manifest.name,
+       descriptor:d.descriptor,target:d.target,outcome:d.outcome,title:d.input?.metadata.title??d.rejectedDetails?.title??d.manifest.name,
        byteLength:d.prepared.byteLength,submitted:!!d.input,tested:!!d.confirmation});
       cursor.continue();
      }catch(e){failure=e;tx.abort();}
@@ -95,7 +97,7 @@ export async function openPublicationDrafts(repo:StudyRepository,owner:string){
     return work(current);
    });
  }
- async function change(draft:PublicationDraft,patch:Partial<Pick<PublicationDraft,'confirmation'|'input'|'target'|'outcome'>>):Promise<PublicationDraft>{
+ async function change(draft:PublicationDraft,patch:Partial<Pick<PublicationDraft,'confirmation'|'input'|'target'|'outcome'|'rejectedDetails'>>):Promise<PublicationDraft>{
   return access(draft.projectId,'readwrite',(current,put)=>{
    if(!current||current.generation!==draft.generation||current.revision!==draft.revision)conflict();
    const next={...current,...patch,revision:current.revision+1};
@@ -138,19 +140,28 @@ export async function openPublicationDrafts(repo:StudyRepository,owner:string){
    await assertPublicationSourceCurrent(repo,current.projectId,current.sourceFingerprint);
    signal?.throwIfAborted();
    // Freeze the intent before ANY network write. Retries reuse the same key and fields.
-   current=await change(current,{input:{expectedBaseRevision:current.destination.expectedBaseRevision,
+   current=await change(current,{rejectedDetails:undefined,input:{expectedBaseRevision:current.destination.expectedBaseRevision,
     expectedMetadataGeneration:current.destination.expectedMetadataGeneration,requestKey:current.requestKey,
     metadata:details,descriptor:current.descriptor}});
   }
-  if(!current.target){
-   const r=await startPublication(api,current.destination.publicationId,current.input!,current.prepared,current.confirmation,signal);
-   const target:TransferTarget={accountId:owner,publicationId:r.publicationId,sessionId:r.transferId,
-    operation:current.destination.publicationId===null?'publish':'publish_update',runtime:r.runtime};
-   current=await change(current,{target});
+  try {
+   if(!current.target){
+    const r=await startPublication(api,current.destination.publicationId,current.input!,current.prepared,current.confirmation,signal);
+    const target:TransferTarget={accountId:owner,publicationId:r.publicationId,sessionId:r.transferId,
+     operation:current.destination.publicationId===null?'publish':'publish_update',runtime:r.runtime};
+    current=await change(current,{target});
+   }
+   const receipt=await continuePublication(api,current.target!,current.prepared,current.confirmation,progress,signal);
+   if(!sameRuntime(receipt.runtime,current.target!.runtime))conflict();
+   return change(current,{outcome:receipt});
+  } catch(error) {
+   if(!(error instanceof MarketplaceApiError) || error.status!==409 || error.code!=='game_title_taken')throw error;
+   // The account lock is already held locally. Fence any delayed begin or
+   // reconcile the exact transfer before making the tested draft editable.
+   const saved=await settleTransfer(current,true,signal);
+   if(saved?.outcome)return saved;
+   throw error;
   }
-  const receipt=await continuePublication(api,current.target!,current.prepared,current.confirmation,progress,signal);
-  if(!sameRuntime(receipt.runtime,current.target!.runtime))conflict();
-  return change(current,{outcome:receipt});
  }
  async function discard(draft:PublicationDraft):Promise<void>{
   // Do not discard an uncertain/live intent. Resume it first or use the explicit
@@ -165,11 +176,19 @@ export async function openPublicationDrafts(repo:StudyRepository,owner:string){
   * creating a reservation. Only an authoritative fence or a terminal
   * transfer receipt permits clearing the local journal. */
  async function cancel(draft:PublicationDraft,signal?:AbortSignal):Promise<PublicationDraft|null>{
-  return exclusive(draft,async current=>{
+  return exclusive(draft,current=>settleTransfer(current,false,signal));
+ }
+ async function settleTransfer(current:PublicationDraft,keepPreparation:boolean,signal?:AbortSignal):Promise<PublicationDraft|null>{
    if(!current.input||current.outcome)throw new Error('No pending publication transfer.');
    const api=createMarketplaceApi(owner);
    const clear=()=>access(current.projectId,'readwrite',(saved,put)=>{
     if(!saved||saved.generation!==current.generation||saved.revision!==current.revision)conflict();
+    if(keepPreparation){
+     const editable:PublicationDraft={...saved,revision:saved.revision+1,requestKey:crypto.randomUUID(),
+      rejectedDetails:saved.input!.metadata,input:null,target:null};
+     put(editable);
+     return editable;
+    }
     put(null);return null;
    });
    if(!current.target){
@@ -210,7 +229,6 @@ export async function openPublicationDrafts(repo:StudyRepository,owner:string){
    }
    if(status.status!=='failed'&&status.status!=='canceled')throw new Error('Cancellation is not yet confirmed. Retain the saved request.');
    return clear();
-  });
  }
  return {read,list,create,confirm,submit,discard,cancel};
 }

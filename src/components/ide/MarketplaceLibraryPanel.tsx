@@ -1,3 +1,4 @@
+import {GameId} from './GameIdentity';
 import {MarketplaceTransferPanel} from './MarketplaceTransferPanel';
 import {isSupportedRuntime} from '../../marketplace/runtimeLimits';
 import {useEffect,useRef,useState} from 'react';
@@ -63,6 +64,7 @@ interface OwnedCardProps {
 }
 
 function OwnedGameCard({game,installation,repo,locked,online,intent,cancelDownload,canLaunch,requestDownload,play,uninstall}:OwnedCardProps){
+ const publicationId=game?.publicationId??installation?.publicationId??intent?.publicationId;
  const category=game?.category??installation?.category??intent?.descriptor.category;
  const projection=installation && repo.getManagedLaunchProjection(installation.accountId,installation.moduleId);
  const title=game?.metadata.title??projection?.name??(installation?'Installed game':'Pending download');
@@ -90,6 +92,7 @@ function OwnedGameCard({game,installation,repo,locked,online,intent,cancelDownlo
     <span className="holo-emblem flex size-7 shrink-0 items-center justify-center rounded-lg text-white"><Gamepad2 size={15} aria-hidden="true"/></span>
     <h3 className="min-w-0 font-semibold">{title}</h3>
    </div>
+   {publicationId && <GameId id={publicationId}/>}
    {category && <p className="text-xs text-slate-600 dark:text-slate-300">{getGameIntegrationDescriptor(category).label}</p>}
    {installation && <p className="text-xs text-slate-600 dark:text-slate-300">
     Installed revision {installation.runtime.revision} · {mb(installation.runtime.byteLength)}
@@ -292,6 +295,7 @@ function ScopedMarketplaceLibraryPanel(props:Props){
     </div>
     <h3 className="font-semibold break-words">{p.metadata.title}</h3>
     <p className="text-xs text-slate-600 dark:text-slate-300">{getGameIntegrationDescriptor(p.category).label}</p>
+    <GameId id={p.publicationId}/>
     <Details metadata={p.metadata}/>
     <div className="mt-auto flex flex-wrap gap-2 border-t border-slate-200/70 pt-3 dark:border-slate-800/80">
      {p.status==='published'&&p.metadata.pricing.kind==='free'&&<><button type="button" className={btn} disabled={networkLocked} onClick={()=>setEdit(p)}>Edit Details</button>
