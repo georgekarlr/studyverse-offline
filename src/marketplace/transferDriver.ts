@@ -1,5 +1,5 @@
 import {isSupportedRuntime,isRuntimeWithinFormatLimit,preparedRuntimeFormat} from './runtimeLimits';
-import { MARKETPLACE_CHUNK_BYTES, type MarketplaceApi, type PublicationInput, type TransferReceipt, type TransferStatusReceipt } from './api';
+import { MARKETPLACE_CHUNK_BYTES, MarketplaceApiError, type MarketplaceApi, type PublicationInput, type TransferReceipt, type TransferStatusReceipt } from './api';
 import { sameRuntime, type RuntimeFingerprint } from './domain';
 import { assertSubmissionRuntime, matchesLiveTest, sha256Blob, type PreparedRuntime, type LiveTestConfirmation } from './preparedRuntime';
 import type { TransferTarget } from './transferState';
@@ -84,13 +84,43 @@ export async function continuePublication(api:MarketplaceApi,target:TransferTarg
    throw new Error('Invalid acknowledged upload position.');
   offset=result.acknowledgedBytes;onProgress(offset,total);
  }
- const result=await api.completePublication(target.sessionId,signal);assertReceipt(result,target);
- if(result.status!=='complete'&&result.status!=='cleanup')throw new Error('The publication was not committed.');
- // The mutation response does not always carry operation and byte progress.
- // Persist only the authoritative, fully matched status receipt.
- const committed=await api.transfer(target.sessionId,signal);
- assertCommittedPublicationReceipt(committed,target);
- return committed;
+ return finishPublication(api,target,signal);
+}
+
+/** A failed completion response can arrive after the transaction committed.
+ * Reconcile with one read. Only an explicit resume may retry the write. */
+async function finishPublication(api:MarketplaceApi,target:TransferTarget,signal?:AbortSignal):Promise<TransferStatusReceipt>{
+ abort(signal);
+ try{
+  const result=await api.completePublication(target.sessionId,signal);
+  assertReceipt(result,target);
+  if(result.status!=='complete'&&result.status!=='cleanup')throw new Error('The publication was not committed.');
+ }catch(error){
+  const serverFailure=error instanceof MarketplaceApiError&&error.status>=500&&error.status<600;
+  const lostResponse=error instanceof TypeError||(error instanceof DOMException&&error.name==='TimeoutError');
+  if(!serverFailure&&!lostResponse)throw error;
+ }
+ abort(signal);
+ let receipt:TransferStatusReceipt;
+ try{
+  receipt=await api.transfer(target.sessionId,signal);
+ }catch(error){
+  abort(signal);
+  if(error instanceof MarketplaceApiError&&error.status<500)throw error;
+  throw new Error('Publication could not be confirmed. Keep this submission and choose Resume Submission when connected to check again.');
+ }
+ abort(signal);
+ assertReceipt(receipt,target);
+ if(receipt.operation!==target.operation)throw new Error('Invalid publication transfer.');
+ if(receipt.status==='failed'||receipt.status==='canceled')throw new Error('This submission ended without publication. Check Pending Submissions before starting again.');
+ if(receipt.status==='verifying'||receipt.status==='staging'){
+  if(Date.parse(receipt.expiresAt)<=Date.now())throw new Error('The upload window has ended. Check Pending Submissions before starting again.');
+  if(receipt.acknowledgedBytes===target.runtime.byteLength)
+   throw new Error('The full game was uploaded. Publishing is still pending. Choose Resume Submission to finish without uploading the game again.');
+ }
+ if(receipt.status==='committing')throw new Error('Publication is still processing. Wait a moment, then choose Resume Submission to check again.');
+ assertCommittedPublicationReceipt(receipt,target);
+ return receipt;
 }
 
 /** Account-scoped durable staging port, to be implemented using existing local
