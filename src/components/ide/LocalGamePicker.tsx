@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { Search } from 'lucide-react';
-import { getGameIntegrationDescriptor } from '../../engine/gameIntegrationTypes';
+import { getGameIntegrationDescriptor, type GameIntegrationType } from '../../engine/gameIntegrationTypes';
 import type { PublicationSummary } from '../../marketplace/api';
 import { isPublicationSource } from '../../marketplace/publicationPreparation';
 import type { StudyRepository } from '../../persistence/repository';
@@ -9,18 +9,19 @@ import { TopLayerDialog } from '../ui/TopLayerDialog';
 
 interface Props {
   repo: StudyRepository;
+  category: GameIntegrationType;
   publication?: PublicationSummary;
   onSelect: (game: GameModuleRecord) => void;
   onClose: () => void;
 }
 
-export function LocalGamePicker({ repo, publication, onSelect, onClose }: Props) {
+export function LocalGamePicker({ repo, category, publication, onSelect, onClose }: Props) {
   const titleId = useId();
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState('');
   // Read saved projects only when the picker opens. Preparation checks the save token again.
   const [games] = useState(() => repo.getGameModuleCatalog().modules
-    .filter(game => (!publication || game.game_type === publication.category) && isPublicationSource(repo, game))
+    .filter(game => game.game_type === category && (!publication || publication.category === category) && isPublicationSource(repo, game))
     .sort((a, b) => a.name.localeCompare(b.name)));
   const search = query.trim().toLowerCase();
   const visible = games.filter(game => game.name.toLowerCase().includes(search));
@@ -34,7 +35,7 @@ export function LocalGamePicker({ repo, publication, onSelect, onClose }: Props)
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
             {publication
               ? <>Choose a saved game in {getGameIntegrationDescriptor(publication.category).label} to update <strong>{publication.metadata.title}</strong>.</>
-              : 'Choose a saved, editable game from Local. You can prepare and Live Test it before publishing.'}
+              : <>Choose an editable game saved in {getGameIntegrationDescriptor(category).label}. You can prepare and Live Test it before publishing.</>}
           </p>
         </div>
         {games.length > 0 && (
@@ -58,7 +59,7 @@ export function LocalGamePicker({ repo, publication, onSelect, onClose }: Props)
             </label>
           ))}
           {!visible.length && <p role="status" className="text-sm">{games.length ? 'No matching local games.' :
-            'Save an editable Vanilla project in the Game Module IDE first. Built-in games and downloaded copies cannot be submitted.'}</p>}
+            'Save an editable Vanilla project in this category first. Built-in games and downloaded copies cannot be submitted.'}</p>}
         </div>
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" className="holo-btn-secondary rounded-xl px-4 py-2 text-sm" onClick={onClose}>Cancel</button>

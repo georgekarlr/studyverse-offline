@@ -7,7 +7,7 @@ import {MarketplaceMetadataDialog} from './MarketplaceMetadataDialog';
 import {PublicationDialog} from './PublicationDialog';
 import {PendingPublicationPanel} from './PendingPublicationPanel';
 import {openMarketplaceManagement,editablePublicationDetails,type MarketplaceManagement,type DownloadSelection} from '../../marketplace/management';
-import {deriveOwnedGameState,type OwnedGame,type PublicationMetadata} from '../../marketplace/domain';
+import {deriveOwnedGameState,listCategoryOwnedGames,type OwnedGame,type PublicationMetadata} from '../../marketplace/domain';
 import type {PublicationSummary} from '../../marketplace/api';
 import type {LocalManagedInstallation,DownloadIntent} from '../../marketplace/localStore';
 import {resolveManagedLaunch} from '../../marketplace/launch';
@@ -27,10 +27,18 @@ const EMPTY:Snapshot={owned:[],publications:[],installed:[],intents:[],ownedAt:n
 const btn='holo-btn-secondary min-h-11 rounded-xl px-3 py-2 text-sm font-semibold disabled:opacity-50';
 const primary='holo-btn-primary min-h-11 rounded-xl px-3 py-2 text-sm font-semibold disabled:opacity-50';
 const mb=(n:number)=>(n/(1024*1024)).toFixed(2)+' MiB';
-function read(s:MarketplaceManagement):Snapshot{
+// Keep the full account cache for offline use. Scope each source before joining
+// so installations and paused downloads also work without cached listings.
+function readCategory(s:MarketplaceManagement,owner:string,category:GameIntegrationType):Snapshot{
  const owned=s.local.readOwned(),publications=s.local.readPublications();
- return {owned:owned?.items??[],publications:publications?.items??[],installed:s.local.listInstallations(),
-  intents:s.local.listDownloadIntents(),ownedAt:owned?.fetchedAt??null,publicationsAt:publications?.fetchedAt??null};
+ return {
+  owned:listCategoryOwnedGames(owner,category,owned?.items??[]),
+  publications:(publications?.items??[]).filter(item=>item.category===category),
+  installed:s.local.listInstallations().filter(item=>item.category===category),
+  intents:s.local.listDownloadIntents().filter(item=>item.descriptor.category===category),
+  ownedAt:owned?.fetchedAt??null,
+  publicationsAt:publications?.fetchedAt??null,
+ };
 }
 function Details({metadata}:{metadata:PublicationMetadata}){
  return <details className="text-sm space-y-2"><summary className="cursor-pointer text-xs font-semibold">Game details</summary>
@@ -113,7 +121,7 @@ export function MarketplaceLibraryPanel(props:Props){
  return <ScopedMarketplaceLibraryPanel key={key} {...props}/>;
 }
 function ScopedMarketplaceLibraryPanel(props:Props){
- const {repo,owner,tab,onChanged}=props;
+ const {repo,owner,category,tab,onChanged}=props;
  const online=useMarketplaceConnection();
  const [service,setService]=useState<MarketplaceManagement|null>(null),[snapshot,setSnapshot]=useState<Snapshot>(EMPTY);
  const [installedOnly,setInstalledOnly]=useState(false);
@@ -131,11 +139,11 @@ function ScopedMarketplaceLibraryPanel(props:Props){
  const [openAttempt,retryOpen]=useState(0);
  useEffect(()=>{
   active.current=true;let current=true;setLoading(true);setService(null);setSnapshot(EMPTY);setError('');setNotice('');
-  void openMarketplaceManagement(repo,owner).then(s=>{if(current){setSnapshot(read(s));setService(s);setNotice(s.initialCleanupWarning??'');setLoading(false);}})
+  void openMarketplaceManagement(repo,owner).then(s=>{if(current){setSnapshot(readCategory(s,owner,category));setService(s);setNotice(s.initialCleanupWarning??'');setLoading(false);}})
    .catch(e=>{if(current){setError(e instanceof Error?e.message:'Unable to open marketplace library.');setLoading(false);}});
   return()=>{current=false;active.current=false;abort.current?.abort();};
- },[repo,owner,openAttempt]);
- function sync(s:MarketplaceManagement){if(active.current)setSnapshot(read(s));}
+ },[repo,owner,category,openAttempt]);
+ function sync(s:MarketplaceManagement){if(active.current)setSnapshot(readCategory(s,owner,category));}
  async function run(work:(s:MarketplaceManagement,signal:AbortSignal)=>Promise<void>){
   if(!active.current||!service||working.current||props.installationBusy)return;
   const s=service,c=new AbortController();abort.current=c;working.current=true;setBusy(true);setError('');setNotice('');
@@ -258,12 +266,12 @@ function ScopedMarketplaceLibraryPanel(props:Props){
   {tab==='owned'&&<>
    {installedOnly && !gameIds.length && (
     <p className="holo-card-subtle rounded-xl p-4 text-sm">
-     No owned games installed on this device. <button type="button" className="font-semibold underline" onClick={()=>setInstalledOnly(false)}>Show all owned games</button>
+     No owned games installed in this category. <button type="button" className="font-semibold underline" onClick={()=>setInstalledOnly(false)}>Show all owned games in this category</button>
     </p>
    )}
    {!installedOnly && !gameIds.length && !busy && !error && (
     <p className="holo-card rounded-xl p-4 text-sm">
-     {!online?'Connect to see your latest games.':snapshot.ownedAt?'No games found for this account. Games you publish also appear here.':'Choose Fetch Games to load your library.'}
+     {!online?'Connect to see your latest games in this category.':snapshot.ownedAt?'You don’t own any games in this category yet. Games you publish here will also appear in this list.':'Choose Fetch Games to load your library.'}
     </p>
    )}
    <div className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-4">
@@ -274,7 +282,7 @@ function ScopedMarketplaceLibraryPanel(props:Props){
   </>}
   {tab==='publications'&&<>
    {!publications.length&&!busy&&!error&&<p className="holo-card rounded-xl p-4 text-sm">
-    {!online?'Connect to see your latest publications.':snapshot.publicationsAt?'No listings found for this account. Choose Submit to Marketplace to publish a local game.':'Choose Fetch Publications to load your listings.'}
+    {!online?'Connect to see your latest publications in this category.':snapshot.publicationsAt?'No listings in this category yet. Choose Submit to Marketplace to publish a local game.':'Choose Fetch Publications to load your listings.'}
    </p>}
    <div className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-4">
    {publications.map(p=><article aria-label={p.metadata.title} key={p.publicationId} className="holo-card flex min-w-0 flex-col gap-3 rounded-2xl p-5">
@@ -292,7 +300,7 @@ function ScopedMarketplaceLibraryPanel(props:Props){
     </div>
    </article>)}
    </div>
-   <PendingPublicationPanel key={draftEpoch} repo={repo} owner={owner} disabled={locked} onChanged={published}/>
+   <PendingPublicationPanel key={draftEpoch} repo={repo} owner={owner} category={category} disabled={locked} onChanged={published}/>
   </>}
   <ConfirmDialog open={!!confirm} title={confirm?.title??''} description={confirm?.description??''} confirmLabel={confirm?.label??'Confirm'} destructive={confirm?.destructive}
    confirmDisabled={locked||Boolean(confirm?.requiresNetwork&&!online)}
@@ -313,7 +321,7 @@ function ScopedMarketplaceLibraryPanel(props:Props){
     changed();
    }finally{working.current=false;abort.current=null;if(active.current)setBusy(false);}
   }}/>}
-  {choose&&<LocalGamePicker repo={repo} publication={choose.publication} onClose={()=>setChoose(null)}
+  {choose&&<LocalGamePicker repo={repo} category={category} publication={choose.publication} onClose={()=>setChoose(null)}
    onSelect={source=>{setSubmission({...choose,source});setChoose(null);}}/>}
   {submission&&(!listing||listing.runtime)&&<PublicationDialog owner={owner} repo={repo} module={submission.source}
    destination={listing?.runtime?{publicationId:listing.publicationId,expectedBaseRevision:listing.runtime.revision,expectedMetadataGeneration:listing.metadataGeneration}:undefined}
