@@ -4,11 +4,11 @@
 
 ## Progress
 
-**23 of 24 steps delivered for the HTML web release. Desktop packaging is open.**
+**23 of 24 steps delivered for the web release. Desktop packaging is open.**
 
-[Production record · 17 December 2026](../PROGRESS.md#html-marketplace-production) · [Open StudyVerse Offline](https://offline-studyverse.ceintelly.com)
+[Production record · 17 December 2026](../PROGRESS.md#game-asset-package-production) · [Open StudyVerse Offline](https://offline-studyverse.ceintelly.com)
 
-Members can publish free HTML games and install titles already in their account. Binary packages, a public storefront and native delivery are outside this release. The earlier setup scripts are historical references. Do not rerun database grants or recreate either connection.
+Members can publish free HTML games and games with packaged assets. They can install titles they own. A public storefront and desktop distribution remain separate. The earlier setup scripts are historical references. Do not rerun database grants or recreate either connection.
 
 ## Remaining work
 
@@ -34,7 +34,7 @@ Steps 23 and 24 cover the web target. Record signed desktop delivery separately 
 | [08 · Storage recovery](code/08/README.md) | **No action needed** | The owner confirmed private object version and multipart capabilities. Uncertain writes stay locked for operator review. | [Delivery](../PROGRESS.md#html-marketplace-production) |
 | [09 · Maintenance](code/09/README.md) | **No action needed** | Dedicated cleanup connection and ten-minute schedule alongside the five-minute payment job. | [Delivery](../PROGRESS.md#html-marketplace-production) |
 | [10 · Seal the exact creator runnable](10-prepare-runnable.md) | **No action needed** | Shared preparation rejects protected projects and binds confirmation to the saved runnable. | [Source](code/10/README.md) |
-| [11 · Align binary asset policy and runtime limits](11-format-parity.md) | **No action needed** | The twelve mirrored validator blobs and prefix source match the pinned policy. Binary exposure remains a separate decision in 23. | [Source](code/11/README.md) |
+| [11 · Align binary asset policy and runtime limits](11-format-parity.md) | **No action needed** | The twelve mirrored validator blobs and prefix source match the pinned policy. Both formats are enabled for the web release. | [Source](code/11/README.md) |
 | [12 · Finish IDE submission and pending drafts](12-ide-submission.md) | **No action needed** | The IDE and pending panel preserve uncertain requests, confirm discard and cancellation, and report a publication only with a committed outcome. | [Source](code/12/README.md) |
 | [13 · Complete My Publications in each category](13-my-publications.md) | **No action needed** | Category listings, connectivity-aware editing, explicit replacement and confirmed deletion are integrated. | [Source](code/13/README.md) |
 | [14 · Separate Owned Games from installed copies](14-owned-games.md) | **No action needed** | The account cache updates after all pages arrive. Fetch, explicit install, revision comparison and reset consent are separate operations. | [Source](code/14/README.md) |
@@ -45,8 +45,8 @@ Steps 23 and 24 cover the web target. Record signed desktop delivery separately 
 | [19 · Isolate account changes and network recovery](19-workspace-lifecycle.md) | **No action needed** | Workspace changes invalidate dialogs and requests. Confirmations recheck network requirements and local uninstall stays available offline. | [Source](code/19/README.md) |
 | [20 · Finish keyboard, narrow-screen and progress states](20-accessible-layout.md) | **No action needed** | Library controls, named cards, narrow dialogs and a shared progress component cover uploads, resumes and downloads. Finalizing remains separate from completion. | [Source](code/20/README.md) |
 | [21 · Update only changed manual instructions](21-manual.md) | **No action needed** | Manual sections 5 and 8 preserve local import help. Marketplace instructions follow feature availability. | [Source](code/21/README.md) |
-| [23 · HTML web activation](code/23/README.md) | **No action needed** | Deployed accounting and recovery before enabling HTML admission. | [Delivery](../PROGRESS.md#html-marketplace-production) |
-| [24 · Web release record](code/24/README.md) | **No action needed** | Database, Worker, schedules, Pages and deferred targets recorded. | [Delivery](../PROGRESS.md#html-marketplace-production) |
+| [23 · Web activation](code/23/README.md) | **No action needed** | Enabled HTML first, then deployed asset package support to the Worker and client in that order. | [Delivery](../PROGRESS.md#game-asset-package-production) |
+| [24 · Web release record](code/24/README.md) | **No action needed** | Database, Worker, schedules, Pages and deferred targets recorded. | [Delivery](../PROGRESS.md#game-asset-package-production) |
 
 ## Updating this tracker
 

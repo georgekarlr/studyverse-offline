@@ -2,7 +2,7 @@
 
 **Plan ID:** SV-GAME-MARKETPLACE-001  
 **Date:** 2026-12-14 (Asia/Manila)  
-**Status** · [HTML web production delivery](PROGRESS.md#html-marketplace-production) recorded. [Desktop packaging](subtasks/README.md#22-desktop-packaging) remains open.  
+**Status** · [HTML and game asset package delivery](PROGRESS.md#game-asset-package-production) recorded. [Desktop packaging](subtasks/README.md#22-desktop-packaging) remains open.  
 **Delivery:** Direct production on existing branches only; complete product construction, final production release first, then optional modular verification, targeted error correction and full-application testing. Additional CI is optional; existing mandatory native deployment controls remain intact.
 
 ## 1. Goals, scope and ownership

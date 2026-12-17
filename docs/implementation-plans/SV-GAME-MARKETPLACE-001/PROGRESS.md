@@ -1,5 +1,14 @@
 # Offline Game Marketplace — source history
 
+## Game asset package production
+
+**17 December 2026 · Web release** · Members can now prepare, Live Test, publish and install validated games with separate assets. The saved project determines the package format. HTML remains available up to 14 MiB.
+
+- [Worker e132b0d](https://github.com/georgekarlr/studyverse-hyperdrive-worker/commit/e132b0d97f11019aebc4eee8ec273bacd7cbe184) enabled binary-v1 first. Cloudflare deployed version 4433e278-8f8e-41c5-9b62-a60037b4be9b to 100% of traffic. The five-minute payment and ten-minute game cleanup schedules remain registered.
+- [Offline e7858f1](https://github.com/georgekarlr/studyverse-offline/commit/e7858f197be284dd6b0050ffba7c6cf5b3e4de4d) enabled preparation, submission, installation and playback. Cloudflare Pages deployed 5719b52d-6624-4fcb-a360-790931cf5265. The manual and preparation dialog describe automatic asset inclusion.
+- The existing production database constraints cover both formats for publications, transfers and revisions. No migration or plan change was needed. Temporary storage is capped at 14 MiB per account, subject to account capacity. Package preparation and local preview are independent of upload space. Existing transfers keep their receipts and resume paths.
+- Deployment status was checked without running CI, automated tests or a signed-in transfer. The local Crystal Arena project was unavailable for inspection. Desktop distribution remains separate.
+
 ## HTML marketplace production
 
 **17 December 2026 · 21:02 Asia/Manila** · [StudyVerse Offline](https://offline-studyverse.ceintelly.com) serves the HTML marketplace. This record supersedes the earlier partial releases and setup instructions below.
