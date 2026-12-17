@@ -324,6 +324,7 @@ export function AdventureGameModulesIdeView(props: GameModulesIdeViewProps) {
         onModulesChanged={props.onModulesChanged}
         registerNavigationGuard={props.registerNavigationGuard}
         onPlayAdventure={props.onPlayAdventure}
+        onPlayIndependent={props.onPlayIndependent}
         sharedWorkspace
       />
     </div>
@@ -342,6 +343,7 @@ export function IndependentGameModulesIdeView(props: GameModulesIdeViewProps) {
         onModulesChanged={props.onModulesChanged}
         registerNavigationGuard={props.registerNavigationGuard}
         onPlayIndependent={props.onPlayIndependent}
+        onPlayAdventure={props.onPlayAdventure}
         sharedWorkspace
       />
     </div>
@@ -349,6 +351,8 @@ export function IndependentGameModulesIdeView(props: GameModulesIdeViewProps) {
 }
 
 function SharedGameModulesIdeView({
+  onPlayAdventure,
+  onPlayIndependent,
   owner,
   integrationType,
   modules,
@@ -3533,6 +3537,8 @@ function SharedGameModulesIdeView({
 
       {tab === 'modules' ? (
         <GameModuleLibrary
+          onPlayAdventure={onPlayAdventure}
+          onPlayIndependent={onPlayIndependent}
           marketplaceContext={repo?{owner,repo,onChanged:onModulesChanged}:undefined}
           policy={policy}
           sessionLibrary={policy.id === 'study_session'}

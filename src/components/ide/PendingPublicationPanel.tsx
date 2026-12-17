@@ -3,22 +3,22 @@ import {useEffect,useRef,useState} from 'react';
 import {ConfirmDialog} from '../ui/ConfirmDialog';
 import {useMarketplaceConnection,useMarketplaceWorkspaceKey} from '../../marketplace/workspaceUi';
 import type {StudyRepository} from '../../persistence/repository';
-import type {GameIntegrationType} from '../../engine/gameIntegrationTypes';
+import {getGameIntegrationDescriptor} from '../../engine/gameIntegrationTypes';
 import {openPublicationDrafts,type PublicationDraftSummary,type PublicationDraftStore} from '../../marketplace/publicationDrafts';
 
 const btn='holo-btn-secondary rounded-xl px-3 py-2 text-xs font-semibold disabled:opacity-50';
 const primary='holo-btn-primary rounded-xl px-3 py-2 text-xs font-semibold disabled:opacity-50';
 type Action='resume'|'cancel'|'discard';
-type Props={repo:StudyRepository;owner:string;category:GameIntegrationType;disabled:boolean;onChanged?:()=>void};
+type Props={repo:StudyRepository;owner:string;disabled:boolean;onChanged?:()=>void};
 
 /** Frozen submissions can be managed without re-opening, importing or
  * recreating the original source. Untested local preparations cannot publish
- * from this panel; they can only be discarded or reopened in the IDE. */
+ * from this panel; they can only be discarded or reopened through the local game picker. */
 export function PendingPublicationPanel(props:Props){
- const key=useMarketplaceWorkspaceKey(props.repo,props.owner,props.category);
+ const key=useMarketplaceWorkspaceKey(props.repo,props.owner,'publications');
  return <ScopedPendingPublicationPanel key={key} {...props}/>;
 }
-function ScopedPendingPublicationPanel({repo,owner,category,disabled,onChanged}:Props){
+function ScopedPendingPublicationPanel({repo,owner,disabled,onChanged}:Props){
  const online=useMarketplaceConnection();
  const [items,setItems]=useState<PublicationDraftSummary[]>([]);
  const [store,setStore]=useState<PublicationDraftStore|null>(null);
@@ -47,12 +47,12 @@ function ScopedPendingPublicationPanel({repo,owner,category,disabled,onChanged}:
     if(c.signal.aborted){if(mounted.current)setNotice('Upload paused. Resume when ready.');return;}
     if(!d||d.generation!==item.generation||d.revision!==item.revision)throw new Error('The saved submission changed. Refresh and choose again.');
     if(action==='resume'){
-     if(!d.input||!d.confirmation||d.outcome)throw new Error('This preparation must be opened in the IDE.');
+     if(!d.input||!d.confirmation||d.outcome)throw new Error('Choose this saved game in Submit to Marketplace to finish preparing it.');
      const result=await s.submit(d,d.input.metadata,(done,total)=>{if(mounted.current)setProgress({done,total});},c.signal);
-     if(mounted.current){setNotice(result.outcome?'Publication committed. Fetch Publications to refresh.':'Submission saved.');if(result.outcome)onChanged?.();}
+     if(mounted.current){setNotice(result.outcome?'Publication committed.':'Submission saved.');if(result.outcome)onChanged?.();}
     }else if(action==='cancel'){
      const result=await s.cancel(d,c.signal);
-     if(mounted.current){setNotice(result?.outcome?'Publication was already committed. Fetch Publications to refresh.':'Submission canceled.');if(result?.outcome)onChanged?.();}
+     if(mounted.current){setNotice(result?.outcome?'Publication was already committed.':'Submission canceled.');if(result?.outcome)onChanged?.();}
     }else{await s.discard(d);if(mounted.current)setNotice('Local preparation cleared.');}
    }
   }catch(e){if(mounted.current)setError(c.signal.aborted?'Transfer paused. Resume when ready.':e instanceof Error?e.message:'Unable to recover submission.');}
@@ -62,19 +62,19 @@ function ScopedPendingPublicationPanel({repo,owner,category,disabled,onChanged}:
    working.current=false;abort.current=null;if(mounted.current){setBusy(false);setProgress(null);setResuming(null);}
   }
  }
- const visible=items.filter(d=>d.descriptor.category===category),locked=disabled||busy||!store,networkLocked=locked||!online;
+ const locked=disabled||busy||!store,networkLocked=locked||!online;
  return <section className="holo-card-subtle rounded-xl p-3 space-y-3">
-  <div className="flex flex-wrap justify-between items-center gap-2"><h3 className="font-semibold text-sm">Pending Submissions</h3>
+  <div className="flex flex-wrap justify-between items-center gap-2"><h3 className="font-semibold text-sm">Saved submissions</h3>
    <button type="button" className={btn} disabled={disabled||busy||loading} onClick={()=>store?void run():setLoadAttempt(n=>n+1)}>Refresh Saved Submissions</button></div>
   <p className="text-xs">Resume or cancel a saved transfer even when its original editable project is unavailable.</p>
   {error&&<p role="alert" className="text-sm text-rose-600 dark:text-rose-300">{error}</p>}
   {notice&&<p role="status" className="text-sm">{notice}</p>}
   {resuming!==null&&<MarketplaceTransferPanel direction="Upload" game={resuming} progress={progress}
    onPause={()=>abort.current?.abort()}/>}
-  {loading?<p role="status" className="text-xs">Loading saved submissions…</p>:store&&!visible.length&&<p className="text-xs">No saved submissions in this category.</p>}
-  {visible.map(d=><article aria-label={d.title} key={d.generation} className="holo-card rounded-xl p-3 space-y-2">
+  {loading?<p role="status" className="text-xs">Loading saved submissions…</p>:store&&!items.length&&<p className="text-xs">No saved submissions on this device.</p>}
+  {items.map(d=><article aria-label={d.title} key={d.generation} className="holo-card rounded-xl p-3 space-y-2">
    <h4 className="text-sm font-semibold break-words">{d.title}</h4>
-   <p className="text-xs">{d.outcome?'Publication committed':d.submitted?'Submission saved':d.tested?'Live Test confirmed; open saved project to submit':'Prepared; open saved project to Live Test'} · {(d.byteLength/1048576).toFixed(2)} MiB</p>
+   <p className="text-xs">{getGameIntegrationDescriptor(d.descriptor.category).label} · {d.outcome?'Publication committed':d.submitted?'Submission saved':d.tested?'Live Test confirmed. Choose the saved game to submit.':'Prepared. Choose the saved game to Live Test.'} · {(d.byteLength/1048576).toFixed(2)} MiB</p>
    <div className="flex flex-wrap gap-2">
     {d.submitted&&!d.outcome?<><button type="button" className={primary} disabled={networkLocked} onClick={()=>void run(d,'resume')}>Resume Submission</button><button type="button" className={btn} disabled={networkLocked} onClick={()=>setConfirm({item:d,action:'cancel'})}>Cancel Submission</button></>:<button type="button" className={btn} disabled={locked} onClick={()=>setConfirm({item:d,action:'discard'})}>Clear Local Preparation</button>}
    </div>

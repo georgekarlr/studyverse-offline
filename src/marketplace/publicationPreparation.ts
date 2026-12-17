@@ -57,12 +57,17 @@ function rejectSourceMaps(text:string):void{
   throw new Error('Remove source maps before preparing a marketplace runnable.');
 }
 
+export function isPublicationSource(repo:StudyRepository,module:GameModuleRecord):boolean{
+ return !module.is_builtin && !module.is_compiled_app && !module.portable_package &&
+  module.framework==='vanilla' && !isReservedMarketplaceModuleId(module.id) && !repo.isProtectedGameModule(module.id);
+}
+
 /** Build from an actual saved editable project, not an imported or managed runtime.
  * The existing standalone builders define the currently supported binary formats.
  */
 export async function preparePublication(repo:StudyRepository,owner:string,module:GameModuleRecord):Promise<PublicationPreparation>{
  const workspace=await repo.openMarketplaceLocalStore(owner);
- if(module.is_builtin||module.is_compiled_app||module.portable_package||isReservedMarketplaceModuleId(module.id)||repo.isProtectedGameModule(module.id)||module.framework!=='vanilla')
+ if(!isPublicationSource(repo,module))
   throw new Error('Choose a saved editable Vanilla game project.');
  const token=repo.verifyDisplayedModuleToken(module);
  if(token.universalRevision){

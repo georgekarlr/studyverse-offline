@@ -13,7 +13,7 @@ export function useMarketplaceWorkspaceKey(repo:StudyRepository|undefined,owner:
 }
 
 /** Browser connectivity is a hint only; the existing authenticated API
- * remains authoritative. No polling, auto-fetch or new network dependency. */
+ * remains authoritative. The library refreshes on entry and reconnect without polling. */
 export function useMarketplaceConnection():boolean{
  const [online,setOnline]=useState(()=>getAppLifecycleCoordinator().getSnapshot().online);
  useEffect(()=>{

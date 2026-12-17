@@ -3,9 +3,7 @@ import { GameLibrarySegments, InstallationBadge, InstallationFilter, type Librar
 import { isReservedMarketplaceModuleId } from '../../marketplace/moduleIdentity';
 import type {StudyRepository} from '../../persistence/repository';
 import {marketplaceUiEnabled} from '../../marketplace/releasePolicy';
-import {useMarketplaceWorkspaceKey} from '../../marketplace/workspaceUi';
 const MarketplaceLibraryPanel=React.lazy(()=>import('./MarketplaceLibraryPanel').then(m=>({default:m.MarketplaceLibraryPanel})));
-const PublicationDialog=React.lazy(()=>import('./PublicationDialog').then(m=>({default:m.PublicationDialog})));
 import { Code2, Download, FolderGit2, Gamepad2, PackageCheck, Plus, Trash2, Upload } from 'lucide-react';
 import {localEngineForModule,LOCAL_ENGINE_LABELS} from '../../engine/runtime/localEngineProject';
 import { OFFLINE_PACKAGE_EXTENSION } from '../../engine/runtime/offlinePackageArchive';
@@ -73,7 +71,6 @@ export function GameModuleLibrary({
   onRequestDeleteCode,
   onStartNewGame,
 }: GameModuleLibraryProps) {
-  const [publicationTarget,setPublicationTarget]=React.useState<{module:GameModuleRecord;repo:StudyRepository;owner:string;category:string;epoch:number}|null>(null);
   const viewId=React.useId();
   const [section, setSection] = React.useState<LibrarySection>('local');
   const [installedOnly, setInstalledOnly] = React.useState(false);
@@ -82,14 +79,13 @@ export function GameModuleLibrary({
   const visibleModules = installedOnly ? localInstalled : localModules;
   const category=independentLibrary?'independent':adventureLibrary?'study_adventure':sessionLibrary?'study_session':'standard_study';
   const marketplace=marketplaceUiEnabled()&&marketplaceContext;
-  const workspaceEpoch=useMarketplaceWorkspaceKey(marketplaceContext?.repo,marketplaceContext?.owner,category);
   return (
     <div className="space-y-4">
       {marketplace && <GameLibrarySegments value={section} onChange={setSection} panelId={viewId} />}
       <div id={viewId} className="min-w-0 space-y-3" role="region" aria-label="Game library content">
       {marketplace && <React.Suspense fallback={section === 'local' ? null : <p role="status" className="text-sm">Opening game library…</p>}>
         <MarketplaceLibraryPanel key={marketplace.owner+':'+category} {...marketplace} category={category}
-          tab={section} sourceModules={localModules} installationBusy={installationBusy}
+          tab={section} installationBusy={installationBusy}
           onPlayAdventure={onPlayAdventure} onPlayIndependent={onPlayIndependent}/>
       </React.Suspense>}
       {(!marketplace || section === 'local') && <>
@@ -282,12 +278,6 @@ export function GameModuleLibrary({
 
                 {!mod.is_builtin && (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {marketplaceUiEnabled()&&marketplaceContext&&!mod.is_compiled_app&&!mod.portable_package&&mod.framework==='vanilla'&&(
-                      <button type="button" disabled={installationBusy} onClick={()=>setPublicationTarget({module:mod,repo:marketplaceContext.repo,owner:marketplaceContext.owner,category,epoch:workspaceEpoch})}
-                        className="holo-btn-primary rounded-xl px-2.5 py-1.5 text-xs font-semibold">
-                        Submit to Marketplace
-                      </button>
-                    )}
                     {onDownloadPackage && !mod.is_compiled_app && !mod.portable_package && (
                       <button
                         type="button"
@@ -396,12 +386,6 @@ export function GameModuleLibrary({
       </div>
       </>}
       </div>
-      {marketplaceUiEnabled()&&marketplaceContext&&publicationTarget&&publicationTarget.repo===marketplaceContext.repo&&publicationTarget.owner===marketplaceContext.owner&&publicationTarget.category===category&&publicationTarget.epoch===workspaceEpoch&&(
-        <React.Suspense fallback={<p role="status" className="text-sm">Opening publication workspace…</p>}>
-          <PublicationDialog key={marketplaceContext.owner+':'+publicationTarget.module.id} {...marketplaceContext}
-            module={publicationTarget.module} onClose={()=>setPublicationTarget(null)} onPublished={marketplaceContext.onChanged}/>
-        </React.Suspense>
-      )}
     </div>
   );
 }

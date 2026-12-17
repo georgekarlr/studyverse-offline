@@ -113,6 +113,7 @@ interface Props {
   registerNavigationGuard?: (guard: ((proceed: () => void) => void) | null) => void;
   sharedWorkspace?: boolean;
   onPlayAdventure?: (mod: GameModuleRecord) => void;
+  onPlayIndependent?: (mod: GameModuleRecord) => void;
 }
 
 const secondary = 'holo-btn-secondary rounded-xl px-3 py-2 text-sm font-medium disabled:opacity-50';
@@ -158,6 +159,7 @@ export function AdventureAuthoringWorkspace({
   registerNavigationGuard,
   sharedWorkspace = false,
   onPlayAdventure,
+  onPlayIndependent,
 }: Props) {
   const [draft, setDraft] = useState(newDraft);
   const [baseline, setBaseline] = useState<GameProjectDraftSnapshot>(() => structuredClone(draft));
@@ -1785,6 +1787,7 @@ export function AdventureAuthoringWorkspace({
           installationBusy={busy || assetBusy}
           onToggleInstall={toggleLibraryInstall}
           onPlayAdventure={onPlayAdventure}
+          onPlayIndependent={onPlayIndependent}
           onResetAdventureSave={(mod) => {const summary=saveSummaries.get(mod.id),launchToken=repo?.getAdventureLaunchToken(mod.id);if(summary&&launchToken)setResetSaveTarget({mod,revision:summary.revision,launchToken});}}
           onEditInIde={open}
           onRequestDelete={(mod) => requestDelete(mod)}
