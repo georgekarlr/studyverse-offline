@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useAuth } from './AuthProvider';
+import { AccountLoading } from '../components/auth/AccountUi';
 import { LoginView } from '../components/auth/LoginView';
 import { MembershipView } from '../components/billing/MembershipView';
 import { openAccountRoute, closeAccountRoute } from '../routing/appRouter';
@@ -57,12 +58,10 @@ export function AccessGate({
           {workspace(owner, openAccount)}
         </div>
       )}
-      {blockingCheck ? (
-        <div role="status" className="min-h-screen grid place-items-center">
-          {auth.message}
-        </div>
-      ) : auth.mode === 'signed-out' || (auth.mode === 'offline' && !auth.record) ? (
+      {auth.signingIn || auth.mode === 'signed-out' || (auth.mode === 'offline' && !auth.record) ? (
         <LoginView />
+      ) : blockingCheck ? (
+        <AccountLoading message={auth.message} />
       ) : !auth.eligible || !owner || account ? (
         <MembershipView key={owner || 'blocked'} onBack={auth.eligible ? closeAccount : undefined} />
       ) : null}

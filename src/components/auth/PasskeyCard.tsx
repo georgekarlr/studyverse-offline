@@ -1,5 +1,6 @@
+import { Notice, PanelTitle, link, muted, secondary } from './AccountUi';
 import { useEffect, useRef, useState } from 'react';
-import { ExternalLink, Fingerprint } from 'lucide-react';
+import { ExternalLink, Fingerprint, LoaderCircle, Plus } from 'lucide-react';
 import { addPasskey, passkeysAvailable } from '../../auth/passkeys';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 
@@ -13,6 +14,7 @@ export function PasskeyCard({owner, verified}: Props) {
   const active = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [added, setAdded] = useState(false);
   const supported = passkeysAvailable();
 
   useEffect(() => () => { active.current?.abort(); }, [owner]);
@@ -22,10 +24,14 @@ export function PasskeyCard({owner, verified}: Props) {
     const controller = new AbortController();
     active.current = controller;
     setBusy(true);
+    setAdded(false);
     setMessage('');
     try {
       await addPasskey(owner, controller.signal);
-      if (!controller.signal.aborted) setMessage('Passkey added. Choose Sign in with passkey next time.');
+      if (!controller.signal.aborted) {
+        setAdded(true);
+        setMessage('Passkey added. Choose Sign in with passkey next time.');
+      }
     } catch (error) {
       if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : 'Could not add a passkey.');
     } finally {
@@ -35,27 +41,24 @@ export function PasskeyCard({owner, verified}: Props) {
   }
 
   return (
-    <section aria-label="Passkeys" className="holo-card space-y-3 rounded-2xl p-6">
-      <h2 className="flex items-center gap-2 text-lg font-semibold">
-        <Fingerprint className="size-5 text-indigo-600 dark:text-sky-300" aria-hidden="true" />Passkeys
-      </h2>
-      <p className="text-sm text-slate-600 dark:text-slate-300">
-        {!supported ? 'Use a supported browser on StudyVerse Offline to add a passkey.' :
+    <section aria-label="Passkeys" className="holo-card space-y-4 rounded-2xl p-5 sm:p-6">
+      <PanelTitle icon={Fingerprint}>Passkeys</PanelTitle>
+      <p className={muted}>
+        {!supported ? 'Open StudyVerse Offline in a supported browser to add a passkey.' :
           !verified || !online ? 'Connect and verify your account to add a passkey.' :
-          'Use your fingerprint, face, device PIN or security key to sign in. Save a passkey only on a device or password manager you control.'}
+          'Sign in with your fingerprint, face, device PIN or security key. Only save passkeys on devices you control.'}
       </p>
-      <div className="flex flex-wrap items-center gap-3">
-        {supported && <button type="button" disabled={busy || !verified || !online} onClick={() => void enroll()}
-          className="holo-btn-primary min-h-11 rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-50">
-          {busy ? 'Follow the device prompt…' : 'Add passkey'}
-        </button>}
-        <a href="https://studyverse.ceintelly.com/profile" target="_blank" rel="noopener noreferrer"
-          className="inline-flex items-center gap-1.5 text-sm font-medium underline underline-offset-4">
-          Manage passkeys in StudyVerse<ExternalLink size={14} aria-hidden="true"/>
-          <span className="sr-only"> (opens in a new tab)</span>
-        </a>
-      </div>
-      {message && <p className="text-sm" role="status">{message}</p>}
+      {supported && <button type="button" disabled={busy || !verified || !online} onClick={() => void enroll()}
+        className={secondary + ' w-full'}>
+        {busy ? <LoaderCircle size={17} className="motion-safe:animate-spin" aria-hidden="true"/> : <Plus size={17} aria-hidden="true"/>}
+        {busy ? 'Follow the device prompt…' : 'Add passkey'}
+      </button>}
+      {message && <Notice tone={added ? 'success' : 'error'}>{message}</Notice>}
+      <a href="https://studyverse.ceintelly.com/profile" target="_blank" rel="noopener noreferrer"
+        className={link + ' flex min-h-9 items-center justify-center gap-1.5 text-center'}>
+        Manage passkeys in StudyVerse<ExternalLink size={14} className="shrink-0" aria-hidden="true"/>
+        <span className="sr-only"> (opens in a new tab)</span>
+      </a>
     </section>
   );
 }

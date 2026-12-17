@@ -10,6 +10,7 @@ export type Mode = 'checking' | 'signed-out' | 'online' | 'offline' | 'blocked';
 export type VerificationStatus = 'idle' | 'checking' | 'verified' | 'network_unavailable' | 'failed';
 
 type State = {
+  signingIn?: boolean;
   mode: Mode;
   record: AccessRecord | null;
   message: string;
@@ -364,6 +365,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       publish({
         mode: 'checking',
         record: null,
+        signingIn: true,
         message: credentials ? 'Signing in…' : 'Choose your StudyVerse passkey on this device…',
         verificationStatus: 'checking',
         lastVerifiedAt: null,
@@ -372,7 +374,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await clearAccess();
         if (credentials) {
           const { data, error } = await supabase.auth.signInWithPassword(credentials);
-          if (error || !data.session) throw new Error(error?.message || 'No session returned.');
+          if (error?.code === 'invalid_credentials') throw new Error('Check your email and password, or use Forgot password to reset it.');
+          if (error?.code === 'email_not_confirmed') throw new Error('Confirm your email from the link in your inbox, then sign in.');
+          if (error?.status === 429) throw new Error('Too many attempts. Wait a few minutes before trying again.');
+          if (error || !data.session) throw new Error('Could not sign in. Check your connection and try again.');
         } else {
           await authenticatePasskey();
         }
@@ -408,7 +413,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const owner = current.current.record?.owner;
     channel.current?.postMessage('changing');
     publish({
-      mode: 'signed-out',
+      mode: 'checking',
       record: null,
       message: 'Signing out…',
       verificationStatus: 'idle',
