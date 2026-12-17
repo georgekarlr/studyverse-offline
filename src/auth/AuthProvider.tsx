@@ -1,3 +1,4 @@
+import { authenticatePasskey, withSignInLock } from './passkeys';
 import { createContext, useContext, useState, useRef, useEffect, useCallback, type ReactNode } from 'react';
 import { supabase, SESSION_KEY } from '../services/supabase';
 import { ApiError, NetworkError, profile, billing, expiry } from '../services/billingService';
@@ -28,6 +29,7 @@ type Context = State & {
   eligible: boolean;
   refresh: () => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
+  signInWithPasskey: () => Promise<void>;
   signOut: () => Promise<void>;
 };
 
@@ -347,10 +349,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await refresh();
   }, [refresh]);
 
-  const signIn = useCallback(
-    async (email: string, password: string) => {
+  const authenticate = useCallback(
+    (credentials: {email: string; password: string} | null) => withSignInLock(async () => {
       if (!supabase || !navigator.onLine) throw new Error('Connect to the internet to sign in.');
-      if (mutating.current) throw new Error('Account change already in progress.');
+      if (mutating.current || current.current.record || Date.now() < pausedUntil.current ||
+          !['signed-out', 'offline'].includes(current.current.mode)) {
+        throw new Error('Account change already in progress.');
+      }
       mutating.current = true;
       epoch.current++;
       channel.current?.postMessage('changing');
@@ -359,17 +364,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       publish({
         mode: 'checking',
         record: null,
-        message: 'Signing in…',
+        message: credentials ? 'Signing in…' : 'Choose your StudyVerse passkey on this device…',
         verificationStatus: 'checking',
         lastVerifiedAt: null,
       });
       try {
         await clearAccess();
-        const { data, error } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
-          password,
-        });
-        if (error || !data.session) throw new Error(error?.message || 'No session returned.');
+        if (credentials) {
+          const { data, error } = await supabase.auth.signInWithPassword(credentials);
+          if (error || !data.session) throw new Error(error?.message || 'No session returned.');
+        } else {
+          await authenticatePasskey();
+        }
         mutating.current = false;
         getAppLifecycleCoordinator().resetDueCheck(AUTH_CHECK_KEY);
         await refresh();
@@ -388,9 +394,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } finally {
         mutating.current = false;
       }
-    },
+    }),
     [publish, refresh]
   );
+  const signIn = useCallback((email: string, password: string) =>
+    authenticate({email:email.trim(), password}), [authenticate]);
+  const signInWithPasskey = useCallback(() => authenticate(null), [authenticate]);
 
   const signOut = useCallback(async () => {
     if (mutating.current) return;
@@ -527,7 +536,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const eligible = (state.mode === 'online' || state.mode === 'offline') && allowed(state.record, now);
   return (
-    <AuthContext.Provider value={{ ...state, eligible, refresh: refreshNow, signIn, signOut }}>
+    <AuthContext.Provider value={{ ...state, eligible, refresh: refreshNow, signIn, signInWithPasskey, signOut }}>
       {children}
     </AuthContext.Provider>
   );

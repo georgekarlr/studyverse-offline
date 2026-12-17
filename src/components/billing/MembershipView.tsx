@@ -1,3 +1,4 @@
+import {PasskeyCard} from '../auth/PasskeyCard';
 import {SiteFooter} from '../ui/SiteFooter';
 import {useState,useEffect,useRef,useCallback} from 'react';
 import {useAuth} from '../../auth/AuthProvider';
@@ -129,6 +130,8 @@ export function MembershipView({onBack}:{onBack?:()=>void}){
       <p className="text-sm">{online?'Connected to StudyVerse.':'Offline or unverified. Connect to check your account and make payments.'} Your local study data is preserved.</p>
       <div className="flex flex-wrap gap-3"><button className="holo-btn-primary rounded-lg px-4 py-2" disabled={auth.verificationStatus==='checking'} onClick={()=>void auth.refresh()}>{auth.verificationStatus==='checking'?'Verifying…':'Verify membership'}</button>{owner&&auth.record?.profile.account_status==='active'&&<button className="underline" onClick={()=>void backup()}>Export local backup</button>}<button className="underline" onClick={()=>setManual(true)}>User manual</button></div>
     </div>
+    {owner && auth.record?.profile.account_status === 'active' &&
+      <PasskeyCard key={owner} owner={owner} verified={online && auth.verificationStatus === 'verified'} />}
     {(auth.message||message)&&<p role="status" className="text-sm text-amber-600 dark:text-amber-300">{message||auth.message}</p>}
     {online&&<div className="holo-hero rounded-2xl p-6 space-y-4">
       <h2 className="text-lg font-semibold">Annual membership</h2>
