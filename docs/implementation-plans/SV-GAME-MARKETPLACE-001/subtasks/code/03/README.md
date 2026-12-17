@@ -1,5 +1,7 @@
 # 03 · Give the backend access to the existing game tables
 
+> **Historical instructions.** See the [HTML production record](../../../PROGRESS.md#html-marketplace-production) before using this reference. Do not repeat the original database grants, connection setup or release commands on production.
+
 **03A is installed. Do not replay it.** The [policy migration](03-request-and-profile.sql) installed the profile guard and 15 request policies. The request login has no access to the eight tables yet. The following two queries read the catalog only.
 
 The owner-only PostgreSQL 17 role administration grant is accepted only for the database administrator when the bootstrap role granted it without inheritance or permission to switch roles. All other memberships still block maintenance.
@@ -59,15 +61,9 @@ The earlier inventory found temporary database access and unrelated routines. An
 
 ## C. Grant request access once
 
-The backend sets the account identity inside each transaction. Anyone with the raw login could set that identity too. The observed Worker binding and connections cannot establish whether a credential was copied elsewhere. Confirm the login is held only by the trusted backend using the private credential inventory. If custody is uncertain, coordinate a managed credential replacement with the backend owner. Never put credentials into this guide.
+**Superseded by isolated access.** The database migration `offline_game_isolated_request_scope` assigns the marketplace policies to a dedicated request login. The authenticated Worker binds the account identity inside each transaction. Only its private connection should hold the login. Keep the maintenance connection separate.
 
-1. Confirm the installed 03A migration in private change history and the expected catalog result above. Leave maintenance disabled.
-2. Once credential custody and the production change are approved, apply [03-request-grants.sql](03-request-grants.sql) as the database owner in a single transaction. It checks the installed policy fingerprint, role, guard and absence of existing grants. A mismatch requires review. Do not remove a guard or repeat the policy installation.
-3. Record the migration privately. Request admission still depends on quota, recovery and maintenance. Continue with the backend integration in 07 after those decisions.
-
-**Done when** the request grants have been recorded and the guard is active.
-
-**Next** — [05 · collect the storage limits](../05/README.md) · [All folders](../README.md) · [Progress](../../README.md#progress)
+The shared-login grant script is retired. The expected live result is zero direct game table grants for the general application login, an active profile guard and separate game request and cleanup roles. Check the [release record](../../../PROGRESS.md#html-marketplace-production) before any permission changes.
 
 <details>
 <summary>Existing source and notes · reference only</summary>

@@ -1,5 +1,7 @@
 # Cloudflare configuration in implementation order
 
+> **Historical reference.** The [HTML production record](../../PROGRESS.md#html-marketplace-production) supersedes the setup and revision details below. Requests and cleanup use separate, uncached connections. Do not replay the original rollout or grant game table access to the general application login.
+
 [Complete files](COMPLETE.md) · [09 Worker](09/09-backend-repo.md) · [09 binding](09/09-cloudflare.md) · [23 release sequence](../23-release-order.md)
 
 ## 01 and 22 · Offline client

@@ -1,5 +1,7 @@
 # Complete marketplace source
 
+> **Historical reference.** The [HTML production record](../../PROGRESS.md#html-marketplace-production) supersedes the setup and revision details below. Requests and cleanup use separate, uncached connections. Do not replay the original rollout or grant game table access to the general application login.
+
 [Remaining work](../README.md#progress) · [Database inventory](DATABASE.md) · [Cloudflare configuration](CLOUDFLARE.md)
 
 The application changes are already in [Offline main · 6cd44b8](https://github.com/georgekarlr/studyverse-offline/commit/6cd44b8158bacf71e243537784d6dc409eee2fe0) and [Worker stage-1 · c6655f6](https://github.com/georgekarlr/studyverse-hyperdrive-worker/commit/c6655f69acc3bb9c129f33175188f71571644580). The numbered pages are a reference library. Use the source from these commits instead of replaying the original proposed edits.

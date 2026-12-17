@@ -1,5 +1,7 @@
 # Database inventory and remaining work
 
+> **Historical reference.** The [HTML production record](../../PROGRESS.md#html-marketplace-production) supersedes the setup and revision details below. Requests and cleanup use separate, uncached connections. Do not replay the original rollout or grant game table access to the general application login.
+
 [One progress tracker](../README.md#progress) · [Worker files](COMPLETE.md) · [Cloudflare](CLOUDFLARE.md)
 
 **Do not run the initial migrations again.** The 17 December catalog review found the private tables, row security, diagnostic functions, exposure calculation, object breakdown, disabled maintenance principal and its private policies. The following installation files are historical references. Presence does not establish byte-for-byte identity or operational acceptance.

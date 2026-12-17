@@ -1,5 +1,7 @@
 # 07 · Apply the backend changes from your Offline terminal
 
+> **Historical instructions.** See the [HTML production record](../../../PROGRESS.md#html-marketplace-production) before using this reference. Do not repeat the original database grants, connection setup or release commands on production.
+
 **Local edits only. Run once for 03, 04, 05 and 07 together.** This command changes the backend code. It leaves production switches unchanged. Do not run any of the old export commands.
 
 ## 1. Copy your backend folder path

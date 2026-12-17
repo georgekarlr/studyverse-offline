@@ -1,5 +1,7 @@
 # 23 · Release the marketplace on the existing production connections
 
+> **Historical instructions.** See the [HTML production record](../../../PROGRESS.md#html-marketplace-production) before using this reference. Do not repeat the original database grants, connection setup or release commands on production.
+
 **This is the release step.** Skip any stage already delivered. Your current app can be live while the marketplace stays closed. Do not enable a switch to work around missing permissions or a blocked cleanup job.
 
 Before you start, the shared database changes must be in place, provider recovery accepted, the approved 07 edits ready and the dedicated 09 connection provisioned. Include [22](../22/README.md) for any desktop target being released. If a requirement is still open, keep online requests closed.

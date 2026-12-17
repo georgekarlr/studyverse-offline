@@ -1,5 +1,23 @@
 # Offline Game Marketplace — source history
 
+## HTML marketplace production
+
+**17 December 2026 · 21:02 Asia/Manila** · [StudyVerse Offline](https://offline-studyverse.ceintelly.com) serves the HTML marketplace. This record supersedes the earlier partial releases and setup instructions below.
+
+| Component | Production delivery |
+| --- | --- |
+| Database | Supabase migrations 20261217123530 for the profile guard and private policies, 20261217124448 for shared quota, recovery and retention, and 20261217124619 for isolated request access. The general app login did not receive the proposed game table grants. |
+| Recovery | [Worker 1366042](https://github.com/georgekarlr/studyverse-hyperdrive-worker/commit/13660428191e584641610754566c74062c947f35) deployed as 7e8c8f37-f9d1-4c95-97d6-f4b20b7d4a05 with requests closed. [Worker 68003a7](https://github.com/georgekarlr/studyverse-hyperdrive-worker/commit/68003a74f9a0d4dfa16169efc2ab3ba3810eb610) added fixed-length download streams and sanitized policy errors. |
+| Maintenance | Cloudflare recorded a successful scheduled run at 21:00 Manila on version eb3d95bd-4b84-4591-856f-79b15f311daf before admission opened. There were no pending transfers to process. |
+| Worker | [stage-1 eec0128](https://github.com/georgekarlr/studyverse-hyperdrive-worker/commit/eec0128af2e3b6d349a855b8c6b79762d0e6e3ce) deployed as 4014d3c8-06d5-4eb3-9e75-b585097e356e at 100% traffic. Accounting, maintenance and HTML requests enabled. Separate uncached Hyperdrive connections for requests and maintenance. The payment schedule remains every five minutes, game cleanup every ten. |
+| Web client | [Offline main 0bf4d26](https://github.com/georgekarlr/studyverse-offline/commit/0bf4d26f062395e62beee7c666d8cb55003dab3d) deployed to Pages as 24fcd918-c56b-4bea-a7d3-39af0fa23c98. The production build uses Vite directly. UI and HTML enabled. Binary packages remain disabled on both sides. |
+
+The owner approved the transfer limits and retention policy and confirmed private B2 version and multipart permissions. Each account can have one upload or outstanding cleanup obligation and two concurrent downloads. Transfers expire after 24 hours. Temporary game storage is capped at 14 MiB. The recovery reserve uses up to 1 MiB within the account database quota. Preserve receipts and block profile deletion while game references remain.
+
+For an uncertain provider write, the storage owner follows the [private recovery procedure](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/eec0128af2e3b6d349a855b8c6b79762d0e6e3ce/docs/offline-game-marketplace-operations.md). To suspend transfers, disable only request admission and leave accounting and cleanup running.
+
+The delivery record covers deployments and operational status. No CI suite, automated tests or signed-in publish and install cycle were run for this release. Desktop signing and distribution remain with the desktop release owner. A public storefront, paid listings and binary packages are outside this release.
+
 ## Direct production and database policies
 
 **17 December 2026 · Partial release.** Cloudflare Pages uses the existing automatic main deployment and [Vite build command](subtasks/code/CLOUDFLARE.md) without running CI, typechecking or automated tests. The earlier client delivery checks below belong to the earlier release.

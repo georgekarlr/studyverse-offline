@@ -1,5 +1,7 @@
 # 04 · Include marketplace records in the shared database quota
 
+> **Historical instructions.** See the [HTML production record](../../../PROGRESS.md#html-marketplace-production) before using this reference. Do not repeat the original database grants, connection setup or release commands on production.
+
 **Changes production Supabase.** First complete the access change in [03](../03/README.md), obtain the recovery decision from [05](../05/README.md) and confirm storage support in [08](../08/README.md). If any are missing, stop here. Running this twice would attempt to recreate existing objects.
 
 **If the meter already exists**, skip the migration and use the read-only query below to retrieve its fingerprint. Check the private change history before treating a partial installation as complete.

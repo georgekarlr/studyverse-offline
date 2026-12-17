@@ -1,5 +1,7 @@
 # 24 · Record what actually went live
 
+> **Historical instructions.** See the [HTML production record](../../../PROGRESS.md#html-marketplace-production) before using this reference. Do not repeat the original database grants, connection setup or release commands on production.
+
 **No action until a marketplace release was attempted.** If the app was already live before this change, use the deployment that actually contains the marketplace changes. A generic production status or a local commit alone cannot tell you that.
 
 1. Open **Cloudflare → Workers & Pages → studyverse-hyperdrive-worker → Deployments**. Copy the deployed version and its matching source revision. In Settings, note the presence of the maintenance binding and the effective cron expressions.

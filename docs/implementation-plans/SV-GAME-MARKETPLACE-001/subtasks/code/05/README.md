@@ -1,5 +1,7 @@
 # 05 · Decide how much space to reserve for recovery
 
+> **Historical instructions.** See the [HTML production record](../../../PROGRESS.md#html-marketplace-production) before using this reference. Do not repeat the original database grants, connection setup or release commands on production.
+
 **Action now — collect four numbers and the retention decision.** This folder does not require a code edit or SQL installation. The recovery calculator is already installed. Its estimates alone cannot guarantee that every cleanup will fit.
 
 ## Fill in a private note

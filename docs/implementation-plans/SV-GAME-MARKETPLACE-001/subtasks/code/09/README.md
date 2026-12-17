@@ -1,5 +1,7 @@
 # 09 · Connect the existing maintenance job
 
+> **Historical instructions.** See the [HTML production record](../../../PROGRESS.md#html-marketplace-production) before using this reference. Do not repeat the original database grants, connection setup or release commands on production.
+
 **First check what is already connected.** Open **Cloudflare → Workers & Pages → studyverse-hyperdrive-worker → Settings → Bindings**. If `MARKETPLACE_MAINTENANCE_HYPERDRIVE` already points to the approved uncached maintenance connection and both schedules are in the backend configuration, skip creation. Do not create a second binding, login or schedule.
 
 ## 1. Database owner only · separate maintenance login

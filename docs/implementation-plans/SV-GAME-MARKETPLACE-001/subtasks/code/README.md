@@ -1,24 +1,10 @@
-# Finish the marketplace from your local IDE
+# Marketplace implementation references
 
-**[Start in 01 · use your two existing projects](01/README.md)** or go straight to **[03 · read the current database permissions](03/README.md)** if both terminals are open. Stay on the current production connections. No branch changes, source export or repeat installation are needed.
+[Current tracker](../README.md#progress) · [Production record](../../PROGRESS.md#html-marketplace-production)
 
-The folder numbers identify parts of the original plan. Follow this order because the reserve and provider decisions in 05 and 08 are inputs to the SQL in 04. Each linked README contains its own steps, where to paste commands, what can be skipped and what comes next.
+The deployed web release uses separate request and cleanup connections. Keep accounting and cleanup running if admission is paused. The numbered setup scripts target the earlier deployment and must not be replayed on production. [Desktop packaging](22/README.md) is separate.
 
-| Open this README | Where you work | What to do |
-| --- | --- | --- |
-| [03 · check the existing database access](03/README.md) | Supabase SQL Editor | Read existing access first. Apply only missing permissions after approval. |
-| [05 · collect the storage limits](05/README.md) | Private note | Collect four limits and the retention decision before 04. |
-| [08 · confirm storage recovery](08/README.md) | Backblaze and private operations notes | Confirm exact-version recovery before relying on the reserve. |
-| [04 · apply the shared quota migration](04/README.md) | Supabase SQL Editor | Use the approved reserve and save the meter fingerprint. |
-| [07 · prepare the backend code](07/README.md) | Offline terminal → backend files | Apply the backend edits once with the limits and fingerprint. |
-| [09 · connect scheduled cleanup](09/README.md) | Database owner, Cloudflare and Offline terminal | Prepare the dedicated connection and the ten-minute job. |
-| [22 · desktop delivery](22/README.md) | Desktop release owner | Confirm signing and distribution for each target. Icons are included. |
-| [23 · release in order](23/README.md) | Offline terminal and production deployments | Deliver recovery, requests and approved formats. The Offline UI is enabled in source. |
-| [24 · record the actual delivery](24/README.md) | Offline plan history | Only after an actual release attempt. |
-
-**No action needed** in 01, 02, 06 or 10–21. Their code is already present. [One progress tracker](../README.md#progress) records the status. The production app is already connected. Marketplace settings and delivery are tracked separately.
-
-### What changes production
+## Historical rollout tools
 
 - The [local IDE command](local-ide.mjs) runs the [backend edits](apply-worker.mjs) or [release settings editor](release-source.mjs) from your Offline terminal. It asks for a local backend path as needed. It runs no migrations and never commits, pushes or deploys.
 - Supabase migrations, login changes, creating a Hyperdrive connection and production deployments affect live services. Read the stop conditions in each folder first. A production push may deploy immediately.

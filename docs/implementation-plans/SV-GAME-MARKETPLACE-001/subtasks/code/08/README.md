@@ -1,5 +1,7 @@
 # 08 · Confirm how to recover a lost storage response
 
+> **Historical instructions.** See the [HTML production record](../../../PROGRESS.md#html-marketplace-production) before using this reference. Do not repeat the original database grants, connection setup or release commands on production.
+
 **Action now — confirm the existing Backblaze B2 key can support recovery.** Keep the current credentials and the private bucket. No replacement secret, new bucket or application edit is needed.
 
 1. In **Cloudflare → Workers & Pages → studyverse-hyperdrive-worker → Settings**, identify the existing bucket and provider settings. Leave `STORAGE_ACCESS_KEY_ID` and `STORAGE_SECRET_ACCESS_KEY` unchanged. Do not reveal or copy the secret values.
