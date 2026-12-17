@@ -176,8 +176,8 @@ export function SettingsView({
   };
 
   return (
-    <div className="app-mobile-page mx-auto max-w-4xl px-3 py-4 sm:px-6 sm:py-8 space-y-4 sm:space-y-6">
-      <PageHeading icon={Settings} title="Settings" description="Adjust your study space, check for updates and protect your library." />
+    <div className="app-mobile-page mx-auto max-w-4xl px-3 py-4 sm:px-6 sm:py-8 lg:px-8 space-y-4 sm:space-y-6">
+      <PageHeading banner="support" icon={Settings} title="Settings" description="Adjust your study space, check for updates and protect your library." />
       <nav aria-label="Jump to a setting" className="flex flex-wrap gap-2">
         {destinations.map(({ id, label, Icon }) => (
           <button type="button" key={id} className="holo-btn-secondary inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-semibold"

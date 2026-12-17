@@ -1,27 +1,14 @@
 import { useId, useState, type FormEvent } from 'react';
-import { ArrowRight, Eye, EyeOff, Fingerprint, KeyRound, LoaderCircle, LockKeyhole, Mail } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, Fingerprint, KeyRound, LoaderCircle, LogIn, LockKeyhole, Mail } from 'lucide-react';
 import { passkeysAvailable } from '../../auth/passkeys';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import { useAuth } from '../../auth/AuthProvider';
 import { SiteFooter } from '../ui/SiteFooter';
-import { BookOrbit, StudyBrand, Notice, focus, link, muted, primary, secondary, sky } from './AccountUi';
+import { StudyBrand, Notice, focus, link, muted, primary, secondary } from './AccountUi';
 
 type Method = 'passkey' | 'password';
 const field = 'holo-input min-h-12 w-full rounded-xl py-3 pl-11 pr-3 text-base placeholder:text-slate-500 dark:placeholder:text-slate-400';
 const fieldIcon = 'pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400';
-
-function WelcomePanel() {
-  return (
-    <div className={sky + ' flex flex-col justify-between p-5 sm:p-7 md:p-9'}>
-      <div className="relative z-10"><StudyBrand/></div>
-      <BookOrbit className="absolute -right-1 top-1/2 w-28 -translate-y-1/2 max-[360px]:hidden md:static md:my-4 md:w-full md:translate-y-0"/>
-      <div className="hidden md:block">
-        <h2 className="text-3xl font-bold tracking-tight">Study anywhere.</h2>
-        <p className="mt-3 text-base leading-relaxed text-indigo-100">Sign in online to verify your membership. Your saved study sets and games are then ready to use offline.</p>
-      </div>
-    </div>
-  );
-}
 
 export function LoginView() {
   const auth = useAuth();
@@ -65,15 +52,20 @@ export function LoginView() {
   return (
     <main className="holo-canvas flex min-h-dvh flex-col items-center justify-center px-4 py-6 sm:px-7 sm:py-10">
       <div className="holo-aura-layer" aria-hidden="true"/>
-      <div className="relative w-full max-w-md space-y-6 md:max-w-[950px]">
-        <div className="holo-card grid overflow-hidden rounded-3xl md:grid-cols-[0.92fr_1.08fr]">
-          <WelcomePanel/>
-          <form className="min-w-0 space-y-5 bg-white/75 p-5 dark:bg-[#101a30]/95 sm:p-8 lg:p-11"
+      <div className="relative w-full max-w-md space-y-6">
+        <div className="space-y-3 text-center">
+          <StudyBrand />
+          <div className="mx-auto grid size-12 place-items-center rounded-2xl border border-indigo-500/40 bg-indigo-600/20 text-indigo-700 dark:text-indigo-400">
+            <LogIn size={24} aria-hidden="true" />
+          </div>
+          <h1 className="text-2xl font-extrabold dark:text-white">Sign In to StudyVerse</h1>
+          <p className="text-sm leading-6 text-slate-600 dark:text-slate-400">
+            Sign in online to verify your membership. Then use your saved study sets and games offline.
+          </p>
+        </div>
+        <div className="rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+          <form className="min-w-0 space-y-5 p-5 sm:p-8"
             onSubmit={submitPassword} aria-busy={busy}>
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Welcome back</h1>
-              <p className={'mt-1.5 ' + muted}>Sign in with your StudyVerse account.</p>
-            </div>
             {!online ? <Notice>Connect to the internet to sign in. Your saved sets stay on this device.</Notice> :
               busy ? <Notice>{pending === 'passkey' ? 'Choose your passkey, then follow the prompt on your device.' : 'Signing you in…'}</Notice> :
               message && <Notice tone="error">{message}</Notice>}

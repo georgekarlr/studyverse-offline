@@ -22,6 +22,7 @@ import { OnlineSetsDialog } from './OnlineSetsDialog';
 import { creatorStudySetsUrl } from '../../services/onlineStudySets';
 
 interface LibraryViewProps {
+  searchRequest?: { query: string } | null;
   owner: string;
   sets: Array<StudySet & { itemCount: number }>;
   progressMap: Map<string, SetProgressSummary>;
@@ -35,6 +36,7 @@ interface LibraryViewProps {
 }
 
 export function LibraryView({
+  searchRequest,
   owner,
   sets,
   progressMap,
@@ -49,6 +51,14 @@ export function LibraryView({
   const [onlineSetsOpen, setOnlineSetsOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [subjectFilter, setSubjectFilter] = useState('');
+  const searchField = React.useRef<HTMLInputElement>(null);
+  React.useEffect(() => {
+    if (!searchRequest) return;
+    setSearch(searchRequest.query);
+    setSubjectFilter('');
+    searchField.current?.focus({ preventScroll: true });
+    searchField.current?.scrollIntoView({ block: 'center' });
+  }, [searchRequest]);
   const [sortBy, setSortBy] = useState<'updated' | 'title' | 'items'>('updated');
   const [deleteTarget, setDeleteTarget] = useState<StudySet | null>(null);
   const [wordExport,setWordExport]=useState<{sources:WordSource[];initialSetIds:string[]}|null>(null);
@@ -114,8 +124,8 @@ export function LibraryView({
   };
 
   return (
-    <div className="app-mobile-page mx-auto max-w-7xl space-y-5 px-3 py-4 sm:px-6 sm:py-8">
-      <PageHeading icon={LibraryBig} title="Study Sets Library"
+    <div className="app-mobile-page mx-auto max-w-7xl space-y-5 px-3 py-4 sm:px-6 sm:py-8 lg:px-8">
+      <PageHeading banner="study" icon={LibraryBig} title="Study Sets Library"
         description={sets.length + (sets.length === 1 ? ' study set' : ' study sets') + ' on this device'}>
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={onOpenImport} className={secondary}>
@@ -147,7 +157,7 @@ export function LibraryView({
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto]">
           <div className="relative min-w-0 sm:col-span-2 lg:col-span-1">
             <Search size={17} className="absolute top-1/2 left-3 -translate-y-1/2 text-slate-500" aria-hidden="true" />
-            <input type="search" value={search} onChange={e => setSearch(e.target.value)}
+            <input ref={searchField} type="search" value={search} onChange={e => setSearch(e.target.value)}
               placeholder="Search by title, subject or tag" aria-label="Search study sets"
               className="holo-input min-h-11 w-full rounded-xl py-2 pr-3 pl-10 text-sm" />
           </div>
@@ -197,7 +207,7 @@ export function LibraryView({
             return (
               <article
                 key={set.id}
-                className="holo-card-interactive min-w-0 rounded-2xl p-3 sm:p-5 flex flex-col justify-between gap-4"
+                className="holo-card-interactive holo-feature-card min-w-0 rounded-2xl p-3 sm:p-5 flex flex-col justify-between gap-4"
               >
                 <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">

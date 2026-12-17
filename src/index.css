@@ -1,18 +1,19 @@
 @import "tailwindcss";
-@custom-variant dark (&:where(.dark, .dark *));
-
+@import "./styles/holospace.css";
+@import "@fontsource/plus-jakarta-sans/400.css";
+@import "@fontsource/plus-jakarta-sans/500.css";
 @import "@fontsource/plus-jakarta-sans/600.css";
 @import "@fontsource/plus-jakarta-sans/700.css";
-@import "@fontsource/dm-sans/400.css";
-@import "@fontsource/dm-sans/500.css";
-@import "@fontsource/dm-sans/600.css";
+@import "@fontsource/plus-jakarta-sans/800.css";
 @import "@fontsource/jetbrains-mono/400.css";
 @import "@fontsource/jetbrains-mono/500.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   :root {
     --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-    --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+    --font-sans: var(--font-display);
     --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
     --holo-canvas: #f2f6fc;
@@ -31,7 +32,10 @@
   }
 
   .dark {
-    --holo-canvas: #070c1a;
+    color-scheme: dark;
+    --holo-canvas: #080f20;
+    --holo-stroke: #365372;
+    --sv-shadow: 0 16px 45px rgb(0 8 29 / .35), inset 0 1px 0 rgb(255 255 255 / .04);
     --holo-surface: rgba(17, 26, 48, 0.68);
     --holo-surface-subtle: rgba(13, 20, 38, 0.58);
     --holo-surface-modal: rgba(14, 22, 42, 0.88);
@@ -79,6 +83,7 @@
     font-family: var(--font-display);
   }
 
+  button:not(:disabled), a[href], summary, label:has(> input[type="file"]) { cursor: pointer; }
   code, pre, .font-mono {
     font-family: var(--font-mono);
   }
@@ -109,13 +114,6 @@
       radial-gradient(62% 48% at 12% 8%, rgba(56, 189, 248, 0.11) 0%, transparent 70%),
       radial-gradient(54% 46% at 88% 14%, rgba(99, 102, 241, 0.12) 0%, transparent 70%),
       radial-gradient(50% 45% at 50% 92%, rgba(168, 85, 247, 0.09) 0%, transparent 72%);
-  }
-
-  .dark .holo-aura-layer {
-    background-image:
-      radial-gradient(58% 46% at 10% 6%, rgba(56, 189, 248, 0.13) 0%, transparent 70%),
-      radial-gradient(52% 44% at 90% 12%, rgba(99, 102, 241, 0.15) 0%, transparent 70%),
-      radial-gradient(50% 46% at 52% 96%, rgba(168, 85, 247, 0.10) 0%, transparent 74%);
   }
 
   .holo-header {

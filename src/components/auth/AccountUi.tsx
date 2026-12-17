@@ -1,16 +1,7 @@
 import type { ReactNode } from 'react';
-import { BookOpen, CircleAlert, CircleCheck, Info, LoaderCircle, type LucideIcon } from 'lucide-react';
-import { muted } from '../ui/WorkspaceUi';
-export { action, BookOrbit, focus, link, muted, PanelTitle, primary, secondary, sky } from '../ui/WorkspaceUi';
-
-export function StudyBrand() {
-  return <div className="inline-flex items-center gap-2.5 font-display text-base font-bold tracking-tight">
-    <span className="holo-emblem grid size-9 shrink-0 place-items-center rounded-xl text-white">
-      <BookOpen size={20} aria-hidden="true"/>
-    </span>
-    StudyVerse Offline
-  </div>;
-}
+import { CircleAlert, CircleCheck, Info, LoaderCircle, type LucideIcon } from 'lucide-react';
+import { muted, StudyBrand } from '../ui/WorkspaceUi';
+export { action, StudyBrand, focus, link, muted, PanelTitle, primary, secondary, sky } from '../ui/WorkspaceUi';
 
 export function Notice({children, tone = 'info'}: {children: ReactNode; tone?: 'info'|'error'|'success'}) {
   const [Icon, color] = ({

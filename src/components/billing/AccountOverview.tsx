@@ -3,7 +3,8 @@ import { ArrowLeft, BookOpen, CalendarDays, CheckCircle2, CircleAlert, CloudOff,
 import { useAuth } from '../../auth/AuthProvider';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import { expiry } from '../../services/billingService';
-import { BookOrbit, StudyBrand, focus, muted, secondary, sky } from '../auth/AccountUi';
+import { HoloOrb } from '../ui/HoloOrb';
+import { StudyBrand, focus, muted, secondary, sky } from '../auth/AccountUi';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 
 export function AccountHeader({onBack}: {onBack?: () => void}) {
@@ -45,7 +46,9 @@ export function AccountOverview() {
   return (
     <section aria-label="Membership overview" className="holo-card overflow-hidden rounded-3xl">
       <div className={sky + ' px-5 py-6 sm:px-8 sm:py-8'}>
-        <BookOrbit className="absolute -right-3 top-1/2 hidden w-64 -translate-y-1/2 sm:block lg:right-8 lg:w-80"/>
+        <div className="absolute right-3 top-1/2 hidden w-52 -translate-y-1/2 sm:block lg:right-8 lg:w-64">
+          <HoloOrb />
+        </div>
         <div className="relative min-w-0 space-y-6 sm:mr-52 lg:mr-72">
           <div className="flex items-center gap-4">
             <div className="grid size-14 shrink-0 place-items-center rounded-full bg-white/15 text-xl font-semibold ring-1 ring-white/30" aria-hidden="true">

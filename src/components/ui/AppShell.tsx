@@ -1,8 +1,9 @@
 import React, { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   BookOpen, ChevronDown, ChevronRight, Gamepad2, LayoutDashboard, LibraryBig,
-  Layers, Map, Joystick, Menu, Plus, Settings, UserRound, Wifi, WifiOff, X,
+  Layers, Map, Joystick, Menu, Plus, Settings, Search, PanelLeftOpen, PanelLeftClose, ArrowLeftRight, X,
 } from 'lucide-react';
+import { StudyBrand } from './WorkspaceUi';
 import { useAuth } from '../../auth/AuthProvider';
 import {
   getEnabledGameIntegrationDescriptors, getGameIntegrationDescriptor,
@@ -29,6 +30,7 @@ interface NavigationProps {
 
 interface AppShellProps extends NavigationProps {
   onOpenAccount: () => void;
+  onSearchSets: (query: string) => void;
   focusStudy: boolean;
   pageLabel?: string;
   children: ReactNode;
@@ -62,9 +64,58 @@ const SUPPORT_LINKS = [
 ] as const;
 
 const iconButton = 'h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white focus-visible:outline-2 focus-visible:outline-sky-500';
-const navButton = 'flex min-h-11 w-full min-w-0 items-center gap-3 rounded-xl py-2 text-left text-sm font-medium focus-visible:outline-2 focus-visible:outline-sky-500';
-const activeStyle = 'shadow-[inset_3px_0_0_currentColor] bg-indigo-500/12 text-indigo-700 dark:bg-sky-400/12 dark:text-sky-300 font-semibold';
-const idleStyle = 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/70 dark:hover:text-white';
+const navButton = 'sv-nav-link flex min-h-11 w-full min-w-0 items-center gap-3 rounded-xl py-2 text-left text-sm font-medium focus-visible:outline-2 focus-visible:outline-sky-500';
+const activeStyle = 'sv-nav-link-active font-semibold';
+const idleStyle = 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white';
+
+function HeaderSearch({ onSearch }: { onSearch: (query: string) => void }) {
+  return (
+    <>
+      <button type="button" aria-label="Search study sets" className={iconButton + ' inline-flex sm:hidden'}
+        onClick={() => onSearch('')}>
+        <Search size={20} aria-hidden="true" />
+      </button>
+      <form role="search" className="relative mx-auto hidden min-w-0 max-w-md flex-1 sm:block"
+        onSubmit={event => {
+          event.preventDefault();
+          const form = event.currentTarget;
+          onSearch(String(new FormData(form).get('query') ?? '').trim());
+          form.reset();
+        }}>
+        <button type="submit" aria-label="Search saved sets" className="absolute inset-y-0 left-0 grid w-11 place-items-center rounded-xl text-slate-500 dark:text-slate-400">
+          <Search size={20} aria-hidden="true" />
+        </button>
+        <input type="search" name="query" aria-label="Search study sets" placeholder="Search study sets"
+          className="holo-input h-[46px] w-full rounded-[.875rem] pr-3 pl-11 text-base" />
+      </form>
+    </>
+  );
+}
+
+const mobileLinks = [
+  ...MAIN_LINKS,
+  { route: 'games', label: 'Games', Icon: Gamepad2 },
+  ...SUPPORT_LINKS,
+] as const;
+
+function MobileNavigation({ currentRoute, selectedGameType, onNavigate, onOpenGames }: Omit<NavigationProps, 'onCreateStudySet'>) {
+  return (
+    <nav aria-label="Mobile navigation" className="holo-mobile-nav fixed inset-x-0 bottom-0 z-30 grid min-h-16 grid-cols-5 border-t backdrop-blur-xl md:hidden">
+      {mobileLinks.map(({ route, label, Icon }) => {
+        const active = isNavigationActive(currentRoute, route);
+        return (
+          <button key={route} type="button" aria-current={active ? 'page' : undefined}
+            onClick={() => route === 'games' ? onOpenGames(selectedGameType) : onNavigate(route)}
+            className={'flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 px-1 py-2 text-[11px] font-medium ' +
+              (active ? 'holo-mobile-active' : 'text-slate-600 dark:text-slate-300')}>
+            <Icon size={20} aria-hidden="true" />
+            <span>{route === 'dashboard' ? 'Home' : label}</span>
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
 
 function NavigationContent({
   currentRoute,
@@ -90,7 +141,7 @@ function NavigationContent({
     return (
       <button key={route} type="button" onClick={() => onNavigate(route)}
         aria-label={label} aria-current={active ? 'page' : undefined}
-        className={navButton + ' ' + 'px-3 ' + (active ? activeStyle : idleStyle)}>
+        className={navButton + ' px-3 ' + (active ? activeStyle : idleStyle)}>
         <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
         <span className="min-w-0 break-words">{label}</span>
       </button>
@@ -99,17 +150,13 @@ function NavigationContent({
 
   return (
     <nav aria-label="Primary navigation" className="app-shell-navigation flex min-w-0 flex-col gap-2">
-      <button type="button" onClick={onCreateStudySet} aria-label="Create Study Set"
-        className={'holo-btn-primary flex min-h-11 w-full items-center gap-2 rounded-xl py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-sky-400 ' + 'px-3'}>
-        <Plus className="h-5 w-5 shrink-0" aria-hidden="true" />
-        <span>Create Study Set</span>
-      </button>
-      <div className="app-shell-main-links mt-2 space-y-1">
+      <div className="app-shell-main-links space-y-1">
+        <h2 className="col-span-full px-3 pt-2 pb-1 text-xs font-bold tracking-wider text-slate-500 uppercase dark:text-slate-400">Offline workspace</h2>
         {MAIN_LINKS.map(renderLink)}
         <button type="button" onClick={onToggleGames}
           aria-label="Games" aria-expanded={gamesOpen}
           aria-controls={gameGroupId}
-          className={navButton + ' ' + 'px-3 ' + (currentRoute === 'games' ? activeStyle : idleStyle)}>
+          className={navButton + ' px-3 ' + (currentRoute === 'games' ? activeStyle : idleStyle)}>
           <Gamepad2 className="h-5 w-5 shrink-0" aria-hidden="true" />
           <>
             <span className="min-w-0 flex-1">Games</span>
@@ -135,6 +182,15 @@ function NavigationContent({
           })}
         </div>
       </div>
+      <div className="sidebar-create mt-3 space-y-2 rounded-2xl border border-slate-200 bg-white/50 p-4 dark:border-slate-800 dark:bg-slate-900/65">
+        <BookOpen size={20} className="text-indigo-600 dark:text-indigo-300" aria-hidden="true" />
+        <p className="text-sm font-semibold">Learn something new</p>
+        <p className="text-sm leading-5 text-slate-600 dark:text-slate-300">Build a set for offline practice.</p>
+        <button type="button" onClick={onCreateStudySet}
+          className="holo-btn-primary flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-2 py-2 text-sm font-semibold">
+          <Plus size={17} aria-hidden="true" />Create Study Set
+        </button>
+      </div>
       <div className="app-shell-support-links mt-2 space-y-1 border-t border-slate-200/70 pt-3 dark:border-slate-700/70">
         {SUPPORT_LINKS.map(renderLink)}
       </div>
@@ -157,6 +213,7 @@ export function AppShell({
   onOpenGames,
   onCreateStudySet,
   onOpenAccount,
+  onSearchSets,
   focusStudy,
   pageLabel,
   children,
@@ -165,8 +222,12 @@ export function AppShell({
   const pageName = pageLabel ?? (currentRoute === 'games'
     ? getGameIntegrationDescriptor(selectedGameType).label
     : routeLabels[currentRoute]);
+  const account = auth.record?.profile?.handle?.replace(/^@/, '') || auth.record?.profile?.display_name?.trim() || 'Account';
   const [preference, setPreference] = useState(readPreference);
-  const [gamesOpen, setGamesOpen] = useState(true);
+  const [gamesOpen, setGamesOpen] = useState(currentRoute === 'games');
+  useEffect(() => {
+    if (currentRoute === 'games') setGamesOpen(true);
+  }, [currentRoute]);
   const [mobileOpen, setMobileOpen] = useState(false);
   const drawerRef = useRef<HTMLDialogElement>(null);
   const desktopSidebarId = useId();
@@ -229,25 +290,26 @@ export function AppShell({
             onClick={() => setMobileOpen(true)}>
             <Menu className="h-5 w-5" aria-hidden="true" />
           </button>
-          <button type="button" className={iconButton + ' app-shell-desktop-toggle'}
+          <button type="button" className={iconButton + ' app-shell-desktop-toggle border border-slate-400/25'}
             aria-label={hidden ? 'Show sidebar' : 'Hide sidebar'}
             aria-expanded={!hidden} aria-controls={desktopSidebarId}
             title={hidden ? 'Show sidebar' : 'Hide sidebar'}
             onClick={() => setPreference(toggleSidebarVisibility)}>
-            <Menu className="h-5 w-5" aria-hidden="true" />
+            {hidden ? <PanelLeftOpen size={20} aria-hidden="true" /> : <PanelLeftClose size={20} aria-hidden="true" />}
           </button>
           <button type="button" onClick={() => onNavigate('dashboard', closeMobileDrawer)} aria-label="StudyVerse Offline dashboard"
-            className="flex min-w-0 flex-1 items-center gap-2 rounded-lg text-left lg:flex-none focus-visible:outline-2 focus-visible:outline-sky-500">
-            <span className="holo-emblem flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-white">
-              <BookOpen className="h-4 w-4" aria-hidden="true" />
-            </span>
-            <span className="font-display min-w-0 truncate text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-lg">
-              StudyVerse<span className="hidden sm:inline"> Offline</span>
-            </span>
+            className="mr-auto flex min-w-0 shrink-0 items-center rounded-lg text-left focus-visible:outline-2 focus-visible:outline-sky-500 sm:mr-0">
+            <StudyBrand compact />
           </button>
-          <span aria-live="polite" className="hidden min-w-0 flex-1 truncate border-l border-slate-400/40 pl-4 text-sm font-medium text-slate-600 dark:text-slate-300 lg:block">
-            {pageName}
-          </span>
+          <span aria-live="polite" className="sr-only">{pageName}</span>
+          <HeaderSearch onSearch={onSearchSets} />
+          <a href="https://studyverse.ceintelly.com/" target="_blank" rel="noopener noreferrer"
+            aria-label="Open StudyVerse Online in a new tab" title="StudyVerse Online"
+            className="holo-btn-secondary inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-[.875rem] px-3 text-sm font-semibold">
+            <LayoutDashboard size={16} aria-hidden="true" />
+            <span className="hidden xl:inline">Online workspace</span>
+            <ArrowLeftRight size={14} className="hidden opacity-70 xl:inline" aria-hidden="true" />
+          </a>
           <DeviceFullscreenToggleButton />
           <PWAInstallButton variant="compact" />
           <button
@@ -271,13 +333,12 @@ export function AppShell({
             }
             className="app-header-account flex h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-xl px-2 hover:bg-indigo-500/10 md:border md:border-slate-400/30 md:px-3 focus-visible:outline-2 focus-visible:outline-sky-500"
           >
-            {auth.mode === 'online' ? (
-              <Wifi className="hidden h-4 w-4 text-emerald-500 sm:block" aria-hidden="true" />
-            ) : (
-              <WifiOff className="hidden h-4 w-4 sm:block" aria-hidden="true" />
-            )}
-            <UserRound className="h-5 w-5" aria-hidden="true" />
-            <span className="hidden text-sm font-semibold md:inline">Account</span>
+            <span className="relative grid size-8 place-items-center rounded-full bg-indigo-900 text-sm font-bold text-indigo-100" aria-hidden="true">
+              {Array.from(account)[0]?.toUpperCase()}
+              <span className={'absolute right-0 bottom-0 size-2.5 rounded-full border-2 border-slate-900 ' +
+                (auth.mode === 'online' ? 'bg-emerald-300' : 'bg-slate-400')} />
+            </span>
+            <span className="hidden max-w-24 truncate text-sm font-semibold lg:inline">{account}</span>
           </button>
         </header>
       )}
@@ -299,11 +360,13 @@ export function AppShell({
           </aside>
         )}
         {/* The workspace stays mounted when only navigation visibility changes. */}
-        <div className="flex min-w-0 max-w-full flex-1 flex-col self-stretch">
+        <div className={'flex min-w-0 max-w-full flex-1 flex-col self-stretch' + (focusStudy ? '' : ' workspace-with-nav')}>
           {children}
         </div>
       </div>
 
+      {!focusStudy && <MobileNavigation currentRoute={currentRoute} selectedGameType={selectedGameType}
+        onNavigate={onNavigate} onOpenGames={onOpenGames} />}
       {!focusStudy && (
         <dialog ref={drawerRef} id={mobileDrawerId} aria-labelledby={drawerTitleId}
           className="app-shell-drawer fixed inset-y-0 left-0 right-auto m-0 overflow-y-auto overscroll-contain border-r border-slate-200 bg-slate-50 text-slate-900 shadow-2xl backdrop:bg-slate-950/60 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100"

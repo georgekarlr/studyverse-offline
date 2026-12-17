@@ -51,8 +51,9 @@ export function GameWorkspaceHeader({
   onStartNewGame,
 }: GameWorkspaceHeaderProps) {
   return (
-    <div className="ide-header min-w-0">
+    <div className={'ide-header min-w-0' + (tab === 'ide' ? ' editor-heading rounded-3xl p-4 sm:p-6' : '')}>
       <PageHeading
+        banner={tab === 'modules' ? 'market' : undefined}
         icon={tab === 'modules' ? Gamepad2 : Code2}
         title={policy.descriptor.label}
         description={tab === 'modules' ? libraryGuide[policy.descriptor.id] : policy.headerSubtitle}

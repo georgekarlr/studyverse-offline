@@ -158,7 +158,7 @@ export function MembershipView({onBack}:{onBack?:()=>void}){
   </div>;
   const accountActive=owner && auth.record?.profile.account_status==='active';
   return (
-    <main className="holo-canvas min-h-dvh px-4 pb-20 pt-5 sm:px-7 sm:pt-8">
+    <main className="holo-hub-root holo-canvas min-h-dvh px-4 pb-20 pt-5 sm:px-7 sm:pt-8">
       <div className="holo-aura-layer" aria-hidden="true"/>
       <div className="relative mx-auto max-w-[1000px] space-y-5 sm:space-y-6">
         <AccountHeader onBack={onBack}/>

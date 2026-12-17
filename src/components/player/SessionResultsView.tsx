@@ -59,7 +59,7 @@ export function SessionResultsView({
   const containerClass = compact
     ? 'holo-card rounded-2xl p-4 space-y-4 min-w-0'
     : 'mx-auto max-w-3xl px-4 py-8 space-y-6';
-  const cardClass = compact ? 'space-y-4' : 'holo-hero rounded-3xl p-4 sm:p-8 space-y-6';
+  const cardClass = compact ? 'space-y-4' : 'journey-intro holo-hero rounded-3xl p-4 sm:p-8 space-y-6';
 
   return (
     <div className={containerClass}>

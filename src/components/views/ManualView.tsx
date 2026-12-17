@@ -20,11 +20,14 @@ const MANUAL_SECTIONS: Array<{ title: string; body: string[] }> = [
   {
     title: 'Navigation',
     body: [
-      'On the Dashboard, choose Start practice to study the suggested set. Open Library to choose another set, save an online copy or filter by subject. Clear filters restores the full list.',
+      'On the Dashboard, choose Find study sets to open the Library. Once you have a set with items, Start practice opens study setup for the suggested set. Open Library to choose another set, save an online copy or filter by subject. Clear filters restores the full list.',
       'In Settings, use the shortcuts to jump to a section. Choose Backups for storage and restore options, or App updates to check for a new version.',
       'Search the Manual for a topic or phrase. Matching topics and passages appear automatically. Clear search to return to your previous sections.',
       'Use the sidebar for Dashboard, Library, Games, Manual and Settings. App views use direct path URLs so refreshing Settings, Library, the Study Set Editor, Game Module IDE projects, or recoverable runs keeps your valid page; opening the root address restores the last valid destination for your signed-in account, including recoverable study or game runs. Browser Back and Forward respect unsaved-work and active-session confirmation prompts.',
-      'On desktop, use the header menu to hide or show the full sidebar. The visibility preference is saved in this browser; the former icon-only collapse mode is removed.',
+      'Search study sets in the header and press Enter to see matches in your local Library. On a phone, tap the search icon to open the Library search field. Use Get Online Sets to add a copy from your online account.',
+      'Online workspace opens StudyVerse Online in a new tab. The circle with your initial opens your Offline account and membership.',
+      'On desktop, use the sidebar button in the header to hide or show navigation. Your choice is saved in this browser.',
+      'On phones, the bottom bar opens Home, Library, Games, Manual and Settings. Home returns to the Dashboard. Use the menu at the top to choose a game category. The bottom bar hides during full-screen practice, gameplay and on short screens.',
       'Device Fullscreen: use the header fullscreen icon, or choose Enter Fullscreen in the Display section at the top of Settings to request native fullscreen for the entire app. Browser controls and system bars may be hidden where the device permits. To exit, use Exit Fullscreen in Settings, the header fullscreen icon, the game fullscreen action when available, or your browser/device exit control (Escape on desktop). Device orientation is unchanged. Unsupported browsers keep their normal view, and the PWA installation state is separate from fullscreen. Fullscreen is not automatically restored on a new launch.',
       'On smaller screens, open the navigation drawer using the header menu. Choose a destination, click outside, use Close or press Escape to dismiss it. Study sessions retain their own navigation without the application sidebar. Account and available app-install actions remain in the header.',
       'Expand Games and choose Standard Study Games for item-level games, Study Session Games for continuous multi-item games, Study Adventure / RPG for persistent worlds, or Independent Games for study-free local games.',
@@ -176,8 +179,8 @@ export function ManualView() {
   const allOpen = expanded.length === MANUAL_SECTIONS.length;
 
   return (
-    <div className="app-mobile-page mx-auto max-w-4xl space-y-5 px-3 py-4 sm:px-6 sm:py-8">
-      <PageHeading icon={BookOpen} title="User Manual" description="Find help with study sets, games, accounts and backups, even offline." />
+    <div className="app-mobile-page mx-auto max-w-4xl space-y-5 px-3 py-4 sm:px-6 sm:py-8 lg:px-8">
+      <PageHeading banner="support" icon={BookOpen} title="User Manual" description="Find help with study sets, games, accounts and backups, even offline." />
       <div className="space-y-2">
         <div className="relative">
           <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" size={18} aria-hidden="true" />

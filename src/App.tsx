@@ -166,6 +166,10 @@ function Workspace({ owner, openAccount, bootEntry }: { owner: string; openAccou
   } | null>(null);
 
   const route: AppRoute = locationToNavRoute(location);
+  const [searchRequest, setSearchRequest] = useState<{ query: string } | null>(null);
+  useEffect(() => {
+    if (route !== 'library') setSearchRequest(null);
+  }, [route]);
   const gamesGuardRef = useRef<((onProceed: () => void) => void) | null>(null);
   const editorGuardRef = useRef<((onProceed: () => void) => void) | null>(null);
 
@@ -904,6 +908,7 @@ function Workspace({ owner, openAccount, bootEntry }: { owner: string; openAccou
         onOpenGames={handleOpenGames}
         onCreateStudySet={handleCreateSet}
         onOpenAccount={openAccount}
+        onSearchSets={query => handleNavigateRoute('library', () => setSearchRequest({ query }))}
         focusStudy={isFocusStudy}
       >
         <main id="workspace-content" tabIndex={-1} className="outline-none relative z-10 flex-1 w-full min-w-0 max-w-full overflow-x-clip holo-view-enter">
@@ -968,6 +973,7 @@ function Workspace({ owner, openAccount, bootEntry }: { owner: string; openAccou
 
           {(location.kind === 'library' || location.kind === 'study_setup') && (
             <LibraryView
+              searchRequest={searchRequest}
               owner={owner}
               sets={sets}
               progressMap={progressMap}

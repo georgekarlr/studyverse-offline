@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-  ArrowRight, CloudDownload, Layers, Target, RotateCcw, LibraryBig,
+  ArrowRight, Sparkles, Layers, Target, RotateCcw, LibraryBig,
   BookOpen,
   Gamepad2,
   HardDriveDownload,
@@ -8,7 +8,8 @@ import {
   Plus,
   Upload,
 } from 'lucide-react';
-import { action, BookOrbit, sky, secondary } from '../ui/WorkspaceUi';
+import { HoloOrb } from '../ui/HoloOrb';
+import { action, primary } from '../ui/WorkspaceUi';
 import type { SetProgressSummary, StudySet } from '../../types/study';
 
 interface DashboardViewProps {
@@ -72,56 +73,68 @@ export function DashboardView({
     { label: 'Needs review', value: totalReviewDue, hint: 'Items to revisit', Icon: RotateCcw, color: 'text-amber-700 dark:text-amber-300' },
   ];
   const shortcuts = [
-    { label: 'Library', hint: 'Browse sets or get online sets', Icon: CloudDownload, open: onOpenLibrary },
-    { label: 'Import JSON', hint: 'Add a saved study set', Icon: Upload, open: onOpenImport },
-    { label: 'Games', hint: 'Play or create a game', Icon: Gamepad2, open: onOpenGames },
+    { label: 'Learn a topic', hint: 'Browse saved sets or bring a set from StudyVerse Online.', action: 'Open Study Library', Icon: BookOpen, open: onOpenLibrary },
+    { label: 'Explore games', hint: 'Practice with a game or create one of your own.', action: 'Browse games', Icon: Gamepad2, open: onOpenGames },
+    { label: 'Import a study set', hint: 'Use a StudyVerse JSON export to add items to your library.', action: 'Import JSON', Icon: Upload, open: onOpenImport },
   ];
 
   return (
-    <div className="app-mobile-page mx-auto max-w-7xl space-y-5 px-3 py-4 sm:space-y-6 sm:px-6 sm:py-8">
-      <section className={sky + ' flex items-center rounded-3xl px-5 py-7 shadow-lg sm:p-9'}>
-        <div className="relative z-10 min-w-0 space-y-3 sm:w-2/3">
-          <div className="flex items-center gap-2 text-sm font-semibold text-sky-200">
-            <BookOpen size={18} aria-hidden="true" />
-            {next ? (next.last_studied_at ? 'Continue studying' : 'Ready for practice') : 'Welcome to StudyVerse'}
-          </div>
-          <h1 className="text-balance text-2xl font-bold tracking-tight sm:text-4xl">
-            {next?.title || (draft ? 'Add your first study item' : 'Build your study library')}
+    <div className="app-mobile-page mx-auto max-w-7xl space-y-10 px-4 py-5 sm:px-6 sm:py-8 lg:px-8">
+      <section className="explore-hero px-6 py-10 sm:px-10 sm:py-12">
+        <div className="holo-hero-aurora" aria-hidden="true" />
+        <div className="holo-hero-copy max-w-3xl space-y-5">
+          <span className="holo-kicker inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-sm font-medium">
+            <Sparkles className="size-4 shrink-0" aria-hidden="true" />
+            {next ? (next.last_studied_at ? 'Continue studying' : 'Ready for practice') : 'Learning, made more engaging'}
+          </span>
+          <h1 className="text-3xl leading-tight font-extrabold tracking-tight text-white sm:text-4xl lg:text-5xl">
+            {next ? <>Study <span className="holo-text-gradient">{next.title}</span></>
+              : draft ? <>Add your first <span className="holo-text-gradient">study item.</span></>
+              : <>Your curiosity, <span className="holo-text-gradient">a universe to explore.</span></>}
           </h1>
-          <p className="max-w-lg text-sm leading-relaxed text-indigo-100 sm:text-base">
-            {next ? [next.subject, next.itemCount + (next.itemCount === 1 ? ' item' : ' items')].filter(Boolean).join(' · ')
+          <p className="max-w-2xl text-base leading-7 text-slate-200">
+            {next ? [next.subject, next.itemCount + (next.itemCount === 1 ? ' item' : ' items'), 'Saved on this device'].filter(Boolean).join(' · ')
               : draft ? 'Open “' + draft.title + '” to add questions or flashcards.'
-              : 'Create a set here or open your library to save online sets for offline practice.'}
+              : 'Explore your study sets, play learning games and practice at your own pace, even when you’re offline.'}
           </p>
-          <div className="flex flex-wrap gap-2 pt-2">
-            <button type="button" className={action + ' bg-white text-indigo-950 hover:bg-sky-100'}
-              onClick={() => next ? onStudySet(next.id) : draft ? onEditSet(draft.id) : onCreateSet()}>
-              {next ? <Play size={16} aria-hidden="true" /> : <Plus size={16} aria-hidden="true" />}
-              {next ? 'Start practice' : draft ? 'Add items' : 'Create Study Set'}
+          <div className="flex flex-wrap gap-3 pt-2">
+            <button type="button" className={primary}
+              onClick={() => next ? onStudySet(next.id) : draft ? onEditSet(draft.id) : onOpenLibrary()}>
+              {next ? <Play size={18} aria-hidden="true" /> : draft ? <Plus size={18} aria-hidden="true" /> : <BookOpen size={20} aria-hidden="true" />}
+              {next ? 'Start practice' : draft ? 'Add items' : 'Find study sets'}
             </button>
-            {next && <button type="button" onClick={onConfigureMultiSetStudy} className={action + ' border border-white/35 bg-white/10 hover:bg-white/20'}>
+            {next && <button type="button" onClick={onConfigureMultiSetStudy} className={action + ' border border-white/35 bg-white/10 text-white hover:bg-white/20'}>
               <Layers size={16} aria-hidden="true" />Multi-Set Study
             </button>}
-            {draft && <button type="button" className={action + ' hover:bg-white/10'} onClick={onCreateSet}>
-              <Plus size={16} aria-hidden="true" />New set
-            </button>}
+            <button type="button" className={action + ' text-indigo-100 hover:bg-white/10'} onClick={onCreateSet}>
+              <Plus size={16} aria-hidden="true" />Create Study Set
+            </button>
           </div>
         </div>
-        <BookOrbit className="absolute right-0 hidden h-full w-1/3 max-w-sm sm:block" />
+        <HoloOrb />
       </section>
 
-      {!draft ? <section className="grid gap-3 md:grid-cols-3" aria-label="Get started">
-        {shortcuts.map(({ label, hint, Icon, open }) => (
-          <button key={label} type="button" onClick={open} className="holo-card-interactive flex items-center gap-3 rounded-2xl p-5 text-left">
-            <Icon className="shrink-0 text-indigo-600 dark:text-sky-300" size={22} aria-hidden="true" />
-            <span className="min-w-0 flex-1">
-              <strong className="block">{label}</strong>
-              <span className="text-sm text-slate-600 dark:text-slate-300">{hint}</span>
-            </span>
-            <ArrowRight size={17} aria-hidden="true" />
-          </button>
-        ))}
-      </section> : <>
+      <section aria-labelledby="explore-actions" className="space-y-4">
+        <div>
+          <h2 id="explore-actions" className="text-xl font-bold dark:text-white sm:text-2xl">What would you like to do?</h2>
+          <p className="mt-1 text-sm leading-6 text-slate-600 dark:text-slate-300">Start with what interests you most.</p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {shortcuts.map(({ label, hint, action: caption, Icon, open }) => (
+            <button key={label} type="button" onClick={open} className="holo-card-interactive holo-feature-card group flex h-full min-w-0 flex-col gap-3 p-5 text-left">
+              <span className="holo-feature-icon grid size-11 place-items-center rounded-2xl">
+                <Icon size={24} aria-hidden="true" />
+              </span>
+              <span className="text-lg font-semibold dark:text-white">{label}</span>
+              <span className="flex-1 text-sm leading-6 text-slate-600 dark:text-slate-300">{hint}</span>
+              <span className="inline-flex items-center gap-2 text-sm font-semibold text-indigo-700 dark:text-indigo-200">
+                {caption}<ArrowRight size={16} className="transition-transform group-hover:translate-x-1" aria-hidden="true" />
+              </span>
+            </button>
+          ))}
+        </div>
+      </section>
+      {draft && <>
       <section aria-label="Local learning progress" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {overview.map(({ label, value, hint, Icon, color }) => (
           <div key={label} className="holo-card min-w-0 space-y-1 rounded-2xl p-3 sm:p-5">
@@ -138,7 +151,7 @@ export function DashboardView({
         {/* Recent Study Sets */}
         <section className="lg:col-span-8 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-x-2">
-            <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+            <h2 className="text-xl font-bold text-slate-900 dark:text-white sm:text-2xl">
               Recent Study Sets
             </h2>
             <button
@@ -256,20 +269,12 @@ export function DashboardView({
 
           <div className="holo-card min-w-0 rounded-2xl p-3 sm:p-5 space-y-3">
             <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Import & Backups
+              Library backup
             </h2>
             <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-              Move Study Sets between computers or back up your offline library.
+              Keep a copy of your library before switching devices.
             </p>
             <div className="flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={onOpenImport}
-                className="holo-btn-secondary inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold text-slate-700 dark:text-slate-200"
-              >
-                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Import Study Set JSON</span>
-              </button>
               <button
                 type="button"
                 onClick={onOpenSettings}
@@ -280,9 +285,6 @@ export function DashboardView({
               </button>
             </div>
           </div>
-          <button type="button" className={secondary + ' w-full'} onClick={onOpenGames}>
-            <Gamepad2 size={17} aria-hidden="true" />Open games
-          </button>
         </aside>
       </div>
       </>}
