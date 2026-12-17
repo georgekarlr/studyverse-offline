@@ -8,7 +8,7 @@
 
 Updated 17 December 2026 against [Offline main · 6cd44b8](https://github.com/georgekarlr/studyverse-offline/commit/6cd44b8158bacf71e243537784d6dc409eee2fe0) and [Worker stage-1 · c6655f6](https://github.com/georgekarlr/studyverse-hyperdrive-worker/commit/c6655f69acc3bb9c129f33175188f71571644580). This is a source and configuration inventory. End-user behavior and a marketplace production release have not been established.
 
-**Start with [03](#03-database-access) for the backend.** [22](#22-desktop-packaging) can proceed independently. If your task appears under [Implemented references](#implemented-references), **no action is needed**. Those pages document code that is already in place.
+**[Open the remaining actions and copy-paste code](code/README.md).** Start with [03](#03-database-access) for the backend. [22](#22-desktop-packaging) can proceed independently. If your task appears under [Implemented references](#implemented-references), **no action is needed**. Those pages document code that is already in place.
 
 **Do not repeat the initial setup.** The eight private tables, diagnostic functions, quota calculations, maintenance role and its private policies already exist. Do not rerun the original migrations or paste earlier patches over the committed code.
 
@@ -81,8 +81,8 @@ Updated 17 December 2026 against [Offline main · 6cd44b8](https://github.com/ge
 **Already done — no action needed** for the Worker dispatcher, private table permissions or the existing five-minute QR schedule.
 
 1. After 03, 05 and 08, have the database owner finish the approved profile lock and confirm role isolation before enabling the restricted login.
-2. Create a dedicated, uncached Hyperdrive connection to the approved primary. Use the [configuration command](code/CLOUDFLARE.md#09--dedicated-maintenance-connection) with its real ID to prepare `MARKETPLACE_MAINTENANCE_HYPERDRIVE`. Keep credentials outside Git.
-3. Prepare the separate `*/10 * * * *` trigger in the Worker configuration. Preserve `*/5 * * * *` for QR expiry. Register the new schedule once during the authorized release in 23.
+2. Create a dedicated, uncached Hyperdrive connection to the approved primary. Use the [binding and schedule command](code/README.md#6-connect-maintenance-09) with its real ID to prepare `MARKETPLACE_MAINTENANCE_HYPERDRIVE`. Keep credentials outside Git.
+3. The same command prepares the separate `*/10 * * * *` trigger in the Worker configuration. Preserve `*/5 * * * *` for QR expiry. Register the new schedule once during the authorized release in 23.
 
 **Complete when** the isolated connection is provisioned and the binding and schedule changes are approved for deployment. Record the effective registration in 24. [Detailed guide](09-maintenance.md)
 
