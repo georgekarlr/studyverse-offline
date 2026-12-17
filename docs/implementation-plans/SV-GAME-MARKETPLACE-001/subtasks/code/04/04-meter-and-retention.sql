@@ -116,7 +116,7 @@ FOR EACH ROW EXECUTE FUNCTION studyverse_private.game_defer_removal();
 CREATE FUNCTION studyverse_private.game_inventory(owner_id uuid,omit_upload uuid)
 RETURNS TABLE(category text,object_id text,mime_type text,size_bytes bigint,state text,created_at timestamptz,
  material_usage_id text,location_kind text,location_id text,location_title text)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $inventory$
  SELECT 'game'::text,p.id::text,'application/octet-stream'::text,p.current_bytes::bigint,
   'stored'::text,p.updated_at,NULL::text,'game'::text,p.id::text,p.title::text
  FROM studyverse_private.offline_game_publications p
@@ -135,7 +135,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $
  FROM studyverse_private.offline_game_cleanup c JOIN studyverse_private.offline_game_publications p
  ON p.id=c.publication_id AND p.creator_account_id=c.creator_account_id
  WHERE c.creator_account_id=owner_id AND c.reason='deleted' AND c.object_bytes>0
-$;
+$inventory$;
 REVOKE ALL ON FUNCTION studyverse_private.game_inventory(uuid,uuid) FROM PUBLIC,anon,authenticated,studyverse_game_maintenance;
 GRANT EXECUTE ON FUNCTION studyverse_private.game_inventory(uuid,uuid) TO studyverse_runtime;
 

@@ -4,7 +4,7 @@ import {readFileSync, writeFileSync} from 'node:fs';
 const git=(...args)=>execFileSync('git',args,{encoding:'utf8'}).trim();
 const stop=message=>{throw new Error(message)};
 if(git('rev-parse','HEAD')!=='c6655f69acc3bb9c129f33175188f71571644580'||git('status','--porcelain'))
- stop('Use a clean worktree at the reviewed stage-1 commit. Rebase the edits manually if the baseline changed.');
+ stop('Task 07 requires a clean backend at c6655f6. Preserve local edits. If the revision changed, adapt the edits to the current production source.');
 const env=name=>process.env[name]?.trim()||stop('Supply '+name);
 const limit=name=>{
  const n=env(name);

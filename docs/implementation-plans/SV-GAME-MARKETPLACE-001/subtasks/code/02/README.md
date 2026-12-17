@@ -1,18 +1,19 @@
 # 02 · Align client and Worker contracts
 
-[Guide](../../02-contracts.md) · [Shared tracker](../../README.md#progress) · [Export instructions](../COMPLETE.md)
+**Implemented · No action needed.**
 
-Client and Worker use the same account/publication identity, runtime format, revision, byte count and SHA-256. Missing historical format maps to HTML.
+Offline and the backend already agree on account IDs, publication IDs, revisions, file sizes, runtime formats and SHA-256 checksums. Older records without a format are read as HTML.
 
-## Complete source
+You can skip this folder. No Offline or backend edits, SQL, secret changes or deployment are required for this task.
 
-These links open the full committed files. To export this step locally from the Offline checkout, use the command below. Omit the final argument for Offline only.
+**Next** — [03 · check the existing database access](../03/README.md) · [All folders](../README.md) · [Progress](../../README.md#progress)
 
-```sh
-node docs/implementation-plans/SV-GAME-MARKETPLACE-001/subtasks/code/assemble.mjs 02 ../studyverse-hyperdrive-worker
-```
+<details>
+<summary>Existing source and notes · reference only</summary>
 
-## Offline · main
+[Guide](../../02-contracts.md) · [Original SQL reference](02-supabase-update.sql) · [Configuration notes](02-cloudflare.md)
+
+### Offline sources
 
 - [src/marketplace/domain.ts](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src/marketplace/domain.ts)
 - [src/marketplace/api.ts](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src/marketplace/api.ts)
@@ -20,7 +21,7 @@ node docs/implementation-plans/SV-GAME-MARKETPLACE-001/subtasks/code/assemble.mj
 
 [Application notes](02-offline-repo.md)
 
-## Worker · stage-1
+### Backend sources
 
 - [src/offline-game-marketplace/contracts.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/offline-game-marketplace/contracts.ts)
 - [src/offline-game-marketplace/metadata.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/offline-game-marketplace/metadata.ts)
@@ -30,8 +31,4 @@ node docs/implementation-plans/SV-GAME-MARKETPLACE-001/subtasks/code/assemble.mj
 
 [Backend notes](02-backend-repo.md)
 
-## Supabase and Cloudflare
-
-[SQL reference](02-supabase-update.sql) · [Step configuration](02-cloudflare.md) · [Environment settings](../CLOUDFLARE.md)
-
-Only change service settings identified in the [remaining work](../../README.md#progress).
+</details>

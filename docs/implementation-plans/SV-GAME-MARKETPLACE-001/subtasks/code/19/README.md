@@ -1,18 +1,21 @@
 # 19 · Isolate account changes and network recovery
 
-[Guide](../../19-workspace-lifecycle.md) · [Shared tracker](../../README.md#progress) · [Export instructions](../COMPLETE.md)
+**Implemented · No action needed.**
 
-Workspace changes invalidate dialogs and requests. Confirmations recheck network requirements and local uninstall stays available offline.
+Account changes already close dialogs and cancel stale requests. The app checks connectivity again before online actions and still allows offline removal.
 
-## Complete source
+You can skip this folder. No Offline or backend edits, SQL, secret changes or deployment are required for this task.
 
-These links open the full committed files. To export this step locally from the Offline checkout, use the command below. Omit the final argument for Offline only.
+Tasks 10–21 already have their source changes. If you have not finished the backend work, return to [the action list](../README.md).
 
-```sh
-node docs/implementation-plans/SV-GAME-MARKETPLACE-001/subtasks/code/assemble.mjs 19 ../studyverse-hyperdrive-worker
-```
+**Next** — [22 · prepare desktop icons](../22/README.md) · [All folders](../README.md) · [Progress](../../README.md#progress)
 
-## Offline · main
+<details>
+<summary>Existing source and notes · reference only</summary>
+
+[Guide](../../19-workspace-lifecycle.md) · [Original SQL reference](19-supabase-update.sql) · [Configuration notes](19-cloudflare.md)
+
+### Offline sources
 
 - [src/components/ide/MarketplaceLibraryPanel.tsx](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src/components/ide/MarketplaceLibraryPanel.tsx)
 - [src/marketplace/workspaceUi.ts](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src/marketplace/workspaceUi.ts)
@@ -28,15 +31,11 @@ node docs/implementation-plans/SV-GAME-MARKETPLACE-001/subtasks/code/assemble.mj
 
 [Application notes](19-offline-repo.md)
 
-## Worker · stage-1
+### Backend sources
 
 - [src/index.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/index.ts)
 - [src/offline-game-marketplace/transfer-status.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/offline-game-marketplace/transfer-status.ts)
 
 [Backend notes](19-backend-repo.md)
 
-## Supabase and Cloudflare
-
-[SQL reference](19-supabase-update.sql) · [Step configuration](19-cloudflare.md) · [Environment settings](../CLOUDFLARE.md)
-
-Only change service settings identified in the [remaining work](../../README.md#progress).
+</details>

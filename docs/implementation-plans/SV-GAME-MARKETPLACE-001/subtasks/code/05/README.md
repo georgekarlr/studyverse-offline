@@ -1,24 +1,53 @@
-# 05 · Bound recovery space and account retention
+# 05 · Decide how much space to reserve for recovery
 
-[Guide](../../05-reserve-retention.md) · [Shared tracker](../../README.md#progress) · [Export instructions](../COMPLETE.md)
+**Action now — collect four numbers and the retention decision.** This folder does not require a code edit or SQL installation. The recovery calculator is already installed. Its estimates alone cannot guarantee that every cleanup will fit.
 
-The SQL exposure function and Worker helper exist. Agree the reserve ceiling, authenticated obligation rules, terminal history retention and account removal behavior before connecting the locked reader.
+## Fill in a private note
 
-## Complete source
+Copy this into a temporary note outside Git. If you manage storage yourself, use the approved production limits for your accounts. Otherwise send the blank fields to the storage owner. Enter whole numbers without punctuation or units in numeric fields.
 
-These links open the full committed files. To export this step locally from the Offline checkout, use the command below. Omit the final argument for Offline only.
-
-```sh
-node docs/implementation-plans/SV-GAME-MARKETPLACE-001/subtasks/code/assemble.mjs 05 ../studyverse-hyperdrive-worker
+```text
+Recovery reserve per account in bytes =
+Temporary upload space per account in bytes =
+Maximum outstanding uploads per account =
+Maximum active downloads per account =
+24-hour transfer expiry and existing cleanup delays accepted =
+Retention for terminal receipts and replay protection =
+Block account removal while game references remain =
+Storage and database approvers =
 ```
 
-## Offline · main
+| Value | What it controls | Where to use it |
+| --- | --- | --- |
+| Recovery reserve | Future database records needed to cancel, expire or clean up an admitted operation | Replace the single NULL in 04 |
+| Temporary space | Peak temporary object bytes while replacing files and clearing old versions | First numeric prompt in 07 |
+| Upload count | Outstanding uploads, including paused items and objects awaiting cleanup | Second numeric prompt in 07 |
+| Download count | Active download sessions | Third numeric prompt in 07 |
+
+For example, replacing a 20 MiB game with a 25 MiB version needs **25 MiB** of temporary headroom even though permanent use grows by **5 MiB**. This example does not set either limit. To convert MiB to bytes, multiply by 1,048,576.
+
+## Decide whether the supplied retention behavior fits
+
+1. Confirm the maximum provider reference lengths and record growth for cancellation, expiry, withdrawal and cleanup with the database and storage owners. Include existing obligations and busy accounts.
+2. The migration in 04 keeps receipts and replay protection, and blocks deletion of a profile with remaining game references. It does not purge history or intercept a separate soft-delete path. If your account flow needs timed deletion or uses soft deletion, keep 04 blocked until that rule is implemented.
+3. Keep the four numbers private for 04 and 07. No changes to Offline, the backend, Supabase or Cloudflare here. Skip the historical reserve installer.
+
+**Done when** the policy is accepted and the corresponding SQL and backend changes have been applied in 04 and 07. Recording the numbers by itself does not enforce them.
+
+**Next** — [08 · confirm storage recovery](../08/README.md) · [All folders](../README.md) · [Progress](../../README.md#progress)
+
+<details>
+<summary>Existing source and notes · reference only</summary>
+
+[Guide](../../05-reserve-retention.md) · [Original SQL reference](05-supabase-update.sql) · [Configuration notes](05-cloudflare.md)
+
+### Offline sources
 
 - [src/marketplace/publicationDrafts.ts](https://github.com/georgekarlr/studyverse-offline/blob/6cd44b8158bacf71e243537784d6dc409eee2fe0/src/marketplace/publicationDrafts.ts)
 
 [Application notes](05-offline-repo.md)
 
-## Worker · stage-1
+### Backend sources
 
 - [src/offline-game-marketplace/quota.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/offline-game-marketplace/quota.ts)
 - [src/offline-game-marketplace/request-reconciliation.ts](https://github.com/georgekarlr/studyverse-hyperdrive-worker/blob/c6655f69acc3bb9c129f33175188f71571644580/src/offline-game-marketplace/request-reconciliation.ts)
@@ -30,8 +59,4 @@ node docs/implementation-plans/SV-GAME-MARKETPLACE-001/subtasks/code/assemble.mj
 
 [Backend notes](05-backend-repo.md)
 
-## Supabase and Cloudflare
-
-[SQL reference](05-supabase-update.sql) · [Step configuration](05-cloudflare.md) · [Environment settings](../CLOUDFLARE.md)
-
-The initial setup is present. Do not replay existing objects. See the [database inventory and remaining access decisions](../DATABASE.md).
+</details>
