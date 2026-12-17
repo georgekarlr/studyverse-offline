@@ -181,6 +181,11 @@ function NavigationContent({
             );
           })}
         </div>
+        <a href="https://studyverse.ceintelly.com/" target="_blank" rel="noopener noreferrer"
+          title="StudyVerse Online" className={navButton + ' col-span-full px-3 ' + idleStyle}>
+          <ArrowLeftRight size={20} className="shrink-0" aria-hidden="true" />
+          <span>Online workspace<span className="sr-only"> (opens in a new tab)</span></span>
+        </a>
       </div>
       <div className="sidebar-create mt-3 space-y-2 rounded-2xl border border-slate-200 bg-white/50 p-4 dark:border-slate-800 dark:bg-slate-900/65">
         <BookOpen size={20} className="text-indigo-600 dark:text-indigo-300" aria-hidden="true" />
@@ -303,13 +308,6 @@ export function AppShell({
           </button>
           <span aria-live="polite" className="sr-only">{pageName}</span>
           <HeaderSearch onSearch={onSearchSets} />
-          <a href="https://studyverse.ceintelly.com/" target="_blank" rel="noopener noreferrer"
-            aria-label="Open StudyVerse Online in a new tab" title="StudyVerse Online"
-            className="holo-btn-secondary inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-[.875rem] px-3 text-sm font-semibold">
-            <LayoutDashboard size={16} aria-hidden="true" />
-            <span className="hidden xl:inline">Online workspace</span>
-            <ArrowLeftRight size={14} className="hidden opacity-70 xl:inline" aria-hidden="true" />
-          </a>
           <DeviceFullscreenToggleButton />
           <PWAInstallButton variant="compact" />
           <button

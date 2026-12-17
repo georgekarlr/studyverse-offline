@@ -264,9 +264,6 @@ body:has(dialog[open], [role="dialog"][aria-modal="true"]:not([hidden], [hidden]
   .sidebar-create > :not(button) {display:none;}
   .sidebar-create {padding:0;border:none;margin:0;}
 }
-@media (max-width:359px) {
-  .app-shell-header > a {display:none;}
-}
 @media (prefers-reduced-motion:reduce) {
   .explore-hero:hover .holo-orb-scene {transform:none;}
 }
