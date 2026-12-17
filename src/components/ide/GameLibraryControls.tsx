@@ -1,4 +1,6 @@
-import { Check, Cloud, HardDrive, UploadCloud } from 'lucide-react';
+import { Check, Cloud, ExternalLink, HardDrive, Store, UploadCloud } from 'lucide-react';
+
+const marketplaceUrl = 'https://studyverse.ceintelly.com/marketplace';
 
 const sections = [
   { id: 'local', label: 'Local', icon: HardDrive },
@@ -15,9 +17,9 @@ interface SegmentProps {
 }
 
 /** The native radio group handles arrow keys, space and a single tab stop. */
-export function GameLibrarySegments({ value, onChange, panelId }: SegmentProps) {
+function GameLibraryTabs({ value, onChange, panelId }: SegmentProps) {
   return (
-    <div role="radiogroup" aria-label="Game library" className="holo-card-subtle grid grid-cols-3 gap-1 rounded-2xl p-1">
+    <div role="radiogroup" aria-label="Game library" className="holo-card-subtle grid min-w-0 flex-1 grid-cols-3 gap-1 rounded-2xl p-1">
       {sections.map(({ id, label, icon: Icon }) => (
         <label key={id} className="relative flex min-w-0 cursor-pointer">
           <input
@@ -39,6 +41,31 @@ export function GameLibrarySegments({ value, onChange, panelId }: SegmentProps) 
           </span>
         </label>
       ))}
+    </div>
+  );
+}
+
+function MarketplaceLink() {
+  return (
+    <a
+      href={marketplaceUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="holo-btn-secondary inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500"
+    >
+      <Store size={16} aria-hidden="true" />
+      Marketplace
+      <ExternalLink size={14} aria-hidden="true" />
+      <span className="sr-only"> on StudyVerse Online (opens in a new tab)</span>
+    </a>
+  );
+}
+
+export function GameLibrarySegments(props: SegmentProps) {
+  return (
+    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+      <GameLibraryTabs {...props} />
+      <MarketplaceLink />
     </div>
   );
 }
