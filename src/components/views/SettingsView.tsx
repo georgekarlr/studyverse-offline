@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { StorageManager } from './StorageManager';
 import { PageHeading, PanelTitle } from '../ui/WorkspaceUi';
 import { Monitor, Palette, HardDrive, Settings, Download, Moon, RefreshCw, RotateCcw, Sun, Trash2, Upload, Wifi, WifiOff } from 'lucide-react';
 import { useOnlineStatus, usePwaStatus } from '../../hooks/useOnlineStatus';
@@ -41,7 +42,7 @@ const destinations = [
   { id: 'display', label: 'Display', Icon: Monitor },
   { id: 'appearance', label: 'Appearance', Icon: Palette },
   { id: 'offline', label: 'App updates', Icon: RefreshCw },
-  { id: 'storage', label: 'Backups', Icon: HardDrive },
+  { id: 'storage', label: 'Storage & Backups', Icon: HardDrive },
   { id: 'progress', label: 'Progress', Icon: RotateCcw },
 ];
 
@@ -51,7 +52,8 @@ export function SettingsView({
   onSavePrefs,
   onLibraryChanged,
 }: SettingsViewProps) {
-  const stats = repo.getStorageStats();
+  const [managingStorage, setManagingStorage] = useState(false);
+  const [cacheMessage, setCacheMessage] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const isOnline = useOnlineStatus();
   const pwa = usePwaStatus();
   const [statusMessage, setStatusMessage] = useState<{ kind: 'ok' | 'err'; text: string } | null>(
@@ -89,22 +91,23 @@ export function SettingsView({
     if(gcBusy||controlsLocked)return;
     setGcBusy(true);
     setStatusMessage(null);
+    setCacheMessage(null);
     try{
       const result=await repo.runAssetCacheGarbageCollection();
       if(!mounted.current)return;
       await refreshQuotaReport();
-      setStatusMessage({
+      setCacheMessage({
         kind: 'ok',
         text: result.cleanupDeferred
-          ? 'Cache checked. Origin-wide lease state was temporarily unavailable, so cached objects were preserved.'
+          ? 'Couldn’t confirm which assets are in use. Nothing was removed. Try again later.'
           : result.deletedObjects > 0 || result.purgedTempFiles > 0
           ? `Cleaned up ${result.deletedObjects} unused cached asset(s) (${formatBytesCompact(result.reclaimedBytes)})${
               result.purgedTempFiles > 0 ? ` and ${result.purgedTempFiles} stale staging file(s)` : ''
             }. Preserved ${result.preservedObjects} active object(s).`
           : `No unused cached assets found (${result.preservedObjects} referenced object(s) preserved).`,
       });
-    }catch(error){
-      reportError(error);
+    }catch{
+      if(mounted.current)setCacheMessage({kind:'err',text:'Couldn’t finish cleaning the asset cache. Try again later.'});
     }finally{
       if(mounted.current)setGcBusy(false);
     }
@@ -155,12 +158,12 @@ export function SettingsView({
   const restoreDescription=review
     ? 'Replace this account’s library with version '+review.version+(review.format==='zip'?' ZIP archive':'')+' backup: '+review.studySets+' Study Set(s), '+(review.gameModules===null?'existing game modules retained':review.gameModules+' game module(s)')+', '+review.assetFiles+' binary asset(s)'+(review.casObjects!==undefined?' ('+review.casObjects+' deduplicated CAS object(s))':'')+'. '+(assetCount&&review.gameModules!==null?'Current asset projects will be replaced. ':'')+(review.assetProjects?'Restored asset projects require local reinstallation; editable Universal projects can be opened cleanly in the IDE. ':'')+((review.version===3||review.version===4||review.version===5)?'Restore '+(review.gameSaves??0)+' world save(s) and '+(review.activityReceipts??0)+' reward receipt(s); current game saves and receipts will be replaced. ':'')+'Export a current backup first if needed. This cannot be undone without a backup.'
     :'';
-  const controlsLocked=backupBusy||gcBusy||pendingBackup!==null;
+  const controlsLocked=backupBusy||gcBusy||managingStorage||pendingBackup!==null;
 
   useEffect(()=>{
     if(!controlsLocked)return;
     return registerUpdateRestartBlocker('settings-busy',()=>
-      'Finish the current backup, restore, or cache cleanup before restarting for an update.'
+      'Finish managing local storage before restarting for an update.'
     );
   },[controlsLocked]);
 
@@ -483,74 +486,62 @@ export function SettingsView({
         </details>
         {backupBusy&&<p role="status" className="text-xs">Checking or saving library backup…</p>}
 
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-center py-3 border-y border-slate-200/70 dark:border-slate-700/50">
-          <div>
-            <div className="text-xs text-slate-500 dark:text-slate-400">Study Sets</div>
-            <div className="mt-0.5 text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-              {stats.studySets}
-            </div>
-          </div>
-          <div>
-            <div className="text-xs text-slate-500 dark:text-slate-400">Items</div>
-            <div className="mt-0.5 text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-              {stats.studyItems}
-            </div>
-          </div>
-          <div>
-            <div className="text-xs text-slate-500 dark:text-slate-400">Revisions</div>
-            <div className="mt-0.5 text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-              {stats.revisions}
-            </div>
-          </div>
-          <div>
-            <div className="text-xs text-slate-500 dark:text-slate-400">Study Sessions</div>
-            <div className="mt-0.5 text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-              {stats.studySessions}
-            </div>
-          </div>
-          <div>
-            <div className="text-xs text-slate-500 dark:text-slate-400">Game Modules</div>
-            <div className="mt-0.5 text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-              {stats.gameModules}
-            </div>
-          </div>
-        </div>
+        <StorageManager
+          repo={repo}
+          disabled={controlsLocked || pwa.applyingUpdate}
+          onOpenChange={open => {
+            setManagingStorage(open);
+            if (open) {
+              setStatusMessage(null);
+              setCacheMessage(null);
+            }
+          }}
+          onChanged={() => {
+            if (!mounted.current) return;
+            onLibraryChanged();
+            void refreshQuotaReport();
+          }}
+        />
 
-        {quotaReport && (
-          <div className="rounded-xl border border-slate-200/70 dark:border-slate-700/50 bg-slate-100/60 dark:bg-slate-900/40 px-4 py-3 text-xs text-slate-600 dark:text-slate-300 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <span className="font-medium text-slate-800 dark:text-slate-100">Asset Cache & Browser Quota: </span>
-              {quotaReport.quota.supported && quotaReport.quota.usageBytes !== null && quotaReport.quota.quotaBytes !== null ? (
-                <span>
-                  {formatBytesCompact(quotaReport.quota.usageBytes)} used of {formatBytesCompact(quotaReport.quota.quotaBytes)}
-                  {quotaReport.quota.effectiveAvailableBytes !== null
-                    ? ` (${formatBytesCompact(quotaReport.quota.effectiveAvailableBytes)} available after headroom)`
-                    : ''}
-                </span>
-              ) : (
-                <span>
-                  Browser quota estimate unavailable (conservative {formatBytesCompact(quotaReport.quota.maxRecommendedImportBytes)} import safety cap active)
-                </span>
-              )}
-              {' · '}
-              <span>
-                {quotaReport.trackedFileCount} tracked asset(s) ({formatBytesCompact(quotaReport.trackedBytes)}) in {quotaReport.storageBackend.toUpperCase()}
-              </span>
-              {quotaReport.quota.persisted !== null && (
-                <span>{quotaReport.quota.persisted ? ' · Persistent storage granted' : ' · Storage eviction possible until persisted'}</span>
-              )}
-            </div>
-            <button
-              type="button"
-              disabled={controlsLocked}
-              onClick={() => void handleRunAssetCacheGc()}
-              className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 disabled:opacity-50"
-            >
-              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{gcBusy ? 'Cleaning…' : 'Clean Up Unused Asset Cache'}</span>
-            </button>
+        <div className="rounded-xl border border-slate-200/70 dark:border-slate-700/50 bg-slate-100/60 dark:bg-slate-900/40 px-4 py-3 text-xs text-slate-600 dark:text-slate-300 flex flex-wrap items-center justify-between gap-2">
+          <div className="w-full space-y-1">
+            <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100">Asset Cache & Browser Quota</h3>
+            <p>Clean up unused assets and temporary files. Your saved records and assets still in use stay on this device.</p>
           </div>
-        )}
+          {quotaReport && <div>
+            {quotaReport.quota.supported && quotaReport.quota.usageBytes !== null && quotaReport.quota.quotaBytes !== null ? (
+              <span>
+                {formatBytesCompact(quotaReport.quota.usageBytes)} used of {formatBytesCompact(quotaReport.quota.quotaBytes)}
+                {quotaReport.quota.effectiveAvailableBytes !== null
+                  ? ` (${formatBytesCompact(quotaReport.quota.effectiveAvailableBytes)} available after headroom)`
+                  : ''}
+              </span>
+            ) : (
+              <span>
+                Browser quota estimate unavailable (conservative {formatBytesCompact(quotaReport.quota.maxRecommendedImportBytes)} import safety cap active)
+              </span>
+            )}
+            {' · '}
+            <span>
+              {quotaReport.trackedFileCount} tracked asset(s) ({formatBytesCompact(quotaReport.trackedBytes)}) in {quotaReport.storageBackend.toUpperCase()}
+            </span>
+            {quotaReport.quota.persisted !== null && (
+              <span>{quotaReport.quota.persisted ? ' · Persistent storage granted' : ' · Storage eviction possible until persisted'}</span>
+            )}
+          </div>}
+          <button
+            type="button"
+            disabled={controlsLocked}
+            onClick={() => void handleRunAssetCacheGc()}
+            className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 disabled:opacity-50"
+          >
+            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{gcBusy ? 'Cleaning…' : 'Clean Up Unused Asset Cache'}</span>
+          </button>
+          {cacheMessage && (
+            <p role={cacheMessage.kind === 'err' ? 'alert' : 'status'} className="w-full text-sm">{cacheMessage.text}</p>
+          )}
+        </div>
 
         <div className="flex flex-wrap items-center gap-3">
           <button

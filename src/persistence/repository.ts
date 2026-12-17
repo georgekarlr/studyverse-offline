@@ -82,6 +82,7 @@ import type {
   UserPreferences,
 } from '../types/study';
 import { LIBRARY_IDB_NAME, LocalLibraryConflictError, type OfflineSqliteDatabase } from './sqliteDatabase';
+import { openStorageCleanup, type StorageCategory } from './storageCleanup';
 import type {OwnedGame} from '../marketplace/domain';
 import {withManagedLifecycleLock,withLibraryRestoreCoordination} from '../marketplace/lifecycleLock';
 import { getAssetReference } from './projectAssetRecords';
@@ -4105,6 +4106,10 @@ export class StudyRepository {
       if(assets!==undefined)await this.sqlite.restoreAssetLibrary(write,assets);
       else await this.sqlite.runInTransaction(write);
     });
+  }
+
+  reviewStorage(category: StorageCategory) {
+    return openStorageCleanup(this.sqlite, this, category);
   }
 
   getStorageStats(): {
