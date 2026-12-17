@@ -6,7 +6,7 @@
 
 **15 of 24 steps implemented · 9 still open · Offline marketplace UI enabled · Online access and binary packages pending**
 
-Updated 17 December 2026 against [Offline main · 6cd44b8](https://github.com/georgekarlr/studyverse-offline/commit/6cd44b8158bacf71e243537784d6dc409eee2fe0) and [Worker stage-1 · c6655f6](https://github.com/georgekarlr/studyverse-hyperdrive-worker/commit/c6655f69acc3bb9c129f33175188f71571644580). This is a source and configuration inventory. End-user behavior and a marketplace production release have not been established.
+[17 December 2026 · Client delivery and outstanding work](../PROGRESS.md#offline-client-delivery). Cloudflare Pages deployed [Offline 3934d66](https://github.com/georgekarlr/studyverse-offline/commit/3934d66695738ed18b0fe5eb8dd5edb8c1758b6e). [Worker stage-1 · c6655f6](https://github.com/georgekarlr/studyverse-hyperdrive-worker/commit/c6655f69acc3bb9c129f33175188f71571644580) was reviewed separately. Online publishing and installation remain pending.
 
 **[Open 01 for the two-project IDE setup](code/01/README.md)** or **[start with 03 in Supabase](code/03/README.md)**. Follow the [numbered folder instructions in dependency order](code/README.md). Keep both existing production connections. [22](#22-desktop-packaging) can proceed independently. If your task appears under [Implemented references](#implemented-references), **no action is needed**. Those pages document code that is already in place.
 
@@ -16,7 +16,7 @@ Updated 17 December 2026 against [Offline main · 6cd44b8](https://github.com/ge
 
 ### 03 Database access
 
-[Open 03 and check the existing database access](code/03/README.md).
+[Open 03 and review the missing database access](code/03/README.md). Both read-only checks ran on 17 December. The database owner still needs to review permissions and the profile lock.
 
 **Complete when** the approved request access and profile lock migration is recorded on the target database. [Detailed guide](03-private-schema.md)
 
@@ -64,7 +64,7 @@ Updated 17 December 2026 against [Offline main · 6cd44b8](https://github.com/ge
 
 ### 24 Release record
 
-[Open 24 and record the actual delivery](code/24/README.md) after an actual release attempt.
+The [client release is recorded](../PROGRESS.md#offline-client-delivery). [Use 24](code/24/README.md) for subsequent Worker and desktop outcomes.
 
 **Complete when** every agreed target has a recorded delivery outcome and any unresolved work has an owner. [Detailed guide](24-release-record.md)
 

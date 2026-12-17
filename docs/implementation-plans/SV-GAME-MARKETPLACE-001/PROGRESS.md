@@ -1,5 +1,19 @@
 # Offline Game Marketplace — source history
 
+## Offline client delivery
+
+**17 December 2026, 13:25 Asia/Manila · Partial release.** Cloudflare Pages reported a successful production deployment of [Offline 3934d66](https://github.com/georgekarlr/studyverse-offline/commit/3934d66695738ed18b0fe5eb8dd5edb8c1758b6e) on `main` under deployment `2ef6d1dd-9f35-4109-b117-cf4ef6df3112`. The Offline UI is enabled. Online transactions remain unavailable. Both binary switches remain closed in reviewed source.
+
+- **Client** — The game library exposes Owned Games and My Publications. Local preparation and Live Test are available for compatible projects. A first submission checks service access before recording its upload intent. Existing requests retain their original retry keys.
+- **Verification** — Local typecheck, 55 automated tests, production web build and PWA verification passed. A simulated unavailable service left a new preparation editable. A simulated lost response preserved the original request on retry. Signed-in publishing and installation remain unverified.
+- **Database** — Read-only step 03 checks found eight protected tables and no request access to them. The profile guard and shared meter were absent and the maintenance login remained disabled. Shared privileges require database owner review. No migration or permission change was applied.
+- **Worker** — Reviewed [stage-1 c6655f6](https://github.com/georgekarlr/studyverse-hyperdrive-worker/commit/c6655f69acc3bb9c129f33175188f71571644580) with accounting, admission, maintenance and binary support off. Cloudflare reported existing version `b9fa4835-7ea1-4513-9ef6-7d4af13ce73d`, no dedicated marketplace binding and only the five-minute schedule. The deployed version's source revision was not confirmed. No Worker deployment was made.
+- **Outstanding** — Database and storage owners still need to confirm access, quotas, retention and provider recovery. The Worker operator needs the isolated maintenance connection and schedule before activation. Desktop icons and configuration passed local checks. Native builds, signing owners and delivery channels remain pending.
+
+[Remaining steps](subtasks/README.md#remaining-work)
+
+## Earlier source inventory
+
 **17 December 2026** · [Offline main · 6cd44b8](https://github.com/georgekarlr/studyverse-offline/commit/6cd44b8158bacf71e243537784d6dc409eee2fe0) and [Worker stage-1 · c6655f6](https://github.com/georgekarlr/studyverse-hyperdrive-worker/commit/c6655f69acc3bb9c129f33175188f71571644580). The [shared tracker](subtasks/README.md#progress) is the current status. Earlier entries below are historical.
 
 The Offline app now uses protected preparation, shared pausable transfer presentation, explicit cancellation and discard confirmations, connection-aware controls and a workspace retry. Manual sections 5 and 8 follow feature availability. The desktop CLI declaration and build entry are present. The Worker dispatches the existing QR job separately from the dormant marketplace schedule. Request admission can be disabled while retaining object accounting.
