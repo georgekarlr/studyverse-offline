@@ -1,3 +1,4 @@
+import { readProfile, type SellerInput } from './sellerProfile';
 import { liveToken } from '../services/billingService';
 import { isGameIntegrationType, type GameIntegrationType } from '../engine/gameIntegrationTypes';
 import { isActiveStudyItemType, type StudyItemType } from '../types/study';
@@ -148,6 +149,14 @@ export function createMarketplaceApi(owner:string){
  function paging(cursor:string|null){return '?limit=100'+(cursor?'&cursor='+encodeURIComponent(id(cursor)):'');}
  return {
   owner,
+  async sellerProfile(signal?:AbortSignal){
+   const result=record(await jsonRequest('/seller','GET',undefined,signal));
+   return result.profile===null ? null : readProfile(result.profile);
+  },
+  async saveSellerProfile(input:SellerInput,signal?:AbortSignal){
+   const result=record(await jsonRequest('/seller','POST',input,signal));
+   return readProfile(result.profile);
+  },
   async checkPublicationAccess(signal?:AbortSignal){
    // Only on an explicit first submission. Read one page entry without
    // replacing the user's cached list or creating a transfer.

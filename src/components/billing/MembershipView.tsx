@@ -1,3 +1,5 @@
+import {SellerProfileCard} from './SellerProfileCard';
+import {marketplaceUiEnabled} from '../../marketplace/releasePolicy';
 import { ArrowLeft, WifiOff } from 'lucide-react';
 import { AccountHeader, AccountOverview, AccountTools } from './AccountOverview';
 import { BillingPanel } from './BillingPanel';
@@ -163,6 +165,9 @@ export function MembershipView({onBack}:{onBack?:()=>void}){
       <div className="relative mx-auto max-w-[1000px] space-y-5 sm:space-y-6">
         <AccountHeader onBack={onBack}/>
         <AccountOverview/>
+        {marketplaceUiEnabled() && owner && accountActive && (
+          <SellerProfileCard key={owner} owner={owner} verified={online && auth.verificationStatus==='verified'} member={auth.eligible}/>
+        )}
         {auth.message && <Notice tone={auth.verificationStatus==='failed'?'error':'info'}>{auth.message}</Notice>}
         {message && <Notice>{message}</Notice>}
         <div className="grid min-w-0 items-start gap-5 md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
