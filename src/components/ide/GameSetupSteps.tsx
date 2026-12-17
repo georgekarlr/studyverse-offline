@@ -50,8 +50,9 @@ export function GameSetupStepper({
             <React.Fragment key={step.id}>
               <button
                 type="button"
+                aria-current={active ? 'step' : undefined}
                 onClick={() => onSelectStep(step.id)}
-                className={`inline-flex min-w-0 max-w-full items-center gap-2 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                className={`inline-flex min-h-11 min-w-0 max-w-full items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold transition-colors ${
                   active
                     ? 'holo-btn-primary'
                     : completed

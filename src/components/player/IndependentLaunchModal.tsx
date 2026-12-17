@@ -75,7 +75,7 @@ export function IndependentLaunchModal({
                   {module.name}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Schema v{module.state_version ?? 1} · Study-free independent game
+                  Play without a study set
                 </p>
               </div>
             </div>
@@ -83,7 +83,7 @@ export function IndependentLaunchModal({
               type="button"
               onClick={onClose}
               aria-label="Close independent game launch setup"
-              className="rounded-lg p-2 text-slate-500 hover:bg-slate-200/60 dark:hover:bg-slate-800/70"
+              className="grid size-11 shrink-0 place-items-center rounded-xl text-slate-500 hover:bg-slate-200/60 dark:hover:bg-slate-800/70"
             >
               <X className="h-5 w-5" aria-hidden="true" />
             </button>
@@ -100,7 +100,7 @@ export function IndependentLaunchModal({
             )}
 
             <section className="holo-card-subtle rounded-2xl p-4 space-y-3">
-              <h3 className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+              <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-200">
                 1. Optional Local Checkpoints
               </h3>
               <label className="flex items-start gap-3 rounded-xl border border-slate-200/80 dark:border-slate-700/60 p-3.5 cursor-pointer">
@@ -123,7 +123,7 @@ export function IndependentLaunchModal({
             </section>
 
             <section className="holo-card-subtle rounded-2xl p-4 space-y-3">
-              <h3 className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+              <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-200">
                 2. Game Progress
               </h3>
               {!allowSave ? (

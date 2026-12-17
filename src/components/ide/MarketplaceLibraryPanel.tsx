@@ -24,8 +24,8 @@ type Confirmation={requiresNetwork:boolean;title:string;description:string;label
 type Snapshot={owned:readonly OwnedGame[];publications:readonly PublicationSummary[];installed:readonly LocalManagedInstallation[];
  intents:readonly DownloadIntent[];ownedAt:string|null;publicationsAt:string|null};
 const EMPTY:Snapshot={owned:[],publications:[],installed:[],intents:[],ownedAt:null,publicationsAt:null};
-const btn='holo-btn-secondary rounded-xl px-3 py-2 text-xs font-semibold disabled:opacity-50';
-const primary='holo-btn-primary rounded-xl px-3 py-2 text-xs font-semibold disabled:opacity-50';
+const btn='holo-btn-secondary min-h-11 rounded-xl px-3 py-2 text-sm font-semibold disabled:opacity-50';
+const primary='holo-btn-primary min-h-11 rounded-xl px-3 py-2 text-sm font-semibold disabled:opacity-50';
 const mb=(n:number)=>(n/(1024*1024)).toFixed(2)+' MiB';
 function read(s:MarketplaceManagement):Snapshot{
  const owned=s.local.readOwned(),publications=s.local.readPublications();
@@ -227,7 +227,7 @@ function ScopedMarketplaceLibraryPanel(props:Props){
   else if(g.category==='independent')props.onPlayIndependent?.(mod);
  });}
  function deletePublication(p:PublicationSummary){setConfirm({requiresNetwork:true,title:'Delete publication?',description:'The published runtime will no longer be available for new installations or updates. Your original local project and existing ownership history remain. Already installed authorized copies follow the existing access policy.',label:'Delete Publication',destructive:true,action:()=>{void run(async(s,signal)=>{await s.deletePublication(p,signal);notify('Publication deleted.');try{await s.fetchPublications(signal);await s.fetchOwned(signal);}catch{notify('Publication deleted. Fetch Publications and Fetch Games to refresh cached metadata.');}changed();});}});}
- if(loading)return <p role="status" className="text-sm">Loading managed games…</p>;
+ if(loading)return <p role="status" className="text-sm">Opening your game library…</p>;
  if(!service)return <section className="holo-card rounded-xl p-4 space-y-2">
   <p role="alert" className="text-sm">{error||'Unable to open the game library.'}</p>
   <button type="button" className={btn} onClick={()=>retryOpen(n=>n+1)}>Retry</button>
@@ -235,7 +235,7 @@ function ScopedMarketplaceLibraryPanel(props:Props){
  return <section className="min-w-0 space-y-3 [overflow-wrap:anywhere]" aria-label={tab==='owned'?'Owned Games':'My Publications'}>
   <div className="holo-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3">
    <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
-    <h2 className="text-sm font-semibold">{tab==='owned'?'Account library':'Your listings'}</h2>
+    <h2 className="text-sm font-semibold">{tab==='owned'?'Account library ('+gameIds.length+')':'Your listings ('+publications.length+')'}</h2>
     {tab==='owned' && <InstallationFilter count={installed.length} checked={installedOnly} onChange={setInstalledOnly}/>}
    </div>
    <div className="flex flex-wrap items-center gap-3">
@@ -266,7 +266,7 @@ function ScopedMarketplaceLibraryPanel(props:Props){
      {!online?'Connect to see your latest games.':snapshot.ownedAt?'No games found for this account. Games you publish also appear here.':'Choose Fetch Games to load your library.'}
     </p>
    )}
-   <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+   <div className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-4">
     {gameIds.map(id=><OwnedGameCard key={id} repo={repo} game={byPublication.get(id)}
       installation={byInstallation.get(id)} intent={byIntent.get(id)} cancelDownload={cancelDownload} locked={locked}
       online={online} canLaunch={canLaunch(byInstallation.get(id))} requestDownload={requestDownload} play={play} uninstall={uninstall}/>)}
@@ -276,7 +276,7 @@ function ScopedMarketplaceLibraryPanel(props:Props){
    {!publications.length&&!busy&&!error&&<p className="holo-card rounded-xl p-4 text-sm">
     {!online?'Connect to see your latest publications.':snapshot.publicationsAt?'No listings found for this account. Choose Submit to Marketplace to publish a local game.':'Choose Fetch Publications to load your listings.'}
    </p>}
-   <div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+   <div className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-4">
    {publications.map(p=><article aria-label={p.metadata.title} key={p.publicationId} className="holo-card flex min-w-0 flex-col gap-3 rounded-2xl p-5">
     <div className="flex flex-wrap items-center justify-between gap-2">
      <p className="text-xs text-slate-600 dark:text-slate-300">{p.status==='published'?'Published':p.status==='draft'?'Draft':p.status==='deleted'?'Deleted':'Suspended'} · {p.metadata.visibility==='private'?'Only me':'Public'} · {p.metadata.versionLabel}</p>

@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-  ArrowRight,
+  ArrowRight, CloudDownload, Layers, Target, RotateCcw, LibraryBig,
   BookOpen,
   Gamepad2,
   HardDriveDownload,
@@ -8,6 +8,7 @@ import {
   Plus,
   Upload,
 } from 'lucide-react';
+import { action, BookOrbit, sky, secondary } from '../ui/WorkspaceUi';
 import type { SetProgressSummary, StudySet } from '../../types/study';
 
 interface DashboardViewProps {
@@ -58,215 +59,92 @@ export function DashboardView({
         )
       : null;
 
-  const recentSets = [...sets]
-    .sort((a, b) => {
-      const aDate = a.last_studied_at ?? a.updated_at;
-      const bDate = b.last_studied_at ?? b.updated_at;
-      return bDate.localeCompare(aDate);
-    })
-    .slice(0, 4);
-
-  const continueSet = recentSets.find((s) => s.itemCount > 0) ?? null;
-
-  if (sets.length === 0) {
-    return (
-      <div className="mx-auto max-w-5xl px-4 py-12 sm:px-6 space-y-8">
-        <section className="holo-hero rounded-2xl p-8 sm:p-12 text-center space-y-6">
-          <div className="holo-emblem mx-auto flex h-14 w-14 items-center justify-center rounded-2xl text-white">
-            <BookOpen className="h-7 w-7" aria-hidden="true" />
-          </div>
-
-          <div className="space-y-2.5 max-w-xl mx-auto">
-            <p className="text-xs font-semibold text-indigo-600 dark:text-sky-300">
-              Welcome to Your Offline Study Studio
-            </p>
-            <h1 className="text-2xl sm:text-4xl font-bold text-slate-900 dark:text-slate-100 text-balance">
-              Create your first Study Set
-            </h1>
-            <p className="text-sm sm:text-base leading-relaxed text-slate-600 dark:text-slate-300">
-              Everything stays right on your device in a local SQLite library. Build flashcards,
-              quizzes, math checks, and ordering exercises, or craft custom interactive study games.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-            <button
-              type="button"
-              onClick={onCreateSet}
-              className="holo-btn-primary inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold whitespace-nowrap shrink-0"
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              <span>Create your first Study Set</span>
-            </button>
-            <button
-              type="button"
-              onClick={onOpenImport}
-              className="holo-btn-secondary inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
-            >
-              <Upload className="h-4 w-4" aria-hidden="true" />
-              <span>Import Study Set JSON</span>
-            </button>
-            <button
-              type="button"
-              onClick={onOpenGames}
-              className="holo-btn-secondary inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
-            >
-              <Gamepad2 className="h-4 w-4" aria-hidden="true" />
-              <span>Games & IDE</span>
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-8 mt-4 border-t border-slate-200/70 dark:border-slate-700/50 text-left">
-            <div className="space-y-1.5">
-              <div className="text-xs font-semibold text-indigo-600 dark:text-sky-300">
-                01. Build or Import
-              </div>
-              <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                Author items visually with live learner preview, or import existing StudyVerse JSON
-                files in seconds.
-              </p>
-            </div>
-            <div className="space-y-1.5">
-              <div className="text-xs font-semibold text-indigo-600 dark:text-sky-300">
-                02. Practice Eight Formats
-              </div>
-              <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                Combine sets into custom queues with flashcards, multiple choice, math numeric,
-                matching, ordering, and dot connections.
-              </p>
-            </div>
-            <div className="space-y-1.5">
-              <div className="text-xs font-semibold text-indigo-600 dark:text-sky-300">
-                03. Play & Customize
-              </div>
-              <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                Launch custom educational game modules or build your own multi-file games inside the
-                sandboxed IDE.
-              </p>
-            </div>
-          </div>
-        </section>
-      </div>
-    );
-  }
+  const ordered = [...sets].sort((a, b) =>
+    (b.last_studied_at ?? b.updated_at).localeCompare(a.last_studied_at ?? a.updated_at)
+  );
+  const recentSets = ordered.slice(0, 4);
+  const next = ordered.find(set => set.itemCount > 0);
+  const draft = recentSets[0];
+  const overview = [
+    { label: 'Study sets', value: sets.length, hint: totalItems + (totalItems === 1 ? ' item' : ' items'), Icon: LibraryBig, color: 'text-indigo-600 dark:text-indigo-300' },
+    { label: 'Items practiced', value: totalAttempted, hint: 'On this device', Icon: Layers, color: 'text-sky-700 dark:text-sky-300' },
+    { label: 'Accuracy', value: overallAccuracy === null ? '—' : overallAccuracy + '%', hint: 'Auto-graded items', Icon: Target, color: 'text-emerald-700 dark:text-emerald-300' },
+    { label: 'Needs review', value: totalReviewDue, hint: 'Items to revisit', Icon: RotateCcw, color: 'text-amber-700 dark:text-amber-300' },
+  ];
+  const shortcuts = [
+    { label: 'Library', hint: 'Browse sets or get online sets', Icon: CloudDownload, open: onOpenLibrary },
+    { label: 'Import JSON', hint: 'Add a saved study set', Icon: Upload, open: onOpenImport },
+    { label: 'Games', hint: 'Play or create a game', Icon: Gamepad2, open: onOpenGames },
+  ];
 
   return (
-    <div className="app-mobile-page mx-auto max-w-7xl px-3 py-4 sm:px-6 sm:py-8 space-y-8">
-      {/* Primary Hero / Continue Studying Row */}
-      <section className="holo-hero rounded-2xl p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
-        <div className="space-y-2 max-w-2xl">
-          <p className="text-xs font-semibold text-indigo-600 dark:text-sky-300">
-            Local Offline Workspace
-          </p>
-          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-100 text-balance">
-            {continueSet
-              ? `Continue studying ${continueSet.title}`
-              : 'Ready for your next offline study session'}
+    <div className="app-mobile-page mx-auto max-w-7xl space-y-5 px-3 py-4 sm:space-y-6 sm:px-6 sm:py-8">
+      <section className={sky + ' flex items-center rounded-3xl px-5 py-7 shadow-lg sm:p-9'}>
+        <div className="relative z-10 min-w-0 space-y-3 sm:w-2/3">
+          <div className="flex items-center gap-2 text-sm font-semibold text-sky-200">
+            <BookOpen size={18} aria-hidden="true" />
+            {next ? (next.last_studied_at ? 'Continue studying' : 'Ready for practice') : 'Welcome to StudyVerse'}
+          </div>
+          <h1 className="text-balance text-2xl font-bold tracking-tight sm:text-4xl">
+            {next?.title || (draft ? 'Add your first study item' : 'Build your study library')}
           </h1>
-          <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-            {continueSet
-              ? `${continueSet.subject} · ${continueSet.itemCount} ${
-                  continueSet.itemCount === 1 ? 'item' : 'items'
-                } ready for Study Standard or installed game modules.`
-              : 'Add items to a Study Set or open the Game Module IDE to customize study modules.'}
+          <p className="max-w-lg text-sm leading-relaxed text-indigo-100 sm:text-base">
+            {next ? [next.subject, next.itemCount + (next.itemCount === 1 ? ' item' : ' items')].filter(Boolean).join(' · ')
+              : draft ? 'Open “' + draft.title + '” to add questions or flashcards.'
+              : 'Create a set here or open your library to save online sets for offline practice.'}
           </p>
-        </div>
-
-        <div className="flex min-w-0 flex-wrap items-center gap-3">
-          {continueSet && (
-            <button
-              type="button"
-              onClick={() => onStudySet(continueSet.id)}
-              className="holo-btn-primary inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold whitespace-nowrap shrink-0"
-            >
-              <Play className="h-4 w-4" aria-hidden="true" />
-              <span>Continue Studying</span>
+          <div className="flex flex-wrap gap-2 pt-2">
+            <button type="button" className={action + ' bg-white text-indigo-950 hover:bg-sky-100'}
+              onClick={() => next ? onStudySet(next.id) : draft ? onEditSet(draft.id) : onCreateSet()}>
+              {next ? <Play size={16} aria-hidden="true" /> : <Plus size={16} aria-hidden="true" />}
+              {next ? 'Start practice' : draft ? 'Add items' : 'Create Study Set'}
             </button>
-          )}
-          {totalItems > 0 && (
-            <button
-              type="button"
-              onClick={onConfigureMultiSetStudy}
-              className="holo-btn-secondary inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
-            >
-              <span>Configure Multi-Set Study</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onOpenGames}
-            className="holo-btn-secondary inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
-          >
-            <Gamepad2 className="h-4 w-4" aria-hidden="true" />
-            <span>Games & IDE</span>
-          </button>
-          <button
-            type="button"
-            onClick={onCreateSet}
-            className="holo-btn-secondary inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>New Set</span>
-          </button>
+            {next && <button type="button" onClick={onConfigureMultiSetStudy} className={action + ' border border-white/35 bg-white/10 hover:bg-white/20'}>
+              <Layers size={16} aria-hidden="true" />Multi-Set Study
+            </button>}
+            {draft && <button type="button" className={action + ' hover:bg-white/10'} onClick={onCreateSet}>
+              <Plus size={16} aria-hidden="true" />New set
+            </button>}
+          </div>
         </div>
+        <BookOrbit className="absolute right-0 hidden h-full w-1/3 max-w-sm sm:block" />
       </section>
 
-      {/* Local Progress Summary Strip */}
-      <section aria-label="Local learning progress" className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-4">
-        <div className="holo-card min-w-0 rounded-2xl p-3 sm:p-5">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Study Sets</div>
-          <div className="mt-1.5 text-lg sm:text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-            {sets.length}
+      {!draft ? <section className="grid gap-3 md:grid-cols-3" aria-label="Get started">
+        {shortcuts.map(({ label, hint, Icon, open }) => (
+          <button key={label} type="button" onClick={open} className="holo-card-interactive flex items-center gap-3 rounded-2xl p-5 text-left">
+            <Icon className="shrink-0 text-indigo-600 dark:text-sky-300" size={22} aria-hidden="true" />
+            <span className="min-w-0 flex-1">
+              <strong className="block">{label}</strong>
+              <span className="text-sm text-slate-600 dark:text-slate-300">{hint}</span>
+            </span>
+            <ArrowRight size={17} aria-hidden="true" />
+          </button>
+        ))}
+      </section> : <>
+      <section aria-label="Local learning progress" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {overview.map(({ label, value, hint, Icon, color }) => (
+          <div key={label} className="holo-card min-w-0 space-y-1 rounded-2xl p-3 sm:p-5">
+            <div className={'flex items-center gap-2 text-xs font-semibold sm:text-sm ' + color}>
+              <Icon size={17} className="shrink-0" aria-hidden="true" />{label}
+            </div>
+            <div className="font-display text-2xl font-bold tabular-nums">{value}</div>
+            <div className="text-xs text-slate-600 dark:text-slate-400">{hint}</div>
           </div>
-          <div className="mt-1 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-            {totalItems} total {totalItems === 1 ? 'item' : 'items'}
-          </div>
-        </div>
-
-        <div className="holo-card min-w-0 rounded-2xl p-3 sm:p-5">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Items Practiced
-          </div>
-          <div className="mt-1.5 text-lg sm:text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-            {totalAttempted}
-          </div>
-          <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">Tracked locally</div>
-        </div>
-
-        <div className="holo-card min-w-0 rounded-2xl p-3 sm:p-5">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Graded Accuracy
-          </div>
-          <div className="mt-1.5 text-lg sm:text-2xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
-            {overallAccuracy !== null ? `${overallAccuracy}%` : '—'}
-          </div>
-          <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Across auto-graded items
-          </div>
-        </div>
-
-        <div className="holo-card min-w-0 rounded-2xl p-3 sm:p-5">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Needs Review
-          </div>
-          <div className="mt-1.5 text-lg sm:text-2xl font-bold font-mono tabular-nums text-amber-600 dark:text-amber-400">
-            {totalReviewDue}
-          </div>
-          <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">Ready for retry</div>
-        </div>
+        ))}
       </section>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Recent Study Sets */}
         <section className="lg:col-span-8 space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-x-2">
             <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
               Recent Study Sets
             </h2>
             <button
               type="button"
               onClick={onOpenLibrary}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 dark:text-sky-300 hover:underline"
+              className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-indigo-700 dark:text-sky-300 hover:underline"
             >
               <span>View full library</span>
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -283,10 +161,10 @@ export function DashboardView({
               return (
                 <article
                   key={set.id}
-                  className="holo-card-interactive rounded-2xl p-5 flex flex-col justify-between gap-4"
+                  className="holo-card-interactive min-w-0 rounded-2xl p-5 flex flex-col justify-between gap-4"
                 >
                   <div className="space-y-2">
-                    <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                       <span>{set.subject}</span>
                       <span aria-hidden="true">·</span>
                       <span className="tabular-nums">
@@ -311,6 +189,7 @@ export function DashboardView({
                     )}
                     {prog && prog.attempted_items > 0 && set.itemCount > 0 && (
                       <div className="pt-1 space-y-1">
+                        <span className="text-xs font-medium">{masteryPct}% mastered</span>
                         <div className="holo-progress-track h-1.5 w-full rounded-full overflow-hidden">
                           <div
                             className="holo-progress-fill h-full rounded-full transition-all duration-200"
@@ -326,14 +205,14 @@ export function DashboardView({
                       type="button"
                       disabled={set.itemCount === 0}
                       onClick={() => onStudySet(set.id)}
-                      className="holo-btn-primary rounded-xl px-3.5 py-1.5 text-xs font-semibold disabled:opacity-40 whitespace-nowrap"
+                      className="holo-btn-primary min-h-11 rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-40 whitespace-nowrap"
                     >
                       Study
                     </button>
                     <button
                       type="button"
                       onClick={() => onEditSet(set.id)}
-                      className="holo-btn-secondary rounded-xl px-3.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                      className="holo-btn-secondary min-h-11 rounded-xl px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
                     >
                       Edit
                     </button>
@@ -380,13 +259,13 @@ export function DashboardView({
               Import & Backups
             </h2>
             <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-              Move Study Sets between computers or back up your entire offline SQLite library.
+              Move Study Sets between computers or back up your offline library.
             </p>
             <div className="flex flex-col gap-2">
               <button
                 type="button"
                 onClick={onOpenImport}
-                className="holo-btn-secondary inline-flex items-center justify-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                className="holo-btn-secondary inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold text-slate-700 dark:text-slate-200"
               >
                 <Upload className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Import Study Set JSON</span>
@@ -394,15 +273,19 @@ export function DashboardView({
               <button
                 type="button"
                 onClick={onOpenSettings}
-                className="holo-btn-secondary inline-flex items-center justify-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                className="holo-btn-secondary inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold text-slate-700 dark:text-slate-200"
               >
                 <HardDriveDownload className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Backup & Restore Library</span>
               </button>
             </div>
           </div>
+          <button type="button" className={secondary + ' w-full'} onClick={onOpenGames}>
+            <Gamepad2 size={17} aria-hidden="true" />Open games
+          </button>
         </aside>
       </div>
+      </>}
     </div>
   );
 }

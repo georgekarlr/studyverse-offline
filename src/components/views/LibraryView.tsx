@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
-  CloudDownload,
+  CloudDownload, LibraryBig, SearchX,
   ExternalLink,
   Copy,
   Download,
@@ -14,6 +14,7 @@ import {
 import type { StudyRepository } from '../../persistence/repository';
 import { exportStudySetToBundle, triggerJsonDownload } from '../../services/studyService';
 import type { SetProgressSummary, StudySet } from '../../types/study';
+import { EmptyState, PageHeading, primary, secondary, link } from '../ui/WorkspaceUi';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { StudyWordExportDialog } from '../editor/StudyWordExportDialog';
 import type { WordSource } from '../../engine/studyWordExport';
@@ -47,7 +48,7 @@ export function LibraryView({
 }: LibraryViewProps) {
   const [onlineSetsOpen, setOnlineSetsOpen] = useState(false);
   const [search, setSearch] = useState('');
-  const [subjectFilter, setSubjectFilter] = useState('All');
+  const [subjectFilter, setSubjectFilter] = useState('');
   const [sortBy, setSortBy] = useState<'updated' | 'title' | 'items'>('updated');
   const [deleteTarget, setDeleteTarget] = useState<StudySet | null>(null);
   const [wordExport,setWordExport]=useState<{sources:WordSource[];initialSetIds:string[]}|null>(null);
@@ -58,14 +59,14 @@ export function LibraryView({
 
   const subjects = useMemo(() => {
     const unique = Array.from(new Set(sets.map((s) => s.subject || 'General'))).sort();
-    return ['All', ...unique];
+    return unique;
   }, [sets]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return sets
       .filter((s) => {
-        if (subjectFilter !== 'All' && s.subject !== subjectFilter) return false;
+        if (subjectFilter && (s.subject || 'General') !== subjectFilter) return false;
         if (!q) return true;
         return (
           s.title.toLowerCase().includes(q) ||
@@ -97,148 +98,96 @@ export function LibraryView({
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
     await repo.deleteStudySet(deleteTarget.id);
+    if (!sets.some(set => set.id !== deleteTarget.id && (set.subject || 'General') === subjectFilter)) {
+      setSubjectFilter('');
+    }
+    if (sets.length === 1) setSearch('');
     setDeleteTarget(null);
     onRefresh();
   };
 
   const hasAnyItems = sets.some((s) => s.itemCount > 0);
 
-  return (
-    <div className="app-mobile-page mx-auto max-w-7xl px-3 py-4 sm:px-6 sm:py-8 space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
-            Study Sets Library
-          </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400 tabular-nums">
-            {sets.length} {sets.length === 1 ? 'study set' : 'study sets'} on this device
-          </p>
-        </div>
+  const clearFilters = () => {
+    setSearch('');
+    setSubjectFilter('');
+  };
 
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <button type="button" onClick={() => setOnlineSetsOpen(true)} aria-haspopup="dialog"
-            className="holo-btn-primary inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold">
+  return (
+    <div className="app-mobile-page mx-auto max-w-7xl space-y-5 px-3 py-4 sm:px-6 sm:py-8">
+      <PageHeading icon={LibraryBig} title="Study Sets Library"
+        description={sets.length + (sets.length === 1 ? ' study set' : ' study sets') + ' on this device'}>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={onOpenImport} className={secondary}>
+            <Upload size={16} aria-hidden="true" />Import JSON
+          </button>
+          <button type="button" onClick={onCreateSet} className={primary}>
+            <Plus size={17} aria-hidden="true" />Create Study Set
+          </button>
+        </div>
+      </PageHeading>
+
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-300/40 bg-indigo-500/5 p-4 dark:border-sky-400/20 dark:bg-sky-400/5">
+        <div className="min-w-0 flex-1 basis-60">
+          <h2 className="font-semibold">StudyVerse Online</h2>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Save a copy here to study offline. Edits to each copy stay separate.</p>
+        </div>
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
+          <button type="button" onClick={() => setOnlineSetsOpen(true)} aria-haspopup="dialog" className={secondary}>
             <CloudDownload size={17} aria-hidden="true" />Get Online Sets
           </button>
-          <a href={creatorStudySetsUrl} target="_blank" rel="noopener noreferrer"
-            className="holo-btn-secondary inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium">
+          <a href={creatorStudySetsUrl} target="_blank" rel="noopener noreferrer" className={link + ' inline-flex min-h-11 items-center gap-1'}>
             Edit Online Sets<ExternalLink size={15} aria-hidden="true" />
             <span className="sr-only"> in StudyVerse Creator (opens in a new tab)</span>
           </a>
         </div>
-      </div>
+      </section>
 
-      <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-        {hasAnyItems&&<button type="button" onClick={()=>openWord()} className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-medium whitespace-nowrap"><Download className="h-4 w-4" aria-hidden="true"/> Export to Word</button>}
-        {hasAnyItems && (
-          <button
-            type="button"
-            onClick={onConfigureMultiSetStudy}
-            className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
-          >
-            <Play className="h-4 w-4" aria-hidden="true" />
-            <span>Multi-Set Study</span>
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={onOpenImport}
-          className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
-        >
-          <Upload className="h-4 w-4" aria-hidden="true" />
-          <span>Import JSON</span>
-        </button>
-        <button
-          type="button"
-          onClick={onCreateSet}
-          className="holo-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold whitespace-nowrap shrink-0"
-        >
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          <span>Create Study Set</span>
-        </button>
-      </div>
-
-      {/* Search, Subject Filter, Sort */}
-      <div className="holo-card flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between rounded-2xl p-3.5">
-        <div className="relative flex-1 max-w-md">
-          <Search
-            className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"
-            aria-hidden="true"
-          />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by title, subject, or tag…"
-            aria-label="Search study sets"
-            className="holo-input w-full rounded-xl pl-9 pr-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1 rounded-xl bg-slate-200/60 dark:bg-slate-900/50 p-1">
-            {subjects.map((subj) => (
-              <button
-                key={subj}
-                type="button"
-                onClick={() => setSubjectFilter(subj)}
-                className={`min-w-0 max-w-full rounded-lg px-3 py-1.5 text-xs font-medium whitespace-normal break-words transition-colors ${
-                  subjectFilter === subj
-                    ? 'bg-white dark:bg-slate-800 text-indigo-700 dark:text-sky-300 shadow-sm font-semibold'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                {subj}
-              </button>
-            ))}
+      {sets.length > 0 && <div className="space-y-3">
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto]">
+          <div className="relative min-w-0 sm:col-span-2 lg:col-span-1">
+            <Search size={17} className="absolute top-1/2 left-3 -translate-y-1/2 text-slate-500" aria-hidden="true" />
+            <input type="search" value={search} onChange={e => setSearch(e.target.value)}
+              placeholder="Search by title, subject or tag" aria-label="Search study sets"
+              className="holo-input min-h-11 w-full rounded-xl py-2 pr-3 pl-10 text-sm" />
           </div>
-
-          <label className="sr-only" htmlFor="library-sort">
-            Sort Study Sets
-          </label>
-          <select
-            id="library-sort"
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as 'updated' | 'title' | 'items')}
-            className="holo-input rounded-xl px-3 py-2 text-xs font-medium text-slate-800 dark:text-slate-200"
-          >
-            <option value="updated">Sort: Recently Updated</option>
-            <option value="title">Sort: Title A–Z</option>
-            <option value="items">Sort: Most Items</option>
+          <select aria-label="Filter by subject" value={subjectFilter} onChange={e => setSubjectFilter(e.target.value)}
+            className="holo-input min-h-11 min-w-0 rounded-xl px-3 text-sm">
+            <option value="">All subjects</option>
+            {subjects.map(subject => <option key={subject} value={subject}>{subject}</option>)}
+          </select>
+          <select aria-label="Sort Study Sets" value={sortBy} onChange={e => setSortBy(e.target.value as typeof sortBy)}
+            className="holo-input min-h-11 min-w-0 rounded-xl px-3 text-sm">
+            <option value="updated">Recently updated</option>
+            <option value="title">Title A–Z</option>
+            <option value="items">Most items</option>
           </select>
         </div>
-      </div>
-
-      {filtered.length === 0 ? (
-        <div className="holo-card rounded-2xl p-10 text-center space-y-4">
-          <p className="text-sm text-slate-600 dark:text-slate-400">
-            {sets.length === 0
-              ? 'Your library is empty. Create your first Study Set or import a JSON file.'
-              : 'No Study Sets match your search or subject filter.'}
-          </p>
-          {sets.length === 0 && (
-            <div className="flex flex-wrap items-center justify-center gap-3">
-              <button
-                type="button"
-                onClick={onCreateSet}
-                className="holo-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Create Study Set</span>
-              </button>
-              <button
-                type="button"
-                onClick={onOpenImport}
-                className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-200"
-              >
-                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Import JSON</span>
-              </button>
-            </div>
-          )}
+        <div className="flex flex-wrap items-center gap-3">
+          <span role="status" className="text-sm font-semibold">{filtered.length} of {sets.length} {sets.length === 1 ? 'set' : 'sets'}</span>
+          {(subjectFilter || search) && <button type="button" onClick={clearFilters} className={link}>Clear filters</button>}
+          {hasAnyItems && <div className="ml-auto flex flex-wrap gap-2">
+            <button type="button" onClick={() => openWord()} className={secondary}>
+              <Download size={16} aria-hidden="true" />Export to Word
+            </button>
+            <button type="button" onClick={onConfigureMultiSetStudy} className={secondary}>
+              <Play size={16} aria-hidden="true" />Multi-Set Study
+            </button>
+          </div>}
         </div>
+      </div>}
+
+      {sets.length === 0 ? (
+        <EmptyState icon={LibraryBig} title="Your first set starts here">
+          <p>Create a new set, import JSON or choose Get Online Sets above. Saved sets will appear here.</p>
+        </EmptyState>
+      ) : filtered.length === 0 ? (
+        <EmptyState icon={SearchX} title="No matching sets">
+          <p>Try a shorter search or select a different subject.</p>
+          <button type="button" className={secondary} onClick={clearFilters}>Show all sets</button>
+        </EmptyState>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,21rem),1fr))] gap-4">
           {filtered.map((set) => {
             const prog = progressMap.get(set.id);
             const masteryPct =
@@ -252,7 +201,7 @@ export function LibraryView({
               >
                 <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                    <span>{set.subject}</span>
+                    <span className="rounded-lg bg-indigo-500/10 px-2 py-1 font-semibold text-indigo-800 dark:text-sky-300">{set.subject || 'General'}</span>
                     <span aria-hidden="true">·</span>
                     <span className="tabular-nums">
                       {set.itemCount} {set.itemCount === 1 ? 'item' : 'items'}
@@ -292,12 +241,12 @@ export function LibraryView({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200/70 dark:border-slate-700/50">
-                  <div className="flex items-center gap-2">
+                  <div className="flex w-full items-center gap-2">
                     <button
                       type="button"
                       disabled={set.itemCount === 0}
                       onClick={() => onStudySet(set.id)}
-                      className="holo-btn-primary inline-flex items-center gap-1 rounded-xl px-3.5 py-1.5 text-xs font-semibold disabled:opacity-40 whitespace-nowrap"
+                      className="holo-btn-primary inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold disabled:opacity-40 whitespace-nowrap"
                     >
                       <Play className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Study</span>
@@ -305,39 +254,39 @@ export function LibraryView({
                     <button
                       type="button"
                       onClick={() => onEditSet(set.id)}
-                      className="holo-btn-secondary inline-flex items-center gap-1 rounded-xl px-3.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                      className="holo-btn-secondary inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
                     >
                       <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Edit</span>
+                      <span>{set.itemCount ? 'Edit' : 'Add items'}</span>
                     </button>
                   </div>
 
-                  <div className="flex items-center gap-1">
+                  <div className="flex w-full flex-wrap items-center gap-1">
                     <button
                       type="button"
                       aria-label={`Duplicate "${set.title}"`}
                       title="Duplicate Study Set"
                       onClick={() => void handleDuplicate(set.id)}
-                      className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-200/60 dark:hover:bg-slate-800/70"
+                      className="inline-flex min-h-10 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-200/60 dark:hover:bg-slate-800/70"
                     >
-                      <Copy className="h-4 w-4" aria-hidden="true" />
+                      <Copy className="h-4 w-4" aria-hidden="true" />Copy
                     </button>
                     <button
                       type="button"
                       aria-label={`Export "${set.title}" as JSON`}
                       title="Export JSON"
                       onClick={() => handleExport(set.id)}
-                      className="rounded-lg p-1.5 text-slate-500 dark:text-slate-400 hover:bg-slate-200/60 dark:hover:bg-slate-800/70"
+                      className="inline-flex min-h-10 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-200/60 dark:hover:bg-slate-800/70"
                     >
-                      <Download className="h-4 w-4" aria-hidden="true" />
+                      <Download className="h-4 w-4" aria-hidden="true" />JSON
                     </button>
-                    <button type="button" disabled={!set.itemCount} aria-label={`Export ${set.title} to Word`} title="Export to Word" onClick={()=>openWord(set.id)} className="holo-btn-secondary rounded-lg px-2 py-1 text-xs font-medium disabled:opacity-40">Word</button>
+                    <button type="button" disabled={!set.itemCount} aria-label={`Export ${set.title} to Word`} title="Export to Word" onClick={()=>openWord(set.id)} className="min-h-10 hover:bg-indigo-500/10 rounded-lg px-2 py-1 text-xs font-medium disabled:opacity-40">Word</button>
                     <button
                       type="button"
                       aria-label={`Delete "${set.title}"`}
                       title="Delete Study Set"
                       onClick={() => setDeleteTarget(set)}
-                      className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-500/10"
+                      className="ml-auto rounded-lg p-3 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10"
                     >
                       <Trash2 className="h-4 w-4" aria-hidden="true" />
                     </button>
@@ -352,8 +301,7 @@ export function LibraryView({
       {onlineSetsOpen && <OnlineSetsDialog owner={owner} repo={repo} sets={sets}
         onClose={() => setOnlineSetsOpen(false)}
         onSaved={() => {
-          setSearch('');
-          setSubjectFilter('All');
+          clearFilters();
           setSortBy('updated');
           onRefresh();
         }} />}

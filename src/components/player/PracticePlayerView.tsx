@@ -1,3 +1,4 @@
+import { ResumeHeading } from '../ui/WorkspaceUi';
 import { RecoverySaveNotice, recoverySaveMessage } from './RecoverySaveNotice';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -687,11 +688,11 @@ function StandardPracticePlayerView({
       : `Item ${currentIdx + 1} of ${queue.length}`;
     return (
       <div className="mx-auto max-w-xl px-4 py-12">
-        <div className="holo-card rounded-2xl p-6 space-y-4">
-          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">
-            Continue Saved Study Session?
-          </h1>
-          <div className="space-y-1 text-sm text-slate-600 dark:text-slate-300">
+        <div className="resume-session holo-hero space-y-5 rounded-3xl p-5 sm:p-7">
+          <ResumeHeading>
+            Continue your study session?
+          </ResumeHeading>
+          <div className="holo-card-subtle space-y-2 rounded-2xl p-4 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
             <p className="font-semibold text-slate-900 dark:text-slate-100">
               {sessionTitle}
               {config.repeatIncorrect ? ` · Round ${round}` : ''}
@@ -700,7 +701,7 @@ function StandardPracticePlayerView({
               {positionLabel} · {answeredCount}/{queue.length} answered
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Last protected: {new Date(initialStandardCheckpoint.updatedAt).toLocaleString()}
+              Session saved on this device · {new Date(initialStandardCheckpoint.updatedAt).toLocaleString()}
             </p>
           </div>
           {changedModules.length > 0 && (
@@ -923,10 +924,10 @@ function StandardPracticePlayerView({
           </button>
 
           <div className="order-last w-full min-w-0 text-center sm:order-none sm:w-auto sm:flex-1">
-            <div className="text-xs font-semibold text-indigo-600 dark:text-sky-300 truncate">
+            <div className="text-sm font-semibold text-indigo-700 dark:text-sky-300 truncate">
               Focus Study · {sessionTitle}{config.repeatIncorrect?' · Round '+round:''}
             </div>
-            <div className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-300">
+            <div className="text-xs font-medium tabular-nums text-slate-600 dark:text-slate-300">
               {isPaperMode
                 ? `Page ${pageIdx + 1} of ${pages.length} · Items ${pageStartNumber}–${pageEndNumber} of ${queue.length}`
                 : `Item ${currentIdx + 1} of ${queue.length}`}
@@ -958,7 +959,7 @@ function StandardPracticePlayerView({
               </span>
             )}
             <span className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">
-              {answeredCount}/{queue.length}
+              {answeredCount}/{queue.length} answered
             </span>
           </div>
         </div>
@@ -969,6 +970,7 @@ function StandardPracticePlayerView({
         <div
           className="holo-progress-track h-2 w-full rounded-full overflow-hidden"
           role="progressbar"
+          aria-label="Questions answered"
           aria-valuenow={progressPct}
           aria-valuemin={0}
           aria-valuemax={100}

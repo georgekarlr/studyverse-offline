@@ -52,10 +52,14 @@ export function SessionResultsView({
   exitDisabled = false,
   onExit,
 }: SessionResultsViewProps) {
+  const [reviewOnly, setReviewOnly] = React.useState(false);
+  const filtered = reviewOnly && model.summary.missedCount > 0;
+  const rows = filtered ? model.rows.filter(row => row.needsReview) : model.rows;
+  const Heading = compact ? 'h2' : 'h1';
   const containerClass = compact
     ? 'holo-card rounded-2xl p-4 space-y-4 min-w-0'
     : 'mx-auto max-w-3xl px-4 py-8 space-y-6';
-  const cardClass = compact ? 'space-y-4' : 'holo-hero rounded-2xl p-6 sm:p-8 space-y-6';
+  const cardClass = compact ? 'space-y-4' : 'holo-hero rounded-3xl p-4 sm:p-8 space-y-6';
 
   return (
     <div className={containerClass}>
@@ -66,13 +70,13 @@ export function SessionResultsView({
             <span className="text-xs font-semibold text-indigo-600 dark:text-sky-300">
               {model.kicker}
             </span>
-            <h2
+            <Heading
               className={`mt-1 font-bold text-slate-900 dark:text-slate-100 break-words ${
-                compact ? 'text-lg' : 'text-2xl'
+                compact ? 'text-lg' : 'text-2xl sm:text-3xl'
               }`}
             >
               {model.title}
-            </h2>
+            </Heading>
             {model.subtitle && (
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                 {model.subtitle}
@@ -86,25 +90,17 @@ export function SessionResultsView({
         </div>
 
         {/* Summary Metrics */}
-        <div className="grid grid-cols-1 min-[360px]:grid-cols-3 gap-3 border-y border-slate-200/70 dark:border-slate-700/50 py-4">
-          <div>
-            <div className="text-xs text-slate-500 dark:text-slate-400">Items Completed</div>
-            <div className="mt-1 break-words text-xl sm:text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
-              {model.summary.completedCount}
+        <div className="grid gap-2 min-[400px]:grid-cols-3">
+          {[
+            { label: 'Items completed', value: model.summary.completedCount, color: 'text-indigo-700 dark:text-sky-300' },
+            { label: 'Graded accuracy', value: model.accuracyDisplay, color: 'text-emerald-700 dark:text-emerald-300' },
+            { label: 'Needs review', value: model.summary.missedCount, color: 'text-amber-800 dark:text-amber-300' },
+          ].map(({ label, value, color }) => (
+            <div key={label} className="holo-card-subtle flex items-center justify-between gap-2 rounded-xl p-3 min-[400px]:block">
+              <div className="text-xs font-medium text-slate-600 dark:text-slate-300">{label}</div>
+              <div className={'font-display text-xl font-bold tabular-nums sm:text-2xl ' + color}>{value}</div>
             </div>
-          </div>
-          <div>
-            <div className="text-xs text-slate-500 dark:text-slate-400">Graded Accuracy</div>
-            <div className="mt-1 break-words text-xl sm:text-2xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
-              {model.accuracyDisplay}
-            </div>
-          </div>
-          <div>
-            <div className="text-xs text-slate-500 dark:text-slate-400">Needs Review</div>
-            <div className="mt-1 break-words text-xl sm:text-2xl font-bold font-mono tabular-nums text-amber-600 dark:text-amber-400">
-              {model.summary.missedCount}
-            </div>
-          </div>
+          ))}
         </div>
 
         {/* Session Game Encounter Summary */}
@@ -121,52 +117,6 @@ export function SessionResultsView({
             </p>
           </div>
         )}
-
-        {/* Item Breakdown */}
-        <div className="space-y-2.5">
-          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            Item Breakdown
-          </h3>
-          {model.rows.length === 0 ? (
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              No items recorded in this session.
-            </p>
-          ) : (
-            <div className="divide-y divide-slate-200/60 dark:divide-slate-700/50 rounded-xl border border-slate-200/70 dark:border-slate-700/50 overflow-hidden">
-              {model.rows.map((row) => (
-                <div
-                  key={row.key}
-                  className="flex items-start justify-between gap-3 px-4 py-3 text-sm"
-                >
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="font-medium text-slate-900 dark:text-slate-100 break-words">
-                      {row.index}. {row.itemSummary}
-                    </div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400">
-                      {row.itemTypeLabel} · {row.sourceLabel} · {row.studySetTitle}
-                    </div>
-                    <div className="text-xs text-slate-600 dark:text-slate-300">
-                      {row.feedback}
-                      {row.expectedAnswer ? ` · Expected: ${row.expectedAnswer}` : ''}
-                    </div>
-                    {row.explanation && (
-                      <div className="text-xs text-slate-600 dark:text-slate-300">
-                        Explanation: {row.explanation}
-                      </div>
-                    )}
-                  </div>
-                  <span
-                    className={`font-mono text-xs font-semibold tabular-nums shrink-0 ${getToneClassName(
-                      row.statusTone
-                    )}`}
-                  >
-                    {row.statusLabel}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
 
         {/* Save / Sample Status */}
         {model.saveStatus === 'saving' && (
@@ -242,6 +192,57 @@ export function SessionResultsView({
             )}
           </div>
         )}
+
+        {/* Item Breakdown */}
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-base font-semibold">Item breakdown ({rows.length})</h3>
+            {model.summary.missedCount > 0 && <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium">
+              <input className="size-4 accent-indigo-600" type="checkbox" checked={filtered}
+                onChange={event => setReviewOnly(event.currentTarget.checked)} />
+              Needs review only
+            </label>}
+          </div>
+          {model.rows.length === 0 ? (
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              No items recorded in this session.
+            </p>
+          ) : (
+            <div className="divide-y divide-slate-200/60 dark:divide-slate-700/50 rounded-xl border border-slate-200/70 dark:border-slate-700/50 overflow-hidden">
+              {rows.map((row) => (
+                <div
+                  key={row.key}
+                  className="flex items-start justify-between gap-3 px-4 py-3 text-sm"
+                >
+                  <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+                    <div className="font-medium text-slate-900 dark:text-slate-100 break-words">
+                      {row.index}. {row.itemSummary}
+                    </div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400">
+                      {row.itemTypeLabel} · {row.sourceLabel} · {row.studySetTitle}
+                    </div>
+                    <div className="text-xs text-slate-600 dark:text-slate-300">
+                      {row.feedback}
+                      {row.expectedAnswer ? ` · Expected: ${row.expectedAnswer}` : ''}
+                    </div>
+                    {row.explanation && (
+                      <div className="text-xs text-slate-600 dark:text-slate-300">
+                        Explanation: {row.explanation}
+                      </div>
+                    )}
+                  </div>
+                  <span
+                    className={`font-mono text-xs font-semibold tabular-nums shrink-0 ${getToneClassName(
+                      row.statusTone
+                    )}`}
+                  >
+                    {row.statusLabel}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

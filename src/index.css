@@ -728,3 +728,59 @@ html.immersive-game-active main.holo-view-enter { animation:none; transform:none
 /* The opaque immersive session stage covers the application aura completely. */
 html.immersive-game-active body:has(.session-immersive-host) .holo-canvas > .holo-aura-layer { display:none; }
 .session-immersive-dialog .holo-modal { max-height:calc(var(--app-viewport-height) - 2rem); overflow-y:auto; }
+
+
+/* Workspace controls stay clear of the sticky header on keyboard navigation. */
+.settings-section, .manual-topic, #workspace-content {
+  scroll-margin-top: calc(var(--app-header-height) + var(--app-safe-top) + 1rem);
+}
+:where(.app-shell-header, .app-shell-navigation, #workspace-content, .holo-modal)
+  :where(button, a, summary, select, input[type="checkbox"]):focus-visible,
+label.holo-btn-secondary:has(input[type="file"]:focus-visible),
+.settings-section:focus-visible {
+  outline: 2px solid #4f46e5;
+  outline-offset: 2px;
+}
+.dark :where(.app-shell-header, .app-shell-navigation, #workspace-content, .holo-modal)
+  :where(button, a, summary, select, input[type="checkbox"]):focus-visible,
+.dark label.holo-btn-secondary:has(input[type="file"]:focus-visible),
+.dark .settings-section:focus-visible { outline-color: #7dd3fc; }
+
+:where(.editor-actions, .ide-header-actions, .resume-session, .settings-section, .game-library-grid, .app-confirm-actions)
+  :where(button, label.holo-btn-secondary) {
+  min-height: 2.75rem;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.editor-actions button[aria-label], .game-library-grid button[aria-label] { min-width: 2.75rem; }
+.editor-actions button, .ide-header-actions button { justify-content: center; }
+.game-library-grid article { min-width: 0; }
+.session-immersive-loading {
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  color: #f0f9ff;
+  border: 1px solid #7dd3fc55;
+  text-align: center;
+  pointer-events: none;
+}
+.session-immersive-loading::before {
+  content: "";
+  flex-shrink: 0;
+  width: .875rem;
+  height: .875rem;
+  border: 2px solid #7dd3fc55;
+  border-top-color: #7dd3fc;
+  border-radius: 50%;
+  animation: workspace-loading 1s linear infinite;
+}
+@keyframes workspace-loading { to { transform: rotate(360deg); } }
+
+@media (max-width: 639px) {
+  .editor-actions > div:last-child { width: 100%; }
+  .editor-actions > div:last-child button:not([aria-label]) { flex: 1 1 7rem; }
+  .resume-session button, .app-confirm-actions button { flex: 1 1 auto; }
+  .app-setup-footer > div:last-child button { width: 100%; justify-content: center; }
+  .session-immersive-loading { width: max-content; max-width: 90%; justify-content: center; }
+}

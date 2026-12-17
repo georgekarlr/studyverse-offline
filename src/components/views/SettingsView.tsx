@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, Moon, RefreshCw, RotateCcw, Sun, Trash2, Upload, Wifi, WifiOff } from 'lucide-react';
+import { PageHeading, PanelTitle } from '../ui/WorkspaceUi';
+import { Monitor, Palette, HardDrive, Settings, Download, Moon, RefreshCw, RotateCcw, Sun, Trash2, Upload, Wifi, WifiOff } from 'lucide-react';
 import { useOnlineStatus, usePwaStatus } from '../../hooks/useOnlineStatus';
 import { resolveOfflineReadinessText } from '../../pwa/offlineState';
 import { OfflinePreparationProgressBar } from '../pwa/OfflinePreparationProgressBar';
@@ -35,6 +36,14 @@ interface SettingsViewProps {
   onSavePrefs: (next: UserPreferences) => Promise<void>;
   onLibraryChanged: () => void;
 }
+
+const destinations = [
+  { id: 'display', label: 'Display', Icon: Monitor },
+  { id: 'appearance', label: 'Appearance', Icon: Palette },
+  { id: 'offline', label: 'App updates', Icon: RefreshCw },
+  { id: 'storage', label: 'Backups', Icon: HardDrive },
+  { id: 'progress', label: 'Progress', Icon: RotateCcw },
+];
 
 export function SettingsView({
   prefs,
@@ -168,12 +177,19 @@ export function SettingsView({
 
   return (
     <div className="app-mobile-page mx-auto max-w-4xl px-3 py-4 sm:px-6 sm:py-8 space-y-4 sm:space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Settings</h1>
-        <p className="text-sm text-slate-600 dark:text-slate-400">
-          Customize appearance, accessibility, local SQLite backups, and progress controls.
-        </p>
-      </div>
+      <PageHeading icon={Settings} title="Settings" description="Adjust your study space, check for updates and protect your library." />
+      <nav aria-label="Jump to a setting" className="flex flex-wrap gap-2">
+        {destinations.map(({ id, label, Icon }) => (
+          <button type="button" key={id} className="holo-btn-secondary inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-semibold"
+            onClick={() => {
+              const section = document.getElementById('settings-' + id);
+              section?.focus({ preventScroll: true });
+              section?.scrollIntoView({ block: 'start' });
+            }}>
+            <Icon size={16} aria-hidden="true" />{label}
+          </button>
+        ))}
+      </nav>
 
       {statusMessage && (
         <div
@@ -189,22 +205,20 @@ export function SettingsView({
       )}
 
       {/* Device fullscreen is a presentation action, not an account preference. */}
-      <section className="holo-card min-w-0 rounded-2xl p-4 sm:p-6 space-y-4">
-        <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">Display</h2>
+      <section id="settings-display" tabIndex={-1} className="settings-section holo-card min-w-0 rounded-2xl p-4 sm:p-6 space-y-4">
+        <PanelTitle icon={Monitor}>Display</PanelTitle>
         <DeviceFullscreenSetting />
       </section>
 
       {/* Appearance & Accessibility */}
-      <section className="holo-card min-w-0 rounded-2xl p-4 sm:p-6 space-y-5">
-        <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-          Appearance & Accessibility
-        </h2>
+      <section id="settings-appearance" tabIndex={-1} className="settings-section holo-card min-w-0 rounded-2xl p-4 sm:p-6 space-y-5">
+        <PanelTitle icon={Palette}>Appearance & Accessibility</PanelTitle>
 
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <div className="text-sm font-medium text-slate-900 dark:text-slate-100">Theme</div>
             <div className="text-xs text-slate-500 dark:text-slate-400">
-              Dark Twilight glass default or Crisp Pearlescent Light mode.
+              Choose a light or dark background.
             </div>
           </div>
           <div className="flex items-center gap-1 rounded-xl bg-slate-200/70 dark:bg-slate-900/70 p-1 border border-slate-300/60 dark:border-slate-700/60">
@@ -215,7 +229,7 @@ export function SettingsView({
                 aria-pressed={prefs.theme === t}
                 disabled={controlsLocked}
                 onClick={() => void onSavePrefs({ ...prefs, theme: t })}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold capitalize transition-colors ${
+                className={`inline-flex min-h-10 items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold capitalize transition-colors ${
                   prefs.theme === t
                     ? 'holo-btn-primary text-white'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -238,7 +252,7 @@ export function SettingsView({
               Sound Feedback
             </div>
             <div className="text-xs text-slate-500 dark:text-slate-400">
-              Subtle offline Web Audio chimes for correct answers and card flips.
+              Play a sound for correct answers and card flips.
             </div>
           </div>
           <input
@@ -246,7 +260,7 @@ export function SettingsView({
             checked={prefs.sound_enabled}
             disabled={controlsLocked}
             onChange={(e) => void onSavePrefs({ ...prefs, sound_enabled: e.target.checked })}
-            className="h-4 w-4 shrink-0 rounded accent-indigo-600"
+            className="size-5 shrink-0 rounded accent-indigo-600"
           />
         </label>
 
@@ -264,7 +278,7 @@ export function SettingsView({
             checked={prefs.reduced_motion}
             disabled={controlsLocked}
             onChange={(e) => void onSavePrefs({ ...prefs, reduced_motion: e.target.checked })}
-            className="h-4 w-4 shrink-0 rounded accent-indigo-600"
+            className="size-5 shrink-0 rounded accent-indigo-600"
           />
         </label>
 
@@ -274,7 +288,7 @@ export function SettingsView({
               Enable Optional Game Timers by Default
             </div>
             <div className="text-xs text-slate-500 dark:text-slate-400">
-              Untimed study is the default; turn this on if you prefer timed games.
+              Start games with a timer when one is available.
             </div>
           </div>
           <input
@@ -284,18 +298,16 @@ export function SettingsView({
             onChange={(e) =>
               void onSavePrefs({ ...prefs, default_timer_enabled: e.target.checked })
             }
-            className="h-4 w-4 shrink-0 rounded accent-indigo-600"
+            className="size-5 shrink-0 rounded accent-indigo-600"
           />
         </label>
       </section>
 
       {/* Offline App & Device Installation */}
-      <section className="holo-card min-w-0 rounded-2xl p-4 sm:p-6 space-y-4">
+      <section id="settings-offline" tabIndex={-1} className="settings-section holo-card min-w-0 rounded-2xl p-4 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-              Offline App & Device Installation
-            </h2>
+            <PanelTitle icon={RefreshCw}>Offline App & Device Installation</PanelTitle>
             <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
               {resolveOfflineReadinessText({
                 isOnline,
@@ -454,11 +466,21 @@ export function SettingsView({
       </section>
 
       {/* Local Storage & Backups */}
-      <section className="holo-card min-w-0 rounded-2xl p-4 sm:p-6 space-y-5">
-        <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-          Local SQLite Storage & Backups
-        </h2>
-        <p className="text-xs text-slate-600 dark:text-slate-400">Version 5 (.studyverse-backup.zip) exports deduplicated content-addressed binary assets (up to 2 GiB archive ceiling, 64 MiB per asset, subject to device quota and memory) alongside all Study Sets, game modules, saves, and receipts. JSON backups support Version 1–4 (up to 64 MiB binary / 96 MiB JSON). Cache cleanup uses origin-wide workspace and active launch leases before deleting unreferenced blobs or stale staging files. Binary project installation is device-local: backups retain assets but restore them uninstalled. Unsaved draft assets are not included.</p>
+      <section id="settings-storage" tabIndex={-1} className="settings-section holo-card min-w-0 rounded-2xl p-4 sm:p-6 space-y-5">
+        <PanelTitle icon={HardDrive}>Storage & Backups</PanelTitle>
+        <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+          Save a backup before switching devices or clearing browser data. Save your drafts first.
+          After a restore, reinstall games that use packaged assets.
+        </p>
+        <details className="text-sm text-slate-600 dark:text-slate-300">
+          <summary className="cursor-pointer font-semibold text-indigo-700 dark:text-sky-300">Backup formats and limits</summary>
+          <p className="mt-2 leading-relaxed">
+            A version 5 ZIP archive includes sets, local games, saved progress, receipts and saved assets.
+            The limit is 2 GiB per archive and 64 MiB per asset, depending on available storage and memory.
+            Versions 1–4 use JSON with up to 64 MiB of binary data and 96 MiB of JSON.
+            Account game installations and unsaved draft assets are excluded.
+          </p>
+        </details>
         {backupBusy&&<p role="status" className="text-xs">Checking or saving library backup…</p>}
 
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-center py-3 border-y border-slate-200/70 dark:border-slate-700/50">
@@ -538,7 +560,7 @@ export function SettingsView({
             className="holo-btn-primary inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold"
           >
             <Download className="h-4 w-4" aria-hidden="true" />
-            <span>Export Backup Archive (.zip)</span>
+            <span>Export Backup Archive (ZIP)</span>
           </button>
 
           <button
@@ -553,7 +575,7 @@ export function SettingsView({
 
           <label className="holo-btn-secondary inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
             <Upload className="h-4 w-4" aria-hidden="true" />
-            <span>Restore from Backup (.zip / .json)</span>
+            <span>Restore from Backup (ZIP or JSON)</span>
             <input
               type="file"
               accept=".zip,.studyverse-backup.zip,.json,application/zip,application/json"
@@ -567,11 +589,9 @@ export function SettingsView({
       </section>
 
       {/* Reset Progress */}
-      <section className="holo-card rounded-2xl border-rose-300/60 dark:border-rose-500/30 p-6 flex flex-wrap items-center justify-between gap-4">
+      <section id="settings-progress" tabIndex={-1} className="settings-section holo-card rounded-2xl border-rose-300/60 dark:border-rose-500/30 p-6 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            Reset Learning Progress
-          </h2>
+          <PanelTitle icon={RotateCcw}>Reset Learning Progress</PanelTitle>
           <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
             Clears study session history, missed-item flags, and game high scores. Study Sets and
             items are never deleted.

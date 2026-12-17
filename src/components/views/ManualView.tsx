@@ -1,4 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { BookOpen, ChevronDown, Search, SearchX } from 'lucide-react';
+import { EmptyState, PageHeading, link, secondary } from '../ui/WorkspaceUi';
 import { MARKETPLACE_STAGING_MIB } from '../../marketplace/runtimeLimits';
 import { marketplaceUiEnabled } from '../../marketplace/releasePolicy';
 
@@ -18,6 +20,9 @@ const MANUAL_SECTIONS: Array<{ title: string; body: string[] }> = [
   {
     title: 'Navigation',
     body: [
+      'On the Dashboard, choose Start practice to study the suggested set. Open Library to choose another set, save an online copy or filter by subject. Clear filters restores the full list.',
+      'In Settings, use the shortcuts to jump to a section. Choose Backups for storage and restore options, or App updates to check for a new version.',
+      'Search the Manual for a topic or phrase. Matching topics and passages appear automatically. Clear search to return to your previous sections.',
       'Use the sidebar for Dashboard, Library, Games, Manual and Settings. App views use direct path URLs so refreshing Settings, Library, the Study Set Editor, Game Module IDE projects, or recoverable runs keeps your valid page; opening the root address restores the last valid destination for your signed-in account, including recoverable study or game runs. Browser Back and Forward respect unsaved-work and active-session confirmation prompts.',
       'On desktop, use the header menu to hide or show the full sidebar. The visibility preference is saved in this browser; the former icon-only collapse mode is removed.',
       'Device Fullscreen: use the header fullscreen icon, or choose Enter Fullscreen in the Display section at the top of Settings to request native fullscreen for the entire app. Browser controls and system bars may be hidden where the device permits. To exit, use Exit Fullscreen in Settings, the header fullscreen icon, the game fullscreen action when available, or your browser/device exit control (Escape on desktop). Device orientation is unchanged. Unsupported browsers keep their normal view, and the PWA installation state is separate from fullscreen. Fullscreen is not automatically restored on a new launch.',
@@ -56,7 +61,7 @@ const MANUAL_SECTIONS: Array<{ title: string; body: string[] }> = [
   {
     title: '4. Configuring a Multi-Set Study Session',
     body: [
-      'Click "Study" on any Study Set or "Multi-Set Study" in the Library to open the four-step setup wizard: 1. Experience → 2. Content → 3. Rules → 4. Review & Launch.',
+      'Choose Study on a set, Start practice in the editor or Multi-Set Study in the Library to open the four-step setup wizard: 1. Experience → 2. Content → 3. Rules → 4. Review & Launch.',
       'Step 1 (Experience): Choose either Study Standard / per-item game modules or an installed Whole-session game first. Choosing a Session Game is independent of Study Standard layout settings such as Paper Mode.',
       'Step 2 (Content): Combine one or more Study Sets, choose a Study Mode, pick Original or Shuffled order, and toggle included item types. If a selected Session Game does not support every item type in the chosen sets, use the explicit actions to exclude unsupported items or switch back to Study Standard or another game; study items are never silently removed.',
       'Step 3 (Rules): Only options that apply to your selected experience are shown. Study Standard preserves One item at a time or Paper Mode, items per page in Paper Mode, optional timed practice, Answer checking (After Answering or Review at End), Show correct answer, and Repeat incorrect answers. Review at End records responses automatically for grading on Finish & Review, while After Answering gives immediate feedback.',
@@ -73,7 +78,8 @@ const MANUAL_SECTIONS: Array<{ title: string; body: string[] }> = [
       ...marketplaceHelp,
       'Open Games → Standard Study Games from the sidebar to create custom Vanilla JavaScript game modules in two steps: (1) select the 1 Study Item Type your game supports, and (2) build multi-file projects (with nested folders, tabs, search, Problems diagnostics, console output) and test in a detachable, resizable Second Window or Full Screen Live Test Stage. Generic new projects in both Standard Study Games and Study Session Games start empty after Step 1 (zero files or preview) until you add files, drop a source folder, import source/GitHub files, or click Generate Starter (or Use Three.js Starter / Use Babylon.js Starter in Standard Study Games). Use "Download App" to build a standalone compiled runnable application (.studyverse-app.html) without editable source files, and use "Import Runnable App" on Local to install compiled apps directly into Study Standard.',
       'For games with keyboard controls, focus the game playfield before using its documented shortcuts. Car Parking 3D, Cargo Crane 3D and Maze 3D support arrows/WASD, I for information, R to reset, and Enter to submit when ready. Escape closes game information; focused buttons keep their normal keyboard activation. Update the imported game source or compiled app to receive new controls.',
-      'The Games / Standard Study Games heading identifies the active category. Choose Game Module IDE to open the editor and Game Library to return to your games. For a transition that would discard edits, Cancel keeps the draft, Discard changes continues without saving, and Save and continue proceeds only after a successful save. Tabs, sidebar visibility, and background app switches do not discard the draft. Unsaved IDE edits across all categories (source files, tabs, selected entry, Live Test layout/config, and quota-backed binary assets referenced via deduplicated CAS leases) also checkpoint locally per account so refreshing offers Restore Draft or Discard without overwriting committed SQLite projects or recording Live Test preview history; multi-tab edits show Load Newer Draft or Keep My Draft. Legacy multi-type games remain playable; editing one warns that saving changes its supported type. If a local file import becomes stale, reopen it. Newly installed portable games without display-name metadata use a version-based name, not the filename; existing names remain unchanged.',
+      'When several games are available under Local, search by title or description. Use Installed only to narrow the list. Show all local games clears the search and the installed filter when there are no matches.',
+      'The heading identifies the active game category. Choose Game Module IDE to open the editor and Game Library to return to your games. For a transition that would discard edits, Cancel keeps the draft, Discard changes continues without saving, and Save and continue proceeds only after a successful save. Tabs, sidebar visibility, and background app switches do not discard the draft. Unsaved IDE edits across all categories (source files, tabs, selected entry, Live Test layout/config, and quota-backed binary assets referenced via deduplicated CAS leases) also checkpoint locally per account so refreshing offers Restore Draft or Discard without overwriting committed SQLite projects or recording Live Test preview history; multi-tab edits show Load Newer Draft or Keep My Draft. Legacy multi-type games remain playable; editing one warns that saving changes its supported type. If a local file import becomes stale, reopen it. Newly installed portable games without display-name metadata use a version-based name, not the filename; existing names remain unchanged.',
       'Standard standalone games: newly exported editable Standard games use the available viewport and a Game menu with Device fullscreen where supported. Resume Game returns to play; rotation does not reset the game. Play Again restarts the sample after submission. Authored fixed-size layouts may scroll or retain their aspect ratio. Re-export editable source for the updated host; previously compiled files keep their original host. Imported games keep the platform controls.',
       'Standard IDE preview: Window, Expand, Dock and Minimize/Restore keep the same running Live Test. Expanded controls adapt to portrait and landscape; Browser Fullscreen is available where supported. Device presets retain exact dimensions. Close hides the floating preview until reopened. Reload, Run Stage or Reset Preview intentionally restarts it. Use the collapsible Runtime Diagnostics bar in Live Test (across Standard, Session, Adventure, and Independent previews) to inspect redacted launch phases, renderer support, encoded cache and resource estimates (IEC units), range-streaming capability, active streamed zone, frame cadence intervals (FPS, p50, p95, worst, long frames), CPU submission and optional GPU timing (shown as Unknown when hardware queries are unavailable), launch/validation/transfer stage timings, model/image asset inventory counts, and safe recent events; when minimized or backgrounded, diagnostic updates pause automatically.',
       'Three.js (WebGL 2): write standard Vanilla JavaScript using ES imports from "three" or its registered "three/addons/*" entrypoints (loaders, controls, materials, post-processing, BufferGeometryUtils, SkeletonUtils, AnimationMixer, DDSLoader and MTLLoader). The Three.js WebGPU backend ("three/webgpu") is not bundled offline; browser WebGPU availability alone does not enable it. Babylon.js WebGPUEngine is conditionally available when the browser provides a compatible WebGPU adapter. Dependencies prepare automatically from your code imports with no manual engine selectors and no runtime CDN downloads. Use DDS/MTL or standard image formats offline; KTX2/Basis container headers are checked, and runtime transcoding requires compatible user-bundled decoders rather than external worker fetches. Switch to Study Standard if WebGL 2 is unavailable.',
@@ -101,6 +107,7 @@ const MANUAL_SECTIONS: Array<{ title: string; body: string[] }> = [
   {
     title: '6. How Grading, Progress & Continuity Work',
     body: [
+      'After a session, the results show your score and actions above the item breakdown. Select Needs review only to see graded answers that earned less than full credit. Clear it to show every item. The filter leaves your scores and retry queue unchanged.',
       'All study modes and games share one deterministic grading engine. Scores fall between 0 and 1 (0%–100%).',
       'Progress is stored separately from your Study Sets. You can clear progress anytime in Settings → Reset Progress without deleting any Study Set.',
       'Mobile suspend/resume and durable checkpoints: Switching apps while the browser keeps this tab alive pauses and resumes the exact running game or study view without recreating its sandbox. If a refresh or mobile process eviction closes the tab, reopening restores your last durable device-local checkpoint (Standard Study config/queue/accepted responses/authoritative timed deadline, Session Game authoritative pass/progress, or compatible Adventure/Independent save and host study checkpoints). Each session carries a unique durable completion ID in SQLite so refreshing a finished results screen restores your receipt without writing duplicate history. Recovery checkpoints are owner-isolated and device-local (not included in library backup files). If the recovery warning appears, keep the session open and retry the save; a conflict with a newer checkpoint in another window cannot be silently overwritten. Adventure and Independent run recovery protects the launch configuration separately from the game’s own saved state; use in-game save controls for supported world progress. Browser Back or sidebar navigation protects available recovery progress before leaving an active session; explicitly ending or discarding a study deletes only the checkpoint revision held by that session. If a newer checkpoint exists, it is retained.',
@@ -122,8 +129,8 @@ const MANUAL_SECTIONS: Array<{ title: string; body: string[] }> = [
     title: '8. Backing Up and Restoring All Data',
     body: [
       ...(marketplaceUiEnabled() ? ['Account game installations are excluded from ordinary project exports and library backups. Keep backups of your editable projects separately.'] : []),
-      'Open Settings → Local SQLite Storage & Backups to export or restore your entire StudyVerse library (Study Sets, items, revisions, sessions, game modules across all four categories, preferences, world/game saves, reward receipts, and saved binary assets). Prefer Version 5 (.studyverse-backup.zip via Export Backup Archive (.zip)) for quota-backed libraries: it deduplicates content-addressed binary objects across workspaces and checks CRC-32 + SHA-256 digests up to a 2 GiB archive ceiling and 64 MiB per asset (subject to your browser storage quota and available device memory; keep backups reasonably sized on mobile or low-RAM devices). Version 4 JSON backups (via Export Backup JSON) remain supported up to 16 quota projects, 128 assets, 64 MiB binary data, 96 MiB UTF-8 JSON, and a 20 MiB legacy section; Versions 1–3 retain their 20 MiB limit and reject libraries containing unrepresentable quota-only assets.',
-      'Use Restore from Backup (.zip / .json), review detected version, set/module counts, saves, and receipts, and confirm replacement or cancel. Restores verify every staged CAS object before atomically replacing SQLite metadata inside a database transaction so corrupt files leave your existing library untouched. Binary installation is device-local: restored binary asset projects install as uninstalled until you verify offline package readiness and reinstall them locally. Unsaved editor draft assets are not included. Under Asset Cache & Browser Quota, use Clean Up Unused Asset Cache to reclaim unreferenced CAS blobs and stale staging artifacts safely — cleanup respects active workspace manifests and live game launch leases rather than deleting assets needed by running tabs or launches.',
+      'Open Settings → Storage & Backups to export or restore your entire StudyVerse library (Study Sets, items, revisions, sessions, game modules across all four categories, preferences, world/game saves, reward receipts, and saved binary assets). Prefer Version 5 (.studyverse-backup.zip via Export Backup Archive (ZIP)) for quota-backed libraries: it deduplicates content-addressed binary objects across workspaces and checks CRC-32 + SHA-256 digests up to a 2 GiB archive ceiling and 64 MiB per asset (subject to your browser storage quota and available device memory; keep backups reasonably sized on mobile or low-RAM devices). Version 4 JSON backups (via Export Backup JSON) remain supported up to 16 quota projects, 128 assets, 64 MiB binary data, 96 MiB UTF-8 JSON, and a 20 MiB legacy section; Versions 1–3 retain their 20 MiB limit and reject libraries containing unrepresentable quota-only assets.',
+      'Use Restore from Backup (ZIP or JSON), review detected version, set/module counts, saves, and receipts, and confirm replacement or cancel. Restores verify every staged CAS object before atomically replacing SQLite metadata inside a database transaction so corrupt files leave your existing library untouched. Binary installation is device-local: restored binary asset projects install as uninstalled until you verify offline package readiness and reinstall them locally. Unsaved editor draft assets are not included. Under Asset Cache & Browser Quota, use Clean Up Unused Asset Cache to reclaim unreferenced CAS blobs and stale staging artifacts safely — cleanup respects active workspace manifests and live game launch leases rather than deleting assets needed by running tabs or launches.',
     ],
   },
   {
@@ -160,34 +167,76 @@ const MANUAL_SECTIONS: Array<{ title: string; body: string[] }> = [
 ];
 
 export function ManualView() {
-  return (
-    <div className="app-mobile-page mx-auto max-w-4xl px-3 py-4 sm:px-6 sm:py-8 space-y-4 sm:space-y-6">
-      <div className="holo-hero rounded-2xl p-6 sm:p-7 space-y-1.5">
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
-          StudyVerse Offline User Manual
-        </h1>
-        <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-          Complete offline reference for creating Study Sets, configuring the seven current item types,
-          playing games, and managing backups.
-        </p>
-      </div>
+  const [search, setSearch] = useState('');
+  const [expanded, setExpanded] = useState<string[]>([MANUAL_SECTIONS[0].title]);
+  const query = search.trim().toLowerCase();
+  const matches = MANUAL_SECTIONS.filter(section =>
+    [section.title, ...section.body].some(text => text.toLowerCase().includes(query))
+  );
+  const allOpen = expanded.length === MANUAL_SECTIONS.length;
 
-      <div className="space-y-4">
-        {MANUAL_SECTIONS.map((sec) => (
-          <section key={sec.title} className="holo-card min-w-0 rounded-2xl p-4 sm:p-6 space-y-2.5">
-            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-              {sec.title}
-            </h2>
-            {sec.body.map((para, idx) => (
-              <p
-                key={idx}
-                className="text-sm leading-relaxed text-slate-600 dark:text-slate-300"
-              >
-                {para}
-              </p>
-            ))}
-          </section>
-        ))}
+  return (
+    <div className="app-mobile-page mx-auto max-w-4xl space-y-5 px-3 py-4 sm:px-6 sm:py-8">
+      <PageHeading icon={BookOpen} title="User Manual" description="Find help with study sets, games, accounts and backups, even offline." />
+      <div className="space-y-2">
+        <div className="relative">
+          <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" size={18} aria-hidden="true" />
+          <input type="search" aria-label="Search the manual" placeholder="Search for a topic or phrase" value={search}
+            className="holo-input min-h-12 w-full rounded-xl pl-11 pr-4 text-base" onChange={e => setSearch(e.target.value)} />
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          <span role="status" className="text-sm font-medium">{matches.length} {matches.length === 1 ? 'topic' : 'topics'}</span>
+          {query ? <button type="button" className={link + ' min-h-10'} onClick={() => setSearch('')}>Clear search</button>
+            : <button type="button" className={link + ' min-h-10'} onClick={() => setExpanded(allOpen ? [] : MANUAL_SECTIONS.map(s => s.title))}>
+              {allOpen ? 'Collapse all' : 'Expand all'}
+            </button>}
+        </div>
+      </div>
+      {!matches.length && <EmptyState icon={SearchX} title="No topics found">
+        <p>Try a shorter phrase, such as “backup” or “practice”.</p>
+        <button type="button" className={secondary} onClick={() => setSearch('')}>Show all topics</button>
+      </EmptyState>}
+      <div className="space-y-3">
+        {matches.map(({ title, body }) => {
+          const open = !!query || expanded.includes(title);
+          const paragraphs = !query || title.toLowerCase().includes(query)
+            ? body
+            : body.filter(text => text.toLowerCase().includes(query));
+          return (
+            <section key={title} className="manual-topic holo-card min-w-0 rounded-2xl">
+              <h2 className="text-base font-semibold">
+                {query ? <span className="block p-5">{title}</span> : (
+                  <button type="button" aria-expanded={open} className="flex w-full items-center justify-between gap-3 rounded-2xl p-5 text-left hover:bg-indigo-500/5"
+                    onClick={() => setExpanded(open ? expanded.filter(t => t !== title) : [...expanded, title])}>
+                    {title}<ChevronDown size={18} aria-hidden="true" className={open ? 'shrink-0 rotate-180' : 'shrink-0'} />
+                  </button>
+                )}
+              </h2>
+              {open && <div className="space-y-4 px-5 pb-5 text-sm leading-7 text-slate-600 dark:text-slate-300">
+                {paragraphs.map((paragraph, i) => {
+                  const index = query ? paragraph.toLowerCase().indexOf(query) : -1;
+                  return <p key={i}>{index < 0 ? paragraph : <>
+                    {paragraph.slice(0, index)}
+                    <mark className="rounded bg-amber-200 text-slate-950">{paragraph.slice(index, index + query.length)}</mark>
+                    {paragraph.slice(index + query.length)}
+                  </>}</p>;
+                })}
+                {paragraphs.length < body.length && <button type="button" className={link}
+                  onClick={event => {
+                    const topic = event.currentTarget.closest('section');
+                    setExpanded([title]);
+                    setSearch('');
+                    requestAnimationFrame(() => {
+                      topic?.querySelector('button')?.focus({ preventScroll: true });
+                      topic?.scrollIntoView({ block: 'start' });
+                    });
+                  }}>
+                  Read full topic
+                </button>}
+              </div>}
+            </section>
+          );
+        })}
       </div>
     </div>
   );

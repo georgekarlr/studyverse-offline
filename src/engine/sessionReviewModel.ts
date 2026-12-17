@@ -22,6 +22,7 @@ export interface SessionReviewRow {
   readonly explanation: string | null;
   readonly statusLabel: string;
   readonly statusTone: ReviewStatusTone;
+  readonly needsReview: boolean;
   readonly isCompletionOnly: boolean;
 }
 
@@ -159,6 +160,7 @@ export function buildSessionReviewPresentation(
         showCorrectAnswer && projected.explanation ? projected.explanation : null,
       statusLabel,
       statusTone: tone,
+      needsReview: !a.result.isCompletionOnly && a.result.score < 1,
       isCompletionOnly: projected.isCompletionOnly,
     };
   });

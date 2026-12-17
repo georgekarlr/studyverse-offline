@@ -205,7 +205,7 @@ export const STANDARD_STUDY_IDE_POLICY: SharedGameIdePolicy = {
   id: 'standard_study',
   descriptor: getGameIntegrationDescriptor('standard_study'),
   headerSubtitle:
-    'Build multi-file single-item custom Vanilla JavaScript game modules offline for a chosen StudyVerse item type.',
+    'Choose one study item type, then build and preview your game.',
   wizardMode: 'single_item_type',
   frameworks: GAME_FRAMEWORKS,
   defaultFramework: 'vanilla',
@@ -280,7 +280,7 @@ export const SESSION_STUDY_IDE_POLICY: SharedGameIdePolicy = {
   id: 'study_session',
   descriptor: getGameIntegrationDescriptor('study_session'),
   headerSubtitle:
-    'Build continuous multi-item games offline. StudyVerse owns grading, timing and records.',
+    'Build a game for several questions. StudyVerse handles the timer, grading and progress.',
   wizardMode: 'multiple_item_types',
   frameworks: SESSION_FRAMEWORKS,
   defaultFramework: 'vanilla',
@@ -347,7 +347,7 @@ export const ADVENTURE_STUDY_IDE_POLICY = {
   id: 'study_adventure' as const,
   descriptor: getGameIntegrationDescriptor('study_adventure'),
   headerSubtitle:
-    'Build persistent adventure & RPG worlds with versioned local saves and host-controlled study activities.',
+    'Build an adventure with study activities and local saves.',
   wizardMode: 'multiple_item_types' as const,
   frameworks: ADVENTURE_FRAMEWORKS,
   defaultFramework: 'vanilla' as const,
@@ -365,7 +365,7 @@ export const INDEPENDENT_STUDY_IDE_POLICY = {
   id: 'independent' as const,
   descriptor: getGameIntegrationDescriptor('independent'),
   headerSubtitle:
-    'Build self-contained, study-free offline games with optional versioned local save checkpoints.',
+    'Build a standalone game and choose whether players can save their progress.',
   wizardMode: 'no_study_items' as const,
   frameworks: INDEPENDENT_FRAMEWORKS,
   defaultFramework: 'vanilla' as const,

@@ -1,11 +1,11 @@
 import React, { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   BookOpen, ChevronDown, ChevronRight, Gamepad2, LayoutDashboard, LibraryBig,
-  Menu, Plus, Settings, UserRound, Wifi, WifiOff, X,
+  Layers, Map, Joystick, Menu, Plus, Settings, UserRound, Wifi, WifiOff, X,
 } from 'lucide-react';
 import { useAuth } from '../../auth/AuthProvider';
 import {
-  getEnabledGameIntegrationDescriptors,
+  getEnabledGameIntegrationDescriptors, getGameIntegrationDescriptor,
   type GameIntegrationType,
 } from '../../engine/gameIntegrationTypes';
 import { PWAInstallButton } from '../pwa/PWAInstallButton';
@@ -30,8 +30,27 @@ interface NavigationProps {
 interface AppShellProps extends NavigationProps {
   onOpenAccount: () => void;
   focusStudy: boolean;
+  pageLabel?: string;
   children: ReactNode;
 }
+
+const gameIcons = {
+  standard_study: BookOpen,
+  study_session: Layers,
+  study_adventure: Map,
+  independent: Joystick,
+};
+
+const routeLabels: Record<Exclude<AppRoute, 'games'>, string> = {
+  dashboard: 'Dashboard',
+  library: 'Library',
+  editor: 'Study Set Editor',
+  practice: 'Practice',
+  adventure_play: 'Adventure',
+  independent_play: 'Play',
+  manual: 'Manual',
+  settings: 'Settings',
+};
 
 const MAIN_LINKS = [
   { route: 'dashboard', label: 'Dashboard', Icon: LayoutDashboard },
@@ -44,7 +63,7 @@ const SUPPORT_LINKS = [
 
 const iconButton = 'h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white focus-visible:outline-2 focus-visible:outline-sky-500';
 const navButton = 'flex min-h-11 w-full min-w-0 items-center gap-3 rounded-xl py-2 text-left text-sm font-medium focus-visible:outline-2 focus-visible:outline-sky-500';
-const activeStyle = 'bg-indigo-500/12 text-indigo-700 dark:bg-sky-400/12 dark:text-sky-300 font-semibold';
+const activeStyle = 'shadow-[inset_3px_0_0_currentColor] bg-indigo-500/12 text-indigo-700 dark:bg-sky-400/12 dark:text-sky-300 font-semibold';
 const idleStyle = 'text-slate-600 hover:bg-slate-200/60 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/70 dark:hover:text-white';
 
 function NavigationContent({
@@ -99,6 +118,7 @@ function NavigationContent({
         </button>
         <div id={gameGroupId} hidden={!gamesOpen} className="app-shell-game-links ml-4 border-l border-slate-300/60 pl-2 dark:border-slate-700/70">
           {enabledGameCategories.map((category) => {
+            const CategoryIcon = gameIcons[category.id];
             const categoryActive = isGamesSubmenuItemActive(currentRoute, selectedGameType, category.id);
             return (
               <button
@@ -108,7 +128,7 @@ function NavigationContent({
                 aria-current={categoryActive ? 'page' : undefined}
                 className={navButton + ' px-3 ' + (categoryActive ? activeStyle : idleStyle)}
               >
-                <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <CategoryIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span className="min-w-0">{category.label}</span>
               </button>
             );
@@ -138,9 +158,13 @@ export function AppShell({
   onCreateStudySet,
   onOpenAccount,
   focusStudy,
+  pageLabel,
   children,
 }: AppShellProps) {
   const auth = useAuth();
+  const pageName = pageLabel ?? (currentRoute === 'games'
+    ? getGameIntegrationDescriptor(selectedGameType).label
+    : routeLabels[currentRoute]);
   const [preference, setPreference] = useState(readPreference);
   const [gamesOpen, setGamesOpen] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -196,6 +220,10 @@ export function AppShell({
     <>
       {!focusStudy && (
         <header className="app-shell-header holo-header sticky top-0 z-30 flex shrink-0 items-center gap-1 sm:gap-3">
+          <button type="button" className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:z-40 focus:rounded-xl focus:bg-indigo-700 focus:p-3 focus:text-white"
+            onClick={() => document.getElementById('workspace-content')?.focus()}>
+            Skip to content
+          </button>
           <button type="button" className={iconButton + ' app-shell-mobile-toggle'} aria-label="Open navigation"
             aria-expanded={mobileOpen} aria-controls={mobileDrawerId}
             onClick={() => setMobileOpen(true)}>
@@ -209,14 +237,17 @@ export function AppShell({
             <Menu className="h-5 w-5" aria-hidden="true" />
           </button>
           <button type="button" onClick={() => onNavigate('dashboard', closeMobileDrawer)} aria-label="StudyVerse Offline dashboard"
-            className="flex min-w-0 flex-1 items-center gap-2 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-sky-500">
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-lg text-left lg:flex-none focus-visible:outline-2 focus-visible:outline-sky-500">
             <span className="holo-emblem flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-white">
               <BookOpen className="h-4 w-4" aria-hidden="true" />
             </span>
             <span className="font-display min-w-0 truncate text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-lg">
-              StudyVerse Offline
+              StudyVerse<span className="hidden sm:inline"> Offline</span>
             </span>
           </button>
+          <span aria-live="polite" className="hidden min-w-0 flex-1 truncate border-l border-slate-400/40 pl-4 text-sm font-medium text-slate-600 dark:text-slate-300 lg:block">
+            {pageName}
+          </span>
           <DeviceFullscreenToggleButton />
           <PWAInstallButton variant="compact" />
           <button
@@ -238,7 +269,7 @@ export function AppShell({
                     ? 'Offline access · membership'
                     : 'Verification needed · membership'
             }
-            className="app-header-account flex h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-lg px-2 focus-visible:outline-2 focus-visible:outline-sky-500"
+            className="app-header-account flex h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-xl px-2 hover:bg-indigo-500/10 md:border md:border-slate-400/30 md:px-3 focus-visible:outline-2 focus-visible:outline-sky-500"
           >
             {auth.mode === 'online' ? (
               <Wifi className="hidden h-4 w-4 text-emerald-500 sm:block" aria-hidden="true" />
@@ -246,6 +277,7 @@ export function AppShell({
               <WifiOff className="hidden h-4 w-4 sm:block" aria-hidden="true" />
             )}
             <UserRound className="h-5 w-5" aria-hidden="true" />
+            <span className="hidden text-sm font-semibold md:inline">Account</span>
           </button>
         </header>
       )}
@@ -254,7 +286,7 @@ export function AppShell({
         {!focusStudy && (
           <aside id={desktopSidebarId}
             hidden={hidden}
-            className="app-shell-sidebar sticky z-20 w-60 shrink-0 overflow-y-auto border-r border-slate-200/70 bg-slate-50/90 p-2 dark:border-slate-800/80 dark:bg-slate-950/75">
+            className="app-shell-sidebar sticky z-20 w-64 shrink-0 overflow-y-auto border-r border-slate-200/70 bg-slate-50/90 p-3 dark:border-slate-800/80 dark:bg-slate-950/75">
             <NavigationContent
               currentRoute={currentRoute}
               selectedGameType={selectedGameType}

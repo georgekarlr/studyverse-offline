@@ -1,3 +1,4 @@
+import { ResumeHeading } from '../ui/WorkspaceUi';
 import {immutableSessionQueue} from '../../engine/runtime/immutableSessionQueue';
 import { RecoverySaveNotice, recoverySaveMessage } from './RecoverySaveNotice';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -660,11 +661,11 @@ function SessionGameRound(
     const answered = Object.keys(snap.answers).length;
     return (
       <div className="mx-auto max-w-xl px-4 py-12">
-        <div className="holo-card rounded-2xl p-6 space-y-4">
-          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">
-            Continue Saved Session Game?
-          </h1>
-          <div className="space-y-1 text-sm text-slate-600 dark:text-slate-300">
+        <div className="resume-session holo-hero space-y-5 rounded-3xl p-5 sm:p-7">
+          <ResumeHeading>
+            Continue your session game?
+          </ResumeHeading>
+          <div className="holo-card-subtle space-y-2 rounded-2xl p-4 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
             <p className="font-semibold text-slate-900 dark:text-slate-100">
               {p.initialCheckpoint.state.moduleName}
               {snap.encounterMode ? ` · Pass ${snap.pass}` : ` · Round ${p.round}`}
@@ -673,7 +674,7 @@ function SessionGameRound(
               Item {snap.index + 1} of {snap.queue.length} · {answered}/{snap.queue.length} answered
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Last protected: {new Date(p.initialCheckpoint.updatedAt).toLocaleString()}
+              Session saved on this device · {new Date(p.initialCheckpoint.updatedAt).toLocaleString()}
             </p>
           </div>
           {pinnedMismatch && (

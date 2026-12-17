@@ -1,3 +1,4 @@
+import { ResumeHeading } from '../ui/WorkspaceUi';
 import {useRunRecovery} from './useRunRecovery';
 import {RecoverySaveNotice} from './RecoverySaveNotice';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -598,23 +599,23 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
     const pendingRewards = props.repo.listPendingActivityReceipts(launch.module.id).length;
     return (
       <div className="mx-auto max-w-xl px-4 py-12">
-        <div className="holo-card rounded-2xl p-6 space-y-4">
-          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">
-            Continue Adventure Run?
-          </h1>
-          <div className="space-y-1 text-sm text-slate-600 dark:text-slate-300">
+        <div className="resume-session holo-hero space-y-5 rounded-3xl p-5 sm:p-7">
+          <ResumeHeading>
+            Continue your adventure?
+          </ResumeHeading>
+          <div className="holo-card-subtle space-y-2 rounded-2xl p-4 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
             <p className="font-semibold text-slate-900 dark:text-slate-100">{launch.module.name}</p>
             <p>
               {currentSave
                 ? `Saved world checkpoint (rev ${currentSave.revision})`
-                : 'New world (no committed save yet)'}
+                : 'No saved world yet'}
               {pendingRewards > 0 ? ` · ${pendingRewards} pending reward receipt(s)` : ''}
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Restores from your saved game slot and study configuration (live in-world positions reset after browser restart).
+              Your saved world and study settings will return. Your exact position may change after restarting the browser.
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Last protected: {new Date(props.initialCheckpoint.updatedAt).toLocaleString()}
+              Session saved on this device · {new Date(props.initialCheckpoint.updatedAt).toLocaleString()}
             </p>
           </div>
           {tokenMismatch && (

@@ -11,6 +11,8 @@ import {
   PracticeSetupModal,
   type PracticeLaunchConfig,
 } from './components/player/PracticeSetupModal';
+import { CircleAlert } from 'lucide-react';
+import { PageHeading, primary, secondary } from './components/ui/WorkspaceUi';
 import { AppShell } from './components/ui/AppShell';
 import { ConfirmDialog } from './components/ui/ConfirmDialog';
 import {
@@ -896,6 +898,7 @@ function Workspace({ owner, openAccount, bootEntry }: { owner: string; openAccou
       <div className="holo-aura-layer" aria-hidden="true" />
       <AppShell
         currentRoute={route}
+        pageLabel={location.kind === 'study_setup' ? 'Study setup' : location.kind === 'study_results' ? 'Session results' : undefined}
         selectedGameType={selectedGameType}
         onNavigate={handleNavigateRoute}
         onOpenGames={handleOpenGames}
@@ -903,7 +906,7 @@ function Workspace({ owner, openAccount, bootEntry }: { owner: string; openAccou
         onOpenAccount={openAccount}
         focusStudy={isFocusStudy}
       >
-        <main className="relative z-10 flex-1 w-full min-w-0 max-w-full overflow-x-clip holo-view-enter">
+        <main id="workspace-content" tabIndex={-1} className="outline-none relative z-10 flex-1 w-full min-w-0 max-w-full overflow-x-clip holo-view-enter">
           {!isFocusStudy && navigationNotice && (
             <div
               role="alert"
@@ -1400,21 +1403,20 @@ function UnavailableRunCard({
 }) {
   return (
     <div className="mx-auto max-w-xl px-4 py-12">
-      <div className="holo-card rounded-2xl p-6 space-y-4">
-        <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">{title}</h1>
-        <p className="text-sm text-slate-600 dark:text-slate-300">{description}</p>
+      <div className="holo-hero space-y-5 rounded-3xl p-5 sm:p-7">
+        <PageHeading icon={CircleAlert} title={title} description={description} />
         <div className="flex flex-wrap gap-3">
           <button
             type="button"
             onClick={onPrimary}
-            className="holo-btn-primary rounded-xl px-4 py-2 text-sm font-semibold"
+            className={primary}
           >
             {primaryLabel}
           </button>
           <button
             type="button"
             onClick={onSecondary}
-            className="holo-btn-secondary rounded-xl px-4 py-2 text-sm font-medium"
+            className={secondary}
           >
             {secondaryLabel}
           </button>

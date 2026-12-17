@@ -4,7 +4,8 @@ import { isReservedMarketplaceModuleId } from '../../marketplace/moduleIdentity'
 import type {StudyRepository} from '../../persistence/repository';
 import {marketplaceUiEnabled} from '../../marketplace/releasePolicy';
 const MarketplaceLibraryPanel=React.lazy(()=>import('./MarketplaceLibraryPanel').then(m=>({default:m.MarketplaceLibraryPanel})));
-import { Code2, Download, FolderGit2, Gamepad2, PackageCheck, Plus, Trash2, Upload } from 'lucide-react';
+import { EmptyState, secondary } from '../ui/WorkspaceUi';
+import { Search, SearchX, Code2, Download, FolderGit2, Gamepad2, PackageCheck, Plus, Trash2, Upload } from 'lucide-react';
 import {localEngineForModule,LOCAL_ENGINE_LABELS} from '../../engine/runtime/localEngineProject';
 import { OFFLINE_PACKAGE_EXTENSION } from '../../engine/runtime/offlinePackageArchive';
 import { getFrameworkInfo } from '../../engine/frameworkCompiler';
@@ -74,9 +75,13 @@ export function GameModuleLibrary({
   const viewId=React.useId();
   const [section, setSection] = React.useState<LibrarySection>('local');
   const [installedOnly, setInstalledOnly] = React.useState(false);
+  const [search, setSearch] = React.useState('');
+  const query = search.trim().toLowerCase();
   const localModules = modules.filter(mod => !isReservedMarketplaceModuleId(mod.id));
   const localInstalled = localModules.filter(mod => mod.installed);
-  const visibleModules = installedOnly ? localInstalled : localModules;
+  const visibleModules = (installedOnly ? localInstalled : localModules).filter(mod =>
+    !query || mod.name.toLowerCase().includes(query) || mod.description?.toLowerCase().includes(query)
+  );
   const category=independentLibrary?'independent':adventureLibrary?'study_adventure':sessionLibrary?'study_session':'standard_study';
   const marketplace=marketplaceUiEnabled()&&marketplaceContext;
   return (
@@ -91,7 +96,7 @@ export function GameModuleLibrary({
       {(!marketplace || section === 'local') && <>
       <div className="holo-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <h2 className="text-sm font-semibold">On this device ({localModules.length})</h2>
+          <h2 className="text-sm font-semibold">On this device ({visibleModules.length})</h2>
           <InstallationFilter count={localInstalled.length} checked={installedOnly} onChange={setInstalledOnly} />
         </div>
         {(onOpenGithubImport || onImportPackageZip || onImportRunnableApp) && (
@@ -100,13 +105,13 @@ export function GameModuleLibrary({
               type="button"
               disabled={installationBusy}
               onClick={onOpenGithubImport}
-              className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-indigo-700 dark:text-sky-300 whitespace-nowrap shrink-0"
+              className="holo-btn-secondary inline-flex min-h-11 items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-semibold text-indigo-700 dark:text-sky-300 whitespace-nowrap shrink-0"
             >
               <FolderGit2 className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Import from GitHub</span>
             </button>}
             {onImportPackageZip && (
-              <label className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-indigo-700 dark:text-sky-300 cursor-pointer whitespace-nowrap shrink-0">
+              <label className="holo-btn-secondary inline-flex min-h-11 items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-semibold text-indigo-700 dark:text-sky-300 cursor-pointer whitespace-nowrap shrink-0">
                 <PackageCheck className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Import Package</span>
                 <input
@@ -119,7 +124,7 @@ export function GameModuleLibrary({
               </label>
             )}
             {onImportRunnableApp && (
-              <label className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-indigo-700 dark:text-sky-300 cursor-pointer whitespace-nowrap shrink-0">
+              <label className="holo-btn-secondary inline-flex min-h-11 items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-semibold text-indigo-700 dark:text-sky-300 cursor-pointer whitespace-nowrap shrink-0">
                 <Upload className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Import Runnable App</span>
                 <input
@@ -135,12 +140,22 @@ export function GameModuleLibrary({
         )}
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {installedOnly && !visibleModules.length && (
-          <p className="holo-card-subtle col-span-full rounded-xl p-4 text-sm">
-            No local games installed in this category. <button type="button" className="font-semibold underline" onClick={() => setInstalledOnly(false)}>Show all local games</button>
-          </p>
-        )}
+      {(localModules.length > 1 || search) && (
+        <div className="relative">
+          <Search size={17} aria-hidden="true" className="absolute top-1/2 left-3 -translate-y-1/2 text-slate-500" />
+          <input type="search" value={search} onChange={e => setSearch(e.target.value)}
+            aria-label="Search local games" placeholder="Search local games by title or description"
+            className="holo-input min-h-11 w-full rounded-xl pl-10 pr-3 text-sm" />
+        </div>
+      )}
+      {(query || installedOnly) && !visibleModules.length && (
+        <EmptyState icon={SearchX} title={query ? 'No matching games' : 'No games installed in this category'}>
+          <button type="button" className={secondary} onClick={() => { setSearch(''); setInstalledOnly(false); }}>
+            Show all local games
+          </button>
+        </EmptyState>
+      )}
+      <div className="game-library-grid grid grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-4">
         {visibleModules.map((mod) => {
           const protectedAsset=protectedAssetIds?.has(mod.id)??false;
           const quotaAsset=quotaAssetIds?.has(mod.id)??false;
@@ -172,7 +187,7 @@ export function GameModuleLibrary({
                       (mod.is_compiled_app
                         ? mod.portable_package
                           ? ' · Online Game package'
-                          : ' · Compiled App (Runnable)'
+                          : ' · Playable game'
                         : ` · ${fileCount} ${fileCount === 1 ? 'file' : 'files'}`)}
                   </span>
                   <InstallationBadge installed={mod.installed} />
@@ -355,7 +370,7 @@ export function GameModuleLibrary({
           );
         })}
 
-        {!installedOnly && customModulesCount === 0 && (
+        {!query && !installedOnly && (customModulesCount === 0 || !localModules.length) && (
           <article className="holo-card-subtle rounded-2xl border border-dashed border-slate-300/80 dark:border-slate-700/80 p-5 flex flex-col justify-between gap-4">
             <div className="space-y-2">
               <div className="flex items-center gap-2.5">
@@ -363,7 +378,7 @@ export function GameModuleLibrary({
                   <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
                 </span>
                 <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                  Build Your Own Game Module
+                  Create your own game
                 </h2>
               </div>
               <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">

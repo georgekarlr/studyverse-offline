@@ -283,12 +283,13 @@ export function PracticeSetupModal({
               className="text-base sm:text-lg font-semibold text-slate-900 dark:text-slate-100 break-words"
             >
               Configure Study Session
+              <span className="ml-2 inline-block rounded-full bg-indigo-500/10 px-2 py-1 text-xs font-semibold text-indigo-700 dark:text-sky-300" aria-live="polite">Step {step} of 4</span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums truncate">
               {resolution.experience === 'session_game' && resolution.selectedSessionModule
                 ? resolution.selectedSessionModule.name
                 : 'Study Standard'}{' '}
-              · {content.selectedSetIds.length} set(s) · {resolution.includedEntries.length} item(s)
+              · {content.selectedSetIds.length} {content.selectedSetIds.length === 1 ? 'set' : 'sets'} · {resolution.includedEntries.length} {resolution.includedEntries.length === 1 ? 'item' : 'items'}
             </p>
           </div>
           <button
@@ -456,7 +457,7 @@ export function PracticeSetupModal({
                 onClick={() => setStep((s) => Math.min(4, s + 1) as WizardStepNumber)}
                 className="holo-btn-primary min-h-[44px] inline-flex items-center gap-1.5 rounded-xl px-5 py-2 text-sm font-semibold disabled:opacity-40"
               >
-                <span>Next</span>
+                <span>{step === 1 ? 'Choose content' : step === 2 ? 'Set rules' : 'Review session'}</span>
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </button>
             ) : (

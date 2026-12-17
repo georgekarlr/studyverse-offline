@@ -62,10 +62,18 @@ function MarketplaceLink() {
 }
 
 export function GameLibrarySegments(props: SegmentProps) {
+  const guidance = {
+    local: 'Built-in games and projects on this device in the selected category.',
+    owned: 'Games you own across all categories, including your published games. Install one to play offline.',
+    publications: 'Manage your listings across all categories or submit a saved local project.',
+  };
   return (
-    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-      <GameLibraryTabs {...props} />
-      <MarketplaceLink />
+    <div className="space-y-3">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <GameLibraryTabs {...props} />
+        <MarketplaceLink />
+      </div>
+      <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">{guidance[props.value]}</p>
     </div>
   );
 }

@@ -721,7 +721,7 @@ export function StudySetEditorView({
       )}
 
       {/* Top editor action bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200/70 dark:border-slate-700/50 pb-4">
+      <div className="editor-actions holo-card flex flex-wrap items-center justify-between gap-4 rounded-2xl p-3 sm:p-4">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
@@ -732,7 +732,7 @@ export function StudySetEditorView({
             <span>Library</span>
           </button>
           <div className="min-w-0">
-            <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100 truncate">
+            <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 line-clamp-2">
               {snapshot.title || 'Untitled Study Set'}
             </h1>
             <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
@@ -768,7 +768,7 @@ export function StudySetEditorView({
             type="button"
             onClick={handleUndo}
             disabled={undoStack.length === 0}
-            aria-label="Undo edit"
+            aria-label="Undo edit" title="Undo edit"
             className="holo-btn-secondary rounded-xl p-2 text-slate-700 dark:text-slate-200 disabled:opacity-40"
           >
             <Undo2 className="h-4 w-4" aria-hidden="true" />
@@ -777,7 +777,7 @@ export function StudySetEditorView({
             type="button"
             onClick={handleRedo}
             disabled={redoStack.length === 0}
-            aria-label="Redo edit"
+            aria-label="Redo edit" title="Redo edit"
             className="holo-btn-secondary rounded-xl p-2 text-slate-700 dark:text-slate-200 disabled:opacity-40"
           >
             <Redo2 className="h-4 w-4" aria-hidden="true" />
@@ -806,7 +806,7 @@ export function StudySetEditorView({
             className="holo-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-40 whitespace-normal max-w-full"
           >
             <Play className="h-4 w-4" aria-hidden="true" />
-            <span>Study Set</span>
+            <span>Start practice</span>
           </button>
         </div>
       </div>
@@ -924,7 +924,7 @@ export function StudySetEditorView({
               <button
                 type="button"
                 onClick={() => setPickerOpen(true)}
-                className="holo-btn-primary inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold whitespace-normal max-w-full"
+                className="holo-btn-primary inline-flex min-h-11 items-center gap-1 rounded-xl px-3 py-2 text-sm font-semibold whitespace-normal max-w-full"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Add Item</span>
@@ -941,7 +941,7 @@ export function StudySetEditorView({
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Filter items…"
                 aria-label="Filter study items"
-                className="holo-input w-full rounded-xl pl-8 pr-3 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+                className="holo-input min-h-11 w-full rounded-xl pl-8 pr-3 py-2 text-sm text-slate-900 dark:text-slate-100"
               />
             </div>
           </div>
@@ -953,8 +953,10 @@ export function StudySetEditorView({
             {filteredItems.length === 0 ? (
               <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
                 {snapshot.items.length === 0
-                  ? 'No items yet. Click Add Item to get started.'
+                  ? 'Choose Add Item to create your first question or flashcard.'
                   : 'No items match your filter.'}
+                {searchQuery && <button type="button" className="mx-auto mt-2 block min-h-10 font-semibold text-indigo-700 dark:text-sky-300"
+                  onClick={() => setSearchQuery('')}>Clear filter</button>}
               </div>
             ) : (
               filteredItems.map(({ item, idx }) => {

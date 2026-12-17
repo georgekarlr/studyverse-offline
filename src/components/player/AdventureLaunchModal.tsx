@@ -99,7 +99,7 @@ export function AdventureLaunchModal({
                   {module.name}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Schema v{module.state_version ?? 1} · Supports{' '}
+                  Works with{' '}
                   {module.supported_types.map(getItemTypeLabel).join(', ')}
                 </p>
               </div>
@@ -108,7 +108,7 @@ export function AdventureLaunchModal({
               type="button"
               onClick={onClose}
               aria-label="Close adventure launch setup"
-              className="rounded-lg p-2 text-slate-500 hover:bg-slate-200/60 dark:hover:bg-slate-800/70"
+              className="grid size-11 shrink-0 place-items-center rounded-xl text-slate-500 hover:bg-slate-200/60 dark:hover:bg-slate-800/70"
             >
               <X className="h-5 w-5" aria-hidden="true" />
             </button>
@@ -126,7 +126,7 @@ export function AdventureLaunchModal({
 
             {/* 1. World Progress: Play New or Continue */}
             <section className="holo-card-subtle rounded-2xl p-4 space-y-3">
-              <h3 className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+              <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-200">
                 1. World Save Progress
               </h3>
               {eligibility.canContinue && saveSummary ? (
@@ -196,7 +196,7 @@ export function AdventureLaunchModal({
             {/* 2. Optional Local Study Sets */}
             <section className="holo-card-subtle rounded-2xl p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-200">
                   2. Local Study Sets (Optional · {selectedSetIds.length} selected)
                 </h3>
                 <div className="flex items-center gap-2 text-xs">
@@ -278,7 +278,7 @@ export function AdventureLaunchModal({
 
             {/* 3. Study Activity Checking Mode */}
             <section className="holo-card-subtle rounded-2xl p-4 space-y-3">
-              <h3 className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+              <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-200">
                 3. Host Study Activity Checking Mode
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
