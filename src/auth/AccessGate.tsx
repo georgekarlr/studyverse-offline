@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { StudyAccountChoice } from './StudyAccountChoice';
+import { readStudyAccountHint, storeStudyAccountHint } from './studyAccountHint';
 import { useAuth } from './AuthProvider';
 import { AccountLoading } from '../components/auth/AccountUi';
 import { LoginView } from '../components/auth/LoginView';
@@ -21,6 +23,14 @@ export function AccessGate({
   const auth = useAuth();
   const [account, setAccount] = useState<boolean>(() => isAccountUrl());
   const owner = auth.record?.owner;
+  const [hint, setHint] = useState(readStudyAccountHint);
+  useEffect(() => {
+    if (hint) storeStudyAccountHint(hint);
+  }, [hint]);
+  const continueHere = useCallback(() => {
+    storeStudyAccountHint(null);
+    setHint(null);
+  }, []);
 
   useEffect(() => {
     setAccount(isAccountUrl());
@@ -51,6 +61,12 @@ export function AccessGate({
   // Authorization, not cached-record presence, controls workspace access.
   const keepWorkspace = Boolean(owner && auth.eligible);
 
+  // Never mount a different owner's workspace behind a prompt. A choice
+  // only dismisses the hint. All membership and offline checks still run.
+  if (hint && owner && !blockingCheck && !auth.signingIn) {
+    return <StudyAccountChoice key={owner} hint={hint} owner={owner} onContinue={continueHere} />;
+  }
+
   return (
     <>
       {keepWorkspace && owner && (
@@ -59,7 +75,7 @@ export function AccessGate({
         </div>
       )}
       {auth.signingIn || auth.mode === 'signed-out' || (auth.mode === 'offline' && !auth.record) ? (
-        <LoginView />
+        <LoginView fromStudyVerse={Boolean(hint)} />
       ) : blockingCheck ? (
         <AccountLoading message={auth.message} />
       ) : !auth.eligible || !owner || account ? (
