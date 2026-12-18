@@ -8,7 +8,7 @@ import {MarketplaceMetadataDialog} from './MarketplaceMetadataDialog';
 import {PublicationDialog} from './PublicationDialog';
 import {PendingPublicationPanel} from './PendingPublicationPanel';
 import {openMarketplaceManagement,editablePublicationDetails,type MarketplaceManagement,type DownloadSelection} from '../../marketplace/management';
-import {deriveOwnedGameState,listCategoryOwnedGames,type OwnedGame,type PublicationMetadata} from '../../marketplace/domain';
+import {deriveOwnedGameState,listCategoryOwnedGames,librarySource,type LibrarySource,type LibrarySourceFilter,type OwnedGame,type PublicationMetadata} from '../../marketplace/domain';
 import type {PublicationSummary} from '../../marketplace/api';
 import type {LocalManagedInstallation,DownloadIntent} from '../../marketplace/localStore';
 import {resolveManagedLaunch} from '../../marketplace/launch';
@@ -18,7 +18,7 @@ import {getGameIntegrationDescriptor,type GameIntegrationType} from '../../engin
 import type {GameModuleRecord} from '../../types/study';
 
 import { Gamepad2, RefreshCw, UploadCloud } from 'lucide-react';
-import { InstallationBadge, InstallationFilter, type LibrarySection } from './GameLibraryControls';
+import { InstallationBadge, InstallationFilter, LibrarySourceBadge, LibrarySourcePicker, type LibrarySection } from './GameLibraryControls';
 type Props={repo:StudyRepository;owner:string;category:GameIntegrationType;tab:LibrarySection;
  installationBusy?:boolean;onChanged?:()=>void;onPlayAdventure?:(mod:GameModuleRecord)=>void;onPlayIndependent?:(mod:GameModuleRecord)=>void};
 type Confirmation={requiresNetwork:boolean;title:string;description:string;label:string;destructive?:boolean;action:()=>void};
@@ -50,6 +50,7 @@ function Details({metadata}:{metadata:PublicationMetadata}){
  </details>;
 }
 interface OwnedCardProps {
+ source: LibrarySource;
  game?: OwnedGame;
  installation?: LocalManagedInstallation;
  intent?: DownloadIntent;
@@ -63,7 +64,7 @@ interface OwnedCardProps {
  uninstall: (installation:LocalManagedInstallation)=>void;
 }
 
-function OwnedGameCard({game,installation,repo,locked,online,intent,cancelDownload,canLaunch,requestDownload,play,uninstall}:OwnedCardProps){
+function OwnedGameCard({source,game,installation,repo,locked,online,intent,cancelDownload,canLaunch,requestDownload,play,uninstall}:OwnedCardProps){
  const publicationId=game?.publicationId??installation?.publicationId??intent?.publicationId;
  const category=game?.category??installation?.category??intent?.descriptor.category;
  const projection=installation && repo.getManagedLaunchProjection(installation.accountId,installation.moduleId);
@@ -86,7 +87,10 @@ function OwnedGameCard({game,installation,repo,locked,online,intent,cancelDownlo
      {game ? 'Version '+game.metadata.versionLabel : 'Account game'}
      {target && ' · '+mb(target.byteLength)}
     </span>
-    <InstallationBadge installed={Boolean(installation)} />
+    <div className="flex flex-wrap items-center gap-2">
+     <LibrarySourceBadge source={source}/>
+     <InstallationBadge installed={Boolean(installation)} />
+    </div>
    </div>
    <div className="flex min-w-0 items-center gap-2.5">
     <span className="holo-emblem flex size-7 shrink-0 items-center justify-center rounded-lg text-white"><Gamepad2 size={15} aria-hidden="true"/></span>
@@ -128,6 +132,7 @@ function ScopedMarketplaceLibraryPanel(props:Props){
  const online=useMarketplaceConnection();
  const [service,setService]=useState<MarketplaceManagement|null>(null),[snapshot,setSnapshot]=useState<Snapshot>(EMPTY);
  const [installedOnly,setInstalledOnly]=useState(false);
+ const [sourceFilter,setSourceFilter]=useState<LibrarySourceFilter>('all');
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [confirm,setConfirm]=useState<Confirmation|null>(null),[edit,setEdit]=useState<PublicationSummary|null>(null);
  const [choose,setChoose]=useState<{publication?:PublicationSummary}|null>(null);
@@ -181,7 +186,7 @@ function ScopedMarketplaceLibraryPanel(props:Props){
   });
  }
  useEffect(()=>{
-  if(tab!=='owned')setInstalledOnly(false);
+  if(tab!=='owned'){setInstalledOnly(false);setSourceFilter('all');}
   if(!online&&refreshing)abort.current?.abort();
   if(!service||!online||tab==='local'){lastVisit.current='local';return;}
   if(busy||working.current||props.installationBusy)return;
@@ -193,6 +198,7 @@ function ScopedMarketplaceLibraryPanel(props:Props){
  function published(){
   if(!active.current)return;
   setInstalledOnly(false);
+  setSourceFilter('all');
   setRefreshBoth(true);
   changed();
  }
@@ -206,8 +212,20 @@ function ScopedMarketplaceLibraryPanel(props:Props){
  const byPublication=new Map(owned.map(game=>[game.publicationId,game]));
  const byInstallation=new Map(installed.map(item=>[item.publicationId,item]));
  const byIntent=new Map(intents.map(item=>[item.publicationId,item]));
- const gameIds=installedOnly ? [...byInstallation.keys()] :
-  [...new Set([...byIntent.keys(),...byInstallation.keys(),...byPublication.keys()])];
+ const allIds=new Set([...byIntent.keys(),...byInstallation.keys(),...byPublication.keys()]);
+ const counts={all:0,owned:0,acquired:0};
+ const visibleGames:{id:string;source:LibrarySource}[]=[];
+ let installedCount=0;
+ for(const id of allIds){
+  const source=librarySource(owner,byPublication.get(id));
+  const matches=sourceFilter==='all'||sourceFilter===source;
+  const isInstalled=byInstallation.has(id);
+  if(matches&&isInstalled)installedCount++;
+  if(installedOnly&&!isInstalled)continue;
+  counts.all++;
+  if(source!=='unknown')counts[source]++;
+  if(matches)visibleGames.push({id,source});
+ }
  const fetchedAt=tab==='owned'?snapshot.ownedAt:snapshot.publicationsAt;
  function canLaunch(game?:LocalManagedInstallation){
   return game?.category==='study_adventure'?Boolean(props.onPlayAdventure):
@@ -222,11 +240,11 @@ function ScopedMarketplaceLibraryPanel(props:Props){
   notify((reset?'Game updated.':'Game installed.')+(result.warning?' '+result.warning:''));changed();
  });}
  function requestDownload(id:string,selection:DownloadSelection,reset:boolean){
-  if(reset)setConfirm({requiresNetwork:true,title:'Update installed game?',description:'A successful runtime update permanently resets this game’s local saves and progress. Completed study history and ownership remain. The old installation stays intact if the update fails.',label:'Update Game',destructive:true,action:()=>download(id,selection,true)});
+  if(reset)setConfirm({requiresNetwork:true,title:'Update installed game?',description:'A successful runtime update permanently resets this game’s local saves and progress. Your library entry and completed study history remain. The old installation stays intact if the update fails.',label:'Update Game',destructive:true,action:()=>download(id,selection,true)});
   else download(id,selection,false);
  }
  function cancelDownload(id:string){setConfirm({requiresNetwork:true,title:'Cancel download?',description:'Discard staged download data. The current installed game and saves will not be changed.',label:'Cancel Download',destructive:true,action:()=>{void run(async(s,signal)=>{const warning=await s.cancelDownload(id,signal);notify(warning??'Download canceled.');});}});}
- function uninstall(g:LocalManagedInstallation){setConfirm({requiresNetwork:false,title:'Uninstall game?',description:'The installed runtime and game-local progress will be removed. Ownership and completed study history remain. Reinstallation is possible only if the publication is still available.',label:'Uninstall',destructive:true,action:()=>{void run(async s=>{const warning=await s.uninstall(g.publicationId,g.generation);notify(warning??'Game uninstalled.');changed();});}});}
+ function uninstall(g:LocalManagedInstallation){setConfirm({requiresNetwork:false,title:'Uninstall game?',description:'The installed runtime and game-local progress will be removed. Your library entry and completed study history remain. Reinstallation is possible only if the publication is still available.',label:'Uninstall',destructive:true,action:()=>{void run(async s=>{const warning=await s.uninstall(g.publicationId,g.generation);notify(warning??'Game uninstalled.');changed();});}});}
  function play(g:LocalManagedInstallation){void run(async(s,signal)=>{
   s.local.assertInstalledEntitlement(g.publicationId,g.generation);
   const mod=repo.getManagedLaunchProjection(owner,g.moduleId);
@@ -237,7 +255,7 @@ function ScopedMarketplaceLibraryPanel(props:Props){
   if(g.category==='study_adventure')props.onPlayAdventure?.(mod);
   else if(g.category==='independent')props.onPlayIndependent?.(mod);
  });}
- function deletePublication(p:PublicationSummary){setConfirm({requiresNetwork:true,title:'Delete publication?',description:'The published runtime will no longer be available for new installations or updates. Your original local project and existing ownership history remain. Already installed authorized copies follow the existing access policy.',label:'Delete Publication',destructive:true,action:()=>{void run(async(s,signal)=>{await s.deletePublication(p,signal);notify('Publication deleted.');try{await s.fetchPublications(signal);await s.fetchOwned(signal);}catch{notify('Publication deleted. Fetch Publications and Fetch Games to refresh cached metadata.');}changed();});}});}
+ function deletePublication(p:PublicationSummary){setConfirm({requiresNetwork:true,title:'Delete publication?',description:'The published runtime will no longer be available for new installations or updates. Your original local project and existing library records remain. Already installed authorized copies follow the existing access policy.',label:'Delete Publication',destructive:true,action:()=>{void run(async(s,signal)=>{await s.deletePublication(p,signal);notify('Publication deleted.');try{await s.fetchPublications(signal);await s.fetchOwned(signal);}catch{notify('Publication deleted. Fetch Publications and Fetch Games to refresh cached metadata.');}changed();});}});}
  if(loading)return <p role="status" className="text-sm">Opening your game library…</p>;
  if(!service)return <section className="holo-card rounded-xl p-4 space-y-2">
   <p role="alert" className="text-sm">{error||'Unable to open the game library.'}</p>
@@ -246,8 +264,11 @@ function ScopedMarketplaceLibraryPanel(props:Props){
  return <section className="min-w-0 space-y-3 [overflow-wrap:anywhere]" aria-label={tab==='owned'?'Owned Games':'My Publications'}>
   <div className="holo-card flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3">
    <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
-    <h2 className="text-sm font-semibold">{tab==='owned'?'Account library ('+gameIds.length+')':'Your listings ('+publications.length+')'}</h2>
-    {tab==='owned' && <InstallationFilter count={installed.length} checked={installedOnly} onChange={setInstalledOnly}/>}
+    {tab==='owned'?<>
+     <h2 className="sr-only">Account library</h2>
+     <LibrarySourcePicker value={sourceFilter} counts={counts} onChange={setSourceFilter}/>
+     <InstallationFilter count={installedCount} checked={installedOnly} onChange={setInstalledOnly}/>
+    </>:<h2 className="text-sm font-semibold">Your listings ({publications.length})</h2>}
    </div>
    <div className="flex flex-wrap items-center gap-3">
     {fetchedAt && <span className="text-xs text-slate-600 dark:text-slate-300">Last refreshed {new Date(fetchedAt).toLocaleString()}</span>}
@@ -267,18 +288,25 @@ function ScopedMarketplaceLibraryPanel(props:Props){
   {downloading!==null&&<MarketplaceTransferPanel direction="Download" game={downloading} progress={progress}
    onPause={()=>abort.current?.abort()}/>}
   {tab==='owned'&&<>
-   {installedOnly && !gameIds.length && (
-    <p className="holo-card-subtle rounded-xl p-4 text-sm">
-     No owned games installed in this category. <button type="button" className="font-semibold underline" onClick={()=>setInstalledOnly(false)}>Show all owned games in this category</button>
+   {counts.all>counts.owned+counts.acquired&&!refreshing&&(
+    <p className="text-xs text-slate-600 dark:text-slate-300">
+     Games with an unknown publisher appear only in All. {online?'Choose Fetch Games to refresh their details.':'Reconnect to refresh their details.'}
     </p>
    )}
-   {!installedOnly && !gameIds.length && !busy && !error && (
-    <p className="holo-card rounded-xl p-4 text-sm">
-     {!online?'Connect to see your latest games in this category.':snapshot.ownedAt?'You don’t own any games in this category yet. Games you publish here will also appear in this list.':'Choose Fetch Games to load your library.'}
+   {!visibleGames.length && !busy && !error && (
+    <p role="status" className="holo-card-subtle rounded-xl p-4 text-sm">
+     {installedOnly ? 'No installed games match these filters.'
+      :!online&&!snapshot.ownedAt?'Connect to see your games in this category.'
+      :!snapshot.ownedAt?'Choose Fetch Games to load your library.'
+      :sourceFilter==='owned'?'No games published by you in this category.'
+      :sourceFilter==='acquired'?'No acquired games in this category.'
+      :'No games in this category yet. Publish a game or add one from the marketplace.'}
+     {(installedOnly||sourceFilter!=='all')&&<button type="button" className="ml-2 min-h-11 font-semibold underline"
+      onClick={()=>{setInstalledOnly(false);setSourceFilter('all');}}>Show all games in this category</button>}
     </p>
    )}
    <div className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-4">
-    {gameIds.map(id=><OwnedGameCard key={id} repo={repo} game={byPublication.get(id)}
+    {visibleGames.map(({id,source})=><OwnedGameCard key={id} source={source} repo={repo} game={byPublication.get(id)}
       installation={byInstallation.get(id)} intent={byIntent.get(id)} cancelDownload={cancelDownload} locked={locked}
       online={online} canLaunch={canLaunch(byInstallation.get(id))} requestDownload={requestDownload} play={play} uninstall={uninstall}/>)}
    </div>

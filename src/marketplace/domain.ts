@@ -42,6 +42,16 @@ export interface OwnedGame extends MarketplaceIdentity {
   readonly runtime: RuntimeFingerprint | null;
 }
 
+export type LibrarySource = 'owned' | 'acquired' | 'unknown';
+export type LibrarySourceFilter = 'all' | Exclude<LibrarySource, 'unknown'>;
+
+/** Publisher identity is independent of installation and play access.
+ * Missing metadata must never turn an installation into a publisher claim. */
+export function librarySource(accountId: string, game?: OwnedGame): LibrarySource {
+  if (!game || game.accountId !== accountId || typeof game.creatorAccountId !== 'string' || !game.creatorAccountId.trim()) return 'unknown';
+  return game.creatorAccountId.toLowerCase() === accountId.toLowerCase() ? 'owned' : 'acquired';
+}
+
 export interface ManagedInstallation extends MarketplaceIdentity {
   readonly category: GameIntegrationType;
   readonly runtime: RuntimeFingerprint;

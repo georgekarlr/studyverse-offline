@@ -1,3 +1,5 @@
+import { useId } from 'react';
+import type { LibrarySource, LibrarySourceFilter } from '../../marketplace/domain';
 import { Check, Cloud, ExternalLink, HardDrive, Store, UploadCloud } from 'lucide-react';
 
 const marketplaceUrl = 'https://studyverse.ceintelly.com/marketplace';
@@ -64,7 +66,7 @@ function MarketplaceLink() {
 export function GameLibrarySegments(props: SegmentProps) {
   const guidance = {
     local: 'Built-in games and projects on this device in the selected category.',
-    owned: 'Games you own in this category, including your published games. Install one to play offline.',
+    owned: 'Choose Owned for games you published or Acquired for games from other publishers.',
     publications: 'Manage listings and saved submissions or publish a local game in this category.',
   };
   return (
@@ -74,6 +76,40 @@ export function GameLibrarySegments(props: SegmentProps) {
         <MarketplaceLink />
       </div>
       <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">{guidance[props.value]}</p>
+    </div>
+  );
+}
+
+const sourceLabels = { all: 'All', owned: 'Owned', acquired: 'Acquired', unknown: 'Publisher unknown' };
+
+export function LibrarySourceBadge({ source }: { source: LibrarySource }) {
+  const color = {
+    owned: 'bg-indigo-500/10 text-indigo-800 dark:text-indigo-200',
+    acquired: 'bg-teal-500/10 text-teal-800 dark:text-teal-200',
+    unknown: 'bg-slate-500/10 text-slate-700 dark:text-slate-300',
+  }[source];
+  return <span className={'rounded-full px-2.5 py-1 text-xs font-semibold ' + color}>{sourceLabels[source]}</span>;
+}
+
+export function LibrarySourcePicker({ value, counts, onChange }: {
+  value: LibrarySourceFilter;
+  counts: Record<LibrarySourceFilter, number>;
+  onChange: (value: LibrarySourceFilter) => void;
+}) {
+  const name = useId();
+  return (
+    <div role="radiogroup" aria-label="Filter games by publisher" className="holo-card-subtle grid w-full min-w-0 grid-cols-3 gap-1 rounded-xl p-1 sm:w-auto">
+      {(['all', 'owned', 'acquired'] as const).map(source => (
+        <label key={source} className="relative flex min-w-0 cursor-pointer">
+          <input type="radio" name={name} className="peer sr-only" checked={source === value}
+            value={source} onChange={() => onChange(source)} />
+          <span className={`flex min-h-11 w-full flex-wrap items-center justify-center gap-x-1.5 rounded-lg px-1 text-xs font-semibold peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-sky-500 sm:px-4 ${
+            source === value ? 'holo-btn-primary' : 'text-slate-600 hover:bg-indigo-500/10 dark:text-slate-300'
+          }`}>
+            {sourceLabels[source]} <span className="tabular-nums">({counts[source]})</span>
+          </span>
+        </label>
+      ))}
     </div>
   );
 }
