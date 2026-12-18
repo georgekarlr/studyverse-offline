@@ -1,3 +1,4 @@
+import { names, sourceOf } from './workspace-switch';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { StudyAccountChoice } from './StudyAccountChoice';
 import { readStudyAccountHint, storeStudyAccountHint } from './studyAccountHint';
@@ -75,7 +76,7 @@ export function AccessGate({
         </div>
       )}
       {auth.signingIn || auth.mode === 'signed-out' || (auth.mode === 'offline' && !auth.record) ? (
-        <LoginView fromStudyVerse={Boolean(hint)} />
+        <LoginView fromWorkspace={hint && !hint.endsWith('.guest') ? names[sourceOf(hint)] : undefined} />
       ) : blockingCheck ? (
         <AccountLoading message={auth.message} />
       ) : !auth.eligible || !owner || account ? (

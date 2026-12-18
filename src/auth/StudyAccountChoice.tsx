@@ -1,3 +1,4 @@
+import { names, sourceOf } from './workspace-switch';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, LogOut, Users } from 'lucide-react';
 import { AccountLoading, Notice, StudyBrand, muted, primary, secondary } from '../components/auth/AccountUi';
@@ -51,10 +52,10 @@ export function StudyAccountChoice({ owner, hint, onContinue }: Props) {
           </h1>
           <p className={'break-words text-sm leading-6 ' + muted}>
             You’re signed in to StudyVerse Offline{handle ? ' as @' + handle.replace(/^@/, '') : ''}.
-            {' '}Keep this account to continue with its library and progress, or sign out here and sign in with the account you use on StudyVerse.
+            {' '}Keep this account to continue with its library and progress, or sign out here and sign in with the account you use in {names[sourceOf(hint)]}.
           </p>
           <p className={'text-sm leading-6 ' + muted}>
-            Signing out affects other Offline tabs on this browser. Your StudyVerse sign-in stays the same.
+            Save unfinished work in other Offline tabs before signing out. Your saved library stays on this device.
           </p>
           {!online && <Notice>Connect to the internet to switch accounts.</Notice>}
           <div className="space-y-3">

@@ -10,7 +10,7 @@ type Method = 'passkey' | 'password';
 const field = 'holo-input min-h-12 w-full rounded-xl py-3 pl-11 pr-3 text-base placeholder:text-slate-500 dark:placeholder:text-slate-400';
 const fieldIcon = 'pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-500 dark:text-slate-400';
 
-export function LoginView({ fromStudyVerse = false }: { fromStudyVerse?: boolean }) {
+export function LoginView({ fromWorkspace }: { fromWorkspace?: string }) {
   const auth = useAuth();
   const online = useOnlineStatus();
   const supported = passkeysAvailable();
@@ -60,8 +60,8 @@ export function LoginView({ fromStudyVerse = false }: { fromStudyVerse?: boolean
           </div>
           <h1 className="text-2xl font-extrabold dark:text-white">Sign In to StudyVerse</h1>
           <p className="text-sm leading-6 text-slate-600 dark:text-slate-400">
-            {fromStudyVerse
-              ? 'Use the same account you’re signed in with on StudyVerse to open Study + Games.'
+            {fromWorkspace
+              ? 'Use the same account you’re signed in with on ' + fromWorkspace + ' to open Study + Games.'
               : 'Sign in online to verify your membership. Then use your saved study sets and games offline.'}
           </p>
         </div>

@@ -1,3 +1,4 @@
+import { WorkspaceLink } from '../ui/WorkspaceLink';
 import {useEffect,useRef,useState} from 'react';
 import {ArrowLeft,BookOpen,CheckCircle2,ArrowRight} from 'lucide-react';
 import {publishedApi,type StudyItem,type Receipt} from './published-api';
@@ -85,7 +86,8 @@ export default function PublishedStudy({owner,id}:Props){
   return <main className="published-study px-4 py-6 sm:py-10">
     <div className="mx-auto max-w-3xl space-y-6">
       <nav className="flex flex-wrap justify-between gap-4 text-sm font-semibold text-cyan-200">
-        <a className="inline-flex items-center gap-2" href={marketplace}><ArrowLeft size={17}/>Marketplace</a>
+        <WorkspaceLink className="inline-flex items-center gap-2" href={marketplace}><ArrowLeft size={17}/>Marketplace</WorkspaceLink>
+        <WorkspaceLink href="https://creator-studyverse.ceintelly.com/creator" target="_blank" rel="noopener noreferrer">Creator</WorkspaceLink>
         <a href="/dashboard">Study + Games</a>
       </nav>
       <header className="space-y-3">

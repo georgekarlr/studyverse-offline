@@ -1,3 +1,4 @@
+import { WorkspaceLink } from '../ui/WorkspaceLink';
 import React, { useMemo, useState } from 'react';
 import {
   CloudDownload, LibraryBig, SearchX,
@@ -146,10 +147,10 @@ export function LibraryView({
           <button type="button" onClick={() => setOnlineSetsOpen(true)} aria-haspopup="dialog" className={secondary}>
             <CloudDownload size={17} aria-hidden="true" />Get Online Sets
           </button>
-          <a href={creatorStudySetsUrl} target="_blank" rel="noopener noreferrer" className={link + ' inline-flex min-h-11 items-center gap-1'}>
+          <WorkspaceLink href={creatorStudySetsUrl} target="_blank" rel="noopener noreferrer" className={link + ' inline-flex min-h-11 items-center gap-1'}>
             Edit Online Sets<ExternalLink size={15} aria-hidden="true" />
             <span className="sr-only"> in StudyVerse Creator (opens in a new tab)</span>
-          </a>
+          </WorkspaceLink>
         </div>
       </section>
 
