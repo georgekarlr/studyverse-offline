@@ -83,13 +83,20 @@ const DEFAULT_PREFS: UserPreferences = {
   default_timer_seconds: 120,
 };
 
+const PublishedStudy=React.lazy(()=>import('./components/published/PublishedStudy'));
+
 export default function App() {
+  const [publication]=useState(()=>/^\/study\/published\/([a-f0-9-]{36})\/?$/i.exec(window.location.pathname)?.[1]?.toLowerCase());
   // Capture the browser entry before async auth and local database startup.
   const [bootEntry]=useState(readNavigationEntry);
   return (
     <AuthProvider>
       <AccessGate
-        workspace={(owner, openAccount) => (
+        workspace={(owner, openAccount) => publication ? (
+          <React.Suspense fallback={<p role="status" className="p-6">Opening Study Set…</p>}>
+            <PublishedStudy key={owner+':'+publication} owner={owner} id={publication} />
+          </React.Suspense>
+        ) : (
           <Workspace key={owner} owner={owner} openAccount={openAccount} bootEntry={bootEntry} />
         )}
       />
