@@ -1,99 +1,186 @@
-import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {ArrowDown,ArrowUp,FileText,X} from 'lucide-react';
-import {createStudyWord,wordCatalog,wordQuestion,WORD_LABELS,WORD_TYPES,MAX_WORD_ITEMS,MAX_WORD_SETS,type WordSource,type WordGroup,type WordOrder,type WordAnswers} from '../../engine/studyWordExport';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, Check, Download, FileText, X } from 'lucide-react';
+import {
+  arrangeWordEntries, createStudyWord, MAX_WORD_ITEMS, MAX_WORD_SETS, wordCatalog,
+  type WordEntry, type WordSource,
+} from '../../engine/studyWordExport';
+import { TopLayerDialog } from '../ui/TopLayerDialog';
+import { primary, secondary } from '../ui/WorkspaceUi';
+import { LayoutStep, QuestionStep, ReviewStep, SetStep, type WordLayout } from './WordExportSteps';
 
-type Props={sources:readonly WordSource[];initialSetIds:readonly string[];onClose:()=>void;editor?:boolean};
-const field='holo-input w-full rounded-xl px-3 py-2 text-sm';
-const secondary='holo-btn-secondary rounded-xl px-3 py-2 text-sm font-medium disabled:opacity-40';
-export function StudyWordExportDialog({sources,initialSetIds,onClose,editor=false}:Props){
- const dialog=useRef<HTMLDialogElement>(null);
- const [setIds,setSetIds]=useState<string[]>(()=>[...initialSetIds]);
- const chosen=useMemo(()=>setIds.map(id=>sources.find(s=>s.id===id)).filter((s):s is WordSource=>!!s),[setIds,sources]);
- const catalog=useMemo(()=>wordCatalog(chosen),[chosen]);
- const [selected,setSelected]=useState<string[]>(()=>wordCatalog(sources.filter(s=>initialSetIds.includes(s.id))).slice(0,MAX_WORD_ITEMS).map(e=>e.key));
- const [group,setGroup]=useState<WordGroup>('none'),[order,setOrder]=useState<WordOrder>('custom'),[answers,setAnswers]=useState<WordAnswers>('none');
- const [error,setError]=useState(''),[notice,setNotice]=useState('');
- const [search,setSearch]=useState(''),[filter,setFilter]=useState('all');
- const selectedSet=useMemo(()=>new Set(selected),[selected]);
- const map=useMemo(()=>new Map(catalog.map(e=>[e.key,e])),[catalog]);
- const ordered=selected.map(k=>map.get(k)).filter((e):e is NonNullable<typeof e>=>!!e);
- const remaining=catalog.filter(e=>!selectedSet.has(e.key));
- const shown=[...ordered,...remaining].filter(e=>(filter==='all'||filter===e.data.item_type)&&(!search.trim()||(wordQuestion(e.data)+' '+e.setTitle).toLowerCase().includes(search.trim().toLowerCase())));
- useEffect(()=>{dialog.current?.showModal();},[]);
- const toggleSet=(id:string,checked:boolean)=>{
-  const next=checked?[...setIds,id]:setIds.filter(x=>x!==id);
-  if(next.length>MAX_WORD_SETS){setError('Choose at most 10 Study Sets.');return;}
-  const nextSources=next.map(k=>sources.find(s=>s.id===k)).filter((s):s is WordSource=>!!s);
-  const nextCatalog=wordCatalog(nextSources),allowed=new Set(nextCatalog.map(e=>e.key));
-  setSetIds(next);setSelected(old=>{
-   const keep=old.filter(k=>allowed.has(k));
-   return checked?[...keep,...nextCatalog.filter(e=>e.setId===id&&!keep.includes(e.key)).map(e=>e.key)].slice(0,MAX_WORD_ITEMS):keep;
-  });
-  if(next.length<2&&(group==='set'||group==='both'))setGroup('none');
-  setError('');setNotice('');
- };
- const changeSelection=(keys:readonly string[],checked:boolean)=>{
-  const ids=new Set(keys);
-  setSelected(old=>checked?[...new Set([...old,...keys])].slice(0,MAX_WORD_ITEMS):old.filter(k=>!ids.has(k)));
-  setNotice('');
- };
- const move=(key:string,to:number)=>{
-  setSelected(old=>{const from=old.indexOf(key);if(from<0||to<0||to>=old.length||from===to)return old;
-   const next=[...old];next.splice(from,1);next.splice(to,0,key);return next;});
- };
- const download=()=>{
-  setError('');setNotice('');
-  try{
-   const blob=createStudyWord(chosen,selected,group,order,answers),url=URL.createObjectURL(blob);
-   try{const a=document.createElement('a');a.href=url;a.download='study-reviewer.docx';document.body.appendChild(a);try{a.click();}finally{a.remove();}}
-   finally{window.setTimeout(()=>URL.revokeObjectURL(url),60000);}
-   setNotice('Word document prepared. Check your downloads.');
-  }catch(e){setError(e instanceof Error?e.message:'Could not create the Word document.');}
- };
- return <dialog ref={dialog} aria-label="Export to Word" onCancel={e=>{e.preventDefault();onClose();}}
-  className="m-auto max-h-[90dvh] w-[min(95vw,64rem)] overflow-y-auto rounded-2xl border border-slate-300 bg-white p-4 text-slate-900 backdrop:bg-black/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 sm:p-6">
-  <div className="flex items-center justify-between gap-3"><h2 className="text-xl font-bold">Export to Word</h2><button className={secondary} onClick={onClose}><X className="inline h-4 w-4"/> Close</button></div>
-  <p className="my-3 text-sm text-slate-600 dark:text-slate-300">{editor?'Export the current editor snapshot, including unsaved edits.':'Export locally saved Study Sets.'} The document is created on this device and is not encrypted. Include answers only when you intend to share them.</p>
-  {!editor&&<fieldset className="mb-4 rounded-xl border border-slate-300 p-3 dark:border-slate-700">
-   <legend className="px-2 font-semibold">Study Sets ({setIds.length}/{MAX_WORD_SETS})</legend>
-   <div className="max-h-40 space-y-2 overflow-y-auto">{sources.map(s=><label key={s.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={setIds.includes(s.id)} disabled={!s.items.length} onChange={e=>toggleSet(s.id,e.target.checked)}/>{s.title} ({s.items.length})</label>)}</div>
-  </fieldset>}
-  <div className="grid gap-3 sm:grid-cols-3">
-   <label className="text-sm font-semibold">Group by<select className={field} value={group} onChange={e=>setGroup(e.target.value as WordGroup)}>
-    <option value="none">Mixed items (no grouping)</option>{chosen.length>1&&<option value="set">Study Sets</option>}<option value="type">Study Item types</option>{chosen.length>1&&<option value="both">Study Sets, then types</option>}
-   </select></label>
-   <label className="text-sm font-semibold">Arrangement<select className={field} value={order} onChange={e=>setOrder(e.target.value as WordOrder)}>
-    <option value="custom">Custom arrangement</option><option value="original">Original order</option><option value="random">Randomized order</option>
-   </select></label>
-   <label className="text-sm font-semibold">Answer key<select className={field} value={answers} onChange={e=>setAnswers(e.target.value as WordAnswers)}>
-    <option value="none">No answers</option><option value="inline">After each question</option><option value="end">At the end</option>
-   </select></label>
-  </div>
-  <p className="my-2 text-xs text-slate-500 dark:text-slate-400">Questions are numbered directly; type headings appear only with type grouping. Grouping takes priority over order. For random mixed sets, use Mixed items and Randomized order.</p>
-  <fieldset className="my-3 rounded-xl border border-slate-300 p-3 dark:border-slate-700"><legend className="px-2 font-semibold">Include item types</legend>
-   <div className="flex flex-wrap gap-3">{WORD_TYPES.map(type=>{
-    const entries=catalog.filter(e=>e.data.item_type===type);if(!entries.length)return null;
-    const count=entries.filter(e=>selectedSet.has(e.key)).length;
-    return <label key={type} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={count===entries.length} ref={el=>{if(el)el.indeterminate=count>0&&count<entries.length;}} onChange={e=>changeSelection(entries.map(x=>x.key),e.target.checked)}/>{WORD_LABELS[type]} ({count}/{entries.length})</label>;
-   })}</div>
-  </fieldset>
-  <div className="flex flex-wrap items-center gap-2">
-   <button className={secondary} onClick={()=>changeSelection(catalog.map(e=>e.key),true)}>Include all</button>
-   <button className={secondary} onClick={()=>setSelected([])}>Exclude all</button>
-   <span className="text-sm">{selected.length} of {catalog.length} selected (max {MAX_WORD_ITEMS})</span>
-  </div>
-  {catalog.length>MAX_WORD_ITEMS&&<p className="my-2 text-sm text-amber-700 dark:text-amber-200">Only 2,000 items can be included per export. Exclude items to make room for other selections.</p>}
-  <div className="my-3 grid gap-2 sm:grid-cols-2"><input className={field} aria-label="Search questions" placeholder="Search questions" value={search} onChange={e=>setSearch(e.target.value)}/><select className={field} aria-label="Filter item type" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All types</option>{WORD_TYPES.map(t=><option key={t} value={t}>{WORD_LABELS[t]}</option>)}</select></div>
-  <div className="max-h-[36vh] space-y-2 overflow-y-auto rounded-xl border border-slate-300 p-2 dark:border-slate-700">
-   {shown.map(e=>{const index=selected.indexOf(e.key);return <div key={e.key} className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 p-2 dark:border-slate-700">
-    <label className="flex min-w-0 flex-1 items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={index>=0} disabled={index<0&&selected.length>=MAX_WORD_ITEMS} onChange={event=>changeSelection([e.key],event.target.checked)}/>
-      <span className="min-w-0 break-words">{wordQuestion(e.data)||'Incomplete question'}<span className="block text-xs text-slate-500 dark:text-slate-400">{e.setTitle} · {WORD_LABELS[e.data.item_type]}</span></span></label>
-    {index>=0&&order==='custom'&&<div className="flex items-center gap-1"><input aria-label="Move to position" key={e.key+':'+index} type="number" min={1} max={selected.length} defaultValue={index+1} className="holo-input w-20 rounded-lg px-2 py-1 text-sm" onBlur={event=>{const pos=Number(event.target.value);if(Number.isInteger(pos)&&pos>=1&&pos<=selected.length)move(e.key,pos-1);else event.target.value=String(index+1);}} onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur();}}/><button aria-label="Move up" className={secondary} disabled={index===0} onClick={()=>move(e.key,index-1)}><ArrowUp className="h-4 w-4"/></button><button aria-label="Move down" className={secondary} disabled={index===selected.length-1} onClick={()=>move(e.key,index+1)}><ArrowDown className="h-4 w-4"/></button></div>}
-   </div>;})}
-   {!shown.length&&<p className="p-3 text-sm text-slate-500">No items match the selection.</p>}
-  </div>
-  <div className="mt-4 flex flex-wrap items-center gap-3"><button className="holo-btn-primary inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-40" disabled={!selected.length||!chosen.length} onClick={download}><FileText className="h-4 w-4"/> Export Word document</button>
-   {notice&&<span role="status" className="text-sm text-emerald-700 dark:text-emerald-300">{notice}</span>}</div>
-  {error&&<p role="alert" className="mt-2 text-sm text-rose-600 dark:text-rose-300">{error}</p>}
- </dialog>;
+type Props = {
+  sources: readonly WordSource[];
+  initialSetIds: readonly string[];
+  onClose: () => void;
+  editor?: boolean;
+};
+
+const steps = [
+  {id:'sets', label:'Study sets', title:'Choose study sets'},
+  {id:'questions', label:'Questions', title:'Select questions'},
+  {id:'layout', label:'Layout', title:'Set up your document'},
+  {id:'review', label:'Review', title:'Review your export'},
+] as const;
+
+function downloadWord(blob:Blob) {
+  const url=URL.createObjectURL(blob);
+  const anchor=document.createElement('a');
+  try {
+    anchor.href=url;
+    anchor.download='study-reviewer.docx';
+    document.body.appendChild(anchor);
+    anchor.click();
+  } finally {
+    anchor.remove();
+    window.setTimeout(()=>URL.revokeObjectURL(url),60000);
+  }
+}
+
+export function StudyWordExportDialog({sources,initialSetIds,onClose,editor=false}:Props) {
+  const titleId=useId();
+  const heading=useRef<HTMLHeadingElement>(null);
+  const flow=editor?steps.slice(1):steps;
+  const [index,setIndex]=useState(0);
+  const step=flow[index];
+  const [ids,setIds]=useState(()=>[...initialSetIds]);
+  const sourcesById=useMemo(()=>new Map(sources.map(source=>[source.id,source])),[sources]);
+  const chosen=useMemo(()=>ids.map(id=>sourcesById.get(id)).filter((s):s is WordSource=>!!s),[ids,sourcesById]);
+  const catalog=useMemo(()=>wordCatalog(chosen),[chosen]);
+  const [selected,setSelected]=useState(()=>catalog.slice(0,MAX_WORD_ITEMS).map(e=>e.key));
+  const selection=useMemo(()=>new Set(selected),[selected]);
+  const ordered=useMemo(()=>{
+    const byKey=new Map(catalog.map(entry=>[entry.key,entry]));
+    return selected.map(key=>byKey.get(key)!);
+  },[catalog,selected]);
+  const [layout,setLayout]=useState<WordLayout>({group:'none',order:'custom',answers:'none'});
+  const [reviewed,setReviewed]=useState<WordEntry[]>([]);
+  const [error,setError]=useState('');
+  const [downloaded,setDownloaded]=useState(false);
+  const canContinue=chosen.length>0 && (step.id==='sets'||selected.length>0);
+  const last=step.id==='review';
+
+  useEffect(()=>{heading.current?.focus({preventScroll:true});},[index]);
+
+  function toggleSet(id:string,checked:boolean) {
+    const source=sourcesById.get(id);
+    if(!source || (checked && ids.length>=MAX_WORD_SETS))return;
+    const next=checked?[...ids,id]:ids.filter(key=>key!==id);
+    setIds(next);
+    if(checked) {
+      changeSelection(wordCatalog([source]),true);
+    } else {
+      changeSelection(catalog.filter(e=>e.setId===id),false);
+    }
+    if(next.length<2 && (layout.group==='set'||layout.group==='both')){
+      setLayout({...layout,group:layout.group==='both'?'type':'none'});
+    }
+  }
+
+  function changeSelection(entries:WordEntry[],checked:boolean) {
+    setError('');
+    setSelected(previous=>{
+      const next=new Set(previous);
+      for(const {key} of entries){
+        if(!checked)next.delete(key);
+        else if(next.size<MAX_WORD_ITEMS)next.add(key);
+      }
+      return [...next];
+    });
+  }
+
+  function move(from:number,to:number) {
+    if(from===to||to<0||to>=selected.length)return;
+    setSelected(previous=>{
+      const next=[...previous];
+      const [key]=next.splice(from,1);
+      next.splice(to,0,key);
+      return next;
+    });
+  }
+
+  function navigate(target:number) {
+    if(target<0||target>=flow.length||target>index+1||(target>index&&!canContinue))return;
+    setError('');
+    setDownloaded(false);
+    if(flow[target].id==='review'){
+      try {
+        setReviewed(arrangeWordEntries(chosen,selected,layout.group,layout.order));
+      } catch(reason) {
+        setError(reason instanceof Error?reason.message:'Check the selected questions and try again.');
+        return;
+      }
+    }
+    setIndex(target);
+  }
+
+  function download() {
+    setError('');
+    setDownloaded(false);
+    try {
+      // Keep the reviewed question order even when randomization is selected.
+      const keys=reviewed.map(entry=>entry.key);
+      downloadWord(createStudyWord(chosen,keys,layout.group,'custom',layout.answers));
+      setDownloaded(true);
+    } catch(reason) {
+      setError(reason instanceof Error?reason.message:'Could not create the Word document.');
+    }
+  }
+
+  return <TopLayerDialog titleId={titleId} onCancel={onClose}>
+    <div className="app-top-layer-panel rounded-2xl sm:min-h-[min(32rem,75dvh)]">
+      <header className="app-top-layer-heading space-y-2 px-4 py-3 sm:px-6">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+            <FileText size={21} className="hidden text-indigo-700 dark:text-sky-300 sm:block" aria-hidden="true"/>
+            <h2 id={titleId} className="text-lg font-bold">Export to Word</h2>
+            <span className="rounded-full bg-indigo-500/10 px-2.5 py-1 text-xs font-semibold text-indigo-800 dark:text-sky-200">
+              Step {index+1} of {flow.length}
+            </span>
+          </div>
+          <button type="button" aria-label="Close export" className="grid size-11 shrink-0 place-items-center rounded-xl hover:bg-slate-400/10" onClick={onClose}>
+            <X size={20} aria-hidden="true"/>
+          </button>
+        </div>
+        <nav aria-label="Export steps" className="flex gap-2 [@media(max-height:420px)]:hidden">
+          {flow.map(({id,label},i)=><button key={id} type="button" disabled={i>=index}
+            onClick={()=>navigate(i)} aria-current={i===index?'step':undefined}
+            className={'flex min-w-0 flex-1 flex-col items-center justify-center gap-2 rounded-lg text-xs font-semibold sm:text-sm '+
+              (i===index?'text-indigo-700 dark:text-sky-300':i<index?'text-emerald-800 hover:underline dark:text-emerald-300':'text-slate-500 dark:text-slate-400')}>
+            <span className={'h-1 w-full rounded-full '+(i<index?'bg-emerald-500':i===index?'bg-indigo-600 dark:bg-sky-400':'bg-slate-200 dark:bg-slate-700')}/>
+            <span className="inline-flex items-center gap-1">{i<index&&<Check size={14} aria-hidden="true" className="hidden sm:inline"/>}{label}</span>
+          </button>)}
+        </nav>
+      </header>
+      <div key={step.id} className="app-top-layer-body space-y-4 p-4 sm:p-6">
+        <h3 ref={heading} tabIndex={-1} className="text-base font-semibold outline-none">
+          <span className="sr-only">Step {index+1} of {flow.length}. </span>{step.title}
+        </h3>
+        {step.id==='sets' && <SetStep sources={sources} ids={ids} toggle={toggleSet}/>}
+        {step.id==='questions' && <QuestionStep catalog={catalog} selection={selection} change={changeSelection}
+          editorTitle={editor?chosen[0]?.title??'':undefined}/>}
+        {step.id==='layout' && <LayoutStep entries={ordered} multiple={chosen.length>1} layout={layout}
+          change={next=>{setLayout(next);setError('');}} move={move}/>}
+        {last && <ReviewStep entries={reviewed} layout={layout} shuffle={()=>navigate(index)}/>}
+      </div>
+      <footer className="app-top-layer-actions space-y-2 border-t border-slate-400/25 p-3 sm:px-6 sm:py-4">
+        {error && <div role="alert" className="max-h-[18dvh] overflow-y-auto text-sm text-rose-700 [overflow-wrap:anywhere] dark:text-rose-300">
+          {error} {last && <button type="button" className="font-semibold underline" onClick={()=>navigate(flow.findIndex(s=>s.id==='questions'))}>Edit selection</button>}
+        </div>}
+        {downloaded && <p role="status" className="text-sm text-emerald-800 dark:text-emerald-300">Word document prepared. Check your downloads.</p>}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button type="button" className={secondary} onClick={()=>index?navigate(index-1):onClose()}>
+            {index>0 && <ArrowLeft size={16} aria-hidden="true"/>}{index?'Back':'Cancel'}
+          </button>
+          <span role="status" className="text-xs font-medium tabular-nums text-slate-600 dark:text-slate-300 max-[385px]:sr-only">
+            {step.id==='sets'?ids.length+' / '+MAX_WORD_SETS+' sets':selected.length+(selected.length===1?' question':' questions')}
+          </span>
+          {last?<button key="export" type="button" className={primary} onClick={download} disabled={!reviewed.length}>
+            <Download size={16} aria-hidden="true"/>Download Word
+          </button>:<button key="next" type="button" className={primary} disabled={!canContinue} onClick={()=>navigate(index+1)}>
+            {flow[index+1].id==='review'?'Review':'Next'}<ArrowRight size={16} aria-hidden="true"/>
+          </button>}
+        </div>
+      </footer>
+    </div>
+  </TopLayerDialog>;
 }
