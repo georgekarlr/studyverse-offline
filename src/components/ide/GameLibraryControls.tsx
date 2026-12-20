@@ -67,7 +67,7 @@ export function GameLibrarySegments(props: SegmentProps) {
   const guidance = {
     local: 'Built-in games and projects on this device in the selected category.',
     owned: 'Choose Owned for games you published or Acquired for games from other publishers.',
-    publications: 'Manage listings and saved submissions or publish a local game in this category.',
+    publications: 'Publish a local game or update an existing listing in this category.',
   };
   return (
     <div className="space-y-3">

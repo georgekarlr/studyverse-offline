@@ -7,7 +7,7 @@ import {ConfirmDialog} from '../ui/ConfirmDialog';
 import {LocalGamePicker} from './LocalGamePicker';
 import {MarketplaceMetadataDialog} from './MarketplaceMetadataDialog';
 import {PublicationDialog} from './PublicationDialog';
-import {PendingPublicationPanel} from './PendingPublicationPanel';
+import {openPublicationDrafts} from '../../marketplace/publicationDrafts';
 import {openMarketplaceManagement,editablePublicationDetails,type MarketplaceManagement,type DownloadSelection} from '../../marketplace/management';
 import {deriveOwnedGameState,listCategoryOwnedGames,librarySource,type LibrarySource,type LibrarySourceFilter,type OwnedGame,type PublicationMetadata} from '../../marketplace/domain';
 import type {PublicationSummary} from '../../marketplace/api';
@@ -138,7 +138,15 @@ function ScopedMarketplaceLibraryPanel(props:Props){
  const [confirm,setConfirm]=useState<Confirmation|null>(null),[edit,setEdit]=useState<PublicationSummary|null>(null);
  const [choose,setChoose]=useState<{publication?:PublicationSummary}|null>(null);
  const [submission,setSubmission]=useState<{publication?:PublicationSummary;source:GameModuleRecord}|null>(null);
- const [draftEpoch,setDraftEpoch]=useState(0);
+ // Sweep legacy committed copies on entry, including projects no longer in Local.
+ useEffect(()=>{
+  if(tab!=='publications')return;
+  const controller=new AbortController();
+  void openPublicationDrafts(repo,owner).then(store=>{
+   if(!controller.signal.aborted)return store.retireCompleted(online,controller.signal);
+  }).catch(()=>{if(!controller.signal.aborted)setNotice('Unable to check previous uploads on this device.');});
+  return()=>controller.abort();
+ },[tab,repo,owner,online]);
  const [refreshBoth,setRefreshBoth]=useState(false);
  const [refreshing,setRefreshing]=useState(false);
  const lastVisit=useRef<LibrarySection>('local');
@@ -333,7 +341,6 @@ function ScopedMarketplaceLibraryPanel(props:Props){
     </div>
    </article>)}
    </div>
-   <PendingPublicationPanel key={draftEpoch} repo={repo} owner={owner} category={category} disabled={locked} onChanged={published}/>
   </>}
   <ConfirmDialog open={!!confirm} title={confirm?.title??''} description={confirm?.description??''} confirmLabel={confirm?.label??'Confirm'} destructive={confirm?.destructive}
    confirmDisabled={locked||Boolean(confirm?.requiresNetwork&&!online)}
@@ -364,6 +371,6 @@ function ScopedMarketplaceLibraryPanel(props:Props){
   {submission&&(!listing||listing.runtime)&&<PublicationDialog owner={owner} repo={repo} module={submission.source}
    destination={listing?.runtime?{publicationId:listing.publicationId,expectedBaseRevision:listing.runtime.revision,expectedMetadataGeneration:listing.metadataGeneration}:undefined}
    initialMetadata={listing?{...editablePublicationDetails(listing),releaseNotes:''}:undefined}
-   onClose={()=>{setSubmission(null);setDraftEpoch(n=>n+1);}} onPublished={published}/>}
+   onClose={()=>setSubmission(null)} onPublished={published}/>}
  </section>;
 }

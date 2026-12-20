@@ -33,10 +33,14 @@ export function normalizePublicationDetails(value:Details):Details{
  if(value.visibility!=='private'&&value.visibility!=='public')throw new Error('Choose a visibility.');
  const pricing=normalizeGamePricing(value.pricing);
  if(pricing.kind==='paid'&&value.visibility!=='private')throw new Error('Choose Only me for a paid game while checkout is unavailable.');
+ return {...normalizeListingFields(value),visibility:value.visibility,pricing,
+  versionLabel:bounded(value.versionLabel,'Version',80,true),releaseNotes:bounded(value.releaseNotes,'Release notes',6000)};
+}
+
+export function normalizeListingFields(value:Pick<Details,'title'|'description'|'tags'|'youtubeUrl'>){
  if(value.tags.length<1||value.tags.length>12)throw new Error('Enter 1 to 12 tags.');
  const tags=value.tags.map(t=>bounded(t,'Tag',40,true));
  if(new Set(tags.map(t=>t.toLowerCase())).size!==tags.length)throw new Error('Tags must be unique.');
  return {title:bounded(value.title,'Title',120,true),description:bounded(value.description,'Description',12000),
-  tags,youtubeUrl:canonicalPublicationVideo(value.youtubeUrl),visibility:value.visibility,pricing,
-  versionLabel:bounded(value.versionLabel,'Version',80,true),releaseNotes:bounded(value.releaseNotes,'Release notes',6000)};
+  tags,youtubeUrl:canonicalPublicationVideo(value.youtubeUrl)};
 }
