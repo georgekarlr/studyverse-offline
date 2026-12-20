@@ -18,7 +18,7 @@ export function destinationSite(url: URL): Site | undefined {
   if (site === 'creator' && !url.search &&
       (url.pathname === '/creator' || url.pathname === '/creator/study-sets')) return site;
   if (site === 'offline' && !url.search &&
-      (url.pathname === '/' || /^\/study\/published\/[a-f0-9-]{36}$/i.test(url.pathname))) return site;
+      (url.pathname === '/' || url.pathname === '/profile' || /^\/study\/published\/[a-f0-9-]{36}$/i.test(url.pathname))) return site;
 }
 
 const pattern = /^v2\.(study|creator|offline)\.(study|creator|offline)\.(\d{13})\.[a-f0-9]{32}\.(?:[a-f0-9]{64}|guest)$/;
