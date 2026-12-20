@@ -1,3 +1,5 @@
+import { buildGameRenderingPrompt, type GameVisuals, type RenderingPromptOptions } from './gameRenderingPrompt';
+import { BINARY_WIRE_LIMITS, MiB } from '../../marketplace/binaryPolicy/binary-validation-budget';
 import type { GameFrameworkId } from '../../types/study';
 import {
   getUniversalAssetCapabilities,
@@ -33,13 +35,16 @@ export function getSessionFrameworkGuide(_framework: GameFrameworkId = 'vanilla'
 
 export function buildUniversalPackageCapabilityText(options?: { isHtmlEntry?: boolean }): string {
   const packages = listRegisteredPackages();
-  const sdkLines = UNIVERSAL_SDK_SERVICES.map((svc) => `  - \`${svc.name}\`: ${svc.summary}`).join('\n');
+  const sdkLines = UNIVERSAL_SDK_SERVICES
+    .filter(svc => !options?.isHtmlEntry || !['bindGraphicsEngine', 'createInstanceBatch', 'createPhysicsSleep'].includes(svc.name))
+    .map((svc) => `  - \`${svc.name}\`: ${svc.summary}`).join('\n');
 
   if (options?.isHtmlEntry) {
     return [
       '### Offline packages and optional SDK (`index.html` profile)',
-      '- Static `index.html` + `./main.js` uses native browser APIs directly (DOM, Canvas 2D, WebGL2, Web Audio) and relative ES modules. Pinned bundled packages (`three`, `@babylonjs/core`, `pixi.js`, `matter-js`, `howler`, `@dimforge/rapier*-compat`) require a `.js` entry profile rather than an `index.html` entry.',
-      `- Optional inline \`studyverse/sdk\` v${UNIVERSAL_SDK_VERSION} utilities remain compatible in \`.js\` entry projects; select only what your concept needs without asking the user to pick frameworks or engines.`,
+      '- Use native browser APIs (DOM, Canvas 2D, WebGL2, Web Audio) and relative ES modules. In the local external module script you may import `studyverse/sdk` and use `window.StudyVerseAssets`. Keep `window.GameSDK.module` for item access and submission. Bundled game engines require the JavaScript entry profile.',
+      `- Optional StudyVerse SDK v${UNIVERSAL_SDK_VERSION} utilities available to this profile:`,
+      sdkLines,
     ].join('\n');
   }
 
@@ -74,7 +79,7 @@ export function buildUniversalPackageCapabilityText(options?: { isHtmlEntry?: bo
   ].join('\n\n');
 }
 
-export function buildUniversalAssetCapabilityText(): string {
+export function buildUniversalAssetCapabilityText(options: RenderingPromptOptions = {}): string {
   const caps = getUniversalAssetCapabilities();
   const byCategory = new Map<string, string[]>();
   for (const cap of caps) {
@@ -98,20 +103,19 @@ export function buildUniversalAssetCapabilityText(): string {
     '- Attach project resources via IDE Explorer using canonical relative paths (e.g. `assets/sprite.png`, `models/hero.glb`, `audio/hit.ogg`). Never fetch external URLs or assume filesystem paths via `fetch()` — request project assets exclusively through `window.StudyVerseAssets`.',
     '- **On-demand async API (recommended across all categories)**: `window.StudyVerseAssets.list()`, `has(path)`, `getMediaType(path)`, `getMetadata(path)`, `resolvePath(basePath, relativeUri)`, `await getObjectUrl(path)`, `await readArrayBuffer(path)`, `await readBytes(path)`, `await readRange(path, offset, length, opts?)`, `await readText(path)`, `await readJson(path)`, `acquireLease(path)` / `releaseLease(tokenOrPath)`, `pin(path)` / `unpin(path)`, and `release(path)`. Requests coalesce identically per kind/path/range with independent `AbortSignal` support, scoped to the launched project revision with at most 4 concurrent transfers, 64 MiB combined in flight, ' +
       `${maxTextMiB} MiB max text read, and a 30s timeout. Acquire or pin active-scene assets while decoding/rendering, release/unpin off-screen URLs so bounded LRU eviction can reclaim cache safely, and handle rejections cleanly.`,
-    '- Use the platform Graphics menu. Never generate a second quality selector. Bundled Three.js setAnimationLoop, Babylon.js runRenderLoop and private PixiJS tickers support automatic frame caps. Use elapsed time for movement. For custom loops use createLoop and observeViewport from studyverse/sdk. Use only one resolution multiplier and dispose both helpers on exit.',
-    '- For live, adjustable effects use registerGraphicsEffects from studyverse/sdk with shadows (off/low/medium/high) and/or antiAliasing (off/low/high) callbacks. Handle null by restoring defaults, register only supported effects, and call the returned unregister function on cleanup. Use a configurable post-processing pass for live anti-aliasing.',
-    '- For GPU resources, pair each createResourceTracker acquire or retain with release. Pass category: "gpu", bytes and a disposer for raw handles. Reacquire after release because idle resources can be unloaded. For disposable GPU-only zone assets, use createWorldStreamer with manageGpuAssets: true, gpuBytes(path) and getResource(path), omitting releaseAsset.',
-    '- For large scenes await StudyVerseAssets.loadProgressive({required,background,load,signal}) with declared path arrays. Store results in load(path,options) and forward options to the reader. Start gameplay after required assets, handle optional failures via stage.finished and cancel on disposal. Use loadTextureBitmap for scalable raster maps and close bitmaps after use. Keep exact sizes for atlases, pixel art and data maps with {original:true}.',
-    '- For larger worlds use the SDK. Call predictNext on the createWorldStreamer instance for adjacent areas. Batch repeated objects with createInstanceBatch. Choose SIMD only when supportsWasmSimd() succeeds and keep a scalar fallback.',
-    '- Use the project asset picker to convert PLY/OFF meshes to GLB and BMP/TGA textures to PNG. Reference the converted paths. For declared WebAssembly use await StudyVerseAssets.compileWasm(path) or await StudyVerseAssets.instantiateWasm(path, imports) for {module, instance}. Published modules allow 16 MiB each and 256 MiB combined, with explicit memory maxima and no shared memory. Pass {qualityHelper} to createLoop for automatic frame sampling and use qualityHelper.subscribe to apply graphics changes. Stream large data with for await over StudyVerseAssets.streamBytes(path, {signal}). Use StudyVerseAssets.createLod(levels, {load,show,unload}) with ascending {distance,path} levels from zero, update(distance,tier) and dispose(). For supported GPUs await StudyVerseAssets.loadDds(gl,path,{maxSize}) with a fallback texture. Directly call StudyVerseAssets.runWasm(path, exportName, args) for self-contained numeric work without imports. Release unused resources.',
+    '- For large scenes await `window.StudyVerseAssets.loadProgressive({required,background,load,signal})` with declared path arrays. Store results in load(path,options) and forward options to the reader. Start gameplay after required assets, handle optional failures via stage.finished and call stage.cancel() on disposal. For large binary data use for await over StudyVerseAssets.streamBytes(path, {signal}).',
+    '- Use the project asset picker to convert PLY/OFF meshes to GLB and BMP/TGA textures to PNG. Reference the converted paths.',
     '- **Supported asset extensions validated offline**:',
     formatSummary,
     '- **Format safeguards**: SVG markup is sanitized before storage; self-contained `.glb` models accept up to 8 embedded PNG or JPEG bufferView textures (`image/png`, `image/jpeg`, up to 4 MiB / 2048 px each and 32 MiB decoded RGBA in Universal projects, or 512 KiB / 1024 px / 16 MiB decoded RGBA in legacy Session assets — separate raw R8/PNG mask textures remain supported; KTX2/Basis/Draco/meshopt/WebP inside strict GLB and external URIs remain rejected); `.obj`/`.mtl` and `.stl` import directly or bake to `.glb`; `.3mf` and bounded `.usdz` inspect and convert to `.glb` in the IDE (`ModelConversionModal` converts Z-up/units cleanly); `.fbx` and `.blend` are guided through offline Blender `.glb` 2.0 export without script execution. Standalone `.ktx2`/`.dds` validate container bytes offline and require a compatible bundled GPU transcoder or WebGL extension at runtime; `.dae`, `.exr`, `.m4a`, `.aac`, `.gif`, `.apng` are rejected clearly.',
     `- **Storage quota vs active runtime memory**: Persistent CAS storage (OPFS streaming or chunked IndexedDB fallback) scales with device/browser quota while keeping safe bounds (editor working set up to ${maxDraftFiles} files, ${maxAssetMiB} MiB per resource, ${maxDraftMiB} MiB working set; Standalone raster resolution bound ${maxImageDim}x${maxImageDim} / 64 MP; Universal GLB cap 128 MiB / 8M decoded scalars / 500k scene triangles). Browser quota does not guarantee unlimited RAM/GPU VRAM: keep the active working set conservative (64–256 MiB via \`createResourceTracker\` with \`pin\`/\`unpin\`/\`invalidateGpu\`, \`createQualityHelper\` with \`notifyPaused\` & cooldown, and \`createWorldStreamer\` for zone-based streaming), unload off-screen zones, check explicit capabilities with \`detectCapabilities\` (never fall back silently to Canvas 2D), and wire cooperative context recovery via \`attachContextLossHandler\`.`,
+    `- **Transfer limits** — use folder import for large projects. The offline package archive allows 512 MiB and 512 assets up to ${maxAssetMiB} MiB each, subject to editor limits. Bounded v2 JSON allows 64 MiB binary / 96 MiB JSON. IDE GitHub sync permits 4 MiB per binary and 24 MiB per push, with no Git LFS pointers. Compatible standalone HTML exports allow 14 MiB.`,
+    `- **Marketplace** — allow at most 2 GiB per packaged game, ${BINARY_WIRE_LIMITS.count} assets totaling ${BINARY_WIRE_LIMITS.totalAssets / MiB} MiB or less and ${BINARY_WIRE_LIMITS.guest / MiB} MiB of compiled code. Check device quota and format-specific limits separately.`,
+    buildGameRenderingPrompt(options),
   ].join('\n\n');
 }
 
-export function buildSessionFrameworkCapabilities(_framework: GameFrameworkId = 'vanilla'): string {
+export function buildSessionFrameworkCapabilities(_framework: GameFrameworkId = 'vanilla', visuals?: GameVisuals): string {
   const selected = VANILLA_GUIDE;
   return [
     '## Runtime capability profile (Vanilla JavaScript)',
@@ -119,8 +123,8 @@ export function buildSessionFrameworkCapabilities(_framework: GameFrameworkId = 
     `- **Boundaries**: ${selected.restrictions}`,
     `**Lifecycle & rendering expectation:** ${selected.rendering}`,
     buildUniversalPackageCapabilityText({ isHtmlEntry: false }),
-    buildUniversalAssetCapabilityText(),
-    'Notes: Native-only session bundles target a 2 MiB inline host doc budget while bundled engine/addon documents expand up to 12 MiB; larger projects transfer cleanly via `.studyverse-package.zip` (up to 512 MiB archive / 512 assets / 64 MiB per asset), bounded v2 JSON (64 MiB binary / 96 MiB JSON), or GitHub import/pull/push (4 MiB per binary asset, 24 MiB total push; Git LFS pointers rejected). Standalone `.html` export (14 MiB limit) remains available for compatible self-contained builds.',
+    buildUniversalAssetCapabilityText({ visuals, studySetup: true }),
+    'Notes: Native-only session bundles target a 2 MiB inline host doc budget while bundled engine/addon documents expand up to 12 MiB.',
   ].join('\n\n');
 }
 
@@ -134,7 +138,7 @@ export function buildSessionArchitectureGuide(_framework: GameFrameworkId = 'van
     '## Gameplay controller, settings and layout',
     '- Provide keyboard + multi-pointer/touch controls tailored to the concept (on-screen controls only where helpful, ~44–48 CSS px touch targets), handle `pointercancel`/`lostpointercapture`/`blur`/`visibilitychange`, and pause game time/actions whenever an overlay or host pause state (`state.encounter.paused`) is active.',
     '- Keep controller/accessibility settings local to the run (hand layout, sensitivity, opacity/scale, reduced motion honor, audio volume/mute unlocked after user gesture) with Restore Defaults and zero `localStorage`/`IndexedDB` writes.',
-    '- Adapt to phone portrait/landscape (320px+ width, short 390px heights), tablet, desktop, IDE Dock/Window/Expand, and standalone viewport without horizontal scrolling or parent fullscreen calls; keep the host floating control area at right-center unobstructed.',
+    '- Adapt to phone portrait/landscape (320px+ width, short 390px heights), tablet, desktop, IDE Dock/Window/Expand, and standalone viewport without horizontal scrolling or parent fullscreen calls; keep both center edges clear for the movable host menu.',
     '## Question, feedback, and terminal lifecycle',
     '- Model explicit `gameplay -> question -> waiting for ack -> feedback -> waiting for next ack -> gameplay`, plus pause, victory, and terminal defeat states without rebuilding the 3D/2D world after every answer.',
     '- Render questions in a centered accessible dialog (`role="dialog"`, focus trap + restore, scrollable inside short viewports) using `textContent` / safe `el()` builders (never raw `innerHTML` injection). Escape must never skip a required answer.',

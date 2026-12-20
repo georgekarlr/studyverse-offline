@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Check, Copy, Download, Sparkles, X } from 'lucide-react';
 import { ITEM_TYPE_CATALOG } from '../../data/seedStudySet';
 import { buildStudyVerseAiPrompt, buildSessionGameAiPrompt, buildAdventureGameAiPrompt, buildIndependentGameAiPrompt, getFrameworkContractSummary, ITEM_CONTRACT_SPECS, resolveGamePromptProfile, type GamePromptProfile } from '../../engine/aiPromptGuide';
+import { gameVisuals, type GameVisuals } from '../../engine/runtime/gameRenderingPrompt';
 import { getSessionFrameworkGuide } from '../../engine/runtime/sessionAiPromptArchitecture';
 import { getAdventureFrameworkContract } from '../../engine/runtime/adventureFrameworkPolicy';
 import { getIndependentFrameworkContract } from '../../engine/runtime/independentFrameworkPolicy';
@@ -38,6 +39,7 @@ export function AiPromptGuideModal({
     ...(initialSupportedTypes?.length ? initialSupportedTypes : [initialSupportedType]),
   ]);
   const [supportedType, setSupportedType] = useState<StudyItemType>(initialSupportedType);
+  const [visuals, setVisuals] = useState<GameVisuals>('auto');
   const [gameConcept, setGameConcept] = useState('');
   const [requestedProfile, setRequestedProfile] = useState<GamePromptProfile>('framework');
   const profile = resolveGamePromptProfile(framework, supportedType, multiType || independent ? 'framework' : requestedProfile);
@@ -68,19 +70,22 @@ export function AiPromptGuideModal({
   const promptText = useMemo(
     () =>
       independent
-        ? buildIndependentGameAiPrompt({ framework, gameConcept })
+        ? buildIndependentGameAiPrompt({ framework, gameConcept, visuals })
         : adventure
-        ? buildAdventureGameAiPrompt({ framework, supportedTypes: sessionTypes, gameConcept })
+        ? buildAdventureGameAiPrompt({ framework, supportedTypes: sessionTypes, gameConcept, visuals })
         : session
-        ? buildSessionGameAiPrompt({ framework, supportedTypes: sessionTypes, gameConcept })
+        ? buildSessionGameAiPrompt({ framework, supportedTypes: sessionTypes, gameConcept, visuals })
         : buildStudyVerseAiPrompt({
             framework,
             supportedType,
             gameConcept,
+            visuals,
             profile,
           }),
-    [framework, supportedType, gameConcept, profile, session, adventure, independent, sessionTypes]
+    [framework, supportedType, gameConcept, visuals, profile, session, adventure, independent, sessionTypes]
   );
+
+  useEffect(() => setCopied(false), [promptText]);
 
   const fwContract = useMemo(
     () =>
@@ -95,7 +100,8 @@ export function AiPromptGuideModal({
   );
   const itemSpec = ITEM_CONTRACT_SPECS[supportedType];
   const runtimeGuide = getSessionFrameworkGuide(framework);
-  const packageCount = listRegisteredPackages().length;
+  const htmlEntry = profile === 'html_module';
+  const packageCount = listRegisteredPackages().filter(pkg => !htmlEntry || pkg.compatibleWithHtmlEntry).length;
   const formatCount = getUniversalAssetCapabilities().length;
 
   if (!open || typeof document === 'undefined') return null;
@@ -207,11 +213,20 @@ export function AiPromptGuideModal({
         {/* Configuration Controls */}
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3 border-b border-slate-200/70 dark:border-slate-800/80 bg-slate-100/40 dark:bg-slate-900/40 px-5 py-3.5 shrink-0">
           <div className="md:col-span-4">
-            <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Target Runtime
-            </span>
-            <p className="holo-input w-full rounded-xl px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100">
-              Vanilla JavaScript (DOM / Canvas / WebGL)
+            <label htmlFor="ai-guide-visuals" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              Game visuals
+            </label>
+            <select
+              id="ai-guide-visuals"
+              aria-describedby="ai-guide-visuals-hint"
+              value={visuals}
+              onChange={event => setVisuals(event.target.value as GameVisuals)}
+              className="holo-input w-full rounded-xl px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100"
+            >
+              {gameVisuals.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+            </select>
+            <p id="ai-guide-visuals-hint" className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+              {gameVisuals.find(item => item.value === visuals)?.hint}
             </p>
           </div>
 
@@ -270,16 +285,16 @@ export function AiPromptGuideModal({
         ) : multiType?<div className="px-5 py-3 space-y-2 border-b border-slate-200/70 dark:border-slate-800/80"><p className="text-xs font-semibold">Select supported item types</p><StudyItemSupportPicker selectedTypes={sessionTypes} onSelectType={type=>setSessionTypes(prev=>prev.includes(type)?prev.length===1?prev:prev.filter(t=>t!==type):[...prev,type])}/><p className="text-xs">{adventure ? 'Adventure runtime only. Private grading keys and durable saves stay owned by StudyVerse.' : 'Session runtime only. Private grading keys stay in StudyVerse.'}</p></div>:<div className="border-b border-slate-200/70 dark:border-slate-800/80 px-5 py-3 space-y-1.5">
           <label htmlFor="ai-guide-profile" className="block text-xs font-semibold">Entry / Runtime Profile</label>
           <select id="ai-guide-profile" value={profile} onChange={e=>setRequestedProfile(e.target.value as GamePromptProfile)} className="holo-input w-full rounded-xl px-3 py-2 text-xs">
-            <option value="framework">Vanilla JS entry (src/main.js — supports bundled packages &amp; StudyVerseAssets)</option>
-            <option value="html_module">HTML Module SDK (index.html — native browser APIs, Car Parking-style)</option>
+            <option value="framework">Vanilla JavaScript with offline packages</option>
+            <option value="html_module">HTML with native browser APIs</option>
           </select>
-          <p className="text-xs text-slate-500 dark:text-slate-400">HTML Module SDK supports all seven Study Item types with native browser APIs; use the JS entry profile when importing bundled offline packages.</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Both profiles support all seven study item types, local assets and the StudyVerse SDK. Choose JavaScript for bundled game engines.</p>
         </div>}
         {/* Live Contract Quick Reference */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-b border-slate-200/70 dark:border-slate-800/80 px-5 py-3 bg-indigo-500/5 dark:bg-sky-500/8 text-xs shrink-0">
           <div className="space-y-0.5 min-w-0">
             <div className="font-semibold text-slate-700 dark:text-slate-300">
-              Entrypoint ({profile==='html_module'?'index.html':fwContract.entryFile})
+              Entry point
             </div>
             <code className="block break-words rounded-xl bg-slate-950/90 border border-slate-800 px-2.5 py-1.5 font-mono text-[11px] text-emerald-300">
               {profile==='html_module'?'Local external module script + GameSDK.module':fwContract.signature}
@@ -305,10 +320,10 @@ export function AiPromptGuideModal({
 
         <section className="px-5 py-3 space-y-1.5 border-b border-slate-200/70 dark:border-slate-800/80 text-xs" aria-label="Universal runtime capabilities">
           <p className="font-semibold">
-            {runtimeGuide.label} · {packageCount} registered offline packages · {formatCount} validated asset formats
+            {htmlEntry ? 'HTML Module SDK' : runtimeGuide.label} · {packageCount} offline {packageCount === 1 ? 'package' : 'packages'} · {formatCount} validated asset formats
           </p>
-          <p className="leading-relaxed"><span className="font-medium">Supports: </span>{runtimeGuide.supports}</p>
-          <p className="leading-relaxed text-slate-600 dark:text-slate-300"><span className="font-medium">Limits: </span>{runtimeGuide.restrictions}</p>
+          <p className="leading-relaxed">{htmlEntry ? 'Use local modules, DOM, Canvas 2D, WebGL2, Web Audio and the StudyVerse SDK.' : runtimeGuide.supports}</p>
+          <p className="leading-relaxed text-slate-600 dark:text-slate-300">{htmlEntry ? 'Keep scripts and styles local and external to the markup. Bundled game engines require the JavaScript profile.' : runtimeGuide.restrictions}</p>
         </section>
 
         {/* Prompt Body */}
@@ -329,7 +344,7 @@ export function AiPromptGuideModal({
         {/* Footer Actions */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/70 dark:border-slate-800/80 px-5 py-3.5 shrink-0">
           <span className="text-xs text-slate-500 dark:text-slate-400">
-            Includes fullscreen layout, device sizes, safe areas, trusted answer flow and runtime-specific contracts.
+            Includes platform graphics, offline assets, responsive layout and the selected game’s runtime requirements.
           </span>
           <div className="flex flex-wrap items-center gap-2">
             <button

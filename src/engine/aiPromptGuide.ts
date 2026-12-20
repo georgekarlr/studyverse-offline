@@ -1,3 +1,4 @@
+import { gamePromptTitle, type GameVisuals } from './runtime/gameRenderingPrompt';
 import { CANONICAL_SEED_FIXTURE } from '../data/seedStudySet';
 import { ACTIVE_STUDY_ITEM_TYPES, type CanonicalStudyItem, type GameFrameworkId, type StudyItemType } from '../types/study';
 import { getFrameworkInfo } from './frameworkCompiler';
@@ -312,6 +313,7 @@ export interface AiPromptGuideOptions {
   framework: GameFrameworkId;
   supportedType: StudyItemType;
   gameConcept?: string;
+  visuals?: GameVisuals;
   profile?: GamePromptProfile;
 }
 
@@ -338,7 +340,7 @@ const IMMERSIVE_LAYOUT_REQUIREMENTS = `## Composable design, controller, accessi
 - Size the root to the available container (100%, with 100vh / 100dvh fallback). StudyVerse owns fullscreen; never call parent requestFullscreen, lock orientation, or resize the parent window.
 - Support CSS grid/flex, min-width: 0, min-height: 0, clamp(), width and height media queries, phones (320 x 568, 390 x 844, 430 x 932), short landscape (844 x 390), tablets (768 x 1024), desktop (1440 x 900), and live IDE resizing without horizontal document scrolling or blocking browser zoom.
 - Observe the playing stage with ResizeObserver (or observeViewport from studyverse/sdk). Recompute projections and hitboxes cleanly on resize without resetting player progress or resubmitting an answer.
-- Anchor primary controls ergonomically (~44-48 CSS px touch targets), respect safe areas (env(safe-area-inset-*) and --studyverse-safe-*), and keep the host floating control area at right-center unobstructed.
+- Anchor primary controls ergonomically (~44-48 CSS px touch targets), respect safe areas (env(safe-area-inset-*) and --studyverse-safe-*), and keep both center edges clear for the movable host menu.
 - Support keyboard plus simultaneous pointer/touch actions with pointer capture, pointercancel, lostpointercapture, blur, and visibilitychange handling so held commands always release cleanly. Honor reduced motion, unlock generated audio only after a user gesture, and expose accessible DOM roles/labels (using textContent / safe DOM builders, never unsafe raw innerHTML markup).
 - Include an accessible in-game information dialog that shows the full public question/options, pauses active gameplay while open, traps and restores focus cleanly, and closes on Escape (without skipping any required answer). Pause gameplay on hidden/menu states, validate renderer capabilities explicitly via \`detectCapabilities\` (never silently degrade to Canvas 2D), and wire cooperative context recovery via \`attachContextLossHandler\` (stop loop, suspend input, rebuild GPU buffers/textures on new generation, and surface retry/fallback cleanly).
 
@@ -364,12 +366,6 @@ function buildFrameworkModuleContract(framework: GameFrameworkId, spec: ItemCont
   return `## 1. Offline Vanilla JS entry profile (${fwInfo.name})
 - Target runtime: Vanilla JavaScript (\`${framework}\` — the single authored game runtime; removed React/Canvas2D/Web Components game adapters are unavailable).
 - Entry: \`${fwContract.entryFile}\` exporting \`${fwContract.signature}\`.
-- Use the platform Graphics menu instead of building a second selector. Use time-based movement. Bundled Three.js setAnimationLoop, Babylon.js runRenderLoop and private PixiJS tickers support platform frame caps. For custom animation use createLoop and observeViewport from studyverse/sdk with one resolution multiplier. Dispose both helpers on exit.
-- For live, adjustable effects use registerGraphicsEffects from studyverse/sdk with shadows (off/low/medium/high) and/or antiAliasing (off/low/high) callbacks. Handle null by restoring defaults, register only supported effects, and call the returned unregister function on cleanup. Use a configurable post-processing pass for live anti-aliasing.
-- For GPU resources, pair each createResourceTracker acquire or retain with release. Pass category: "gpu", bytes and a disposer for raw handles. Reacquire after release because idle resources can be unloaded. For disposable GPU-only zone assets, use createWorldStreamer with manageGpuAssets: true, gpuBytes(path) and getResource(path), omitting releaseAsset.
-- For large scenes await StudyVerseAssets.loadProgressive({required,background,load,signal}) with declared path arrays. Store results in load(path,options) and forward options to the reader. Start gameplay after required assets, handle optional failures via stage.finished and cancel on disposal. Use loadTextureBitmap for scalable raster maps and close bitmaps after use. Keep exact sizes for atlases, pixel art and data maps with {original:true}.
-- For large games, use createInstanceBatch for repeated Three.js objects, reset visibility queries on camera jumps, and trim only released resources. Use supportsWasmSimd() with a scalar fallback.
-- For declared WASM assets use await StudyVerseAssets.compileWasm(path) or await StudyVerseAssets.instantiateWasm(path, imports) for {module, instance}. Publish bounded modules up to 16 MiB each and 256 MiB combined. For adaptive rendering pass {qualityHelper} to createLoop and apply changes through qualityHelper.subscribe. Stream large data with for await over StudyVerseAssets.streamBytes(path, {signal}). Use StudyVerseAssets.createLod(levels, {load,show,unload}) with ascending {distance,path} levels from zero, update(distance,tier) and dispose(). For supported GPUs await StudyVerseAssets.loadDds(gl,path,{maxSize}) with a fallback texture. Directly call StudyVerseAssets.runWasm(path, exportName, args) for self-contained numeric work without imports. Release unused resources.
 - Source & resources: use \`.js\`, \`.css\`, \`.json\` plus supported local Explorer resources (images, audio, GLB with bounded embedded PNG/JPEG textures, glTF, OBJ/STL or IDE-converted PLY/OFF/3MF/USDZ -> GLB, BMP/TGA -> PNG, Blender-exported GLB from FBX/BLEND, fonts, shaders, approved WASM). No \`index.html\` or \`.jsx\` in this profile; never mock \`window.GameSDK\`. Import local CSS and use relative ES module imports without top-level await or \`export *\`.
 ${fwContract.runtimeNotes.map((n) => `- ${n}`).join('\n')}
 - Input \`ctx.item\` intentionally omits private \`id\` and \`answer_key\`. Validate \`item.item_type === '${spec.itemType}'\` and \`item.content\` (${spec.contentShape}).
@@ -389,7 +385,7 @@ export function buildStudyVerseAiPrompt(opts: AiPromptGuideOptions): string {
     : buildFrameworkModuleContract(opts.framework, spec);
   const capabilitySection = [
     buildUniversalPackageCapabilityText({ isHtmlEntry: isHtml }),
-    buildUniversalAssetCapabilityText(),
+    buildUniversalAssetCapabilityText({ visuals: opts.visuals, studySetup: true, isHtmlEntry: isHtml }),
   ].join('\n\n');
 
   return `# Prompt: Build a Vanilla JS StudyVerse Standard Game Module
@@ -419,6 +415,7 @@ export function buildSessionGameAiPrompt(opts: {
   framework: GameFrameworkId;
   supportedTypes: readonly StudyItemType[];
   gameConcept?: string;
+  visuals?: GameVisuals;
 }): string {
   const types = validateSessionSupportedTypes(opts.supportedTypes);
   const contract = getSessionFrameworkContract('vanilla');
@@ -435,7 +432,7 @@ export function buildSessionGameAiPrompt(opts: {
     .join('\n\n');
   const manifest = {
     game_type: 'study_session',
-    name: opts.gameConcept?.trim() || 'My Study Session Game',
+    name: gamePromptTitle(opts.gameConcept, 'My Study Session Game', opts.visuals),
     bundle_name: null,
     description: 'A continuous interactive Vanilla JavaScript study session game.',
     framework: 'vanilla',
@@ -456,7 +453,7 @@ export function buildSessionGameAiPrompt(opts: {
     '## Entry and runtime contract (strict)',
     `Entry: \`${contract.entryFile}\`. Export \`${contract.signature}\`. Author pure Vanilla JS (\`.js\`, \`.css\`, \`.json\` plus supported local project assets in Explorer). No JSX, removed framework adapters, HTML entries, remote CDNs, or arbitrary npm packages.`,
     ...contract.runtimeNotes.map((note) => `- ${note}`),
-    buildSessionFrameworkCapabilities('vanilla'),
+    buildSessionFrameworkCapabilities('vanilla', opts.visuals),
     '## Host authority, revisions, and public session state',
     'Public snapshot: `version`, `revision`, `index`, `total`, `answeredCount`, `remainingSeconds` (number | null), `checkMode`, `item`, `answer` (normalized response or null), `editing` (boolean), `feedback` (host feedback or null), and `encounter` (`{ mode, pass, mastered, gradedTotal, pending, eligible, perfect, canAdvance, paused, limitReached, defeatPending? }` in continuous modes). `item` exposes `item_type` and `content` only — never expect private IDs, future items, queue totals with hidden keys, or `answer_key`.',
     'Default mode is Continuous Completion with Check After Answering; Continuous Mastery repeats missed items until host eligibility. Gate UI states strictly on host flags (`encounter.canAdvance`, `encounter.eligible`, `encounter.perfect`, `encounter.limitReached`, `encounter.paused`, `encounter.defeatPending`) rather than local counters. Only explicitly declared Legacy Normal-compatible games use Normal progression or Review at End (`feedback` stays `null` until host finish; support `state.answer` / `state.editing` and leave Previous/Next/Retry to the host).',
@@ -466,9 +463,9 @@ export function buildSessionGameAiPrompt(opts: {
     schemas,
     'Validate every selected `item.item_type` defensively, use offered option/row IDs only, treat flashcard backs as deliberately public upon flip, and display a clean retry/fallback notice rather than replacing incompatible items with mock questions.',
     '## Import-ready folder, packages & metadata',
-    'Include `studyverse.game.json` at the folder root alongside every full local source file (never partial stubs or missing relative imports). StudyVerse automatically generates deterministic dependency locks (`dependency_lock`) and validates attached binary assets when importing folders, `.studyverse-package.zip` archives (up to 512 MiB / 512 assets / 256 MiB per asset), bounded v2 JSON (64 MiB binary / 96 MiB JSON), or GitHub repos (4 MiB per asset / 24 MiB total push; Git LFS pointers rejected).',
+    'Include `studyverse.game.json` at the folder root alongside every full local source file (never partial stubs or missing relative imports). StudyVerse automatically generates deterministic dependency locks (`dependency_lock`) and validates attached binary assets on import.',
     '```json\n' + JSON.stringify(manifest, null, 2) + '\n```',
-    'Reminder: Save Module commits source, assets, and dependency locks together; explicit Install validates offline package readiness before launching real Study Sessions. Live Test and bounded HTML exports (10 MiB limit) always run disposable sample queues without mutating study records.',
+    'Reminder: Save Module commits source, assets, and dependency locks together; explicit Install validates offline package readiness before launching real Study Sessions. Live Test and bounded HTML exports always run disposable sample queues without mutating study records.',
     '## Delivery checklist',
     'Verify persistent world/session lifecycle, every declared item schema, continuous Completion/Mastery flows, revision-safe submit & explicit retry/error handling, pause on overlays/blur/hidden states, Boss Arena terminal `requestDefeatReview`/`defeatPending` lock if defeat exists, accessible centered dialogs, responsive viewport/touch/keyboard controls, WebGL/context-loss safety, resource disposal (`dispose()`), and honest disclosure of any unsupported decoders or runtime caveats.',
   ].join('\n\n');
@@ -479,6 +476,7 @@ export function buildAdventureGameAiPrompt(opts: {
   supportedTypes: readonly StudyItemType[];
   stateVersion?: number;
   gameConcept?: string;
+  visuals?: GameVisuals;
 }): string {
   const types = validateAdventureSupportedTypes(opts.supportedTypes);
   const stateVersion = opts.stateVersion ?? 1;
@@ -496,7 +494,7 @@ export function buildAdventureGameAiPrompt(opts: {
     .join('\n\n');
   const manifest = {
     game_type: 'study_adventure',
-    name: opts.gameConcept?.trim() || 'My Study Adventure World',
+    name: gamePromptTitle(opts.gameConcept, 'My Study Adventure World', opts.visuals),
     description: 'An offline Vanilla JS adventure world with host-managed study encounters.',
     framework: 'vanilla',
     entry_file: contract.entryFile,
@@ -513,7 +511,7 @@ export function buildAdventureGameAiPrompt(opts: {
     `Entry: \`${contract.entryFile}\`. Export \`${contract.signature}\`.`,
     ...contract.runtimeNotes.map((note) => `- ${note}`),
     buildUniversalPackageCapabilityText({ isHtmlEntry: false }),
-    buildUniversalAssetCapabilityText(),
+    buildUniversalAssetCapabilityText({ visuals: opts.visuals }),
     '## Public world state, host grading, checkpoints & error handling',
     '- Public snapshot fields: `version`, `worldRevision`, `phase`, `resumedFromSave`, `stateVersion`, `savedState`, `saveRevision`, `saveStatus`, `saveError`, `activity` (current public study item only during active encounters), and `pendingReceipts` (host-verified reward summaries waiting to be applied cleanly).',
     '- Checkpoint saves: keep serialized `worldState` under 64 KiB UTF-8, depth <= 16, <= 4096 plain JSON nodes (no `NaN`, `Infinity`, Dates, functions, or cycles). Save only on meaningful checkpoints via `requestSaveCheckpoint(worldState)` (host enforces >= 2s cadence) and handle save failures/retries without corrupting playable world progress.',
@@ -530,12 +528,13 @@ export function buildIndependentGameAiPrompt(opts: {
   framework: GameFrameworkId;
   stateVersion?: number;
   gameConcept?: string;
+  visuals?: GameVisuals;
 }): string {
   const stateVersion = opts.stateVersion ?? 1;
   const contract = getIndependentFrameworkContract('vanilla');
   const manifest = {
     game_type: 'independent',
-    name: opts.gameConcept?.trim() || 'My Independent Game',
+    name: gamePromptTitle(opts.gameConcept, 'My Independent Game', opts.visuals),
     description: 'A study-free offline Vanilla JavaScript game.',
     framework: 'vanilla',
     entry_file: contract.entryFile,
@@ -552,12 +551,12 @@ export function buildIndependentGameAiPrompt(opts: {
     `Entry: \`${contract.entryFile}\`. Export \`${contract.signature}\`.`,
     ...contract.runtimeNotes.map((note) => `- ${note}`),
     buildUniversalPackageCapabilityText({ isHtmlEntry: false }),
-    buildUniversalAssetCapabilityText(),
+    buildUniversalAssetCapabilityText({ visuals: opts.visuals }),
     '## Study isolation, save checkpoints, lifecycle & UX',
     '- Strict study-free isolation: Independent Games have ZERO Study Sets, question schemas, answer evaluation, or reward APIs. Never import study contracts or fabricate study prompts.',
     '- Public snapshot fields: `version`, `worldRevision`, `phase` (`loading | playing | exit_confirm | saving | disposed`), `allowSave` (boolean), `resumedFromSave`, `stateVersion`, `savedState`, `saveRevision`, `saveStatus` (`new | disabled | saving | saved | error`), and `saveError`.',
     '- Optional checkpoint persistence: invoke `requestSaveCheckpoint(gameState)` ONLY when `state.allowSave === true` (hide or disable save triggers when false). Keep JSON under 64 KiB UTF-8, depth <= 16, <= 4096 plain JSON values; display clear non-destructive error and retry affordances if `saveStatus === "error"`.',
-    '- Responsive layout, controls & resource safety: pause active motion/timers whenever `phase !== "playing"`, hidden, or paused; support keyboard + multi-touch/pointer capture with held-input reset on blur; keep HUD/settings accessible across mobile portrait/landscape, tablet, and desktop safe areas (right-center host control area clear); handle graphics context loss cleanly and dispose all loops, GPU/audio resources, released `StudyVerseAssets` handles, and Workers idempotently.',
+    '- Responsive layout, controls & resource safety: pause active motion/timers whenever `phase !== "playing"`, hidden, or paused; support keyboard + multi-touch/pointer capture with held-input reset on blur; keep HUD/settings accessible across mobile portrait/landscape, tablet, and desktop safe areas (both center edges clear for the host menu); handle graphics context loss cleanly and dispose all loops, GPU/audio resources, released `StudyVerseAssets` handles, and Workers idempotently.',
     '## Import-ready folder & metadata',
     'Include `studyverse.game.json` at the folder root alongside all complete local source files and Explorer assets (compatible with folder import, `.studyverse-package.zip`, bounded v2 JSON, and GitHub import/pull/push).',
     '```json\n' + JSON.stringify(manifest, null, 2) + '\n```',
