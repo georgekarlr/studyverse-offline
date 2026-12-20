@@ -63,7 +63,7 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   },
   {
     name: 'createLoop',
-    summary: 'Bounded-dt requestAnimationFrame scheduler with visibility pause, frame timing stats, and cleanup.',
+    summary: 'Bounded-dt requestAnimationFrame scheduler with visibility pause, frame timing stats, optional qualityHelper sampling, and cleanup.',
   },
   {
     name: 'createFixedStep',

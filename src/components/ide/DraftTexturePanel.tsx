@@ -54,7 +54,7 @@ export function DraftTexturePanel({
   const displayUniversal = universalAssets ?? [];
   const displayLegacy = assets ?? [];
   const count = showUniversal ? displayUniversal.length : displayLegacy.length;
-  const [path, setPath] = useState('assets/texture.png');
+  const [path, setPath] = useState(showUniversal ? '' : 'assets/texture.png');
   const pathId = useId();
 
   const heading = showUniversal
@@ -74,11 +74,16 @@ export function DraftTexturePanel({
       </h3>
       <p className="text-[11px] text-slate-600 dark:text-slate-400">
         {showUniversal
-          ? 'Save Module commits source and assets together to quota-backed storage. Supports PNG/JPEG/WebP/AVIF/SVG, GLB/glTF+BIN/OBJ+MTL/STL (plus .3mf/.usdz/.fbx review to .glb & Blender .blend export checklist), KTX2/DDS/HDR, WAV/MP3/OGG/FLAC, fonts, shaders, JSON, and WASM (up to 64 MiB/file). Multi-file sets can be selected together; use StudyVerseAssets async broker APIs.'
+          ? 'Leave the path blank for automatic import. Select related assets together. PLY and OFF meshes convert to GLB. BMP and TGA textures convert to PNG. Save Module stores the project and its assets.'
           : session
           ? 'Save Module preserves assets with source. Preview in Live Test, then install the saved project from the module library. Download App includes local PNG/GLB assets; use full library backup for editable projects. Up to 1 MiB each, 1.5 MiB total; PNG ≤ 1024 px (2 MP total); GLB 2.0 self-contained ≤ 500k scalars / 200k tris.'
           : 'Save Module preserves textures with source. Preview in Live Test, then install the saved project from the module library. Download App includes local PNG textures; use full library backup for editable projects. Up to 256 KiB each, 512 KiB total, 1024 px per side, 2 megapixels total.'}
       </p>
+      {showUniversal && (
+        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+          Up to 256 MiB of assets, 64 MiB each. GLB models and published WASM modules allow 16 MiB each.
+        </p>
+      )}
       {showUniversal && preparationStage && (
         <p className="text-[11px] font-medium text-indigo-600 dark:text-sky-400" role="status">
           Status: {getPreparationStageLabel(preparationStage)}
@@ -89,6 +94,7 @@ export function DraftTexturePanel({
       </label>
       <input
         id={pathId}
+        placeholder={showUniversal ? 'Automatic asset path' : undefined}
         value={path}
         onChange={(e) => setPath(e.target.value)}
         disabled={busy}
@@ -126,16 +132,14 @@ export function DraftTexturePanel({
             const list = e.target.files ? Array.from(e.target.files) : [];
             e.target.value = '';
             if (list.length === 0) return;
-            if (list.length === 1) {
-              onImport(path, list[0]);
+            if (list.length === 1 || !onImportBatch) {
+              const destination = path.trim();
+              const automatic = !destination || destination.endsWith('/');
+              onImport(showUniversal && automatic ? (destination || 'assets/') + list[0].name : path, list[0]);
               return;
             }
-            if (onImportBatch) {
-              const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : 'assets/';
-              onImportBatch(list.map((file) => ({ path: `${dir}${file.name}`, file })));
-            } else {
-              onImport(path, list[0]);
-            }
+            const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : 'assets/';
+            onImportBatch(list.map((file) => ({ path: `${dir}${file.name}`, file })));
           }}
         />
       </label>

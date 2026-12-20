@@ -1,3 +1,4 @@
+import {hasWasmAsset} from './assets/guestAssetRuntime';
 import type {
   FullLibraryBackup,
   GameFrameworkId,
@@ -811,7 +812,7 @@ export async function buildOfflinePackageZipBlob(
       requires_studyverse_origin: true,
       disallow_file_protocol: true,
       requires_cached_packages: Object.freeze([...inspection.requiredBundleIds]),
-      requires_wasm: inspection.requiresWasm,
+      requires_wasm: inspection.requiresWasm || hasWasmAsset(assetEntries),
       host_note:
         'Import into StudyVerse Offline (HTTP/HTTPS origin or installed PWA). Do not open over file://.',
     }),

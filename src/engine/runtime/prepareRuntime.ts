@@ -1,3 +1,4 @@
+import {hasWasmAsset} from './assets/guestAssetRuntime';
 import {
   getGameIntegrationDescriptor,
   isIntegrationTypeEnabled,
@@ -363,7 +364,7 @@ export function prepareStandardStudyRuntime(
     const rawHtml = built.html;
 
     const allowWasm =
-      built.requiresWasm ||
+      built.requiresWasm || hasWasmAsset(options.assetManifest) ||
       Boolean(
         options.packageBundles?.has('@dimforge/rapier2d-compat') ||
           options.packageBundles?.has('@dimforge/rapier3d-compat')

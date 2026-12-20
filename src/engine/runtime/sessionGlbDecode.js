@@ -31,6 +31,10 @@ function normalized(x, type) {
   return type === 5120 ? Math.max(-1, x / 127) : type === 5121 ? x / 255 : type === 5122 ? Math.max(-1, x / 32767) : type === 5123 ? x / 65535 : x;
 }
 
+// Preserve exact integers and normalized values. Float components already
+// come from 32-bit storage, so widening them doubles the temporary footprint.
+const componentArrays = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array,
+  5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array };
 const validationCache = new Map();
 const MAX_VALIDATION_CACHE_ENTRIES = 64;
 
@@ -69,7 +73,8 @@ function inspectOwnedGlb(raw, profile) {
       fail('Invalid normalization.');
     }
     const w = widths[a.type], size = sizes[a.componentType], view = views[a.bufferView], stride = view.byteStride ?? w * size, start = bin + (view.byteOffset ?? 0) + (a.byteOffset ?? 0);
-    const data = new Float64Array(a.count * w);
+    const Storage = a.normalized ? Float64Array : componentArrays[a.componentType];
+    const data = new Storage(a.count * w);
     const lo = Array(w).fill(Infinity), hi = Array(w).fill(-Infinity);
     for (let i = 0; i < a.count; i++) {
       for (let j = 0; j < w; j++) {
@@ -95,6 +100,21 @@ function inspectOwnedGlb(raw, profile) {
       if (!fn(d.data.subarray(i * d.w, (i + 1) * d.w))) fail('Invalid decoded attribute or animation value.');
     }
   };
+  // Avoid a temporary typed array and callback per vertex in common mesh channels.
+  function checkRange(d, limit) {
+    for (let i = 0; i < d.data.length; i++) {
+      if (!bounded(d.data[i], limit)) fail('Invalid decoded attribute or animation value.');
+    }
+  }
+  function checkDirections(d) {
+    const values = d.data;
+    for (let i = 0; i < values.length; i += d.w) {
+      if (Math.abs(Math.hypot(values[i], values[i + 1], values[i + 2]) - 1) >= 0.02 ||
+          (d.w === 4 && Math.abs(Math.abs(values[i + 3]) - 1) >= 1e-5)) {
+        fail('Invalid decoded attribute or animation value.');
+      }
+    }
+  }
   function float(d, type) { return d.a.componentType === 5126 && d.a.type === type && !d.a.normalized; }
   function normalizedUnsigned(d, type) { return [5121, 5123].includes(d.a.componentType) && d.a.normalized === true && d.a.type === type; }
   let triangles = 0;
@@ -104,13 +124,13 @@ function inspectOwnedGlb(raw, profile) {
     let count = 0;
     for (const p of mesh.primitives) {
       const pos = get(p.attributes.POSITION);
-      rows(pos, row => row.every(x => bounded(x, 10000)));
+      checkRange(pos, 10000);
       for (const [name, index] of Object.entries(p.attributes)) {
         const d = get(index);
         if (name === 'POSITION') continue;
-        if (name === 'NORMAL') { if (!float(d, 'VEC3')) fail('Invalid normal format.'); rows(d, unit); }
-        else if (name === 'TANGENT') { if (!float(d, 'VEC4')) fail('Invalid tangent format.'); rows(d, r => unit(r.subarray(0, 3)) && Math.abs(Math.abs(r[3]) - 1) < 1e-5); }
-        else if (/^TEXCOORD_[01]$/.test(name)) { if (!float(d, 'VEC2') && !normalizedUnsigned(d, 'VEC2')) fail('Invalid texture coordinate format.'); rows(d, r => r.every(x => bounded(x, 1000))); }
+        if (name === 'NORMAL') { if (!float(d, 'VEC3')) fail('Invalid normal format.'); checkDirections(d); }
+        else if (name === 'TANGENT') { if (!float(d, 'VEC4')) fail('Invalid tangent format.'); checkDirections(d); }
+        else if (/^TEXCOORD_[01]$/.test(name)) { if (!float(d, 'VEC2') && !normalizedUnsigned(d, 'VEC2')) fail('Invalid texture coordinate format.'); checkRange(d, 1000); }
         else if (name === 'COLOR_0') { if (!['VEC3', 'VEC4'].includes(d.a.type) || (!float(d, d.a.type) && !normalizedUnsigned(d, d.a.type))) fail('Invalid color format.'); rows(d, r => r.every(fraction)); }
         else if (name === 'JOINTS_0') { if (![5121, 5123].includes(d.a.componentType) || d.a.type !== 'VEC4' || d.a.normalized) fail('Invalid joint format.'); }
         else if (name === 'WEIGHTS_0') { if (!float(d, 'VEC4') && !normalizedUnsigned(d, 'VEC4')) fail('Invalid weight format.'); rows(d, r => r.every(fraction) && Math.abs(r.reduce((a, b) => a + b, 0) - 1) < 0.025); }

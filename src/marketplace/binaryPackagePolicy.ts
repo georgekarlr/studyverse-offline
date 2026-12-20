@@ -1,4 +1,4 @@
-import {BINARY_WIRE_LIMITS,createBinaryWorkBudget,type BinaryWorkBudget} from './binaryPolicy/binary-validation-budget';
+import {BINARY_PACKAGE_WORK_LIMITS,MiB,BINARY_WIRE_LIMITS,createBinaryWorkBudget,type BinaryWorkBudget} from './binaryPolicy/binary-validation-budget';
 import {parseBudgetedJson} from './binaryPolicy/binary-json-budget';
 import {inspectStandaloneGltf,inspectStreamedGlb} from './binaryPolicy/binary-glb-inspection';
 import {inspectStreamedImageDimensions} from './binaryPolicy/binary-image-inspection';
@@ -19,6 +19,15 @@ function abort(signal?:AbortSignal){if(signal?.aborted)throw signal.reason??new 
 /** Charge known manifest work before loading individual asset bytes.
  * The provider read-count/deadline budgets remain Worker-only. */
 export function prechargePackage(guestLength:number,assets:readonly Descriptor[],budget:BinaryWorkBudget):void{
+ let wasmBytes=0;
+ for(const a of assets){
+  if(!/\.wasm$/i.test(a.path))continue;
+  if(a.byteLength>BINARY_WIRE_LIMITS.wasm)
+   throw new Error(`Each packaged WebAssembly module must fit within ${BINARY_WIRE_LIMITS.wasm/MiB} MiB.`);
+  wasmBytes+=a.byteLength;
+  if(wasmBytes>BINARY_PACKAGE_WORK_LIMITS.wasmBytes)
+   throw new Error(`Packaged WebAssembly modules together must fit within ${BINARY_PACKAGE_WORK_LIMITS.wasmBytes/MiB} MiB.`);
+ }
  try{
   budget.charge('textBytes',guestLength);
   for(const a of assets){
@@ -62,7 +71,9 @@ export function createLocalPackageInspector(assets:readonly Descriptor[],session
      inspectWasmModule(raw,budget);
      // Native browser validation checks instruction and segment semantics.
      // No module is instantiated or executed during package inspection.
-     if(!WebAssembly.validate(Uint8Array.from(raw)))fail();
+     const bytes=raw.buffer instanceof ArrayBuffer
+       ?new Uint8Array(raw.buffer,raw.byteOffset,raw.byteLength):Uint8Array.from(raw);
+     if(!WebAssembly.validate(bytes))fail();
     }else if(ext==='stl'){
      await inspectStreamedStl(raw.length,budget,read);
      if(offset!==raw.length)fail();

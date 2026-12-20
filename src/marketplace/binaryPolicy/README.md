@@ -1,6 +1,6 @@
 # Marketplace binary policy mirror
 
-Source: [Worker stage-1 fc4cb8b8b8da3a2d3202d8361682000d13af6659](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/fc4cb8b8b8da3a2d3202d8361682000d13af6659/src/offline-game-marketplace).
+Source: [Worker stage-1 3122ed6f05f7a7d6c3589fa5099cb02438216417](https://github.com/georgekarlr/studyverse-hyperdrive-worker/tree/3122ed6f05f7a7d6c3589fa5099cb02438216417/src/offline-game-marketplace).
 
 The twelve portable TypeScript validation modules in this directory are copied byte-for-byte from that revision. The prefix inspector extracts the Worker runtime's dimension/signature functions and imports the same texture budget; its failure helper uses a browser-compatible Error. The adjacent local package adapter supplies the exact hashed bytes, package-scoped ledger and final dependency check. The existing browser decoder remains a separate requirement. Storage deadlines and provider read-count charges remain exclusively in the Worker. Do not import these modules into ordinary editing paths.
 

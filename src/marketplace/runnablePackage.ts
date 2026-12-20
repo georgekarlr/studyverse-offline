@@ -1,3 +1,4 @@
+import {sha256} from '@noble/hashes/sha256';
 import {sha256Blob} from './preparedRuntime';
 import {isActiveStudyItemType,type StudyItemType,type SessionRequirements} from '../types/study';
 import {canonicalizeAssetPath,getUniversalAssetFormatSpec,validateUniversalAssetAsync,UNIVERSAL_ASSET_MAX_TEXT_BYTES,UNIVERSAL_ASSET_MAX_SVG_BYTES} from '../engine/runtime/assets/assetFormatRegistry';
@@ -88,6 +89,26 @@ function abort(signal?:AbortSignal){if(signal?.aborted)throw signal.reason??new 
 export interface OpenedRunnablePackage {
  readonly metadata:PackageMetadata;readonly guestDocument:string;readonly assetSource:AssetByteSource;
 }
+// Decode and validate one asset at a time. Hash the exact bytes being
+// inspected. Yield between large batches so cancellation and painting can run.
+function digestHex(bytes:Uint8Array):string{
+ return Array.from(bytes,value=>value.toString(16).padStart(2,'0')).join('');
+}
+async function assetDigest(bytes:Uint8Array,signal?:AbortSignal):Promise<string>{
+ abort(signal);
+ if(bytes.byteLength<=8*MAX_READ_RANGE && bytes.buffer instanceof ArrayBuffer && globalThis.crypto?.subtle){
+  const digest=await crypto.subtle.digest('SHA-256',new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength));
+  abort(signal);
+  return digestHex(new Uint8Array(digest));
+ }
+ const hash=sha256.create();
+ for(let i=0;i<bytes.length;i+=MAX_READ_RANGE){
+  if(i&&i%(4*MAX_READ_RANGE)===0)await new Promise<void>(resolve=>setTimeout(resolve,0));
+  abort(signal);
+  hash.update(bytes.subarray(i,i+MAX_READ_RANGE));
+ }
+ return digestHex(hash.digest());
+}
 /** Not a ZIP/project archive. Exact layout: 8-byte magic, uint32 LE header
  * length, UTF-8 manifest, compiled guest, then contiguous raw asset bytes.
  * No extraction, compressed entries, arbitrary trailing data or source records.
@@ -108,8 +129,9 @@ async function inspectPackage(bytes:Blob,signal?:AbortSignal):Promise<VerifiedPa
  const guestStart=12+length,guestEnd=guestStart+h.guest.byteLength;
  if(guestEnd+h.assets.reduce((n,a)=>n+a.byteLength,0)!==bytes.size)return fail();
  const guestBytes=bytes.slice(guestStart,guestEnd);
- if(await sha256Blob(guestBytes,signal)!==h.guest.sha256)return fail();
- const guestDocument=decoder.decode(await guestBytes.arrayBuffer());
+ const guestRaw=new Uint8Array(await guestBytes.arrayBuffer());
+ if(await assetDigest(guestRaw,signal)!==h.guest.sha256)return fail();
+ const guestDocument=decoder.decode(guestRaw);
  validateGuest(guestDocument,h.metadata.category,requiresPackagedWasm(h.assets));
  let offset=guestEnd;
  const ranges=new Map<string,{descriptor:PackageAsset;start:number}>();
@@ -117,14 +139,14 @@ async function inspectPackage(bytes:Blob,signal?:AbortSignal):Promise<VerifiedPa
  for(const d of h.assets){
   abort(signal);
   const part=bytes.slice(offset,offset+d.byteLength);
-  if(await sha256Blob(part,signal)!==d.digest.slice(7))return fail();
   const raw=new Uint8Array(await part.arrayBuffer());
+  if(await assetDigest(raw,signal)!==d.digest.slice(7))return fail();
   await policy.inspect(d,raw,signal);
   // Supply the already verified digest so the existing decoder can use its
   // bounded validation cache. The decoder independently checks digest identity.
   const checked=await validateUniversalAssetAsync(d.path,raw,{strictSessionGlb:h.metadata.category==='study_session',sha256:d.digest.slice(7)});
   if(checked.mimeType!==d.mimeType||checked.byteLength!==d.byteLength||checked.width!==d.width||checked.height!==d.height||
-     await sha256Blob(new Blob([Uint8Array.from(checked.bytes)]),signal)!==d.digest.slice(7))return fail();
+     (checked.bytes!==raw && await assetDigest(checked.bytes,signal)!==d.digest.slice(7)))return fail();
   for(const ref of checked.referencedPaths)refs.add(ref);
   ranges.set(d.path,{descriptor:Object.freeze(d),start:offset});offset+=d.byteLength;
  }
@@ -193,15 +215,26 @@ export async function buildRunnablePackage(input:PackageMetadata,guestDocument:s
  for(const d of h.assets){
   abort(signal);
   // A pinned source may support ranged reads without loading an entire model.
-  const pieces:BlobPart[]=[];
-  if(source.supportsRanges&&source.readRange){
-   for(let start=0;start<d.byteLength;start+=MAX_READ_RANGE){
-    abort(signal);const count=Math.min(MAX_READ_RANGE,d.byteLength-start),chunk=await source.readRange(d.path,start,count,signal);
-    if(chunk.byteLength!==count)return fail();pieces.push(Uint8Array.from(chunk));
-   }
-  }else pieces.push(Uint8Array.from(await source.readBytes(d.path,signal)));
+  const pieces:Blob[]=[];
+  const hash=sha256.create();
+  const ranged=source.supportsRanges&&source.readRange;
+  const full=ranged?undefined:await source.readBytes(d.path,signal);
+  if(full&&full.byteLength!==d.byteLength)return fail();
+  for(let start=0;start<d.byteLength;start+=MAX_READ_RANGE){
+   if(start&&start%(4*MAX_READ_RANGE)===0)await new Promise<void>(resolve=>setTimeout(resolve,0));
+   abort(signal);
+   const count=Math.min(MAX_READ_RANGE,d.byteLength-start);
+   const chunk=full?full.subarray(start,start+count):await source.readRange!(d.path,start,count,signal);
+   abort(signal);
+   if(chunk.byteLength!==count)return fail();
+   // Snapshot before requesting the next range. A provider may reuse its buffer.
+   const view=chunk.buffer instanceof ArrayBuffer
+    ?new Uint8Array(chunk.buffer,chunk.byteOffset,chunk.byteLength):Uint8Array.from(chunk);
+   hash.update(view);
+   pieces.push(new Blob([view]));
+  }
   const blob=new Blob(pieces);
-  if(blob.size!==d.byteLength||await sha256Blob(blob)!==d.digest.slice(7))return fail();
+  if(blob.size!==d.byteLength||digestHex(hash.digest())!==d.digest.slice(7))return fail();
   parts.push(blob);
  }
  const result=new Blob(parts,{type:'application/octet-stream'});

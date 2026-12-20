@@ -3,7 +3,7 @@ import {compileMultiFileRuntime,normalizeProjectFiles,validateProjectFiles} from
 import {MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES,type LocalEngineBundles,type LocalEngineSourceProject} from './localEngineProject';
 import {SESSION_PROTOCOL_VERSION} from './sessionController';
 import {isSessionRuntimeCandidate,isSessionEntryPath,isSessionSourcePath} from './sessionFrameworkPolicy';
-import {buildGuestAssetRuntimeScript} from './assets/guestAssetRuntime';
+import {buildGuestAssetRuntimeScript,hasWasmAsset} from './assets/guestAssetRuntime';
 import type {AssetDescriptorEntry} from './assets/scopedAssetBroker';
 import {
   SANDBOX_DOCUMENT_PREFIX,
@@ -36,7 +36,7 @@ export function buildSessionSandboxDocument(source:SessionSourceOptions,token:st
   const json=safeJsonForInlineScript;
   const html=composeSandboxHtmlDocument({
     cssTags:compiled.cssTags,
-    cspOptions:{allowWasm:compiled.requiresWasm,allowWorkerBlob:compiled.requiresWorkerBlob},
+    cspOptions:{allowWasm:compiled.requiresWasm || hasWasmAsset(source.assetManifest),allowWorkerBlob:compiled.requiresWorkerBlob},
     scriptBody:`  const token=${json(token)},version=${SESSION_PROTOCOL_VERSION},container=document.getElementById('game-root');
   let state=null,started=false,disposed=false,cleanup=null;
   ${buildGuestCleanupHostScript()}

@@ -1,3 +1,4 @@
+import { convertTextureToPng, textureSourcePattern } from './textureImport';
 import {
   canonicalizeAssetPath,
   getUnsupportedFormatReason,
@@ -41,13 +42,15 @@ export const AUTHORING_MODEL_EXTENSIONS = Object.freeze([
   'glb',
   'obj',
   'stl',
+  'ply',
+  'off',
   '3mf',
   'usdz',
   'fbx',
   'blend',
 ] as const);
 
-export const UNIVERSAL_AND_AUTHORING_ACCEPT_ATTRIBUTE = `${UNIVERSAL_ASSET_ACCEPT_ATTRIBUTE},.3mf,.usdz,.fbx,.blend`;
+export const UNIVERSAL_AND_AUTHORING_ACCEPT_ATTRIBUTE = `${UNIVERSAL_ASSET_ACCEPT_ATTRIBUTE},.bmp,.tga,.ply,.off,.3mf,.usdz,.fbx,.blend`;
 
 export function getPreparationStageLabel(stage: PreparationStage): string {
   switch (stage) {
@@ -173,7 +176,7 @@ export function preflightAssetFileList(
 
 export function isConversionOnlyModelFormat(pathOrExt: string): boolean {
   const fmt = getAuthoringModelFormat(pathOrExt);
-  return fmt === '3mf' || fmt === 'usdz' || fmt === 'fbx' || fmt === 'blend';
+  return fmt === 'ply' || fmt === 'off' || fmt === '3mf' || fmt === 'usdz' || fmt === 'fbx' || fmt === 'blend';
 }
 
 export function partitionImportCandidates(
@@ -185,8 +188,7 @@ export function partitionImportCandidates(
 
   for (const item of items) {
     const cleanPath = canonicalizeAssetPath(item.path);
-    const fmt = getAuthoringModelFormat(cleanPath);
-    if (fmt === '3mf' || fmt === 'usdz' || fmt === 'fbx' || fmt === 'blend') {
+    if (isConversionOnlyModelFormat(cleanPath)) {
       authoringModelItems.push({ path: cleanPath, file: item.file });
       continue;
     }
@@ -227,7 +229,10 @@ export async function inspectBatchForUniversalAndModels(params: {
   onStageChange?.('checking_resources');
 
   const existingPaths = new Set(existing.map((a) => a.descriptor.path));
-  const existingTotalBytes = existing.reduce((sum, a) => sum + a.descriptor.byteLength, 0);
+  // Only exact direct replacements free space in the resulting draft.
+  const replacements = new Set(items.map(item => canonicalizeAssetPath(item.path)));
+  const existingTotalBytes = existing.reduce((sum, a) =>
+    replacements.has(a.descriptor.path) ? sum : sum + a.descriptor.byteLength, 0);
 
   preflightAssetFileList(
     items.map((item) => ({ path: item.path, size: item.file.size })),
@@ -235,9 +240,6 @@ export async function inspectBatchForUniversalAndModels(params: {
     existingTotalBytes,
     sourcePaths
   );
-
-  const partitioned = partitionImportCandidates(items);
-  onStageChange?.('checking_compatibility');
 
   const readFileBytes = async (item: StagedCandidateFile): Promise<Uint8Array> => {
     const bytes = new Uint8Array(await item.file.arrayBuffer());
@@ -249,6 +251,32 @@ export async function inspectBatchForUniversalAndModels(params: {
     }
     return bytes;
   };
+
+  const staged: StagedCandidateFile[] = [];
+  const reserved = new Set([...existingPaths, ...sourcePaths, ...items.map(item => item.path)]
+    .map(path => canonicalizeAssetPath(path).toLowerCase()));
+  let stagedBytes = existingTotalBytes;
+  if (items.some(item => textureSourcePattern.test(item.path))) onStageChange?.('converting');
+  for (const item of items) {
+    let output = item;
+    if (textureSourcePattern.test(item.path)) {
+      const path = canonicalizeAssetPath(item.path.replace(textureSourcePattern, '.png'));
+      if (reserved.has(path.toLowerCase())) {
+        throw new Error('Converted PNG conflicts with another asset. Rename the texture before importing.');
+      }
+      reserved.add(path.toLowerCase());
+      const file = await convertTextureToPng(item.path, await readFileBytes(item));
+      output = { path, file };
+    }
+    stagedBytes += output.file.size;
+    if (output.file.size > UNIVERSAL_PROJECT_DRAFT_BUDGET.maxFileBytes ||
+        stagedBytes > UNIVERSAL_PROJECT_DRAFT_BUDGET.maxTotalBytes) {
+      throw new Error('Converted texture exceeds the project asset budget.');
+    }
+    staged.push(output);
+  }
+  const partitioned = partitionImportCandidates(staged);
+  onStageChange?.('checking_compatibility');
 
   // Build map of existing + incoming inputs for universal assets
   const incomingUniversalMap = new Map<string, UniversalProjectAssetInput>(
@@ -444,6 +472,11 @@ export async function convertAndMergeAuthoringModels(params: {
       );
     }
     const targetPath = deriveConvertedGlbPath(item.candidate.sourcePath, item.targetPath);
+    if (convertedPaths.some(path => path.toLowerCase() === targetPath.toLowerCase()) ||
+        ((item.candidate.format === 'ply' || item.candidate.format === 'off') &&
+          existing.some(asset => asset.descriptor.path.toLowerCase() === targetPath.toLowerCase()))) {
+      throw new Error('Choose a different GLB destination for each converted model.');
+    }
     if (sourceLower.has(targetPath.toLowerCase())) {
       throw new Error(`Converted target path "${targetPath}" conflicts with a source file.`);
     }
@@ -544,6 +577,15 @@ export function mapAssetFailureToSafeMessage(err: unknown): {
   const raw = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
   const lower = raw.toLowerCase();
 
+  if (lower.includes('converted png conflicts') || lower.includes('different glb destination')) {
+    return { code: 'capability_unsupported', message: 'Choose a unique destination for each converted asset.' };
+  }
+  if (lower.includes('true-color tga')) {
+    return { code: 'capability_unsupported', message: 'Use a 24-bit or 32-bit uncompressed BMP or true-color TGA texture.' };
+  }
+  if (lower.includes('static ply or off')) {
+    return { code: 'capability_unsupported', message: 'Use a static PLY or OFF mesh with triangle or convex quad faces.' };
+  }
   if (
     lower.includes('embedded') &&
     (lower.includes('dimension') || lower.includes('pixel') || lower.includes('size') || lower.includes('limit') || lower.includes('too many') || lower.includes('exceeds'))

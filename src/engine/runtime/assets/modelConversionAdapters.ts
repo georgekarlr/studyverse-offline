@@ -1,8 +1,9 @@
+import { parseIndexedMesh } from './meshImport';
 import { canonicalizeAssetPath, validateUniversalAssetBytes } from './assetFormatRegistry';
 import { decodeSessionGlb, decodeSessionGlbAsync } from '../sessionGlbDecode.js';
 import { inspectStaticPng } from '../staticPngDecode.js';
 
-export type AuthoringModelFormat = 'glb' | 'obj' | 'stl' | '3mf' | 'usdz' | 'fbx' | 'blend';
+export type AuthoringModelFormat = 'glb' | 'obj' | 'stl' | 'ply' | 'off' | '3mf' | 'usdz' | 'fbx' | 'blend';
 export type ModelSupportClassification = 'direct' | 'conversion' | 'offline_export';
 export type ModelUnitScale = 'm' | 'cm' | 'mm' | 'in' | 'ft';
 export type ModelUpAxis = 'y-up' | 'z-up';
@@ -116,6 +117,26 @@ export const MODEL_COMPATIBILITY_MATRIX: readonly ModelCompatibilityEntry[] = Ob
     blenderChecklist: BLENDER_GLB_CHECKLIST,
   },
   {
+    format: 'ply',
+    label: 'Polygon mesh (PLY)',
+    extensions: Object.freeze(['ply']),
+    classification: 'conversion',
+    targetFormat: 'glb',
+    supportedSubset: 'ASCII and binary XYZ meshes with triangles or convex quads, optional normals and UVs.',
+    failureOrChecklistNote: 'Use indexed faces. Point clouds and face attributes are unsupported. Vertex colors are omitted.',
+    blenderChecklist: BLENDER_GLB_CHECKLIST,
+  },
+  {
+    format: 'off',
+    label: 'Object File Format (OFF)',
+    extensions: Object.freeze(['off']),
+    classification: 'conversion',
+    targetFormat: 'glb',
+    supportedSubset: 'Plain ASCII OFF with XYZ vertices and triangle or convex quad faces.',
+    failureOrChecklistNote: 'Remove color attributes and triangulate complex polygons before import.',
+    blenderChecklist: BLENDER_GLB_CHECKLIST,
+  },
+  {
     format: '3mf',
     label: '3D Manufacturing Format (.3mf)',
     extensions: Object.freeze(['3mf']),
@@ -165,7 +186,7 @@ export function getAuthoringModelFormat(pathOrExt: string): AuthoringModelFormat
   const clean = pathOrExt.trim().toLowerCase().replace(/^.*[/\\]/, '');
   const dot = clean.lastIndexOf('.');
   const ext = dot >= 0 ? clean.slice(dot + 1) : clean.replace(/^\./, '');
-  if (ext === 'glb' || ext === 'obj' || ext === 'stl' || ext === '3mf' || ext === 'usdz' || ext === 'fbx' || ext === 'blend') {
+  if (ext === 'glb' || ext === 'obj' || ext === 'stl' || ext === 'ply' || ext === 'off' || ext === '3mf' || ext === 'usdz' || ext === 'fbx' || ext === 'blend') {
     return ext;
   }
   return null;
@@ -1656,6 +1677,20 @@ function inspectBlendHeader(bytes: Uint8Array) {
 /* PUBLIC MODEL INSPECTION & CONVERSION ENTRYPOINTS                           */
 /* -------------------------------------------------------------------------- */
 
+async function prepareIndexedModel(
+  sourcePath: string, format: 'ply' | 'off', bytes: Uint8Array, options: ModelConversionOptions
+) {
+  const { primitive, triangles, warnings } = await parseIndexedMesh(format, bytes, MODEL_ADAPTER_LIMITS);
+  const inspection: ModelInspectionSummary = {
+    sourcePath, format, classification: 'conversion', directConversionSupported: true,
+    suggestedTargetPath: deriveConvertedGlbPath(sourcePath, options.targetPath),
+    detectedUnitScale: options.unitScale ?? 'm',
+    detectedUpAxis: options.upAxis ?? 'y-up',
+    meshCount: 1, triangleCount: triangles, materialCount: 1, textureCount: 0, warnings,
+  };
+  return { primitive, inspection };
+}
+
 export async function inspectAuthoringModelCandidate(
   rawPath: string,
   bytes: Uint8Array,
@@ -1707,6 +1742,9 @@ export async function inspectAuthoringModelCandidate(
         warnings: converted.warnings,
       };
     }
+    case 'ply':
+    case 'off':
+      return (await prepareIndexedModel(sourcePath, format, bytes, options)).inspection;
     case 'stl': {
       const parsed = parseStlGeometry(bytes);
       return {
@@ -1868,6 +1906,16 @@ export async function convertAuthoringModelToGlb(
       textureCount: 0,
       warnings: [],
     };
+  } else if (format === 'ply' || format === 'off') {
+    const model = await prepareIndexedModel(sourcePath, format, bytes, options);
+    inspection = model.inspection;
+    glbBytes = buildCanonicalGlb2({
+      primitives: [{ ...model.primitive, materialIndex: 0 }],
+      materials: [{ baseColorFactor: [0.85, 0.85, 0.85, 1], metallicFactor: 0.05, roughnessFactor: 0.65 }],
+      unitScale: inspection.detectedUnitScale,
+      upAxis: inspection.detectedUpAxis,
+      strictSessionGlb: options.strictSessionGlb,
+    });
   } else if (format === '3mf') {
     const res = await inspectAndConvert3mf(bytes, options);
     glbBytes = res.glb;

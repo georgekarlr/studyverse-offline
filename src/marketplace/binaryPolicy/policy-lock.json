@@ -1,6 +1,6 @@
 {
   "workerRepository": "georgekarlr/studyverse-hyperdrive-worker",
-  "workerRevision": "fc4cb8b8b8da3a2d3202d8361682000d13af6659",
+  "workerRevision": "3122ed6f05f7a7d6c3589fa5099cb02438216417",
   "files": [
     {
       "name": "binary-asset-references.ts",
@@ -64,9 +64,9 @@
     },
     {
       "name": "binary-validation-budget.ts",
-      "localBlob": "89971d69a6f1faec270c9baad44c955a7fdfcaf7",
+      "localBlob": "bc80621a8918bcc5bcbc824c70339c57e8ecc7a4",
       "workerPath": "src/offline-game-marketplace/binary-validation-budget.ts",
-      "workerBlob": "89971d69a6f1faec270c9baad44c955a7fdfcaf7"
+      "workerBlob": "bc80621a8918bcc5bcbc824c70339c57e8ecc7a4"
     },
     {
       "name": "binary-wasm-inspection.ts",

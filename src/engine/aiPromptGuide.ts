@@ -364,7 +364,8 @@ function buildFrameworkModuleContract(framework: GameFrameworkId, spec: ItemCont
   return `## 1. Offline Vanilla JS entry profile (${fwInfo.name})
 - Target runtime: Vanilla JavaScript (\`${framework}\` — the single authored game runtime; removed React/Canvas2D/Web Components game adapters are unavailable).
 - Entry: \`${fwContract.entryFile}\` exporting \`${fwContract.signature}\`.
-- Source & resources: use \`.js\`, \`.css\`, \`.json\` plus supported local Explorer resources (images, audio, GLB with bounded embedded PNG/JPEG textures, glTF, OBJ/STL or IDE-converted 3MF/USDZ -> GLB, Blender-exported GLB from FBX/BLEND, fonts, shaders, approved WASM). No \`index.html\` or \`.jsx\` in this profile; never mock \`window.GameSDK\`. Import local CSS and use relative ES module imports without top-level await or \`export *\`.
+- For declared WASM assets use await StudyVerseAssets.compileWasm(path) or await StudyVerseAssets.instantiateWasm(path, imports) for {module, instance}. Publish bounded modules up to 16 MiB each and 48 MiB combined. For adaptive rendering pass {qualityHelper} to createLoop and apply changes through qualityHelper.subscribe.
+- Source & resources: use \`.js\`, \`.css\`, \`.json\` plus supported local Explorer resources (images, audio, GLB with bounded embedded PNG/JPEG textures, glTF, OBJ/STL or IDE-converted PLY/OFF/3MF/USDZ -> GLB, BMP/TGA -> PNG, Blender-exported GLB from FBX/BLEND, fonts, shaders, approved WASM). No \`index.html\` or \`.jsx\` in this profile; never mock \`window.GameSDK\`. Import local CSS and use relative ES module imports without top-level await or \`export *\`.
 ${fwContract.runtimeNotes.map((n) => `- ${n}`).join('\n')}
 - Input \`ctx.item\` intentionally omits private \`id\` and \`answer_key\`. Validate \`item.item_type === '${spec.itemType}'\` and \`item.content\` (${spec.contentShape}).
 - Call \`ctx.submit(${spec.submitPayload})\` at most once per round after explicit learner confirmation.

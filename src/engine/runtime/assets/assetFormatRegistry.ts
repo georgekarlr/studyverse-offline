@@ -92,13 +92,15 @@ const UNSUPPORTED_FORMAT_REASONS: Readonly<Record<string, string>> = {
   blend: 'Blender (.blend) files are authoring projects, not runtime models. Export to self-contained .glb inside Blender before saving.',
   usdz: 'USDZ (.usdz) models must be converted to self-contained .glb in the IDE converter or exported from Blender.',
   '3mf': '3MF (.3mf) manufacturing models must be converted to .glb in the IDE model converter before runtime playback.',
+  ply: 'Use the project asset picker to convert PLY meshes to GLB.',
+  off: 'Use the project asset picker to convert OFF meshes to GLB.',
   dae: 'COLLADA (.dae) models are not supported offline. Convert to .glb or .gltf.',
-  tga: 'TGA (.tga) textures are not supported natively. Convert to .png, .webp, or .ktx2.',
+  tga: 'Use the project asset picker to convert true-color TGA textures to PNG.',
   m4a: 'AAC/M4A (.m4a) audio is not in the cross-browser verified offline registry. Use .ogg, .mp3, .wav, or .flac.',
   aac: 'Raw AAC (.aac) audio is not supported in the verified asset registry. Use .ogg, .mp3, .wav, or .flac.',
   apng: 'Animated PNG (.apng) textures are rejected for static asset slots.',
   gif: 'GIF (.gif) images are not in the verified texture/asset registry. Use .png, .webp, or sprite sheets.',
-  bmp: 'BMP (.bmp) textures are not supported. Convert to .png or .webp.',
+  bmp: 'Use the project asset picker to convert uncompressed BMP textures to PNG.',
 };
 
 const FORMAT_CAPABILITY_NOTES: Readonly<Record<string, string>> = {
@@ -108,7 +110,7 @@ const FORMAT_CAPABILITY_NOTES: Readonly<Record<string, string>> = {
   ktx2: 'Validated KTX2 container bytes; GPU/BasisU transcoding requires a bundled project transcoder in user code.',
   dds: 'Validated DDS surface header; WebGL compressed texture extension support depends on GPU capabilities.',
   hdr: 'Radiance RGBE environment map parsed via readArrayBuffer()/readBytes() inside WebGL/Three.js games.',
-  wasm: 'Instantiated from readArrayBuffer() / WebAssembly.instantiate without network fetches.',
+  wasm: 'Compile or instantiate locally with StudyVerseAssets.compileWasm() or instantiateWasm().',
 };
 
 function runtimeAccessForSpec(spec: AssetFormatSpec): AssetFormatCapability['runtimeAccess'] {
@@ -934,9 +936,10 @@ export async function validateUniversalAssetAsync(
   ) {
     let bitmap: ImageBitmap | null = null;
     try {
-      const copy = new Uint8Array(validated.bytes.byteLength);
-      copy.set(validated.bytes);
-      bitmap = await createImageBitmap(new Blob([copy], { type: validated.mimeType }));
+      const {bytes}=validated;
+      const view=bytes.buffer instanceof ArrayBuffer
+        ?new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength):Uint8Array.from(bytes);
+      bitmap = await createImageBitmap(new Blob([view], { type: validated.mimeType }));
       if (
         (validated.width !== undefined && bitmap.width !== validated.width) ||
         (validated.height !== undefined && bitmap.height !== validated.height)

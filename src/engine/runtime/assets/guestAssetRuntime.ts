@@ -1,6 +1,10 @@
 import type { AssetDescriptorEntry } from './scopedAssetBroker';
 import { safeJsonForInlineScript } from '../universal/sandboxBootstrap';
 
+export function hasWasmAsset(entries?:readonly Pick<AssetDescriptorEntry,'path'|'mimeType'>[]):boolean {
+  return entries?.some(entry=>entry.mimeType==='application/wasm' && /\.wasm$/i.test(entry.path)) ?? false;
+}
+
 export interface GuestAssetRuntimeOptions {
   /** JavaScript variable expression holding the sandbox token inside the guest script. */
   readonly tokenExpr: string;
@@ -152,6 +156,8 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   const __queuedAssetRequests = [];
   const __inflightByKey = new Map();
   const __pendingUrlPromises = new Map();
+  const __wasmModules = new Map();
+  const __wasmCompiling = new Map();
   let __knownHostRevision = null;
   let __assetDisposed = false;
   let __assetReqSeq = 1;
@@ -297,9 +303,10 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     }
     if (tx.timer) clearTimeout(tx.timer);
     const pendingCallers = tx.callers.splice(0, tx.callers.length);
+    // Hand the original isolated buffer to the last caller, copying only for other readers.
     for (const c of pendingCallers) {
       if (c.abortCleanup) c.abortCleanup();
-      if (value instanceof Uint8Array && pendingCallers.length > 1) {
+      if (value instanceof Uint8Array && c !== pendingCallers[pendingCallers.length - 1]) {
         c.resolve(Uint8Array.from(value));
       } else {
         c.resolve(value);
@@ -623,10 +630,52 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     __cachedAssetUrls.clear();
     __cachedUrlBytes.clear();
     __cachedEncodedEntries.clear();
+    __wasmModules.clear();
+    __wasmCompiling.clear();
     __pinnedPaths.clear();
     __leasesByToken.clear();
     __leasesByPath.clear();
     __inlineAssetStore.clear();
+  }
+
+  // Only immutable modules are shared. Each instantiation has its own imports and state.
+  async function __compileProjectWasm(path) {
+    if (__assetDisposed) throw Error('Asset runtime disposed.');
+    const clean = __normAssetPath(path);
+    const meta = __assetManifest.get(clean);
+    if (!meta || meta.mimeType !== 'application/wasm' || !/\.wasm$/i.test(clean))
+      throw Error('Choose a declared WebAssembly asset.');
+    if (typeof WebAssembly !== 'object' || typeof WebAssembly.compile !== 'function')
+      throw Error('This device cannot compile WebAssembly.');
+    const hit = __wasmModules.get(clean);
+    if (hit) {
+      __wasmModules.delete(clean);
+      __wasmModules.set(clean, hit);
+      return hit.module;
+    }
+    if (__wasmCompiling.has(clean)) return __wasmCompiling.get(clean);
+    const task = __requestFromHost(clean, 'bytes', {cache:false}).then(bytes => {
+      if (__assetDisposed || __wasmCompiling.get(clean) !== task) throw Error('WebAssembly asset released.');
+      return WebAssembly.compile(bytes);
+    }).then(module => {
+      if (__assetDisposed || __wasmCompiling.get(clean) !== task) throw Error('WebAssembly asset released.');
+      const limit = Math.min(16 * 1024 * 1024, __maxEncodedCacheBytes);
+      if (meta.byteLength <= limit) {
+        let total = meta.byteLength;
+        for (const entry of __wasmModules.values()) total += entry.size;
+        for (const [key,entry] of __wasmModules) {
+          if (__wasmModules.size < 3 && total <= limit) break;
+          __wasmModules.delete(key);
+          total -= entry.size;
+        }
+        __wasmModules.set(clean, {module, size:meta.byteLength});
+      }
+      return module;
+    }).finally(() => {
+      if (__wasmCompiling.get(clean) === task) __wasmCompiling.delete(clean);
+    });
+    __wasmCompiling.set(clean, task);
+    return task;
   }
 
   const __studyVerseAssetsApi = Object.freeze({
@@ -704,6 +753,14 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       if (entry.mediaType !== 'model/gltf-binary') throw Error('Local asset is not a GLB model.');
       return decodeGlbModel(entry.bytes);
     },` : ''}
+    compileWasm: __compileProjectWasm,
+    instantiateWasm: async (path, imports = {}) => {
+      const module = await __compileProjectWasm(path);
+      if (__assetDisposed) throw Error('Asset runtime disposed.');
+      const instance = await WebAssembly.instantiate(module, imports);
+      if (__assetDisposed) throw Error('Asset runtime disposed.');
+      return {module, instance};
+    },
     readBytes: (path, opts) => __requestFromHost(path, 'bytes', opts),
     // Loader.parse/parseAsync consumes local bytes directly; no network URL or relaxed CSP is needed.
     readArrayBuffer: async (path, opts) => {
@@ -792,6 +849,8 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
         return false;
       }
       __pendingUrlPromises.delete(clean);
+      __wasmCompiling.delete(clean);
+      __wasmModules.delete(clean);
       __cachedEncodedEntries.delete(clean);
       const url = __cachedAssetUrls.get(clean);
       if (url) __revokeBlobUrl(url);
@@ -806,6 +865,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       for (const size of __cachedUrlBytes.values()) cachedUrlBytes += size;
       return {
         manifestCount: __assetManifest.size,
+        compiledWasmCount: __wasmModules.size,
         inlineCount: __inlineAssetStore.size,
         cachedUrlCount: __cachedAssetUrls.size,
         cachedUrlBytes,

@@ -18,7 +18,7 @@ import {
   validateInlineProjectSafety,
 } from './universal/sandboxBootstrap';
 import { buildAdvisoryRuntimePolicy, type AdvisoryRuntimePolicy } from './universal/resourceBudget';
-import { buildGuestAssetRuntimeScript } from './assets/guestAssetRuntime';
+import { buildGuestAssetRuntimeScript, hasWasmAsset } from './assets/guestAssetRuntime';
 import type { AssetDescriptorEntry } from './assets/scopedAssetBroker';
 
 export const MAX_ADVENTURE_DOCUMENT_BYTES = 2 * 1024 * 1024;
@@ -72,7 +72,7 @@ export function buildAdventureSandboxDocument(
   const json = safeJsonForInlineScript;
   const html = composeSandboxHtmlDocument({
     cssTags: compiled.cssTags,
-    cspOptions: { allowWasm: compiled.requiresWasm, allowWorkerBlob: compiled.requiresWorkerBlob },
+    cspOptions: { allowWasm: compiled.requiresWasm || hasWasmAsset(source.assetManifest), allowWorkerBlob: compiled.requiresWorkerBlob },
     scriptBody: `  const token = ${json(token)}, version = ${ADVENTURE_PROTOCOL_VERSION}, container = document.getElementById('game-root');
   let state = null, started = false, disposed = false, cleanup = null;
   ${buildGuestCleanupHostScript()}

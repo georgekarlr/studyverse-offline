@@ -244,6 +244,7 @@ export function buildGuestSdkFactoryCode(): string {
     var maxDt = Math.max(0.001, Math.min(0.25, Number(opts.maxDt) || 0.05));
     var slowFrameMs = Math.max(18, Math.min(250, Number(opts.slowFrameMs) || 34));
     var slowFrameBurstLimit = Math.max(1, Math.min(30, Math.floor(Number(opts.slowFrameBurstLimit) || 5)));
+    var quality = opts.qualityHelper;
     var pauseOnHidden = opts.pauseOnHidden !== false;
     var emitTelemetry = opts.emitTelemetry !== false;
     var rafId = 0;
@@ -306,8 +307,11 @@ export function buildGuestSdkFactoryCode(): string {
         elapsed: elapsed
       };
     }
+    function suspended() {
+      return paused || (pauseOnHidden && typeof document !== 'undefined' && document.hidden);
+    }
     function schedule() {
-      if (!running || disposed || rafId) return;
+      if (!running || disposed || rafId || suspended()) return;
       rafId = requestAnimationFrame(frame);
     }
     function cancel() {
@@ -341,9 +345,8 @@ export function buildGuestSdkFactoryCode(): string {
     function frame(ts) {
       rafId = 0;
       if (!running || disposed) return;
-      if (paused || (pauseOnHidden && typeof document !== 'undefined' && document.hidden)) {
+      if (suspended()) {
         prevTime = 0;
-        schedule();
         return;
       }
       var cur = typeof ts === 'number' ? ts : nowMs();
@@ -354,6 +357,9 @@ export function buildGuestSdkFactoryCode(): string {
         lastFrameMs = rawMs;
         avgFrameMs = avgFrameMs * 0.85 + Math.min(250, rawMs) * 0.15;
         recordInterval(Math.min(60000, rawMs));
+        if (quality && typeof quality.recordFrameTime === 'function') {
+          try { quality.recordFrameTime(rawMs); } catch (_e) {}
+        }
         if (rawMs > slowFrameMs) {
           droppedFrames++;
           longFrameCount++;
@@ -366,6 +372,7 @@ export function buildGuestSdkFactoryCode(): string {
           consecutiveSlowFrames = 0;
         }
       }
+      if (!running || disposed || suspended()) return;
       elapsed += dt;
       var tickStart = nowMs();
       tick(dt, elapsed);
@@ -380,17 +387,22 @@ export function buildGuestSdkFactoryCode(): string {
       maybeEmitTelemetry(cur);
       if (running && !disposed) schedule();
     }
-    function onVisChange() {
+    function syncSchedule() {
       prevTime = 0;
       consecutiveSlowFrames = 0;
+      if (suspended()) cancel();
+      else schedule();
+    }
+    function onVisChange() {
+      syncSchedule();
       if (typeof opts.onVisibilityChange === 'function') {
         try { opts.onVisibilityChange(typeof document !== 'undefined' ? Boolean(document.hidden) : false); } catch (_e) {}
       }
     }
     function onPageShow(ev) {
       if (ev && ev.persisted) {
-        prevTime = 0;
-        consecutiveSlowFrames = 0;
+        cancel();
+        syncSchedule();
         if (typeof opts.onVisibilityChange === 'function') {
           try { opts.onVisibilityChange(typeof document !== 'undefined' ? Boolean(document.hidden) : false); } catch (_e) {}
         }
@@ -415,11 +427,11 @@ export function buildGuestSdkFactoryCode(): string {
     }
     function pause() {
       paused = true;
-      prevTime = 0;
+      syncSchedule();
     }
     function resume() {
       paused = false;
-      prevTime = 0;
+      syncSchedule();
     }
     function dispose() {
       if (disposed) return;
