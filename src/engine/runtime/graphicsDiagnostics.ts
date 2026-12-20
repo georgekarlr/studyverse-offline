@@ -1,3 +1,5 @@
+import {assetKind, profileAssets, type AssetHeader, type PerformanceInventory} from './performanceInventory';
+
 /**
  * Pure graphics & asset runtime diagnostics, safe player error translation,
  * and strict guest telemetry validation.
@@ -64,6 +66,7 @@ export interface StageTimingsMs {
 export interface GraphicsDiagnosticMetrics {
   readonly encodedCachedBytes?: number;
   readonly decodedEstimatedBytes?: number;
+  readonly gpuEstimatedBytes?: number | null;
   readonly transferReservedBytes?: number;
   readonly pinnedBytes?: number;
   readonly reportedGpuBytes?: number | null;
@@ -115,7 +118,26 @@ export interface SafePlayerErrorPresentation {
   readonly recoverable: boolean;
 }
 
+export interface FrameReport {
+  readonly at: number;
+  readonly fps: number | null;
+  readonly p95: number | null;
+  readonly cpu: number | null;
+  readonly gpu: number | null;
+}
+
+interface RuntimeInventory {
+  readonly modelCount?: number;
+  readonly imageCount?: number;
+  readonly assetProfile?: PerformanceInventory;
+}
+
 export interface RuntimeDiagnosticsSnapshot {
+  readonly frameReport?: FrameReport;
+  readonly assetProfile?: PerformanceInventory;
+  readonly gpuEstimatedBytes?: number | null;
+  readonly hasDecodedEstimate?: boolean;
+  readonly hasCacheReport?: boolean;
   readonly generation: number;
   readonly launchPhase: LaunchPhaseStatus;
   readonly rendererKind: RendererKind;
@@ -219,35 +241,15 @@ export function getLaunchPhaseLabel(phase: LaunchPhaseStatus): string {
 }
 
 export function summarizeAssetInventory(
-  entries?: ReadonlyArray<{
-    readonly path?: string;
-    readonly mimeType?: string;
-    readonly mediaType?: string;
-  }> | null
-): { readonly modelCount: number; readonly imageCount: number } {
-  if (!entries || entries.length === 0) {
-    return { modelCount: 0, imageCount: 0 };
+  entries?: readonly AssetHeader[] | null, includeProfile=false
+) {
+  let modelCount=0, imageCount=0;
+  for (const entry of entries ?? []) {
+    const kind=assetKind(entry);
+    if (kind==='Model') modelCount++;
+    if (kind==='Image') imageCount++;
   }
-  let modelCount = 0;
-  let imageCount = 0;
-  for (const entry of entries) {
-    const mime = String(entry.mimeType ?? entry.mediaType ?? '').toLowerCase();
-    const path = String(entry.path ?? '').toLowerCase();
-    if (
-      mime.startsWith('model/') ||
-      path.endsWith('.glb') ||
-      path.endsWith('.obj') ||
-      path.endsWith('.stl')
-    ) {
-      modelCount += 1;
-    } else if (
-      mime.startsWith('image/') ||
-      /\.(?:png|jpe?g|webp|gif|avif|svg|ktx2)$/.test(path)
-    ) {
-      imageCount += 1;
-    }
-  }
-  return { modelCount, imageCount };
+  return {modelCount,imageCount,...(includeProfile ? {assetProfile:profileAssets(entries)} : {})};
 }
 
 /**
@@ -520,6 +522,7 @@ export function validateGuestDiagnosticPayload(
     const decodedEstimatedBytes = boundMetricInt(m.decodedEstimatedBytes);
     const transferReservedBytes = boundMetricInt(m.transferReservedBytes);
     const pinnedBytes = boundMetricInt(m.pinnedBytes);
+    const gpuEstimatedBytes = m.gpuEstimatedBytes === null ? null : boundMetricInt(m.gpuEstimatedBytes);
     const reportedGpuBytes = m.reportedGpuBytes === null ? null : boundMetricInt(m.reportedGpuBytes);
     const cachedResourceCount = boundMetricInt(m.cachedResourceCount, 100000);
     const activeRequests = boundMetricInt(m.activeRequests, 128);
@@ -549,6 +552,7 @@ export function validateGuestDiagnosticPayload(
       ...(decodedEstimatedBytes !== undefined ? { decodedEstimatedBytes } : {}),
       ...(transferReservedBytes !== undefined ? { transferReservedBytes } : {}),
       ...(pinnedBytes !== undefined ? { pinnedBytes } : {}),
+      ...(gpuEstimatedBytes !== undefined ? { gpuEstimatedBytes } : {}),
       ...(reportedGpuBytes !== undefined ? { reportedGpuBytes } : {}),
       ...(cachedResourceCount !== undefined ? { cachedResourceCount } : {}),
       ...(activeRequests !== undefined ? { activeRequests } : {}),
@@ -589,7 +593,7 @@ export interface RuntimeDiagnosticsStore {
   reset(generation?: number): void;
   setLaunchPhase(phase: LaunchPhaseStatus): void;
   recordStageTimings(timings: Partial<StageTimingsMs>): void;
-  recordResourceInventory(inventory: { readonly modelCount?: number; readonly imageCount?: number }): void;
+  recordResourceInventory(inventory: RuntimeInventory): void;
   updateBrokerStats(stats: {
     readonly activeRequests: number;
     readonly queuedRequests: number;
@@ -724,9 +728,10 @@ export function createRuntimeDiagnosticsStore(
         boundMetricInt(inventory.modelCount, 100_000) ?? state.modelCount;
       const nextImageCount =
         boundMetricInt(inventory.imageCount, 100_000) ?? state.imageCount;
-      if (nextModelCount === state.modelCount && nextImageCount === state.imageCount) return;
+      if (nextModelCount === state.modelCount && nextImageCount === state.imageCount && !inventory.assetProfile) return;
       state = {
         ...state,
+        assetProfile: inventory.assetProfile ?? state.assetProfile,
         modelCount: nextModelCount,
         imageCount: nextImageCount,
       };
@@ -767,8 +772,18 @@ export function createRuntimeDiagnosticsStore(
         }
       }
 
+      // Frame reports are distinct from sticky last-known metrics. A cache
+      // notification must never duplicate a frame or fill in missing timing.
+      const frameReport = m && (m.fps != null || m.frameIntervalP95Ms != null)
+        ? {at:nowFn(),fps:m.fps ?? null,p95:m.frameIntervalP95Ms ?? null,
+           cpu:m.cpuSubmissionMs ?? null,gpu:m.gpuElapsedMs ?? null}
+        : state.frameReport;
       state = {
         ...state,
+        frameReport,
+        gpuEstimatedBytes: m?.gpuEstimatedBytes !== undefined ? m.gpuEstimatedBytes : state.gpuEstimatedBytes,
+        hasDecodedEstimate: Boolean(state.hasDecodedEstimate || m?.decodedEstimatedBytes !== undefined),
+        hasCacheReport: Boolean(state.hasCacheReport || m?.encodedCachedBytes !== undefined),
         launchPhase: nextLaunchPhase,
         rendererKind: payload.rendererKind ?? state.rendererKind,
         rendererSupport: payload.rendererSupport ?? state.rendererSupport,

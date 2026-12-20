@@ -243,7 +243,7 @@ export function AdventureLiveTest(props: Props) {
         const launchStartMs = performance.now();
         diagnosticsStore.setLaunchPhase('preparing');
         diagnosticsStore.recordResourceInventory(
-          summarizeAssetInventory(assetSource?.list())
+          summarizeAssetInventory(assetSource?.list(), true)
         );
         const saveStore = saveStoreRef.current!;
         const receiptStore = receiptStoreRef.current!;
@@ -730,7 +730,7 @@ export function AdventureLiveTest(props: Props) {
             />
           </div>
 
-          <RuntimeDiagnosticsBar diagnostics={diagnostics} paused={diagnosticsPaused} />
+          <RuntimeDiagnosticsBar analyzer diagnostics={diagnostics} paused={diagnosticsPaused} />
 
     <div className="persistent-preview-status space-y-2">{fullscreenNotice&&display==='fullscreen'&&<p role="status" className="text-xs">{fullscreenNotice}</p>}
           {error && <p role="alert">{error}</p>}

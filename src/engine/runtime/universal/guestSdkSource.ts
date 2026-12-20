@@ -338,21 +338,13 @@ export function buildGuestSdkFactoryCode(): string {
       if (typeof document !== 'undefined' && document.hidden) return;
       if (curMs - lastTelemetryEmitMs < 1000) return;
       lastTelemetryEmitMs = curMs;
-      var assets;
-      try { assets = window.StudyVerseAssets?.getStats?.(); } catch (_e) {}
       var s = getStats();
       emitSdkDiagnostic({
         code: 'unknown_error',
         stage: 'render',
         severity: 'info',
         metrics: {
-          ...(assets ? {
-            cachedResourceCount: assets.cachedResourceCount,
-            encodedCachedBytes: assets.encodedCachedBytes,
-            pinnedBytes: assets.pinnedBytes,
-            activeRequests: assets.pendingRequests,
-            queuedRequests: assets.queuedRequests
-          } : {}),
+          ...frameResources(),
           fps: s.fps,
           droppedFrames: s.droppedFrames,
           frameIntervalP50Ms: s.frameIntervalP50Ms,
@@ -879,9 +871,41 @@ export function buildGuestSdkFactoryCode(): string {
     return x + y;
   }
 
+  // Share bounded, once-per-report telemetry between the SDK loop and the
+  // engine adapters. A resource estimate covers only explicitly tracked bytes.
+  var resourceReports = new Set(), hadResourceReport = false;
+  function frameResources() {
+    var metrics = {};
+    try {
+      var assets = window.StudyVerseAssets?.getStats?.();
+      if (assets) {
+        metrics.cachedResourceCount = assets.cachedResourceCount;
+        metrics.encodedCachedBytes = assets.encodedCachedBytes;
+        metrics.pinnedBytes = assets.pinnedBytes;
+        metrics.activeRequests = assets.pendingRequests;
+        metrics.queuedRequests = assets.queuedRequests;
+      }
+    } catch (_e) {}
+    if (resourceReports.size || hadResourceReport) {
+      var decoded = 0, gpu = 0, reported = null;
+      resourceReports.forEach(function(read) {
+        var r = read();
+        decoded += r.categoryBytes.decoded + r.categoryBytes.audio;
+        gpu += r.gpuEstimatedBytes;
+        if (r.reported !== null) reported = Math.max(reported || 0, r.reported);
+      });
+      metrics.decodedEstimatedBytes = decoded;
+      metrics.gpuEstimatedBytes = gpu;
+      metrics.reportedGpuBytes = reported;
+      hadResourceReport = true;
+    }
+    return metrics;
+  }
   function emitSdkDiagnostic(payload) {
     if (typeof window !== 'undefined' && typeof window.__STUDYVERSE_REPORT_DIAGNOSTIC__ === 'function') {
-      try { return Boolean(window.__STUDYVERSE_REPORT_DIAGNOSTIC__(payload)); } catch (_e) { return false; }
+      try {
+        return Boolean(window.__STUDYVERSE_REPORT_DIAGNOSTIC__(payload));
+      } catch (_e) { return false; }
     }
     return false;
   }
@@ -1037,7 +1061,7 @@ export function buildGuestSdkFactoryCode(): string {
       stage: 'init',
       severity: 'info',
       rendererKind: webgl2 ? 'webgl2' : webgl ? 'webgl' : webgpuApi ? 'webgpu' : 'unknown',
-      rendererSupport: webgl2 || webgl || webgpuApi ? 'supported' : 'unsupported',
+      rendererSupport: webgl2 || webgl ? 'supported' : webgpuApi ? 'unknown' : 'unsupported',
     });
     return Object.freeze({
       webgl2: webgl2,
@@ -1306,9 +1330,16 @@ export function buildGuestSdkFactoryCode(): string {
       return true;
     }
 
+    function resourceReport() {
+      var result = computeBreakdown();
+      result.reported = reportedGpuBytes;
+      return result;
+    }
+    resourceReports.add(resourceReport);
     function disposeAll() {
       if (disposed) return;
       disposed = true;
+      resourceReports.delete(resourceReport);
       inflight.clear();
       pinnedKeys.clear();
       var all = Array.from(entries.values());

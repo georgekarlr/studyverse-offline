@@ -60,7 +60,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     var samples = new Float32Array(120);
     var teardown = [];
     var binding = {
-      fps:false, resolution:false, apply:function(){},
+      fps:false, resolution:false, renderer:null, apply:function(){},
       usesLoop:function(){return true;}, canResize:function(){return true;},
       sampleAllowed:function(){return true;},
       rate:function(){return automaticGraphics ? graphicsModes[graphicsMode].fps : 0;},
@@ -87,7 +87,9 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         if (now-lastReport < 1000) return;
         if (count >= 4) {
           var sorted = samples.slice(0,Math.min(count,samples.length)).sort();
-          emitSdkDiagnostic({stage:'render',severity:'info',code:'unknown_error',metrics:{
+          emitSdkDiagnostic({stage:'render',severity:'info',code:'unknown_error',
+            ...(binding.renderer ? {rendererKind:binding.renderer,rendererSupport:'supported'} : {}),
+            metrics:{...frameResources(),
             fps:1000*count/sum,frameIntervalP50Ms:sorted[Math.floor((sorted.length-1)*0.5)],
             frameIntervalP95Ms:sorted[Math.floor((sorted.length-1)*0.95)]
           }});
@@ -108,6 +110,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
   function attachThree(renderer) {
     if (!renderer.domElement || !renderer.getPixelRatio || !renderer.setPixelRatio || !renderer.render) return;
     var binding = engineBinding(renderer,'dispose');
+    binding.renderer = 'webgl2';
     var ratio = managedNumber(function(){return renderer.getPixelRatio();},
       function(value){renderer.setPixelRatio(value);}, scaledRatio);
     var render = renderer.render, animate = renderer.setAnimationLoop, nextDue = 0;
@@ -157,6 +160,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     var canvas = engine.getRenderingCanvas?.();
     if (!canvas || !engine.onBeginFrameObservable?.add) return;
     var binding = engineBinding(engine,'dispose');
+    binding.renderer = engine.webGLVersion===2 ? 'webgl2' : 'webgl';
     binding.fps = 'maxFPS' in engine;
     binding.usesLoop = function(){return !!engine.activeRenderLoops?.length;};
     var rate = binding.fps && managedNumber(function(){return engine.maxFPS;},
@@ -197,6 +201,8 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       var binding;
       try {
         binding = engineBinding(app,'destroy');
+        if (renderer.gl) binding.renderer = renderer.gl.drawArraysInstanced ? 'webgl2' : 'webgl';
+        else if (renderer.gpu?.device) binding.renderer = 'webgpu';
         binding.fps = !!(ticker && !options?.sharedTicker && 'maxFPS' in ticker && typeof ticker.add==='function');
         binding.resolution = !!(options?.autoDensity && renderer.resolution > 0);
         binding.sampleAllowed = function(){return !(ticker.maxFPS > 0 && ticker.maxFPS < 50);};

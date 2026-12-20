@@ -15,6 +15,7 @@ export interface NativeWebGlPreviewLimits {
 export interface NativeWebGlPreviewAssets {
   readonly moduleId: string;
   readonly sourceIdentity: string;
+  readonly inventory?: readonly {mediaType:string;byteLength:number}[];
   readonly imageUrls: readonly (readonly [string,string])[];
   readonly maxDocumentBytes: number;
 }
@@ -52,7 +53,8 @@ export async function prepareNativeWebGlPreviewAssets(
   const policy={...limits,assets:{...limits.assets}};
   const entries=await encodeAssetBackupEntries(assets,project.files.map(file=>file.path),policy.assets);
   const imageUrls=await validateNativePngEntries(entries,policy,decoder);
-  const bundle=Object.freeze({moduleId,sourceIdentity,imageUrls:Object.freeze(imageUrls),maxDocumentBytes:policy.maxDocumentBytes});
+  const inventory=Object.freeze(entries.map(({mediaType,byteLength})=>Object.freeze({mediaType,byteLength})));
+  const bundle=Object.freeze({moduleId,sourceIdentity,inventory,imageUrls:Object.freeze(imageUrls),maxDocumentBytes:policy.maxDocumentBytes});
   verified.add(bundle);
   return bundle;
 }

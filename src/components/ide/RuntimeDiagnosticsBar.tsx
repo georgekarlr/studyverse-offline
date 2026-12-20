@@ -1,5 +1,6 @@
 import React, { useId, useState } from 'react';
-import { Activity, AlertTriangle, ChevronDown, ChevronRight, HelpCircle } from 'lucide-react';
+import { PerformanceAnalyzer } from './PerformanceAnalyzer';
+import { Activity, ChartLine, AlertTriangle, ChevronDown, ChevronRight, HelpCircle } from 'lucide-react';
 import {
   formatIecBytes,
   getLaunchPhaseLabel,
@@ -10,6 +11,7 @@ import {
 interface RuntimeDiagnosticsBarProps {
   diagnostics: RuntimeDiagnosticsSnapshot | null;
   paused?: boolean;
+  analyzer?: boolean;
 }
 
 function formatSupportStatus(status: RuntimeDiagnosticsSnapshot['rendererSupport']): {
@@ -42,8 +44,10 @@ function formatMs(value: number | null | undefined): string {
   return `${value >= 100 ? value.toFixed(0) : value.toFixed(1)} ms`;
 }
 
-export function RuntimeDiagnosticsBar({ diagnostics, paused = false }: RuntimeDiagnosticsBarProps) {
-  const [open, setOpen] = useState(false);
+export function RuntimeDiagnosticsBar({ diagnostics, paused = false, analyzer = false }: RuntimeDiagnosticsBarProps) {
+  const [panel, setPanel] = useState<'details'|'analysis'|null>(null);
+  const open = panel==='details';
+  const analyzerId = useId();
   const panelId = useId();
 
   if (!diagnostics) return null;
@@ -56,14 +60,14 @@ export function RuntimeDiagnosticsBar({ diagnostics, paused = false }: RuntimeDi
   return (
     <section
       aria-label="Runtime Diagnostics"
-      className="holo-card-subtle rounded-xl border border-slate-200/70 dark:border-slate-700/60 p-2.5 text-xs space-y-2"
+      className="runtime-diagnostics holo-card-subtle min-w-0 rounded-xl border border-slate-200/70 dark:border-slate-700/60 p-2.5 text-xs space-y-2"
     >
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <button
           type="button"
           aria-expanded={open}
           aria-controls={panelId}
-          onClick={() => setOpen((v) => !v)}
+          onClick={() => setPanel(open ? null : 'details')}
           className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200 hover:text-indigo-600 dark:hover:text-sky-300"
         >
           {open ? (
@@ -79,6 +83,13 @@ export function RuntimeDiagnosticsBar({ diagnostics, paused = false }: RuntimeDi
             </span>
           )}
         </button>
+        {analyzer && <button
+          type="button" aria-controls={analyzerId} aria-expanded={panel==='analysis'}
+          onClick={()=>setPanel(panel==='analysis' ? null : 'analysis')}
+          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-indigo-500/10 px-2.5 font-semibold text-indigo-700 transition-colors hover:bg-indigo-500/20 aria-expanded:bg-indigo-600 aria-expanded:text-white dark:text-sky-300 dark:aria-expanded:text-white"
+        >
+          <ChartLine size={15} aria-hidden="true"/>Performance
+        </button>}
 
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] tabular-nums text-slate-600 dark:text-slate-300">
           <span className={support.toneClass}>
@@ -89,7 +100,7 @@ export function RuntimeDiagnosticsBar({ diagnostics, paused = false }: RuntimeDi
           <span>{getLaunchPhaseLabel(diagnostics.launchPhase)}</span>
           <span aria-hidden="true" className="text-slate-400 dark:text-slate-600">·</span>
           <span title="Compressed encoded asset bytes cached inside the guest runtime.">
-            Cache {formatIecBytes(diagnostics.encodedCachedBytes)}
+            Cache {diagnostics.hasCacheReport ? formatIecBytes(diagnostics.encodedCachedBytes) : 'Unknown'}
           </span>
           {diagnostics.fps !== null && (
             <>
@@ -109,6 +120,8 @@ export function RuntimeDiagnosticsBar({ diagnostics, paused = false }: RuntimeDi
         </div>
       </div>
 
+      {analyzer && <PerformanceAnalyzer key={diagnostics.generation} id={analyzerId}
+        diagnostics={diagnostics} paused={paused} open={panel==='analysis'}/>}
       {open && (
         <div id={panelId} className="space-y-2.5 border-t border-slate-200/60 dark:border-slate-700/60 pt-2">
           <dl className="grid grid-cols-2 sm:grid-cols-4 gap-px bg-slate-200/70 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-800/80 rounded-lg overflow-hidden tabular-nums">
@@ -120,7 +133,7 @@ export function RuntimeDiagnosticsBar({ diagnostics, paused = false }: RuntimeDi
                 </span>
               </dt>
               <dd className="mt-0.5 font-mono font-semibold text-slate-800 dark:text-slate-100">
-                {formatIecBytes(diagnostics.encodedCachedBytes)}
+                {diagnostics.hasCacheReport ? formatIecBytes(diagnostics.encodedCachedBytes) : 'Unknown'}
               </dd>
             </div>
 
@@ -147,7 +160,7 @@ export function RuntimeDiagnosticsBar({ diagnostics, paused = false }: RuntimeDi
                 </span>
               </dt>
               <dd className="mt-0.5 font-mono font-semibold text-slate-800 dark:text-slate-100">
-                {formatIecBytes(diagnostics.decodedEstimatedBytes)}
+                {diagnostics.hasDecodedEstimate ? formatIecBytes(diagnostics.decodedEstimatedBytes) : 'Unknown'}
                 <span className="ml-1 text-[10px] font-normal text-slate-500 dark:text-slate-400">
                   (pin {formatIecBytes(diagnostics.pinnedBytes)})
                 </span>
@@ -157,7 +170,7 @@ export function RuntimeDiagnosticsBar({ diagnostics, paused = false }: RuntimeDi
             <div className="bg-white/75 dark:bg-slate-950/60 p-2">
               <dt className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
                 <span>Reported GPU</span>
-                <span title="Actual GPU memory reported by the browser when supported. Never fabricated or guessed.">
+                <span title="Memory reported by this game, when available. This does not measure total graphics memory.">
                   <HelpCircle className="h-3 w-3" aria-hidden="true" />
                 </span>
               </dt>

@@ -235,7 +235,7 @@ export function IndependentLiveTest(props: Props) {
         const launchStartMs = performance.now();
         diagnosticsStore.setLaunchPhase('preparing');
         diagnosticsStore.recordResourceInventory(
-          summarizeAssetInventory(assetSource?.list())
+          summarizeAssetInventory(assetSource?.list(), true)
         );
         const saveStore = saveStoreRef.current!;
         saveStore.registerModule(PREVIEW_MODULE_ID, 'independent', snapshot.version, null);
@@ -585,7 +585,7 @@ export function IndependentLiveTest(props: Props) {
             />
           </div>
 
-          <RuntimeDiagnosticsBar diagnostics={diagnostics} paused={diagnosticsPaused} />
+          <RuntimeDiagnosticsBar analyzer diagnostics={diagnostics} paused={diagnosticsPaused} />
 
           <div className="persistent-preview-status space-y-2">
             {fullscreenNotice && display === 'fullscreen' && (

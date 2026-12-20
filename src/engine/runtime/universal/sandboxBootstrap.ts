@@ -151,7 +151,7 @@ export function buildGuestPolicyAndDiagnosticsScript(options: {
         const m = rawPayload.metrics;
         if (rawPayload.stage === 'render' && m && Number.isFinite(m.fps)) {
           __pendingFrameStats = { at: now, values: {} };
-          for (const k of ['fps','frameIntervalP50Ms','frameIntervalP95Ms','cpuSubmissionMs','gpuElapsedMs']) {
+          for (const k of ['fps','frameIntervalP50Ms','frameIntervalP95Ms','cpuSubmissionMs','gpuElapsedMs','gpuEstimatedBytes','reportedGpuBytes','decodedEstimatedBytes']) {
             if (Number.isFinite(m[k])) __pendingFrameStats.values[k] = m[k];
           }
         }
@@ -172,7 +172,7 @@ export function buildGuestPolicyAndDiagnosticsScript(options: {
         clean.metrics = rawPayload.metrics;
       }
       if (sev === 'info' && __pendingFrameStats) {
-        if (now - __pendingFrameStats.at <= 2000) {
+        if (now - __pendingFrameStats.at <= 2000 && !Number.isFinite(clean.metrics?.fps)) {
           clean.metrics = { ...__pendingFrameStats.values, ...clean.metrics };
         }
         __pendingFrameStats = null;

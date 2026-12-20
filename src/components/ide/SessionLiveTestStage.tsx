@@ -318,7 +318,7 @@ export function SessionLiveTestStage({
         if(snap.assetSource?.list().some(a=>textPaths.has(a.path.normalize('NFC').toLowerCase())))throw Error('Asset path conflicts with a source file.');
         diagnosticsStore.recordResourceInventory(
           summarizeAssetInventory(
-            snap.assetSource ? snap.assetSource.list() : snap.textures.map((item) => item.descriptor)
+            snap.assetSource ? snap.assetSource.list() : snap.textures.map((item) => item.descriptor), true
           )
         );
         const validationStartMs = performance.now();
@@ -635,7 +635,7 @@ export function SessionLiveTestStage({
       )}
 
       {!onDiagnosticsChange && (
-        <RuntimeDiagnosticsBar diagnostics={diagnostics} paused={diagnosticsPaused} />
+        <RuntimeDiagnosticsBar analyzer diagnostics={diagnostics} paused={diagnosticsPaused} />
       )}
 
       {error && (

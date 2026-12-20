@@ -681,7 +681,7 @@ export function LiveTestWindow({
           )}
         </div>
 
-        <RuntimeDiagnosticsBar diagnostics={diagnostics} paused={minimized || documentHidden} />
+        <RuntimeDiagnosticsBar analyzer diagnostics={diagnostics} paused={minimized || documentHidden} />
 
         <div className="persistent-preview-status" hidden={!consoleVisible}>
           {consoleVisible && (

@@ -227,7 +227,7 @@ export function useSandboxedGameRuntime({
     launchStartMsRef.current = performance.now();
     diagnosticsStore.reset(handle.generation);
     diagnosticsStore.recordResourceInventory(
-      summarizeAssetInventory(assetManifest)
+      summarizeAssetInventory(assetManifest ?? nativeWebGlPreview?.inventory, purpose==='preview')
     );
     if (prepDurationMsRef.current !== null) {
       diagnosticsStore.recordStageTimings({
