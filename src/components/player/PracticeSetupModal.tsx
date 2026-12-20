@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, ArrowRight, X } from 'lucide-react';
+import { defaultStudyPlatform } from '../../engine/studyPlatform';
+import { ArrowLeft, ArrowRight, SlidersHorizontal, X } from 'lucide-react';
 import { filterModulesByIntegrationType } from '../../engine/gameIntegrationTypes';
 import {
   assignModuleToQueueItem,
   buildStudyQueue,
   bulkAssignModuleToQueue,
+  isModuleCompatibleWithItem,
   reorderQueueItem,
   toggleQueueItemIncluded,
 } from '../../engine/gameRegistry';
@@ -42,6 +44,7 @@ interface PracticeSetupModalProps {
   sessionProjects?: readonly GameModuleRecord[];
   sessionAssetBearingIds?: readonly string[];
   itemProgressBySet: Map<string, Map<string, ItemProgressSummary>>;
+  defaultFeedbackSounds?: boolean;
   defaultTimerEnabled?: boolean;
   defaultTimerSeconds?: number;
   onLaunch: (config: PracticeLaunchConfig) => void;
@@ -94,6 +97,7 @@ export function PracticeSetupModal({
   sessionProjects = [],
   sessionAssetBearingIds = [],
   itemProgressBySet,
+  defaultFeedbackSounds = false,
   defaultTimerEnabled = false,
   defaultTimerSeconds = 300,
   onLaunch,
@@ -110,6 +114,7 @@ export function PracticeSetupModal({
   const [sessionDraft, setSessionDraft] = useState<SessionGamePracticeDraft>(
     makeInitialSessionDraft
   );
+  const [platform, setPlatform] = useState(() => defaultStudyPlatform(defaultFeedbackSounds));
   const [isLaunching, setIsLaunching] = useState(false);
 
   const wasOpenRef = useRef(open);
@@ -123,10 +128,11 @@ export function PracticeSetupModal({
       setContent(makeInitialContentDraft(sets, initialSelectedSetIds));
       setStandardDraft(makeInitialStandardDraft(defaultTimerEnabled, defaultTimerSeconds));
       setSessionDraft(makeInitialSessionDraft());
+      setPlatform(defaultStudyPlatform(defaultFeedbackSounds));
       setIsLaunching(false);
     }
     wasOpenRef.current = open;
-  }, [open, sets, initialSelectedSetIds, defaultTimerEnabled, defaultTimerSeconds]);
+  }, [open, sets, initialSelectedSetIds, defaultTimerEnabled, defaultTimerSeconds, defaultFeedbackSounds]);
 
   // Escape closes the modal cleanly
   useEffect(() => {
@@ -185,6 +191,17 @@ export function PracticeSetupModal({
     sessionProjects,
     sessionAssetBearingIds,
   });
+
+  // Mirror player eligibility. Excluded entries and assignments retained in
+  // a Paper Mode draft never render a game.
+  const modulesById = new Map(standardModules.map(m => [m.id, m]));
+  const hasGame = resolution.experience === 'session_game'
+    ? !!resolution.launchConfig?.sessionModuleId
+    : resolution.effectiveLayout !== 'paper_mode' && resolution.includedEntries.some(entry => {
+        const mod = modulesById.get(entry.moduleId);
+        return !!mod && mod.id !== 'standard' && !mod.is_builtin &&
+          isModuleCompatibleWithItem(mod, entry.item.item_type);
+      });
 
   const stepValid: Record<WizardStepNumber, boolean> = {
     1: resolution.step1Valid,
@@ -262,7 +279,15 @@ export function PracticeSetupModal({
   const handleLaunchClick = () => {
     if (isLaunching || !resolution.canLaunch || !resolution.launchConfig) return;
     setIsLaunching(true);
-    onLaunch(resolution.launchConfig);
+    if (!hasGame) {
+      onLaunch(resolution.launchConfig);
+      return;
+    }
+    // A hidden Standard-only sound preference cannot affect game fallback.
+    const settings = experience === 'standard'
+      ? platform
+      : { ...platform, feedbackSounds: defaultFeedbackSounds };
+    onLaunch({ ...resolution.launchConfig, platform: settings });
   };
 
   const currentStepCanAdvance = stepValid[step];
@@ -277,7 +302,7 @@ export function PracticeSetupModal({
       <div className="app-setup-panel app-mobile-page holo-modal min-w-0 w-full max-w-5xl rounded-2xl overflow-hidden flex flex-col">
         {/* Compact Modal Header */}
         <div className="app-setup-heading flex items-center justify-between gap-2 border-b border-slate-200/70 dark:border-slate-700/50 px-3 sm:px-6 py-3.5 shrink-0">
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <h2
               id="practice-setup-title"
               className="text-base sm:text-lg font-semibold text-slate-900 dark:text-slate-100 break-words"
@@ -292,6 +317,23 @@ export function PracticeSetupModal({
               · {content.selectedSetIds.length} {content.selectedSetIds.length === 1 ? 'set' : 'sets'} · {resolution.includedEntries.length} {resolution.includedEntries.length === 1 ? 'item' : 'items'}
             </p>
           </div>
+          {step === 4 && hasGame && (
+            <button
+              type="button"
+              aria-controls="setup-platform-settings"
+              title="Platform settings"
+              aria-label="Go to platform settings"
+              onClick={() => {
+                const panel = document.getElementById('setup-platform-settings');
+                panel?.scrollIntoView({ block: 'start' });
+                panel?.focus({ preventScroll: true });
+              }}
+              className="holo-btn-secondary inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-xl px-3 text-xs font-semibold"
+            >
+              <SlidersHorizontal size={16} aria-hidden="true" />
+              <span className="hidden sm:inline">Platform settings</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -377,6 +419,8 @@ export function PracticeSetupModal({
 
           {step === 4 && (
             <ReviewStep
+              platform={hasGame ? platform : null}
+              onChangePlatform={setPlatform}
               resolution={resolution}
               selectedSetCount={content.selectedSetIds.length}
               mode={content.mode}

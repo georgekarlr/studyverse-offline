@@ -1318,6 +1318,7 @@ function Workspace({ owner, openAccount, bootEntry }: { owner: string; openAccou
             installedSessionProjects.length ? repo.listAssetBearingModuleIds() : []
           }
           itemProgressBySet={itemProgressBySet}
+          defaultFeedbackSounds={prefs.sound_enabled}
           defaultTimerEnabled={prefs.default_timer_enabled}
           defaultTimerSeconds={prefs.default_timer_seconds}
           onLaunch={(cfg) => {

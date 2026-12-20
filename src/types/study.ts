@@ -363,6 +363,8 @@ export type StudyLayoutMode = 'one_at_a_time' | 'paper_mode';
 export type AnswerCheckMode = 'after_answering' | 'review_at_end';
 
 export interface PracticeLaunchConfig {
+  /** Presentation preferences for this run. Older checkpoints use defaults. */
+  platform?: import('../engine/studyPlatform').StudyPlatformSettings;
   /** Reveal expected answers and explanations when grading is visible. */
   showCorrectAnswer?: boolean;
   /** Offer another round of valid submitted incorrect/partial responses. */

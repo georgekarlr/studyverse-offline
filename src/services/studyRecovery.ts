@@ -1,3 +1,4 @@
+import { validStudyPlatform } from '../engine/studyPlatform';
 import {immutableSessionQueue} from '../engine/runtime/immutableSessionQueue';
 import type { StudyRepository } from '../persistence/repository';
 import { isReservedMarketplaceModuleId } from '../marketplace/managedLifecycle';
@@ -287,6 +288,7 @@ function validCheckMode(value: unknown): boolean {
 function validPracticeConfig(value: unknown): value is PracticeLaunchConfig {
   if (!plainRecord(value)) return false;
   return ['flashcard_review','standard_practice','mixed_practice','review_incorrect','by_item_type','custom'].some(m => m === value.mode) &&
+    (value.platform === undefined || validStudyPlatform(value.platform)) &&
     validQueue(value.queue) && typeof value.shuffle === 'boolean' &&
     (value.layout === 'one_at_a_time' || value.layout === 'paper_mode') &&
     intAtLeast(value.itemsPerPage, 1) && validCheckMode(value.checkMode) &&

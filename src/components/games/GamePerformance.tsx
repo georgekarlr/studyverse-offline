@@ -2,14 +2,9 @@ import React, {useEffect, useRef, useState, type RefObject} from 'react';
 import {Activity} from 'lucide-react';
 import type {RuntimeDiagnosticsSnapshot, RuntimeDiagnosticsStore} from '../../engine/runtime/graphicsDiagnostics';
 
-const modes = [
-  ['auto','Automatic','Adjust to device and frame time'],
-  ['performance','Performance','30 FPS target · lower resolution'],
-  ['balanced','Balanced','60 FPS target · medium resolution'],
-  ['high','High','60 FPS target · full resolution'],
-  ['ultra','Ultra','120 FPS target · display permitting'],
-] as const;
-type Mode = typeof modes[number][0];
+import { graphicsModes as modes, type GraphicsMode as Mode } from '../../engine/studyPlatform';
+import { useStudyPlatform } from '../player/StudyPlatform';
+
 type Support = 'pending'|'available'|'unavailable'|'fps'|'resolution';
 
 function supportedModes(support:Support) {
@@ -37,31 +32,48 @@ type Source = {store:RuntimeDiagnosticsStore} | {snapshot:RuntimeDiagnosticsSnap
 // receives a preset, with a one-use reply port for feature detection.
 export function useGamePerformance(root:RefObject<HTMLElement|null>, enabled:boolean, source:Source) {
   const checkSupport=useRef<(() => void) | null>(null);
-  const [mode, setMode] = useState<Mode>('auto');
-  const [visible,setVisible] = useState(false);
+  const session = useStudyPlatform();
+  const [localMode, setLocalMode] = useState<Mode>('auto');
+  const [localVisible, setLocalVisible] = useState(false);
+  const mode = session?.settings.graphics ?? localMode;
+  const visible = session?.settings.overlay ?? localVisible;
+  const setMode = (graphics: Mode) => session ? session.update({graphics}) : setLocalMode(graphics);
+  const setVisible = (overlay: boolean) => session ? session.update({overlay}) : setLocalVisible(overlay);
   const [support,setSupport] = useState<Support>('pending');
   useEffect(()=>{
     const container=root.current;
     if(!enabled||!container)return;
     let stop:()=>void=()=>{};
-    const sync=()=>{
+    const sync=(attempt=0)=>{
       stop();
       const frame=container.querySelector<HTMLIFrameElement>('.immersive-game-stage iframe');
-      if(!frame?.contentWindow || typeof MessageChannel==='undefined'){setSupport('unavailable');return;}
-      const channel=new MessageChannel();
-      const timer=window.setTimeout(()=>{channel.port1.close();setSupport('unavailable');},1800);
-      stop=()=>{window.clearTimeout(timer);channel.port1.close();};
-      channel.port1.onmessage=event=>{
+      // A heavy game can finish loading the document before its renderer
+      // is registered. Retry a chosen preset briefly, never poll during play.
+      const unavailable=()=>{
         stop();
-        if (!frame.isConnected) return;
+        if (mode!=='auto' && attempt<3) {
+          const retry=window.setTimeout(()=>sync(attempt+1),[350,1200,3000][attempt]);
+          stop=()=>window.clearTimeout(retry);
+        } else setSupport('unavailable');
+      };
+      if(!frame?.contentWindow || typeof MessageChannel==='undefined'){unavailable();return;}
+      const channel=new MessageChannel();
+      const timer=window.setTimeout(unavailable,1800);
+      stop=()=>{
+        window.clearTimeout(timer);
+        channel.port1.onmessage=null;
+        channel.port1.close();
+      };
+      channel.port1.onmessage=event=>{
         const reply=event.data;
-        if (reply==='applied') { setSupport('available'); return; } // Previous packaged SDK
-        if (reply?.status!=='applied') { setSupport('unavailable'); return; }
-        const fps=reply.fps===true, resolution=reply.resolution===true;
-        setSupport(fps && resolution ? 'available' : fps ? 'fps' : resolution ? 'resolution' : 'unavailable');
+        if (!frame.isConnected) {stop();return;}
+        if (reply==='applied') { stop();setSupport('available');return; } // Previous packaged SDK
+        if (reply?.status!=='applied' || (reply.fps!==true && reply.resolution!==true)) {unavailable();return;}
+        stop();
+        setSupport(reply.fps===true && reply.resolution===true ? 'available' : reply.fps===true ? 'fps' : 'resolution');
       };
       try{frame.contentWindow.postMessage({type:'STUDYVERSE_GRAPHICS_PRESET',mode},'*',[channel.port2]);}
-      catch{stop();setSupport('unavailable');}
+      catch{unavailable();}
     };
     const load=(e:Event)=>{if(e.target instanceof HTMLIFrameElement)sync();};
     checkSupport.current=sync;
@@ -95,6 +107,7 @@ const mib=(bytes:number)=> (bytes/1048576).toFixed(1)+' MiB';
 const ms=(value:number|null)=>value===null?'—':value.toFixed(1)+' ms';
 
 function PerformanceOverlay({source}:{source:Source}){
+  const menuOnLeft=useStudyPlatform()?.settings.menuSide==='left';
   const store='store' in source ? source.store : null;
   const [live,setLive]=useState(()=>store?.getSnapshot());
   useEffect(()=>{
@@ -105,7 +118,10 @@ function PerformanceOverlay({source}:{source:Source}){
   const d='snapshot' in source?source.snapshot:live;
   if(!d)return null;
   return <aside aria-label="Game performance" className="pointer-events-none absolute z-[8] select-none rounded-xl border border-white/15 bg-slate-950/90 px-3 py-2 text-[11px] leading-4 text-slate-200 shadow-lg tabular-nums"
-    style={{left:'max(8px,env(safe-area-inset-left))',top:'max(8px,env(safe-area-inset-top))'}}>
+    style={{
+      top:'max(8px,env(safe-area-inset-top))',
+      ...(menuOnLeft ? {right:'max(8px,env(safe-area-inset-right))'} : {left:'max(8px,env(safe-area-inset-left))'}),
+    }}>
     <div className="flex items-baseline gap-2 font-semibold text-white">
       {d.fps===null ? 'FPS unavailable' : <span className="text-sm text-teal-300">{d.fps} FPS</span>}
       {d.frameIntervalP95Ms!==null && <span>P95 {ms(d.frameIntervalP95Ms)}</span>}

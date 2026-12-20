@@ -1,3 +1,4 @@
+import { useStudyPlatform } from './StudyPlatform';
 import {useGamePerformance} from '../games/GamePerformance';
 import { ResumeHeading } from '../ui/WorkspaceUi';
 import {immutableSessionQueue} from '../../engine/runtime/immutableSessionQueue';
@@ -218,6 +219,7 @@ function SessionGameRound(
     )
   );
 
+  const readPlatform = useStudyPlatform()?.read;
   const [checkpointError, setCheckpointError] = useState<string | null>(null);
   const persistCheckpointState = useCallback(
     (
@@ -229,7 +231,7 @@ function SessionGameRound(
       const payload: SessionStudyCheckpointState = {
         sessionId: p.sessionId,
         round: p.round,
-        config: launch.config,
+        config: readPlatform ? { ...launch.config, platform: readPlatform() } : launch.config,
         moduleId: launch.module.id,
         moduleName: launch.module.name,
         pinnedModule: pinnedModuleRef.current,
@@ -244,7 +246,7 @@ function SessionGameRound(
         if (strict) throw error;
       });
     },
-    [p.sessionId, p.round, p.checkpointWriter, launch.config, launch.module.id, launch.module.name,managedTeardown]
+    [p.sessionId, p.round, p.checkpointWriter, readPlatform, launch.config, launch.module.id, launch.module.name,managedTeardown]
   );
 
   const completionRef = useRef(completion);

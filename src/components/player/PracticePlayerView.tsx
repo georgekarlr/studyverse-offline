@@ -1,3 +1,5 @@
+import { defaultStudyPlatform } from '../../engine/studyPlatform';
+import { StudyPlatformProvider, useStudyPlatform } from './StudyPlatform';
 import { ResumeHeading } from '../ui/WorkspaceUi';
 import { RecoverySaveNotice, recoverySaveMessage } from './RecoverySaveNotice';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -101,23 +103,25 @@ export function PracticePlayerView(props: PracticePlayerViewProps) {
     [effectiveConfig, fallbackQueue]
   );
 
-  if (!fallbackQueue && (props.initialSessionCheckpoint || effectiveConfig.sessionModuleId)) {
-    return (
-      <SessionPracticeLaunchView
-        {...props}
-        config={effectiveConfig}
-        sessionEnabled={isIntegrationTypeEnabled('study_session')}
-        onRestartStandard={(queue) => {
-          setFallbackQueue(queue ?? effectiveConfig.queue);
-        }}
-      />
-    );
-  }
+  const platform = effectiveConfig.platform ?? defaultStudyPlatform(props.prefs.sound_enabled);
   return (
-    <StandardPracticePlayerView
-      {...props}
-      config={fallbackQueue ? fallbackConfig : effectiveConfig}
-    />
+    <StudyPlatformProvider key={props.sessionId} initial={platform}>
+      {!fallbackQueue && (props.initialSessionCheckpoint || effectiveConfig.sessionModuleId) ? (
+        <SessionPracticeLaunchView
+          {...props}
+          config={effectiveConfig}
+          sessionEnabled={isIntegrationTypeEnabled('study_session')}
+          onRestartStandard={(queue) => {
+            setFallbackQueue(queue ?? effectiveConfig.queue);
+          }}
+        />
+      ) : (
+        <StandardPracticePlayerView
+          {...props}
+          config={fallbackQueue ? fallbackConfig : effectiveConfig}
+        />
+      )}
+    </StudyPlatformProvider>
   );
 }
 
@@ -220,6 +224,7 @@ function StandardPracticePlayerView({
 }: PracticePlayerViewProps) {
   const managedTeardown=useManagedPlaybackScope();
   const restored = initialStandardCheckpoint?.state ?? null;
+  const platform = useStudyPlatform()?.settings ?? config.platform ?? defaultStudyPlatform(prefs.sound_enabled);
 
   const [recoveryGate, setRecoveryGate] = useState<'prompt' | 'active'>(() =>
     restored && !restored.finished ? 'prompt' : 'active'
@@ -423,7 +428,7 @@ function StandardPracticePlayerView({
       setTimedOut(wasTimeout);
       setFinished(true);
       onResultsRoute?.(sessionId);
-      playFeedbackTone('complete', prefs.sound_enabled);
+      playFeedbackTone('complete', platform.feedbackSounds);
 
       const recordable = isReviewAtEnd
         ? computed
@@ -446,7 +451,7 @@ function StandardPracticePlayerView({
       isReviewAtEnd,
       onResultsRoute,
       sessionId,
-      prefs.sound_enabled,
+      platform.feedbackSounds,
       completionId,
       repo,
       config.mode,
@@ -469,7 +474,7 @@ function StandardPracticePlayerView({
       ? {
           sessionId,
           round,
-          config,
+          config: config.platform ? { ...config, platform } : config,
           initialQueue,
           queue,
           currentIdx,
@@ -597,17 +602,17 @@ function StandardPracticePlayerView({
       latestAnswersRef.current = { ...latestAnswersRef.current, [entry.queueKey]: answer };
       setSavedAnswers((prev) => ({ ...prev, [entry.queueKey]: answer }));
       if (isReviewAtEnd) {
-        playFeedbackTone('flip', prefs.sound_enabled);
+        playFeedbackTone('flip', platform.feedbackSounds);
         return;
       }
       playFeedbackTone(
         result.isCompletionOnly ? 'flip' : result.isCorrect ? 'correct' : 'incorrect',
-        prefs.sound_enabled
+        platform.feedbackSounds
       );
       latestResultsRef.current = { ...latestResultsRef.current, [entry.queueKey]: result };
       setCheckedResults((prev) => ({ ...prev, [entry.queueKey]: result }));
     },
-    [isReviewAtEnd, prefs.sound_enabled]
+    [isReviewAtEnd, platform.feedbackSounds]
   );
 
   const handleRetryItem = (queueKey: string) => {
