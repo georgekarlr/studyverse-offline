@@ -248,7 +248,6 @@
 }
 @media (max-width:767px) {
   .workspace-with-nav {padding-bottom:calc(4rem + env(safe-area-inset-bottom));}
-  body:has(.workspace-with-nav:not([hidden] *)) .offline-indicator-floating {bottom:calc(5rem + env(safe-area-inset-bottom));}
   .workspace-with-nav :is(button, input, select, textarea, a) {scroll-margin-bottom:calc(4.5rem + env(safe-area-inset-bottom));}
   .app-shell-header .holo-brand-mark {width:1.75rem;height:1.75rem;border-radius:.6rem;}
   .app-shell-header .workspace-wordmark {gap:.25rem;}
@@ -256,7 +255,6 @@
 @media (max-height:500px) {
   .holo-mobile-nav {display:none;}
   .workspace-with-nav {padding-bottom:0;}
-  body:has(.workspace-with-nav:not([hidden] *)) .offline-indicator-floating {bottom:1rem;}
 }
 html.immersive-game-active .holo-mobile-nav,
 body:has(dialog[open], [role="dialog"][aria-modal="true"]:not([hidden], [hidden] *)) .holo-mobile-nav {display:none;}

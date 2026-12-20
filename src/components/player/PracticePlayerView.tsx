@@ -46,7 +46,6 @@ import { useSavedPracticeAssets } from '../games/useSavedPracticeAssets';
 import { getItemTypeLabel, ItemTypeIcon } from '../ui/ItemTypeIcon';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { ItemPlayer } from './ItemPlayer';
-import { OfflineIndicator } from '../pwa/OfflineIndicator';
 import { SessionGamePracticeView } from './SessionGamePracticeView';
 import { SessionResultsView } from './SessionResultsView';
 import { isIntegrationTypeEnabled } from '../../engine/gameIntegrationTypes';
@@ -940,7 +939,6 @@ function StandardPracticePlayerView({
           </div>
 
           <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
-            <OfflineIndicator variant="inline" />
             {isReviewAtEnd && (
               <span
                 title="Results hidden until you finish"

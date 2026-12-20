@@ -32,7 +32,6 @@ import { OfflineSqliteDatabase } from './persistence/sqliteDatabase';
 import { openAccountWorkspace } from './persistence/accountWorkspace';
 import { AccessGate } from './auth/AccessGate';
 import { AuthProvider } from './auth/AuthProvider';
-import { OfflineIndicator } from './components/pwa/OfflineIndicator';
 import {
   filterModulesByIntegrationType,
   isIntegrationTypeEnabled,
@@ -101,7 +100,6 @@ export default function App() {
           <Workspace key={owner} owner={owner} openAccount={openAccount} bootEntry={bootEntry} />
         )}
       />
-      <OfflineIndicator />
     </AuthProvider>
   );
 }

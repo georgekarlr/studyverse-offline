@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { BookOpen, ChevronDown, Settings, ShieldCheck, UserRound } from 'lucide-react';
 import { useAuth } from '../../auth/AuthProvider';
+import { useOnlineStatus, usePwaStatus } from '../../hooks/useOnlineStatus';
 import type { AppRoute } from './navigationState';
 
 const destinations = [
@@ -14,6 +15,18 @@ interface AccountMenuProps {
   currentRoute: AppRoute;
   onNavigate: (route: AppRoute) => void;
   onOpenAccount: () => void;
+}
+
+function OfflineCacheNotice() {
+  const isOnline = useOnlineStatus();
+  const { offlineReady } = usePwaStatus();
+  if (isOnline || offlineReady) return null;
+
+  return (
+    <p className="mt-1 text-xs text-amber-800 dark:text-amber-200">
+      Offline files haven’t been verified. Reconnect and check Settings before closing the app.
+    </p>
+  );
 }
 
 export function AccountMenu({ currentRoute, onNavigate, onOpenAccount }: AccountMenuProps) {
@@ -93,6 +106,7 @@ export function AccountMenu({ currentRoute, onNavigate, onOpenAccount }: Account
         <div className="mb-1 border-b border-slate-400/25 px-3 pt-2 pb-3">
           <p className="truncate text-sm font-bold">{handle ? '@' + handle : name}</p>
           <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">{status}</p>
+          {open && <OfflineCacheNotice />}
         </div>
         {destinations.map(({ route, label, Icon }, index) => (
           <button key={route} type="button" ref={button => { items.current[index] = button; }}
