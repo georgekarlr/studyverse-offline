@@ -34,7 +34,8 @@ export function performanceAdvice(
   if (slow && !cpu && !gpu) advice.push('Frame rate often falls below '+(target*0.9)+' FPS. Check the game’s frame limit and display refresh rate before reducing detail.');
   if (spikes) advice.push('P95 repeatedly exceeds '+(frameMs*1.5).toFixed(1)+' ms. Spread loading and decoding across frames and compare the same scene again.');
   if (d.encodedCachedBytes>budget.encodedCacheBudgetBytes) advice.push('The encoded cache exceeds the suggested budget. Release unused assets and unpin inactive areas.');
-  if (d.decodedEstimatedBytes>budget.decodedBudgetBytes || (d.gpuEstimatedBytes ?? 0)>budget.workingSetBudgetBytes)
+  if (d.memoryPressure) advice.push('The runtime is limiting prefetch. Release unused GPU references and unpin resources you no longer need.');
+  else if (d.decodedEstimatedBytes>budget.decodedBudgetBytes || (d.gpuEstimatedBytes ?? 0)>budget.workingSetBudgetBytes)
     advice.push('Tracked resources exceed the suggested working set. Dispose of unused models and textures when changing scenes.');
   if (assets) {
     if (assets.largestImageEstimate>SINGLE_IMAGE_DECODED_WARN_BYTES || assets.maxDimension>budget.recommendedMaxTextureSize)

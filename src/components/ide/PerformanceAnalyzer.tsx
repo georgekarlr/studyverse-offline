@@ -98,6 +98,29 @@ function AssetProfile({profile}:{profile:RuntimeDiagnosticsSnapshot['assetProfil
   </section>;
 }
 
+function CleanupSummary({d}:{d:RuntimeDiagnosticsSnapshot}) {
+  const budget=d.resourceBudgetBytes;
+  const usage=d.trackedBytes;
+  const percentage=budget && usage!=null ? Math.round(100*usage/budget) : null;
+  if (percentage===null && !d.trimmedCacheBytes && !d.gpuEvictions) return null;
+  return <section className={surface+' space-y-2'}>
+    <div className="flex flex-wrap items-center justify-between gap-1">
+      <h4 className="font-semibold">Automatic cleanup</h4>
+      {d.memoryPressure && <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-semibold text-amber-800 dark:text-amber-300">Memory pressure</span>}
+    </div>
+    {percentage!==null && <>
+      <p className="tabular-nums">Tracked resources · {formatIecBytes(usage)} of {formatIecBytes(budget)} ({percentage}%)</p>
+      <div aria-hidden="true" className="relative h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+        <div style={{width:Math.min(100,percentage)+'%'}} className={'h-full rounded-full '+(d.memoryPressure?'bg-amber-500':'bg-teal-500')}/>
+        <div className="absolute inset-y-0 left-[90%] w-px bg-slate-800 dark:bg-white"/>
+      </div>
+    </>}
+    {d.gpuEvictions!=null && <p className="tabular-nums">GPU resources unloaded · {d.gpuEvictions} · {formatIecBytes(d.gpuEvictedBytes)} estimated</p>}
+    {d.trimmedCacheBytes!=null && <p className="tabular-nums">Cached data cleared · {formatIecBytes(d.trimmedCacheBytes)}</p>}
+    <p className={muted}>Totals cover this run. Shared objects are counted once. The budget applies to tracked resources and does not measure free GPU memory.</p>
+  </section>;
+}
+
 export function PerformanceAnalyzer({diagnostics:d,paused,open,id}:{
   diagnostics:RuntimeDiagnosticsSnapshot;paused:boolean;open:boolean;id:string;
 }) {
@@ -166,7 +189,7 @@ export function PerformanceAnalyzer({diagnostics:d,paused,open,id}:{
     </p>
     <section className={surface+' space-y-1.5'}>
       <h4 className="font-semibold">This device · {renderer} {compatibility}</h4>
-      <p className={muted}>Suggested working set {formatIecBytes(budget.workingSetBudgetBytes)} · {budget.memoryHintAvailable?'based on a browser memory hint':'conservative default'}</p>
+      <p className={muted}>Suggested working set {formatIecBytes(d.resourceBudgetBytes ?? budget.workingSetBudgetBytes)} · {d.resourceBudgetBytes?'runtime budget':budget.memoryHintAvailable?'based on a browser memory hint':'conservative default'}</p>
       {enough && <p className={muted}>Frame warnings require at least 3 of the last 5 reports to cross a threshold.</p>}
       {advice.map(hint=><div className="flex items-start gap-1.5" key={hint}>
         <AlertTriangle className="mt-0.5 shrink-0 text-amber-600 dark:text-amber-300" size={14} aria-hidden="true"/>
@@ -183,6 +206,7 @@ export function PerformanceAnalyzer({diagnostics:d,paused,open,id}:{
       </div>)}
     </dl>
     <p className={muted}>Estimates cover resources tracked by the game. Reported GPU memory comes from the game. These values can overlap and do not measure total device memory.</p>
+    <CleanupSummary d={d}/>
     {d.optimizedTextures!=null && <section className={surface}>
       <h4 className="font-semibold">Texture optimization</h4>
       <p className="tabular-nums">{d.optimizedTextures} optimized loads · {formatIecBytes(d.avoidedTextureBytes)} estimated texture data avoided</p>

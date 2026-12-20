@@ -1,3 +1,4 @@
+import { MEMORY_PRESSURE_SOURCE } from './memoryPressureSource';
 import { ENGINE_GRAPHICS_SOURCE } from './engineGraphicsSource';
 import { PERFORMANCE_SDK_SOURCE } from './performanceSdkSource';
 import { UNIVERSAL_SDK_BUILTIN_ID, UNIVERSAL_SDK_VERSION } from './universalSdkContract';
@@ -19,6 +20,7 @@ export function buildGuestSdkFactoryCode(): string {
 
   ${PERFORMANCE_SDK_SOURCE}
   ${ENGINE_GRAPHICS_SOURCE}
+  ${MEMORY_PRESSURE_SOURCE}
 
   function createLifecycle() {
     var tasks = [];
@@ -875,12 +877,13 @@ export function buildGuestSdkFactoryCode(): string {
   // engine adapters. A resource estimate covers only explicitly tracked bytes.
   var resourceReports = new Set(), hadResourceReport = false;
   function frameResources() {
-    var metrics = {};
+    var metrics = memoryMetrics();
     try {
       var assets = window.StudyVerseAssets?.getStats?.();
       if (assets) {
         metrics.cachedResourceCount = assets.cachedResourceCount;
         metrics.encodedCachedBytes = assets.encodedCachedBytes;
+        metrics.trimmedCacheBytes = assets.trimmedCacheBytes;
         metrics.optimizedTextures = assets.optimizedTextures;
         metrics.avoidedTextureBytes = assets.avoidedTextureBytes;
         metrics.pinnedBytes = assets.pinnedBytes;
@@ -890,11 +893,13 @@ export function buildGuestSdkFactoryCode(): string {
     } catch (_e) {}
     if (resourceReports.size || hadResourceReport) {
       var decoded = 0, gpu = 0, reported = null;
+      resident.forEach(function(group) {
+        if (group.gpu) gpu+=group.bytes;
+        else if (group.decoded) decoded+=group.bytes;
+      });
       resourceReports.forEach(function(read) {
-        var r = read();
-        decoded += r.categoryBytes.decoded + r.categoryBytes.audio;
-        gpu += r.gpuEstimatedBytes;
-        if (r.reported !== null) reported = Math.max(reported || 0, r.reported);
+        var value=read();
+        if (value!==null) reported=Math.max(reported || 0,value);
       });
       metrics.decodedEstimatedBytes = decoded;
       metrics.gpuEstimatedBytes = gpu;
@@ -1115,6 +1120,8 @@ export function buildGuestSdkFactoryCode(): string {
   function createResourceTracker(options) {
     var opts = options || {};
     var caps = detectCapabilities();
+    memoryBudget=caps.workingSetBudgetBytes;
+    var autoTrim=opts.autoTrim!==false;
     var requestedBytes = Number(opts.maxBytes);
     var maxBytes = Number.isFinite(requestedBytes) && requestedBytes > 0 ? Math.max(1024 * 1024, Math.min(16 * 1024 * 1024 * 1024, Math.floor(requestedBytes))) : (caps.workingSetBudgetBytes || 96 * 1024 * 1024);
     var requestedEntries = Number(opts.maxEntries);
@@ -1158,60 +1165,65 @@ export function buildGuestSdkFactoryCode(): string {
       };
     }
 
-    function evictUnused(keepKey, limit = maxBytes) {
+    function canEvict(entry) {
+      return !disposed && entries.get(entry.key)===entry && entry.refs===0 &&
+        !inflight.has(entry.key) && !pinnedKeys.has(entry.key);
+    }
+    function evict(entry,automatic) {
+      if (!canEvict(entry)) return false;
+      entries.delete(entry.key);
+      totalBytes-=entry.bytes;
+      forgetResource(entry,automatic);
+      return true;
+    }
+    function markIdle(entry) {
+      if (!entry || entry.refs || !autoTrim) return;
+      entry.idleSince=memoryNow();
+      if (memoryPressure || trackedBytes>=memoryBudget*0.9 ||
+          (typeof document!=='undefined' && document.hidden)) requestSweep(100);
+      else if (resident.get(entry.identity)?.gpu) requestSweep(idleGpuMs);
+    }
+    function evictUnused(keepKey, limit = maxBytes, automatic = true) {
       if (totalBytes <= limit && entries.size <= maxEntries) return;
       var candidates = [];
       entries.forEach(function(entry, key) {
-        if (key !== keepKey && entry.refs <= 0 && !pinnedKeys.has(key)) candidates.push(entry);
+        if (key !== keepKey && canEvict(entry)) candidates.push(entry);
       });
       candidates.sort(function(a, b) { return a.lastUsed - b.lastUsed; });
-      for (var i = 0; i < candidates.length && (totalBytes > limit || entries.size > maxEntries); i++) {
-        var victim = candidates[i];
-        entries.delete(victim.key);
-        totalBytes = Math.max(0, totalBytes - victim.bytes);
-        disposeSingleResource(victim.resource, victim.disposer);
+      for (var i=0;i<candidates.length && (totalBytes>limit || entries.size>maxEntries);i++) {
+        evict(candidates[i],automatic);
       }
     }
 
     function retain(key, resource, meta) {
       if (disposed) {
-        disposeSingleResource(resource, meta && meta.disposer);
+        if (!resident.has(resource)) disposeSingleResource(resource, meta && meta.disposer);
         return resource;
       }
       var k = String(key);
-      var rawBytes = Number(meta && meta.bytes);
-      var bytes = Number.isFinite(rawBytes) && rawBytes > 0 ? Math.min(16 * 1024 * 1024 * 1024, Math.floor(rawBytes)) : 0;
-      var disposer = meta && typeof meta.disposer === 'function' ? meta.disposer : null;
-      var category = normalizeCategory(meta && meta.category);
-      var gpuGeneration = meta && typeof meta.gpuGeneration === 'number' ? Math.floor(meta.gpuGeneration) : null;
       var existing = entries.get(k);
-      if (existing) {
-        if (existing.resource !== resource) {
-          totalBytes = Math.max(0, totalBytes - existing.bytes);
-          disposeSingleResource(existing.resource, existing.disposer);
-          existing.resource = resource;
-          existing.bytes = bytes;
-          existing.disposer = disposer;
-          existing.category = category;
-          existing.gpuGeneration = gpuGeneration;
-          totalBytes += bytes;
-        }
-        existing.refs += 1;
-        existing.lastUsed = seq++;
-        evictUnused(k);
+      if (existing && existing.resource===resource) {
+        existing.refs++;
+        existing.lastUsed=seq++;
         return existing.resource;
       }
-      entries.set(k, {
-        key: k,
-        resource: resource,
-        bytes: bytes,
-        category: category,
-        gpuGeneration: gpuGeneration,
-        refs: 1,
-        lastUsed: seq++,
-        disposer: disposer
-      });
-      totalBytes += bytes;
+      var category = normalizeCategory(meta && meta.category);
+      var rawBytes = Number(meta && meta.bytes);
+      if (category==='gpu' && !(rawBytes>0) && resource) {
+        try { rawBytes=Number(resource.gpuBytes); } catch (_e) {}
+      }
+      var bytes = Number.isFinite(rawBytes) && rawBytes > 0 ? Math.min(16 * 1024 * 1024 * 1024, Math.floor(rawBytes)) : 0;
+      var entry = {
+        key:k, resource:resource, bytes:bytes, category:category,
+        gpuGeneration: meta && typeof meta.gpuGeneration === 'number' ? Math.floor(meta.gpuGeneration) : null,
+        refs:existing ? existing.refs+1 : 1, lastUsed:seq++, idleSince:0,
+        disposer: meta && typeof meta.disposer === 'function' ? meta.disposer : null,
+        autoTrim:autoTrim, canEvict:canEvict, evict:evict
+      };
+      entries.set(k,entry);
+      totalBytes+=bytes-(existing ? existing.bytes : 0);
+      rememberResource(entry);
+      if (existing) forgetResource(existing,false);
       evictUnused(k);
       return resource;
     }
@@ -1237,14 +1249,14 @@ export function buildGuestSdkFactoryCode(): string {
         return loader();
       }).then(function(resource) {
         if (disposed || inflight.get(k) !== pending) {
-          disposeSingleResource(resource, meta && meta.disposer);
+          if (!resident.has(resource)) disposeSingleResource(resource, meta && meta.disposer);
           throw new Error('Resource load invalidated.');
         }
         inflight.delete(k);
         var current = entries.get(k);
         // A synchronous retain may have published the key while loading.
         if (current) {
-          if (resource !== current.resource) disposeSingleResource(resource, meta && meta.disposer);
+          if (!resident.has(resource)) disposeSingleResource(resource, meta && meta.disposer);
           current.refs += pending.refs; current.lastUsed = seq++;
           return current.resource;
         }
@@ -1253,7 +1265,11 @@ export function buildGuestSdkFactoryCode(): string {
         if (entry) entry.refs += pending.refs - 1;
         return result;
       }, function(err) {
-        if (inflight.get(k) === pending) inflight.delete(k);
+        if (inflight.get(k) === pending) {
+          inflight.delete(k);
+          markIdle(entries.get(k));
+          evictUnused();
+        }
         throw err;
       });
       inflight.set(k, pending);
@@ -1264,17 +1280,12 @@ export function buildGuestSdkFactoryCode(): string {
       var k = String(key);
       var entry = entries.get(k);
       if (!entry) return false;
-      entry.refs = Math.max(0, entry.refs - 1);
-      entry.lastUsed = seq++;
-      if (!pinnedKeys.has(k) && ((releaseOpts && releaseOpts.immediate) || totalBytes > maxBytes || entries.size > maxEntries)) {
-        if (entry.refs === 0) {
-          entries.delete(k);
-          totalBytes = Math.max(0, totalBytes - entry.bytes);
-          disposeSingleResource(entry.resource, entry.disposer);
-        } else {
-          evictUnused();
-        }
-      }
+      if (!entry.refs) return !!(releaseOpts && releaseOpts.immediate && evict(entry,false));
+      entry.refs--;
+      entry.lastUsed=seq++;
+      if (releaseOpts && releaseOpts.immediate && evict(entry,false)) return true;
+      markIdle(entry);
+      evictUnused();
       return true;
     }
 
@@ -1289,6 +1300,7 @@ export function buildGuestSdkFactoryCode(): string {
     function unpin(key) {
       var k = String(key);
       var removed = pinnedKeys.delete(k);
+      if (removed) markIdle(entries.get(k));
       evictUnused();
       return removed;
     }
@@ -1328,14 +1340,12 @@ export function buildGuestSdkFactoryCode(): string {
       if (!entry) return invalidatedLoad;
       entries.delete(k);
       totalBytes = Math.max(0, totalBytes - entry.bytes);
-      disposeSingleResource(entry.resource, entry.disposer);
+      forgetResource(entry,false);
       return true;
     }
 
     function resourceReport() {
-      var result = computeBreakdown();
-      result.reported = reportedGpuBytes;
-      return result;
+      return reportedGpuBytes;
     }
     resourceReports.add(resourceReport);
     function disposeAll() {
@@ -1348,7 +1358,7 @@ export function buildGuestSdkFactoryCode(): string {
       entries.clear();
       totalBytes = 0;
       for (var i = all.length - 1; i >= 0; i--) {
-        disposeSingleResource(all[i].resource, all[i].disposer);
+        forgetResource(all[i],false);
       }
     }
 
@@ -1362,7 +1372,7 @@ export function buildGuestSdkFactoryCode(): string {
       trim: function(targetBytes = 0) {
         if (!Number.isFinite(targetBytes) || targetBytes < 0) return 0;
         var before = totalBytes;
-        evictUnused(null, Math.min(maxBytes, targetBytes));
+        evictUnused(null, Math.min(maxBytes, targetBytes),false);
         return Math.max(0, before - totalBytes);
       },
       invalidateGpu: invalidateGpu,
@@ -1371,6 +1381,7 @@ export function buildGuestSdkFactoryCode(): string {
       disposeAll: disposeAll,
       get: function(key) {
         var hit = entries.get(String(key));
+        if (hit) {hit.lastUsed=seq++;markIdle(hit);}
         return hit ? hit.resource : null;
       },
       listKeys: function() { return Array.from(entries.keys()); },
@@ -1380,6 +1391,8 @@ export function buildGuestSdkFactoryCode(): string {
           entryCount: entries.size,
           pendingLoads: inflight.size,
           trackedBytes: totalBytes,
+          memoryPressure: memoryPressure,
+          autoTrim: autoTrim,
           pinnedBytes: breakdown.pinnedBytes,
           decodedEstimatedBytes: breakdown.decodedEstimatedBytes,
           gpuEstimatedBytes: breakdown.gpuEstimatedBytes,
@@ -1437,7 +1450,20 @@ export function buildGuestSdkFactoryCode(): string {
       });
     });
 
+    // Transfer ownership only when requested. A custom release callback
+    // always retains control of its own lifetime.
+    var gpuCache=opts.manageGpuAssets===true && !releaseAsset ? createResourceTracker() : null;
+    function loadZoneAsset(e) {
+      function load() {
+        if (e.controller.signal.aborted) throw new Error('Zone asset load cancelled.');
+        return loadAsset(e.path, e.controller.signal, priority(e)===0 ? 'required' : 'background');
+      }
+      if (!gpuCache) return load();
+      var bytes=typeof opts.gpuBytes==='function' ? opts.gpuBytes(e.path) : undefined;
+      return gpuCache.acquire(e.path,load,{category:'gpu',bytes:bytes});
+    }
     function safeRelease(path) {
+      if (gpuCache) gpuCache.release(path);
       if (releaseAsset) { try { releaseAsset(path); } catch (_e) {} }
     }
     // One load and one ownership claim per path across all resident zones.
@@ -1465,14 +1491,17 @@ export function buildGuestSdkFactoryCode(): string {
         (function(e) {
           Promise.resolve().then(function() {
             if (e.controller.signal.aborted) throw new Error('Zone asset load cancelled.');
-            return loadAsset(e.path, e.controller.signal, priority(e)===0 ? 'required' : 'background');
+            return loadZoneAsset(e);
           }).then(function(value) {
             e.state = 'ready';
             if (disposed || !e.owners.size || e.controller.signal.aborted) {
               safeRelease(e.path);
               if (assets.get(e.path) === e) assets.delete(e.path);
               e.reject(new Error('Zone asset load cancelled.'));
-            } else e.resolve(value);
+            } else {
+              if (gpuCache) e.value=value;
+              e.resolve(value);
+            }
           }, function(error) {
             e.state = 'failed';
             if (assets.get(e.path) === e) assets.delete(e.path);
@@ -1554,7 +1583,7 @@ export function buildGuestSdkFactoryCode(): string {
     function predictNext(id) {
       var zone = zonesById.get(activeZoneId);
       if (disposed || targetZoneId || !zone || !maxPrefetch || (id !== null && zone.neighbors.indexOf(id) < 0)) return false;
-      if (predicted !== id) { predicted = id; retainActiveHorizon(); }
+      if (predicted !== id || (id && !records.has(id))) { predicted = id; retainActiveHorizon(); }
       return true;
     }
     function prune(keep) {
@@ -1563,7 +1592,7 @@ export function buildGuestSdkFactoryCode(): string {
     function retainActiveHorizon() {
       var keep = new Set([activeZoneId, checkpointZoneId, targetZoneId]);
       var active = zonesById.get(activeZoneId);
-      var neighbors = active ? neighborIds(active) : [];
+      var neighbors = active && !memoryPressure ? neighborIds(active) : [];
       neighbors.forEach(function(id) { keep.add(id); });
       prune(keep);
       neighbors.forEach(function(id) {
@@ -1623,23 +1652,35 @@ export function buildGuestSdkFactoryCode(): string {
       if (!canReleaseZone(rawZoneId)) return false;
       releaseRecord(records.get(String(rawZoneId).trim())); return true;
     }
+    function onPressure(active) {
+      // Never evict an active, checkpoint or destination zone. Prefetch
+      // resumes on a later prediction/transition, avoiding a reload cycle.
+      if (active && !disposed) prune(new Set([activeZoneId,checkpointZoneId,targetZoneId]));
+    }
+    function getZoneResource(path) {
+      var entry=assets.get(path);
+      return gpuCache && entry && entry.state==='ready' && entry.owners.size ? entry.value : null;
+    }
+    memoryObservers.add(onPressure);
     function getZoneState() {
       var loaded = [], loading = [];
       records.forEach(function(record,id) { (record.ready ? loaded : loading).push(id); });
       return { activeZoneId: activeZoneId, checkpointZoneId: checkpointZoneId, targetZoneId: targetZoneId,
-        loadedZones: loaded, loadingZones: loading, pausedOnError: pausedOnError };
+        loadedZones: loaded, loadingZones: loading, pausedOnError: pausedOnError, prefetchPaused: memoryPressure };
     }
     function dispose() {
       if (disposed) return;
       disposed = true; transitionSeq++;
+      memoryObservers.delete(onPressure);
       if (backgroundTimer!==null) clearTimeout(backgroundTimer);
       records.forEach(releaseRecord); records.clear(); queue.length = 0;
+      if (gpuCache) gpuCache.disposeAll();
       recentExit.clear();
       activeZoneId = null; checkpointZoneId = null; targetZoneId = null;
     }
     if (registerGlobalCleanup) registerGlobalCleanup(dispose);
     return Object.freeze({ transitionTo: transitionTo, predictNext: predictNext, pinCheckpoint: pinCheckpoint, canReleaseZone: canReleaseZone,
-      releaseZone: releaseZone, getZoneState: getZoneState, dispose: dispose });
+      releaseZone: releaseZone, getZoneState: getZoneState, getResource: getZoneResource, dispose: dispose });
   }
 
   function createObjectPool(factory, options) {

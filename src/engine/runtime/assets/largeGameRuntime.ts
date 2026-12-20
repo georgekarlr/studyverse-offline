@@ -229,7 +229,7 @@ export const LARGE_GAME_RUNTIME = String.raw`
         }
       }
       __recordTextureReduction(mips[0].offset-128);
-      return {texture,width:mips[0].w,height:mips[0].h,dispose};
+      return {texture,width:mips[0].w,height:mips[0].h,gpuBytes:offset-mips[0].offset,dispose};
     } catch (err) { dispose(); throw err; }
   }
   const __ddsDisposers = new Set();

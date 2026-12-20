@@ -63,7 +63,16 @@ export interface StageTimingsMs {
   readonly launchMs: number | null;
 }
 
-export interface GraphicsDiagnosticMetrics {
+interface CleanupMetrics {
+  readonly trackedBytes?: number;
+  readonly resourceBudgetBytes?: number;
+  readonly memoryPressure?: boolean;
+  readonly gpuEvictions?: number;
+  readonly gpuEvictedBytes?: number;
+  readonly trimmedCacheBytes?: number;
+}
+
+export interface GraphicsDiagnosticMetrics extends CleanupMetrics {
   readonly encodedCachedBytes?: number;
   readonly decodedEstimatedBytes?: number;
   readonly gpuEstimatedBytes?: number | null;
@@ -134,7 +143,7 @@ interface RuntimeInventory {
   readonly assetProfile?: PerformanceInventory;
 }
 
-export interface RuntimeDiagnosticsSnapshot {
+export interface RuntimeDiagnosticsSnapshot extends CleanupMetrics {
   readonly frameReport?: FrameReport;
   readonly assetProfile?: PerformanceInventory;
   readonly gpuEstimatedBytes?: number | null;
@@ -526,6 +535,12 @@ export function validateGuestDiagnosticPayload(
     const decodedEstimatedBytes = boundMetricInt(m.decodedEstimatedBytes);
     const transferReservedBytes = boundMetricInt(m.transferReservedBytes);
     const pinnedBytes = boundMetricInt(m.pinnedBytes);
+    const trackedBytes = boundMetricInt(m.trackedBytes, Number.MAX_SAFE_INTEGER);
+    const resourceBudgetBytes = boundMetricInt(m.resourceBudgetBytes);
+    const memoryPressure = typeof m.memoryPressure === 'boolean' ? m.memoryPressure : undefined;
+    const gpuEvictions = boundMetricInt(m.gpuEvictions, 1_000_000);
+    const gpuEvictedBytes = boundMetricInt(m.gpuEvictedBytes, Number.MAX_SAFE_INTEGER);
+    const trimmedCacheBytes = boundMetricInt(m.trimmedCacheBytes, Number.MAX_SAFE_INTEGER);
     const optimizedTextures = boundMetricInt(m.optimizedTextures, 1_000_000);
     const avoidedTextureBytes = boundMetricInt(m.avoidedTextureBytes, Number.MAX_SAFE_INTEGER);
     const gpuEstimatedBytes = m.gpuEstimatedBytes === null ? null : boundMetricInt(m.gpuEstimatedBytes);
@@ -558,6 +573,12 @@ export function validateGuestDiagnosticPayload(
       ...(decodedEstimatedBytes !== undefined ? { decodedEstimatedBytes } : {}),
       ...(transferReservedBytes !== undefined ? { transferReservedBytes } : {}),
       ...(pinnedBytes !== undefined ? { pinnedBytes } : {}),
+      ...(trackedBytes !== undefined ? { trackedBytes } : {}),
+      ...(resourceBudgetBytes !== undefined ? { resourceBudgetBytes } : {}),
+      ...(memoryPressure !== undefined ? { memoryPressure } : {}),
+      ...(gpuEvictions !== undefined ? { gpuEvictions } : {}),
+      ...(gpuEvictedBytes !== undefined ? { gpuEvictedBytes } : {}),
+      ...(trimmedCacheBytes !== undefined ? { trimmedCacheBytes } : {}),
       ...(optimizedTextures !== undefined ? { optimizedTextures } : {}),
       ...(avoidedTextureBytes !== undefined ? { avoidedTextureBytes } : {}),
       ...(gpuEstimatedBytes !== undefined ? { gpuEstimatedBytes } : {}),
@@ -789,6 +810,12 @@ export function createRuntimeDiagnosticsStore(
       state = {
         ...state,
         frameReport,
+        trackedBytes: m?.trackedBytes ?? state.trackedBytes,
+        resourceBudgetBytes: m?.resourceBudgetBytes ?? state.resourceBudgetBytes,
+        memoryPressure: m?.memoryPressure ?? state.memoryPressure,
+        gpuEvictions: m?.gpuEvictions ?? state.gpuEvictions,
+        gpuEvictedBytes: m?.gpuEvictedBytes ?? state.gpuEvictedBytes,
+        trimmedCacheBytes: m?.trimmedCacheBytes ?? state.trimmedCacheBytes,
         optimizedTextures: m?.optimizedTextures ?? state.optimizedTextures,
         avoidedTextureBytes: m?.avoidedTextureBytes ?? state.avoidedTextureBytes,
         gpuEstimatedBytes: m?.gpuEstimatedBytes !== undefined ? m.gpuEstimatedBytes : state.gpuEstimatedBytes,

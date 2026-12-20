@@ -16,7 +16,7 @@ export const TEXTURE_RUNTIME = String.raw`
     if (__textureMode==='original' || __textureMode==='ultra') return 8192;
     if (__textureMode==='high') return 4096;
     if (__textureMode==='balanced') return 2048;
-    if (__textureMode==='performance') return 1024;
+    if (__textureMode==='performance' || __underPressure) return 1024;
     const memory=typeof navigator==='object' ? navigator.deviceMemory : null;
     const policyLimit=__policy?.recommendedMaxTextureSize;
     const deviceLimit=memory>0 && memory<=2 ? 1024 : memory>=8 ? 4096 : 2048;

@@ -103,11 +103,11 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   },
   {
     name: 'createResourceTracker',
-    summary: 'Ref-counted lazy resource cache and LRU working-set manager with pin/unpin, category byte tracking, and automatic cleanup.',
+    summary: 'Ref-counted resource cache with pin/unpin, shared memory accounting and automatic cleanup of released GPU resources. Set autoTrim: false to disable idle and pressure sweeps.',
   },
   {
     name: 'createWorldStreamer',
-    summary: 'Zone manifest streamer with shared path ownership, prioritized destination reads, deferred optional assets, neighbor prefetch, and loaded checkpoint protection. A zone is ready when its required assets are loaded.',
+    summary: 'Zone streamer with shared ownership, priority reads, pressure-aware neighbor prefetch and checkpoint protection. Required assets determine readiness. Use manageGpuAssets and getResource for disposable GPU objects. A custom releaseAsset takes precedence.',
   },
   {
     name: 'createObjectPool',

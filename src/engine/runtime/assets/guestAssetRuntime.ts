@@ -165,6 +165,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   const __wasmCompiling = new Map();
   let __knownHostRevision = null;
   let __assetDisposed = false;
+  let __underPressure = false, __trimmedCacheBytes = 0;
   let __assetReqSeq = 1;
   let __leaseSeq = 1;
   let __useSeq = 1;
@@ -206,6 +207,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     }
     return {
       encodedCachedBytes,
+      trimmedCacheBytes: __trimmedCacheBytes,
       pinnedBytes,
       cachedResourceCount: __cachedEncodedEntries.size + __cachedAssetUrls.size,
       ${options.manifest?.length ? 'optimizedTextures:__optimizedTextures, avoidedTextureBytes:__avoidedTextureBytes,' : ''}
@@ -237,9 +239,46 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       try { URL.revokeObjectURL(url); } catch {}
     }
   }
+  // Reclaim only private byte copies under soft pressure. Object URLs
+  // may still be in use by image/audio consumers outside the broker.
+  function __trimByteCopies(total,goal,keepPath) {
+    if (total<=goal) return total;
+    const candidates=[];
+    for (const [path,entry] of __cachedEncodedEntries) {
+      if (path!==keepPath && !__isPathProtected(path) && !__pendingUrlPromises.has(path)) {
+        candidates.push({path,entry});
+      }
+    }
+    candidates.sort((a,b)=>a.entry.lastUsed-b.entry.lastUsed);
+    for (const {path,entry} of candidates) {
+      if (total<=goal) break;
+      if (__cachedEncodedEntries.delete(path)) {
+        total-=entry.byteLength;
+        __trimmedCacheBytes+=entry.byteLength;
+      }
+    }
+    return total;
+  }
+  function __setMemoryPressure(active) {
+    if (__assetDisposed) return;
+    __underPressure=active===true;
+    if (__underPressure) __evictUnprotectedEncodedCache();
+  }
+  function __onAssetVisibility() {
+    if (!__assetDisposed && document.hidden) {
+      const before=__computeAssetMetricSnapshot().encodedCachedBytes;
+      if (__trimByteCopies(before,0)<before) __emitAssetDiagnostic('unknown_error','decode','info');
+    }
+  }
+  if (typeof document!=='undefined' && document.addEventListener)
+    document.addEventListener('visibilitychange',__onAssetVisibility);
   function __evictUnprotectedEncodedCache(keepPath) {
-    let stats = __computeAssetMetricSnapshot();
-    if (stats.encodedCachedBytes <= __maxEncodedCacheBytes) return;
+    const stats = __computeAssetMetricSnapshot();
+    let total=stats.encodedCachedBytes;
+    if (__underPressure || total>=__maxEncodedCacheBytes*0.9) {
+      total=__trimByteCopies(total,__maxEncodedCacheBytes*(__underPressure?0.5:0.75),keepPath);
+    }
+    if (total <= __maxEncodedCacheBytes) return;
     const candidates = [];
     for (const [p, entry] of __cachedEncodedEntries.entries()) {
       if (p !== keepPath && !__isPathProtected(p)) {
@@ -252,7 +291,6 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       }
     }
     candidates.sort((a, b) => a.lastUsed - b.lastUsed);
-    let total = stats.encodedCachedBytes;
     for (const item of candidates) {
       if (total <= __maxEncodedCacheBytes) break;
       if (item.kind === 'bytes') {
@@ -629,6 +667,8 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   function __disposeUniversalAssets() {
     if (__assetDisposed) return;
     __assetDisposed = true;
+    if (typeof document!=='undefined' && document.removeEventListener)
+      document.removeEventListener('visibilitychange',__onAssetVisibility);
     ${options.manifest?.length ? '__stopLargeGameWork();' : ''}
     window.removeEventListener('message', __onAssetBrokerMessage);
     for (const [requestId, tx] of __pendingAssetRequests) {
@@ -901,6 +941,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       window.parent.postMessage({ version: 1, token: ${options.tokenExpr}, type: 'STUDYVERSE_ASSET_RELEASE', path: clean }, '*');
       return true;
     },
+    setMemoryPressure: __setMemoryPressure,
     getStats: () => {
       const metrics = __computeAssetMetricSnapshot();
       let cachedUrlBytes = 0;
@@ -913,6 +954,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
         cachedUrlCount: __cachedAssetUrls.size,
         cachedUrlBytes,
         encodedCachedBytes: metrics.encodedCachedBytes,
+        trimmedCacheBytes: __trimmedCacheBytes,
         cachedResourceCount: metrics.cachedResourceCount,
         pinnedBytes: metrics.pinnedBytes,
         leasedCount: __leasesByToken.size,
