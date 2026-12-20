@@ -2,6 +2,7 @@ import React, {useEffect, useRef, useState, type RefObject} from 'react';
 import {Activity} from 'lucide-react';
 import type {RuntimeDiagnosticsSnapshot, RuntimeDiagnosticsStore} from '../../engine/runtime/graphicsDiagnostics';
 
+import { readGraphicsSupport, type GraphicsSupport } from '../../engine/advancedGraphics';
 import { DeviceAdvice, GameProfileControls } from './GameProfileControls';
 import { readGameProfile } from '../../services/gameProfiles';
 import {
@@ -51,12 +52,17 @@ export function useGamePerformance(root:RefObject<HTMLElement|null>, enabled:boo
   const change = (next: GamePreferences) => session ? session.update(id, next) : setLocal(next);
   const update = (patch: Partial<GamePreferences>) => change({...settings, ...patch});
   const setMode = (graphics: Mode) => update({graphics});
+  const [advancedSupport, setAdvancedSupport] = useState<GraphicsSupport>({});
+  // Session snapshots are cloned when a different game or the overlay changes.
+  // Send only a change in the actual overrides to the current iframe.
+  const overrides = JSON.stringify(settings.advanced ?? {});
   const [batterySupported, setBatterySupported] = useState(false);
   const [support,setSupport] = useState<Support>('pending');
   useEffect(()=>{
     const container=root.current;
     if(!enabled||!container)return;
     const autoScale=deviceGraphicsAdvice().scale;
+    const advanced=JSON.parse(overrides);
     let stop:()=>void=()=>{};
     const sync=(attempt=0)=>{
       stop();
@@ -65,10 +71,10 @@ export function useGamePerformance(root:RefObject<HTMLElement|null>, enabled:boo
       // is registered. Retry a chosen preset briefly, never poll during play.
       const unavailable=()=>{
         stop();
-        if ((mode!=='auto' || autoScale<1) && attempt<3) {
+        if ((mode!=='auto' || autoScale<1 || overrides!=='{}') && attempt<3) {
           const retry=window.setTimeout(()=>sync(attempt+1),[350,1200,3000][attempt]);
           stop=()=>window.clearTimeout(retry);
-        } else setSupport('unavailable');
+        } else {setSupport('unavailable');setAdvancedSupport({});}
       };
       if(!frame?.contentWindow || typeof MessageChannel==='undefined'){unavailable();return;}
       const channel=new MessageChannel();
@@ -80,19 +86,23 @@ export function useGamePerformance(root:RefObject<HTMLElement|null>, enabled:boo
       };
       channel.port1.onmessage=event=>{
         const reply=event.data;
-        setBatterySupported(reply?.batterySaver===true);
         if (!frame.isConnected) {stop();return;}
-        if (reply==='applied') { stop();setSupport('available');return; } // Previous packaged SDK
-        if (reply?.status!=='applied' || (reply.fps!==true && reply.resolution!==true)) {unavailable();return;}
+        setBatterySupported(reply?.batterySaver===true);
+        if (reply==='applied') {stop();setAdvancedSupport({});setSupport('available');return;}
+        if (reply?.status!=='applied') {unavailable();return;}
+        const controls=readGraphicsSupport(reply.advanced);
+        const fps=reply.fps===true, resolution=reply.resolution===true;
+        if (!fps && !resolution && !Object.values(controls).some(Boolean)) {unavailable();return;}
         stop();
-        setSupport(reply.fps===true && reply.resolution===true ? 'available' : reply.fps===true ? 'fps' : 'resolution');
+        setAdvancedSupport(controls);
+        setSupport(fps && resolution ? 'available' : fps ? 'fps' : resolution ? 'resolution' : 'unavailable');
       };
       // Older packaged runtimes ignore the extra fields and apply Performance.
       const preset = {
         type:'STUDYVERSE_GRAPHICS_PRESET',
         mode:mode==='battery' ? 'performance' : mode,
         batterySaver:mode==='battery',
-        autoScale,
+        autoScale, advanced,
       };
       try{frame.contentWindow.postMessage(preset,'*',[channel.port2]);}
       catch{unavailable();}
@@ -102,7 +112,7 @@ export function useGamePerformance(root:RefObject<HTMLElement|null>, enabled:boo
     container.addEventListener('load',load,true);
     sync();
     return ()=>{checkSupport.current=null;stop();container.removeEventListener('load',load,true);};
-  },[root,enabled,mode]);
+  },[root,enabled,mode,overrides]);
   // Collapse duplicate presets when the game exposes only one control.
   const selection=support==='fps'&&mode==='high'?'balanced':
     support==='resolution'&&mode==='ultra'?'high':mode;
@@ -120,6 +130,8 @@ export function useGamePerformance(root:RefObject<HTMLElement|null>, enabled:boo
         ? 'This game uses Performance as its Battery Saver fallback.'
         : describeMode(selection,support)}
     </p>
+    {settings.advanced && Object.keys(settings.advanced).length > 0 &&
+      <p className="mt-1 text-xs">Supported advanced settings take priority over this preset.</p>}
     {support!=='unavailable' && support!=='pending' && <div className="mt-2">
       <DeviceAdvice mode={selection} onSelect={setMode} supports={supportedModes(support).map(([key])=>key)} />
     </div>}
@@ -140,7 +152,7 @@ export function useGamePerformance(root:RefObject<HTMLElement|null>, enabled:boo
       <input type="checkbox" checked={settings.showProgress} onChange={e=>update({showProgress:e.target.checked})}
         className="size-5 accent-indigo-500" />
     </label>}
-    {owner && <GameProfileControls key={id} owner={owner} id={id} value={settings} onChange={change} />}
+    {owner && <GameProfileControls key={id} checking={support==='pending'} support={advancedSupport} owner={owner} id={id} value={settings} onChange={change} />}
   </section>;
   return {controls,settings,refresh:()=>checkSupport.current?.(),
     overlay:visible&&enabled?<PerformanceOverlay source={source} menuOnLeft={settings.menuSide==='left'}/>:null};

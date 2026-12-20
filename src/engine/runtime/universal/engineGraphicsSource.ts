@@ -60,10 +60,10 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     var samples = new Float32Array(120);
     var teardown = [];
     var binding = {
-      fps:false, resolution:false, renderer:null, apply:function(){},
+      fps:false, resolution:false, hasFrameSamples:true, renderer:null, apply:function(){},
       usesLoop:function(){return true;}, canResize:function(){return true;},
       sampleAllowed:function(){return true;},
-      rate:function(){return automaticGraphics ? graphicsModes[graphicsMode].fps : 0;},
+      rate:function(){return automaticGraphics ? graphicsRate() : 0;},
       scale:function(){return automaticGraphics && !explicitSizing ? graphicsScale : 1;},
       cleanup:function(fn){teardown.push(fn);},
       dispose:function(){
@@ -79,7 +79,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         var first = !previous;
         previous = now;
         if (first || dt > 250) {count=sum=0;lastReport=now;return;}
-        if (binding.resolution && !explicitSizing && graphicsMode==='auto' && binding.sampleAllowed()) {
+        if (binding.resolution && !explicitSizing && dynamicResolution() && binding.sampleAllowed()) {
           sampleResolution(null,dt,now);
         }
         sum += dt;
@@ -171,7 +171,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       resizable = binding.usesLoop() && independentlySized(canvas);
       return resizable;
     };
-    binding.sampleAllowed = function(){return resizable && !(engine.maxFPS > 0 && engine.maxFPS < 50);};
+    binding.sampleAllowed = function(){return resizable && canSampleRate(engine.maxFPS);};
     var level = binding.resolution && managedNumber(function(){return engine.getHardwareScalingLevel();},
       function(value){engine.setHardwareScalingLevel(value);},
       function(base,scale){return base/scale;});
@@ -204,8 +204,9 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         if (renderer.gl) binding.renderer = renderer.gl.drawArraysInstanced ? 'webgl2' : 'webgl';
         else if (renderer.gpu?.device) binding.renderer = 'webgpu';
         binding.fps = !!(ticker && !options?.sharedTicker && 'maxFPS' in ticker && typeof ticker.add==='function');
+        binding.hasFrameSamples = binding.fps;
         binding.resolution = !!(options?.autoDensity && renderer.resolution > 0);
-        binding.sampleAllowed = function(){return !(ticker.maxFPS > 0 && ticker.maxFPS < 50);};
+        binding.sampleAllowed = function(){return canSampleRate(ticker.maxFPS);};
         var rate = binding.fps && managedNumber(function(){return ticker.maxFPS;},
           function(value){ticker.maxFPS=value;},capRate);
         var ratio = binding.resolution && managedNumber(function(){return renderer.resolution;},

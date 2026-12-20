@@ -1,3 +1,5 @@
+import { validOverrides, type GraphicsOverrides } from './advancedGraphics';
+
 /** Both setup and the live game menu describe the same renderer presets. */
 export const graphicsModes = [
   ['auto', 'Automatic', 'Adjust to device and frame time'],
@@ -11,6 +13,9 @@ export const graphicsModes = [
 export type GraphicsMode = typeof graphicsModes[number][0];
 export interface GamePreferences {
   graphics: GraphicsMode;
+  advanced?: GraphicsOverrides;
+  /** Run-scoped preference. Never included in a saved game profile. */
+  temporaryAdvanced?: boolean;
   overlay: boolean;
   menuSide: 'left' | 'right';
   showProgress: boolean;
@@ -30,14 +35,20 @@ export function defaultStudyPlatform(feedbackSounds: boolean): StudyPlatformSett
   return { ...defaultGamePreferences, feedbackSounds };
 }
 
-export function gamePreferences({graphics, overlay, menuSide, showProgress}: GamePreferences): GamePreferences {
-  return {graphics, overlay, menuSide, showProgress};
+export function gamePreferences({graphics, overlay, menuSide, showProgress, advanced, temporaryAdvanced}: GamePreferences): GamePreferences {
+  return {
+    graphics, overlay, menuSide, showProgress,
+    ...(advanced && Object.keys(advanced).length ? {advanced: {...advanced}} : {}),
+    ...(temporaryAdvanced ? {temporaryAdvanced} : {}),
+  };
 }
 
 export function validGamePreferences(value: unknown): value is GamePreferences {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const p = value as Partial<GamePreferences>;
   return graphicsModes.some(([key]) => key === p.graphics)
+    && (p.advanced === undefined || validOverrides(p.advanced))
+    && (p.temporaryAdvanced === undefined || typeof p.temporaryAdvanced === 'boolean')
     && typeof p.overlay === 'boolean' && typeof p.showProgress === 'boolean'
     && (p.menuSide === 'left' || p.menuSide === 'right');
 }

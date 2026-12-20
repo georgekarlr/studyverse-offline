@@ -1,5 +1,8 @@
+import { ADVANCED_GRAPHICS_SOURCE } from './advancedGraphicsSource';
+
 // Emitted inside the isolated game SDK. No renderer or engine dependency.
 export const PERFORMANCE_SDK_SOURCE = String.raw`
+  ${ADVANCED_GRAPHICS_SOURCE}
   var graphicsModes = {
     auto: {fps:0,scale:1,tier:null},
     battery: {fps:30,scale:0.6,tier:'low'},
@@ -11,9 +14,9 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
   var graphicsMode = 'auto', graphicsScale = 1, graphicsInitialized = false;
   var adaptiveLoops=0;
   var graphicsListeners = new Set(), graphicsClocks = new Set();
-  var slowTime=0, fastTime=0, lastScaleAt=0;
+  var slowTime=0, fastTime=0, lastScaleAt=0, windowMs=0, windowFrames=0;
   function publishGraphics() {
-    try {window.StudyVerseAssets?.setTextureQuality?.(automaticGraphics ? (graphicsMode==='battery' ? 'performance' : graphicsMode) : 'original');} catch (_e) {}
+    try {window.StudyVerseAssets?.setTextureQuality?.(textureQuality());} catch (_e) {}
     updateEngines();
     graphicsListeners.forEach(function(fn){ try { fn(); } catch(_e) {} });
   }
@@ -22,23 +25,32 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
         !event.data || event.data.type !== 'STUDYVERSE_GRAPHICS_PRESET' ||
         !event.ports || !event.ports[0]) return;
     var port=event.ports[0], mode=event.data.mode;
-    var support = graphicsCapabilities();
-    if (typeof mode !== 'string' || !Object.prototype.hasOwnProperty.call(graphicsModes,mode) ||
-        (!support.fps && !support.resolution)) {port.postMessage('unsupported');port.close();return;}
-    if (mode==='performance' && event.data.batterySaver===true) mode='battery';
-    // The host supplies only a starting scale. Reopening the menu must not
-    // override adaptive decisions made since the previous support check.
-    var initial=event.data.autoScale;
-    var scale=mode==='auto' && (initial===0.8 || initial===0.9) ? initial : graphicsModes[mode].scale;
-    if (graphicsMode!==mode || (!graphicsInitialized && scale!==graphicsScale)) {
-      graphicsMode=mode;
-      graphicsScale=scale;
-      slowTime=fastTime=lastScaleAt=0;
-      graphicsClocks.forEach(function(clock){clock.reset();});
-      publishGraphics();
+    if (typeof mode!=='string' || !Object.prototype.hasOwnProperty.call(graphicsModes,mode)) {
+      port.postMessage('unsupported');port.close();return;
     }
+    if (mode==='performance' && event.data.batterySaver===true) mode='battery';
+    var previous=graphicsOverrides, next=parseOverrides(event.data.advanced);
+    var modeChanged=graphicsMode!==mode;
+    var resize=!graphicsInitialized || modeChanged || previous.scale!==next.scale || previous.dynamic!==next.dynamic;
+    var retime=modeChanged || previous.fps!==next.fps;
+    graphicsMode=mode;
+    graphicsOverrides=next;
+    if (resize) {
+      var initial=event.data.autoScale;
+      graphicsScale=mode==='auto' && !next.scale && dynamicResolution() && (initial===0.8 || initial===0.9)
+        ? initial : scaleCeiling();
+    }
+    if (resize || retime) {
+      slowTime=fastTime=lastScaleAt=windowMs=windowFrames=0;
+      graphicsClocks.forEach(function(clock){clock.reset();});
+    }
+    // A late renderer will read the latest settings when it attaches.
+    if (resize || retime || previous.texture!==next.texture) publishGraphics();
+    publishEffects(previous);
     graphicsInitialized=true;
-    port.postMessage({status:'applied',fps:support.fps,resolution:support.resolution,batterySaver:true});
+    var support=graphicsCapabilities(), controls=advancedCapabilities(support);
+    if (!Object.values(controls).some(Boolean)) port.postMessage('unsupported');
+    else port.postMessage({status:'applied',fps:support.fps,resolution:support.resolution,batterySaver:true,advanced:controls});
     port.close();
   }
   if (typeof window!=='undefined' && typeof window.addEventListener==='function') {
@@ -46,25 +58,32 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     if (registerGlobalCleanup) registerGlobalCleanup(function(){
       window.removeEventListener('message',receiveGraphics);
       graphicsClocks.clear(); graphicsListeners.clear();
+      effectHandlers.shadows.clear();effectHandlers.antiAliasing.clear();
     });
   }
   // Sample the first running loop only. Ignore pauses and isolated hitches.
   function sampleResolution(clock,ms,now) {
-    if (graphicsMode!=='auto' || !ms || ms>250) return;
+    if (!dynamicResolution() || !ms) return;
     if (clock && (graphicsClocks.values().next().value!==clock ||
         (!graphicsListeners.size && (!automaticGraphics || explicitSizing || !engineBindings.size)))) return;
-    // Tolerate minor timing jitter during recovery. Avoid allocating a
-    // larger drawing buffer while other resources are being trimmed.
-    if (ms > 22) {slowTime+=ms;fastTime=0;}
+    if (ms>250) {windowMs=windowFrames=slowTime=fastTime=0;return;}
+    // Average uneven display intervals. A 45 FPS cap on a 60 Hz display
+    // alternates short and long frames even at steady performance.
+    windowMs+=ms;windowFrames++;
+    if (windowMs<250) return;
+    var mean=windowMs/windowFrames, elapsed=windowMs;
+    windowMs=windowFrames=0;
+    var budget=1000/Math.min(60,graphicsRate() || 60);
+    if (mean>budget*1.32) {slowTime+=elapsed;fastTime=0;}
     else {
-      slowTime=Math.max(0,slowTime-ms*2);
-      fastTime=memoryPressure ? 0 : ms<18 ? fastTime+ms : Math.max(0,fastTime-ms*2);
+      slowTime=Math.max(0,slowTime-elapsed*2);
+      fastTime=memoryPressure ? 0 : mean<budget*1.08 ? fastTime+elapsed : Math.max(0,fastTime-elapsed*2);
     }
-    if (now-lastScaleAt < 1800) return;
-    var next=graphicsScale;
-    if (slowTime>=550) next=Math.max(0.6,graphicsScale-0.1);
-    else if (fastTime>=4500) next=Math.min(1,graphicsScale+0.1);
-    next=Math.round(next*10)/10;
+    if (now-lastScaleAt<1800) return;
+    var next=graphicsScale, ceiling=scaleCeiling();
+    if (slowTime>=550) next=Math.max(graphicsOverrides.dynamic ? 0.5 : 0.6,graphicsScale-0.1);
+    else if (fastTime>=4500) next=Math.min(ceiling,graphicsScale+0.1);
+    next=Math.min(ceiling,Math.round(next*100)/100);
     if(next!==graphicsScale){
       graphicsScale=next;
       slowTime=fastTime=0;

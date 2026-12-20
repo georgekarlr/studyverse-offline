@@ -826,6 +826,8 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     loadDds: __loadDds,
     loadTextureBitmap: __loadTextureBitmap,
     setTextureQuality: __setTextureQuality,
+    supportsTextureQuality: Array.from(__assetManifest.values()).some(e =>
+      __rasterTypes.has(e.mimeType) || __rasterTypes.has(e.mediaType) || e.path.toLowerCase().endsWith('.dds')),
     fitColorMap: __fitColorMap,
     runWasm: __runWasm,
     ` : ''}

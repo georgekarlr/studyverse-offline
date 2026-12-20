@@ -366,7 +366,7 @@ export function buildGuestSdkFactoryCode(): string {
         return;
       }
       var cur = typeof ts === 'number' ? ts : nowMs();
-      var target = adaptive ? graphicsModes[graphicsMode].fps : 0;
+      var target = adaptive ? graphicsRate() : 0;
       if (target) {
         var interval=1000/target;
         // Carry the fractional remainder forward across uneven display intervals.
@@ -1802,7 +1802,8 @@ export function buildGuestSdkFactoryCode(): string {
       return !paused && !(typeof document !== 'undefined' && document.hidden);
     }
     function recordFrameTime(frameMs) {
-      if (locked || (opts.adaptive !== false && graphicsMode !== 'auto') || !shouldSample()) return false;
+      // Fixed scale must also keep an adaptive quality tier from moving DPR.
+      if (locked || (opts.adaptive !== false && (graphicsMode !== 'auto' || !dynamicResolution())) || !shouldSample()) return false;
       var t = nowMs();
       var ms = Number(frameMs);
       if (!Number.isFinite(ms) || ms <= 0 || ms > 250) { slowSamples = fastSamples = 0; return false; }
@@ -2063,6 +2064,7 @@ export function buildGuestSdkFactoryCode(): string {
     el: el,
     mountCustomElement: mountCustomElement,
     setAutomaticGraphics: setAutomaticGraphics,
+    registerGraphicsEffects: registerGraphicsEffects,
     bindGraphicsEngine: bindGraphicsEngine,
     createInstanceBatch: createInstanceBatch,
     createVisibilityQueries: createVisibilityQueries,

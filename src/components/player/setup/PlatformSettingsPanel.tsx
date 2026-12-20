@@ -105,7 +105,9 @@ export function PlatformSettingsPanel({owner, games, resolveGame, updateGames, f
           ))}
         </div>
         <p aria-live="polite" className={'mt-2 ' + muted}>
-          <strong>{description}.</strong> Each game applies the controls it supports.
+          <strong>{description}.</strong> {value.advanced && Object.keys(value.advanced).length
+            ? 'Advanced settings override this preset where supported.'
+            : 'Each game applies the controls it supports.'}
         </p>
       </fieldset>
       <div className="grid items-start gap-x-6 gap-y-2 border-t border-slate-300/60 pt-3 dark:border-slate-700 sm:grid-cols-[2fr_3fr]">
