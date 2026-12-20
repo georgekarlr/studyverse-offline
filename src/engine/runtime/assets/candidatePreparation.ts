@@ -246,8 +246,8 @@ export async function inspectBatchForUniversalAndModels(params: {
     if (bytes.byteLength !== item.file.size) {
       throw new Error(`Asset "${item.path}" changed while reading.`);
     }
-    if (bytes.byteLength > MODEL_ADAPTER_LIMITS.maxInputBytes) {
-      throw new Error(`Asset "${item.path}" exceeds 64 MiB limit.`);
+    if (bytes.byteLength > UNIVERSAL_ASSET_MAX_FILE_BYTES) {
+      throw new Error(`Asset "${item.path}" exceeds 256 MiB limit.`);
     }
     return bytes;
   };

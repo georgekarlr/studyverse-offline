@@ -125,7 +125,7 @@ export function createMarketplaceApi(owner:string){
   const token=await liveToken(owner);checkAbort(signal);
   const headers=new Headers({Authorization:'Bearer '+token});
   if(contentType)headers.set('Content-Type',contentType);
-  const timeout=AbortSignal.timeout(120000);
+  const timeout=AbortSignal.timeout(path.endsWith('/complete') ? 510000 : 120000);
   const combined=signal?AbortSignal.any([signal,timeout]):timeout;
   const res=await fetch(BASE+path,{method,headers,body,cache:'no-store',signal:combined});
   if(!res.ok){

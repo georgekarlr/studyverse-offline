@@ -64,7 +64,7 @@ function asset(value:unknown):PackageAsset{
  if(a.mimeType!==spec.mimeType||typeof a.digest!=='string'||!/^sha256:[a-f0-9]{64}$/.test(a.digest))return fail();
  const byteLimit=spec.extension==='svg'?UNIVERSAL_ASSET_MAX_SVG_BYTES:spec.isText?UNIVERSAL_ASSET_MAX_TEXT_BYTES:MAX_ASSET_BYTES;
  return {path,mimeType:spec.mimeType,byteLength:size(a.byteLength,byteLimit),digest:a.digest,
-  ...(a.width===undefined?{}:{width:size(a.width,4096)}),...(a.height===undefined?{}:{height:size(a.height,4096)})};
+  ...(a.width===undefined?{}:{width:size(a.width,BINARY_WIRE_LIMITS.imageAxis)}),...(a.height===undefined?{}:{height:size(a.height,BINARY_WIRE_LIMITS.imageAxis)})};
 }
 function header(value:unknown):PackageHeader{
  const h=object(value);keys(h,['format','version','metadata','guest','assets']);
@@ -125,6 +125,8 @@ async function inspectPackage(bytes:Blob,signal?:AbortSignal):Promise<VerifiedPa
  const budget=createBinaryWorkBudget();
  const h=header(parseBudgetedJson(decoder.decode(await bytes.slice(12,12+length).arrayBuffer()),budget));
  prechargePackage(h.guest.byteLength,h.assets,budget);
+ if(requiresPackagedWasm(h.assets) && (typeof WebAssembly!=='object'||typeof WebAssembly.compile!=='function'))
+  throw Error('This game requires WebAssembly. Use a compatible browser before installing.');
  const policy=createLocalPackageInspector(h.assets,h.metadata.category==='study_session',budget);
  const guestStart=12+length,guestEnd=guestStart+h.guest.byteLength;
  if(guestEnd+h.assets.reduce((n,a)=>n+a.byteLength,0)!==bytes.size)return fail();
@@ -139,6 +141,18 @@ async function inspectPackage(bytes:Blob,signal?:AbortSignal):Promise<VerifiedPa
  for(const d of h.assets){
   abort(signal);
   const part=bytes.slice(offset,offset+d.byteLength);
+  // Raw binary buffers have no decoder or reference graph. Media here has
+  // prefix-only signature checks. Hash every byte, including the unread tail.
+  const spec=getUniversalAssetFormatSpec(d.path);
+  if(part.size>8*MAX_READ_RANGE && (spec.extension==='bin'||spec.category==='audio')){
+   if(await sha256Blob(part,signal)!==d.digest.slice(7))return fail();
+   const prefix=new Uint8Array(await part.slice(0,MAX_READ_RANGE).arrayBuffer());
+   await policy.inspectPrefix(d,prefix,signal);
+   const checked=await validateUniversalAssetAsync(d.path,prefix);
+   if(checked.mimeType!==d.mimeType||checked.referencedPaths.length)return fail();
+   ranges.set(d.path,{descriptor:Object.freeze(d),start:offset});offset+=d.byteLength;
+   continue;
+  }
   const raw=new Uint8Array(await part.arrayBuffer());
   if(await assetDigest(raw,signal)!==d.digest.slice(7))return fail();
   await policy.inspect(d,raw,signal);

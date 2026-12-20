@@ -2,7 +2,7 @@ import React,{useId,useState} from 'react';
 import { Box, Image, Trash2, Upload } from 'lucide-react';
 import type { PreparedCandidateAsset } from '../../engine/runtime/assetPreflight';
 import { UNIVERSAL_AND_AUTHORING_ACCEPT_ATTRIBUTE, getPreparationStageLabel, type PreparationStage } from '../../engine/runtime/assets/candidatePreparation';
-import type { UniversalDraftAsset } from '../../engine/runtime/assets/universalSessionDraft';
+import { UNIVERSAL_PROJECT_DRAFT_BUDGET, type UniversalDraftAsset } from '../../engine/runtime/assets/universalSessionDraft';
 import { decodeSessionGlb } from '../../engine/runtime/sessionGlbDecode.js';
 
 function summarizeGlbAsset(bytes: Uint8Array, byteLength: number): string {
@@ -57,6 +57,9 @@ export function DraftTexturePanel({
   const [path, setPath] = useState(showUniversal ? '' : 'assets/texture.png');
   const pathId = useId();
 
+  const usedBytes = displayUniversal.reduce((sum, asset) => sum + asset.descriptor.byteLength, 0);
+  const capacity = UNIVERSAL_PROJECT_DRAFT_BUDGET.maxTotalBytes;
+  const hasLargeAsset = displayUniversal.some(asset => asset.descriptor.byteLength > 64 * 1024 * 1024);
   const heading = showUniversal
     ? `Project Assets (${count})`
     : session
@@ -80,9 +83,17 @@ export function DraftTexturePanel({
           : 'Save Module preserves textures with source. Preview in Live Test, then install the saved project from the module library. Download App includes local PNG textures; use full library backup for editable projects. Up to 256 KiB each, 512 KiB total, 1024 px per side, 2 megapixels total.'}
       </p>
       {showUniversal && (
-        <p className="text-[11px] text-slate-500 dark:text-slate-400">
-          Up to 256 MiB of assets, 64 MiB each. GLB models and published WASM modules allow 16 MiB each.
-        </p>
+        <div className="space-y-1 rounded-lg bg-slate-100 p-2 text-[11px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+          <div className="flex flex-wrap justify-between gap-x-2 font-medium">
+            <span>Project storage</span>
+            <span className="tabular-nums">{(usedBytes / 1048576).toFixed(1)} / {capacity / 1048576} MiB</span>
+          </div>
+          <progress className="block h-1.5 w-full accent-indigo-600" aria-label="Project asset storage" value={usedBytes} max={capacity} />
+          <p>Up to 256 MiB per asset, 128 MiB per GLB and 16 MiB per published WASM module.</p>
+          {hasLargeAsset && <p className="text-amber-800 dark:text-amber-300">
+            Load large assets in stages. Keep a source copy if your project exceeds the 512 MiB package export limit.
+          </p>}
+        </div>
       )}
       {showUniversal && preparationStage && (
         <p className="text-[11px] font-medium text-indigo-600 dark:text-sky-400" role="status">

@@ -1,7 +1,7 @@
 export const DEFAULT_STAGING_RESERVATION_BYTES = 16 * 1024 * 1024;
 export const FALLBACK_CONSERVATIVE_MAX_IMPORT_BYTES = 32 * 1024 * 1024;
 export const FALLBACK_MAX_FILE_BYTES = 16 * 1024 * 1024;
-export const QUOTA_AWARE_MAX_FILE_BYTES = 64 * 1024 * 1024;
+export const QUOTA_AWARE_MAX_FILE_BYTES = 256 * 1024 * 1024;
 export const QUOTA_AWARE_MAX_PROJECT_FILES = 1024;
 
 export interface StorageQuotaSnapshot {

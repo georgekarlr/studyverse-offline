@@ -3,7 +3,7 @@
 // image/png or image/jpeg textures via bufferViews (no external URIs or extensions).
 import { inspectStaticPng } from './staticPngDecode.js';
 
-export const GLB_VALIDATOR_VERSION = 3;
+export const GLB_VALIDATOR_VERSION = 4;
 const DEFAULT_LIMITS = Object.freeze({
   maxBytes: 1024 * 1024,
   maxJsonBytes: 256 * 1024,
@@ -25,9 +25,9 @@ const DEFAULT_LIMITS = Object.freeze({
 // Larger assets can use quota-backed storage, but model decoding still needs its own working-set limits.
 export const UNIVERSAL_SESSION_GLB_LIMITS = Object.freeze({
   ...DEFAULT_LIMITS,
-  maxBytes: 16 * 1024 * 1024,
+  maxBytes: 128 * 1024 * 1024,
   maxJsonBytes: 1024 * 1024,
-  maxElements: 2000000,
+  maxElements: 8000000,
   maxNodes: 512,
   maxMeshes: 256,
   maxAccessors: 1024,

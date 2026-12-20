@@ -982,7 +982,7 @@ export function buildGuestSdkFactoryCode(): string {
     var dprCap = deviceMemoryGiB !== null && deviceMemoryGiB <= 2 ? 1.5 : 2;
     var boundedDpr = Math.max(1, Math.min(dprCap, rawDpr));
     var recommendedMaxTextureSize = Math.min(
-      deviceMemoryGiB !== null && deviceMemoryGiB <= 2 ? 2048 : 4096,
+      deviceMemoryGiB !== null && deviceMemoryGiB <= 2 ? 2048 : deviceMemoryGiB >= 8 && webgl2 ? 8192 : 4096,
       maxTextureSize !== null ? maxTextureSize : 2048
     );
     var checkWebGpuAdapter = function() {
@@ -1600,6 +1600,7 @@ export function buildGuestSdkFactoryCode(): string {
     var fastSamples = 0;
     var cooldownMs = opts.cooldownMs !== undefined ? Math.max(0, Number(opts.cooldownMs) || 0) : 5000;
     var lastAutoSwitchAt = null;
+    var qualityStart = nowMs();
     var activeTimerQuery = null;
     var listeners = new Set();
     var presets = {
@@ -1656,7 +1657,7 @@ export function buildGuestSdkFactoryCode(): string {
       } else if (opts.allowUpgrade && ms > 0 && ms <= upThresh) {
         fastSamples++;
         slowSamples = Math.max(0, slowSamples - 1);
-        if (fastSamples >= upCount && lastAutoSwitchAt !== null && t - lastAutoSwitchAt >= cooldownMs * 2) {
+        if (fastSamples >= upCount && t - (lastAutoSwitchAt === null ? qualityStart : lastAutoSwitchAt) >= cooldownMs * 2) {
           fastSamples = 0;
           if (tier === 'low') { lastAutoSwitchAt = t; setTier('medium'); return true; }
           if (tier === 'medium') { lastAutoSwitchAt = t; setTier('high'); return true; }

@@ -1,4 +1,4 @@
-// Portable prefix checks extracted from Worker 139281cfcd0b006b838b129444201651772252de; keep in sync.
+// Portable prefix checks extracted from Worker 63490aabd4ef3aa06e09d8f24934e980ac67eb96; keep in sync.
 import {BINARY_WIRE_LIMITS,type BinaryWorkBudget} from './binary-validation-budget.ts';
 import {inspectKtxMipBudget,inspectDdsMipBudget,inspectHdrBudget} from './binary-texture-budget.ts';
 interface Asset {ext:string;byteLength:number;width?:number;height?:number}
@@ -42,7 +42,7 @@ export function signature(a:Asset,b:Uint8Array,budget:BinaryWorkBudget){
     view.getUint32(76,true)!==32)invalid();
    const width=view.getUint32(16,true),height=view.getUint32(12,true);
    matchDimensions(a,width,height);
-   inspectDdsMipBudget(width,height,Math.max(1,view.getUint32(28,true)),budget);break;
+   inspectDdsMipBudget(width,height,Math.max(1,view.getUint32(28,true)),budget,view,a.byteLength);break;
   }
   case 'hdr':{
    const header=new TextDecoder('ascii').decode(b.subarray(0,2048));

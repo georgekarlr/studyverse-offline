@@ -479,7 +479,7 @@ export function SettingsView({
           <summary className="cursor-pointer font-semibold text-indigo-700 dark:text-sky-300">Backup formats and limits</summary>
           <p className="mt-2 leading-relaxed">
             A version 5 ZIP archive includes sets, local games, saved progress, receipts and saved assets.
-            The limit is 2 GiB per archive and 64 MiB per asset, depending on available storage and memory.
+            The limit is 2 GiB per archive and 256 MiB per asset, depending on available storage and memory.
             Versions 1–4 use JSON with up to 64 MiB of binary data and 96 MiB of JSON.
             Account game installations and unsaved draft assets are excluded.
           </p>

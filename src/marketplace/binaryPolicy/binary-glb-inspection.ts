@@ -8,6 +8,7 @@ import {createSessionValueInspector,type SessionAccessorLayout,type SessionValue
 type ReadSlice=(length:number)=>Promise<Uint8Array>;
 type JsonRecord=Record<string,unknown>;
 const MiB=1024*1024;
+function uriLimit(buffer:Record<string,unknown>):number{return (buffer.uri===undefined?128:256)*MiB;}
 const SESSION_IMAGE_LIMIT=2048;
 const SESSION_DECODED_IMAGE_BYTES=32*MiB;
 function invalid():never{throw new Error('Invalid streamed GLB structure.');}
@@ -86,7 +87,7 @@ function inspectMetadata(doc:JsonRecord,session:boolean,path:string,assets:Reado
  if(session&&buffers.length!==1)invalid();
  let embeddedLength=0;
  const bufferInfo:BufferInfo[]=buffers.map((b,i)=>{
-  const length=integer(b.byteLength,1,64*MiB);
+  const length=integer(b.byteLength,1,uriLimit(b));
   if(b.uri===undefined){
    if(i!==0||binLength===undefined||length>binLength||binLength-length>3)invalid();
    embeddedLength=length;return {length,embedded:true};
@@ -127,7 +128,7 @@ function inspectMetadata(doc:JsonRecord,session:boolean,path:string,assets:Reado
   if(typeof type!=='string'||!Object.hasOwn(widths,type)||typeof componentType!=='number'||!Object.hasOwn(sizes,String(componentType)))invalid();
   const count=integer(accessor.count,1),component=sizes[String(componentType)],width=widths[type];
   if(session){
-   if(accessor.sparse!==undefined||count>Math.floor((2000000-scalars)/width))invalid();
+   if(accessor.sparse!==undefined||count>Math.floor((8000000-scalars)/width))invalid();
    budget.charge('sessionScalars',count*width);
    scalars+=count*width;
   }
@@ -200,7 +201,7 @@ export function inspectStandaloneGltf(path:string,value:unknown,assets:ReadonlyM
  * the BIN payload is consumed in slices, with exact zero padding checks. */
 export async function inspectStreamedGlb(path:string,length:number,session:boolean,
  assets:ReadonlyMap<string,number>,budget:BinaryWorkBudget,readSlice:ReadSlice):Promise<void>{
- if(!Number.isSafeInteger(length)||length<20||length>(session?16:64)*MiB)invalid();
+ if(!Number.isSafeInteger(length)||length<20||length>128*MiB)invalid();
  let remaining=length;
  async function take(n:number):Promise<Uint8Array>{
   if(!Number.isSafeInteger(n)||n<0||n>SLICE||n>remaining)invalid();

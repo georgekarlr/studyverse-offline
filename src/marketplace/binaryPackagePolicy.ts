@@ -49,6 +49,13 @@ export function createLocalPackageInspector(assets:readonly Descriptor[],session
  const sizes=new Map(assets.map(a=>[a.path,a.byteLength] as const));
  const wavefront=createWavefrontInspector(sizes,budget);
  return {
+  async inspectPrefix(a:Descriptor,prefix:Uint8Array,signal?:AbortSignal):Promise<void>{
+   abort(signal);
+   const spec=getUniversalAssetFormatSpec(a.path);
+   if(prefix.length!==Math.min(a.byteLength,BINARY_WIRE_LIMITS.slice) ||
+      (spec.extension!=='bin' && spec.category!=='audio'))fail();
+   signature({...a,ext:spec.extension},prefix,budget);
+  },
   async inspect(a:Descriptor,raw:Uint8Array,signal?:AbortSignal):Promise<void>{
    abort(signal);
    try{

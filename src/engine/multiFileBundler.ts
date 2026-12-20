@@ -23,7 +23,7 @@ import {
   safeJsonForInlineScript,
 } from './runtime/universal/sandboxBootstrap';
 import { buildAdvisoryRuntimePolicy, type AdvisoryRuntimePolicy } from './runtime/universal/resourceBudget';
-import { buildGuestAssetRuntimeScript } from './runtime/assets/guestAssetRuntime';
+import { buildGuestAssetRuntimeScript, hasWasmAsset } from './runtime/assets/guestAssetRuntime';
 import type { AssetDescriptorEntry } from './runtime/assets/scopedAssetBroker';
 import {
   resolvePackageSpecifier,
@@ -564,6 +564,7 @@ export interface CompiledMultiFileRuntime {
 }
 
 export function compileMultiFileRuntime(opts: {
+  assetManifest?: readonly AssetDescriptorEntry[];
   framework: GameFrameworkId;
   files?: GameModuleFile[];
   entryFile?: string;
@@ -769,7 +770,11 @@ export function compileMultiFileRuntime(opts: {
     resolvedGraph,
     dependencyLock: resolvedGraph.lock,
     requiresWasm: resolvedGraph.requiresWasm,
-    requiresWorkerBlob: resolvedGraph.requiresWorkerBlob,
+    // Keep worker-src closed unless the engine requires it or a project with
+    // a declared WASM asset explicitly uses the background computation helper.
+    requiresWorkerBlob: resolvedGraph.requiresWorkerBlob ||
+      (hasWasmAsset(opts.assetManifest) && project.files.some(file =>
+        file.path.endsWith('.js') && /\bStudyVerseAssets\s*\.\s*runWasm\s*\(/.test(file.content))),
   };
 }
 
@@ -780,6 +785,7 @@ export function buildMultiFileSandboxWithCapabilities(opts: MultiFileSandboxOpti
 } {
   const { framework, publicItemPayload, token, immersive = false } = opts;
   const compiled = compileMultiFileRuntime({
+    assetManifest: opts.assetManifest,
     framework,
     files: opts.files,
     entryFile: opts.entryFile,

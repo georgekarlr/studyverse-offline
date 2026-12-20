@@ -1,7 +1,7 @@
 import {marketplaceBinaryPackageEnabled} from './releasePolicy';
 import {isRuntimeFingerprint,type RuntimeFingerprint,type RuntimeFormat} from './domain';
 export const MARKETPLACE_MAX_HTML_BYTES=14*1024*1024;
-export const RUNNABLE_PACKAGE_MAX_BYTES=269*1024*1024;
+export const RUNNABLE_PACKAGE_MAX_BYTES=2*1024*1024*1024;
 // Current temporary storage cap for new uploads. Leave existing receipts,
 // downloads and locally prepared packages readable independently of this cap.
 export const MARKETPLACE_STAGING_MIB=RUNNABLE_PACKAGE_MAX_BYTES/(1024*1024);

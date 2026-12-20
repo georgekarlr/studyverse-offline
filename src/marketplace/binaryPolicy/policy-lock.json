@@ -1,6 +1,6 @@
 {
   "workerRepository": "georgekarlr/studyverse-hyperdrive-worker",
-  "workerRevision": "3122ed6f05f7a7d6c3589fa5099cb02438216417",
+  "workerRevision": "63490aabd4ef3aa06e09d8f24934e980ac67eb96",
   "files": [
     {
       "name": "binary-asset-references.ts",
@@ -10,9 +10,9 @@
     },
     {
       "name": "binary-glb-inspection.ts",
-      "localBlob": "990b6e4e406606c227b6289895b419ce695202e2",
+      "localBlob": "e09e128867be82a96e102c943bef9eedb9c9278c",
       "workerPath": "src/offline-game-marketplace/binary-glb-inspection.ts",
-      "workerBlob": "990b6e4e406606c227b6289895b419ce695202e2"
+      "workerBlob": "e09e128867be82a96e102c943bef9eedb9c9278c"
     },
     {
       "name": "binary-glb-session-scene.ts",
@@ -40,7 +40,7 @@
     },
     {
       "name": "binary-prefix-inspection.ts",
-      "localBlob": "284427ad09c2264720719805adf95169144df93f",
+      "localBlob": "6af9687365eefbc209de257041f2dddcb6a9f6d3",
       "workerPath": null,
       "workerBlob": null
     },
@@ -58,15 +58,15 @@
     },
     {
       "name": "binary-texture-budget.ts",
-      "localBlob": "d86ddbf873000599515aa389642e2b0507a4da1b",
+      "localBlob": "302529f72886c24a04329823568d93e76dc068b1",
       "workerPath": "src/offline-game-marketplace/binary-texture-budget.ts",
-      "workerBlob": "d86ddbf873000599515aa389642e2b0507a4da1b"
+      "workerBlob": "302529f72886c24a04329823568d93e76dc068b1"
     },
     {
       "name": "binary-validation-budget.ts",
-      "localBlob": "bc80621a8918bcc5bcbc824c70339c57e8ecc7a4",
+      "localBlob": "c37342b101295e0adc287d5c4d3cf24529dcf2bd",
       "workerPath": "src/offline-game-marketplace/binary-validation-budget.ts",
-      "workerBlob": "bc80621a8918bcc5bcbc824c70339c57e8ecc7a4"
+      "workerBlob": "c37342b101295e0adc287d5c4d3cf24529dcf2bd"
     },
     {
       "name": "binary-wasm-inspection.ts",
@@ -83,6 +83,6 @@
   ],
   "extractedPrefixSource": {
     "path": "src/offline-game-marketplace/binary-runtime.ts",
-    "blob": "ed3d092a3fcab770a08a3808521cc2df982c2f75"
+    "blob": "76cfcd74af604e8f515fcfd46d5c07c9b267efd9"
   }
 }

@@ -38,8 +38,8 @@ export interface ValidatedUniversalAsset {
   readonly sanitized?: boolean;
 }
 
-export const UNIVERSAL_ASSET_MAX_FILE_BYTES = 64 * 1024 * 1024;
-export const UNIVERSAL_ASSET_MAX_IMAGE_PIXELS = 4096 * 4096;
+export const UNIVERSAL_ASSET_MAX_FILE_BYTES = 256 * 1024 * 1024;
+export const UNIVERSAL_ASSET_MAX_IMAGE_PIXELS = 8192 * 8192;
 export const UNIVERSAL_ASSET_MAX_TEXT_BYTES = 8 * 1024 * 1024;
 export const UNIVERSAL_ASSET_MAX_SVG_BYTES = 2 * 1024 * 1024;
 export const UNIVERSAL_ASSET_MAX_TRIANGLES = 2_000_000;
@@ -427,7 +427,7 @@ function validateAndInspectGlb(
   if (
     version !== 2 ||
     totalLen !== bytes.byteLength ||
-    jsonLen === 0 ||
+    jsonLen === 0 || jsonLen > 1024 * 1024 ||
     jsonLen % 4 !== 0 ||
     20 + jsonLen > bytes.byteLength ||
     jsonType !== 0x4e4f534a
@@ -752,6 +752,10 @@ export function validateUniversalAssetBytes(
     throw new Error(`Asset "${path}" exceeds maximum file size (${maxFileBytes} bytes).`);
   }
 
+  if (spec.extension === 'glb' && rawBytes.byteLength > 128 * 1024 * 1024)
+    throw new Error('GLB exceeds 128 MiB. Split the model into separate areas.');
+  if (spec.extension === 'stl' && rawBytes.byteLength > 64 * 1024 * 1024)
+    throw new Error('STL exceeds 64 MiB. Convert it to GLB before importing.');
   let outBytes = rawBytes;
   let width: number | undefined;
   let height: number | undefined;
@@ -903,6 +907,8 @@ export function validateUniversalAssetBytes(
     }
   }
 
+  if ((width ?? 0) > 8192 || (height ?? 0) > 8192)
+    throw new Error('Texture exceeds the maximum dimension of 8192 pixels.');
   return Object.freeze({
     path,
     extension: spec.extension,
@@ -923,7 +929,10 @@ export async function validateUniversalAssetAsync(
   rawBytes: Uint8Array,
   options: { strictSessionGlb?: boolean; maxFileBytes?: number; sha256?: string } = {}
 ): Promise<ValidatedUniversalAsset> {
-  const validated = validateUniversalAssetBytes(rawPath, rawBytes, options);
+  // The async GLB decoder below already performs the complete semantic pass,
+  // including strict Session checks. Avoid a second large snapshot and decode.
+  const validated = validateUniversalAssetBytes(rawPath, rawBytes,
+    options.strictSessionGlb && /\.glb$/i.test(rawPath) ? { ...options, strictSessionGlb:false } : options);
   if (validated.mimeType === 'image/png' && typeof createImageBitmap === 'function') {
     const decoded = await decodeStaticPng(validated.bytes);
     if (decoded.width !== validated.width || decoded.height !== validated.height) {
@@ -952,11 +961,15 @@ export async function validateUniversalAssetAsync(
       } catch {}
     }
   } else if (validated.mimeType === 'model/gltf-binary') {
-    await decodeSessionGlbAsync(validated.bytes, {
+    const info = await decodeSessionGlbAsync(validated.bytes, {
       // This registry serves Universal projects, including strict Session projects.
       profile: 'universal',
       sha256: options.sha256,
     });
+    if (options.strictSessionGlb) {
+      return Object.freeze({ ...validated, estimatedDecodedBytes:
+        Math.max(validated.byteLength,(info.decodedScalars ?? 0)*4)+(info.decodedImageBytes ?? 0) });
+    }
   }
   return validated;
 }
@@ -965,7 +978,9 @@ export async function validateUniversalAssetBatchAsync(
   items: ReadonlyArray<{ readonly path: string; readonly bytes: Uint8Array; readonly sha256?: string }>,
   options: { strictSessionGlb?: boolean; maxFileBytes?: number; concurrency?: number } = {}
 ): Promise<readonly ValidatedUniversalAsset[]> {
-  const limit = Math.max(1, Math.min(2, options.concurrency ?? 2));
+  // Serialize potentially large decoders. Even a small compressed raster may occupy 256 MiB.
+  const heavy = items.some(i => i.bytes.byteLength > 32 * 1024 * 1024 || /\.(png|webp|avif|jpe?g|glb)$/i.test(i.path));
+  const limit = heavy ? 1 : Math.max(1, Math.min(2, options.concurrency ?? 2));
   const results: ValidatedUniversalAsset[] = new Array(items.length);
   let cursor = 0;
   const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {

@@ -21,7 +21,7 @@ export const UNIVERSAL_SESSION_DRAFT_BUDGET = Object.freeze({
 export const UNIVERSAL_PROJECT_DRAFT_BUDGET = Object.freeze({
   maxFiles: 256,
   maxFileBytes: UNIVERSAL_ASSET_MAX_FILE_BYTES,
-  maxTotalBytes: 256 * 1024 * 1024,
+  maxTotalBytes: 2035 * 1024 * 1024,
 });
 
 export interface UniversalDraftAssetDescriptor {

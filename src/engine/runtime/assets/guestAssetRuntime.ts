@@ -1,3 +1,4 @@
+import { LARGE_GAME_RUNTIME } from './largeGameRuntime';
 import type { AssetDescriptorEntry } from './scopedAssetBroker';
 import { safeJsonForInlineScript } from '../universal/sandboxBootstrap';
 
@@ -130,6 +131,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   );
 
   return String.raw`
+  ${options.manifest?.length ? LARGE_GAME_RUNTIME : ''}
   const __assetManifest = new Map();
   for (const __entry of ${manifestJson}) {
     if (__entry && typeof __entry.path === 'string') __assetManifest.set(__entry.path, __entry);
@@ -479,6 +481,10 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     if (!__assetManifest.has(path) && !__inlineAssetStore.has(path)) {
       return Promise.reject(Error('Unknown project asset: ' + path));
     }
+    ${options.manifest?.length ? `
+    const size = __assetManifest.get(path)?.byteLength;
+    if (mode === 'bytes' && size > 64 * __chunkBytes) return __readLargeAsset(path, size, opts);
+    ` : ''}
     const cache = opts?.cache !== false;
     const coalesceKey = 'full:' + mode + ':' + path + ':' + (cache ? 'cached' : 'owned');
     let tx = __inflightByKey.get(coalesceKey);
@@ -605,6 +611,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   function __disposeUniversalAssets() {
     if (__assetDisposed) return;
     __assetDisposed = true;
+    ${options.manifest?.length ? '__stopLargeGameWork();' : ''}
     window.removeEventListener('message', __onAssetBrokerMessage);
     for (const [requestId, tx] of __pendingAssetRequests) {
       try{window.parent.postMessage({version:tx.protocolVersion,token:${options.tokenExpr},type:'STUDYVERSE_ASSET_CANCEL',requestId},'*');}catch{}
@@ -753,6 +760,12 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       if (entry.mediaType !== 'model/gltf-binary') throw Error('Local asset is not a GLB model.');
       return decodeGlbModel(entry.bytes);
     },` : ''}
+    ${options.manifest?.length ? `
+    streamBytes: __streamAsset,
+    createLod: __createLod,
+    loadDds: __loadDds,
+    runWasm: __runWasm,
+    ` : ''}
     compileWasm: __compileProjectWasm,
     instantiateWasm: async (path, imports = {}) => {
       const module = await __compileProjectWasm(path);

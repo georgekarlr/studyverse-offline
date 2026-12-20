@@ -361,6 +361,33 @@ export const MIGRATIONS: Migration[] = [
         CHECK(runtime_format IN ('html-v1','binary-v1') AND byte_length<=CASE runtime_format WHEN 'html-v1' THEN 14680064 ELSE 282066944 END);
     `,
   },
+  {
+    id: '021_large_game_runtime',
+    sql: `
+      CREATE TABLE marketplace_installations_large (
+        account_id TEXT NOT NULL,
+        publication_id TEXT NOT NULL,
+        category TEXT NOT NULL CHECK(category IN ('standard_study','study_session','study_adventure','independent')),
+        revision INTEGER NOT NULL CHECK(revision>0),
+        sha256 TEXT NOT NULL CHECK(length(sha256)=64),
+        byte_length INTEGER NOT NULL CHECK(byte_length>0),
+        generation TEXT NOT NULL UNIQUE,
+        module_id TEXT NOT NULL UNIQUE,
+        session_id TEXT NOT NULL UNIQUE REFERENCES marketplace_local_transfers(session_id) ON DELETE RESTRICT,
+        descriptor_json TEXT NOT NULL,
+        installed_at TEXT NOT NULL,
+        runtime_format TEXT NOT NULL DEFAULT 'html-v1'
+          CHECK(runtime_format IN ('html-v1','binary-v1') AND byte_length<=CASE runtime_format WHEN 'html-v1' THEN 14680064 ELSE 2147483648 END),
+        PRIMARY KEY(account_id,publication_id)
+      );
+      INSERT INTO marketplace_installations_large
+        SELECT account_id,publication_id,category,revision,sha256,byte_length,generation,
+               module_id,session_id,descriptor_json,installed_at,runtime_format
+        FROM marketplace_installations;
+      DROP TABLE marketplace_installations;
+      ALTER TABLE marketplace_installations_large RENAME TO marketplace_installations;
+    `,
+  },
 ];
 
 export function runMigrations(db: Database): string[] {

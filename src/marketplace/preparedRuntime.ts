@@ -20,7 +20,35 @@ export interface LiveTestConfirmation {
   readonly confirmedAt: string;
 }
 
+async function backgroundDigest(bytes:Blob, signal?:AbortSignal):Promise<string|null> {
+  if (typeof Worker === 'undefined' || bytes.size < 32*1024*1024) return null;
+  let worker:Worker;
+  try { worker = new Worker(new URL('./largeGame.ts', import.meta.url), { type:'module' }); }
+  catch { return null; }
+  try {
+    return await new Promise<string|null>((resolve,reject) => {
+      function finish(value:string|null) {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort',cancel);
+        resolve(value);
+      }
+      function cancel() {
+        clearTimeout(timer);
+        reject(signal?.reason ?? new DOMException('Aborted','AbortError'));
+      }
+      const timer = setTimeout(() => finish(null), 180000);
+      signal?.addEventListener('abort',cancel,{once:true});
+      worker.onmessage = event => finish(typeof event.data === 'string' && /^[a-f0-9]{64}$/.test(event.data) ? event.data : null);
+      worker.onmessageerror = worker.onerror = () => finish(null);
+      try { worker.postMessage(bytes); } catch { finish(null); }
+    });
+  } finally { worker.terminate(); }
+}
+
 export async function sha256Blob(bytes: Blob,signal?:AbortSignal): Promise<string> {
+  if(signal?.aborted)throw signal.reason??new DOMException('Aborted','AbortError');
+  const digest = await backgroundDigest(bytes,signal);
+  if(digest) return digest;
   // Bounded reads even on mobile devices. Never allocate the whole runtime
   // merely to hash it. Same SHA-256 fingerprint as the previous implementation.
   const hash=sha256.create();

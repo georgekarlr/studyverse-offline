@@ -135,6 +135,25 @@ export interface DownloadStage {
 }
 export type ValidateDownloadedRuntime=(bytes:Blob,target:TransferTarget)=>Promise<void>;
 
+// Retry only idempotent reads. Keep the durable cursor unchanged until append succeeds.
+async function readDownloadRange(api:MarketplaceApi,target:TransferTarget,start:number,end:number,signal?:AbortSignal){
+ for(let attempt=0;;attempt++){
+  abort(signal);
+  try{return await api.downloadRange(target.sessionId,target.runtime,start,end,signal);}
+  catch(error){
+   abort(signal);
+   const retry=error instanceof TypeError || (error instanceof DOMException&&error.name==='TimeoutError') ||
+    (error instanceof MarketplaceApiError && [502,503,504].includes(error.status));
+   if(!retry||attempt>=2)throw error;
+   await new Promise<void>((resolve,reject)=>{
+    const timer=setTimeout(()=>{signal?.removeEventListener('abort',cancel);resolve();},750*2**attempt);
+    function cancel(){clearTimeout(timer);reject(signal?.reason??new DOMException('Aborted','AbortError'));}
+    signal?.addEventListener('abort',cancel,{once:true});
+   });
+  }
+ }
+}
+
 /** Returns verified staged data only. Does not replace installations, delete
  * saves, expose a file export, or claim an installation is committed.
  */
@@ -152,13 +171,13 @@ export async function continueManagedDownload(api:MarketplaceApi,target:Transfer
  while(offset<total){
   abort(signal);
   const end=Math.min(total,offset+MARKETPLACE_CHUNK_BYTES);
-  const chunk=await api.downloadRange(target.sessionId,target.runtime,offset,end-1,signal);
+  const chunk=await readDownloadRange(api,target,offset,end-1,signal);
   abort(signal);
   await stage.append(target,offset,chunk);
   offset=end;onProgress(offset,total);
  }
  const bytes=await stage.getBlob(target);
- if(bytes.size!==total||await sha256Blob(bytes)!==target.runtime.sha256)throw new Error('Runtime integrity verification failed.');
+ if(bytes.size!==total||await sha256Blob(bytes,signal)!==target.runtime.sha256)throw new Error('Runtime integrity verification failed.');
  await validate(bytes,target);abort(signal);
  // A lost acknowledgment response or interrupted local commit may leave a
  // completed remote receipt. Revalidate local bytes above; do not replay the

@@ -1,3 +1,4 @@
+import { sha256 } from '@noble/hashes/sha256';
 import type { StudyRepository } from '../persistence/repository';
 import type { UniversalAssetManifest } from '../persistence/projectContent/migrationJournal';
 import type { PreparedCandidateAsset } from '../engine/runtime/assetPreflight';
@@ -133,6 +134,50 @@ export function createCandidateAssetByteSource(
   });
 }
 
+// Authenticate the draft once, then retain only page fingerprints. Draft
+// typed arrays are mutable, so each outgoing page must still match its snapshot.
+function draftRangeReader(byPath: ReadonlyMap<string,{descriptor:AssetDescriptorEntry;bytes:Uint8Array}>) {
+  const pageSize=1024*1024;
+  const pages=new Map<string,Promise<Uint8Array[]>>();
+  async function index(bytes:Uint8Array,digest:string) {
+    const whole=sha256.create(), hashes:Uint8Array[]=[];
+    for(let i=0;i<bytes.length;i+=pageSize){
+      if(i && i%(4*pageSize)===0) await new Promise<void>(resolve=>setTimeout(resolve,0));
+      const page=bytes.slice(i,i+pageSize);
+      whole.update(page);
+      hashes.push(sha256(page));
+    }
+    const hex=Array.from(whole.digest(),b=>b.toString(16).padStart(2,'0')).join('');
+    if('sha256:'+hex!==digest) throw Error('Draft changed. Save the game and reopen Live Test.');
+    return hashes;
+  }
+  return async (path:string,offset:number,length:number,signal?:AbortSignal) => {
+    const entry=byPath.get(path);
+    if(!entry?.descriptor.digest || entry.bytes.length!==entry.descriptor.byteLength ||
+       !Number.isSafeInteger(offset)||!Number.isSafeInteger(length)||offset<0||
+       length<1||length>pageSize||offset>entry.bytes.length-length) throw Error('Invalid draft range.');
+    if(signal?.aborted)throw Error('Draft read aborted.');
+    let task=pages.get(path);
+    if(!task){
+      task=index(entry.bytes,entry.descriptor.digest);
+      pages.set(path,task);
+      task.catch(()=>pages.delete(path));
+    }
+    const hashes=await task;
+    if(signal?.aborted)throw Error('Draft read aborted.');
+    const result=new Uint8Array(length);
+    for(let at=offset;at<offset+length;){
+      const n=Math.floor(at/pageSize), start=n*pageSize;
+      const page=entry.bytes.slice(start,start+pageSize);
+      if(sha256(page).some((b,i)=>b!==hashes[n][i]))throw Error('Draft changed during playback.');
+      const count=Math.min(offset+length-at,page.length-(at-start));
+      result.set(page.subarray(at-start,at-start+count),at-offset);
+      at+=count;
+    }
+    return result;
+  };
+}
+
 export function createUniversalDraftAssetByteSource(
   assets: readonly UniversalDraftAsset[]
 ): AssetByteSource {
@@ -153,6 +198,9 @@ export function createUniversalDraftAssetByteSource(
   }
   const frozen = Object.freeze(descriptors);
   return Object.freeze<AssetByteSource>({
+    supportsRanges: true,
+    revision: crypto.randomUUID(),
+    readRange: draftRangeReader(byPath),
     list: () => frozen,
     getDescriptor: (path: string) => {
       if (typeof path !== 'string') return null;
