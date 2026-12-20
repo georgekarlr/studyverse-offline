@@ -173,7 +173,7 @@ export function ExperienceStep({
                   />
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <span className="text-sm font-semibold text-slate-900 dark:text-slate-100 break-words">
+                      <span className="min-w-0 text-sm font-semibold text-slate-900 dark:text-slate-100 [overflow-wrap:anywhere]">
                         {mod.name}
                       </span>
                       <span className="text-[11px] text-indigo-600 dark:text-sky-300 font-medium">

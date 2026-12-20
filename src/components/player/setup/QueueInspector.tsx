@@ -1,3 +1,4 @@
+import { GameTitleSelect } from './GameTitleSelect';
 import React, { useState } from 'react';
 import {
   ArrowDown,
@@ -51,7 +52,7 @@ export function QueueInspector({
   const [filterType, setFilterType] = useState<StudyItemType | 'all'>('all');
   const [bulkTypeTarget, setBulkTypeTarget] = useState<StudyItemType | 'all'>('multiple_choice');
   const [bulkModuleId, setBulkModuleId] = useState<string>(() => {
-    const firstGame = standardModules.find((m) => m.id !== 'standard');
+    const firstGame = standardModules.find((m) => m.id !== 'standard' && isModuleCompatibleWithItem(m, bulkTypeTarget));
     return firstGame?.id ?? 'standard';
   });
 
@@ -82,7 +83,7 @@ export function QueueInspector({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
               <Gamepad2 className="h-4 w-4 text-indigo-500 dark:text-sky-400 shrink-0" aria-hidden="true" />
-              <span>
+              <span className="[overflow-wrap:anywhere]">
                 Installed Standard Modules:{' '}
                 {standardModules.map((m) => m.name).join(' · ')}
               </span>
@@ -124,20 +125,9 @@ export function QueueInspector({
 
             <span className="text-xs text-slate-400" aria-hidden="true">→</span>
 
-            <select
-              aria-label="Bulk target module"
-              disabled={effectiveLayout === 'paper_mode'}
-              value={bulkModuleId}
-              onChange={(e) => setBulkModuleId(e.target.value)}
-              className="holo-input min-h-[44px] rounded-xl px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 disabled:opacity-50"
-            >
-              {bulkCompatibleModules.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                  {m.bundle_name ? ` (${m.bundle_name})` : ''}
-                </option>
-              ))}
-            </select>
+            <GameTitleSelect label="Bulk target module" games={bulkCompatibleModules} showBundle
+              disabled={effectiveLayout === 'paper_mode'} value={bulkModuleId}
+              onChange={setBulkModuleId} className="text-xs" />
 
             <button
               type="button"
@@ -286,22 +276,17 @@ export function QueueInspector({
 
                   <div className="flex min-w-0 items-center gap-2 w-full sm:w-auto justify-end">
                     {isStandard && (
-                      <select
-                        aria-label={`Module for item ${idx + 1}`}
+                      <GameTitleSelect
+                        label={`Module for item ${idx + 1}`}
+                        games={compatibleMods}
                         value={entry.moduleId}
                         disabled={!entry.included || effectiveLayout === 'paper_mode'}
-                        onChange={(e) => {
-                          const chosen = moduleMap.get(e.target.value);
+                        onChange={id => {
+                          const chosen = moduleMap.get(id);
                           if (chosen) onAssignModule(entry.queueKey, chosen);
                         }}
-                        className="holo-input min-h-[44px] rounded-xl px-2.5 py-1 text-xs font-medium min-w-0 flex-1 sm:flex-none max-w-[200px] text-slate-900 dark:text-slate-100 disabled:opacity-50"
-                      >
-                        {compatibleMods.map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.id === 'standard' ? 'Study Standard' : m.name}
-                          </option>
-                        ))}
-                      </select>
+                        className="flex-1 sm:flex-none sm:max-w-[200px] text-xs font-medium"
+                      />
                     )}
 
                     <div className="flex shrink-0 items-center gap-1">

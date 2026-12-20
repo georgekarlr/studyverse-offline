@@ -349,8 +349,13 @@ function ScopedMarketplaceLibraryPanel(props:Props){
    try{
     await service.editPublication(edit,value,c.signal);
     // A failed refresh must not cause the committed mutation to be retried.
-    try{await service.fetchPublications(c.signal);sync(service);notify('Publication details updated.');}
-    catch{notify('Details saved. Fetch Publications to refresh the cached listing.');}
+    // Study setup reads the same account-scoped titles as Owned Games.
+    try{
+     await service.fetchPublications(c.signal);
+     sync(service);
+     if(edit.metadata.title!==value.title.trim())await service.fetchOwned(c.signal);
+     notify('Publication details updated.');
+    }catch{notify('Details saved. Refresh My Publications and Owned Games to see the latest titles.');}
     changed();
    }finally{working.current=false;abort.current=null;if(active.current)setBusy(false);}
   }}/>}

@@ -88,7 +88,7 @@ export function ContentStep({
         >
           Choose study content
         </h3>
-        <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+        <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400 [overflow-wrap:anywhere]">
           {experience === 'session_game' && selectedSessionModule
             ? `Select study sets and items compatible with ${selectedSessionModule.name}. Study items are never removed without your confirmation.`
             : 'Combine one or more Study Sets, choose a Study Mode, and filter or shuffle what enters your queue.'}
@@ -213,7 +213,7 @@ export function ContentStep({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
             <Filter className="h-4 w-4 text-indigo-500 dark:text-sky-400" aria-hidden="true" />
-            <span>
+            <span className="[overflow-wrap:anywhere]">
               Included items: {includedEntries.length} of {queue.length}
               {experience === 'session_game' && selectedSessionModule
                 ? ` · ${compatibleIncludedCount} compatible with ${selectedSessionModule.name}`
@@ -280,7 +280,7 @@ export function ContentStep({
           <div className="flex items-start gap-2.5">
             <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-300 mt-0.5 shrink-0" aria-hidden="true" />
             <div className="space-y-1 text-xs">
-              <p className="font-semibold text-amber-950 dark:text-amber-100 tabular-nums">
+              <p className="font-semibold text-amber-950 dark:text-amber-100 tabular-nums [overflow-wrap:anywhere]">
                 {incompatibleIncludedEntries.length} included item(s) cannot run in{' '}
                 {selectedSessionModule?.name ?? 'this game'}
               </p>

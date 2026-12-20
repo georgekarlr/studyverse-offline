@@ -424,7 +424,7 @@ export class StudyRepository {
   /** Selection metadata only, scoped to the active account and cached entitlement.
    * Launch still requires the existing account access policy and runtime validation.
    * Never include these projections in editable catalogs or backups. */
-  listAuthorizedManagedSelections(owner:string):GameModuleRecord[]{
+  listAuthorizedManagedSelections(owner:string, purpose:'launch'|'studySetup'='launch'):GameModuleRecord[]{
     if(this.sqlite.workspaceId!==LIBRARY_IDB_NAME+':account:'+owner)return [];
     const db=this.sqlite.raw;
     const cache=queryOne(db,"SELECT items_json FROM marketplace_metadata_cache WHERE account_id=? AND kind='owned'",[owner]);
@@ -438,7 +438,13 @@ export class StudyRepository {
       if(row.runtime_format!=='html-v1'&&row.runtime_format!=='binary-v1')return [];
       if(!isSupportedRuntime({format:row.runtime_format,revision:Number(row.revision),sha256:String(row.sha256),byteLength:Number(row.byte_length)}))return [];
       const module=this.getManagedLaunchProjection(owner,String(row.module_id));
-      return module&&module.game_type===game.category?[module]:[];
+      if(!module||module.game_type!==game.category)return [];
+      // Setup passes only the installation ID into playback. Keep the launch
+      // projection identical to the validated manifest for its integrity check.
+      const title=game.metadata?.title;
+      if(purpose==='studySetup' && typeof title==='string' && title.trim())
+        return [{...module,name:title.trim()}];
+      return [module];
     });
   }
 

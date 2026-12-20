@@ -73,7 +73,7 @@ export function ReviewStep({
       <dl className="holo-card-subtle rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-3 text-xs">
         <div>
           <dt className="text-slate-500 dark:text-slate-400">Experience</dt>
-          <dd className="mt-0.5 font-semibold text-slate-900 dark:text-slate-100 break-words">
+          <dd className="mt-0.5 font-semibold text-slate-900 dark:text-slate-100 [overflow-wrap:anywhere]">
             {isStandard
               ? 'Study Standard / per-item modules'
               : resolution.selectedSessionModule?.name ?? 'Whole-session game'}

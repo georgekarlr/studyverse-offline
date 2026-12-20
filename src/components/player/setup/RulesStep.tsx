@@ -44,7 +44,7 @@ export function RulesStep({
           className="h-4 w-4 text-indigo-500 dark:text-sky-400 mt-1 shrink-0"
           aria-hidden="true"
         />
-        <div className="space-y-1">
+        <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
           <h3
             id="setup-step-3-heading"
             tabIndex={-1}

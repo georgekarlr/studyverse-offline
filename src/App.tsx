@@ -831,7 +831,7 @@ function Workspace({ owner, openAccount, bootEntry }: { owner: string; openAccou
   const recentActivity = repo.listRecentActivity(8);
   const { modules: allModules, issues: gameCatalogIssues } = repo.getGameModuleCatalog();
   const standardModules = filterModulesByIntegrationType(allModules, 'standard_study');
-  const managedSelections=marketplaceUiEnabled()?repo.listAuthorizedManagedSelections(owner):[];
+  const managedSelections=marketplaceUiEnabled()?repo.listAuthorizedManagedSelections(owner,'studySetup'):[];
   const installedModules = [...standardModules.filter((m) => m.installed),...filterModulesByIntegrationType(managedSelections,'standard_study')];
   const installedSessionProjects = filterModulesByIntegrationType(
     [...allModules,...managedSelections],

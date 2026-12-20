@@ -1,3 +1,4 @@
+import { GameTitleSelect } from './GameTitleSelect';
 import React from 'react';
 import { Activity, Check, Monitor, PanelLeft, PanelRight, Volume2, ListOrdered } from 'lucide-react';
 import { DeviceAdvice, GameProfileControls } from '../../games/GameProfileControls';
@@ -80,10 +81,7 @@ export function PlatformSettingsPanel({owner, games, resolveGame, updateGames, f
       {games.length > 1 ? (
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex min-w-0 flex-1 basis-56 items-center gap-3 text-sm font-medium">Game
-            <select className="holo-input min-h-11 min-w-0 flex-1 rounded-xl px-3" value={game.id}
-              onChange={e => setSelected(e.target.value)}>
-              {games.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
-            </select>
+            <GameTitleSelect label="Game" games={games} value={game.id} onChange={setSelected} className="flex-1" />
           </label>
           <button type="button" className="holo-btn-secondary min-h-11 rounded-xl px-3 text-xs font-semibold"
             onClick={() => {
@@ -94,7 +92,7 @@ export function PlatformSettingsPanel({owner, games, resolveGame, updateGames, f
             Applied to {games.length} games for this session. Saved profiles are unchanged.
           </p>}
         </div>
-      ) : <p className="break-words text-sm font-medium">{game.name}</p>}
+      ) : <p className="[overflow-wrap:anywhere] text-sm font-medium">{game.name}</p>}
       <DeviceAdvice mode={value.graphics} onSelect={graphics => update({graphics})} />
       <fieldset className="min-w-0">
         <legend className="mb-2 text-sm font-semibold">Graphics quality</legend>

@@ -327,7 +327,7 @@ export function PracticeSetupModal({
               Configure Study Session
               <span className="ml-2 inline-block rounded-full bg-indigo-500/10 px-2 py-1 text-xs font-semibold text-indigo-700 dark:text-sky-300" aria-live="polite">Step {step} of 4</span>
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums truncate">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums [overflow-wrap:anywhere]">
               {resolution.experience === 'session_game' && resolution.selectedSessionModule
                 ? resolution.selectedSessionModule.name
                 : 'Study Standard'}{' '}
