@@ -105,7 +105,7 @@ export function PracticePlayerView(props: PracticePlayerViewProps) {
 
   const platform = effectiveConfig.platform ?? defaultStudyPlatform(props.prefs.sound_enabled);
   return (
-    <StudyPlatformProvider key={props.sessionId} initial={platform}>
+    <StudyPlatformProvider owner={props.owner} key={props.sessionId} initial={platform}>
       {!fallbackQueue && (props.initialSessionCheckpoint || effectiveConfig.sessionModuleId) ? (
         <SessionPracticeLaunchView
           {...props}

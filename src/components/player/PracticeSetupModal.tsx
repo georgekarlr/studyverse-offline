@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { defaultStudyPlatform } from '../../engine/studyPlatform';
+import { PlatformSettingsPanel } from './setup/PlatformSettingsPanel';
+import { readGameProfile } from '../../services/gameProfiles';
+import { defaultStudyPlatform, defaultGamePreferences, type GamePreferences } from '../../engine/studyPlatform';
 import { ArrowLeft, ArrowRight, SlidersHorizontal, X } from 'lucide-react';
 import { filterModulesByIntegrationType } from '../../engine/gameIntegrationTypes';
 import {
@@ -36,6 +38,7 @@ import { WizardStepper, type WizardStepNumber } from './setup/WizardStepper';
 export type { PracticeLaunchConfig };
 
 interface PracticeSetupModalProps {
+  owner: string;
   open: boolean;
   sets: StudySetWithItems[];
   initialSelectedSetIds: string[];
@@ -90,6 +93,7 @@ function makeInitialSessionDraft(): SessionGamePracticeDraft {
 }
 
 export function PracticeSetupModal({
+  owner,
   open,
   sets,
   initialSelectedSetIds,
@@ -194,14 +198,27 @@ export function PracticeSetupModal({
 
   // Mirror player eligibility. Excluded entries and assignments retained in
   // a Paper Mode draft never render a game.
-  const modulesById = new Map(standardModules.map(m => [m.id, m]));
-  const hasGame = resolution.experience === 'session_game'
-    ? !!resolution.launchConfig?.sessionModuleId
-    : resolution.effectiveLayout !== 'paper_mode' && resolution.includedEntries.some(entry => {
-        const mod = modulesById.get(entry.moduleId);
-        return !!mod && mod.id !== 'standard' && !mod.is_builtin &&
-          isModuleCompatibleWithItem(mod, entry.item.item_type);
-      });
+  const playable = new Map<string, GameModuleRecord>();
+  if (step === 4 && resolution.launchConfig?.sessionModuleId && resolution.selectedSessionModule) {
+    playable.set(resolution.selectedSessionModule.id, resolution.selectedSessionModule);
+  } else if (step === 4 && experience === 'standard' && resolution.effectiveLayout !== 'paper_mode') {
+    const modulesById = new Map(standardModules.map(m => [m.id, m]));
+    for (const entry of resolution.includedEntries) {
+      const mod = modulesById.get(entry.moduleId);
+      if (mod && mod.id !== 'standard' && !mod.is_builtin && isModuleCompatibleWithItem(mod, entry.item.item_type))
+        playable.set(mod.id, mod);
+    }
+  }
+  const hasGame = playable.size > 0;
+  const drafts = new Map(platform.games?.map(game => [game.id, game.preferences] as const));
+  const resolveGame = (id: string) => drafts.get(id) ?? readGameProfile(owner, id) ?? defaultGamePreferences;
+  function updateGames(ids: string[], preferences: GamePreferences) {
+    setPlatform(previous => {
+      const next = new Map(previous.games?.map(game => [game.id, game.preferences] as const));
+      for (const id of ids) next.set(id, preferences);
+      return {...previous, games: Array.from(next, ([id, preferences]) => ({id, preferences}))};
+    });
+  }
 
   const stepValid: Record<WizardStepNumber, boolean> = {
     1: resolution.step1Valid,
@@ -283,10 +300,10 @@ export function PracticeSetupModal({
       onLaunch(resolution.launchConfig);
       return;
     }
-    // A hidden Standard-only sound preference cannot affect game fallback.
-    const settings = experience === 'standard'
-      ? platform
-      : { ...platform, feedbackSounds: defaultFeedbackSounds };
+    const settings = {
+      ...defaultStudyPlatform(experience === 'standard' ? platform.feedbackSounds : defaultFeedbackSounds),
+      games: Array.from(playable.keys(), id => ({id, preferences: resolveGame(id)})),
+    };
     onLaunch({ ...resolution.launchConfig, platform: settings });
   };
 
@@ -419,8 +436,13 @@ export function PracticeSetupModal({
 
           {step === 4 && (
             <ReviewStep
-              platform={hasGame ? platform : null}
-              onChangePlatform={setPlatform}
+              settingsPanel={hasGame && (
+                <PlatformSettingsPanel owner={owner} games={Array.from(playable.values())}
+                  resolveGame={resolveGame} updateGames={updateGames}
+                  feedbackSounds={experience === 'standard' ? platform.feedbackSounds : undefined}
+                  onChangeSounds={feedbackSounds => setPlatform(previous => ({...previous, feedbackSounds}))}
+                />
+              )}
               resolution={resolution}
               selectedSetCount={content.selectedSetIds.length}
               mode={content.mode}

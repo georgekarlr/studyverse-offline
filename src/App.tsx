@@ -1309,6 +1309,7 @@ function Workspace({ owner, openAccount, bootEntry }: { owner: string; openAccou
 
       {practiceModalSetIds && (
         <PracticeSetupModal
+          owner={owner}
           open={true}
           sets={allFullSets}
           initialSelectedSetIds={practiceModalSetIds}

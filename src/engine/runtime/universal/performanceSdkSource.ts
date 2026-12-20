@@ -2,17 +2,18 @@
 export const PERFORMANCE_SDK_SOURCE = String.raw`
   var graphicsModes = {
     auto: {fps:0,scale:1,tier:null},
+    battery: {fps:30,scale:0.6,tier:'low'},
     performance: {fps:30,scale:0.75,tier:'low'},
     balanced: {fps:60,scale:0.9,tier:'medium'},
     high: {fps:60,scale:1,tier:'high'},
     ultra: {fps:120,scale:1,tier:'high'}
   };
-  var graphicsMode = 'auto', graphicsScale = 1;
+  var graphicsMode = 'auto', graphicsScale = 1, graphicsInitialized = false;
   var adaptiveLoops=0;
   var graphicsListeners = new Set(), graphicsClocks = new Set();
   var slowTime=0, fastTime=0, lastScaleAt=0;
   function publishGraphics() {
-    try {window.StudyVerseAssets?.setTextureQuality?.(automaticGraphics ? graphicsMode : 'original');} catch (_e) {}
+    try {window.StudyVerseAssets?.setTextureQuality?.(automaticGraphics ? (graphicsMode==='battery' ? 'performance' : graphicsMode) : 'original');} catch (_e) {}
     updateEngines();
     graphicsListeners.forEach(function(fn){ try { fn(); } catch(_e) {} });
   }
@@ -24,14 +25,20 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     var support = graphicsCapabilities();
     if (typeof mode !== 'string' || !Object.prototype.hasOwnProperty.call(graphicsModes,mode) ||
         (!support.fps && !support.resolution)) {port.postMessage('unsupported');port.close();return;}
-    if (graphicsMode!==mode) {
+    if (mode==='performance' && event.data.batterySaver===true) mode='battery';
+    // The host supplies only a starting scale. Reopening the menu must not
+    // override adaptive decisions made since the previous support check.
+    var initial=event.data.autoScale;
+    var scale=mode==='auto' && (initial===0.8 || initial===0.9) ? initial : graphicsModes[mode].scale;
+    if (graphicsMode!==mode || (!graphicsInitialized && scale!==graphicsScale)) {
       graphicsMode=mode;
-      graphicsScale=graphicsModes[mode].scale;
+      graphicsScale=scale;
       slowTime=fastTime=lastScaleAt=0;
       graphicsClocks.forEach(function(clock){clock.reset();});
       publishGraphics();
     }
-    port.postMessage({status:'applied',fps:support.fps,resolution:support.resolution});
+    graphicsInitialized=true;
+    port.postMessage({status:'applied',fps:support.fps,resolution:support.resolution,batterySaver:true});
     port.close();
   }
   if (typeof window!=='undefined' && typeof window.addEventListener==='function') {
@@ -46,8 +53,13 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     if (graphicsMode!=='auto' || !ms || ms>250) return;
     if (clock && (graphicsClocks.values().next().value!==clock ||
         (!graphicsListeners.size && (!automaticGraphics || explicitSizing || !engineBindings.size)))) return;
+    // Tolerate minor timing jitter during recovery. Avoid allocating a
+    // larger drawing buffer while other resources are being trimmed.
     if (ms > 22) {slowTime+=ms;fastTime=0;}
-    else {slowTime=Math.max(0,slowTime-ms*2);fastTime=ms<18?fastTime+ms:0;}
+    else {
+      slowTime=Math.max(0,slowTime-ms*2);
+      fastTime=memoryPressure ? 0 : ms<18 ? fastTime+ms : Math.max(0,fastTime-ms*2);
+    }
     if (now-lastScaleAt < 1800) return;
     var next=graphicsScale;
     if (slowTime>=550) next=Math.max(0.6,graphicsScale-0.1);

@@ -8,13 +8,10 @@ import type {
   StudyQueueItem,
 } from '../../../types/study';
 import { STUDY_MODES } from './ContentStep';
-import type { StudyPlatformSettings } from '../../../engine/studyPlatform';
-import { PlatformSettingsPanel } from './PlatformSettingsPanel';
 import { QueueInspector } from './QueueInspector';
 
 interface ReviewStepProps {
-  platform: StudyPlatformSettings | null;
-  onChangePlatform: (settings: StudyPlatformSettings) => void;
+  settingsPanel: React.ReactNode;
   resolution: EffectivePracticeResolution;
   selectedSetCount: number;
   mode: StudyModeType;
@@ -32,8 +29,7 @@ interface ReviewStepProps {
 }
 
 export function ReviewStep({
-  platform,
-  onChangePlatform,
+  settingsPanel,
   resolution,
   selectedSetCount,
   mode,
@@ -57,10 +53,6 @@ export function ReviewStep({
       : resolution.effectiveEncounterMode === 'mastery'
       ? 'Continuous Mastery'
       : 'Normal (legacy compatible)';
-
-  const settingsPanel = platform && (
-    <PlatformSettingsPanel value={platform} onChange={onChangePlatform} isStandard={isStandard} />
-  );
 
   return (
     <section aria-labelledby="setup-step-4-heading" className="space-y-5">

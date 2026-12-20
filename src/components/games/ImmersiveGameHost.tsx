@@ -47,7 +47,7 @@ export function ImmersiveGameHost(p:Props){
   const [diagnostics,setDiagnostics]=useState<RuntimeDiagnosticsSnapshot|null>(null);
   const accepted=useRef(Boolean(p.savedResult||(deferred&&p.initialAnswer)));
   const {root:host,nativeFullscreen,fullscreenSupported,fullscreenNotice,toggleFullscreen}=useImmersivePresentation();
-  const gamePerformance=useGamePerformance(host, overlay!=='error', {snapshot:diagnostics});
+  const gamePerformance=useGamePerformance(host, overlay!=='error', {snapshot:diagnostics}, launch.module.id);
   useEffect(()=>{
     if (overlay==='menu') gamePerformance.refresh();
   },[overlay]);
@@ -107,7 +107,7 @@ export function ImmersiveGameHost(p:Props){
     {overlay===null&&p.onRetryRecovery&&<RecoverySaveNotice message={p.recoveryError??null} onRetry={p.onRetryRecovery} immersive/>}
     {overlay===null&&diagnostics?.launchPhase==='restoring_graphics'&&<p role="status" aria-live="polite" className="session-immersive-loading">Restoring graphics…</p>}
     {overlay===null&&gamePerformance.overlay}
-    {overlay===null&&<FloatingGameMenu label="Study session menu" description={`Item ${p.index+1} of ${p.total}. ${p.answeredCount} answered${p.remainingSeconds!==undefined?'. Time remaining '+formatRemainingTime(p.remainingSeconds):''}`} itemNumber={p.index+1} total={p.total} remainingSeconds={p.remainingSeconds} onOpen={()=>setOverlay('menu')}/>}
+    {overlay===null&&<FloatingGameMenu settings={gamePerformance.settings} label="Study session menu" description={`Item ${p.index+1} of ${p.total}. ${p.answeredCount} answered${p.remainingSeconds!==undefined?'. Time remaining '+formatRemainingTime(p.remainingSeconds):''}`} itemNumber={p.index+1} total={p.total} remainingSeconds={p.remainingSeconds} onOpen={()=>setOverlay('menu')}/>}
     {overlay!==null&&<div className="immersive-game-scrim">
       <div ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label={overlay==='answer'?(deferred?'Continue studying':'Answer feedback'):overlay==='menu'?'Study session menu':'Game problem'} className="immersive-game-panel">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300"><span className="min-w-0 break-words">{p.module.name}</span><span className="tabular-nums">Item {p.index+1}/{p.total} · {p.answeredCount} answered{p.remainingSeconds!==undefined?' · '+formatRemainingTime(p.remainingSeconds):''}</span></div>

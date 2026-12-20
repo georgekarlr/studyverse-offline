@@ -2,7 +2,12 @@ import React, {useEffect, useRef, useState, type RefObject} from 'react';
 import {Activity} from 'lucide-react';
 import type {RuntimeDiagnosticsSnapshot, RuntimeDiagnosticsStore} from '../../engine/runtime/graphicsDiagnostics';
 
-import { graphicsModes as modes, type GraphicsMode as Mode } from '../../engine/studyPlatform';
+import { DeviceAdvice, GameProfileControls } from './GameProfileControls';
+import { readGameProfile } from '../../services/gameProfiles';
+import {
+  defaultGamePreferences, deviceGraphicsAdvice, gamePreferences, graphicsModes as modes,
+  type GamePreferences, type GraphicsMode as Mode,
+} from '../../engine/studyPlatform';
 import { useStudyPlatform } from '../player/StudyPlatform';
 
 type Support = 'pending'|'available'|'unavailable'|'fps'|'resolution';
@@ -17,11 +22,11 @@ function describeMode(mode:Mode,support:Support) {
   if (support==='pending') return 'Checking game support…';
   if (support==='unavailable') return 'This game manages its own graphics.';
   if (support==='fps') {
-    const rate=mode==='performance'?30:mode==='ultra'?120:60;
+    const rate=(mode==='battery'||mode==='performance')?30:mode==='ultra'?120:60;
     return mode==='auto'?'Game controls frame rate.':rate+' FPS target · frame rate only';
   }
   if (support==='resolution') {
-    const scale=mode==='performance'?75:mode==='balanced'?90:100;
+    const scale=mode==='battery'?60:mode==='performance'?75:mode==='balanced'?90:100;
     return (mode==='auto'?'Automatic resolution':scale+'% render scale')+' · game controls frame rate';
   }
   return modes.find(m=>m[0]===mode)?.[2];
@@ -30,19 +35,28 @@ type Source = {store:RuntimeDiagnosticsStore} | {snapshot:RuntimeDiagnosticsSnap
 
 // A preference can never update study or game state. Only the current frame
 // receives a preset, with a one-use reply port for feature detection.
-export function useGamePerformance(root:RefObject<HTMLElement|null>, enabled:boolean, source:Source) {
+export function useGamePerformance(root:RefObject<HTMLElement|null>, enabled:boolean, source:Source, id:string, standaloneOwner?:string) {
   const checkSupport=useRef<(() => void) | null>(null);
   const session = useStudyPlatform();
-  const [localMode, setLocalMode] = useState<Mode>('auto');
-  const [localVisible, setLocalVisible] = useState(false);
-  const mode = session?.settings.graphics ?? localMode;
-  const visible = session?.settings.overlay ?? localVisible;
-  const setMode = (graphics: Mode) => session ? session.update({graphics}) : setLocalMode(graphics);
-  const setVisible = (overlay: boolean) => session ? session.update({overlay}) : setLocalVisible(overlay);
+  const owner = session?.owner ?? standaloneOwner ?? '';
+  // Session games resume their exact checkpoint. Standalone games start
+  // from the device profile each time their launch host mounts.
+  const [local, setLocal] = useState<GamePreferences>(() =>
+    (standaloneOwner && readGameProfile(standaloneOwner, id)) || defaultGamePreferences
+  );
+  const settings = session
+    ? session.settings.games?.find(game => game.id === id)?.preferences ?? gamePreferences(session.settings)
+    : local;
+  const { graphics: mode, overlay: visible } = settings;
+  const change = (next: GamePreferences) => session ? session.update(id, next) : setLocal(next);
+  const update = (patch: Partial<GamePreferences>) => change({...settings, ...patch});
+  const setMode = (graphics: Mode) => update({graphics});
+  const [batterySupported, setBatterySupported] = useState(false);
   const [support,setSupport] = useState<Support>('pending');
   useEffect(()=>{
     const container=root.current;
     if(!enabled||!container)return;
+    const autoScale=deviceGraphicsAdvice().scale;
     let stop:()=>void=()=>{};
     const sync=(attempt=0)=>{
       stop();
@@ -51,7 +65,7 @@ export function useGamePerformance(root:RefObject<HTMLElement|null>, enabled:boo
       // is registered. Retry a chosen preset briefly, never poll during play.
       const unavailable=()=>{
         stop();
-        if (mode!=='auto' && attempt<3) {
+        if ((mode!=='auto' || autoScale<1) && attempt<3) {
           const retry=window.setTimeout(()=>sync(attempt+1),[350,1200,3000][attempt]);
           stop=()=>window.clearTimeout(retry);
         } else setSupport('unavailable');
@@ -66,13 +80,21 @@ export function useGamePerformance(root:RefObject<HTMLElement|null>, enabled:boo
       };
       channel.port1.onmessage=event=>{
         const reply=event.data;
+        setBatterySupported(reply?.batterySaver===true);
         if (!frame.isConnected) {stop();return;}
         if (reply==='applied') { stop();setSupport('available');return; } // Previous packaged SDK
         if (reply?.status!=='applied' || (reply.fps!==true && reply.resolution!==true)) {unavailable();return;}
         stop();
         setSupport(reply.fps===true && reply.resolution===true ? 'available' : reply.fps===true ? 'fps' : 'resolution');
       };
-      try{frame.contentWindow.postMessage({type:'STUDYVERSE_GRAPHICS_PRESET',mode},'*',[channel.port2]);}
+      // Older packaged runtimes ignore the extra fields and apply Performance.
+      const preset = {
+        type:'STUDYVERSE_GRAPHICS_PRESET',
+        mode:mode==='battery' ? 'performance' : mode,
+        batterySaver:mode==='battery',
+        autoScale,
+      };
+      try{frame.contentWindow.postMessage(preset,'*',[channel.port2]);}
       catch{unavailable();}
     };
     const load=(e:Event)=>{if(e.target instanceof HTMLIFrameElement)sync();};
@@ -93,21 +115,41 @@ export function useGamePerformance(root:RefObject<HTMLElement|null>, enabled:boo
         {supportedModes(support).map(([value,label])=><option key={value} value={value}>{label}</option>)}
       </select>
     </label>
-    <p className="mt-1 text-xs opacity-80">{describeMode(selection,support)}</p>
+    <p className="mt-1 text-xs opacity-80">
+      {mode==='battery' && !batterySupported && support!=='pending' && support!=='unavailable'
+        ? 'This game uses Performance as its Battery Saver fallback.'
+        : describeMode(selection,support)}
+    </p>
+    {support!=='unavailable' && support!=='pending' && <div className="mt-2">
+      <DeviceAdvice mode={selection} onSelect={setMode} supports={supportedModes(support).map(([key])=>key)} />
+    </div>}
     <label className="mt-2 flex min-h-10 cursor-pointer items-center justify-between gap-3 border-t border-slate-400/25 pt-2">
       Show performance overlay
-      <input type="checkbox" checked={visible} onChange={e=>setVisible(e.target.checked)}
+      <input type="checkbox" checked={visible} onChange={e=>update({overlay:e.target.checked})}
         className="size-5 accent-indigo-500"/>
     </label>
+    <label className="flex min-h-11 items-center justify-between gap-2">
+      Menu position
+      <select value={settings.menuSide} onChange={e=>update({menuSide:e.target.value==='left'?'left':'right'})}
+        className="min-h-10 rounded-lg border border-slate-400/40 bg-white px-2 text-sm text-slate-900 dark:bg-slate-900 dark:text-slate-100">
+        <option value="left">Left</option><option value="right">Right</option>
+      </select>
+    </label>
+    {session && <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3">
+      Show item progress
+      <input type="checkbox" checked={settings.showProgress} onChange={e=>update({showProgress:e.target.checked})}
+        className="size-5 accent-indigo-500" />
+    </label>}
+    {owner && <GameProfileControls key={id} owner={owner} id={id} value={settings} onChange={change} />}
   </section>;
-  return {controls,refresh:()=>checkSupport.current?.(),overlay:visible&&enabled?<PerformanceOverlay source={source}/>:null};
+  return {controls,settings,refresh:()=>checkSupport.current?.(),
+    overlay:visible&&enabled?<PerformanceOverlay source={source} menuOnLeft={settings.menuSide==='left'}/>:null};
 }
 
 const mib=(bytes:number)=> (bytes/1048576).toFixed(1)+' MiB';
 const ms=(value:number|null)=>value===null?'—':value.toFixed(1)+' ms';
 
-function PerformanceOverlay({source}:{source:Source}){
-  const menuOnLeft=useStudyPlatform()?.settings.menuSide==='left';
+function PerformanceOverlay({source,menuOnLeft}:{source:Source;menuOnLeft:boolean}){
   const store='store' in source ? source.store : null;
   const [live,setLive]=useState(()=>store?.getSnapshot());
   useEffect(()=>{

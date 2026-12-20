@@ -1,11 +1,15 @@
 import React from 'react';
 import { Activity, Check, Monitor, PanelLeft, PanelRight, Volume2, ListOrdered } from 'lucide-react';
-import { graphicsModes, type StudyPlatformSettings } from '../../../engine/studyPlatform';
+import { DeviceAdvice, GameProfileControls } from '../../games/GameProfileControls';
+import { graphicsModes, type GamePreferences } from '../../../engine/studyPlatform';
 
 interface Props {
-  value: StudyPlatformSettings;
-  onChange: (value: StudyPlatformSettings) => void;
-  isStandard: boolean;
+  owner: string;
+  games: {id: string; name: string}[];
+  resolveGame: (id: string) => GamePreferences;
+  updateGames: (ids: string[], value: GamePreferences) => void;
+  feedbackSounds?: boolean;
+  onChangeSounds: (enabled: boolean) => void;
 }
 
 const muted = 'text-xs leading-relaxed text-slate-600 dark:text-slate-400';
@@ -50,8 +54,18 @@ function Toggle({icon: Icon, label, hint, checked, onChange}: {
   );
 }
 
-export function PlatformSettingsPanel({value, onChange, isStandard}: Props) {
-  const update = (patch: Partial<StudyPlatformSettings>) => onChange({...value, ...patch});
+export function PlatformSettingsPanel({owner, games, resolveGame, updateGames, feedbackSounds, onChangeSounds}: Props) {
+  const [selected, setSelected] = React.useState('');
+  const [applied, setApplied] = React.useState('');
+  const game = games.find(g => g.id === selected) ?? games[0];
+  if (!game) return null;
+  const value = resolveGame(game.id);
+  const onChange = (next: GamePreferences) => {
+    setApplied('');
+    updateGames([game.id], next);
+  };
+  const group = JSON.stringify(games.map(g => g.id));
+  const update = (patch: Partial<GamePreferences>) => onChange({...value, ...patch});
   const description = graphicsModes.find(([mode]) => mode === value.graphics)?.[2];
   return (
     <section id="setup-platform-settings" tabIndex={-1} aria-labelledby="setup-platform-heading"
@@ -60,14 +74,31 @@ export function PlatformSettingsPanel({value, onChange, isStandard}: Props) {
         <Monitor size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-indigo-600 dark:text-sky-300" />
         <div>
           <h4 id="setup-platform-heading" className="text-sm font-semibold">Platform settings</h4>
-          <p className={muted}>{isStandard
-            ? 'Applies to the games in this queue for this session.'
-            : 'Applies to this session only.'} You can change graphics and the overlay in the game menu.</p>
+          <p className={muted}>Choose graphics and menu settings for each game. You can adjust them during play.</p>
         </div>
       </div>
+      {games.length > 1 ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex min-w-0 flex-1 basis-56 items-center gap-3 text-sm font-medium">Game
+            <select className="holo-input min-h-11 min-w-0 flex-1 rounded-xl px-3" value={game.id}
+              onChange={e => setSelected(e.target.value)}>
+              {games.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+            </select>
+          </label>
+          <button type="button" className="holo-btn-secondary min-h-11 rounded-xl px-3 text-xs font-semibold"
+            onClick={() => {
+              updateGames(games.map(g => g.id), value);
+              setApplied(group);
+            }}>Use for all this session</button>
+          {applied === group && <p className={muted + ' w-full'} role="status">
+            Applied to {games.length} games for this session. Saved profiles are unchanged.
+          </p>}
+        </div>
+      ) : <p className="break-words text-sm font-medium">{game.name}</p>}
+      <DeviceAdvice mode={value.graphics} onSelect={graphics => update({graphics})} />
       <fieldset className="min-w-0">
         <legend className="mb-2 text-sm font-semibold">Graphics quality</legend>
-        <div className="grid grid-cols-2 gap-1.5 md:grid-cols-5 [&>label:first-child]:col-span-2 md:[&>label:first-child]:col-span-1">
+        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-6">
           {graphicsModes.map(([mode, label]) => (
             <Option key={mode} name="study-graphics" label={label} selected={value.graphics === mode}
               onSelect={() => update({graphics: mode})} />
@@ -94,10 +125,13 @@ export function PlatformSettingsPanel({value, onChange, isStandard}: Props) {
             checked={value.overlay} onChange={overlay => update({overlay})} />
           <Toggle icon={ListOrdered} label="Show item progress" hint="Display the item number on the floating menu."
             checked={value.showProgress} onChange={showProgress => update({showProgress})} />
-          {isStandard && <Toggle icon={Volume2} label="Study feedback sounds" hint="Controls StudyVerse tones. Games manage their own audio."
-            checked={value.feedbackSounds} onChange={feedbackSounds => update({feedbackSounds})} />}
         </div>
       </div>
+      <GameProfileControls key={game.id} owner={owner} id={game.id} value={value} onChange={onChange} />
+      {feedbackSounds !== undefined && <div className="border-t border-slate-400/25">
+        <Toggle icon={Volume2} label="Study feedback sounds" hint="Session only. Games manage their own audio."
+          checked={feedbackSounds} onChange={onChangeSounds} />
+      </div>}
     </section>
   );
 }

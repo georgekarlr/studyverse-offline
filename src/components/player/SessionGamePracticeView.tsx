@@ -255,7 +255,7 @@ function SessionGameRound(
   const immersive = recoveryGate === 'active' && !error && !completion;
   const { root, nativeFullscreen, fullscreenSupported, fullscreenNotice, toggleFullscreen } =
     useImmersivePresentation(immersive);
-  const gamePerformance=useGamePerformance(root,immersive && active,{store:diagnosticsStore});
+  const gamePerformance=useGamePerformance(root,immersive && active,{store:diagnosticsStore},launch.module.id);
   const menu = useRef<HTMLDialogElement>(null);
   const errorPanelRef = useRef<HTMLDivElement>(null);
   const previousState = useRef<PublicSessionState | null>(null);
@@ -870,6 +870,7 @@ function SessionGameRound(
         <>
           {!currentConfirm && (
             <FloatingGameMenu
+              settings={gamePerformance.settings}
               label="Session game menu"
               description={
                 launch.module.name +

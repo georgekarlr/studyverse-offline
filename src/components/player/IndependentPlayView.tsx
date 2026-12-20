@@ -105,7 +105,7 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
   const immersive = recoveryGate === 'active' && !mountError;
   const { root, nativeFullscreen, fullscreenSupported, fullscreenNotice, toggleFullscreen } =
     useImmersivePresentation(immersive);
-  const gamePerformance=useGamePerformance(root,immersive && active,{store:diagnosticsStore});
+  const gamePerformance=useGamePerformance(root,immersive && active,{store:diagnosticsStore},launch.module.id,props.owner);
   const menuRef = useRef<HTMLDialogElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -615,7 +615,7 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
           <button
             ref={menuButtonRef}
             type="button"
-            className="immersive-game-menu independent-immersive-menu"
+            data-side={gamePerformance.settings.menuSide} className="immersive-game-menu independent-immersive-menu"
             aria-label="Independent game menu"
             onClick={openMenu}
             disabled={overlayOpen || confirmExitNoSave || saveAndExitBusy}

@@ -125,7 +125,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
 
   const immersive = recoveryGate === 'active' && !mountError;
   const {root,nativeFullscreen,fullscreenSupported,fullscreenNotice,toggleFullscreen}=useImmersivePresentation(immersive);
-  const gamePerformance=useGamePerformance(root,immersive && active,{store:diagnosticsStore});
+  const gamePerformance=useGamePerformance(root,immersive && active,{store:diagnosticsStore},launch.module.id,props.owner);
   const menuRef=useRef<HTMLDialogElement>(null);
   const studyButtonRef = useRef<HTMLButtonElement>(null);
   const menuButtonRef=useRef<HTMLButtonElement>(null);
@@ -685,7 +685,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
       <div ref={host} hidden={!immersive} inert={activityOverlay||confirmExitNoSave} aria-label="Adventure world stage" className="immersive-game-stage adventure-immersive-stage"/>
       {gamePerformance.overlay}
       {immersive&&<>
-        <button ref={menuButtonRef} type="button" className="immersive-game-menu adventure-immersive-menu" aria-label="Adventure game menu" onClick={openMenu} disabled={activityOverlay||confirmExitNoSave||saveAndExitBusy}>
+        <button ref={menuButtonRef} type="button" data-side={gamePerformance.settings.menuSide} className="immersive-game-menu adventure-immersive-menu" aria-label="Adventure game menu" onClick={openMenu} disabled={activityOverlay||confirmExitNoSave||saveAndExitBusy}>
           <Menu size={19} aria-hidden="true"/><span className="session-immersive-title">{launch.module.name}</span>
           <span>{saveLabel}</span><span>{state?.pendingReceipts.length?state.pendingReceipts.length+' reward delivery pending':'Reward delivery complete'}</span>
         </button>
