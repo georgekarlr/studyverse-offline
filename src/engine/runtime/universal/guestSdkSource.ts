@@ -881,6 +881,8 @@ export function buildGuestSdkFactoryCode(): string {
       if (assets) {
         metrics.cachedResourceCount = assets.cachedResourceCount;
         metrics.encodedCachedBytes = assets.encodedCachedBytes;
+        metrics.optimizedTextures = assets.optimizedTextures;
+        metrics.avoidedTextureBytes = assets.avoidedTextureBytes;
         metrics.pinnedBytes = assets.pinnedBytes;
         metrics.activeRequests = assets.pendingRequests;
         metrics.queuedRequests = assets.queuedRequests;
@@ -1402,7 +1404,7 @@ export function buildGuestSdkFactoryCode(): string {
     maxPrefetch = Number.isFinite(maxPrefetch) ? Math.max(0, Math.min(4, Math.floor(maxPrefetch))) : 2;
     var zonesById = new Map(), records = new Map(), assets = new Map(), queue = [];
     var activeReads = 0, activeZoneId = null, checkpointZoneId = null, targetZoneId = null;
-    var pausedOnError = false, disposed = false, transitionSeq = 0;
+    var pausedOnError = false, disposed = false, transitionSeq = 0, backgroundTimer = null;
 
     function uniquePaths(value) {
       if (value === undefined) return [];
@@ -1440,9 +1442,20 @@ export function buildGuestSdkFactoryCode(): string {
     }
     // One load and one ownership claim per path across all resident zones.
     // Aborted reads keep their concurrency slot until the loader settles.
+    function priority(entry) {
+      var target = records.get(targetZoneId), active = records.get(activeZoneId);
+      if (target && entry.owners.has(target)) return 0;
+      if (active && entry.owners.has(active)) return 1;
+      return 2;
+    }
     function pump() {
       while (!disposed && activeReads < 4 && queue.length) {
-        var entry = queue.shift();
+        // Preserve a free slot for a player changing direction. An already
+        // queued neighbor is promoted when it becomes the destination.
+        var index=0;
+        for (var i=1;i<queue.length;i++) if (priority(queue[i])<priority(queue[index])) index=i;
+        if (activeReads>=2 && priority(queue[index])>0) break;
+        var entry=queue.splice(index,1)[0];
         if (entry.state !== 'queued') continue;
         if (!entry.owners.size) {
           entry.state = 'failed'; if (assets.get(entry.path) === entry) assets.delete(entry.path);
@@ -1452,7 +1465,7 @@ export function buildGuestSdkFactoryCode(): string {
         (function(e) {
           Promise.resolve().then(function() {
             if (e.controller.signal.aborted) throw new Error('Zone asset load cancelled.');
-            return loadAsset(e.path, e.controller.signal);
+            return loadAsset(e.path, e.controller.signal, priority(e)===0 ? 'required' : 'background');
           }).then(function(value) {
             e.state = 'ready';
             if (disposed || !e.owners.size || e.controller.signal.aborted) {
@@ -1563,21 +1576,34 @@ export function buildGuestSdkFactoryCode(): string {
       var zone = zonesById.get(String(rawZoneId || '').trim());
       if (!zone) return Promise.reject(new Error('Unknown world zone.'));
       var seqId = ++transitionSeq;
+      if (backgroundTimer!==null) {clearTimeout(backgroundTimer);backgroundTimer=null;}
       targetZoneId = zone.id; pausedOnError = false;
       // Claim the next zone before pruning; any already prefetched record is reused.
       var record = ensureZone(zone);
       prune(new Set([zone.id, activeZoneId, checkpointZoneId]));
+      pump();
       emitZoneState('info');
       return record.promise.then(function() {
         if (disposed || seqId !== transitionSeq || record.cancelled) throw new Error('Zone transition cancelled.');
         var previous = zonesById.get(activeZoneId);
         if (previous && previous.neighbors.indexOf(zone.id) >= 0) recentExit.set(previous.id,zone.id);
         activeZoneId = zone.id; targetZoneId = null; predicted = recentExit.get(zone.id) || null;
-        retainActiveHorizon(); loadOptional(record); emitZoneState('info');
+        // Let the caller display the playable scene before optional work.
+        backgroundTimer=setTimeout(function(){
+          backgroundTimer=null;
+          if (disposed || seqId!==transitionSeq || record.cancelled) return;
+          loadOptional(record);
+          retainActiveHorizon();
+          pump();
+        },16);
+        emitZoneState('info');
         return zone;
       }, function(error) {
         if (disposed || seqId !== transitionSeq) throw error;
         pausedOnError = true; targetZoneId = null; retainActiveHorizon();
+        var active = records.get(activeZoneId);
+        if (active) loadOptional(active);
+        pump();
         emitZoneState('error', 'Failed to load required zone resources.');
         if (typeof opts.onZoneError === 'function') { try { opts.onZoneError(zone.id,error); } catch (_e) {} }
         throw error;
@@ -1606,6 +1632,7 @@ export function buildGuestSdkFactoryCode(): string {
     function dispose() {
       if (disposed) return;
       disposed = true; transitionSeq++;
+      if (backgroundTimer!==null) clearTimeout(backgroundTimer);
       records.forEach(releaseRecord); records.clear(); queue.length = 0;
       recentExit.clear();
       activeZoneId = null; checkpointZoneId = null; targetZoneId = null;

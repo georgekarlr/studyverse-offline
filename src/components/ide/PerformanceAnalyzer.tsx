@@ -183,6 +183,11 @@ export function PerformanceAnalyzer({diagnostics:d,paused,open,id}:{
       </div>)}
     </dl>
     <p className={muted}>Estimates cover resources tracked by the game. Reported GPU memory comes from the game. These values can overlap and do not measure total device memory.</p>
+    {d.optimizedTextures!=null && <section className={surface}>
+      <h4 className="font-semibold">Texture optimization</h4>
+      <p className="tabular-nums">{d.optimizedTextures} optimized loads · {formatIecBytes(d.avoidedTextureBytes)} estimated texture data avoided</p>
+      <p className={muted}>Cumulative for this run. Counts smaller color maps and skipped compressed levels, including repeat loads.</p>
+    </section>}
     <AssetProfile profile={d.assetProfile}/>
   </div>;
 }

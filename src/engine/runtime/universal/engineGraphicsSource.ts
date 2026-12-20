@@ -224,6 +224,33 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     };
   }
 
+  // Only optimize local, explicitly sRGB colour maps. Leave untagged
+  // textures, nearest filtering and atlas transformations unchanged.
+  function bindTextureLoader(library) {
+    return new Proxy(library.TextureLoader,{construct:function(Target,args,Derived){
+      var loader=Reflect.construct(Target,args,Derived), load=loader.load;
+      loader.load=function(url,onLoad,onProgress,onError) {
+        return load.call(this,url,function(texture){
+          try {
+            if (automaticGraphics && library.SRGBColorSpace && texture.colorSpace===library.SRGBColorSpace &&
+                texture.magFilter===library.LinearFilter && texture.minFilter===library.LinearMipmapLinearFilter &&
+                texture.userData?.preserveResolution!==true &&
+                texture.repeat?.x===1 && texture.repeat?.y===1 &&
+                texture.offset?.x===0 && texture.offset?.y===0 && !texture.rotation) {
+              var fitted=window.StudyVerseAssets?.fitColorMap?.(url,texture.image);
+              if (fitted && fitted!==texture.image) {
+                texture.image=fitted;
+                texture.needsUpdate=true;
+              }
+            }
+          } catch (_e) { /* The decoded original remains a valid fallback. */ }
+          if (typeof onLoad==='function') onLoad(texture);
+        },onProgress,onError);
+      };
+      return loader;
+    }});
+  }
+
   // Copy descriptors rather than mutating frozen exports or enumerating
   // getters from unrelated engine features. Preserve class/subclass identity.
   function bindGraphicsEngine(id,library) {
@@ -243,6 +270,9 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       return instance;
     }});
     descriptors[key]={enumerable:true,value:wrapped};
+    if (id==='three' && typeof library.TextureLoader==='function') {
+      descriptors.TextureLoader={enumerable:true,value:bindTextureLoader(library)};
+    }
     return Object.freeze(Object.create(Object.getPrototypeOf(library),descriptors));
   }
   if (registerGlobalCleanup) registerGlobalCleanup(function(){

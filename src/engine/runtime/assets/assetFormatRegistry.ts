@@ -20,7 +20,7 @@ export interface AssetFormatSpec {
 
 export interface AssetFormatCapability extends AssetFormatSpec {
   readonly browserVerified: boolean;
-  readonly runtimeAccess: readonly ('getObjectUrl' | 'readArrayBuffer' | 'readBytes' | 'readText' | 'readJson')[];
+  readonly runtimeAccess: readonly ('getObjectUrl' | 'readArrayBuffer' | 'readBytes' | 'readText' | 'readJson' | 'loadTextureBitmap' | 'loadDds')[];
   readonly notes?: string;
 }
 
@@ -120,7 +120,13 @@ function runtimeAccessForSpec(spec: AssetFormatSpec): AssetFormatCapability['run
   if (spec.isText) {
     return Object.freeze(['readText', 'readBytes', 'getObjectUrl']);
   }
-  if (spec.category === 'image' || spec.category === 'audio' || spec.category === 'font') {
+  if (spec.category === 'image') {
+    return Object.freeze(['loadTextureBitmap', 'getObjectUrl', 'readArrayBuffer', 'readBytes'] as const);
+  }
+  if (spec.extension === 'dds') {
+    return Object.freeze(['loadDds', 'readArrayBuffer', 'readBytes', 'getObjectUrl'] as const);
+  }
+  if (spec.category === 'audio' || spec.category === 'font') {
     return Object.freeze(['getObjectUrl', 'readArrayBuffer', 'readBytes']);
   }
   return Object.freeze(['readArrayBuffer', 'readBytes', 'getObjectUrl']);

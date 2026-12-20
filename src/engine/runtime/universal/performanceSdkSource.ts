@@ -12,6 +12,7 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
   var graphicsListeners = new Set(), graphicsClocks = new Set();
   var slowTime=0, fastTime=0, lastScaleAt=0;
   function publishGraphics() {
+    try {window.StudyVerseAssets?.setTextureQuality?.(automaticGraphics ? graphicsMode : 'original');} catch (_e) {}
     updateEngines();
     graphicsListeners.forEach(function(fn){ try { fn(); } catch(_e) {} });
   }

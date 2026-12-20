@@ -76,11 +76,6 @@ export function buildAdventureSandboxDocument(
     scriptBody: `  const token = ${json(token)}, version = ${ADVENTURE_PROTOCOL_VERSION}, container = document.getElementById('game-root');
   let state = null, started = false, disposed = false, cleanup = null;
   ${buildGuestCleanupHostScript()}
-  ${buildGuestAssetRuntimeScript({
-    tokenExpr: 'token',
-    manifest: source.assetManifest,
-    includeLegacyGlbDecoder: true,
-  })}
   let nextReqId = 1;
   const listeners = new Set();
   const send = (type, fields = {}) => window.parent.postMessage({ version, token, type, ...fields }, '*');
@@ -95,6 +90,11 @@ export function buildAdventureSandboxDocument(
     diagnosticEventType: 'STUDYVERSE_ADVENTURE_DIAGNOSTIC',
     sendExpr: 'send',
     policy: { ...buildAdvisoryRuntimePolicy(), ...(source.runtimePolicy ?? {}) },
+  })}
+  ${buildGuestAssetRuntimeScript({
+    tokenExpr: 'token',
+    manifest: source.assetManifest,
+    includeLegacyGlbDecoder: true,
   })}
   ${captureConsole ? buildGuestConsoleCaptureScript('STUDYVERSE_ADVENTURE_CONSOLE') : ''}
   function close() {

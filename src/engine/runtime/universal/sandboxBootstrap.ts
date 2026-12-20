@@ -151,7 +151,7 @@ export function buildGuestPolicyAndDiagnosticsScript(options: {
         const m = rawPayload.metrics;
         if (rawPayload.stage === 'render' && m && Number.isFinite(m.fps)) {
           __pendingFrameStats = { at: now, values: {} };
-          for (const k of ['fps','frameIntervalP50Ms','frameIntervalP95Ms','cpuSubmissionMs','gpuElapsedMs','gpuEstimatedBytes','reportedGpuBytes','decodedEstimatedBytes']) {
+          for (const k of ['fps','frameIntervalP50Ms','frameIntervalP95Ms','cpuSubmissionMs','gpuElapsedMs','gpuEstimatedBytes','reportedGpuBytes','decodedEstimatedBytes','optimizedTextures','avoidedTextureBytes']) {
             if (Number.isFinite(m[k])) __pendingFrameStats.values[k] = m[k];
           }
         }

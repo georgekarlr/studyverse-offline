@@ -67,6 +67,8 @@ export interface GraphicsDiagnosticMetrics {
   readonly encodedCachedBytes?: number;
   readonly decodedEstimatedBytes?: number;
   readonly gpuEstimatedBytes?: number | null;
+  readonly optimizedTextures?: number;
+  readonly avoidedTextureBytes?: number;
   readonly transferReservedBytes?: number;
   readonly pinnedBytes?: number;
   readonly reportedGpuBytes?: number | null;
@@ -136,6 +138,8 @@ export interface RuntimeDiagnosticsSnapshot {
   readonly frameReport?: FrameReport;
   readonly assetProfile?: PerformanceInventory;
   readonly gpuEstimatedBytes?: number | null;
+  readonly optimizedTextures?: number;
+  readonly avoidedTextureBytes?: number;
   readonly hasDecodedEstimate?: boolean;
   readonly hasCacheReport?: boolean;
   readonly generation: number;
@@ -522,6 +526,8 @@ export function validateGuestDiagnosticPayload(
     const decodedEstimatedBytes = boundMetricInt(m.decodedEstimatedBytes);
     const transferReservedBytes = boundMetricInt(m.transferReservedBytes);
     const pinnedBytes = boundMetricInt(m.pinnedBytes);
+    const optimizedTextures = boundMetricInt(m.optimizedTextures, 1_000_000);
+    const avoidedTextureBytes = boundMetricInt(m.avoidedTextureBytes, Number.MAX_SAFE_INTEGER);
     const gpuEstimatedBytes = m.gpuEstimatedBytes === null ? null : boundMetricInt(m.gpuEstimatedBytes);
     const reportedGpuBytes = m.reportedGpuBytes === null ? null : boundMetricInt(m.reportedGpuBytes);
     const cachedResourceCount = boundMetricInt(m.cachedResourceCount, 100000);
@@ -552,6 +558,8 @@ export function validateGuestDiagnosticPayload(
       ...(decodedEstimatedBytes !== undefined ? { decodedEstimatedBytes } : {}),
       ...(transferReservedBytes !== undefined ? { transferReservedBytes } : {}),
       ...(pinnedBytes !== undefined ? { pinnedBytes } : {}),
+      ...(optimizedTextures !== undefined ? { optimizedTextures } : {}),
+      ...(avoidedTextureBytes !== undefined ? { avoidedTextureBytes } : {}),
       ...(gpuEstimatedBytes !== undefined ? { gpuEstimatedBytes } : {}),
       ...(reportedGpuBytes !== undefined ? { reportedGpuBytes } : {}),
       ...(cachedResourceCount !== undefined ? { cachedResourceCount } : {}),
@@ -781,6 +789,8 @@ export function createRuntimeDiagnosticsStore(
       state = {
         ...state,
         frameReport,
+        optimizedTextures: m?.optimizedTextures ?? state.optimizedTextures,
+        avoidedTextureBytes: m?.avoidedTextureBytes ?? state.avoidedTextureBytes,
         gpuEstimatedBytes: m?.gpuEstimatedBytes !== undefined ? m.gpuEstimatedBytes : state.gpuEstimatedBytes,
         hasDecodedEstimate: Boolean(state.hasDecodedEstimate || m?.decodedEstimatedBytes !== undefined),
         hasCacheReport: Boolean(state.hasCacheReport || m?.encodedCachedBytes !== undefined),

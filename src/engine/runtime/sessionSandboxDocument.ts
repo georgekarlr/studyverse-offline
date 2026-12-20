@@ -40,7 +40,6 @@ export function buildSessionSandboxDocument(source:SessionSourceOptions,token:st
     scriptBody:`  const token=${json(token)},version=${SESSION_PROTOCOL_VERSION},container=document.getElementById('game-root');
   let state=null,started=false,disposed=false,cleanup=null;
   ${buildGuestCleanupHostScript()}
-  ${buildGuestAssetRuntimeScript({tokenExpr:'token',manifest:source.assetManifest,includeLegacyGlbDecoder:true})}
   let sessionAssetsInstalled=false;
   function installSessionAssets(rawAssets){
     if(sessionAssetsInstalled)return;
@@ -57,6 +56,7 @@ export function buildSessionSandboxDocument(source:SessionSourceOptions,token:st
     sendExpr: 'send',
     policy: { ...buildAdvisoryRuntimePolicy(), ...(source.runtimePolicy ?? {}) },
   })}
+  ${buildGuestAssetRuntimeScript({tokenExpr:'token',manifest:source.assetManifest,includeLegacyGlbDecoder:true})}
   ${captureConsole?buildGuestConsoleCaptureScript('STUDYVERSE_SESSION_CONSOLE'):''}
   function close(){
     if(disposed)return;

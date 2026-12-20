@@ -1,3 +1,5 @@
+import { TEXTURE_RUNTIME } from './textureRuntime';
+import { PROGRESSIVE_ASSET_RUNTIME } from './progressiveAssetRuntime';
 import { LARGE_GAME_RUNTIME } from './largeGameRuntime';
 import type { AssetDescriptorEntry } from './scopedAssetBroker';
 import { safeJsonForInlineScript } from '../universal/sandboxBootstrap';
@@ -131,7 +133,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   );
 
   return String.raw`
-  ${options.manifest?.length ? LARGE_GAME_RUNTIME : ''}
+  ${options.manifest?.length ? LARGE_GAME_RUNTIME + PROGRESSIVE_ASSET_RUNTIME + TEXTURE_RUNTIME : ''}
   const __assetManifest = new Map();
   for (const __entry of ${manifestJson}) {
     if (__entry && typeof __entry.path === 'string') __assetManifest.set(__entry.path, __entry);
@@ -206,6 +208,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       encodedCachedBytes,
       pinnedBytes,
       cachedResourceCount: __cachedEncodedEntries.size + __cachedAssetUrls.size,
+      ${options.manifest?.length ? 'optimizedTextures:__optimizedTextures, avoidedTextureBytes:__avoidedTextureBytes,' : ''}
       activeRequests: __pendingAssetRequests.size,
       queuedRequests: __queuedAssetRequests.length,
       v2RangeSupported: __v2RangeSupported,
@@ -278,7 +281,8 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   function __pumpGuestAssetQueue() {
     if (__assetDisposed) return;
     while (__pendingAssetRequests.size < __maxConcurrentGuestRequests && __queuedAssetRequests.length > 0) {
-      const tx = __queuedAssetRequests.shift();
+      const first = __queuedAssetRequests.findIndex(job=>!job.background);
+      const [tx] = __queuedAssetRequests.splice(Math.max(0,first),1);
       if (!tx || tx.settled || tx.callers.length === 0) continue;
       __dispatchTx(tx);
     }
@@ -454,6 +458,8 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
         signal.addEventListener('abort', onAbort, { once: true });
         caller.abortCleanup = () => signal.removeEventListener('abort', onAbort);
       }
+      // A foreground reader promotes an already queued prefetch.
+      if (!tx.callers.length || opts?.priority !== 'background') tx.background = opts?.priority === 'background';
       tx.callers.push(caller);
       if (signal && signal.aborted) {
         onAbort();
@@ -490,7 +496,12 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     }
     ${options.manifest?.length ? `
     const size = __assetManifest.get(path)?.byteLength;
-    if (mode === 'bytes' && size > 64 * __chunkBytes) return __readLargeAsset(path, size, opts);
+    // Older stores may have full-object verification only. Keep the existing
+    // full-read path below the broker ceiling unless streaming was requested.
+    if (mode === 'bytes' && (size > 64 * __chunkBytes ||
+        (opts?.progressive === true && __v2RangeSupported && size > __chunkBytes))) {
+      return __readLargeAsset(path,size,opts);
+    }
     ` : ''}
     const cache = opts?.cache !== false;
     const coalesceKey = 'full:' + mode + ':' + path + ':' + (cache ? 'cached' : 'owned');
@@ -517,9 +528,6 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
 
   function __requestRangeFromHost(rawPath, offset, length, opts) {
     if (__assetDisposed) return Promise.reject(Error('Asset runtime disposed.'));
-    if (!__v2RangeSupported) {
-      return Promise.reject(Error('Verified byte ranges are unavailable for this asset source.'));
-    }
     const path = __normAssetPath(rawPath);
     const signal = opts && opts.signal;
     if (signal && signal.aborted) return Promise.reject(Error('Asset request aborted.'));
@@ -539,6 +547,9 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     }
     if (!meta) {
       return Promise.reject(Error('Unknown project asset: ' + path));
+    }
+    if (!__v2RangeSupported) {
+      return Promise.reject(Error('Verified byte ranges are unavailable for this asset source.'));
     }
     const expectedRevision = (opts && typeof opts.revision === 'string' && opts.revision) || __knownHostRevision || undefined;
     const coalesceKey = 'range:' + path + ':' + offset + ':' + length + ':' + (expectedRevision || '');
@@ -770,8 +781,12 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     },` : ''}
     ${options.manifest?.length ? `
     streamBytes: __streamAsset,
+    loadProgressive: __loadProgressive,
     createLod: __createLod,
     loadDds: __loadDds,
+    loadTextureBitmap: __loadTextureBitmap,
+    setTextureQuality: __setTextureQuality,
+    fitColorMap: __fitColorMap,
     runWasm: __runWasm,
     ` : ''}
     compileWasm: __compileProjectWasm,
@@ -892,6 +907,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       for (const size of __cachedUrlBytes.values()) cachedUrlBytes += size;
       return {
         manifestCount: __assetManifest.size,
+        ${options.manifest?.length ? 'optimizedTextures:__optimizedTextures, avoidedTextureBytes:__avoidedTextureBytes, textureLimit:__textureLimit(),' : ''}
         compiledWasmCount: __wasmModules.size,
         inlineCount: __inlineAssetStore.size,
         cachedUrlCount: __cachedAssetUrls.size,

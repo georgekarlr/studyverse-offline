@@ -37,24 +37,20 @@ export const LARGE_GAME_RUNTIME = String.raw`
 
   // Existing loaders can still request one contiguous model. Only one large
   // reconstruction may run at once. Stream world data directly when possible.
-  let __largeReadBusy = false;
   async function __readLargeAsset(path, size, opts) {
-    if (__largeReadBusy) throw Error('Load large assets one at a time or use streamBytes.');
     if (size > 256 * __chunkBytes || !__v2RangeSupported) throw Error('Large assets require a range-capable source.');
-    __largeReadBusy = true;
-    try {
+    return __queueLargeRead(opts, async () => {
       const out = new Uint8Array(size);
       let offset = 0;
-      for await (const part of __streamAsset(path, {signal: opts?.signal, revision: opts?.revision})) {
+      for await (const part of __streamAsset(path, {signal:opts?.signal,revision:opts?.revision,priority:opts?.priority})) {
         out.set(part, offset);
         offset += part.length;
-        opts?.onProgress?.(offset, size);
+        opts?.onProgress?.(offset,size);
       }
+      __checkAssetWork(opts?.signal);
       if (offset !== size) throw Error('Incomplete asset stream.');
       return out;
-    } finally {
-      __largeReadBusy = false;
-    }
+    });
   }
 
   // Each job gets a fresh instance, a bounded lifetime and numeric inputs.
@@ -159,7 +155,8 @@ export const LARGE_GAME_RUNTIME = String.raw`
     if (!meta || !/\.dds$/i.test(clean) || meta.byteLength < 128) throw Error('Choose a DDS texture.');
     const ext = gl.getExtension('WEBGL_compressed_texture_s3tc');
     if (!ext) throw Error('This GPU needs a fallback texture.');
-    const limit = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), opts.maxSize ?? 8192);
+    const hardware = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE),8192);
+    const limit = Math.min(hardware,__textureLimit(opts));
     const header = await __requestRangeFromHost(clean, 0, 128, opts);
     const v = new DataView(header.buffer, header.byteOffset, 128);
     const word = n => v.getUint32(n, true);
@@ -175,13 +172,20 @@ export const LARGE_GAME_RUNTIME = String.raw`
     let offset = 128;
     for (let i=0;i<levels;i++) {
       const length = Math.ceil(w/4)*Math.ceil(h/4)*(cc === 0x31545844 ? 8 : 16);
-      if (w <= limit && h <= limit) mips.push({offset,length,w,h});
+      if (w <= hardware && h <= hardware) mips.push({offset,length,w,h});
       offset += length;
       w = Math.max(1,w>>1);
       h = Math.max(1,h>>1);
     }
     if (offset !== meta.byteLength || !mips.length || (mips[0].w & (mips[0].w-1)) ||
         (mips[0].h & (mips[0].h-1))) throw Error('Provide power-of-two mip levels that fit the device.');
+    // A single-level or partial chain may have no advisory-size mip. Keep
+    // its smallest usable level unless an explicit hard cap was requested.
+    const first=mips.findIndex(m=>Math.max(m.w,m.h)<=limit);
+    if (first<0 && opts.maxSize!=null && !opts.original) throw Error('No texture level fits the requested size.');
+    mips.splice(0,first<0 ? mips.length-1 : first);
+    const progressive=typeof opts.onPreview==='function' && mips.length>1 &&
+      typeof gl.TEXTURE_BASE_LEVEL==='number' && typeof gl.TEXTURE_MAX_LEVEL==='number';
     const texture = gl.createTexture();
     if (!texture) throw Error('Texture allocation failed.');
     let released = false;
@@ -192,30 +196,45 @@ export const LARGE_GAME_RUNTIME = String.raw`
     }
     __ddsDisposers.add(dispose);
     try {
-      for (let i=0;i<mips.length;i++) {
-        const mip = mips[i], data = new Uint8Array(mip.length);
-        let at = 0;
-        for await (const part of __streamAsset(clean,{...mip,signal:opts.signal})) {
+      let previewed=false;
+      const last=mips[mips.length-1];
+      for (let step=0;step<mips.length;step++) {
+        const i=progressive ? mips.length-1-step : step;
+        const mip=mips[i], data=new Uint8Array(mip.length);
+        let at=0;
+        for await (const part of __streamAsset(clean,{...mip,signal:opts.signal,priority:opts.priority,revision:opts.revision})) {
           data.set(part,at);
-          at += part.length;
+          at+=part.length;
         }
-        if (released || gl.isContextLost() || opts.signal?.aborted) throw Error('Texture upload stopped.');
-        const previous = gl.getParameter(gl.TEXTURE_BINDING_2D);
+        if (released || gl.isContextLost() || opts.signal?.aborted || at!==mip.length) throw Error('Texture upload stopped.');
+        const previous=gl.getParameter(gl.TEXTURE_BINDING_2D);
         try {
           gl.bindTexture(gl.TEXTURE_2D,texture);
           gl.compressedTexImage2D(gl.TEXTURE_2D,i,format,mip.w,mip.h,0,data);
-          if (i===0) {
-            const last = mips[mips.length-1];
-            gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,last.w===1 && last.h===1 ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+          if (progressive) {
+            gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAX_LEVEL,mips.length-1);
+            gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_BASE_LEVEL,i);
           }
-        } finally { gl.bindTexture(gl.TEXTURE_2D,previous); }
+          if (step===0) gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,
+            last.w===1 && last.h===1 ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+        } finally {gl.bindTexture(gl.TEXTURE_2D,previous);}
+        // Publish only a complete lower-resolution view. Subsequent uploads
+        // refine the same GPU object without requiring another allocation.
+        if (progressive && !previewed && i>0 && (Math.max(mip.w,mip.h)>=128 || i===1)) {
+          previewed=true;
+          opts.onPreview({texture,width:mip.w,height:mip.h,dispose});
+          await new Promise(resolve=>setTimeout(resolve,0));
+          if (released || gl.isContextLost()) throw Error('Texture upload stopped.');
+          __checkAssetWork(opts.signal);
+        }
       }
+      __recordTextureReduction(mips[0].offset-128);
       return {texture,width:mips[0].w,height:mips[0].h,dispose};
     } catch (err) { dispose(); throw err; }
   }
   const __ddsDisposers = new Set();
   function __stopLargeGameWork() {
-    for (const group of [__largeTasks,__lodControllers,__ddsDisposers]) {
+    for (const group of [__assetJobs,__largeTasks,__lodControllers,__ddsDisposers]) {
       for (const dispose of group) { try { dispose(); } catch {} }
       group.clear();
     }
