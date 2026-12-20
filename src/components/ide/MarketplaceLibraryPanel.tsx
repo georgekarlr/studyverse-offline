@@ -1,3 +1,4 @@
+import {pricingLabel} from '../../marketplace/gamePricing';
 import {GameId} from './GameIdentity';
 import {MarketplaceTransferPanel} from './MarketplaceTransferPanel';
 import {isSupportedRuntime} from '../../marketplace/runtimeLimits';
@@ -318,7 +319,7 @@ function ScopedMarketplaceLibraryPanel(props:Props){
    <div className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-4">
    {publications.map(p=><article aria-label={p.metadata.title} key={p.publicationId} className="holo-card flex min-w-0 flex-col gap-3 rounded-2xl p-5">
     <div className="flex flex-wrap items-center justify-between gap-2">
-     <p className="text-xs text-slate-600 dark:text-slate-300">{p.status==='published'?'Published':p.status==='draft'?'Draft':p.status==='deleted'?'Deleted':'Suspended'} · {p.metadata.visibility==='private'?'Only me':'Public'} · {p.metadata.versionLabel}</p>
+     <p className="text-xs text-slate-600 dark:text-slate-300">{p.status==='published'?'Published':p.status==='draft'?'Draft':p.status==='deleted'?'Deleted':'Suspended'} · {p.metadata.visibility==='private'?'Only me':'Public'} · {pricingLabel(p.metadata.pricing)} · {p.metadata.versionLabel}</p>
      {byInstallation.has(p.publicationId)&&<InstallationBadge installed/>}
     </div>
     <h3 className="font-semibold break-words">{p.metadata.title}</h3>
@@ -326,7 +327,7 @@ function ScopedMarketplaceLibraryPanel(props:Props){
     <GameId id={p.publicationId}/>
     <Details metadata={p.metadata}/>
     <div className="mt-auto flex flex-wrap gap-2 border-t border-slate-200/70 pt-3 dark:border-slate-800/80">
-     {p.status==='published'&&p.metadata.pricing.kind==='free'&&<><button type="button" className={btn} disabled={networkLocked} onClick={()=>setEdit(p)}>Edit Details</button>
+     {p.status==='published'&&(p.metadata.pricing.kind==='free'||p.metadata.visibility==='private')&&<><button type="button" className={btn} disabled={networkLocked} onClick={()=>setEdit(p)}>Edit Details</button>
       <button type="button" className={primary} disabled={locked||!p.runtime} onClick={()=>setChoose({publication:p})}>Publish Update</button></>}
      {p.status!=='deleted'&&p.metadata.pricing.kind==='free'&&<button type="button" className={btn} disabled={networkLocked} onClick={()=>deletePublication(p)}>Delete</button>}
     </div>

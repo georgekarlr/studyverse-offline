@@ -1,3 +1,4 @@
+import {GamePricingFields} from './GamePricingFields';
 import {GameId,MarketplaceTitle} from './GameIdentity';
 import {MarketplaceTransferPanel} from './MarketplaceTransferPanel';
 import {useEffect,useId,useRef,useState} from 'react';
@@ -174,19 +175,15 @@ function ScopedPublicationDialog({owner,repo,module,destination=NEW,initialMetad
        <label className="block text-xs font-medium">Description<textarea className={inputClass} rows={3} required maxLength={12000} value={metadata.description} onChange={e=>update('description',e.target.value)}/></label>
        <label className="block text-xs font-medium">Tags (comma separated)<input className={inputClass} required value={tags} onChange={e=>setTags(e.target.value)}/></label>
        <label className="block text-xs font-medium">YouTube gameplay URL<input className={inputClass} type="url" required value={metadata.youtubeUrl} onChange={e=>update('youtubeUrl',e.target.value)}/></label>
-       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <label className="block text-xs font-medium">Visibility<select className={inputClass} value={metadata.visibility} onChange={e=>update('visibility',e.target.value==='public'?'public':'private')}><option value="private">Only me</option><option value="public">Public</option></select></label>
-        <p className="text-xs">Public games can appear in Marketplace → Offline Games. Only me keeps the listing private. Both require a unique title.</p>
-        <label className="block text-xs font-medium">Version<input className={inputClass} required maxLength={80} value={metadata.versionLabel} onChange={e=>update('versionLabel',e.target.value)}/></label>
-       </div>
+       <GamePricingFields field={inputClass} value={metadata} onChange={next=>setMetadata(old=>({...old,...next}))}/>
+       <label className="block text-xs font-medium">Version<input className={inputClass} required maxLength={80} value={metadata.versionLabel} onChange={e=>update('versionLabel',e.target.value)}/></label>
        <label className="block text-xs font-medium">Release notes<textarea className={inputClass} required maxLength={6000} rows={3} value={metadata.releaseNotes} onChange={e=>update('releaseNotes',e.target.value)}/></label>
-       <p className="text-xs">Free publication. Paid publication is not available.</p>
       </fieldset>
       {frozen&&<p className="text-xs">Submission details are locked for this transfer. Resume using the same runnable and request.</p>}
       {uploading&&<MarketplaceTransferPanel direction="Upload" game={module.name} progress={progress}
        onPause={()=>controller.current?.abort()}/>}
       <div className="flex flex-wrap gap-2">
-       <button type="submit" className={primary} disabled={busy||!online||!draft.confirmation||Boolean(sizeWarning)}>{uploading?'Submitting…':frozen?'Resume Submission':'Publish Game'}</button>
+       <button type="submit" className={primary} disabled={busy||!online||!draft.confirmation||Boolean(sizeWarning)}>{uploading?'Submitting…':frozen?'Resume Submission':metadata.pricing.kind==='paid'?'Publish Privately':'Publish Game'}</button>
        {draft.input&&!draft.outcome&&<button type="button" className={secondary} disabled={busy||!online} onClick={()=>setDecision('cancel')}>Cancel Submission</button>}
        {!frozen&&<button type="button" className={secondary} disabled={busy} onClick={()=>setDecision('discard')}>Discard Preparation</button>}
       </div>
