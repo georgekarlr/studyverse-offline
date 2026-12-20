@@ -357,6 +357,10 @@ html.immersive-game-active [data-testid="offline-indicator"]{display:none}
   padding-left: max(var(--app-header-inline), var(--app-safe-left));
   padding-right: max(var(--app-header-inline), var(--app-safe-right));
 }
+.app-account-menu {
+  width: min(18rem, calc(100vw - 2 * var(--app-header-inline) - var(--app-safe-left) - var(--app-safe-right)));
+  max-height: calc(var(--app-viewport-height) - var(--app-header-height) - var(--app-safe-top) - var(--app-safe-bottom) - 1rem);
+}
 .app-shell-mobile-toggle { display: inline-flex; }
 .app-shell-desktop-toggle, .app-shell-sidebar { display: none; }
 .app-shell-sidebar {
@@ -389,7 +393,6 @@ html.immersive-game-active [data-testid="offline-indicator"]{display:none}
   .app-shell-drawer-heading { margin-bottom: .25rem; }
   .app-shell-drawer .app-shell-navigation { gap: .25rem; }
   .app-shell-drawer .app-shell-main-links,
-  .app-shell-drawer .app-shell-support-links,
   .app-shell-drawer .app-shell-game-links:not([hidden]) {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -399,10 +402,8 @@ html.immersive-game-active [data-testid="offline-indicator"]{display:none}
   .app-shell-drawer .app-shell-main-links > [aria-label="Games"],
   .app-shell-drawer .app-shell-game-links { grid-column: 1 / -1; }
   .app-shell-drawer .app-shell-main-links > *,
-  .app-shell-drawer .app-shell-support-links > *,
   .app-shell-drawer .app-shell-game-links > * { margin-block: 0; }
   .app-shell-drawer .app-shell-game-links { margin-left: 0; }
-  .app-shell-drawer .app-shell-support-links { padding-top: .25rem; }
 }
 .app-confirm-dialog {
   max-height: calc(var(--app-viewport-height) - 2rem);

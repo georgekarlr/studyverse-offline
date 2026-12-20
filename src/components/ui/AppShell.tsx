@@ -1,11 +1,11 @@
 import { WorkspaceLink } from './WorkspaceLink';
 import React, { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
-  UserRound, BookOpen, ChevronDown, ChevronRight, Gamepad2, LayoutDashboard, LibraryBig,
-  Layers, Map, Joystick, Menu, Plus, Settings, Search, PanelLeftOpen, PanelLeftClose, ArrowLeftRight, X,
+  BookOpen, ChevronDown, ChevronRight, Gamepad2, LayoutDashboard, LibraryBig,
+  Layers, Map, Joystick, Menu, Plus, Search, PanelLeftOpen, PanelLeftClose, ArrowLeftRight, X,
 } from 'lucide-react';
 import { StudyBrand } from './WorkspaceUi';
-import { useAuth } from '../../auth/AuthProvider';
+import { AccountMenu } from './AccountMenu';
 import {
   getEnabledGameIntegrationDescriptors, getGameIntegrationDescriptor,
   type GameIntegrationType,
@@ -60,11 +60,6 @@ const MAIN_LINKS = [
   { route: 'dashboard', label: 'Dashboard', Icon: LayoutDashboard },
   { route: 'library', label: 'Library', Icon: LibraryBig },
 ] as const;
-const SUPPORT_LINKS = [
-  { route: 'profile', label: 'My Profile', Icon: UserRound },
-  { route: 'manual', label: 'Manual', Icon: BookOpen },
-  { route: 'settings', label: 'Settings', Icon: Settings },
-] as const;
 
 const iconButton = 'h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white focus-visible:outline-2 focus-visible:outline-sky-500';
 const navButton = 'sv-nav-link flex min-h-11 w-full min-w-0 items-center gap-3 rounded-xl py-2 text-left text-sm font-medium focus-visible:outline-2 focus-visible:outline-sky-500';
@@ -98,12 +93,11 @@ function HeaderSearch({ onSearch }: { onSearch: (query: string) => void }) {
 const mobileLinks = [
   ...MAIN_LINKS,
   { route: 'games', label: 'Games', Icon: Gamepad2 },
-  ...SUPPORT_LINKS.filter(item => item.route !== 'profile'),
 ] as const;
 
 function MobileNavigation({ currentRoute, selectedGameType, onNavigate, onOpenGames }: Omit<NavigationProps, 'onCreateStudySet'>) {
   return (
-    <nav aria-label="Mobile navigation" className="holo-mobile-nav fixed inset-x-0 bottom-0 z-30 grid min-h-16 grid-cols-5 border-t backdrop-blur-xl md:hidden">
+    <nav aria-label="Mobile navigation" className="holo-mobile-nav fixed inset-x-0 bottom-0 z-30 grid min-h-16 grid-cols-3 border-t backdrop-blur-xl md:hidden">
       {mobileLinks.map(({ route, label, Icon }) => {
         const active = isNavigationActive(currentRoute, route);
         return (
@@ -139,7 +133,7 @@ function NavigationContent({
 }) {
   const gameGroupId = useId();
   const enabledGameCategories = getEnabledGameIntegrationDescriptors();
-  const renderLink = ({ route, label, Icon }: (typeof MAIN_LINKS)[number] | (typeof SUPPORT_LINKS)[number]) => {
+  const renderLink = ({ route, label, Icon }: (typeof MAIN_LINKS)[number]) => {
     const active = isNavigationActive(currentRoute, route);
     return (
       <button key={route} type="button" onClick={() => onNavigate(route)}
@@ -204,9 +198,6 @@ function NavigationContent({
           <Plus size={17} aria-hidden="true" />Create Study Set
         </button>
       </div>
-      <div className="app-shell-support-links mt-2 space-y-1 border-t border-slate-200/70 pt-3 dark:border-slate-700/70">
-        {SUPPORT_LINKS.map(renderLink)}
-      </div>
     </nav>
   );
 }
@@ -231,11 +222,9 @@ export function AppShell({
   pageLabel,
   children,
 }: AppShellProps) {
-  const auth = useAuth();
   const pageName = pageLabel ?? (currentRoute === 'games'
     ? getGameIntegrationDescriptor(selectedGameType).label
     : routeLabels[currentRoute]);
-  const account = auth.record?.profile?.handle?.replace(/^@/, '') || auth.record?.profile?.display_name?.trim() || 'Account';
   const [preference, setPreference] = useState(readPreference);
   const [gamesOpen, setGamesOpen] = useState(currentRoute === 'games');
   useEffect(() => {
@@ -318,34 +307,7 @@ export function AppShell({
           <HeaderSearch onSearch={onSearchSets} />
           <DeviceFullscreenToggleButton />
           <PWAInstallButton variant="compact" />
-          <button
-            type="button"
-            onClick={onOpenAccount}
-            aria-label={
-              auth.verificationStatus === 'checking'
-                ? 'Account and membership (verifying in background)'
-                : auth.verificationStatus === 'network_unavailable' || auth.mode === 'offline'
-                  ? 'Account and membership (offline mode)'
-                  : 'Account and membership'
-            }
-            title={
-              auth.verificationStatus === 'checking'
-                ? 'Verifying account… · membership'
-                : auth.mode === 'online'
-                  ? 'Verified online · membership'
-                  : auth.mode === 'offline'
-                    ? 'Offline access · membership'
-                    : 'Verification needed · membership'
-            }
-            className="app-header-account flex h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-xl px-2 hover:bg-indigo-500/10 md:border md:border-slate-400/30 md:px-3 focus-visible:outline-2 focus-visible:outline-sky-500"
-          >
-            <span className="relative grid size-8 place-items-center rounded-full bg-indigo-900 text-sm font-bold text-indigo-100" aria-hidden="true">
-              {Array.from(account)[0]?.toUpperCase()}
-              <span className={'absolute right-0 bottom-0 size-2.5 rounded-full border-2 border-slate-900 ' +
-                (auth.mode === 'online' ? 'bg-emerald-300' : 'bg-slate-400')} />
-            </span>
-            <span className="hidden max-w-24 truncate text-sm font-semibold lg:inline">{account}</span>
-          </button>
+          <AccountMenu currentRoute={currentRoute} onNavigate={onNavigate} onOpenAccount={onOpenAccount} />
         </header>
       )}
 
