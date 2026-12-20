@@ -1,3 +1,4 @@
+import { GRAPHICS_PACKAGES } from './runtime/universal/engineGraphicsSource';
 import type {RunnableCodeOptimizer} from './runtime/runnableCodeOptimizer';
 import type {
   GameFileLanguage,
@@ -736,7 +737,8 @@ export function compileMultiFileRuntime(opts: {
     moduleFactories.push(`${keyLiteral}: function(module, exports, __require) {${optimized}}`);
   }
 
-  if (usesSdk || resolvedGraph.builtinIds.includes('__builtin:studyverse/sdk')) {
+  const managedEngine = Array.from(mergedBundles.keys()).some(id => GRAPHICS_PACKAGES.includes(id));
+  if (managedEngine || usesSdk || resolvedGraph.builtinIds.includes('__builtin:studyverse/sdk')) {
     moduleFactories.push(createGuestSdkModuleFactoryProperty());
   }
   moduleFactories.push(...emitPackageModuleFactories(mergedBundles, new Set(resolvedGraph.builtinIds)));

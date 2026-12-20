@@ -1,3 +1,4 @@
+import { ENGINE_GRAPHICS_SOURCE } from './engineGraphicsSource';
 import { PERFORMANCE_SDK_SOURCE } from './performanceSdkSource';
 import { UNIVERSAL_SDK_BUILTIN_ID, UNIVERSAL_SDK_VERSION } from './universalSdkContract';
 
@@ -17,6 +18,7 @@ export function buildGuestSdkFactoryCode(): string {
     : null;
 
   ${PERFORMANCE_SDK_SOURCE}
+  ${ENGINE_GRAPHICS_SOURCE}
 
   function createLifecycle() {
     var tasks = [];
@@ -532,11 +534,13 @@ export function buildGuestSdkFactoryCode(): string {
     if (typeof window !== 'undefined') {
       window.addEventListener('resize', onWinResize);
     }
+    explicitSizing++;
     if (opts.adaptive !== false) graphicsListeners.add(onWinResize);
     if (opts.immediate !== false) measure(true);
     function dispose() {
       if (disposed) return;
       disposed = true;
+      explicitSizing--;
       graphicsListeners.delete(onWinResize);
       if (obs) { obs.disconnect(); obs = null; }
       if (typeof window !== 'undefined') {
@@ -1749,8 +1753,13 @@ export function buildGuestSdkFactoryCode(): string {
       }
       return null;
     }
+    var qualityDisposed = false;
+    explicitSizing++;
     if (!locked && opts.adaptive !== false) graphicsListeners.add(emit);
     function dispose() {
+      if (qualityDisposed) return;
+      qualityDisposed = true;
+      explicitSizing--;
       graphicsListeners.delete(emit);
       listeners.clear();
       activeTimerQuery = null;
@@ -1954,6 +1963,8 @@ export function buildGuestSdkFactoryCode(): string {
     createStore: createStore,
     el: el,
     mountCustomElement: mountCustomElement,
+    setAutomaticGraphics: setAutomaticGraphics,
+    bindGraphicsEngine: bindGraphicsEngine,
     createInstanceBatch: createInstanceBatch,
     createVisibilityQueries: createVisibilityQueries,
     createPhysicsSleep: createPhysicsSleep,

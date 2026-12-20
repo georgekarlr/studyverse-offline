@@ -4,13 +4,33 @@ import type {RuntimeDiagnosticsSnapshot, RuntimeDiagnosticsStore} from '../../en
 
 const modes = [
   ['auto','Automatic','Adjust to device and frame time'],
-  ['performance','Performance','30 FPS target · lower detail'],
-  ['balanced','Balanced','60 FPS target · medium detail'],
-  ['high','High','60 FPS target · high detail'],
+  ['performance','Performance','30 FPS target · lower resolution'],
+  ['balanced','Balanced','60 FPS target · medium resolution'],
+  ['high','High','60 FPS target · full resolution'],
   ['ultra','Ultra','120 FPS target · display permitting'],
 ] as const;
 type Mode = typeof modes[number][0];
-type Support = 'pending'|'available'|'unavailable';
+type Support = 'pending'|'available'|'unavailable'|'fps'|'resolution';
+
+function supportedModes(support:Support) {
+  if (support==='fps') return modes.filter(([mode])=>mode!=='high');
+  if (support==='resolution') return modes.filter(([mode])=>mode!=='ultra');
+  return modes;
+}
+
+function describeMode(mode:Mode,support:Support) {
+  if (support==='pending') return 'Checking game support…';
+  if (support==='unavailable') return 'This game manages its own graphics.';
+  if (support==='fps') {
+    const rate=mode==='performance'?30:mode==='ultra'?120:60;
+    return mode==='auto'?'Game controls frame rate.':rate+' FPS target · frame rate only';
+  }
+  if (support==='resolution') {
+    const scale=mode==='performance'?75:mode==='balanced'?90:100;
+    return (mode==='auto'?'Automatic resolution':scale+'% render scale')+' · game controls frame rate';
+  }
+  return modes.find(m=>m[0]===mode)?.[2];
+}
 type Source = {store:RuntimeDiagnosticsStore} | {snapshot:RuntimeDiagnosticsSnapshot|null};
 
 // A preference can never update study or game state. Only the current frame
@@ -33,8 +53,12 @@ export function useGamePerformance(root:RefObject<HTMLElement|null>, enabled:boo
       stop=()=>{window.clearTimeout(timer);channel.port1.close();};
       channel.port1.onmessage=event=>{
         stop();
-        if(frame.isConnected && event.data==='applied')setSupport('available');
-        else setSupport('unavailable');
+        if (!frame.isConnected) return;
+        const reply=event.data;
+        if (reply==='applied') { setSupport('available'); return; } // Previous packaged SDK
+        if (reply?.status!=='applied') { setSupport('unavailable'); return; }
+        const fps=reply.fps===true, resolution=reply.resolution===true;
+        setSupport(fps && resolution ? 'available' : fps ? 'fps' : resolution ? 'resolution' : 'unavailable');
       };
       try{frame.contentWindow.postMessage({type:'STUDYVERSE_GRAPHICS_PRESET',mode},'*',[channel.port2]);}
       catch{stop();setSupport('unavailable');}
@@ -45,17 +69,19 @@ export function useGamePerformance(root:RefObject<HTMLElement|null>, enabled:boo
     sync();
     return ()=>{checkSupport.current=null;stop();container.removeEventListener('load',load,true);};
   },[root,enabled,mode]);
+  // Collapse duplicate presets when the game exposes only one control.
+  const selection=support==='fps'&&mode==='high'?'balanced':
+    support==='resolution'&&mode==='ultra'?'high':mode;
   const controls=<section className="rounded-xl border border-slate-400/30 bg-slate-500/10 p-3 text-sm">
     <label className="flex flex-wrap items-center justify-between gap-2 font-semibold">
       <span className="inline-flex items-center gap-1.5"><Activity size={16} aria-hidden="true"/>Graphics</span>
-      <select value={mode} disabled={support!=='available'}
+      <select value={selection} disabled={support==='pending'||support==='unavailable'}
         onChange={e=>setMode(e.target.value as Mode)}
         className="min-h-10 rounded-lg border border-slate-400/40 bg-white px-2 text-sm text-slate-900 disabled:opacity-60 dark:bg-slate-900 dark:text-slate-100">
-        {modes.map(([value,label])=><option key={value} value={value}>{label}</option>)}
+        {supportedModes(support).map(([value,label])=><option key={value} value={value}>{label}</option>)}
       </select>
     </label>
-    <p className="mt-1 text-xs opacity-80">{support==='available' ? modes.find(m=>m[0]===mode)?.[2] :
-      support==='pending' ? 'Checking game support…' : 'This game manages its own graphics.'}</p>
+    <p className="mt-1 text-xs opacity-80">{describeMode(selection,support)}</p>
     <label className="mt-2 flex min-h-10 cursor-pointer items-center justify-between gap-3 border-t border-slate-400/25 pt-2">
       Show performance overlay
       <input type="checkbox" checked={visible} onChange={e=>setVisible(e.target.checked)}

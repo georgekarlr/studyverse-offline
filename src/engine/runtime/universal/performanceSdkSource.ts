@@ -12,6 +12,7 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
   var graphicsListeners = new Set(), graphicsClocks = new Set();
   var slowTime=0, fastTime=0, lastScaleAt=0;
   function publishGraphics() {
+    updateEngines();
     graphicsListeners.forEach(function(fn){ try { fn(); } catch(_e) {} });
   }
   function receiveGraphics(event) {
@@ -19,8 +20,9 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
         !event.data || event.data.type !== 'STUDYVERSE_GRAPHICS_PRESET' ||
         !event.ports || !event.ports[0]) return;
     var port=event.ports[0], mode=event.data.mode;
+    var support = graphicsCapabilities();
     if (typeof mode !== 'string' || !Object.prototype.hasOwnProperty.call(graphicsModes,mode) ||
-        (!adaptiveLoops && !graphicsListeners.size)) {port.close();return;}
+        (!support.fps && !support.resolution)) {port.postMessage('unsupported');port.close();return;}
     if (graphicsMode!==mode) {
       graphicsMode=mode;
       graphicsScale=graphicsModes[mode].scale;
@@ -28,7 +30,7 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
       graphicsClocks.forEach(function(clock){clock.reset();});
       publishGraphics();
     }
-    port.postMessage('applied');
+    port.postMessage({status:'applied',fps:support.fps,resolution:support.resolution});
     port.close();
   }
   if (typeof window!=='undefined' && typeof window.addEventListener==='function') {
@@ -40,8 +42,9 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
   }
   // Sample the first running loop only. Ignore pauses and isolated hitches.
   function sampleResolution(clock,ms,now) {
-    if (graphicsMode!=='auto' || !graphicsListeners.size || !ms || ms>250 ||
-        graphicsClocks.values().next().value!==clock) return;
+    if (graphicsMode!=='auto' || !ms || ms>250) return;
+    if (clock && (graphicsClocks.values().next().value!==clock ||
+        (!graphicsListeners.size && (!automaticGraphics || explicitSizing || !engineBindings.size)))) return;
     if (ms > 22) {slowTime+=ms;fastTime=0;}
     else {slowTime=Math.max(0,slowTime-ms*2);fastTime=ms<18?fastTime+ms:0;}
     if (now-lastScaleAt < 1800) return;

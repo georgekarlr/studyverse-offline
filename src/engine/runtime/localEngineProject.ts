@@ -174,6 +174,7 @@ function composeLocalEngineStarter(type:StudyItemType,code:string){
 /** Compose the verified engine with the existing answer controls for every item type. */
 export function createThreeStarter(type:StudyItemType){
   const code=`import { WebGLRenderer, Scene, PerspectiveCamera, PlaneGeometry, MeshBasicMaterial, Mesh } from 'three';
+import { observeViewport } from 'studyverse/sdk';
 import { renderGame as renderStudyControls } from './study-controls.js';
 
 export function renderGame(ctx) {
@@ -190,31 +191,27 @@ export function renderGame(ctx) {
   const mesh=new Mesh(geometry,material);
   mesh.rotation.z=0.3;
   scene.add(mesh);
-  let disposed=false;
-  function draw(){
-    if(disposed)return;
-    const width=Math.max(1,Math.min(1024,Math.round(canvas.getBoundingClientRect().width)));
-    renderer.setSize(width,160,false);
-    camera.aspect=width/160;
+  let disposed=false,viewport;
+  function draw({width,height,backingWidth,backingHeight}){
+    if(disposed||!width||!height)return;
+    renderer.setSize(backingWidth,backingHeight,false);
+    camera.aspect=width/height;
     camera.updateProjectionMatrix();
     renderer.render(scene,camera);
   }
-  const observer=typeof ResizeObserver==='function'?new ResizeObserver(draw):null;
   function onPageHide(e){if(!e||!e.persisted)dispose();}
   function dispose(){
     if(disposed)return;
     disposed=true;
-    observer?.disconnect();
-    window.removeEventListener('resize',draw);
+    viewport?.dispose();
     window.removeEventListener('pagehide',onPageHide);
     scene.remove(mesh);
     geometry.dispose();material.dispose();renderer.dispose();renderer.forceContextLoss();
   }
   window.addEventListener('pagehide',onPageHide);
-  window.addEventListener('resize',draw);
-  observer?.observe(canvas);
   try{
-    draw();
+    viewport=observeViewport(canvas,draw,{maxDimension:1024,immediate:false});
+    viewport.measure();
     const answers=document.createElement('div');
     ctx.container.append(answers);
     renderStudyControls({...ctx,container:answers});
@@ -228,6 +225,7 @@ export function renderGame(ctx) {
 
 export function createBabylonStarter(type:StudyItemType){
   const code=`import { Engine, Scene, FreeCamera, Vector3, Color3, StandardMaterial, CreatePlane } from '@babylonjs/core';
+import { observeViewport } from 'studyverse/sdk';
 import { renderGame as renderStudyControls } from './study-controls.js';
 
 export function renderGame(ctx) {
@@ -248,31 +246,30 @@ export function renderGame(ctx) {
   material.specularColor=Color3.Black();
   material.emissiveColor=new Color3(0.39,0.4,0.95);
   mesh.material=material;
-  let disposed=false,lastWidth=0,timer=0,retries=0;
+  let disposed=false,viewport,timer=0,retries=0;
   function draw(){
     if(disposed)return;
     if(timer){clearTimeout(timer);timer=0;}
-    const width=Math.max(1,Math.min(1024,Math.round(canvas.getBoundingClientRect().width)));
-    if(width!==lastWidth){engine.setSize(width,160,true);lastWidth=width;}
     scene.render();
     if(!material.isReady(mesh)&&retries++<120)timer=setTimeout(draw,40);
   }
-  const observer=typeof ResizeObserver==='function'?new ResizeObserver(draw):null;
   function onPageHide(e){if(!e||!e.persisted)dispose();}
   function dispose(){
     if(disposed)return;
     disposed=true;
     if(timer)clearTimeout(timer);
-    observer?.disconnect();
-    window.removeEventListener('resize',draw);
+    viewport?.dispose();
     window.removeEventListener('pagehide',onPageHide);
     scene.dispose();engine.dispose();
   }
   window.addEventListener('pagehide',onPageHide);
-  window.addEventListener('resize',draw);
-  observer?.observe(canvas);
   try{
-    draw();
+    viewport=observeViewport(canvas,({width,height,backingWidth,backingHeight})=>{
+      if(disposed||!width||!height)return;
+      engine.setSize(backingWidth,backingHeight,true);
+      draw();
+    },{maxDimension:1024,immediate:false});
+    viewport.measure();
     const answers=document.createElement('div');
     ctx.container.append(answers);
     renderStudyControls({...ctx,container:answers});
