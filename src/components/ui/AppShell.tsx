@@ -1,7 +1,7 @@
 import { WorkspaceLink } from './WorkspaceLink';
 import React, { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
-  BookOpen, ChevronDown, ChevronRight, Gamepad2, LayoutDashboard, LibraryBig,
+  UserRound, BookOpen, ChevronDown, ChevronRight, Gamepad2, LayoutDashboard, LibraryBig,
   Layers, Map, Joystick, Menu, Plus, Settings, Search, PanelLeftOpen, PanelLeftClose, ArrowLeftRight, X,
 } from 'lucide-react';
 import { StudyBrand } from './WorkspaceUi';
@@ -51,6 +51,7 @@ const routeLabels: Record<Exclude<AppRoute, 'games'>, string> = {
   practice: 'Practice',
   adventure_play: 'Adventure',
   independent_play: 'Play',
+  profile: 'My Profile',
   manual: 'Manual',
   settings: 'Settings',
 };
@@ -60,6 +61,7 @@ const MAIN_LINKS = [
   { route: 'library', label: 'Library', Icon: LibraryBig },
 ] as const;
 const SUPPORT_LINKS = [
+  { route: 'profile', label: 'My Profile', Icon: UserRound },
   { route: 'manual', label: 'Manual', Icon: BookOpen },
   { route: 'settings', label: 'Settings', Icon: Settings },
 ] as const;
@@ -96,7 +98,7 @@ function HeaderSearch({ onSearch }: { onSearch: (query: string) => void }) {
 const mobileLinks = [
   ...MAIN_LINKS,
   { route: 'games', label: 'Games', Icon: Gamepad2 },
-  ...SUPPORT_LINKS,
+  ...SUPPORT_LINKS.filter(item => item.route !== 'profile'),
 ] as const;
 
 function MobileNavigation({ currentRoute, selectedGameType, onNavigate, onOpenGames }: Omit<NavigationProps, 'onCreateStudySet'>) {

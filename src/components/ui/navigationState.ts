@@ -11,6 +11,7 @@ export type AppRoute =
   | 'adventure_play'
   | 'independent_play'
   | 'games'
+  | 'profile'
   | 'manual'
   | 'settings';
 

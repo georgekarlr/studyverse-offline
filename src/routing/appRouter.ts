@@ -14,6 +14,7 @@ export type AppLocation =
   | { kind: 'games'; category: GameIntegrationType; gameId?: string }
   | { kind: 'adventure_play'; runId: string }
   | { kind: 'independent_play'; runId: string }
+  | { kind: 'profile' }
   | { kind: 'settings' }
   | { kind: 'account' }
   | { kind: 'manual' };
@@ -84,6 +85,8 @@ export function parseAppPath(pathname: string): ParsedAppRoute {
         return { location: { kind: 'dashboard' }, isRoot: false, canonicalPath: '/dashboard' };
       case 'library':
         return { location: { kind: 'library' }, isRoot: false, canonicalPath: '/library' };
+      case 'profile':
+        return { location: { kind: 'profile' }, isRoot: false, canonicalPath: '/profile' };
       case 'settings':
         return { location: { kind: 'settings' }, isRoot: false, canonicalPath: '/settings' };
       case 'account':
@@ -230,6 +233,8 @@ export function formatAppPath(location: AppLocation): string {
       return `/play/adventure/${encodeURIComponent(location.runId)}`;
     case 'independent_play':
       return `/play/independent/${encodeURIComponent(location.runId)}`;
+    case 'profile':
+      return '/profile';
     case 'settings':
       return '/settings';
     case 'account':
@@ -258,6 +263,8 @@ export function locationToNavRoute(location: AppLocation): AppRoute {
       return 'adventure_play';
     case 'independent_play':
       return 'independent_play';
+    case 'profile':
+      return 'profile';
     case 'settings':
       return 'settings';
     case 'manual':
@@ -276,6 +283,7 @@ export function isPersistableLastRoute(location: AppLocation): boolean {
     location.kind === 'adventure_play' ||
     location.kind === 'independent_play' ||
     location.kind === 'games' ||
+    location.kind === 'profile' ||
     location.kind === 'settings' ||
     location.kind === 'manual'
   );

@@ -10,19 +10,31 @@ export type Platform = keyof typeof platforms;
 export const platformKeys = Object.keys(platforms) as Platform[];
 export const handlePattern = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,49}$/;
 export const sellerNamePattern = /^[A-Za-z0-9][A-Za-z0-9 ._-]{1,34}[A-Za-z0-9]$/;
-export type PublicSeller = {id:string; name:string; bio:string; socials:Partial<Record<Platform,string>>};
+export function safeWebsite(value:string):string {
+  try {
+    if (!/^https:\/\//i.test(value)) return '';
+    const url=new URL(value);
+    return url.protocol==='https:' && !url.username && !url.password && url.href.length<=300 ? url.href : '';
+  } catch {return '';}
+}
+export function safeCover(value:unknown):value is string {
+  return typeof value==='string' && value.length<=46000 && /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(value);
+}
+export type PublicSeller = {website?:string; cover?:string; id:string; name:string; bio:string; socials:Partial<Record<Platform,string>>};
 
 export function isPublicSeller(value:unknown): value is PublicSeller {
   if (!value || typeof value !== 'object') return false;
-  const {id,name,bio,socials} = value as PublicSeller;
+  const {id,name,bio,socials,website,cover} = value as PublicSeller;
   return typeof id==='string' && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id)
+    && (website===undefined || website==='' || (typeof website==='string' && !!safeWebsite(website)))
+    && (cover===undefined || cover==='' || safeCover(cover))
     && typeof name==='string' && sellerNamePattern.test(name)
     && typeof bio==='string' && bio.length<=240
     && !!socials && typeof socials==='object' && !Array.isArray(socials)
     && Object.entries(socials).every(([k,v]) => Object.hasOwn(platforms,k) && typeof v==='string' && handlePattern.test(v));
 }
 
-export type SellerProfile = PublicSeller & {visible:boolean; version:number};
+export type SellerProfile = PublicSeller & {visible:boolean; version:number; renameAt?:string|null};
 export type SellerInput = Omit<SellerProfile,'id'>;
 
 export function readProfile(value:unknown): SellerProfile {
@@ -45,5 +57,8 @@ export function cleanSellerInput(input:SellerInput): SellerInput {
     if(!handlePattern.test(handle)) throw new Error('Check your '+platforms[key][0]+' username. Enter just the handle, without a link.');
     socials[key]=handle;
   }
-  return {name,bio:input.bio.trim(),socials,visible:input.visible,version:input.version};
+  const website=input.website?.trim()||'';
+  if(website&&!safeWebsite(website))throw new Error('Enter an HTTPS website up to 300 characters.');
+  return {name,bio:input.bio.trim(),socials,visible:input.visible,version:input.version,
+    website:safeWebsite(website),cover:input.cover||''};
 }

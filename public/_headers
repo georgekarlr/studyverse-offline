@@ -45,6 +45,9 @@
 /manual
   Cache-Control: no-cache, must-revalidate
 
+/profile
+  Cache-Control: no-cache, must-revalidate
+
 /settings
   Cache-Control: no-cache, must-revalidate
 

@@ -24,6 +24,7 @@ import { DashboardView } from './components/views/DashboardView';
 import { GameModulesIdeView } from './components/views/GameModulesIdeView';
 import { ImportStudySetModal } from './components/views/ImportStudySetModal';
 import { LibraryView } from './components/views/LibraryView';
+import { ProfileView } from './components/views/ProfileView';
 import { ManualView } from './components/views/ManualView';
 import { SettingsView } from './components/views/SettingsView';
 import { StudyRepository } from './persistence/repository';
@@ -240,7 +241,7 @@ function Workspace({ owner, openAccount, bootEntry }: { owner: string; openAccou
           return;
         }
       }
-      if (curr.kind === 'editor' && editorGuardRef.current) {
+      if ((curr.kind === 'editor' || curr.kind === 'profile') && editorGuardRef.current) {
         editorGuardRef.current(onProceed);
         return;
       }
@@ -507,7 +508,7 @@ function Workspace({ owner, openAccount, bootEntry }: { owner: string; openAccou
       }
       const needsGuard =
         (currentLoc.kind === 'games' && gamesGuardRef.current) ||
-        (currentLoc.kind === 'editor' && editorGuardRef.current) ||
+        ((currentLoc.kind === 'editor' || currentLoc.kind === 'profile') && editorGuardRef.current) ||
         currentLoc.kind === 'study' || currentLoc.kind === 'adventure_play' ||
         currentLoc.kind === 'independent_play';
       if (!needsGuard) {
@@ -712,6 +713,9 @@ function Workspace({ owner, openAccount, bootEntry }: { owner: string; openAccou
           break;
         case 'games':
           nextLoc = { kind: 'games', category: selectedGameType };
+          break;
+        case 'profile':
+          nextLoc = { kind: 'profile' };
           break;
         case 'manual':
           nextLoc = { kind: 'manual' };
@@ -1272,6 +1276,9 @@ function Workspace({ owner, openAccount, bootEntry }: { owner: string; openAccou
             />
           )}
 
+          {location.kind === 'profile' && (
+            <ProfileView owner={owner} openAccount={openAccount} registerGuard={registerEditorNavigationGuard} />
+          )}
           {location.kind === 'manual' && <ManualView />}
 
           {location.kind === 'settings' && (
