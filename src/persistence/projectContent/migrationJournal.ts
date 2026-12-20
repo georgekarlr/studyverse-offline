@@ -167,6 +167,44 @@ async function verifyStagedEntries(
   }
 }
 
+// One bounded batch at a time. SubtleCrypto snapshots its input, so submitting
+// every asset at once can duplicate a whole multi-gigabyte draft in memory.
+async function planAssetWrites(
+  assets: readonly UniversalAssetCommitInput[], contentStore: ContentObjectBackend,
+  moduleId:string, prior?: UniversalAssetManifest | null
+) {
+  const existing = new Map<string, UniversalAssetManifestEntry>();
+  if (prior?.moduleId === moduleId && prior.storageBackend === contentStore.backendKind) {
+    for (const entry of prior.entries) existing.set(entry.digest,entry);
+  }
+  const inputs=assets.map(asset=>({...asset, expectedLength:asset.bytes.byteLength, reused:false}));
+  const plannedDigests:string[]=[];
+  const seen=new Set<string>();
+  let additionalBytes=0;
+  for(let start=0;start<inputs.length;){
+    let end=start, bytes=0;
+    while(end<inputs.length && end-start<4 &&
+      (end===start || bytes+inputs[end].expectedLength <= 8*1024*1024)){
+      bytes+=inputs[end++].expectedLength;
+    }
+    const digests=await Promise.all(inputs.slice(start,end).map(a=>computeContentDigest(a.bytes)));
+    for(let i=start;i<end;i++){
+      const asset=inputs[i],digest=digests[i-start];
+      if(asset.bytes.byteLength!==asset.expectedLength)throw Error('Asset changed while saving.');
+      plannedDigests.push(digest);
+      const previous=existing.get(digest);
+      // A rename or a second reference to the same bytes needs no new object.
+      asset.reused=seen.has(digest) || Boolean(previous && previous.byteLength===asset.expectedLength &&
+        (await contentStore.stat(digest))?.byteLength===asset.expectedLength);
+      if(!asset.reused) additionalBytes+=asset.expectedLength;
+      seen.add(digest);
+    }
+    start=end;
+  }
+  await assertQuotaForStagedBytes(additionalBytes);
+  return {inputs,plannedDigests};
+}
+
 export async function commitUniversalAssetManifest(options: {
   sqlite: OfflineSqliteDatabase;
   contentStore: ContentObjectBackend;
@@ -205,48 +243,9 @@ export async function commitUniversalAssetManifest(options: {
     totalBytes += asset.bytes.byteLength;
   }
 
-  const reusableManifest =
-    options.reuseFromManifest &&
-    options.reuseFromManifest.moduleId === moduleId &&
-    options.reuseFromManifest.storageBackend === contentStore.backendKind
-      ? options.reuseFromManifest
-      : null;
-  const reusableByPath = new Map<string, UniversalAssetManifestEntry>();
-  if (reusableManifest) {
-    for (const entry of reusableManifest.entries) {
-      reusableByPath.set(entry.path, entry);
-    }
-  }
-
-  const plannedDigests = await Promise.all(inputAssets.map((asset) => computeContentDigest(asset.bytes)));
-  const reusableFlags = await Promise.all(
-    inputAssets.map(async (asset, index) => {
-      const prev = reusableByPath.get(asset.path);
-      if (
-        !prev ||
-        prev.mimeType !== asset.mimeType ||
-        prev.byteLength !== asset.bytes.byteLength ||
-        prev.digest !== plannedDigests[index] ||
-        prev.width !== asset.width ||
-        prev.height !== asset.height
-      ) {
-        return false;
-      }
-      const stat = await contentStore.stat(prev.digest);
-      return Boolean(stat && stat.byteLength === asset.bytes.byteLength);
-    })
+  const {inputs:stagedInputs,plannedDigests} = await planAssetWrites(
+    inputAssets,contentStore,moduleId,options.reuseFromManifest
   );
-
-  // Snapshot only newly staged objects; reused digests skip writes completely.
-  let additionalStageBytes = 0;
-  const stagedInputs = inputAssets.map((asset, index) => {
-    if (reusableFlags[index]) {
-      return { ...asset, bytes: asset.bytes, reused: true };
-    }
-    additionalStageBytes += asset.bytes.byteLength;
-    return { ...asset, bytes: Uint8Array.from(asset.bytes), reused: false };
-  });
-  await assertQuotaForStagedBytes(additionalStageBytes);
 
   const targetRevision = options.nextRevision ?? crypto.randomUUID();
   const journalId = `amj_${crypto.randomUUID()}`;
@@ -273,10 +272,10 @@ export async function commitUniversalAssetManifest(options: {
   try {
     for (const [index, asset] of stagedInputs.entries()) {
       const expectedDigest = plannedDigests[index];
-      let byteLength = asset.bytes.byteLength;
+      let byteLength = asset.expectedLength;
       let digest = expectedDigest;
       if (!asset.reused) {
-        const put = await contentStore.putBytes(asset.bytes, expectedDigest);
+        const put = await contentStore.putBytes(Uint8Array.from(asset.bytes), expectedDigest);
         byteLength = put.byteLength;
         digest = put.digest;
       }
@@ -750,56 +749,18 @@ export async function stageVerifiedUniversalAssets(options: {
     totalBytes += asset.bytes.byteLength;
   }
 
-  const reusableManifest =
-    options.reuseFromManifest &&
-    options.reuseFromManifest.moduleId === moduleId &&
-    options.reuseFromManifest.storageBackend === contentStore.backendKind
-      ? options.reuseFromManifest
-      : null;
-  const reusableByPath = new Map<string, UniversalAssetManifestEntry>();
-  if (reusableManifest) {
-    for (const entry of reusableManifest.entries) {
-      reusableByPath.set(entry.path, entry);
-    }
-  }
-
-  const plannedDigests = await Promise.all(options.assets.map((asset) => computeContentDigest(asset.bytes)));
-  const reusableFlags = await Promise.all(
-    options.assets.map(async (asset, index) => {
-      const prev = reusableByPath.get(asset.path);
-      if (
-        !prev ||
-        prev.mimeType !== asset.mimeType ||
-        prev.byteLength !== asset.bytes.byteLength ||
-        prev.digest !== plannedDigests[index] ||
-        prev.width !== asset.width ||
-        prev.height !== asset.height
-      ) {
-        return false;
-      }
-      const stat = await contentStore.stat(prev.digest);
-      return Boolean(stat && stat.byteLength === asset.bytes.byteLength);
-    })
+  const {inputs:snapshot,plannedDigests} = await planAssetWrites(
+    options.assets,contentStore,moduleId,options.reuseFromManifest
   );
-
-  let additionalStageBytes = 0;
-  const snapshot = options.assets.map((asset, index) => {
-    if (reusableFlags[index]) {
-      return { ...asset, bytes: asset.bytes, reused: true };
-    }
-    additionalStageBytes += asset.bytes.byteLength;
-    return { ...asset, bytes: Uint8Array.from(asset.bytes), reused: false };
-  });
-  await assertQuotaForStagedBytes(additionalStageBytes);
   const manifestEntries: UniversalAssetManifestEntry[] = [];
   const entriesToVerify: UniversalAssetManifestEntry[] = [];
 
   for (const [index, asset] of snapshot.entries()) {
     const expectedDigest = plannedDigests[index];
-    let byteLength = asset.bytes.byteLength;
+    let byteLength = asset.expectedLength;
     let digest = expectedDigest;
     if (!asset.reused) {
-      const put = await contentStore.putBytes(asset.bytes, expectedDigest);
+      const put = await contentStore.putBytes(Uint8Array.from(asset.bytes), expectedDigest);
       byteLength = put.byteLength;
       digest = put.digest;
     }

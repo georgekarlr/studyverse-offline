@@ -1,3 +1,4 @@
+import { PERFORMANCE_SDK_SOURCE } from './performanceSdkSource';
 import { UNIVERSAL_SDK_BUILTIN_ID, UNIVERSAL_SDK_VERSION } from './universalSdkContract';
 
 /**
@@ -14,6 +15,8 @@ export function buildGuestSdkFactoryCode(): string {
   var registerGlobalCleanup = typeof window !== 'undefined' && typeof window.__STUDYVERSE_REGISTER_CLEANUP__ === 'function'
     ? window.__STUDYVERSE_REGISTER_CLEANUP__
     : null;
+
+  ${PERFORMANCE_SDK_SOURCE}
 
   function createLifecycle() {
     var tasks = [];
@@ -262,6 +265,14 @@ export function buildGuestSdkFactoryCode(): string {
     var gpuElapsedMs = null;
     var lastTelemetryEmitMs = 0;
     var consecutiveSlowFrames = 0;
+    var nextDue = 0;
+    var adaptive = opts.adaptive !== false;
+    if (adaptive) adaptiveLoops++;
+    var clock = {reset:function(){
+      nextDue = 0;
+      slowTime = fastTime = 0;
+      ringCount = ringHead = 0;
+    }};
     var RING_CAP = 120;
     var intervalRing = new Float64Array(RING_CAP);
     var ringCount = 0;
@@ -325,12 +336,21 @@ export function buildGuestSdkFactoryCode(): string {
       if (typeof document !== 'undefined' && document.hidden) return;
       if (curMs - lastTelemetryEmitMs < 1000) return;
       lastTelemetryEmitMs = curMs;
+      var assets;
+      try { assets = window.StudyVerseAssets?.getStats?.(); } catch (_e) {}
       var s = getStats();
       emitSdkDiagnostic({
         code: 'unknown_error',
         stage: 'render',
         severity: 'info',
         metrics: {
+          ...(assets ? {
+            cachedResourceCount: assets.cachedResourceCount,
+            encodedCachedBytes: assets.encodedCachedBytes,
+            pinnedBytes: assets.pinnedBytes,
+            activeRequests: assets.pendingRequests,
+            queuedRequests: assets.queuedRequests
+          } : {}),
           fps: s.fps,
           droppedFrames: s.droppedFrames,
           frameIntervalP50Ms: s.frameIntervalP50Ms,
@@ -350,10 +370,19 @@ export function buildGuestSdkFactoryCode(): string {
         return;
       }
       var cur = typeof ts === 'number' ? ts : nowMs();
+      var target = adaptive ? graphicsModes[graphicsMode].fps : 0;
+      if (target) {
+        var interval=1000/target;
+        // Carry the fractional remainder forward across uneven display intervals.
+        if (nextDue && cur+0.65 < nextDue) {schedule();return;}
+        if (!nextDue || cur-nextDue>interval) nextDue=cur;
+        nextDue+=interval;
+      }
       var rawMs = prevTime > 0 ? Math.max(0, cur - prevTime) : 0;
       var dt = prevTime > 0 ? Math.max(0, Math.min(maxDt, rawMs / 1000)) : 0;
       prevTime = cur;
       if (rawMs > 0) {
+        if (adaptive) sampleResolution(clock,rawMs,cur);
         lastFrameMs = rawMs;
         avgFrameMs = avgFrameMs * 0.85 + Math.min(250, rawMs) * 0.15;
         recordInterval(Math.min(60000, rawMs));
@@ -390,8 +419,9 @@ export function buildGuestSdkFactoryCode(): string {
     function syncSchedule() {
       prevTime = 0;
       consecutiveSlowFrames = 0;
-      if (suspended()) cancel();
-      else schedule();
+      nextDue = 0;
+      if (suspended() || !running || disposed) {graphicsClocks.delete(clock);cancel();}
+      else {if(adaptive)graphicsClocks.add(clock);schedule();}
     }
     function onVisChange() {
       syncSchedule();
@@ -417,11 +447,11 @@ export function buildGuestSdkFactoryCode(): string {
     function start() {
       if (disposed || running) return;
       running = true;
-      prevTime = 0;
-      schedule();
+      syncSchedule();
     }
     function stop() {
       running = false;
+      graphicsClocks.delete(clock);
       prevTime = 0;
       cancel();
     }
@@ -436,6 +466,7 @@ export function buildGuestSdkFactoryCode(): string {
     function dispose() {
       if (disposed) return;
       disposed = true;
+      if (adaptive) adaptiveLoops--;
       stop();
       if (typeof document !== 'undefined' && pauseOnHidden) {
         document.removeEventListener('visibilitychange', onVisChange);
@@ -478,7 +509,10 @@ export function buildGuestSdkFactoryCode(): string {
       var width = Math.max(0, Math.round(rect.width || element.clientWidth || 0));
       var height = Math.max(0, Math.round(rect.height || element.clientHeight || 0));
       var rawDpr = typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1;
-      var dpr = Math.max(1, Math.min(maxDpr, rawDpr));
+      var scale = opts.adaptive === false ? 1 : graphicsScale;
+      var dpr = Math.max(1, Math.min(maxDpr, rawDpr)) * scale;
+      // Preserve the aspect ratio when one axis reaches the hardware cap.
+      dpr = Math.min(dpr, maxDimension/Math.max(1,width,height));
       if (!force && width === lastW && height === lastH && dpr === lastDpr) return null;
       lastW = width;
       lastH = height;
@@ -498,10 +532,12 @@ export function buildGuestSdkFactoryCode(): string {
     if (typeof window !== 'undefined') {
       window.addEventListener('resize', onWinResize);
     }
+    if (opts.adaptive !== false) graphicsListeners.add(onWinResize);
     if (opts.immediate !== false) measure(true);
     function dispose() {
       if (disposed) return;
       disposed = true;
+      graphicsListeners.delete(onWinResize);
       if (obs) { obs.disconnect(); obs = null; }
       if (typeof window !== 'undefined') {
         window.removeEventListener('resize', onWinResize);
@@ -1092,14 +1128,14 @@ export function buildGuestSdkFactoryCode(): string {
       };
     }
 
-    function evictUnused(keepKey) {
-      if (totalBytes <= maxBytes && entries.size <= maxEntries) return;
+    function evictUnused(keepKey, limit = maxBytes) {
+      if (totalBytes <= limit && entries.size <= maxEntries) return;
       var candidates = [];
       entries.forEach(function(entry, key) {
         if (key !== keepKey && entry.refs <= 0 && !pinnedKeys.has(key)) candidates.push(entry);
       });
       candidates.sort(function(a, b) { return a.lastUsed - b.lastUsed; });
-      for (var i = 0; i < candidates.length && (totalBytes > maxBytes || entries.size > maxEntries); i++) {
+      for (var i = 0; i < candidates.length && (totalBytes > limit || entries.size > maxEntries); i++) {
         var victim = candidates[i];
         entries.delete(victim.key);
         totalBytes = Math.max(0, totalBytes - victim.bytes);
@@ -1286,6 +1322,12 @@ export function buildGuestSdkFactoryCode(): string {
       release: release,
       pin: pin,
       unpin: unpin,
+      trim: function(targetBytes = 0) {
+        if (!Number.isFinite(targetBytes) || targetBytes < 0) return 0;
+        var before = totalBytes;
+        evictUnused(null, Math.min(maxBytes, targetBytes));
+        return Math.max(0, before - totalBytes);
+      },
       invalidateGpu: invalidateGpu,
       setReportedGpuBytes: setReportedGpuBytes,
       dispose: disposeEntry,
@@ -1455,8 +1497,17 @@ export function buildGuestSdkFactoryCode(): string {
       emitSdkDiagnostic({ code: severity === 'error' ? 'asset_missing' : 'unknown_error', stage: 'stream',
         severity: severity || 'info', ...(activeZoneId ? { activeZoneId: activeZoneId } : {}), ...(note ? { safeNote: note } : {}) });
     }
+    var predicted = null, recentExit = new Map();
     function neighborIds(zone) {
-      return zone.neighbors.slice().sort(function(a,b) { return zonesById.get(b).priority - zonesById.get(a).priority; }).slice(0,maxPrefetch);
+      return zone.neighbors.slice().sort(function(a,b) {
+        return a === predicted ? -1 : b === predicted ? 1 : zonesById.get(b).priority - zonesById.get(a).priority;
+      }).slice(0,maxPrefetch);
+    }
+    function predictNext(id) {
+      var zone = zonesById.get(activeZoneId);
+      if (disposed || targetZoneId || !zone || !maxPrefetch || (id !== null && zone.neighbors.indexOf(id) < 0)) return false;
+      if (predicted !== id) { predicted = id; retainActiveHorizon(); }
+      return true;
     }
     function prune(keep) {
       records.forEach(function(record,id) { if (!keep.has(id)) releaseRecord(record); });
@@ -1484,7 +1535,9 @@ export function buildGuestSdkFactoryCode(): string {
       emitZoneState('info');
       return record.promise.then(function() {
         if (disposed || seqId !== transitionSeq || record.cancelled) throw new Error('Zone transition cancelled.');
-        activeZoneId = zone.id; targetZoneId = null;
+        var previous = zonesById.get(activeZoneId);
+        if (previous && previous.neighbors.indexOf(zone.id) >= 0) recentExit.set(previous.id,zone.id);
+        activeZoneId = zone.id; targetZoneId = null; predicted = recentExit.get(zone.id) || null;
         retainActiveHorizon(); loadOptional(record); emitZoneState('info');
         return zone;
       }, function(error) {
@@ -1519,10 +1572,11 @@ export function buildGuestSdkFactoryCode(): string {
       if (disposed) return;
       disposed = true; transitionSeq++;
       records.forEach(releaseRecord); records.clear(); queue.length = 0;
+      recentExit.clear();
       activeZoneId = null; checkpointZoneId = null; targetZoneId = null;
     }
     if (registerGlobalCleanup) registerGlobalCleanup(dispose);
-    return Object.freeze({ transitionTo: transitionTo, pinCheckpoint: pinCheckpoint, canReleaseZone: canReleaseZone,
+    return Object.freeze({ transitionTo: transitionTo, predictNext: predictNext, pinCheckpoint: pinCheckpoint, canReleaseZone: canReleaseZone,
       releaseZone: releaseZone, getZoneState: getZoneState, dispose: dispose });
   }
 
@@ -1612,7 +1666,10 @@ export function buildGuestSdkFactoryCode(): string {
       return typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
     }
     function getProfile() {
-      return Object.assign({}, presets[tier]);
+      var selected = !locked && opts.adaptive !== false ? graphicsModes[graphicsMode].tier : null;
+      var profile = Object.assign({}, presets[selected || tier]);
+      if (!locked && opts.adaptive !== false) profile.dpr *= graphicsScale;
+      return profile;
     }
     function emit() {
       var snap = getProfile();
@@ -1621,7 +1678,11 @@ export function buildGuestSdkFactoryCode(): string {
     function setTier(nextTier, lockChoice) {
       if (nextTier !== 'low' && nextTier !== 'medium' && nextTier !== 'high') return getProfile();
       tier = nextTier;
-      if (lockChoice !== undefined) locked = Boolean(lockChoice);
+      if (lockChoice !== undefined) {
+        locked = Boolean(lockChoice);
+        if (locked) graphicsListeners.delete(emit);
+        else if(opts.adaptive !== false) graphicsListeners.add(emit);
+      }
       slowSamples = 0;
       fastSamples = 0;
       emit();
@@ -1638,7 +1699,7 @@ export function buildGuestSdkFactoryCode(): string {
       return !paused && !(typeof document !== 'undefined' && document.hidden);
     }
     function recordFrameTime(frameMs) {
-      if (locked || !shouldSample()) return false;
+      if (locked || (opts.adaptive !== false && graphicsMode !== 'auto') || !shouldSample()) return false;
       var t = nowMs();
       var ms = Number(frameMs);
       if (!Number.isFinite(ms) || ms <= 0 || ms > 250) { slowSamples = fastSamples = 0; return false; }
@@ -1688,14 +1749,16 @@ export function buildGuestSdkFactoryCode(): string {
       }
       return null;
     }
+    if (!locked && opts.adaptive !== false) graphicsListeners.add(emit);
     function dispose() {
+      graphicsListeners.delete(emit);
       listeners.clear();
       activeTimerQuery = null;
     }
     if (registerGlobalCleanup) registerGlobalCleanup(dispose);
     return Object.freeze({
       getProfile: getProfile,
-      getTier: function() { return tier; },
+      getTier: function() { return getProfile().tier; },
       setTier: setTier,
       notifyPaused: notifyPaused,
       shouldSample: shouldSample,
@@ -1891,6 +1954,10 @@ export function buildGuestSdkFactoryCode(): string {
     createStore: createStore,
     el: el,
     mountCustomElement: mountCustomElement,
+    createInstanceBatch: createInstanceBatch,
+    createVisibilityQueries: createVisibilityQueries,
+    createPhysicsSleep: createPhysicsSleep,
+    supportsWasmSimd: supportsWasmSimd,
     createLoop: createLoop,
     createFixedStep: createFixedStep,
     observeViewport: observeViewport,

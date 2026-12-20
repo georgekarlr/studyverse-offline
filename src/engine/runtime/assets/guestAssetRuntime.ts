@@ -150,6 +150,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   const __inlineAssetStore = new Map();
   const __cachedAssetUrls = new Map();
   const __cachedUrlBytes = new Map();
+  const __urlUse = new Map();
   const __cachedEncodedEntries = new Map();
   const __pinnedPaths = new Set();
   const __leasesByToken = new Map();
@@ -210,8 +211,14 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       v2RangeSupported: __v2RangeSupported,
     };
   }
+  let __lastAssetSummary = -Infinity;
   function __emitAssetDiagnostic(code, stage, severity, safeNote) {
     if (typeof window === 'undefined' || typeof window.__STUDYVERSE_REPORT_DIAGNOSTIC__ !== 'function') return;
+    if (severity === 'info') {
+      const now = Date.now();
+      if (now - __lastAssetSummary < 1000) return;
+      __lastAssetSummary = now;
+    }
     try {
       window.__STUDYVERSE_REPORT_DIAGNOSTIC__({
         code,
@@ -238,8 +245,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     }
     for (const [p, size] of __cachedUrlBytes.entries()) {
       if (p !== keepPath && !__isPathProtected(p)) {
-        const encEntry = __cachedEncodedEntries.get(p);
-        candidates.push({ kind: 'url', path: p, lastUsed: encEntry ? encEntry.lastUsed : 0, byteLength: size });
+        candidates.push({ kind: 'url', path: p, lastUsed: __urlUse.get(p) || 0, byteLength: size });
       }
     }
     candidates.sort((a, b) => a.lastUsed - b.lastUsed);
@@ -256,6 +262,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
           __revokeBlobUrl(url);
           __cachedAssetUrls.delete(item.path);
           __cachedUrlBytes.delete(item.path);
+          __urlUse.delete(item.path);
           total = Math.max(0, total - item.byteLength);
         }
       }
@@ -636,6 +643,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     }
     __cachedAssetUrls.clear();
     __cachedUrlBytes.clear();
+    __urlUse.clear();
     __cachedEncodedEntries.clear();
     __wasmModules.clear();
     __wasmCompiling.clear();
@@ -795,8 +803,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       if (__assetDisposed) return Promise.reject(Error('Asset runtime disposed.'));
       if (opts && opts.signal && opts.signal.aborted) return Promise.reject(Error('Asset request aborted.'));
       if (__cachedAssetUrls.has(clean)) {
-        const encHit = __cachedEncodedEntries.get(clean);
-        if (encHit) encHit.lastUsed = __useSeq++;
+        __urlUse.set(clean, __useSeq++);
         return Promise.resolve(__cachedAssetUrls.get(clean));
       }
       // Each URL caller owns its own cancellation; the byte broker already
@@ -806,8 +813,11 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
         group = { callers: 0 };
         __pendingUrlPromises.set(clean, group);
       }
+      if (!opts?.signal && group.shared) return group.shared;
       group.callers++;
-      return __requestFromHost(clean, 'bytes', opts).then(bytes => {
+      // The blob owns the bytes once created. Avoid pinning a second copy.
+      const request = __cachedEncodedEntries.has(clean) ? opts : { ...opts, cache: false };
+      const task = __requestFromHost(clean, 'bytes', request).then(bytes => {
         if (__assetDisposed || __pendingUrlPromises.get(clean) !== group || opts?.signal?.aborted) throw Error('Asset URL request released.');
         if (__cachedAssetUrls.has(clean)) return __cachedAssetUrls.get(clean);
         const meta = __assetManifest.get(clean);
@@ -815,12 +825,15 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
         const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
         __cachedAssetUrls.set(clean, url);
         __cachedUrlBytes.set(clean, bytes.byteLength);
+        __urlUse.set(clean, __useSeq++);
         __evictUnprotectedEncodedCache(clean);
         return url;
       }).finally(() => {
         group.callers--;
         if (group.callers === 0 && __pendingUrlPromises.get(clean) === group) __pendingUrlPromises.delete(clean);
       });
+      if (!opts?.signal) group.shared = task;
+      return task;
     },
     acquireLease: path => {
       if (__assetDisposed) throw Error('Asset runtime disposed.');
@@ -869,6 +882,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       if (url) __revokeBlobUrl(url);
       __cachedAssetUrls.delete(clean);
       __cachedUrlBytes.delete(clean);
+      __urlUse.delete(clean);
       window.parent.postMessage({ version: 1, token: ${options.tokenExpr}, type: 'STUDYVERSE_ASSET_RELEASE', path: clean }, '*');
       return true;
     },
@@ -883,6 +897,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
         cachedUrlCount: __cachedAssetUrls.size,
         cachedUrlBytes,
         encodedCachedBytes: metrics.encodedCachedBytes,
+        cachedResourceCount: metrics.cachedResourceCount,
         pinnedBytes: metrics.pinnedBytes,
         leasedCount: __leasesByToken.size,
         pendingRequests: __pendingAssetRequests.size,

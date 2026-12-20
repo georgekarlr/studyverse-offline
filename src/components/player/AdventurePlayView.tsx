@@ -1,3 +1,4 @@
+import {useGamePerformance} from '../games/GamePerformance';
 import { ResumeHeading } from '../ui/WorkspaceUi';
 import {useRunRecovery} from './useRunRecovery';
 import {RecoverySaveNotice} from './RecoverySaveNotice';
@@ -124,13 +125,14 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
 
   const immersive = recoveryGate === 'active' && !mountError;
   const {root,nativeFullscreen,fullscreenSupported,fullscreenNotice,toggleFullscreen}=useImmersivePresentation(immersive);
+  const gamePerformance=useGamePerformance(root,immersive && active,{store:diagnosticsStore});
   const menuRef=useRef<HTMLDialogElement>(null);
   const studyButtonRef = useRef<HTMLButtonElement>(null);
   const menuButtonRef=useRef<HTMLButtonElement>(null);
   const overlayRef=useRef<HTMLDivElement>(null);
   const mountErrorRef=useRef<HTMLDivElement>(null);
   const closeMenu=()=>{if(menuRef.current?.open)menuRef.current.close();};
-  const openMenu=()=>{const d=menuRef.current;if(d&&!d.open)d.showModal();};
+  const openMenu=()=>{const d=menuRef.current;if(d&&!d.open){gamePerformance.refresh();d.showModal();}};
   const activityOverlay=Boolean(state&&['activity_requested','activity_active','review_pending','completion_saving','exit_confirm'].includes(state.phase)||committedReceipt);
   useEffect(()=>{if(activityOverlay||confirmExitNoSave||!immersive)closeMenu();},[activityOverlay,confirmExitNoSave,immersive]);
   useEffect(()=>{if(mountError)mountErrorRef.current?.focus({preventScroll:true});},[mountError]);
@@ -681,6 +683,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
   return (
     <div ref={root} className={immersive?'immersive-game-host adventure-immersive-host':'mx-auto max-w-6xl px-3 sm:px-6 py-4 sm:py-6 space-y-4'} aria-label={launch.module.name+' adventure game'}>
       <div ref={host} hidden={!immersive} inert={activityOverlay||confirmExitNoSave} aria-label="Adventure world stage" className="immersive-game-stage adventure-immersive-stage"/>
+      {gamePerformance.overlay}
       {immersive&&<>
         <button ref={menuButtonRef} type="button" className="immersive-game-menu adventure-immersive-menu" aria-label="Adventure game menu" onClick={openMenu} disabled={activityOverlay||confirmExitNoSave||saveAndExitBusy}>
           <Menu size={19} aria-hidden="true"/><span className="session-immersive-title">{launch.module.name}</span>
@@ -767,6 +770,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
             </span>
           </button>
         </div>
+        {gamePerformance.controls}
         {fullscreenSupported&&<button type="button" className={secondary+' w-full flex items-center justify-center gap-2'} onClick={()=>{closeMenu();void toggleFullscreen();}}><Maximize2 size={17}/>{nativeFullscreen?'Exit device fullscreen':'Device fullscreen'}</button>}
         {fullscreenNotice&&<p role="status" className="text-xs">{fullscreenNotice}</p>}
       </div>

@@ -138,13 +138,25 @@ export function buildGuestPolicyAndDiagnosticsScript(options: {
       value: Object.freeze(${policyJson}),
     });
   }
-  let __lastDiagPostMs = 0;
+  let __lastDiagPostMs = -Infinity;
+  let __pendingFrameStats = null;
   window.__STUDYVERSE_REPORT_DIAGNOSTIC__ = function(rawPayload) {
     try {
       if (!rawPayload || typeof rawPayload !== 'object' || Array.isArray(rawPayload)) return false;
       const sev = rawPayload.severity === 'warn' || rawPayload.severity === 'error' || rawPayload.severity === 'fatal' ? rawPayload.severity : 'info';
       const now = typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
-      if (sev === 'info' && !rawPayload.recoveryStatus && now - __lastDiagPostMs < 1000) return false;
+      // Keep one small frame sample if asset telemetry used the current slot.
+      // Merge it into the next informational post without raising the rate.
+      if (sev === 'info' && !rawPayload.recoveryStatus && now - __lastDiagPostMs < 1000) {
+        const m = rawPayload.metrics;
+        if (rawPayload.stage === 'render' && m && Number.isFinite(m.fps)) {
+          __pendingFrameStats = { at: now, values: {} };
+          for (const k of ['fps','frameIntervalP50Ms','frameIntervalP95Ms','cpuSubmissionMs','gpuElapsedMs']) {
+            if (Number.isFinite(m[k])) __pendingFrameStats.values[k] = m[k];
+          }
+        }
+        return false;
+      }
       __lastDiagPostMs = now;
       const clean = {
         code: typeof rawPayload.code === 'number' || typeof rawPayload.code === 'string' ? rawPayload.code : 'unknown_error',
@@ -158,6 +170,12 @@ export function buildGuestPolicyAndDiagnosticsScript(options: {
       if (typeof rawPayload.safeNote === 'string') clean.safeNote = rawPayload.safeNote.slice(0, 240);
       if (rawPayload.metrics && typeof rawPayload.metrics === 'object' && !Array.isArray(rawPayload.metrics)) {
         clean.metrics = rawPayload.metrics;
+      }
+      if (sev === 'info' && __pendingFrameStats) {
+        if (now - __pendingFrameStats.at <= 2000) {
+          clean.metrics = { ...__pendingFrameStats.values, ...clean.metrics };
+        }
+        __pendingFrameStats = null;
       }
       ${options.sampleCanvasDimensions ? `// Sample only when a throttled guest diagnostic is already being posted.
       // Read backing dimensions, not layout or pixel contents.

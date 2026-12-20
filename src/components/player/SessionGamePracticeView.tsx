@@ -1,3 +1,4 @@
+import {useGamePerformance} from '../games/GamePerformance';
 import { ResumeHeading } from '../ui/WorkspaceUi';
 import {immutableSessionQueue} from '../../engine/runtime/immutableSessionQueue';
 import { RecoverySaveNotice, recoverySaveMessage } from './RecoverySaveNotice';
@@ -252,6 +253,7 @@ function SessionGameRound(
   const immersive = recoveryGate === 'active' && !error && !completion;
   const { root, nativeFullscreen, fullscreenSupported, fullscreenNotice, toggleFullscreen } =
     useImmersivePresentation(immersive);
+  const gamePerformance=useGamePerformance(root,immersive && active,{store:diagnosticsStore});
   const menu = useRef<HTMLDialogElement>(null);
   const errorPanelRef = useRef<HTMLDivElement>(null);
   const previousState = useRef<PublicSessionState | null>(null);
@@ -259,6 +261,7 @@ function SessionGameRound(
     if (currentConfirm || hasTerminalDefeat()) return;
     const d = menu.current;
     if (d && !d.open) {
+      gamePerformance.refresh();
       setMenuDiagnostics(diagnosticsStore.getSnapshot());
       mounted.current?.setPaused(true);
       d.showModal();
@@ -860,6 +863,7 @@ function SessionGameRound(
         className="immersive-game-stage session-immersive-stage"
         aria-label="Session game stage"
       />
+      {gamePerformance.overlay}
       {immersive && (
         <>
           {!currentConfirm && (
@@ -931,6 +935,7 @@ function SessionGameRound(
                 </button>
               )}
               {!defeatPending && controls}
+              {!defeatPending && gamePerformance.controls}
               {!defeatPending && fullscreenSupported && (
                 <button
                   type="button"

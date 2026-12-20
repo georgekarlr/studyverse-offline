@@ -1,3 +1,4 @@
+import {useGamePerformance} from '../games/GamePerformance';
 import { ResumeHeading } from '../ui/WorkspaceUi';
 import {useRunRecovery} from './useRunRecovery';
 import {RecoverySaveNotice} from './RecoverySaveNotice';
@@ -104,6 +105,7 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
   const immersive = recoveryGate === 'active' && !mountError;
   const { root, nativeFullscreen, fullscreenSupported, fullscreenNotice, toggleFullscreen } =
     useImmersivePresentation(immersive);
+  const gamePerformance=useGamePerformance(root,immersive && active,{store:diagnosticsStore});
   const menuRef = useRef<HTMLDialogElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -113,7 +115,7 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
   };
   const openMenu = () => {
     const d = menuRef.current;
-    if (d && !d.open) d.showModal();
+    if (d && !d.open) { gamePerformance.refresh(); d.showModal(); }
   };
   const overlayOpen = state?.phase === 'exit_confirm';
 
@@ -607,6 +609,7 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
         aria-label="Independent game stage"
         className="immersive-game-stage independent-immersive-stage"
       />
+      {gamePerformance.overlay}
       {immersive && (
         <>
           <button
@@ -724,6 +727,7 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
                   </span>
                 </button>
               </div>
+              {gamePerformance.controls}
               {fullscreenSupported && (
                 <button
                   type="button"

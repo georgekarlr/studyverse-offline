@@ -1,3 +1,4 @@
+import {useGamePerformance} from './GamePerformance';
 import type {OpenedRunnablePackage} from '../../marketplace/runnablePackage';
 import { RecoverySaveNotice } from '../player/RecoverySaveNotice';
 import React,{useEffect,useRef,useState} from 'react';
@@ -46,6 +47,10 @@ export function ImmersiveGameHost(p:Props){
   const [diagnostics,setDiagnostics]=useState<RuntimeDiagnosticsSnapshot|null>(null);
   const accepted=useRef(Boolean(p.savedResult||(deferred&&p.initialAnswer)));
   const {root:host,nativeFullscreen,fullscreenSupported,fullscreenNotice,toggleFullscreen}=useImmersivePresentation();
+  const gamePerformance=useGamePerformance(host, overlay!=='error', {snapshot:diagnostics});
+  useEffect(()=>{
+    if (overlay==='menu') gamePerformance.refresh();
+  },[overlay]);
   const dialog=useRef<HTMLDivElement>(null);
   const previousFocus=useRef<HTMLElement|null>(null);
   const hint='hint' in launch.item.content?launch.item.content.hint:undefined;
@@ -58,7 +63,7 @@ export function ImmersiveGameHost(p:Props){
     dialog.current?.focus({preventScroll:true});
     const key=(event:KeyboardEvent)=>{
       if(event.key==='Tab'){
-        const nodes=Array.from(dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled), [href], [tabindex="0"]')||[]);
+        const nodes=Array.from(dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled), select:not(:disabled), input:not(:disabled), [href], [tabindex="0"]')||[]);
         if(!nodes.length){event.preventDefault();return;}
         const first=nodes[0],lastNode=nodes[nodes.length-1],active=document.activeElement;
         if(event.shiftKey&&(active===first||active===dialog.current)){event.preventDefault();lastNode.focus();}
@@ -101,6 +106,7 @@ export function ImmersiveGameHost(p:Props){
     </div>
     {overlay===null&&p.onRetryRecovery&&<RecoverySaveNotice message={p.recoveryError??null} onRetry={p.onRetryRecovery} immersive/>}
     {overlay===null&&diagnostics?.launchPhase==='restoring_graphics'&&<p role="status" aria-live="polite" className="session-immersive-loading">Restoring graphics…</p>}
+    {overlay===null&&gamePerformance.overlay}
     {overlay===null&&<FloatingGameMenu label="Study session menu" description={`Item ${p.index+1} of ${p.total}. ${p.answeredCount} answered${p.remainingSeconds!==undefined?'. Time remaining '+formatRemainingTime(p.remainingSeconds):''}`} itemNumber={p.index+1} total={p.total} remainingSeconds={p.remainingSeconds} onOpen={()=>setOverlay('menu')}/>}
     {overlay!==null&&<div className="immersive-game-scrim">
       <div ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label={overlay==='answer'?(deferred?'Continue studying':'Answer feedback'):overlay==='menu'?'Study session menu':'Game problem'} className="immersive-game-panel">
@@ -128,6 +134,7 @@ export function ImmersiveGameHost(p:Props){
             <button type="button" className={secondary+' disabled:opacity-40'} disabled={last} onClick={p.onNext}>Next Item<ArrowRight size={17}/></button>
           </div>
           {hint&&<><button type="button" className={secondary} onClick={()=>setShowHint(v=>!v)}><HelpCircle size={17}/>{showHint?'Hide Hint':'Reveal Hint'}</button>{showHint&&<p className="break-words text-sm">{hint}</p>}</>}
+          {gamePerformance.controls}
           {fullscreenSupported&&<button type="button" className={secondary} onClick={()=>void toggleFullscreen()}><Maximize2 size={17}/>{nativeFullscreen?'Exit device fullscreen':'Device fullscreen'}</button>}
           {fullscreenNotice&&<p role="status" className="text-xs">{fullscreenNotice}</p>}
           <button type="button" className={secondary} onClick={p.onFallback}>Switch to Study Standard</button>
