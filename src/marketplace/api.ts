@@ -2,7 +2,7 @@ import { readProfile, type SellerInput } from './sellerProfile';
 import { liveToken } from '../services/billingService';
 import { isGameIntegrationType, type GameIntegrationType } from '../engine/gameIntegrationTypes';
 import { isActiveStudyItemType, type StudyItemType } from '../types/study';
-import { type OwnedGame, type PublicationMetadata, type RuntimeFingerprint } from './domain';
+import { type LibraryChange, type OwnedGame, type PublicationMetadata, type RuntimeFingerprint } from './domain';
 import type { TransferOperation, TransferStatus } from './transferState';
 
 const BASE=(import.meta.env.VITE_STUDYVERSE_API_URL||'https://studyapi.ceintelly.com').replace(/\/$/,'')+'/v1/game-marketplace';
@@ -93,7 +93,14 @@ function owned(v:unknown,owner:string):OwnedGame{
  const r=record(v),c=common(r);
  if(r.accountId!==owner||!(r.entitlement==='active'||r.entitlement==='restricted'||r.entitlement==='revoked')
   ||!(r.availability==='available'||r.availability==='deleted'||r.availability==='suspended'))invalid();
- return {...c,accountId:owner,entitlement:r.entitlement,availability:r.availability};
+ const accessKind=r.accessKind;
+ if(accessKind!==undefined&&accessKind!=='creator'&&accessKind!=='free'&&accessKind!=='paid')invalid();
+ if(accessKind!==undefined&&((accessKind==='creator')!==(owner===c.creatorAccountId)))invalid();
+ if(r.removed!==undefined&&typeof r.removed!=='boolean')invalid();
+ const u=r.upgrade==null?null:record(r.upgrade);
+ const upgrade=u?{revision:count(u.revision,1),byteLength:count(u.byteLength,1),generation:count(u.generation,1),label:text(u.label)}:null;
+ if(upgrade&&(accessKind!=='paid'||!c.runtime||upgrade.revision<=c.runtime.revision))invalid();
+ return {...c,accountId:owner,entitlement:r.entitlement,availability:r.availability,accessKind,removed:r.removed===true,upgrade};
 }
 function page<T>(v:unknown,decode:(x:unknown)=>T):MarketplacePage<T>{
  const r=record(v);
@@ -173,6 +180,13 @@ export function createMarketplaceApi(owner:string){
   },
   async deletePublication(publicationId:string,signal?:AbortSignal){
    const r=record(await jsonRequest('/publications/'+id(publicationId),'DELETE',undefined,signal));if(r.deleted!==true)invalid();
+  },
+  async changeLibrary(game:OwnedGame,action:LibraryChange,signal?:AbortSignal){
+   if(game.accountId!==owner||game.creatorAccountId===owner)invalid();
+   const result=record(await jsonRequest('/owned/'+id(game.publicationId)+'/library','POST',{
+    action,revision:game.runtime?.revision??0,generation:game.upgrade?.generation??0,confirm:true
+   },signal));
+   if(result.changed!==true)invalid();
   },
   async beginDownload(publicationId:string,expectedRevision:number,installedRevision:number,requestKey:string,signal?:AbortSignal){
    return receipt(await jsonRequest('/owned/'+id(publicationId)+'/install','POST',{expectedRevision,installedRevision,requestKey},signal));

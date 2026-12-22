@@ -9,7 +9,7 @@ import {MarketplaceMetadataDialog} from './MarketplaceMetadataDialog';
 import {PublicationDialog} from './PublicationDialog';
 import {openPublicationDrafts} from '../../marketplace/publicationDrafts';
 import {openMarketplaceManagement,editablePublicationDetails,type MarketplaceManagement,type DownloadSelection} from '../../marketplace/management';
-import {deriveOwnedGameState,listCategoryOwnedGames,librarySource,type LibrarySource,type LibrarySourceFilter,type OwnedGame,type PublicationMetadata} from '../../marketplace/domain';
+import {deriveOwnedGameState,listCategoryOwnedGames,librarySource,type LibraryChange,type LibrarySource,type LibrarySourceFilter,type OwnedGame,type PublicationMetadata} from '../../marketplace/domain';
 import type {PublicationSummary} from '../../marketplace/api';
 import type {LocalManagedInstallation,DownloadIntent} from '../../marketplace/localStore';
 import {resolveManagedLaunch} from '../../marketplace/launch';
@@ -51,6 +51,7 @@ function Details({metadata}:{metadata:PublicationMetadata}){
  </details>;
 }
 interface OwnedCardProps {
+ changeLibrary:(game:OwnedGame,action:LibraryChange)=>void;
  source: LibrarySource;
  game?: OwnedGame;
  installation?: LocalManagedInstallation;
@@ -65,7 +66,7 @@ interface OwnedCardProps {
  uninstall: (installation:LocalManagedInstallation)=>void;
 }
 
-function OwnedGameCard({source,game,installation,repo,locked,online,intent,cancelDownload,canLaunch,requestDownload,play,uninstall}:OwnedCardProps){
+function OwnedGameCard({changeLibrary,source,game,installation,repo,locked,online,intent,cancelDownload,canLaunch,requestDownload,play,uninstall}:OwnedCardProps){
  const publicationId=game?.publicationId??installation?.publicationId??intent?.publicationId;
  const category=game?.category??installation?.category??intent?.descriptor.category;
  const projection=installation && repo.getManagedLaunchProjection(installation.accountId,installation.moduleId);
@@ -76,7 +77,9 @@ function OwnedGameCard({source,game,installation,repo,locked,online,intent,cance
  const update=state==='update_available';
  const target=game?.runtime;
  const available=target && isSupportedRuntime(target);
- const status=intent?(intent.installedRevision?'Update pending':'Installation pending'):state==='restricted'?'Access restricted':
+ const localOnly=playable&&game?.availability==='deleted';
+ const canManage=game?.entitlement==='active'&&!intent&&!game.removed&&source==='acquired';
+ const status=localOnly?'Playable on this device. Cloud installation and updates are unavailable.':intent?(intent.installedRevision?'Update pending':'Installation pending'):state==='restricted'?'Access restricted':
   state==='unavailable'?'No longer available for download':
   state==='inconsistent'?'Choose Fetch Games to refresh access.':
   !available?'This version is temporarily unavailable.':
@@ -103,12 +106,15 @@ function OwnedGameCard({source,game,installation,repo,locked,online,intent,cance
     Installed revision {installation.runtime.revision} · {mb(installation.runtime.byteLength)}
    </p>}
    {status && <p className="text-xs font-semibold text-indigo-700 dark:text-sky-300">{status}</p>}
+   {game?.accessKind==='free'&&<p className="text-xs">Free acquisition · No cloud storage used</p>}
+   {game?.accessKind==='paid'&&target&&<p className="text-xs">Purchased · {mb(target.byteLength)} of cloud storage</p>}
+   {game?.upgrade&&<p className="text-sm">Version {game.upgrade.label} available · {mb(game.upgrade.byteLength)}. Keep your current version or switch in your account.</p>}
    {game && <Details metadata={game.metadata}/>}
    <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-slate-200/70 pt-3 dark:border-slate-800/80">
     {installation && canLaunch && <button type="button" className={primary} disabled={locked||!playable} onClick={()=>play(installation)}>Play</button>}
     {installation && playable && !canLaunch && <p className="w-full text-xs">Choose this game in a compatible Study Set practice session.</p>}
     {intent && <>
-     <button type="button" className={primary} disabled={locked||!online||!isSupportedRuntime(intent.runtime)}
+     <button type="button" className={primary} disabled={locked||!online||game?.availability!=='available'||!isSupportedRuntime(intent.runtime)}
       onClick={()=>requestDownload(intent.publicationId,{runtime:intent.runtime,generation:intent.expectedInstallGeneration},Boolean(intent.installedRevision))}>Resume</button>
      <button type="button" className={btn} disabled={locked||!online} onClick={()=>cancelDownload(intent.publicationId)}>Cancel Transfer</button>
     </>}
@@ -118,6 +124,12 @@ function OwnedGameCard({source,game,installation,repo,locked,online,intent,cance
       {update?'Update':'Install'}
      </button>
     )}
+    {game&&canManage&&game.accessKind==='free'&&<button type="button" className={btn} disabled={locked||!online}
+      onClick={()=>changeLibrary(game,'remove')}>Remove from Account</button>}
+    {game&&canManage&&game.upgrade&&<button type="button" className={btn} disabled={locked||!online}
+      onClick={()=>changeLibrary(game,'upgrade')}>Switch Cloud Version</button>}
+    {game&&canManage&&game.accessKind==='paid'&&target&&!installation&&<button type="button" className={btn} disabled={locked||!online}
+      onClick={()=>changeLibrary(game,'surrender')}>Give Up Paid Access</button>}
     {installation && <button type="button" className={btn} disabled={locked||Boolean(intent)} onClick={()=>uninstall(installation)}>Uninstall</button>}
    </div>
   </article>
@@ -226,7 +238,9 @@ function ScopedMarketplaceLibraryPanel(props:Props){
  const visibleGames:{id:string;source:LibrarySource}[]=[];
  let installedCount=0;
  for(const id of allIds){
-  const source=librarySource(owner,byPublication.get(id));
+  const entry=byPublication.get(id);
+  if(!byInstallation.has(id)&&!byIntent.has(id)&&(entry?.removed||entry?.availability==='deleted'))continue;
+  const source=librarySource(owner,entry);
   const matches=sourceFilter==='all'||sourceFilter===source;
   const isInstalled=byInstallation.has(id);
   if(matches&&isInstalled)installedCount++;
@@ -253,7 +267,27 @@ function ScopedMarketplaceLibraryPanel(props:Props){
   else download(id,selection,false);
  }
  function cancelDownload(id:string){setConfirm({requiresNetwork:true,title:'Cancel download?',description:'Discard staged download data. The current installed game and saves will not be changed.',label:'Cancel Download',destructive:true,action:()=>{void run(async(s,signal)=>{const warning=await s.cancelDownload(id,signal);notify(warning??'Download canceled.');});}});}
- function uninstall(g:LocalManagedInstallation){setConfirm({requiresNetwork:false,title:'Uninstall game?',description:'The installed runtime and game-local progress will be removed. Your library entry and completed study history remain. Reinstallation is possible only if the publication is still available.',label:'Uninstall',destructive:true,action:()=>{void run(async s=>{const warning=await s.uninstall(g.publicationId,g.generation);notify(warning??'Game uninstalled.');changed();});}});}
+ function changeLibrary(game:OwnedGame,action:LibraryChange){
+  const size=mb(game.runtime?.byteLength??0);
+  const prompt=action==='remove'?{
+   title:'Remove from your account?',label:'Remove from Account',
+   description:'Installed copies stay playable. You can add this game again only while the publisher makes it available.'
+  }:action==='surrender'?{
+   title:'Permanently give up '+game.metadata.title+'?',label:'Permanently Give Up Access',
+   description:'This releases '+size+' and ends paid access on all devices once they reconnect. You cannot restore this purchase or download it again. Your receipt stays in your history. This is not a refund.'
+  }:{
+   title:'Switch to version '+game.upgrade?.label+'?',label:'Switch Cloud Version',
+   description:'Your cloud copy will change from '+size+' to '+mb(game.upgrade?.byteLength??0)+'. If space is insufficient, nothing changes. After switching, you cannot download the old version. Update this device separately.'
+  };
+  setConfirm({...prompt,requiresNetwork:true,destructive:action!=='upgrade',action:()=>{void run(async(s,signal)=>{
+   await s.changeLibrary(game,action,signal);changed();
+   notify(action==='upgrade'?'Cloud version updated.':action==='remove'?'Removed from your account.':'Paid access surrendered. Purchase history retained.');
+  });}});
+ }
+ function uninstall(g:LocalManagedInstallation){
+  const entry=byPublication.get(g.publicationId);
+  const finalCopy=entry?.availability==='deleted';
+  setConfirm({requiresNetwork:false,title:'Uninstall game?',description:finalCopy?'This removes your playable copy and local progress. Cloud installation is unavailable. You may permanently lose access to this game.':entry?.accessKind==='paid'?'This removes the game and its progress on this device. Your purchase and cloud storage allocation remain.':'This removes the game and local progress. Your completed study history stays. Reinstallation depends on cloud availability.',label:'Uninstall',destructive:true,action:()=>{void run(async s=>{const warning=await s.uninstall(g.publicationId,g.generation);notify(warning??'Game uninstalled.');changed();});}});}
  function play(g:LocalManagedInstallation){void run(async(s,signal)=>{
   s.local.assertInstalledEntitlement(g.publicationId,g.generation);
   const mod=repo.getManagedLaunchProjection(owner,g.moduleId);
@@ -264,7 +298,7 @@ function ScopedMarketplaceLibraryPanel(props:Props){
   if(g.category==='study_adventure')props.onPlayAdventure?.(mod);
   else if(g.category==='independent')props.onPlayIndependent?.(mod);
  });}
- function deletePublication(p:PublicationSummary){setConfirm({requiresNetwork:true,title:'Delete publication?',description:'The published runtime will no longer be available for new installations or updates. Your original local project and existing library records remain. Already installed authorized copies follow the existing access policy.',label:'Delete Publication',destructive:true,action:()=>{void run(async(s,signal)=>{await s.deletePublication(p,signal);notify('Publication deleted.');try{await s.fetchPublications(signal);await s.fetchOwned(signal);}catch{notify('Publication deleted. Fetch Publications and Fetch Games to refresh cached metadata.');}changed();});}});}
+ function deletePublication(p:PublicationSummary){setConfirm({requiresNetwork:true,title:'Delete publication?',description:'This removes the listing and frees your game storage. Free players can keep playing installed copies but cannot install again. Paid buyers retain their cloud copies. Your editable project stays on this device.',label:'Delete Publication',destructive:true,action:()=>{void run(async(s,signal)=>{await s.deletePublication(p,signal);notify('Publication deleted.');try{await s.fetchPublications(signal);await s.fetchOwned(signal);}catch{notify('Publication deleted. Fetch Publications and Fetch Games to refresh cached metadata.');}changed();});}});}
  if(loading)return <p role="status" className="text-sm">Opening your game library…</p>;
  if(!service)return <section className="holo-card rounded-xl p-4 space-y-2">
   <p role="alert" className="text-sm">{error||'Unable to open the game library.'}</p>
@@ -315,7 +349,7 @@ function ScopedMarketplaceLibraryPanel(props:Props){
     </p>
    )}
    <div className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-4">
-    {visibleGames.map(({id,source})=><OwnedGameCard key={id} source={source} repo={repo} game={byPublication.get(id)}
+    {visibleGames.map(({id,source})=><OwnedGameCard key={id} changeLibrary={changeLibrary} source={source} repo={repo} game={byPublication.get(id)}
       installation={byInstallation.get(id)} intent={byIntent.get(id)} cancelDownload={cancelDownload} locked={locked}
       online={online} canLaunch={canLaunch(byInstallation.get(id))} requestDownload={requestDownload} play={play} uninstall={uninstall}/>)}
    </div>
@@ -337,7 +371,7 @@ function ScopedMarketplaceLibraryPanel(props:Props){
     <div className="mt-auto flex flex-wrap gap-2 border-t border-slate-200/70 pt-3 dark:border-slate-800/80">
      {p.status==='published'&&(p.metadata.pricing.kind==='free'||p.metadata.visibility==='private')&&<><button type="button" className={btn} disabled={networkLocked} onClick={()=>setEdit(p)}>Edit Details</button>
       <button type="button" className={primary} disabled={locked||!p.runtime} onClick={()=>setChoose({publication:p})}>Publish Update</button></>}
-     {p.status!=='deleted'&&p.metadata.pricing.kind==='free'&&<button type="button" className={btn} disabled={networkLocked} onClick={()=>deletePublication(p)}>Delete</button>}
+     {p.status!=='deleted'&&<button type="button" className={btn} disabled={networkLocked} onClick={()=>deletePublication(p)}>Delete</button>}
     </div>
    </article>)}
    </div>

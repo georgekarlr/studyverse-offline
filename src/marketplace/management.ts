@@ -1,7 +1,7 @@
 import {isSupportedRuntime} from './runtimeLimits';
 import type {StudyRepository} from '../persistence/repository';
 import {createMarketplaceApi,type TransferStatusReceipt,type PublicationSummary,type PublicationInput} from './api';
-import {deriveOwnedGameState,sameRuntime,type RuntimeFingerprint} from './domain';
+import {deriveOwnedGameState,sameRuntime,type OwnedGame,type LibraryChange,type RuntimeFingerprint} from './domain';
 import {normalizePublicationDetails} from './publicationDetails';
 import {continueManagedDownload,type TransferProgress} from './transferDriver';
 import {inspectInstallableRuntime} from './runtimeValidation';
@@ -121,8 +121,15 @@ export async function openMarketplaceManagement(repo:StudyRepository,owner:strin
   if(p.creatorAccountId!==owner||p.status==='deleted')throw new Error('Refresh My Publications.');
   await api.deletePublication(p.publicationId,signal);
  }
+ async function changeLibrary(game:OwnedGame,action:LibraryChange,signal?:AbortSignal){
+  if(local.getDownloadIntent(game.publicationId))throw new Error('Finish or cancel the download first.');
+  if(action==='surrender'&&local.getInstallation(game.publicationId))
+   throw new Error('Uninstall this game on this device before giving up paid access.');
+  await api.changeLibrary(game,action,signal);
+  await fetchOwned(signal).catch(()=>{throw new Error('Account updated. Choose Fetch Games to refresh this device.');});
+ }
  const initialCleanupWarning=await cleanup();
- return {local,fetchOwned,fetchPublications,runDownload,cancelDownload,uninstall,editPublication,deletePublication,cleanup,initialCleanupWarning};
+ return {local,changeLibrary,fetchOwned,fetchPublications,runDownload,cancelDownload,uninstall,editPublication,deletePublication,cleanup,initialCleanupWarning};
 }
 export type MarketplaceManagement=Awaited<ReturnType<typeof openMarketplaceManagement>>;
 export function editablePublicationDetails(p:PublicationSummary):PublicationInput['metadata']{

@@ -31,6 +31,8 @@ export interface PublicationMetadata {
   readonly releaseNotes: string;
 }
 
+export type LibraryChange='remove'|'surrender'|'upgrade';
+
 export interface OwnedGame extends MarketplaceIdentity {
   readonly creatorAccountId: string;
   readonly category: GameIntegrationType;
@@ -38,6 +40,10 @@ export interface OwnedGame extends MarketplaceIdentity {
   readonly supportedTypes: readonly StudyItemType[];
   readonly metadata: PublicationMetadata;
   readonly entitlement: 'active' | 'restricted' | 'revoked';
+  /** Stored acquisition rights, independent of today's listing price. */
+  readonly accessKind?: 'creator'|'free'|'paid';
+  readonly removed?: boolean;
+  readonly upgrade?: {revision:number;byteLength:number;generation:number;label:string}|null;
   readonly availability: 'available' | 'deleted' | 'suspended';
   readonly runtime: RuntimeFingerprint | null;
 }
