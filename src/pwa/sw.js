@@ -13,7 +13,12 @@ const hexDigest = bytes => crypto.subtle.digest('SHA-256', bytes).then(hash =>
   Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, '0')).join('')
 );
 const launch = '/';
-const required = [...new Set([launch, ...urls])];
+// Optional renderers stay in the signed-off build inventory, not the initial
+// shell download. Only exact, versioned paths in this worker's manifest qualify.
+const optionalRenderers = new Set(urls.filter(path =>
+  /^\/assets\/studyverse-(?:playcanvas|three-webgpu)-\d+\.\d+\.\d+\.js$/.test(path)
+));
+const required = [...new Set([launch, ...urls.filter(path => !optionalRenderers.has(path))])];
 const cacheName = crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify({buildId:WORKER_BUILD_ID,manifest})))
   .then(hash => CACHE_PREFIX + Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, '0')).join('').slice(0, 24) + '-verified-v2');
 
@@ -67,6 +72,38 @@ async function fetchStatic(path) {
   }
   return response;
 }
+
+// Store optional renderers in the build-specific shell only. Concurrent IDE
+// previews share the write but each fetch receives its own response body.
+const rendererWrites = new Map();
+async function prepareRenderer(cache, path, onlyIfPreviouslyUsed = false) {
+  if (!optionalRenderers.has(path)) throw new Error('Unknown renderer');
+  if (rendererWrites.has(path)) {
+    await rendererWrites.get(path);
+    if (onlyIfPreviouslyUsed || await cache.match(path)) return;
+  }
+  const write = (async () => {
+    const current = await cache.match(path);
+    if (await matchesRevision(current, path).catch(() => false)) return;
+    let used = !!current;
+    const name = await cacheName;
+    for (const key of (await caches.keys()).reverse()) {
+      if (!key.startsWith(CACHE_PREFIX) || key === name) continue;
+      const previous = await caches.match(path, {cacheName:key});
+      if (!previous) continue;
+      used = true;
+      if (await matchesRevision(previous, path).catch(() => false)) {
+        await cache.put(path, previous);
+        return;
+      }
+    }
+    if (onlyIfPreviouslyUsed && !used) return;
+    await cache.put(path, await fetchStatic(path));
+  })();
+  rendererWrites.set(path, write);
+  try { await write; }
+  finally { if (rendererWrites.get(path) === write) rendererWrites.delete(path); }
+}
 async function inspectCache(cache) {
   const keys = new Set(cache ? (await cache.keys()).map(request => new URL(request.url).pathname) : []);
   const cached = required.filter(path => keys.has(path)).length;
@@ -104,7 +141,7 @@ async function populateShell() {
     await cache.put('/', home.clone());
     await cache.put('/index.html', home);
     await publishProgress('caching', (await inspectCache(cache)).cached);
-    const remaining = urls.filter(path => path !== '/' && path !== '/index.html');
+    const remaining = required.filter(path => path !== '/' && path !== '/index.html');
     // Bounded batches keep installation responsive even on a slow connection.
     for (let offset = 0; offset < remaining.length; offset += 6) {
       // Drain all writes before deleting a failed cache; do not race cleanup.
@@ -116,6 +153,8 @@ async function populateShell() {
       if (failure) throw failure.reason;
       await publishProgress('caching', (await inspectCache(cache)).cached);
     }
+    // Carry installed optional renderers forward without downloading unused ones.
+    for (const path of optionalRenderers) await prepareRenderer(cache, path, true);
     const final = await inspectCache(cache);
     await publishProgress('verifying', final.cached);
     if (!final.ready) throw new Error('Incomplete application cache');
@@ -142,6 +181,8 @@ function repairShell(){
       if(failure)throw failure.reason;
       await publishProgress('verifying',Math.min(offset+4,required.length));
     }
+    // Explicit repair also prepares the complete renderer set for offline use.
+    for (const path of optionalRenderers) await prepareRenderer(cache, path);
     if(!(await inspectCache(cache)).ready)throw new Error('Offline repair is incomplete');
   })().finally(()=>{repairPreparation=null;});
   return repairPreparation;
@@ -155,7 +196,7 @@ async function syncPackageBundles(shellCache) {
   try {
     const pkgCache = await caches.open(PACKAGE_BUNDLE_CACHE);
     for (const path of urls) {
-      if (!/^\/assets\/studyverse-[^/]+\.js$/i.test(path)) continue;
+      if (optionalRenderers.has(path) || !/^\/assets\/studyverse-[^/]+\.js$/i.test(path)) continue;
       const match = await shellCache.match(path);
       if (match) await pkgCache.put(path, match.clone());
     }
@@ -213,7 +254,7 @@ self.addEventListener('message', event => {
         if (!requester || typeof requester.id !== 'string' ||
             !windows.some(client => client.id === requester.id) ||
             windows.some(client => client.id !== requester.id)) {
-          if (port) port.postMessage({type:'STUDYVERSE_SKIP_WAITING_REJECTED', reason:'other_clients'});
+          if (port) port.postMessage({type: 'STUDYVERSE_SKIP_WAITING_REJECTED', reason:'other_clients'});
           return;
         }
         await self.skipWaiting();
@@ -268,8 +309,8 @@ self.addEventListener('message', event => {
         const cached = [];
         const missing = [];
         for (const p of requested) {
-          const hit = (shellCache && await shellCache.match(p)) || (pkgCache && await pkgCache.match(p));
-          if (hit) cached.push(p);
+          const hit = (shellCache && await shellCache.match(p)) || (!optionalRenderers.has(p) && pkgCache && await pkgCache.match(p));
+          if (hit && (!optionalRenderers.has(p) || await matchesRevision(hit,p))) cached.push(p);
           else missing.push(p);
         }
         port.postMessage({type: 'STUDYVERSE_OFFLINE_VERIFY_PACKAGES', ok: missing.length === 0, cached, missing});
@@ -340,6 +381,18 @@ self.addEventListener('fetch', event => {
     return;
   }
   if (url.search || url.pathname === '/sw.js') return;
+  if (optionalRenderers.has(url.pathname)) {
+    event.respondWith((async () => {
+      try {
+        const cache = await caches.open(await cacheName);
+        await prepareRenderer(cache, url.pathname);
+        const renderer = await cache.match(url.pathname);
+        if (renderer) return renderer;
+      } catch { /* Never fall back to unverified JavaScript. */ }
+      return new Response('Renderer unavailable. Reconnect and repair offline access.', {status:503});
+    })());
+    return;
+  }
   if (paths.has(url.pathname) || /^\/assets\/studyverse-[^/]+\.js$/i.test(url.pathname)) {
     event.respondWith((async () => {
       const cache = await caches.open(await cacheName);
