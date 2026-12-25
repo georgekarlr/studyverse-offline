@@ -31,13 +31,13 @@ export const ADVANCED_GRAPHICS_SOURCE = String.raw`
     var quality=graphicsOverrides.texture;
     if (quality==='low') return 'performance';
     if (quality==='medium') return 'balanced';
-    return quality || (graphicsMode==='battery' ? 'performance' : graphicsMode);
+    return quality || (graphicsMode==='battery' || gameRelief ? 'performance' : graphicsMode);
   }
   function canSampleRate(limit) {
     return !(limit>0 && limit<Math.min(50,graphicsRate() || 60));
   }
   function effectChange(key,handler) {
-    try {handler(graphicsOverrides[key] || null);}
+    try {handler(effectiveEffect(key));}
     catch (_e) {effectHandlers[key].delete(handler);}
   }
   function registerGraphicsEffects(options) {
@@ -47,7 +47,7 @@ export const ADVANCED_GRAPHICS_SOURCE = String.raw`
       var handler=options[key].bind(options);
       effectHandlers[key].add(handler);
       subscriptions.push(function(){effectHandlers[key].delete(handler);});
-      if (graphicsOverrides[key]) effectChange(key,handler);
+      if (effectiveEffect(key)) effectChange(key,handler);
     });
     if (!subscriptions.length) throw Error('Provide a shadows or antiAliasing callback.');
     return function(){while(subscriptions.length) subscriptions.pop()();};

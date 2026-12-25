@@ -4,7 +4,8 @@ import {useDeviceFullscreen} from './useDeviceFullscreen';
 
 export function DeviceFullscreenSetting() {
   const fullscreen = useDeviceFullscreen();
-  const active = fullscreen.mode === 'app';
+  const system = fullscreen.mode === 'system';
+  const active = fullscreen.mode === 'app' || system;
   return (
     <div className="space-y-2 border-t border-slate-200/70 pt-4 dark:border-slate-700/50">
       <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -14,15 +15,15 @@ export function DeviceFullscreenSetting() {
             Use the entire display and request hidden browser navigation. System bars and gestures remain controlled by your device.
           </p>
         </div>
-        <button type="button" aria-pressed={active} disabled={fullscreen.pending || fullscreen.mode === 'other' || (!fullscreen.supported && !active)}
+        <button type="button" aria-pressed={active} disabled={system || fullscreen.pending || fullscreen.mode === 'other' || (!fullscreen.supported && !active)}
           onClick={() => void fullscreen.toggle()}
           className="holo-btn-secondary inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-50">
           {active ? <Minimize2 className="h-4 w-4" aria-hidden="true" /> : <Maximize2 className="h-4 w-4" aria-hidden="true" />}
-          {fullscreen.pending ? 'Changing fullscreen…' : active ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+          {system ? 'Fullscreen active' : fullscreen.pending ? 'Changing fullscreen…' : active ? 'Exit Fullscreen' : 'Enter Fullscreen'}
         </button>
       </div>
       <p role="status" className="text-xs text-slate-600 dark:text-slate-300">
-        {fullscreen.notice || (active ? 'Fullscreen active. Use Exit Fullscreen, Escape or your device’s fullscreen exit gesture.'
+        {system ? 'Your device controls this fullscreen window. Use its system gestures or window controls to exit.' : fullscreen.notice || (active ? 'Fullscreen active. Use Exit Fullscreen, Escape or your device’s fullscreen exit gesture.'
           : fullscreen.mode === 'other' ? 'A game or preview is currently fullscreen. Exit it using its own controls.'
           : fullscreen.supported ? 'Available on this browser. Orientation follows your device settings.'
           : 'Not available in this browser. The installed app or normal website remains usable; system bars may stay visible.')}
@@ -33,7 +34,9 @@ export function DeviceFullscreenSetting() {
 
 export function DeviceFullscreenToggleButton() {
   const fullscreen = useDeviceFullscreen();
-  const active = fullscreen.mode === 'app';
+  const system = fullscreen.mode === 'system';
+  const active = fullscreen.mode === 'app' || system;
+  if (system) return null;
   const unavailable = fullscreen.mode === 'other' || (!fullscreen.supported && !active);
   const label = active ? 'Exit app fullscreen' : 'Enter app fullscreen';
   return (

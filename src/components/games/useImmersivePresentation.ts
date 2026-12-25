@@ -1,3 +1,4 @@
+import {canPresent,fullscreenElement,leavePresentation,present,systemFullscreen,watchPresentation} from '../../pwa/presentation';
 import {useCallback,useEffect,useRef,useState} from 'react';
 
 /** Presentation only. Never owns a guest, game attempt, or study state.
@@ -5,6 +6,7 @@ import {useCallback,useEffect,useRef,useState} from 'react';
  * CSS immersive mode remains active if the API is unavailable or rejects. */
 export function useImmersivePresentation<T extends HTMLElement=HTMLDivElement>(enabled=true){
   const root=useRef<T>(null);
+  const [system,setSystem]=useState(systemFullscreen);
   const [nativeFullscreen,setNativeFullscreen]=useState(false);
   const [fullscreenNotice,setFullscreenNotice]=useState('');
   useEffect(()=>{
@@ -14,13 +16,17 @@ export function useImmersivePresentation<T extends HTMLElement=HTMLDivElement>(e
     const x=window.scrollX,y=window.scrollY;
     html.classList.add('immersive-game-active');
     window.scrollTo(0,0);
-    const change=()=>setNativeFullscreen(Boolean(document.fullscreenElement && (document.fullscreenElement===element || document.fullscreenElement===html)));
-    document.addEventListener('fullscreenchange',change);
+    const change=()=>{
+      const current=fullscreenElement();
+      setSystem(systemFullscreen());
+      setNativeFullscreen(Boolean(current && (current===element || current===html)));
+    };
+    const stop=watchPresentation(change);
     change();
     return()=>{
-      document.removeEventListener('fullscreenchange',change);
+      stop();
       html.classList.remove('immersive-game-active');
-      if(element&&document.fullscreenElement===element)void document.exitFullscreen?.().catch(()=>{});
+      if(element&&fullscreenElement()===element)void leavePresentation().catch(()=>{});
       window.scrollTo(x,y);
     };
   },[enabled]);
@@ -31,15 +37,15 @@ export function useImmersivePresentation<T extends HTMLElement=HTMLDivElement>(e
       setFullscreenNotice('');
       // App fullscreen already covers this game. Exit it only on explicit user action;
       // unmount cleanup above still exits only a fullscreen element owned by this host.
-      if(document.fullscreenElement===element || document.fullscreenElement===document.documentElement){await document.exitFullscreen();return;}
-      if(document.fullscreenElement){setFullscreenNotice('Exit the other fullscreen view first.');return;}
-      if(!document.fullscreenEnabled||typeof element.requestFullscreen!=='function'||typeof document.exitFullscreen!=='function')throw Error('Unavailable');
-      await element.requestFullscreen({navigationUI:'hide'});
-      if(!element.isConnected&&document.fullscreenElement===element)await document.exitFullscreen();
+      if(fullscreenElement()===element || fullscreenElement()===document.documentElement){await leavePresentation();return;}
+      if(fullscreenElement()){setFullscreenNotice('Exit the other fullscreen view first.');return;}
+      if(!canPresent())throw Error('Unavailable');
+      await present(element);
+      if(!element.isConnected&&fullscreenElement()===element)await leavePresentation();
     }catch{
       setFullscreenNotice('Device fullscreen unavailable. The game still uses the available screen.');
     }
   },[enabled]);
   return {root,nativeFullscreen:enabled&&nativeFullscreen,fullscreenNotice,toggleFullscreen,
-    fullscreenSupported:typeof document!=='undefined'&&Boolean(document.fullscreenEnabled)};
+    fullscreenSupported:typeof document!=='undefined'&&!system&&canPresent()};
 }

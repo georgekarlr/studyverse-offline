@@ -1,3 +1,4 @@
+import {gameModeActive} from '../runtime/gameMode';
 import { consolidateStudyVerseRegistrations, findCanonicalRegistration, inspectStudyVerseRegistrations, isRootRegistration } from './workerRegistration';
 import {
   readOfflineAssetCount,
@@ -390,11 +391,14 @@ async function registerOrUpdate(forceSwUpdate = false, manual = false): Promise<
   return updateInFlight;
 }
 
+let deferredGameUpdate=false;
 async function runUpdateCheck(
   reason: 'startup' | 'resume' | 'online' | 'periodic' | 'manual'
 ): Promise<void> {
   if (!state.swSupported || state.applyingUpdate) return;
   const force = reason === 'manual';
+  if (!force && gameModeActive()) {deferredGameUpdate=true;return;}
+  deferredGameUpdate=false;
 
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     if (force) {
@@ -659,6 +663,10 @@ export function initOfflinePwa(): void {
   window.addEventListener('focus', () => {
     updateState({ restartBlockedReason: getUpdateRestartBlockedReason() });
     void checkReadiness();
+  });
+
+  window.addEventListener('sv-game-mode-end',()=>{
+    if (deferredGameUpdate && !document.hidden && navigator.onLine) void runUpdateCheck('resume');
   });
 
   // Periodic 5-minute foreground-only polling while online and visible.

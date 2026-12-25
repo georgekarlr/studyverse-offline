@@ -311,7 +311,7 @@ export function AppShell({
         </header>
       )}
 
-      <div className="flex min-w-0 flex-1 items-start">
+      <div className="app-shell-workspace flex min-w-0 flex-1 items-start">
         {!focusStudy && (
           <aside id={desktopSidebarId}
             hidden={hidden}

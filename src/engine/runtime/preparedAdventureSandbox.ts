@@ -1,3 +1,4 @@
+import {gameFrameName} from '../../runtime/gameMode';
 import {hasAppliedAdventureReceipt} from './adventureReceiptCheckpoint';
 import type { ActivityCompletionReceipt, StudyItemType } from '../../types/study';
 import {
@@ -91,6 +92,7 @@ export function mountPreparedAdventureSandbox(
   frame.setAttribute('sandbox', 'allow-scripts');
   frame.title = options.adventure.moduleName;
   frame.style.cssText = 'display:block;width:100%;height:100%;min-height:280px;border:0';
+  frame.name = gameFrameName();
   frame.srcdoc = srcdoc;
 
   let mountPhase: MountPhase = 'loading';

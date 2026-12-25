@@ -7,6 +7,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
   function setAutomaticGraphics(enabled) {
     if (typeof enabled !== 'boolean') throw Error('Expected a graphics preference.');
     automaticGraphics = enabled;
+    if (!enabled) setGameRelief(false);
     publishGraphics();
   }
   function graphicsCapabilities() {
@@ -160,7 +161,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     var canvas = engine.getRenderingCanvas?.();
     if (!canvas || !engine.onBeginFrameObservable?.add) return;
     var binding = engineBinding(engine,'dispose');
-    binding.renderer = engine.webGLVersion===2 ? 'webgl2' : 'webgl';
+    binding.renderer = engine.isWebGPU ? 'webgpu' : engine.webGLVersion===2 ? 'webgl2' : 'webgl';
     binding.fps = 'maxFPS' in engine;
     binding.usesLoop = function(){return !!engine.activeRenderLoops?.length;};
     var rate = binding.fps && managedNumber(function(){return engine.maxFPS;},
@@ -195,7 +196,8 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     var init = app.init;
     if (typeof init !== 'function') return;
     app.init = async function(options) {
-      var result = await init.apply(this,arguments);
+      var selected=graphicsOptions(options);
+      var result = await (selected===options ? init.apply(this,arguments) : init.call(this,selected));
       var renderer = app.renderer, ticker = app.ticker;
       if (!renderer) return result;
       var binding;
@@ -260,6 +262,11 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     if (!key || typeof library[key]!=='function' || typeof Proxy!=='function') return library;
     var descriptors = Object.getOwnPropertyDescriptors(library);
     var wrapped = new Proxy(library[key],{construct:function(Target,args,Derived){
+      if (id==='three' || id==='@babylonjs/core') {
+        var index=id==='three' ? 0 : 2;
+        var selected=graphicsOptions(args[index]);
+        if (selected!==args[index]) args[index]=selected;
+      }
       var instance = Reflect.construct(Target,args,Derived);
       if (automaticGraphics) {
         try {
@@ -271,6 +278,25 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       return instance;
     }});
     descriptors[key]={enumerable:true,value:wrapped};
+    if (id==='@babylonjs/core' && typeof library.WebGPUEngine==='function') {
+      descriptors.WebGPUEngine={enumerable:true,value:new Proxy(library.WebGPUEngine,{construct:function(Target,args,Derived){
+        var options=graphicsOptions(args[1]);
+        if (options!==args[1]) args[1]=options;
+        var engine=Reflect.construct(Target,args,Derived);
+        if (automaticGraphics && typeof engine.initAsync==='function') {
+          var init=engine.initAsync, attached=false;
+          engine.initAsync=async function(){
+            var ready=await init.apply(this,arguments);
+            if (!attached) {
+              attached=true;
+              try {attachBabylon(engine);} catch (_e) {}
+            }
+            return ready;
+          };
+        }
+        return engine;
+      }})};
+    }
     if (id==='three' && typeof library.TextureLoader==='function') {
       descriptors.TextureLoader={enumerable:true,value:bindTextureLoader(library)};
     }

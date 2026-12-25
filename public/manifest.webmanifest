@@ -5,7 +5,7 @@
   "description": "Offline-first Study Sets, eight interactive learning activities, deterministic grading, and educational games powered by local SQLite.",
   "theme_color": "#070C1A",
   "background_color": "#070C1A",
-  "display": "standalone",
+  "display": "fullscreen",
   "start_url": "/",
   "scope": "/",
   "lang": "en",

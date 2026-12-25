@@ -1,3 +1,4 @@
+import {useGameMode} from './useGameMode';
 import React, {useEffect, useRef, useState, type RefObject} from 'react';
 import {Activity} from 'lucide-react';
 import type {RuntimeDiagnosticsSnapshot, RuntimeDiagnosticsStore} from '../../engine/runtime/graphicsDiagnostics';
@@ -37,6 +38,7 @@ type Source = {store:RuntimeDiagnosticsStore} | {snapshot:RuntimeDiagnosticsSnap
 // A preference can never update study or game state. Only the current frame
 // receives a preset, with a one-use reply port for feature detection.
 export function useGamePerformance(root:RefObject<HTMLElement|null>, enabled:boolean, source:Source, id:string, standaloneOwner?:string) {
+  const {options,awake}=useGameMode(enabled);
   const checkSupport=useRef<(() => void) | null>(null);
   const session = useStudyPlatform();
   const owner = session?.owner ?? standaloneOwner ?? '';
@@ -102,7 +104,7 @@ export function useGamePerformance(root:RefObject<HTMLElement|null>, enabled:boo
         type:'STUDYVERSE_GRAPHICS_PRESET',
         mode:mode==='battery' ? 'performance' : mode,
         batterySaver:mode==='battery',
-        autoScale, advanced,
+        autoScale, advanced, gameMode:options.enabled,
       };
       try{frame.contentWindow.postMessage(preset,'*',[channel.port2]);}
       catch{unavailable();}
@@ -112,7 +114,7 @@ export function useGamePerformance(root:RefObject<HTMLElement|null>, enabled:boo
     container.addEventListener('load',load,true);
     sync();
     return ()=>{checkSupport.current=null;stop();container.removeEventListener('load',load,true);};
-  },[root,enabled,mode,overrides]);
+  },[root,enabled,mode,overrides,options.enabled]);
   // Collapse duplicate presets when the game exposes only one control.
   const selection=support==='fps'&&mode==='high'?'balanced':
     support==='resolution'&&mode==='ultra'?'high':mode;
@@ -130,6 +132,9 @@ export function useGamePerformance(root:RefObject<HTMLElement|null>, enabled:boo
         ? 'This game uses Performance as its Battery Saver fallback.'
         : describeMode(selection,support)}
     </p>
+    {options.enabled && <p className="mt-2 flex items-center gap-2 text-xs font-medium">
+      <span aria-hidden="true" className="size-2 rounded-full bg-emerald-500"/>Game Mode on{awake?' · Screen awake':''}
+    </p>}
     {settings.advanced && Object.keys(settings.advanced).length > 0 &&
       <p className="mt-1 text-xs">Supported advanced settings take priority over this preset.</p>}
     {support!=='unavailable' && support!=='pending' && <div className="mt-2">

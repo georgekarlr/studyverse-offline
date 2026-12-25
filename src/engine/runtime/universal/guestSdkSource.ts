@@ -1,3 +1,4 @@
+import { GAME_MODE_SOURCE } from './gameModeSource';
 import { MEMORY_PRESSURE_SOURCE } from './memoryPressureSource';
 import { ENGINE_GRAPHICS_SOURCE } from './engineGraphicsSource';
 import { PERFORMANCE_SDK_SOURCE } from './performanceSdkSource';
@@ -18,6 +19,7 @@ export function buildGuestSdkFactoryCode(): string {
     ? window.__STUDYVERSE_REGISTER_CLEANUP__
     : null;
 
+  ${GAME_MODE_SOURCE}
   ${PERFORMANCE_SDK_SOURCE}
   ${ENGINE_GRAPHICS_SOURCE}
   ${MEMORY_PRESSURE_SOURCE}
@@ -1058,7 +1060,7 @@ export function buildGuestSdkFactoryCode(): string {
     );
     var checkWebGpuAdapter = function() {
       if (!webgpuApi) return Promise.resolve(false);
-      return Promise.resolve(navigator.gpu.requestAdapter()).then(
+      return Promise.resolve().then(function(){return navigator.gpu.requestAdapter(graphicsOptions({}));}).then(
         function(adapter) { return Boolean(adapter); },
         function() { return false; }
       );
@@ -2066,6 +2068,8 @@ export function buildGuestSdkFactoryCode(): string {
     setAutomaticGraphics: setAutomaticGraphics,
     registerGraphicsEffects: registerGraphicsEffects,
     bindGraphicsEngine: bindGraphicsEngine,
+    createGameRenderer: createGameRenderer,
+    prewarmShaders: prewarmShaders,
     createInstanceBatch: createInstanceBatch,
     createVisibilityQueries: createVisibilityQueries,
     createPhysicsSleep: createPhysicsSleep,

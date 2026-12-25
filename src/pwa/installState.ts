@@ -1,3 +1,4 @@
+import {fullscreenElement,systemFullscreen} from './presentation';
 import { isIOSUserAgent, isStandaloneDisplayMode } from './offlineState';
 
 export interface InstallPrompt {
@@ -62,10 +63,13 @@ export function initPwaInstall() {
   initialized = true;
   const media = window.matchMedia('(display-mode: standalone)');
   const nav = window.navigator as Navigator & { standalone?: boolean };
+  // Only a fullscreen launch counts. Fullscreen entered later in a tab
+  // must not dismiss a pending installation offer.
+  if (systemFullscreen()) pwaInstallStore.setInstalled(true);
   const updateStandalone = () => {
     // Transient DOM fullscreen can override the display-mode media query.
     // Do not lose a detected installation or infer one from browser fullscreen.
-    if (document.fullscreenElement || window.matchMedia('(display-mode: fullscreen)').matches) return;
+    if (fullscreenElement() || systemFullscreen()) return;
     pwaInstallStore.setInstalled(isStandaloneDisplayMode(media.matches, nav.standalone));
   };
   updateStandalone();

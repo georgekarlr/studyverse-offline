@@ -33,8 +33,10 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     var modeChanged=graphicsMode!==mode;
     var resize=!graphicsInitialized || modeChanged || previous.scale!==next.scale || previous.dynamic!==next.dynamic;
     var retime=modeChanged || previous.fps!==next.fps;
+    gameModeEnabled=event.data.gameMode===true;
     graphicsMode=mode;
     graphicsOverrides=next;
+    if (gameRelief && (!gameModeEnabled || mode!=='auto' || !dynamicResolution())) setGameRelief(false);
     if (resize) {
       var initial=event.data.autoScale;
       graphicsScale=mode==='auto' && !next.scale && dynamicResolution() && (initial===0.8 || initial===0.9)
@@ -78,6 +80,19 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     else {
       slowTime=Math.max(0,slowTime-elapsed*2);
       fastTime=memoryPressure ? 0 : mean<budget*1.08 ? fastTime+elapsed : Math.max(0,fastTime-elapsed*2);
+    }
+    // Only reduce creator-registered effects after a sustained slowdown at
+    // low resolution. Explicit overrides always win. Recover one step at a
+    // time and require a longer stable interval to avoid quality oscillation.
+    if (gameModeEnabled && automaticGraphics && graphicsMode==='auto') {
+      if (!gameRelief && (memoryPressure || (slowTime>=1100 && graphicsScale<=0.7))) {
+        setGameRelief(true);
+        fastTime=0;
+      } else if (gameRelief && !memoryPressure && fastTime>=6500 && graphicsScale>=scaleCeiling()) {
+        setGameRelief(false);
+        fastTime=0;
+        lastScaleAt=now;
+      }
     }
     if (now-lastScaleAt<1800) return;
     var next=graphicsScale, ceiling=scaleCeiling();

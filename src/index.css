@@ -330,8 +330,7 @@ html.immersive-game-active,html.immersive-game-active body{overflow:hidden;overs
 .immersive-game-panel button:focus-visible,.immersive-game-menu:focus-visible{outline:2px solid #7dd3fc;outline-offset:2px}
 
 /* Shared platform viewport primitives. Keep native document scrolling and zoom.
-   Do not opt into viewport-fit=cover until every gated and portal surface has
-   safe-area coverage. These values also work where env() returns zero. */
+   Shared safe insets also cover sign-in screens and top-layer dialogs. */
 :root {
   --app-viewport-height: 100vh;
   --app-safe-top: env(safe-area-inset-top, 0px);
@@ -790,3 +789,62 @@ label.holo-btn-secondary:has(input[type="file"]:focus-visible),
   .app-setup-footer > div:last-child button { width: 100%; justify-content: center; }
   .session-immersive-loading { width: max-content; max-width: 90%; justify-content: center; }
 }
+
+/* Edge-to-edge backgrounds with controls inside the usable viewport.
+   The header and drawer already handle their own cutout padding. */
+.app-shell-workspace {
+  padding-inline: var(--app-safe-left) var(--app-safe-right);
+  padding-bottom: var(--app-safe-bottom);
+}
+.holo-mobile-nav {
+  padding-inline: var(--app-safe-left) var(--app-safe-right);
+  padding-bottom: var(--app-safe-bottom);
+  min-height: calc(4rem + var(--app-safe-bottom));
+}
+@media (max-width:767px) and (min-height:501px) {
+  .app-shell-workspace:has(.workspace-with-nav) { padding-bottom:0; }
+}
+.standard-study-header { padding-top: var(--app-safe-top); }
+@media (orientation: landscape) and (min-width:480px) and (min-height:260px) and (max-height:500px) {
+  .app-shell-workspace:has(.standard-study-layout) { padding:0; }
+}
+.holo-canvas.min-h-dvh, #root > .min-h-screen {
+  padding-top: max(1.5rem,var(--app-safe-top));
+  padding-right: max(1rem,var(--app-safe-right));
+  padding-bottom: max(1.5rem,var(--app-safe-bottom));
+  padding-left: max(1rem,var(--app-safe-left));
+}
+.holo-hub-root.min-h-dvh {padding-bottom:max(5rem,var(--app-safe-bottom));}
+.fixed.inset-0:not(.persistent-preview-expanded,.immersive-game-host,.app-setup-overlay):is([role=dialog],[aria-modal=true],:has(> [role=dialog])) {
+  padding: max(1rem,var(--app-safe-top)) max(1rem,var(--app-safe-right))
+           max(1rem,var(--app-safe-bottom)) max(1rem,var(--app-safe-left));
+  overflow-y:auto;
+}
+dialog:is(.app-top-layer-dialog,.app-confirm-dialog) {
+  inset: var(--app-safe-top) var(--app-safe-right) var(--app-safe-bottom) var(--app-safe-left);
+  max-width: min(100% - var(--app-safe-left) - var(--app-safe-right) - 1.5rem, var(--container-2xl,42rem));
+  max-height: calc(var(--app-viewport-height) - var(--app-safe-top) - var(--app-safe-bottom) - 1.5rem);
+  overflow-y:auto;
+}
+dialog.app-top-layer-dialog.max-w-md,dialog.app-confirm-dialog {
+  max-width: min(100% - var(--app-safe-left) - var(--app-safe-right) - 1.5rem, var(--container-md,28rem));
+}
+/* The standard player already delivers insets through its viewport bridge.
+   Other iframes cannot see the host cutout and need a physical safe rectangle. */
+.immersive-game-host > :is(.session-immersive-stage,.adventure-immersive-stage,.independent-immersive-stage) {
+  inset:var(--app-safe-top) var(--app-safe-right) var(--app-safe-bottom) var(--app-safe-left);
+  width:auto;
+  height:auto;
+}
+.immersive-game-menu {
+  max-height:calc(var(--app-viewport-height) - var(--app-safe-top) - var(--app-safe-bottom) - 12px);
+  overflow:auto;
+}
+@media (max-height:500px) and (orientation:landscape) {
+  .immersive-game-panel {padding:.75rem;gap:.5rem;}
+  .immersive-game-scrim {align-items:safe center;}
+}
+html.sv-game-mode :is(.holo-aura-layer,.holo-orb-scene,.holo-orb-scene *) {
+  animation-play-state:paused !important;
+}
+html.sv-game-mode .holo-aura-layer {display:none;}

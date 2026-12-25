@@ -1,5 +1,6 @@
+import {canPresent,fullscreenElement,leavePresentation,present,systemFullscreen,watchPresentation} from '../../pwa/presentation';
 // Document-wide presentation only; no study or game ownership.
-export type DeviceFullscreenMode = 'windowed' | 'app' | 'other';
+export type DeviceFullscreenMode = 'windowed' | 'app' | 'other' | 'system';
 type FullscreenPort = {
   mode: () => DeviceFullscreenMode;
   supported: () => boolean;
@@ -25,6 +26,7 @@ export function createDeviceFullscreenController(port: FullscreenPort) {
   async function toggle() {
     if (state.pending) return;
     refresh();
+    if (state.mode === 'system') return;
     if (state.mode === 'other') {
       update({notice:'Exit the active game or preview fullscreen using its own controls first.'});
       return;
@@ -78,29 +80,18 @@ const doc = () => typeof document === 'undefined' ? null : document;
 export const deviceFullscreenController = createDeviceFullscreenController({
   mode: () => {
     const d = doc();
-    return !d?.fullscreenElement ? 'windowed' : d.fullscreenElement === d.documentElement ? 'app' : 'other';
+    if (!d) return 'windowed';
+    const element=fullscreenElement(d);
+    if (!element) return systemFullscreen() ? 'system' : 'windowed';
+    return element===d.documentElement ? 'app' : 'other';
   },
   supported: () => {
     const d = doc();
-    return supportsDeviceFullscreen(d);
+    return !!d && canPresent(d);
   },
-  enter: async () => {
-    const d = doc();
-    if (!d || !supportsDeviceFullscreen(d)) throw Error('Unavailable');
-    await d.documentElement.requestFullscreen({navigationUI:'hide'});
-  },
+  enter: () => present(document.documentElement),
   exit: async () => {
-    const d = doc();
-    // Never take ownership of a game or other element's fullscreen session.
-    if (d && d.fullscreenElement === d.documentElement && typeof d.exitFullscreen === 'function') await d.exitFullscreen();
+    if (fullscreenElement()===document.documentElement) await leavePresentation();
   },
-  listen: change => {
-    const d = doc();
-    d?.addEventListener('fullscreenchange',change);
-    d?.addEventListener('fullscreenerror',change);
-    return () => {
-      d?.removeEventListener('fullscreenchange',change);
-      d?.removeEventListener('fullscreenerror',change);
-    };
-  },
+  listen: change => doc() ? watchPresentation(change) : () => {},
 });

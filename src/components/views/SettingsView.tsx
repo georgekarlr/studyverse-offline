@@ -1,3 +1,4 @@
+import {GameModeSetting} from '../games/GameModeSetting';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StorageManager } from './StorageManager';
 import { PageHeading, PanelTitle } from '../ui/WorkspaceUi';
@@ -211,6 +212,7 @@ export function SettingsView({
       <section id="settings-display" tabIndex={-1} className="settings-section holo-card min-w-0 rounded-2xl p-4 sm:p-6 space-y-4">
         <PanelTitle icon={Monitor}>Display</PanelTitle>
         <DeviceFullscreenSetting />
+        <GameModeSetting />
       </section>
 
       {/* Appearance & Accessibility */}

@@ -1,3 +1,4 @@
+import {gameFrameName} from '../../runtime/gameMode';
 import {createSessionController,restoreSessionController,SESSION_PROTOCOL_VERSION,type PublicSessionState,type SessionCompletion,type SessionControllerSnapshot,type SessionFinishReason,type SessionRequestKind} from './sessionController';
 import {sanitizeRuntimeText,MAX_RUNTIME_ERROR_MESSAGE_LENGTH,MAX_RUNTIME_CONSOLE_TEXT_LENGTH} from './runtimeMessageGate';
 import type {RuntimeConsoleLevel} from './runtimeTypes';
@@ -71,6 +72,7 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
   frame.setAttribute('sandbox','allow-scripts');
   frame.title=options.session.moduleName;
   frame.style.cssText='display:block;width:100%;height:100%;min-height:240px;border:0';
+  frame.name = gameFrameName();
   frame.srcdoc=srcdoc;
   let phase:Phase='loading',lastSecond:number|null=null,loads=0,consoleCount=0,rejectionConsoleCount=0;
   let disposal:Promise<void>|undefined,resolveDisposal:(()=>void)|undefined;

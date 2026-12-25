@@ -1,3 +1,4 @@
+import {gameFrameName} from '../../runtime/gameMode';
 import {isReservedMarketplaceModuleId} from '../../marketplace/moduleIdentity';
 import type {OpenedRunnablePackage} from '../../marketplace/runnablePackage';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -613,6 +614,7 @@ function HtmlIdeGameRunner({
           title={`${module.name} game stage`}
           sandbox="allow-scripts"
           referrerPolicy="no-referrer"
+          name={gameFrameName()}
           srcDoc={preparedHtml.srcDoc}
           onLoad={handleFrameLoad}
           className="immersive-game-frame"
