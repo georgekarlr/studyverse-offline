@@ -13,10 +13,10 @@ const hexDigest = bytes => crypto.subtle.digest('SHA-256', bytes).then(hash =>
   Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, '0')).join('')
 );
 const launch = '/';
-// Optional renderers stay in the signed-off build inventory, not the initial
+// Optional renderers and codecs stay in the revisioned build inventory, not the initial
 // shell download. Only exact, versioned paths in this worker's manifest qualify.
 const optionalRenderers = new Set(urls.filter(path =>
-  /^\/assets\/studyverse-(?:playcanvas|three-webgpu)-\d+\.\d+\.\d+\.js$/.test(path)
+  /^\/assets\/studyverse-(?:playcanvas|three-webgpu|decoders)-\d+\.\d+\.\d+\.js$/.test(path)
 ));
 const required = [...new Set([launch, ...urls.filter(path => !optionalRenderers.has(path))])];
 const cacheName = crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify({buildId:WORKER_BUILD_ID,manifest})))
