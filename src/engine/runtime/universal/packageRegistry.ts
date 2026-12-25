@@ -10,11 +10,14 @@ import {
   LOCAL_MATTER_VERSION,
   LOCAL_PIXI_PATH,
   LOCAL_PIXI_VERSION,
+  LOCAL_PLAYCANVAS_PATH,
+  LOCAL_PLAYCANVAS_VERSION,
   LOCAL_RAPIER2D_PATH,
   LOCAL_RAPIER2D_VERSION,
   LOCAL_RAPIER3D_PATH,
   LOCAL_RAPIER3D_VERSION,
   LOCAL_THREE_ADDONS_PATH,
+  LOCAL_THREE_WEBGPU_PATH,
   type PackageBundleId,
 } from '../localPackageBundles';
 import {
@@ -196,6 +199,7 @@ export const BABYLON_EXPORT_SURFACE = [
 
 export const THREE_EXPORT_MAP: Readonly<Record<string, readonly string[]>> = Object.freeze({
   '.': THREE_EXPORT_SURFACE,
+  './webgpu': Object.freeze([...THREE_EXPORT_SURFACE, 'WebGPURenderer']),
   './addons/controls/OrbitControls.js': Object.freeze(['OrbitControls']),
   './addons/controls/PointerLockControls.js': Object.freeze(['PointerLockControls']),
   './addons/controls/MapControls.js': Object.freeze(['MapControls']),
@@ -300,6 +304,42 @@ export const LOCAL_PACKAGE_REGISTRY: Readonly<Record<string, RegisteredPackageEn
     ready: true,
     summary: 'Optional composable StudyVerse guest SDK utilities (lifecycle, store, DOM, loop, fixed step, viewport, input, audio, settings, capability detection).',
   }),
+  playcanvas: Object.freeze({
+    name: 'playcanvas',
+    version: LOCAL_PLAYCANVAS_VERSION,
+    builtinId: '__builtin:playcanvas',
+    bundleId: 'playcanvas',
+    license: 'MIT',
+    transport: 'bundled_asset',
+    assetPath: LOCAL_PLAYCANVAS_PATH,
+    integrityScheme: 'versioned-surface-lock',
+    exportMap: Object.freeze({ '.': Object.freeze([
+      'Application', 'Entity', 'Asset', 'AssetRegistry', 'Scene', 'GraphNode', 'Color',
+      'Vec2', 'Vec3', 'Vec4', 'Mat3', 'Mat4', 'Quat', 'BoundingBox', 'Ray', 'Mesh',
+      'MeshInstance', 'StandardMaterial', 'Texture', 'RenderTarget', 'Layer', 'Camera',
+      'Keyboard', 'Mouse', 'TouchDevice', 'createGraphicsDevice', 'DEVICETYPE_WEBGPU',
+      'DEVICETYPE_WEBGL2', 'FILLMODE_NONE', 'FILLMODE_FILL_WINDOW', 'FILLMODE_KEEP_ASPECT',
+      'RESOLUTION_AUTO', 'RESOLUTION_FIXED', 'LIGHTTYPE_DIRECTIONAL', 'LIGHTTYPE_OMNI',
+      'LIGHTTYPE_SPOT', 'PROJECTION_ORTHOGRAPHIC', 'PROJECTION_PERSPECTIVE',
+    ]) }),
+    browserConditions: Object.freeze(['browser', 'import', 'module', 'default']),
+    peerDependencies: Object.freeze([]),
+    transitiveDependencies: Object.freeze([]),
+    runtimeNeeds: Object.freeze(['webgl2', 'webgpu-optional']),
+    workerSupport: 'main_thread_only',
+    webgpuSupport: 'conditional',
+    compressedTextureSupport: Object.freeze([]),
+    limitations: Object.freeze([
+      'Use createGraphicsDevice(canvas, {deviceTypes:[DEVICETYPE_WEBGPU,DEVICETYPE_WEBGL2]}) for compatible scenes, then pass graphicsDevice to Application. Check deviceType before starting.',
+      'Use built-in materials or native WGSL for WebGPU. Runtime shader translators, remote scripts, Ammo and external decoders are not bundled.',
+      'Use a CSS-sized canvas and setCanvasResolution(RESOLUTION_AUTO) for adaptive resolution. Call app.destroy() on disposal.',
+      'Cannot be combined with Three.js or Babylon.js in the same project.',
+    ]),
+    compatibleWithHtmlEntry: false,
+    mutuallyExclusiveGroup: 'webgl-engine',
+    ready: true,
+    summary: 'Pinned offline PlayCanvas engine with Game Mode, WebGL 2 and conditional WebGPU support.',
+  }),
   three: Object.freeze({
     name: 'three',
     version: LOCAL_THREE_VERSION,
@@ -308,7 +348,7 @@ export const LOCAL_PACKAGE_REGISTRY: Readonly<Record<string, RegisteredPackageEn
     license: 'MIT',
     transport: 'bundled_asset',
     assetPath: LOCAL_THREE_PATH,
-    subpathAssetPaths: Object.freeze({ './addons/': LOCAL_THREE_ADDONS_PATH }),
+    subpathAssetPaths: Object.freeze({ './addons/': LOCAL_THREE_ADDONS_PATH, './webgpu': LOCAL_THREE_WEBGPU_PATH }),
     integrityScheme: 'versioned-surface-lock',
     exportMap: THREE_EXPORT_MAP,
     browserConditions: Object.freeze(['browser', 'import', 'module', 'default']),
@@ -319,15 +359,15 @@ export const LOCAL_PACKAGE_REGISTRY: Readonly<Record<string, RegisteredPackageEn
     webgpuSupport: 'conditional',
     compressedTextureSupport: Object.freeze(['dds-webgl-extension']),
     limitations: Object.freeze([
-      'WebGLRenderer (WebGL 2) is primary; three/webgpu and three/tsl are not bundled offline.',
+      'Import WebGPURenderer from three/webgpu and await renderer.init() for compatible scenes. Keep WebGLRenderer for GLSL ShaderMaterial and WebGL-only addons. three/tsl is not bundled.',
       'DDSLoader supports uncompressed/DXT DDS textures via GPU extensions; KTX2Loader, DRACOLoader, EXRLoader, FBXLoader, and MeshoptDecoder are unavailable offline.',
       'Workers inside opaque sandboxes must use Blob URLs created via URL.createObjectURL(new Blob(...)) and cannot import network scripts.',
-      'Cannot be combined with @babylonjs/core or Babylon addons in the same project.',
+      'Cannot be combined with PlayCanvas, @babylonjs/core or Babylon addons in the same project.',
     ]),
     compatibleWithHtmlEntry: false,
     mutuallyExclusiveGroup: 'webgl-engine',
     ready: true,
-    summary: 'Pinned offline Three.js core plus curated controls, loaders, environments, geometries, utilities, and postprocessing addons.',
+    summary: 'Pinned offline Three.js core plus optional WebGPURenderer, curated controls, loaders, environments, geometries, utilities, and postprocessing addons.',
   }),
   '@babylonjs/core': Object.freeze({
     name: '@babylonjs/core',
@@ -350,7 +390,7 @@ export const LOCAL_PACKAGE_REGISTRY: Readonly<Record<string, RegisteredPackageEn
       'Engine (WebGL 2) is primary; WebGPUEngine requires browser navigator.gpu adapter support and explicit await engine.initAsync().',
       '@babylonjs/havok native physics and @babylonjs/inspector are not bundled offline; pair with @dimforge/rapier3d-compat for 3D rigid-body physics.',
       'Only curated root symbols from @babylonjs/core are exported; arbitrary deep internal subpaths cannot be imported directly by user code.',
-      'Cannot be combined with three in the same project.',
+      'Cannot be combined with three or playcanvas in the same project.',
     ]),
     compatibleWithHtmlEntry: false,
     mutuallyExclusiveGroup: 'webgl-engine',
@@ -674,8 +714,7 @@ const KNOWN_UNSUPPORTED_SPECIFIER_HINTS: Readonly<Record<string, string>> = Obje
   'three/addons/libs/meshopt_decoder.module.js': 'Meshopt decoder module is not bundled offline. Export standard GLB/GLTF buffers without EXT_meshopt_compression.',
   'three/addons/loaders/FBXLoader.js': 'FBXLoader is not supported. Convert models to GLB/GLTF, OBJ, or STL.',
   'three/addons/loaders/EXRLoader.js': 'EXRLoader is not bundled offline. Use Radiance HDR (.hdr) via HDRLoader or RGBELoader.',
-  'three/webgpu': 'Three.js WebGPU backend is not bundled offline. Import from "three" and check detectCapabilities().webgpuApi from "studyverse/sdk".',
-  'three/tsl': 'Three.js TSL/WebGPU shading language is not bundled offline. Use GLSL ShaderMaterial from "three".',
+  'three/tsl': 'Three.js TSL is not bundled offline. Use built-in materials or WebGLRenderer with GLSL ShaderMaterial from "three".',
   '@babylonjs/loaders/FBX': 'FBX loader is not bundled offline. Convert models to GLB/GLTF, OBJ, or STL.',
   '@babylonjs/loaders/FBX/index.js': 'FBX loader is not bundled offline. Convert models to GLB/GLTF, OBJ, or STL.',
   '@babylonjs/loaders/USD': 'USD/USDZ loader is not bundled offline. Convert models to GLB/GLTF, OBJ, or STL.',
@@ -685,7 +724,7 @@ const KNOWN_UNSUPPORTED_SPECIFIER_HINTS: Readonly<Record<string, string>> = Obje
   '@babylonjs/loaders/SPLAT': 'Gaussian splat loader is not bundled offline.',
   '@babylonjs/loaders/SPLAT/index.js': 'Gaussian splat loader is not bundled offline.',
   '@babylonjs/havok': '@babylonjs/havok is not bundled offline. Use "@dimforge/rapier3d-compat" for 3D rigid-body physics.',
-  '@babylonjs/inspector': '@babylonjs/inspector debug UI is not bundled in the guest sandbox.',
+  '@babylonjs/inspector': '@babylonjs/inspector is not bundled in the guest sandbox.',
   '@babylonjs/procedural-textures': '@babylonjs/procedural-textures is not bundled offline. Use "@babylonjs/materials" or CanvasTexture/DynamicTexture.',
   'cannon-es': 'cannon-es is not installed. Use "@dimforge/rapier3d-compat" for 3D physics.',
 });
@@ -823,6 +862,9 @@ export function resolvePackageSpecifier(
   const bundleIds: PackageBundleId[] = [];
   if (pkg.bundleId) {
     bundleIds.push(pkg.bundleId);
+  }
+  if (pkg.name === 'three' && parsed.subpath === './webgpu') {
+    bundleIds.push('three/webgpu');
   }
   if (pkg.name === 'three' && parsed.subpath.startsWith('./addons/')) {
     bundleIds.push('three/addons');
