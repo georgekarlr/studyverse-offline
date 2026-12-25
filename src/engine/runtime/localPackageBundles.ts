@@ -16,6 +16,9 @@ import {
 import { verifyOfflinePackageAssets } from '../../pwa/pwaRegistration';
 
 export const LOCAL_THREE_ADDONS_PATH = '/assets/studyverse-three-addons-0.183.2.js';
+export const LOCAL_THREE_WEBGPU_PATH = '/assets/studyverse-three-webgpu-0.183.2.js';
+export const LOCAL_PLAYCANVAS_VERSION = '2.10.0';
+export const LOCAL_PLAYCANVAS_PATH = '/assets/studyverse-playcanvas-2.10.0.js';
 export const LOCAL_BABYLON_ADDONS_VERSION = LOCAL_BABYLON_VERSION;
 export const LOCAL_BABYLON_LOADERS_PATH = '/assets/studyverse-babylon-loaders-9.32.0.js';
 export const LOCAL_BABYLON_GUI_PATH = '/assets/studyverse-babylon-gui-9.32.0.js';
@@ -35,6 +38,24 @@ export const LOCAL_RAPIER2D_PATH = '/assets/studyverse-rapier2d-0.21.0.js';
 
 export const LOCAL_RAPIER3D_VERSION = '0.21.0';
 export const LOCAL_RAPIER3D_PATH = '/assets/studyverse-rapier3d-0.21.0.js';
+
+const threeWebGpuCapability = createLocalEngineCapability({
+  version: LOCAL_THREE_VERSION,
+  path: LOCAL_THREE_WEBGPU_PATH,
+  globalName: 'StudyVerseThreeWebGpuModule',
+  moduleId: '__builtin:three/webgpu',
+  label: 'Three.js WebGPU',
+  maxBytes: 4 * 1024 * 1024,
+});
+
+const playCanvasCapability = createLocalEngineCapability({
+  version: LOCAL_PLAYCANVAS_VERSION,
+  path: LOCAL_PLAYCANVAS_PATH,
+  globalName: 'StudyVersePlayCanvasModule',
+  moduleId: '__builtin:playcanvas',
+  label: 'PlayCanvas',
+  maxBytes: 4 * 1024 * 1024,
+});
 
 const threeAddonsCapability = createLocalEngineCapability({
   version: LOCAL_THREE_VERSION,
@@ -124,6 +145,8 @@ const rapier3dCapability = createLocalEngineCapability({
 export type PackageBundleId =
   | 'three'
   | 'three/addons'
+  | 'three/webgpu'
+  | 'playcanvas'
   | '@babylonjs/core'
   | '@babylonjs/loaders'
   | '@babylonjs/gui'
@@ -159,6 +182,8 @@ const CAPABILITY_BY_BUNDLE_ID: Record<
     factory: (b) => localThreeModuleFactory(b as LocalThreeBundle),
   },
   'three/addons': wrapCapability(threeAddonsCapability),
+  'three/webgpu': wrapCapability(threeWebGpuCapability),
+  playcanvas: wrapCapability(playCanvasCapability),
   '@babylonjs/core': {
     load: loadLocalBabylonBundle as () => Promise<LocalEngineBundle<string>>,
     factory: (b) => localBabylonModuleFactory(b as LocalBabylonBundle),
@@ -176,6 +201,8 @@ const CAPABILITY_BY_BUNDLE_ID: Record<
 export const BUNDLE_PATHS_BY_ID: Readonly<Record<PackageBundleId, string>> = Object.freeze({
   three: LOCAL_THREE_PATH,
   'three/addons': LOCAL_THREE_ADDONS_PATH,
+  'three/webgpu': LOCAL_THREE_WEBGPU_PATH,
+  playcanvas: LOCAL_PLAYCANVAS_PATH,
   '@babylonjs/core': LOCAL_BABYLON_PATH,
   '@babylonjs/loaders': LOCAL_BABYLON_LOADERS_PATH,
   '@babylonjs/gui': LOCAL_BABYLON_GUI_PATH,
@@ -299,7 +326,9 @@ const BABYLON_SUBPATH_PARENTS: Readonly<Record<string, string>> = {
 
 const EMIT_ORDER: readonly PackageBundleId[] = [
   'three',
+  'three/webgpu',
   'three/addons',
+  'playcanvas',
   '@babylonjs/core',
   '@babylonjs/loaders',
   '@babylonjs/gui',
@@ -320,6 +349,12 @@ export function emitPackageModuleFactories(
   for (const id of EMIT_ORDER) {
     const bundle = bundles.get(id);
     if (!bundle) continue;
+    // Keep one copy of Three.Core for WebGPU, WebGL fallback and all addons.
+    // The combined factory below verifies the WebGPU bundle independently.
+    if (id === 'three' && bundles.has('three/webgpu')) {
+      out.push('"__builtin:three":function(module,exports,__require){module.exports=__require("__builtin:three/webgpu");}');
+      continue;
+    }
     out.push(CAPABILITY_BY_BUNDLE_ID[id].factory(bundle));
   }
 

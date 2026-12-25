@@ -52,6 +52,7 @@
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
     "three": "0.183.2",
+    "playcanvas": "2.10.0",
     "@babylonjs/core": "9.32.0",
     "@babylonjs/loaders": "9.32.0",
     "@babylonjs/gui": "9.32.0",

@@ -7,6 +7,10 @@ import {resolveBuildMetadata, writeOfflineShell} from './scripts/build-offline-s
 import {buildLocalThreeBundle,buildLocalThreeAddonsBundle,THREE_ASSET_PATH,THREE_ADDONS_ASSET_PATH} from './scripts/build-three-bundle.mjs';
 import {buildLocalBabylonBundle,BABYLON_ASSET_PATH} from './scripts/build-babylon-bundle.mjs';
 import {
+  buildLocalPlayCanvasBundle,PLAYCANVAS_ASSET_PATH,
+  buildLocalThreeWebGpuBundle,THREE_WEBGPU_ASSET_PATH,
+} from './scripts/build-renderer-packages.mjs';
+import {
   buildLocalBabylonLoadersBundle,BABYLON_LOADERS_ASSET_PATH,
   buildLocalBabylonGuiBundle,BABYLON_GUI_ASSET_PATH,
   buildLocalBabylonMaterialsBundle,BABYLON_MATERIALS_ASSET_PATH,
@@ -24,6 +28,8 @@ import {buildLocalIndependentHostBundle,INDEPENDENT_HOST_ASSET_PATH} from './scr
 const localEngineAssets=[
   {path:THREE_ASSET_PATH,build:buildLocalThreeBundle},
   {path:THREE_ADDONS_ASSET_PATH,build:buildLocalThreeAddonsBundle},
+  {path:THREE_WEBGPU_ASSET_PATH,build:buildLocalThreeWebGpuBundle},
+  {path:PLAYCANVAS_ASSET_PATH,build:buildLocalPlayCanvasBundle},
   {path:BABYLON_ASSET_PATH,build:buildLocalBabylonBundle},
   {path:BABYLON_LOADERS_ASSET_PATH,build:buildLocalBabylonLoadersBundle},
   {path:BABYLON_GUI_ASSET_PATH,build:buildLocalBabylonGuiBundle},
