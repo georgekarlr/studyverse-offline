@@ -17,6 +17,8 @@ import { verifyOfflinePackageAssets } from '../../pwa/pwaRegistration';
 
 export const LOCAL_THREE_ADDONS_PATH = '/assets/studyverse-three-addons-0.183.2.js';
 export const LOCAL_THREE_WEBGPU_PATH = '/assets/studyverse-three-webgpu-0.183.2.js';
+export const LOCAL_DECODER_VERSION = LOCAL_THREE_VERSION;
+export const LOCAL_DECODER_PATH = '/assets/studyverse-decoders-0.183.2.js';
 export const LOCAL_PLAYCANVAS_VERSION = '2.10.0';
 export const LOCAL_PLAYCANVAS_PATH = '/assets/studyverse-playcanvas-2.10.0.js';
 export const LOCAL_BABYLON_ADDONS_VERSION = LOCAL_BABYLON_VERSION;
@@ -38,6 +40,15 @@ export const LOCAL_RAPIER2D_PATH = '/assets/studyverse-rapier2d-0.21.0.js';
 
 export const LOCAL_RAPIER3D_VERSION = '0.21.0';
 export const LOCAL_RAPIER3D_PATH = '/assets/studyverse-rapier3d-0.21.0.js';
+
+const decoderCapability = createLocalEngineCapability({
+  version: LOCAL_DECODER_VERSION,
+  path: LOCAL_DECODER_PATH,
+  globalName: 'StudyVerseDecoderModule',
+  moduleId: '__builtin:@studyverse/decoders',
+  label: 'Offline texture and geometry decoders',
+  maxBytes: 2 * 1024 * 1024,
+});
 
 const threeWebGpuCapability = createLocalEngineCapability({
   version: LOCAL_THREE_VERSION,
@@ -147,6 +158,7 @@ export type PackageBundleId =
   | 'three/addons'
   | 'three/webgpu'
   | 'playcanvas'
+  | '@studyverse/decoders'
   | '@babylonjs/core'
   | '@babylonjs/loaders'
   | '@babylonjs/gui'
@@ -184,6 +196,7 @@ const CAPABILITY_BY_BUNDLE_ID: Record<
   'three/addons': wrapCapability(threeAddonsCapability),
   'three/webgpu': wrapCapability(threeWebGpuCapability),
   playcanvas: wrapCapability(playCanvasCapability),
+  '@studyverse/decoders': wrapCapability(decoderCapability),
   '@babylonjs/core': {
     load: loadLocalBabylonBundle as () => Promise<LocalEngineBundle<string>>,
     factory: (b) => localBabylonModuleFactory(b as LocalBabylonBundle),
@@ -203,6 +216,7 @@ export const BUNDLE_PATHS_BY_ID: Readonly<Record<PackageBundleId, string>> = Obj
   'three/addons': LOCAL_THREE_ADDONS_PATH,
   'three/webgpu': LOCAL_THREE_WEBGPU_PATH,
   playcanvas: LOCAL_PLAYCANVAS_PATH,
+  '@studyverse/decoders': LOCAL_DECODER_PATH,
   '@babylonjs/core': LOCAL_BABYLON_PATH,
   '@babylonjs/loaders': LOCAL_BABYLON_LOADERS_PATH,
   '@babylonjs/gui': LOCAL_BABYLON_GUI_PATH,
@@ -329,6 +343,7 @@ const EMIT_ORDER: readonly PackageBundleId[] = [
   'three/webgpu',
   'three/addons',
   'playcanvas',
+  '@studyverse/decoders',
   '@babylonjs/core',
   '@babylonjs/loaders',
   '@babylonjs/gui',
