@@ -39,11 +39,47 @@ export const GAME_MODE_SOURCE = String.raw`
     return await factories.webgl2(options);
   }
 
+  // PlayCanvas 2.10 builds material variants on a real draw. Request one
+  // frame through its own tick so WebGPU frame setup and XR remain engine-owned.
+  var warmingFrames = new Map();
+  if (registerGlobalCleanup) registerGlobalCleanup(function(){
+    warmingFrames.forEach(function(job){ job.cancel(); });
+  });
+  function warmPlayCanvasFrame(app) {
+    if (app.xr?.active || app.graphicsDevice.contextLost || document.hidden ||
+        typeof app.once!=='function' || typeof app.off!=='function' || !('renderNextFrame' in app)) return false;
+    var existing=warmingFrames.get(app);
+    if (existing) return existing.promise;
+    var resolveFrame, timer, settled=false;
+    var promise=new Promise(function(resolve){resolveFrame=resolve;});
+    function finish(ok) {
+      if (settled) return;
+      settled=true;
+      clearTimeout(timer);
+      warmingFrames.delete(app);
+      try {app.off('postrender',drawn);app.off('destroy',cancel);} catch (_e) {}
+      resolveFrame(ok);
+    }
+    function cancel(){finish(false);}
+    function drawn(){finish(!memoryStopped && !memoryPressure && !app.graphicsDevice?.contextLost);}
+    warmingFrames.set(app,{promise:promise,cancel:cancel});
+    try {
+      timer=setTimeout(cancel,1000);
+      app.once('destroy',cancel);
+      app.once('postrender',drawn);
+      app.renderNextFrame=true;
+    } catch (_e) {cancel();}
+    return promise;
+  }
+
   // Call during scene loading with representative materials, including special
   // attacks. Never trigger shader compilation from the live frame callback.
   async function prewarmShaders(renderer,scene,camera) {
-    if (!gameModeEnabled || launchHints?.[2]!=='warm' || !scene || memoryPressure) return false;
+    if (!gameModeEnabled || launchHints?.[2]!=='warm' || !scene || memoryPressure || memoryStopped) return false;
     try {
+      if (renderer?.scene===scene && renderer.graphicsDevice && typeof renderer.render==='function') {
+        return await warmPlayCanvasFrame(renderer);
+      }
       if (camera && typeof renderer?.compileAsync==='function') {
         await renderer.compileAsync(scene,camera);
         return true;
