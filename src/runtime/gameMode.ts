@@ -38,7 +38,10 @@ export function gameFrameName() {
 let players=0;
 export const gameModeActive = () => players>0;
 export function beginGameMode() {
-  if (++players===1) document.documentElement.classList.add('sv-game-mode');
+  if (++players===1) {
+    document.documentElement.classList.add('sv-game-mode');
+    window.dispatchEvent(new Event('sv-game-mode-start'));
+  }
   return () => {
     if (--players===0) {
       document.documentElement.classList.remove('sv-game-mode');

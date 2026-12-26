@@ -32,6 +32,9 @@ const MANUAL_SECTIONS: Array<{ title: string; body: string[] }> = [
     title: 'Navigation',
     body: [
       'On the Dashboard, choose Find study sets to open the Library. Once you have a set with items, Start practice opens study setup for the suggested set. Open Library to choose another set, save an online copy or filter by subject. Clear filters restores the full list.',
+      'Open the bell beside your account icon to check for updates. The badge counts ready app updates, games with a newer or pending version, and previously prepared packages that need downloading again. Opening the bell leaves the count in place until the updates are resolved.',
+      'Choose App updates to review a StudyVerse release in Settings. Manage packages opens the offline package list. Extras you have never prepared are optional and do not increase the badge.',
+      'Select a game notification to open its category in Owned Games. Check for updates refreshes game versions while online. Automatic checks pause during gameplay. For a paid game, switching the cloud version and updating this device are separate decisions. A successful device update permanently resets that game’s local saves and progress.',
       'In Settings, use the shortcuts to jump to a section. Choose Storage & Backups to manage local data, export a backup or restore your library, or App updates to check for a new version.',
       'Search the Manual for a topic or phrase. Matching topics and passages appear automatically. Clear search to return to your previous sections.',
       'Use the sidebar for Dashboard, Library and Games. Select your account icon at the top right to open My Profile, Account & security, Manual or Settings. Press Escape or tap outside the menu to close it.',

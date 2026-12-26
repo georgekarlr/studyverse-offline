@@ -1,3 +1,4 @@
+import {useGameUpdateFocus} from '../notifications/gameUpdateFocus';
 import {EditorPublicationAction} from '../ide/EditorPublicationAction';
 import { IdePaneSwitcher, type IdePane } from '../ide/IdePaneSwitcher';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -438,6 +439,10 @@ function SharedGameModulesIdeView({
   }, []);
 
   const [tab, setTab] = useState<'modules' | 'ide'>('modules');
+  const updateFocus = useGameUpdateFocus();
+  useEffect(() => {
+    if (updateFocus) setTab('modules');
+  }, [updateFocus]);
   const [ideStep, setIdeStep] = useState<IdeStep>(initialBootstrap.ideStep);
   const [editingId, setEditingId] = useState<string | undefined>(initialBootstrap.editingId);
   const [framework, setFramework] = useState<GameFrameworkId>(initialBootstrap.framework);

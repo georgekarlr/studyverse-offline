@@ -1,3 +1,4 @@
+import {useGameUpdateFocus} from '../notifications/gameUpdateFocus';
 import {EditorPublicationAction} from './EditorPublicationAction';
 import { IdePaneSwitcher, type IdePane } from './IdePaneSwitcher';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -184,6 +185,10 @@ export function IndependentAuthoringWorkspace({
   const [catalog, setCatalog] = useState(() => listProjects(repo));
   const [saveSummaries, setSaveSummaries] = useState(() => listSaveSummariesMap(repo));
   const [library, setLibrary] = useState(sharedWorkspace && !routeGameId);
+  const updateFocus = useGameUpdateFocus();
+  useEffect(() => {
+    if (updateFocus) setLibrary(true);
+  }, [updateFocus]);
   const [liveTestConfig, setLiveTestConfig] = useState<GameIdeLiveTestConfig>({});
   const [liveTestSyncTick, setLiveTestSyncTick] = useState(0);
   const [recoveryReady, setRecoveryReady] = useState(false);

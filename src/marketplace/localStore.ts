@@ -1,3 +1,4 @@
+import {collectMarketplaceItems,ownedGamesChanged} from './metadataPages';
 import {isSupportedRuntime} from './runtimeLimits';
 import type { Database } from 'sql.js';
 import { LIBRARY_IDB_NAME, type OfflineSqliteDatabase } from '../persistence/sqliteDatabase';
@@ -156,19 +157,7 @@ export class MarketplaceLocalStore {
   */
  private async refresh<T extends {publicationId:string}>(kind:CacheKind,load:(cursor:string|null)=>Promise<MarketplacePage<T>>):Promise<Cache<T>>{
   const previous=this.readCache<T>(kind);
-  const items:T[]=[];const seen=new Set<string>();const cursors=new Set<string>();
-  let cursor:string|null=null;
-  do{
-   this.requireWorkspace();
-   const page=await load(cursor);
-   for(const item of page.items){
-    if(seen.has(item.publicationId)||items.length>=10000)throw new Error('Marketplace metadata changed or exceeds the local page budget.');
-    seen.add(item.publicationId);items.push(item);
-   }
-   cursor=page.nextCursor;
-   if(cursor!==null){if(cursors.has(cursor)||cursors.size>=100)throw new Error('Marketplace pagination is inconsistent.');cursors.add(cursor);}
-  }while(cursor!==null);
-  this.requireWorkspace();
+  const items=await collectMarketplaceItems(load,()=>this.requireWorkspace());
   const snapshot:Cache<T>={generation:crypto.randomUUID(),fetchedAt:now(),items};
   await this.sqlite.runInTransaction(db=>{
    const current=one(db,'SELECT generation FROM marketplace_metadata_cache WHERE account_id=? AND kind=?',[this.owner,kind]);
@@ -177,6 +166,7 @@ export class MarketplaceLocalStore {
     ON CONFLICT(account_id,kind) DO UPDATE SET generation=excluded.generation,fetched_at=excluded.fetched_at,items_json=excluded.items_json`,
     [this.owner,kind,snapshot.generation,snapshot.fetchedAt,JSON.stringify(snapshot.items)]);
   });
+  if(kind==='owned'&&typeof window!=='undefined')window.dispatchEvent(new Event(ownedGamesChanged));
   return snapshot;
  }
  fetchOwned(api:MarketplaceApi,signal?:AbortSignal){

@@ -356,6 +356,18 @@ html.immersive-game-active,html.immersive-game-active body{overflow:hidden;overs
   padding-left: max(var(--app-header-inline), var(--app-safe-left));
   padding-right: max(var(--app-header-inline), var(--app-safe-right));
 }
+.app-update-panel {
+  right: max(var(--app-header-inline), var(--app-safe-right));
+  width: min(24rem, calc(100vw - 2 * var(--app-header-inline) - var(--app-safe-left) - var(--app-safe-right)));
+  max-height: calc(var(--app-viewport-height) - var(--app-header-height) - var(--app-safe-top) - var(--app-safe-bottom) - 1rem);
+}
+[id^="owned-game-"]:focus {
+  outline: 2px solid #6366f1;
+  outline-offset: 2px;
+}
+@media (max-width: 479px) {
+  .app-shell-header .workspace-wordmark > :last-child {display:none;}
+}
 .app-account-menu {
   width: min(18rem, calc(100vw - 2 * var(--app-header-inline) - var(--app-safe-left) - var(--app-safe-right)));
   max-height: calc(var(--app-viewport-height) - var(--app-header-height) - var(--app-safe-top) - var(--app-safe-bottom) - 1rem);
@@ -848,3 +860,13 @@ html.sv-game-mode :is(.holo-aura-layer,.holo-orb-scene,.holo-orb-scene *) {
   animation-play-state:paused !important;
 }
 html.sv-game-mode .holo-aura-layer {display:none;}
+
+/* Keep all header actions reachable beside the bell on narrow phones. */
+@media (max-width: 339px) {
+  .app-shell-header {gap:0;}
+  .app-shell-header .app-header-install,
+  .app-shell-header .app-header-fullscreen,
+  .app-shell-header .app-header-account,
+  .app-shell-header > button[aria-label="Search study sets"],
+  .app-shell-header .app-shell-mobile-toggle {width:2.5rem;min-width:2.5rem;}
+}

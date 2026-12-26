@@ -1,14 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { BUNDLE_PATHS_BY_ID } from '../../engine/runtime/localPackageBundles';
-import { verifyOfflinePackageAssets } from '../../pwa/pwaRegistration';
-
-const packages = [
-  { id: 'playcanvas', label: 'PlayCanvas' },
-  { id: 'three/webgpu', label: 'Three.js WebGPU' },
-  { id: '@studyverse/decoders', label: 'Texture and geometry decoders' },
-] as const;
-type PackageId = typeof packages[number]['id'];
-const paths = packages.map(({ id }) => BUNDLE_PATHS_BY_ID[id]);
+import {checkOfflinePackages, offlinePackages as packages, packageStatusChanged, type PackageId} from '../../pwa/offlineGamePackages';
 
 interface Props {
   online: boolean;
@@ -25,10 +17,11 @@ export function OfflineGamePackages({ online, locked }: Props) {
     let current = true;
     const path = request.prepare && BUNDLE_PATHS_BY_ID[request.prepare];
     setError('');
-    void verifyOfflinePackageAssets(paths, path).then(result => {
+    void checkOfflinePackages(request.prepare).then(result => {
+      if (result.verified) window.dispatchEvent(new Event(packageStatusChanged));
       if (!current) return;
       setCached(result.cached);
-      if (!result.supported || result.unavailable || result.cached.length + result.missing.length !== paths.length) {
+      if (!result.verified) {
         setError('Unable to check packages. Restart the app and try again.');
       } else if (path && !result.cached.includes(path)) {
         setError('Could not save this package. Check your connection and available device storage, then try again.');
@@ -42,7 +35,7 @@ export function OfflineGamePackages({ online, locked }: Props) {
   }, [request]);
 
   return (
-    <div className="space-y-3 border-t border-slate-200 pt-4 dark:border-slate-700">
+    <div id="settings-game-packages" tabIndex={-1} className="settings-section space-y-3 border-t border-slate-200 pt-4 dark:border-slate-700">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">Offline game packages</h3>
         <button type="button" disabled={locked || !!request} onClick={() => setRequest({})}

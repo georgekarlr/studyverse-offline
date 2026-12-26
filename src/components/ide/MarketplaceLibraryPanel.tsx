@@ -1,3 +1,5 @@
+import {useGameUpdateFocus} from '../notifications/gameUpdateFocus';
+import {ownedGamesChanged} from '../../marketplace/metadataPages';
 import {GamePlatformBadge} from './GamePlatformDetails';
 import {cachedTarget} from '../../marketplace/gamePlatform';
 import {pricingLabel} from '../../marketplace/gamePricing';
@@ -87,7 +89,7 @@ function OwnedGameCard({changeLibrary,source,game,installation,repo,locked,onlin
   !available?'This version is temporarily unavailable.':
   update?'Update available':null;
  return (
-  <article aria-label={title} className="holo-card flex min-w-0 flex-col gap-3 rounded-2xl p-5">
+  <article id={'owned-game-'+publicationId} tabIndex={-1} aria-label={title} className="holo-card flex min-w-0 flex-col gap-3 rounded-2xl p-5">
    <div className="flex flex-wrap items-center justify-between gap-2">
     <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
      {game ? 'Version '+game.metadata.versionLabel : 'Account game'}
@@ -209,6 +211,13 @@ function ScopedMarketplaceLibraryPanel(props:Props){
    }finally{if(active.current)setRefreshing(false);}
   });
  }
+ const updateFocus=useGameUpdateFocus();
+ useEffect(()=>{
+  if(!updateFocus)return;
+  lastVisit.current='local';
+  setInstalledOnly(false);
+  setSourceFilter('all');
+ },[updateFocus]);
  useEffect(()=>{
   if(tab!=='owned'){setInstalledOnly(false);setSourceFilter('all');}
   if(!online&&refreshing)abort.current?.abort();
@@ -218,7 +227,20 @@ function ScopedMarketplaceLibraryPanel(props:Props){
   lastVisit.current=tab;
   if(refreshBoth)setRefreshBoth(false);
   refresh(refreshBoth);
- },[service,online,tab,busy,props.installationBusy,refreshBoth,refreshing]);
+ },[service,online,tab,busy,props.installationBusy,refreshBoth,refreshing,updateFocus]);
+ useEffect(()=>{
+  if(!updateFocus||tab!=='owned'||loading||busy||working.current||props.installationBusy||
+     installedOnly||sourceFilter!=='all'||!service)return;
+  const frame=requestAnimationFrame(()=>{
+   const card=document.getElementById('owned-game-'+updateFocus.publicationId);
+   if(card){
+    card.focus({preventScroll:true});
+    card.scrollIntoView({block:'center'});
+   }else if(!error)setNotice('This game is no longer listed. Refresh Owned Games to check again.');
+   updateFocus.complete();
+  });
+  return ()=>cancelAnimationFrame(frame);
+ },[updateFocus,tab,loading,busy,props.installationBusy,installedOnly,sourceFilter,service,error]);
  function published(){
   if(!active.current)return;
   setInstalledOnly(false);
@@ -259,7 +281,10 @@ function ScopedMarketplaceLibraryPanel(props:Props){
  }
  const listing=submission?.publication;
  function notify(text:string){if(active.current)setNotice(text);}
- function changed(){if(active.current)onChanged?.();}
+ function changed(){
+  window.dispatchEvent(new Event(ownedGamesChanged));
+  if(active.current)onChanged?.();
+ }
  function download(id:string,selection:DownloadSelection,reset:boolean){if(!online||working.current)return;void run(async(s,signal)=>{
   setDownloading(owned.find(g=>g.publicationId===id)?.metadata.title??'Game');
   const result=await s.runDownload(id,selection,reset,(done,total)=>{if(active.current)setProgress({done,total});},signal);
@@ -269,7 +294,7 @@ function ScopedMarketplaceLibraryPanel(props:Props){
   if(reset)setConfirm({requiresNetwork:true,title:'Update installed game?',description:'A successful runtime update permanently resets this game’s local saves and progress. Your library entry and completed study history remain. The old installation stays intact if the update fails.',label:'Update Game',destructive:true,action:()=>download(id,selection,true)});
   else download(id,selection,false);
  }
- function cancelDownload(id:string){setConfirm({requiresNetwork:true,title:'Cancel download?',description:'Discard staged download data. The current installed game and saves will not be changed.',label:'Cancel Download',destructive:true,action:()=>{void run(async(s,signal)=>{const warning=await s.cancelDownload(id,signal);notify(warning??'Download canceled.');});}});}
+ function cancelDownload(id:string){setConfirm({requiresNetwork:true,title:'Cancel download?',description:'Discard staged download data. The current installed game and saves will not be changed.',label:'Cancel Download',destructive:true,action:()=>{void run(async(s,signal)=>{const warning=await s.cancelDownload(id,signal);notify(warning??'Download canceled.');changed();});}});}
  function changeLibrary(game:OwnedGame,action:LibraryChange){
   const size=mb(game.runtime?.byteLength??0);
   const prompt=action==='remove'?{

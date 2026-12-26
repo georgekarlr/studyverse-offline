@@ -1,3 +1,5 @@
+import {UpdateBell, type UpdateDestination} from './components/notifications/UpdateBell';
+import {GameUpdateContext, type GameUpdateFocus} from './components/notifications/gameUpdateFocus';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StudySetEditorView } from './components/editor/StudySetEditorView';
 import { AdventureLaunchModal } from './components/player/AdventureLaunchModal';
@@ -117,6 +119,19 @@ function Workspace({ owner, openAccount, bootEntry }: { owner: string; openAccou
     startup.notice
   );
   const [refreshTick, setRefreshTick] = useState(0);
+  const [gameFocus,setGameFocus] = useState<{route: AppLocation; request: GameUpdateFocus} | null>(null);
+  const [settingsFocus,setSettingsFocus] = useState<{section: string} | null>(null);
+  useEffect(() => {
+    if (gameFocus && gameFocus.route !== location) setGameFocus(null);
+    if (!settingsFocus || location.kind !== 'settings') return;
+    const frame = requestAnimationFrame(() => {
+      const section = document.getElementById(settingsFocus.section) ?? document.getElementById('settings-offline');
+      section?.focus({preventScroll:true});
+      section?.scrollIntoView({block:'start'});
+      setSettingsFocus(null);
+    });
+    return () => cancelAnimationFrame(frame);
+  },[location,settingsFocus,gameFocus]);
 
   const [prefs, setPrefs] = useState<UserPreferences>(DEFAULT_PREFS);
   const [activeSetId, setActiveSetId] = useState<string>(() =>
@@ -730,6 +745,25 @@ function Workspace({ owner, openAccount, bootEntry }: { owner: string; openAccou
     [activeSetId, navigateTo, selectedGameType]
   );
 
+  function reviewUpdate(destination: UpdateDestination) {
+    if (typeof destination === 'string') {
+      handleNavigateRoute('settings', () => setSettingsFocus({
+        section: destination === 'packages' ? 'settings-game-packages' : 'settings-offline',
+      }));
+      return;
+    }
+    const next: AppLocation = {kind:'games', category:destination.category};
+    // Even a same-category jump can leave an unsaved new project.
+    runWithNavigationGuard(() => {
+      setGameFocus({route:next, request:{
+        publicationId:destination.publicationId,
+        complete:()=>setGameFocus(current => current?.route === next ? null : current),
+      }});
+      commitLocation(next);
+      setNavigationNotice(null);
+    });
+  }
+
   const handleOpenGames = useCallback(
     (categoryId: GameIntegrationType, onAccepted?: () => void) => {
       const enabledCategory = trySelectGameIntegrationType(categoryId);
@@ -918,6 +952,7 @@ function Workspace({ owner, openAccount, bootEntry }: { owner: string; openAccou
         onCreateStudySet={handleCreateSet}
         onOpenAccount={openAccount}
         onSearchSets={query => handleNavigateRoute('library', () => setSearchRequest({ query }))}
+        notifications={<UpdateBell repo={repo} owner={owner} onReview={reviewUpdate}/>}
         focusStudy={isFocusStudy}
       >
         <main id="workspace-content" tabIndex={-1} className="outline-none relative z-10 flex-1 w-full min-w-0 max-w-full overflow-x-clip holo-view-enter">
@@ -1231,47 +1266,49 @@ function Workspace({ owner, openAccount, bootEntry }: { owner: string; openAccou
             ))}
 
           {location.kind === 'games' && (
-            <GameModulesIdeView
-              owner={owner}
-              integrationType={selectedGameType}
-              modules={editorModules}
-              sets={allFullSets}
-              repo={repo}
-              routeGameId={location.gameId}
-              onSelectGameRoute={handleSelectGameRoute}
-              onModulesChanged={triggerRefresh}
-              registerNavigationGuard={registerGamesNavigationGuard}
-              onReturnToSafeCategory={() => {
-                setNavigationNotice(null);
-                navigateTo({ kind: 'games', category: 'standard_study' }, { skipGuard: true });
-              }}
-              onPlayAdventure={
-                adventureEnabled
-                  ? (mod) => {
-                      runWithNavigationGuard(() => {
-                        const summary =
-                          repo
-                            .listGameSaveSummaries('study_adventure')
-                            .find((s) => s.moduleId === mod.id) ?? null;
-                        setAdventureLaunchTarget({ mod, saveSummary: summary });
-                      });
-                    }
-                  : undefined
-              }
-              onPlayIndependent={
-                independentEnabled
-                  ? (mod) => {
-                      runWithNavigationGuard(() => {
-                        const summary =
-                          repo
-                            .listGameSaveSummaries('independent')
-                            .find((s) => s.moduleId === mod.id) ?? null;
-                        setIndependentLaunchTarget({ mod, saveSummary: summary });
-                      });
-                    }
-                  : undefined
-              }
-            />
+            <GameUpdateContext.Provider value={gameFocus?.route === location ? gameFocus.request : null}>
+              <GameModulesIdeView
+                owner={owner}
+                integrationType={selectedGameType}
+                modules={editorModules}
+                sets={allFullSets}
+                repo={repo}
+                routeGameId={location.gameId}
+                onSelectGameRoute={handleSelectGameRoute}
+                onModulesChanged={triggerRefresh}
+                registerNavigationGuard={registerGamesNavigationGuard}
+                onReturnToSafeCategory={() => {
+                  setNavigationNotice(null);
+                  navigateTo({ kind: 'games', category: 'standard_study' }, { skipGuard: true });
+                }}
+                onPlayAdventure={
+                  adventureEnabled
+                    ? (mod) => {
+                        runWithNavigationGuard(() => {
+                          const summary =
+                            repo
+                              .listGameSaveSummaries('study_adventure')
+                              .find((s) => s.moduleId === mod.id) ?? null;
+                          setAdventureLaunchTarget({ mod, saveSummary: summary });
+                        });
+                      }
+                    : undefined
+                }
+                onPlayIndependent={
+                  independentEnabled
+                    ? (mod) => {
+                        runWithNavigationGuard(() => {
+                          const summary =
+                            repo
+                              .listGameSaveSummaries('independent')
+                              .find((s) => s.moduleId === mod.id) ?? null;
+                          setIndependentLaunchTarget({ mod, saveSummary: summary });
+                        });
+                      }
+                    : undefined
+                }
+              />
+            </GameUpdateContext.Provider>
           )}
 
           {location.kind === 'profile' && (

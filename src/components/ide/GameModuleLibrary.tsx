@@ -1,3 +1,4 @@
+import {useGameUpdateFocus} from '../notifications/gameUpdateFocus';
 import React from 'react';
 import { GameLibrarySegments, InstallationBadge, InstallationFilter, type LibrarySection } from './GameLibraryControls';
 import { isReservedMarketplaceModuleId } from '../../marketplace/moduleIdentity';
@@ -73,7 +74,11 @@ export function GameModuleLibrary({
   onStartNewGame,
 }: GameModuleLibraryProps) {
   const viewId=React.useId();
-  const [section, setSection] = React.useState<LibrarySection>('local');
+  const updateFocus = useGameUpdateFocus();
+  const [section, setSection] = React.useState<LibrarySection>(updateFocus ? 'owned' : 'local');
+  React.useEffect(() => {
+    if (updateFocus) setSection('owned');
+  }, [updateFocus]);
   const [installedOnly, setInstalledOnly] = React.useState(false);
   const [search, setSearch] = React.useState('');
   const query = search.trim().toLowerCase();
