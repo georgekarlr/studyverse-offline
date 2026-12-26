@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { StudyRepository } from '../persistence/repository';
 import type { StudySetWithItems } from '../types/study';
+import { downloadStudyImages } from './studyImageDownload';
 import { readRevisionItem } from './onlineStudySets';
 import { studyCloudRequest } from './studyCloudApi';
 import { fields, itemFields, prepareCloudSet, sizeOf, toCloudItem, type CloudItem, type Options } from './studyCloudModel';
@@ -60,9 +61,11 @@ export async function editOnlineRevision(repo: StudyRepository, owner: string, i
   const { live, draft, hash } = await load(owner, id, signal, true);
   if (!draft.items.length) throw new Error('This update has no items. Add an item in Creator first.');
   const items = draft.items.map((entry, index) => readRevisionItem(entry, index + 1));
+  const images = await downloadStudyImages(owner, id, items, signal);
+  if (images.length && (await load(owner, id, signal, false)).hash !== hash) throw changed();
   signal.throwIfAborted();
   const local = await repo.createStudySet({ title: draft.metadata.title, subject: draft.metadata.subject ?? undefined,
-    description: draft.metadata.description ?? undefined, items });
+    description: draft.metadata.description ?? undefined, items, images });
   const ids = Object.fromEntries(local.items.map((row, index) => [row.id, draft.items[index].id]));
   await rememberLink(owner, local.id, {
     id, metadata: fields.parse(live), published: true, core: live.current_revision, hash,

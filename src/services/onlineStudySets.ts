@@ -5,6 +5,7 @@ import type { CanonicalStudyItem } from '../types/study';
 import type { StudyRepository } from '../persistence/repository';
 import { cloudPrice } from './studyCloudModel';
 import { studyCloudRequest as get } from './studyCloudApi';
+import { downloadStudyImages } from './studyImageDownload';
 import { MAX_IMPORT_BYTES } from './studyService';
 
 export const onlineSetPageSize = 20;
@@ -65,7 +66,9 @@ function convertItem(source: z.infer<typeof row>, position: number): CanonicalSt
   if (!parsedType.success) return invalid('uses a format that Offline cannot open.');
   const type = parsedType.data;
   const content = { ...source.content };
-  if (content.image_asset_id || content.asset_id) return invalid('uses an online attachment. This set needs its media to work offline.');
+  if (content.asset_id) return invalid('uses a file type that cannot be saved for offline study.');
+  if (content.image_asset_id == null) delete content.image_asset_id;
+  if (content.image_alt == null) delete content.image_alt;
   const key = source.answer_key;
   const hints = (key?.hints ?? []).flatMap(h => {
     const hint = z.object({text:z.string()}).safeParse(h);
@@ -111,7 +114,7 @@ const changed = () => new Error('The online set changed. Refresh the list and tr
 /** Owner-only authoring reads. Never use learner practice packages as editable copies. */
 export async function saveOnlineSet(
   repo: StudyRepository, owner: string, selected: OnlineSet, signal: AbortSignal,
-  progress: (done: number, total: number) => void,
+  progress: (done: number, total: number, unit?: string) => void,
 ) {
   const id = decode(uuid, selected.id);
   const readDetails = async () => {
@@ -141,6 +144,7 @@ export async function saveOnlineSet(
     progress(items.length, data.total);
     if (items.length === data.total) break;
   }
+  const images = await downloadStudyImages(owner, id, items, signal, (done, total) => progress(done, total, 'images'));
   const current = await readDetails();
   if (current.updated_at !== set.updated_at || current.current_revision !== set.current_revision) throw changed();
   signal.throwIfAborted();
@@ -149,5 +153,5 @@ export async function saveOnlineSet(
   let title = current.title;
   for (let n = 2; titles.has(title.toLowerCase()); n++) title = current.title + ' (' + n + ')';
   return repo.createStudySet({title, subject:current.subject ?? undefined, description:current.description ?? undefined,
-    tags:current.tags ?? [], items});
+    tags:current.tags ?? [], items, images});
 }

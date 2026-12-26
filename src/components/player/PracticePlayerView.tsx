@@ -1,3 +1,4 @@
+import { LocalStudyImage } from './LocalStudyImage';
 import { defaultStudyPlatform } from '../../engine/studyPlatform';
 import { StudyPlatformProvider, useStudyPlatform } from './StudyPlatform';
 import { ResumeHeading } from '../ui/WorkspaceUi';
@@ -904,6 +905,7 @@ function StandardPracticePlayerView({
   const preparedPackage=managedLaunch.kind==='ready'?managedLaunch.preparedPackage:undefined;
   if(!isPaperMode&&currentEntry&&runtimeModule&&runtimeModule.id!=='standard'&&!runtimeModule.is_builtin){
     return <ImmersiveGameHost key={currentEntry.queueKey+'_'+runtimeModule.id+'_'+currentIdx}
+      illustration={<LocalStudyImage repo={repo} setId={currentEntry.item.study_set_id} content={currentEntry.item.data.content} />}
       item={currentEntry.item.data} module={runtimeModule} preparedPackage={preparedPackage} nativeWebGlPreview={textureBundle} assetSource={textureBundle?undefined:universalAssetSource} checkMode={config.checkMode} showCorrectAnswer={config.showCorrectAnswer}
       initialAnswer={savedAnswers[currentEntry.queueKey]} savedResult={currentItemResult}
       index={currentIdx} total={queue.length} answeredCount={answeredCount} remainingSeconds={config.timerEnabled?remainingSeconds:undefined}
@@ -1002,6 +1004,7 @@ function StandardPracticePlayerView({
               </div>
             </div>
 
+            <LocalStudyImage repo={repo} setId={currentEntry.item.study_set_id} content={currentEntry.item.data.content} />
             {!activeModule || activeModule.id === 'standard' ? (
               <ItemPlayer
                 item={currentEntry.item.data}
@@ -1101,6 +1104,7 @@ function StandardPracticePlayerView({
                     </div>
                   </div>
 
+                  <LocalStudyImage repo={repo} setId={entry.item.study_set_id} content={entry.item.data.content} />
                   <ItemPlayer
                     item={entry.item.data}
                     itemKey={`${entry.queueKey}_paper_${retryCounts[entry.queueKey] ?? 0}`}

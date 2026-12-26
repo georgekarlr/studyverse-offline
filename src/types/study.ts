@@ -51,9 +51,22 @@ export interface OrderingChoice {
   label: string;
 }
 
+export interface StudyIllustration {
+  image_asset_id?: string;
+  image_alt?: string;
+}
+
+export interface StudyImage {
+  id: string;
+  mime: 'image/png' | 'image/jpeg' | 'image/webp';
+  bytes: Uint8Array;
+}
+
+export type PackedStudyImage = Omit<StudyImage, 'bytes'> & { base64: string };
+
 export interface FlashcardItem {
   item_type: 'flashcard';
-  content: {
+  content: StudyIllustration & {
     front: string;
     back: string;
     hint?: string;
@@ -65,7 +78,7 @@ export interface FlashcardItem {
 
 export interface MultipleChoiceItem {
   item_type: 'multiple_choice';
-  content: {
+  content: StudyIllustration & {
     question: string;
     options: ChoiceOption[];
     hint?: string;
@@ -84,7 +97,7 @@ export interface MultipleChoiceItem {
 
 export interface MultipleSelectItem {
   item_type: 'multiple_select';
-  content: {
+  content: StudyIllustration & {
     question: string;
     options: ChoiceOption[];
     hint?: string;
@@ -132,7 +145,7 @@ export interface BlankAnswerConfig {
 
 export interface FillBlankItem {
   item_type: 'fill_blank';
-  content: {
+  content: StudyIllustration & {
     prompt: string;
     blanks: BlankDefinition[];
     hint?: string;
@@ -156,7 +169,7 @@ export interface FillBlankItem {
 
 export interface ShortAnswerItem {
   item_type: 'short_answer';
-  content: { question: string; placeholder?: string; hint?: string };
+  content: StudyIllustration & { question: string; placeholder?: string; hint?: string };
   answer_key: {
     grading_policy: 'auto';
     evaluator: { strategy: 'exact_text'; expected: string; case_sensitive?: boolean; normalize_unicode?: boolean; trim_whitespace?: boolean };
@@ -172,7 +185,7 @@ export const isActiveStudyItemType = (type: unknown): type is StudyItemType => A
 
 export interface MatchingItem {
   item_type: 'matching';
-  content: {
+  content: StudyIllustration & {
     left: MatchingEntry[];
     right: MatchingEntry[];
     hint?: string;
@@ -210,7 +223,7 @@ interface ArchivedConnectDotsItem {
 
 export interface OrderingItem {
   item_type: 'ordering';
-  content: {
+  content: StudyIllustration & {
     prompt: string;
     choices: OrderingChoice[];
     hint?: string;
@@ -534,6 +547,7 @@ export interface ValidationIssue {
 }
 
 export interface StudySetExportBundle {
+  study_images?: PackedStudyImage[];
   items: CanonicalStudyItem[];
   studyverse_metadata?: {
     schema_version: 1;
@@ -546,6 +560,7 @@ export interface StudySetExportBundle {
 }
 
 export interface FullLibraryBackup {
+  study_images?: Array<PackedStudyImage & { study_set_id: string }>;
   backup_version: 1;
   app: 'StudyVerse Offline';
   exported_at: string;

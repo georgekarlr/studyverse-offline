@@ -74,23 +74,24 @@ function writeItem(doc:WordDocument,item:CanonicalStudyItem,n:number):string{
 
  }
 }
-export function createStudyWord(sources:readonly WordSource[],selected:readonly string[],group:WordGroup,order:WordOrder,answers:WordAnswers):Blob{
+export async function createStudyWord(sources:readonly WordSource[],selected:readonly string[],group:WordGroup,order:WordOrder,answers:WordAnswers,readImage:(setId:string,assetId:string)=>Blob):Promise<Blob>{
  const entries=arrangeWordEntries(sources,selected,group,order);
  for(const [i,e] of entries.entries()){
   const error=validateStudyItem(e.data).find(x=>x.severity==='error');
   if(error)throw Error('Question '+(i+1)+' is incomplete or invalid. Edit it or exclude it: '+error.message);
-  if('image_asset_id' in e.data.content)throw Error('An item references an image that is not stored in this Offline library. Exclude it or remove the unavailable attachment.');
  }
  const doc=new WordDocument(),key:string[]=[];
  doc.add(paragraph(sources.length===1?sources[0].title||'Study Set':'Wide Study reviewer','title'));
  let lastSet=-1,lastType='';
- entries.forEach((e,i)=>{
+ for(const [i,e] of entries.entries()){
   if((group==='set'||group==='both')&&lastSet!==e.setIndex){doc.add(paragraph('Study Set '+(e.setIndex+1)+' — '+e.setTitle,'group'));lastSet=e.setIndex;lastType='';}
   if((group==='type'||group==='both')&&lastType!==e.data.item_type){doc.add(paragraph(WORD_LABELS[e.data.item_type],'group'));lastType=e.data.item_type;}
+  const {image_asset_id,image_alt}=e.data.content;
+  if(image_asset_id)await doc.addImage(readImage(e.setId,image_asset_id),image_alt?.trim()||'Study illustration');
   const answer=writeItem(doc,e.data,i+1);
   if(answers==='inline')doc.add(paragraph('Answer: '+answer,'answer'));
   if(answers==='end')key.push((i+1)+'. '+answer);
- });
+ }
  if(key.length){doc.add(pageBreak());doc.add(paragraph('Answer key','title'));key.forEach(x=>doc.add(paragraph(x,'answer')));}
  return doc.finish();
 }

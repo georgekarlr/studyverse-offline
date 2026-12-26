@@ -1,3 +1,5 @@
+import { backupImages, readImage, referencedImages, restoreImages, storeImages } from './studyImages';
+import type { StudyImage } from '../types/study';
 import {isSupportedRuntime} from '../marketplace/runtimeLimits';
 import {hasAppliedAdventureReceipt} from '../engine/runtime/adventureReceiptCheckpoint';
 import {computeAdventureRewardSummary,MAX_ADVENTURE_ACTIVITY_ITEMS} from '../engine/runtime/adventureController';
@@ -2475,7 +2477,12 @@ export class StudyRepository {
     };
   }
 
+  getStudyImage(setId: string, assetId: string): StudyImage {
+    return readImage(this.sqlite.raw, setId, assetId);
+  }
+
   async createStudySet(input: {
+    images?: StudyImage[];
     id?: string;
     title: string;
     description?: string;
@@ -2503,6 +2510,7 @@ export class StudyRepository {
         ]
       );
 
+      storeImages(db, id, itemsToInsert, input.images);
       itemsToInsert.forEach((item, idx) => {
         const itemId = generateId('item');
         db.run(
@@ -2517,6 +2525,7 @@ export class StudyRepository {
   }
 
   async saveStudySetAndItems(input: {
+    replacementImages?: StudyImage[];
     id: string;
     title: string;
     description: string;
@@ -2548,6 +2557,8 @@ export class StudyRepository {
         ]
       );
 
+      if (input.replacementImages) db.run('DELETE FROM study_images WHERE study_set_id=?', [input.id]);
+      storeImages(db, input.id, input.items.map(entry => entry.data), input.replacementImages);
       const existingRows = queryAll<{ id: string; data_json: string }>(
         db,
         `SELECT id, data_json FROM study_items WHERE study_set_id = ? AND item_type IN (${ACTIVE_TYPES_SQL})`,
@@ -2603,6 +2614,7 @@ export class StudyRepository {
     if (!source) return null;
     return this.createStudySet({
       title: `${source.title} (Copy)`,
+      images: referencedImages(source.items.map(row => row.data)).map(id => this.getStudyImage(studySetId, id)),
       description: source.description,
       subject: source.subject,
       tags: [...source.tags],
@@ -3689,6 +3701,7 @@ export class StudyRepository {
 
   private buildLibraryBackup(db:Database=this.sqlite.raw):FullLibraryBackup {
     assertOrdinaryBackupStorage(db);
+    const images = backupImages(db);
     const studySets = queryAll(db,'SELECT * FROM study_sets ORDER BY updated_at DESC').map(rowToStudySet);
     const itemRows = queryAll(
       db,
@@ -3721,6 +3734,7 @@ export class StudyRepository {
       exported_at: new Date().toISOString(),
       preferences: this.getPreferences(db),
       study_sets: studySets,
+      ...(images.length ? { study_images: images } : {}),
       study_items: itemRows.map(rowToStoredStudyItem),
       item_revisions: revRows.map((r) => ({
         id: String(r.id),
@@ -3902,6 +3916,7 @@ export class StudyRepository {
         );
       }
 
+      restoreImages(db, backup);
       for (const it of backup.study_items) {
         db.run(
           `INSERT INTO study_items (id, study_set_id, position, item_type, data_json, created_at, updated_at)

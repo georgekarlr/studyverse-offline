@@ -100,7 +100,9 @@ export function LibraryView({
   const handleExport = (setId: string) => {
     const full = repo.getStudySetWithItems(setId);
     if (!full) return;
-    const bundle = exportStudySetToBundle(full);
+    let bundle;
+    try { bundle = exportStudySetToBundle(full, repo); }
+    catch (error) { window.alert(error instanceof Error ? error.message : 'Could not export the study set.'); return; }
     const slug = full.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) || 'study-set';
     triggerJsonDownload(`${slug}.json`, bundle);
   };
@@ -318,7 +320,7 @@ export function LibraryView({
           onRefresh();
         }} />}
       {cloudSource && <CloudStudySetDialog owner={owner} source={cloudSource} onClose={() => setCloudSource(null)} />}
-      {wordExport&&<StudyWordExportDialog {...wordExport} onClose={()=>setWordExport(null)}/>}
+      {wordExport&&<StudyWordExportDialog repo={repo} {...wordExport} onClose={()=>setWordExport(null)}/>}
       <ConfirmDialog
         open={deleteTarget !== null}
         title="Delete Study Set?"

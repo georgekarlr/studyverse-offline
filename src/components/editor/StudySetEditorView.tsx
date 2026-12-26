@@ -1,3 +1,4 @@
+import { LocalStudyImage } from '../player/LocalStudyImage';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -598,25 +599,31 @@ export function StudySetEditorView({
   const itemValidationIssues = currentItem ? validateStudyItem(currentItem.data) : [];
 
   const handleExportSet = () => {
-    const bundle = exportStudySetToBundle({
-      ...studySet,
-      title: snapshot.title,
-      description: snapshot.description,
-      subject: snapshot.subject,
-      tags: snapshot.tagsInput
-        .split(',')
-        .map((t) => t.trim())
-        .filter(Boolean),
-      items: snapshot.items.map((it, idx) => ({
-        id: it.id ?? it.localKey,
-        study_set_id: studySet.id,
-        position: idx,
-        item_type: it.data.item_type,
-        data: it.data,
-        created_at: studySet.created_at,
-        updated_at: new Date().toISOString(),
-      })),
-    });
+    let bundle;
+    try {
+      bundle = exportStudySetToBundle({
+        ...studySet,
+        title: snapshot.title,
+        description: snapshot.description,
+        subject: snapshot.subject,
+        tags: snapshot.tagsInput
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean),
+        items: snapshot.items.map((it, idx) => ({
+          id: it.id ?? it.localKey,
+          study_set_id: studySet.id,
+          position: idx,
+          item_type: it.data.item_type,
+          data: it.data,
+          created_at: studySet.created_at,
+          updated_at: new Date().toISOString(),
+        })),
+      }, repo);
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'Could not export the study set.');
+      return;
+    }
     const safeSlug = snapshot.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) || 'study-set';
     triggerJsonDownload(`${safeSlug}.json`, bundle);
   };
@@ -1261,11 +1268,14 @@ export function StudySetEditorView({
           </div>
 
           {currentItem ? (
+            <>
+            <LocalStudyImage repo={repo} setId={studySet.id} content={currentItem.data.content} />
             <ItemPlayer
               item={currentItem.data}
               itemKey={`${currentItem.localKey}_${JSON.stringify(currentItem.data).length}`}
               mode="preview"
             />
+            </>
           ) : (
             <p className="text-xs text-slate-500 dark:text-slate-400 py-8 text-center">
               Select or add an item to preview how learners interact with it.
@@ -1275,7 +1285,7 @@ export function StudySetEditorView({
       </div>
 
       {cloudSource && <CloudStudySetDialog owner={owner} source={cloudSource} onClose={() => setCloudSource(null)} />}
-      {wordSource&&<StudyWordExportDialog editor sources={[wordSource]} initialSetIds={[wordSource.id]} onClose={()=>setWordSource(null)}/>}
+      {wordSource&&<StudyWordExportDialog repo={repo} editor sources={[wordSource]} initialSetIds={[wordSource.id]} onClose={()=>setWordSource(null)}/>}
       <ItemTypePickerModal
         open={pickerOpen}
         onSelect={handleAddItem}

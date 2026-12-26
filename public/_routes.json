@@ -2,6 +2,7 @@
   "version": 1,
   "include": [
     "/api/github-import",
+    "/api/study-image",
     "/auth/github/callback"
   ],
   "exclude": []

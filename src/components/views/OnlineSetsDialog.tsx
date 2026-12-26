@@ -111,8 +111,8 @@ export function OnlineSetsDialog({owner, repo, sets, onSaved, onEditUpdate, onCl
         const label = (index + 1) + ' of ' + queue.length + ' · ' + set.title;
         setProgress(label);
         try {
-          const copy = await saveOnlineSet(repo, owner, set, controller.signal, (done, total) => {
-            if (mounted.current) setProgress(label + ' · ' + done + '/' + total + ' items');
+          const copy = await saveOnlineSet(repo, owner, set, controller.signal, (done, total, unit = 'items') => {
+            if (mounted.current) setProgress(label + ' · ' + done + '/' + total + ' ' + unit);
           });
           if (!mounted.current) return;
           setSaved(previous => new Map(previous).set(set.id, copy.title));
@@ -141,7 +141,7 @@ export function OnlineSetsDialog({owner, repo, sets, onSaved, onEditUpdate, onCl
           <div>
             <h2 id={titleId} className="text-lg font-semibold">Get Online Sets</h2>
             <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-              Save independent copies to this device, or select one published set to edit an update.
+              Save sets with their images for offline study, or select one published set to edit an update.
             </p>
           </div>
           <button type="button" aria-label="Close" className={secondary} disabled={busy} onClick={onClose}>

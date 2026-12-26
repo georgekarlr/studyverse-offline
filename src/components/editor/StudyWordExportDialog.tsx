@@ -1,3 +1,4 @@
+import type { StudyRepository } from '../../persistence/repository';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, Download, FileText, X } from 'lucide-react';
 import {
@@ -9,6 +10,7 @@ import { primary, secondary } from '../ui/WorkspaceUi';
 import { LayoutStep, QuestionStep, ReviewStep, SetStep, type WordLayout } from './WordExportSteps';
 
 type Props = {
+  repo: StudyRepository;
   sources: readonly WordSource[];
   initialSetIds: readonly string[];
   onClose: () => void;
@@ -36,7 +38,7 @@ function downloadWord(blob:Blob) {
   }
 }
 
-export function StudyWordExportDialog({sources,initialSetIds,onClose,editor=false}:Props) {
+export function StudyWordExportDialog({repo,sources,initialSetIds,onClose,editor=false}:Props) {
   const titleId=useId();
   const heading=useRef<HTMLHeadingElement>(null);
   const flow=editor?steps.slice(1):steps;
@@ -113,20 +115,26 @@ export function StudyWordExportDialog({sources,initialSetIds,onClose,editor=fals
     setIndex(target);
   }
 
-  function download() {
+  const [preparing,setPreparing]=useState(false);
+  async function download() {
+    if(preparing)return;
+    setPreparing(true);
     setError('');
     setDownloaded(false);
     try {
       // Keep the reviewed question order even when randomization is selected.
       const keys=reviewed.map(entry=>entry.key);
-      downloadWord(createStudyWord(chosen,keys,layout.group,'custom',layout.answers));
+      downloadWord(await createStudyWord(chosen,keys,layout.group,'custom',layout.answers,(setId,id)=>{
+        const image=repo.getStudyImage(setId,id);
+        return new Blob([image.bytes.slice()],{type:image.mime});
+      }));
       setDownloaded(true);
     } catch(reason) {
       setError(reason instanceof Error?reason.message:'Could not create the Word document.');
-    }
+    } finally { setPreparing(false); }
   }
 
-  return <TopLayerDialog titleId={titleId} onCancel={onClose}>
+  return <TopLayerDialog titleId={titleId} onCancel={onClose} busy={preparing}>
     <div className="app-top-layer-panel rounded-2xl sm:min-h-[min(32rem,75dvh)]">
       <header className="app-top-layer-heading space-y-2 px-4 py-3 sm:px-6">
         <div className="flex items-center justify-between gap-2">
@@ -137,12 +145,12 @@ export function StudyWordExportDialog({sources,initialSetIds,onClose,editor=fals
               Step {index+1} of {flow.length}
             </span>
           </div>
-          <button type="button" aria-label="Close export" className="grid size-11 shrink-0 place-items-center rounded-xl hover:bg-slate-400/10" onClick={onClose}>
+          <button type="button" aria-label="Close export" disabled={preparing} className="grid size-11 shrink-0 place-items-center rounded-xl hover:bg-slate-400/10" onClick={onClose}>
             <X size={20} aria-hidden="true"/>
           </button>
         </div>
         <nav aria-label="Export steps" className="flex gap-2 [@media(max-height:420px)]:hidden">
-          {flow.map(({id,label},i)=><button key={id} type="button" disabled={i>=index}
+          {flow.map(({id,label},i)=><button key={id} type="button" disabled={preparing||i>=index}
             onClick={()=>navigate(i)} aria-current={i===index?'step':undefined}
             className={'flex min-w-0 flex-1 flex-col items-center justify-center gap-2 rounded-lg text-xs font-semibold sm:text-sm '+
               (i===index?'text-indigo-700 dark:text-sky-300':i<index?'text-emerald-800 hover:underline dark:text-emerald-300':'text-slate-500 dark:text-slate-400')}>
@@ -168,14 +176,14 @@ export function StudyWordExportDialog({sources,initialSetIds,onClose,editor=fals
         </div>}
         {downloaded && <p role="status" className="text-sm text-emerald-800 dark:text-emerald-300">Word document prepared. Check your downloads.</p>}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <button type="button" className={secondary} onClick={()=>index?navigate(index-1):onClose()}>
+          <button type="button" className={secondary} disabled={preparing} onClick={()=>index?navigate(index-1):onClose()}>
             {index>0 && <ArrowLeft size={16} aria-hidden="true"/>}{index?'Back':'Cancel'}
           </button>
           <span role="status" className="text-xs font-medium tabular-nums text-slate-600 dark:text-slate-300 max-[385px]:sr-only">
             {step.id==='sets'?ids.length+' / '+MAX_WORD_SETS+' sets':selected.length+(selected.length===1?' question':' questions')}
           </span>
-          {last?<button key="export" type="button" className={primary} onClick={download} disabled={!reviewed.length}>
-            <Download size={16} aria-hidden="true"/>Download Word
+          {last?<button key="export" type="button" className={primary} onClick={download} disabled={preparing||!reviewed.length}>
+            <Download size={16} aria-hidden="true"/>{preparing?'Preparing…':'Download Word'}
           </button>:<button key="next" type="button" className={primary} disabled={!canContinue} onClick={()=>navigate(index+1)}>
             {flow[index+1].id==='review'?'Review':'Next'}<ArrowRight size={16} aria-hidden="true"/>
           </button>}

@@ -18,6 +18,7 @@ import {
 import type {AssetByteSource} from '../../engine/runtime/assets/scopedAssetBroker';
 
 interface Props {
+  illustration?: React.ReactNode;
   item:CanonicalStudyItem; module:GameModuleRecord; checkMode:AnswerCheckMode; showCorrectAnswer?:boolean;
   nativeWebGlPreview?: import('../../engine/runtime/nativeWebGlPreview').NativeWebGlPreviewAssets;
   assetSource?: AssetByteSource;
@@ -128,6 +129,7 @@ export function ImmersiveGameHost(p:Props){
         </>}
         {overlay==='menu'&&<>
           <h2 className="text-xl font-bold">Session Menu</h2>
+          {p.illustration}
           <button type="button" className={primary} onClick={()=>setOverlay(accepted.current?'answer':null)}>{accepted.current?'Return to response':'Resume Game'}</button>
           <div className="grid grid-cols-2 gap-2">
             <button type="button" className={secondary+' disabled:opacity-40'} disabled={p.index===0} onClick={p.onPrevious}><ArrowLeft size={17}/>Previous</button>

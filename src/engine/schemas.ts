@@ -11,9 +11,14 @@ const ExplanationSchema = z
 export const StudyItemTypeSchema = z.enum(ACTIVE_STUDY_ITEM_TYPES);
 const StoredStudyItemTypeSchema = z.enum([...ACTIVE_STUDY_ITEM_TYPES, 'math_numeric', 'connect_dots'] as const);
 
+const illustration = { image_asset_id: z.string().uuid().optional(), image_alt: z.string().max(240).optional() };
+const packedImage = z.object({
+  id: z.string().uuid(), mime: z.enum(['image/png', 'image/jpeg', 'image/webp']), base64: z.string().min(1),
+});
+
 export const FlashcardSchema = z.object({
   item_type: z.literal('flashcard'),
-  content: z.object({
+  content: z.object({ ...illustration,
     front: z.string(),
     back: z.string(),
     hint: z.string().optional(),
@@ -30,7 +35,7 @@ export const ChoiceOptionSchema = z.object({
 
 export const MultipleChoiceSchema = z.object({
   item_type: z.literal('multiple_choice'),
-  content: z.object({
+  content: z.object({ ...illustration,
     question: z.string(),
     options: z.array(ChoiceOptionSchema).min(2),
     hint: z.string().optional(),
@@ -51,7 +56,7 @@ const PartialCreditSchema = z.object({
 
 export const MultipleSelectSchema = z.object({
   item_type: z.literal('multiple_select'),
-  content: z.object({
+  content: z.object({ ...illustration,
     question: z.string(),
     options: z.array(ChoiceOptionSchema).min(2),
     hint: z.string().optional(),
@@ -87,7 +92,7 @@ const ArchivedMathNumericSchema = z.object({
 
 export const FillBlankSchema = z.object({
   item_type: z.literal('fill_blank'),
-  content: z.object({
+  content: z.object({ ...illustration,
     prompt: z.string(),
     blanks: z
       .array(
@@ -124,7 +129,7 @@ export const FillBlankSchema = z.object({
 
 export const ShortAnswerSchema = z.object({
   item_type: z.literal('short_answer'),
-  content: z.object({ question: z.string(), placeholder: z.string().optional(), hint: z.string().optional() }),
+  content: z.object({ ...illustration, question: z.string(), placeholder: z.string().optional(), hint: z.string().optional() }),
   answer_key: z.object({
     grading_policy: z.literal('auto'),
     evaluator: z.object({ strategy: z.literal('exact_text'), expected: z.string(),
@@ -135,7 +140,7 @@ export const ShortAnswerSchema = z.object({
 
 export const MatchingSchema = z.object({
   item_type: z.literal('matching'),
-  content: z.object({
+  content: z.object({ ...illustration,
     left: z.array(z.object({ id: z.string().min(1), label: z.string() })).min(2),
     right: z.array(z.object({ id: z.string().min(1), label: z.string() })).min(2),
     hint: z.string().optional(),
@@ -184,7 +189,7 @@ const ArchivedConnectDotsSchema = z.object({
 
 export const OrderingSchema = z.object({
   item_type: z.literal('ordering'),
-  content: z.object({
+  content: z.object({ ...illustration,
     prompt: z.string(),
     choices: z
       .array(
@@ -221,6 +226,7 @@ export const CanonicalStudyItemSchema = z.discriminatedUnion('item_type', [
 const StoredStudyItemSchema = z.discriminatedUnion('item_type', [...CanonicalStudyItemSchema.options, ArchivedMathNumericSchema, ArchivedConnectDotsSchema]);
 
 export const StudySetImportSchema = z.object({
+  study_images: z.array(packedImage).max(100).optional(),
   items: z.array(z.unknown()).min(1, 'Study Set JSON must contain at least one item in "items".'),
   studyverse_metadata: z
     .object({
@@ -362,6 +368,7 @@ export const GameModuleBackupSchema = z.object({
 });
 
 export const FullLibraryBackupSchema = z.object({
+  study_images: z.array(packedImage.extend({ study_set_id: z.string().min(1) })).optional(),
   backup_version: z.literal(1),
   app: z.literal('StudyVerse Offline'),
   exported_at: z.string(),

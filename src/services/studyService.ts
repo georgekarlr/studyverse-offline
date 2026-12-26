@@ -1,3 +1,6 @@
+import { packImage, unpackImage } from '../engine/studyImages';
+import { referencedImages } from '../persistence/studyImages';
+import type { StudyImage } from '../types/study';
 import { isActiveStudyItemType } from '../types/study';
 import {
   CanonicalStudyItemSchema,
@@ -72,8 +75,19 @@ export function clearLocalDraft(studySetId: string): void {
   }
 }
 
-export function exportStudySetToBundle(set: StudySetWithItems): StudySetExportBundle {
-  return {
+export function exportStudySetToBundle(set: StudySetWithItems, repo?: StudyRepository): StudySetExportBundle {
+  const images = [];
+  let size = 0;
+  const tooLarge = 'This illustrated set exceeds the 10 MiB JSON limit. Use Storage & Backups for a full library backup.';
+  for (const id of referencedImages(set.items.map(row => row.data))) {
+    if (!repo) throw new Error('Open the set in your library to export its images.');
+    const image = repo.getStudyImage(set.id, id);
+    size += Math.ceil(image.bytes.length / 3) * 4;
+    if (size > MAX_IMPORT_BYTES) throw new Error(tooLarge);
+    images.push(packImage(image));
+  }
+  const bundle: StudySetExportBundle = {
+    ...(images.length ? { study_images: images } : {}),
     items: set.items.map((item) => item.data),
     studyverse_metadata: {
       schema_version: 1,
@@ -84,6 +98,10 @@ export function exportStudySetToBundle(set: StudySetWithItems): StudySetExportBu
       exported_at: new Date().toISOString(),
     },
   };
+  if (images.length && new TextEncoder().encode(JSON.stringify(bundle, null, 2)).length > MAX_IMPORT_BYTES) {
+    throw new Error(tooLarge);
+  }
+  return bundle;
 }
 
 export function parseAndValidateStudySetJson(
@@ -95,6 +113,7 @@ export function parseAndValidateStudySetJson(
   description: string;
   subject: string;
   tags: string[];
+  images?: StudyImage[];
   validItems: CanonicalStudyItem[];
   rejectedItems: Array<{ index: number; itemType?: string; errors: string[] }>;
   error?: string;
@@ -196,8 +215,22 @@ export function parseAndValidateStudySetJson(
     };
   }
 
+  let images: StudyImage[];
+  try {
+    const ids = referencedImages(validItems);
+    const embedded = new Map((envelope.data.study_images ?? []).map(image => [image.id, image]));
+    images = ids.map(id => {
+      const image = embedded.get(id);
+      if (!image) throw new Error('Missing image.');
+      return unpackImage(image);
+    });
+  } catch {
+    return { ok: false, title, description, subject, tags, validItems: [], rejectedItems,
+      error: 'The set has missing or invalid images. Use Get Online Sets or import a copy with embedded images.' };
+  }
   return {
     ok: true,
+    images,
     title,
     description,
     subject,
@@ -392,6 +425,7 @@ export async function importStudySetTransactional(
       description: parsed.description,
       subject: parsed.subject,
       tags: parsed.tags,
+      replacementImages: parsed.images,
       items: parsed.validItems.map((data) => ({ data })),
     });
     return {
@@ -409,6 +443,7 @@ export async function importStudySetTransactional(
     description: parsed.description,
     subject: parsed.subject,
     tags: parsed.tags,
+    images: parsed.images,
     items: parsed.validItems,
   });
 

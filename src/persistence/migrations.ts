@@ -388,6 +388,18 @@ export const MIGRATIONS: Migration[] = [
       ALTER TABLE marketplace_installations_large RENAME TO marketplace_installations;
     `,
   },
+  {
+    id: '022_study_images',
+    sql: `
+      CREATE TABLE study_images (
+        study_set_id TEXT NOT NULL REFERENCES study_sets(id) ON DELETE CASCADE,
+        asset_id TEXT NOT NULL,
+        mime TEXT NOT NULL CHECK(mime IN ('image/png','image/jpeg','image/webp')),
+        bytes BLOB NOT NULL CHECK(length(bytes) BETWEEN 1 AND 26214400),
+        PRIMARY KEY (study_set_id, asset_id)
+      ) WITHOUT ROWID;
+    `,
+  },
 ];
 
 export function runMigrations(db: Database): string[] {

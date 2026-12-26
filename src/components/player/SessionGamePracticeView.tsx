@@ -1,3 +1,4 @@
+import { LocalStudyImage } from './LocalStudyImage';
 import { useStudyPlatform } from './StudyPlatform';
 import {useGamePerformance} from '../games/GamePerformance';
 import { ResumeHeading } from '../ui/WorkspaceUi';
@@ -830,6 +831,7 @@ function SessionGameRound(
       )}
     </div>
   );
+  const currentItem = state ? launch.queue[state.index]?.item : undefined;
   const status =
     (state ? 'Item ' + (state.index + 1) + ' of ' + state.total : 'Preparing session game') +
     (state?.encounter
@@ -904,6 +906,7 @@ function SessionGameRound(
             aria-label="Session game controls"
             className="session-immersive-dialog app-confirm-dialog m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border-0 bg-transparent p-0 backdrop:bg-slate-950/60"
             onClose={() => {
+              setMenuDiagnostics(null);
               if (!currentConfirm && !hasTerminalDefeat()) mounted.current?.setPaused(false);
             }}
             onClick={(e) => {
@@ -926,6 +929,7 @@ function SessionGameRound(
                   Time remaining: {formatRemainingTime(state.remainingSeconds)}
                 </p>
               )}
+              {menuDiagnostics && currentItem && <LocalStudyImage repo={p.repo} setId={currentItem.study_set_id} content={currentItem.data.content} />}
               {feedback}
               {state?.editing && (
                 <p className="text-sm">

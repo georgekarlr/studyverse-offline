@@ -78,7 +78,8 @@ export async function decodeAssetLibraryBackup(raw:string,limits:AssetLibraryBac
   if (!exactKeys(parsed,['backup_version','app','library','game_assets']) ||
       parsed.backup_version!==2||parsed.app!=='StudyVerse Offline'||!Array.isArray(parsed.game_assets)) throw new Error('Invalid version 2 library backup.');
   const source=parsed.library;
-  if (!exactKeys(source,['backup_version','app','exported_at','preferences','study_sets','study_items','item_revisions','study_sessions','study_attempts','game_sessions','game_results','game_modules']) ||
+  const imageKeys = source && typeof source === 'object' && Object.hasOwn(source,'study_images') ? ['study_images'] : [];
+  if (!exactKeys(source,[...imageKeys,'backup_version','app','exported_at','preferences','study_sets','study_items','item_revisions','study_sessions','study_attempts','game_sessions','game_results','game_modules']) ||
       !Array.isArray(source.game_modules)||!source.game_modules.length) throw new Error('Version 2 backup requires complete library records.');
   const validated=FullLibraryBackupSchema.safeParse(source);
   if(!validated.success) throw new Error('Invalid version 2 library records.');

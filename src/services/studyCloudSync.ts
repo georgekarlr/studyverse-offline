@@ -93,6 +93,9 @@ export async function submitCloudSet(
   return withCloudLock(owner, set.id, previous, signal, async () => {
     let link = action.kind === 'save' && action.separate ? null : previous;
     const desired = action.kind === 'save' ? prepareCloudSet(set, action.options, link?.metadata.slug) : null;
+    if (desired?.items.some(item => item.content.image_asset_id)) {
+      throw new Error('Images belong to the original online set. To update it, select the published set in Get Online Sets and choose Edit for Update.');
+    }
     if (!link && desired) {
       // Keep the same owner + slug and exact creation fields if the first response is lost.
       link = await remember({ metadata: desired.metadata, hash: await digest(desired.metadata, []), published: false });
