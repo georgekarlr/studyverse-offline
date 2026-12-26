@@ -1,3 +1,5 @@
+import {GamePlatformBadge,GamePlatformDetails} from './GamePlatformDetails';
+import {WEB_TARGET} from '../../marketplace/gamePlatform';
 import {GamePricingFields} from './GamePricingFields';
 import {GameId,MarketplaceTitle} from './GameIdentity';
 import {MarketplaceTransferPanel} from './MarketplaceTransferPanel';
@@ -201,6 +203,7 @@ function ScopedPublicationDialog({owner,repo,module,destination=NEW,initialMetad
     {loading?<p role="status">Opening publisher…</p>:receipt?<section className="space-y-4">
      <h3 className="text-lg font-semibold" role="status">{updating?'Update published':'Game published'}</h3>
      <p className="break-words text-sm">{metadata.title} · {metadata.versionLabel}</p>
+     <GamePlatformBadge target={WEB_TARGET}/>
      <GameId id={receipt.publicationId}/>
      <p className="text-sm">Your game is in My Publications. Your editable project stays on this device.</p>
      <button className={primary} type="button" onClick={onClose}>Done</button>
@@ -211,7 +214,7 @@ function ScopedPublicationDialog({owner,repo,module,destination=NEW,initialMetad
     </section>:<>
      {sizeWarning&&<p role="alert" className="text-sm text-amber-800 dark:text-amber-300">{sizeWarning}</p>}
      {step===0&&<section className="space-y-4">
-      <h3 className="font-semibold">Prepare your game</h3>
+      <div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold">Prepare your game</h3><GamePlatformBadge target={WEB_TARGET}/></div>
       <p className="text-sm">Only the playable game and its packaged assets will be uploaded. Your editable project and study history stay local.</p>
       {updating&&<p className="holo-card-subtle rounded-xl p-3 text-sm">You’re updating <strong>{initialMetadata?.title}</strong>. Your current release stays available until you publish.</p>}
       <div className="flex flex-wrap gap-2">
@@ -244,6 +247,7 @@ function ScopedPublicationDialog({owner,repo,module,destination=NEW,initialMetad
        <label className="block text-xs font-medium">YouTube gameplay URL<input className={inputClass} type="url" required value={metadata.youtubeUrl} onChange={e=>update('youtubeUrl',e.target.value)}/></label>
        </>:<>
        <legend className="font-semibold">Pricing and release</legend>
+       <GamePlatformDetails/>
        <GamePricingFields field={inputClass} value={metadata} onChange={next=>setMetadata(old=>({...old,...next}))}/>
        <label className="block text-xs font-medium">Version<input className={inputClass} required maxLength={80} value={metadata.versionLabel} onChange={e=>update('versionLabel',e.target.value)}/></label>
        <label className="block text-xs font-medium">Release notes<textarea className={inputClass} required maxLength={6000} rows={3} value={metadata.releaseNotes} onChange={e=>update('releaseNotes',e.target.value)}/></label>

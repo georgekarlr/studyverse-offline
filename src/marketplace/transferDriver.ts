@@ -1,3 +1,4 @@
+import {releaseTarget} from './gamePlatform';
 import {isSupportedRuntime,isRuntimeWithinFormatLimit,preparedRuntimeFormat} from './runtimeLimits';
 import { MARKETPLACE_CHUNK_BYTES, MarketplaceApiError, type MarketplaceApi, type PublicationInput, type TransferReceipt, type TransferStatusReceipt } from './api';
 import { sameRuntime, type RuntimeFingerprint } from './domain';
@@ -56,6 +57,9 @@ export async function startPublication(api:MarketplaceApi,publicationId:string|n
  await assertSubmissionRuntime(prepared,confirmation);abort(signal);
  if(input.descriptor.category!==prepared.category)throw new Error('The runnable category changed.');
  const expected=await uploadRuntime(prepared,input.expectedBaseRevision+1);
+ // Keep a legacy journal byte-for-byte stable on retry. The Worker accepts
+ // omission only for the original web formats.
+ releaseTarget(expected,input.descriptor.targetPlatform);
  if(expected.format==='binary-v1'){
   const {inspectPreparedArtifact}=await import('./runtimeValidation');
   await inspectPreparedArtifact(prepared.bytes,input.descriptor,prepared.sha256,signal);

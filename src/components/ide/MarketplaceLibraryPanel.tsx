@@ -1,3 +1,5 @@
+import {GamePlatformBadge} from './GamePlatformDetails';
+import {cachedTarget} from '../../marketplace/gamePlatform';
 import {pricingLabel} from '../../marketplace/gamePricing';
 import {GameId} from './GameIdentity';
 import {MarketplaceTransferPanel} from './MarketplaceTransferPanel';
@@ -92,6 +94,7 @@ function OwnedGameCard({changeLibrary,source,game,installation,repo,locked,onlin
      {target && ' · '+mb(target.byteLength)}
     </span>
     <div className="flex flex-wrap items-center gap-2">
+     <GamePlatformBadge target={cachedTarget(target??installation?.runtime,game?.targetPlatform)}/>
      <LibrarySourceBadge source={source}/>
      <InstallationBadge installed={Boolean(installation)} />
     </div>
@@ -362,7 +365,10 @@ function ScopedMarketplaceLibraryPanel(props:Props){
    {publications.map(p=><article aria-label={p.metadata.title} key={p.publicationId} className="holo-card flex min-w-0 flex-col gap-3 rounded-2xl p-5">
     <div className="flex flex-wrap items-center justify-between gap-2">
      <p className="text-xs text-slate-600 dark:text-slate-300">{p.status==='published'?'Published':p.status==='draft'?'Draft':p.status==='deleted'?'Deleted':'Suspended'} · {p.metadata.visibility==='private'?'Only me':'Public'} · {pricingLabel(p.metadata.pricing)} · {p.metadata.versionLabel}</p>
-     {byInstallation.has(p.publicationId)&&<InstallationBadge installed/>}
+     <div className="flex flex-wrap items-center gap-2">
+      <GamePlatformBadge target={cachedTarget(p.runtime,p.targetPlatform)}/>
+      {byInstallation.has(p.publicationId)&&<InstallationBadge installed/>}
+     </div>
     </div>
     <h3 className="font-semibold break-words">{p.metadata.title}</h3>
     <p className="text-xs text-slate-600 dark:text-slate-300">{getGameIntegrationDescriptor(p.category).label}</p>

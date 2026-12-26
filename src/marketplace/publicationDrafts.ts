@@ -1,3 +1,4 @@
+import {WEB_TARGET} from './gamePlatform';
 import type {StudyRepository} from '../persistence/repository';
 import {assertQuotaForStagedBytes,normalizeStorageError} from '../persistence/projectContent/quotaManager';
 import {openMarketplaceLibrary} from './managedBytes';
@@ -168,7 +169,7 @@ export async function openPublicationDrafts(repo:StudyRepository,owner:string){
    // Freeze the intent before ANY network write. Retries reuse the same key and fields.
    current=await change(current,{rejectedDetails:undefined,input:{expectedBaseRevision:current.destination.expectedBaseRevision,
     expectedMetadataGeneration:current.destination.expectedMetadataGeneration,requestKey:current.requestKey,
-    metadata:details,descriptor:current.descriptor}});
+    metadata:details,descriptor:{...current.descriptor,targetPlatform:WEB_TARGET}}});
   }
   try {
    if(!current.target){

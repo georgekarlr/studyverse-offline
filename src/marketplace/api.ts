@@ -1,3 +1,4 @@
+import {releaseTarget,type GameTargetPlatform} from './gamePlatform';
 import { readProfile, type SellerInput } from './sellerProfile';
 import { liveToken } from '../services/billingService';
 import { isGameIntegrationType, type GameIntegrationType } from '../engine/gameIntegrationTypes';
@@ -14,6 +15,7 @@ const OPERATIONS:readonly TransferOperation[]=['publish','publish_update','insta
 const STATUSES:readonly TransferStatus[]=['staging','paused','verifying','committing','cleanup','complete','failed','canceled'];
 
 export interface PublicationSummary {
+ readonly targetPlatform?:GameTargetPlatform;
  readonly publicationId:string;
  readonly creatorAccountId:string;
  readonly category:GameIntegrationType;
@@ -29,7 +31,7 @@ export interface PublicationInput {
  readonly expectedMetadataGeneration:number|null;
  readonly requestKey:string;
  readonly metadata:Omit<PublicationMetadata,'youtubeVideoId'>&{readonly youtubeUrl:string};
- readonly descriptor:{readonly category:GameIntegrationType;readonly framework:'vanilla';readonly supportedTypes:readonly StudyItemType[]};
+ readonly descriptor:{readonly targetPlatform?:GameTargetPlatform;readonly category:GameIntegrationType;readonly framework:'vanilla';readonly supportedTypes:readonly StudyItemType[]};
  readonly runtime:RuntimeFingerprint;
 }
 export interface TransferReceipt {
@@ -80,9 +82,11 @@ function common(v:unknown){
  const r=record(v);
  if(!isGameIntegrationType(r.category)||r.framework!=='vanilla'||!Array.isArray(r.supportedTypes)
   ||!r.supportedTypes.every(isActiveStudyItemType))invalid();
- return {publicationId:id(r.publicationId),creatorAccountId:id(r.creatorAccountId),category:r.category,
+ const fingerprint=r.runtime===null?null:runtime(r.runtime);
+ const targetPlatform=releaseTarget(fingerprint,r.targetPlatform);
+ return {publicationId:id(r.publicationId),creatorAccountId:id(r.creatorAccountId),category:r.category,targetPlatform,
   framework:'vanilla' as const,supportedTypes:[...r.supportedTypes] as StudyItemType[],
-  metadata:metadata(r.metadata),runtime:r.runtime===null?null:runtime(r.runtime)};
+  metadata:metadata(r.metadata),runtime:fingerprint};
 }
 function publication(v:unknown,owner:string):PublicationSummary{
  const r=record(v),c=common(r);

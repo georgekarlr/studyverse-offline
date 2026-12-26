@@ -1,3 +1,4 @@
+import {platformDetails,WEB_TARGET} from '../../marketplace/gamePlatform';
 import {Check} from 'lucide-react';
 import type {PublicationInput} from '../../marketplace/api';
 import {pricingLabel} from '../../marketplace/gamePricing';
@@ -28,6 +29,7 @@ export function PublicationReview({details,publicationId,size}:{
 }){
  const fields=[
   ['Price',pricingLabel(details.pricing)],['Visibility',details.visibility==='public'?'Public':'Only me'],
+  ['Platform & OS',platformDetails[WEB_TARGET].label],['Player',platformDetails[WEB_TARGET].player],
   ['Version',details.versionLabel],['Game size',size],['Tags',details.tags.join(', ')],
   ['Gameplay video',details.youtubeUrl],['Release notes',details.releaseNotes]
  ];
@@ -38,7 +40,7 @@ export function PublicationReview({details,publicationId,size}:{
   </div>
   {publicationId&&<GameId id={publicationId}/>}
   <dl className="grid grid-cols-2 gap-3 border-t border-slate-400/25 pt-3">
-   {fields.map(([label,value],i)=><div key={label} className={i>=4?'col-span-2 min-w-0':'min-w-0'}>
+   {fields.map(([label,value],i)=><div key={label} className={i>=6?'col-span-2 min-w-0':'min-w-0'}>
     <dt className="text-xs font-medium text-slate-500 dark:text-slate-400">{label}</dt>
     <dd className="mt-0.5 whitespace-pre-wrap break-words">{value}</dd>
    </div>)}

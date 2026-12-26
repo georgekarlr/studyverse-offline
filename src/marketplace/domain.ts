@@ -1,3 +1,4 @@
+import type {GameTargetPlatform} from './gamePlatform';
 import type { GameIntegrationType } from '../engine/gameIntegrationTypes';
 import type { GameFrameworkId, StudyItemType } from '../types/study';
 
@@ -34,6 +35,7 @@ export interface PublicationMetadata {
 export type LibraryChange='remove'|'surrender'|'upgrade';
 
 export interface OwnedGame extends MarketplaceIdentity {
+  readonly targetPlatform?: GameTargetPlatform;
   readonly creatorAccountId: string;
   readonly category: GameIntegrationType;
   readonly framework: GameFrameworkId;

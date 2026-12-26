@@ -1,3 +1,5 @@
+import {GamePlatformBadge} from './GamePlatformDetails';
+import {cachedTarget} from '../../marketplace/gamePlatform';
 import {GamePricingFields} from './GamePricingFields';
 import {GameId,MarketplaceTitle} from './GameIdentity';
 import {MarketplaceApiError} from '../../marketplace/api';
@@ -27,6 +29,7 @@ export function MarketplaceMetadataDialog({publication,onClose,onSave}:{publicat
  return <TopLayerDialog titleId={titleId} busy={busy} onCancel={onClose}>
   <form onSubmit={submit} className="holo-card rounded-2xl p-5 max-h-[85dvh] overflow-y-auto space-y-4">
    <h2 id={titleId} className="text-lg font-semibold">Edit Publication Details</h2>
+   <GamePlatformBadge target={cachedTarget(publication.runtime,publication.targetPlatform)}/>
    <GameId id={publication.publicationId}/>
    <p className="text-sm">Renaming keeps your game ID and saves. The previous title becomes available to other games.</p>
    {error&&<p role="alert" className="text-sm text-rose-600 dark:text-rose-300">{error}</p>}
