@@ -3438,7 +3438,7 @@ export class StudyRepository {
     file: ZipReadableBlob,
     targetCategory?: GameIntegrationType,
   ): Promise<{ module: GameModuleRecord; universalAssets: readonly UniversalDraftAsset[]; manifest: OfflinePackageManifest }> {
-    const decoded = await readOfflinePackageZip(file);
+    const decoded = await readOfflinePackageZip(file, bytes => assertQuotaForStagedBytes(bytes));
     const pkgType = decoded.manifest.module.game_type;
     if (targetCategory && pkgType !== targetCategory) {
       throw new Error(

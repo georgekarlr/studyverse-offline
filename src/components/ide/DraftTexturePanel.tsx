@@ -91,7 +91,7 @@ export function DraftTexturePanel({
           <progress className="block h-1.5 w-full accent-indigo-600" aria-label="Project asset storage" value={usedBytes} max={capacity} />
           <p>Up to 256 MiB per asset, 128 MiB per GLB and 16 MiB per published WASM module.</p>
           {hasLargeAsset && <p className="text-amber-800 dark:text-amber-300">
-            Load large assets in stages. Keep a source copy if your project exceeds the 512 MiB package export limit.
+            Load large assets in stages. Offline packages can hold up to 2 GiB including code and metadata. Keep a separate backup.
           </p>}
         </div>
       )}

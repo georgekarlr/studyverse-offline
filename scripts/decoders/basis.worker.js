@@ -64,7 +64,10 @@ async function decode(buffer, options) {
     let total = 0;
     for (let mip=0; mip<info.levels; mip++) {
       const width=Math.max(1,info.width>>mip), height=Math.max(1,info.height>>mip);
-      if (Math.max(width,height) > options.maxSize) continue;
+      // Hardware and caller limits are hard bounds. The graphics preset is
+      // advisory when a texture lacks a sufficiently small authored mip.
+      const longest=Math.max(width,height);
+      if (longest>options.maxSize || (longest>options.targetSize && mip+1<info.levels)) continue;
       const size=file.getImageTranscodedSizeInBytes(mip,0,0,target);
       const blockSize = [0,2].includes(target) ? 8 : 16;
       const expected = format==='rgba8' ? width*height*4 : Math.ceil(width/4)*Math.ceil(height/4)*blockSize;

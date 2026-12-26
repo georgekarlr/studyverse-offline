@@ -119,8 +119,14 @@ export const LARGE_GAME_RUNTIME = String.raw`
       current = null;
     }
     __lodControllers.add(dispose);
-    function update(distance, tier = 'high') {
+    function update(distance, tier = 'auto') {
       if (disposed || !Number.isFinite(distance) || distance < 0) return Promise.reject(Error('Invalid LOD update.'));
+      // Auto follows live graphics choices on the next camera update. Explicit
+      // tiers keep their authored thresholds, including the existing deadband.
+      if (tier==='auto') {
+        const cap=__textureLimit();
+        tier=__smallWorkingSet() || cap<=1024 ? 'low' : cap<=2048 ? 'medium' : 'high';
+      }
       const d = distance * (tier === 'low' ? 2 : tier === 'medium' ? 1.4 : 1);
       let next = pending?.index ?? Math.max(0, active);
       const margin = pending || active >= 0 ? 0.08 : 0;

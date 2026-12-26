@@ -48,7 +48,7 @@ export const BACKUP_ZIP_EXTENSION = '.studyverse-backup.zip';
 export const BACKUP_ZIP_VERSION = 5 as const;
 
 export const OFFLINE_PACKAGE_LIMITS = Object.freeze({
-  maxArchiveBytes: 512 * 1024 * 1024,
+  maxArchiveBytes: 2 * 1024 * 1024 * 1024,
   maxEntries: 1024,
   maxManifestBytes: 2 * 1024 * 1024,
   maxReadmeBytes: 64 * 1024,
@@ -148,6 +148,29 @@ export interface StoredZipInput {
   readonly crc32?: number;
 }
 
+type ZipPart = StoredZipInput | { readonly path: string; readonly blob: Blob; readonly crc32: number };
+
+// Snapshot a few MiB per turn. Blob composition avoids retaining another
+// archive-sized array of JS buffers while the browser creates the download.
+async function snapshotAsset(path: string, bytes: Uint8Array): Promise<ZipPart> {
+  const parts: Blob[] = [];
+  const step = 2 * 1024 * 1024;
+  let crc = 0;
+  let lastYield = performance.now();
+  for (let start = 0; start < bytes.length; start += step) {
+    const view = bytes.buffer instanceof ArrayBuffer
+      ? new Uint8Array(bytes.buffer, bytes.byteOffset + start, Math.min(step, bytes.length - start))
+      : Uint8Array.from(bytes.subarray(start, start + step));
+    crc = crc32Update(crc, view);
+    parts.push(new Blob([view]));
+    if (performance.now() - lastYield >= 12) {
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+      lastYield = performance.now();
+    }
+  }
+  return { path, blob: new Blob(parts), crc32: crc };
+}
+
 const utf8Encoder = new TextEncoder();
 const utf8DecoderFatal = new TextDecoder('utf-8', { fatal: true });
 
@@ -172,6 +195,10 @@ function toDosDateTime(date = new Date()): { dosTime: number; dosDate: number } 
 }
 
 export function buildStoredZipBlob(inputs: readonly StoredZipInput[]): Blob {
+  return composeStoredZip(inputs);
+}
+
+function composeStoredZip(inputs: readonly ZipPart[]): Blob {
   if (inputs.length === 0) {
     throw new Error('Cannot build an empty ZIP archive.');
   }
@@ -181,7 +208,7 @@ export function buildStoredZipBlob(inputs: readonly StoredZipInput[]): Blob {
   const seenLower = new Set<string>();
   const { dosTime, dosDate } = toDosDateTime();
 
-  const localParts: Uint8Array<ArrayBuffer>[] = [];
+  const localParts: BlobPart[] = [];
   const centralParts: Uint8Array<ArrayBuffer>[] = [];
   let offset = 0;
   let centralDirBytes = 0;
@@ -198,12 +225,11 @@ export function buildStoredZipBlob(inputs: readonly StoredZipInput[]): Blob {
     if (nameBytes.byteLength > 0xffff) {
       throw new Error(`Archive entry path "${path}" is too long.`);
     }
-    const payload = input.bytes;
-    const byteLength = payload.byteLength;
+    const byteLength = 'blob' in input ? input.blob.size : input.bytes.byteLength;
     if (offset + 30 + nameBytes.byteLength + byteLength > 0xffff_fff0) {
       throw new Error('Archive exceeds 4 GiB standard ZIP limit.');
     }
-    const crc = input.crc32 !== undefined ? input.crc32 >>> 0 : crc32Bytes(payload);
+    const crc = 'blob' in input ? input.crc32 : (input.crc32 ?? crc32Bytes(input.bytes)) >>> 0;
 
     // Local File Header (30 bytes + filename)
     const lfh = new Uint8Array(30 + nameBytes.byteLength);
@@ -243,10 +269,10 @@ export function buildStoredZipBlob(inputs: readonly StoredZipInput[]): Blob {
     writeUint32LE(cdhView, 42, offset);
     cdh.set(nameBytes, 46);
 
-    const payloadCopy = new Uint8Array(byteLength);
-    payloadCopy.set(payload);
-
-    localParts.push(lfh, payloadCopy);
+    localParts.push(lfh, 'blob' in input ? input.blob :
+      input.bytes.buffer instanceof ArrayBuffer
+        ? new Uint8Array(input.bytes.buffer, input.bytes.byteOffset, byteLength)
+        : Uint8Array.from(input.bytes));
     centralParts.push(cdh);
 
     offset += lfh.byteLength + byteLength;
@@ -726,7 +752,7 @@ export async function buildOfflinePackageZipBlob(
     throw new Error('Source file count exceeds offline package limit.');
   }
 
-  const zipInputs: StoredZipInput[] = [];
+  const zipInputs: ZipPart[] = [];
   const sourceEntries: OfflinePackageSourceEntry[] = [];
   const sourcePathLower = new Set<string>();
   let totalSourceBytes = 0;
@@ -752,6 +778,8 @@ export async function buildOfflinePackageZipBlob(
     throw new Error(`Asset count exceeds offline package limit (${OFFLINE_PACKAGE_LIMITS.maxAssetFiles}).`);
   }
 
+  const payloadBytes = rawAssets.reduce((sum, asset) => sum + asset.bytes.byteLength, totalSourceBytes);
+  if (payloadBytes > OFFLINE_PACKAGE_LIMITS.maxArchiveBytes) throw Error('Offline package exceeds 2 GiB.');
   const normalizedInputs: { path: string; bytes: Uint8Array }[] = [];
   const seenAssetLower = new Set<string>();
   for (const asset of rawAssets) {
@@ -785,7 +813,7 @@ export async function buildOfflinePackageZipBlob(
         ...(validated.height !== undefined ? { height: validated.height } : {}),
       }),
     );
-    zipInputs.push({ path: `assets/${validated.path}`, bytes: validated.bytes });
+    zipInputs.push(await snapshotAsset(`assets/${validated.path}`, validated.bytes));
   }
 
   const manifest: OfflinePackageManifest = Object.freeze({
@@ -824,14 +852,14 @@ export async function buildOfflinePackageZipBlob(
   }
   const readmeBytes = utf8Encoder.encode(buildPackageReadme(manifest));
 
-  const blob = buildStoredZipBlob([
+  const blob = composeStoredZip([
     { path: 'manifest.json', bytes: manifestBytes },
     { path: 'README.txt', bytes: readmeBytes },
     ...zipInputs,
   ]);
 
   if (blob.size > OFFLINE_PACKAGE_LIMITS.maxArchiveBytes) {
-    throw new Error('Offline package exceeds 512 MiB archive size limit.');
+    throw new Error('Offline package exceeds the 2 GiB limit including project metadata.');
   }
 
   return {
@@ -843,6 +871,7 @@ export async function buildOfflinePackageZipBlob(
 
 export async function readOfflinePackageZip(
   file: ZipReadableBlob,
+  checkStorage?: (assetBytes: number) => Promise<unknown>,
 ): Promise<DecodedOfflinePackageZip> {
   const archive = await openStoredZipArchive(file, {
     maxArchiveBytes: OFFLINE_PACKAGE_LIMITS.maxArchiveBytes,
@@ -974,7 +1003,10 @@ export async function readOfflinePackageZip(
     entryFile: normalizedEntry,
   });
 
-  const rawAssetBatch: { path: string; bytes: Uint8Array; actualSha: string }[] = [];
+  // Validate and count each entry once before allocating any asset buffers.
+  const planned: { path: string; entry: StoredZipEntryInfo; sha: string }[] = [];
+  const assetPaths = new Set<string>();
+  let assetBytes = 0;
 
   for (const rawAsset of m.assets) {
     if (!rawAsset || typeof rawAsset !== 'object' || Array.isArray(rawAsset)) {
@@ -998,13 +1030,22 @@ export async function readOfflinePackageZip(
     if (!entry) {
       throw new Error(`Missing binary asset "${cleanPath}" in offline package.`);
     }
+    if (assetPaths.has(cleanPath.toLowerCase())) throw Error('Duplicate asset in offline package.');
+    assetPaths.add(cleanPath.toLowerCase());
     expectedZipPaths.add(zipPath);
     if (entry.byteLength !== a.byteLength || entry.byteLength > OFFLINE_PACKAGE_LIMITS.maxAssetFileBytes) {
       throw new Error(`Package asset "${cleanPath}" size mismatch or exceeds limit.`);
     }
+    assetBytes += entry.byteLength;
+    if (assetBytes > file.size) throw Error('Invalid package asset total.');
+    planned.push({ path: cleanPath, entry, sha: a.sha256 });
+  }
+  if (assetBytes) await checkStorage?.(assetBytes);
+  const rawAssetBatch: { path: string; bytes: Uint8Array; actualSha: string }[] = [];
+  for (const {path: cleanPath, entry, sha} of planned) {
     const bytes = await archive.readEntryBytes(entry, OFFLINE_PACKAGE_LIMITS.maxAssetFileBytes);
     const actualSha = await sha256HexBytes(bytes);
-    if (actualSha !== a.sha256) {
+    if (actualSha !== sha) {
       throw new Error(`SHA-256 verification failed for package asset "${cleanPath}".`);
     }
     rawAssetBatch.push({ path: cleanPath, bytes, actualSha });

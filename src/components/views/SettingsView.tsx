@@ -16,7 +16,7 @@ import {
   type PwaUpdateStatus,
 } from '../../pwa/pwaRegistration';
 import type { StudyRepository } from '../../persistence/repository';
-import { formatBytesCompact } from '../../persistence/projectContent/quotaManager';
+import { formatBytesCompact, requestPersistentStorage } from '../../persistence/projectContent/quotaManager';
 import type { StorageQuotaReport } from '../../persistence/projectContent/migrationJournal';
 import {
   downloadLibraryBackupArchive,
@@ -66,6 +66,7 @@ export function SettingsView({
 
   const [backupBusy,setBackupBusy]=useState(false);
   const [gcBusy,setGcBusy]=useState(false);
+  const [requestingStorage,setRequestingStorage]=useState(false);
   const [quotaReport,setQuotaReport]=useState<StorageQuotaReport|null>(null);
   const [pendingBackup,setPendingBackup]=useState<PreparedLibraryBackup|null>(null);
   const busyRef=useRef(false);
@@ -89,6 +90,21 @@ export function SettingsView({
   };
   const finishBackup=()=>{busyRef.current=false;if(mounted.current)setBackupBusy(false);};
   const reportError=(error:unknown)=>{if(mounted.current)setStatusMessage({kind:'err',text:error instanceof Error?error.message:'Backup operation failed.'});};
+  const protectOfflineStorage=async()=>{
+    if (controlsLocked) return;
+    setRequestingStorage(true);
+    setCacheMessage(null);
+    try {
+      const result=await requestPersistentStorage();
+      if (!mounted.current) return;
+      await refreshQuotaReport();
+      if (mounted.current) setCacheMessage(result.persisted
+        ? {kind:'ok',text:'Persistent storage granted. Keep a backup before clearing browser data.'}
+        : {kind:'err',text:'The browser did not grant persistent storage. Back up your local games and saves.'});
+    } finally {
+      if (mounted.current) setRequestingStorage(false);
+    }
+  };
   const handleRunAssetCacheGc=async()=>{
     if(gcBusy||controlsLocked)return;
     setGcBusy(true);
@@ -160,7 +176,7 @@ export function SettingsView({
   const restoreDescription=review
     ? 'Replace this account’s library with version '+review.version+(review.format==='zip'?' ZIP archive':'')+' backup: '+review.studySets+' Study Set(s), '+(review.gameModules===null?'existing game modules retained':review.gameModules+' game module(s)')+', '+review.assetFiles+' binary asset(s)'+(review.casObjects!==undefined?' ('+review.casObjects+' deduplicated CAS object(s))':'')+'. '+(assetCount&&review.gameModules!==null?'Current asset projects will be replaced. ':'')+(review.assetProjects?'Restored asset projects require local reinstallation; editable Universal projects can be opened cleanly in the IDE. ':'')+((review.version===3||review.version===4||review.version===5)?'Restore '+(review.gameSaves??0)+' world save(s) and '+(review.activityReceipts??0)+' reward receipt(s); current game saves and receipts will be replaced. ':'')+'Export a current backup first if needed. This cannot be undone without a backup.'
     :'';
-  const controlsLocked=backupBusy||gcBusy||managingStorage||pendingBackup!==null;
+  const controlsLocked=requestingStorage||backupBusy||gcBusy||managingStorage||pendingBackup!==null;
 
   useEffect(()=>{
     if(!controlsLocked)return;
@@ -536,6 +552,15 @@ export function SettingsView({
               <span>{quotaReport.quota.persisted ? ' · Persistent storage granted' : ' · Storage eviction possible until persisted'}</span>
             )}
           </div>}
+          {quotaReport?.quota.persisted === false && typeof navigator !== 'undefined' && typeof navigator.storage?.persist === 'function' && (
+            <div className="flex w-full flex-wrap items-center gap-2">
+              <button type="button" disabled={controlsLocked} onClick={() => void protectOfflineStorage()}
+                className="holo-btn-secondary rounded-lg px-3 py-2 text-xs font-semibold disabled:opacity-50">
+                {requestingStorage ? 'Requesting…' : 'Request persistent storage'}
+              </button>
+              <span>Ask the browser to keep offline games and saves when device space runs low. Storage limits still apply.</span>
+            </div>
+          )}
           <button
             type="button"
             disabled={controlsLocked}

@@ -44,3 +44,19 @@ These helpers do not change the strict GLB validator, add `.drc` as a new projec
 ## PlayCanvas warm-up
 
 In a separate PlayCanvas project, import `prewarmShaders` from `studyverse/sdk`. After configuring the camera, visible representative materials and starting the app, call `await prewarmShaders(app, app.scene)` once behind the loading screen. This requests an actual frame through PlayCanvas and awaits `postrender`, not a hardware compilation fence. Concurrent requests share that frame. It can return false when warm-up is disabled, the device is under pressure, the page is hidden, XR is active, the context is lost or no frame arrives within one second. Continue loading normally in that case. Do not call it in an update callback. Destroy the app when leaving the game.
+
+## Loading large scenes
+
+Forward the priority and signal provided by the world streamer or progressive loader to both the asset reader and the decoder. For instance, a managed zone loader for standalone KTX2 textures can use the following function with the decoder set created during scene setup.
+
+```js
+async function loadAsset(path, signal, priority) {
+  const options = { signal, priority }
+  const bytes = await window.StudyVerseAssets.readArrayBuffer(path, options)
+  return decodeThreeTexture(codecs, THREE, renderer, bytes, options)
+}
+```
+
+Background requests wait for idle time with a bounded timeout. A foreground request can pass queued scenery. A running decode finishes unless cancelled. The graphics preset selects a suitable authored mip when available. Use `original: true` to ignore the preset on a particular texture. The device and caller size limits still apply.
+
+With `manageGpuAssets: true`, the world streamer reads the byte estimate on textures and geometry returned by the Three.js adapters. Provide `gpuBytes(path)` for estimates before loading. Use `getZoneState()` to inspect the number of queued and active reads, ready assets, compact mode and tracked GPU bytes. Provide a fallback for optional assets skipped under pressure.

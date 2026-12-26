@@ -1,6 +1,11 @@
 // Emitted inside the isolated guest. All reads still use the launch's broker.
 export const PROGRESSIVE_ASSET_RUNTIME = String.raw`
   const __assetJobs = new Set();
+  function __smallWorkingSet() {
+    const ram=typeof navigator==='object' ? navigator.deviceMemory : undefined;
+    const budget=__policy?.workingSetBudgetBytes;
+    return __underPressure || (ram>0 && ram<=2) || (budget>0 && budget<=64*1024*1024);
+  }
   function __checkAssetWork(signal) {
     if (__assetDisposed || signal?.aborted) throw Error('Asset loading stopped.');
   }
@@ -82,10 +87,12 @@ export const PROGRESSIVE_ASSET_RUNTIME = String.raw`
       return result;
     }
     const first=paths(required),later=paths(background);
-    let loaded=0,failed=0,closed=false;
+    const sizeOf = path => __assetManifest.get(path).byteLength;
+    const totalBytes = Array.from(seen).reduce((sum,path)=>sum+sizeOf(path),0);
+    let loaded=0,loadedBytes=0,failed=0,skipped=0,closed=false;
     const controller = new AbortController(), signal=controller.signal;
     const cancel = () => controller.abort();
-    const status = phase => Object.freeze({phase,loaded,failed,total:seen.size});
+    const status = phase => Object.freeze({phase,loaded,failed,skipped,total:seen.size,loadedBytes,totalBytes});
     function progress(phase) {
       if (!signal.aborted && typeof onProgress==='function') {
         try {onProgress(status(phase));} catch {}
@@ -103,12 +110,18 @@ export const PROGRESSIVE_ASSET_RUNTIME = String.raw`
       await load(path,{signal,priority});
       __checkAssetWork(signal);
       loaded++;
+      loadedBytes+=sizeOf(path);
       progress(priority);
     }
     async function finish() {
       try {
         for (const path of later) {
           await __idleAssetTurn(signal);
+          // Optional content must not keep a pressure-bound stage open forever.
+          if (__underPressure) {
+            skipped=seen.size-loaded-failed;
+            break;
+          }
           try {await run(path,'background');}
           catch { __checkAssetWork(signal);failed++;progress('background'); }
         }
@@ -123,10 +136,15 @@ export const PROGRESSIVE_ASSET_RUNTIME = String.raw`
     opts.signal?.addEventListener('abort',cancel,{once:true});
     try {
       let cursor=0;
-      async function worker() {
-        while (cursor<first.length) await run(first[cursor++],'required');
+      // Limit simultaneous large decodes while keeping small startup reads parallel.
+      async function worker(secondary) {
+        while (cursor<first.length) {
+          if (secondary && __smallWorkingSet()) return;
+          await run(first[cursor++],'required');
+        }
       }
-      await Promise.all([worker(),worker()]);
+      const serial = __smallWorkingSet() || first.some(path => sizeOf(path)>=16*1024*1024);
+      await Promise.all(serial ? [worker(false)] : [worker(false),worker(true)]);
       __checkAssetWork(signal);
       progress('ready');
       return Object.freeze({cancel,finished:finish()});

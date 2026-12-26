@@ -1,0 +1,313 @@
+// Embedded in the guest SDK alongside its shared resource tracker and pressure observers.
+export const WORLD_STREAMING_SOURCE = String.raw`
+  function createWorldStreamer(options) {
+    var opts = options || {};
+    var manifest = Array.isArray(opts.zones) ? opts.zones : [];
+    if (!manifest.length || manifest.length > 256 || typeof opts.loadAsset !== 'function') {
+      throw new Error('Invalid world streaming configuration.');
+    }
+    var loadAsset = opts.loadAsset;
+    var releaseAsset = typeof opts.releaseAsset === 'function' ? opts.releaseAsset : null;
+    var maxPrefetch = Number(opts.maxPrefetch === undefined ? 2 : opts.maxPrefetch);
+    maxPrefetch = Number.isFinite(maxPrefetch) ? Math.max(0, Math.min(4, Math.floor(maxPrefetch))) : 2;
+    var availableRam = typeof navigator !== 'undefined' ? navigator.deviceMemory : null;
+    var policyBudget = typeof window !== 'undefined' ? window.__STUDYVERSE_POLICY__?.workingSetBudgetBytes : null;
+    var compact = (availableRam>0 && availableRam<=2) || (policyBudget>0 && policyBudget<=64*1024*1024);
+    if (compact) maxPrefetch=Math.min(1,maxPrefetch);
+    var zonesById = new Map(), records = new Map(), assets = new Map(), queue = [];
+    var activeReads = 0, activeZoneId = null, checkpointZoneId = null, targetZoneId = null;
+    var pausedOnError = false, disposed = false, transitionSeq = 0, backgroundTimer = null;
+
+    function uniquePaths(value) {
+      if (value === undefined) return [];
+      if (!Array.isArray(value) || value.length > 128) throw new Error('Invalid zone asset list.');
+      var list = value.map(function(path) {
+        if (typeof path !== 'string' || !path || path.length > 240 || path.split('/').some(function(part) {
+          return !part || part === '.' || part === '..' || part !== part.trim();
+        }) || path.indexOf(':') >= 0 || path.indexOf(String.fromCharCode(92)) >= 0) throw new Error('Invalid zone asset reference.');
+        return path.normalize('NFC');
+      });
+      return Array.from(new Set(list));
+    }
+    for (var i = 0; i < manifest.length; i++) {
+      var z = manifest[i];
+      if (!z || typeof z.id !== 'string' || !/^[A-Za-z0-9_-]{1,48}$/.test(z.id.trim()) || zonesById.has(z.id.trim())) {
+        throw new Error('Invalid or duplicate world zone.');
+      }
+      var id = z.id.trim(), required = uniquePaths(z.requiredAssets);
+      var optional = uniquePaths(z.optionalAssets).filter(function(path) { return required.indexOf(path) < 0; });
+      if (required.length + optional.length > 128) throw new Error('Zone asset limit exceeded.');
+      var neighbors = Array.isArray(z.neighbors) ? Array.from(new Set(z.neighbors.map(function(n) { return String(n).trim(); }))) : [];
+      if (neighbors.length > 32) throw new Error('Zone neighbor limit exceeded.');
+      zonesById.set(id, Object.freeze({ id: id, neighbors: Object.freeze(neighbors),
+        priority: Number.isFinite(z.priority) ? z.priority : 0,
+        requiredAssets: Object.freeze(required), optionalAssets: Object.freeze(optional) }));
+    }
+    zonesById.forEach(function(zone) {
+      zone.neighbors.forEach(function(id) {
+        if (!zonesById.has(id) || id === zone.id) throw new Error('Invalid world zone neighbor.');
+      });
+    });
+
+    // Transfer ownership only when requested. A custom release callback
+    // always retains control of its own lifetime.
+    var gpuCache=opts.manageGpuAssets===true && !releaseAsset ? createResourceTracker() : null;
+    function loadZoneAsset(e) {
+      function load() {
+        if (e.controller.signal.aborted) throw new Error('Zone asset load cancelled.');
+        return loadAsset(e.path, e.controller.signal, priority(e)===0 ? 'required' : 'background');
+      }
+      if (!gpuCache) return load();
+      var bytes=typeof opts.gpuBytes==='function' ? opts.gpuBytes(e.path) : undefined;
+      return gpuCache.acquire(e.path,load,{category:'gpu',bytes:bytes});
+    }
+    function safeRelease(path) {
+      if (gpuCache) gpuCache.release(path,{immediate:compact || memoryPressure});
+      if (releaseAsset) { try { releaseAsset(path); } catch (_e) {} }
+    }
+    // One load and one ownership claim per path across all resident zones.
+    // Aborted reads keep their concurrency slot until the loader settles.
+    function priority(entry) {
+      var target = records.get(targetZoneId), active = records.get(activeZoneId);
+      if (target && entry.owners.has(target)) return 0;
+      if (active && entry.owners.has(active)) return 1;
+      return 2;
+    }
+    function pump() {
+      while (!disposed && activeReads < (compact || memoryPressure ? 2 : 4) && queue.length) {
+        // Preserve a free slot for a player changing direction. An already
+        // queued neighbor is promoted when it becomes the destination.
+        var index=0;
+        for (var i=1;i<queue.length;i++) if (priority(queue[i])<priority(queue[index])) index=i;
+        if (priority(queue[index])>0 && (memoryPressure || activeReads>=(compact ? 1 : 2))) break;
+        var entry=queue.splice(index,1)[0];
+        if (entry.state !== 'queued') continue;
+        if (!entry.owners.size) {
+          entry.state = 'failed'; if (assets.get(entry.path) === entry) assets.delete(entry.path);
+          entry.reject(new Error('Zone asset load cancelled.')); continue;
+        }
+        entry.state = 'loading'; activeReads++;
+        (function(e) {
+          Promise.resolve().then(function() {
+            if (e.controller.signal.aborted) throw new Error('Zone asset load cancelled.');
+            return loadZoneAsset(e);
+          }).then(function(value) {
+            e.state = 'ready';
+            if (disposed || !e.owners.size || e.controller.signal.aborted) {
+              safeRelease(e.path);
+              if (assets.get(e.path) === e) assets.delete(e.path);
+              e.reject(new Error('Zone asset load cancelled.'));
+            } else {
+              if (gpuCache) e.value=value;
+              e.resolve(value);
+            }
+          }, function(error) {
+            e.state = 'failed';
+            if (assets.get(e.path) === e) assets.delete(e.path);
+            e.reject(error);
+          }).finally(function() { activeReads--; pump(); });
+        })(entry);
+      }
+    }
+    function claim(record, path) {
+      if (disposed || record.cancelled) return Promise.reject(new Error('Zone load cancelled.'));
+      var entry = assets.get(path);
+      if (entry && entry.controller.signal.aborted) {
+        // Never overlap a new acquisition with the abandoned load for this path.
+        return entry.promise.catch(function() {}).then(function() { return claim(record, path); });
+      }
+      if (!entry) {
+        var resolve, reject;
+        var promise = new Promise(function(ok, bad) { resolve = ok; reject = bad; });
+        entry = { path: path, state: 'queued', owners: new Set(), controller: new AbortController(),
+          promise: promise, resolve: resolve, reject: reject };
+        assets.set(path, entry); queue.push(entry);
+      }
+      entry.owners.add(record); record.claims.set(path, entry);
+      pump(); return entry.promise;
+    }
+    function releaseRecord(record) {
+      if (record.cancelled) return;
+      record.cancelled = true;
+      if (records.get(record.zone.id) === record) records.delete(record.zone.id);
+      record.claims.forEach(function(entry, path) {
+        entry.owners.delete(record);
+        if (entry.owners.size) return;
+        if (entry.state === 'ready') {
+          if (assets.get(path) === entry) assets.delete(path);
+          safeRelease(path);
+        } else if (entry.state === 'queued') {
+          entry.state = 'failed';
+          if (assets.get(path) === entry) assets.delete(path);
+          var index = queue.indexOf(entry); if (index >= 0) queue.splice(index, 1);
+          entry.reject(new Error('Zone asset load cancelled.'));
+        } else if (entry.state === 'loading') entry.controller.abort();
+      });
+      record.claims.clear();
+    }
+    function ensureZone(zone) {
+      var current = records.get(zone.id); if (current) return current;
+      var record = { zone: zone, claims: new Map(), cancelled: false, ready: false, optionalStarted: false, promise: null };
+      records.set(zone.id, record);
+      // Sequential per-zone admission avoids unbounded host requests; shared
+      // paths coalesce, while the common queue caps all active loader calls.
+      record.promise = Promise.resolve().then(async function() {
+        for (var j = 0; j < zone.requiredAssets.length; j++) await claim(record, zone.requiredAssets[j]);
+        if (record.cancelled || disposed) throw new Error('Zone load cancelled.');
+        record.ready = true; return zone;
+      }).catch(function(error) { releaseRecord(record); throw error; });
+      return record;
+    }
+    function loadOptional(record) {
+      if (record.optionalStarted || record.cancelled) return;
+      record.optionalStarted = true;
+      void Promise.resolve().then(async function() {
+        for (var j = 0; j < record.zone.optionalAssets.length; j++) {
+          if (disposed || record.cancelled) return;
+          try { await claim(record, record.zone.optionalAssets[j]); } catch (_e) {}
+        }
+      }).catch(function() {});
+    }
+    function emitZoneState(severity, note) {
+      if (typeof opts.onStateChange === 'function') { try { opts.onStateChange(getZoneState()); } catch (_e) {} }
+      emitSdkDiagnostic({ code: severity === 'error' ? 'asset_missing' : 'unknown_error', stage: 'stream',
+        severity: severity || 'info', ...(activeZoneId ? { activeZoneId: activeZoneId } : {}), ...(note ? { safeNote: note } : {}) });
+    }
+    var predicted = null, recentExit = new Map();
+    function neighborIds(zone) {
+      return zone.neighbors.slice().sort(function(a,b) {
+        return a === predicted ? -1 : b === predicted ? 1 : zonesById.get(b).priority - zonesById.get(a).priority;
+      }).slice(0,maxPrefetch);
+    }
+    function predictNext(id) {
+      var zone = zonesById.get(activeZoneId);
+      if (disposed || targetZoneId || !zone || !maxPrefetch || (id !== null && zone.neighbors.indexOf(id) < 0)) return false;
+      if (predicted !== id || (id && !records.has(id))) { predicted = id; retainActiveHorizon(); }
+      return true;
+    }
+    function prune(keep) {
+      records.forEach(function(record,id) { if (!keep.has(id)) releaseRecord(record); });
+    }
+    function retainActiveHorizon() {
+      var keep = new Set([activeZoneId, checkpointZoneId, targetZoneId]);
+      var active = zonesById.get(activeZoneId);
+      var neighbors = active && !memoryPressure && !targetZoneId ? neighborIds(active) : [];
+      // Reserve headroom for the next visible frame. Count a shared path once.
+      // Estimates only govern speculative loads, never a requested transition.
+      if (gpuCache && neighbors.length) {
+        var remaining=Math.max(0,Math.floor(memoryBudget*0.75)-trackedBytes);
+        var reserved=new Set();
+        neighbors=neighbors.filter(function(id) {
+          var paths=zonesById.get(id).requiredAssets, extra=0;
+          for (var path of paths) {
+            if (reserved.has(path) || assets.get(path)?.state==='ready') continue;
+            var bytes=0;
+            try { bytes=Number(opts.gpuBytes?.(path)); } catch (_e) {}
+            if (!(Number.isFinite(bytes) && bytes>0)) {
+              try { bytes=Number(window.StudyVerseAssets?.getMetadata(path)?.byteLength); } catch (_e) {}
+            }
+            if (Number.isFinite(bytes) && bytes>0) extra+=bytes;
+          }
+          if (extra>remaining) return false;
+          remaining-=extra;
+          paths.forEach(function(path){reserved.add(path);});
+          return true;
+        });
+      }
+      neighbors.forEach(function(id) { keep.add(id); });
+      prune(keep);
+      neighbors.forEach(function(id) {
+        var record = ensureZone(zonesById.get(id));
+        record.promise.catch(function() {});
+      });
+    }
+    function transitionTo(rawZoneId) {
+      if (disposed) return Promise.reject(new Error('World streamer has been disposed.'));
+      var zone = zonesById.get(String(rawZoneId || '').trim());
+      if (!zone) return Promise.reject(new Error('Unknown world zone.'));
+      var seqId = ++transitionSeq;
+      if (backgroundTimer!==null) {clearTimeout(backgroundTimer);backgroundTimer=null;}
+      targetZoneId = zone.id; pausedOnError = false;
+      // Claim the next zone before pruning; any already prefetched record is reused.
+      var record = ensureZone(zone);
+      prune(new Set([zone.id, activeZoneId, checkpointZoneId]));
+      pump();
+      emitZoneState('info');
+      return record.promise.then(function() {
+        if (disposed || seqId !== transitionSeq || record.cancelled) throw new Error('Zone transition cancelled.');
+        var previous = zonesById.get(activeZoneId);
+        if (previous && previous.neighbors.indexOf(zone.id) >= 0) recentExit.set(previous.id,zone.id);
+        activeZoneId = zone.id; targetZoneId = null; predicted = recentExit.get(zone.id) || null;
+        // Let the caller display the playable scene before optional work.
+        backgroundTimer=setTimeout(function(){
+          backgroundTimer=null;
+          if (disposed || seqId!==transitionSeq || record.cancelled) return;
+          loadOptional(record);
+          retainActiveHorizon();
+          pump();
+        },16);
+        emitZoneState('info');
+        return zone;
+      }, function(error) {
+        if (disposed || seqId !== transitionSeq) throw error;
+        pausedOnError = true; targetZoneId = null; retainActiveHorizon();
+        var active = records.get(activeZoneId);
+        if (active) loadOptional(active);
+        pump();
+        emitZoneState('error', 'Failed to load required zone resources.');
+        if (typeof opts.onZoneError === 'function') { try { opts.onZoneError(zone.id,error); } catch (_e) {} }
+        throw error;
+      });
+    }
+    function pinCheckpoint(rawZoneId) {
+      if (disposed) return null;
+      var id = rawZoneId ? String(rawZoneId).trim() : null;
+      if (id && (!records.has(id) || !records.get(id).ready)) throw new Error('Checkpoint zone must be loaded.');
+      checkpointZoneId = id; retainActiveHorizon(); return id;
+    }
+    function canReleaseZone(rawZoneId) {
+      var id = String(rawZoneId || '').trim();
+      return records.has(id) && id !== activeZoneId && id !== checkpointZoneId && id !== targetZoneId;
+    }
+    function releaseZone(rawZoneId) {
+      if (!canReleaseZone(rawZoneId)) return false;
+      releaseRecord(records.get(String(rawZoneId).trim())); return true;
+    }
+    function onPressure(active) {
+      // Never evict an active, checkpoint or destination zone. Prefetch
+      // resumes on a later prediction/transition, avoiding a reload cycle.
+      if (disposed) return;
+      if (active) prune(new Set([activeZoneId,checkpointZoneId,targetZoneId]));
+      // Resume already queued scenery after recovery. Do not immediately
+      // restart evicted neighbors and trigger another memory spike.
+      pump();
+    }
+    function getZoneResource(path) {
+      var entry=assets.get(path);
+      return gpuCache && entry && entry.state==='ready' && entry.owners.size ? entry.value : null;
+    }
+    memoryObservers.add(onPressure);
+    function getZoneState() {
+      var loaded = [], loading = [], readyAssets = 0;
+      records.forEach(function(record,id) { (record.ready ? loaded : loading).push(id); });
+      assets.forEach(function(entry){if (entry.state==='ready') readyAssets++;});
+      return { activeZoneId: activeZoneId, checkpointZoneId: checkpointZoneId, targetZoneId: targetZoneId,
+        loadedZones: loaded, loadingZones: loading, pausedOnError: pausedOnError, prefetchPaused: memoryPressure,
+        compactMode: !!compact, activeReads: activeReads, queuedReads: queue.length,
+        residentAssets: readyAssets, gpuBytes: gpuCache ? gpuCache.getStats().trackedBytes : null };
+    }
+    function dispose() {
+      if (disposed) return;
+      disposed = true; transitionSeq++;
+      memoryObservers.delete(onPressure);
+      if (backgroundTimer!==null) clearTimeout(backgroundTimer);
+      records.forEach(releaseRecord); records.clear(); queue.length = 0;
+      if (gpuCache) gpuCache.disposeAll();
+      recentExit.clear();
+      activeZoneId = null; checkpointZoneId = null; targetZoneId = null;
+    }
+    if (registerGlobalCleanup) registerGlobalCleanup(dispose);
+    return Object.freeze({ transitionTo: transitionTo, predictNext: predictNext, pinCheckpoint: pinCheckpoint, canReleaseZone: canReleaseZone,
+      releaseZone: releaseZone, getZoneState: getZoneState, getResource: getZoneResource, dispose: dispose });
+  }
+`;
