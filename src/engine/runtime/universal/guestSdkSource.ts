@@ -1,3 +1,5 @@
+import { ANIMATION_SCHEDULER_SOURCE } from './animationSchedulerSource';
+import { GPU_CULLING_SOURCE } from './gpuCullingSource';
 import { FRAME_TOOLS_SOURCE } from './frameToolsSource';
 import { WORLD_STREAMING_SOURCE } from './worldStreamingSource';
 import { GAME_MODE_SOURCE } from './gameModeSource';
@@ -250,6 +252,8 @@ export function buildGuestSdkFactoryCode(): string {
   }
 
   ${FRAME_TOOLS_SOURCE}
+  ${GPU_CULLING_SOURCE}
+  ${ANIMATION_SCHEDULER_SOURCE}
 
   function createLoop(tick, options) {
     if (typeof tick !== 'function') throw new Error('createLoop requires a callback function.');
@@ -363,7 +367,7 @@ export function buildGuestSdkFactoryCode(): string {
           frameIntervalP95Ms: s.frameIntervalP95Ms,
           worstFrameIntervalMs: s.worstFrameIntervalMs,
           longFrameCount: s.longFrameCount,
-          ...(sections ? {physicsMs:s.physicsMs,effectsMs:s.effectsMs,renderMs:s.renderMs} : {}),
+          ...(sections ? {physicsMs:s.physicsMs,animationMs:s.animationMs,effectsMs:s.effectsMs,renderMs:s.renderMs} : {}),
           cpuSubmissionMs: s.cpuSubmissionMs,
           gpuElapsedMs: s.gpuElapsedMs
         }
@@ -891,9 +895,17 @@ export function buildGuestSdkFactoryCode(): string {
   var resourceReports = new Set(), hadResourceReport = false;
   function frameResources() {
     var metrics = memoryMetrics();
+    metrics.gpuCullInputs=cullInputs;
+    metrics.gpuCullBytes=cullBytes;
+    metrics.animationSamples=animationSamples;
+    metrics.animationDeferrals=animationDeferrals;
     try {
       var assets = window.StudyVerseAssets?.getStats?.();
       if (assets) {
+        metrics.physicsWorkers=assets.physicsWorkers;
+        metrics.physicsBatches=assets.physicsBatches;
+        metrics.streamedBytes=assets.streamedBytes;
+        metrics.rangeReads=assets.rangeReads;
         metrics.cachedResourceCount = assets.cachedResourceCount;
         metrics.encodedCachedBytes = assets.encodedCachedBytes;
         metrics.trimmedCacheBytes = assets.trimmedCacheBytes;
@@ -1819,6 +1831,8 @@ export function buildGuestSdkFactoryCode(): string {
     prewarmShaders: prewarmShaders,
     prepareWebGLPrograms: prepareWebGLPrograms,
     getPerformanceProfile: getPerformanceProfile,
+    createGpuCullingBatch: createGpuCullingBatch,
+    createAnimationScheduler: createAnimationScheduler,
     createInstanceBatch: createInstanceBatch,
     createVisibilityQueries: createVisibilityQueries,
     createPhysicsSleep: createPhysicsSleep,

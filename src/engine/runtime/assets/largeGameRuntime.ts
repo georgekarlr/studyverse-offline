@@ -25,14 +25,69 @@ export const LARGE_GAME_RUNTIME = String.raw`
     if (!Number.isSafeInteger(start) || !Number.isSafeInteger(count) ||
         start < 0 || count < 0 || start > entry.byteLength - count) throw Error('Invalid stream bounds.');
     const end = start + count;
-    for (let at = start; at < end; at += __chunkBytes) {
-      if (__assetDisposed || opts.signal?.aborted) throw Error('Asset stream stopped.');
-      const length = Math.min(__chunkBytes, end - at);
-      await __paceStream(length,opts.signal);
-      const bytes = await __requestRangeFromHost(clean, at, length, opts);
-      if (__assetDisposed || opts.signal?.aborted) throw Error('Asset stream stopped.');
-      yield bytes;
+    __checkAssetWork(opts.signal);
+    const controller=new AbortController(), signal=controller.signal;
+    const cancel=()=>controller.abort();
+    opts.signal?.addEventListener('abort',cancel,{once:true});
+    async function read(at,priority) {
+      const length=Math.min(__chunkBytes,end-at);
+      await __paceStream(length,signal);
+      __checkAssetWork(signal);
+      return __requestRangeFromHost(clean,at,length,{signal,priority,revision:opts.revision});
     }
+    let ahead=null;
+    try {
+      for (let at=start;at<end;at+=__chunkBytes) {
+        __checkAssetWork(signal);
+        const bytes=await (ahead || read(at,opts.priority));
+        ahead=null;
+        __checkAssetWork(signal);
+        if (opts.readAhead===true && at+__chunkBytes<end && !__smallWorkingSet() &&
+            __pendingAssetRequests.size<2 && !__queuedAssetRequests.length) {
+          ahead=read(at+__chunkBytes,'background');
+          // The consumer may pause or stop before requesting another chunk.
+          ahead.catch(()=>{});
+        }
+        yield bytes;
+      }
+    } finally {
+      cancel();
+      opts.signal?.removeEventListener('abort',cancel);
+    }
+  }
+
+  // Gather nearby model sections into bounded broker requests. Return exact
+  // independent slices in the caller's order, even for overlapping ranges.
+  async function __readRanges(path,ranges,opts={}) {
+    __checkAssetWork(opts.signal);
+    const clean=__normAssetPath(path),meta=__assetManifest.get(clean);
+    if (!meta || !Array.isArray(ranges) || ranges.length>128) throw Error('Choose up to 128 project asset ranges.');
+    const plan=[];
+    let total=0;
+    for(let i=0;i<ranges.length;i++){
+      const {offset,length}=ranges[i]||{};
+      if (!Number.isSafeInteger(offset) || offset<0 || !Number.isSafeInteger(length) ||
+          length<1 || length>__chunkBytes || offset>meta.byteLength-length ||
+          (total+=length)>8*__chunkBytes) throw Error('Asset range batch exceeds bounds.');
+      plan.push({offset,end:offset+length,i});
+    }
+    plan.sort((a,b)=>a.offset-b.offset);
+    const result=new Array(plan.length);
+    for (let i=0;i<plan.length;) {
+      const start=plan[i].offset;
+      let end=plan[i].end,j=i+1;
+      while (j<plan.length && plan[j].offset<=end+256 && plan[j].end-start<=__chunkBytes) {
+        end=Math.max(end,plan[j++].end);
+      }
+      await __paceStream(end-start,opts.signal);
+      const data=await __requestRangeFromHost(clean,start,end-start,opts);
+      __checkAssetWork(opts.signal);
+      for (;i<j;i++) {
+        const r=plan[i];
+        result[r.i]=data.slice(r.offset-start,r.end-start);
+      }
+    }
+    return result;
   }
 
   // Existing loaders can still request one contiguous model. Only one large
@@ -42,7 +97,7 @@ export const LARGE_GAME_RUNTIME = String.raw`
     return __queueLargeRead(opts, async () => {
       const out = new Uint8Array(size);
       let offset = 0;
-      for await (const part of __streamAsset(path, {signal:opts?.signal,revision:opts?.revision,priority:opts?.priority})) {
+      for await (const part of __streamAsset(path, {signal:opts?.signal,revision:opts?.revision,priority:opts?.priority,readAhead:opts?.readAhead ?? (opts?.priority!=='background')})) {
         out.set(part, offset);
         offset += part.length;
         opts?.onProgress?.(offset,size);

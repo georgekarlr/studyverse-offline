@@ -49,11 +49,11 @@ export const FRAME_TOOLS_SOURCE = String.raw`
   // A mark attributes elapsed CPU time since the preceding boundary. No
   // user-controlled names, allocation per mark or synchronous GPU queries.
   function frameSections(now) {
-    var sums=new Float64Array(3), counts=new Uint32Array(3), current=new Float64Array(3);
+    var sums=new Float64Array(4), counts=new Uint32Array(4), current=new Float64Array(4);
     var stamp=0, mask=0, open=false;
     function mark(section) {
       if (!open) return;
-      var index=section==='physics'?0:section==='effects'?1:section==='render'?2:-1;
+      var index=section==='physics'?0:section==='effects'?1:section==='render'?2:section==='animation'?3:-1;
       if (index<0) return;
       var end=now();
       current[index]+=Math.max(0,end-stamp);
@@ -66,9 +66,9 @@ export const FRAME_TOOLS_SOURCE = String.raw`
       begin:function(start){stamp=start;mask=0;current.fill(0);open=true;},
       end:function(){
         open=false;
-        for(var i=0;i<3;i++) if(mask & (1<<i)){sums[i]+=current[i];counts[i]++;}
+        for(var i=0;i<4;i++) if(mask & (1<<i)){sums[i]+=current[i];counts[i]++;}
       },
-      stats:function(){return {physicsMs:read(0),effectsMs:read(1),renderMs:read(2)};},
+      stats:function(){return {physicsMs:read(0),effectsMs:read(1),renderMs:read(2),animationMs:read(3)};},
       reset:function(){sums.fill(0);counts.fill(0);open=false;}
     };
   }

@@ -1,3 +1,4 @@
+import { GameWorkload } from '../games/GameWorkload';
 import React, { useId, useState } from 'react';
 import { PerformanceAnalyzer } from './PerformanceAnalyzer';
 import { Activity, ChartLine, AlertTriangle, ChevronDown, ChevronRight, HelpCircle } from 'lucide-react';
@@ -202,6 +203,7 @@ export function RuntimeDiagnosticsBar({ diagnostics, paused = false, analyzer = 
                 <span className="block text-[10px] font-normal text-slate-500 dark:text-slate-400">
                   GPU {diagnostics.gpuElapsedMs === null ? 'Unknown' : formatMs(diagnostics.gpuElapsedMs)} · long {diagnostics.longFrameCount}
                 </span>
+                {diagnostics.animationMs!=null && <span className="block">Animation {formatMs(diagnostics.animationMs)}</span>}
                 {diagnostics.physicsMs!=null && <span className="block">Physics {formatMs(diagnostics.physicsMs)}</span>}
                 {diagnostics.effectsMs!=null && <span className="block">Effects {formatMs(diagnostics.effectsMs)}</span>}
                 {diagnostics.renderMs!=null && <span className="block">Render CPU {formatMs(diagnostics.renderMs)}</span>}
@@ -231,6 +233,7 @@ export function RuntimeDiagnosticsBar({ diagnostics, paused = false, analyzer = 
               </dd>
             </div>
           </dl>
+          <GameWorkload data={diagnostics} />
 
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] text-slate-600 dark:text-slate-300 tabular-nums">
             <span>Gen #{diagnostics.generation}</span>

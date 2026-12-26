@@ -60,3 +60,9 @@ async function loadAsset(path, signal, priority) {
 Background requests wait for idle time with a bounded timeout. A foreground request can pass queued scenery. A running decode finishes unless cancelled. The graphics preset selects a suitable authored mip when available. Use `original: true` to ignore the preset on a particular texture. The device and caller size limits still apply.
 
 With `manageGpuAssets: true`, the world streamer reads the byte estimate on textures and geometry returned by the Three.js adapters. Provide `gpuBytes(path)` for estimates before loading. Use `getZoneState()` to inspect the number of queued and active reads, ready assets, compact mode and tracked GPU bytes. Provide a fallback for optional assets skipped under pressure.
+
+## Texture output budgets
+
+Pass `maxBytes` to the KTX2 decoder or Three.js texture adapter to limit the combined decoded mip data. The maximum is 96 MiB per texture. For opaque textures with tight budgets the decoder prefers supported ETC or DXT1 compression. Alpha textures keep an alpha-capable format. Graphics quality and the device size limit still apply. If even the smallest available level exceeds the limit, load a fallback.
+
+The returned `avoidedBytes` compares the selected output with the original authored mip chain stored as uncompressed RGBA8. Live Test accumulates this estimate across loads. It does not measure free GPU memory.

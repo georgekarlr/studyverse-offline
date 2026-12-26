@@ -1,3 +1,4 @@
+import {GameWorkload} from './GameWorkload';
 import {useGameMode} from './useGameMode';
 import React, {useEffect, useRef, useState, type RefObject} from 'react';
 import {Activity} from 'lucide-react';
@@ -187,10 +188,12 @@ function PerformanceOverlay({source,menuOnLeft}:{source:Source;menuOnLeft:boolea
     </div>
     {d.frameIntervalP50Ms!==null && <div>Median frame {ms(d.frameIntervalP50Ms)}</div>}
     {d.cpuSubmissionMs!==null && <div>CPU submission {ms(d.cpuSubmissionMs)}</div>}
+    {d.animationMs!=null && <div>Animation {ms(d.animationMs)}</div>}
     {d.physicsMs!=null && <div>Physics {ms(d.physicsMs)}</div>}
     {d.effectsMs!=null && <div>Effects {ms(d.effectsMs)}</div>}
     {d.renderMs!=null && <div>Render CPU {ms(d.renderMs)}</div>}
     {d.gpuElapsedMs!==null && <div>GPU {ms(d.gpuElapsedMs)}</div>}
+    <GameWorkload data={d} compact />
     <div>Cache {mib(d.encodedCachedBytes)} · {d.cachedResourceCount} entries</div>
     {d.decodedEstimatedBytes>0 && <div>Decoded est. {mib(d.decodedEstimatedBytes)}</div>}
     {d.reportedGpuBytes!==null && <div>Reported GPU {mib(d.reportedGpuBytes)}</div>}

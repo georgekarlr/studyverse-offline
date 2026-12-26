@@ -109,11 +109,17 @@ export function createDecoders(spawn) {
     dispose,
     draco:(input,{signal,priority}={})=>submit('draco',input,{},signal,priority),
     meshopt:(input,{count,stride,mode='ATTRIBUTES',filter='NONE',signal,priority}={})=>submit('meshopt',input,{count,stride,mode,filter},signal,priority),
-    async ktx2(input,{formats=[],maxSize=4096,signal,priority,original=false}={}) {
+    async ktx2(input,{formats=[],maxSize=4096,maxBytes=96*1024*1024,signal,priority,original=false}={}) {
+      if (!Number.isSafeInteger(maxBytes) || maxBytes<1 || maxBytes>96*1024*1024)
+        throw Error('Choose a texture byte budget up to 96 MiB.');
       if (!Number.isInteger(maxSize) || maxSize<1 || maxSize>4096 || !Array.isArray(formats)) throw Error('Invalid texture options.');
       const preferred=original ? maxSize : globalThis.StudyVerseAssets?.getTextureLimit?.();
       const targetSize=Number.isInteger(preferred) && preferred>0 ? Math.min(maxSize,preferred) : maxSize;
-      return submit('basis',input,{maxSize,targetSize,formats:['astc','bc7','etc2','s3tc'].filter(id=>formats.includes(id))},signal,priority);
+      const supported=['astc','bc7','etc2','s3tc'].filter(id=>formats.includes(id));
+      const result=await submit('basis',input,{maxSize,targetSize,maxBytes,formats:supported},signal,priority);
+      if (signal?.aborted) throw Error('Texture cancelled.');
+      if (result.avoidedBytes>0) globalThis.StudyVerseAssets?.reportTextureSavings?.(result.avoidedBytes);
+      return result;
     },
   });
   instances.add(api);

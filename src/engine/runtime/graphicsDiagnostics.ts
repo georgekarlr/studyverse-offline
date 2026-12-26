@@ -1,3 +1,4 @@
+import { readWorkload, type WorkloadMetrics } from './workloadMetrics';
 import {assetKind, profileAssets, type AssetHeader, type PerformanceInventory} from './performanceInventory';
 
 /**
@@ -72,7 +73,7 @@ interface CleanupMetrics {
   readonly trimmedCacheBytes?: number;
 }
 
-export interface GraphicsDiagnosticMetrics extends CleanupMetrics {
+export interface GraphicsDiagnosticMetrics extends CleanupMetrics, WorkloadMetrics {
   readonly encodedCachedBytes?: number;
   readonly decodedEstimatedBytes?: number;
   readonly gpuEstimatedBytes?: number | null;
@@ -92,6 +93,7 @@ export interface GraphicsDiagnosticMetrics extends CleanupMetrics {
   readonly worstFrameIntervalMs?: number | null;
   readonly longFrameCount?: number;
   readonly cpuSubmissionMs?: number | null;
+  readonly animationMs?: number | null;
   readonly physicsMs?: number | null;
   readonly effectsMs?: number | null;
   readonly renderMs?: number | null;
@@ -146,7 +148,7 @@ interface RuntimeInventory {
   readonly assetProfile?: PerformanceInventory;
 }
 
-export interface RuntimeDiagnosticsSnapshot extends CleanupMetrics {
+export interface RuntimeDiagnosticsSnapshot extends CleanupMetrics, WorkloadMetrics {
   readonly frameReport?: FrameReport;
   readonly assetProfile?: PerformanceInventory;
   readonly gpuEstimatedBytes?: number | null;
@@ -176,6 +178,7 @@ export interface RuntimeDiagnosticsSnapshot extends CleanupMetrics {
   readonly worstFrameIntervalMs: number | null;
   readonly longFrameCount: number;
   readonly cpuSubmissionMs: number | null;
+  readonly animationMs: number | null;
   readonly physicsMs: number | null;
   readonly effectsMs: number | null;
   readonly renderMs: number | null;
@@ -568,6 +571,7 @@ export function validateGuestDiagnosticPayload(
     const longFrameCount = boundMetricInt(m.longFrameCount, 1_000_000);
     const cpuSubmissionMs =
       m.cpuSubmissionMs === null ? null : boundMetricMs(m.cpuSubmissionMs, 10_000);
+    const animationMs = m.animationMs === null ? null : boundMetricMs(m.animationMs, 10_000);
     const physicsMs = m.physicsMs === null ? null : boundMetricMs(m.physicsMs, 10_000);
     const effectsMs = m.effectsMs === null ? null : boundMetricMs(m.effectsMs, 10_000);
     const renderMs = m.renderMs === null ? null : boundMetricMs(m.renderMs, 10_000);
@@ -578,6 +582,7 @@ export function validateGuestDiagnosticPayload(
     const imageCount = boundMetricInt(m.imageCount, 100_000);
     const v2RangeSupported = typeof m.v2RangeSupported === 'boolean' ? m.v2RangeSupported : undefined;
     metrics = {
+      ...readWorkload(m),
       ...(encodedCachedBytes !== undefined ? { encodedCachedBytes } : {}),
       ...(decodedEstimatedBytes !== undefined ? { decodedEstimatedBytes } : {}),
       ...(transferReservedBytes !== undefined ? { transferReservedBytes } : {}),
@@ -603,6 +608,7 @@ export function validateGuestDiagnosticPayload(
       ...(worstFrameIntervalMs !== undefined ? { worstFrameIntervalMs } : {}),
       ...(longFrameCount !== undefined ? { longFrameCount } : {}),
       ...(cpuSubmissionMs !== undefined ? { cpuSubmissionMs } : {}),
+      ...(animationMs !== undefined ? { animationMs } : {}),
       ...(physicsMs !== undefined ? { physicsMs } : {}),
       ...(effectsMs !== undefined ? { effectsMs } : {}),
       ...(renderMs !== undefined ? { renderMs } : {}),
@@ -678,6 +684,7 @@ export function createRuntimeDiagnosticsStore(
       worstFrameIntervalMs: null,
       longFrameCount: 0,
       cpuSubmissionMs: null,
+      animationMs: null,
       physicsMs: null,
       effectsMs: null,
       renderMs: null,
@@ -825,6 +832,7 @@ export function createRuntimeDiagnosticsStore(
       state = {
         ...state,
         frameReport,
+        ...readWorkload(m),
         trackedBytes: m?.trackedBytes ?? state.trackedBytes,
         resourceBudgetBytes: m?.resourceBudgetBytes ?? state.resourceBudgetBytes,
         memoryPressure: m?.memoryPressure ?? state.memoryPressure,
@@ -862,6 +870,8 @@ export function createRuntimeDiagnosticsStore(
         longFrameCount: m?.longFrameCount ?? state.longFrameCount,
         cpuSubmissionMs:
           m?.cpuSubmissionMs !== undefined ? m.cpuSubmissionMs : state.cpuSubmissionMs,
+        animationMs:
+          m?.animationMs !== undefined ? m.animationMs : state.animationMs,
         physicsMs:
           m?.physicsMs !== undefined ? m.physicsMs : state.physicsMs,
         effectsMs:

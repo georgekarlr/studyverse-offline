@@ -57,27 +57,36 @@ async function decode(buffer, options) {
     const alpha = file.getHasAlpha();
     // Basis transcoder enum values match the pinned Three r183 KTX2Loader.
     const choices = {astc:10,bc7:7,etc2:alpha?1:0,s3tc:alpha?3:2,rgba8:13};
-    const priority = file.isUASTC() ? ['astc','bc7','etc2','s3tc'] : ['etc2','bc7','s3tc','astc'];
+    // Opaque ETC and DXT1 use half the bytes per block. Keep alpha intact.
+    const compact=!alpha && (options.targetSize<=1024 || options.maxBytes<96*1024*1024);
+    const priority = compact ? ['etc2','s3tc','astc','bc7'] :
+      file.isUASTC() ? ['astc','bc7','etc2','s3tc'] : ['etc2','bc7','s3tc','astc'];
     const format = priority.find(key => options.formats?.includes(key)) || 'rgba8';
     const target = choices[format];
-    const mipmaps = [];
-    let total = 0;
-    for (let mip=0; mip<info.levels; mip++) {
+    // Size the entire chain before allocating a single output level. Keep
+    // consecutive authored levels down to the smallest one that was supplied.
+    const selected=[],mipmaps=[];
+    let total=0,rgbaBytes=0;
+    for (let mip=info.levels-1; mip>=0; mip--) {
       const width=Math.max(1,info.width>>mip), height=Math.max(1,info.height>>mip);
-      // Hardware and caller limits are hard bounds. The graphics preset is
-      // advisory when a texture lacks a sufficiently small authored mip.
+      rgbaBytes+=width*height*4;
       const longest=Math.max(width,height);
       if (longest>options.maxSize || (longest>options.targetSize && mip+1<info.levels)) continue;
       const size=file.getImageTranscodedSizeInBytes(mip,0,0,target);
       const blockSize = [0,2].includes(target) ? 8 : 16;
       const expected = format==='rgba8' ? width*height*4 : Math.ceil(width/4)*Math.ceil(height/4)*blockSize;
-      if (size!==expected || (total+=size)>96*1024*1024) throw Error('Invalid transcoded texture size.');
+      if (size!==expected) throw Error('Invalid transcoded texture size.');
+      if (total+size>options.maxBytes) continue;
+      total+=size;
+      selected.push({mip,width,height,size});
+    }
+    for (const {mip,width,height,size} of selected.reverse()) {
       const data=new Uint8Array(size);
       if (!file.transcodeImage(data,mip,0,0,target,0,-1,-1)) throw Error('Basis transcode failed.');
       mipmaps.push({width,height,data});
     }
-    if (!mipmaps.length) throw Error('No mip fits the requested texture size.');
-    return {format,alpha:!!alpha,srgb:info.srgb,premultiplied:!!(file.getDFDFlags()&1),mipmaps,bytes:total};
+    if (!mipmaps.length) throw Error('No mip fits the texture size and memory budget.');
+    return {format,alpha:!!alpha,srgb:info.srgb,premultiplied:!!(file.getDFDFlags()&1),mipmaps,bytes:total,avoidedBytes:Math.max(0,rgbaBytes-total)};
   } finally { file.close(); file.delete(); }
 }
 self.onmessage = async ({data}) => {

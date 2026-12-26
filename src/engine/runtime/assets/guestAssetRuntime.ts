@@ -167,6 +167,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   let __knownHostRevision = null;
   let __assetDisposed = false;
   let __underPressure = false, __trimmedCacheBytes = 0;
+  let __streamedBytes=0, __rangeReads=0;
   let __assetReqSeq = 1;
   let __leaseSeq = 1;
   let __useSeq = 1;
@@ -209,6 +210,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     return {
       encodedCachedBytes,
       trimmedCacheBytes: __trimmedCacheBytes,
+      streamedBytes: __streamedBytes, rangeReads: __rangeReads,
       pinnedBytes,
       cachedResourceCount: __cachedEncodedEntries.size + __cachedAssetUrls.size,
       ${options.manifest?.length ? 'optimizedTextures:__optimizedTextures, avoidedTextureBytes:__avoidedTextureBytes,' : ''}
@@ -436,6 +438,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
         __knownHostRevision = d.revision;
       }
       if (d.buffer instanceof ArrayBuffer && d.buffer.byteLength === d.length) {
+        __streamedBytes+=d.length;__rangeReads++;
         __settleTxSuccess(tx, new Uint8Array(d.buffer));
       } else {
         __settleTxFailure(tx, Error('Invalid asset range transfer payload from host.'), 'read_failed');
@@ -822,17 +825,23 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     },` : ''}
     ${options.manifest?.length ? `
     streamBytes: __streamAsset,
+    readRanges: __readRanges,
     loadProgressive: __loadProgressive,
     createLod: __createLod,
     loadDds: __loadDds,
     loadTextureBitmap: __loadTextureBitmap,
     setTextureQuality: __setTextureQuality,
     getTextureLimit: () => __textureLimit(),
+    reportTextureSavings: bytes => {
+      if (!__assetDisposed && Number.isSafeInteger(bytes) && bytes>0 && bytes<=96*1024*1024)
+        __recordTextureReduction(bytes);
+    },
     supportsTextureQuality: Array.from(__assetManifest.values()).some(e =>
       __rasterTypes.has(e.mimeType) || __rasterTypes.has(e.mediaType) || e.path.toLowerCase().endsWith('.dds') || e.path.toLowerCase().endsWith('.ktx2')),
     fitColorMap: __fitColorMap,
     runWasm: __runWasm,
     createPhysicsWorker: __createPhysicsWorker,
+    createPhysicsPool: __createPhysicsPool,
     ` : ''}
     compileWasm: __compileProjectWasm,
     instantiateWasm: async (path, imports = {}) => {
@@ -954,6 +963,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       return {
         manifestCount: __assetManifest.size,
         ${options.manifest?.length ? 'optimizedTextures:__optimizedTextures, avoidedTextureBytes:__avoidedTextureBytes, textureLimit:__textureLimit(),' : ''}
+        ${options.manifest?.length ? 'physicsWorkers:__physicsWorkers,physicsBatches:__physicsBatches,streamedBytes:__streamedBytes,rangeReads:__rangeReads,' : ''}
         compiledWasmCount: __wasmModules.size,
         inlineCount: __inlineAssetStore.size,
         cachedUrlCount: __cachedAssetUrls.size,
