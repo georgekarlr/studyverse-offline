@@ -1,7 +1,7 @@
 import { WorkspaceLink } from '../ui/WorkspaceLink';
 import React, { useMemo, useState } from 'react';
 import {
-  CloudDownload, LibraryBig, SearchX,
+  CloudDownload, CloudUpload, LibraryBig, SearchX,
   ExternalLink,
   Copy,
   Download,
@@ -14,9 +14,10 @@ import {
 } from 'lucide-react';
 import type { StudyRepository } from '../../persistence/repository';
 import { exportStudySetToBundle, triggerJsonDownload } from '../../services/studyService';
-import type { SetProgressSummary, StudySet } from '../../types/study';
+import type { SetProgressSummary, StudySet, StudySetWithItems } from '../../types/study';
 import { EmptyState, PageHeading, primary, secondary, link } from '../ui/WorkspaceUi';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { CloudStudySetDialog } from '../editor/CloudStudySetDialog';
 import { StudyWordExportDialog } from '../editor/StudyWordExportDialog';
 import type { WordSource } from '../../engine/studyWordExport';
 import { OnlineSetsDialog } from './OnlineSetsDialog';
@@ -62,6 +63,7 @@ export function LibraryView({
   }, [searchRequest]);
   const [sortBy, setSortBy] = useState<'updated' | 'title' | 'items'>('updated');
   const [deleteTarget, setDeleteTarget] = useState<StudySet | null>(null);
+  const [cloudSource, setCloudSource] = useState<StudySetWithItems | null>(null);
   const [wordExport,setWordExport]=useState<{sources:WordSource[];initialSetIds:string[]}|null>(null);
   const openWord=(id?:string)=>{
     const sources=sets.flatMap(s=>{const full=repo.getStudySetWithItems(s.id);return full?[{id:full.id,title:full.title,items:full.items}]:[];});
@@ -141,7 +143,7 @@ export function LibraryView({
       <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-300/40 bg-indigo-500/5 p-4 dark:border-sky-400/20 dark:bg-sky-400/5">
         <div className="min-w-0 flex-1 basis-60">
           <h2 className="font-semibold">StudyVerse Online</h2>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Save a copy here to study offline. Edits to each copy stay separate.</p>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Get a copy to study offline. Choose Cloud on a local set to save a private draft or publish it for free or at a price.</p>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-3">
           <button type="button" onClick={() => setOnlineSetsOpen(true)} aria-haspopup="dialog" className={secondary}>
@@ -291,6 +293,11 @@ export function LibraryView({
                     >
                       <Download className="h-4 w-4" aria-hidden="true" />JSON
                     </button>
+                    <button type="button" disabled={!set.itemCount} aria-label={`Save ${set.title} to Cloud or publish`}
+                      title="Save to Cloud or publish" onClick={() => setCloudSource(repo.getStudySetWithItems(set.id))}
+                      className="inline-flex min-h-10 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-500/10 disabled:opacity-40 dark:text-sky-300">
+                      <CloudUpload size={16} aria-hidden="true" />Cloud
+                    </button>
                     <button type="button" disabled={!set.itemCount} aria-label={`Export ${set.title} to Word`} title="Export to Word" onClick={()=>openWord(set.id)} className="min-h-10 hover:bg-indigo-500/10 rounded-lg px-2 py-1 text-xs font-medium disabled:opacity-40">Word</button>
                     <button
                       type="button"
@@ -316,6 +323,7 @@ export function LibraryView({
           setSortBy('updated');
           onRefresh();
         }} />}
+      {cloudSource && <CloudStudySetDialog owner={owner} source={cloudSource} onClose={() => setCloudSource(null)} />}
       {wordExport&&<StudyWordExportDialog {...wordExport} onClose={()=>setWordExport(null)}/>}
       <ConfirmDialog
         open={deleteTarget !== null}

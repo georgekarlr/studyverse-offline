@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowUp,
   Check,
+  CloudUpload,
   Code2,
   Copy,
   Download,
@@ -53,6 +54,7 @@ import { ItemPlayer } from '../player/ItemPlayer';
 import { getItemSummaryText, getItemTypeLabel, ItemTypeIcon } from '../ui/ItemTypeIcon';
 import { ItemTypePickerModal } from './ItemTypePickerModal';
 import { ItemVisualEditor } from './ItemVisualEditor';
+import { CloudStudySetDialog } from './CloudStudySetDialog';
 import { StudyWordExportDialog } from './StudyWordExportDialog';
 import type { WordSource } from '../../engine/studyWordExport';
 
@@ -104,6 +106,7 @@ export function StudySetEditorView({
   const [jsonText, setJsonText] = useState('');
   const [jsonError, setJsonError] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [cloudSource, setCloudSource] = useState<StudySetWithItems | null>(null);
   const [wordSource, setWordSource] = useState<WordSource | null>(null);
   const [autosaveStatus, setAutosaveStatus] = useState<AutosaveStatus>('idle');
   const [autosaveError, setAutosaveError] = useState<string | null>(null);
@@ -372,6 +375,20 @@ export function StudySetEditorView({
     saveInFlightRef.current=task;
     try{return await task;}finally{if(saveInFlightRef.current===task)saveInFlightRef.current=null;}
   };
+
+  async function openCloud() {
+    if (latestSelectionRef.current.jsonError || draftConflictError || recoveryReadFailedRef.current) return;
+    if (!await persistNow(latestSnapshotRef.current, true)) return;
+    const saved = repo.getStudySetWithItems(studySet.id);
+    if (!saved || saved.updated_at !== baselineUpdatedAtRef.current ||
+        latestSelectionRef.current.jsonError ||
+        hasEditorSnapshotChanged(latestSnapshotRef.current, lastSavedSignatureRef.current)) {
+      setAutosaveStatus('error');
+      setAutosaveError('The local set changed during save. Review your edits and reopen Cloud.');
+      return;
+    }
+    setCloudSource(saved);
+  }
 
   // Debounced autosave + owner-scoped crash-safe recovery checkpoint
   useEffect(() => {
@@ -797,7 +814,13 @@ export function StudySetEditorView({
             className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 whitespace-normal max-w-full"
           >
             <Check className="h-4 w-4" aria-hidden="true" />
-            <span>Save Now</span>
+            <span>Save Locally</span>
+          </button>
+          <button type="button" disabled={!snapshot.items.length || !recoveryReady || !!pendingRecovery || !!jsonError || !!draftConflictError || recoveryReadFailedRef.current}
+            onClick={() => void openCloud()}
+            className="holo-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium disabled:opacity-40">
+            <CloudUpload className="h-4 w-4" aria-hidden="true" />
+            <span>Save to Cloud</span>
           </button>
           <button
             type="button"
@@ -1251,6 +1274,7 @@ export function StudySetEditorView({
         </aside>
       </div>
 
+      {cloudSource && <CloudStudySetDialog owner={owner} source={cloudSource} onClose={() => setCloudSource(null)} />}
       {wordSource&&<StudyWordExportDialog editor sources={[wordSource]} initialSetIds={[wordSource.id]} onClose={()=>setWordSource(null)}/>}
       <ItemTypePickerModal
         open={pickerOpen}

@@ -3,11 +3,11 @@ import { CanonicalStudyItemSchema, StudyItemTypeSchema } from '../engine/schemas
 import { validateStudyItem } from '../engine/validator';
 import type { CanonicalStudyItem } from '../types/study';
 import type { StudyRepository } from '../persistence/repository';
-import { liveToken } from './billingService';
+import { cloudPrice } from './studyCloudModel';
+import { studyCloudRequest as get } from './studyCloudApi';
 import { MAX_IMPORT_BYTES } from './studyService';
 
 export const creatorStudySetsUrl = 'https://creator-studyverse.ceintelly.com/creator/study-sets';
-const api = (import.meta.env.VITE_STUDYVERSE_API_URL || 'https://studyapi.ceintelly.com').replace(/\/$/, '');
 export const onlineSetPageSize = 20;
 const uuid = z.string().uuid();
 const metadata = z.object({
@@ -15,7 +15,10 @@ const metadata = z.object({
   subject: z.string().nullish(), description: z.string().nullish(),
 });
 const listPage = z.object({
-  items: z.array(metadata.extend({ item_count: z.number().int().nonnegative() })),
+  items: z.array(metadata.extend({
+    item_count: z.number().int().nonnegative(), access_mode: z.string().nullish(),
+    price_centavos: cloudPrice.optional(),
+  })),
   has_more: z.boolean(), next_offset: z.number().int().nonnegative().nullable(),
 });
 export type OnlineSet = z.infer<typeof listPage>['items'][number];
@@ -42,23 +45,6 @@ function decode<T>(schema: z.ZodType<T>, value: unknown): T {
   const parsed = schema.safeParse(value);
   if (!parsed.success) throw new Error('Unexpected StudyVerse data. Refresh the list and try again.');
   return parsed.data;
-}
-
-async function get(owner: string, path: string, signal: AbortSignal) {
-  const token = await liveToken(owner);
-  const response = await fetch(api + path, {
-    headers: { Authorization: 'Bearer ' + token }, cache: 'no-store', redirect: 'error',
-    signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
-  });
-  if (response.status === 401) throw new Error('Sign in again to get your online sets.');
-  if (response.status === 403) throw new Error('Check your membership and access to this set.');
-  if (response.status === 404) throw new Error('This study set is no longer available.');
-  if (response.status === 429) throw new Error('Too many requests. Wait a moment and try again.');
-  if (!response.ok) throw new Error('Could not reach StudyVerse. Try again later.');
-  const data: unknown = await response.json();
-  await liveToken(owner);
-  signal.throwIfAborted();
-  return data;
 }
 
 export async function listOnlineSets(owner: string, search: string, offset: number, signal: AbortSignal) {
@@ -108,7 +94,6 @@ function convertItem(source: z.infer<typeof row>, position: number): CanonicalSt
     }
     if (type === 'fill_blank' || type === 'short_answer') {
       answer.accepted_answers = key.accepted_answers ?? [];
-      answer.evaluator = {strategy:evaluator?.strategy, expected:evaluator?.expected};
     }
   }
   const result = CanonicalStudyItemSchema.safeParse({item_type:type, content, answer_key:answer});

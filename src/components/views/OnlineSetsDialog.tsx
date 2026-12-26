@@ -3,6 +3,7 @@ import { CheckCircle2, CloudDownload, RefreshCw, Search, X } from 'lucide-react'
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import type { StudyRepository } from '../../persistence/repository';
 import { listOnlineSets, onlineSetPageSize, saveOnlineSet, type OnlineSet } from '../../services/onlineStudySets';
+import { formatPrice } from '../../services/studyCloudModel';
 import { TopLayerDialog } from '../ui/TopLayerDialog';
 
 interface Props {
@@ -154,6 +155,8 @@ export function OnlineSetsDialog({owner, repo, sets, onSaved, onClose}: Props) {
                   <span className="block text-sm font-semibold">{set.title}</span>
                   <span className="block text-xs text-slate-600 dark:text-slate-300">
                     {set.subject && set.subject + ' · '}{set.item_count} {set.item_count === 1 ? 'item' : 'items'}
+                    {set.access_mode === 'free' ? ' · Free' : set.access_mode === 'purchase'
+                      ? ' · ' + (set.price_centavos ? formatPrice(set.price_centavos) : 'Paid') : ''}
                     {copy ? ' · Saved as ' + copy : !eligible ? ' · Unavailable' : !set.item_count ? ' · Empty set' :
                       localTitles.has(set.title.toLowerCase()) ? ' · Will save as a separate copy' : ''}
                   </span>
