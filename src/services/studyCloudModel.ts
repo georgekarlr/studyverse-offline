@@ -48,7 +48,7 @@ export type CloudItem = z.infer<typeof itemFields>;
 const encoder = new TextEncoder();
 export const sizeOf = (value: unknown) => encoder.encode(JSON.stringify(value)).byteLength;
 
-function convert(row: StudySetWithItems['items'][number], index: number): CloudItem {
+export function toCloudItem(row: StudySetWithItems['items'][number], index: number): CloudItem {
   const prefix = 'Item ' + (index + 1) + ' ';
   const parsed = CanonicalStudyItemSchema.safeParse(row.data);
   if (!parsed.success || parsed.data.item_type !== row.item_type) {
@@ -91,5 +91,5 @@ function convert(row: StudySetWithItems['items'][number], index: number): CloudI
 export function prepareCloudSet(set: StudySetWithItems, options: Options, slug?: string) {
   if (!set.items.length) throw new Error('Add an item before saving to Cloud.');
   if (set.items.length > 2000) throw new Error('Split the set into groups of up to 2,000 items for online publishing.');
-  return { metadata: metadata(set, options, slug), items: set.items.map(convert) };
+  return { metadata: metadata(set, options, slug), items: set.items.map(toCloudItem) };
 }

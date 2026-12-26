@@ -143,7 +143,7 @@ export function LibraryView({
       <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-300/40 bg-indigo-500/5 p-4 dark:border-sky-400/20 dark:bg-sky-400/5">
         <div className="min-w-0 flex-1 basis-60">
           <h2 className="font-semibold">StudyVerse Online</h2>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Get a copy to study offline. Choose Cloud on a local set to save a private draft or publish it for free or at a price.</p>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Get a copy to study offline or select one published set to edit an update. Choose Cloud on a local set to save a draft or publish.</p>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-3">
           <button type="button" onClick={() => setOnlineSetsOpen(true)} aria-haspopup="dialog" className={secondary}>
@@ -317,6 +317,7 @@ export function LibraryView({
       )}
 
       {onlineSetsOpen && <OnlineSetsDialog owner={owner} repo={repo} sets={sets}
+        onEditUpdate={id => { setOnlineSetsOpen(false); onEditSet(id); }}
         onClose={() => setOnlineSetsOpen(false)}
         onSaved={() => {
           clearFilters();

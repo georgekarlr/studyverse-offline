@@ -5,7 +5,15 @@ import { studyCloudRequest } from './studyCloudApi';
 import { fields, itemFields, prepareCloudSet, sizeOf, type CloudFields, type CloudItem, type Options } from './studyCloudModel';
 
 const uuid = z.string().uuid();
+const ids = z.record(z.string(), uuid);
+const revision = z.object({
+  base: z.number().int().positive(), version: z.number().int().positive(), hash: z.string(),
+  metadata: fields.extend({ visibility: z.enum(['public', 'unlisted']) }), ids,
+});
+export type RevisionLink = z.infer<typeof revision>;
 const receipt = z.object({
+  core: z.number().int().positive().optional(), publishedIds: ids.optional(),
+  revision: revision.optional(), pendingRevision: revision.optional(),
   id: uuid.optional(), metadata: fields, hash: z.string(), pending: z.string().optional(), published: z.boolean(),
 });
 export type CloudLink = z.infer<typeof receipt>;
@@ -31,12 +39,12 @@ export async function cloudLink(owner: string, localId: string): Promise<CloudLi
 }
 
 // PostgreSQL JSONB can reorder keys. Compare only the authoring fields sent by Offline.
-function stable(value: unknown): string {
+export function stable(value: unknown): string {
   return JSON.stringify(value, (_, v) => v && typeof v === 'object' && !Array.isArray(v)
     ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
 }
 
-async function digest(metadata: CloudFields, items: CloudItem[]) {
+export async function digest(metadata: CloudFields, items: unknown[]) {
   const bytes = new TextEncoder().encode(stable({ metadata, items }));
   const hash = await crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
@@ -79,18 +87,10 @@ export async function submitCloudSet(
   owner: string, set: StudySetWithItems, previous: CloudLink | null, action: Action,
   signal: AbortSignal, progress: (message: string) => void,
 ): Promise<CloudLink> {
-  const key = storageKey(owner, set.id);
   const request = (path: string, method?: 'POST' | 'PATCH', body?: unknown) =>
     studyCloudRequest(owner, path, signal, method, body);
-  const remember = async (entry: CloudLink) => {
-    await encryptedStorage.setItem(key, JSON.stringify(entry));
-    return entry;
-  };
-  const run = async () => {
-    if (stable(await cloudLink(owner, set.id)) !== stable(previous)) {
-      throw new Error('Another tab updated this set. Reopen Cloud to see the latest status.');
-    }
-    signal.throwIfAborted();
+  const remember = (entry: CloudLink) => rememberLink(owner, set.id, entry);
+  return withCloudLock(owner, set.id, previous, signal, async () => {
     let link = action.kind === 'save' && action.separate ? null : previous;
     const desired = action.kind === 'save' ? prepareCloudSet(set, action.options, link?.metadata.slug) : null;
     if (!link && desired) {
@@ -194,7 +194,26 @@ export async function submitCloudSet(
     }) }).parse(await request(base + '/publish', 'POST', { visibility: 'public' })).study_set;
     if (published.id !== id || published.access_mode !== link.metadata.access_mode ||
         published.price_centavos !== link.metadata.price_centavos) throw conflict();
-    return remember({ ...link, published: true });
+    const publishedIds = Object.fromEntries(set.items.map((item, i) => [item.id, rows[i].id]));
+    return remember({ ...link, published: true, publishedIds });
+  });
+}
+
+export async function rememberLink(owner: string, localId: string, link: CloudLink) {
+  await encryptedStorage.setItem(storageKey(owner, localId), JSON.stringify(link));
+  return link;
+}
+
+export async function withCloudLock<T>(
+  owner: string, localId: string, previous: CloudLink | null, signal: AbortSignal, action: () => Promise<T>,
+): Promise<T> {
+  const key = storageKey(owner, localId);
+  const run = async () => {
+    if (stable(await cloudLink(owner, localId)) !== stable(previous)) {
+      throw new Error('Another tab updated this set. Reopen Cloud to see the latest status.');
+    }
+    signal.throwIfAborted();
+    return action();
   };
   if (!navigator.locks) return run();
   return navigator.locks.request(key, { ifAvailable: true }, lock => {

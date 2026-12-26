@@ -56,6 +56,10 @@ export async function listOnlineSets(owner: string, search: string, offset: numb
   return result;
 }
 
+export function readRevisionItem(value: unknown, position: number): CanonicalStudyItem {
+  return convertItem(decode(row, value), position);
+}
+
 function convertItem(source: z.infer<typeof row>, position: number): CanonicalStudyItem {
   const invalid = (reason: string): never => { throw new Error('Item ' + position + ' ' + reason); };
   const parsedType = StudyItemTypeSchema.safeParse(source.item_type);

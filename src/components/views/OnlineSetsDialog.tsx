@@ -3,6 +3,7 @@ import { CheckCircle2, CloudDownload, RefreshCw, Search, X } from 'lucide-react'
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import type { StudyRepository } from '../../persistence/repository';
 import { listOnlineSets, onlineSetPageSize, saveOnlineSet, type OnlineSet } from '../../services/onlineStudySets';
+import { editOnlineRevision } from '../../services/studySetRevisions';
 import { formatPrice } from '../../services/studyCloudModel';
 import { TopLayerDialog } from '../ui/TopLayerDialog';
 
@@ -11,6 +12,7 @@ interface Props {
   repo: StudyRepository;
   sets: readonly {title: string}[];
   onSaved: () => void;
+  onEditUpdate: (id: string) => void;
   onClose: () => void;
 }
 
@@ -23,7 +25,7 @@ function errorText(reason: unknown) {
   return reason instanceof Error ? reason.message : 'Unable to get study sets.';
 }
 
-export function OnlineSetsDialog({owner, repo, sets, onSaved, onClose}: Props) {
+export function OnlineSetsDialog({owner, repo, sets, onSaved, onEditUpdate, onClose}: Props) {
   const titleId = useId();
   const online = useOnlineStatus();
   const [query, setQuery] = useState('');
@@ -69,6 +71,34 @@ export function OnlineSetsDialog({owner, repo, sets, onSaved, onClose}: Props) {
     });
   }
 
+  const single = selected.size === 1 ? [...selected.values()][0] : null;
+  const publication = single?.state === 'published' ? single : null;
+  const [opening, setOpening] = useState(false);
+
+  async function editPublication() {
+    if (!online || !publication || saving.current) return;
+    const controller = new AbortController();
+    saving.current = controller;
+    setOpening(true);
+    setFailures(new Map());
+    setProgress('Opening your private update…');
+    try {
+      const localId = await editOnlineRevision(repo, owner, publication.id, controller.signal);
+      if (!mounted.current || controller.signal.aborted) return;
+      onSaved();
+      onEditUpdate(localId);
+    } catch (reason) {
+      if (mounted.current && !controller.signal.aborted) {
+        const message = reason instanceof Error && reason.name === 'ZodError'
+          ? 'This version needs Creator to edit its content.' : errorText(reason);
+        setFailures(new Map([[publication.id, message]]));
+      }
+    } finally {
+      saving.current = null;
+      if (mounted.current) { setProgress(''); setOpening(false); }
+    }
+  }
+
   async function download() {
     if (!online || !selected.size || saving.current) return;
     const controller = new AbortController();
@@ -111,7 +141,7 @@ export function OnlineSetsDialog({owner, repo, sets, onSaved, onClose}: Props) {
           <div>
             <h2 id={titleId} className="text-lg font-semibold">Get Online Sets</h2>
             <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-              Choose your drafts or published sets. Each copy starts with fresh progress and stays on this device.
+              Save independent copies to this device, or select one published set to edit an update.
             </p>
           </div>
           <button type="button" aria-label="Close" className={secondary} disabled={busy} onClick={onClose}>
@@ -138,7 +168,7 @@ export function OnlineSetsDialog({owner, repo, sets, onSaved, onClose}: Props) {
             {[...failures].map(([id, message]) => <p key={id}>{message}</p>)}
           </div>}
           {result && !result.items.length && <p className="text-sm">{query.trim()
-            ? 'No matching study sets.' : 'No sets found. Use Edit Online Sets to create a set in StudyVerse Creator.'}</p>}
+            ? 'No matching study sets.' : 'No sets found. Choose Cloud on a local set to save an online draft.'}</p>}
           {result?.items.map(set => {
             const copy = saved.get(set.id);
             const checked = selected.has(set.id);
@@ -158,7 +188,7 @@ export function OnlineSetsDialog({owner, repo, sets, onSaved, onClose}: Props) {
                     {set.access_mode === 'free' ? ' · Free' : set.access_mode === 'purchase'
                       ? ' · ' + (set.price_centavos ? formatPrice(set.price_centavos) : 'Paid') : ''}
                     {copy ? ' · Saved as ' + copy : !eligible ? ' · Unavailable' : !set.item_count ? ' · Empty set' :
-                      localTitles.has(set.title.toLowerCase()) ? ' · Will save as a separate copy' : ''}
+                      localTitles.has(set.title.toLowerCase()) ? ' · Also on this device' : ''}
                   </span>
                 </span>
                 {eligible && <span className="holo-card-subtle rounded-lg px-2 py-1 text-xs font-medium">{set.state === 'draft' ? 'Draft' : 'Published'}</span>}
@@ -176,14 +206,20 @@ export function OnlineSetsDialog({owner, repo, sets, onSaved, onClose}: Props) {
           )}
         </div>
         <footer className="space-y-2 border-t border-slate-400/20 p-4">
+          {publication && !busy && <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+            Edit for Update opens a new local copy linked to your private update draft, creating the draft if needed.
+            Save to Local keeps the copy independent.
+          </p>}
           <p role="status" className="line-clamp-2 text-sm font-medium">
             {progress || (saved.size ? saved.size + ' saved to your local library · ' : '') + selected.size + ' selected'}
           </p>
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {busy ? <button type="button" className={secondary} onClick={() => saving.current?.abort()}>Stop download</button> : <>
+            {busy ? opening ? null : <button type="button" className={secondary} onClick={() => saving.current?.abort()}>Stop download</button> : <>
               {selected.size > 0 && <button type="button" className="mr-auto px-2 text-sm underline"
                 onClick={() => {setSelected(new Map());setFailures(new Map());}}>Clear selection</button>}
               <button type="button" className={secondary} onClick={onClose}>{saved.size ? 'Done' : 'Cancel'}</button>
+              {publication && <button type="button" className={secondary} disabled={!online}
+                onClick={() => void editPublication()}>Edit for Update</button>}
               <button type="button" className={primary} disabled={!online || !selected.size} onClick={() => void download()}>
                 <CloudDownload size={16} aria-hidden="true" />Save to Local
               </button>

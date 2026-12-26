@@ -3,7 +3,7 @@ import { liveToken } from './billingService';
 const api = (import.meta.env.VITE_STUDYVERSE_API_URL || 'https://studyapi.ceintelly.com').replace(/\/$/, '');
 
 export async function studyCloudRequest(
-  owner: string, path: string, signal: AbortSignal, method: 'GET' | 'POST' | 'PATCH' = 'GET', body?: unknown,
+  owner: string, path: string, signal: AbortSignal, method: 'GET' | 'POST' | 'PATCH' | 'PUT' = 'GET', body?: unknown,
 ): Promise<unknown> {
   const token = await liveToken(owner);
   signal.throwIfAborted();
@@ -20,6 +20,8 @@ export async function studyCloudRequest(
     if (response.status === 403) throw new Error('Check your membership and access to this set.');
     if (response.status === 404) throw new Error('This study set is no longer available.');
     if (response.status === 429) throw new Error('Too many requests. Wait a moment and try again.');
+    if (detail?.code === 'listing_locked') throw new Error('The marketplace listing is locked. Check its status in Creator.');
+    if (detail?.code === 'revision_conflict') throw new Error('The update changed online. Use Get Online Sets and Edit for Update to open the latest version.');
     if (response.status === 409) throw new Error('Check the latest cloud version before retrying. Another edit may have changed this set.');
     if ([400, 413, 422].includes(response.status) && typeof detail?.message === 'string') {
       throw new Error(detail.message.slice(0, 300));
