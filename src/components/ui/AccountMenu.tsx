@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { BookOpen, ChevronDown, Settings, ShieldCheck, UserRound } from 'lucide-react';
+import { BookOpen, ChevronDown, LogOut, Settings, ShieldCheck, UserRound } from 'lucide-react';
 import { useAuth } from '../../auth/AuthProvider';
 import { useOnlineStatus, usePwaStatus } from '../../hooks/useOnlineStatus';
 import type { AppRoute } from './navigationState';
@@ -15,6 +15,7 @@ interface AccountMenuProps {
   currentRoute: AppRoute;
   onNavigate: (route: AppRoute) => void;
   onOpenAccount: () => void;
+  onRequestSignOut: () => void;
 }
 
 function OfflineCacheNotice() {
@@ -29,7 +30,7 @@ function OfflineCacheNotice() {
   );
 }
 
-export function AccountMenu({ currentRoute, onNavigate, onOpenAccount }: AccountMenuProps) {
+export function AccountMenu({ currentRoute, onNavigate, onOpenAccount, onRequestSignOut }: AccountMenuProps) {
   const auth = useAuth();
   const profile = auth.record?.profile;
   const handle = profile?.handle?.replace(/^@/, '');
@@ -66,7 +67,7 @@ export function AccountMenu({ currentRoute, onNavigate, onOpenAccount }: Account
   function handleKey(event: KeyboardEvent<HTMLDivElement>) {
     if (!open) return;
     const index = items.current.findIndex(button => button === event.target);
-    const count = destinations.length;
+    const count = items.current.length;
     let next: number;
     switch (event.key) {
       case 'Escape':
@@ -124,6 +125,14 @@ export function AccountMenu({ currentRoute, onNavigate, onOpenAccount }: Account
             </span>
           </button>
         ))}
+        <div className="mt-1 border-t border-slate-400/25 pt-1">
+          <button type="button" ref={button => { items.current[destinations.length] = button; }}
+            aria-haspopup="dialog" onClick={() => { close(); onRequestSignOut(); }}
+            className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium text-rose-700 hover:bg-rose-500/10 dark:text-rose-300">
+            <LogOut size={18} className="shrink-0" aria-hidden="true" />
+            Sign out
+          </button>
+        </div>
       </nav>
     </div>
   );

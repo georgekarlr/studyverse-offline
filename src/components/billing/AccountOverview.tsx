@@ -5,10 +5,9 @@ import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import { expiry } from '../../services/billingService';
 import { HoloOrb } from '../ui/HoloOrb';
 import { StudyBrand, focus, muted, secondary, sky } from '../auth/AccountUi';
-import { ConfirmDialog } from '../ui/ConfirmDialog';
+import { SignOutDialog } from '../auth/SignOutDialog';
 
 export function AccountHeader({onBack}: {onBack?: () => void}) {
-  const {signOut} = useAuth();
   const [confirming, setConfirming] = useState(false);
   return (
     <header className="flex flex-wrap items-center justify-between gap-3">
@@ -22,9 +21,7 @@ export function AccountHeader({onBack}: {onBack?: () => void}) {
           <LogOut size={16} aria-hidden="true"/>Sign out
         </button>
       </div>
-      <ConfirmDialog open={confirming} title="Sign out of StudyVerse?" confirmLabel="Sign out" centered
-        description="Save any unfinished work first. Your saved library stays on this device. You’ll need an internet connection to sign back in."
-        onCancel={() => setConfirming(false)} onConfirm={() => {setConfirming(false); void signOut();}}/>
+      <SignOutDialog open={confirming} onClose={() => setConfirming(false)} />
     </header>
   );
 }

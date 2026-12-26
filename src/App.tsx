@@ -16,6 +16,7 @@ import {
 import { CircleAlert } from 'lucide-react';
 import { PageHeading, primary, secondary } from './components/ui/WorkspaceUi';
 import { AppShell } from './components/ui/AppShell';
+import { SignOutDialog } from './components/auth/SignOutDialog';
 import { ConfirmDialog } from './components/ui/ConfirmDialog';
 import {
   trySelectGameIntegrationType,
@@ -75,7 +76,7 @@ import {
   type AnyStudyRunRecovery,
   type IndependentRunCheckpointState,
 } from './services/studyRecovery';
-import { registerUpdateRestartBlocker } from './pwa/pwaRegistration';
+import { getPwaRegistrationState, getUpdateRestartBlockedReason, registerUpdateRestartBlocker } from './pwa/pwaRegistration';
 
 const DEFAULT_PREFS: UserPreferences = {
   theme: 'dark',
@@ -179,6 +180,7 @@ function Workspace({ owner, openAccount, bootEntry }: { owner: string; openAccou
     checkpoint?: RecoveryCheckpoint<IndependentRunCheckpointState>;
     module?: GameModuleRecord;
   } | null>(null);
+  const [signOutOpen, setSignOutOpen] = useState(false);
   const [pendingLeaveConfirm, setPendingLeaveConfirm] = useState<{
     title: string;
     description: string;
@@ -281,6 +283,15 @@ function Workspace({ owner, openAccount, bootEntry }: { owner: string; openAccou
     },
     []
   );
+
+  function requestSignOut() {
+    const { applyingUpdate, repairing } = getPwaRegistrationState();
+    if (applyingUpdate || repairing || (currentLocationRef.current.kind === 'settings' && getUpdateRestartBlockedReason())) {
+      setNavigationNotice('Wait for the current app or storage operation to finish before signing out.');
+      return;
+    }
+    setSignOutOpen(true);
+  }
 
   const clearUnrelatedRuns = useCallback((next:AppLocation)=>{
     const sessionId=next.kind==='study'||next.kind==='study_results'?next.sessionId:null;
@@ -951,6 +962,7 @@ function Workspace({ owner, openAccount, bootEntry }: { owner: string; openAccou
         onOpenGames={handleOpenGames}
         onCreateStudySet={handleCreateSet}
         onOpenAccount={openAccount}
+        onRequestSignOut={requestSignOut}
         onSearchSets={query => handleNavigateRoute('library', () => setSearchRequest({ query }))}
         notifications={<UpdateBell repo={repo} owner={owner} onReview={reviewUpdate}/>}
         focusStudy={isFocusStudy}
@@ -1318,6 +1330,7 @@ function Workspace({ owner, openAccount, bootEntry }: { owner: string; openAccou
 
           {location.kind === 'settings' && (
             <SettingsView
+              onRequestSignOut={requestSignOut}
               prefs={prefs}
               repo={repo}
               onSavePrefs={handleSavePrefs}
@@ -1419,6 +1432,7 @@ function Workspace({ owner, openAccount, bootEntry }: { owner: string; openAccou
           onClose={() => setIndependentLaunchTarget(null)}
         />
       )}
+      <SignOutDialog open={signOutOpen} onClose={() => setSignOutOpen(false)} beforeSignOut={runWithNavigationGuard} />
       <ConfirmDialog
         open={pendingLeaveConfirm !== null}
         title={pendingLeaveConfirm?.title ?? ''}

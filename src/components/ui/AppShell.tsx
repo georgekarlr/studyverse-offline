@@ -31,6 +31,7 @@ interface NavigationProps {
 
 interface AppShellProps extends NavigationProps {
   onOpenAccount: () => void;
+  onRequestSignOut: () => void;
   onSearchSets: (query: string) => void;
   focusStudy: boolean;
   notifications?: ReactNode;
@@ -212,6 +213,7 @@ export function AppShell({
   onOpenGames,
   onCreateStudySet,
   onOpenAccount,
+  onRequestSignOut,
   onSearchSets,
   notifications,
   focusStudy,
@@ -304,7 +306,7 @@ export function AppShell({
           <DeviceFullscreenToggleButton />
           <PWAInstallButton variant="compact" />
           {notifications}
-          <AccountMenu currentRoute={currentRoute} onNavigate={onNavigate} onOpenAccount={onOpenAccount} />
+          <AccountMenu currentRoute={currentRoute} onNavigate={onNavigate} onOpenAccount={onOpenAccount} onRequestSignOut={onRequestSignOut} />
         </header>
       )}
 

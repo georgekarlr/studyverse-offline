@@ -2,7 +2,7 @@ import {GameModeSetting} from '../games/GameModeSetting';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StorageManager } from './StorageManager';
 import { PageHeading, PanelTitle } from '../ui/WorkspaceUi';
-import { Monitor, Palette, HardDrive, Settings, Download, Moon, RefreshCw, RotateCcw, Sun, Trash2, Upload, Wifi, WifiOff } from 'lucide-react';
+import { LogOut, Monitor, Palette, HardDrive, Settings, Download, Moon, RefreshCw, RotateCcw, Sun, Trash2, Upload, Wifi, WifiOff } from 'lucide-react';
 import { useOnlineStatus, usePwaStatus } from '../../hooks/useOnlineStatus';
 import { resolveOfflineReadinessText } from '../../pwa/offlineState';
 import { OfflineGamePackages } from '../pwa/OfflineGamePackages';
@@ -38,6 +38,7 @@ interface SettingsViewProps {
   repo: StudyRepository;
   onSavePrefs: (next: UserPreferences) => Promise<void>;
   onLibraryChanged: () => void;
+  onRequestSignOut: () => void;
 }
 
 const destinations = [
@@ -53,6 +54,7 @@ export function SettingsView({
   repo,
   onSavePrefs,
   onLibraryChanged,
+  onRequestSignOut,
 }: SettingsViewProps) {
   const [managingStorage, setManagingStorage] = useState(false);
   const [cacheMessage, setCacheMessage] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -198,7 +200,13 @@ export function SettingsView({
 
   return (
     <div className="app-mobile-page mx-auto max-w-4xl px-3 py-4 sm:px-6 sm:py-8 lg:px-8 space-y-4 sm:space-y-6">
-      <PageHeading banner="support" icon={Settings} title="Settings" description="Adjust your study space, check for updates and protect your library." />
+      <PageHeading banner="support" icon={Settings} title="Settings" description="Adjust your study space, check for updates and protect your library.">
+        <button type="button" aria-haspopup="dialog" onClick={onRequestSignOut}
+          disabled={controlsLocked || pwa.applyingUpdate || pwa.repairing}
+          className="inline-flex min-h-11 items-center gap-2 self-start rounded-xl border border-white/30 bg-white/10 px-4 py-2 text-sm font-semibold text-white hover:bg-white/20 disabled:opacity-50">
+          <LogOut size={17} aria-hidden="true" />Sign out
+        </button>
+      </PageHeading>
       <nav aria-label="Jump to a setting" className="flex flex-wrap gap-2">
         {destinations.map(({ id, label, Icon }) => (
           <button type="button" key={id} className="holo-btn-secondary inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-semibold"
