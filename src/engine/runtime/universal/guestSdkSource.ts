@@ -1,3 +1,4 @@
+import { FRAME_TOOLS_SOURCE } from './frameToolsSource';
 import { WORLD_STREAMING_SOURCE } from './worldStreamingSource';
 import { GAME_MODE_SOURCE } from './gameModeSource';
 import { MEMORY_PRESSURE_SOURCE } from './memoryPressureSource';
@@ -248,6 +249,8 @@ export function buildGuestSdkFactoryCode(): string {
     return instance;
   }
 
+  ${FRAME_TOOLS_SOURCE}
+
   function createLoop(tick, options) {
     if (typeof tick !== 'function') throw new Error('createLoop requires a callback function.');
     var opts = options || {};
@@ -257,6 +260,7 @@ export function buildGuestSdkFactoryCode(): string {
     var quality = opts.qualityHelper;
     var pauseOnHidden = opts.pauseOnHidden !== false;
     var emitTelemetry = opts.emitTelemetry !== false;
+    var sections = opts.profile===true ? frameSections(nowMs) : null;
     var rafId = 0;
     var running = false;
     var paused = false;
@@ -277,6 +281,7 @@ export function buildGuestSdkFactoryCode(): string {
     if (adaptive) adaptiveLoops++;
     var clock = {reset:function(){
       nextDue = 0;
+      sections?.reset();
       slowTime = fastTime = 0;
       ringCount = ringHead = 0;
     }};
@@ -310,6 +315,7 @@ export function buildGuestSdkFactoryCode(): string {
     function getStats() {
       var pct = computePercentiles();
       return {
+        ...(sections ? sections.stats() : {}),
         fps: avgFrameMs > 0 ? Math.round((1000 / avgFrameMs) * 10) / 10 : 0,
         avgFrameMs: Math.round(avgFrameMs * 100) / 100,
         lastFrameMs: Math.round(lastFrameMs * 100) / 100,
@@ -344,6 +350,7 @@ export function buildGuestSdkFactoryCode(): string {
       if (curMs - lastTelemetryEmitMs < 1000) return;
       lastTelemetryEmitMs = curMs;
       var s = getStats();
+      sections?.reset();
       emitSdkDiagnostic({
         code: 'unknown_error',
         stage: 'render',
@@ -356,6 +363,7 @@ export function buildGuestSdkFactoryCode(): string {
           frameIntervalP95Ms: s.frameIntervalP95Ms,
           worstFrameIntervalMs: s.worstFrameIntervalMs,
           longFrameCount: s.longFrameCount,
+          ...(sections ? {physicsMs:s.physicsMs,effectsMs:s.effectsMs,renderMs:s.renderMs} : {}),
           cpuSubmissionMs: s.cpuSubmissionMs,
           gpuElapsedMs: s.gpuElapsedMs
         }
@@ -374,8 +382,7 @@ export function buildGuestSdkFactoryCode(): string {
         var interval=1000/target;
         // Carry the fractional remainder forward across uneven display intervals.
         if (nextDue && cur+0.65 < nextDue) {schedule();return;}
-        if (!nextDue || cur-nextDue>interval) nextDue=cur;
-        nextDue+=interval;
+        nextDue=nextFrameDeadline(cur,nextDue,interval);
       }
       var rawMs = prevTime > 0 ? Math.max(0, cur - prevTime) : 0;
       var dt = prevTime > 0 ? Math.max(0, Math.min(maxDt, rawMs / 1000)) : 0;
@@ -403,7 +410,10 @@ export function buildGuestSdkFactoryCode(): string {
       if (!running || disposed || suspended()) return;
       elapsed += dt;
       var tickStart = nowMs();
-      tick(dt, elapsed);
+      if (sections) {
+        sections.begin(tickStart);
+        try {tick(dt,elapsed,sections.mark);} finally {sections.end();}
+      } else tick(dt, elapsed);
       var tickDur = Math.max(0, nowMs() - tickStart);
       cpuSubmissionMs = cpuSubmissionMs === null ? tickDur : cpuSubmissionMs * 0.85 + tickDur * 0.15;
       if (typeof opts.getGpuElapsedMs === 'function') {
@@ -416,6 +426,7 @@ export function buildGuestSdkFactoryCode(): string {
       if (running && !disposed) schedule();
     }
     function syncSchedule() {
+      sections?.reset();
       prevTime = 0;
       consecutiveSlowFrames = 0;
       nextDue = 0;
@@ -842,9 +853,8 @@ export function buildGuestSdkFactoryCode(): string {
         accumulator -= fixedDt;
         steps++;
       }
-      if (steps >= maxSubSteps && accumulator > fixedDt) {
-        accumulator = fixedDt * 0.5;
-      }
+      // Discard only overdue whole steps. Preserve interpolation phase.
+      if (steps >= maxSubSteps && accumulator >= fixedDt) accumulator %= fixedDt;
       return steps;
     }
     function reset() {
@@ -1498,7 +1508,14 @@ export function buildGuestSdkFactoryCode(): string {
     function getProfile() {
       var selected = !locked && opts.adaptive !== false ? graphicsModes[graphicsMode].tier : null;
       var profile = Object.assign({}, presets[selected || tier]);
-      if (!locked && opts.adaptive !== false) profile.dpr *= graphicsScale;
+      if (!locked && opts.adaptive !== false) {
+        profile.dpr *= graphicsScale;
+        if (!selected && (gameRelief || memoryPressure)) {
+          profile.particleScale=presets.low.particleScale;
+          profile.postProcessing=false;
+          profile.shadows=false;
+        }
+      }
       return profile;
     }
     function emit() {
@@ -1582,10 +1599,15 @@ export function buildGuestSdkFactoryCode(): string {
     }
     var qualityDisposed = false;
     explicitSizing++;
+    function adaptiveChange(){if (!locked && opts.adaptive!==false) emit();}
+    memoryObservers.add(adaptiveChange);
+    reliefListeners.add(adaptiveChange);
     if (!locked && opts.adaptive !== false) graphicsListeners.add(emit);
     function dispose() {
       if (qualityDisposed) return;
       qualityDisposed = true;
+      memoryObservers.delete(adaptiveChange);
+      reliefListeners.delete(adaptiveChange);
       explicitSizing--;
       graphicsListeners.delete(emit);
       listeners.clear();
@@ -1795,6 +1817,8 @@ export function buildGuestSdkFactoryCode(): string {
     bindGraphicsEngine: bindGraphicsEngine,
     createGameRenderer: createGameRenderer,
     prewarmShaders: prewarmShaders,
+    prepareWebGLPrograms: prepareWebGLPrograms,
+    getPerformanceProfile: getPerformanceProfile,
     createInstanceBatch: createInstanceBatch,
     createVisibilityQueries: createVisibilityQueries,
     createPhysicsSleep: createPhysicsSleep,

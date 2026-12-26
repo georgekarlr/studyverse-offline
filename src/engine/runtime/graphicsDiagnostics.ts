@@ -92,6 +92,9 @@ export interface GraphicsDiagnosticMetrics extends CleanupMetrics {
   readonly worstFrameIntervalMs?: number | null;
   readonly longFrameCount?: number;
   readonly cpuSubmissionMs?: number | null;
+  readonly physicsMs?: number | null;
+  readonly effectsMs?: number | null;
+  readonly renderMs?: number | null;
   readonly gpuElapsedMs?: number | null;
   /** Largest sampled canvas backing store; optional guest-reported values. */
   readonly canvasWidth?: number;
@@ -173,6 +176,9 @@ export interface RuntimeDiagnosticsSnapshot extends CleanupMetrics {
   readonly worstFrameIntervalMs: number | null;
   readonly longFrameCount: number;
   readonly cpuSubmissionMs: number | null;
+  readonly physicsMs: number | null;
+  readonly effectsMs: number | null;
+  readonly renderMs: number | null;
   readonly gpuElapsedMs: number | null;
   readonly canvasWidth?: number | null;
   readonly canvasHeight?: number | null;
@@ -562,6 +568,9 @@ export function validateGuestDiagnosticPayload(
     const longFrameCount = boundMetricInt(m.longFrameCount, 1_000_000);
     const cpuSubmissionMs =
       m.cpuSubmissionMs === null ? null : boundMetricMs(m.cpuSubmissionMs, 10_000);
+    const physicsMs = m.physicsMs === null ? null : boundMetricMs(m.physicsMs, 10_000);
+    const effectsMs = m.effectsMs === null ? null : boundMetricMs(m.effectsMs, 10_000);
+    const renderMs = m.renderMs === null ? null : boundMetricMs(m.renderMs, 10_000);
     const gpuElapsedMs = m.gpuElapsedMs === null ? null : boundMetricMs(m.gpuElapsedMs, 10_000);
     const canvasWidth = boundMetricInt(m.canvasWidth, 32768);
     const canvasHeight = boundMetricInt(m.canvasHeight, 32768);
@@ -594,6 +603,9 @@ export function validateGuestDiagnosticPayload(
       ...(worstFrameIntervalMs !== undefined ? { worstFrameIntervalMs } : {}),
       ...(longFrameCount !== undefined ? { longFrameCount } : {}),
       ...(cpuSubmissionMs !== undefined ? { cpuSubmissionMs } : {}),
+      ...(physicsMs !== undefined ? { physicsMs } : {}),
+      ...(effectsMs !== undefined ? { effectsMs } : {}),
+      ...(renderMs !== undefined ? { renderMs } : {}),
       ...(gpuElapsedMs !== undefined ? { gpuElapsedMs } : {}),
       ...(canvasWidth && canvasHeight ? { canvasWidth,canvasHeight } : {}),
       ...(modelCount !== undefined ? { modelCount } : {}),
@@ -666,6 +678,9 @@ export function createRuntimeDiagnosticsStore(
       worstFrameIntervalMs: null,
       longFrameCount: 0,
       cpuSubmissionMs: null,
+      physicsMs: null,
+      effectsMs: null,
+      renderMs: null,
       gpuElapsedMs: null,
       canvasWidth: null,canvasHeight: null,
       modelCount: 0,
@@ -847,6 +862,12 @@ export function createRuntimeDiagnosticsStore(
         longFrameCount: m?.longFrameCount ?? state.longFrameCount,
         cpuSubmissionMs:
           m?.cpuSubmissionMs !== undefined ? m.cpuSubmissionMs : state.cpuSubmissionMs,
+        physicsMs:
+          m?.physicsMs !== undefined ? m.physicsMs : state.physicsMs,
+        effectsMs:
+          m?.effectsMs !== undefined ? m.effectsMs : state.effectsMs,
+        renderMs:
+          m?.renderMs !== undefined ? m.renderMs : state.renderMs,
         gpuElapsedMs:
           m?.gpuElapsedMs !== undefined ? m.gpuElapsedMs : state.gpuElapsedMs,
         canvasWidth: m?.canvasWidth ?? state.canvasWidth,

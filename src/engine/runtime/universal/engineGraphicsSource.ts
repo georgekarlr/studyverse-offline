@@ -110,14 +110,14 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
 
   // The engine owns its scheduler. Preserve fractional frame deadlines.
   function frameGate(binding) {
-    var nextDue = 0;
+    var nextDue = 0, previousRate = 0;
     return function(timestamp) {
       var fps = binding.rate();
+      if (previousRate!==fps) {previousRate=fps;nextDue=0;}
       if (!fps || !Number.isFinite(timestamp)) {nextDue=0;return true;}
       var step = 1000/fps;
       if (nextDue && timestamp+0.65 < nextDue) return false;
-      if (!nextDue || timestamp-nextDue > step) nextDue=timestamp;
-      nextDue+=step;
+      nextDue=nextFrameDeadline(timestamp,nextDue,step);
       return true;
     };
   }

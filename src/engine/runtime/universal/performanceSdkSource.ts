@@ -124,17 +124,30 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
       mesh.updateWorldMatrix(true,false);
       vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
       frustum.setFromProjectionMatrix(vp,camera.coordinateSystem,camera.reversedDepth);
-      var count=0;
+      var count=0,first=capacity,last=-1,attr=mesh.instanceMatrix;
       for(var i=0;i<matrices.length;i++){
         world.multiplyMatrices(mesh.matrixWorld,matrices[i]);
         bounds.copy(geometry.boundingSphere).applyMatrix4(world);
         if(!frustum.intersectsSphere(bounds) || (occluded && occluded(i,bounds)===true)) continue;
-        mesh.setMatrixAt(count++,matrices[i]);
+        // Compare the packed, visible slot. Culling can move an instance even
+        // when its world transform did not change.
+        var values=matrices[i].elements;
+        for(var k=0;k<16;k++) {
+          if(attr.array[count*16+k]===Math.fround(values[k])) continue;
+          mesh.setMatrixAt(count,matrices[i]);
+          first=Math.min(first,count);last=count;
+          break;
+        }
+        count++;
       }
       mesh.count=count;
-      if(count){
-        var attr=mesh.instanceMatrix;
-        if(attr.clearUpdateRanges && attr.addUpdateRange){attr.clearUpdateRanges();attr.addUpdateRange(0,count*16);}
+      if(last>=first){
+        if(attr.clearUpdateRanges && attr.addUpdateRange && attr.updateRanges){
+          // Preserve writes still awaiting their first render.
+          var low=first*16,high=(last+1)*16;
+          for(var range of attr.updateRanges){low=Math.min(low,range.start);high=Math.max(high,range.start+range.count);}
+          attr.clearUpdateRanges();attr.addUpdateRange(low,high-low);
+        }
         attr.needsUpdate=true;
       }
       return count;
@@ -155,14 +168,19 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
       records.forEach(function(r){if(r.query)gl.deleteQuery(r.query);});
       records.clear();
     }
-    function hidden(id,drawProxy){
+    function hidden(id,drawProxy,revision){
       if(disposed || !gl || !gl.createQuery || gl.isContextLost())return false;
       var target=gl.ANY_SAMPLES_PASSED_CONSERVATIVE;
       if(!target || gl.getQuery(target,gl.CURRENT_QUERY))return false;
       var r=records.get(id);
+      if (r && r.revision!==revision) {
+        if (r.query) gl.deleteQuery(r.query);
+        records.delete(id);
+        r=null;
+      }
       if(!r){
         if(records.size>=128)return false;
-        r={misses:0,query:null};records.set(id,r);
+        r={misses:0,query:null,revision:revision};records.set(id,r);
       }
       if(r.query){
         if(!gl.getQueryParameter(r.query,gl.QUERY_RESULT_AVAILABLE))return false;

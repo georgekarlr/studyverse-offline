@@ -152,7 +152,7 @@ export function buildGuestPolicyAndDiagnosticsScript(options: {
         if (rawPayload.stage === 'render' && m && Number.isFinite(m.fps)) {
           __pendingFrameStats = { at: now, values: {} };
           if (typeof m.memoryPressure==='boolean') __pendingFrameStats.values.memoryPressure=m.memoryPressure;
-          for (const k of ['fps','frameIntervalP50Ms','frameIntervalP95Ms','cpuSubmissionMs','gpuElapsedMs','gpuEstimatedBytes','reportedGpuBytes','decodedEstimatedBytes','optimizedTextures','avoidedTextureBytes','trackedBytes','resourceBudgetBytes','gpuEvictions','gpuEvictedBytes','trimmedCacheBytes']) {
+          for (const k of ['fps','frameIntervalP50Ms','frameIntervalP95Ms','cpuSubmissionMs','physicsMs','effectsMs','renderMs','gpuElapsedMs','gpuEstimatedBytes','reportedGpuBytes','decodedEstimatedBytes','optimizedTextures','avoidedTextureBytes','trackedBytes','resourceBudgetBytes','gpuEvictions','gpuEvictedBytes','trimmedCacheBytes']) {
             if (Number.isFinite(m[k])) __pendingFrameStats.values[k] = m[k];
           }
         }

@@ -1,3 +1,4 @@
+import { PHYSICS_WORKER_RUNTIME } from './physicsWorkerRuntime';
 import { TEXTURE_RUNTIME } from './textureRuntime';
 import { PROGRESSIVE_ASSET_RUNTIME } from './progressiveAssetRuntime';
 import { LARGE_GAME_RUNTIME } from './largeGameRuntime';
@@ -133,7 +134,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   );
 
   return String.raw`
-  ${options.manifest?.length ? LARGE_GAME_RUNTIME + PROGRESSIVE_ASSET_RUNTIME + TEXTURE_RUNTIME : ''}
+  ${options.manifest?.length ? LARGE_GAME_RUNTIME + PHYSICS_WORKER_RUNTIME + PROGRESSIVE_ASSET_RUNTIME + TEXTURE_RUNTIME : ''}
   const __assetManifest = new Map();
   for (const __entry of ${manifestJson}) {
     if (__entry && typeof __entry.path === 'string') __assetManifest.set(__entry.path, __entry);
@@ -831,6 +832,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       __rasterTypes.has(e.mimeType) || __rasterTypes.has(e.mediaType) || e.path.toLowerCase().endsWith('.dds') || e.path.toLowerCase().endsWith('.ktx2')),
     fitColorMap: __fitColorMap,
     runWasm: __runWasm,
+    createPhysicsWorker: __createPhysicsWorker,
     ` : ''}
     compileWasm: __compileProjectWasm,
     instantiateWasm: async (path, imports = {}) => {

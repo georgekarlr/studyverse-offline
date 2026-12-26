@@ -5,7 +5,7 @@ export const GAME_MODE_SOURCE = String.raw`
     ? /^sv-game:(default|low-power|high-performance):(warm|cold)$/.exec(window.name) : null;
   var gameModeEnabled = !!launchHints;
   var gamePower = launchHints && launchHints[1]!=='default' ? launchHints[1] : null;
-  var gameRelief = false;
+  var gameRelief = false, reliefListeners = new Set();
   function graphicsOptions(options) {
     if (!automaticGraphics || !gameModeEnabled || !gamePower || options?.powerPreference != null) return options;
     return Object.assign({},options,{powerPreference:gamePower});
@@ -16,6 +16,7 @@ export const GAME_MODE_SOURCE = String.raw`
   function setGameRelief(next) {
     if (gameRelief===next) return;
     gameRelief=next;
+    reliefListeners.forEach(function(notify){notify();});
     Object.keys(effectHandlers).forEach(function(key){
       if (!graphicsOverrides[key]) effectHandlers[key].forEach(function(handler){effectChange(key,handler);});
     });
