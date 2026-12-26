@@ -1,26 +1,6 @@
 import type { CanonicalStudyItem, StudyImage } from '../types/study';
-import { checkStudyImage, MAX_IMAGE_BYTES, MAX_SET_IMAGES, MAX_SET_IMAGE_BYTES } from '../engine/studyImages';
+import { verifyDecode, imageParts, checkStudyImage, MAX_IMAGE_BYTES, MAX_SET_IMAGES, MAX_SET_IMAGE_BYTES } from '../engine/studyImages';
 import { liveToken } from './billingService';
-
-async function verifyDecode(blob: Blob) {
-  try {
-    if (typeof createImageBitmap === 'function') {
-      const bitmap = await createImageBitmap(blob);
-      bitmap.close();
-      return;
-    }
-    const url = URL.createObjectURL(blob);
-    try {
-      const img = new Image();
-      img.src = url;
-      await img.decode();
-    } finally {
-      URL.revokeObjectURL(url);
-    }
-  } catch {
-    throw new Error('This device could not open the image. Check the original image online.');
-  }
-}
 
 async function download(owner: string, set: string, asset: string, remaining: number, signal: AbortSignal) {
   const token = await liveToken(owner);
@@ -67,7 +47,9 @@ export async function downloadStudyImages(owner: string, setId: string, items: C
   signal: AbortSignal, progress?: (done: number, total: number) => void): Promise<StudyImage[]> {
   const references = new Map<string, number>();
   items.forEach(({ content }, index) => {
-    if (content.image_asset_id && !references.has(content.image_asset_id)) references.set(content.image_asset_id, index + 1);
+    for (const { image_asset_id: id } of imageParts(content)) {
+      if (id && !references.has(id)) references.set(id, index + 1);
+    }
   });
   if (references.size > MAX_SET_IMAGES) throw new Error('This set has more than 100 different images.');
   const images: StudyImage[] = [];

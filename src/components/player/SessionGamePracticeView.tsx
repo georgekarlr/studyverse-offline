@@ -1,4 +1,4 @@
-import { LocalStudyImage } from './LocalStudyImage';
+import { SessionPictures } from './LocalStudyImage';
 import { useStudyPlatform } from './StudyPlatform';
 import {useGamePerformance} from '../games/GamePerformance';
 import { ResumeHeading } from '../ui/WorkspaceUi';
@@ -929,7 +929,7 @@ function SessionGameRound(
                   Time remaining: {formatRemainingTime(state.remainingSeconds)}
                 </p>
               )}
-              {menuDiagnostics && currentItem && <LocalStudyImage repo={p.repo} setId={currentItem.study_set_id} content={currentItem.data.content} />}
+              {menuDiagnostics && currentItem && <SessionPictures key={currentItem.id} repo={p.repo} setId={currentItem.study_set_id} item={currentItem.data} />}
               {feedback}
               {state?.editing && (
                 <p className="text-sm">
@@ -998,7 +998,7 @@ function SessionGameRound(
       )}
       {completion && reviewModel && (
         <SessionResultsView
-          model={reviewModel}
+          model={reviewModel} media={{ repo: p.repo, attempts: completion.attempts }}
           retryCount={reviewQueue.length}
           retryLabel={`Continue Review (${reviewQueue.length})`}
           retryDisabled={saveStatus !== 'saved'}

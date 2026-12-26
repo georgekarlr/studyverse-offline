@@ -1,3 +1,4 @@
+import { visualLabel } from './studyImages';
 import type {
   CanonicalStudyItem,
   EvaluationResult,
@@ -77,7 +78,7 @@ export function evaluateStudyItem(item: CanonicalStudyItem, answer: LearnerAnswe
         feedback: reviewed
           ? 'Card marked as reviewed.'
           : 'Flip the card and mark it as reviewed to continue.',
-        correctAnswerDisplay: item.content.back,
+        correctAnswerDisplay: item.content.back || item.content.back_image?.image_alt || 'Image answer',
       };
     }
 
@@ -106,7 +107,7 @@ export function evaluateStudyItem(item: CanonicalStudyItem, answer: LearnerAnswe
 function evaluateMultipleChoice(item: MultipleChoiceItem, answer: LearnerAnswer): EvaluationResult {
   const correctId = item.answer_key.evaluator.correct_choice_id;
   const correctOpt = item.content.options.find((o) => o.id === correctId);
-  const correctDisplay = correctOpt ? correctOpt.text : correctId;
+  const correctDisplay = correctOpt ? visualLabel(correctOpt, item.content.options) : correctId;
   const explanation = item.answer_key.explanation?.general;
 
   if (answer.kind !== 'single_choice' || !answer.choiceId) {
@@ -140,7 +141,7 @@ function evaluateMultipleSelect(item: MultipleSelectItem, answer: LearnerAnswer)
   const correctSet = new Set(correctIds);
   const correctDisplay = item.content.options
     .filter((o) => correctSet.has(o.id))
-    .map((o) => o.text)
+    .map((o) => visualLabel(o, item.content.options))
     .join(', ');
   const explanation = item.answer_key.explanation?.general;
 
@@ -322,8 +323,8 @@ function structuredScore(item: MatchingItem | OrderingItem, correct: number, tot
 
 function evaluateMatching(item: MatchingItem, answer: LearnerAnswer): EvaluationResult {
   const correctPairs = item.answer_key.evaluator.correct_pairs;
-  const leftLabels = new Map(item.content.left.map((l) => [l.id, l.label]));
-  const rightLabels = new Map(item.content.right.map((r) => [r.id, r.label]));
+  const leftLabels = new Map(item.content.left.map((l) => [l.id, visualLabel(l, item.content.left)]));
+  const rightLabels = new Map(item.content.right.map((r) => [r.id, visualLabel(r, item.content.right)]));
   const correctDisplay = correctPairs
     .map((p) => `${leftLabels.get(p.left) ?? p.left} → ${rightLabels.get(p.right) ?? p.right}`)
     .join('; ');
@@ -387,7 +388,7 @@ function evaluateMatching(item: MatchingItem, answer: LearnerAnswer): Evaluation
 
 function evaluateOrdering(item: OrderingItem, answer: LearnerAnswer): EvaluationResult {
   const expectedOrder = item.answer_key.evaluator.correct_order;
-  const labelMap = new Map(item.content.choices.map((c) => [c.id, c.label]));
+  const labelMap = new Map(item.content.choices.map((c) => [c.id, visualLabel(c, item.content.choices)]));
   const correctDisplay = expectedOrder.map((id) => labelMap.get(id) ?? id).join(' → ');
   const explanation = item.answer_key.explanation?.general;
 

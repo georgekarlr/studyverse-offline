@@ -19,7 +19,7 @@ export type EvaluatorStrategy =
   | 'matching_pairs'
   | 'sequence_order';
 
-export interface ChoiceOption {
+export interface ChoiceOption extends StudyIllustration {
   id: string;
   text: string;
 }
@@ -29,7 +29,7 @@ export interface BlankDefinition {
   placeholder?: string;
 }
 
-export interface MatchingEntry {
+export interface MatchingEntry extends StudyIllustration {
   id: string;
   label: string;
 }
@@ -46,7 +46,7 @@ interface ArchivedCoordinatePoint {
   y: number;
 }
 
-export interface OrderingChoice {
+export interface OrderingChoice extends StudyIllustration {
   id: string;
   label: string;
 }
@@ -54,6 +54,7 @@ export interface OrderingChoice {
 export interface StudyIllustration {
   image_asset_id?: string;
   image_alt?: string;
+  image_local?: true;
 }
 
 export interface StudyImage {
@@ -69,6 +70,7 @@ export interface FlashcardItem {
   content: StudyIllustration & {
     front: string;
     back: string;
+    back_image?: StudyIllustration;
     hint?: string;
   };
   answer_key: {

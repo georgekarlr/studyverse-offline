@@ -1,3 +1,7 @@
+import { LocalStudyImage, PictureReview } from './LocalStudyImage';
+import type { StudyRepository } from '../../persistence/repository';
+import type { StudyIllustration } from '../../types/study';
+import { visualLabel } from '../../engine/studyImages';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
@@ -25,7 +29,17 @@ import type {
   ShortAnswerItem,
 } from '../../types/study';
 
+type Source = { repo: StudyRepository; setId: string };
+const ImageSource = React.createContext<Source | undefined>(undefined);
+
+function PartImage({ part, inline = true }: { part?: StudyIllustration; inline?: boolean }) {
+  const source = React.useContext(ImageSource);
+  if (!part?.image_asset_id || !source) return null;
+  return <LocalStudyImage {...source} content={part} compact={inline} inline={inline} />;
+}
+
 interface ItemPlayerProps {
+  imageSource?: Source;
   item: CanonicalStudyItem;
   itemKey: string;
   mode?: 'practice' | 'preview';
@@ -40,6 +54,7 @@ interface ItemPlayerProps {
 }
 
 export function ItemPlayer({
+  imageSource,
   item,
   itemKey,
   mode = 'practice',
@@ -85,7 +100,11 @@ export function ItemPlayer({
   const hintText = 'hint' in item.content ? item.content.hint : undefined;
 
   return (
+    <ImageSource.Provider value={imageSource}>
     <div className="study-item-content w-full min-w-0 max-w-full space-y-5 [overflow-wrap:anywhere]">
+      {item.item_type !== 'flashcard' && <PartImage part={item.content} inline={false} />}
+      {imageSource && item.item_type !== 'flashcard' &&
+        <PictureReview key={itemKey} {...imageSource} item={item} choicesOnly />}
       {hintText && hintText.trim().length > 0 && (
         <div className="flex items-center justify-between gap-4">
           <button
@@ -272,6 +291,7 @@ export function ItemPlayer({
         </div>
       )}
     </div>
+    </ImageSource.Provider>
   );
 }
 
@@ -291,27 +311,29 @@ function FlashcardPlayer({
   onSubmit: (a: LearnerAnswer) => void;
 }) {
   const [flipped, setFlipped] = useState(initialReviewed);
+  const face = flipped ? item.content.back_image : item.content;
   const [reviewed, setReviewed] = useState(initialReviewed);
 
   return (
     <div className="study-flashcard-layout space-y-4">
-      <button
-        type="button"
-        onClick={() => setFlipped((f) => !f)}
-        aria-pressed={flipped}
-        className="study-flashcard-face holo-card-interactive w-full min-h-[190px] rounded-2xl p-6 text-left focus-visible:outline-2 focus-visible:outline-sky-500 flex flex-col justify-between"
-      >
-        <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+      <div className="study-flashcard-face holo-card-interactive relative flex min-h-[190px] w-full flex-col justify-between gap-3 rounded-2xl p-5">
+        <button type="button" onClick={() => setFlipped(f => !f)} aria-pressed={flipped}
+          aria-label={flipped ? 'Show flashcard front' : 'Reveal flashcard answer'}
+          className="absolute inset-0 rounded-2xl focus-visible:outline-2 focus-visible:outline-sky-500" />
+        <div className="pointer-events-none flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
           <span>{flipped ? 'Back (Answer)' : 'Front (Prompt)'}</span>
           <span>Click or press Enter to flip</span>
         </div>
-        <div className="study-flashcard-prompt py-5 text-center text-lg sm:text-xl font-semibold text-slate-900 dark:text-slate-100">
-          {flipped ? item.content.back || 'No back text set' : item.content.front || 'No front prompt set'}
+        <div aria-live="polite" className="study-flashcard-prompt pointer-events-none text-center text-lg font-semibold text-slate-900 dark:text-slate-100 sm:text-xl">
+          {face?.image_asset_id && <div className="pointer-events-auto relative mx-auto w-fit max-w-full">
+            <PartImage part={face} inline={false} />
+          </div>}
+          {(flipped ? item.content.back : item.content.front) || (!face?.image_asset_id && 'Add text or an image')}
         </div>
-        <div className="text-center text-xs font-medium text-indigo-600 dark:text-sky-300">
-          {flipped ? 'Showing answer' : 'Tap card to reveal answer'}
+        <div className="pointer-events-none text-center text-xs font-medium text-indigo-600 dark:text-sky-300">
+          {flipped ? 'Tap card to see the front' : 'Tap card to reveal answer'}
         </div>
-      </button>
+      </div>
 
       <div className="study-flashcard-actions flex flex-wrap items-center gap-3">
         <button
@@ -372,7 +394,7 @@ function MultipleChoicePlayer({
   return (
     <div className="study-choice-player space-y-4">
       <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-        {item.content.question || 'Untitled question'}
+        {item.content.question || (item.content.image_asset_id ? 'Choose your answer' : 'Untitled question')}
       </h3>
       <fieldset className="study-choice-options space-y-2.5" disabled={result !== null}>
         <legend className="sr-only">Answer choices</legend>
@@ -407,7 +429,7 @@ function MultipleChoicePlayer({
                 className="h-4 w-4 accent-indigo-600"
               />
               <span className="text-sm font-medium text-slate-800 dark:text-slate-100">
-                {opt.text}
+                <PartImage part={opt} />{visualLabel(opt, item.content.options)}
               </span>
             </label>
           );
@@ -458,7 +480,7 @@ function MultipleSelectPlayer({
     <div className="study-choice-player space-y-4">
       <div>
         <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-          {item.content.question || 'Untitled question'}
+          {item.content.question || (item.content.image_asset_id ? 'Choose your answer' : 'Untitled question')}
         </h3>
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
           Select all matching options.
@@ -500,7 +522,7 @@ function MultipleSelectPlayer({
                   className="h-4 w-4 rounded accent-indigo-600"
                 />
                 <span className="text-sm font-medium text-slate-800 dark:text-slate-100">
-                  {opt.text}
+                  <PartImage part={opt} />{visualLabel(opt, item.content.options)}
                 </span>
               </span>
               {statusLabel && (
@@ -665,7 +687,14 @@ function MatchingPlayer({
     };
     computeLines();
     window.addEventListener('resize', computeLines);
-    return () => window.removeEventListener('resize', computeLines);
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(computeLines) : null;
+    for (const el of [...Object.values(leftRefs.current), ...Object.values(rightRefs.current)]) {
+      if (el) observer?.observe(el);
+    }
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', computeLines);
+    };
   }, [connections, shuffledRight]);
 
   const handleRightPick = (rightId: string) => {
@@ -685,7 +714,7 @@ function MatchingPlayer({
   };
 
   const rightToLeft = new Map(Object.entries(connections).map(([l, r]) => [r, l]));
-  const leftLabelMap = new Map(item.content.left.map((l) => [l.id, l.label]));
+  const leftLabelMap = new Map(item.content.left.map((l) => [l.id, visualLabel(l, item.content.left)]));
 
   return (
     <div className="space-y-4">
@@ -751,7 +780,7 @@ function MatchingPlayer({
               >
                 <span>
                   <span className="font-mono text-xs text-slate-400 mr-2">{idx + 1}.</span>
-                  {l.label}
+                  <PartImage part={l} />{visualLabel(l, item.content.left)}
                 </span>
                 {paired && <span className="text-xs text-indigo-500 dark:text-sky-400">Paired</span>}
               </button>
@@ -780,7 +809,7 @@ function MatchingPlayer({
                     : 'border-slate-200/80 dark:border-slate-700/60 text-slate-800 dark:text-slate-200'
                 }`}
               >
-                <span>{r.label}</span>
+                <span><PartImage part={r} />{visualLabel(r, item.content.right)}</span>
                 {matchedLeftLabel && (
                   <span className="text-xs font-normal text-indigo-600 dark:text-sky-300 truncate max-w-[120px]">
                     ← {matchedLeftLabel}
@@ -842,7 +871,8 @@ function OrderingPlayer({
   });
 
   const [dragIdx, setDragIdx] = useState<number | null>(null);
-  const choiceMap = new Map(item.content.choices.map((c) => [c.id, c.label]));
+  const choices = new Map(item.content.choices.map(c => [c.id, c]));
+  const choiceMap = new Map(item.content.choices.map((c) => [c.id, visualLabel(c, item.content.choices)]));
 
   const moveItem = (from: number, to: number) => {
     if (result || to < 0 || to >= order.length) return;
@@ -894,7 +924,7 @@ function OrderingPlayer({
                 <span className="font-mono text-xs text-slate-400 tabular-nums w-5">
                   {idx + 1}.
                 </span>
-                <span>{choiceMap.get(id) ?? id}</span>
+                <span><PartImage part={choices.get(id)} />{choiceMap.get(id) ?? id}</span>
               </span>
 
               {!result && (

@@ -1,6 +1,6 @@
 import type { Database } from 'sql.js';
 import type { FullLibraryBackup, StudyImage } from '../types/study';
-import { checkStudyImage, MAX_SET_IMAGES, MAX_SET_IMAGE_BYTES, packImage, unpackImage } from '../engine/studyImages';
+import { imageParts, checkStudyImage, MAX_SET_IMAGES, MAX_SET_IMAGE_BYTES, packImage, unpackImage } from '../engine/studyImages';
 
 // All reads are scoped to the current account database and the requested local set.
 export function readImage(db: Database, set: string, id: string): StudyImage {
@@ -14,7 +14,9 @@ type WithContent = { content: object };
 export function referencedImages(items: readonly WithContent[]): string[] {
   const ids = new Set<string>();
   for (const { content } of items) {
-    if ('image_asset_id' in content && typeof content.image_asset_id === 'string') ids.add(content.image_asset_id);
+    for (const part of imageParts(content)) {
+      if (part.image_asset_id) ids.add(part.image_asset_id);
+    }
   }
   return [...ids];
 }

@@ -24,6 +24,9 @@ export function getItemSummaryText(data: {
   content: Record<string, unknown>;
 }): string {
   const c = data.content;
+  if (c.image_asset_id && !String(c.front ?? c.question ?? c.prompt ?? '').trim()) {
+    return String(c.image_alt || getItemTypeLabel(data.item_type) + ' · Image');
+  }
   switch (data.item_type) {
     case 'flashcard':
       return String(c.front ?? 'Untitled flashcard');
@@ -37,7 +40,7 @@ export function getItemSummaryText(data: {
     case 'matching': {
       const left = Array.isArray(c.left) ? c.left : [];
       return left.length > 0
-        ? `Match ${left.length} pairs (${String((left[0] as { label?: string }).label ?? '')}…)`
+        ? `Match ${left.length} pairs (${String((left[0] as { label?: string }).label || 'Image')}…)`
         : 'Matching pairs';
     }
   }

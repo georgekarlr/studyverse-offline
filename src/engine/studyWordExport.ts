@@ -1,4 +1,4 @@
-import type {CanonicalStudyItem,StudyItemType} from '../types/study';
+import type {CanonicalStudyItem,StudyItemType,StudyIllustration} from '../types/study';
 import {ACTIVE_STUDY_ITEM_TYPES} from '../types/study';
 import {validateStudyItem} from './validator';
 import {WordDocument,paragraph,matchingTable,pageBreak} from './docx-package';
@@ -27,10 +27,10 @@ function shuffle<T>(items:readonly T[],avoidOriginal=false):T[]{
 }
 export function wordQuestion(item:CanonicalStudyItem):string{
  switch(item.item_type){
-  case 'flashcard':return item.content.front;
-  case 'multiple_choice':case 'multiple_select':case 'short_answer':return item.content.question;
+  case 'flashcard':return item.content.front || 'Study the image.';
+  case 'multiple_choice':case 'multiple_select':case 'short_answer':return item.content.question || 'Choose the correct answer.';
   case 'fill_blank':return item.content.prompt.replaceAll('{{blank}}','________________');
-  case 'ordering':return item.content.prompt;
+  case 'ordering':return item.content.prompt || 'Arrange the images.';
   case 'matching':return 'Match the items in Column A with Column B.';
  }
 }
@@ -46,8 +46,18 @@ export function arrangeWordEntries(sources:readonly WordSource[],selected:readon
 }
 const letter=(n:number):string=>{let s='';for(let i=n+1;i>0;i=Math.floor((i-1)/26))s=String.fromCharCode(65+(i-1)%26)+s;return s;};
 const aliases=(a:string,other?:string[])=>[...new Set([a,...(other??[])].filter(s=>s.trim()))].join(' / ');
-function writeItem(doc:WordDocument,item:CanonicalStudyItem,n:number):string{
+type Reader=(setId:string,assetId:string)=>Blob;
+async function writeItem(doc:WordDocument,item:CanonicalStudyItem,n:number,setId:string,read:Reader):Promise<string>{
+ async function picture(part:StudyIllustration,limit?:number) {
+  return part.image_asset_id ? doc.imageMarkup(read(setId,part.image_asset_id),part.image_alt?.trim() || 'Study illustration',limit) : '';
+ }
+ async function column(rows:StudyIllustration[]) {
+  const images:string[]=[];
+  for(const row of rows)images.push(await picture(row,2450000));
+  return images;
+ }
  doc.add(paragraph(n+'. '+wordQuestion(item),'item'));
+ doc.add(await picture(item.content));
  switch(item.item_type){
   case 'flashcard':
    doc.add(paragraph('________________________________________________'));return item.content.back;
@@ -55,7 +65,10 @@ function writeItem(doc:WordDocument,item:CanonicalStudyItem,n:number):string{
    doc.add(paragraph('________________________________________________'));return aliases(item.answer_key.evaluator.expected,item.answer_key.accepted_answers);
   case 'multiple_choice':case 'multiple_select':{
    const correct=item.item_type==='multiple_choice'?[item.answer_key.evaluator.correct_choice_id]:item.answer_key.evaluator.correct_choice_ids;
-   item.content.options.forEach((o,i)=>doc.add(paragraph((item.item_type==='multiple_select'?'☐ ':'')+letter(i)+'. '+o.text)));
+   for(const [i,o] of item.content.options.entries()){
+    doc.add(paragraph((item.item_type==='multiple_select'?'☐ ':'')+letter(i)+'. '+o.text));
+    doc.add(await picture(o,2300000));
+   }
    return item.content.options.flatMap((o,i)=>correct.includes(o.id)?[letter(i)+'. '+o.text]:[]).join('; ');
   }
   case 'fill_blank':{
@@ -64,34 +77,45 @@ function writeItem(doc:WordDocument,item:CanonicalStudyItem,n:number):string{
   }
   case 'matching':{
    const left=item.content.left,right=shuffle(item.content.right,true);
-   doc.add(matchingTable(left.map((x,i)=>(i+1)+'. '+x.label),right.map((x,i)=>letter(i)+'. '+x.label)));
+   doc.add(matchingTable(left.map((x,i)=>(i+1)+'. '+x.label),right.map((x,i)=>letter(i)+'. '+x.label),await column(left),await column(right)));
    return left.map((l,i)=>{const id=item.answer_key.evaluator.correct_pairs.find(p=>p.left===l.id)?.right;const j=right.findIndex(r=>r.id===id);return (i+1)+'–'+(j<0?'?':letter(j)+'. '+right[j].label);}).join('; ');
   }
   case 'ordering':{
-   shuffle(item.content.choices,true).forEach(x=>doc.add(paragraph('____  '+x.label)));
-   return item.answer_key.evaluator.correct_order.map(id=>item.content.choices.find(x=>x.id===id)?.label??'Unavailable').join(' → ');
+   const choices=shuffle(item.content.choices,true);
+   const illustrated=choices.some(x=>x.image_asset_id);
+   const labels=new Map<string,string>();
+   for(const [i,x] of choices.entries()){
+    const label=(illustrated?letter(i)+'. ':'')+x.label;
+    labels.set(x.id,label.trim());
+    doc.add(paragraph('____  '+label));
+    doc.add(await picture(x,2300000));
+   }
+   return item.answer_key.evaluator.correct_order.map(id=>labels.get(id)??'Unavailable').join(' → ');
   }
 
  }
 }
-export async function createStudyWord(sources:readonly WordSource[],selected:readonly string[],group:WordGroup,order:WordOrder,answers:WordAnswers,readImage:(setId:string,assetId:string)=>Blob):Promise<Blob>{
+export async function createStudyWord(sources:readonly WordSource[],selected:readonly string[],group:WordGroup,order:WordOrder,answers:WordAnswers,readImage:Reader):Promise<Blob>{
  const entries=arrangeWordEntries(sources,selected,group,order);
  for(const [i,e] of entries.entries()){
   const error=validateStudyItem(e.data).find(x=>x.severity==='error');
   if(error)throw Error('Question '+(i+1)+' is incomplete or invalid. Edit it or exclude it: '+error.message);
  }
- const doc=new WordDocument(),key:string[]=[];
+ const doc=new WordDocument(),key:(()=>Promise<void>)[]=[];
  doc.add(paragraph(sources.length===1?sources[0].title||'Study Set':'Wide Study reviewer','title'));
  let lastSet=-1,lastType='';
  for(const [i,e] of entries.entries()){
   if((group==='set'||group==='both')&&lastSet!==e.setIndex){doc.add(paragraph('Study Set '+(e.setIndex+1)+' — '+e.setTitle,'group'));lastSet=e.setIndex;lastType='';}
   if((group==='type'||group==='both')&&lastType!==e.data.item_type){doc.add(paragraph(WORD_LABELS[e.data.item_type],'group'));lastType=e.data.item_type;}
-  const {image_asset_id,image_alt}=e.data.content;
-  if(image_asset_id)await doc.addImage(readImage(e.setId,image_asset_id),image_alt?.trim()||'Study illustration');
-  const answer=writeItem(doc,e.data,i+1);
-  if(answers==='inline')doc.add(paragraph('Answer: '+answer,'answer'));
-  if(answers==='end')key.push((i+1)+'. '+answer);
+  const answer=await writeItem(doc,e.data,i+1,e.setId,readImage);
+  const back=e.data.item_type==='flashcard'?e.data.content.back_image:undefined;
+  const writeAnswer=async()=>{
+   doc.add(paragraph((answers==='inline'?'Answer: ':(i+1)+'. ')+answer,'answer'));
+   if(back?.image_asset_id)await doc.addImage(readImage(e.setId,back.image_asset_id),back.image_alt?.trim()||'Flashcard answer');
+  };
+  if(answers==='inline')await writeAnswer();
+  if(answers==='end')key.push(writeAnswer);
  }
- if(key.length){doc.add(pageBreak());doc.add(paragraph('Answer key','title'));key.forEach(x=>doc.add(paragraph(x,'answer')));}
+ if(key.length){doc.add(pageBreak());doc.add(paragraph('Answer key','title'));for(const write of key)await write();}
  return doc.finish();
 }

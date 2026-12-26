@@ -11,7 +11,7 @@ const ExplanationSchema = z
 export const StudyItemTypeSchema = z.enum(ACTIVE_STUDY_ITEM_TYPES);
 const StoredStudyItemTypeSchema = z.enum([...ACTIVE_STUDY_ITEM_TYPES, 'math_numeric', 'connect_dots'] as const);
 
-const illustration = { image_asset_id: z.string().uuid().optional(), image_alt: z.string().max(240).optional() };
+const illustration = { image_asset_id: z.string().uuid().optional(), image_alt: z.string().max(240).optional(), image_local: z.literal(true).optional() };
 const packedImage = z.object({
   id: z.string().uuid(), mime: z.enum(['image/png', 'image/jpeg', 'image/webp']), base64: z.string().min(1),
 });
@@ -21,6 +21,7 @@ export const FlashcardSchema = z.object({
   content: z.object({ ...illustration,
     front: z.string(),
     back: z.string(),
+    back_image: z.object(illustration).optional(),
     hint: z.string().optional(),
   }),
   answer_key: z.object({
@@ -29,6 +30,7 @@ export const FlashcardSchema = z.object({
 });
 
 export const ChoiceOptionSchema = z.object({
+  ...illustration,
   id: z.string().min(1),
   text: z.string(),
 });
@@ -141,8 +143,8 @@ export const ShortAnswerSchema = z.object({
 export const MatchingSchema = z.object({
   item_type: z.literal('matching'),
   content: z.object({ ...illustration,
-    left: z.array(z.object({ id: z.string().min(1), label: z.string() })).min(2),
-    right: z.array(z.object({ id: z.string().min(1), label: z.string() })).min(2),
+    left: z.array(z.object({ ...illustration, id: z.string().min(1), label: z.string() })).min(2),
+    right: z.array(z.object({ ...illustration, id: z.string().min(1), label: z.string() })).min(2),
     hint: z.string().optional(),
   }),
   answer_key: z.object({
@@ -195,6 +197,7 @@ export const OrderingSchema = z.object({
       .array(
         z.object({
           id: z.string().min(1),
+          ...illustration,
           label: z.string(),
         })
       )

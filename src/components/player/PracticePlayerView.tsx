@@ -1,3 +1,4 @@
+import { needsVisualPlayer } from '../../engine/studyImages';
 import { LocalStudyImage } from './LocalStudyImage';
 import { defaultStudyPlatform } from '../../engine/studyPlatform';
 import { StudyPlatformProvider, useStudyPlatform } from './StudyPlatform';
@@ -372,7 +373,7 @@ function StandardPracticePlayerView({
   const currentEntry = queue[currentIdx] ?? null;
   const candidateModule = useMemo(() => {
     if (isPaperMode) return standardModule ?? null;
-    if (!currentEntry) return standardModule ?? null;
+    if (!currentEntry || needsVisualPlayer(currentEntry.item.data)) return standardModule ?? null;
     const mod = moduleMap.get(currentEntry.moduleId);
     if (mod && isModuleCompatibleWithItem(mod, currentEntry.item.item_type)) {
       return mod;
@@ -824,7 +825,7 @@ function StandardPracticePlayerView({
       <>
       <RecoverySaveNotice message={checkpointError} onRetry={()=>void persistCheckpointNow()}/>
       <SessionResultsView
-        model={reviewModel}
+        model={reviewModel} media={{ repo, attempts: finalAttempts }}
         retryCount={resolvedRetryCount}
         retryLabel={`${config.repeatIncorrect ? 'Continue Review' : 'Retry Missed'} (${resolvedRetryCount})`}
         retryDisabled={saveState !== 'saved'}
@@ -1004,9 +1005,10 @@ function StandardPracticePlayerView({
               </div>
             </div>
 
-            <LocalStudyImage repo={repo} setId={currentEntry.item.study_set_id} content={currentEntry.item.data.content} />
+            {activeModule && activeModule.id !== 'standard' &&
+              <LocalStudyImage repo={repo} setId={currentEntry.item.study_set_id} content={currentEntry.item.data.content} />}
             {!activeModule || activeModule.id === 'standard' ? (
-              <ItemPlayer
+              <ItemPlayer imageSource={{ repo, setId: currentEntry.item.study_set_id }}
                 item={currentEntry.item.data}
                 itemKey={`${currentEntry.queueKey}_${currentIdx}_${retryCounts[currentEntry.queueKey] ?? 0}`}
                 mode="practice"
@@ -1104,8 +1106,7 @@ function StandardPracticePlayerView({
                     </div>
                   </div>
 
-                  <LocalStudyImage repo={repo} setId={entry.item.study_set_id} content={entry.item.data.content} />
-                  <ItemPlayer
+                  <ItemPlayer imageSource={{ repo, setId: entry.item.study_set_id }}
                     item={entry.item.data}
                     itemKey={`${entry.queueKey}_paper_${retryCounts[entry.queueKey] ?? 0}`}
                     mode="practice"

@@ -44,7 +44,7 @@ export function getDefaultUnansweredResult(item: CanonicalStudyItem): Evaluation
       isCompletionOnly: true,
       score: 0,
       feedback: 'Not marked as reviewed.',
-      correctAnswerDisplay: item.content.back,
+      correctAnswerDisplay: item.content.back || item.content.back_image?.image_alt || 'Image answer',
     };
   }
   const placeholderAnswer: LearnerAnswer =

@@ -1,4 +1,4 @@
-import { LocalStudyImage } from '../player/LocalStudyImage';
+import { StudyImageEditor, setItemImage } from './StudyImageField';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -1190,17 +1190,30 @@ export function StudySetEditorView({
               )}
 
               {editorMode === 'visual' ? (
-                <ItemVisualEditor
-                  item={currentItem.data}
-                  onChange={(updatedData) =>
-                    commitChange((prev) => ({
-                      ...prev,
-                      items: prev.items.map((it, idx) =>
-                        idx === selectedIndex ? { ...it, data: updatedData } : it
-                      ),
-                    }))
-                  }
-                />
+                <StudyImageEditor.Provider key={currentItem.localKey} value={{
+                  repo, setId: studySet.id,
+                  update: (target, value) => commitChange(prev => ({
+                    ...prev,
+                    items: prev.items.map(it => it.localKey === currentItem.localKey
+                      ? { ...it, data: setItemImage(it.data, target, value) } : it),
+                  })),
+                }}>
+                  {currentItem.data.item_type !== 'fill_blank' && currentItem.data.item_type !== 'short_answer' &&
+                    <p className="mb-3 text-xs text-slate-600 dark:text-slate-300">
+                      Use text, an image, or both. Added images stay on this device and can be exported with the set.
+                    </p>}
+                  <ItemVisualEditor
+                    item={currentItem.data}
+                    onChange={(updatedData) =>
+                      commitChange((prev) => ({
+                        ...prev,
+                        items: prev.items.map((it, idx) =>
+                          idx === selectedIndex ? { ...it, data: updatedData } : it
+                        ),
+                      }))
+                    }
+                  />
+                </StudyImageEditor.Provider>
               ) : (
                 <div className="space-y-2">
                   <label htmlFor="raw-json-editor" className="text-xs font-semibold text-slate-600 dark:text-slate-300">
@@ -1269,8 +1282,7 @@ export function StudySetEditorView({
 
           {currentItem ? (
             <>
-            <LocalStudyImage repo={repo} setId={studySet.id} content={currentItem.data.content} />
-            <ItemPlayer
+            <ItemPlayer imageSource={{ repo, setId: studySet.id }}
               item={currentItem.data}
               itemKey={`${currentItem.localKey}_${JSON.stringify(currentItem.data).length}`}
               mode="preview"

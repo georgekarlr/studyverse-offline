@@ -1,3 +1,4 @@
+import { visualLabel } from './studyImages';
 import type { CanonicalStudyItem, LearnerAnswer } from '../types/study';
 
 // Keep functions self-contained so the same implementation can run in a local sandbox.
@@ -49,12 +50,12 @@ export function normalizeModuleProposal(item:{id:string;item_type:string;content
 export function projectPublicGameItem(item:CanonicalStudyItem): {item_type:CanonicalStudyItem['item_type'];content:CanonicalStudyItem['content']} {
   // Explicitly project the public schema; never forward private metadata or grading keys.
   switch(item.item_type){
-    case 'flashcard':return {item_type:item.item_type,content:{front:item.content.front,back:item.content.back,hint:item.content.hint}};
-    case 'multiple_choice':case 'multiple_select':return {item_type:item.item_type,content:{question:item.content.question,options:item.content.options.map(({id,text})=>({id,text})),hint:item.content.hint}};
+    case 'flashcard':return {item_type:item.item_type,content:{front:item.content.front || (item.content.image_asset_id ? "See the image in the session menu" : ""),back:item.content.back || (item.content.back_image?.image_asset_id ? "Reveal the answer image in the session menu" : ""),hint:item.content.hint}};
+    case 'multiple_choice':case 'multiple_select':return {item_type:item.item_type,content:{question:item.content.question || "See the image in the session menu",options:item.content.options.map(o=>({id:o.id,text:visualLabel(o,item.content.options)})),hint:item.content.hint}};
     case 'short_answer':return {item_type:item.item_type,content:{question:item.content.question,placeholder:item.content.placeholder,hint:item.content.hint}};
     case 'fill_blank':return {item_type:item.item_type,content:{prompt:item.content.prompt,blanks:item.content.blanks.map(({id,placeholder})=>({id,placeholder})),hint:item.content.hint}};
-    case 'matching':return {item_type:item.item_type,content:{left:item.content.left.map(({id,label})=>({id,label})),right:item.content.right.map(({id,label})=>({id,label})),hint:item.content.hint}};
-    case 'ordering':return {item_type:item.item_type,content:{prompt:item.content.prompt,choices:item.content.choices.map(({id,label})=>({id,label})),hint:item.content.hint}};
+    case 'matching':return {item_type:item.item_type,content:{left:item.content.left.map(o=>({id:o.id,label:visualLabel(o,item.content.left)})),right:item.content.right.map(o=>({id:o.id,label:visualLabel(o,item.content.right)})),hint:item.content.hint}};
+    case 'ordering':return {item_type:item.item_type,content:{prompt:item.content.prompt || "Order the images in the session menu",choices:item.content.choices.map(o=>({id:o.id,label:visualLabel(o,item.content.choices)})),hint:item.content.hint}};
   }
 }
 export function summarizeGameAnswer(item:{content:any},answer:LearnerAnswer):string {

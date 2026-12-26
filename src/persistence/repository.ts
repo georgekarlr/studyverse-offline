@@ -2477,6 +2477,25 @@ export class StudyRepository {
     };
   }
 
+  async addStudyImage(setId: string, image: StudyImage): Promise<string> {
+    let id = image.id;
+    await this.sqlite.runInTransaction(db => {
+      // Reusing a picture on several sides or after undo costs one copy per set.
+      const lookup = db.prepare('SELECT asset_id FROM study_images WHERE study_set_id=? AND bytes=? LIMIT 1');
+      try {
+        lookup.bind([setId, image.bytes]);
+        if (lookup.step()) {
+          id = String(lookup.get()[0]);
+          return;
+        }
+      } finally {
+        lookup.free();
+      }
+      storeImages(db, setId, [], [image]);
+    });
+    return id;
+  }
+
   getStudyImage(setId: string, assetId: string): StudyImage {
     return readImage(this.sqlite.raw, setId, assetId);
   }

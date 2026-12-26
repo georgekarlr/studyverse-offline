@@ -1,3 +1,6 @@
+import type { StudyRepository } from '../../persistence/repository';
+import type { EvaluatedSessionAttempt } from '../../engine/studySessionHelpers';
+import { PictureReview } from './LocalStudyImage';
 import React from 'react';
 import { CheckCircle2, RotateCcw } from 'lucide-react';
 import type {
@@ -7,6 +10,7 @@ import type {
 
 interface SessionResultsViewProps {
   model: SessionReviewPresentation;
+  media?: { repo: StudyRepository; attempts: readonly EvaluatedSessionAttempt[] };
   compact?: boolean;
   retryCount?: number;
   retryLabel?: string;
@@ -39,6 +43,7 @@ function getToneClassName(tone: ReviewStatusTone): string {
 
 export function SessionResultsView({
   model,
+  media,
   compact = false,
   retryCount = 0,
   retryLabel,
@@ -53,6 +58,12 @@ export function SessionResultsView({
   onExit,
 }: SessionResultsViewProps) {
   const [reviewOnly, setReviewOnly] = React.useState(false);
+  function reviewImages(index: number) {
+    const item = media?.attempts[index - 1]?.entry.item;
+    if (!media || !item) return null;
+    return <PictureReview repo={media.repo} setId={item.study_set_id} item={item.data}
+      showAnswer={model.showCorrectAnswer} />;
+  }
   const filtered = reviewOnly && model.summary.missedCount > 0;
   const rows = filtered ? model.rows.filter(row => row.needsReview) : model.rows;
   const Heading = compact ? 'h2' : 'h1';
@@ -225,6 +236,7 @@ export function SessionResultsView({
                       {row.feedback}
                       {row.expectedAnswer ? ` · Expected: ${row.expectedAnswer}` : ''}
                     </div>
+                    {reviewImages(row.index)}
                     {row.explanation && (
                       <div className="text-xs text-slate-600 dark:text-slate-300">
                         Explanation: {row.explanation}

@@ -1,4 +1,3 @@
-import { LocalStudyImage } from './LocalStudyImage';
 import {useGamePerformance} from '../games/GamePerformance';
 import { ResumeHeading } from '../ui/WorkspaceUi';
 import {useRunRecovery} from './useRunRecovery';
@@ -894,8 +893,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
                       <span>{activeEntry.studySetTitle}</span>
                     </div>
 
-                    <LocalStudyImage repo={props.repo} setId={activeEntry.item.study_set_id} content={activeEntry.item.data.content} />
-                    <ItemPlayer
+                    <ItemPlayer imageSource={{ repo: props.repo, setId: activeEntry.item.study_set_id }}
                       item={activeEntry.item.data}
                       itemKey={`${act.activityId}::${act.currentIndex}::${act.editing ? 'edit' : 'view'}`}
                       mode="practice"

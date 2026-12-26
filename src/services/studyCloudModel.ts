@@ -1,3 +1,4 @@
+import { imageParts } from '../engine/studyImages';
 import { z } from 'zod';
 import { CanonicalStudyItemSchema } from '../engine/schemas';
 import { validateStudyItem } from '../engine/validator';
@@ -55,6 +56,9 @@ export function toCloudItem(row: StudySetWithItems['items'][number], index: numb
     throw new Error(prefix + 'has an unsupported or incomplete format. Review it in the editor.');
   }
   const item = parsed.data;
+  if (imageParts(item.content).some(part => part.image_asset_id && (part.image_local || part !== item.content))) {
+    throw new Error(prefix + 'uses local question or answer images. Save this set locally or export it with images. Cloud publishing cannot transfer these images yet.');
+  }
   const problem = validateStudyItem(item).find(issue => issue.severity === 'error');
   if (problem) throw new Error(prefix + 'needs attention. ' + problem.message);
   const { hint, ...publicFields } = item.content;

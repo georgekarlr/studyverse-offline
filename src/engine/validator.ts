@@ -24,25 +24,25 @@ export function validateStudyItem(item: unknown): ValidationIssue[] {
 
   switch (data.item_type) {
     case 'flashcard': {
-      if (!data.content.front.trim()) {
-        issues.push({ field: 'content.front', message: 'Front prompt cannot be empty.', severity: 'error' });
+      if (!data.content.front.trim() && !data.content.image_asset_id) {
+        issues.push({ field: 'content.front', message: 'Add text or an image to the front.', severity: 'error' });
       }
-      if (!data.content.back.trim()) {
-        issues.push({ field: 'content.back', message: 'Back answer cannot be empty.', severity: 'error' });
+      if (!data.content.back.trim() && !data.content.back_image?.image_asset_id) {
+        issues.push({ field: 'content.back', message: 'Add text or an image to the back.', severity: 'error' });
       }
       break;
     }
 
     case 'multiple_choice': {
-      if (!data.content.question.trim()) {
-        issues.push({ field: 'content.question', message: 'Question text cannot be empty.', severity: 'error' });
+      if (!data.content.question.trim() && !data.content.image_asset_id) {
+        issues.push({ field: 'content.question', message: 'Add a question or image.', severity: 'error' });
       }
       const optionIds = new Set<string>();
       for (const opt of data.content.options) {
-        if (!opt.text.trim()) {
+        if (!opt.text.trim() && !opt.image_asset_id) {
           issues.push({
             field: `content.options.${opt.id}`,
-            message: `Option "${opt.id}" cannot be blank.`,
+            message: `Add text or an image for option "${opt.id}".`,
             severity: 'error',
           });
         }
@@ -66,15 +66,15 @@ export function validateStudyItem(item: unknown): ValidationIssue[] {
     }
 
     case 'multiple_select': {
-      if (!data.content.question.trim()) {
-        issues.push({ field: 'content.question', message: 'Question text cannot be empty.', severity: 'error' });
+      if (!data.content.question.trim() && !data.content.image_asset_id) {
+        issues.push({ field: 'content.question', message: 'Add a question or image.', severity: 'error' });
       }
       const optionIds = new Set<string>();
       for (const opt of data.content.options) {
-        if (!opt.text.trim()) {
+        if (!opt.text.trim() && !opt.image_asset_id) {
           issues.push({
             field: `content.options.${opt.id}`,
-            message: `Option "${opt.id}" cannot be blank.`,
+            message: `Add text or an image for option "${opt.id}".`,
             severity: 'error',
           });
         }
@@ -166,8 +166,8 @@ export function validateStudyItem(item: unknown): ValidationIssue[] {
       const leftIds = new Set<string>();
       const rightIds = new Set<string>();
       for (const l of data.content.left) {
-        if (!l.label.trim()) {
-          issues.push({ field: `content.left.${l.id}`, message: 'Left item label cannot be empty.', severity: 'error' });
+        if (!l.label.trim() && !l.image_asset_id) {
+          issues.push({ field: `content.left.${l.id}`, message: 'Add text or an image on the left.', severity: 'error' });
         }
         if (leftIds.has(l.id)) {
           issues.push({ field: `content.left.${l.id}`, message: `Duplicate left ID "${l.id}".`, severity: 'error' });
@@ -175,8 +175,8 @@ export function validateStudyItem(item: unknown): ValidationIssue[] {
         leftIds.add(l.id);
       }
       for (const r of data.content.right) {
-        if (!r.label.trim()) {
-          issues.push({ field: `content.right.${r.id}`, message: 'Right item label cannot be empty.', severity: 'error' });
+        if (!r.label.trim() && !r.image_asset_id) {
+          issues.push({ field: `content.right.${r.id}`, message: 'Add text or an image on the right.', severity: 'error' });
         }
         if (rightIds.has(r.id)) {
           issues.push({ field: `content.right.${r.id}`, message: `Duplicate right ID "${r.id}".`, severity: 'error' });
@@ -221,13 +221,13 @@ export function validateStudyItem(item: unknown): ValidationIssue[] {
     }
 
     case 'ordering': {
-      if (!data.content.prompt.trim()) {
-        issues.push({ field: 'content.prompt', message: 'Ordering prompt cannot be empty.', severity: 'error' });
+      if (!data.content.prompt.trim() && !data.content.image_asset_id) {
+        issues.push({ field: 'content.prompt', message: 'Add an ordering prompt or image.', severity: 'error' });
       }
       const choiceIds = new Set<string>();
       for (const c of data.content.choices) {
-        if (!c.label.trim()) {
-          issues.push({ field: `content.choices.${c.id}`, message: 'Choice label cannot be empty.', severity: 'error' });
+        if (!c.label.trim() && !c.image_asset_id) {
+          issues.push({ field: `content.choices.${c.id}`, message: 'Add text or an image to each step.', severity: 'error' });
         }
         if (choiceIds.has(c.id)) {
           issues.push({ field: `content.choices.${c.id}`, message: `Duplicate choice ID "${c.id}".`, severity: 'error' });

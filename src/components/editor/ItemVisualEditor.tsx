@@ -1,3 +1,4 @@
+import { StudyImageField } from './StudyImageField';
 import React, { useRef } from 'react';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { countPromptBlanks } from '../../engine/validator';
@@ -76,6 +77,7 @@ function FlashcardEditor({
           placeholder="e.g., What is the capital of Japan?"
           className={inputCls}
         />
+        <StudyImageField target={{ part: "question" }} value={item.content} label="flashcard front" />
       </div>
 
       <div>
@@ -95,6 +97,7 @@ function FlashcardEditor({
           placeholder="e.g., Tokyo"
           className={inputCls}
         />
+        <StudyImageField target={{ part: "back" }} value={item.content.back_image} label="flashcard back" />
       </div>
 
       <div>
@@ -181,6 +184,7 @@ function MultipleChoiceEditor({
           placeholder="Enter your question"
           className={inputCls}
         />
+        <StudyImageField target={{ part: "question" }} value={item.content} label="question" />
       </div>
 
       <div className="space-y-2">
@@ -213,14 +217,17 @@ function MultipleChoiceEditor({
               }
               className="h-4 w-4 text-indigo-600 shrink-0"
             />
-            <input
-              type="text"
-              value={opt.text}
-              aria-label={`Option ${idx + 1} text`}
-              onChange={(e) => updateOptionText(idx, e.target.value)}
-              placeholder={`Option ${idx + 1}`}
-              className={inputCls}
-            />
+            <div className="min-w-0 flex-1">
+              <input
+                type="text"
+                value={opt.text}
+                aria-label={`Option ${idx + 1} text`}
+                onChange={(e) => updateOptionText(idx, e.target.value)}
+                placeholder={`Option ${idx + 1}`}
+                className={inputCls}
+              />
+              <StudyImageField target={{ part: "options", id: opt.id }} value={opt} label={`option ${idx + 1}`} />
+            </div>
             <button
               type="button"
               aria-label={`Move option ${idx + 1} up`}
@@ -343,6 +350,7 @@ function MultipleSelectEditor({
           placeholder="e.g., Select all prime numbers."
           className={inputCls}
         />
+        <StudyImageField target={{ part: "question" }} value={item.content} label="question" />
       </div>
 
       <div className="space-y-2">
@@ -367,19 +375,22 @@ function MultipleSelectEditor({
               onChange={() => toggleCorrect(opt.id)}
               className="h-4 w-4 rounded text-indigo-600 shrink-0"
             />
-            <input
-              type="text"
-              value={opt.text}
-              aria-label={`Option ${idx + 1} text`}
-              onChange={(e) => {
-                const next = options.map((o, i) =>
-                  i === idx ? { ...o, text: e.target.value } : o
-                );
-                onChange({ ...item, content: { ...item.content, options: next } });
-              }}
-              placeholder={`Option ${idx + 1}`}
-              className={inputCls}
-            />
+            <div className="min-w-0 flex-1">
+              <input
+                type="text"
+                value={opt.text}
+                aria-label={`Option ${idx + 1} text`}
+                onChange={(e) => {
+                  const next = options.map((o, i) =>
+                    i === idx ? { ...o, text: e.target.value } : o
+                  );
+                  onChange({ ...item, content: { ...item.content, options: next } });
+                }}
+                placeholder={`Option ${idx + 1}`}
+                className={inputCls}
+              />
+              <StudyImageField target={{ part: "options", id: opt.id }} value={opt} label={`option ${idx + 1}`} />
+            </div>
             <button
               type="button"
               aria-label={`Remove option ${idx + 1}`}
@@ -689,6 +700,7 @@ function MatchingEditor({
 
   return (
     <div className="space-y-3">
+      <StudyImageField target={{ part: 'question' }} value={item.content} label="matching question" />
       <div className="flex items-center justify-between">
         <span className={labelCls}>Correct Matching Pairs (right column shuffles for learners)</span>
         <button
@@ -703,23 +715,29 @@ function MatchingEditor({
 
       {pairs.map((pair, idx) => (
         <div key={`${pair.left}_${pair.right}`} className="flex items-center gap-2">
-          <input
-            type="text"
-            value={leftMap.get(pair.left)?.label ?? ''}
-            aria-label={`Pair ${idx + 1} left`}
-            onChange={(e) => updateRow(idx, 'left', e.target.value)}
-            placeholder="Left prompt"
-            className={inputCls}
-          />
+          <div className="min-w-0 flex-1">
+            <input
+              type="text"
+              value={leftMap.get(pair.left)?.label ?? ''}
+              aria-label={`Pair ${idx + 1} left`}
+              onChange={(e) => updateRow(idx, 'left', e.target.value)}
+              placeholder="Left prompt"
+              className={inputCls}
+            />
+            <StudyImageField target={{ part: "left", id: pair.left }} value={leftMap.get(pair.left)} label={`left of pair ${idx + 1}`} />
+          </div>
           <span className="text-slate-400 text-xs shrink-0">→</span>
-          <input
-            type="text"
-            value={rightMap.get(pair.right)?.label ?? ''}
-            aria-label={`Pair ${idx + 1} right`}
-            onChange={(e) => updateRow(idx, 'right', e.target.value)}
-            placeholder="Right match"
-            className={inputCls}
-          />
+          <div className="min-w-0 flex-1">
+            <input
+              type="text"
+              value={rightMap.get(pair.right)?.label ?? ''}
+              aria-label={`Pair ${idx + 1} right`}
+              onChange={(e) => updateRow(idx, 'right', e.target.value)}
+              placeholder="Right match"
+              className={inputCls}
+            />
+            <StudyImageField target={{ part: "right", id: pair.right }} value={rightMap.get(pair.right)} label={`right of pair ${idx + 1}`} />
+          </div>
           <button
             type="button"
             aria-label={`Remove pair ${idx + 1}`}
@@ -746,7 +764,7 @@ function OrderingEditor({
   const choiceMap = new Map(item.content.choices.map((c) => [c.id, c]));
   const orderedChoices = item.answer_key.evaluator.correct_order
     .map((id) => choiceMap.get(id))
-    .filter((c): c is { id: string; label: string } => Boolean(c));
+    .filter((c): c is NonNullable<typeof c> => Boolean(c));
 
   const moveCorrectOrder = (from: number, to: number) => {
     if (to < 0 || to >= orderedChoices.length) return;
@@ -814,6 +832,7 @@ function OrderingEditor({
           placeholder="e.g., Order these planets from nearest to farthest from the Sun."
           className={inputCls}
         />
+        <StudyImageField target={{ part: "question" }} value={item.content} label="ordering prompt" />
       </div>
 
       <div className="space-y-2">
@@ -834,19 +853,22 @@ function OrderingEditor({
             <span className="font-mono text-xs text-slate-400 w-5 text-right tabular-nums">
               {idx + 1}.
             </span>
-            <input
-              type="text"
-              value={choice.label}
-              aria-label={`Sequence step ${idx + 1}`}
-              onChange={(e) => {
-                const nextChoices = item.content.choices.map((c) =>
-                  c.id === choice.id ? { ...c, label: e.target.value } : c
-                );
-                onChange({ ...item, content: { ...item.content, choices: nextChoices } });
-              }}
-              placeholder={`Step ${idx + 1}`}
-              className={inputCls}
-            />
+            <div className="min-w-0 flex-1">
+              <input
+                type="text"
+                value={choice.label}
+                aria-label={`Sequence step ${idx + 1}`}
+                onChange={(e) => {
+                  const nextChoices = item.content.choices.map((c) =>
+                    c.id === choice.id ? { ...c, label: e.target.value } : c
+                  );
+                  onChange({ ...item, content: { ...item.content, choices: nextChoices } });
+                }}
+                placeholder={`Step ${idx + 1}`}
+                className={inputCls}
+              />
+              <StudyImageField target={{ part: "choices", id: choice.id }} value={choice} label={`step ${idx + 1}`} />
+            </div>
             <button
               type="button"
               aria-label={`Move step ${idx + 1} up`}

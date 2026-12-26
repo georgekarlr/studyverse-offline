@@ -82,6 +82,10 @@ const MANUAL_SECTIONS: Array<{ title: string; body: string[] }> = [
     title: '3. Configuring Answers, Undo/Redo & JSON Mode',
     body: [
       'The Visual Editor is active by default, alongside a Live Learner Preview pane on the right so you can test every interaction before studying.',
+      'Choose Add image beside a question, option, matching entry, ordering step or flashcard face. Use an image alone or add text. PNG, JPEG and WebP are supported. Add a short description for screen readers. Replace changes the picture and Remove clears it from the field.',
+      'For Multiple Choice and Multiple Select, mark the correct pictures using the same controls as text options. In Matching, place each pair on one row. In Ordering, arrange the steps in the correct sequence. Use Enlarge choice images to inspect a picture without selecting an answer. Flip a flashcard to see its answer image. Choose Review images in session results to see the pictures again.',
+      'New pictures are saved locally. They travel with backups and supported JSON exports. Cloud publishing cannot transfer locally added images yet. Earlier pictures can remain in the set for undo and revisions and count toward its image limit. Duplicate a set to keep just the pictures still in use.',
+      'Study Standard displays image-based items in place of per-question games when needed. In whole-session games, open the session menu to see the pictures for the current question. Export to Word includes flashcard answer images only if you choose to include answers.',
       'Switch to the JSON tab inside the editor to inspect or edit the canonical StudyVerse item schema directly. Use Undo and Redo in the editor toolbar to step backward or forward.',
       'Study Set Editor recovery is account-scoped. Older drafts without verified account ownership are retained but not automatically imported. When recovery or saving fails, stay in the editor or export your work. Confirm before applying a recovered draft over a changed saved Study Set; leaving for the Library or Study requires protecting current edits first.',
     ],

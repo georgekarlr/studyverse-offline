@@ -41,19 +41,22 @@ export function paragraph(text:string,style:'body'|'title'|'group'|'item'|'answe
  return '<w:p>'+props+'<w:r>'+run+text.split(/\r?\n/).map((s,i)=>(i?'<w:br/>':'')+'<w:t xml:space="preserve">'+xml(s)+'</w:t>').join('')+'</w:r></w:p>';
 }
 export const pageBreak=()=>'<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
-export function matchingTable(left:string[],right:string[]):string{
- const cell=(s:string)=>'<w:tc><w:tcPr><w:tcW w:w="4500" w:type="dxa"/></w:tcPr>'+paragraph(s)+'</w:tc>';
- const row=(a:string,b:string)=>'<w:tr><w:trPr><w:cantSplit/></w:trPr>'+cell(a)+cell(b)+'</w:tr>';
+export function matchingTable(left:string[],right:string[],leftPictures:string[]=[],rightPictures:string[]=[]):string{
+ const cell=(s:string,picture="")=>'<w:tc><w:tcPr><w:tcW w:w="4500" w:type="dxa"/></w:tcPr>'+paragraph(s)+picture+'</w:tc>';
+ const row=(a:string,b:string,i=-1)=>'<w:tr><w:trPr><w:cantSplit/></w:trPr>'+cell(a,leftPictures[i])+cell(b,rightPictures[i])+'</w:tr>';
  return '<w:tbl><w:tblPr><w:tblW w:w="9000" w:type="dxa"/><w:tblBorders>'+
   ['top','left','bottom','right','insideH','insideV'].map(k=>'<w:'+k+' w:val="single" w:sz="4" w:color="BBBBBB"/>').join('')+
   '</w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="4500"/><w:gridCol w:w="4500"/></w:tblGrid>'+
-  row('Column A','Column B')+Array.from({length:Math.max(left.length,right.length)},(_,i)=>row(left[i]??'',right[i]??'')).join('')+'</w:tbl>';
+  row('Column A','Column B')+Array.from({length:Math.max(left.length,right.length)},(_,i)=>row(left[i]??'',right[i]??'',i)).join('')+'</w:tbl>';
 }
 type Embedded={data:Uint8Array;ext:'png'|'jpeg';width:number;height:number;alt:string};
 export class WordDocument{
  private body:string[]=[];private images:Embedded[]=[];private bytes=0;
  add(markup:string){this.body.push(markup);}
  async addImage(blob:Blob,alt:string){
+  this.add(await this.imageMarkup(blob,alt));
+ }
+ async imageMarkup(blob:Blob,alt:string,limit=5200000){
   const bitmap=await createImageBitmap(blob);
   try{
    const scale=Math.min(1,1600/Math.max(bitmap.width,bitmap.height));
@@ -65,8 +68,8 @@ export class WordDocument{
    if(this.bytes>80*1024*1024)throw Error('The exported images exceed 80 MiB. Include fewer items.');
    const i=this.images.length+1,w=canvas.width,h=canvas.height;
    this.images.push({data,ext:'png',width:w,height:h,alt});
-   const ratio=Math.min(9525,5200000/w,3600000/h),cx=Math.round(w*ratio),cy=Math.round(h*ratio);
-   this.add('<w:p><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="'+cx+'" cy="'+cy+'"/><wp:docPr id="'+i+'" name="Study illustration" descr="'+xml(alt)+'"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="'+i+'" name="Study illustration"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId'+i+'"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+cx+'" cy="'+cy+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>');
+   const ratio=Math.min(9525,limit/w,Math.min(limit,3600000)/h),cx=Math.round(w*ratio),cy=Math.round(h*ratio);
+   return '<w:p><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="'+cx+'" cy="'+cy+'"/><wp:docPr id="'+i+'" name="Study illustration" descr="'+xml(alt)+'"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="'+i+'" name="Study illustration"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId'+i+'"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+cx+'" cy="'+cy+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>';
   }finally{bitmap.close();}
  }
  finish():Blob{
