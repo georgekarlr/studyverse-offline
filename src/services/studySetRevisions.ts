@@ -6,7 +6,7 @@ import { downloadStudyImages } from './studyImageDownload';
 import { readRevisionItem } from './onlineStudySets';
 import { studyCloudRequest } from './studyCloudApi';
 import { fields, itemFields, prepareCloudSet, sizeOf, toCloudItem, type CloudItem, type Options } from './studyCloudModel';
-import { digest, rememberLink, stable, withCloudLock, type CloudLink, type RevisionLink } from './studyCloudSync';
+import { digest, rememberLink, stable, updateItem, withCloudLock, type CloudLink, type RevisionLink } from './studyCloudSync';
 
 const version = z.coerce.number().int().positive();
 const uuid = z.string().uuid();
@@ -118,35 +118,6 @@ export function openUpdate(owner: string, set: StudySetWithItems, link: CloudLin
     return rememberLink(owner, set.id, { ...link, metadata: fields.parse(live), core: live.current_revision,
       revision, pendingRevision: undefined });
   });
-}
-
-// Preserve Creator-only solution steps, policies and references. Apply only fields the local editor changed.
-function updateItem(prior: Item, next: CloudItem, row: StudySetWithItems['items'][number]): Item {
-  const before = toCloudItem({ ...row, data: readRevisionItem(prior, next.sort_order + 1) }, next.sort_order);
-  const content = { ...prior.content };
-  const key = { ...prior.answer_key };
-  for (const name of new Set([...Object.keys(before.content), ...Object.keys(next.content)])) {
-    if (stable(before.content[name]) === stable(next.content[name])) continue;
-    if (name in next.content) content[name] = next.content[name];
-    else delete content[name];
-  }
-  let changedKey = false;
-  for (const [name, value] of Object.entries(next.answer_key)) {
-    if (stable(before.answer_key[name]) === stable(value)) continue;
-    if (name === 'hints' && (prior.content.instructions || (Array.isArray(key.hints) && key.hints.length > 1))) {
-      throw new Error('Keep the existing detailed hints for item ' + (next.sort_order + 1) + ' to preserve its original settings.');
-    }
-    if (prior.answer_key?.grading_policy !== next.answer_key.grading_policy) {
-      throw new Error('Item ' + (next.sort_order + 1) + ' uses an advanced grading policy. Keep its existing answer key.');
-    }
-    if (name === 'explanation') {
-      const explanation = { ...key.explanation as Record<string, unknown> };
-      delete explanation.general;
-      key.explanation = { ...explanation, ...value as object };
-    } else key[name] = value;
-    changedKey = true;
-  }
-  return { ...prior, sort_order: next.sort_order, content, answer_key: changedKey ? key : prior.answer_key };
 }
 
 export function saveUpdate(repo: StudyRepository, owner: string, set: StudySetWithItems, link: CloudLink,

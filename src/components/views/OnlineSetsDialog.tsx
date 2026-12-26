@@ -3,6 +3,7 @@ import { CheckCircle2, CloudDownload, RefreshCw, Search, X } from 'lucide-react'
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import type { StudyRepository } from '../../persistence/repository';
 import { listOnlineSets, onlineSetPageSize, saveOnlineSet, type OnlineSet } from '../../services/onlineStudySets';
+import { editOnlineDraft } from '../../services/studyCloudSync';
 import { editOnlineRevision } from '../../services/studySetRevisions';
 import { formatPrice } from '../../services/studyCloudModel';
 import { TopLayerDialog } from '../ui/TopLayerDialog';
@@ -72,18 +73,21 @@ export function OnlineSetsDialog({owner, repo, sets, onSaved, onEditUpdate, onCl
   }
 
   const single = selected.size === 1 ? [...selected.values()][0] : null;
-  const publication = single?.state === 'published' ? single : null;
+  const draft = single?.state === 'draft';
+  const emptySelected = [...selected.values()].some(set => !set.item_count);
   const [opening, setOpening] = useState(false);
 
-  async function editPublication() {
-    if (!online || !publication || saving.current) return;
+  async function editSelected() {
+    if (!online || !single || saving.current) return;
     const controller = new AbortController();
     saving.current = controller;
     setOpening(true);
     setFailures(new Map());
-    setProgress('Opening your private update…');
+    setProgress(draft ? 'Opening your draft…' : 'Opening your private update…');
     try {
-      const localId = await editOnlineRevision(repo, owner, publication.id, controller.signal);
+      const localId = draft
+        ? await editOnlineDraft(repo, owner, single, controller.signal)
+        : await editOnlineRevision(repo, owner, single.id, controller.signal);
       if (!mounted.current || controller.signal.aborted) return;
       onSaved();
       onEditUpdate(localId);
@@ -91,7 +95,7 @@ export function OnlineSetsDialog({owner, repo, sets, onSaved, onEditUpdate, onCl
       if (mounted.current && !controller.signal.aborted) {
         const message = reason instanceof Error && reason.name === 'ZodError'
           ? 'This version contains fields that Offline cannot edit yet.' : errorText(reason);
-        setFailures(new Map([[publication.id, message]]));
+        setFailures(new Map([[single.id, message]]));
       }
     } finally {
       saving.current = null;
@@ -141,7 +145,7 @@ export function OnlineSetsDialog({owner, repo, sets, onSaved, onEditUpdate, onCl
           <div>
             <h2 id={titleId} className="text-lg font-semibold">Get Online Sets</h2>
             <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-              Save sets with their images for offline study, or select one published set to edit an update.
+              Save sets with their images for offline study, or select one set to edit its draft or publication.
             </p>
           </div>
           <button type="button" aria-label="Close" className={secondary} disabled={busy} onClick={onClose}>
@@ -173,7 +177,7 @@ export function OnlineSetsDialog({owner, repo, sets, onSaved, onEditUpdate, onCl
             const copy = saved.get(set.id);
             const checked = selected.has(set.id);
             const eligible = set.state === 'published' || set.state === 'draft';
-            const canSelect = eligible && set.item_count > 0 && !copy;
+            const canSelect = eligible && (set.item_count > 0 || set.state === 'draft') && !copy;
             return (
               <label key={set.id} className={'flex items-center gap-3 rounded-xl border p-3 focus-within:ring-2 focus-within:ring-sky-500 ' +
                 (checked ? 'border-indigo-500 bg-indigo-500/10' : 'border-slate-400/30') +
@@ -206,10 +210,12 @@ export function OnlineSetsDialog({owner, repo, sets, onSaved, onEditUpdate, onCl
           )}
         </div>
         <footer className="space-y-2 border-t border-slate-400/20 p-4">
-          {publication && !busy && <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-            Edit for Update opens a new local copy linked to your private update draft, creating the draft if needed.
-            Save to Local keeps the copy independent.
+          {single && !busy && <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+            {draft ? 'Edit Draft opens a local working copy. Save to Cloud to update the same draft.'
+              : 'Edit for Update opens a copy linked to your private update, creating the draft if needed.'}
+            {!emptySelected && ' Save to Local keeps the copy independent.'}
           </p>}
+          {emptySelected && !single && <p>Select an empty draft by itself to edit it.</p>}
           <p role="status" className="line-clamp-2 text-sm font-medium">
             {progress || (saved.size ? saved.size + ' saved to your local library · ' : '') + selected.size + ' selected'}
           </p>
@@ -218,9 +224,9 @@ export function OnlineSetsDialog({owner, repo, sets, onSaved, onEditUpdate, onCl
               {selected.size > 0 && <button type="button" className="mr-auto px-2 text-sm underline"
                 onClick={() => {setSelected(new Map());setFailures(new Map());}}>Clear selection</button>}
               <button type="button" className={secondary} onClick={onClose}>{saved.size ? 'Done' : 'Cancel'}</button>
-              {publication && <button type="button" className={secondary} disabled={!online}
-                onClick={() => void editPublication()}>Edit for Update</button>}
-              <button type="button" className={primary} disabled={!online || !selected.size} onClick={() => void download()}>
+              {single && <button type="button" className={secondary} disabled={!online}
+                onClick={() => void editSelected()}>{draft ? 'Edit Draft' : 'Edit for Update'}</button>}
+              <button type="button" className={primary} disabled={!online || !selected.size || emptySelected} onClick={() => void download()}>
                 <CloudDownload size={16} aria-hidden="true" />Save to Local
               </button>
             </>}
