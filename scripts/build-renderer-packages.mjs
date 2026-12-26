@@ -8,6 +8,20 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 export const PLAYCANVAS_ASSET_PATH = 'assets/studyverse-playcanvas-2.10.0.js';
 export const THREE_WEBGPU_ASSET_PATH = 'assets/studyverse-three-webgpu-0.183.2.js';
 
+// PlayCanvas serializes this function into a standalone browser worker. Keep
+// its port local to that scope so it never references a Node or bundler shim.
+const playCanvasBrowserWorker = {
+  name: 'playcanvas-browser-worker',
+  setup(builder) {
+    builder.onLoad({ filter: /[/\\]gsplat-sort-worker\.js$/ }, ({ path }) => {
+      const source = readFileSync(path, 'utf8');
+      const contents = source.replace(/require\(['"]node:worker_threads['"]\)\.parentPort/g, 'self');
+      if (contents.includes('node:worker_threads')) throw Error('Unexpected PlayCanvas worker port.');
+      return { contents, loader: 'js' };
+    });
+  },
+};
+
 async function rendererBundle(name, version, globalName, contents) {
   const dir = resolve(root, 'node_modules', name);
   const pkg = JSON.parse(readFileSync(resolve(dir, 'package.json'), 'utf8'));
@@ -20,6 +34,7 @@ async function rendererBundle(name, version, globalName, contents) {
     stdin: { contents, resolveDir: root, loader: 'js' },
     bundle: true,
     platform: 'browser',
+    plugins: name === 'playcanvas' ? [playCanvasBrowserWorker] : [],
     format: 'iife',
     globalName,
     target: 'es2022',
