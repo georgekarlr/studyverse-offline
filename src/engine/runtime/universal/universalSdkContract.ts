@@ -73,7 +73,7 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   { name: 'setAutomaticGraphics', summary: 'Pass false before engine construction to own frame rate and resolution. Explicit SDK helpers retain their own adaptive option.' },
   { name: 'registerGraphicsEffects', summary: 'Connect live shadows and antiAliasing callbacks to Advanced graphics. Each receives a supported level or null to restore the game default. Returns an unregister function.' },
   { name: 'createGameRenderer', summary: 'await createGameRenderer({webgpu:async(adapter,options)=>renderer,webgl2:async(options)=>renderer}). Use separate canvases, clean up failed attempts, and supply WebGPU only if the project supports both paths offline. WebGL 2 is the required fallback.' },
-  { name: 'prewarmShaders', summary: 'During loading, await prewarmShaders(renderer,scene,camera) for Three.js or prewarmShaders(engine,scene) for Babylon.js. Returns false when unavailable. Include representative effects before starting the loop.' },
+  { name: 'prewarmShaders', summary: 'During loading, await prewarmShaders(renderer,scene,camera) for Three.js, prewarmShaders(app,app.scene) for PlayCanvas or prewarmShaders(engine,scene) for Babylon.js. Returns false when unavailable. Include representative effects before starting the loop.' },
   { name: 'bindGraphicsEngine', summary: 'Used by the compiler to connect bundled engines to the graphics menu. Do not wrap managed engines again.' },
   { name: 'createInstanceBatch', summary: 'Batch repeated Three.js objects with camera frustum culling and an optional visibility predicate.' },
   { name: 'createVisibilityQueries', summary: 'Bounded WebGL2 occlusion queries with delayed results. Reset after a camera or scene change.' },

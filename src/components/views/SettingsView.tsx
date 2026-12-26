@@ -5,6 +5,7 @@ import { PageHeading, PanelTitle } from '../ui/WorkspaceUi';
 import { Monitor, Palette, HardDrive, Settings, Download, Moon, RefreshCw, RotateCcw, Sun, Trash2, Upload, Wifi, WifiOff } from 'lucide-react';
 import { useOnlineStatus, usePwaStatus } from '../../hooks/useOnlineStatus';
 import { resolveOfflineReadinessText } from '../../pwa/offlineState';
+import { OfflineGamePackages } from '../pwa/OfflineGamePackages';
 import { OfflinePreparationProgressBar } from '../pwa/OfflinePreparationProgressBar';
 import {
   applyUpdateAndRestart,
@@ -468,6 +469,10 @@ export function SettingsView({
             </button>
           )}
         </div>
+        {pwa.offlineReady && pwa.runningBuildId && pwa.runningBuildId === pwa.activeWorkerBuildId && (
+          <OfflineGamePackages key={pwa.activeWorkerBuildId} online={isOnline}
+            locked={controlsLocked || pwa.applyingUpdate || pwa.repairing || pwa.retrying} />
+        )}
       </section>
 
       {/* Local Storage & Backups */}

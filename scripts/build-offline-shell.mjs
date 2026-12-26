@@ -21,6 +21,10 @@ const required=[
   'sql-wasm-browser.wasm',
   'assets/studyverse-three-0.183.2.js',
   'assets/studyverse-three-addons-0.183.2.js',
+  // Required in the release inventory. The worker downloads these only on demand.
+  'assets/studyverse-three-webgpu-0.183.2.js',
+  'assets/studyverse-playcanvas-2.10.0.js',
+  'assets/studyverse-decoders-0.183.2.js',
   'assets/studyverse-babylon-9.32.0.js',
   'assets/studyverse-babylon-loaders-9.32.0.js',
   'assets/studyverse-babylon-gui-9.32.0.js',

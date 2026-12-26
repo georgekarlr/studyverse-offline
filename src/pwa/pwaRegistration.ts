@@ -900,8 +900,9 @@ export async function applyPwaUpdate(): Promise<void> {
 }
 
 export async function verifyOfflinePackageAssets(
-  assetPaths: readonly string[]
-): Promise<{ supported: boolean; ok: boolean; cached: string[]; missing: string[] }> {
+  assetPaths: readonly string[],
+  prepareOptionalPath?: string
+): Promise<{ supported: boolean; ok: boolean; cached: string[]; missing: string[]; unavailable?: boolean }> {
   const normalized = Array.from(new Set(assetPaths.filter((p) => p.startsWith('/'))));
   if (
     normalized.length === 0 ||
@@ -914,12 +915,12 @@ export async function verifyOfflinePackageAssets(
   }
   const worker = navigator.serviceWorker.controller;
   if (!worker) {
-    return { supported: true, ok: false, cached: [], missing: normalized };
+    return { supported: true, ok: false, cached: [], missing: normalized, unavailable: true };
   }
   return new Promise((resolve) => {
     const channel = new MessageChannel();
-    const fallback = { supported: true, ok: false, cached: [] as string[], missing: normalized };
-    const timer = window.setTimeout(() => finish(fallback), 5000);
+    const fallback = { supported: true, ok: false, cached: [] as string[], missing: normalized, unavailable: true };
+    const timer = window.setTimeout(() => finish(fallback), prepareOptionalPath ? 60000 : 5000);
     function finish(result: typeof fallback) {
       window.clearTimeout(timer);
       channel.port1.close();
@@ -934,13 +935,18 @@ export async function verifyOfflinePackageAssets(
       finish({
         supported: true,
         ok: event.data.ok === true && missing.length === 0,
+        unavailable: false,
         cached,
         missing,
       });
     };
     try {
       worker.postMessage(
-        { type: 'STUDYVERSE_OFFLINE_VERIFY_PACKAGES', paths: normalized },
+        {
+          type: 'STUDYVERSE_OFFLINE_VERIFY_PACKAGES',
+          paths: normalized,
+          ...(prepareOptionalPath ? { prepareOptionalPath, buildId: getRunningBuildId() } : {}),
+        },
         [channel.port2]
       );
     } catch {

@@ -1,3 +1,4 @@
+import { projectRenderer } from './runtime/projectRenderer';
 import { GRAPHICS_PACKAGES } from './runtime/universal/engineGraphicsSource';
 import type {RunnableCodeOptimizer} from './runtime/runnableCodeOptimizer';
 import type {
@@ -612,7 +613,7 @@ export function compileMultiFileRuntime(opts: {
   const htmlEntry = getFileLanguage(project.entryFile) === 'html';
   const requiresThree = projectUsesLocalThree(opts);
   const requiresBabylon = projectUsesLocalBabylon(opts);
-  if ((requiresThree && requiresBabylon) || (hasThreeBundle && hasBabylonBundle)) {
+  if ((requiresThree && requiresBabylon) || projectRenderer([...mergedBundles.keys()]) === 'mixed') {
     throw Error('Choose one local 3D engine per project.');
   }
   if (

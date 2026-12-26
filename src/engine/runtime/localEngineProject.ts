@@ -1,5 +1,5 @@
 import type {GameFrameworkId,GameModuleFile,GameModuleRecord,StudyItemType} from '../../types/study';
-import {generateModuleStarterFiles,normalizeProjectFiles,projectUsesLocalThree,projectUsesLocalBabylon,validateProjectFiles} from '../multiFileBundler';
+import {generateModuleStarterFiles,normalizeProjectFiles,validateProjectFiles} from '../multiFileBundler';
 import {buildRunnableAppHtml,type BuildRunnableAppOptions} from '../runnableAppBuilder';
 import {buildAssetRunnableAppHtml} from '../runnableTextureApp';
 import type {PreparedCandidateAsset} from './assetPreflight';
@@ -9,8 +9,12 @@ import {loadLocalThreeBundle,type LocalThreeBundle} from './localThreeBundle';
 import {loadLocalBabylonBundle,type LocalBabylonBundle} from './localBabylonBundle';
 import {resolveModuleGraph,type PackageDependencyLock,type ResolvedModuleGraph} from './universal/moduleGraphResolver';
 
+import {getRegisteredPackage} from './universal/packageRegistry';
+import {projectRenderer, RENDERER_BUNDLES, type LocalEngineSelection} from './projectRenderer';
+
+export {LOCAL_ENGINE_LABELS, type LocalEngineSelection} from './projectRenderer';
+// Starter templates are a subset of the renderers supported by existing projects.
 export type LocalEngineId='three'|'babylon';
-export type LocalEngineSelection=LocalEngineId|'mixed';
 export interface LocalEngineSourceProject {framework:GameFrameworkId;files?:GameModuleFile[];entryFile?:string;sourceCode:string}
 export interface LocalEngineBundles {
   threeBundle?:LocalThreeBundle;
@@ -19,7 +23,6 @@ export interface LocalEngineBundles {
   requiredBundleIds?:readonly PackageBundleId[];
   requiresWasm?:boolean;
 }
-export const LOCAL_ENGINE_LABELS={three:'Three.js',babylon:'Babylon.js',mixed:'Mixed 3D engines'} as const;
 export const MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES = 12 * 1024 * 1024;
 
 const MAX_SOURCE_INSPECTION_CACHE = 24;
@@ -68,12 +71,9 @@ function getOrInspectSource(project: LocalEngineSourceProject): CachedSourceInsp
     allowBundledPackages: true,
     isHtmlEntry,
   });
-  const three = projectUsesLocalThree(project);
-  const babylon = projectUsesLocalBabylon(project);
-  const engine: LocalEngineSelection | undefined =
-    three && babylon ? 'mixed' : three ? 'three' : babylon ? 'babylon' : undefined;
-  const allowThree = engine === 'three' || graph.requiredBundleIds.includes('three');
-  const allowBabylon = engine === 'babylon' || graph.requiredBundleIds.includes('@babylonjs/core');
+  const engine = projectRenderer(graph.requiredBundleIds);
+  const allowThree = graph.requiredBundleIds.includes('three');
+  const allowBabylon = graph.requiredBundleIds.includes('@babylonjs/core');
   const hasValidationError =
     (graph.requiredBundleIds.length > 0 || Boolean(engine)) &&
     project.framework === 'vanilla' &&
@@ -118,7 +118,7 @@ export async function loadRequiredProjectBundles(bundleIds:readonly PackageBundl
   const map=await loadRequiredPackageBundles(bundleIds);
   const threeBundle=map.get('three') as LocalThreeBundle|undefined;
   const babylonBundle=map.get('@babylonjs/core') as LocalBabylonBundle|undefined;
-  const requiresWasm=bundleIds.includes('@dimforge/rapier2d-compat')||bundleIds.includes('@dimforge/rapier3d-compat');
+  const requiresWasm=bundleIds.some(id => getRegisteredPackage(id)?.runtimeNeeds.includes('wasm'));
   return {
     threeBundle,
     babylonBundle,
@@ -138,7 +138,7 @@ export function localEngineForModule(module:GameModuleRecord):LocalEngineSelecti
 /** Engine identity is independently verified by each capability. */
 export async function loadSelectedLocalEngine(engine:LocalEngineSelection):Promise<LocalEngineBundles>{
   if(engine==='mixed')throw Error('Choose one local 3D engine per project.');
-  return engine==='three'?loadRequiredProjectBundles(['three']):loadRequiredProjectBundles(['@babylonjs/core']);
+  return loadRequiredProjectBundles(RENDERER_BUNDLES[engine]);
 }
 export async function prepareLocalEngineSource(project:LocalEngineSourceProject):Promise<LocalEngineBundles>{
   const cached=getOrInspectSource(project);

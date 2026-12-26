@@ -305,6 +305,13 @@ self.addEventListener('message', event => {
       try {
         const name = await cacheName;
         const shellCache = await caches.has(name) ? await caches.open(name) : null;
+        // Only the active build can prepare a single optional package from its own manifest.
+        const prepare = event.data.prepareOptionalPath;
+        if (prepare && shellCache && WORKER_BUILD_ID && event.data.buildId === WORKER_BUILD_ID &&
+            optionalRenderers.has(prepare) && requested.includes(prepare)) {
+          // Still report the other packages if the download or cache write fails.
+          await prepareRenderer(shellCache, prepare).catch(() => {});
+        }
         const pkgCache = await caches.has(PACKAGE_BUNDLE_CACHE) ? await caches.open(PACKAGE_BUNDLE_CACHE) : null;
         const cached = [];
         const missing = [];
