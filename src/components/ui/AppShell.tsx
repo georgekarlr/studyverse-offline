@@ -1,4 +1,4 @@
-import { WorkspaceLink } from './WorkspaceLink';
+import { StudyVerseLink } from './WorkspaceLink';
 import React, { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   BookOpen, ChevronDown, ChevronRight, Gamepad2, LayoutDashboard, LibraryBig,
@@ -179,16 +179,10 @@ function NavigationContent({
             );
           })}
         </div>
-        {[
-          ['StudyVerse', 'https://studyverse.ceintelly.com/marketplace'],
-          ['Creator', 'https://creator-studyverse.ceintelly.com/creator'],
-        ].map(([label, href]) => (
-          <WorkspaceLink key={href} href={href} target="_blank" rel="noopener noreferrer"
-            className={navButton + ' col-span-full px-3 ' + idleStyle}>
-            <ArrowLeftRight size={20} className="shrink-0" aria-hidden="true" />
-            <span>{label}<span className="sr-only"> (opens in a new tab)</span></span>
-          </WorkspaceLink>
-        ))}
+        <StudyVerseLink className={navButton + ' col-span-full px-3 ' + idleStyle}>
+          <ArrowLeftRight size={20} className="shrink-0" aria-hidden="true" />
+          <span>StudyVerse</span>
+        </StudyVerseLink>
       </div>
       <div className="sidebar-create mt-3 space-y-2 rounded-2xl border border-slate-200 bg-white/50 p-4 dark:border-slate-800 dark:bg-slate-900/65">
         <BookOpen size={20} className="text-indigo-600 dark:text-indigo-300" aria-hidden="true" />

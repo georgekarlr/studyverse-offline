@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore, type ComponentProps } from 'react';
 import { useAuth } from '../../auth/AuthProvider';
-import { switchUrl } from '../../auth/workspace-switch';
+import { switchUrl, workspaces } from '../../auth/workspace-switch';
 
 // One renewal clock per app, even when many published sets are visible.
 let revision = 0;
@@ -51,4 +51,13 @@ export function useWorkspaceUrl(href: string) {
 export function WorkspaceLink({ href, ...props }: ComponentProps<'a'> & { href: string }) {
   const target = useWorkspaceUrl(href);
   return <a {...props} aria-busy={!target} href={target} />;
+}
+
+export function StudyVerseLink({ className, children }: Pick<ComponentProps<'a'>, 'className' | 'children'>) {
+  return (
+    <WorkspaceLink href={workspaces.study + '/marketplace'} target="_blank" rel="noopener noreferrer" className={className}>
+      {children}
+      <span className="sr-only"> (opens in a new tab)</span>
+    </WorkspaceLink>
+  );
 }

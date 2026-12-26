@@ -7,7 +7,6 @@ import { cloudPrice } from './studyCloudModel';
 import { studyCloudRequest as get } from './studyCloudApi';
 import { MAX_IMPORT_BYTES } from './studyService';
 
-export const creatorStudySetsUrl = 'https://creator-studyverse.ceintelly.com/creator/study-sets';
 export const onlineSetPageSize = 20;
 const uuid = z.string().uuid();
 const metadata = z.object({

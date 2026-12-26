@@ -87,7 +87,6 @@ export default function PublishedStudy({owner,id}:Props){
     <div className="mx-auto max-w-3xl space-y-6">
       <nav className="flex flex-wrap justify-between gap-4 text-sm font-semibold text-cyan-200">
         <WorkspaceLink className="inline-flex items-center gap-2" href={marketplace}><ArrowLeft size={17}/>Marketplace</WorkspaceLink>
-        <WorkspaceLink href="https://creator-studyverse.ceintelly.com/creator" target="_blank" rel="noopener noreferrer">Creator</WorkspaceLink>
         <a href="/dashboard">Study + Games</a>
       </nav>
       <header className="space-y-3">
