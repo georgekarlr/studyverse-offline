@@ -77,7 +77,7 @@ async function readDraftRows(fetchPage: (page: number) => Promise<unknown>) {
 }
 
 // Preserve Creator-only solution steps, policies and references. Apply only fields the local editor changed.
-export function updateItem<T extends Pick<CloudItem, 'item_type' | 'content'> & { answer_key?: CloudItem['answer_key'] | null }>(
+export function updateItem<T extends Pick<CloudItem, 'item_type' | 'content'> & { id: string; answer_key?: CloudItem['answer_key'] | null }>(
   prior: T, next: CloudItem, row: StudySetWithItems['items'][number]): T {
   const before = toCloudItem({ ...row, data: readRevisionItem(prior, next.sort_order + 1) }, next.sort_order);
   const content = { ...prior.content };
@@ -218,12 +218,12 @@ export async function submitCloudSet(
       let moved = false;
       if (previousSlots) {
         if (!remote.subject && metadata.subject === 'General') metadata.subject = null;
-        const originals = new Map(current.map(item => [item.sort_order, item]));
+        const originals = new Map(rows.map(item => [item.sort_order, item]));
         items.forEach((next, i) => {
           const local = set.items[i];
           const prior = originals.get(previousSlots[local.id]);
           if (prior?.item_type === next.item_type) {
-            items[i] = updateItem(prior, next, local);
+            items[i] = itemFields.parse(updateItem(prior, next, local));
             if (prior.sort_order !== i) moved = true;
           }
         });
