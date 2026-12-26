@@ -80,9 +80,9 @@ function convertItem(source: z.infer<typeof row>, position: number): CanonicalSt
 
   let answer: Record<string, unknown> = { grading_policy: 'completion' };
   if (type !== 'flashcard') {
-    if (!key || !['auto','completion'].includes(key.grading_policy)) return invalid('needs a supported answer key in Creator.');
+    if (!key || !['auto','completion'].includes(key.grading_policy)) return invalid('needs a supported answer key.');
     const structured = type === 'matching' || type === 'ordering';
-    if (!structured && key.grading_policy !== 'auto') return invalid('needs automatic grading in Creator.');
+    if (!structured && key.grading_policy !== 'auto') return invalid('needs automatic grading.');
     // Some earlier structured sets store the reference in the explanation.
     let evaluator = key.evaluator;
     if (type === 'matching' && evaluator?.strategy !== 'matching_pairs') {
@@ -104,7 +104,7 @@ function convertItem(source: z.infer<typeof row>, position: number): CanonicalSt
   }
   const result = CanonicalStudyItemSchema.safeParse({item_type:type, content, answer_key:answer});
   if (!result.success || validateStudyItem(result.data).some(issue => issue.severity === 'error')) {
-    return invalid('has incomplete questions or answers. Review it in Creator.');
+    return invalid('has an incomplete question or answer.');
   }
   return result.data;
 }

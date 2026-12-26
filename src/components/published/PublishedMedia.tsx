@@ -16,13 +16,14 @@ function Asset({id,image,alt}:{id:string;image:boolean;alt:string}){
     }).catch(()=>{if(live)setUrl(null)});
     return ()=>{live=false};
   },[api,id,image,attempt]);
-  if(url===undefined)return <p role="status">Loading attachment…</p>;
-  if(!url)return <button className="sv-btn sv-btn-secondary" onClick={()=>setAttempt(n=>n+1)}>Retry attachment</button>;
-  return image?<img src={url} referrerPolicy="no-referrer" className="mx-auto max-h-96 rounded-xl object-contain"
+  if(url===undefined)return <span role="status">Loading attachment…</span>;
+  if(!url)return <button type="button" className="sv-btn sv-btn-secondary"
+    onClick={event=>{event.stopPropagation();setAttempt(n=>n+1)}}>Retry attachment</button>;
+  return image?<img src={url} referrerPolicy="no-referrer" className="mx-auto max-h-96 max-w-full rounded-xl object-contain"
     alt={alt} onError={()=>setUrl(null)}/>:<a className="sv-btn sv-btn-secondary" href={url} target="_blank" rel="noopener noreferrer">Open attachment</a>;
 }
 export function StudyItemImage({assetId,alt}:{assetId:unknown;alt:unknown}){
-  return validId(assetId)?<Asset id={assetId} image alt={typeof alt==='string'&&alt.trim()?alt:'Study illustration'}/>:null;
+  return validId(assetId)?<Asset key={assetId} id={assetId} image alt={typeof alt==='string'&&alt.trim()?alt:'Study illustration'}/>:null;
 }
 
 export function StudyMediaActivity({item,onResponseChange,disabled,userResponse}:{

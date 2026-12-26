@@ -1,3 +1,5 @@
+import { uploadStudyImages } from './studyImageUpload';
+import type { StudyRepository } from '../persistence/repository';
 import { z } from 'zod';
 import { encryptedStorage } from '../security/encryptedStorage';
 import type { StudySetWithItems } from '../types/study';
@@ -30,7 +32,7 @@ const validation = z.object({
   study_set_id: uuid, valid: z.boolean(), total_items: z.number(), checked_items: z.number(), truncated: z.boolean(),
   issues: z.array(z.object({ item_id: z.string(), message: z.string() })),
 });
-const conflict = () => new Error('This draft changed online. Review it in Creator or save a separate draft to keep both versions.');
+const conflict = () => new Error('This draft changed online. Use Get Online Sets to compare versions or save a separate draft.');
 const storageKey = (owner: string, localId: string) => 'study-cloud:v1:' + owner + ':' + localId;
 
 export async function cloudLink(owner: string, localId: string): Promise<CloudLink | null> {
@@ -84,7 +86,7 @@ function* batches(rows: Row[], items: CloudItem[]) {
 
 type Action = { kind: 'save'; options: Options; separate: boolean } | { kind: 'publish' };
 export async function submitCloudSet(
-  owner: string, set: StudySetWithItems, previous: CloudLink | null, action: Action,
+  repo: StudyRepository, owner: string, set: StudySetWithItems, previous: CloudLink | null, action: Action,
   signal: AbortSignal, progress: (message: string) => void,
 ): Promise<CloudLink> {
   const request = (path: string, method?: 'POST' | 'PATCH', body?: unknown) =>
@@ -93,9 +95,6 @@ export async function submitCloudSet(
   return withCloudLock(owner, set.id, previous, signal, async () => {
     let link = action.kind === 'save' && action.separate ? null : previous;
     const desired = action.kind === 'save' ? prepareCloudSet(set, action.options, link?.metadata.slug) : null;
-    if (desired?.items.some(item => item.content.image_asset_id)) {
-      throw new Error('Images belong to the original online set. To update it, select the published set in Get Online Sets and choose Edit for Update.');
-    }
     if (!link && desired) {
       // Keep the same owner + slug and exact creation fields if the first response is lost.
       link = await remember({ metadata: desired.metadata, hash: await digest(desired.metadata, []), published: false });
@@ -148,6 +147,7 @@ export async function submitCloudSet(
     if (actual !== link.hash && actual !== link.pending) throw conflict();
     if (desired) {
       const { metadata, items } = desired;
+      await uploadStudyImages(repo, owner, set.id, id, items, current, signal, progress);
       // Before each atomic write record both possible outcomes. On retry only
       // an exact match to one of them is safe to resume.
       let hash = actual;

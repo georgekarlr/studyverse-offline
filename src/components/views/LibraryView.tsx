@@ -319,7 +319,7 @@ export function LibraryView({
           setSortBy('updated');
           onRefresh();
         }} />}
-      {cloudSource && <CloudStudySetDialog owner={owner} source={cloudSource} onClose={() => setCloudSource(null)} />}
+      {cloudSource && <CloudStudySetDialog repo={repo} owner={owner} source={cloudSource} onClose={() => setCloudSource(null)} />}
       {wordExport&&<StudyWordExportDialog repo={repo} {...wordExport} onClose={()=>setWordExport(null)}/>}
       <ConfirmDialog
         open={deleteTarget !== null}

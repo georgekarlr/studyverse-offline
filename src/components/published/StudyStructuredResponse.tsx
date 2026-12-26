@@ -1,6 +1,7 @@
+import { StudyItemImage } from './PublishedMedia';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Check } from 'lucide-react';
-import type { StudyItem } from './published-api';
+import { validId, type StudyItem } from './published-api';
 import {coordinateColumnOrder,readCoordinateMatches,connectCoordinateMatch,coordinatePairDraft} from './study-coordinate-pairs';
 import {shuffledStudyChoiceIds} from './study-structured-choice-order';
 
@@ -21,7 +22,7 @@ interface ActivityControls {
   disabled: boolean;
 }
 
-type LabelledRow = { id: string; label: string };
+type LabelledRow = { id: string; label: string; image?: string; alt?: unknown };
 type Point = { id: string; x: number; y: number };
 type Edge = [string, string];
 type Parameter = { id: string; label: string; min: number; max: number; initial: number };
@@ -76,7 +77,9 @@ function readRows<T>(
 function readLabels(input: unknown, max: number) {
   return readRows<LabelledRow>(input, 2, max, (row, id) => {
     const label = row.label;
-    return textField(label, 1_000) ? { id, label } : null;
+    const image = validId(row.image_asset_id) ? row.image_asset_id : undefined;
+    if (!textField(label, 1_000) && !image) return null;
+    return { id, label: textField(label, 1_000) ? label : '', image, alt: row.image_alt };
   });
 }
 
@@ -89,7 +92,8 @@ function Matching({ left, right, itemId, instructions, ...controls }: ActivityCo
   const orderedRight=shuffledStudyChoiceIds(
    right.map(row=>row.id),itemId,'matching')
    .map(id=>right.find(row=>row.id===id)!)
-   .filter(Boolean);
+   .filter(Boolean)
+   .map((row,i)=>row.image ? {...row,label:'Image '+(i+1)+(row.label?' · '+row.label:'')} : row);
   const [matches, setMatches] = useState(() => {
     const restored = new Map<string, string>();
     const pairs = asRecord(controls.draftSnapshot)?.pairs ?? asRecord(controls.userResponse)?.pairs;
@@ -118,15 +122,21 @@ function Matching({ left, right, itemId, instructions, ...controls }: ActivityCo
   return (
     <fieldset disabled={controls.disabled} className="min-w-0 space-y-3">
       <legend className="mb-3 min-w-0 max-w-full whitespace-pre-wrap [overflow-wrap:anywhere] text-sm text-slate-200">{instructions||"Choose a match for each entry."}</legend>
+      {orderedRight.some(option => option.image) && <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        {orderedRight.filter(option => option.image).map(option => <figure key={option.id} className="min-w-0 rounded-xl border border-slate-700 p-2">
+          <StudyItemImage assetId={option.image} alt={option.alt} />
+          <figcaption className="mt-1 break-words text-center text-sm">{option.label}</figcaption>
+        </figure>)}
+      </div>}
       {left.map((row,index) => (
         <label key={row.id} className="grid min-w-0 gap-2 rounded-xl border border-slate-700 bg-slate-950/40 p-3 sm:grid-cols-2 sm:items-center sm:gap-4">
-          <span className="min-w-0 [overflow-wrap:anywhere] text-sm font-medium text-slate-100"><span className="mr-2 text-xs text-slate-400">{index+1}.</span>{row.label}</span>
+          <span className="min-w-0 [overflow-wrap:anywhere] text-sm font-medium text-slate-100"><span className="mr-2 text-xs text-slate-400">{index+1}.</span><StudyItemImage assetId={row.image} alt={row.alt}/>{row.label}</span>
           <span className="min-w-0 space-y-1">
           <select className={fieldClass} aria-label={`Match ${index+1}: ${row.label}`} value={matches.get(row.id) ?? ''} onChange={event => choose(row.id, event.target.value)}>
             <option value="">Choose a match</option>
             {orderedRight.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
           </select>
-          {matches.has(row.id)&&<span aria-hidden="true" className="block whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-slate-300">{right.find(option=>option.id===matches.get(row.id))?.label}</span>}
+          {matches.has(row.id)&&<span aria-hidden="true" className="block whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-slate-300">{orderedRight.find(option=>option.id===matches.get(row.id))?.label}</span>}
           </span>
         </label>
       ))}
@@ -191,7 +201,7 @@ function Ordering({ prompt, choices, itemId, ...controls }: ActivityControls & {
         {order.map((choice, index) => (
           <li key={choice.id} className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl border border-slate-700 bg-slate-950/40 p-2 sm:gap-3 sm:px-3">
             <span aria-hidden="true" className="w-7 shrink-0 text-center text-xs font-semibold tabular-nums text-slate-400">{index + 1}</span>
-            <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere] text-sm font-medium text-slate-100">{choice.label}</span>
+            <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere] text-sm font-medium text-slate-100"><StudyItemImage assetId={choice.image} alt={choice.alt}/>{choice.label}</span>
             <div className="ml-auto flex shrink-0 gap-1">
               <button type="button" className={`${controlClass} min-w-11 justify-center px-2`}
                 aria-label={`Move position ${index+1}: ${choice.label} up`} aria-disabled={index === 0}
@@ -649,8 +659,9 @@ export function StudyStructuredResponse({
     }
     case 'ordering': {
       const choices = readLabels(content.choices, 100);
-      return choices && textField(prompt, 4_000)
-        ? <Ordering {...controls} prompt={prompt} choices={choices} itemId={item.id}/>
+      const title = textField(prompt, 4_000) ? prompt : validId(content.image_asset_id) ? 'Arrange the choices in order.' : '';
+      return choices && title
+        ? <Ordering {...controls} prompt={title} choices={choices} itemId={item.id}/>
         : unavailable;
     }
     case 'connect_dots': {

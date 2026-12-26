@@ -56,13 +56,13 @@ export function toCloudItem(row: StudySetWithItems['items'][number], index: numb
     throw new Error(prefix + 'has an unsupported or incomplete format. Review it in the editor.');
   }
   const item = parsed.data;
-  if (imageParts(item.content).some(part => part.image_asset_id && (part.image_local || part !== item.content))) {
-    throw new Error(prefix + 'uses local question or answer images. Save this set locally or export it with images. Cloud publishing cannot transfer these images yet.');
-  }
   const problem = validateStudyItem(item).find(issue => issue.severity === 'error');
   if (problem) throw new Error(prefix + 'needs attention. ' + problem.message);
   const { hint, ...publicFields } = item.content;
   const content: Record<string, unknown> = { ...publicFields };
+  for (const part of imageParts(content)) {
+    if (!part.image_alt?.trim() || !part.image_asset_id) delete part.image_alt;
+  }
   const flashcard = item.item_type === 'flashcard';
   if (flashcard && hint?.trim()) content.hint = hint;
   if (item.item_type === 'short_answer' && !item.content.placeholder?.trim()) delete content.placeholder;

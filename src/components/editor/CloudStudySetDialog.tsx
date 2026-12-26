@@ -1,3 +1,5 @@
+import type { StudyRepository } from '../../persistence/repository';
+import { referencedImages } from '../../persistence/studyImages';
 import { useEffect, useId, useRef, useState } from 'react';
 import { CheckCircle2, CloudUpload, Globe2, LockKeyhole, X } from 'lucide-react';
 import { ZodError } from 'zod';
@@ -45,12 +47,14 @@ function CloudPricing({ options, change }: { options: Options; change: (value: O
 }
 
 interface Props {
+  repo: StudyRepository;
   owner: string;
   source: StudySetWithItems;
   onClose: () => void;
 }
 
-export function CloudStudySetDialog({ owner, source, onClose }: Props) {
+export function CloudStudySetDialog({ repo, owner, source, onClose }: Props) {
+  const imageCount = referencedImages(source.items.map(row => row.data)).length;
   const titleId = useId();
   const online = useOnlineStatus();
   const [link, setLink] = useState<CloudLink | null>();
@@ -94,10 +98,10 @@ export function CloudStudySetDialog({ owner, source, onClose }: Props) {
       if (action === 'open' && link) {
         result = await openUpdate(owner, source, link, signal);
       } else if (updating && link) {
-        result = action === 'save' ? await saveUpdate(owner, source, link, options, signal)
+        result = action === 'save' ? await saveUpdate(repo, owner, source, link, options, signal, setProgress)
           : await reviewUpdate(owner, source.id, link, signal, action === 'publish');
       } else {
-        result = await submitCloudSet(owner, source, link,
+        result = await submitCloudSet(repo, owner, source, link,
           action === 'publish' ? { kind: 'publish' } : { kind: 'save', options, separate }, signal, setProgress);
       }
       if (signal.aborted) return;
@@ -135,7 +139,8 @@ export function CloudStudySetDialog({ owner, source, onClose }: Props) {
         <div>
           <h2 id={titleId} className="text-xl font-bold">{heading}</h2>
           <p className={'mt-1 break-words ' + muted}>{published ? meta?.title : source.title}
-            {!published && ' · ' + source.items.length + (source.items.length === 1 ? ' item' : ' items')}</p>
+            {!published && ' · ' + source.items.length + (source.items.length === 1 ? ' item' : ' items')}
+            {!published && imageCount > 0 && ' · ' + imageCount + (imageCount === 1 ? ' image' : ' images')}</p>
         </div>
         <button type="button" className={secondary} disabled={busy} onClick={onClose} aria-label="Close"><X size={18}/></button>
       </header>
@@ -148,6 +153,7 @@ export function CloudStudySetDialog({ owner, source, onClose }: Props) {
             : link && !separate
             ? 'Save the current local details, questions and answers to this draft. This replaces earlier draft items, including ones removed locally.'
             : 'Save the set and answer keys privately. Review the listing and publish only when ready.'}</p>
+          {imageCount > 0 && <p className={muted}>New images count toward your cloud storage. Stay connected until saved.</p>}
           <p className={muted}>A working copy stays on your device. Tags and study history stay local.</p>
         </div>
         <fieldset disabled={busy} className="min-w-0 space-y-4">

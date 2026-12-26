@@ -1,6 +1,6 @@
 import { Fragment, useId, useState } from 'react';
 import { Check, RotateCw } from 'lucide-react';
-import type { StudyItem } from './published-api';
+import { validId, type StudyItem } from './published-api';
 import { StudyMediaActivity, StudyItemImage } from './PublishedMedia';
 import { StudyStructuredResponse } from './StudyStructuredResponse';
 
@@ -28,17 +28,18 @@ function text(value: unknown): string {
   return typeof value === 'string' ? value : '';
 }
 
-function readRows(value: unknown, labelField: string): { id: string; label: string }[] {
+function readRows(value: unknown, labelField: string): { id: string; label: string; image?: string; alt?: unknown }[] {
   if (!Array.isArray(value)) return [];
-  const rows: { id: string; label: string }[] = [];
+  const rows: { id: string; label: string; image?: string; alt?: unknown }[] = [];
   const ids = new Set<string>();
   for (const valueRow of value) {
     const row = asRecord(valueRow);
     const id = text(row.id);
     const label = text(row[labelField]);
-    if (!id.trim() || !label.trim() || ids.has(id)) return [];
+    const image = labelField === 'text' && validId(row.image_asset_id) ? row.image_asset_id : undefined;
+    if (!id.trim() || (!label.trim() && !image) || ids.has(id)) return [];
     ids.add(id);
-    rows.push({ id, label });
+    rows.push({ id, label, image, alt: row.image_alt });
   }
   return rows;
 }
@@ -56,14 +57,14 @@ function ChoiceResponse({ item, userResponse, onResponseChange, disabled }: Stud
   const instructionsId = useId();
   const content = item.content;
   const choices = readRows(content.options ?? content.choices, 'text');
-  if (choices.length < 2 || !text(content.question).trim()) return <UnavailableActivity />;
+  if (choices.length < 2 || (!text(content.question).trim() && !validId(content.image_asset_id))) return <UnavailableActivity />;
 
   const multiple = item.item_type === 'multiple_select';
   const response = asRecord(userResponse);
   const selected = Array.isArray(response.values) ? response.values : [];
   return (
     <fieldset disabled={disabled} aria-describedby={instructionsId} className="min-w-0 space-y-3 disabled:opacity-70">
-      <legend className={promptClass}>{text(content.question)}</legend>
+      <legend className={promptClass}>{text(content.question).trim() || 'Choose your answer'}</legend>
       <p id={instructionsId} className="text-sm text-slate-400">{multiple ? 'Select all that apply.' : 'Select one answer.'}</p>
       <div className="space-y-2">
         {choices.map(choice => {
@@ -88,7 +89,9 @@ function ChoiceResponse({ item, userResponse, onResponseChange, disabled }: Stud
                   onResponseChange(next.length ? { values: next } : null);
                 }}
               />
-              <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere] leading-6">{choice.label}</span>
+              <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere] leading-6">
+                <StudyItemImage assetId={choice.image} alt={choice.alt} />{choice.label}
+              </span>
             </label>
           );
         })}
@@ -227,8 +230,11 @@ function FlashcardResponse({
   const front=text(content.front)||text(content.question);
   const back=text(content.back)||text(content.answer);
   const rating=asRecord(userResponse).recall;
-  if(!front||(!back&&!hideAnswerUntilCompletion))return <UnavailableActivity/>;
+  const reverse=asRecord(content.back_image);
+  const face=flipped&&!hideAnswerUntilCompletion?reverse:content;
+  if((!front&&!validId(content.image_asset_id))||(!back&&!validId(reverse.image_asset_id)&&!hideAnswerUntilCompletion))return <UnavailableActivity/>;
   return <div className="space-y-3">
+    <StudyItemImage assetId={face.image_asset_id} alt={face.image_alt}/>
     {hideAnswerUntilCompletion?(
       <div className="flex min-h-40 flex-col items-center justify-center gap-3 rounded-xl border border-slate-700 bg-slate-950/50 px-4 py-6 text-center">
         <span className="text-xs font-semibold text-indigo-200">Flashcard · Answer hidden until completion</span>
@@ -299,9 +305,9 @@ function StudyItemAnswer(props: StudyItemRendererProps) {
 /** Shared visual attached before the existing response, without changing answer semantics. */
 export function StudyItemRenderer(props:StudyItemRendererProps){
  return <div className="min-w-0 space-y-4">
-  <StudyItemImage key={String(props.item.content?.image_asset_id??'none')+':'+props.item.id}
+  {props.item.item_type!=='flashcard' && <StudyItemImage key={String(props.item.content?.image_asset_id??'none')+':'+props.item.id}
    assetId={props.item.content?.image_asset_id} alt={props.item.content?.image_alt}
-   />
-  <StudyItemAnswer {...props}/>
+   />}
+  <StudyItemAnswer key={props.item.id} {...props}/>
  </div>;
 }

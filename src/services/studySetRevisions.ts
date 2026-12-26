@@ -1,3 +1,4 @@
+import { uploadStudyImages } from './studyImageUpload';
 import { z } from 'zod';
 import type { StudyRepository } from '../persistence/repository';
 import type { StudySetWithItems } from '../types/study';
@@ -59,7 +60,7 @@ function checkpoint(draft: Draft, hash: string, ids: RevisionLink['ids']): Revis
 // A normal download stays independent. Only this explicit owner action links a local editor to an online revision.
 export async function editOnlineRevision(repo: StudyRepository, owner: string, id: string, signal: AbortSignal) {
   const { live, draft, hash } = await load(owner, id, signal, true);
-  if (!draft.items.length) throw new Error('This update has no items. Add an item in Creator first.');
+  if (!draft.items.length) throw new Error('This update has no items to open.');
   const items = draft.items.map((entry, index) => readRevisionItem(entry, index + 1));
   const images = await downloadStudyImages(owner, id, items, signal);
   if (images.length && (await load(owner, id, signal, false)).hash !== hash) throw changed();
@@ -133,10 +134,10 @@ function updateItem(prior: Item, next: CloudItem, row: StudySetWithItems['items'
   for (const [name, value] of Object.entries(next.answer_key)) {
     if (stable(before.answer_key[name]) === stable(value)) continue;
     if (name === 'hints' && (prior.content.instructions || (Array.isArray(key.hints) && key.hints.length > 1))) {
-      throw new Error('Edit the detailed hints for item ' + (next.sort_order + 1) + ' in Creator.');
+      throw new Error('Keep the existing detailed hints for item ' + (next.sort_order + 1) + ' to preserve its original settings.');
     }
     if (prior.answer_key?.grading_policy !== next.answer_key.grading_policy) {
-      throw new Error('Edit the advanced grading for item ' + (next.sort_order + 1) + ' in Creator.');
+      throw new Error('Item ' + (next.sort_order + 1) + ' uses an advanced grading policy. Keep its existing answer key.');
     }
     if (name === 'explanation') {
       const explanation = { ...key.explanation as Record<string, unknown> };
@@ -148,12 +149,15 @@ function updateItem(prior: Item, next: CloudItem, row: StudySetWithItems['items'
   return { ...prior, sort_order: next.sort_order, content, answer_key: changedKey ? key : prior.answer_key };
 }
 
-export function saveUpdate(owner: string, set: StudySetWithItems, link: CloudLink, options: Options, signal: AbortSignal) {
+export function saveUpdate(repo: StudyRepository, owner: string, set: StudySetWithItems, link: CloudLink,
+  options: Options, signal: AbortSignal, progress: (message: string) => void) {
   return withCloudLock(owner, set.id, link, signal, async () => {
     if (!link.id || !link.revision) throw changed();
     const { draft, hash } = await load(owner, link.id, signal, false);
     const saved = match(link, draft, hash);
     const desired = prepareCloudSet(set, options, draft.metadata.slug);
+    await uploadStudyImages(repo, owner, set.id, link.id, desired.items, draft.items, signal, progress, saved);
+    progress('Saving the private update…');
     const details = { ...desired.metadata, visibility: draft.metadata.visibility };
     if (!draft.metadata.subject && details.subject === 'General') details.subject = null;
     const byId = new Map(draft.items.map(row => [row.id, row]));

@@ -90,7 +90,7 @@ export function OnlineSetsDialog({owner, repo, sets, onSaved, onEditUpdate, onCl
     } catch (reason) {
       if (mounted.current && !controller.signal.aborted) {
         const message = reason instanceof Error && reason.name === 'ZodError'
-          ? 'This version needs Creator to edit its content.' : errorText(reason);
+          ? 'This version contains fields that Offline cannot edit yet.' : errorText(reason);
         setFailures(new Map([[publication.id, message]]));
       }
     } finally {

@@ -1200,7 +1200,7 @@ export function StudySetEditorView({
                 }}>
                   {currentItem.data.item_type !== 'fill_blank' && currentItem.data.item_type !== 'short_answer' &&
                     <p className="mb-3 text-xs text-slate-600 dark:text-slate-300">
-                      Use text, an image, or both. Added images stay on this device and can be exported with the set.
+                      Use text, an image, or both. Save to Cloud includes the pictures you add here.
                     </p>}
                   <ItemVisualEditor
                     item={currentItem.data}
@@ -1296,7 +1296,7 @@ export function StudySetEditorView({
         </aside>
       </div>
 
-      {cloudSource && <CloudStudySetDialog owner={owner} source={cloudSource} onClose={() => setCloudSource(null)} />}
+      {cloudSource && <CloudStudySetDialog repo={repo} owner={owner} source={cloudSource} onClose={() => setCloudSource(null)} />}
       {wordSource&&<StudyWordExportDialog repo={repo} editor sources={[wordSource]} initialSetIds={[wordSource.id]} onClose={()=>setWordSource(null)}/>}
       <ItemTypePickerModal
         open={pickerOpen}
