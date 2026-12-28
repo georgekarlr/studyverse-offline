@@ -40,7 +40,7 @@ export const GAME_MODE_SOURCE = String.raw`
     return await factories.webgl2(options);
   }
 
-  // PlayCanvas 2.10 builds material variants on a real draw. Request one
+  // PlayCanvas builds material variants on a real draw. Request one
   // frame through its own tick so WebGPU frame setup and XR remain engine-owned.
   var warmingFrames = new Map();
   if (registerGlobalCleanup) registerGlobalCleanup(function(){

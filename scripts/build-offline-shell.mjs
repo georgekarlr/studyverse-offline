@@ -5,11 +5,13 @@ import {createHash} from 'node:crypto';
 import {readdirSync,lstatSync,readFileSync,writeFileSync} from 'node:fs';
 import {join,extname} from 'node:path';
 
+import {LOCAL_PLAYCANVAS_PATH} from '../src/engine/runtime/playCanvasPackage.js';
+
 const marker='self.__STUDYVERSE_PRECACHE_MANIFEST';
 const buildIdMarker='/* __STUDYVERSE_BUILD_ID__ */ null';
 const fixturePath='tests/browser/p06-restart.html';
 const allowedExtensions=new Set(['.js','.mjs','.css','.html','.ico','.png','.svg','.wasm','.woff','.woff2','.webmanifest','.json','.jpg','.jpeg','.webp','.gif','.ttf','.otf']);
-const required=[
+export const requiredOfflineAssets=[
   'index.html',
   'manifest.webmanifest',
   'studyverse-icon.svg',
@@ -20,7 +22,7 @@ const required=[
   'sql-wasm.wasm',
   'sql-wasm-browser.wasm',
   // Required in the release inventory. The worker downloads these only on demand.
-  'assets/studyverse-playcanvas-2.10.0.js',
+  LOCAL_PLAYCANVAS_PATH.slice(1),
   'assets/studyverse-decoders-1.0.0.js',
   'assets/studyverse-matter-0.20.0.js',
   'assets/studyverse-howler-2.2.4.js',
@@ -117,7 +119,7 @@ export function createPrecacheEntries(dist){
   }
   scan(dist);
   const present=new Set(paths);
-  for(const path of required)if(!present.has(path))throw Error('Missing required offline asset: '+path);
+  for(const path of requiredOfflineAssets)if(!present.has(path))throw Error('Missing required offline asset: '+path);
   {
     // Fail closed even if a stale candidate page somehow exists in dist.
     try{lstatSync(join(dist,fixturePath));}catch(error){if(error?.code!=='ENOENT')throw error;return entries();}

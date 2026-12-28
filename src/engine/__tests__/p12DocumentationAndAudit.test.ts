@@ -8,6 +8,7 @@ import {
   buildSessionGameAiPrompt,
   buildStudyVerseAiPrompt,
 } from '../aiPromptGuide';
+import { buildGameRenderingPrompt, gameVisuals } from '../runtime/gameRenderingPrompt';
 import { GAME_FRAMEWORKS, getFrameworkInfo } from '../frameworkCompiler';
 import { listRegisteredPackages } from '../runtime/universal/packageRegistry';
 import { UNIVERSAL_SDK_SERVICES } from '../runtime/universal/universalSdkContract';
@@ -160,4 +161,17 @@ test('P12.04: No live runtime or UI imports of removed React/Canvas2D/WebCompone
       `Deleted game adapter import in ${rel}`,
     );
   }
+});
+
+test('All game visual profiles use PlayCanvas with accessible HTML controls', () => {
+  for (const { value: visuals } of gameVisuals) {
+    const prompt = buildGameRenderingPrompt({ visuals });
+    assert.match(prompt, /every game scene and visual effect with PlayCanvas/);
+    assert.match(prompt, /study questions and focusable answer elements in accessible HTML/);
+    if (visuals === '2d') assert.match(prompt, /orthographic PlayCanvas camera/);
+    if (visuals === '3d') assert.match(prompt, /render-ready meshes/);
+  }
+  const html = buildGameRenderingPrompt({ isHtmlEntry: true });
+  assert.match(html, /JavaScript entry profile with PlayCanvas/);
+  assert.doesNotMatch(html, /new pc\.Application/);
 });

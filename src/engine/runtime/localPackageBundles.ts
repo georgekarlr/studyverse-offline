@@ -1,10 +1,11 @@
 import { createLocalEngineCapability, type LocalEngineBundle } from './localEngineBundle';
 import { verifyOfflinePackageAssets } from '../../pwa/pwaRegistration';
 
+import { LOCAL_PLAYCANVAS_PATH, LOCAL_PLAYCANVAS_VERSION } from './playCanvasPackage.js';
+export { LOCAL_PLAYCANVAS_PATH, LOCAL_PLAYCANVAS_VERSION };
+
 export const LOCAL_DECODER_VERSION = '1.0.0';
 export const LOCAL_DECODER_PATH = '/assets/studyverse-decoders-1.0.0.js';
-export const LOCAL_PLAYCANVAS_VERSION = '2.10.0';
-export const LOCAL_PLAYCANVAS_PATH = '/assets/studyverse-playcanvas-2.10.0.js';
 
 export const LOCAL_MATTER_VERSION = '0.20.0';
 export const LOCAL_MATTER_PATH = '/assets/studyverse-matter-0.20.0.js';

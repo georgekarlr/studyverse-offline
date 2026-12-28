@@ -219,14 +219,15 @@ export function AiPromptGuideModal({
             <select
               id="ai-guide-visuals"
               aria-describedby="ai-guide-visuals-hint"
-              value={visuals}
+              disabled={htmlEntry}
+              value={htmlEntry ? 'auto' : visuals}
               onChange={event => setVisuals(event.target.value as GameVisuals)}
               className="holo-input w-full rounded-xl px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100"
             >
               {gameVisuals.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
             </select>
             <p id="ai-guide-visuals-hint" className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-              {gameVisuals.find(item => item.value === visuals)?.hint}
+              {htmlEntry ? 'Switch to the PlayCanvas profile to choose game visuals.' : gameVisuals.find(item => item.value === visuals)?.hint}
             </p>
           </div>
 
@@ -285,10 +286,10 @@ export function AiPromptGuideModal({
         ) : multiType?<div className="px-5 py-3 space-y-2 border-b border-slate-200/70 dark:border-slate-800/80"><p className="text-xs font-semibold">Select supported item types</p><StudyItemSupportPicker selectedTypes={sessionTypes} onSelectType={type=>setSessionTypes(prev=>prev.includes(type)?prev.length===1?prev:prev.filter(t=>t!==type):[...prev,type])}/><p className="text-xs">{adventure ? 'Adventure runtime only. Private grading keys and durable saves stay owned by StudyVerse.' : 'Session runtime only. Private grading keys stay in StudyVerse.'}</p></div>:<div className="border-b border-slate-200/70 dark:border-slate-800/80 px-5 py-3 space-y-1.5">
           <label htmlFor="ai-guide-profile" className="block text-xs font-semibold">Entry / Runtime Profile</label>
           <select id="ai-guide-profile" value={profile} onChange={e=>setRequestedProfile(e.target.value as GamePromptProfile)} className="holo-input w-full rounded-xl px-3 py-2 text-xs">
-            <option value="framework">Vanilla JavaScript with offline packages</option>
-            <option value="html_module">HTML with native browser APIs</option>
+            <option value="framework">PlayCanvas with Vanilla JavaScript</option>
+            <option value="html_module">HTML interface only</option>
           </select>
-          <p className="text-xs text-slate-500 dark:text-slate-400">Both profiles support all seven study item types, local assets and the StudyVerse SDK. Choose JavaScript for bundled game engines.</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">PlayCanvas draws the scene and effects. HTML keeps controls and questions accessible. The HTML-only profile cannot import the game engine.</p>
         </div>}
         {/* Live Contract Quick Reference */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-b border-slate-200/70 dark:border-slate-800/80 px-5 py-3 bg-indigo-500/5 dark:bg-sky-500/8 text-xs shrink-0">
@@ -322,7 +323,7 @@ export function AiPromptGuideModal({
           <p className="font-semibold">
             {htmlEntry ? 'HTML Module SDK' : runtimeGuide.label} · {packageCount} offline {packageCount === 1 ? 'package' : 'packages'} · {formatCount} validated asset formats
           </p>
-          <p className="leading-relaxed">{htmlEntry ? 'Use local modules, DOM, Canvas 2D, WebGL2, Web Audio and the StudyVerse SDK.' : runtimeGuide.supports}</p>
+          <p className="leading-relaxed">{htmlEntry ? 'Use accessible HTML for controls, menus and questions. Choose PlayCanvas for game scenes and effects.' : runtimeGuide.supports}</p>
           <p className="leading-relaxed text-slate-600 dark:text-slate-300">{htmlEntry ? 'Keep scripts and styles local and external to the markup. Bundled game engines require the JavaScript profile.' : runtimeGuide.restrictions}</p>
         </section>
 

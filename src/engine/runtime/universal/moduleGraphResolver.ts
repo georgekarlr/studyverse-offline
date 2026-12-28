@@ -653,6 +653,9 @@ function applyLiveNamedBindings(code: string, liveBindings: Map<string, string>)
   const stack: DelimFrame[] = [{ kind: '{', isObjectLiteral: false, locals: new Set() }];
   let pendingBlockLocals: Set<string> | null = null;
   let ternaryDepth = 0;
+  // Remember the previous token across whitespace and comments. A period
+  // ending a comment must not turn the next import into a member access.
+  let previousTokenStart = -1;
 
   const isShadowed = (ident: string): boolean => {
     for (let s = stack.length - 1; s >= 0; s--) {
@@ -678,6 +681,10 @@ function applyLiveNamedBindings(code: string, liveBindings: Map<string, string>)
   let i = 0;
   while (i < code.length) {
     const ch = code[i];
+
+    const prevWs = previousTokenStart;
+    const comment = ch === '/' && (code[i + 1] === '/' || code[i + 1] === '*');
+    if (!comment && !/\s/.test(ch)) previousTokenStart = i;
 
     // Pop expression-bodied arrow scope only when back at its own expression depth 0
     const top = stack[stack.length - 1];
@@ -787,8 +794,6 @@ function applyLiveNamedBindings(code: string, liveBindings: Map<string, string>)
       while (end < code.length && /[A-Za-z0-9_$]/.test(code[end])) end++;
       const ident = code.slice(i, end);
 
-      let prevWs = i - 1;
-      while (prevWs >= 0 && /\s/.test(code[prevWs])) prevWs--;
       const precededByDot =
         prevWs >= 0 && code[prevWs] === '.' && !(code[prevWs - 1] === '.' && code[prevWs - 2] === '.');
 

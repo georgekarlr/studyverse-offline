@@ -108,7 +108,10 @@ export const LOCAL_PACKAGE_REGISTRY: Readonly<Record<string, RegisteredPackageEn
     assetPath: LOCAL_PLAYCANVAS_PATH,
     integrityScheme: 'versioned-surface-lock',
     exportMap: Object.freeze({ '.': Object.freeze([
-      'Application', 'Entity', 'Asset', 'AssetRegistry', 'Scene', 'GraphNode', 'Color',
+      'Application', 'Entity', 'Sprite', 'TextureAtlas', 'SpriteComponent', 'SPRITE_RENDERMODE_SIMPLE',
+      'ParticleSystemComponent', 'ParticleEmitter', 'CameraFrame', 'PostEffect', 'PostEffectQueue',
+      'ShaderMaterial', 'RenderPass', 'RenderPassForward', 'RenderPassShaderQuad', 'AnimComponent',
+      'BLEND_ADDITIVE', 'BLEND_NORMAL', 'LAYERID_WORLD', 'Asset', 'AssetRegistry', 'Scene', 'GraphNode', 'Color',
       'Vec2', 'Vec3', 'Vec4', 'Mat3', 'Mat4', 'Quat', 'BoundingBox', 'Ray', 'Mesh',
       'MeshInstance', 'StandardMaterial', 'Texture', 'RenderTarget', 'Layer', 'Camera',
       'Keyboard', 'Mouse', 'TouchDevice', 'createGraphicsDevice', 'DEVICETYPE_WEBGPU',
@@ -130,7 +133,7 @@ export const LOCAL_PACKAGE_REGISTRY: Readonly<Record<string, RegisteredPackageEn
     ]),
     compatibleWithHtmlEntry: false,
     ready: true,
-    summary: 'Pinned offline PlayCanvas engine with Game Mode, WebGL 2 and conditional WebGPU support.',
+    summary: 'Render 2D and 3D scenes and effects with PlayCanvas. Use accessible HTML for controls, menus and study questions.',
   }),
   'matter-js': Object.freeze({
     name: 'matter-js',

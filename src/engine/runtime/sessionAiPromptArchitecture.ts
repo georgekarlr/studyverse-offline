@@ -20,9 +20,9 @@ interface SessionFrameworkGuide {
 }
 
 const VANILLA_GUIDE: SessionFrameworkGuide = {
-  label: 'Vanilla JavaScript (DOM / Canvas 2D / WebGL2 / Shadow DOM / Custom Elements)',
+  label: 'PlayCanvas with Vanilla JavaScript',
   supports:
-    'Multi-file local ES modules (.js, .css, .json), DOM/Shadow DOM/native custom elements, Canvas 2D, WebGL2 (plus conditional WebGPU), optional studyverse/sdk utilities, pinned offline packages (PlayCanvas, @studyverse/decoders, Matter.js, Howler.js, Rapier 2D/3D WASM), and scoped on-demand assets via window.StudyVerseAssets.',
+    'Multi-file local ES modules (.js, .css, .json), PlayCanvas scenes and effects with WebGL 2 or WebGPU, accessible HTML controls and questions, optional studyverse/sdk utilities, pinned offline packages (PlayCanvas, @studyverse/decoders, Matter.js, Howler.js, Rapier 2D/3D WASM), and scoped on-demand assets via window.StudyVerseAssets.',
   restrictions:
     'Vanilla JS only (no JSX, TypeScript transpilation, removed React/Canvas2D/Web Components game adapters, remote CDNs, network fetches, or unregistered npm packages). Use PlayCanvas for game rendering and at most one Rapier physics variant per project.',
   rendering:
@@ -35,14 +35,17 @@ export function getSessionFrameworkGuide(_framework: GameFrameworkId = 'vanilla'
 
 export function buildUniversalPackageCapabilityText(options?: { isHtmlEntry?: boolean }): string {
   const packages = listRegisteredPackages();
+  const nativeGraphics = new Set(['createGameRenderer', 'prepareWebGLPrograms', 'createGpuCullingBatch', 'createVisibilityQueries']);
   const sdkLines = UNIVERSAL_SDK_SERVICES
     .filter(svc => !options?.isHtmlEntry || !['bindGraphicsEngine', 'createPhysicsSleep'].includes(svc.name))
-    .map((svc) => `  - \`${svc.name}\`: ${svc.summary}`).join('\n');
+    .map((svc) => nativeGraphics.has(svc.name)
+      ? `  - ${svc.name} is for existing native graphics projects only. Use PlayCanvas for new scenes.`
+      : `  - \`${svc.name}\`: ${svc.summary}`).join('\n');
 
   if (options?.isHtmlEntry) {
     return [
       '### Offline packages and optional SDK (`index.html` profile)',
-      '- Use native browser APIs (DOM, Canvas 2D, WebGL2, Web Audio) and relative ES modules. In the local external module script you may import `studyverse/sdk` and use `window.StudyVerseAssets`. Keep `window.GameSDK.module` for item access and submission. Bundled game engines require the JavaScript entry profile.',
+      '- Use HTML for accessible interfaces and relative ES modules for behavior. In the local external module script you may import `studyverse/sdk` and use `window.StudyVerseAssets`. Keep `window.GameSDK.module` for item access and submission. Bundled game engines require the JavaScript entry profile.',
       `- Optional StudyVerse SDK v${UNIVERSAL_SDK_VERSION} utilities available to this profile:`,
       sdkLines,
     ].join('\n');
@@ -110,7 +113,7 @@ export function buildUniversalAssetCapabilityText(options: RenderingPromptOption
     formatSummary,
     '- **Format safeguards**: SVG markup is sanitized before storage; self-contained `.glb` models accept up to 8 embedded PNG or JPEG bufferView textures (`image/png`, `image/jpeg`, up to 4 MiB / 2048 px each and 32 MiB decoded RGBA in Universal projects, or 512 KiB / 1024 px / 16 MiB decoded RGBA in legacy Session assets — separate raw R8/PNG mask textures remain supported; KTX2/Basis/Draco/meshopt/WebP inside strict GLB and external URIs remain rejected); `.obj`/`.mtl` and `.stl` import directly or bake to `.glb`; `.3mf` and bounded `.usdz` inspect and convert to `.glb` in the IDE (`ModelConversionModal` converts Z-up/units cleanly); `.fbx` and `.blend` are guided through offline Blender `.glb` 2.0 export without script execution. Standalone `.ktx2`/`.dds` validate container bytes offline and require a compatible bundled GPU transcoder or WebGL extension at runtime; `.dae`, `.exr`, `.m4a`, `.aac`, `.gif`, `.apng` are rejected clearly.',
     `- **Storage quota vs active runtime memory**: Persistent CAS storage (OPFS streaming or chunked IndexedDB fallback) scales with device/browser quota while keeping safe bounds (editor working set up to ${maxDraftFiles} files, ${maxAssetMiB} MiB per resource, ${maxDraftMiB} MiB working set; Standalone raster resolution bound ${maxImageDim}x${maxImageDim} / 64 MP; Universal GLB cap 128 MiB / 8M decoded scalars / 500k scene triangles). Browser quota does not guarantee unlimited RAM/GPU VRAM: keep the active working set conservative (64–256 MiB via \`createResourceTracker\` with \`pin\`/\`unpin\`/\`invalidateGpu\`, \`createQualityHelper\` with \`notifyPaused\` & cooldown, and \`createWorldStreamer\` for zone-based streaming), unload off-screen zones, check explicit capabilities with \`detectCapabilities\` (never fall back silently to Canvas 2D), and wire cooperative context recovery via \`attachContextLossHandler\`.`,
-    `- **Transfer limits** — use folder import for large projects. The offline package archive allows 2 GiB including source and metadata and 512 assets up to ${maxAssetMiB} MiB each, subject to editor limits. Bounded v2 JSON allows 64 MiB binary / 96 MiB JSON. IDE GitHub sync permits 4 MiB per binary and 24 MiB per push, with no Git LFS pointers. Compatible standalone HTML exports allow 14 MiB.`,
+    `- **Transfer limits** — use folder import for large projects. The offline package archive (.studyverse-package.zip) allows 2 GiB including source and metadata and 512 assets up to ${maxAssetMiB} MiB each, subject to editor limits. Bounded v2 JSON allows 64 MiB binary / 96 MiB JSON. IDE GitHub sync permits 4 MiB per binary and 24 MiB per push, with no Git LFS pointers. Compatible standalone HTML exports allow 14 MiB.`,
     `- **Marketplace** — allow at most 2 GiB per packaged game, ${BINARY_WIRE_LIMITS.count} assets totaling ${BINARY_WIRE_LIMITS.totalAssets / MiB} MiB or less and ${BINARY_WIRE_LIMITS.guest / MiB} MiB of compiled code. Check device quota and format-specific limits separately.`,
     buildGameRenderingPrompt(options),
   ].join('\n\n');

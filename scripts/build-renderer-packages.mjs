@@ -4,22 +4,10 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
-const root = fileURLToPath(new URL('../', import.meta.url));
-export const PLAYCANVAS_ASSET_PATH = 'assets/studyverse-playcanvas-2.10.0.js';
+import { LOCAL_PLAYCANVAS_PATH, LOCAL_PLAYCANVAS_VERSION } from '../src/engine/runtime/playCanvasPackage.js';
 
-// PlayCanvas serializes this function into a standalone browser worker. Keep
-// its port local to that scope so it never references a Node or bundler shim.
-const playCanvasBrowserWorker = {
-  name: 'playcanvas-browser-worker',
-  setup(builder) {
-    builder.onLoad({ filter: /[/\\]gsplat-sort-worker\.js$/ }, ({ path }) => {
-      const source = readFileSync(path, 'utf8');
-      const contents = source.replace(/require\(['"]node:worker_threads['"]\)\.parentPort/g, 'self');
-      if (contents.includes('node:worker_threads')) throw Error('Unexpected PlayCanvas worker port.');
-      return { contents, loader: 'js' };
-    });
-  },
-};
+const root = fileURLToPath(new URL('../', import.meta.url));
+export const PLAYCANVAS_ASSET_PATH = LOCAL_PLAYCANVAS_PATH.slice(1);
 
 async function rendererBundle(name, version, globalName, contents) {
   const dir = resolve(root, 'node_modules', name);
@@ -33,7 +21,6 @@ async function rendererBundle(name, version, globalName, contents) {
     stdin: { contents, resolveDir: root, loader: 'js' },
     bundle: true,
     platform: 'browser',
-    plugins: [playCanvasBrowserWorker],
     format: 'iife',
     globalName,
     target: 'es2022',
@@ -52,5 +39,5 @@ async function rendererBundle(name, version, globalName, contents) {
 }
 
 export function buildLocalPlayCanvasBundle() {
-  return rendererBundle('playcanvas', '2.10.0', 'StudyVersePlayCanvasModule', "export * from 'playcanvas';");
+  return rendererBundle('playcanvas', LOCAL_PLAYCANVAS_VERSION, 'StudyVersePlayCanvasModule', "export * from 'playcanvas';");
 }

@@ -3,8 +3,8 @@ import { advancedOptions, graphicsControls } from '../advancedGraphics';
 import { graphicsModes } from '../studyPlatform';
 
 export const gameVisuals = [
-  { value: 'auto', label: 'Automatic', hint: 'Choose the simplest approach that fits the concept.' },
-  { value: '2d', label: '2D', hint: 'Use accessible controls, sprites and lightweight 2D rendering.' },
+  { value: 'auto', label: 'Automatic', hint: 'Choose a 2D or 3D PlayCanvas scene to suit the game.' },
+  { value: '2d', label: '2D', hint: 'Use PlayCanvas sprites, texture atlases and an orthographic camera.' },
   { value: '3d', label: 'Asset-based 3D', hint: 'Package models, textures and animation data for offline play.' },
   { value: 'wasm3d', label: 'Asset-based 3D + WASM', hint: 'Add compiled SIMD and scalar modules for CPU-heavy gameplay.' },
 ] as const;
@@ -21,7 +21,7 @@ export function gamePromptTitle(concept: string | undefined, fallback: string, v
   return visuals === 'wasm3d' && !/\bwasm$/i.test(title) ? title + ' WASM' : title;
 }
 
-function platformGuidance({ studySetup, isHtmlEntry }: RenderingPromptOptions): string {
+function platformGuidance({ studySetup }: RenderingPromptOptions): string {
   const presets = graphicsModes.map(([, label, description]) => `  - ${label} — ${description}`);
   const controls = graphicsControls.map(key => `  - ${key}: ${advancedOptions[key].join(' / ')}${key === 'scale' ? ' (%)' : ''}`);
   return [
@@ -33,8 +33,8 @@ function platformGuidance({ studySetup, isHtmlEntry }: RenderingPromptOptions): 
     ...presets,
     '- Advanced controls override individual preset values until reset to Preset. Unlimited removes the platform FPS cap. Resolution scale stays fixed unless dynamic resolution is on, when it sets the ceiling.',
     ...controls,
-    '- Use one frame scheduler. For custom rendering use `createLoop(tick, options)` and `observeViewport` from `studyverse/sdk`. Use the reported backingWidth and backingHeight directly or apply size.dpr once and use CSS pixels for input and HUD. Use bounded elapsed time and fixed simulation steps with capped catch-up. Pause on host overlays and visibility loss, clear held input and resume without a time jump.',
-    !isHtmlEntry && '- Use PlayCanvas automatic rendering for platform frame caps. Keep one scheduler per game.',
+    '- Use one frame scheduler. For manual PlayCanvas rendering use `createLoop(tick, options)` and `observeViewport` from `studyverse/sdk`. Use the reported backingWidth and backingHeight directly or apply size.dpr once and use CSS pixels for input and HUD. Use bounded elapsed time and fixed simulation steps with capped catch-up. Pause on host overlays and visibility loss, clear held input and resume without a time jump.',
+    '- Use PlayCanvas automatic rendering for platform frame caps. For manually scheduled frames set app.autoRender = false and call app.render() only when due.',
     '- For many animated objects, createAnimationScheduler({budgetMs:2}) can sample visual poses in your existing frame loop. Add the player and attack cues as critical, mark distant decoration as far, hide inactive actors and dispose removed tracks. Keep simulation and scoring on the fixed clock.',
     '- For neighboring sections in one asset, await StudyVerseAssets.readRanges(path, [{offset,length}], {signal}). Use at most 128 ranges of 1 MiB each and 8 MiB returned per batch. streamBytes supports readAhead:true. For KTX2 textures set a decoded maxBytes budget and provide smaller authored mips and a fallback.',
     '- For adaptive detail, pass {qualityHelper} from createQualityHelper to createLoop and use qualityHelper.subscribe for scene detail. Respect pause via notifyPaused. Avoid competing resolution controllers.',
@@ -44,21 +44,16 @@ function platformGuidance({ studySetup, isHtmlEntry }: RenderingPromptOptions): 
   ].filter(Boolean).join('\n');
 }
 
-function sceneGuidance(isHtmlEntry: boolean): string {
+function sceneGuidance(visuals: GameVisuals): string {
   return [
-    '- Package render-ready meshes, materials, textures, reusable scenery and animation clips or pose data. Use procedural logic for placement and changes during play. Validate asset references and LOD pairs before use.',
-    isHtmlEntry
-      ? '- Render with native WebGL2 and instanced drawing. Keep all decoding and shaders local.'
-      : '- Use PlayCanvas for 2D and 3D games. Batch repeated geometry with hardware instancing.',
-    ...(!isHtmlEntry ? [
-      '- PlayCanvas: `import * as pc from "playcanvas"`. For built-in materials use `const graphicsDevice = await pc.createGraphicsDevice(canvas, {deviceTypes:[pc.DEVICETYPE_WEBGPU, pc.DEVICETYPE_WEBGL2]})`. Reject null devices, handle initialization failure and retry WebGL 2 on a fresh canvas if needed. Use `new pc.Application(canvas, {graphicsDevice})`, independent CSS width and height, `app.setCanvasResolution(pc.RESOLUTION_AUTO)` and `app.start()`. Destroy the app on exit. Do not download shader translators, scripts or decoders.',
-      '- Initialize asynchronously inside the game lifecycle, guard against disposal during setup, and release late devices. Before disconnecting, prepare any required PlayCanvas or decoder packages in Settings → Offline game packages.',
-    ] : []),
-    '- Custom WebGPU renderers may await createGpuCullingBatch(device,{capacity,elementCount,indexed}) for opaque repeated geometry. Supply packed world spheres with setBounds, encode six inward frustum planes before the render pass, then draw using a uint32 per-instance ID vertex slot. Submit once per view. Fall back to normal instancing on null, missing WebGPU or device loss.',
-    '- Use getPerformanceProfile() to budget optional particles, model detail and shadow updates. Preserve all gameplay cues. For raw WebGL, link programs during loading, await prepareWebGLPrograms(gl, programs, signal), then check every link status. Use createLoop with profile:true and call mark("physics"), mark("animation"), mark("effects") and mark("render") after those sections using its third callback argument.',
-    '- Cull outside the frustum. If using createVisibilityQueries, bound queries and invalidate stale results through hidden(id, drawProxy, revision) after camera or scene changes. Reuse buffers, keep a lightweight base LOD resident for active areas and unload optional detail on lower tiers. Use StudyVerseAssets.createLod(levels, {load,show,unload}) with ascending {distance,path} levels starting at zero, update(distance) for automatic detail or update(distance,tier) for a fixed tier, then dispose(). For compatible GPUs use loadDds(gl,path,{maxSize}) with a fallback texture.',
+    '- Render every game scene and visual effect with PlayCanvas. Use one PlayCanvas Application for the world, sprites, shadows, particles, trails and post-processing. Keep the HUD, controls, menus, study questions and focusable answer elements in accessible HTML. Do not add a second drawing context or overlay renderer.',
+    '- Import * as pc from "playcanvas". Create the device with await pc.createGraphicsDevice(canvas, {deviceTypes:[pc.DEVICETYPE_WEBGPU, pc.DEVICETYPE_WEBGL2]}). Handle a missing device and initialization failures. Use new pc.Application(canvas, {graphicsDevice}), CSS sizing and app.setCanvasResolution(pc.RESOLUTION_AUTO). Call app.start() once for automatic rendering. Destroy the app on exit and release late devices after cancellation.',
+    '- Use built-in materials, keep effects compatible with the WebGL 2 fallback, and use local assets. Before disconnecting, prepare PlayCanvas and any required decoders in Settings → Offline game packages.',
+    visuals !== '3d' && visuals !== 'wasm3d' && '- For 2D, use an orthographic PlayCanvas camera, sprites, texture atlases and layers. Reuse sprite assets and pool particles.',
+    visuals !== '2d' && '- For 3D, package render-ready meshes, materials, textures, scenery and animations. Use PlayCanvas frustum culling and hardware instancing for repeated geometry. Keep a base LOD resident and unload optional detail on lower tiers.',
+    '- Use getPerformanceProfile() to budget optional particles, animation sampling and shadow updates. Preserve all gameplay cues. Keep simulation and input timing independent of rendering quality.',
     '- Pair createResourceTracker acquire/retain with release. Provide category: "gpu", bytes and a disposer for GPU handles. Reacquire evicted resources. For disposable GPU-only zones use createWorldStreamer with manageGpuAssets: true, gpuBytes(path) and getResource(path), omit releaseAsset and call predictNext for nearby areas. Trim inactive zones first. Forward signal and priority from loadAsset(path,signal,priority) to asset readers and offline decoders. Use getZoneState() for activeReads, queuedReads, compactMode and estimated gpuBytes. Handle optional asset skips under memory pressure.',
-  ].join('\n');
+  ].filter(Boolean).join('\n');
 }
 
 function wasmGuidance(required: boolean): string {
@@ -77,13 +72,18 @@ function wasmGuidance(required: boolean): string {
 
 export function buildGameRenderingPrompt(options: RenderingPromptOptions = {}): string {
   const { visuals = 'auto', isHtmlEntry = false } = options;
+  if (isHtmlEntry) {
+    return [
+      '### Accessible HTML interface',
+      'Use this HTML profile for accessible controls, menus and study questions only. Game scenes and effects require the JavaScript entry profile with PlayCanvas.',
+      'Keep keyboard navigation, visible focus and touch input working through resize and pause. Verify local assets and study submission in Live Test.',
+    ].join('\n');
+  }
   const target = gameVisuals.find(item => item.value === visuals) ?? gameVisuals[0];
   return [
     `### Game visuals — ${target.label}\n${target.hint}`,
-    visuals === '2d' && 'Prefer DOM or Canvas 2D. Batch sprite draws, reuse decoded assets and avoid 3D engines and WASM dependencies.',
     platformGuidance(options),
-    visuals !== '2d' && (visuals === 'auto' ? '### Only if the concept needs 3D' : '### Required offline 3D scene'),
-    visuals !== '2d' && sceneGuidance(isHtmlEntry),
+    sceneGuidance(visuals),
     visuals === '3d' && 'Implement gameplay in JavaScript without requiring a custom WASM build.',
     (visuals === 'auto' || visuals === 'wasm3d') && wasmGuidance(visuals === 'wasm3d'),
     '### Offline delivery\n- Supply every referenced asset or a complete reproducible local generation step. Distinguish required content from optional upgrades. Explain how to verify launch, live graphics changes, pause, recovery and cleanup in Live Test. Keep filenames and debug paths out of gameplay.',

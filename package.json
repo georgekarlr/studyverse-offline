@@ -54,7 +54,7 @@
     "@loaders.gl/textures": "4.5.5",
     "draco3d": "1.5.9",
     "meshoptimizer": "1.3.0",
-    "playcanvas": "2.10.0",
+    "playcanvas": "2.25.0",
     "matter-js": "0.20.0",
     "howler": "2.2.4",
     "@dimforge/rapier2d-compat": "0.21.0",

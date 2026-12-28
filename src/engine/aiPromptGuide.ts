@@ -328,7 +328,7 @@ export function getFrameworkContractSummary(framework: GameFrameworkId = 'vanill
     signature: 'export function renderGame(ctx)',
     runtimeNotes: [
       'ctx provides { item, container, submit } mounted directly inside <div id="game-root"></div>.',
-      'Construct all interactive DOM, Canvas 2D, WebGL2, Shadow DOM, custom elements, HUD, controls, and dialogs inside ctx.container (no index.html).',
+      'Mount the PlayCanvas scene and accessible HTML controls, menus and study questions inside ctx.container.',
       'Stop requestAnimationFrame loops, GPU/audio allocations, Blob URLs, Blob Workers, and listeners when !ctx.container.isConnected.',
     ],
   };
@@ -406,7 +406,7 @@ ${spec.gameplayHint}
 ${IMMERSIVE_LAYOUT_REQUIREMENTS}
 
 ## Output requirements
-Provide an import-ready folder tree with full relative file paths and complete file contents (plus optional \`studyverse.game.json\` metadata using \`game_type: "standard_study"\`, \`framework: "vanilla"\`, \`supported_types: ["${spec.itemType}"]\`, compatible with folder import, \`.studyverse-package.zip\`, and bounded exports). Select compatible native browser APIs or pinned offline libraries suited to the concept without asking the user to pick engines or SDK flags. Never print debug paths inside gameplay UI, invent unregistered packages, or weaken host isolation. Briefly summarize architecture, responsive scaling, cleanup, and known runtime limits.`;
+Provide an import-ready folder tree with full relative file paths and complete file contents (plus optional \`studyverse.game.json\` metadata using \`game_type: "standard_study"\`, \`framework: "vanilla"\`, \`supported_types: ["${spec.itemType}"]\`, compatible with folder import, \`.studyverse-package.zip\`, and bounded exports). Use the rendering and accessibility guidance above. Choose compatible offline libraries for physics and audio as needed. Never print debug paths inside gameplay UI, invent unregistered packages, or weaken host isolation. Briefly summarize architecture, responsive scaling, cleanup, and known runtime limits.`;
 }
 
 /** Game code guidance only. Never embed canonical grading data or actual
@@ -506,7 +506,7 @@ export function buildAdventureGameAiPrompt(opts: {
     '# StudyVerse Study Adventure / RPG — Vanilla JS implementation prompt',
     `Build a multi-file offline Vanilla JavaScript persistent adventure world (Save Schema v${stateVersion}). Concept: ${
       opts.gameConcept?.trim() || 'An atmospheric exploration RPG with optional host-controlled study encounters.'
-    } Choose native browser APIs, optional \`studyverse/sdk\` utilities, and registered offline libraries from the concept without adding user engine selectors.`,
+    } Use PlayCanvas for scenes and effects. Choose optional \`studyverse/sdk\` utilities, and registered offline libraries from the concept without adding user engine selectors.`,
     '## Entry & runtime contract (strict)',
     `Entry: \`${contract.entryFile}\`. Export \`${contract.signature}\`.`,
     ...contract.runtimeNotes.map((note) => `- ${note}`),
@@ -546,7 +546,7 @@ export function buildIndependentGameAiPrompt(opts: {
     '# StudyVerse Independent Game (Study-Free) — Vanilla JS implementation prompt',
     `Build a multi-file offline Vanilla JavaScript standalone game project (Save Schema v${stateVersion}). Concept: ${
       opts.gameConcept?.trim() || 'An atmospheric self-contained arcade, puzzle, or simulation game with optional local save checkpoints.'
-    } Choose native browser APIs, optional \`studyverse/sdk\` utilities, and registered offline libraries from the concept without asking the user to pick frameworks or engines.`,
+    } Use PlayCanvas for scenes and effects. Choose optional \`studyverse/sdk\` utilities, and registered offline libraries from the concept without asking the user to pick frameworks or engines.`,
     '## Entry & runtime contract (strict)',
     `Entry: \`${contract.entryFile}\`. Export \`${contract.signature}\`.`,
     ...contract.runtimeNotes.map((note) => `- ${note}`),

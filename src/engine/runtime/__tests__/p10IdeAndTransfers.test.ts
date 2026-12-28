@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createPackageDependencyLock, resolveModuleGraph, transformUniversalModuleSource } from '../universal/moduleGraphResolver';
+import { LOCAL_PLAYCANVAS_VERSION } from '../localPackageBundles';
 import { gzipSync } from 'node:zlib';
 import { readFileSync } from 'node:fs';
 import { extractFilesFromTarGz } from '../../../../server/tarParser';
@@ -302,4 +304,41 @@ test('games workspace header is authoring-only; study launch remains in the Libr
   }
   assert(!/onOpenStudyConfigurator|canConfigureStudy/.test(app));
   assert(app.includes('onConfigureMultiSetStudy={() => handleOpenPracticeSetup()}'));
+});
+
+test('Verified PlayCanvas 2.10.0 projects reopen with the current offline engine', () => {
+  const project = {
+    framework: 'vanilla' as const,
+    entryFile: 'main.js',
+    files: [{ path: 'main.js', content: "import { Entity } from 'playcanvas';\nexport function renderGame(){return new Entity();}" }],
+  };
+  const graph = resolveModuleGraph(project);
+  const previous = createPackageDependencyLock(
+    project.entryFile, graph.reachableFiles,
+    graph.packages.map(pkg => ({ ...pkg, version: '2.10.0', assetPath: '/assets/studyverse-playcanvas-2.10.0.js' })),
+    project.files
+  );
+  const upgraded = verifyProjectDependencyLock(previous, project);
+  assert.equal(upgraded.packages[0].version, LOCAL_PLAYCANVAS_VERSION);
+  assert.deepEqual(upgraded, graph.lock);
+  assert.notEqual(previous.lockHash, upgraded.lockHash);
+  assert.throws(() => verifyProjectDependencyLock(previous, {
+    ...project, files: [{ ...project.files[0], content: project.files[0].content + ' // edited' }],
+  }), /lock mismatch/i);
+  for (const patch of [{version:'2.9.0'}, {assetPath:'/other.js'}, {builtinId:'other'}]) {
+    assert.throws(() => verifyProjectDependencyLock({
+      ...previous, packages: [{...previous.packages[0], ...patch}],
+    }, project), /dependency lock/i);
+  }
+});
+
+test('A comment ending in punctuation cannot hide an imported HUD function', () => {
+  const { code } = transformUniversalModuleSource(`
+    import { setText } from './hud.js';
+    // Show the current speed.
+    setText(label, speed);
+    view. /* Keep the receiver. */ setText(label, speed);
+  `, 'main.js', { availablePaths: new Set(['main.js', 'hud.js']) });
+  assert.match(code, /__imp_0\.setText\(label, speed\)/);
+  assert.equal(code.match(/__imp_0\.setText/g)?.length, 1);
 });

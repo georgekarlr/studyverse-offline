@@ -21,7 +21,7 @@ import {
   encodeUniversalBackupProject,
 } from '../universalLibraryBackup';
 import { LIBRARY_BACKUP_LIMITS } from '../../../services/libraryBackupService';
-import { BUNDLE_PATHS_BY_ID } from '../localPackageBundles';
+import { BUNDLE_PATHS_BY_ID, LOCAL_PLAYCANVAS_PATH, LOCAL_PLAYCANVAS_VERSION } from '../localPackageBundles';
 import { createLocalEngineCapability } from '../localEngineBundle';
 import { MemoryPersistenceBackend, OfflineSqliteDatabase } from '../../../persistence/sqliteDatabase';
 import { MemoryContentObjectBackend } from '../../../persistence/projectContent/contentStore';
@@ -289,19 +289,16 @@ test('P11.04: universal backup v4 and .studyverse-backup.zip v5 deduplicate CAS 
 });
 
 test('P11.05: build-offline-shell required asset list covers every runtime package bundle and online-first errors explain missing offline bundles', async () => {
-  const buildOfflineShell = fs.readFileSync(
-    path.resolve(process.cwd(), 'scripts/build-offline-shell.mjs'),
-    'utf8',
-  );
+  const { requiredOfflineAssets } = await import('../../../../scripts/build-offline-shell.mjs');
   for (const [bundleId, assetPath] of Object.entries(BUNDLE_PATHS_BY_ID)) {
     const bare = assetPath.replace(/^\/+/, '');
     assert.equal(
-      buildOfflineShell.includes(bare),
+      requiredOfflineAssets.includes(bare),
       true,
       `scripts/build-offline-shell.mjs must require bundle ${bundleId} (${bare}) for offline readiness`,
     );
   }
-  assert.equal(buildOfflineShell.includes('studyverse-independent-host-v1.js'), true);
+  assert.equal(requiredOfflineAssets.includes('assets/studyverse-independent-host-v1.js'), true);
 
   const origFetch = globalThis.fetch;
   globalThis.fetch = (async () => {
@@ -309,8 +306,8 @@ test('P11.05: build-offline-shell required asset list covers every runtime packa
   }) as typeof fetch;
   try {
     const cap = createLocalEngineCapability({
-      version: '2.10.0',
-      path: '/assets/studyverse-playcanvas-2.10.0.js',
+      version: LOCAL_PLAYCANVAS_VERSION,
+      path: LOCAL_PLAYCANVAS_PATH,
       globalName: 'PLAYCANVAS',
       moduleId: 'playcanvas',
       label: 'PlayCanvas',
@@ -321,5 +318,17 @@ test('P11.05: build-offline-shell required asset list covers every runtime packa
     );
   } finally {
     globalThis.fetch = origFetch;
+  }
+});
+
+test('PlayCanvas package, installed engine and offline asset agree', async () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'package.json'), 'utf8'));
+  const engine = await import('playcanvas');
+  assert.equal(pkg.devDependencies.playcanvas, LOCAL_PLAYCANVAS_VERSION);
+  assert.equal(engine.version, LOCAL_PLAYCANVAS_VERSION);
+  assert.equal(BUNDLE_PATHS_BY_ID.playcanvas, '/assets/studyverse-playcanvas-' + engine.version + '.js');
+  const { getRegisteredPackage } = await import('../universal/packageRegistry');
+  for (const name of getRegisteredPackage('playcanvas')!.exportMap['.']) {
+    assert.ok(name in engine, 'Missing PlayCanvas export ' + name);
   }
 });

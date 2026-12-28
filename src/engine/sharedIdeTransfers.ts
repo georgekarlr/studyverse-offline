@@ -44,7 +44,7 @@ import {
   buildPreparedRunnableApp,
   inspectLocalProjectDependencies,
 } from './runtime/localEngineProject';
-import type { PackageDependencyLock } from './runtime/universal/moduleGraphResolver';
+import { createPackageDependencyLock, type PackageDependencyLock } from './runtime/universal/moduleGraphResolver';
 import type { PreparedCandidateAsset } from './runtime/assetPreflight';
 import {
   prepareUniversalProjectAssets,
@@ -165,31 +165,50 @@ export function verifyProjectDependencyLock(
   });
   const actual = inspection.lock;
 
+  // Recreate only the previously shipped PlayCanvas lock from the imported
+  // source. Never take a package path or version from the archive on trust.
+  const checkPrevious = lock.packages.some(pkg =>
+    pkg?.name === 'playcanvas' && pkg.version === '2.10.0'
+  );
+  const expected = checkPrevious
+    ? createPackageDependencyLock(
+        actual.entryFile,
+        actual.reachableFiles,
+        inspection.graph.packages.map(pkg => pkg.name === 'playcanvas'
+          ? { ...pkg, version: '2.10.0', assetPath: '/assets/studyverse-playcanvas-2.10.0.js' }
+          : pkg),
+        project.files
+      )
+    : actual;
   const expectedEntry = normalizeFilePath(lock.entryFile);
-  if (expectedEntry !== actual.entryFile || lock.lockHash !== actual.lockHash) {
+  if (expectedEntry !== actual.entryFile || lock.lockHash !== expected.lockHash) {
     throw new Error(
       `Dependency lock mismatch for "${actual.entryFile}": imported source or entry does not match the locked graph (${String(lock.lockHash).slice(0, 14)}).`
     );
   }
-  if (lock.packages.length !== actual.packages.length) {
+  if (lock.packages.length !== expected.packages.length) {
     throw new Error('Dependency lock package list does not match the resolved project packages.');
   }
-  const actualByName = new Map(actual.packages.map((p) => [p.name, p]));
+  const expectedByName = new Map(expected.packages.map((p) => [p.name, p]));
   for (const pkg of lock.packages) {
     if (!pkg || typeof pkg !== 'object') {
       throw new Error('Malformed package entry in dependency lock.');
     }
     const rec = pkg as Record<string, unknown>;
-    const matched = typeof rec.name === 'string' ? actualByName.get(rec.name) : undefined;
+    const matched = typeof rec.name === 'string' ? expectedByName.get(rec.name) : undefined;
     if (
       !matched ||
       rec.version !== matched.version ||
-      rec.builtinId !== matched.builtinId
+      rec.builtinId !== matched.builtinId ||
+      rec.assetPath !== matched.assetPath ||
+      rec.integrityScheme !== matched.integrityScheme ||
+      rec.license !== matched.license
     ) {
       throw new Error(
         `Dependency lock package "${String(rec.name ?? 'unknown')}@${String(rec.version ?? '')}" conflicts with resolved runtime version.`
       );
     }
+    expectedByName.delete(matched.name);
   }
   return actual;
 }
