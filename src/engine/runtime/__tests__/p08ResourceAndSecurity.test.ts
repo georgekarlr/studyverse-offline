@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { EventHandler } from 'playcanvas';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {
@@ -40,6 +41,7 @@ function loadGuestSdkInMockEnv(overrides: {
   maxTextureSize?: number | null;
   devicePixelRatio?: number;
   withWorkerMock?: boolean;
+  launch?: string;
 } = {}) {
   const cleanups: Array<() => void> = [];
   const docListeners = new Map<string, Set<(ev?: unknown) => void>>();
@@ -47,6 +49,7 @@ function loadGuestSdkInMockEnv(overrides: {
   let hidden = false;
   let now = 0;
   let rafSeq = 1;
+  let probes = 0;
   const rafQueue = new Map<number, (ts: number) => void>();
   const createdWorkers: Array<{ url: string; terminated: boolean; terminate(): void }> = [];
   const revokedUrls: string[] = [];
@@ -65,6 +68,7 @@ function loadGuestSdkInMockEnv(overrides: {
     },
     createElement(tag: string) {
       if (tag !== 'canvas') return {};
+      probes++;
       return {
         getContext(kind: string) {
           if (overrides.maxTextureSize === null) return null;
@@ -85,6 +89,7 @@ function loadGuestSdkInMockEnv(overrides: {
   };
 
   const mockWindow: Record<string, unknown> = {
+    name: overrides.launch,
     devicePixelRatio: overrides.devicePixelRatio ?? 2,
     AudioContext: function MockAudioContext() {},
     __STUDYVERSE_REGISTER_CLEANUP__: (fn: () => void) => cleanups.push(fn),
@@ -167,6 +172,8 @@ function loadGuestSdkInMockEnv(overrides: {
   );
 
   return {
+    probes: () => probes,
+    pendingFrames: () => rafQueue.size,
     sdk: res.sdk as Record<string, any>,
     runCleanups: res.runCleanups as () => void,
     TrackedWorker: res.Worker as new (url: string) => unknown,
@@ -652,4 +659,98 @@ test('P08.06: IDE diagnostics warn on missing asset refs, huge textures, excessi
     projDiags.some((d) => d.severity === 'error' && d.message.includes('SharedWorker')),
     true
   );
+});
+
+test('PlayCanvas devices supply limits and recovery events without an extra context', async () => {
+  const env = loadGuestSdkInMockEnv({ deviceMemory: 8 });
+  const { sdk } = env;
+  const device = Object.assign(new EventHandler(), {
+    canvas: {clientWidth: 2000, clientHeight: 1200},
+    deviceType: 'webgpu', maxTextureSize: 8192, textureFloatRenderable: true,
+  });
+  const pc = sdk.bindGraphicsEngine('playcanvas', {
+    createGraphicsDevice: async () => device,
+    Application: class extends EventHandler { graphicsDevice = device; },
+  });
+  sdk.setAutomaticGraphics(false);
+  assert.equal(sdk.detectCapabilities().maxTextureSize, null);
+  assert.equal(await pc.createGraphicsDevice(device.canvas), device);
+  const caps = sdk.detectCapabilities();
+  assert.equal(caps.webgpu, true);
+  assert.equal(caps.webgl2, false);
+  assert.equal(caps.recommendedMaxTextureSize, 8192);
+  assert.equal(await caps.checkWebGpuAdapter(), true);
+  const app = new pc.Application();
+  const second = Object.assign(new EventHandler(), {
+    deviceType: 'webgl2', maxTextureSize: 1024, maxRenderBufferSize: 2048,
+  });
+  assert.equal(sdk.detectCapabilities(second).maxRenderbufferSize, 2048);
+  assert.equal(sdk.detectCapabilities(app).maxTextureSize, 8192);
+  sdk.observeViewport(device.canvas, () => {}).dispose();
+  sdk.createQualityHelper().dispose();
+  let stopped = 0, resumed = 0;
+  const recovery = sdk.attachContextLossHandler(device.canvas, {
+    onStopLoop: () => stopped++, onResumeLoop: () => resumed++,
+  });
+  device.fire('devicelost');
+  assert.equal(recovery.isRestoring(), true);
+  device.fire('devicerestored');
+  device.fire('destroy');
+  device.fire('devicelost');
+  assert.deepEqual([stopped, resumed], [1, 1]);
+  assert.equal(sdk.detectCapabilities().maxTextureSize, null);
+  assert.equal(env.probes(), 0);
+  env.runCleanups();
+});
+
+test('Engine tick owns precompilation, profiling, pause, resume and disposal', async () => {
+  const env = loadGuestSdkInMockEnv({launch:'sv-game:default:warm'});
+  let compiled = 0, ticks = 0;
+  class App extends EventHandler {
+    frameRequestId: number | null = null;
+    scene = {};
+    graphicsDevice = Object.assign(new EventHandler(), {
+      deviceType: 'webgl2', canvas: {}, contextLost: false,
+      gpuProfiler: {frameTime: 3.5 as number | undefined},
+    });
+    async precompile() { compiled++; }
+    render() {}
+  }
+  const pc = env.sdk.bindGraphicsEngine('playcanvas', {Application: App});
+  const app: App = new pc.Application();
+  assert.equal(await env.sdk.prewarmShaders(app, app.scene), false);
+  app.frameRequestId = 1;
+  assert.equal(await env.sdk.prewarmShaders(app, app.scene), true);
+  const cold = loadGuestSdkInMockEnv({launch:'sv-game:default:cold'});
+  assert.equal(await cold.sdk.prewarmShaders(app, app.scene), false);
+  app.graphicsDevice.contextLost = true;
+  assert.equal(await env.sdk.prewarmShaders(app, app.scene), false);
+  app.graphicsDevice.contextLost = false;
+  assert.equal(compiled, 1);
+  const loop = env.sdk.createLoop(() => ticks++, {adaptive:false});
+  loop.start(app);
+  assert.equal(loop.getStats().gpuElapsedMs, 3.5);
+  app.graphicsDevice.gpuProfiler.frameTime = undefined;
+  assert.equal(loop.getStats().gpuElapsedMs, null);
+  app.fire('framerender');
+  env.setHidden(true);
+  app.fire('framerender');
+  env.setHidden(false);
+  app.fire('framerender');
+  loop.stop();
+  app.fire('framerender');
+  loop.start(app);
+  app.fire('framerender');
+  assert.equal(env.pendingFrames(), 0);
+  app.fire('destroy');
+  app.fire('framerender');
+  assert.equal(ticks, 3);
+  assert.equal(loop.isRunning(), false);
+  assert.equal(app.render, App.prototype.render);
+  env.runCleanups();
+});
+
+test('Retired graphics implementations stay out of the sandbox', () => {
+  assert.doesNotMatch(buildGuestSdkFactoryCode(),
+    /createGameRenderer|prepareWebGLPrograms|createGpuCullingBatch|createVisibilityQueries|pollDisjointTimerQuery/);
 });

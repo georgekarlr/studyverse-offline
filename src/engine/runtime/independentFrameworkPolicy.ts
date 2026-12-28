@@ -4,8 +4,8 @@ import type { GameFrameworkId } from '../../types/study';
 export const INDEPENDENT_FRAMEWORKS: readonly GameFrameworkInfo[] = Object.freeze([
   Object.freeze({
     id: 'vanilla' as const,
-    name: 'Vanilla JS (HTML / DOM)',
-    tagline: 'Pure game · DOM, CSS, Canvas, WebGL and optional local saves',
+    name: 'Vanilla JS with PlayCanvas',
+    tagline: 'Pure game · PlayCanvas, accessible HTML and optional local saves',
     description:
       'Mount a standalone game once with renderIndependent(ctx). Runs completely outside study queues and grading, with optional bounded save checkpoints when enabled.',
     entrySignature: 'export function renderIndependent(ctx) { /* ctx.requestSaveCheckpoint, ctx.requestExit */ }',

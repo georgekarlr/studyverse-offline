@@ -53,7 +53,28 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     }
     return !!(w && h && w!=='auto' && h!=='auto');
   }
-  function engineBinding(engine, disposeMethod) {
+  // Track a device even when graphics overrides are disabled. The device
+  // factory and Application constructor can both see the same instance.
+  var playCanvasLoaded=false, devices=new Set();
+  function trackDevice(device) {
+    if (device && !devices.has(device) && typeof device.once==='function') {
+      devices.add(device);
+      device.once('destroy',function(){devices.delete(device);});
+    }
+    return device;
+  }
+  function playCanvasDevice(target) {
+    var explicit=target?.graphicsDevice || target;
+    if (explicit?.deviceType==='webgpu' || explicit?.deviceType==='webgl2') return explicit;
+    var canvas=target?.canvas || target;
+    for (var device of devices) if (!canvas || device.canvas===canvas) return device;
+    return null;
+  }
+  function gpuFrameTime(device) {
+    var ms=device?.gpuProfiler?.frameTime;
+    return Number.isFinite(ms) && ms>=0 ? ms : null;
+  }
+  function engineBinding(engine) {
     var stopped = false, previous = 0, lastReport = 0, sum = 0, count = 0;
     var samples = new Float32Array(120);
     var teardown = [];
@@ -87,7 +108,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
           var sorted = samples.slice(0,Math.min(count,samples.length)).sort();
           emitSdkDiagnostic({stage:'render',severity:'info',code:'unknown_error',
             ...(binding.renderer ? {rendererKind:binding.renderer,rendererSupport:'supported'} : {}),
-            metrics:{...frameResources(),
+            metrics:{...frameResources(),gpuElapsedMs:gpuFrameTime(engine.graphicsDevice),
             fps:1000*count/sum,frameIntervalP50Ms:sorted[Math.floor((sorted.length-1)*0.5)],
             frameIntervalP95Ms:sorted[Math.floor((sorted.length-1)*0.95)]
           }});
@@ -96,11 +117,8 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         lastReport=now;
       }
     };
-    var dispose = engine[disposeMethod];
-    if (typeof dispose === 'function') engine[disposeMethod] = function(){
-      binding.dispose();
-      return dispose.apply(this,arguments);
-    };
+    engine.once('destroy',binding.dispose);
+    binding.cleanup(function(){engine.off('destroy',binding.dispose);});
     engineBindings.add(binding);
     return binding;
   }
@@ -122,7 +140,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
   function attachPlayCanvas(app,library) {
     var device=app.graphicsDevice, canvas=device?.canvas;
     if (!canvas || typeof app.render!=='function' || !['webgpu','webgl2'].includes(device.deviceType)) return;
-    var binding=engineBinding(app,'destroy'), due=frameGate(binding);
+    var binding=engineBinding(app), due=frameGate(binding);
     var render=app.render, setResolution=app.setCanvasResolution, autoSize=false, resizable=false;
     binding.renderer=device.deviceType;
     binding.fps=true;
@@ -166,6 +184,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
   // getters from unrelated engine features. Preserve class/subclass identity.
   function bindGraphicsEngine(id,library) {
     if (typeof Proxy!=='function' || !${JSON.stringify(GRAPHICS_PACKAGES)}.includes(id)) return library;
+    playCanvasLoaded=true;
     var descriptors = Object.getOwnPropertyDescriptors(library);
     if (typeof library.Application==='function') {
       var wrapped=new Proxy(library.Application,{construct:function(Target,args,Derived){
@@ -174,6 +193,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
           if (options!==original) args[1]=Object.assign({},args[1],{graphicsDeviceOptions:options});
         }
         var instance=Reflect.construct(Target,args,Derived);
+        trackDevice(instance.graphicsDevice);
         if (automaticGraphics) {
           try {attachPlayCanvas(instance,library);} catch (_e) { /* Optional APIs must not prevent launch. */ }
         }
@@ -185,12 +205,13 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       descriptors.createGraphicsDevice={enumerable:true,value:function(canvas,options){
         var selected=Object.assign({},graphicsOptions(options));
         if (Array.isArray(selected.deviceTypes)) selected.deviceTypes=selected.deviceTypes.slice();
-        return library.createGraphicsDevice(canvas,selected);
+        return library.createGraphicsDevice(canvas,selected).then(trackDevice);
       }};
     }
     return Object.freeze(Object.create(Object.getPrototypeOf(library),descriptors));
   }
   if (registerGlobalCleanup) registerGlobalCleanup(function(){
     engineBindings.forEach(function(binding){binding.dispose();});
+    devices.clear();
   });
 `;

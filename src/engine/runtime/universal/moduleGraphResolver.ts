@@ -362,10 +362,18 @@ function resolveImportTarget(
   };
 }
 
+const retiredGraphics = new Map([
+  ['createGameRenderer', 'Create the device with pc.createGraphicsDevice and pass it to pc.Application.'],
+  ['prepareWebGLPrograms', 'Use app.precompile() during loading.'],
+  ['createGpuCullingBatch', 'Use PlayCanvas mesh culling and MeshInstance.setInstancing for repeated geometry.'],
+  ['createVisibilityQueries', 'Use PlayCanvas frustum culling for visibility. Review occlusion-specific logic separately.'],
+]);
+
 function buildImportBindingCode(
   clause: string,
   varRef: string,
-  liveBindings: Map<string, string>
+  liveBindings: Map<string, string>,
+  checkImport?: (name: string) => void
 ): string {
   const trimmed = clause.trim();
   if (!trimmed) return '';
@@ -407,6 +415,7 @@ function buildImportBindingCode(
     if (inner) {
       for (const spec of inner.split(',').map((s) => s.trim()).filter(Boolean)) {
         const asMatch = spec.match(/^([A-Za-z_$][A-Za-z0-9_$]*)\s+as\s+([A-Za-z_$][A-Za-z0-9_$]*)$/);
+        checkImport?.(asMatch?.[1] ?? spec);
         if (asMatch) {
           liveBindings.set(asMatch[2], `${varRef}.${asMatch[1]}`);
         } else if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(spec)) {
@@ -1049,7 +1058,14 @@ export function transformUniversalModuleSource(
             }
             const target = (res.resolvedPath && idMap?.get(res.resolvedPath)) ?? res.resolvedPath ?? spec;
             const varName = `__imp_${importCounter++}`;
-            const bindings = buildImportBindingCode(clause, varName, liveBindings);
+            const bindings = buildImportBindingCode(clause, varName, liveBindings, name => {
+              if (res.packageName !== 'studyverse/sdk') return;
+              const hint = retiredGraphics.get(name);
+              if (hint) diagnostics.push({
+                filePath, line, severity: 'error',
+                message: `StudyVerse SDK 2 removed ${name}. ${hint}`,
+              });
+            });
             imports.push({
               specifier: spec,
               kind: 'static',

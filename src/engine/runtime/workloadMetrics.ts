@@ -1,7 +1,5 @@
 // Static, numeric fields only. The host never receives draw lists or per-actor IDs.
 const limits = {
-  gpuCullInputs: Number.MAX_SAFE_INTEGER,
-  gpuCullBytes: 16 * 1024 * 1024,
   animationSamples: Number.MAX_SAFE_INTEGER,
   animationDeferrals: Number.MAX_SAFE_INTEGER,
   rangeReads: Number.MAX_SAFE_INTEGER,

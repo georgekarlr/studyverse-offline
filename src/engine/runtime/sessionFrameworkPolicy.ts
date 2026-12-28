@@ -5,8 +5,8 @@ import type {GameFrameworkId} from '../../types/study';
 export const SESSION_FRAMEWORKS:readonly GameFrameworkInfo[]=Object.freeze([
   Object.freeze({
     id:'vanilla' as const,
-    name:'Vanilla JS (HTML / DOM)',
-    tagline:'Persistent session · DOM, CSS, Canvas, WebGL and local packages',
+    name:'Vanilla JS with PlayCanvas',
+    tagline:'Persistent session · PlayCanvas, accessible HTML and local packages',
     description:'Mount a game once with renderSession(ctx). Subscribe to current-item updates, submit revision-bound responses, and retain game state across the entire study session. StudyVerse owns grading, timing and records.',
     entrySignature:'export function renderSession(ctx) { /* ctx.subscribe, ctx.submit(answer, revision) */ }',
   }),

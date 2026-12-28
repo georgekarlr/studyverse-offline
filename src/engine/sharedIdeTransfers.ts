@@ -165,18 +165,25 @@ export function verifyProjectDependencyLock(
   });
   const actual = inspection.lock;
 
-  // Recreate only the previously shipped PlayCanvas lock from the imported
-  // source. Never take a package path or version from the archive on trust.
-  const checkPrevious = lock.packages.some(pkg =>
+  // Recreate the shipped versions from the imported source. Never trust
+  // an archive to choose a package path or bypass source verification.
+  const previousEngine = lock.packages.some(pkg =>
     pkg?.name === 'playcanvas' && pkg.version === '2.10.0'
   );
-  const expected = checkPrevious
+  const previousSdk = lock.packages.some(pkg =>
+    pkg?.name === 'studyverse/sdk' && pkg.version === '1.0.0'
+  );
+  const expected = previousEngine || previousSdk
     ? createPackageDependencyLock(
         actual.entryFile,
         actual.reachableFiles,
-        inspection.graph.packages.map(pkg => pkg.name === 'playcanvas'
-          ? { ...pkg, version: '2.10.0', assetPath: '/assets/studyverse-playcanvas-2.10.0.js' }
-          : pkg),
+        inspection.graph.packages.map(pkg => {
+          if (previousEngine && pkg.name === 'playcanvas') {
+            return { ...pkg, version: '2.10.0', assetPath: '/assets/studyverse-playcanvas-2.10.0.js' };
+          }
+          if (previousSdk && pkg.name === 'studyverse/sdk') return { ...pkg, version: '1.0.0' };
+          return pkg;
+        }),
         project.files
       )
     : actual;

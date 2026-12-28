@@ -23,65 +23,16 @@ export const GAME_MODE_SOURCE = String.raw`
     try {window.StudyVerseAssets?.setTextureQuality?.(textureQuality());} catch (_e) {}
   }
 
-  // Engine creation is asynchronous for WebGPU. Only games providing both
-  // factories can switch safely. A failed attempt must use a separate canvas.
-  async function createGameRenderer(factories) {
-    if (typeof factories?.webgl2!=='function') throw Error('Provide a WebGL 2 renderer factory.');
-    var options=graphicsOptions({});
-    if (typeof factories.webgpu==='function' && typeof navigator!=='undefined' && navigator.gpu?.requestAdapter) {
-      try {
-        var adapter=await navigator.gpu.requestAdapter(options);
-        if (adapter) {
-          var renderer=await factories.webgpu(adapter,options);
-          if (renderer) return renderer;
-        }
-      } catch (_e) { /* The browser can reject a device even after finding an adapter. */ }
-    }
-    return await factories.webgl2(options);
-  }
-
-  // PlayCanvas builds material variants on a real draw. Request one
-  // frame through its own tick so WebGPU frame setup and XR remain engine-owned.
-  var warmingFrames = new Map();
-  if (registerGlobalCleanup) registerGlobalCleanup(function(){
-    warmingFrames.forEach(function(job){ job.cancel(); });
-  });
-  function warmPlayCanvasFrame(app) {
-    if (app.xr?.active || app.graphicsDevice.contextLost || document.hidden ||
-        typeof app.once!=='function' || typeof app.off!=='function' || !('renderNextFrame' in app)) return false;
-    var existing=warmingFrames.get(app);
-    if (existing) return existing.promise;
-    var resolveFrame, timer, settled=false;
-    var promise=new Promise(function(resolve){resolveFrame=resolve;});
-    function finish(ok) {
-      if (settled) return;
-      settled=true;
-      clearTimeout(timer);
-      warmingFrames.delete(app);
-      try {app.off('postrender',drawn);app.off('destroy',cancel);} catch (_e) {}
-      resolveFrame(ok);
-    }
-    function cancel(){finish(false);}
-    function drawn(){finish(!memoryStopped && !memoryPressure && !app.graphicsDevice?.contextLost);}
-    warmingFrames.set(app,{promise:promise,cancel:cancel});
+  // PlayCanvas owns shader and pipeline compilation, including concurrent
+  // requests and teardown. An app driven only by manual draws has no engine
+  // tick to complete the promise, so leave it on the ordinary first-draw path.
+  async function prewarmShaders(app,scene) {
+    if (launchHints?.[2]!=='warm' || !scene || app?.scene!==scene || !app.graphicsDevice ||
+        typeof app.precompile!=='function' || app.frameRequestId==null || app.xr?.active ||
+        app.graphicsDevice.contextLost || document.hidden || memoryPressure || memoryStopped) return false;
     try {
-      timer=setTimeout(cancel,1000);
-      app.once('destroy',cancel);
-      app.once('postrender',drawn);
-      app.renderNextFrame=true;
-    } catch (_e) {cancel();}
-    return promise;
-  }
-
-  // Call during scene loading with representative materials, including special
-  // attacks. Never trigger shader compilation from the live frame callback.
-  async function prewarmShaders(renderer,scene) {
-    if (!gameModeEnabled || launchHints?.[2]!=='warm' || !scene || memoryPressure || memoryStopped) return false;
-    try {
-      if (renderer?.scene===scene && renderer.graphicsDevice && typeof renderer.render==='function') {
-        return await warmPlayCanvasFrame(renderer);
-      }
-    } catch (_e) { /* Optional; a normal first draw remains available. */ }
-    return false;
+      await app.precompile();
+      return !!app.graphicsDevice && !app.graphicsDevice.contextLost && !memoryPressure && !memoryStopped;
+    } catch (_e) {return false;}
   }
 `;

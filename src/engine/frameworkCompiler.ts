@@ -12,10 +12,10 @@ export interface GameFrameworkInfo {
 export const GAME_FRAMEWORKS: GameFrameworkInfo[] = [
   {
     id: 'vanilla',
-    name: 'Vanilla JS (HTML / DOM)',
-    tagline: 'DOM, CSS, Canvas, WebGL & Local Packages',
+    name: 'Vanilla JS with PlayCanvas',
+    tagline: 'PlayCanvas scenes, accessible HTML and local packages',
     description:
-      'Direct browser DOM elements, Canvas/WebGL, local CSS, and bundled packages via renderGame(ctx) or index.html.',
+      'Use renderGame(ctx) for PlayCanvas scenes and effects. Use HTML and CSS for controls, menus and study questions.',
     entrySignature: 'export function renderGame(ctx) { /* ctx.item, ctx.container, ctx.submit */ }',
   },
 ];

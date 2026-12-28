@@ -1,4 +1,4 @@
-// Guest-only helpers shared by custom WebGL renderers and the managed game loop.
+// Guest-only helpers for StudyVerse quality presets and frame statistics.
 export const FRAME_TOOLS_SOURCE = String.raw`
   // An advisory starting point without allocating a probe GL context.
   var performanceProfiles = Object.freeze({
@@ -18,26 +18,6 @@ export const FRAME_TOOLS_SOURCE = String.raw`
     var requested=graphicsModes[graphicsMode].tier;
     var lower=gameRelief || memoryPressure || gamePower==='low-power';
     return performanceProfiles[requested || (lower ? 'low' : deviceTier)];
-  }
-
-  // Submit all shader links first. Only query completion while drivers are
-  // compiling, then the caller can validate link status and fetch uniforms.
-  async function prepareWebGLPrograms(gl, programs, signal) {
-    if (!Array.isArray(programs) || !programs.length || programs.length>64 || !gl)
-      throw Error('Provide one to 64 linked programs.');
-    var ext=gl.getExtension('KHR_parallel_shader_compile');
-    if (!ext) return false;
-    var pending=programs.slice(), started=performance.now();
-    while (pending.length) {
-      if (signal?.aborted || gl.isContextLost() || memoryStopped) return false;
-      for (var i=pending.length-1;i>=0;i--) {
-        if (gl.getProgramParameter(pending[i],ext.COMPLETION_STATUS_KHR)) pending.splice(i,1);
-      }
-      if (!pending.length) return true;
-      if (performance.now()-started>=3000) return false;
-      await new Promise(function(resolve){setTimeout(resolve,8);});
-    }
-    return true;
   }
 
   // Keep fractional display cadence, dropping expired deadlines after stalls.

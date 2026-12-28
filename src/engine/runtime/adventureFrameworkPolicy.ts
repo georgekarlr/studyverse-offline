@@ -4,8 +4,8 @@ import type { GameFrameworkId } from '../../types/study';
 export const ADVENTURE_FRAMEWORKS: readonly GameFrameworkInfo[] = Object.freeze([
   Object.freeze({
     id: 'vanilla' as const,
-    name: 'Vanilla JS (HTML / DOM)',
-    tagline: 'Persistent world · DOM, CSS, Canvas, WebGL and save/activity bridge',
+    name: 'Vanilla JS with PlayCanvas',
+    tagline: 'Persistent world · PlayCanvas, accessible HTML and save/activity bridge',
     description:
       'Mount an adventure world once with renderAdventure(ctx). Persist bounded save checkpoints, propose optional StudyVerse study activities, and handle trusted reward receipts without private grading access.',
     entrySignature: 'export function renderAdventure(ctx) { /* ctx.requestSaveCheckpoint, ctx.requestActivity */ }',

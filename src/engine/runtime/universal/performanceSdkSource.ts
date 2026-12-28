@@ -107,43 +107,6 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     }
   }
 
-  function createVisibilityQueries(gl) {
-    var records=new Map(), disposed=false;
-    function reset(){
-      records.forEach(function(r){if(r.query)gl.deleteQuery(r.query);});
-      records.clear();
-    }
-    function hidden(id,drawProxy,revision){
-      if(disposed || !gl || !gl.createQuery || gl.isContextLost())return false;
-      var target=gl.ANY_SAMPLES_PASSED_CONSERVATIVE;
-      if(!target || gl.getQuery(target,gl.CURRENT_QUERY))return false;
-      var r=records.get(id);
-      if (r && r.revision!==revision) {
-        if (r.query) gl.deleteQuery(r.query);
-        records.delete(id);
-        r=null;
-      }
-      if(!r){
-        if(records.size>=128)return false;
-        r={misses:0,query:null,revision:revision};records.set(id,r);
-      }
-      if(r.query){
-        if(!gl.getQueryParameter(r.query,gl.QUERY_RESULT_AVAILABLE))return false;
-        r.misses=gl.getQueryParameter(r.query,gl.QUERY_RESULT)?0:r.misses+1;
-        gl.deleteQuery(r.query);r.query=null;
-      }
-      var q=gl.createQuery();
-      if(!q)return false;
-      gl.beginQuery(target,q);
-      try{drawProxy();r.query=q;}
-      finally{gl.endQuery(target);if(!r.query)gl.deleteQuery(q);}
-      return r.misses>=2;
-    }
-    function dispose(){disposed=true;reset();}
-    if(registerGlobalCleanup)registerGlobalCleanup(dispose);
-    return Object.freeze({hidden:hidden,reset:reset,dispose:dispose});
-  }
-
   // Enable native sleeping where available and expose explicit wake on input.
   function createPhysicsSleep(engine, matter) {
     var previous=engine && engine.enableSleeping;

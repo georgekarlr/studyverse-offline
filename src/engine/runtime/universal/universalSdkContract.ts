@@ -8,7 +8,7 @@
 
 export const UNIVERSAL_SDK_PACKAGE_NAME = 'studyverse/sdk';
 export const UNIVERSAL_SDK_BUILTIN_ID = '__builtin:studyverse/sdk';
-export const UNIVERSAL_SDK_VERSION = '1.0.0';
+export const UNIVERSAL_SDK_VERSION = '2.0.0';
 
 export const UNIVERSAL_SDK_EXPORTS = [
   'SDK_VERSION',
@@ -19,13 +19,9 @@ export const UNIVERSAL_SDK_EXPORTS = [
   'setAutomaticGraphics',
   'registerGraphicsEffects',
   'bindGraphicsEngine',
-  'createGameRenderer',
   'prewarmShaders',
-  'prepareWebGLPrograms',
   'getPerformanceProfile',
-  'createGpuCullingBatch',
   'createAnimationScheduler',
-  'createVisibilityQueries',
   'createPhysicsSleep',
   'supportsWasmSimd',
   'createLoop',
@@ -55,7 +51,7 @@ export interface UniversalSdkServiceDescriptor {
 export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = [
   {
     name: 'SDK_VERSION',
-    summary: 'Semantic version string ("1.0.0") for the bundled guest utility SDK.',
+    summary: 'Semantic version string for the bundled guest utility SDK.',
   },
   {
     name: 'createLifecycle',
@@ -75,19 +71,15 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   },
   { name: 'setAutomaticGraphics', summary: 'Pass false before engine construction to own frame rate and resolution. Explicit SDK helpers retain their own adaptive option.' },
   { name: 'registerGraphicsEffects', summary: 'Connect live shadows and antiAliasing callbacks to Advanced graphics. Each receives a supported level or null to restore the game default. Returns an unregister function.' },
-  { name: 'createGameRenderer', summary: 'await createGameRenderer({webgpu:async(adapter,options)=>renderer,webgl2:async(options)=>renderer}). Use separate canvases, clean up failed attempts, and supply WebGPU only if the project supports both paths offline. WebGL 2 is the required fallback.' },
-  { name: 'prepareWebGLPrograms', summary: 'After linking WebGL programs, await prepareWebGLPrograms(gl, programs, signal) during loading. Always check link status before drawing.' },
   { name: 'getPerformanceProfile', summary: 'Returns an advisory tier, particleScale, shadowInterval and lodScale based on device hints, graphics settings and current pressure.' },
-  { name: 'prewarmShaders', summary: 'During loading, await prewarmShaders(app,app.scene) for PlayCanvas. Returns false when unavailable. Include representative effects before starting the loop.' },
+  { name: 'prewarmShaders', summary: 'After app.start(), await prewarmShaders(app, app.scene) during loading. Calls PlayCanvas app.precompile() when Game Mode requests it. Returns false if disabled or no engine tick is running.' },
   { name: 'bindGraphicsEngine', summary: 'Used by the compiler to connect bundled engines to the graphics menu. Do not wrap managed engines again.' },
-  { name: 'createGpuCullingBatch', summary: 'Optional WebGPU sphere culling for an opaque instanced draw. Supply an existing device, capacity and elementCount. Upload world bounds, encode six inward planes and draw using the visible ID vertex slot. Keep a WebGL fallback.' },
-  { name: 'createAnimationScheduler', summary: 'One visual scheduler per scene. Register pose samplers with add, update once per frame in seconds and dispose on exit. Critical animations always run. Hide or reduce distant decorative poses.' },
-  { name: 'createVisibilityQueries', summary: 'Bounded WebGL2 occlusion queries with delayed results. Reset after a camera or scene change.' },
+  { name: 'createAnimationScheduler', summary: 'For custom poses outside PlayCanvas AnimComponent only. Register pose samplers with add, update once per frame in seconds and dispose on exit. Critical animations always run. Hide or reduce distant decorative poses.' },
   { name: 'createPhysicsSleep', summary: 'Enable Matter.js sleeping or observe and wake Rapier bodies without pausing simulation.' },
   { name: 'supportsWasmSimd', summary: 'Check WebAssembly SIMD support before choosing a compatible module.' },
   {
     name: 'createLoop',
-    summary: 'Bounded-dt requestAnimationFrame scheduler with visibility pause, frame timing stats, optional qualityHelper sampling, and cleanup. Set profile:true for tick(dt, elapsed, mark) and call mark with physics, animation, effects or render after each section.',
+    summary: 'Use loop.start(app) with a started PlayCanvas Application for capped callbacks on framerender. loop.start() uses browser frames. Both support visibility pause, bounded dt, timing stats and qualityHelper sampling. Set profile:true for tick(dt, elapsed, mark) and call mark with physics, animation, effects or render after each section.',
   },
   {
     name: 'createFixedStep',
@@ -111,7 +103,7 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   },
   {
     name: 'detectCapabilities',
-    summary: 'Detects WebGL2/WebGL limits, conditional WebGPU availability, WASM, Web Audio, DPR, and real navigator.deviceMemory/concurrency when present without fabricated values.',
+    summary: 'Reads limits and renderer type from the active PlayCanvas graphics device. Pass the device explicitly when using several canvases. Also reports DPR, WASM, audio and available hardware hints.',
   },
   {
     name: 'createResourceTracker',
@@ -131,7 +123,7 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   },
   {
     name: 'attachContextLossHandler',
-    summary: 'Coordinates cooperative WebGL context lost/restored and bfcache pause, loop stop, generation-checked rebuild, and failure reporting.',
+    summary: 'Pass the PlayCanvas application, device or its canvas for native device loss and recovery events. Coordinates page suspension, loop stop, generation-checked rebuild and failure reporting.',
   },
   {
     name: 'createWorker',

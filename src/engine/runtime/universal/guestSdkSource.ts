@@ -1,5 +1,4 @@
 import { ANIMATION_SCHEDULER_SOURCE } from './animationSchedulerSource';
-import { GPU_CULLING_SOURCE } from './gpuCullingSource';
 import { FRAME_TOOLS_SOURCE } from './frameToolsSource';
 import { WORLD_STREAMING_SOURCE } from './worldStreamingSource';
 import { GAME_MODE_SOURCE } from './gameModeSource';
@@ -252,7 +251,6 @@ export function buildGuestSdkFactoryCode(): string {
   }
 
   ${FRAME_TOOLS_SOURCE}
-  ${GPU_CULLING_SOURCE}
   ${ANIMATION_SCHEDULER_SOURCE}
 
   function createLoop(tick, options) {
@@ -265,6 +263,9 @@ export function buildGuestSdkFactoryCode(): string {
     var pauseOnHidden = opts.pauseOnHidden !== false;
     var emitTelemetry = opts.emitTelemetry !== false;
     var sections = opts.profile===true ? frameSections(nowMs) : null;
+    // app.start() owns the clock when a PlayCanvas application is supplied.
+    // Subscribe once per active period, including after a visibility change.
+    var frameApp = null, subscribed = false;
     var rafId = 0;
     var running = false;
     var paused = false;
@@ -329,7 +330,7 @@ export function buildGuestSdkFactoryCode(): string {
         frameIntervalP95Ms: pct.p95,
         worstFrameIntervalMs: worstFrameIntervalMs !== null ? Math.round(worstFrameIntervalMs * 100) / 100 : null,
         cpuSubmissionMs: cpuSubmissionMs !== null ? Math.round(cpuSubmissionMs * 100) / 100 : null,
-        gpuElapsedMs: gpuElapsedMs !== null ? Math.round(gpuElapsedMs * 100) / 100 : null,
+        gpuElapsedMs: gpuElapsedMs !== null ? Math.round(gpuElapsedMs * 100) / 100 : gpuFrameTime(frameApp?.graphicsDevice || playCanvasDevice()),
         paused: paused,
         running: running && !paused && !disposed,
         elapsed: elapsed
@@ -340,9 +341,18 @@ export function buildGuestSdkFactoryCode(): string {
     }
     function schedule() {
       if (!running || disposed || rafId || suspended()) return;
-      rafId = requestAnimationFrame(frame);
+      if (frameApp) {
+        if (!subscribed) {
+          frameApp.on('framerender', frame);
+          subscribed = true;
+        }
+      } else rafId = requestAnimationFrame(frame);
     }
     function cancel() {
+      if (subscribed) {
+        frameApp.off('framerender', frame);
+        subscribed = false;
+      }
       if (rafId) {
         cancelAnimationFrame(rafId);
         rafId = 0;
@@ -458,8 +468,10 @@ export function buildGuestSdkFactoryCode(): string {
     if (typeof window !== 'undefined' && pauseOnHidden) {
       window.addEventListener('pageshow', onPageShow);
     }
-    function start() {
+    function start(app) {
       if (disposed || running) return;
+      frameApp = app?.graphicsDevice && typeof app.on==='function' && typeof app.off==='function' ? app : null;
+      frameApp?.once('destroy',stop);
       running = true;
       syncSchedule();
     }
@@ -468,6 +480,8 @@ export function buildGuestSdkFactoryCode(): string {
       graphicsClocks.delete(clock);
       prevTime = 0;
       cancel();
+      frameApp?.off('destroy',stop);
+      frameApp = null;
     }
     function pause() {
       paused = true;
@@ -509,7 +523,7 @@ export function buildGuestSdkFactoryCode(): string {
       throw new Error('observeViewport requires an element and callback.');
     }
     var opts = options || {};
-    var caps = detectCapabilities();
+    var caps = detectCapabilities(playCanvasDevice(element));
     var hwTexCap = typeof caps.maxTextureSize === 'number' && caps.maxTextureSize >= 256 ? Math.min(4096, caps.maxTextureSize) : 4096;
     var maxDpr = Math.max(1, Math.min(caps.recommendedMaxDpr || 2, Number(opts.maxDpr) || 2));
     var maxDimension = Math.max(256, Math.min(hwTexCap, Number(opts.maxDimension) || Math.min(2048, hwTexCap)));
@@ -895,8 +909,6 @@ export function buildGuestSdkFactoryCode(): string {
   var resourceReports = new Set(), hadResourceReport = false;
   function frameResources() {
     var metrics = memoryMetrics();
-    metrics.gpuCullInputs=cullInputs;
-    metrics.gpuCullBytes=cullBytes;
     metrics.animationSamples=animationSamples;
     metrics.animationDeferrals=animationDeferrals;
     try {
@@ -986,6 +998,8 @@ export function buildGuestSdkFactoryCode(): string {
 
   function detectCapabilities(ctxOrOpts) {
     var suppliedCtx = ctxOrOpts && typeof ctxOrOpts === 'object' && typeof ctxOrOpts.getParameter === 'function' ? ctxOrOpts : null;
+    var device = suppliedCtx ? null : playCanvasDevice(ctxOrOpts);
+    var webgpu = device?.deviceType === 'webgpu';
     var hasCanvas = typeof document !== 'undefined' && typeof document.createElement === 'function';
     var webgl2 = false;
     var webgl = false;
@@ -1029,9 +1043,16 @@ export function buildGuestSdkFactoryCode(): string {
       }
     }
 
-    if (suppliedCtx) {
+    if (device) {
+      webgl = webgl2 = device.deviceType==='webgl2';
+      maxTextureSize = device.maxTextureSize || null;
+      maxRenderbufferSize = device.maxRenderBufferSize || null;
+      instancing = true;
+      floatTextures = !!device.textureFloatRenderable;
+      disjointTimerQuery = webgl2 && !!device.extDisjointTimerQuery;
+    } else if (suppliedCtx) {
       inspectGl(suppliedCtx, false);
-    } else if (hasCanvas) {
+    } else if (!playCanvasLoaded && hasCanvas) {
       var probeGl = null;
       try {
         var c = document.createElement('canvas');
@@ -1052,7 +1073,7 @@ export function buildGuestSdkFactoryCode(): string {
       }
     }
 
-    var webgpuApi = typeof navigator !== 'undefined' && Boolean(navigator.gpu) && typeof navigator.gpu.requestAdapter === 'function';
+    var webgpuApi = webgpu || typeof navigator !== 'undefined' && Boolean(navigator.gpu) && typeof navigator.gpu.requestAdapter === 'function';
     var audio = typeof window !== 'undefined' && Boolean(window.AudioContext || window.webkitAudioContext);
     var wasm = typeof WebAssembly === 'object' && typeof WebAssembly.instantiate === 'function';
     var offscreenCanvas = typeof OffscreenCanvas === 'function';
@@ -1078,10 +1099,11 @@ export function buildGuestSdkFactoryCode(): string {
     var dprCap = deviceMemoryGiB !== null && deviceMemoryGiB <= 2 ? 1.5 : 2;
     var boundedDpr = Math.max(1, Math.min(dprCap, rawDpr));
     var recommendedMaxTextureSize = Math.min(
-      deviceMemoryGiB !== null && deviceMemoryGiB <= 2 ? 2048 : deviceMemoryGiB >= 8 && webgl2 ? 8192 : 4096,
+      deviceMemoryGiB !== null && deviceMemoryGiB <= 2 ? 2048 : deviceMemoryGiB >= 8 && (webgl2 || webgpu) ? 8192 : 4096,
       maxTextureSize !== null ? maxTextureSize : 2048
     );
     var checkWebGpuAdapter = function() {
+      if (webgpu) return Promise.resolve(true);
       if (!webgpuApi) return Promise.resolve(false);
       return Promise.resolve().then(function(){return navigator.gpu.requestAdapter(graphicsOptions({}));}).then(
         function(adapter) { return Boolean(adapter); },
@@ -1093,11 +1115,12 @@ export function buildGuestSdkFactoryCode(): string {
       stage: 'init',
       severity: 'info',
       rendererKind: webgl2 ? 'webgl2' : webgl ? 'webgl' : webgpuApi ? 'webgpu' : 'unknown',
-      rendererSupport: webgl2 || webgl ? 'supported' : webgpuApi ? 'unknown' : 'unsupported',
+      rendererSupport: webgpu || webgl ? 'supported' : webgpuApi || playCanvasLoaded ? 'unknown' : 'unsupported',
     });
     return Object.freeze({
       webgl2: webgl2,
       webgl: webgl,
+      webgpu: webgpu,
       webgpuApi: webgpuApi,
       checkWebGpuAdapter: checkWebGpuAdapter,
       audio: audio,
@@ -1494,7 +1517,7 @@ export function buildGuestSdkFactoryCode(): string {
     var caps = detectCapabilities();
     var initialTier = opts.initialTier === 'low' || opts.initialTier === 'medium' || opts.initialTier === 'high'
       ? opts.initialTier
-      : (caps.deviceMemoryGiB !== null && caps.deviceMemoryGiB <= 2) || !caps.webgl2
+      : (caps.deviceMemoryGiB !== null && caps.deviceMemoryGiB <= 2) || (!caps.webgl2 && !caps.webgpu)
       ? 'low'
       : caps.deviceMemoryGiB !== null && caps.deviceMemoryGiB >= 8
       ? 'high'
@@ -1507,7 +1530,6 @@ export function buildGuestSdkFactoryCode(): string {
     var cooldownMs = opts.cooldownMs !== undefined ? Math.max(0, Number(opts.cooldownMs) || 0) : 5000;
     var lastAutoSwitchAt = null;
     var qualityStart = nowMs();
-    var activeTimerQuery = null;
     var listeners = new Set();
     var presets = {
       low: { tier: 'low', dpr: 1, maxTextureSize: Math.min(1024, caps.recommendedMaxTextureSize), shadows: false, postProcessing: false, particleScale: 0.5 },
@@ -1588,27 +1610,6 @@ export function buildGuestSdkFactoryCode(): string {
       }
       return false;
     }
-    function pollDisjointTimerQuery(gl) {
-      if (!gl || typeof gl.getExtension !== 'function' || !shouldSample()) return null;
-      var ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
-      if (!ext) return null;
-      if (!activeTimerQuery) return null;
-      var available = gl.getQueryParameter(activeTimerQuery, gl.QUERY_RESULT_AVAILABLE);
-      var disjoint = gl.getParameter(ext.GPU_DISJOINT_EXT);
-      if (disjoint) {
-        gl.deleteQuery(activeTimerQuery);
-        activeTimerQuery = null;
-        return null;
-      }
-      if (!available) return null;
-      var elapsedNs = gl.getQueryParameter(activeTimerQuery, gl.QUERY_RESULT);
-      gl.deleteQuery(activeTimerQuery);
-      activeTimerQuery = null;
-      if (typeof elapsedNs === 'number' && Number.isFinite(elapsedNs) && elapsedNs >= 0) {
-        return elapsedNs / 1000000;
-      }
-      return null;
-    }
     var qualityDisposed = false;
     explicitSizing++;
     function adaptiveChange(){if (!locked && opts.adaptive!==false) emit();}
@@ -1623,7 +1624,6 @@ export function buildGuestSdkFactoryCode(): string {
       explicitSizing--;
       graphicsListeners.delete(emit);
       listeners.clear();
-      activeTimerQuery = null;
     }
     if (registerGlobalCleanup) registerGlobalCleanup(dispose);
     return Object.freeze({
@@ -1632,7 +1632,6 @@ export function buildGuestSdkFactoryCode(): string {
       setTier: setTier,
       notifyPaused: notifyPaused,
       shouldSample: shouldSample,
-      pollDisjointTimerQuery: pollDisjointTimerQuery,
       recordFrameTime: recordFrameTime,
       subscribe: function(fn) {
         if (typeof fn !== 'function') throw new Error('Quality listener must be a function.');
@@ -1734,7 +1733,12 @@ export function buildGuestSdkFactoryCode(): string {
       else if (!restoring && !recoveryFailed) runSafe(h.onResume, false);
     }
 
-    if (target && typeof target.addEventListener === 'function') {
+    var device = target && playCanvasDevice(target);
+    if (device) {
+      device.on('devicelost',onLost);
+      device.on('devicerestored',onRestored);
+      device.once('destroy',dispose);
+    } else if (target && typeof target.addEventListener === 'function') {
       target.addEventListener('webglcontextlost', onLost);
       target.addEventListener('webglcontextrestored', onRestored);
     }
@@ -1745,7 +1749,7 @@ export function buildGuestSdkFactoryCode(): string {
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
       document.addEventListener('visibilitychange', onVisibilityChange);
     }
-    if (h.gpuDevice && h.gpuDevice.lost && typeof h.gpuDevice.lost.then === 'function') {
+    if (!device && h.gpuDevice && h.gpuDevice.lost && typeof h.gpuDevice.lost.then === 'function') {
       h.gpuDevice.lost.then(function(info) {
         if (disposed) return;
         generation++;
@@ -1762,7 +1766,11 @@ export function buildGuestSdkFactoryCode(): string {
     function dispose() {
       if (disposed) return;
       disposed = true;
-      if (target && typeof target.removeEventListener === 'function') {
+      if (device) {
+        device.off('devicelost',onLost);
+        device.off('devicerestored',onRestored);
+        device.off('destroy',dispose);
+      } else if (target && typeof target.removeEventListener === 'function') {
         target.removeEventListener('webglcontextlost', onLost);
         target.removeEventListener('webglcontextrestored', onRestored);
       }
@@ -1827,13 +1835,9 @@ export function buildGuestSdkFactoryCode(): string {
     setAutomaticGraphics: setAutomaticGraphics,
     registerGraphicsEffects: registerGraphicsEffects,
     bindGraphicsEngine: bindGraphicsEngine,
-    createGameRenderer: createGameRenderer,
     prewarmShaders: prewarmShaders,
-    prepareWebGLPrograms: prepareWebGLPrograms,
     getPerformanceProfile: getPerformanceProfile,
-    createGpuCullingBatch: createGpuCullingBatch,
     createAnimationScheduler: createAnimationScheduler,
-    createVisibilityQueries: createVisibilityQueries,
     createPhysicsSleep: createPhysicsSleep,
     supportsWasmSimd: supportsWasmSimd,
     createLoop: createLoop,

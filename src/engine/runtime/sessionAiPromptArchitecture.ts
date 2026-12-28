@@ -35,12 +35,9 @@ export function getSessionFrameworkGuide(_framework: GameFrameworkId = 'vanilla'
 
 export function buildUniversalPackageCapabilityText(options?: { isHtmlEntry?: boolean }): string {
   const packages = listRegisteredPackages();
-  const nativeGraphics = new Set(['createGameRenderer', 'prepareWebGLPrograms', 'createGpuCullingBatch', 'createVisibilityQueries']);
   const sdkLines = UNIVERSAL_SDK_SERVICES
-    .filter(svc => !options?.isHtmlEntry || !['bindGraphicsEngine', 'createPhysicsSleep'].includes(svc.name))
-    .map((svc) => nativeGraphics.has(svc.name)
-      ? `  - ${svc.name} is for existing native graphics projects only. Use PlayCanvas for new scenes.`
-      : `  - \`${svc.name}\`: ${svc.summary}`).join('\n');
+    .filter(svc => !options?.isHtmlEntry || !['bindGraphicsEngine', 'createPhysicsSleep', 'prewarmShaders'].includes(svc.name))
+    .map(svc => `  - \`${svc.name}\`: ${svc.summary}`).join('\n');
 
   if (options?.isHtmlEntry) {
     return [

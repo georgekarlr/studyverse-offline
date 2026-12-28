@@ -342,3 +342,31 @@ test('A comment ending in punctuation cannot hide an imported HUD function', () 
   assert.match(code, /__imp_0\.setText\(label, speed\)/);
   assert.equal(code.match(/__imp_0\.setText/g)?.length, 1);
 });
+
+test('SDK 1 locks upgrade only after checking source and any legacy engine pin', () => {
+  for (const engine of ['none','current','previous']) {
+    const content = (engine === 'none' ? '' : "import 'playcanvas';\n") +
+      "import { createLoop } from 'studyverse/sdk';\nexport function renderGame(){return createLoop(()=>{});}";
+    const project = { framework:'vanilla' as const, entryFile:'main.js', files:[{path:'main.js', content}] };
+    const graph = resolveModuleGraph(project);
+    const lock = createPackageDependencyLock(project.entryFile, graph.reachableFiles,
+      graph.packages.map(pkg => pkg.name === 'studyverse/sdk' ? {...pkg, version:'1.0.0'}
+        : engine === 'previous' ? {...pkg, version:'2.10.0', assetPath:'/assets/studyverse-playcanvas-2.10.0.js'} : pkg),
+      project.files);
+    assert.notEqual(lock.lockHash, graph.lock.lockHash);
+    assert.deepEqual(verifyProjectDependencyLock(lock, project), graph.lock);
+    assert.throws(() => verifyProjectDependencyLock(lock, {
+      ...project, files:[{path:'main.js', content:content + ' // edited'}],
+    }), /lock mismatch/i);
+  }
+});
+
+test('Editor explains retired SDK imports, including aliases, without flagging local helpers', () => {
+  const inspect = (source: string) => resolveModuleGraph({
+    entryFile:'main.js', files:[{path:'main.js', content:source}],
+  }).diagnostics;
+  const errors = inspect("import {createGameRenderer as make, prepareWebGLPrograms} from 'studyverse/sdk';");
+  assert.ok(errors.some(e => e.message.includes('pc.createGraphicsDevice')));
+  assert.ok(errors.some(e => e.message.includes('app.precompile')));
+  assert.deepEqual(inspect('function createGameRenderer() {}'), []);
+});
