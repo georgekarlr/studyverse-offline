@@ -55,7 +55,7 @@ async function decode(buffer, options) {
         file.getHeight() !== info.height || file.getLevels() !== info.levels || file.getFaces() !== 1 ||
         file.getLayers() > 1 || !file.startTranscoding()) throw Error('Unsupported Basis texture.');
     const alpha = file.getHasAlpha();
-    // Basis transcoder enum values match the pinned Three r183 KTX2Loader.
+    // Basis Universal transcoder texture format IDs.
     const choices = {astc:10,bc7:7,etc2:alpha?1:0,s3tc:alpha?3:2,rgba8:13};
     // Opaque ETC and DXT1 use half the bytes per block. Keep alpha intact.
     const compact=!alpha && (options.targetSize<=1024 || options.maxBytes<96*1024*1024);

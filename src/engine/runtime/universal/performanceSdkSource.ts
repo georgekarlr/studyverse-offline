@@ -107,61 +107,6 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     }
   }
 
-  // Batch repeated meshes with a shared geometry and material. Supply a
-  // conservative occlusion predicate only if the game has visibility data.
-  function createInstanceBatch(THREE,geometry,material,capacity) {
-    if (!Number.isInteger(capacity) || capacity<1 || capacity>100000 ||
-        !THREE || typeof THREE.InstancedMesh!=='function') throw Error('Invalid instance batch.');
-    var mesh=new THREE.InstancedMesh(geometry,material,capacity);
-    var frustum=new THREE.Frustum(), vp=new THREE.Matrix4(), world=new THREE.Matrix4(), bounds=new THREE.Sphere();
-    if (!geometry.boundingSphere) geometry.computeBoundingSphere();
-    mesh.count=0; mesh.frustumCulled=false;
-    var disposed=false;
-    function update(camera,matrices,occluded) {
-      if(disposed || !camera || !matrices || !Number.isInteger(matrices.length) ||
-         matrices.length<0 || matrices.length>capacity) throw Error('Invalid instance update.');
-      camera.updateWorldMatrix(true,false);
-      mesh.updateWorldMatrix(true,false);
-      vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
-      frustum.setFromProjectionMatrix(vp,camera.coordinateSystem,camera.reversedDepth);
-      var count=0,first=capacity,last=-1,attr=mesh.instanceMatrix;
-      for(var i=0;i<matrices.length;i++){
-        world.multiplyMatrices(mesh.matrixWorld,matrices[i]);
-        bounds.copy(geometry.boundingSphere).applyMatrix4(world);
-        if(!frustum.intersectsSphere(bounds) || (occluded && occluded(i,bounds)===true)) continue;
-        // Compare the packed, visible slot. Culling can move an instance even
-        // when its world transform did not change.
-        var values=matrices[i].elements;
-        for(var k=0;k<16;k++) {
-          if(attr.array[count*16+k]===Math.fround(values[k])) continue;
-          mesh.setMatrixAt(count,matrices[i]);
-          first=Math.min(first,count);last=count;
-          break;
-        }
-        count++;
-      }
-      mesh.count=count;
-      if(last>=first){
-        if(attr.clearUpdateRanges && attr.addUpdateRange && attr.updateRanges){
-          // Preserve writes still awaiting their first render.
-          var low=first*16,high=(last+1)*16;
-          for(var range of attr.updateRanges){low=Math.min(low,range.start);high=Math.max(high,range.start+range.count);}
-          attr.clearUpdateRanges();attr.addUpdateRange(low,high-low);
-        }
-        attr.needsUpdate=true;
-      }
-      return count;
-    }
-    function dispose(){
-      if(disposed)return;
-      disposed=true;mesh.removeFromParent();mesh.dispose();
-    }
-    if(registerGlobalCleanup)registerGlobalCleanup(dispose);
-    return Object.freeze({mesh:mesh,update:update,dispose:dispose});
-  }
-
-  // Non-blocking WebGL2 occlusion queries. The caller draws a conservative
-  // proxy against the current depth buffer with depth and color writes off.
   function createVisibilityQueries(gl) {
     var records=new Map(), disposed=false;
     function reset(){

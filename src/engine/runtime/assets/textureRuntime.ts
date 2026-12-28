@@ -43,7 +43,7 @@ export const TEXTURE_RUNTIME = String.raw`
     }
   }
 
-  // Only the local Three.js adapter calls this for an explicitly tagged
+  // Use only for an explicitly tagged
   // colour map. The image and its URL may still be used by other consumers.
   function __fitColorMap(url,source) {
     if (__assetDisposed || !source || typeof url!=='string' || !url.startsWith('blob:')) return source;

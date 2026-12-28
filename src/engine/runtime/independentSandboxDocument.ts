@@ -46,15 +46,11 @@ export function buildIndependentSandboxDocument(
   ) {
     throw new Error('Invalid source files for the selected independent runtime.');
   }
-  const allowThree = Boolean(source.threeBundle || source.packageBundles?.has('three'));
-  const allowBabylon = Boolean(source.babylonBundle || source.packageBundles?.has('@babylonjs/core'));
   if (
     validateProjectFiles(
       source.framework,
       project.files,
       project.entryFile,
-      allowThree,
-      allowBabylon,
       true
     ).some((d) => d.severity === 'error')
   ) {

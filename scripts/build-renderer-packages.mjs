@@ -6,7 +6,6 @@ import { build } from 'esbuild';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 export const PLAYCANVAS_ASSET_PATH = 'assets/studyverse-playcanvas-2.10.0.js';
-export const THREE_WEBGPU_ASSET_PATH = 'assets/studyverse-three-webgpu-0.183.2.js';
 
 // PlayCanvas serializes this function into a standalone browser worker. Keep
 // its port local to that scope so it never references a Node or bundler shim.
@@ -34,7 +33,7 @@ async function rendererBundle(name, version, globalName, contents) {
     stdin: { contents, resolveDir: root, loader: 'js' },
     bundle: true,
     platform: 'browser',
-    plugins: name === 'playcanvas' ? [playCanvasBrowserWorker] : [],
+    plugins: [playCanvasBrowserWorker],
     format: 'iife',
     globalName,
     target: 'es2022',
@@ -54,11 +53,4 @@ async function rendererBundle(name, version, globalName, contents) {
 
 export function buildLocalPlayCanvasBundle() {
   return rendererBundle('playcanvas', '2.10.0', 'StudyVersePlayCanvasModule', "export * from 'playcanvas';");
-}
-
-export function buildLocalThreeWebGpuBundle() {
-  // A single module graph shares Three.Core classes across both renderers.
-  // The ordinary WebGL-only build remains unchanged for existing projects.
-  return rendererBundle('three', '0.183.2', 'StudyVerseThreeWebGpuModule',
-    "export * from 'three'; export { WebGPURenderer } from 'three/webgpu';");
 }

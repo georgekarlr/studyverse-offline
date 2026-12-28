@@ -1,6 +1,6 @@
 // Engine bundles are evaluated inside the guest only. Each guest has its own
 // SDK instance. Never replace browser scheduling, canvas or WebGL prototypes.
-export const GRAPHICS_PACKAGES: readonly string[] = ['three', 'three/webgpu', '@babylonjs/core', 'pixi.js', 'playcanvas'];
+export const GRAPHICS_PACKAGES: readonly string[] = ['playcanvas'];
 
 export const ENGINE_GRAPHICS_SOURCE = String.raw`
   var engineBindings = new Set(), automaticGraphics = true, explicitSizing = 0;
@@ -35,9 +35,6 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       if (!Object.is(next,current)) write(next);
       last = read();
     };
-  }
-  function capRate(base, target) {
-    return target ? (base > 0 ? Math.min(base,target) : target) : base;
   }
   function scaledRatio(base,scale) {
     return base > 0 ? Math.min(base, Math.max(0.5, base * scale)) : base;
@@ -122,124 +119,6 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     };
   }
 
-  function attachThree(renderer) {
-    if (!renderer.domElement || !renderer.getPixelRatio || !renderer.setPixelRatio || !renderer.render) return;
-    var binding = engineBinding(renderer,'dispose');
-    binding.renderer = renderer.backend?.isWebGPUBackend ? 'webgpu' : 'webgl2';
-    var ratio = managedNumber(function(){return renderer.getPixelRatio();},
-      function(value){renderer.setPixelRatio(value);}, scaledRatio);
-    var render = renderer.render, animate = renderer.setAnimationLoop, due = frameGate(binding);
-    binding.resolution = true;
-    var resizable = false;
-    function displayPass() {
-      return !renderer.xr?.isPresenting && renderer.autoClear !== false && !renderer.getScissorTest?.();
-    }
-    binding.canResize = function(){
-      resizable = independentlySized(renderer.domElement);
-      return resizable && displayPass();
-    };
-    binding.apply = function(){due=frameGate(binding);binding.canResize();};
-    binding.sampleAllowed = function(){return resizable;};
-    var firstDraw = true;
-    // Changing the buffer clears it. Defer until the next on-screen draw and
-    // leave XR, offscreen passes, split views and custom compositors alone.
-    renderer.render = function(){
-      if (displayPass() && !renderer.getRenderTarget?.()) {
-        if (firstDraw) {firstDraw=false;binding.canResize();}
-        // WebGPURenderer can switch to WebGL during asynchronous init.
-        if (renderer.backend) binding.renderer=renderer.backend.isWebGPUBackend ? 'webgpu' : 'webgl2';
-        binding.frame();
-        if (binding.resolution && resizable) {
-          try { ratio(binding.scale()); } catch (_e) { binding.resolution=false; }
-        }
-      }
-      return render.apply(this,arguments);
-    };
-    if (typeof animate !== 'function') return;
-    renderer.setAnimationLoop = function(callback) {
-      binding.fps = typeof callback === 'function';
-      due = frameGate(binding);
-      if (!binding.fps) return animate.call(this,callback);
-      return animate.call(this,function(timestamp){
-        if (!renderer.xr?.isPresenting && !due(timestamp)) return;
-        return callback.apply(this,arguments);
-      });
-    };
-  }
-
-  function attachBabylon(engine) {
-    var canvas = engine.getRenderingCanvas?.();
-    if (!canvas || !engine.onBeginFrameObservable?.add) return;
-    var binding = engineBinding(engine,'dispose');
-    binding.renderer = engine.isWebGPU ? 'webgpu' : engine.webGLVersion===2 ? 'webgl2' : 'webgl';
-    binding.fps = 'maxFPS' in engine;
-    binding.usesLoop = function(){return !!engine.activeRenderLoops?.length;};
-    var rate = binding.fps && managedNumber(function(){return engine.maxFPS;},
-      function(value){engine.maxFPS=value;},capRate);
-    binding.resolution = !!(engine.getHardwareScalingLevel && engine.setHardwareScalingLevel);
-    var resizable = false;
-    binding.canResize = function(){
-      resizable = binding.usesLoop() && independentlySized(canvas);
-      return resizable;
-    };
-    binding.sampleAllowed = function(){return resizable && binding.usesLoop() && canSampleRate(engine.maxFPS);};
-    var level = binding.resolution && managedNumber(function(){return engine.getHardwareScalingLevel();},
-      function(value){engine.setHardwareScalingLevel(value);},
-      function(base,scale){return base/scale;});
-    binding.apply = function(){
-      if (rate) rate(binding.usesLoop() ? binding.rate() : 0);
-      if (level && canvas.clientWidth && canvas.clientHeight) level(binding.canResize() ? binding.scale() : 1);
-    };
-    var wasRunning = false;
-    var observer = engine.onBeginFrameObservable.add(function(){
-      var running = binding.usesLoop();
-      if (running !== wasRunning) {
-        wasRunning = running;
-        try {binding.apply();} catch (_e) {binding.dispose();return;}
-      }
-      binding.frame();
-    });
-    binding.cleanup(function(){engine.onBeginFrameObservable.remove(observer);});
-    binding.apply();
-  }
-
-  function attachPixi(app) {
-    var init = app.init;
-    if (typeof init !== 'function') return;
-    app.init = async function(options) {
-      var selected=graphicsOptions(options);
-      var result = await (selected===options ? init.apply(this,arguments) : init.call(this,selected));
-      var renderer = app.renderer, ticker = app.ticker;
-      if (!renderer) return result;
-      var binding;
-      try {
-        binding = engineBinding(app,'destroy');
-        if (renderer.gl) binding.renderer = renderer.gl.drawArraysInstanced ? 'webgl2' : 'webgl';
-        else if (renderer.gpu?.device) binding.renderer = 'webgpu';
-        binding.fps = !!(ticker && !options?.sharedTicker && 'maxFPS' in ticker && typeof ticker.add==='function');
-        binding.hasFrameSamples = binding.fps;
-        binding.usesLoop = function(){return binding.fps && app.ticker===ticker && ticker.started!==false;};
-        binding.resolution = !!(options?.autoDensity && renderer.resolution > 0);
-        binding.sampleAllowed = function(){return binding.usesLoop() && canSampleRate(ticker.maxFPS);};
-        var rate = binding.fps && managedNumber(function(){return ticker.maxFPS;},
-          function(value){ticker.maxFPS=value;},capRate);
-        var ratio = binding.resolution && managedNumber(function(){return renderer.resolution;},
-          function(value){renderer.resolution=value;},scaledRatio);
-        binding.apply = function(){
-          if (rate && app.ticker===ticker) rate(binding.rate());
-          if (ratio) ratio(binding.scale());
-        };
-        if (binding.fps) {
-          var sample = function(){if (binding.usesLoop()) binding.frame();};
-          ticker.add(sample);
-          binding.cleanup(function(){ticker.remove(sample);});
-        }
-        binding.apply();
-      } catch (_e) { if (binding) binding.dispose(); }
-      return result;
-    };
-  }
-
   function attachPlayCanvas(app,library) {
     var device=app.graphicsDevice, canvas=device?.canvas;
     if (!canvas || typeof app.render!=='function' || !['webgpu','webgl2'].includes(device.deviceType)) return;
@@ -283,85 +162,31 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     binding.cleanup(function(){app.render=render;if (ratio) app.setCanvasResolution=setResolution;});
   }
 
-  // Only optimize local, explicitly sRGB colour maps. Leave untagged
-  // textures, nearest filtering and atlas transformations unchanged.
-  function bindTextureLoader(library) {
-    return new Proxy(library.TextureLoader,{construct:function(Target,args,Derived){
-      var loader=Reflect.construct(Target,args,Derived), load=loader.load;
-      loader.load=function(url,onLoad,onProgress,onError) {
-        return load.call(this,url,function(texture){
-          try {
-            if (automaticGraphics && library.SRGBColorSpace && texture.colorSpace===library.SRGBColorSpace &&
-                texture.magFilter===library.LinearFilter && texture.minFilter===library.LinearMipmapLinearFilter &&
-                texture.userData?.preserveResolution!==true &&
-                texture.repeat?.x===1 && texture.repeat?.y===1 &&
-                texture.offset?.x===0 && texture.offset?.y===0 && !texture.rotation) {
-              var fitted=window.StudyVerseAssets?.fitColorMap?.(url,texture.image);
-              if (fitted && fitted!==texture.image) {
-                texture.image=fitted;
-                texture.needsUpdate=true;
-              }
-            }
-          } catch (_e) { /* The decoded original remains a valid fallback. */ }
-          if (typeof onLoad==='function') onLoad(texture);
-        },onProgress,onError);
-      };
-      return loader;
-    }});
-  }
-
   // Copy descriptors rather than mutating frozen exports or enumerating
   // getters from unrelated engine features. Preserve class/subclass identity.
   function bindGraphicsEngine(id,library) {
     if (typeof Proxy!=='function' || !${JSON.stringify(GRAPHICS_PACKAGES)}.includes(id)) return library;
     var descriptors = Object.getOwnPropertyDescriptors(library);
-    function manage(key,optionIndex,attach) {
-      if (typeof library[key]!=='function') return;
-      var wrapped=new Proxy(library[key],{construct:function(Target,args,Derived){
-        if (optionIndex!==null) {
-          var selected=graphicsOptions(args[optionIndex]);
-          if (selected!==args[optionIndex]) args[optionIndex]=selected;
-        } else if (id==='playcanvas' && !args[1]?.graphicsDevice) {
+    if (typeof library.Application==='function') {
+      var wrapped=new Proxy(library.Application,{construct:function(Target,args,Derived){
+        if (!args[1]?.graphicsDevice) {
           var original=args[1]?.graphicsDeviceOptions, options=graphicsOptions(original);
           if (options!==original) args[1]=Object.assign({},args[1],{graphicsDeviceOptions:options});
         }
         var instance=Reflect.construct(Target,args,Derived);
         if (automaticGraphics) {
-          try {attach(instance,library);} catch (_e) { /* Optional APIs must not prevent launch. */ }
+          try {attachPlayCanvas(instance,library);} catch (_e) { /* Optional APIs must not prevent launch. */ }
         }
         return instance;
       }});
-      descriptors[key]={enumerable:true,value:wrapped};
+      descriptors.Application={enumerable:true,value:wrapped};
     }
-    if (id==='three' || id==='three/webgpu') {
-      manage('WebGLRenderer',0,attachThree);
-      manage('WebGPURenderer',0,attachThree);
-      if (typeof library.TextureLoader==='function') descriptors.TextureLoader={enumerable:true,value:bindTextureLoader(library)};
-    } else if (id==='@babylonjs/core') {
-      manage('Engine',2,attachBabylon);
-      manage('WebGPUEngine',1,function(engine){
-        var init=engine.initAsync, attached=false;
-        if (typeof init!=='function') return;
-        engine.initAsync=async function(){
-          var ready=await init.apply(this,arguments);
-          if (!attached) {
-            attached=true;
-            try {attachBabylon(engine);} catch (_e) {}
-          }
-          return ready;
-        };
-      });
-    } else if (id==='pixi.js') {
-      manage('Application',null,attachPixi);
-    } else {
-      manage('Application',null,attachPlayCanvas);
-      if (typeof library.createGraphicsDevice==='function') {
-        descriptors.createGraphicsDevice={enumerable:true,value:function(canvas,options){
-          var selected=Object.assign({},graphicsOptions(options));
-          if (Array.isArray(selected.deviceTypes)) selected.deviceTypes=selected.deviceTypes.slice();
-          return library.createGraphicsDevice(canvas,selected);
-        }};
-      }
+    if (typeof library.createGraphicsDevice==='function') {
+      descriptors.createGraphicsDevice={enumerable:true,value:function(canvas,options){
+        var selected=Object.assign({},graphicsOptions(options));
+        if (Array.isArray(selected.deviceTypes)) selected.deviceTypes=selected.deviceTypes.slice();
+        return library.createGraphicsDevice(canvas,selected);
+      }};
     }
     return Object.freeze(Object.create(Object.getPrototypeOf(library),descriptors));
   }

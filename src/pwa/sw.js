@@ -16,7 +16,7 @@ const launch = '/';
 // Optional renderers and codecs stay in the revisioned build inventory, not the initial
 // shell download. Only exact, versioned paths in this worker's manifest qualify.
 const optionalRenderers = new Set(urls.filter(path =>
-  /^\/assets\/studyverse-(?:playcanvas|three-webgpu|decoders)-\d+\.\d+\.\d+\.js$/.test(path)
+  /^\/assets\/studyverse-(?:playcanvas|decoders)-\d+\.\d+\.\d+\.js$/.test(path)
 ));
 const required = [...new Set([launch, ...urls.filter(path => !optionalRenderers.has(path))])];
 const cacheName = crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify({buildId:WORKER_BUILD_ID,manifest})))

@@ -1,5 +1,6 @@
 import type {GameModuleRecord} from '../../types/study';
-import {normalizeProjectFiles,projectUsesLocalThree,projectUsesLocalBabylon} from '../multiFileBundler';
+import {normalizeProjectFiles} from '../multiFileBundler';
+import {localEngineForProject} from './localEngineProject';
 import {assertSessionSourceFiles} from './sessionSourceValidation';
 import {parseSessionRequirements} from './sessionCompatibility';
 import {validateSessionSupportedTypes} from './sessionAuthoring';
@@ -13,7 +14,7 @@ export interface PreparedSessionAssetCandidate {
  readonly moduleId:string;
  readonly sourceIdentity:string;
  readonly assetRevision:string|null;
- readonly renderer:'native'|'three'|'babylon';
+ readonly renderer:'native'|'playcanvas';
  readonly entries:InspectedEntries;
 }
 const verified=new WeakSet<PreparedSessionAssetCandidate>();
@@ -24,9 +25,7 @@ function snapshot(module:GameModuleRecord){
  assertSessionSourceFiles(module.framework,project.files,project.entryFile,sourceCode);
  const types=validateSessionSupportedTypes(module.supported_types),requirements=parseSessionRequirements(module.session_requirements);
  const source={framework:module.framework,files:project.files,entryFile:project.entryFile,sourceCode};
- const three=projectUsesLocalThree(source),babylon=projectUsesLocalBabylon(source);
- if(three&&babylon)throw Error('Choose one local 3D engine.');
- const renderer=three?'three' as const:babylon?'babylon' as const:'native' as const;
+ const renderer:PreparedSessionAssetCandidate['renderer']=localEngineForProject(source)??'native';
  // Include exact source and canonical compatibility metadata, not a filename heuristic.
  return {paths:project.files.map(f=>f.path),renderer,identity:JSON.stringify([module.id,module.game_type,module.framework,project.entryFile,project.files,types,requirements,renderer])};
 }

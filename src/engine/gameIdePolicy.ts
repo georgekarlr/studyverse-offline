@@ -31,8 +31,6 @@ import {
 
 export interface GameIdeCapabilities {
   readonly binaryAssets: boolean;
-  readonly localThreeStarter: boolean;
-  readonly localBabylonStarter: boolean;
   readonly portablePackages: boolean;
   readonly githubTransfer: boolean;
   readonly sourceJsonTransfer: boolean;
@@ -220,8 +218,6 @@ export const STANDARD_STUDY_IDE_POLICY: SharedGameIdePolicy = {
   installTargetLabel: 'Study Standard',
   capabilities: {
     binaryAssets: true,
-    localThreeStarter: false,
-    localBabylonStarter: false,
     portablePackages: true,
     githubTransfer: true,
     sourceJsonTransfer: true,
@@ -295,8 +291,6 @@ export const SESSION_STUDY_IDE_POLICY: SharedGameIdePolicy = {
   installTargetLabel: 'Study Session',
   capabilities: {
     binaryAssets: true,
-    localThreeStarter: false,
-    localBabylonStarter: false,
     portablePackages: false,
     githubTransfer: true,
     sourceJsonTransfer: true,

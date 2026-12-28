@@ -299,8 +299,6 @@ function readBalancedParenEnd(source: string, openParenIdx: number): number {
 
 export interface ResolveSpecifierOptions {
   availablePaths: Set<string>;
-  allowThree?: boolean;
-  allowBabylon?: boolean;
   allowBundledPackages?: boolean;
   isHtmlEntry?: boolean;
 }
@@ -339,8 +337,6 @@ function resolveImportTarget(
   // Try registered or unbundled package resolution
   const bare = parseBarePackageSpecifier(trimmed);
   const pkgRes = resolvePackageSpecifier(trimmed, {
-    allowThree: opts.allowThree,
-    allowBabylon: opts.allowBabylon,
     allowBundledPackages: opts.allowBundledPackages,
     isHtmlEntry: opts.isHtmlEntry,
   });
@@ -1342,8 +1338,6 @@ export function transformUniversalModuleSource(
         const line = getLineAt(source, i);
         const res = resolveImportTarget(filePath, spec, {
           ...opts,
-          allowThree: false,
-          allowBabylon: false,
           allowBundledPackages: false,
         });
         if (!res.resolvedPath) {
@@ -1516,8 +1510,6 @@ export function resolveModuleGraph(opts: {
   entryFile: string;
   additionalEntries?: readonly string[];
   files: readonly GameModuleFile[];
-  allowThree?: boolean;
-  allowBabylon?: boolean;
   allowBundledPackages?: boolean;
   isHtmlEntry?: boolean;
 }): ResolvedModuleGraph {
@@ -1555,8 +1547,6 @@ export function resolveModuleGraph(opts: {
     }
     const transformed = transformUniversalModuleSource(file.content, file.path, {
       availablePaths,
-      allowThree: opts.allowThree ?? true,
-      allowBabylon: opts.allowBabylon ?? true,
       allowBundledPackages: opts.allowBundledPackages ?? true,
       isHtmlEntry: opts.isHtmlEntry,
     });

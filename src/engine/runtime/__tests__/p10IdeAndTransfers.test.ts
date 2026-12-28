@@ -130,23 +130,23 @@ test('P10.01/P10.03: GitHub tar parser ignores .jsx while keeping allowed source
 test('P10.04/P11.01: dependency_lock embeds cleanly in editable module JSON and rejects tampered files or mismatched lock hashes', () => {
   const payload = buildEditableModuleJsonPayload({
     policyId: 'standard_study',
-    name: 'Pixi Lock Game',
-    bundleName: 'PixiLock',
-    description: 'Uses Pixi package',
+    name: 'PlayCanvas Lock Game',
+    bundleName: 'PlayCanvasLock',
+    description: 'Uses PlayCanvas package',
     framework: 'vanilla',
     supportedTypes: ['multiple_choice'],
     entryFile: 'src/main.js',
     files: [
       {
         path: 'src/main.js',
-        content: "import * as PIXI from 'pixi.js';\nexport function renderGame() { return !!PIXI; }\n",
+        content: "import * as PLAYCANVAS from 'playcanvas';\nexport function renderGame() { return !!PLAYCANVAS; }\n",
       },
     ],
-    sourceCode: "import * as PIXI from 'pixi.js';\nexport function renderGame() { return !!PIXI; }\n",
+    sourceCode: "import * as PLAYCANVAS from 'playcanvas';\nexport function renderGame() { return !!PLAYCANVAS; }\n",
   });
 
   assert.ok(payload.dependency_lock);
-  assert.equal(payload.dependency_lock.packages.some((p) => p.name === 'pixi.js'), true);
+  assert.equal(payload.dependency_lock.packages.some((p) => p.name === 'playcanvas'), true);
 
   const verified = verifyProjectDependencyLock(payload.dependency_lock, {
     framework: 'vanilla',

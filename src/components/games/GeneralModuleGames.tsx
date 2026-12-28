@@ -375,14 +375,6 @@ function LocalPackageRunner({
 
   useEffect(() => {
     let active = true;
-    if (localEngineForModule(props.module) === 'mixed') {
-      const msg = 'Choose one local 3D engine per project.';
-      setError(msg);
-      callbacks.current.onRuntimeError?.(msg);
-      return () => {
-        active = false;
-      };
-    }
     void loadRequiredProjectBundles(bundleIds).then(
       (value) => {
         if (active) setBundles(value);
@@ -559,8 +551,6 @@ function HtmlIdeGameRunner({
   onExitToStandard,
   onConsoleMessage,
   onDiagnosticsChange,
-  threeBundle,
-  babylonBundle,
   packageBundles,
 }: CustomIdeGameRunnerProps & LocalEngineBundles) {
   const { iframeRef, probeRef, preparation, phase, runtimeError, diagnosticsSnapshot, handleFrameLoad } =
@@ -571,8 +561,6 @@ function HtmlIdeGameRunner({
       nativeWebGlPreview,
       preparedPackage,
       assetSource:preparedPackage?.assetSource??assetSource,
-      threeBundle,
-      babylonBundle,
       packageBundles,
       checkMode,
       disabled,

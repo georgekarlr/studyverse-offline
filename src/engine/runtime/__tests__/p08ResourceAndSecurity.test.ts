@@ -637,9 +637,7 @@ test('P08.06: IDE diagnostics warn on missing asset refs, huge textures, excessi
         content: `const sw = new SharedWorker('./w.js');\nexport function renderGame() { return sw; }`,
       },
     ],
-    'src/main.js',
-    true,
-    true
+    'src/main.js'
   );
   assert.equal(
     projDiags.some((d) => d.severity === 'error' && d.message.includes('SharedWorker')),

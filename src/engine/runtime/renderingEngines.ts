@@ -2,7 +2,7 @@ import type { GameFrameworkId } from '../../types/study';
 
 // Rendering engine is orthogonal to the source framework and study integration type.
 // Metadata only: this module must not import or initialize any graphics library.
-export const RENDERING_ENGINE_IDS = ['legacy', 'webgl', 'three', 'babylon'] as const;
+export const RENDERING_ENGINE_IDS = ['playcanvas'] as const;
 export type RenderingEngineId = (typeof RENDERING_ENGINE_IDS)[number];
 
 export interface RenderingEngineDescriptor {
@@ -13,17 +13,13 @@ export interface RenderingEngineDescriptor {
 }
 
 const WEB_FRAMEWORKS = Object.freeze(['vanilla'] as const);
-const THREE_D_FRAMEWORKS = Object.freeze(['vanilla'] as const);
 
 export const RENDERING_ENGINES: readonly RenderingEngineDescriptor[] = Object.freeze([
-  Object.freeze({ id: 'legacy', label: 'Existing web rendering', frameworks: WEB_FRAMEWORKS, ready: true }),
-  Object.freeze({ id: 'webgl', label: 'Native WebGL', frameworks: THREE_D_FRAMEWORKS, ready: true }),
-  Object.freeze({ id: 'three', label: 'Three.js', frameworks: THREE_D_FRAMEWORKS, ready: true }),
-  Object.freeze({ id: 'babylon', label: 'Babylon.js', frameworks: THREE_D_FRAMEWORKS, ready: true }),
+  Object.freeze({ id: 'playcanvas', label: 'PlayCanvas', frameworks: WEB_FRAMEWORKS, ready: true }),
 ]);
 
 export function resolveRenderingEngine(value: unknown): RenderingEngineDescriptor {
-  const id = value === undefined ? 'legacy' : value;
+  const id = value === undefined ? 'playcanvas' : value;
   const descriptor = RENDERING_ENGINES.find((engine) => engine.id === id);
   if (!descriptor) throw new Error('Unsupported rendering engine. Use a compatible StudyVerse version.');
   return descriptor;

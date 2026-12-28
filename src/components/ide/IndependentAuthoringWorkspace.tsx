@@ -298,7 +298,7 @@ export function IndependentAuthoringWorkspace({
 
   const diagnostics = useMemo(
     () => [
-      ...validateProjectFiles(draft.framework, draft.files, draft.entryFile, true, true, true),
+      ...validateProjectFiles(draft.framework, draft.files, draft.entryFile),
       ...evaluateProjectResourceDiagnostics(
         draft.files,
         universalAssets.map((a) => ({
@@ -1286,7 +1286,7 @@ export function IndependentAuthoringWorkspace({
   async function importGithubFolder(result: FolderImport) {
     if (!repo || inFlight.current || assetBusy) return;
     const prepared = prepareGithubFolderImport(result, independentPolicy);
-    const diags = validateProjectFiles(prepared.framework, prepared.files, prepared.entryFile, true, true, true);
+    const diags = validateProjectFiles(prepared.framework, prepared.files, prepared.entryFile);
     const firstErr = diags.find((d) => d.severity === 'error');
     if (firstErr) {
       throw new Error(`Imported independent game has a source problem: ${firstErr.message}`);

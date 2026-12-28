@@ -1,24 +1,18 @@
-import type {GameFrameworkId,GameModuleFile,GameModuleRecord,StudyItemType} from '../../types/study';
-import {generateModuleStarterFiles,normalizeProjectFiles,validateProjectFiles} from '../multiFileBundler';
+import type {GameFrameworkId,GameModuleFile,GameModuleRecord} from '../../types/study';
+import {normalizeProjectFiles,validateProjectFiles} from '../multiFileBundler';
 import {buildRunnableAppHtml,type BuildRunnableAppOptions} from '../runnableAppBuilder';
 import {buildAssetRunnableAppHtml} from '../runnableTextureApp';
 import type {PreparedCandidateAsset} from './assetPreflight';
 import type {LocalEngineBundle} from './localEngineBundle';
 import {loadRequiredPackageBundles,type PackageBundleId} from './localPackageBundles';
-import {loadLocalThreeBundle,type LocalThreeBundle} from './localThreeBundle';
-import {loadLocalBabylonBundle,type LocalBabylonBundle} from './localBabylonBundle';
 import {resolveModuleGraph,type PackageDependencyLock,type ResolvedModuleGraph} from './universal/moduleGraphResolver';
 
 import {getRegisteredPackage} from './universal/packageRegistry';
 import {projectRenderer, RENDERER_BUNDLES, type LocalEngineSelection} from './projectRenderer';
 
 export {LOCAL_ENGINE_LABELS, type LocalEngineSelection} from './projectRenderer';
-// Starter templates are a subset of the renderers supported by existing projects.
-export type LocalEngineId='three'|'babylon';
 export interface LocalEngineSourceProject {framework:GameFrameworkId;files?:GameModuleFile[];entryFile?:string;sourceCode:string}
 export interface LocalEngineBundles {
-  threeBundle?:LocalThreeBundle;
-  babylonBundle?:LocalBabylonBundle;
   packageBundles?:ReadonlyMap<PackageBundleId,LocalEngineBundle<string>>;
   requiredBundleIds?:readonly PackageBundleId[];
   requiresWasm?:boolean;
@@ -31,8 +25,6 @@ interface CachedSourceInspection {
   readonly normalized: ReturnType<typeof normalizeProjectFiles>;
   readonly graph: ResolvedModuleGraph;
   readonly engine: LocalEngineSelection | undefined;
-  readonly allowThree: boolean;
-  readonly allowBabylon: boolean;
   readonly hasValidationError: boolean;
 }
 
@@ -66,19 +58,15 @@ function getOrInspectSource(project: LocalEngineSourceProject): CachedSourceInsp
   const graph = resolveModuleGraph({
     entryFile: normalized.entryFile,
     files: normalized.files,
-    allowThree: true,
-    allowBabylon: true,
     allowBundledPackages: true,
     isHtmlEntry,
   });
   const engine = projectRenderer(graph.requiredBundleIds);
-  const allowThree = graph.requiredBundleIds.includes('three');
-  const allowBabylon = graph.requiredBundleIds.includes('@babylonjs/core');
   const hasValidationError =
     (graph.requiredBundleIds.length > 0 || Boolean(engine)) &&
     project.framework === 'vanilla' &&
     normalized.entryFile.toLowerCase().endsWith('.js')
-      ? validateProjectFiles(project.framework, normalized.files, normalized.entryFile, allowThree, allowBabylon, true).some(
+      ? validateProjectFiles(project.framework, normalized.files, normalized.entryFile).some(
           (d) => d.severity === 'error'
         )
       : false;
@@ -86,8 +74,6 @@ function getOrInspectSource(project: LocalEngineSourceProject): CachedSourceInsp
     normalized,
     graph,
     engine,
-    allowThree,
-    allowBabylon,
     hasValidationError,
   };
   sourceInspectionCache.set(key, record);
@@ -116,12 +102,8 @@ export function moduleRequiredBundleIds(module:GameModuleRecord):PackageBundleId
 export async function loadRequiredProjectBundles(bundleIds:readonly PackageBundleId[]):Promise<LocalEngineBundles>{
   if(!bundleIds.length)return {};
   const map=await loadRequiredPackageBundles(bundleIds);
-  const threeBundle=map.get('three') as LocalThreeBundle|undefined;
-  const babylonBundle=map.get('@babylonjs/core') as LocalBabylonBundle|undefined;
   const requiresWasm=bundleIds.some(id => getRegisteredPackage(id)?.runtimeNeeds.includes('wasm'));
   return {
-    threeBundle,
-    babylonBundle,
     packageBundles:map,
     requiredBundleIds:[...map.keys()],
     requiresWasm,
@@ -137,15 +119,13 @@ export function localEngineForModule(module:GameModuleRecord):LocalEngineSelecti
 }
 /** Engine identity is independently verified by each capability. */
 export async function loadSelectedLocalEngine(engine:LocalEngineSelection):Promise<LocalEngineBundles>{
-  if(engine==='mixed')throw Error('Choose one local 3D engine per project.');
   return loadRequiredProjectBundles(RENDERER_BUNDLES[engine]);
 }
 export async function prepareLocalEngineSource(project:LocalEngineSourceProject):Promise<LocalEngineBundles>{
   const cached=getOrInspectSource(project);
   const {normalized,graph,engine,hasValidationError}=cached;
-  if(engine==='mixed')throw Error('Choose one local 3D engine per project.');
-  const conflict=graph.diagnostics.find(d=>d.message.includes('Incompatible package combination'));
-  if(conflict)throw Error(conflict.message);
+  const error=graph.diagnostics.find(d=>d.severity==='error');
+  if(error)throw Error(error.message);
   if(!graph.requiredBundleIds.length&&!engine)return {};
   if(project.framework!=='vanilla'||!normalized.entryFile.toLowerCase().endsWith('.js'))throw Error('Local engine and physics packages require a Vanilla JavaScript entry.');
   if(hasValidationError)throw Error('Fix local engine/package project errors before compiling.');
@@ -157,128 +137,10 @@ export async function buildPreparedRunnableApp(opts:BuildRunnableAppOptions,asse
   const project={...opts,files:opts.files?.map(f=>({...f})),sampleItem:undefined};
   const snapshot=assets.map(asset=>({descriptor:{...asset.descriptor},bytes:Uint8Array.from(asset.bytes)}));
   const bundles=await prepareLocalEngineSource(project);
-  const prepared={...project,threeBundle:undefined,babylonBundle:undefined,packageBundles:undefined,...bundles};
+  const prepared={...project,packageBundles:undefined,...bundles};
   const html=snapshot.length?await buildAssetRunnableAppHtml(prepared,snapshot):buildRunnableAppHtml(prepared);
-  const hasPackagedDeps=Boolean(bundles.threeBundle||bundles.babylonBundle||(bundles.packageBundles&&bundles.packageBundles.size>0));
+  const hasPackagedDeps=Boolean(bundles.packageBundles?.size);
   const maxBytes=hasPackagedDeps?MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES:2*1024*1024;
   if(hasPackagedDeps&&new TextEncoder().encode(html).byteLength>maxBytes)throw Error('Packaged runnable document exceeds the 12 MiB limit.');
   return html;
-}
-
-function composeLocalEngineStarter(type:StudyItemType,code:string){
-  const base=generateModuleStarterFiles('vanilla',type);
-  const entry=base.files.find(file=>file.path===base.entryFile)!;
-  return {entryFile:base.entryFile,files:[{path:base.entryFile,content:code},...base.files.filter(file=>file.path!==base.entryFile),{path:'src/study-controls.js',content:entry.content}]};
-}
-
-/** Compose the verified engine with the existing answer controls for every item type. */
-export function createThreeStarter(type:StudyItemType){
-  const code=`import { WebGLRenderer, Scene, PerspectiveCamera, PlaneGeometry, MeshBasicMaterial, Mesh } from 'three';
-import { observeViewport } from 'studyverse/sdk';
-import { renderGame as renderStudyControls } from './study-controls.js';
-
-export function renderGame(ctx) {
-  const canvas=document.createElement('canvas');
-  canvas.style.cssText='width:100%;height:160px;display:block';
-  ctx.container.append(canvas);
-  const gl=canvas.getContext('webgl2',{antialias:true});
-  if(!gl) throw Error('Three.js needs WebGL 2. Switch to Study Standard if unavailable.');
-  const renderer=new WebGLRenderer({canvas,context:gl});
-  const scene=new Scene(), camera=new PerspectiveCamera(50,1,0.1,100);
-  camera.position.z=3;
-  const geometry=new PlaneGeometry(1.5,1.5);
-  const material=new MeshBasicMaterial({color:0x6366f1});
-  const mesh=new Mesh(geometry,material);
-  mesh.rotation.z=0.3;
-  scene.add(mesh);
-  let disposed=false,viewport;
-  function draw({width,height,backingWidth,backingHeight}){
-    if(disposed||!width||!height)return;
-    renderer.setSize(backingWidth,backingHeight,false);
-    camera.aspect=width/height;
-    camera.updateProjectionMatrix();
-    renderer.render(scene,camera);
-  }
-  function onPageHide(e){if(!e||!e.persisted)dispose();}
-  function dispose(){
-    if(disposed)return;
-    disposed=true;
-    viewport?.dispose();
-    window.removeEventListener('pagehide',onPageHide);
-    scene.remove(mesh);
-    geometry.dispose();material.dispose();renderer.dispose();renderer.forceContextLoss();
-  }
-  window.addEventListener('pagehide',onPageHide);
-  try{
-    viewport=observeViewport(canvas,draw,{maxDimension:1024,immediate:false});
-    viewport.measure();
-    const answers=document.createElement('div');
-    ctx.container.append(answers);
-    renderStudyControls({...ctx,container:answers});
-  }catch(error){dispose();throw error;}
-  return dispose;
-}
-`;
-  return composeLocalEngineStarter(type,code);
-}
-
-
-export function createBabylonStarter(type:StudyItemType){
-  const code=`import { Engine, Scene, FreeCamera, Vector3, Color3, StandardMaterial, CreatePlane } from '@babylonjs/core';
-import { observeViewport } from 'studyverse/sdk';
-import { renderGame as renderStudyControls } from './study-controls.js';
-
-export function renderGame(ctx) {
-  const canvas=document.createElement('canvas');
-  canvas.style.cssText='width:100%;height:160px;display:block';
-  ctx.container.append(canvas);
-  const gl=canvas.getContext('webgl2',{antialias:true});
-  if(!gl) throw Error('Babylon.js needs WebGL 2. Switch to Study Standard if unavailable.');
-  const engine=new Engine(gl,true,{stencil:false});
-  const scene=new Scene(engine);
-  const camera=new FreeCamera('camera',new Vector3(0,0,-3),scene);
-  camera.setTarget(Vector3.Zero());scene.activeCamera=camera;
-  const mesh=CreatePlane('study-plane',{size:1.5},scene);
-  mesh.rotation.z=0.3;
-  const material=new StandardMaterial('study-material',scene);
-  material.disableLighting=true;
-  material.diffuseColor=Color3.Black();
-  material.specularColor=Color3.Black();
-  material.emissiveColor=new Color3(0.39,0.4,0.95);
-  mesh.material=material;
-  let disposed=false,viewport,timer=0,retries=0;
-  function draw(){
-    if(disposed)return;
-    if(timer){clearTimeout(timer);timer=0;}
-    scene.render();
-    if(!material.isReady(mesh)&&retries++<120)timer=setTimeout(draw,40);
-  }
-  function onPageHide(e){if(!e||!e.persisted)dispose();}
-  function dispose(){
-    if(disposed)return;
-    disposed=true;
-    if(timer)clearTimeout(timer);
-    viewport?.dispose();
-    window.removeEventListener('pagehide',onPageHide);
-    scene.dispose();engine.dispose();
-  }
-  window.addEventListener('pagehide',onPageHide);
-  try{
-    viewport=observeViewport(canvas,({width,height,backingWidth,backingHeight})=>{
-      if(disposed||!width||!height)return;
-      engine.setSize(backingWidth,backingHeight,true);
-      draw();
-    },{maxDimension:1024,immediate:false});
-    viewport.measure();
-    const answers=document.createElement('div');
-    ctx.container.append(answers);
-    renderStudyControls({...ctx,container:answers});
-  }catch(error){dispose();throw error;}
-  return dispose;
-}
-`;
-  return composeLocalEngineStarter(type,code);
-}
-export function createLocalEngineStarter(engine:LocalEngineId,type:StudyItemType){
-  return engine==='three'?createThreeStarter(type):createBabylonStarter(type);
 }

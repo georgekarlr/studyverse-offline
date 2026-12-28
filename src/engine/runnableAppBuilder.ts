@@ -18,8 +18,6 @@ import type {
 import { compileMultiFileRuntime } from './multiFileBundler';
 import type { LocalEngineBundle } from './runtime/localEngineBundle';
 import type { PackageBundleId } from './runtime/localPackageBundles';
-import type {LocalThreeBundle} from './runtime/localThreeBundle';
-import type {LocalBabylonBundle} from './runtime/localBabylonBundle';
 import { buildSandboxCspPolicy } from './runtime/sandboxPolicy';
 import {STANDARD_STANDALONE_CSS,STANDARD_STANDALONE_SETUP} from './runtime/standardStandalonePresentation';
 import { RunnableAppManifestSchema } from './schemas';
@@ -58,8 +56,6 @@ export interface BuildRunnableAppOptions {
   sourceCode: string;
   codeOptimizer?:RunnableCodeOptimizer;
   sampleItem?: CanonicalStudyItem;
-  threeBundle?:LocalThreeBundle;
-  babylonBundle?:LocalBabylonBundle;
   packageBundles?:ReadonlyMap<PackageBundleId,LocalEngineBundle<string>>;
 }
 
@@ -94,8 +90,6 @@ export function buildRunnableAppHtml(opts: BuildRunnableAppOptions): string {
     opaqueModuleIds: true,
     codeOptimizer:opts.codeOptimizer,
     standaloneResponsive: true,
-    threeBundle:opts.threeBundle,
-    babylonBundle:opts.babylonBundle,
     packageBundles:opts.packageBundles,
   });
 
@@ -122,7 +116,7 @@ export function buildRunnableAppHtml(opts: BuildRunnableAppOptions): string {
     requiresWasm,
     requiresWorkerBlob,
   } = compiled;
-  const hasPackagedDeps = Boolean(opts.threeBundle || opts.babylonBundle || resolvedGraph.requiredBundleIds.length > 0 || requiresWorkerBlob);
+  const hasPackagedDeps = Boolean(resolvedGraph.requiredBundleIds.length > 0 || requiresWorkerBlob);
   const cspPolicy = buildSandboxCspPolicy({ allowWasm: requiresWasm, allowWorkerBlob: requiresWorkerBlob });
 
   return `<!doctype html>

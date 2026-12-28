@@ -22,9 +22,9 @@ interface SessionFrameworkGuide {
 const VANILLA_GUIDE: SessionFrameworkGuide = {
   label: 'Vanilla JavaScript (DOM / Canvas 2D / WebGL2 / Shadow DOM / Custom Elements)',
   supports:
-    'Multi-file local ES modules (.js, .css, .json), DOM/Shadow DOM/native custom elements, Canvas 2D, WebGL2 (plus conditional WebGPU), optional studyverse/sdk utilities, pinned offline packages (Three.js + optional WebGPU and curated addons, PlayCanvas, @studyverse/decoders, Babylon.js + loaders/GUI/materials, PixiJS, Matter.js, Howler.js, Rapier 2D/3D WASM), and scoped on-demand assets via window.StudyVerseAssets.',
+    'Multi-file local ES modules (.js, .css, .json), DOM/Shadow DOM/native custom elements, Canvas 2D, WebGL2 (plus conditional WebGPU), optional studyverse/sdk utilities, pinned offline packages (PlayCanvas, @studyverse/decoders, Matter.js, Howler.js, Rapier 2D/3D WASM), and scoped on-demand assets via window.StudyVerseAssets.',
   restrictions:
-    'Vanilla JS only (no JSX, TypeScript transpilation, removed React/Canvas2D/Web Components game adapters, remote CDNs, network fetches, or unregistered npm packages). Choose at most one 3D WebGL engine and at most one Rapier physics variant per project.',
+    'Vanilla JS only (no JSX, TypeScript transpilation, removed React/Canvas2D/Web Components game adapters, remote CDNs, network fetches, or unregistered npm packages). Use PlayCanvas for game rendering and at most one Rapier physics variant per project.',
   rendering:
     'Mount one cohesive root inside ctx.container, pause active simulation when hidden or blocked by overlays, release held inputs on blur, and dispose all loops, listeners, GPU objects, AudioNodes, Blob URLs, and Blob Workers cleanly on teardown.',
 };
@@ -36,7 +36,7 @@ export function getSessionFrameworkGuide(_framework: GameFrameworkId = 'vanilla'
 export function buildUniversalPackageCapabilityText(options?: { isHtmlEntry?: boolean }): string {
   const packages = listRegisteredPackages();
   const sdkLines = UNIVERSAL_SDK_SERVICES
-    .filter(svc => !options?.isHtmlEntry || !['bindGraphicsEngine', 'createInstanceBatch', 'createPhysicsSleep'].includes(svc.name))
+    .filter(svc => !options?.isHtmlEntry || !['bindGraphicsEngine', 'createPhysicsSleep'].includes(svc.name))
     .map((svc) => `  - \`${svc.name}\`: ${svc.summary}`).join('\n');
 
   if (options?.isHtmlEntry) {
@@ -70,7 +70,7 @@ export function buildUniversalPackageCapabilityText(options?: { isHtmlEntry?: bo
   return [
     '### Pinned offline dependencies & optional `studyverse/sdk` (code-resolved)',
     '- Write standard ES `import` statements; StudyVerse resolves supported local packages automatically from your code and generates deterministic dependency locks with zero CDN calls or user engine checkboxes.',
-    '- Choose at most one of `three` (including `three/webgpu`), `playcanvas` or `@babylonjs/core` (including Babylon loaders/gui/materials) in the same project, and do NOT mix `@dimforge/rapier2d-compat` with `@dimforge/rapier3d-compat`.',
+    '- Use PlayCanvas for game rendering. Do not mix `@dimforge/rapier2d-compat` with `@dimforge/rapier3d-compat`.',
     '- Rapier WASM packages require `await RAPIER.init()` before constructing a `World` and automatically enable narrowly scoped `wasm-unsafe-eval` CSP only when imported.',
     `- **Optional \`studyverse/sdk\` v${UNIVERSAL_SDK_VERSION}** (import only what helps; never forces a game template):`,
     sdkLines,

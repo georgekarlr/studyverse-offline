@@ -2,6 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { compileMultiFileRuntime } from '../../multiFileBundler';
+import { getReadyRenderingEngines } from '../renderingEngines';
+import { offlinePackages } from '../../../pwa/offlineGamePackages';
 import { resolveModuleGraph } from '../universal/moduleGraphResolver';
 import {
   listRegisteredPackages,
@@ -13,7 +16,8 @@ import {
 } from '../sandboxPolicy';
 import {
   isSupportedBundleId,
-  LOCAL_PIXI_PATH,
+  type PackageBundleId,
+  LOCAL_PLAYCANVAS_PATH,
   LOCAL_RAPIER2D_PATH,
   loadPackageBundle,
 } from '../localPackageBundles';
@@ -27,12 +31,8 @@ test('P05: package registry covers all curated engine, physics, and audio packag
   const names = new Set(listRegisteredPackages().map((p) => p.name));
   for (const expected of [
     'studyverse/sdk',
-    'three',
-    '@babylonjs/core',
-    '@babylonjs/loaders',
-    '@babylonjs/gui',
-    '@babylonjs/materials',
-    'pixi.js',
+    'playcanvas',
+    '@studyverse/decoders',
     'matter-js',
     'howler',
     '@dimforge/rapier2d-compat',
@@ -40,56 +40,38 @@ test('P05: package registry covers all curated engine, physics, and audio packag
   ]) {
     assert.equal(names.has(expected), true, `Missing package "${expected}" in registry`);
   }
-  assert.equal(isSupportedBundleId('three/addons'), true);
-
-  const orbit = resolvePackageSpecifier('three/addons/controls/OrbitControls.js', {
-    allowThree: true,
-    allowBundledPackages: true,
-  });
-  assert.equal(orbit.ok, true);
-  assert.equal(orbit.builtinId, '__builtin:three/addons/controls/OrbitControls.js');
-  assert.deepEqual(orbit.requiredBundleIds, ['three', 'three/addons']);
-
-  const unknownSubpath = resolvePackageSpecifier('three/addons/nonexistent/Thing.js', {
-    allowThree: true,
-    allowBundledPackages: true,
-  });
-  assert.equal(unknownSubpath.ok, false);
+  assert.deepEqual(getReadyRenderingEngines('vanilla').map(engine => engine.id), ['playcanvas']);
+  assert.deepEqual(offlinePackages.map(pkg => pkg.id), ['playcanvas', '@studyverse/decoders']);
+  assert.equal(isSupportedBundleId('playcanvas'), true);
+  assert.equal(resolvePackageSpecifier('playcanvas/unknown', {}).ok, false);
 });
 
-test('P05: module graph auto-injects peer dependencies and rejects conflicting engines/physics', () => {
-  const guiGraph = resolveModuleGraph({
-    entryFile: 'src/main.js',
-    files: [
-      {
-        path: 'src/main.js',
-        content: `import { AdvancedDynamicTexture } from '@babylonjs/gui';\nexport function renderGame() { return AdvancedDynamicTexture; }`,
-      },
-    ],
-    allowBabylon: true,
-    allowBundledPackages: true,
-  });
-  assert.equal(guiGraph.diagnostics.filter((d) => d.severity === 'error').length, 0);
-  assert.deepEqual(guiGraph.requiredBundleIds, ['@babylonjs/core', '@babylonjs/gui']);
-  assert.equal(guiGraph.requiresWasm, false);
+test('P05: retired engines cannot be resolved, loaded or compiled', async () => {
+  for (const id of ['three','three/addons','three/webgpu','three/addons/loaders/GLTFLoader.js',
+    '@babylonjs/core','@babylonjs/loaders','@babylonjs/gui/2D','@babylonjs/materials','pixi.js']) {
+    assert.equal(isSupportedBundleId(id), false);
+    await assert.rejects(loadPackageBundle(id as PackageBundleId), /Unsupported offline package/);
+    const resolved = resolvePackageSpecifier(id, { allowBundledPackages: true });
+    assert.equal(resolved.ok, false);
+    assert.match(resolved.reason ?? '', /retired game engine.*PlayCanvas/);
+    const source = {
+      framework: 'vanilla' as const, entryFile: 'main.js', sourceCode: '',
+      files: [{path:'main.js', content:"import * as old from '"+id+"';\nexport function renderGame(){return old;}"}],
+    };
+    const graph = resolveModuleGraph(source);
+    assert.deepEqual(graph.requiredBundleIds, []);
+    assert.ok(graph.diagnostics.some(d => d.severity === 'error'));
+    assert.throws(() => compileMultiFileRuntime(source), /retired game engine/);
+  }
+});
 
-  const mixed3d = resolveModuleGraph({
-    entryFile: 'src/main.js',
-    files: [
-      {
-        path: 'src/main.js',
-        content: `import * as THREE from 'three';\nimport * as BABYLON from '@babylonjs/core';\nexport function renderGame() { return [THREE, BABYLON]; }`,
-      },
-    ],
-    allowThree: true,
-    allowBabylon: true,
-    allowBundledPackages: true,
+test('P05: PlayCanvas resolves offline and conflicting physics libraries are rejected', () => {
+  const graph = resolveModuleGraph({
+    entryFile:'main.js',
+    files:[{path:'main.js',content:"import * as pc from 'playcanvas';\nexport function renderGame(){return pc;}"}],
   });
-  assert.equal(
-    mixed3d.diagnostics.some((d) => d.severity === 'error' && d.message.includes('Incompatible')),
-    true
-  );
-
+  assert.deepEqual(graph.requiredBundleIds, ['playcanvas']);
+  assert.deepEqual(graph.diagnostics, []);
   const mixedRapier = resolveModuleGraph({
     entryFile: 'src/main.js',
     files: [
@@ -135,20 +117,20 @@ test('P05: WASM CSP is omitted by default and strictly scoped only when Rapier W
     const stub =
       url === LOCAL_RAPIER2D_PATH
         ? '/* stub */\nvar StudyVerseRapier2DModule = { version: "0.21.0" };'
-        : url === LOCAL_PIXI_PATH
-        ? '/* stub */\nvar StudyVersePixiModule = { Application: function() {} };'
+        : url === LOCAL_PLAYCANVAS_PATH
+        ? '/* stub */\nvar StudyVersePlayCanvasModule = { Application: function() {} };'
         : '/* stub */';
     return new Response(stub);
   }) as typeof fetch;
 
   try {
-    const [rapier2dBundle, pixiBundle] = await Promise.all([
+    const [rapier2dBundle, playcanvasBundle] = await Promise.all([
       loadPackageBundle('@dimforge/rapier2d-compat'),
-      loadPackageBundle('pixi.js'),
+      loadPackageBundle('playcanvas'),
     ]);
 
     const wasmMap = new Map([['@dimforge/rapier2d-compat' as const, rapier2dBundle]]);
-    const pixiMap = new Map([['pixi.js' as const, pixiBundle]]);
+    const playcanvasMap = new Map([['playcanvas' as const, playcanvasBundle]]);
 
     const rapierSessionDoc = buildSessionSandboxDocument(
       {
@@ -167,7 +149,7 @@ test('P05: WASM CSP is omitted by default and strictly scoped only when Rapier W
     );
     assert.equal(rapierSessionDoc.includes("'wasm-unsafe-eval'"), true);
 
-    const pixiAdventureDoc = buildAdventureSandboxDocument(
+    const playcanvasAdventureDoc = buildAdventureSandboxDocument(
       {
         framework: 'vanilla',
         entryFile: 'src/main.js',
@@ -175,14 +157,14 @@ test('P05: WASM CSP is omitted by default and strictly scoped only when Rapier W
         files: [
           {
             path: 'src/main.js',
-            content: `import * as PIXI from 'pixi.js';\nexport function renderAdventure(ctx) { ctx.container.textContent = String(Boolean(PIXI)); }`,
+            content: `import * as PLAYCANVAS from 'playcanvas';\nexport function renderAdventure(ctx) { ctx.container.textContent = String(Boolean(PLAYCANVAS)); }`,
           },
         ],
-        packageBundles: pixiMap,
+        packageBundles: playcanvasMap,
       },
-      'tok-adv-pixi'
+      'tok-adv-playcanvas'
     );
-    assert.equal(pixiAdventureDoc.includes('wasm-unsafe-eval'), false);
+    assert.equal(playcanvasAdventureDoc.includes('wasm-unsafe-eval'), false);
 
     const independentWasmDoc = buildIndependentSandboxDocument(
       {
@@ -241,7 +223,7 @@ test('P05: WASM CSP is omitted by default and strictly scoped only when Rapier W
   }
 });
 
-test('P05: Babylon subpaths, Three addons, per-package limitations, and optional Blob Worker CSP', () => {
+test('P05: Per-package limitations, and optional Blob Worker CSP', () => {
   const packages = listRegisteredPackages();
   for (const pkg of packages) {
     assert.equal(Array.isArray(pkg.limitations) && pkg.limitations.length > 0, true, `${pkg.name} must record limitations`);
@@ -252,63 +234,6 @@ test('P05: Babylon subpaths, Three addons, per-package limitations, and optional
     assert.equal(pkg.webgpuSupport === 'none' || pkg.webgpuSupport === 'conditional', true);
     assert.equal(Array.isArray(pkg.compressedTextureSupport), true);
   }
-
-  // Babylon subpaths and expanded exports
-  const gui2d = resolvePackageSpecifier('@babylonjs/gui/2D', { allowBabylon: true, allowBundledPackages: true });
-  assert.equal(gui2d.ok, true);
-  assert.deepEqual(gui2d.requiredBundleIds, ['@babylonjs/gui', '@babylonjs/core']);
-
-  const matWater = resolvePackageSpecifier('@babylonjs/materials/water/index.js', {
-    allowBabylon: true,
-    allowBundledPackages: true,
-  });
-  assert.equal(matWater.ok, true);
-  assert.deepEqual(matWater.requiredBundleIds, ['@babylonjs/materials', '@babylonjs/core']);
-
-  // New Three.js addons
-  const roomEnv = resolvePackageSpecifier('three/addons/environments/RoomEnvironment.js', {
-    allowThree: true,
-    allowBundledPackages: true,
-  });
-  assert.equal(roomEnv.ok, true);
-  assert.deepEqual(roomEnv.requiredBundleIds, ['three', 'three/addons']);
-
-  // Unsupported compressed decoders / incompatible loaders explicitly diagnosed
-  for (const badSpec of [
-    'three/addons/loaders/KTX2Loader.js',
-    'three/addons/loaders/DRACOLoader.js',
-    'three/addons/libs/meshopt_decoder.module.js',
-    'three/addons/loaders/FBXLoader.js',
-    '@babylonjs/loaders/FBX',
-    '@babylonjs/loaders/USD',
-    '@babylonjs/havok',
-  ]) {
-    const res = resolvePackageSpecifier(badSpec, {
-      allowThree: true,
-      allowBabylon: true,
-      allowBundledPackages: true,
-    });
-    assert.equal(res.ok, false, `${badSpec} must fail explicitly`);
-    assert.equal(Boolean(res.reason && res.reason.length > 10), true);
-  }
-
-  // Babylon addon + Three core rejected via transitive peer group
-  const crossEngine = resolveModuleGraph({
-    entryFile: 'src/main.js',
-    files: [
-      {
-        path: 'src/main.js',
-        content: `import { Scene } from 'three';\nimport { GridMaterial } from '@babylonjs/materials/grid';\nexport function renderGame() { return [Scene, GridMaterial]; }`,
-      },
-    ],
-    allowThree: true,
-    allowBabylon: true,
-    allowBundledPackages: true,
-  });
-  assert.equal(
-    crossEngine.diagnostics.some((d) => d.severity === 'error' && d.message.includes('Incompatible package combination')),
-    true
-  );
 
   // Blob Worker CSP detection and external/SharedWorker rejection
   const workerGraph = resolveModuleGraph({

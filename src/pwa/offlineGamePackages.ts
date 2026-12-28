@@ -3,7 +3,6 @@ import { verifyOfflinePackageAssets } from './pwaRegistration';
 
 export const offlinePackages = [
   { id: 'playcanvas', label: 'PlayCanvas' },
-  { id: 'three/webgpu', label: 'Three.js WebGPU' },
   { id: '@studyverse/decoders', label: 'Texture and geometry decoders' },
 ] as const;
 export type PackageId = typeof offlinePackages[number]['id'];

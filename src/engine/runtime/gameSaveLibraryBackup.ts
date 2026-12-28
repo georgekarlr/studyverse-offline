@@ -46,7 +46,7 @@ export function assertAdventureBackupModule(module:StoredGameModuleRecord):void{
     seen.add(file.path.toLowerCase());
   }
   if(module.files.find(f=>f.path===module.entry_file)?.content!==module.source_code||
-     validateProjectFiles(module.framework,module.files,module.entry_file,false,false).some(d=>d.severity==='error'))throw Error('Invalid Adventure source backup entry or diagnostics.');
+     validateProjectFiles(module.framework,module.files,module.entry_file).some(d=>d.severity==='error'))throw Error('Invalid Adventure source backup entry or diagnostics.');
 }
 
 /** Independent game source and compiled record validation, without executing guest code. */
@@ -63,7 +63,7 @@ export function assertIndependentBackupModule(module:StoredGameModuleRecord):voi
     seen.add(file.path.toLowerCase());
   }
   if(module.files.find(f=>f.path===module.entry_file)?.content!==module.source_code||
-     validateProjectFiles(module.framework,module.files,module.entry_file,false,false).some(d=>d.severity==='error'))throw Error('Invalid Independent game source backup entry or diagnostics.');
+     validateProjectFiles(module.framework,module.files,module.entry_file).some(d=>d.severity==='error'))throw Error('Invalid Independent game source backup entry or diagnostics.');
 }
 
 export function validateSaveLibraryRecords(library:FullLibraryBackup,saves:unknown,receipts:unknown):SaveLibraryRecords{

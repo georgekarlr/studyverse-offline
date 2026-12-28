@@ -1,6 +1,6 @@
 import {isReservedMarketplaceModuleId} from '../../marketplace/moduleIdentity';
 import type {FullLibraryBackup,StoredGameModuleRecord,GameFrameworkId,GameModuleFile} from '../../types/study';
-import {normalizeFilePath,validateProjectFiles,projectUsesLocalThree,projectUsesLocalBabylon} from '../multiFileBundler';
+import {normalizeFilePath,validateProjectFiles} from '../multiFileBundler';
 import {isSessionFrameworkSupported,isSessionEntryPath,isSessionSourcePath} from './sessionFrameworkPolicy';
 import {validateSessionSupportedTypes} from './sessionAuthoring';
 import {parseSessionRequirements,sameSessionRequirements} from './sessionCompatibility';
@@ -16,10 +16,7 @@ export function assertSessionSourceFiles(framework:GameFrameworkId,files:GameMod
     seen.add(file.path.toLowerCase());
   }
   if(files.find(file=>file.path===entryFile)?.content!==sourceCode)throw Error('Session entry source does not match the saved project.');
-  const source={framework,files,entryFile,sourceCode};
-  const three=projectUsesLocalThree(source),babylon=projectUsesLocalBabylon(source);
-  if(three&&babylon||(three||babylon)&&framework!=='vanilla')throw Error('Session source requires a supported local engine configuration.');
-  const diagnostic=validateProjectFiles(framework,files,entryFile,three,babylon).find(d=>d.severity==='error');
+  const diagnostic=validateProjectFiles(framework,files,entryFile).find(d=>d.severity==='error');
   if(diagnostic)throw Error('Fix session project diagnostics before saving or restoring: '+diagnostic.message);
 }
 /** Compiled records use the immutable artifact manifest as their metadata authority. */

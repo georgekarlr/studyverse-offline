@@ -615,5 +615,5 @@ export function validateProjectTreeForSaveOrRun(
  * exposes a starter button. The bundler restricts imports to Vanilla JS,
  * exact bundled module names, and a single local engine. */
 export function validateSharedIdeProjectDiagnostics(tree: Pick<SharedIdeProjectTree,'framework'|'files'|'entryFile'>) {
-  return validateProjectFiles(tree.framework, tree.files, tree.entryFile, true, true);
+  return validateProjectFiles(tree.framework, tree.files, tree.entryFile);
 }

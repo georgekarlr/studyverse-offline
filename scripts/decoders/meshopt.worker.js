@@ -1,4 +1,4 @@
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { MeshoptDecoder } from 'meshoptimizer/decoder';
 
 self.onmessage = async ({data:{buffer,options}}) => {
   try {

@@ -27,9 +27,7 @@ export function buildSessionSandboxDocument(source:SessionSourceOptions,token:st
   if(!isSessionRuntimeCandidate(source.framework)||!token)throw Error('Unsupported session runtime framework or missing token.');
   const project=normalizeProjectFiles(source.framework,source.files,source.entryFile,source.sourceCode);
   if(!isSessionEntryPath(source.framework,project.entryFile)||project.files.some(f=>!isSessionSourcePath(source.framework,f.path)))throw Error('Invalid source files for the selected session runtime.');
-  const allowThree=Boolean(source.threeBundle||source.packageBundles?.has('three'));
-  const allowBabylon=Boolean(source.babylonBundle||source.packageBundles?.has('@babylonjs/core'));
-  if(validateProjectFiles(source.framework,project.files,project.entryFile,allowThree,allowBabylon,true).some(d=>d.severity==='error'))throw Error('Fix session project diagnostics before preview.');
+  if(validateProjectFiles(source.framework,project.files,project.entryFile).some(d=>d.severity==='error'))throw Error('Fix session project diagnostics before preview.');
   const compiled=compileMultiFileRuntime({...source,files:project.files,entryFile:project.entryFile,opaqueModuleIds:true});
   const factories=compiled.moduleFactories.join(',\n');
   validateInlineProjectSafety(factories,compiled.cssTags);

@@ -126,7 +126,7 @@ test('P11.03: STORED ZIP reader/writer round-trips and rejects traversal, symlin
 test('P11.01/P11.03: .studyverse-package.zip exports & imports across all categories and universal formats with dependency lock and origin requirements', async () => {
   const pkg = await buildOfflinePackageZipBlob({
     packageKind: 'source',
-    name: 'Pixi Synth RPG',
+    name: 'PlayCanvas Synth RPG',
     bundle_name: 'SynthBundle',
     description: 'Uses PNG + WAV + SVG',
     game_type: 'study_adventure',
@@ -137,10 +137,10 @@ test('P11.01/P11.03: .studyverse-package.zip exports & imports across all catego
     files: [
       {
         path: 'src/main.js',
-        content: "import * as PIXI from 'pixi.js';\nexport function mountAdventure(){ return { PIXI, dispose(){} }; }\n",
+        content: "import * as PLAYCANVAS from 'playcanvas';\nexport function mountAdventure(){ return { PLAYCANVAS, dispose(){} }; }\n",
       },
     ],
-    source_code: "import * as PIXI from 'pixi.js';\nexport function mountAdventure(){ return { PIXI, dispose(){} }; }\n",
+    source_code: "import * as PLAYCANVAS from 'playcanvas';\nexport function mountAdventure(){ return { PLAYCANVAS, dispose(){} }; }\n",
     assets: [
       { path: 'assets/hero.png', bytes: MINIMAL_PNG },
       { path: 'audio/blip.wav', bytes: MINIMAL_WAV },
@@ -150,7 +150,7 @@ test('P11.01/P11.03: .studyverse-package.zip exports & imports across all catego
 
   assert.equal(pkg.manifest.execution_requirements.requires_studyverse_origin, true);
   assert.equal(pkg.manifest.execution_requirements.disallow_file_protocol, true);
-  assert.equal(pkg.manifest.dependency_lock.packages.some((p) => p.name === 'pixi.js'), true);
+  assert.equal(pkg.manifest.dependency_lock.packages.some((p) => p.name === 'playcanvas'), true);
 
   const decoded = await readOfflinePackageZip(pkg.blob);
   assert.equal(decoded.manifest.module.game_type, 'study_adventure');
@@ -309,11 +309,11 @@ test('P11.05: build-offline-shell required asset list covers every runtime packa
   }) as typeof fetch;
   try {
     const cap = createLocalEngineCapability({
-      version: '8.23.0',
-      path: '/assets/studyverse-pixi-8.23.0.js',
-      globalName: 'PIXI',
-      moduleId: 'pixi.js',
-      label: 'Pixi.js',
+      version: '2.10.0',
+      path: '/assets/studyverse-playcanvas-2.10.0.js',
+      globalName: 'PLAYCANVAS',
+      moduleId: 'playcanvas',
+      label: 'PlayCanvas',
     });
     await assert.rejects(
       () => cap.load(),

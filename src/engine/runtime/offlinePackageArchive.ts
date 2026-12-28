@@ -732,9 +732,6 @@ export async function buildOfflinePackageZipBlob(
     'vanilla',
     project.files,
     project.entryFile,
-    true,
-    true,
-    true,
   );
   const errDiag = diagnostics.find((d) => d.severity === 'error');
   if (errDiag) {
@@ -991,7 +988,7 @@ export async function readOfflinePackageZip(
   if (!sourceFiles.some((f) => f.path === normalizedEntry)) {
     throw new Error(`Declared entry file "${normalizedEntry}" is missing from package sources.`);
   }
-  const diagnostics = validateProjectFiles('vanilla', sourceFiles, normalizedEntry, true, true, true);
+  const diagnostics = validateProjectFiles('vanilla', sourceFiles, normalizedEntry);
   const errDiag = diagnostics.find((d) => d.severity === 'error');
   if (errDiag) {
     throw new Error(`Package source failed validation: ${errDiag.message}`);

@@ -19,8 +19,6 @@ import type {
 } from '../../types/study';
 import type { LocalEngineBundle } from '../../engine/runtime/localEngineBundle';
 import type { PackageBundleId } from '../../engine/runtime/localPackageBundles';
-import type {LocalThreeBundle} from '../../engine/runtime/localThreeBundle';
-import type {LocalBabylonBundle} from '../../engine/runtime/localBabylonBundle';
 import type { NativeWebGlPreviewAssets } from '../../engine/runtime/nativeWebGlPreview';
 import {
   attachScopedAssetBroker,
@@ -49,8 +47,6 @@ export interface UseSandboxedGameRuntimeOptions {
   purpose: RuntimePurpose;
   nativeWebGlPreview?: NativeWebGlPreviewAssets;
   assetSource?: AssetByteSource;
-  threeBundle?:LocalThreeBundle;
-  babylonBundle?:LocalBabylonBundle;
   packageBundles?:ReadonlyMap<PackageBundleId,LocalEngineBundle<string>>;
   checkMode?: AnswerCheckMode;
   disabled?: boolean;
@@ -82,8 +78,6 @@ export function useSandboxedGameRuntime({
   nativeWebGlPreview,
   preparedPackage,
   assetSource,
-  threeBundle,
-  babylonBundle,
   packageBundles,
   checkMode,
   disabled = false,
@@ -133,8 +127,6 @@ export function useSandboxedGameRuntime({
         item: latestItemRef.current,
         purpose,
         nativeWebGlPreview,
-        threeBundle,
-        babylonBundle,
         packageBundles,
         assetManifest,
         runtimePolicy,
@@ -162,8 +154,6 @@ export function useSandboxedGameRuntime({
       itemIdentityKey,
       purpose,
       nativeWebGlPreview,
-      threeBundle,
-      babylonBundle,
       packageBundles,
       assetManifest,
       runtimePolicy,

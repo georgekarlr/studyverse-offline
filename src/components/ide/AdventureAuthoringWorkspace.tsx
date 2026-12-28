@@ -298,10 +298,7 @@ export function AdventureAuthoringWorkspace({
       ...validateProjectFiles(
         draft.framework,
         draft.files,
-        draft.entryFile,
-        true,
-        true,
-        true
+        draft.entryFile
       ),
       ...evaluateProjectResourceDiagnostics(
         draft.files,
@@ -1258,7 +1255,7 @@ export function AdventureAuthoringWorkspace({
   async function importGithubFolder(result: FolderImport) {
     if (!repo || inFlight.current || assetBusy) return;
     const prepared = prepareGithubFolderImport(result, adventurePolicy);
-    const diags = validateProjectFiles(prepared.framework, prepared.files, prepared.entryFile, true, true, true);
+    const diags = validateProjectFiles(prepared.framework, prepared.files, prepared.entryFile);
     const firstErr = diags.find((d) => d.severity === 'error');
     if (firstErr) {
       throw new Error(`Imported adventure project has a source problem: ${firstErr.message}`);

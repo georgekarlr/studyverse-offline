@@ -26,8 +26,6 @@ import {
 import type { LocalEngineBundle } from './localEngineBundle';
 import { MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES } from './localEngineProject';
 import type { PackageBundleId } from './localPackageBundles';
-import type {LocalThreeBundle} from './localThreeBundle';
-import type {LocalBabylonBundle} from './localBabylonBundle';
 import type { AssetDescriptorEntry } from './assets/scopedAssetBroker';
 import type { AdvisoryRuntimePolicy } from './universal/resourceBudget';
 import { nativeWebGlAssetScript, assertPreviewDocumentSize, type NativeWebGlPreviewAssets } from './nativeWebGlPreview';
@@ -145,8 +143,6 @@ export interface PrepareStandardStudyRuntimeOptions {
   token?: string;
   portableItemId?: string;
   nativeWebGlPreview?: NativeWebGlPreviewAssets;
-  threeBundle?:LocalThreeBundle;
-  babylonBundle?:LocalBabylonBundle;
   packageBundles?:ReadonlyMap<PackageBundleId,LocalEngineBundle<string>>;
   assetManifest?:readonly AssetDescriptorEntry[];
   runtimePolicy?:Partial<AdvisoryRuntimePolicy>;
@@ -355,8 +351,6 @@ export function prepareStandardStudyRuntime(
       publicItemPayload: context.publicItem,
       token: context.token,
       immersive,
-      threeBundle: options.threeBundle,
-      babylonBundle: options.babylonBundle,
       packageBundles: options.packageBundles,
       assetManifest: options.assetManifest,
       runtimePolicy: options.runtimePolicy,
@@ -387,9 +381,7 @@ export function prepareStandardStudyRuntime(
         };
       }
     }
-    const hasPackagedDeps = Boolean(
-      options.threeBundle || options.babylonBundle || (options.packageBundles && options.packageBundles.size > 0)
-    );
+    const hasPackagedDeps = Boolean(options.packageBundles?.size);
     if (hasPackagedDeps && new TextEncoder().encode(srcDoc).byteLength > MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES) {
       throw new Error('Packaged runtime document exceeds the 12 MiB limit.');
     }

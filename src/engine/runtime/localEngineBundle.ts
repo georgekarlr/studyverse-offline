@@ -5,11 +5,6 @@ export interface LocalEngineBundle<V extends string> {
   readonly script: string;
 }
 
-export interface PeerGlobalRequirement {
-  readonly globalName: string;
-  readonly moduleId: string;
-}
-
 interface EngineConfig<V extends string> {
   version: V;
   path: string;
@@ -17,7 +12,6 @@ interface EngineConfig<V extends string> {
   moduleId: string;
   label: string;
   maxBytes?: number;
-  peerGlobals?: readonly PeerGlobalRequirement[];
 }
 
 const DEFAULT_MAX_BUNDLE_BYTES = 8 * 1024 * 1024;
@@ -98,16 +92,9 @@ export function createLocalEngineCapability<V extends string>(config: EngineConf
     const exported = GRAPHICS_PACKAGES.includes(packageName)
       ? `__require("__builtin:studyverse/sdk").bindGraphicsEngine(${JSON.stringify(packageName)},${config.globalName})`
       : config.globalName;
-    const peerInit = (config.peerGlobals ?? [])
-      .map(
-        (peer) =>
-          `globalThis[${JSON.stringify(peer.globalName)}]=__require(${JSON.stringify(peer.moduleId)});\n`
-      )
-      .join('');
     return (
       JSON.stringify(config.moduleId) +
       ':function(module,exports,__require){\n' +
-      peerInit +
       scriptFor(bundle) +
       '\nmodule.exports=Object.freeze(' +
       exported +

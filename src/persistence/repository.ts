@@ -2057,11 +2057,11 @@ export class StudyRepository {
     }
     if(internalAdventure){
       if(!isAdventureFrameworkSupported(input.framework)||!isAdventureFrameworkSupported(framework)||(!coordinated&&universalInputs===undefined&&original?.assetRevision)||!isAdventureEntryPath(framework,normalized.entry_file)||!normalized.files.length||normalized.files.some(file=>!isAdventureSourcePath(framework,file.path))||!normalized.source_code.trim())throw Error('Adventure projects require nonempty supported framework source without binary assets.');
-      if(validateProjectFiles(framework,normalized.files,normalized.entry_file,true,true,true).some(d=>d.severity==='error'))throw Error('Fix adventure project diagnostics before saving.');
+      if(validateProjectFiles(framework,normalized.files,normalized.entry_file).some(d=>d.severity==='error'))throw Error('Fix adventure project diagnostics before saving.');
     }
     if(internalIndependent){
       if(!isIndependentFrameworkSupported(input.framework)||!isIndependentFrameworkSupported(framework)||(!coordinated&&universalInputs===undefined&&original?.assetRevision)||!isIndependentEntryPath(framework,normalized.entry_file)||!normalized.files.length||normalized.files.some(file=>!isIndependentSourcePath(framework,file.path))||!normalized.source_code.trim())throw Error('Independent games require nonempty supported framework source without binary assets.');
-      if(validateProjectFiles(framework,normalized.files,normalized.entry_file,true,true,true).some(d=>d.severity==='error'))throw Error('Fix independent game project diagnostics before saving.');
+      if(validateProjectFiles(framework,normalized.files,normalized.entry_file).some(d=>d.severity==='error'))throw Error('Fix independent game project diagnostics before saving.');
     }
     // Snapshot source fields before hashing assets or waiting for the queue.
     const name=input.name.trim()||'Custom Game Module';
@@ -2070,8 +2070,7 @@ export class StudyRepository {
     const projectDescriptor={framework,files:normalized.files,entryFile:normalized.entry_file,sourceCode:normalized.source_code};
     const localEngine=localEngineForProject(projectDescriptor);
     const requiredBundleIds=projectRequiredBundleIds(projectDescriptor);
-    if(localEngine==='mixed')throw Error('Choose one local 3D engine per project.');
-    if((localEngine||requiredBundleIds.length>0)&&validateProjectFiles(framework,normalized.files,normalized.entry_file,true,true,true).some(d=>d.severity==='error'))throw Error('Fix local packaged project errors before saving.');
+    if((localEngine||requiredBundleIds.length>0)&&validateProjectFiles(framework,normalized.files,normalized.entry_file).some(d=>d.severity==='error'))throw Error('Fix local packaged project errors before saving.');
     const hasUniversalAssets=Boolean(universalInputs&&universalInputs.length>0);
     const installed=!internalSession&&!internalAdventure&&!internalIndependent&&Boolean(input.installed)&&!localEngine&&requiredBundleIds.length===0&&!hasUniversalAssets;
     if(!internalSession&&input.session_requirements!==undefined&&input.session_requirements!==null){
@@ -2370,7 +2369,7 @@ export class StudyRepository {
     const framework=mod.framework??'vanilla';
     const project=normalizeProjectFiles(framework,mod.files,mod.entry_file,mod.source_code);
     if(!project.files.find(file=>file.path===project.entryFile)?.content.trim())throw Error('The saved project has an empty entry. Source was not deleted.');
-    if(validateProjectFiles(framework,project.files,project.entryFile,true,true,true).some(d=>d.severity==='error'))throw Error('Fix saved project errors before deleting editable code.');
+    if(validateProjectFiles(framework,project.files,project.entryFile).some(d=>d.severity==='error'))throw Error('Fix saved project errors before deleting editable code.');
     const opts={name:mod.name,bundle_name:mod.bundle_name,description:mod.description,framework,supportedType:mod.supported_types[0],files:project.files,entryFile:project.entryFile,sourceCode:mod.source_code};
     const html=await buildPreparedRunnableApp(opts,loaded.revision?.assets);
     const parsed=parseRunnableAppHtml(html);

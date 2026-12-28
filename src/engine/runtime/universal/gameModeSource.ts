@@ -75,26 +75,11 @@ export const GAME_MODE_SOURCE = String.raw`
 
   // Call during scene loading with representative materials, including special
   // attacks. Never trigger shader compilation from the live frame callback.
-  async function prewarmShaders(renderer,scene,camera) {
+  async function prewarmShaders(renderer,scene) {
     if (!gameModeEnabled || launchHints?.[2]!=='warm' || !scene || memoryPressure || memoryStopped) return false;
     try {
       if (renderer?.scene===scene && renderer.graphicsDevice && typeof renderer.render==='function') {
         return await warmPlayCanvasFrame(renderer);
-      }
-      if (camera && typeof renderer?.compileAsync==='function') {
-        await renderer.compileAsync(scene,camera);
-        return true;
-      }
-      if (Array.isArray(scene.meshes)) {
-        var seen=new Set();
-        for (var mesh of scene.meshes) {
-          if (seen.size>=64 || memoryPressure || memoryStopped) break;
-          var mat=mesh?.material;
-          if (!mat || seen.has(mat) || typeof mat.forceCompilationAsync!=='function') continue;
-          seen.add(mat);
-          await mat.forceCompilationAsync(mesh);
-        }
-        return seen.size>0;
       }
     } catch (_e) { /* Optional; a normal first draw remains available. */ }
     return false;

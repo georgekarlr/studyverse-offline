@@ -1833,7 +1833,6 @@ export function buildGuestSdkFactoryCode(): string {
     getPerformanceProfile: getPerformanceProfile,
     createGpuCullingBatch: createGpuCullingBatch,
     createAnimationScheduler: createAnimationScheduler,
-    createInstanceBatch: createInstanceBatch,
     createVisibilityQueries: createVisibilityQueries,
     createPhysicsSleep: createPhysicsSleep,
     supportsWasmSimd: supportsWasmSimd,

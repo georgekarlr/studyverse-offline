@@ -109,7 +109,7 @@ const FORMAT_CAPABILITY_NOTES: Readonly<Record<string, string>> = {
   obj: 'Supports relative mtllib material files; referenced .mtl and texture maps must exist in project assets.',
   ktx2: 'Validated KTX2 container bytes; GPU/BasisU transcoding requires a bundled project transcoder in user code.',
   dds: 'Validated DDS surface header; WebGL compressed texture extension support depends on GPU capabilities.',
-  hdr: 'Radiance RGBE environment map parsed via readArrayBuffer()/readBytes() inside WebGL/Three.js games.',
+  hdr: 'Radiance RGBE environment map parsed via readArrayBuffer()/readBytes() inside WebGL/PlayCanvas games.',
   wasm: 'Compile or instantiate locally with StudyVerseAssets.compileWasm() or instantiateWasm().',
 };
 
