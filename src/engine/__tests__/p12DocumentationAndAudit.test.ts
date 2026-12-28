@@ -169,7 +169,12 @@ test('All game visual profiles use PlayCanvas with accessible HTML controls', ()
     assert.match(prompt, /every game scene and visual effect with PlayCanvas/);
     assert.match(prompt, /study questions and focusable answer elements in accessible HTML/);
     if (visuals === '2d') assert.match(prompt, /orthographic PlayCanvas camera/);
-    if (visuals === '3d') assert.match(prompt, /render-ready meshes/);
+    if (visuals === '3d' || visuals === 'wasm3d') {
+      assert.match(prompt, /render-ready meshes/);
+      assert.match(prompt, /MeshInstance\.setInstancing/);
+      assert.match(prompt, /OFFSCREENUPDATE_STATE/);
+      assert.match(prompt, /worldToScreen/);
+    }
   }
   const html = buildGameRenderingPrompt({ isHtmlEntry: true });
   assert.match(html, /JavaScript entry profile with PlayCanvas/);
