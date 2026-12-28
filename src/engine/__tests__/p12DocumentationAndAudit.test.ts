@@ -122,7 +122,7 @@ test('P12.03: ManualView reflects current Universal runtime, backups, ZIP packag
   assert.equal(manual.includes("title: '6. How Grading, Progress & Continuity Work'"), true);
   assert.equal(manual.includes("title: '9. Using StudyVerse Offline & Updating the PWA'"), true);
   assert.ok(manual.includes('...marketplaceHelp'));
-  assert.ok(manual.includes('A failed access check leaves your preparation editable.'));
+  assert.ok(manual.includes('If the access check fails, you can still edit your preparation.'));
 
   // Stale statements removed
   assert.equal(manual.includes('Standalone export remains unavailable'), false);

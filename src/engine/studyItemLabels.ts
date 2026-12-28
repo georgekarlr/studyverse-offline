@@ -1,4 +1,4 @@
-import type { StudyItemType } from '../types/study';
+import type { MatchingEntry, StudyIllustration, StudyItemType } from '../types/study';
 
 export function getItemTypeLabel(type: StudyItemType): string {
   switch (type) {
@@ -21,7 +21,12 @@ export function getItemTypeLabel(type: StudyItemType): string {
 
 export function getItemSummaryText(data: {
   item_type: StudyItemType;
-  content: Record<string, unknown>;
+  content: StudyIllustration & {
+    front?: string;
+    question?: string;
+    prompt?: string;
+    left?: readonly MatchingEntry[];
+  };
 }): string {
   const c = data.content;
   if (c.image_asset_id && !String(c.front ?? c.question ?? c.prompt ?? '').trim()) {
@@ -40,7 +45,7 @@ export function getItemSummaryText(data: {
     case 'matching': {
       const left = Array.isArray(c.left) ? c.left : [];
       return left.length > 0
-        ? `Match ${left.length} pairs (${String((left[0] as { label?: string }).label || 'Image')}…)`
+        ? `Match ${left.length} pairs (${String(left[0].label || 'Image')}…)`
         : 'Matching pairs';
     }
   }

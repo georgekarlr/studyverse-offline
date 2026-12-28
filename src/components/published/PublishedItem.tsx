@@ -112,10 +112,11 @@ function FillBlankResponse({ item, userResponse, draftSnapshot, onDraftSnapshotC
     const response = asRecord(userResponse);
     const rows = Array.isArray(partial.blanks) ? partial.blanks :
       Array.isArray(response.blanks) ? response.blanks : [];
-    for(const row of rows){
-      const value=asRecord(row);
-      if(blanks.some(blank=>blank.id===value.id)&&typeof value.value==='string')
-        restored.set(value.id,value.value);
+    for (const row of rows) {
+      const { id, value } = asRecord(row);
+      if (typeof id === 'string' && typeof value === 'string' && blanks.some(blank => blank.id === id)) {
+        restored.set(id, value);
+      }
     }
     if(blanks.length===1&&!restored.has(blanks[0].id)&&typeof response.value==='string')
       restored.set(blanks[0].id,response.value);

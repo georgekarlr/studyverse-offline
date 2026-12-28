@@ -181,15 +181,16 @@ export async function submitCloudSet(
       link = await remember({ metadata: desired.metadata, hash: await digest(desired.metadata, []), published: false });
     }
     if (!link || link.published) throw conflict();
-    if (!link.id) {
+    let id = link.id;
+    if (!id) {
       if (!desired) throw conflict();
       progress('Creating your private draft…');
       const { study_set: created } = details.parse(await request('/v1/study-sets', 'POST', link.metadata));
       if (created.owner_id !== owner || created.state !== 'draft' || created.visibility !== 'private' ||
           stable(fields.parse(created)) !== stable(link.metadata)) throw conflict();
-      link = await remember({ ...link, id: created.id });
+      id = created.id;
+      link = await remember({ ...link, id });
     }
-    const id = link.id;
     const base = '/v1/study-sets/' + id;
     const editor = base + '/items/form-bulk';
     const readDetails = async () => {

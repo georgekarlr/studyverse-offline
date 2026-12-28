@@ -230,24 +230,28 @@ test('P08.01: capability detection never fabricates RAM/VRAM and bounds budgets 
   assert.equal(unknownCaps.recommendedDpr, 2);
   assert.equal(unknownCaps.workingSetBudgetBytes, DEFAULT_CONSERVATIVE_WORKING_SET_BYTES);
   assert.equal(Object.prototype.hasOwnProperty.call(unknownCaps, 'vramBytes'), false);
+});
 
-  // observeViewport dynamically caps backing size to WebGL MAX_TEXTURE_SIZE
-  const smallTexEnv = loadGuestSdkInMockEnv({ maxTextureSize: 1024, devicePixelRatio: 2 });
-  let latestMetrics: Record<string, number> | null = null;
-  smallTexEnv.sdk.observeViewport(
-    {
-      getBoundingClientRect: () => ({ width: 2000, height: 1500 }),
-      clientWidth: 2000,
-      clientHeight: 1500,
-    },
-    (m: Record<string, number>) => {
-      latestMetrics = m;
+test('P08.01: observeViewport preserves aspect ratio under the hardware texture limit', () => {
+  const { sdk } = loadGuestSdkInMockEnv({ maxTextureSize: 1024, devicePixelRatio: 2 });
+  const element = { clientWidth: 2000, clientHeight: 1500 };
+  const sizes: number[][] = [];
+  const viewport = sdk.observeViewport(
+    element,
+    ({ backingWidth, backingHeight }: { backingWidth: number; backingHeight: number }) => {
+      sizes.push([backingWidth, backingHeight]);
     },
     { maxDimension: 4096 }
   );
-  assert.ok(latestMetrics);
-  assert.equal((latestMetrics as Record<string, number>).backingWidth, 1024);
-  assert.equal((latestMetrics as Record<string, number>).backingHeight, 1024);
+  // Rotate the same viewport, then shrink it below the hardware limit.
+  element.clientWidth = 1500;
+  element.clientHeight = 2000;
+  viewport.measure();
+  element.clientWidth = 320;
+  element.clientHeight = 240;
+  viewport.measure();
+  viewport.dispose();
+  assert.deepEqual(sizes, [[1024, 768], [768, 1024], [640, 480]]);
 });
 
 test('P08.02 & P08.03: resource tracker, object pool, quality helper, loop stats, and context-loss handling', async () => {
@@ -407,7 +411,7 @@ test('P08.02 & P08.03: resource tracker, object pool, quality helper, loop stats
   assert.equal(loop.isRunning(), false);
 });
 
-test('P08.04 & P08.05: origin gate, console cap, worker termination, and broker integrity checks', async () => {
+test('P08.04 & P08.05: origin gate, console cap, worker termination, and broker integrity checks', { timeout: 5000 }, async () => {
   // Worker creation, external rejection, and cleanup termination
   const env = loadGuestSdkInMockEnv({ withWorkerMock: true });
   assert.throws(() => env.sdk.createWorker('https://evil.example/worker.js'), /blocked/i);
@@ -522,8 +526,13 @@ test('P08.04 & P08.05: origin gate, console cap, worker termination, and broker 
   };
   const sentToGuest: Array<Record<string, unknown>> = [];
   const diagnostics: Array<{ level: string; msg: string }> = [];
+  let notifyFirstReply: () => void;
+  const firstReply = new Promise<void>(resolve => { notifyFirstReply = resolve; });
   const targetWindow: ScopedAssetBrokerTargetWindow = {
-    postMessage: (msg) => sentToGuest.push(msg as Record<string, unknown>),
+    postMessage(msg) {
+      sentToGuest.push(msg as Record<string, unknown>);
+      notifyFirstReply();
+    },
   };
 
   const broker = attachScopedAssetBroker({
@@ -547,7 +556,7 @@ test('P08.04 & P08.05: origin gate, console cap, worker termination, and broker 
     },
   });
 
-  await new Promise((r) => setTimeout(r, 25));
+  await firstReply;
   assert.equal(sentToGuest.length, 1);
   assert.equal(sentToGuest[0].type, 'STUDYVERSE_ASSET_ERROR');
   assert.equal(sentToGuest[0].code, 'integrity_failed');

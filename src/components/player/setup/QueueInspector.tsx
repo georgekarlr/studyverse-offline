@@ -51,15 +51,14 @@ export function QueueInspector({
   const [filterText, setFilterText] = useState('');
   const [filterType, setFilterType] = useState<StudyItemType | 'all'>('all');
   const [bulkTypeTarget, setBulkTypeTarget] = useState<StudyItemType | 'all'>('multiple_choice');
-  const [bulkModuleId, setBulkModuleId] = useState<string>(() => {
-    const firstGame = standardModules.find((m) => m.id !== 'standard' && isModuleCompatibleWithItem(m, bulkTypeTarget));
-    return firstGame?.id ?? 'standard';
-  });
-
-  const moduleMap = new Map(standardModules.map((m) => [m.id, m]));
   const bulkCompatibleModules = standardModules.filter(
     (m) => bulkTypeTarget === 'all' || isModuleCompatibleWithItem(m, bulkTypeTarget)
   );
+  const [bulkModuleId, setBulkModuleId] = useState<string>(
+    () => bulkCompatibleModules.find((m) => m.id !== 'standard')?.id ?? 'standard'
+  );
+
+  const moduleMap = new Map(standardModules.map((m) => [m.id, m]));
   const supportedSessionSet = new Set(supportedSessionTypes);
 
   const visibleEntries = queue
