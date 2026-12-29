@@ -290,6 +290,11 @@ export const TEXTURE_RUNTIME = String.raw`
     return entry;
   }
 
+  function __textureBase(clean,revision,compressed,opts) {
+    const variant=compressed ? [] : [opts?.srgb!==false,opts?.mipmaps!==false];
+    if (opts?.shared===false || (compressed && typeof opts?.onPreview==='function')) variant.push(++__privateTextureId);
+    return 'studyverse-texture/'+encodeURIComponent(JSON.stringify([clean,revision,variant]));
+  }
   // Two limits that select the same source pixels share one registry entry.
   async function __loadTexture(app,path,opts={}) {
     __checkAssetWork(opts.signal);
@@ -299,9 +304,7 @@ export const TEXTURE_RUNTIME = String.raw`
     if (!meta) throw Error('Choose a declared texture.');
     const cap=Math.min(__textureLimit(opts),app.graphicsDevice.maxTextureSize);
     const compressed=/\.dds$/i.test(clean);
-    const variant=compressed ? [] : [opts.srgb!==false,opts.mipmaps!==false];
-    if (opts.shared===false || (compressed && typeof opts.onPreview==='function')) variant.push(++__privateTextureId);
-    const base='studyverse-texture/'+encodeURIComponent(JSON.stringify([clean,__assetRevision(opts),variant]));
+    const base=__textureBase(clean,__assetRevision(opts),compressed,opts);
     // Resolve hard caps independently before joining a shared registry load.
     const dds=compressed ? await __selectDds(app,clean,meta,opts,cap,base) : null;
     if (opts.signal?.aborted) throw Error('Asset request aborted.');
@@ -312,18 +315,22 @@ export const TEXTURE_RUNTIME = String.raw`
   function __sameTextureSize(edge,a,b){
     return !edge || a===b || (a>=edge && b>=edge);
   }
-  async function __acquireTexture(app,clean,dds,opts,meta,limit,base) {
-    // Older projects lack dimensions. Coalesce the first decode per variant,
-    // then compare its own size limit against the measured source extent.
+  // Planning can inspect the same registry key without registering a
+  // texture, retaining a user or waking any queued decode.
+  function __registeredTexture(app,clean,dds,meta,limit,base,opts) {
     const known=dds || (meta.width>0 && meta.height>0);
     const edge=dds ? limit : known ? Math.max(meta.width,meta.height) : __textureSizes.get(meta);
     let entry=known ? null : __textureOwners.get(app.assets.getByUrl(base));
     if (!entry || !__sameTextureSize(edge,entry.limit,limit)) {
       const url=edge ? base+'/'+Math.min(edge,limit) : base;
       entry=(edge && __textureOwners.get(app.assets.getByUrl(url))) ||
-        __registerTexture(app,clean,url,dds,opts,limit,edge);
+        (opts && __registerTexture(app,clean,url,dds,opts,limit,edge));
     }
-    if (entry.users) __promote(entry.primary || entry.controller,opts);
+    return entry;
+  }
+  async function __acquireTexture(app,clean,dds,opts,meta,limit,base) {
+    const entry=__registeredTexture(app,clean,dds,meta,limit,base,opts);
+    if (entry.users && !entry.asset.loaded) __promote(entry.primary || entry.controller,opts);
     entry.users++;
     let released=false;
     function dispose(){
@@ -334,7 +341,7 @@ export const TEXTURE_RUNTIME = String.raw`
     try {
       const gpuBytes=await __awaitEngineLoad(entry.ready,opts.signal);
       __checkAssetWork(opts.signal);
-      if (!edge && !__sameTextureSize(__textureSizes.get(meta),entry.limit,limit)) {
+      if (!dds && !(meta.width && meta.height) && !__sameTextureSize(__textureSizes.get(meta),entry.limit,limit)) {
         dispose();
         return __acquireTexture(app,clean,dds,opts,meta,limit,base);
       }

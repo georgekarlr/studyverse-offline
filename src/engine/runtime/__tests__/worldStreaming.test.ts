@@ -306,3 +306,180 @@ test('Queued work reselects mip sizes after a quality change and releases its re
   assert.equal(world.getZoneState().residentAssets,1);
   world.dispose();
 });
+
+function worldTextures(t:TestContext,edge=32){
+  const manifest=['left.png','right.png','tile.png'].map(path=>({
+    path,mimeType:'image/png',width:edge,height:edge,byteLength:1,
+  }));
+  const env=nativeAppTest(buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest})+`
+    window.deliver=__onAssetBrokerMessage;
+    const createImageBitmap=async(_source,options)=>({
+      width:options.resizeWidth??${edge},height:options.resizeHeight??${edge},close(){}
+    });
+  `);
+  const {mockWindow,device,create,sdk}=env;
+  Object.assign(device,{_isImageBrowserInterface:()=>true,supportsImageBitmap:false,maxTextureSize:4096});
+  const requests:{type:string,path:string}[]=[];
+  mockWindow.parent={postMessage(message:typeof requests[number]){
+    if (message.type==='STUDYVERSE_ASSET_REQUEST') requests.push(message);
+  }};
+  const deliver=mockWindow.deliver as (event:unknown)=>void;
+  function complete(index:number){
+    deliver({source:mockWindow.parent,data:{...requests[index],
+      type:'STUDYVERSE_ASSET_RESPONSE',byteLength:1,buffer:new ArrayBuffer(1)}});
+  }
+  const app=create();
+  const api=mockWindow.StudyVerseAssets as {
+    loadTexture(app:object,path:string,opts:object):Promise<{texture:object,dispose():void}>;
+    dispose():void;
+  };
+  t.after(()=>{app.destroy();api.dispose();env.runCleanups();});
+  const reads:string[]=[];
+  const start=(path:string,opts:object={priority:'background'})=>api.loadTexture(app,path,opts);
+  function world(options={}){
+    return sdk.createWorldStreamer({app,manageGpuAssets:true,
+      zones:[{id:'start',neighbors:['next']},{id:'next',requiredAssets:['tile.png']}],
+      loadAsset(path:string,signal:AbortSignal,priority:string,revision:string){
+        reads.push(priority);
+        return start(path,{signal,priority,revision});
+      },...options});
+  }
+  return {mockWindow,requests,complete,reads,world,start,app};
+}
+
+for (const joined of [false,true]) test(
+  'Travel promotes a '+(joined?'shared':'queued')+' native texture before unrelated background reads finish',async t=>{
+    const tick=background(t);
+    const {world,requests,reads,start,complete,app}=worldTextures(t);
+    const others=['left.png','right.png'].map(path=>start(path));
+    if (joined) others.push(start('tile.png'));
+    const w=world();
+    await w.transitionTo('start');await tick();
+    assert.deepEqual(requests.map(r=>r.path),['left.png','right.png']);
+    const arriving=w.transitionTo('next');
+    await turn();
+    assert.deepEqual(requests.map(r=>r.path),['left.png','right.png','tile.png']);
+    complete(2);await turn();
+    assert.equal(w.getZoneState().activeZoneId,'next');
+    await arriving;
+    assert.deepEqual(reads,['background']);
+    complete(0);complete(1);
+    const handles=await Promise.all(others);
+    if (joined) assert.equal(w.getResource('tile.png').texture,handles[2].texture);
+    w.dispose();
+    handles.forEach(h=>h.dispose());
+    assert.equal(app.assets.list().length,0);
+  });
+
+test('Registry hits create independent texture handles and disappear after the last owner',async t=>{
+  const tick=background(t);
+  const {mockWindow,world,requests,complete,app}=worldTextures(t,1024);
+  mockWindow.__STUDYVERSE_POLICY__={workingSetBudgetBytes:10*MiB};
+  const first=world(),second=world(),other=world({revision:'different'});
+  const pending=first.transitionTo('next');
+  await turn();complete(0);await pending;
+  assert.ok(first.getZoneState().gpuBytes>5*MiB);
+  await other.transitionTo('start');await tick();
+  assert.deepEqual(other.getZoneState().loadedZones,['start']);
+  other.dispose();
+  await second.transitionTo('start');await tick();
+  const a=first.getResource('tile.png'),b=second.getResource('tile.png');
+  assert.ok(b);
+  assert.notEqual(a,b);
+  assert.equal(a.texture,b.texture);
+  assert.equal(requests.length,1);
+  first.dispose();
+  assert.equal(second.getResource('tile.png'),b);
+  second.dispose();
+  assert.equal(app.assets.list().length,0);
+});
+
+test('Changing size or revision during promotion never publishes stale results or restarts compatible reads',async t=>{
+  const tick=background(t);
+  const manifest=[{path:'small.png',mimeType:'image/png',byteLength:1,width:16,height:16},
+    {path:'large.png',mimeType:'image/png',byteLength:1,width:2048,height:2048}];
+  const {create,sdk,mockWindow,runCleanups}=nativeAppTest(
+    buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest}));
+  const app=create();
+  t.after(()=>{app.destroy();runCleanups();});
+  const api=mockWindow.StudyVerseAssets as {setTextureQuality(mode:string):void};
+  for (const change of ['size','revision']){
+    let version='initial';
+    api.setTextureQuality('original');
+    const closed:string[]=[],reads:string[]=[];
+    let finish!:()=>void;
+    const waiting=new Promise<void>(resolve=>{finish=resolve;});
+    const world=sdk.createWorldStreamer({app,manageGpuAssets:true,
+      zones:[{id:'home',neighbors:['next']},{id:'next',requiredAssets:manifest.map(m=>m.path)}],
+      revision:(path:string)=>path==='large.png'?version:'',
+      async loadAsset(path:string,_signal:AbortSignal,priority:string,revision:string){
+        reads.push(priority+' '+path);
+        if (priority==='background') await waiting;
+        return {revision,priority,gpuSize:128,dispose(){closed.push(path);}};
+      },
+    });
+    await world.transitionTo('home');await tick();
+    assert.equal(reads.length,2);
+    if (change==='size') api.setTextureQuality('performance');
+    else version='new';
+    const travel=world.transitionTo('next');
+    finish();await travel;
+    assert.deepEqual(reads,['background small.png','background large.png','required large.png']);
+    assert.deepEqual(closed,['large.png']);
+    assert.equal(world.getResource('large.png').revision,version);
+    assert.equal(world.getResource('large.png').priority,'required');
+    assert.equal(world.getZoneState().gpuBytes,256);
+    world.dispose();
+    assert.equal(closed.length,3);
+  }
+});
+
+test('Promoting a partially loaded neighbor replaces a stale early asset and waits for its unfinished sibling',async t=>{
+  const tick=background(t);
+  const {sdk,runCleanups}=loadGuestSdkInMockEnv();
+  t.after(runCleanups);
+  let revision='one',finish!:()=>void;
+  const gate=new Promise<void>(resolve=>{finish=resolve;});
+  const reads:string[]=[],released:string[]=[];
+  const w=sdk.createWorldStreamer({manageGpuAssets:true,
+    zones:[{id:'start',neighbors:['next']},{id:'next',requiredAssets:['early','slow']}],
+    revision:(path:string)=>path==='early'?revision:'',
+    async loadAsset(path:string,_signal:AbortSignal,_priority:string,version:string){
+      reads.push(path+version);
+      if (path==='slow') await gate;
+      return {version,gpuSize:64,dispose(){released.push(path+version);}};
+    },
+  });
+  await w.transitionTo('start');await tick();
+  assert.equal(w.getResource('early').version,'one');
+  revision='two';
+  const arriving=w.transitionTo('next');
+  await turn();
+  assert.equal(w.getZoneState().targetZoneId,'next');
+  assert.deepEqual(reads,['earlyone','slow','earlytwo']);
+  finish();await arriving;
+  assert.equal(w.getResource('early').version,'two');
+  assert.deepEqual(released,['earlyone']);
+  assert.equal(w.getZoneState().residentAssets,2);
+  w.dispose();
+  assert.equal(released.length,3);
+});
+
+test('A continuously changing revision fails cleanly and a stable destination remains retryable',async t=>{
+  const {sdk,runCleanups}=loadGuestSdkInMockEnv();
+  t.after(runCleanups);
+  let id=0,stable=false;
+  const w=sdk.createWorldStreamer({manageGpuAssets:true,zones:[{id:'end',requiredAssets:['key']}],
+    revision:()=>stable?'settled':String(++id),
+    loadAsset(_path:string,_signal:AbortSignal,_priority:string,revision:string){
+      return {revision,gpuSize:64,dispose(){}};
+    },
+  });
+  await assert.rejects(w.transitionTo('end'),/kept changing/);
+  assert.equal(w.getZoneState().activeReads,0);
+  assert.equal(w.getResource('key'),null);
+  stable=true;
+  await w.transitionTo('end');
+  assert.equal(w.getResource('key').revision,'settled');
+  w.dispose();
+});

@@ -74,8 +74,7 @@ export const WORLD_STREAMING_SOURCE = String.raw`
       return memoryPressure || gameplayPaused || (typeof document!=='undefined' && document.hidden) ||
         appBindings.get(opts.app)?.idle===true;
     }
-    // The tracker can defer dispatch by a microtask. Return that work to
-    // the same queue if a pause intervenes, preserving owners and priority.
+    // Retries keep the original claim, owners and queue priority.
     const deferred=Symbol(), overBudget=Symbol();
     function variant(path,forecast) {
       const app=opts.app || soleApp(), device=app?.graphicsDevice;
@@ -122,44 +121,140 @@ export const WORLD_STREAMING_SOURCE = String.raw`
           if (compatible(path,hit.variant,variant(path))) return;
         } catch (_e) { /* Resolve a failing revision through the normal load error path. */ }
         retireAsset(path);
-        gpuCache.dispose(path);
+        safeRelease(path);
       }
       zone.requiredAssets.forEach(check);
       if (records.get(zone.id)?.optionalStarted) zone.optionalAssets.forEach(check);
     }
+    function registeredModel(path,selection) {
+      if (!selection.app || typeof __registeredModel!=='function') return;
+      const {app,revision,cap}=selection;
+      const groups=__playCanvasApps.get(app)?.modelGroups;
+      const group=groups?.get(__engineAssetUrl(path,revision));
+      return group && __registeredModel(app,group,Math.min(group.edge,cap));
+    }
+    // Inspect only the default native variant in this app. Still go through
+    // the loader to obtain an independent claim (especially a texture handle).
+    // A registry URL alone does not prove that an allocation is accounted for.
+    function sharedAllocation(path,selection) {
+      if (!gpuCache || !resident?.size || !selection.app || !selection.cap ||
+          selection.bytes || typeof __playCanvasApps==='undefined') return false;
+      const {app,device,cap,revision}=selection;
+      let native;
+      if (/\.glb$/i.test(path)) native=registeredModel(path,selection);
+      else {
+        const meta=metadata(path), dds=/\.dds$/i.test(path);
+        if (!meta || !(dds || __rasterTypes.has(meta.mimeType || meta.mediaType))) return false;
+        let limit=cap;
+        if (dds) {
+          const layout=__ddsLayouts.get(meta);
+          if (layout?.revision!==revision || !device.extCompressedTextureS3TC) return false;
+          const mip=layout.mips[__ddsFirstLevel(device,layout.mips,cap,false)];
+          limit=Math.max(mip.w,mip.h);
+        }
+        const base=__textureBase(path,revision,dds);
+        const entry=__registeredTexture(app,path,dds,meta,limit,base);
+        if (!entry?.asset.loaded || entry.closed) return false;
+        native=entry.asset.resource;
+      }
+      const group=native && resident.get(native);
+      return !!group?.gpu && !group.retired;
+    }
+    function canDonate(path,hit,selection) {
+      const old=hit.variant;
+      return !compact && !memoryPressure && hit.resource?.type==='container' &&
+        old.app===selection.app && old.device===selection.device && old.revision===selection.revision &&
+        registeredModel(path,old)===hit.resource;
+    }
     function freeReservation(e) {
       pendingWorldBytes-=e.reserved;
       e.reserved=0;
+      if (typeof __backgroundLoads!=='undefined') __backgroundLoads.delete(e.controller.signal);
     }
     function loadZoneAsset(e) {
-      // Reuse the planned native mip sizes unless quality, revision or
-      // device changed while this read waited for a slot.
-      const selection=variant(e.path,e.forecast);
+      if (e.controller.signal.aborted) throw new Error('Zone asset load cancelled.');
+      const required=priority(e)===0;
+      if (!required && prefetchPaused()) throw deferred;
+      const selection=e.selection=variant(e.path,e.forecast);
       e.forecast=null;
       const hit=gpuCache?.peek(e.path);
-      if (hit) {
-        if (hit.refs || compatible(e.path,hit.variant,selection)) return gpuCache.acquire(e.path);
-        gpuCache.dispose(e.path);
+      if (hit && (hit.refs || compatible(e.path,hit.variant,selection))) {
+        e.cached=hit;
+        return hit.resource;
       }
-      const bytes=selection.cost===undefined ? customBytes(e.path) : selection.bytes;
-      function load() {
+      e.cached=null;
+      if (selection.cost===undefined) selection.bytes=customBytes(e.path);
+      if (!required || hit) {
+        // A stale container can supply PlayCanvas meshes and decoded pixels
+        // until the replacement is retained. Reserve the full replacement
+        // even if its parser might ultimately share part of that allocation.
+        refreshEngineMemory();
         if (e.controller.signal.aborted) throw new Error('Zone asset load cancelled.');
-        const required=priority(e)===0;
+        if (!required && prefetchPaused()) throw deferred;
+        let cost;
+        try {
+          cost=sharedAllocation(e.path,selection) ? 0 :
+            selection.cost ?? prefetchBytes(e.path,selection,selection.bytes);
+        } catch (_e) { cost=Infinity; }
+        const donate=hit && Number.isFinite(cost) && cost<=headroom() && canDonate(e.path,hit,selection);
+        if (hit && !donate) {
+          gpuCache.dispose(e.path);
+          if (!required) refreshEngineMemory();
+        }
         if (!required) {
-          if (prefetchPaused()) throw deferred;
-          // Recheck after waiting in the queue. Another world, a newly
-          // submitted scene or a pressure sweep may have changed the cost.
-          refreshEngineMemory();
           if (e.controller.signal.aborted) throw new Error('Zone asset load cancelled.');
           if (prefetchPaused()) throw deferred;
-          const cost=selection.cost ?? prefetchBytes(e.path,selection,bytes);
           if (!Number.isFinite(cost) || cost>headroom()) throw overBudget;
+        }
+        if (!required || donate) {
           pendingWorldBytes+=cost;
           e.reserved=cost;
         }
-        return loadAsset(e.path,e.controller.signal,required ? 'required' : 'background',selection.revision);
       }
-      return gpuCache ? gpuCache.acquire(e.path,load,{category:'gpu',bytes,variant:selection}) : load();
+      const rank=required ? 'required' : 'background';
+      if (!required && typeof __trackPriority==='function') __trackPriority(e.controller,{priority:rank});
+      return loadAsset(e.path,e.controller.signal,rank,selection.revision);
+    }
+    // The world queue already owns the one in-flight promise per path.
+    // Retain synchronously at completion instead of queuing a second acquire.
+    function finishRead(e,value) {
+      freeReservation(e);
+      if (gpuCache) {
+        if ((e.cached && gpuCache.peek(e.path)!==e.cached) ||
+            (value?.type==='container' && value.registry && value.loaded===false))
+          throw Error('Cached asset was unloaded.');
+        gpuCache.retain(e.path,value,{category:'gpu',bytes:e.selection.bytes,variant:e.selection});
+      }
+      let accepted=false;
+      try {
+        if (disposed || !e.owners.size || e.controller.signal.aborted)
+          throw new Error('Zone asset load cancelled.');
+        if (gpuCache) {
+          const current=variant(e.path,e.selection);
+          if (current!==e.selection && !compatible(e.path,e.selection,current)) {
+            // A native first load may already have downscaled at decode.
+            // Otherwise the same claim awaits its replacement, without ever
+            // publishing the stale result to the destination.
+            if (value?.type==='container' && registeredModel(e.path,current)===value) {
+              gpuCache.peek(e.path).variant=current;
+            } else {
+              // An unstable revision callback must not trap the guest in
+              // a microtask loop. Surface the failure through normal retry.
+              e.reselections=(e.reselections || 0)+1;
+              if (e.reselections>3) throw Error('Asset selection kept changing. Retry the zone.');
+              e.forecast=current;
+              throw deferred;
+            }
+          }
+        }
+        accepted=true;
+        e.state='ready';
+        readyAssets++;
+        e.resolve();
+      } finally {
+        e.selection=e.cached=null;
+        if (!accepted) safeRelease(e.path);
+      }
     }
     function safeRelease(path) {
       if (gpuCache) gpuCache.release(path,{immediate:compact || memoryPressure});
@@ -195,23 +290,11 @@ export const WORLD_STREAMING_SOURCE = String.raw`
         }
         entry.state = 'loading'; activeReads++;
         (function(e) {
-          Promise.resolve().then(function() {
-            if (e.controller.signal.aborted) throw new Error('Zone asset load cancelled.');
-            return loadZoneAsset(e);
-          }).then(function(value) {
-            freeReservation(e);
-            if (disposed || !e.owners.size || e.controller.signal.aborted || (gpuCache && gpuCache.get(e.path)!==value)) {
-              e.state='failed';
-              safeRelease(e.path);
-              if (assets.get(e.path) === e) assets.delete(e.path);
-              e.reject(new Error('Zone asset load cancelled.'));
-            } else {
-              e.state='ready';
-              readyAssets++;
-              e.resolve();
+          Promise.resolve().then(()=>loadZoneAsset(e)).then(value=>finishRead(e,value)).catch(function(error) {
+            if (e.selection) {
+              freeReservation(e);
+              e.selection=e.cached=null;
             }
-          }, function(error) {
-            freeReservation(e);
             if ((error===deferred || (error===overBudget && priority(e)===0)) && !e.controller.signal.aborted) {
               e.state='queued';
               queue.push(e);
@@ -280,15 +363,21 @@ export const WORLD_STREAMING_SOURCE = String.raw`
       // even when its path is beyond the current worker window.
       if (assets.size) for (const path of paths) {
         const entry=assets.get(path);
-        if (!entry || entry.controller.signal.aborted || record.claims.has(path)) continue;
+        if (!entry || entry.controller.signal.aborted) continue;
+        if (zone.id===targetZoneId && entry.state==='loading' && typeof __promote==='function')
+          __promote(entry.controller);
+        if (record.claims.has(path)) continue;
         own(record,entry);
         if (entry.state!=='ready') jobs.push(entry.promise);
       }
-      if (record.loading) {
+      if (record.loading && !record.stale) {
         // Promoting a neighbor can uncover reads started by a later prefetch.
         if (!jobs.length) return record;
         jobs.push(record.promise);
       } else {
+        // A completed dependency can go stale while its siblings still load.
+        // Join their work and revisit any missing path behind the cursor.
+        if (record.loading) jobs.push(record.promise);
         record.stale=false;
         record.loading=true;
         // Bound new work independently of the shared priority queue.
@@ -410,6 +499,7 @@ export const WORLD_STREAMING_SOURCE = String.raw`
           const selection=variant(path), cached=gpuCache?.peek(path);
           if (cached && compatible(path,cached.variant,selection)) return 0;
           selection.bytes=customBytes(path);
+          if (sharedAllocation(path,selection)) return 0;
           selection.cost=prefetchBytes(path,selection,selection.bytes);
           plan.set(path,selection);
           return selection.cost;

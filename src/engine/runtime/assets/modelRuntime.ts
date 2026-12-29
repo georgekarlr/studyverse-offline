@@ -99,14 +99,18 @@ export const MODEL_RUNTIME = String.raw`
     asset.once('remove',forget);
   }
 
+  function __registeredModel(app,group,size){
+    const asset=group?.live.get(size);
+    if (asset?.loaded && asset.resource && app.assets.getByUrl(asset.file.url)===asset) return asset;
+  }
   async function __loadModelVariant(app,clean,base,revision,opts,buffer){
     const state=__engineFor(app), {pc,loading}=state, registry=app.assets;
     const groups=state.modelGroups ??= new Map();
-    const limit=Math.min(app.graphicsDevice.maxTextureSize || 8192,__textureLimit(opts));
+    let limit=Math.min(app.graphicsDevice.maxTextureSize || 8192,__textureLimit(opts));
     let group=groups.get(base);
     const size=group ? Math.min(group.edge,limit) : limit;
-    const ready=group?.live.get(size);
-    if (ready?.loaded && ready.resource) return ready;
+    const ready=__registeredModel(app,group,size);
+    if (ready) return ready;
     // The first parse measures the largest source edge. Concurrent callers
     // share those bytes and only create another asset for a different result.
     const url=group && size!==group.first ? 'studyverse-model/'+size+'/'+base : base;
@@ -132,6 +136,12 @@ export const MODEL_RUNTIME = String.raw`
           signal:controller.signal,priority:opts.priority,revision,cache:false
         },true);
         if (controller.signal.aborted) throw Error('Asset request aborted.');
+        // The first container has no size-specific registry key yet. If a
+        // solitary caller lowered automatic quality during transport, avoid
+        // decoding the discarded high-resolution images altogether. Never
+        // increase the admission cost or change an explicit or shared load.
+        if (initial && work.users===1 && opts.maxSize==null && !opts.original)
+          limit=Math.min(limit,__textureLimit());
         const existing=registry.getByUrl(url);
         const asset=existing || new pc.Asset('container','container',{url,filename:clean});
         const dimensions={edge:0};

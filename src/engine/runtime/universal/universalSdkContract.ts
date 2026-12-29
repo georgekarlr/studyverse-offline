@@ -8,7 +8,7 @@
 
 export const UNIVERSAL_SDK_PACKAGE_NAME = 'studyverse/sdk';
 export const UNIVERSAL_SDK_BUILTIN_ID = '__builtin:studyverse/sdk';
-export const UNIVERSAL_SDK_VERSION = '4.26.0';
+export const UNIVERSAL_SDK_VERSION = '4.27.0';
 
 export const UNIVERSAL_SDK_EXPORTS = [
   'SDK_VERSION',
@@ -100,7 +100,7 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   },
   {
     name: 'createWorldStreamer',
-    summary: 'Zone streamer with shared ownership, priority reads, pressure-aware neighbor prefetch and checkpoint protection. Whole neighbors and optional scenery share a 75% working budget, including PlayCanvas usage, tracked resources and pending reads. Matching cached resources count once. Estimates cover fitted GLB geometry and textures and selected DDS mip levels. Unknown GLB and DDS costs wait for explicit travel. Supply gpuBytes(path) for a custom estimate. Managed cache reuse respects the device, effective quality and revision. Supply revision(path) for changing content and forward the fourth loadAsset argument to the reader. Hidden or paused games defer new optional and neighboring reads until play resumes. Required transitions remain available. Required assets load concurrently in any completion order, with up to four reads shared by all zones or two on compact devices or under memory pressure. Changing destination preserves shared required assets anywhere in the list, including pending reads. All required assets must finish before entry. Use manageGpuAssets and getResource for disposable GPU objects. After native unload, getResource returns null. Use transitionTo to reacquire missing resources. A custom releaseAsset takes precedence. Forward the signal and priority to asset readers. getZoneState reports prefetchPaused, compactMode, activeReads, queuedReads, residentAssets and estimated gpuBytes.',
+    summary: 'Zone streamer with shared ownership, priority reads, pressure-aware neighbor prefetch and checkpoint protection. Whole neighbors and optional scenery share a 75% working budget, including PlayCanvas usage, tracked resources and pending reads. Managed worlds on the same PlayCanvas app count matching registered GPU resources once. Estimates cover fitted GLB geometry and textures and selected DDS mip levels. Unknown GLB and DDS costs wait for explicit travel. Supply gpuBytes(path) for a custom estimate. Managed loads recheck the device, effective quality and revision before publishing. Compatible GLB geometry and pixels can be reused if memory permits. Supply revision(path) for changing content and forward the fourth loadAsset argument to the reader. Hidden or paused games defer new optional and neighboring reads until play resumes. Required transitions remain available. Required assets load concurrently in any completion order, with up to four reads shared by all zones or two on compact devices or under memory pressure. Changing destination preserves shared reads and promotes pending assets in the transfer and decode queues. All required assets must finish before entry. Use manageGpuAssets and getResource for disposable GPU objects. After native unload, getResource returns null. Use transitionTo to reacquire missing resources. A custom releaseAsset takes precedence. Forward the signal and priority to asset readers. getZoneState reports prefetchPaused, compactMode, activeReads, queuedReads, residentAssets and estimated gpuBytes.',
   },
   {
     name: 'createObjectPool',

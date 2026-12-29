@@ -19,7 +19,7 @@ The game sandbox supplies one external package, `playcanvas`. The optional `stud
 | `advanced-3d` | Use `standard-3d` and enable only the native features the scene uses with `sprites: true`, `particles: true` and `batching: true`. |
 | A separate browser frame loop | For new projects, start the application once and attach a capped SDK loop with `loop.start(app)`. |
 
-SDK 4.26.0 rejects earlier SDK locks. Resolve retired imports, opt into required systems and rebuild with the current packages. Previously exported runnable games retain their own code until rebuilt. Local WebAssembly jobs remain available only when the project declares a WebAssembly asset. No physics or decoder package is downloaded for them.
+SDK 4.27.0 rejects earlier SDK locks. Resolve retired imports, opt into required systems and rebuild with the current packages. Previously exported runnable games retain their own code until rebuilt. Local WebAssembly jobs remain available only when the project declares a WebAssembly asset. No physics or decoder package is downloaded for them.
 
 Session Live Test, saved practice and exported games use the same inspected dimensions to select the PlayCanvas texture loader. Inline bytes travel separately from the manifest. The asset store keeps only the decoded bytes. The browser must support native typed array Base64 conversion. Inline assets use strict decoding. Imports retain their file, size and integrity checks. For runtime tests on Node 24, pass `--js-base-64` to Node to enable these built-ins.
 
@@ -60,11 +60,17 @@ For repeated geometry, group nearby objects that share a mesh and material. Use 
 
 Pass the PlayCanvas application to `createWorldStreamer` and set `manageGpuAssets` to true. Return the asset from `StudyVerseAssets.loadModel` in `loadAsset`. Forward the signal and priority. For a separate resource tracker, retain the asset in the `gpu` category. Both paths count native vertex buffers, index buffers and textures once per allocation, including across overlapping quality levels. `getZoneState().gpuBytes` includes managed assets still held in the streamer's cache.
 
-The streamer reserves up to 75% of the working budget for the current scene and background work together. It checks PlayCanvas memory, tracked allocations and pending reads across worlds in the guest. It admits whole neighbors in priority order and uses the remaining space for individual scenery items. A shared path or a compatible cached allocation costs no extra space. A queued read checks available memory again when it starts. Required travel always takes priority.
+The streamer reserves up to 75% of the working budget for the current scene and background work together. It checks PlayCanvas memory, tracked allocations and pending reads across worlds in the guest. It admits whole neighbors in priority order and uses the remaining space for individual scenery items. A shared path or a compatible cached allocation costs no extra space. Managed worlds also check the PlayCanvas asset registry and tracked GPU ownership in the same application. A matching model or default texture already counted by another world needs no second reservation. Each world still acquires and releases its own claim. A queued read checks available memory again when it starts.
 
-GLB estimates include geometry, the renderer’s index format and fitted texture mipmaps. For supported flat DXT1, DXT3 and DXT5 textures, the streamer uses PlayCanvas level sizes and the same authored mip selection as the loader. The first upload still verifies the file header. Unknown or unsupported GLB and DDS layouts wait for explicit travel. Supply `gpuBytes(path)` for a custom loader, fallback or size override.
+Forward the original signal and priority through to the reader. When a neighbor becomes the destination, the same job moves ahead of optional reads in the broker and decoder queues. Unrelated transfers can finish independently.
 
-Idle entries are reused only when the application, graphics device, revision and effective texture size agree. A change of quality preserves current and checkpoint assets until their owners release them. For mutable content, set `revision(path)` on the streamer and forward the fourth argument of `loadAsset(path, signal, priority, revision)` to the asset reader. Change the revision when a custom loader changes how it selects a variant.
+GLB estimates include geometry, the renderer’s index format and fitted texture mipmaps. For supported flat DXT1, DXT3 and DXT5 textures, the streamer uses PlayCanvas level sizes and the same authored mip selection as the loader. The first upload still verifies the file header. Unknown or unsupported GLB and DDS layouts wait for explicit travel. Supply `gpuBytes(path)` for a custom loader, private texture, fallback or size override.
+
+Idle entries are reused only when the application, graphics device, revision and effective texture size agree. A change of quality preserves current and checkpoint assets until their owners release them. The streamer rechecks pending uploads before making them available. A lower automatic cap during a single initial GLB transfer can take effect before image decoding. A stale result is replaced under the same zone request.
+
+When the full replacement fits the remaining allowance, PlayCanvas can reuse compatible meshes and decoded pixels from the previous idle model. The old container is released when the replacement is retained. Compact devices and worlds under memory pressure release unused resources first.
+
+For mutable content, set `revision(path)` on the streamer and forward the fourth argument of `loadAsset(path, signal, priority, revision)` to the asset reader. Keep the revision stable until the content or custom variant changes. A continuously changing revision stops the load so the caller can retry the zone.
 
 ## Timing and native resources
 

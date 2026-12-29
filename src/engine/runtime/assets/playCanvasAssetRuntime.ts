@@ -46,11 +46,22 @@ export const PLAYCANVAS_ASSET_RUNTIME = String.raw`
     return opts?.priority==='background' && __backgroundLoads.get(opts.signal)?.background!==false;
   }
   function __promote(controller,opts){
-    if (!controller || opts?.priority==='background') return;
+    if (!controller) return;
     const work=__backgroundLoads.get(controller.signal);
     if (!work?.background) return;
+    // A second background caller can join an existing registry load. Keep
+    // its promotion connected without coupling either caller's cancellation.
+    if (__isBackground(opts)) {
+      const caller=__backgroundLoads.get(opts.signal);
+      if (caller && caller!==work) (caller.joined ??= new Set()).add(controller);
+      return;
+    }
     work.background=false;
     if (work.tx) work.tx.background=false;
+    if (work.joined) {
+      for (const job of work.joined) __promote(job);
+      work.joined.clear();
+    }
     work.pump?.();
   }
   // Keep only in-flight jobs here. Completed assets belong to the
@@ -83,6 +94,9 @@ export const PLAYCANVAS_ASSET_RUNTIME = String.raw`
       }
     });
   }
+  function __engineAssetUrl(clean,revision) {
+    return (revision ? 'studyverse-revision/'+encodeURIComponent(revision)+'/' : 'studyverse-local/') + clean;
+  }
   async function __loadEngineAsset(app, path, type, opts = {}) {
     const {pc, loading} = __engineFor(app);
     const clean = __normAssetPath(path);
@@ -96,7 +110,7 @@ export const PLAYCANVAS_ASSET_RUNTIME = String.raw`
     const signal = opts.signal;
     if (signal?.aborted) throw Error('Asset request aborted.');
     const revision=__assetRevision(opts);
-    const url = (revision ? 'studyverse-revision/'+encodeURIComponent(revision)+'/' : 'studyverse-local/') + clean;
+    const url=__engineAssetUrl(clean,revision);
     if (model) {
       if (typeof __loadModelVariant!=='function') throw Error('Choose a declared GLB model.');
       return __loadModelVariant(app,clean,url,revision,opts);

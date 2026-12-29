@@ -17,7 +17,7 @@ import {
   type ScopedAssetBrokerTargetWindow,
 } from '../scopedAssetBroker';
 import { decodeSessionGlbAsync } from '../../sessionGlbDecode.js';
-import { loadGuestSdkInMockEnv } from '../../__tests__/playCanvasHarness';
+import { loadGuestSdkInMockEnv, nativeAppTest } from '../../__tests__/playCanvasHarness';
 import { buildGuestAssetRuntimeScript } from '../guestAssetRuntime';
 import {
   prepareUniversalProjectAssets,
@@ -1352,4 +1352,116 @@ test('Removing a native raster during decode closes the late bitmap and leaves a
   assert.equal(app.assets.list()[0].resource,fresh.texture);
   fresh.dispose();
   assert.equal(counts.closed,2);
+});
+
+// Exercise the native PlayCanvas container, mesh and texture handlers with
+// deterministic broker deliveries. Only the browser image decoder is stubbed.
+function streamedModel(t:TestContext,budgetMiB:number){
+  const path='world.glb',image=modelImage();
+  for (const offset of [16,20]) new DataView(image.buffer).setUint32(offset,2048);
+  const bytes=makeFakeGlb([image]);
+  const manifest=[{path,byteLength:bytes.byteLength,mimeType:'model/gltf-binary',
+    modelGpu:{geometryBytes:128,uint8Indices:0,textureSizes:[2048,2048]}}];
+  const source=buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest});
+  const env=nativeAppTest(source+`
+    window.deliver=__onAssetBrokerMessage;
+    const createImageBitmap=async (_source,options)=>({
+      width:options.resizeWidth??2048,height:options.resizeHeight??2048,close(){}
+    });
+  `);
+  Object.assign(env.device,{maxTextureSize:4096,_isImageBrowserInterface:()=>true,supportsImageBitmap:false});
+  const {sdk,mockWindow}=env;
+  const counts={reads:0,beforeReply:()=>{}};
+  mockWindow.__STUDYVERSE_POLICY__={workingSetBudgetBytes:budgetMiB*1024**2};
+  const deliver=mockWindow.deliver as (event:unknown)=>void;
+  mockWindow.parent={postMessage(message:{type:string}){
+    if (message.type!=='STUDYVERSE_ASSET_REQUEST') return;
+    counts.reads++;
+    counts.beforeReply();
+    queueMicrotask(()=>deliver({source:mockWindow.parent,data:{...message,type:'STUDYVERSE_ASSET_RESPONSE',
+      byteLength:bytes.byteLength,buffer:bytes.slice().buffer}}));
+  }};
+  const app=env.create();
+  const api=mockWindow.StudyVerseAssets as {
+    setTextureQuality(mode:string):void;
+    loadModel(app:AppBase,path:string,opts:object):Promise<Asset>;
+    dispose():void;
+  };
+  api.setTextureQuality('original');
+  t.after(()=>{app.destroy();api.dispose();env.runCleanups();});
+  const zones=[{id:'model',requiredAssets:[path]},{id:'empty'},{id:'near',neighbors:['model']}];
+  function world(options={}){
+    return sdk.createWorldStreamer({app,manageGpuAssets:true,zones,
+      loadAsset(key:string,signal:AbortSignal,priority:string,revision:string){
+        return api.loadModel(app,key,{signal,priority,revision});
+      },...options});
+  }
+  return {api,sdk,world,path,counts};
+}
+
+test('Two worlds share native model residency without bypassing revision, estimate or ownership checks',async t=>{
+  const {world,path,counts}=streamedModel(t,48);
+  const first=world();
+  await first.transitionTo('model');
+  const asset=first.getResource(path);
+  assert.ok(first.getZoneState().gpuBytes>20*1024**2);
+  for (const options of [{revision:'new'},{gpuBytes:()=>24*1024**2}]){
+    const other=world(options);
+    await other.transitionTo('near');
+    await new Promise(resolve=>setTimeout(resolve,40));
+    assert.equal(other.getResource(path),null);
+    other.dispose();
+  }
+  const second=world();
+  await second.transitionTo('near');
+  await new Promise(resolve=>setTimeout(resolve,40));
+  assert.equal(second.getResource(path),asset);
+  assert.equal(counts.reads,1);
+  first.dispose();
+  assert.equal(asset.loaded,true);
+  await second.transitionTo('model');
+  assert.equal(second.getResource(path),asset);
+  second.dispose();
+  assert.equal(asset.loaded,false);
+});
+
+test('A managed quality switch borrows native meshes only when the full replacement fits',async t=>{
+  const {api,sdk,world,path,counts}=streamedModel(t,96);
+  for (const tight of [false,true]){
+    const tracker=sdk.createResourceTracker();
+    const w=world();
+    api.setTextureQuality('original');
+    await w.transitionTo('model');
+    const old=w.getResource(path),mesh=old.resource.renders[0].resource.meshes[0];
+    assert.equal(old.resource.textures[0].resource.width,2048);
+    await w.transitionTo('empty');
+    await new Promise(resolve=>setTimeout(resolve,40));
+    assert.equal(w.getResource(path),null);
+    if (tight) tracker.retain('other',{}, {bytes:50*1024**2});
+    const before=counts.reads;
+    api.setTextureQuality('performance');
+    await w.transitionTo('model');
+    const next=w.getResource(path);
+    assert.equal(next.resource.textures[0].resource.width,1024);
+    assert.equal(next.resource.renders[0].resource.meshes[0]===mesh,!tight);
+    assert.equal(counts.reads-before,tight?1:0);
+    assert.equal(old.loaded,false);
+    assert.ok(w.getZoneState().gpuBytes<6*1024**2);
+    w.dispose();tracker.disposeAll();
+    assert.equal(next.loaded,false);
+  }
+});
+
+test('A quality drop during the first managed GLB transfer selects the smaller upload before parsing',async t=>{
+  const {api,world,path,counts}=streamedModel(t,96);
+  const w=world();
+  counts.beforeReply=()=>api.setTextureQuality('performance');
+  await w.transitionTo('model');
+  const model=w.getResource(path);
+  assert.equal(counts.reads,1);
+  assert.equal(model.resource.textures[0].resource.width,1024);
+  assert.equal(model.file.url,'studyverse-local/'+path);
+  assert.ok(w.getZoneState().gpuBytes<6*1024**2);
+  w.dispose();
+  assert.equal(model.loaded,false);
 });
