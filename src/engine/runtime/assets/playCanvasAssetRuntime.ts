@@ -11,6 +11,15 @@ export const PLAYCANVAS_ASSET_RUNTIME = String.raw`
     if (!state || !app.graphicsDevice || __assetDisposed) throw Error('Use an active PlayCanvas application.');
     return state;
   }
+  function __awaitEngineLoad(promise,signal) {
+    if (!signal) return promise;
+    return new Promise((resolve,reject) => {
+      const abort = () => reject(Error('Asset request aborted.'));
+      signal.addEventListener('abort',abort,{once:true});
+      if (signal.aborted) abort();
+      promise.then(resolve,reject).finally(() => signal.removeEventListener('abort',abort));
+    });
+  }
   async function __loadEngineAsset(app, path, type, opts = {}) {
     const {pc, loading} = __engineFor(app);
     const clean = __normAssetPath(path);
@@ -74,12 +83,7 @@ export const PLAYCANVAS_ASSET_RUNTIME = String.raw`
     // One cancelled consumer must not cancel a second caller's decode.
     job.users++;
     try {
-      if (!signal) return await job.promise;
-      return await new Promise((resolve,reject) => {
-        const abort = () => reject(Error('Asset request aborted.'));
-        signal.addEventListener('abort', abort, {once:true});
-        job.promise.then(resolve,reject).finally(() => signal.removeEventListener('abort',abort));
-      });
+      return await __awaitEngineLoad(job.promise,signal);
     } finally {
       job.users--;
       // The byte broker can cancel. A PlayCanvas decode already in flight

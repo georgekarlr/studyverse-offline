@@ -78,36 +78,94 @@ export const TEXTURE_RUNTIME = String.raw`
     });
   }
 
-  // Use one native resource contract for raster images and streamed DDS.
-  // Keep the decoded source available for PlayCanvas device restoration.
-  async function __loadTexture(app, path, opts={}) {
-    if (/\.dds$/i.test(path)) return __loadDds(app,path,opts);
+  async function __openRaster(app, path, opts) {
     const {pc}=__engineFor(app);
-    const limit=Math.min(__textureLimit(opts), app.graphicsDevice.maxTextureSize);
-    const bitmap=await __loadTextureBitmap(path,{...opts,original:false,maxSize:limit});
-    let texture, released=false;
-    function dispose() {
-      if (released) return;
-      released=true;
-      app.off('destroy',dispose);
-      __textureDisposers.delete(dispose);
-      texture?.destroy();
-      bitmap.close();
-    }
+    const bitmap=await __loadTextureBitmap(path,opts);
+    let texture;
     try {
       __checkAssetWork(opts.signal);
       __engineFor(app);
-      const {width,height}=bitmap;
       const mipmaps=opts.mipmaps!==false;
       texture=new pc.Texture(app.graphicsDevice,{
-        width,height,mipmaps,
+        width:bitmap.width,height:bitmap.height,mipmaps,
         format:opts.srgb===false ? pc.PIXELFORMAT_RGBA8 : pc.PIXELFORMAT_SRGBA8,
         minFilter:mipmaps ? pc.FILTER_LINEAR_MIPMAP_LINEAR : pc.FILTER_LINEAR
       });
       texture.setSource(bitmap);
-      __textureDisposers.add(dispose);
-      app.once('destroy',dispose);
-      return {texture,width,height,gpuBytes:texture.gpuSize,dispose};
+      return {texture,source:bitmap,gpuBytes:texture.gpuSize};
+    } catch (error) {texture?.destroy();bitmap.close();throw error;}
+  }
+
+  // Registry identity is per application and upload configuration. The
+  // weak metadata holds only lifetime information, never a second cache.
+  const __textureOwners=new WeakMap();
+  let __privateTextureId=0;
+  function __registerTexture(app,clean,url,dds,opts) {
+    const {pc}=__engineFor(app), registry=app.assets;
+    const asset=new pc.Asset('texture','texture',{url,filename:clean});
+    const controller=new AbortController();
+    const entry={asset,users:0,closed:false,dispose,ready:null};
+    function dispose(){
+      if (entry.closed) return;
+      entry.closed=true;
+      app.off('destroy',dispose);
+      __textureDisposers.delete(dispose);
+      controller.abort();
+      asset.loading=false;
+      registry.remove(asset);
+      asset.unload();
+    }
+    __textureOwners.set(asset,entry);
+    __textureDisposers.add(dispose);
+    app.once('destroy',dispose);
+    asset.loading=true;
+    const options={...opts,signal:controller.signal};
+    const source=dds ? __openDds(app,clean,options,asset) : __openRaster(app,clean,options);
+    entry.ready=source.then(result=>{
+      if (entry.closed || __assetDisposed) {
+        result.texture.destroy();
+        result.source?.close();
+        throw Error('Texture loading stopped.');
+      }
+      asset.loading=false;
+      asset.loaded=true;
+      // Keep ImageBitmap available for native device recovery until unload.
+      if (result.source) asset.once('unload',()=>result.source.close());
+      asset.resource=result.texture;
+      asset.fire('load',asset);
+      return result.gpuBytes;
+    }).catch(error=>{dispose();throw error;});
+    try {registry.add(asset);}
+    catch (error) {dispose();entry.ready.catch(()=>{});throw error;}
+    return entry;
+  }
+
+  async function __loadTexture(app,path,opts={}) {
+    __checkAssetWork(opts.signal);
+    __engineFor(app);
+    const clean=__normAssetPath(path), dds=/\.dds$/i.test(clean);
+    const limit=Math.min(__textureLimit(opts),app.graphicsDevice.maxTextureSize);
+    const variant=dds ? [limit,opts.maxSize!=null && !opts.original] :
+      [limit,opts.srgb!==false,opts.mipmaps!==false];
+    // Preview callbacks have individual timing and cancellation semantics.
+    if (opts.shared===false || (dds && typeof opts.onPreview==='function')) variant.push(++__privateTextureId);
+    const url='studyverse-texture/'+encodeURIComponent(JSON.stringify([clean,opts.revision,variant]));
+    const current=__textureOwners.get(app.assets.getByUrl(url));
+    const entry=current || __registerTexture(app,clean,url,dds,
+      dds ? opts : {...opts,original:false,maxSize:limit});
+    entry.users++;
+    let released=false;
+    function dispose(){
+      if (released) return;
+      released=true;
+      if (--entry.users===0) entry.dispose();
+    }
+    try {
+      const gpuBytes=await __awaitEngineLoad(entry.ready,opts.signal);
+      __checkAssetWork(opts.signal);
+      const texture=entry.asset.resource;
+      if (entry.closed || !texture) throw Error('Texture was unloaded.');
+      return {texture,width:texture.width,height:texture.height,gpuBytes,dispose};
     } catch (error) {dispose();throw error;}
   }
 `;

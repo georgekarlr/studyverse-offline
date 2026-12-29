@@ -26,6 +26,35 @@ export const FRAME_TOOLS_SOURCE = String.raw`
     return due+interval;
   }
 
+  // Keep a bounded sample of actual presentations. Allocate scratch space
+  // once and sort only while building the once-per-second report.
+  function frameIntervals() {
+    const values=new Float64Array(120), sorted=new Float64Array(values.length);
+    let head=0,count=0,sum=0,worst=0;
+    return {
+      get count(){return count;},
+      reset(){head=count=sum=worst=0;},
+      add(ms){
+        if (count===values.length) sum-=values[head]; else count++;
+        sum+=ms;
+        values[head]=ms;
+        head=(head+1)%values.length;
+        worst=Math.max(worst,ms);
+      },
+      read(){
+        if (!count) return {fps:0,frameIntervalP50Ms:null,frameIntervalP95Ms:null,worstFrameIntervalMs:null};
+        sorted.set(values);
+        sorted.subarray(0,count).sort();
+        return {
+          fps:Math.round(10000*count/sum)/10,
+          frameIntervalP50Ms:Math.round(sorted[Math.floor((count-1)*0.5)]*100)/100,
+          frameIntervalP95Ms:Math.round(sorted[Math.floor((count-1)*0.95)]*100)/100,
+          worstFrameIntervalMs:Math.round(worst*100)/100
+        };
+      }
+    };
+  }
+
   // A mark attributes elapsed CPU time since the preceding boundary. No
   // user-controlled names, allocation per mark or synchronous GPU queries.
   function frameSections(now) {

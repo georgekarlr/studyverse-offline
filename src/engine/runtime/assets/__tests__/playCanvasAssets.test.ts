@@ -1,13 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Asset, AssetRegistry, EventHandler, PIXELFORMAT_DXT1 } from 'playcanvas';
+import { Asset, AssetRegistry, EventHandler, PIXELFORMAT_DXT1, PIXELFORMAT_DXT3, PIXELFORMAT_DXT5, TextureUtils } from 'playcanvas';
 import { buildGuestAssetRuntimeScript } from '../guestAssetRuntime';
 
-function makeGuest() {
-  const dds = Buffer.alloc(128 + 56);
+function makeGuest(fourCC = 'DXT1') {
+  const dds = Buffer.alloc(128 + (fourCC==='DXT1' ? 56 : 112));
   for (const [at, value] of [[0,0x20534444],[4,124],[12,8],[16,8],[28,4],[76,32],[80,4],[84,0x31545844]]) {
     dds.writeUInt32LE(value, at);
   }
+  dds.write(fourCC,84);
   const files = [
     {path:'model.glb', mediaType:'model/gltf-binary', dataBase64:'AQIDBA=='},
     {path:'clip.wav', mediaType:'audio/wav', dataBase64:'AA=='},
@@ -37,10 +38,12 @@ function makeGuest() {
   });
   class Texture {
     destroyed = 0;
-    constructor(_device:unknown, public options:{levels:Uint8Array[]}) {}
+    constructor(_device:unknown, public options:{levels:Uint8Array[],width:number,height:number}) {}
+    get width(){return this.options.width;}
+    get height(){return this.options.height;}
     destroy() {this.destroyed++;}
   }
-  attach.register(app, {Asset,Texture,PIXELFORMAT_DXT1});
+  attach.register(app, {Asset,Texture,TextureUtils,PIXELFORMAT_DXT1,PIXELFORMAT_DXT3,PIXELFORMAT_DXT5});
   return {api:attach.api, app, requests};
 }
 const flush = () => new Promise<void>(resolve => setImmediate(resolve));
@@ -104,4 +107,35 @@ test('PlayCanvas DDS uses shared mip views, caps resolution and releases tempora
   api.dispose();
   assert.equal(full.texture.destroyed,1);
   assert.equal(small.texture.destroyed,1);
+});
+
+test('The native DDS handler opens complete DXT1 and DXT5 once per variant and DXT3 uses mip views', async () => {
+  for (const fourCC of ['DXT1','DXT3','DXT5']) {
+    const {api,app}=makeGuest(fourCC);
+    let opened=0;
+    Object.assign(app,{loader:{getHandler(type:string){
+      assert.equal(type,'texture');
+      return {open(path:string,bytes:ArrayBuffer,asset:Asset){
+        opened++;
+        assert.equal(path,'tiles.dds');
+        assert.equal(asset.type,'texture');
+        assert.equal(Buffer.from(bytes).toString('ascii',84,88),fourCC);
+        return {width:8,height:8,format:fourCC==='DXT1'?PIXELFORMAT_DXT1:PIXELFORMAT_DXT5,
+          destroyed:0,destroy(){this.destroyed++;}};
+      }};
+    }}});
+    const [a,b]=await Promise.all([api.loadTexture(app,'tiles.dds'),api.loadDds(app,'tiles.dds')]);
+    assert.equal(a.texture,b.texture);
+    assert.equal(opened,fourCC==='DXT3'?0:1);
+    assert.equal(a.gpuBytes,fourCC==='DXT1'?56:112);
+    const privateCopy=await api.loadTexture(app,'tiles.dds',{shared:false});
+    assert.notEqual(privateCopy.texture,a.texture);
+    privateCopy.dispose();
+    a.dispose();
+    assert.equal(b.texture.destroyed,0);
+    b.dispose();
+    assert.equal(b.texture.destroyed,1);
+    assert.equal(app.assets.list().length,0);
+    api.dispose();
+  }
 });

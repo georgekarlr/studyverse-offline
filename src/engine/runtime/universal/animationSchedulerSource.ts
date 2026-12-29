@@ -5,7 +5,35 @@ export const ANIMATION_SCHEDULER_SOURCE = String.raw`
   function createAnimationScheduler(options={}) {
     const budget=options.budgetMs ?? 2;
     if (!Number.isFinite(budget) || budget<=0 || budget>16) throw Error('Choose an animation budget up to 16 ms.');
-    const slots=[],free=[];
+    const slots=[],free=[],native=new Map();
+    // Native characters have no sampler, clock or visibility pass here.
+    // PlayCanvas handles culling, clip events and spreading out evaluations.
+    function track(anim,initial={}) {
+      const app=anim?.system?.app;
+      const pc=appBindings.get(app)?.library;
+      if (closed || !pc?.AnimComponent || !(anim instanceof pc.AnimComponent) || native.has(anim))
+        throw Error('Provide an active PlayCanvas animation component once.');
+      const interval=anim.evaluationInterval, offscreen=anim.offscreenUpdate;
+      const critical=initial.critical===true;
+      function setFar(far) {
+        if (!native.has(anim)) return;
+        const tier=getPerformanceProfile().tier;
+        anim.evaluationInterval=critical || !far ? 1 : tier==='low' ? 4 : tier==='medium' ? 3 : 2;
+      }
+      function release(){
+        if (!native.delete(anim)) return;
+        app.off('destroy',release);
+        anim.off('beforeremove',release);
+        anim.evaluationInterval=interval;
+        anim.offscreenUpdate=offscreen;
+      }
+      native.set(anim,release);
+      app.once('destroy',release);
+      anim.once('beforeremove',release);
+      anim.offscreenUpdate=critical ? pc.OFFSCREENUPDATE_FULL : pc.OFFSCREENUPDATE_STATE;
+      setFar(initial.far);
+      return Object.freeze({setFar,dispose:release});
+    }
     let cursor=0, closed=false, running=false,epoch=0;
     function add(sample,initial={}) {
       if (closed || typeof sample!=='function' || (!free.length && slots.length>=1024))
@@ -58,10 +86,11 @@ export const ANIMATION_SCHEDULER_SOURCE = String.raw`
     function dispose(){
       if (closed) return;
       closed=true;
+      for (const release of native.values()) release();
       for (const item of slots) if (item) item.sample=null;
       slots.length=free.length=0;
     }
     if (registerGlobalCleanup) registerGlobalCleanup(dispose);
-    return Object.freeze({add,update,dispose});
+    return Object.freeze({track,add,update,dispose});
   }
 `;

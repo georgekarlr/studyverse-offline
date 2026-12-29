@@ -78,7 +78,7 @@ export const LOCAL_PACKAGE_REGISTRY: Readonly<Record<string, RegisteredPackageEn
       'Vec2', 'Vec3', 'Vec4', 'Mat3', 'Mat4', 'Quat', 'BoundingBox', 'BoundingSphere', 'Frustum', 'Ray', 'Mesh',
       'VertexBuffer', 'VertexFormat', 'BUFFER_DYNAMIC', 'BUFFER_STATIC', 'BUFFER_STREAM',
       'OFFSCREENUPDATE_FULL', 'OFFSCREENUPDATE_STATE', 'OFFSCREENUPDATE_NONE',
-      'MeshInstance', 'StandardMaterial', 'Texture', 'RenderTarget', 'Layer', 'Camera',
+      'MeshInstance', 'StandardMaterial', 'Texture', 'TextureUtils', 'RenderTarget', 'Layer', 'Camera',
       'Keyboard', 'Mouse', 'TouchDevice', 'GamePads', 'Controller',
       'Sound', 'SoundComponent', 'SoundManager', 'AudioListenerComponent', 'ContainerResource',
       'PIXELFORMAT_RGBA8', 'PIXELFORMAT_SRGBA8', 'PIXELFORMAT_DXT1', 'PIXELFORMAT_DXT3', 'PIXELFORMAT_DXT5', 'createGraphicsDevice', 'DEVICETYPE_WEBGPU',

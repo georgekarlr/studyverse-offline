@@ -17,7 +17,7 @@ SDK 4 verifies source and package locks before upgrading compatible older projec
 
 ## Loading textures
 
-Pass the world streamer's signal and priority through to the asset reader. A handle owns one texture and keeps its source available for device recovery. Release the handle after the last material stops using it. The application also releases outstanding handles on destruction.
+Pass the world streamer's signal and priority through to the asset reader. The PlayCanvas asset registry shares matching texture loads per application, including concurrent requests. Each caller owns a handle. Release the handle once its materials stop using the texture. Cancelling one request leaves other users intact. The last release unloads the texture and closes the source bitmap. Application destruction also clears outstanding handles. Use `shared: false` if you will change pixels or sampling settings for just one material. Preview requests stay independent.
 
 ```js
 export async function loadSurface(app, material, path, signal, priority) {
@@ -29,6 +29,18 @@ export async function loadSurface(app, material, path, signal, priority) {
 ```
 
 PNG, JPEG, WebP and AVIF use the active texture quality and device size limit. Pass `original: true` for atlases within the hardware limit. DDS requires compatible block compression. Supply a raster fallback for unsupported devices. The handle exposes `gpuBytes` for the world streamer and a safe repeatable `dispose()` method.
+
+## Timing and native resources
+
+Start the application once. Call `loop.start(app)` for capped gameplay callbacks. An unbound loop adopts the single application when it starts. Existing manual renderers without a running application keep their browser clock. Avoid calling `app.update()` or `app.render()` inside the engine tick.
+
+Use `observeViewport(app, onResize, {maxDpr, maxDimension})` with a CSS-sized canvas. PlayCanvas sets the buffer dimensions. The callback reports the actual size for layout and input. Dispose the observer to restore the original resolution mode.
+
+Use `createAudio({app})` after application setup. The tone helper borrows the engine context. Use PlayCanvas sound slots for recorded audio.
+
+Use `scheduler.track(entity.anim, {far: true})` for distant actors and `{critical: true}` for timing-sensitive clips. Native animation state and event progression stay on the PlayCanvas clock. Call `setFar(false)` on the handle when the actor approaches, and `dispose()` to restore the original settings.
+
+Live Test reports engine tick rate, CPU update and render time, draw calls and texture bytes from PlayCanvas. Presentation FPS and percentiles sample completed renders. GPU time is optional and may lag the current frame. Profiling stays off unless explicitly enabled.
 
 ## Updating PlayCanvas
 

@@ -171,14 +171,19 @@ export const LARGE_GAME_RUNTIME = String.raw`
   }
 
   // Read only selected BC levels. PlayCanvas owns upload, sampling and context restoration.
-  async function __loadDds(app, path, opts = {}) {
+  async function __openDds(app, path, opts, asset) {
     const {pc} = __engineFor(app), device = app.graphicsDevice;
     const clean = __normAssetPath(path), meta = __assetManifest.get(clean);
     if (!meta || !/\.dds$/i.test(clean) || meta.byteLength < 128) throw Error('Choose a DDS texture.');
     if (!device.extCompressedTextureS3TC) throw Error('This GPU needs a fallback texture.');
     const hardware = Math.min(device.maxTextureSize,8192);
     const limit = Math.min(hardware,__textureLimit(opts));
-    const header = await __requestRangeFromHost(clean, 0, 128, opts);
+    // Small DDS files need only one broker request. For larger textures
+    // inspect the header before deciding whether to stream a mip subset.
+    const whole=meta.byteLength<=__chunkBytes
+      ? await __requestFromHost(clean,'bytes',{...opts,cache:false}) : null;
+    const header=whole || await __requestRangeFromHost(clean,0,128,opts);
+    __checkAssetWork(opts.signal);
     const v = new DataView(header.buffer, header.byteOffset, 128);
     const word = n => v.getUint32(n, true);
     let w = word(16), h = word(12);
@@ -189,10 +194,31 @@ export const LARGE_GAME_RUNTIME = String.raw`
     if (word(0) !== 0x20534444 || word(4) !== 124 || word(76) !== 32 || !(word(80)&4) ||
         !format || word(112) || word(24)>1 || !w || !h || w>8192 || h>8192 ||
         levelCount > 1 + Math.floor(Math.log2(Math.max(w,h)))) throw Error('Use a flat DXT1, DXT3 or DXT5 texture.');
+    // Let the registered PlayCanvas DDS parser own full DXT1/5 chains.
+    // It does not support DXT3, partial uploads or progressive previews.
+    const handler=app.loader?.getHandler('texture');
+    const complete=levelCount===1 || levelCount===1+Math.log2(Math.max(w,h));
+    if (handler && complete && !opts.onPreview && word(80)===4 && format!==pc.PIXELFORMAT_DXT3 &&
+        w<=limit && h<=limit && !(w & (w-1)) && !(h & (h-1)) &&
+        (device.deviceType!=='webgpu' || !(w%4 || h%4))) {
+      const gpuBytes=pc.TextureUtils.calcGpuSize(w,h,1,format,levelCount>1,false);
+      if (meta.byteLength!==128+gpuBytes) throw Error('Incomplete texture.');
+      const bytes=whole || await __requestFromHost(clean,'bytes',{...opts,cache:false,progressive:true});
+      __checkAssetWork(opts.signal);
+      if (device.contextLost || bytes.byteLength!==meta.byteLength) throw Error('Texture upload stopped.');
+      const buffer=bytes.byteOffset===0 && bytes.buffer.byteLength===bytes.byteLength
+        ? bytes.buffer : bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength);
+      const texture=handler.open(clean,buffer,asset);
+      if (!texture || texture.format!==format || texture.width!==w || texture.height!==h) {
+        texture?.destroy();
+        throw Error('Unsupported DDS texture.');
+      }
+      return {texture,gpuBytes};
+    }
     const mips = [];
     let offset = 128;
     for (let i=0;i<levelCount;i++) {
-      const length = Math.ceil(w/4)*Math.ceil(h/4)*(cc === 0x31545844 ? 8 : 16);
+      const length = pc.TextureUtils.calcLevelGpuSize(w,h,1,format);
       if (w <= hardware && h <= hardware) mips.push({offset,length,w,h});
       offset += length;
       w = Math.max(1,w>>1);
@@ -208,14 +234,11 @@ export const LARGE_GAME_RUNTIME = String.raw`
     const gpu=device.deviceType==='webgpu';
     if (gpu && (mips[0].w%4 || mips[0].h%4)) throw Error('Choose a block-aligned fallback texture.');
     const levels=new Array(mips.length);
-    let texture,preview,released=false;
+    let preview,released=false;
     function dispose() {
       if (released) return;
       released=true;
-      app.off('destroy',dispose);
-      __textureDisposers.delete(dispose);
       preview?.destroy();
-      texture?.destroy();
     }
     function create(first) {
       const chain=first ? levels.slice(first) : levels;
@@ -225,8 +248,7 @@ export const LARGE_GAME_RUNTIME = String.raw`
         minFilter:chain.length>1 ? pc.FILTER_LINEAR_MIPMAP_LINEAR : pc.FILTER_LINEAR
       });
     }
-    __textureDisposers.add(dispose);
-    app.once('destroy',dispose);
+    opts.signal.addEventListener('abort',dispose,{once:true});
     try {
       // A single range can contain the entire small-mip tail. Each level
       // keeps a view into the response instead of another CPU allocation.
@@ -235,7 +257,7 @@ export const LARGE_GAME_RUNTIME = String.raw`
       if (tail<mips.length) {
         const start=mips[tail].offset;
         await __paceStream(offset-start,opts.signal);
-        const bytes=await __requestRangeFromHost(clean,start,offset-start,opts);
+        const bytes=whole ? whole.subarray(start) : await __requestRangeFromHost(clean,start,offset-start,opts);
         if (bytes.byteLength!==offset-start) throw Error('Incomplete texture.');
         for (let i=tail;i<mips.length;i++) {
           const at=mips[i].offset-start;
@@ -267,12 +289,13 @@ export const LARGE_GAME_RUNTIME = String.raw`
           if (released || device.contextLost || opts.signal?.aborted) throw Error('Texture upload stopped.');
         }
       }
-      texture=create(0);
-      preview?.destroy();
-      preview=null;
+      const texture=create(0);
       __recordTextureReduction(mips[0].offset-128);
-      return {texture,width:mips[0].w,height:mips[0].h,gpuBytes:offset-mips[0].offset,dispose};
-    } catch (err) { dispose(); throw err; }
+      return {texture,width:mips[0].w,height:mips[0].h,gpuBytes:offset-mips[0].offset};
+    } finally {
+      opts.signal.removeEventListener('abort',dispose);
+      dispose();
+    }
   }
   const __textureDisposers = new Set();
   function __stopLargeGameWork() {

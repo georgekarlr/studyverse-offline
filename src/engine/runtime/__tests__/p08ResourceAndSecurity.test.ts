@@ -787,3 +787,125 @@ test('PlayCanvas frame events cap presentation without replacing engine methods'
   assert.equal(app.hasEvent('framerender'),false);
   env.runCleanups();
 });
+
+test('A started application adopts pending callbacks and shares the frame cap with rendering', () => {
+  const env = loadGuestSdkInMockEnv();
+  const {sdk} = env;
+  const device = Object.assign(new EventHandler(), {canvas:{},deviceType:'webgpu'});
+  class App extends EventHandler {
+    graphicsDevice=device;
+    autoRender=true;
+    frameRequestId: number | null=null;
+    stats={fps:60,frameTime:16.67,cpuUpdateTime:1.7,cpuRenderTime:3.9,
+      drawCallCount:0,vramTextureBytes:1024,gpuFrameTime:4.6};
+    render() { this.fire('postrender'); }
+    tick() {
+      this.fire('frameupdate');
+      this.fire('framerender');
+      const drew=this.autoRender;
+      if (drew) this.render();
+      this.fire('frameend');
+      this.stats.drawCallCount=drew ? 17 : 0;
+      return drew;
+    }
+  }
+  const pc=sdk.bindGraphicsEngine('playcanvas',{Application:App});
+  let calls=0, other=0;
+  const loop=sdk.createLoop(()=>calls++);
+  loop.start();
+  assert.equal(env.pendingFrames(),1);
+  const app:App=new pc.Application();
+  app.fire('start');
+  app.frameRequestId=3;
+  assert.equal(env.pendingFrames(),0);
+  env.applyGraphics('performance');
+  let draws=Number(app.tick());
+  env.stepRaf(10);
+  const late=sdk.createLoop(()=>other++);
+  late.start();
+  assert.equal(env.pendingFrames(),0);
+  for (let i=0;i<10;i++) {
+    draws+=Number(app.tick());
+    env.stepRaf(10);
+  }
+  assert.equal(draws,4);
+  assert.equal(calls,draws);
+  assert.equal(other,draws-1);
+  const stats=loop.getStats();
+  assert.equal(stats.engineFps,60);
+  assert.equal(stats.fps,30);
+  assert.equal(stats.drawCalls,17);
+  assert.equal(stats.engineUpdateMs,1.7);
+  assert.equal(stats.engineRenderMs,3.9);
+  assert.equal(stats.gpuElapsedMs,4.6);
+  assert.equal(stats.textureBytes,1024);
+  app.fire('destroy');
+  assert.equal(loop.isRunning(),false);
+  assert.equal(app.hasEvent('frameupdate'),false);
+  assert.equal(env.pendingFrames(),0);
+  env.runCleanups();
+});
+
+test('PlayCanvas owns automatic resolution, animation evaluation and the shared sound context', () => {
+  const env=loadGuestSdkInMockEnv();
+  const {sdk}=env;
+  const canvas={width:320,height:240,clientWidth:400,clientHeight:300,style:{width:'100%',height:'100%'}};
+  const device=Object.assign(new EventHandler(),{canvas,deviceType:'webgl2',maxPixelRatio:1,maxTextureSize:4096});
+  let closes=0;
+  class App extends EventHandler {
+    autoRender=false;
+    graphicsDevice=device;
+    soundManager={context:{state:'running',close(){closes++;}},suspended:false};
+    resolutionMode='fixed';
+    render(){}
+    setCanvasResolution(mode:string,w?:number,h?:number){
+      this.resolutionMode=mode;
+      if (mode==='auto') this.updateCanvasSize();
+      else {canvas.width=w!;canvas.height=h!;}
+    }
+    updateCanvasSize(){
+      if(this.resolutionMode!=='auto') return;
+      canvas.width=Math.floor(canvas.clientWidth*device.maxPixelRatio);
+      canvas.height=Math.floor(canvas.clientHeight*device.maxPixelRatio);
+      device.fire('resizecanvas');
+    }
+  }
+  class Anim extends EventHandler {
+    evaluationInterval=1;
+    offscreenUpdate='full';
+    constructor(readonly system:{app:App}){super();}
+  }
+  const pc=sdk.bindGraphicsEngine('playcanvas',{Application:App,RESOLUTION_AUTO:'auto',
+    AnimComponent:Anim,OFFSCREENUPDATE_FULL:'full',OFFSCREENUPDATE_STATE:'state'});
+  const app:App=new pc.Application();
+  const sizes:number[][]=[];
+  const viewport=sdk.observeViewport(app,(size:{backingWidth:number;backingHeight:number})=>{
+    sizes.push([size.backingWidth,size.backingHeight]);
+  },{maxDpr:2,maxDimension:720});
+  env.applyGraphics('performance');
+  assert.deepEqual(sizes,[[720,540],[600,450]]);
+  viewport.dispose();
+  assert.equal(app.resolutionMode,'fixed');
+  assert.equal(device.maxPixelRatio,1);
+  assert.equal(device.hasEvent('resizecanvas'),false);
+  const scheduler=sdk.createAnimationScheduler();
+  const anim=new Anim({app});
+  const track=scheduler.track(anim,{far:true});
+  assert.equal(anim.offscreenUpdate,'state');
+  assert.equal(anim.evaluationInterval,4);
+  assert.equal(scheduler.update(0.1),0);
+  track.setFar(false);
+  assert.equal(anim.evaluationInterval,1);
+  anim.fire('beforeremove');
+  assert.equal(anim.offscreenUpdate,'full');
+  scheduler.track(anim,{critical:true,far:true});
+  assert.equal(anim.evaluationInterval,1);
+  assert.equal(anim.offscreenUpdate,'full');
+  const audio=sdk.createAudio();
+  assert.equal(audio.unlock(),true);
+  assert.equal(audio.isUnlocked(),true);
+  audio.dispose();
+  assert.equal(closes,0);
+  app.fire('destroy');
+  env.runCleanups();
+});

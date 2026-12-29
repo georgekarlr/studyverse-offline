@@ -45,6 +45,7 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     if (resize || retime) {
       slowTime=fastTime=lastScaleAt=windowMs=windowFrames=0;
       graphicsClocks.forEach(function(clock){clock.reset();});
+      engineBindings.forEach(function(binding){binding.reset();});
     }
     // A late renderer will read the latest settings when it attaches.
     if (resize || retime || previous.texture!==next.texture) publishGraphics();
@@ -107,7 +108,6 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     }
   }
 
-  // Enable native sleeping where available and expose explicit wake on input.
   function supportsWasmSimd() {
     try {
       // An empty function returning a v128 constant.

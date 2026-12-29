@@ -72,11 +72,11 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   { name: 'getPerformanceProfile', summary: 'Returns an advisory tier, particleScale, shadowInterval and lodScale based on device hints, graphics settings and current pressure.' },
   { name: 'prewarmShaders', summary: 'After app.start(), await prewarmShaders(app, app.scene) during loading. Calls PlayCanvas app.precompile() when Game Mode requests it. Returns false if disabled or no engine tick is running.' },
   { name: 'bindGraphicsEngine', summary: 'Used by the compiler to connect bundled engines to the graphics menu. Do not wrap managed engines again.' },
-  { name: 'createAnimationScheduler', summary: 'For custom poses outside PlayCanvas AnimComponent only. Register pose samplers with add, update once per frame in seconds and dispose on exit. Critical animations always run. Hide or reduce distant decorative poses.' },
+  { name: 'createAnimationScheduler', summary: 'Use track(entity.anim, {far, critical}) to configure native PlayCanvas animation evaluation. Use add and update only for custom pose callbacks. Dispose to restore authored settings.' },
   { name: 'supportsWasmSimd', summary: 'Check WebAssembly SIMD support before choosing a compatible module.' },
   {
     name: 'createLoop',
-    summary: 'Use loop.start(app) with a started PlayCanvas Application for capped callbacks on framerender. loop.start() uses browser frames. Both support visibility pause, bounded dt, timing stats and qualityHelper sampling. Set profile:true for tick(dt, elapsed, mark) and call mark with physics, animation, effects or render after each section.',
+    summary: 'Use loop.start(app) with a started PlayCanvas application to share the presentation deadline. With one running app, loop.start() adopts its clock. Manual projects without a running app use browser frames. Both support visibility pause, bounded dt, timing stats and qualityHelper sampling. Set profile:true for tick(dt, elapsed, mark) and call mark with physics, animation, effects or render after each section.',
   },
   {
     name: 'createFixedStep',
@@ -84,11 +84,11 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   },
   {
     name: 'observeViewport',
-    summary: 'ResizeObserver/window viewport observer computing CSS size and GPU-bounded HiDPI dimensions.',
+    summary: 'Use observeViewport(app, callback, options) on a CSS-sized canvas for PlayCanvas automatic resolution and actual backing dimensions. Pass a DOM element only for manual sizing.',
   },
   {
     name: 'createAudio',
-    summary: 'For generated tones only. Pass {app} to reuse the PlayCanvas sound context. For clips use StudyVerseAssets.loadSound and SoundComponent.',
+    summary: 'For generated tones, pass {app} to use its SoundManager. A single active application is selected automatically. For clips use StudyVerseAssets.loadSound and SoundComponent.',
   },
   {
     name: 'createSettings',
@@ -104,7 +104,7 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   },
   {
     name: 'createWorldStreamer',
-    summary: 'Zone streamer with shared ownership, priority reads, pressure-aware neighbor prefetch and checkpoint protection. Required assets determine readiness. Use manageGpuAssets and getResource for disposable GPU objects. A custom releaseAsset takes precedence. Forward the signal and priority to decoders. getZoneState reports compactMode, activeReads, queuedReads, residentAssets and estimated gpuBytes.',
+    summary: 'Zone streamer with shared ownership, priority reads, pressure-aware neighbor prefetch and checkpoint protection. Required assets determine readiness. Use manageGpuAssets and getResource for disposable GPU objects. A custom releaseAsset takes precedence. Forward the signal and priority to asset readers. getZoneState reports compactMode, activeReads, queuedReads, residentAssets and estimated gpuBytes.',
   },
   {
     name: 'createObjectPool',

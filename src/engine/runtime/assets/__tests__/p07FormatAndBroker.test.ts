@@ -1,5 +1,5 @@
 import { test } from 'node:test';
-import { EventHandler } from 'playcanvas';
+import { Asset, AssetRegistry, EventHandler, ResourceLoader } from 'playcanvas';
 import assert from 'node:assert/strict';
 import {
   getUniversalAssetCapabilities,
@@ -581,7 +581,8 @@ test('PlayCanvas raster textures keep a restorable source until disposal or app 
   }
   const entry = {path:'map.png',mimeType:'image/png',byteLength:1};
   const source = buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest:[entry]});
-  const app = Object.assign(new EventHandler(), {graphicsDevice:{maxTextureSize:4096}});
+  const assets = new AssetRegistry(new ResourceLoader(null!));
+  const app = Object.assign(new EventHandler(), {assets, graphicsDevice:{maxTextureSize:4096}});
   let destroyed=0, closed=0;
   class Texture {
     constructor(readonly device:unknown, readonly options:{format:number}) {}
@@ -595,14 +596,26 @@ test('PlayCanvas raster textures keep a restorable source until disposal or app 
     return window.StudyVerseAssets;
   `)({addEventListener(){},removeEventListener(){}},
     async () => ({width:1,height:1,close(){closed++;}}),app,
-    {Texture,PIXELFORMAT_SRGBA8:20,PIXELFORMAT_RGBA8:7});
-  const color=await api.loadTexture(app,entry.path);
+    {Asset,Texture,PIXELFORMAT_SRGBA8:20,PIXELFORMAT_RGBA8:7});
+  const stop=new AbortController();
+  const cancelled=api.loadTexture(app,entry.path,{signal:stop.signal});
+  const first=api.loadTexture(app,entry.path);
+  const second=api.loadTexture(app,entry.path);
+  stop.abort();
+  await assert.rejects(cancelled,/aborted/);
+  const [color,other]=await Promise.all([first,second]);
+  assert.equal(assets.list().length,1);
+  assert.equal(assets.list()[0].resource,color.texture);
+  assert.equal(other.texture,color.texture);
+  other.dispose();
+  assert.equal(destroyed,0);
   assert.equal(color.texture.options.format,20);
   assert.equal(color.gpuBytes,4);
   assert.equal(closed,0);
   color.dispose();
   color.dispose();
   assert.deepEqual([destroyed,closed],[1,1]);
+  assert.equal(assets.list().length,0);
   const data=await api.loadTexture(app,entry.path,{srgb:false});
   assert.equal(data.texture.options.format,7);
   app.fire('destroy');
