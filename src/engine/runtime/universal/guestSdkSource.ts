@@ -370,7 +370,7 @@ export function buildGuestSdkFactoryCode(): string {
         stage: 'render',
         severity: 'info',
         metrics: {
-          ...frameResources(),
+          ...frameResources(frameApp),
           fps: s.fps,
           droppedFrames: s.droppedFrames,
           frameIntervalP50Ms: s.frameIntervalP50Ms,
@@ -580,141 +580,6 @@ export function buildGuestSdkFactoryCode(): string {
     });
   }
 
-  function createInput(target, options) {
-    var opts = options || {};
-    var keyTarget = typeof window !== 'undefined' ? window : target;
-    var pointerTarget = target || keyTarget;
-    var ignoreFormFields = opts.ignoreFormFields !== false;
-    var heldKeys = new Set();
-    var heldPointers = new Map();
-    var changeListeners = new Set();
-    var disposed = false;
-    function isEditableTarget(evTarget) {
-      if (!evTarget || !evTarget.tagName) return false;
-      var tag = String(evTarget.tagName).toUpperCase();
-      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(evTarget.isContentEditable);
-    }
-    function notify() {
-      var list = Array.from(changeListeners);
-      for (var i = 0; i < list.length; i++) list[i]();
-    }
-    function releaseAll() {
-      if (heldKeys.size === 0 && heldPointers.size === 0) return;
-      heldKeys.clear();
-      heldPointers.clear();
-      notify();
-    }
-    function onKeyDown(e) {
-      if (disposed) return;
-      if (ignoreFormFields && isEditableTarget(e.target)) return;
-      var k = String(e.key || '').toLowerCase();
-      var code = String(e.code || '');
-      if (k) heldKeys.add(k);
-      if (code) heldKeys.add(code);
-      if (typeof opts.onKeyDown === 'function') opts.onKeyDown(e);
-      notify();
-    }
-    function onKeyUp(e) {
-      var k = String(e.key || '').toLowerCase();
-      var code = String(e.code || '');
-      var changed = false;
-      if (k && heldKeys.delete(k)) changed = true;
-      if (code && heldKeys.delete(code)) changed = true;
-      if (typeof opts.onKeyUp === 'function') opts.onKeyUp(e);
-      if (changed) notify();
-    }
-    function onPointerDown(e) {
-      if (disposed) return;
-      heldPointers.set(e.pointerId, { x: e.clientX || 0, y: e.clientY || 0, button: e.button || 0 });
-      notify();
-    }
-    function onPointerMove(e) {
-      if (disposed || !heldPointers.has(e.pointerId)) return;
-      heldPointers.set(e.pointerId, { x: e.clientX || 0, y: e.clientY || 0, button: e.button || 0 });
-    }
-    function onPointerRelease(e) {
-      if (heldPointers.delete(e.pointerId)) notify();
-    }
-    function onVisibilityChange() {
-      if (typeof document !== 'undefined' && document.hidden) releaseAll();
-    }
-    if (keyTarget && typeof keyTarget.addEventListener === 'function') {
-      keyTarget.addEventListener('keydown', onKeyDown);
-      keyTarget.addEventListener('keyup', onKeyUp);
-      keyTarget.addEventListener('blur', releaseAll);
-    }
-    if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', onVisibilityChange);
-    }
-    if (typeof window !== 'undefined') {
-      window.addEventListener('pagehide', releaseAll);
-    }
-    if (pointerTarget && typeof pointerTarget.addEventListener === 'function') {
-      pointerTarget.addEventListener('pointerdown', onPointerDown);
-      pointerTarget.addEventListener('pointermove', onPointerMove);
-      pointerTarget.addEventListener('pointerup', onPointerRelease);
-      pointerTarget.addEventListener('pointercancel', onPointerRelease);
-      pointerTarget.addEventListener('lostpointercapture', onPointerRelease);
-    }
-    function isKeyDown(keyOrCode) {
-      if (!keyOrCode) return false;
-      return heldKeys.has(String(keyOrCode)) || heldKeys.has(String(keyOrCode).toLowerCase());
-    }
-    function getAxes() {
-      var left = isKeyDown('arrowleft') || isKeyDown('a');
-      var right = isKeyDown('arrowright') || isKeyDown('d');
-      var up = isKeyDown('arrowup') || isKeyDown('w');
-      var down = isKeyDown('arrowdown') || isKeyDown('s');
-      return {
-        x: (right ? 1 : 0) - (left ? 1 : 0),
-        y: (down ? 1 : 0) - (up ? 1 : 0)
-      };
-    }
-    function isReducedMotion() {
-      try {
-        return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-          ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
-          : false;
-      } catch (_e) {
-        return false;
-      }
-    }
-    function dispose() {
-      if (disposed) return;
-      disposed = true;
-      releaseAll();
-      changeListeners.clear();
-      if (keyTarget && typeof keyTarget.removeEventListener === 'function') {
-        keyTarget.removeEventListener('keydown', onKeyDown);
-        keyTarget.removeEventListener('keyup', onKeyUp);
-        keyTarget.removeEventListener('blur', releaseAll);
-      }
-      if (typeof document !== 'undefined') {
-        document.removeEventListener('visibilitychange', onVisibilityChange);
-      }
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('pagehide', releaseAll);
-      }
-      if (pointerTarget && typeof pointerTarget.removeEventListener === 'function') {
-        pointerTarget.removeEventListener('pointerdown', onPointerDown);
-        pointerTarget.removeEventListener('pointermove', onPointerMove);
-        pointerTarget.removeEventListener('pointerup', onPointerRelease);
-        pointerTarget.removeEventListener('pointercancel', onPointerRelease);
-        pointerTarget.removeEventListener('lostpointercapture', onPointerRelease);
-      }
-    }
-    if (registerGlobalCleanup) registerGlobalCleanup(dispose);
-    return Object.freeze({
-      isKeyDown: isKeyDown,
-      getAxes: getAxes,
-      getActivePointers: function() { return Array.from(heldPointers.entries()); },
-      isReducedMotion: isReducedMotion,
-      onChange: function(fn) { changeListeners.add(fn); return function() { changeListeners.delete(fn); }; },
-      releaseAll: releaseAll,
-      dispose: dispose
-    });
-  }
-
   function createAudio(options) {
     var opts = options || {};
     var muted = Boolean(opts.muted);
@@ -728,10 +593,16 @@ export function buildGuestSdkFactoryCode(): string {
     }
     function unlock() {
       if (disposed || muted) return false;
-      var Ctor = getCtor();
-      if (!Ctor) return false;
       if (!ctx) {
-        try { ctx = new Ctor(); } catch (_e) { return false; }
+        try {
+          var manager = opts.app?.soundManager;
+          if (manager) ctx = manager.context;
+          else if (!opts.app) {
+            var Ctor = getCtor();
+            if (Ctor) ctx = new Ctor();
+          }
+        } catch (_e) { return false; }
+        if (!ctx) return false;
       }
       if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
         try { ctx.resume(); } catch (_e) {}
@@ -786,7 +657,7 @@ export function buildGuestSdkFactoryCode(): string {
       if (disposed) return;
       disposed = true;
       stopAll();
-      if (ctx && typeof ctx.close === 'function') {
+      if (!opts.app && ctx && typeof ctx.close === 'function') {
         try { ctx.close(); } catch (_e) {}
       }
       ctx = null;
@@ -907,7 +778,7 @@ export function buildGuestSdkFactoryCode(): string {
   // Share bounded, once-per-report telemetry between the SDK loop and the
   // engine adapters. A resource estimate covers only explicitly tracked bytes.
   var resourceReports = new Set(), hadResourceReport = false;
-  function frameResources() {
+  function frameResources(app) {
     var metrics = memoryMetrics();
     metrics.animationSamples=animationSamples;
     metrics.animationDeferrals=animationDeferrals;
@@ -943,6 +814,11 @@ export function buildGuestSdkFactoryCode(): string {
       metrics.reportedGpuBytes = reported;
       hadResourceReport = true;
     }
+    // Engine totals cover tracked buffers and textures. Never add them to
+    // per-game estimates, which may refer to the same GPU allocations.
+    if (!app && engineBindings.size===1) app=engineBindings.values().next().value.app;
+    const bytes=app?.stats?.vramTotalBytes;
+    if (metrics.reportedGpuBytes==null && Number.isSafeInteger(bytes) && bytes>0) metrics.reportedGpuBytes=bytes;
     return metrics;
   }
   function emitSdkDiagnostic(payload) {
@@ -986,93 +862,12 @@ export function buildGuestSdkFactoryCode(): string {
     }
   });
 
-  function readSafePositiveIntParam(gl, param) {
-    if (!gl || typeof gl.getParameter !== 'function' || param === undefined) return null;
-    try {
-      var v = gl.getParameter(param);
-      return typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : null;
-    } catch (_e) {
-      return null;
-    }
-  }
-
-  function detectCapabilities(ctxOrOpts) {
-    var suppliedCtx = ctxOrOpts && typeof ctxOrOpts === 'object' && typeof ctxOrOpts.getParameter === 'function' ? ctxOrOpts : null;
-    var device = suppliedCtx ? null : playCanvasDevice(ctxOrOpts);
-    var webgpu = device?.deviceType === 'webgpu';
-    var hasCanvas = typeof document !== 'undefined' && typeof document.createElement === 'function';
-    var webgl2 = false;
-    var webgl = false;
-    var maxTextureSize = null;
-    var maxRenderbufferSize = null;
-    var maxViewportDims = null;
-    var maxArrayTextureLayers = null;
-    var maxVertexAttribs = null;
-    var maxUniformBufferBindings = null;
-    var instancing = false;
-    var floatTextures = false;
-    var disjointTimerQuery = false;
-
-    function inspectGl(gl, isGl2) {
-      if (!gl) return;
-      webgl2 = Boolean(isGl2) || (typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext) || typeof gl.drawArraysInstanced === 'function';
-      webgl = true;
-      maxTextureSize = readSafePositiveIntParam(gl, gl.MAX_TEXTURE_SIZE !== undefined ? gl.MAX_TEXTURE_SIZE : 0x0d33);
-      maxRenderbufferSize = readSafePositiveIntParam(gl, gl.MAX_RENDERBUFFER_SIZE !== undefined ? gl.MAX_RENDERBUFFER_SIZE : 0x84e8);
-      maxVertexAttribs = readSafePositiveIntParam(gl, gl.MAX_VERTEX_ATTRIBS !== undefined ? gl.MAX_VERTEX_ATTRIBS : 0x8869);
-      if (webgl2) {
-        maxArrayTextureLayers = readSafePositiveIntParam(gl, gl.MAX_ARRAY_TEXTURE_LAYERS !== undefined ? gl.MAX_ARRAY_TEXTURE_LAYERS : 0x88ff);
-        maxUniformBufferBindings = readSafePositiveIntParam(gl, gl.MAX_UNIFORM_BUFFER_BINDINGS !== undefined ? gl.MAX_UNIFORM_BUFFER_BINDINGS : 0x8a2f);
-      }
-      if (typeof gl.getParameter === 'function') {
-        try {
-          var vp = gl.getParameter(gl.MAX_VIEWPORT_DIMS !== undefined ? gl.MAX_VIEWPORT_DIMS : 0x0d3a);
-          if (vp && typeof vp.length === 'number' && vp.length >= 2) {
-            maxViewportDims = [Math.floor(Number(vp[0]) || 0), Math.floor(Number(vp[1]) || 0)];
-          }
-        } catch (_e) {}
-      }
-      if (typeof gl.getExtension === 'function') {
-        try {
-          instancing = webgl2 || Boolean(gl.getExtension('ANGLE_instanced_arrays'));
-          floatTextures = webgl2 ? Boolean(gl.getExtension('EXT_color_buffer_float')) : Boolean(gl.getExtension('OES_texture_float'));
-          disjointTimerQuery = webgl2 ? Boolean(gl.getExtension('EXT_disjoint_timer_query_webgl2')) : false;
-        } catch (_e) {}
-      } else {
-        instancing = webgl2;
-      }
-    }
-
-    if (device) {
-      webgl = webgl2 = device.deviceType==='webgl2';
-      maxTextureSize = device.maxTextureSize || null;
-      maxRenderbufferSize = device.maxRenderBufferSize || null;
-      instancing = true;
-      floatTextures = !!device.textureFloatRenderable;
-      disjointTimerQuery = webgl2 && !!device.extDisjointTimerQuery;
-    } else if (suppliedCtx) {
-      inspectGl(suppliedCtx, false);
-    } else if (!playCanvasLoaded && hasCanvas) {
-      var probeGl = null;
-      try {
-        var c = document.createElement('canvas');
-        var gl2 = c.getContext('webgl2');
-        var gl = gl2 || c.getContext('webgl');
-        probeGl = gl;
-        if (gl) {
-          inspectGl(gl, Boolean(gl2));
-        }
-      } catch (_e) {
-      } finally {
-        if (probeGl && typeof probeGl.getExtension === 'function') {
-          try {
-            var loseExt = probeGl.getExtension('WEBGL_lose_context');
-            if (loseExt && typeof loseExt.loseContext === 'function') loseExt.loseContext();
-          } catch (_e) {}
-        }
-      }
-    }
-
+  // The selected PlayCanvas device is the only source of renderer limits.
+  // Before initialization, keep conservative budgets and unknown support.
+  function detectCapabilities(target) {
+    var device=playCanvasDevice(target);
+    var webgpu=device?.deviceType==='webgpu', webgl2=device?.deviceType==='webgl2';
+    var maxTextureSize=device?.maxTextureSize || null;
     var webgpuApi = webgpu || typeof navigator !== 'undefined' && Boolean(navigator.gpu) && typeof navigator.gpu.requestAdapter === 'function';
     var audio = typeof window !== 'undefined' && Boolean(window.AudioContext || window.webkitAudioContext);
     var wasm = typeof WebAssembly === 'object' && typeof WebAssembly.instantiate === 'function';
@@ -1102,27 +897,19 @@ export function buildGuestSdkFactoryCode(): string {
       deviceMemoryGiB !== null && deviceMemoryGiB <= 2 ? 2048 : deviceMemoryGiB >= 8 && (webgl2 || webgpu) ? 8192 : 4096,
       maxTextureSize !== null ? maxTextureSize : 2048
     );
-    var checkWebGpuAdapter = function() {
-      if (webgpu) return Promise.resolve(true);
-      if (!webgpuApi) return Promise.resolve(false);
-      return Promise.resolve().then(function(){return navigator.gpu.requestAdapter(graphicsOptions({}));}).then(
-        function(adapter) { return Boolean(adapter); },
-        function() { return false; }
-      );
-    };
     emitSdkDiagnostic({
       code: 'unknown_error',
       stage: 'init',
       severity: 'info',
-      rendererKind: webgl2 ? 'webgl2' : webgl ? 'webgl' : webgpuApi ? 'webgpu' : 'unknown',
-      rendererSupport: webgpu || webgl ? 'supported' : webgpuApi || playCanvasLoaded ? 'unknown' : 'unsupported',
+      rendererKind: device?.deviceType || 'unknown',
+      rendererSupport: device ? 'supported' : 'unknown',
     });
     return Object.freeze({
       webgl2: webgl2,
-      webgl: webgl,
+      webgl: webgl2,
       webgpu: webgpu,
       webgpuApi: webgpuApi,
-      checkWebGpuAdapter: checkWebGpuAdapter,
+      checkWebGpuAdapter: function(){ return Promise.resolve(webgpu); },
       audio: audio,
       wasm: wasm,
       offscreenCanvas: offscreenCanvas,
@@ -1130,15 +917,11 @@ export function buildGuestSdkFactoryCode(): string {
       recommendedDpr: boundedDpr,
       recommendedMaxDpr: boundedDpr,
       maxTextureSize: maxTextureSize,
-      maxRenderbufferSize: maxRenderbufferSize,
-      maxViewportDims: maxViewportDims,
-      maxArrayTextureLayers: maxArrayTextureLayers,
-      maxVertexAttribs: maxVertexAttribs,
-      maxUniformBufferBindings: maxUniformBufferBindings,
+      maxRenderbufferSize: device?.maxRenderBufferSize || null,
       extensions: Object.freeze({
-        instancing: instancing,
-        floatTextures: floatTextures,
-        disjointTimerQuery: disjointTimerQuery
+        instancing: webgl2 || webgpu,
+        floatTextures: !!device?.textureFloatRenderable,
+        compressedS3tc: !!device?.extCompressedTextureS3TC
       }),
       recommendedMaxTextureSize: recommendedMaxTextureSize,
       deviceMemoryGiB: deviceMemoryGiB,
@@ -1157,6 +940,10 @@ export function buildGuestSdkFactoryCode(): string {
       return;
     }
     if (typeof res === 'object' || typeof res === 'function') {
+      if (typeof res.unload === 'function' && typeof res.registry?.remove === 'function') {
+        try { res.unload(); res.registry?.remove(res); } catch (_e) {}
+        return;
+      }
       if (typeof res.dispose === 'function') { try { res.dispose(); } catch (_e) {} return; }
       if (typeof res.destroy === 'function') { try { res.destroy(); } catch (_e) {} return; }
       if (typeof res.terminate === 'function') { try { res.terminate(); } catch (_e) {} return; }
@@ -1843,7 +1630,6 @@ export function buildGuestSdkFactoryCode(): string {
     createLoop: createLoop,
     createFixedStep: createFixedStep,
     observeViewport: observeViewport,
-    createInput: createInput,
     createAudio: createAudio,
     createSettings: createSettings,
     detectCapabilities: detectCapabilities,

@@ -27,19 +27,20 @@ import { buildAdventureSandboxDocument } from '../adventureSandboxDocument';
 import { buildIndependentSandboxDocument } from '../independentSandboxDocument';
 import type { GameModuleRecord } from '../../../types/study';
 
-test('P05: package registry covers all curated engine, physics, and audio packages', () => {
+test('P05: package registry covers all curated engine, decoder and physics packages', () => {
   const names = new Set(listRegisteredPackages().map((p) => p.name));
   for (const expected of [
     'studyverse/sdk',
     'playcanvas',
     '@studyverse/decoders',
     'matter-js',
-    'howler',
     '@dimforge/rapier2d-compat',
     '@dimforge/rapier3d-compat',
   ]) {
     assert.equal(names.has(expected), true, `Missing package "${expected}" in registry`);
   }
+  assert.equal(names.has('howler'), false);
+  assert.match(resolvePackageSpecifier('howler').reason ?? '', /loadSound/);
   assert.deepEqual(getReadyRenderingEngines('vanilla').map(engine => engine.id), ['playcanvas']);
   assert.deepEqual(offlinePackages.map(pkg => pkg.id), ['playcanvas', '@studyverse/decoders']);
   assert.equal(isSupportedBundleId('playcanvas'), true);

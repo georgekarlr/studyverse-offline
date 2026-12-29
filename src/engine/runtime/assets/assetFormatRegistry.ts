@@ -20,7 +20,7 @@ export interface AssetFormatSpec {
 
 export interface AssetFormatCapability extends AssetFormatSpec {
   readonly browserVerified: boolean;
-  readonly runtimeAccess: readonly ('getObjectUrl' | 'readArrayBuffer' | 'readBytes' | 'readText' | 'readJson' | 'loadTextureBitmap' | 'loadDds')[];
+  readonly runtimeAccess: readonly ('getObjectUrl' | 'readArrayBuffer' | 'readBytes' | 'readText' | 'readJson' | 'loadTextureBitmap' | 'loadDds' | 'loadModel' | 'loadSound')[];
   readonly notes?: string;
 }
 
@@ -108,7 +108,7 @@ const FORMAT_CAPABILITY_NOTES: Readonly<Record<string, string>> = {
   gltf: 'Multi-file .gltf requires all referenced relative .bin and texture files in the same project.',
   obj: 'Supports relative mtllib material files; referenced .mtl and texture maps must exist in project assets.',
   ktx2: 'Validated KTX2 container bytes; GPU/BasisU transcoding requires a bundled project transcoder in user code.',
-  dds: 'Validated DDS surface header; WebGL compressed texture extension support depends on GPU capabilities.',
+  dds: 'PlayCanvas requires S3TC or BC compression support for DDS textures. Supply a fallback image.',
   hdr: 'Radiance RGBE environment map parsed via readArrayBuffer()/readBytes() inside WebGL/PlayCanvas games.',
   wasm: 'Compile or instantiate locally with StudyVerseAssets.compileWasm() or instantiateWasm().',
 };
@@ -126,7 +126,13 @@ function runtimeAccessForSpec(spec: AssetFormatSpec): AssetFormatCapability['run
   if (spec.extension === 'dds') {
     return Object.freeze(['loadDds', 'readArrayBuffer', 'readBytes', 'getObjectUrl'] as const);
   }
-  if (spec.category === 'audio' || spec.category === 'font') {
+  if (spec.extension === 'glb') {
+    return Object.freeze(['loadModel', 'readArrayBuffer', 'readBytes', 'getObjectUrl'] as const);
+  }
+  if (spec.category === 'audio') {
+    return Object.freeze(['loadSound', 'getObjectUrl', 'readArrayBuffer', 'readBytes'] as const);
+  }
+  if (spec.category === 'font') {
     return Object.freeze(['getObjectUrl', 'readArrayBuffer', 'readBytes']);
   }
   return Object.freeze(['readArrayBuffer', 'readBytes', 'getObjectUrl']);

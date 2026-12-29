@@ -8,7 +8,7 @@
 
 export const UNIVERSAL_SDK_PACKAGE_NAME = 'studyverse/sdk';
 export const UNIVERSAL_SDK_BUILTIN_ID = '__builtin:studyverse/sdk';
-export const UNIVERSAL_SDK_VERSION = '2.0.0';
+export const UNIVERSAL_SDK_VERSION = '3.0.0';
 
 export const UNIVERSAL_SDK_EXPORTS = [
   'SDK_VERSION',
@@ -27,7 +27,6 @@ export const UNIVERSAL_SDK_EXPORTS = [
   'createLoop',
   'createFixedStep',
   'observeViewport',
-  'createInput',
   'createAudio',
   'createSettings',
   'detectCapabilities',
@@ -70,7 +69,7 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
     summary: 'Registers and mounts native custom elements/Shadow DOM safely inside a container.',
   },
   { name: 'setAutomaticGraphics', summary: 'Pass false before engine construction to own frame rate and resolution. Explicit SDK helpers retain their own adaptive option.' },
-  { name: 'registerGraphicsEffects', summary: 'Connect live shadows and antiAliasing callbacks to Advanced graphics. Each receives a supported level or null to restore the game default. Returns an unregister function.' },
+  { name: 'registerGraphicsEffects', summary: 'Connect an existing PlayCanvas cameraFrame and shadowLights array or supply shadows and antiAliasing callbacks to Advanced graphics. Each receives a supported level or null to restore the game default. Returns an unregister function.' },
   { name: 'getPerformanceProfile', summary: 'Returns an advisory tier, particleScale, shadowInterval and lodScale based on device hints, graphics settings and current pressure.' },
   { name: 'prewarmShaders', summary: 'After app.start(), await prewarmShaders(app, app.scene) during loading. Calls PlayCanvas app.precompile() when Game Mode requests it. Returns false if disabled or no engine tick is running.' },
   { name: 'bindGraphicsEngine', summary: 'Used by the compiler to connect bundled engines to the graphics menu. Do not wrap managed engines again.' },
@@ -90,12 +89,8 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
     summary: 'ResizeObserver/window viewport observer computing CSS size and GPU-bounded HiDPI dimensions.',
   },
   {
-    name: 'createInput',
-    summary: 'Scoped keyboard and pointer input tracker that releases held state on blur or visibility loss.',
-  },
-  {
     name: 'createAudio',
-    summary: 'Web Audio helper honoring user-gesture unlock, mute, volume controls, and teardown.',
+    summary: 'For generated tones only. Pass {app} to reuse the PlayCanvas sound context. For clips use StudyVerseAssets.loadSound and SoundComponent.',
   },
   {
     name: 'createSettings',

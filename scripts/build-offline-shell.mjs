@@ -25,7 +25,6 @@ export const requiredOfflineAssets=[
   LOCAL_PLAYCANVAS_PATH.slice(1),
   'assets/studyverse-decoders-1.0.0.js',
   'assets/studyverse-matter-0.20.0.js',
-  'assets/studyverse-howler-2.2.4.js',
   'assets/studyverse-rapier2d-0.21.0.js',
   'assets/studyverse-rapier3d-0.21.0.js',
   'assets/studyverse-session-host-v1.js',

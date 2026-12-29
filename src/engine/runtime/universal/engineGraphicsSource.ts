@@ -55,7 +55,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
   }
   // Track a device even when graphics overrides are disabled. The device
   // factory and Application constructor can both see the same instance.
-  var playCanvasLoaded=false, devices=new Set();
+  var devices=new Set();
   function trackDevice(device) {
     if (device && !devices.has(device) && typeof device.once==='function') {
       devices.add(device);
@@ -76,10 +76,10 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
   }
   function engineBinding(engine) {
     var stopped = false, previous = 0, lastReport = 0, sum = 0, count = 0;
-    var samples = new Float32Array(120);
+    var samples;
     var teardown = [];
     var binding = {
-      fps:false, resolution:false, hasFrameSamples:true, renderer:null, apply:function(){},
+      app:engine, fps:false, resolution:false, hasFrameSamples:true, renderer:null, apply:function(){},
       usesLoop:function(){return true;}, canResize:function(){return true;},
       sampleAllowed:function(){return true;},
       rate:function(){return automaticGraphics ? graphicsRate() : 0;},
@@ -101,6 +101,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         if (binding.resolution && !explicitSizing && dynamicResolution() && binding.sampleAllowed()) {
           sampleResolution(null,dt,now);
         }
+        if (!samples) samples = new Float32Array(120);
         sum += dt;
         samples[count++ % samples.length] = dt;
         if (now-lastReport < 1000) return;
@@ -108,7 +109,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
           var sorted = samples.slice(0,Math.min(count,samples.length)).sort();
           emitSdkDiagnostic({stage:'render',severity:'info',code:'unknown_error',
             ...(binding.renderer ? {rendererKind:binding.renderer,rendererSupport:'supported'} : {}),
-            metrics:{...frameResources(),gpuElapsedMs:gpuFrameTime(engine.graphicsDevice),
+            metrics:{...frameResources(engine),gpuElapsedMs:gpuFrameTime(engine.graphicsDevice),
             fps:1000*count/sum,frameIntervalP50Ms:sorted[Math.floor((sorted.length-1)*0.5)],
             frameIntervalP95Ms:sorted[Math.floor((sorted.length-1)*0.95)]
           }});
@@ -141,12 +142,13 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     var device=app.graphicsDevice, canvas=device?.canvas;
     if (!canvas || typeof app.render!=='function' || !['webgpu','webgl2'].includes(device.deviceType)) return;
     var binding=engineBinding(app), due=frameGate(binding);
-    var render=app.render, setResolution=app.setCanvasResolution, autoSize=false, resizable=false;
+    var autoSize=false, resizable=false, skipped=false;
     binding.renderer=device.deviceType;
     binding.fps=true;
-    binding.usesLoop=function(){return !!app.autoRender && !app.xr?.active;};
-    binding.resolution=typeof setResolution==='function' && device.maxPixelRatio>0;
+    binding.usesLoop=function(){return !!(app.autoRender || skipped) && !app.xr?.active;};
+    binding.resolution=device.maxPixelRatio>0 && library.RESOLUTION_AUTO!=null;
     binding.canResize=function(){
+      autoSize=binding.resolution && app.resolutionMode===library.RESOLUTION_AUTO;
       resizable=autoSize && independentlySized(canvas);
       return resizable && binding.usesLoop();
     };
@@ -155,36 +157,47 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       function(value){device.maxPixelRatio=value;},function(base,scale){
         return scale===1 ? base : scaledRatio(Math.min(base,window.devicePixelRatio || 1),scale);
       });
-    binding.apply=function(){due=frameGate(binding);binding.canResize();};
-    // Fixed-size buffers and XR are owned by the game. Only adapt canvases
-    // explicitly put in automatic resolution mode after construction.
-    if (ratio) app.setCanvasResolution=function(mode,width,height){
-      autoSize=mode===library.RESOLUTION_AUTO && width==null && height==null;
-      if (!autoSize) ratio(1);
-      var result=setResolution.apply(this,arguments);
-      binding.canResize();
-      return result;
-    };
-    // Pace automatic draws only. Never skip simulation updates, explicit
-    // single-frame requests, XR presentation or a game's manual render loop.
-    app.render=function(){
-      if (binding.usesLoop()) {
-        if (automaticGraphics && !app.renderNextFrame && (document.hidden || !due(performance.now()))) return;
-        binding.frame();
-        if (ratio && binding.resolution && resizable) {
-          try {ratio(binding.scale());} catch (_e) {binding.resolution=false;}
-        }
+    function applyScale() {
+      if (!ratio) return;
+      try {ratio(resizable && binding.usesLoop() ? binding.scale() : 1);}
+      catch (_e) {binding.resolution=false;ratio=null;}
+    }
+    binding.apply=function(){due=frameGate(binding);binding.canResize();applyScale();};
+    // PlayCanvas checks autoRender after framerender. Suppress only an
+    // automatic presentation for this tick. Manual draws, renderNextFrame,
+    // shader precompilation, simulation, and XR stay under engine control.
+    function beforeRender(){
+      if (!automaticGraphics || !app.autoRender || app.xr?.active) return;
+      if (ratio && autoSize!==(app.resolutionMode===library.RESOLUTION_AUTO)) {
+        binding.canResize();
+        applyScale();
       }
-      return render.apply(this,arguments);
-    };
-    binding.cleanup(function(){app.render=render;if (ratio) app.setCanvasResolution=setResolution;});
+      if (!app.renderNextFrame && (document.hidden || !due(performance.now()))) {
+        skipped=true;
+        app.autoRender=false;
+      }
+    }
+    function endFrame(){
+      if (skipped) {app.autoRender=true;skipped=false;}
+    }
+    function rendered(){
+      if (app.autoRender && !app.xr?.active) binding.frame();
+    }
+    app.on('framerender',beforeRender);
+    app.on('frameend',endFrame);
+    app.on('postrender',rendered);
+    binding.cleanup(function(){
+      app.off('framerender',beforeRender);
+      app.off('frameend',endFrame);
+      app.off('postrender',rendered);
+      endFrame();
+    });
   }
 
   // Copy descriptors rather than mutating frozen exports or enumerating
   // getters from unrelated engine features. Preserve class/subclass identity.
   function bindGraphicsEngine(id,library) {
     if (typeof Proxy!=='function' || !${JSON.stringify(GRAPHICS_PACKAGES)}.includes(id)) return library;
-    playCanvasLoaded=true;
     var descriptors = Object.getOwnPropertyDescriptors(library);
     if (typeof library.Application==='function') {
       var wrapped=new Proxy(library.Application,{construct:function(Target,args,Derived){
@@ -194,6 +207,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         }
         var instance=Reflect.construct(Target,args,Derived);
         trackDevice(instance.graphicsDevice);
+        if (typeof __registerPlayCanvasApp==='function') __registerPlayCanvasApp(instance,library);
         if (automaticGraphics) {
           try {attachPlayCanvas(instance,library);} catch (_e) { /* Optional APIs must not prevent launch. */ }
         }

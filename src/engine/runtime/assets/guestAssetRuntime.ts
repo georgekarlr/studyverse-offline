@@ -1,3 +1,4 @@
+import { PLAYCANVAS_ASSET_RUNTIME } from './playCanvasAssetRuntime';
 import { PHYSICS_WORKER_RUNTIME } from './physicsWorkerRuntime';
 import { TEXTURE_RUNTIME } from './textureRuntime';
 import { PROGRESSIVE_ASSET_RUNTIME } from './progressiveAssetRuntime';
@@ -14,107 +15,7 @@ export interface GuestAssetRuntimeOptions {
   readonly tokenExpr: string;
   /** Lightweight metadata manifest only (never contains full binary blobs). */
   readonly manifest?: readonly AssetDescriptorEntry[];
-  /** Include legacy inline GLB sync decoder helper (used for small Session GLB compat). */
-  readonly includeLegacyGlbDecoder?: boolean;
 }
-
-const LEGACY_GLB_DECODER_SNIPPET = String.raw`
-function readGlbScalar(view,at,type){
-  switch(type){
-    case 5120:return view.getInt8(at);
-    case 5121:return view.getUint8(at);
-    case 5122:return view.getInt16(at,true);
-    case 5123:return view.getUint16(at,true);
-    case 5125:return view.getUint32(at,true);
-    case 5126:return view.getFloat32(at,true);
-    default:throw Error('Unsupported GLB accessor component.');
-  }
-}
-function normalizeGlbScalar(x,type){
-  return type===5120?Math.max(-1,x/127):type===5121?x/255:type===5122?Math.max(-1,x/32767):type===5123?x/65535:x;
-}
-function decodeGlbModel(raw){
-  if(!(raw instanceof Uint8Array)||raw.byteLength<28)throw Error('Invalid GLB model.');
-  const view=new DataView(raw.buffer,raw.byteOffset,raw.byteLength);
-  if(view.getUint32(0,true)!==0x46546c67||view.getUint32(4,true)!==2||view.getUint32(8,true)!==raw.byteLength)throw Error('Invalid GLB header.');
-  const jsonLen=view.getUint32(12,true),binHeader=20+jsonLen;
-  if(view.getUint32(16,true)!==0x4e4f534a||binHeader+8>raw.byteLength||view.getUint32(binHeader+4,true)!==0x004e4942)throw Error('Invalid GLB chunks.');
-  const binStart=binHeader+8,doc=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw.subarray(20,20+jsonLen)));
-  const sz={5120:1,5121:1,5122:2,5123:2,5125:4,5126:4},wd={SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT2:4,MAT3:9,MAT4:16};
-  const accessors=doc.accessors||[],views=doc.bufferViews||[];
-  const readFloat=index=>{
-    const a=accessors[index],bv=views[a.bufferView],w=wd[a.type],s=sz[a.componentType],stride=bv.byteStride||w*s,start=binStart+(bv.byteOffset||0)+(a.byteOffset||0);
-    const out=new Float32Array(a.count*w);
-    for(let i=0;i<a.count;i++)for(let j=0;j<w;j++){
-      const v=readGlbScalar(view,start+i*stride+j*s,a.componentType);
-      out[i*w+j]=a.normalized?normalizeGlbScalar(v,a.componentType):v;
-    }
-    return out;
-  };
-  const readJoints=index=>{
-    const a=accessors[index],bv=views[a.bufferView],w=wd[a.type],s=sz[a.componentType],stride=bv.byteStride||w*s,start=binStart+(bv.byteOffset||0)+(a.byteOffset||0);
-    const out=new Uint16Array(a.count*w);
-    for(let i=0;i<a.count;i++)for(let j=0;j<w;j++)out[i*w+j]=readGlbScalar(view,start+i*stride+j*s,a.componentType);
-    return out;
-  };
-  const readIndices=index=>{
-    const a=accessors[index],bv=views[a.bufferView],s=sz[a.componentType],stride=bv.byteStride||s,start=binStart+(bv.byteOffset||0)+(a.byteOffset||0);
-    const out=new Uint32Array(a.count);
-    for(let i=0;i<a.count;i++)out[i]=readGlbScalar(view,start+i*stride,a.componentType);
-    return out;
-  };
-  return {
-    scene:Number.isInteger(doc.scene)?doc.scene:null,
-    scenes:(doc.scenes||[]).map(sc=>({nodes:[...(sc.nodes||[])]})),
-    nodes:(doc.nodes||[]).map(n=>({
-      name:typeof n.name==='string'?n.name:null,
-      mesh:Number.isInteger(n.mesh)?n.mesh:null,
-      skin:Number.isInteger(n.skin)?n.skin:null,
-      children:[...(n.children||[])],
-      matrix:Array.isArray(n.matrix)?[...n.matrix]:null,
-      translation:Array.isArray(n.translation)?[...n.translation]:[0,0,0],
-      rotation:Array.isArray(n.rotation)?[...n.rotation]:[0,0,0,1],
-      scale:Array.isArray(n.scale)?[...n.scale]:[1,1,1],
-    })),
-    meshes:(doc.meshes||[]).map(m=>({
-      name:typeof m.name==='string'?m.name:null,
-      primitives:(m.primitives||[]).map(p=>{
-        const attrs={};
-        for(const [k,i] of Object.entries(p.attributes||{}))attrs[k]=k==='JOINTS_0'?readJoints(i):readFloat(i);
-        return {attributes:attrs,indices:p.indices===undefined?null:readIndices(p.indices),material:Number.isInteger(p.material)?p.material:null};
-      }),
-    })),
-    materials:(doc.materials||[]).map(m=>{
-      const p=m.pbrMetallicRoughness||{};
-      return {
-        name:typeof m.name==='string'?m.name:null,
-        doubleSided:Boolean(m.doubleSided),
-        alphaMode:m.alphaMode||'OPAQUE',
-        alphaCutoff:typeof m.alphaCutoff==='number'?m.alphaCutoff:0.5,
-        baseColorFactor:Array.isArray(p.baseColorFactor)?[...p.baseColorFactor]:[1,1,1,1],
-        metallicFactor:typeof p.metallicFactor==='number'?p.metallicFactor:1,
-        roughnessFactor:typeof p.roughnessFactor==='number'?p.roughnessFactor:1,
-        emissiveFactor:Array.isArray(m.emissiveFactor)?[...m.emissiveFactor]:[0,0,0],
-      };
-    }),
-    skins:(doc.skins||[]).map(sk=>({
-      name:typeof sk.name==='string'?sk.name:null,
-      joints:[...(sk.joints||[])],
-      skeleton:Number.isInteger(sk.skeleton)?sk.skeleton:null,
-      inverseBindMatrices:sk.inverseBindMatrices===undefined?null:readFloat(sk.inverseBindMatrices),
-    })),
-    animations:(doc.animations||[]).map(anim=>{
-      let durationSeconds=0;
-      const channels=(anim.channels||[]).map(ch=>{
-        const sm=anim.samplers[ch.sampler],input=readFloat(sm.input),output=readFloat(sm.output);
-        if(input.length)durationSeconds=Math.max(durationSeconds,input[input.length-1]);
-        return {node:ch.target.node,path:ch.target.path,interpolation:sm.interpolation||'LINEAR',input,output};
-      });
-      return {name:typeof anim.name==='string'?anim.name:null,durationSeconds,channels};
-    }),
-  };
-}
-`;
 
 /**
  * Generates sandboxed guest script providing `window.StudyVerseAssets` across all
@@ -135,6 +36,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
 
   return String.raw`
   ${options.manifest?.length ? LARGE_GAME_RUNTIME + PHYSICS_WORKER_RUNTIME + PROGRESSIVE_ASSET_RUNTIME + TEXTURE_RUNTIME : ''}
+  ${PLAYCANVAS_ASSET_RUNTIME}
   const __assetManifest = new Map();
   for (const __entry of ${manifestJson}) {
     if (__entry && typeof __entry.path === 'string') __assetManifest.set(__entry.path, __entry);
@@ -171,7 +73,6 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   let __assetReqSeq = 1;
   let __leaseSeq = 1;
   let __useSeq = 1;
-  ${options.includeLegacyGlbDecoder ? LEGACY_GLB_DECODER_SNIPPET : ''}
   function __normAssetPath(p) {
     if (typeof p !== 'string') throw Error('Asset path must be a string.');
     const path=p.normalize('NFC');
@@ -671,6 +572,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   function __disposeUniversalAssets() {
     if (__assetDisposed) return;
     __assetDisposed = true;
+    for (const cancel of __pendingEngineLoads) cancel();
     if (typeof document!=='undefined' && document.removeEventListener)
       document.removeEventListener('visibilitychange',__onAssetVisibility);
     ${options.manifest?.length ? '__stopLargeGameWork();' : ''}
@@ -809,6 +711,8 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       __evictUnprotectedEncodedCache(clean);
       return url;
     },
+    loadModel: (app, path, opts) => __loadEngineAsset(app, path, 'container', opts),
+    loadSound: (app, path, opts) => __loadEngineAsset(app, path, 'audio', opts),
     getGlbBytes: path => {
       const clean = __normAssetPath(path);
       const entry = __inlineAssetStore.get(clean);
@@ -816,13 +720,6 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       if (entry.mediaType !== 'model/gltf-binary') throw Error('Local asset is not a GLB model.');
       return Uint8Array.from(entry.bytes);
     },
-    ${options.includeLegacyGlbDecoder ? `getModelData: path => {
-      const clean = __normAssetPath(path);
-      const entry = __inlineAssetStore.get(clean);
-      if (!entry) throw Error('Model "' + clean + '" is not synchronously preloaded; use await readBytes(path).');
-      if (entry.mediaType !== 'model/gltf-binary') throw Error('Local asset is not a GLB model.');
-      return decodeGlbModel(entry.bytes);
-    },` : ''}
     ${options.manifest?.length ? `
     streamBytes: __streamAsset,
     readRanges: __readRanges,

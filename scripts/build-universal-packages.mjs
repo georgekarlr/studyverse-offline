@@ -8,7 +8,6 @@ import { build } from 'esbuild';
 const root = fileURLToPath(new URL('../', import.meta.url));
 
 export const MATTER_ASSET_PATH = 'assets/studyverse-matter-0.20.0.js';
-export const HOWLER_ASSET_PATH = 'assets/studyverse-howler-2.2.4.js';
 export const RAPIER2D_ASSET_PATH = 'assets/studyverse-rapier2d-0.21.0.js';
 export const RAPIER3D_ASSET_PATH = 'assets/studyverse-rapier3d-0.21.0.js';
 
@@ -80,21 +79,6 @@ export function buildLocalMatterBundle() {
     ].join('\n'),
     globalName: 'StudyVerseMatterModule',
     maxBytes: 512 * 1024,
-  });
-}
-
-export function buildLocalHowlerBundle() {
-  return buildBundle({
-    packageName: 'howler',
-    version: '2.2.4',
-    license: 'MIT',
-    contents: [
-      "import { Howl, Howler } from 'howler';",
-      'export { Howl, Howler };',
-      'export default { Howl, Howler };',
-    ].join('\n'),
-    globalName: 'StudyVerseHowlerModule',
-    maxBytes: 256 * 1024,
   });
 }
 

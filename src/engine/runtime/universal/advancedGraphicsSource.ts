@@ -41,7 +41,35 @@ export const ADVANCED_GRAPHICS_SOURCE = String.raw`
     catch (_e) {effectHandlers[key].delete(handler);}
   }
   function registerGraphicsEffects(options) {
-    var subscriptions=[];
+    var subscriptions=[], restore=[];
+    // Reuse authored passes and lights. Never introduce a second camera
+    // pipeline or allocate a render target for an unrequested effect.
+    var frame=options?.cameraFrame;
+    if (frame?.rendering && typeof frame.update==='function' && !options.antiAliasing) {
+      var base=frame.rendering.samples, device=frame.app.graphicsDevice;
+      options=Object.assign({},options,{antiAliasing:function(level){
+        var requested=level==='off' ? 1 : level==='low' && device.deviceType!=='webgpu' ? 2 : 4;
+        var samples=level===null ? base : Math.min(device.maxSamples || 1,requested);
+        if (samples!==frame.rendering.samples) {
+          frame.rendering.samples=samples;
+          frame.update();
+        }
+      }});
+      restore.push(options.antiAliasing);
+    }
+    if (options?.shadowLights?.length && !options.shadows) {
+      var lights=options.shadowLights.map(function(light){
+        return {light:light,cast:light.castShadows,resolution:light.shadowResolution};
+      });
+      options=Object.assign({},options,{shadows:function(level){
+        var limit=level==='low' ? 512 : level==='medium' ? 1024 : 2048;
+        lights.forEach(function(saved){
+          saved.light.castShadows=level===null ? saved.cast : level!=='off';
+          if (level!=='off') saved.light.shadowResolution=level===null ? saved.resolution : limit;
+        });
+      }});
+      restore.push(options.shadows);
+    }
     Object.keys(effectHandlers).forEach(function(key){
       if (typeof options?.[key]!=='function') return;
       var handler=options[key].bind(options);
@@ -50,7 +78,11 @@ export const ADVANCED_GRAPHICS_SOURCE = String.raw`
       if (effectiveEffect(key)) effectChange(key,handler);
     });
     if (!subscriptions.length) throw Error('Provide a shadows or antiAliasing callback.');
-    return function(){while(subscriptions.length) subscriptions.pop()();};
+    return function(){
+      if (!subscriptions.length) return;
+      while(subscriptions.length) subscriptions.pop()();
+      while(restore.length) {try {restore.pop()(null);} catch (_e) {}}
+    };
   }
   function publishEffects(previous) {
     Object.keys(effectHandlers).forEach(function(key){

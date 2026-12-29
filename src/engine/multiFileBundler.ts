@@ -778,7 +778,6 @@ ${cssTags.join('\n')}
   ${buildGuestAssetRuntimeScript({
     tokenExpr: '__token',
     manifest: opts.assetManifest,
-    includeLegacyGlbDecoder: false,
   })}
 
   function __reportError(err) {

@@ -210,28 +210,28 @@ export const LARGE_GAME_RUNTIME = String.raw`
     return Object.freeze({update, dispose});
   }
 
-  // Upload one BC-compressed mip at a time, skipping levels above the selected GPU cap.
-  async function __loadDds(gl, path, opts = {}) {
+  // Read only selected BC levels. PlayCanvas owns upload, sampling and context restoration.
+  async function __loadDds(app, path, opts = {}) {
+    const {pc} = __engineFor(app), device = app.graphicsDevice;
     const clean = __normAssetPath(path), meta = __assetManifest.get(clean);
     if (!meta || !/\.dds$/i.test(clean) || meta.byteLength < 128) throw Error('Choose a DDS texture.');
-    const ext = gl.getExtension('WEBGL_compressed_texture_s3tc');
-    if (!ext) throw Error('This GPU needs a fallback texture.');
-    const hardware = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE),8192);
+    if (!device.extCompressedTextureS3TC) throw Error('This GPU needs a fallback texture.');
+    const hardware = Math.min(device.maxTextureSize,8192);
     const limit = Math.min(hardware,__textureLimit(opts));
     const header = await __requestRangeFromHost(clean, 0, 128, opts);
     const v = new DataView(header.buffer, header.byteOffset, 128);
     const word = n => v.getUint32(n, true);
     let w = word(16), h = word(12);
-    const cc = word(84), levels = Math.max(1,word(28));
-    const format = cc === 0x31545844 ? ext.COMPRESSED_RGBA_S3TC_DXT1_EXT :
-      cc === 0x33545844 ? ext.COMPRESSED_RGBA_S3TC_DXT3_EXT :
-      cc === 0x35545844 ? ext.COMPRESSED_RGBA_S3TC_DXT5_EXT : 0;
+    const cc = word(84), levelCount = Math.max(1,word(28));
+    const format = cc === 0x31545844 ? pc.PIXELFORMAT_DXT1 :
+      cc === 0x33545844 ? pc.PIXELFORMAT_DXT3 :
+      cc === 0x35545844 ? pc.PIXELFORMAT_DXT5 : 0;
     if (word(0) !== 0x20534444 || word(4) !== 124 || word(76) !== 32 || !(word(80)&4) ||
         !format || word(112) || word(24)>1 || !w || !h || w>8192 || h>8192 ||
-        levels > 1 + Math.floor(Math.log2(Math.max(w,h)))) throw Error('Use a flat DXT1, DXT3 or DXT5 texture.');
+        levelCount > 1 + Math.floor(Math.log2(Math.max(w,h)))) throw Error('Use a flat DXT1, DXT3 or DXT5 texture.');
     const mips = [];
     let offset = 128;
-    for (let i=0;i<levels;i++) {
+    for (let i=0;i<levelCount;i++) {
       const length = Math.ceil(w/4)*Math.ceil(h/4)*(cc === 0x31545844 ? 8 : 16);
       if (w <= hardware && h <= hardware) mips.push({offset,length,w,h});
       offset += length;
@@ -245,50 +245,71 @@ export const LARGE_GAME_RUNTIME = String.raw`
     const first=mips.findIndex(m=>Math.max(m.w,m.h)<=limit);
     if (first<0 && opts.maxSize!=null && !opts.original) throw Error('No texture level fits the requested size.');
     mips.splice(0,first<0 ? mips.length-1 : first);
-    const progressive=typeof opts.onPreview==='function' && mips.length>1 &&
-      typeof gl.TEXTURE_BASE_LEVEL==='number' && typeof gl.TEXTURE_MAX_LEVEL==='number';
-    const texture = gl.createTexture();
-    if (!texture) throw Error('Texture allocation failed.');
-    let released = false;
+    const gpu=device.deviceType==='webgpu';
+    if (gpu && (mips[0].w%4 || mips[0].h%4)) throw Error('Choose a block-aligned fallback texture.');
+    const levels=new Array(mips.length);
+    let texture,preview,released=false;
     function dispose() {
-      if (!released) gl.deleteTexture(texture);
-      released = true;
+      if (released) return;
+      released=true;
+      app.off('destroy',dispose);
       __ddsDisposers.delete(dispose);
+      preview?.destroy();
+      texture?.destroy();
+    }
+    function create(first) {
+      const chain=first ? levels.slice(first) : levels;
+      return new pc.Texture(device,{
+        width:mips[first].w,height:mips[first].h,format,levels:chain,
+        mipmaps:chain.length>1,numLevels:chain.length,
+        minFilter:chain.length>1 ? pc.FILTER_LINEAR_MIPMAP_LINEAR : pc.FILTER_LINEAR
+      });
     }
     __ddsDisposers.add(dispose);
+    app.once('destroy',dispose);
     try {
-      let previewed=false;
-      const last=mips[mips.length-1];
-      for (let step=0;step<mips.length;step++) {
-        const i=progressive ? mips.length-1-step : step;
-        const mip=mips[i], data=new Uint8Array(mip.length);
-        let at=0;
-        for await (const part of __streamAsset(clean,{...mip,signal:opts.signal,priority:opts.priority,revision:opts.revision})) {
-          data.set(part,at);
-          at+=part.length;
-        }
-        if (released || gl.isContextLost() || opts.signal?.aborted || at!==mip.length) throw Error('Texture upload stopped.');
-        const previous=gl.getParameter(gl.TEXTURE_BINDING_2D);
-        try {
-          gl.bindTexture(gl.TEXTURE_2D,texture);
-          gl.compressedTexImage2D(gl.TEXTURE_2D,i,format,mip.w,mip.h,0,data);
-          if (progressive) {
-            gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAX_LEVEL,mips.length-1);
-            gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_BASE_LEVEL,i);
-          }
-          if (step===0) gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,
-            last.w===1 && last.h===1 ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
-        } finally {gl.bindTexture(gl.TEXTURE_2D,previous);}
-        // Publish only a complete lower-resolution view. Subsequent uploads
-        // refine the same GPU object without requiring another allocation.
-        if (progressive && !previewed && i>0 && (Math.max(mip.w,mip.h)>=128 || i===1)) {
-          previewed=true;
-          opts.onPreview({texture,width:mip.w,height:mip.h,dispose});
-          await new Promise(resolve=>setTimeout(resolve,0));
-          if (released || gl.isContextLost()) throw Error('Texture upload stopped.');
-          __checkAssetWork(opts.signal);
+      // A single range can contain the entire small-mip tail. Each level
+      // keeps a view into the response instead of another CPU allocation.
+      let tail=mips.length;
+      while (tail && offset-mips[tail-1].offset<=__chunkBytes) tail--;
+      if (tail<mips.length) {
+        const start=mips[tail].offset;
+        await __paceStream(offset-start,opts.signal);
+        const bytes=await __requestRangeFromHost(clean,start,offset-start,opts);
+        if (bytes.byteLength!==offset-start) throw Error('Incomplete texture.');
+        for (let i=tail;i<mips.length;i++) {
+          const at=mips[i].offset-start;
+          levels[i]=bytes.subarray(at,at+mips[i].length);
         }
       }
+      for (let i=mips.length-1;i>=0;i--) {
+        const mip=mips[i];
+        if (i<tail) {
+          const data=new Uint8Array(mip.length);
+          let at=0;
+          for await (const part of __streamAsset(clean,{...mip,signal:opts.signal,priority:opts.priority,revision:opts.revision,readAhead:true})) {
+            if (released || device.contextLost) throw Error('Texture upload stopped.');
+            data.set(part,at);
+            at+=part.length;
+          }
+          if (at!==mip.length) throw Error('Incomplete texture.');
+          levels[i]=data;
+        }
+        if (released || device.contextLost || opts.signal?.aborted) throw Error('Texture upload stopped.');
+        // Only allocate a small preview if requested. Its mip data is shared
+        // with the final texture. Callers swap the material after await.
+        if (i && !preview && typeof opts.onPreview==='function' &&
+            (!gpu || !(mip.w%4 || mip.h%4)) && (Math.max(mip.w,mip.h)>=128 || i===1)) {
+          preview=create(i);
+          opts.onPreview({texture:preview,width:mip.w,height:mip.h,dispose});
+          // Give the preview a chance to present before the next upload.
+          await new Promise(resolve=>setTimeout(resolve,0));
+          if (released || device.contextLost || opts.signal?.aborted) throw Error('Texture upload stopped.');
+        }
+      }
+      texture=create(0);
+      preview?.destroy();
+      preview=null;
       __recordTextureReduction(mips[0].offset-128);
       return {texture,width:mips[0].w,height:mips[0].h,gpuBytes:offset-mips[0].offset,dispose};
     } catch (err) { dispose(); throw err; }

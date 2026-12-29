@@ -169,7 +169,7 @@ test('P10.04/P11.01: dependency_lock embeds cleanly in editable module JSON and 
     files: [
       {
         path: 'src/main.js',
-        content: "import * as HOWLER from 'howler';\nexport function renderGame() { return !!HOWLER; }\n",
+        content: "import * as MATTER from 'matter-js';\nexport function renderGame() { return !!MATTER; }\n",
       },
     ],
   };
@@ -343,21 +343,23 @@ test('A comment ending in punctuation cannot hide an imported HUD function', () 
   assert.equal(code.match(/__imp_0\.setText/g)?.length, 1);
 });
 
-test('SDK 1 locks upgrade only after checking source and any legacy engine pin', () => {
-  for (const engine of ['none','current','previous']) {
-    const content = (engine === 'none' ? '' : "import 'playcanvas';\n") +
-      "import { createLoop } from 'studyverse/sdk';\nexport function renderGame(){return createLoop(()=>{});}";
-    const project = { framework:'vanilla' as const, entryFile:'main.js', files:[{path:'main.js', content}] };
-    const graph = resolveModuleGraph(project);
-    const lock = createPackageDependencyLock(project.entryFile, graph.reachableFiles,
-      graph.packages.map(pkg => pkg.name === 'studyverse/sdk' ? {...pkg, version:'1.0.0'}
-        : engine === 'previous' ? {...pkg, version:'2.10.0', assetPath:'/assets/studyverse-playcanvas-2.10.0.js'} : pkg),
-      project.files);
-    assert.notEqual(lock.lockHash, graph.lock.lockHash);
-    assert.deepEqual(verifyProjectDependencyLock(lock, project), graph.lock);
-    assert.throws(() => verifyProjectDependencyLock(lock, {
-      ...project, files:[{path:'main.js', content:content + ' // edited'}],
-    }), /lock mismatch/i);
+test('SDK 1 and 2 locks upgrade only after checking source and any legacy engine pin', () => {
+  for (const version of ['1.0.0','2.0.0']) {
+    for (const engine of ['none','current','previous']) {
+      const content = (engine === 'none' ? '' : "import 'playcanvas';\n") +
+        "import { createLoop } from 'studyverse/sdk';\nexport function renderGame(){return createLoop(()=>{});}";
+      const project = { framework:'vanilla' as const, entryFile:'main.js', files:[{path:'main.js', content}] };
+      const graph = resolveModuleGraph(project);
+      const lock = createPackageDependencyLock(project.entryFile, graph.reachableFiles,
+        graph.packages.map(pkg => pkg.name === 'studyverse/sdk' ? {...pkg, version}
+          : engine === 'previous' ? {...pkg, version:'2.10.0', assetPath:'/assets/studyverse-playcanvas-2.10.0.js'} : pkg),
+        project.files);
+      assert.notEqual(lock.lockHash, graph.lock.lockHash);
+      assert.deepEqual(verifyProjectDependencyLock(lock, project), graph.lock);
+      assert.throws(() => verifyProjectDependencyLock(lock, {
+        ...project, files:[{path:'main.js', content:content + ' // edited'}],
+      }), /lock mismatch/i);
+    }
   }
 });
 
@@ -365,6 +367,7 @@ test('Editor explains retired SDK imports, including aliases, without flagging l
   const inspect = (source: string) => resolveModuleGraph({
     entryFile:'main.js', files:[{path:'main.js', content:source}],
   }).diagnostics;
+  assert.ok(inspect("import {createInput as controls} from 'studyverse/sdk';").some(e => e.message.includes('Keyboard')));
   const errors = inspect("import {createGameRenderer as make, prepareWebGLPrograms} from 'studyverse/sdk';");
   assert.ok(errors.some(e => e.message.includes('pc.createGraphicsDevice')));
   assert.ok(errors.some(e => e.message.includes('app.precompile')));

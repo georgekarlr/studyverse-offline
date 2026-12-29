@@ -38,7 +38,6 @@ import { validateProjectFiles } from '../../multiFileBundler';
 function loadGuestSdkInMockEnv(overrides: {
   deviceMemory?: number;
   hardwareConcurrency?: number;
-  maxTextureSize?: number | null;
   devicePixelRatio?: number;
   withWorkerMock?: boolean;
   launch?: string;
@@ -69,27 +68,13 @@ function loadGuestSdkInMockEnv(overrides: {
     createElement(tag: string) {
       if (tag !== 'canvas') return {};
       probes++;
-      return {
-        getContext(kind: string) {
-          if (overrides.maxTextureSize === null) return null;
-          if (kind !== 'webgl2' && kind !== 'webgl') return null;
-          const texSize = overrides.maxTextureSize ?? 2048;
-          return {
-            MAX_TEXTURE_SIZE: 0x0d33,
-            MAX_RENDERBUFFER_SIZE: 0x84e8,
-            getParameter(param: number) {
-              if (param === 0x0d33) return texSize;
-              if (param === 0x84e8) return texSize;
-              return null;
-            },
-          };
-        },
-      };
+      return {};
     },
   };
 
   const mockWindow: Record<string, unknown> = {
     name: overrides.launch,
+    parent: {},
     devicePixelRatio: overrides.devicePixelRatio ?? 2,
     AudioContext: function MockAudioContext() {},
     __STUDYVERSE_REGISTER_CLEANUP__: (fn: () => void) => cleanups.push(fn),
@@ -173,6 +158,11 @@ function loadGuestSdkInMockEnv(overrides: {
 
   return {
     probes: () => probes,
+    applyGraphics(mode: string, advanced = {}) {
+      const event = {source:mockWindow.parent, data:{type:'STUDYVERSE_GRAPHICS_PRESET', mode, advanced},
+        ports:[{postMessage() {}, close() {}}]};
+      winListeners.get('message')?.forEach(fn => fn(event));
+    },
     pendingFrames: () => rafQueue.size,
     sdk: res.sdk as Record<string, any>,
     runCleanups: res.runCleanups as () => void,
@@ -226,7 +216,6 @@ test('P08.01: capability detection never fabricates RAM/VRAM and bounds budgets 
   // Guest SDK detectCapabilities returns null when navigator.deviceMemory / WebGL absent
   const noHintEnv = loadGuestSdkInMockEnv({
     deviceMemory: undefined,
-    maxTextureSize: null,
     devicePixelRatio: 3,
   });
   const unknownCaps = noHintEnv.sdk.detectCapabilities();
@@ -240,8 +229,15 @@ test('P08.01: capability detection never fabricates RAM/VRAM and bounds budgets 
 });
 
 test('P08.01: observeViewport preserves aspect ratio under the hardware texture limit', () => {
-  const { sdk } = loadGuestSdkInMockEnv({ maxTextureSize: 1024, devicePixelRatio: 2 });
+  const env = loadGuestSdkInMockEnv({devicePixelRatio: 2});
+  const {sdk} = env;
   const element = { clientWidth: 2000, clientHeight: 1500 };
+  const pc = sdk.bindGraphicsEngine('playcanvas', {
+    Application: class extends EventHandler {
+      graphicsDevice = Object.assign(new EventHandler(), {canvas:element, deviceType:'webgl2', maxTextureSize:1024});
+    },
+  });
+  new pc.Application();
   const sizes: number[][] = [];
   const viewport = sdk.observeViewport(
     element,
@@ -258,6 +254,8 @@ test('P08.01: observeViewport preserves aspect ratio under the hardware texture 
   element.clientHeight = 240;
   viewport.measure();
   viewport.dispose();
+  assert.equal(env.probes(), 0);
+  env.runCleanups();
   assert.deepEqual(sizes, [[1024, 768], [768, 1024], [640, 480]]);
 });
 
@@ -270,7 +268,7 @@ test('P08.02 & P08.03: resource tracker, object pool, quality helper, loop stats
     );
   }
 
-  const env = loadGuestSdkInMockEnv({ deviceMemory: 8, maxTextureSize: 4096, devicePixelRatio: 2 });
+  const env = loadGuestSdkInMockEnv({ deviceMemory: 8, devicePixelRatio: 2 });
 
   // Resource tracker: deduped load, LRU eviction under byte limit, auto-disposal on runCleanups
   const disposedTags: string[] = [];
@@ -753,4 +751,61 @@ test('Engine tick owns precompilation, profiling, pause, resume and disposal', a
 test('Retired graphics implementations stay out of the sandbox', () => {
   assert.doesNotMatch(buildGuestSdkFactoryCode(),
     /createGameRenderer|prepareWebGLPrograms|createGpuCullingBatch|createVisibilityQueries|pollDisjointTimerQuery/);
+});
+
+test('PlayCanvas frame events cap presentation without replacing engine methods', () => {
+  const env = loadGuestSdkInMockEnv();
+  const device = Object.assign(new EventHandler(), {
+    canvas: {style:{width:'100%', height:'100%'}}, deviceType:'webgl2', maxPixelRatio:2, maxSamples:4,
+  });
+  class App extends EventHandler {
+    autoRender = true;
+    renderNextFrame = false;
+    resolutionMode = 'AUTO';
+    graphicsDevice = device;
+    xr = {active:false};
+    render() {}
+    setCanvasResolution() {}
+    tick() {
+      this.fire('framerender');
+      const due = this.autoRender || this.renderNextFrame;
+      if (due) this.fire('postrender');
+      this.renderNextFrame = false;
+      this.fire('frameend');
+      return due;
+    }
+  }
+  const pc = env.sdk.bindGraphicsEngine('playcanvas', {Application:App, RESOLUTION_AUTO:'AUTO'});
+  const app: App = new pc.Application();
+  const light = {castShadows:true, shadowResolution:4096};
+  let changes=0;
+  const frame = {app, rendering:{samples:1}, update(){changes++;}};
+  const unregister = env.sdk.registerGraphicsEffects({cameraFrame:frame, shadowLights:[light]});
+  env.applyGraphics('performance', {antiAliasing:'high', shadows:'low'});
+  assert.equal(frame.rendering.samples,4);
+  assert.equal(light.shadowResolution,512);
+  assert.equal(device.maxPixelRatio,1.5);
+  assert.equal(app.render,App.prototype.render);
+  assert.equal(app.setCanvasResolution,App.prototype.setCanvasResolution);
+  assert.equal(app.tick(),true);
+  env.stepRaf(10);
+  assert.equal(app.tick(),false);
+  assert.equal(app.autoRender,true);
+  app.renderNextFrame=true;
+  assert.equal(app.tick(),true);
+  app.xr.active=true;
+  assert.equal(app.tick(),true);
+  app.xr.active=false;
+  app.autoRender=false;
+  assert.equal(app.tick(),false);
+  assert.equal(app.autoRender,false);
+  env.applyGraphics('auto');
+  assert.equal(frame.rendering.samples,1);
+  assert.equal(light.shadowResolution,4096);
+  assert.equal(changes,2);
+  assert.equal(device.maxPixelRatio,2);
+  unregister();
+  app.fire('destroy');
+  assert.equal(app.hasEvent('framerender'),false);
+  env.runCleanups();
 });

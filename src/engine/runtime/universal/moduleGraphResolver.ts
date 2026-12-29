@@ -362,7 +362,8 @@ function resolveImportTarget(
   };
 }
 
-const retiredGraphics = new Map([
+const retiredSdkImports = new Map([
+  ['createInput', 'Use PlayCanvas Keyboard, Mouse, TouchDevice or GamePads for gameplay and HTML events for accessible controls.'],
   ['createGameRenderer', 'Create the device with pc.createGraphicsDevice and pass it to pc.Application.'],
   ['prepareWebGLPrograms', 'Use app.precompile() during loading.'],
   ['createGpuCullingBatch', 'Use PlayCanvas mesh culling and MeshInstance.setInstancing for repeated geometry.'],
@@ -1060,10 +1061,10 @@ export function transformUniversalModuleSource(
             const varName = `__imp_${importCounter++}`;
             const bindings = buildImportBindingCode(clause, varName, liveBindings, name => {
               if (res.packageName !== 'studyverse/sdk') return;
-              const hint = retiredGraphics.get(name);
+              const hint = retiredSdkImports.get(name);
               if (hint) diagnostics.push({
                 filePath, line, severity: 'error',
-                message: `StudyVerse SDK 2 removed ${name}. ${hint}`,
+                message: `StudyVerse SDK removed ${name}. ${hint}`,
               });
             });
             imports.push({

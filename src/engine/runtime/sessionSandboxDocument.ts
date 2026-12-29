@@ -54,7 +54,7 @@ export function buildSessionSandboxDocument(source:SessionSourceOptions,token:st
     sendExpr: 'send',
     policy: { ...buildAdvisoryRuntimePolicy(), ...(source.runtimePolicy ?? {}) },
   })}
-  ${buildGuestAssetRuntimeScript({tokenExpr:'token',manifest:source.assetManifest,includeLegacyGlbDecoder:true})}
+  ${buildGuestAssetRuntimeScript({tokenExpr:'token',manifest:source.assetManifest})}
   ${captureConsole?buildGuestConsoleCaptureScript('STUDYVERSE_SESSION_CONSOLE'):''}
   function close(){
     if(disposed)return;

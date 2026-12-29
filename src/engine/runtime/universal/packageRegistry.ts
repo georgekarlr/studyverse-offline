@@ -1,8 +1,6 @@
 import {
   LOCAL_DECODER_PATH,
   LOCAL_DECODER_VERSION,
-  LOCAL_HOWLER_PATH,
-  LOCAL_HOWLER_VERSION,
   LOCAL_MATTER_PATH,
   LOCAL_MATTER_VERSION,
   LOCAL_PLAYCANVAS_PATH,
@@ -66,11 +64,11 @@ export const LOCAL_PACKAGE_REGISTRY: Readonly<Record<string, RegisteredPackageEn
     webgpuSupport: 'none',
     compressedTextureSupport: Object.freeze([]),
     limitations: Object.freeze([
-      'detectCapabilities().webgpuApi / checkWebGpuAdapter() report browser readiness only; actual WebGPU rendering depends on the selected graphics engine and host browser adapter.',
+      'Use detectCapabilities(app.graphicsDevice) after device creation. webgpuApi indicates browser API availability only.',
     ]),
     compatibleWithHtmlEntry: true,
     ready: true,
-    summary: 'Optional composable StudyVerse guest SDK utilities (lifecycle, store, DOM, loop, fixed step, viewport, input, audio, settings, capability detection).',
+    summary: 'Optional composable StudyVerse guest SDK utilities (lifecycle, store, DOM, loop, fixed step, viewport, procedural tones, settings, capability detection).',
   }),
   '@studyverse/decoders': Object.freeze({
     name: '@studyverse/decoders',
@@ -116,7 +114,9 @@ export const LOCAL_PACKAGE_REGISTRY: Readonly<Record<string, RegisteredPackageEn
       'VertexBuffer', 'VertexFormat', 'BUFFER_DYNAMIC', 'BUFFER_STATIC', 'BUFFER_STREAM',
       'OFFSCREENUPDATE_FULL', 'OFFSCREENUPDATE_STATE', 'OFFSCREENUPDATE_NONE',
       'MeshInstance', 'StandardMaterial', 'Texture', 'RenderTarget', 'Layer', 'Camera',
-      'Keyboard', 'Mouse', 'TouchDevice', 'createGraphicsDevice', 'DEVICETYPE_WEBGPU',
+      'Keyboard', 'Mouse', 'TouchDevice', 'GamePads', 'Controller',
+      'Sound', 'SoundComponent', 'SoundManager', 'AudioListenerComponent', 'ContainerResource',
+      'PIXELFORMAT_DXT1', 'PIXELFORMAT_DXT3', 'PIXELFORMAT_DXT5', 'createGraphicsDevice', 'DEVICETYPE_WEBGPU',
       'DEVICETYPE_WEBGL2', 'FILLMODE_NONE', 'FILLMODE_FILL_WINDOW', 'FILLMODE_KEEP_ASPECT',
       'RESOLUTION_AUTO', 'RESOLUTION_FIXED', 'LIGHTTYPE_DIRECTIONAL', 'LIGHTTYPE_OMNI',
       'LIGHTTYPE_SPOT', 'PROJECTION_ORTHOGRAPHIC', 'PROJECTION_PERSPECTIVE',
@@ -162,33 +162,6 @@ export const LOCAL_PACKAGE_REGISTRY: Readonly<Record<string, RegisteredPackageEn
     compatibleWithHtmlEntry: false,
     ready: true,
     summary: 'Pinned offline Matter.js 2D rigid-body physics engine.',
-  }),
-  howler: Object.freeze({
-    name: 'howler',
-    version: LOCAL_HOWLER_VERSION,
-    builtinId: '__builtin:howler',
-    bundleId: 'howler',
-    license: 'MIT',
-    transport: 'bundled_asset',
-    assetPath: LOCAL_HOWLER_PATH,
-    integrityScheme: 'versioned-surface-lock',
-    exportMap: Object.freeze({
-      '.': Object.freeze(['Howl', 'Howler']),
-    }),
-    browserConditions: Object.freeze(['browser', 'import', 'module', 'default']),
-    peerDependencies: Object.freeze([]),
-    transitiveDependencies: Object.freeze([]),
-    runtimeNeeds: Object.freeze(['audio']),
-    workerSupport: 'main_thread_only',
-    webgpuSupport: 'none',
-    compressedTextureSupport: Object.freeze([]),
-    limitations: Object.freeze([
-      'Playback inside iframes requires a prior user gesture; bind Howl playback sources to scoped Blob/Data URLs resolved from StudyVerseAssets.',
-      'OGG/FLAC playback depends on host browser codec support.',
-    ]),
-    compatibleWithHtmlEntry: false,
-    ready: true,
-    summary: 'Pinned offline Howler.js Web Audio / HTML5 audio manager.',
   }),
   '@dimforge/rapier2d-compat': Object.freeze({
     name: '@dimforge/rapier2d-compat',
@@ -341,6 +314,13 @@ export function resolvePackageSpecifier(
       builtinId: null,
       requiredBundleIds: [],
       reason: KNOWN_UNSUPPORTED_SPECIFIER_HINTS[trimmed],
+    };
+  }
+
+  if (/^howler(?:\/|$)/.test(trimmed)) {
+    return {
+      ok: false, pkg: null, subpath: null, builtinId: null, requiredBundleIds: [],
+      reason: 'Howler was retired. Load local clips with StudyVerseAssets.loadSound(app, path) and play them with a PlayCanvas sound component.',
     };
   }
 

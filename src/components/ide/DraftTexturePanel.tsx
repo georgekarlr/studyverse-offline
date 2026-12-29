@@ -157,13 +157,13 @@ export function DraftTexturePanel({
       <p className="text-[11px] text-slate-500 dark:text-slate-400 break-words">
         {showUniversal ? (
           <>
-            Use <code>await StudyVerseAssets.getObjectUrl(path)</code>, <code>readArrayBuffer(path)</code>,{' '}
+            Use <code>await StudyVerseAssets.loadModel(app, path)</code> for PlayCanvas models. Other options include <code>getObjectUrl(path)</code>, <code>readArrayBuffer(path)</code>,{' '}
             <code>readText(path)</code>, <code>readJson(path)</code>, or <code>resolvePath(base, rel)</code>. Choose the same path to replace.
           </>
         ) : session ? (
           <>
             Use <code>window.StudyVerseAssets.getImageUrl(path)</code>, <code>getGlbBytes(path)</code>, or{' '}
-            <code>getModelData(path)</code> in Vanilla JS. Choose the same path to replace an asset.
+            <code>await StudyVerseAssets.loadModel(app, path)</code> in PlayCanvas. Choose the same path to replace an asset.
           </>
         ) : (
           <>

@@ -90,7 +90,6 @@ export function buildAdventureSandboxDocument(
   ${buildGuestAssetRuntimeScript({
     tokenExpr: 'token',
     manifest: source.assetManifest,
-    includeLegacyGlbDecoder: true,
   })}
   ${captureConsole ? buildGuestConsoleCaptureScript('STUDYVERSE_ADVENTURE_CONSOLE') : ''}
   function close() {

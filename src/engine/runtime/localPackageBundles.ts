@@ -10,8 +10,6 @@ export const LOCAL_DECODER_PATH = '/assets/studyverse-decoders-1.0.0.js';
 export const LOCAL_MATTER_VERSION = '0.20.0';
 export const LOCAL_MATTER_PATH = '/assets/studyverse-matter-0.20.0.js';
 
-export const LOCAL_HOWLER_VERSION = '2.2.4';
-export const LOCAL_HOWLER_PATH = '/assets/studyverse-howler-2.2.4.js';
 
 export const LOCAL_RAPIER2D_VERSION = '0.21.0';
 export const LOCAL_RAPIER2D_PATH = '/assets/studyverse-rapier2d-0.21.0.js';
@@ -46,15 +44,6 @@ const matterCapability = createLocalEngineCapability({
   maxBytes: 512 * 1024,
 });
 
-const howlerCapability = createLocalEngineCapability({
-  version: LOCAL_HOWLER_VERSION,
-  path: LOCAL_HOWLER_PATH,
-  globalName: 'StudyVerseHowlerModule',
-  moduleId: '__builtin:howler',
-  label: 'Howler.js',
-  maxBytes: 256 * 1024,
-});
-
 const rapier2dCapability = createLocalEngineCapability({
   version: LOCAL_RAPIER2D_VERSION,
   path: LOCAL_RAPIER2D_PATH,
@@ -77,7 +66,6 @@ export type PackageBundleId =
   | 'playcanvas'
   | '@studyverse/decoders'
   | 'matter-js'
-  | 'howler'
   | '@dimforge/rapier2d-compat'
   | '@dimforge/rapier3d-compat';
 
@@ -104,7 +92,6 @@ const CAPABILITY_BY_BUNDLE_ID: Record<
   playcanvas: wrapCapability(playCanvasCapability),
   '@studyverse/decoders': wrapCapability(decoderCapability),
   'matter-js': wrapCapability(matterCapability),
-  howler: wrapCapability(howlerCapability),
   '@dimforge/rapier2d-compat': wrapCapability(rapier2dCapability),
   '@dimforge/rapier3d-compat': wrapCapability(rapier3dCapability),
 };
@@ -113,7 +100,6 @@ export const BUNDLE_PATHS_BY_ID: Readonly<Record<PackageBundleId, string>> = Obj
   playcanvas: LOCAL_PLAYCANVAS_PATH,
   '@studyverse/decoders': LOCAL_DECODER_PATH,
   'matter-js': LOCAL_MATTER_PATH,
-  howler: LOCAL_HOWLER_PATH,
   '@dimforge/rapier2d-compat': LOCAL_RAPIER2D_PATH,
   '@dimforge/rapier3d-compat': LOCAL_RAPIER3D_PATH,
 });
@@ -163,7 +149,6 @@ const EMIT_ORDER: readonly PackageBundleId[] = [
   'playcanvas',
   '@studyverse/decoders',
   'matter-js',
-  'howler',
   '@dimforge/rapier2d-compat',
   '@dimforge/rapier3d-compat',
 ];

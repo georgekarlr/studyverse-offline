@@ -90,7 +90,6 @@ export function buildIndependentSandboxDocument(
   ${buildGuestAssetRuntimeScript({
     tokenExpr: 'token',
     manifest: source.assetManifest,
-    includeLegacyGlbDecoder: true,
   })}
   ${captureConsole ? buildGuestConsoleCaptureScript('STUDYVERSE_INDEPENDENT_CONSOLE') : ''}
   function close() {

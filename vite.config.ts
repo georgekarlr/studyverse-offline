@@ -10,7 +10,6 @@ import {
 } from './scripts/build-renderer-packages.mjs';
 import {
   buildLocalMatterBundle,MATTER_ASSET_PATH,
-  buildLocalHowlerBundle,HOWLER_ASSET_PATH,
   buildLocalRapier2dBundle,RAPIER2D_ASSET_PATH,
   buildLocalRapier3dBundle,RAPIER3D_ASSET_PATH,
 } from './scripts/build-universal-packages.mjs';
@@ -23,7 +22,6 @@ const localEngineAssets=[
   {path:PLAYCANVAS_ASSET_PATH,build:buildLocalPlayCanvasBundle},
   {path:DECODER_ASSET_PATH,build:buildLocalDecoderBundle},
   {path:MATTER_ASSET_PATH,build:buildLocalMatterBundle},
-  {path:HOWLER_ASSET_PATH,build:buildLocalHowlerBundle},
   {path:RAPIER2D_ASSET_PATH,build:buildLocalRapier2dBundle},
   {path:RAPIER3D_ASSET_PATH,build:buildLocalRapier3dBundle},
   {path:SESSION_HOST_ASSET_PATH,build:buildLocalSessionHostBundle},
