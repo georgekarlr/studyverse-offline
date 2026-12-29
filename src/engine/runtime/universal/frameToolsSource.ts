@@ -7,8 +7,10 @@ export const FRAME_TOOLS_SOURCE = String.raw`
     high: Object.freeze({tier:'high',particleScale:1,shadowInterval:1,lodScale:1})
   });
   const profileListeners=new Set();
-  function refreshProfile(publishingGraphics=false){
-    profileListeners.forEach(function(fn){try {fn(publishingGraphics);} catch (_e) {}});
+  function refreshProfile(){
+    if (!profileListeners.size) return;
+    const profile=getPerformanceProfile();
+    profileListeners.forEach(function(fn){try {fn(profile);} catch (_e) {}});
   }
   var deviceTier;
   function defaultPerformanceTier() {

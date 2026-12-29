@@ -22,7 +22,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     publishGraphics({resize:true,texture:true,relief:enabled && gameRelief});
   }
   function graphicsCapabilities() {
-    var fps = adaptiveLoops > 0, resolution = graphicsListeners.size > 0;
+    var fps = adaptiveLoops > 0, resolution = false;
     if (automaticGraphics) engineBindings.forEach(function(binding) {
       fps = fps || binding.usesLoop();
       resolution = resolution || binding.canResize() && (binding.sceneScale() || binding.resolution);
@@ -196,7 +196,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
           const budget=frameBudget();
           if (dt>Math.max(34,budget*1.5)) binding.longFrames++;
           if (dt>budget*1.5+1) binding.missed+=Math.max(1,Math.round(dt/budget)-1);
-          if (automaticGraphics && dynamicResolution() && (binding.sampleAllowed() || graphicsListeners.size) &&
+          if (automaticGraphics && dynamicResolution() && binding.sampleAllowed() &&
               (engineBindings.size===1 || engineBindings.values().next().value===binding)) {
             binding.native.sampleLoad(now);
             sampleResolution(dt,now,binding.native);

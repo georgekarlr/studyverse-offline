@@ -285,7 +285,7 @@ test('P09.04 & P09.05: Study Adventure and Independent sandboxes preserve token 
       files: [
         {
           path: 'src/main.js',
-          content: `import { createQualityHelper } from 'studyverse/sdk'; export function renderAdventure(ctx) { void createQualityHelper(); return () => {}; }`,
+          content: `import { onPerformanceProfileChange } from 'studyverse/sdk'; export function renderAdventure(ctx) { return onPerformanceProfileChange(() => {}); }`,
         },
       ],
       assetManifest: [{ path: 'assets/world.json', mimeType: 'application/json', byteLength: 32 }],

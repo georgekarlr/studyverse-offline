@@ -8,7 +8,7 @@
 
 export const UNIVERSAL_SDK_PACKAGE_NAME = 'studyverse/sdk';
 export const UNIVERSAL_SDK_BUILTIN_ID = '__builtin:studyverse/sdk';
-export const UNIVERSAL_SDK_VERSION = '4.11.0';
+export const UNIVERSAL_SDK_VERSION = '4.12.0';
 
 export const UNIVERSAL_SDK_EXPORTS = [
   'SDK_VERSION',
@@ -23,6 +23,7 @@ export const UNIVERSAL_SDK_EXPORTS = [
   'bindGraphicsEngine',
   'prewarmShaders',
   'getPerformanceProfile',
+  'onPerformanceProfileChange',
   'createAnimationScheduler',
   'supportsWasmSimd',
   'createLoop',
@@ -34,7 +35,6 @@ export const UNIVERSAL_SDK_EXPORTS = [
   'createResourceTracker',
   'createWorldStreamer',
   'createObjectPool',
-  'createQualityHelper',
   'attachContextLossHandler',
   'createWorker',
   'estimateResourceBytes',
@@ -74,6 +74,7 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   { name: 'registerGameplayMotion', summary: 'Pass {animations:[entity.anim], particles:[entity.particlesystem], sprites:[entity.sprite], sounds:[{component:entity.sound,slots:["run"]}]} to pause native gameplay motion during host suspension, visibility loss or when every active SDK loop pauses. Returns an unregister function. Leave menu effects unregistered.' },
   { name: 'registerGraphicsEffects', summary: 'Connect an existing PlayCanvas cameraFrame (sceneScale:false opts out of scene-only resolution scaling) and shadowLights array with adaptive real-time shadow cadence (shadowInterval:1 keeps full rate) or supply shadows and antiAliasing callbacks to Advanced graphics. Each receives a supported level or null to restore the game default. Clustered local lights share one scene atlas. Directional lights use independent maps and stagger native cascades at reduced rates unless the project supplies overrides. Native cached and one-shot shadow modes take priority. Explicit anti-aliasing settings use one native method at a time and restore the original effects on reset. Components detach independently. Call the unregister function before destroying a CameraFrame.' },
   { name: 'getPerformanceProfile', summary: 'Returns an advisory tier, particleScale, shadowInterval and lodScale based on device hints, graphics settings and current pressure.' },
+  { name: 'onPerformanceProfileChange', summary: 'Pass a listener to receive the current immutable performance profile immediately and whenever its tier changes. Call the returned function to unsubscribe. PlayCanvas supplies frame timings automatically.' },
   { name: 'prewarmShaders', summary: 'After app.start(), await prewarmShaders(app, app.scene) during loading. Calls PlayCanvas app.precompile() when Game Mode requests it. Pass {frustumCulling:true} as the third argument for visible meshes only. Full-scene warmup is the default. Returns false if disabled or no engine tick is running.' },
   { name: 'bindGraphicsEngine', summary: 'The compiler connects PlayCanvas to the host automatically. Import playcanvas directly for native Application and AppBase projects.' },
   { name: 'createAnimationScheduler', summary: 'Use track(entity.anim, {far, critical}) after attaching meshes. Rigid clips stay animated. Critical tracks evaluate each tick. Other tracks respect longer intervals and OFFSCREENUPDATE_NONE. Tracked clips pause with gameplay. Pass pauseWithGame:false for independent motion. Use add and update only for custom pose callbacks. Dispose to restore authored settings.' },
@@ -104,7 +105,7 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   },
   {
     name: 'createResourceTracker',
-    summary: 'Ref-counted resource cache with pin/unpin, shared memory accounting and automatic cleanup of released GPU resources. Released keys are evicted in least recently used order. GPU entries use native texture and buffer sizes and count a shared allocation once. Device totals come from app.stats.vramTotalBytes. Read trackedBytes for the total. Native asset unload invalidates tracked handles even if pinned. Set autoTrim: false to disable idle and pressure sweeps.',
+    summary: 'Ref-counted resource cache with pin/unpin, shared memory accounting and automatic cleanup of released GPU resources. Released keys are evicted in least recently used order. GPU entries use native texture and buffer sizes and count a shared allocation once. Pressure cleanup checks app.stats.vramTotalBytes after releasing a GPU allocation and stops at the recovery target. Read trackedBytes for the total. Native asset unload invalidates tracked handles even if pinned. Set autoTrim: false to disable idle and pressure sweeps.',
   },
   {
     name: 'createWorldStreamer',
@@ -113,10 +114,6 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   {
     name: 'createObjectPool',
     summary: 'Bounded reusable object pool reducing frame-loop allocations with explicit release and clear.',
-  },
-  {
-    name: 'createQualityHelper',
-    summary: 'Adaptive detail presets follow managed PlayCanvas quality, device hints and pressure. Use recordFrameTime only for independent clocks.',
   },
   {
     name: 'attachContextLossHandler',

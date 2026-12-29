@@ -1,6 +1,5 @@
 // Guest-only helpers. No external URLs, host credentials or file system access.
 export const LARGE_GAME_RUNTIME = String.raw`
-  const __lodControllers = new Set();
   const __chunkBytes = 1024 * 1024;
   // Leave headroom for simultaneous scene and UI reads under the managed
   // host's refillable 32 MiB/s allowance. Never bypass the host ledger.
@@ -131,6 +130,7 @@ export const LARGE_GAME_RUNTIME = String.raw`
       if (!__assetManifest.has(path)) throw Error('Missing LOD asset.');
       return {path,distance:l.distance};
     });
+    const disposers=engine ? engine.disposers : __assetJobs;
     let active = -1, current, pending, disposed = false;
     function drop(index, value) {
       if (index < 0) return;
@@ -139,9 +139,8 @@ export const LARGE_GAME_RUNTIME = String.raw`
     function dispose() {
       if (disposed) return;
       disposed = true;
-      __lodControllers.delete(dispose);
+      disposers.delete(dispose);
       if (engine) {
-        options.app.off('destroy',dispose);
         for (const e of entries) e.target[e.key]=e.original;
         return;
       }
@@ -150,8 +149,7 @@ export const LARGE_GAME_RUNTIME = String.raw`
       drop(active, current);
       current = null;
     }
-    __lodControllers.add(dispose);
-    if (engine) options.app.once('destroy',dispose);
+    disposers.add(dispose);
     function update(distance, tier = 'auto') {
       if (disposed || !Number.isFinite(distance) || distance < 0) return Promise.reject(Error('Invalid LOD update.'));
       // Auto follows live graphics choices on the next camera update. Explicit
@@ -263,11 +261,9 @@ export const LARGE_GAME_RUNTIME = String.raw`
     if (!device.extCompressedTextureS3TC) throw Error('This GPU needs a fallback texture.');
     let layout=__ddsLayouts.get(meta), whole;
     if (!layout || layout.revision!==opts.revision) {
-      // Isolate private copies and mip caps before sharing a backing buffer.
-      const result=opts.shared===false || typeof opts.onPreview==='function'
-        ? await __readDdsHeader(pc,clean,meta,opts,limit)
-        : await __joinEngineLoad(app,loading,base+'/'+limit,opts.signal,controller=>
-            __readDdsHeader(pc,clean,meta,{...opts,signal:controller.signal},limit));
+      // Private and preview variants already have a unique base key.
+      const result=await __joinEngineLoad(loading,base+'/'+limit,opts.signal,controller=>
+        __readDdsHeader(pc,clean,meta,{...opts,signal:controller.signal},limit));
       __checkAssetWork(opts.signal);
       layout=result.layout;
       whole=result.whole;
@@ -374,9 +370,7 @@ export const LARGE_GAME_RUNTIME = String.raw`
     }
   }
   function __stopLargeGameWork() {
-    for (const group of [__assetJobs,__lodControllers]) {
-      for (const dispose of group) { try { dispose(); } catch {} }
-      group.clear();
-    }
+    for (const dispose of __assetJobs) { try { dispose(); } catch {} }
+    __assetJobs.clear();
   }
 `;

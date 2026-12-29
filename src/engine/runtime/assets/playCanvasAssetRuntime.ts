@@ -1,10 +1,22 @@
 // Injected inside the sandbox. StudyVerse owns the byte transport. PlayCanvas
 // owns decoded models, animation clips, audio and their registry lifetime.
 export const PLAYCANVAS_ASSET_RUNTIME = String.raw`
-  const __playCanvasApps = new WeakMap(), __pendingEngineLoads = new Set();
+  // Exactly one asset teardown per app. Remove it before callbacks can
+  // re-enter the broker. A sandbox shutdown can also precede app.destroy().
+  const __playCanvasApps = new Map();
   function __registerPlayCanvasApp(app, pc, profile) {
-    __playCanvasApps.set(app, {pc, profile, loading:new Map()});
-    app.once('destroy', () => __playCanvasApps.delete(app));
+    if (__assetDisposed || __playCanvasApps.has(app)) return;
+    const loading=new Map(), disposers=new Set();
+    function close(){
+      if (!__playCanvasApps.delete(app)) return;
+      app.off('destroy',close);
+      for (const job of loading.values()) job.controller.abort();
+      loading.clear();
+      for (const dispose of disposers) {try {dispose();} catch {}}
+      disposers.clear();
+    }
+    __playCanvasApps.set(app,{pc,profile,loading,disposers,close});
+    app.once('destroy',close);
   }
   function __engineFor(app) {
     const state = __playCanvasApps.get(app);
@@ -22,20 +34,15 @@ export const PLAYCANVAS_ASSET_RUNTIME = String.raw`
   }
   // One cancellable job per app and variant. Only in-flight work lives
   // here. Completed assets belong to the native registry.
-  async function __joinEngineLoad(app,loading,key,signal,start) {
+  async function __joinEngineLoad(loading,key,signal,start) {
     let job = loading.get(key);
     if (!job) {
       const controller = new AbortController();
-      const cancel = () => controller.abort();
-      const work = {users:0, cancel, decoding:false};
+      const work = {users:0, controller, decoding:false};
       job = work;
       loading.set(key, work);
-      __pendingEngineLoads.add(cancel);
-      app.once('destroy', cancel);
       work.promise = start(controller,work).finally(() => {
         if (loading.get(key) === work) loading.delete(key);
-        __pendingEngineLoads.delete(cancel);
-        app.off('destroy', cancel);
       });
     }
     // One cancelled consumer must not cancel a second caller's decode.
@@ -48,7 +55,7 @@ export const PLAYCANVAS_ASSET_RUNTIME = String.raw`
       // completes once, then releases the result if no consumer remains.
       if (!job.users && loading.get(key) === job && !job.decoding) {
         loading.delete(key);
-        job.cancel();
+        job.controller.abort();
       }
     }
   }
@@ -68,7 +75,7 @@ export const PLAYCANVAS_ASSET_RUNTIME = String.raw`
     const registry = app.assets;
     const existing = registry.getByUrl(url);
     if (existing?.loaded && existing.resource) return existing;
-    return __joinEngineLoad(app,loading,url,signal,async (controller,work)=>{
+    return __joinEngineLoad(loading,url,signal,async (controller,work)=>{
       const contents=await __readAssetBuffer(clean, {
         signal:controller.signal, priority:opts.priority, revision:opts.revision, cache:false
       },true);

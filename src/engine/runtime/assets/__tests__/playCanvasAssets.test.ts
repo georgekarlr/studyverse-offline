@@ -70,7 +70,7 @@ function makeGuest(fourCC = 'DXT1', decode?: (input:unknown,options?:ImageBitmap
     },
     patch() {}, clearCache() {},
   };
-  const app = Object.assign(new EventHandler(), {
+  const createApp=()=>Object.assign(new EventHandler(), {
     assets:new AssetRegistry(loader as unknown as ConstructorParameters<typeof AssetRegistry>[0]),
     graphicsDevice:{deviceType:'webgpu', maxTextureSize:2048, extCompressedTextureS3TC:true},
   });
@@ -85,8 +85,11 @@ function makeGuest(fourCC = 'DXT1', decode?: (input:unknown,options?:ImageBitmap
   const utils={calcLevelGpuSize(...args:Parameters<typeof TextureUtils.calcLevelGpuSize>){
     levelSizes++;return TextureUtils.calcLevelGpuSize(...args);
   }};
-  attach.register(app, {Entity,MeshInstance,Asset,Texture,TextureUtils:utils,PIXELFORMAT_DXT1,PIXELFORMAT_DXT3,PIXELFORMAT_DXT5});
-  return {api:attach.api, app, requests,parsers,deliver,messages,levelSizes:()=>levelSizes};
+  const register=(instance:ReturnType<typeof createApp>)=>attach.register(instance,
+    {Entity,MeshInstance,Asset,Texture,TextureUtils:utils,PIXELFORMAT_DXT1,PIXELFORMAT_DXT3,PIXELFORMAT_DXT5});
+  const app=createApp();
+  register(app);
+  return {api:attach.api, app, createApp,register,requests,parsers,deliver,messages,levelSizes:()=>levelSizes};
 }
 const flush = () => new Promise<void>(resolve => setImmediate(resolve));
 
@@ -268,29 +271,96 @@ test('Concurrent DDS decode joins a matching full read and keeps different revis
   api.dispose();
 });
 
-test('Cache inserts, lease releases and statistics below the budget avoid full map scans',async()=>{
-  const manifest=Array.from({length:512},(_,i)=>({path:'map'+i+'.png',mimeType:'image/png',byteLength:1024}));
-  const script=buildGuestAssetRuntimeScript({tokenExpr:'"token"',manifest});
+function meteredByteCache(encodedCacheBudgetBytes:number){
+  const files=Array.from({length:512},(_,i)=>({path:'img'+i+'.png',mimeType:'image/png',byteLength:1024}));
+  const script=buildGuestAssetRuntimeScript({tokenExpr:'"token"',manifest:files});
   let scans=0;
-  class MeteredMap<K,V> extends Map<K,V> {
+  class MeteredMap<K,V> extends Map<K,V>{
+    override [Symbol.iterator](){scans++;return super[Symbol.iterator]();}
     override entries(){scans++;return super.entries();}
     override values(){scans++;return super.values();}
-    override [Symbol.iterator](){scans++;return super[Symbol.iterator]();}
+    override forEach(...args:Parameters<Map<K,V>['forEach']>){scans++;super.forEach(...args);}
   }
-  const win={addEventListener(){},removeEventListener(){},parent:{postMessage(request:{type:string}){
-    if (request.type==='STUDYVERSE_ASSET_REQUEST') {
-      deliver({source:win.parent,data:{...request,type:'STUDYVERSE_ASSET_RESPONSE',buffer:new ArrayBuffer(1024),byteLength:1024}});
-    }
-  }}};
+  const reads:string[]=[];
+  const win={__STUDYVERSE_POLICY__:{encodedCacheBudgetBytes},
+    addEventListener(){},removeEventListener(){},parent:{postMessage(req:{type:string,path:string}){
+      if (req.type!=='STUDYVERSE_ASSET_REQUEST') return;
+      reads.push(req.path);
+      deliver({source:win.parent,data:{...req,type:'STUDYVERSE_ASSET_RESPONSE',buffer:new ArrayBuffer(1024),byteLength:1024}});
+    }}};
   const {api,deliver}=new Function('window','Map',script+
     ';return {api:window.StudyVerseAssets,deliver:__onAssetBrokerMessage};')(win,MeteredMap);
-  const leases=manifest.map(({path})=>api.acquireLease(path));
-  for (const {path} of manifest) await api.readBytes(path);
+  return {api,files,reads,script,scans:()=>scans};
+}
+
+test('Cache inserts, lease releases and statistics below the budget avoid full map scans',async()=>{
+  const {api,files,scans}=meteredByteCache(1024*1024);
+  const leases=files.map(({path})=>api.acquireLease(path));
+  for (const {path} of files) await api.readBytes(path);
   assert.equal(api.getStats().pinnedBytes,512*1024);
   for (const lease of leases) lease.release();
   assert.equal(api.getStats().pinnedBytes,0);
   assert.equal(api.getStats().encodedCachedBytes,512*1024);
-  assert.equal(scans,0);
+  assert.equal(scans(),0);
+  api.dispose();
+});
+
+test('Soft and pressure trims visit only eligible cache entries in recency order',async()=>{
+  const {api,files,scans,reads,script}=meteredByteCache(256*1024);
+  const read=(i:number)=>api.readBytes(files[i].path);
+  for(let i=0;i<230;i++) await read(i);
+  await read(0);
+  api.pin(files[1].path);
+  const lease=api.acquireLease(files[2].path);
+  await read(230);
+  assert.equal(api.getStats().cachedResourceCount,192);
+  assert.equal(api.getStats().trimmedCacheBytes,39*1024);
+  for(const i of [0,1,2,42,230]) await read(i);
+  assert.equal(reads.length,231);
+  await read(41);
+  assert.equal(reads.length,232);
+  api.setMemoryPressure(true);
+  assert.equal(api.getStats().cachedResourceCount,128);
+  lease.release();
+  api.unpin(files[1].path);
+  assert.equal(api.getStats().pinnedBytes,0);
+  assert.equal(scans(),0);
+  assert.doesNotMatch(script.slice(script.indexOf('function __trimCache'),script.indexOf('function __setMemoryPressure')),/\.sort\(/);
+  api.dispose();
+});
+
+test('Hard budget eviction respects URL hits and leases without scanning cache maps',async()=>{
+  const {api,files,reads,scans}=meteredByteCache(3*1024);
+  const url=(i:number)=>api.getObjectUrl(files[i].path);
+  const first=await url(0);
+  await url(1);
+  await url(2);
+  assert.equal(await url(0),first);
+  const lease=api.acquireLease(files[1].path);
+  await url(3);
+  assert.equal(api.getStats().cachedUrlCount,3);
+  assert.equal(api.getImageUrl(files[0].path),first);
+  assert.throws(()=>api.getImageUrl(files[2].path),/not synchronously preloaded/);
+  assert.equal(reads.length,4);
+  lease.release();
+  assert.equal(scans(),0);
+  api.dispose();
+});
+
+test('An in-flight URL holds its bytes during pressure and releases the duplicate copy when ready',async()=>{
+  const {api,deliver}=makeGuest('DXT1',undefined,false,true,{cacheBudget:10});
+  for(const [index,path] of ['model.glb','tile.png','clip.wav'].entries()){
+    const bytes=api.readBytes(path);
+    deliver(index);
+    await bytes;
+  }
+  const pending=api.getObjectUrl('model.glb');
+  api.setMemoryPressure(true);
+  assert.equal(api.getStats().encodedCachedBytes,5);
+  const url=await pending;
+  assert.equal(api.getStats().encodedCachedBytes,4);
+  assert.equal(api.getStats().cachedUrlCount,1);
+  assert.equal(await api.getObjectUrl('model.glb'),url);
   api.dispose();
 });
 
@@ -379,6 +449,20 @@ test('Registry shares decoded assets, isolates cancellation and permits retry af
   assert.ok((await retry).loaded);
   assert.equal(app.assets.list().length,2);
   api.dispose();
+});
+
+test('App destruction and sandbox shutdown both cancel private DDS reads exactly once',async()=>{
+  for(const shutdown of [false,true]){
+    const {api,app,messages}=makeGuest('DXT1',undefined,false,true);
+    const pending=api.loadDds(app,'tiles.dds',{shared:false});
+    await flush();
+    assert.equal(messages.length,1);
+    if (shutdown) api.dispose();
+    app.fire('destroy');
+    await assert.rejects(pending,/aborted|disposed|stopped/);
+    api.dispose();
+    assert.deepEqual(messages.map(m=>m.type),['STUDYVERSE_ASSET_REQUEST','STUDYVERSE_ASSET_CANCEL']);
+  }
 });
 
 test('Application destruction rejects pending PlayCanvas assets and removes failed entries', async () => {
@@ -484,6 +568,43 @@ test('DDS keeps distinct mip chains and private previews isolated on a warm regi
   for(const h of [copy,full,small,alias]) h.dispose();
   assert.equal(app.assets.list().length,0);
   api.dispose();
+});
+
+test('One asset destroy hook covers 512 LOD groups, textures and pending loads per app',async t=>{
+  const {api,app,createApp,register,requests,parsers}=makeGuest();
+  const second=createApp();
+  const once=t.mock.method(second,'once');
+  register(second);
+  register(second);
+  const levels=Array.from({length:512},()=>{
+    const near=new MeshInstance(),far=new Entity();
+    const lod=api.createLod([{distance:0,mesh:near},{distance:8,entity:far}],{app:second});
+    lod.update(0);
+    return {near,far,lod};
+  });
+  levels[0].lod.dispose();
+  assert.equal(levels[0].near.visible,false);
+  levels[0].near.visible=true;
+  const texture=await api.loadDds(second,'tiles.dds');
+  const model=api.loadModel(second,'model.glb'),sound=api.loadSound(second,'clip.wav');
+  const survivor=api.loadSound(app,'clip.wav');
+  await flush();
+  assert.equal(once.mock.calls.filter(c=>c.arguments[0]==='destroy').length,1);
+  assert.equal(requests.length,3);
+  second.fire('destroy');
+  await Promise.all([assert.rejects(model,/stopped/),assert.rejects(sound,/stopped/)]);
+  assert.equal(second.assets.list().length,0);
+  assert.equal(levels[0].near.visible,true);
+  assert.ok(levels.slice(1).every(({near,far})=>!near.visible && far.enabled));
+  assert.equal(texture.texture.destroyed,1);
+  assert.equal(parsers.size,0);
+  requests[2].complete(null,{});
+  assert.equal((await survivor).loaded,true);
+  assert.equal(app.hasEvent('destroy'),true);
+  api.dispose();
+  assert.equal(app.hasEvent('destroy'),false);
+  texture.dispose();
+  assert.equal(texture.texture.destroyed,1);
 });
 
 test('Resident PlayCanvas LOD switches in place, resists threshold jitter and restores visibility',()=>{

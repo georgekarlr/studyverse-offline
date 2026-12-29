@@ -343,8 +343,8 @@ test('A comment ending in punctuation cannot hide an imported HUD function', () 
   assert.equal(code.match(/__imp_0\.setText/g)?.length, 1);
 });
 
-test('SDK 4.11 rejects all previous dependency locks even when their source matches', () => {
-  for (const version of ['1.0.0','2.0.0','3.0.0','4.0.0','4.1.0','4.2.0','4.3.0','4.4.0','4.5.0','4.6.0','4.7.0','4.8.0','4.9.0','4.10.0']) {
+test('SDK 4.12 rejects all previous dependency locks even when their source matches', () => {
+  for (const version of ['1.0.0','2.0.0','3.0.0','4.0.0','4.1.0','4.2.0','4.3.0','4.4.0','4.5.0','4.6.0','4.7.0','4.8.0','4.9.0','4.10.0','4.11.0']) {
     for (const engine of ['none','current','previous']) {
       const content = (engine === 'none' ? '' : "import 'playcanvas';\n") +
         "import { createLoop } from 'studyverse/sdk';\nexport function renderGame(){return createLoop(()=>{});}";
@@ -368,6 +368,8 @@ test('Editor explains retired SDK imports, including aliases, without flagging l
   const inspect = (source: string) => resolveModuleGraph({
     entryFile:'main.js', files:[{path:'main.js', content:source}],
   }).diagnostics;
+  assert.ok(inspect("import {createQualityHelper as quality} from 'studyverse/sdk';").some(e => e.message.includes('onPerformanceProfileChange')));
+  assert.ok(inspect("export {createQualityHelper as quality} from 'studyverse/sdk';").some(e => e.message.includes('onPerformanceProfileChange')));
   assert.ok(inspect("import {createInput as controls} from 'studyverse/sdk';").some(e => e.message.includes('Keyboard')));
   assert.ok(inspect("import {createPhysicsSleep as idle} from 'studyverse/sdk';").some(e => e.message.includes('fixed-step')));
   const errors = inspect("import {createGameRenderer as make, prepareWebGLPrograms} from 'studyverse/sdk';");

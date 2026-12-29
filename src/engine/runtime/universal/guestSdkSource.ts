@@ -220,6 +220,20 @@ const services: Record<UniversalSdkExportName, string> = {
   bindGraphicsEngine: '',
   detectCapabilities: '',
   getPerformanceProfile: '',
+  onPerformanceProfileChange: `
+  function onPerformanceProfileChange(listener) {
+    if (typeof listener!=='function') throw Error('Provide a performance profile listener.');
+    let current=getPerformanceProfile();
+    function changed(next){
+      if (next===current) return;
+      current=next;
+      listener(next);
+    }
+    profileListeners.add(changed);
+    try {listener(current);} catch (error) {profileListeners.delete(changed);throw error;}
+    return function(){profileListeners.delete(changed);};
+  }
+`,
   setAutomaticGraphics: '',
   reportGraphicsDiagnostic: '',
   createPlayCanvasApp: PROFILE_SOURCE,
@@ -1446,130 +1460,6 @@ const services: Record<UniversalSdkExportName, string> = {
         return { active: active.size, pooled: free.length, created: created, reused: reused, maxSize: maxSize };
       }
     });
-  }
-`,
-  createQualityHelper: `
-  function createQualityHelper(options) {
-    var opts = options || {};
-    var caps = detectCapabilities();
-    var initialTier = opts.initialTier === 'low' || opts.initialTier === 'medium' || opts.initialTier === 'high'
-      ? opts.initialTier
-      : !caps.webgl2 && !caps.webgpu ? 'low' : defaultPerformanceTier();
-    var tier = initialTier;
-    var locked = Boolean(opts.locked);
-    var paused = false;
-    var slowSamples = 0;
-    var fastSamples = 0;
-    var cooldownMs = opts.cooldownMs !== undefined ? Math.max(0, Number(opts.cooldownMs) || 0) : 5000;
-    var lastAutoSwitchAt = null;
-    var qualityStart = nowMs();
-    var listeners = new Set();
-    var presets = {
-      low: { tier: 'low', dpr: 1, maxTextureSize: Math.min(1024, caps.recommendedMaxTextureSize), shadows: false, postProcessing: false, particleScale: 0.5 },
-      medium: { tier: 'medium', dpr: Math.min(1.5, caps.recommendedMaxDpr), maxTextureSize: Math.min(2048, caps.recommendedMaxTextureSize), shadows: true, postProcessing: false, particleScale: 0.75 },
-      high: { tier: 'high', dpr: caps.recommendedMaxDpr, maxTextureSize: caps.recommendedMaxTextureSize, shadows: true, postProcessing: true, particleScale: 1 }
-    };
-    function nowMs() {
-      return typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
-    }
-    function getProfile() {
-      var selected = !locked && opts.adaptive !== false ? graphicsModes[graphicsMode].tier : null;
-      var reduced=!selected && !locked && opts.adaptive!==false && (gameRelief || memoryPressure);
-      var profile = Object.assign({}, presets[selected || (reduced ? 'low' : tier)]);
-      if (!locked && opts.adaptive !== false) {
-        // Apply scale only once when a native camera owns the target.
-        const app=soleApp();
-        if (!app || !bindingFor(app)?.sceneScale()) profile.dpr *= graphicsScale;
-      }
-      return profile;
-    }
-    function emit() {
-      var snap = getProfile();
-      listeners.forEach(function(fn) { try { fn(snap); } catch (_e) {} });
-    }
-    function setTier(nextTier, lockChoice) {
-      if (nextTier !== 'low' && nextTier !== 'medium' && nextTier !== 'high') return getProfile();
-      tier = nextTier;
-      if (lockChoice !== undefined) {
-        locked = Boolean(lockChoice);
-        if (locked) graphicsListeners.delete(emit);
-        else if(opts.adaptive !== false) graphicsListeners.add(emit);
-      }
-      slowSamples = 0;
-      fastSamples = 0;
-      emit();
-      return getProfile();
-    }
-    function notifyPaused(nextPaused) {
-      paused = Boolean(nextPaused);
-      if (paused) {
-        slowSamples = 0;
-        fastSamples = 0;
-      }
-    }
-    function shouldSample() {
-      return !paused && !(typeof document !== 'undefined' && document.hidden);
-    }
-    function recordFrameTime(frameMs) {
-      // Fixed scale must also keep an adaptive quality tier from moving DPR.
-      if (locked || (opts.adaptive !== false && (graphicsMode !== 'auto' || !dynamicResolution())) || !shouldSample()) return false;
-      var t = nowMs();
-      var ms = Number(frameMs);
-      if (!Number.isFinite(ms) || ms <= 0 || ms > 250) { slowSamples = fastSamples = 0; return false; }
-      var downThresh = Number(opts.downgradeThresholdMs) || frameBudget()*1.55;
-      var upThresh = Number(opts.upgradeThresholdMs) || frameBudget()*1.06;
-      var downCount = Number(opts.slowSamplesToDowngrade) || 8;
-      var upCount = Number(opts.fastSamplesToUpgrade) || 60;
-      if (ms > downThresh) {
-        slowSamples++;
-        fastSamples = 0;
-        if (slowSamples >= downCount && (lastAutoSwitchAt === null || t - lastAutoSwitchAt >= cooldownMs)) {
-          slowSamples = 0;
-          if (tier === 'high') { lastAutoSwitchAt = t; setTier('medium'); return true; }
-          if (tier === 'medium') { lastAutoSwitchAt = t; setTier('low'); return true; }
-        }
-      } else if (opts.allowUpgrade && ms > 0 && ms <= upThresh) {
-        fastSamples++;
-        slowSamples = Math.max(0, slowSamples - 1);
-        if (fastSamples >= upCount && t - (lastAutoSwitchAt === null ? qualityStart : lastAutoSwitchAt) >= cooldownMs * 2) {
-          fastSamples = 0;
-          if (tier === 'low') { lastAutoSwitchAt = t; setTier('medium'); return true; }
-          if (tier === 'medium') { lastAutoSwitchAt = t; setTier('high'); return true; }
-        }
-      } else {
-        slowSamples = Math.max(0, slowSamples - 1); fastSamples = 0;
-      }
-      return false;
-    }
-    var qualityDisposed = false;
-    function adaptiveChange(publishing){if (!publishing && !locked && opts.adaptive!==false) emit();}
-    profileListeners.add(adaptiveChange);
-    if (!locked && opts.adaptive !== false) graphicsListeners.add(emit);
-    function dispose() {
-      if (qualityDisposed) return;
-      qualityDisposed = true;
-      if (typeof untrack==='function') untrack();
-      profileListeners.delete(adaptiveChange);
-      graphicsListeners.delete(emit);
-      listeners.clear();
-    }
-    const untrack=registerGlobalCleanup?.(dispose);
-    const helper=Object.freeze({
-      getProfile: getProfile,
-      getTier: function() { return getProfile().tier; },
-      setTier: setTier,
-      notifyPaused: notifyPaused,
-      shouldSample: shouldSample,
-      recordFrameTime: recordFrameTime,
-      subscribe: function(fn) {
-        if (typeof fn !== 'function') throw new Error('Quality listener must be a function.');
-        listeners.add(fn);
-        fn(getProfile());
-        return function() { listeners.delete(fn); };
-      },
-      dispose: dispose
-    });
-    return helper;
   }
 `,
   attachContextLossHandler: `

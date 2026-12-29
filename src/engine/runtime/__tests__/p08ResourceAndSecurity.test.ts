@@ -115,7 +115,7 @@ test('P08.01: observeViewport preserves aspect ratio under the hardware texture 
   assert.deepEqual(sizes, [[1024, 768], [768, 1024], [640, 480]]);
 });
 
-test('P08.02 & P08.03: resource tracker, object pool, quality helper, loop stats, and context-loss handling', async () => {
+test('P08.02 & P08.03: resource tracker, object pool, performance profile, loop stats, and context-loss handling', async () => {
   for (const name of UNIVERSAL_SDK_EXPORTS) {
     assert.equal(
       UNIVERSAL_SDK_SERVICES.some((s) => s.name === name),
@@ -179,22 +179,19 @@ test('P08.02 & P08.03: resource tracker, object pool, quality helper, loop stats
   assert.equal(v2.x, 0);
   assert.equal(pool.stats().reused, 1);
 
-  // Quality helper downgrades on sustained slow frames unless locked
-  const q = env.sdk.createQualityHelper({
-    initialTier: 'high',
-    downgradeThresholdMs: 30,
-    slowSamplesToDowngrade: 3,
+  // One profile supplies both reads and notifications without another clock.
+  const tiers:string[]=[];
+  const unsubscribe=env.sdk.onPerformanceProfileChange((profile:{tier:string})=>{
+    assert.equal(profile,env.sdk.getPerformanceProfile());
+    assert.ok(Object.isFrozen(profile));
+    tiers.push(profile.tier);
   });
-  assert.equal(q.getTier(), 'high');
-  assert.equal(q.recordFrameTime(45), false);
-  assert.equal(q.recordFrameTime(45), false);
-  assert.equal(q.recordFrameTime(45), true);
-  assert.equal(q.getTier(), 'medium');
-  q.setTier('high', true); // lock
-  q.recordFrameTime(60);
-  q.recordFrameTime(60);
-  q.recordFrameTime(60);
-  assert.equal(q.getTier(), 'high');
+  env.applyGraphics('high');
+  env.applyGraphics('ultra');
+  env.applyGraphics('performance');
+  unsubscribe();
+  env.applyGraphics('auto');
+  assert.deepEqual(tiers,['medium','high','low']);
 
   // Loop stats + slow frame callback + visibility pause
   let dtSum = 0;
@@ -547,7 +544,7 @@ test('PlayCanvas devices supply limits and recovery events without an extra cont
   assert.equal(sdk.detectCapabilities(second).maxRenderbufferSize, 2048);
   assert.equal(sdk.detectCapabilities(app).maxTextureSize, 8192);
   assert.throws(()=>sdk.observeViewport(device.canvas,()=>{}),/PlayCanvas/);
-  sdk.createQualityHelper().dispose();
+  sdk.onPerformanceProfileChange(()=>{})();
   let stopped = 0, resumed = 0;
   const recovery = sdk.attachContextLossHandler(device.canvas, {
     onStopLoop: () => stopped++, onResumeLoop: () => resumed++,
@@ -1256,22 +1253,25 @@ test('One native report serves all active clocks and retains profiling sections'
   runCleanups();
 });
 
-test('A managed quality helper does not downgrade a display-limited app on a 120 FPS target',()=>{
-  const {app,sdk,device,applyGraphics,runCleanups}=performanceApp();
+test('The native performance profile does not downgrade a display-limited app on a 120 FPS target',()=>{
+  const {app,sdk,device,applyGraphics,runCleanups}=performanceApp(
+    loadGuestSdkInMockEnv({deviceMemory:8,hardwareConcurrency:8}));
   applyGraphics('auto',{dynamic:'on',fps:'120'},true);
   app.stats.gpuFrameTime=1;
-  const quality=sdk.createQualityHelper({initialTier:'high'});
+  const tiers:string[]=[];
+  sdk.onPerformanceProfileChange((p:{tier:string})=>tiers.push(p.tier));
   const loop=sdk.createLoop(()=>{});
   loop.start(app);
   for (let i=0;i<380;i++) app.step(1000/60);
-  assert.equal(quality.getTier(),'high');
+  assert.equal(sdk.getPerformanceProfile().tier,'high');
   assert.equal(device.maxPixelRatio,1);
   app.stats.vramTotalBytes=1024**3;
   app.step(1010);
-  assert.equal(quality.getTier(),'low');
+  assert.equal(sdk.getPerformanceProfile().tier,'low');
   app.stats.vramTotalBytes=1024;
   app.step(1010);
-  assert.equal(quality.getTier(),'high');
+  assert.equal(sdk.getPerformanceProfile().tier,'high');
+  assert.deepEqual(tiers,['high','low','high']);
   app.fire('destroy');
   runCleanups();
 });
@@ -1402,10 +1402,10 @@ test('Rigid PlayCanvas tracks keep moving and noncritical tracks keep stricter n
   app.destroy();runCleanups();
 });
 
-test('SDK 4.11 profiles install only their selected PlayCanvas systems and loaders',()=>{
+test('SDK 4.12 profiles install only their selected PlayCanvas systems and loaders',()=>{
   for (const profile of ['lightweight-2d',undefined,'advanced-3d']) {
     const {sdk,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'4.11.0');
+    assert.equal(sdk.SDK_VERSION,'4.12.0');
     const app=create({profile});
     assert.ok(app instanceof PlayCanvas.AppBase);
     const advanced=profile==='advanced-3d', world=profile!=='lightweight-2d';
@@ -2307,7 +2307,7 @@ test('Explicitly disposed helpers release their sandbox cleanup entries',()=>{
     sdk.createLifecycle().dispose();
     sdk.createAnimationScheduler().dispose();
     sdk.createAudio().dispose();
-    sdk.createQualityHelper().dispose();
+    sdk.onPerformanceProfileChange(()=>{})();
     sdk.createResourceTracker().disposeAll();
   }
   assert.equal(cleanupCount(),baseline);

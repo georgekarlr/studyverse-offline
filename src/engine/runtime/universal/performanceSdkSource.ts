@@ -13,22 +13,20 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
   };
   var graphicsMode = 'auto', graphicsScale = 1, graphicsInitialized = false;
   var adaptiveLoops=0, hostPaused=false;
-  var graphicsListeners = new Set();
   var slowTime=0, fastTime=0, lastScaleAt=0, windowMs=0, windowFrames=0;
   // Presets and automatic load relief share the same commit. Callbacks may
   // install a camera, so choose the sizing target after notifying effects.
-  function publishGraphics({previous=graphicsOverrides,relief=gameRelief,resize,retime,texture,modeChanged}) {
-    const reliefChanged=relief!==gameRelief, notify=!!(resize || retime || texture);
+  function publishGraphics({previous=graphicsOverrides,relief=gameRelief,resize,texture,modeChanged}) {
+    const reliefChanged=relief!==gameRelief;
     gameRelief=relief;
     batchGraphics(function(){
       if (previous!==graphicsOverrides || reliefChanged) publishEffects(previous,reliefChanged);
-      if (modeChanged || reliefChanged) refreshProfile(notify);
+      if (modeChanged || reliefChanged) refreshProfile();
       if (texture || reliefChanged) {
         try {window.StudyVerseAssets?.setTextureQuality?.(textureQuality());} catch (_e) {}
       }
       if (resize) engineBindings.forEach(sizeEngine);
     });
-    if (notify) graphicsListeners.forEach(function(fn){try {fn();} catch (_e) {}});
   }
   function receiveGraphics(event) {
     if (window.parent === window || event.source !== window.parent ||
@@ -63,7 +61,7 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     }
     if(profileChanged && !(resize || retime || pauseChanged)) engineBindings.forEach(function(binding){binding.native?.sync(performance.now());});
     // A late renderer will read the latest settings when it attaches.
-    publishGraphics({previous,modeChanged,resize,retime,
+    publishGraphics({previous,modeChanged,resize,
       texture:!graphicsInitialized || modeChanged || previous.texture!==next.texture,
       relief:gameRelief && gameModeEnabled && mode==='auto' && dynamicResolution()});
     graphicsInitialized=true;
@@ -76,7 +74,7 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     window.addEventListener('message',receiveGraphics);
     if (registerGlobalCleanup) registerGlobalCleanup(function(){
       window.removeEventListener('message',receiveGraphics);
-      graphicsListeners.clear();
+      profileListeners.clear();
       effectHandlers.shadows.clear();effectHandlers.antiAliasing.clear();
     });
   }

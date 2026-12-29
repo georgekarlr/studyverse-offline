@@ -1,3 +1,5 @@
+import { IDLE_LIST_SOURCE } from './idleListSource';
+
 // Shared by resource trackers within one isolated game. No browser memory
 // sampling or global cross-game cache. Only the last owner can destroy a handle.
 export const MEMORY_PRESSURE_SOURCE = String.raw`
@@ -28,26 +30,35 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
     deviceMemory.delete(memory.device);
     sampleEngineMemory(memory,0);
   }
-  function refreshEngineMemory(){
-    for (const memory of deviceMemory.values()) {
-      if (!memory.device.contextLost) sampleEngineMemory(memory,memory.apps.values().next().value.stats?.vramTotalBytes);
-    }
-  }
-  function sampleEngineMemory(memory,bytes){
-    if (memoryStopped || !Number.isSafeInteger(bytes) || bytes<0 || memory.bytes===bytes) return;
+  function recordEngineMemory(memory,bytes){
+    if (memoryStopped || !Number.isSafeInteger(bytes) || bytes<0 || memory.bytes===bytes) return false;
     if (!memoryBudget && bytes) memoryBudget=detectCapabilities(memory.device).workingSetBudgetBytes;
     engineBytes+=bytes-memory.bytes;
     memory.bytes=bytes;
-    if (!memoryBudget) return;
+    return true;
+  }
+  function readDeviceMemory(memory){
+    if (memory.apps.size && !memory.device.contextLost)
+      recordEngineMemory(memory,memory.apps.values().next().value.stats?.vramTotalBytes);
+  }
+  function refreshEngineMemory(){
+    for (const memory of deviceMemory.values()) readDeviceMemory(memory);
+    checkPressure();
+  }
+  function sampleEngineMemory(memory,bytes){
+    if (recordEngineMemory(memory,bytes)) checkPressure();
+  }
+  function checkPressure(){
+    if (!memoryBudget || memoryStopped) return;
     const total=workingBytes();
-    if (total>=memoryBudget*.9 || memoryPressure && total<=memoryBudget*.75) {
-      setPressure(total>=memoryBudget*.9);
-      if (memoryPressure && resident.size) requestSweep(100);
-    }
+    if (total>=memoryBudget*.9) {
+      setPressure(true);
+      if (!sweeping && (idleGpu.first || idleOther.first)) requestSweep(100);
+    } else if (total<=memoryBudget*.75) setPressure(false);
   }
   var gpuEvictions = 0, gpuEvictedBytes = 0;
   var sweepTimer = null, sweepDue = Infinity, reportTimer = null, memoryStopped = false;
-  var idleGpuMs = 30000;
+  var idleGpuMs = 30000, sweeping = false;
   function memoryNow() {
     return typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
   }
@@ -76,34 +87,13 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
     },delay);
   }
   function memoryChanged() {
-    if (memoryPressure || workingBytes()>=memoryBudget*0.9) requestSweep(100);
+    if (!sweeping && (memoryPressure || workingBytes()>=memoryBudget*0.9)) requestSweep(100);
     notifyMemory();
   }
   // Intrusive LRU lists keep touches and removals allocation-free. A key
   // belongs to its tracker. A shared allocation is separately eligible for
   // global cleanup only after every owner has released and unpinned it.
-  function idleList(){
-    let first=null,last=null;
-    function remove(item){
-      if (item.previous) item.previous.next=item.next;
-      else first=item.next;
-      if (item.next) item.next.previous=item.previous;
-      else last=item.previous;
-      item.queue=item.next=item.previous=null;
-    }
-    function touch(item){
-      if (item===last) return;
-      item.queue?.remove(item);
-      item.queue=list;
-      item.previous=last;
-      item.next=null;
-      if (last) last.next=item;
-      else first=item;
-      last=item;
-    }
-    const list={get first(){return first;},touch,remove};
-    return list;
-  }
+  ${IDLE_LIST_SOURCE}
   const idleGpu=idleList(),idleOther=idleList();
   function scheduleIdle(group){
     if (group.blocked || group.retired) return;
@@ -229,9 +219,15 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
     notifyMemory();
   }
   function sweepMemory(hidden) {
-    if (memoryStopped || !memoryBudget) return;
+    if (memoryStopped || !memoryBudget || sweeping) return;
+    sweeping=true;
+    try {evictIdle(hidden);} finally {sweeping=false;}
+  }
+  function evictIdle(hidden) {
     const now=memoryNow(), target=Math.floor(memoryBudget*.75);
-    if (workingBytes()>=memoryBudget*.9) setPressure(true);
+    // An upload or unload may have happened since the last rendered frame.
+    // Refresh once before trusting a pressure signal, including while paused.
+    if (memoryPressure || workingBytes()>=memoryBudget*.9) refreshEngineMemory();
     // GPU groups age in release order. Pressure also admits the oldest
     // other allocation after the GPU queue is exhausted. Re-read the head
     // after every disposal because user callbacks can acquire or pin keys.
@@ -242,7 +238,14 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
       if (!expired && (!memoryPressure || workingBytes()<=target)) break;
       if (removed>=12) {requestSweep(32);break;}
       const entry=group.entries.values().next().value;
+      // Capture the owner before destroy() drops the device reference.
+      // Releasing an alias alone does not free the underlying allocation.
+      const recheck=memoryPressure && group.gpu && group.entries.size===1 && engineBytes;
+      const owner=recheck && deviceMemory.get(entry.identity.device);
       if (!entry.evict(entry,true)) break;
+      if (owner) readDeviceMemory(owner);
+      // Custom disposers can wrap resources on more than one device.
+      else if (recheck) refreshEngineMemory();
     }
     if (workingBytes()<=target) setPressure(false);
     if (idleGpu.first && !hidden && idleGpu.first.idleSince+idleGpuMs>now)

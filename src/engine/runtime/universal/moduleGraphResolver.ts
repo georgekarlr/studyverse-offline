@@ -368,6 +368,7 @@ function resolveImportTarget(
 }
 
 const retiredSdkImports = new Map([
+  ['createQualityHelper', 'Read getPerformanceProfile() or use onPerformanceProfileChange(listener). PlayCanvas supplies frame timings automatically.'],
   ['createPhysicsSleep', 'Use PlayCanvas entity state and fixed-step movement. Skip inactive objects in your simulation.'],
   ['createInput', 'Use PlayCanvas Keyboard, Mouse, TouchDevice or GamePads for gameplay and HTML events for accessible controls.'],
   ['createGameRenderer', 'Create the device with pc.createGraphicsDevice and pass it to createPlayCanvasApp from studyverse/sdk.'],
@@ -963,6 +964,13 @@ export function transformUniversalModuleSource(
   const diagnostics: ModuleGraphDiagnostic[] = [];
   const liveExports: string[] = [];
   const liveBindings = new Map<string, string>();
+  function checkSdkImport(name: string, line: number) {
+    const hint = retiredSdkImports.get(name);
+    if (hint) diagnostics.push({
+      filePath, line, severity: 'error',
+      message: `StudyVerse SDK removed ${name}. ${hint}`,
+    });
+  }
   let importCounter = 0;
 
   let out = '';
@@ -1070,11 +1078,7 @@ export function transformUniversalModuleSource(
             const bindings = buildImportBindingCode(clause, varName, liveBindings, name => {
               if (res.packageName !== UNIVERSAL_SDK_PACKAGE_NAME) return;
               sdkImports?.push(name);
-              const hint = retiredSdkImports.get(name);
-              if (hint) diagnostics.push({
-                filePath, line, severity: 'error',
-                message: `StudyVerse SDK removed ${name}. ${hint}`,
-              });
+              checkSdkImport(name,line);
             });
             imports.push({
               specifier: spec,
@@ -1266,7 +1270,10 @@ export function transformUniversalModuleSource(
                   /^([A-Za-z_$][A-Za-z0-9_$]*)\s+as\s+([A-Za-z_$][A-Za-z0-9_$]*)$/
                 );
                 const srcKey = asMatch ? asMatch[1] : spec;
-                sdkImports?.push(srcKey);
+                if (sdkImports) {
+                  sdkImports.push(srcKey);
+                  checkSdkImport(srcKey,line);
+                }
                 const dstKey = asMatch ? asMatch[2] : spec;
                 return `Object.defineProperty(exports, ${JSON.stringify(
                   dstKey

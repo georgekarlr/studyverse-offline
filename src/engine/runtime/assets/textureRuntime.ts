@@ -208,14 +208,10 @@ export const TEXTURE_RUNTIME = String.raw`
     handler.addParser(parser);
     state.imageParser=app.graphicsDevice.supportsImageBitmap ? handler.imgParser : null;
     state.textures=new Set();
-    function close(){
-      app.off('destroy',close);
-      __assetJobs.delete(close);
-      for (const dispose of state.textures) dispose();
+    state.disposers.add(()=>{
+      for (const dispose of state.textures) {try {dispose();} catch {}}
       handler.removeParser(parser);
-    }
-    __assetJobs.add(close);
-    app.once('destroy',close);
+    });
   }
   function __registerTexture(app,clean,url,dds,opts,limit){
     const state=__engineFor(app), {pc}=state, registry=app.assets;

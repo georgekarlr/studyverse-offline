@@ -6,29 +6,29 @@ import { loadGuestSdkInMockEnv, nativeAppTest, performanceApp } from './playCanv
 
 const turn=()=>new Promise<void>(resolve=>setImmediate(resolve));
 
-test('4.11 counts PlayCanvas memory and samples it once per device, through loss and teardown',()=>{
+function memoryDevice(bytes:number){
+  return Object.assign(new EventHandler(),{deviceType:'webgpu',canvas:{},bytes,reads:0});
+}
+class MemoryApp extends EventHandler {
+  autoRender=true;
+  constructor(readonly graphicsDevice:ReturnType<typeof memoryDevice>){super();}
+  get stats(){
+    const d=this.graphicsDevice;
+    return {get vramTotalBytes(){d.reads++;return d.bytes;}};
+  }
+  render(){this.fire('postrender');this.fire('frameend');}
+}
+
+test('4.12 counts PlayCanvas memory and samples it once per device, through loss and teardown',()=>{
   const {sdk,stepRaf,runCleanups}=loadGuestSdkInMockEnv({deviceMemory:8});
   const tracker=sdk.createResourceTracker();
   const mib=1024**2;
   assert.equal(tracker.getStats().maxBytes,256*mib);
-  let reads=0;
-  function makeDevice(){
-    return Object.assign(new EventHandler(),{deviceType:'webgpu',canvas:{},bytes:120*mib});
-  }
-  class App extends EventHandler {
-    autoRender=true;
-    constructor(readonly graphicsDevice:ReturnType<typeof makeDevice>){super();}
-    get stats(){
-      const device=this.graphicsDevice;
-      return {get vramTotalBytes(){reads++;return device.bytes;}};
-    }
-    render(){this.fire('postrender');this.fire('frameend');}
-  }
-  const pc=sdk.bindGraphicsEngine('playcanvas',{Application:App});
-  const shared=makeDevice(),independent=makeDevice();
+  const pc=sdk.bindGraphicsEngine('playcanvas',{Application:MemoryApp});
+  const shared=memoryDevice(120*mib),independent=memoryDevice(120*mib);
   const a=new pc.Application(shared),b=new pc.Application(shared);
   a.render();b.render();
-  assert.equal(reads,1);
+  assert.equal(shared.reads,1);
   assert.equal(tracker.getStats().memoryPressure,false);
   const c=new pc.Application(independent);
   c.render();
@@ -45,7 +45,87 @@ test('4.11 counts PlayCanvas memory and samples it once per device, through loss
   c.fire('destroy');runCleanups();
 });
 
-test('4.11 reports native zero and nonzero GPU data without tracker overrides or browser clocks',()=>{
+test('Pressure cleanup samples the owning device once per allocation and stops at 75% without another draw',t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {sdk,mockWindow,runCleanups}=loadGuestSdkInMockEnv();
+  t.after(runCleanups);
+  const mib=1024**2;
+  mockWindow.__STUDYVERSE_POLICY__={workingSetBudgetBytes:16*mib};
+  const cache=sdk.createResourceTracker();
+  const pc=sdk.bindGraphicsEngine('playcanvas',{Application:MemoryApp});
+  const primary=memoryDevice(15*mib),other=memoryDevice(mib/8);
+  const a=new pc.Application(primary),b=new pc.Application(other);
+  const freed:number[]=[];
+  for(let i=0;i<10;i++){
+    const buffer={device:primary,numBytes:1.5*mib,destroy(){
+      primary.bytes-=this.numBytes;
+      freed.push(i);
+    }};
+    cache.retain(i,buffer,{category:'gpu'});
+    if (!i) {
+      cache.retain('alias',buffer,{category:'gpu'});
+      cache.release('alias');
+    }
+    cache.release(i);
+  }
+  cache.retain('unrelated',{}, {category:'decoded',bytes:1024});
+  cache.release('unrelated');
+  a.render();b.render();
+  assert.equal(cache.getStats().memoryPressure,true);
+  t.mock.timers.tick(100);
+  assert.deepEqual(freed,[0,1,2]);
+  assert.equal(cache.getStats().entryCount,8);
+  assert.equal(cache.getStats().memoryPressure,false);
+  // Initial draw and preflight per device, then one read per GPU destruction.
+  assert.deepEqual([primary.reads,other.reads],[5,2]);
+  t.mock.timers.tick(500);
+  assert.deepEqual([primary.reads,other.reads],[5,2]);
+  a.fire('destroy');b.fire('destroy');
+});
+
+test('An external native unload before the sweep prevents stale pressure eviction',t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {sdk,app,runCleanups}=performanceApp();
+  t.after(runCleanups);
+  const cache=sdk.createResourceTracker();
+  cache.retain('spare',{}, {category:'gpu',bytes:4096});
+  cache.release('spare');
+  app.stats.vramTotalBytes=1024**3;
+  app.step(16);
+  assert.equal(cache.getStats().memoryPressure,true);
+  app.stats.vramTotalBytes=4096;
+  t.mock.timers.tick(100);
+  assert.equal(cache.getStats().memoryPressure,false);
+  assert.equal(cache.getStats().entryCount,1);
+  app.fire('destroy');
+});
+
+test('One shared profile respects low-power launch, overrides and listener teardown',()=>{
+  const {sdk,app,applyGraphics,runCleanups}=performanceApp(loadGuestSdkInMockEnv({
+    launch:'sv-game:low-power:warm',deviceMemory:8,hardwareConcurrency:8,
+  }));
+  assert.equal(sdk.createQualityHelper,undefined);
+  assert.doesNotMatch(buildGuestSdkFactoryCode(),/recordFrameTime|graphicsListeners|slowSamplesToDowngrade/);
+  assert.throws(()=>sdk.onPerformanceProfileChange(null),/listener/);
+  let attempts=0;
+  assert.throws(()=>sdk.onPerformanceProfileChange(()=>{attempts++;throw Error('setup');}),/setup/);
+  const snapshots:unknown[]=[];
+  const off=sdk.onPerformanceProfileChange((profile:unknown)=>snapshots.push(profile));
+  const low=sdk.getPerformanceProfile();
+  assert.equal(low.tier,'low');
+  applyGraphics('high');
+  const high=sdk.getPerformanceProfile();
+  assert.equal(high.tier,'high');
+  applyGraphics('high',{fps:'120'});
+  applyGraphics('auto');
+  off();off();
+  applyGraphics('balanced');
+  assert.deepEqual(snapshots,[low,high,low]);
+  assert.equal(attempts,1);
+  app.fire('destroy');runCleanups();
+});
+
+test('4.12 reports native zero and nonzero GPU data without tracker overrides or browser clocks',()=>{
   const {sdk,app,mockWindow,runCleanups}=performanceApp();
   const tracker=sdk.createResourceTracker();
   assert.equal(tracker.setReportedGpuBytes,undefined);
