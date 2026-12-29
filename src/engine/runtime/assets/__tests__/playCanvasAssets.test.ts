@@ -58,6 +58,7 @@ function makeGuest(fourCC = 'DXT1', decode?: (input:unknown,options?:ImageBitmap
   const textures = {
     addParser(p:unknown){parsers.add(p);},
     removeParser(p:unknown){parsers.delete(p);},
+    open(url:string,image:unknown,asset:Asset){return this.imgParser.open(url,image,undefined,asset.data);},
     imgParser:{open:(_url:string,image:unknown,_device:unknown,options:unknown)=>({image,options,getSource:()=>image})},
   };
   const nativeDds:Asset[]=[];
@@ -760,7 +761,7 @@ test('The native DDS handler opens complete DXT1 and DXT5 once per variant and D
     const [a,b]=await Promise.all([api.loadTexture(app,'tiles.dds'),api.loadTexture(app,'tiles.dds')]);
     assert.equal(a.texture,b.texture);
     assert.equal(nativeDds.length,fourCC==='DXT3'?0:1);
-    assert.equal(parsers.size,fourCC==='DXT3'?1:0);
+    assert.equal(parsers.size,0);
     for (const asset of nativeDds) assert.equal((asset.file as {contents:unknown}).contents,null);
     assert.equal(a.gpuBytes,fourCC==='DXT1'?56:112);
     const privateCopy=await api.loadTexture(app,'tiles.dds',{shared:false});
@@ -956,21 +957,19 @@ test('Resident PlayCanvas LOD switches in place, resists threshold jitter and re
 async function embedded(app:ReturnType<typeof makeGuest>['app'], model:Asset, contents:ArrayBuffer, png=true) {
   const options=model.options as any;
   const image={bufferView:0,mimeType:png?'image/png':'image/jpeg',name:'surface'};
+  const texture={source:0};
   const result=new Promise<Asset>((resolve,reject)=>{
-    options.image.processAsync(image,(error:unknown,source:Asset|null)=>{
-      if (error) return reject(error);
-      if (source) return resolve(source);
-      const asset=new Asset(image.name+'-1','texture',{url:'embedded',filename:png?'tile.png':'tile.jpg',contents},{srgb:true});
-      asset.once('load',resolve);
-      asset.once('error',reject);
-      app.assets.add(asset);
-      app.assets.load(asset);
-    });
+    options.image.processAsync(image,(error:unknown,source:Asset)=>error ? reject(error) : resolve(source));
   });
-  options.global.preprocess({images:[image],textures:[{source:0}]});
+  options.texture.processAsync(texture,[image],(_error:unknown,index:number)=>assert.equal(index,0));
+  options.global.preprocess({images:[image],textures:[texture],materials:[{emissiveTexture:{index:0}}],
+    bufferViews:[{byteLength:contents.byteLength}]});
+  options.buffer.postprocess({},new Uint8Array(contents));
   const asset=await result;
+  options.texture.postprocess(texture,asset);
   assert.equal(image.name,'surface');
-  assert.equal(asset.name,'surface-1');
+  assert.match(asset.name,/^surface-\d+$/);
+  assert.equal(app.assets.get(asset.id),asset);
   assert.equal((asset.file as {contents:unknown}).contents,null);
   return asset;
 }
@@ -1007,10 +1006,7 @@ test('Embedded PNG and JPEG resize at decode, with a measured fallback for unkno
     assert.equal(decodes,png || kind==='jpeg'?1:2);
     requests[0].complete(null,{});
     await pending;
-    assert.equal(parsers.size,1);
-    const [parser]=parsers;
-    assert.equal(parser.canParse({asset}),false);
-    assert.equal(parser.canParse({asset:{name:asset.name,file:asset.file}}),false);
+    assert.equal(parsers.size,0);
     assert.equal(api.getStats().optimizedTextures,1);
     asset.unload();
     assert.equal(closed,decodes);
@@ -1062,22 +1058,21 @@ test('Container failure releases the embedded image and permits a fresh native l
   await flush();
   assert.equal(parsers.size,0);
   const texture=await embedded(app,app.assets.list()[0],pngHeader(64));
-  const [parser]=parsers;
   requests[0].complete('bad container');
   await assert.rejects(pending,/loading stopped/);
   assert.equal(closed,1);
   assert.equal(app.assets.list().length,0);
-  assert.equal(parser.canParse({asset:texture}),false);
+  assert.equal(texture.loaded,false);
   const retry=api.loadModel(app,'model.glb',{original:true});
   await flush();
   requests[1].complete(null,{});
   assert.ok((await retry).loaded);
-  assert.deepEqual([...parsers],[parser]);
+  assert.equal(parsers.size,0);
   api.dispose();
   assert.equal(parsers.size,0);
 });
 
-test('Simultaneous GLBs and raster textures share one parser and independent resize limits',async()=>{
+test('Simultaneous GLBs and raster textures use independent resize limits without extra parsers',async()=>{
   const {api,app,requests,parsers}=makeGuest('DXT1',async (_input,options)=>({
     width:options?.resizeWidth ?? 2048,height:options?.resizeHeight ?? 1024,close(){},
   }));
@@ -1088,7 +1083,7 @@ test('Simultaneous GLBs and raster textures share one parser and independent res
   const images=app.assets.list().map(model=>embedded(app,model,pngHeader(2048,1024)));
   assert.equal(images.length,2);
   const tile=await api.loadTexture(app,'tile.png');
-  assert.equal(parsers.size,1);
+  assert.equal(parsers.size,0);
   for (const i of [1,0]) {
     const asset=await images[i];
     assert.equal((asset.resource as any).image.width,sizes[i]);

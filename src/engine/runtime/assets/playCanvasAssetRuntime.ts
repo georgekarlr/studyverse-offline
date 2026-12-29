@@ -74,9 +74,12 @@ export const PLAYCANVAS_ASSET_RUNTIME = String.raw`
     if (!signal) return job.promise;
     return __awaitEngineLoad(job.promise,signal,()=>{
       // A native decode in flight releases its result on completion.
-      if (--job.users===0 && !job.decoding && loading.get(key)===job) {
-        loading.delete(key);
-        job.controller.abort();
+      if (--job.users===0 && loading.get(key)===job) {
+        if (job.decoding) job.cancelImages?.();
+        else {
+          loading.delete(key);
+          job.controller.abort();
+        }
       }
     });
   }

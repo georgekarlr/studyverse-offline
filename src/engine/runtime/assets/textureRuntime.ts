@@ -127,31 +127,28 @@ export const TEXTURE_RUNTIME = String.raw`
     } catch (error) {bitmap?.close?.();throw error;}
   }
 
-  // The registry owns identity, load events and destruction. This parser only
-  // supplies broker-backed sources. It cannot match other PlayCanvas assets.
-  // Both the asset and its live texture lead to the same registry entry.
-  // A retired texture must never be published by a late tracker acquisition.
+  // Native handles retain the source until the last owner releases it.
   const __textureOwners=new WeakMap(), __textureSizes=new WeakMap();
   let __privateTextureId=0;
-  function __installTextureParser(app,state){
-    if (state.imageParser!==undefined) return;
-    const handler=app.assets.loader.getHandler('texture');
-    if (!handler?.addParser || !handler.imgParser) throw Error('Include the PlayCanvas texture handler.');
-    const parser={
-      canParse({asset}){return __textureOwners.get(asset)?.native===false;},
-      load(url,done,asset){
-        const entry=__textureOwners.get(asset);
-        if (entry?.data) return done(null,entry.data);
-        if (entry?.decode) return entry.decode().then(image=>done(null,image),error=>done(error));
-        done(Error('Texture source unavailable.'));
-      },
-      open(url,data,device,options){
-        return data.texture || handler.imgParser.open(url,data,device,options);
-      }
-    };
-    handler.addParser(parser);
-    state.imageParser=__nativeImageAvailable(app.graphicsDevice) ? handler.imgParser : null;
-    state.disposers.add(()=>handler.removeParser(parser));
+  function __imageParser(app){
+    return __nativeImageAvailable(app.graphicsDevice) ? app.assets.loader.getHandler('texture')?.imgParser : null;
+  }
+  // Predecoded pixels and selected DDS levels need no loader or URL cache
+  // entry. Publish the ready resource using the registry's load event order.
+  function __openTexture(registry,asset,bitmap){
+    const texture=registry.loader.getHandler('texture').open(asset.file.filename,bitmap,asset);
+    if (!texture) throw Error('Texture loading stopped.');
+    return texture;
+  }
+  function __publishTexture(registry,asset,texture){
+    asset.resource=texture;
+    asset.loaded=true;
+    if (!asset.registry) registry.add(asset);
+    registry.fire('load',asset);
+    registry.fire('load:'+asset.id,asset);
+    registry.fire('load:url:'+asset.file.url,asset);
+    asset.fire('load',asset);
+    if (texture!==asset.resource) throw Error('Texture was unloaded.');
   }
   function __releaseTextureUser(entry){
     if (--entry.users===0 && !entry.decoding) entry.dispose();
@@ -182,7 +179,6 @@ export const TEXTURE_RUNTIME = String.raw`
     const shared=sources && sources.get(key);
     const native=dds ? dds.native : !shared && __nativeImageAvailable(app.graphicsDevice) &&
       (edge ? edge<=limit : limit>=8192);
-    if (!native) __installTextureParser(app,state);
     const mipmaps=opts.mipmaps!==false;
     const data=dds ? {} : {srgb:opts.srgb!==false,mipmaps,minfilter:mipmaps ? 'linear_mip_linear' : 'linear'};
     const asset=new pc.Asset('texture','texture',{url,filename:clean},data);
@@ -191,7 +187,7 @@ export const TEXTURE_RUNTIME = String.raw`
     // Keep the registry URL stable, but isolate a retried native decode
     // from a retired asset still finishing in the PlayCanvas loader.
     if (native) asset.file.hash=String(asset.id);
-    const entry={asset,limit,native,controller,users:0,closed:false,dispose,ready:null,data:null};
+    const entry={asset,limit,native,controller,users:0,closed:false,dispose,ready:null};
     const pixels=dds ? null : shared || {refs:0,pending:entry,image:null,key};
     if (pixels) {
       if (shared && pixels.pending) entry.primary=pixels.pending.controller;
@@ -239,7 +235,7 @@ export const TEXTURE_RUNTIME = String.raw`
       });
     }
     const source=shared ? __borrowBitmap(pixels,signal,opts) : dds ? __openDds(app,clean,{...opts,signal},dds) :
-      __loadRasterSource(clean,{...opts,signal},state.imageParser,entry);
+      __loadRasterSource(clean,{...opts,signal},native ? null : __imageParser(app),entry);
     function published(texture,bytes){
       if (entry.primary) entry.primary=null;
       if (pixels && !shared) {
@@ -283,20 +279,11 @@ export const TEXTURE_RUNTIME = String.raw`
         else if (!shared) result?.close?.();
         throw Error('Texture was unloaded.');
       }
-      const texture=result.texture;
-      if (!texture && !shared) pixels.image=result;
-      try {
-        __checkAssetWork(controller.signal);
-        entry.data=result;
-        let failure;
-        const failed=asset.once('error',err=>{failure=err;});
-        try {registry.load(asset);} finally {failed.off();}
-        if (failure || entry.closed || !asset.resource) throw failure || Error('Texture loading stopped.');
-        return published(asset.resource,texture ? result.gpuBytes : asset.resource.gpuSize);
-      } catch (error) {
-        if (texture && !entry.closed && !asset.resource) texture.destroy();
-        throw error;
-      } finally {entry.data=null;}
+      if (!dds && !shared) pixels.image=result;
+      __checkAssetWork(signal);
+      const texture=dds ? result.texture : __openTexture(registry,asset,result);
+      __publishTexture(registry,asset,texture);
+      return published(texture,dds ? result.gpuBytes : texture.gpuSize);
     }).catch(error=>{dispose();throw error;});
     try {registry.add(asset);}
     catch (error) {dispose();entry.ready.catch(()=>{});throw error;}

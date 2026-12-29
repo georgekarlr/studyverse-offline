@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { AppBase, AppOptions, Asset, ContainerHandler, NullGraphicsDevice, TextureHandler, PIXELFORMAT_SRGBA8, PIXELFORMAT_RGBA8 } from 'playcanvas';
 import assert from 'node:assert/strict';
 import {
@@ -53,7 +53,8 @@ function makeMinimalPng(width = 1, height = 1): Uint8Array {
   return buf;
 }
 
-function makeFakeGlb(images:Uint8Array[]=[],sources=images.map((_,index)=>index)): Uint8Array {
+function makeFakeGlb(images:Uint8Array[]=[],sources=images.map((_,index)=>index),
+  imageViews=images.map((_,i)=>i),colors=[0]): Uint8Array {
   let binLen=48;
   const views=images.map(image=>{
     const byteOffset=binLen;
@@ -64,13 +65,13 @@ function makeFakeGlb(images:Uint8Array[]=[],sources=images.map((_,index)=>index)
     asset: { version: '2.0' },
     scenes: [{ nodes: [0] }],
     nodes: [{ mesh: 0 }],
-    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1, material:sources.length?0:undefined }] }],
     buffers: [{ byteLength: binLen }],
     ...(images.length ? {
-      images:images.map((_,i)=>({bufferView:i+2,mimeType:'image/png',name:'surface'})),
+      images:imageViews.map(i=>({bufferView:i+2,mimeType:'image/png',name:'surface'})),
       textures:sources.map((source,i)=>({source,sampler:i===2?1:0})),
       samplers:[{minFilter:9987},{minFilter:9728}],
-      ...(sources.length ? {materials:[{emissiveTexture:{index:0}}]} : {}),
+      ...(sources.length ? {materials:colors.map(index=>({emissiveTexture:{index}}))} : {}),
     } : {}),
     bufferViews: [
       { buffer: 0, byteOffset: 0, byteLength: 36, target: 34962 },
@@ -684,7 +685,7 @@ test('Equivalent texture presets share one native load and one retained bitmap a
     assert.equal(handles[0].gpuBytes,1398100);
     const url=app.assets.list()[0].getFileUrl();
     assert.ok(url);
-    assert.equal(app.loader.getFromCache(url,'texture'),handles[0].texture);
+    assert.equal(app.assets.getByUrl(url)?.resource,handles[0].texture);
     const variants=await Promise.all([{maxSize:128},{srgb:false},{mipmaps:false},{shared:false},{revision:'new'}]
       .map(opts=>api.loadTexture(app,entry.path,opts)));
     assert.equal(variants[0].texture.width,128);
@@ -937,6 +938,165 @@ test('Native GLBs skip unreachable images, preserve source indices and share pix
   assert.equal(app.assets.list().length,0);
 });
 
+// Use the real PlayCanvas parser and registry. Supply only the browser decoder
+// and the host transport so failures can be reproduced at a precise boundary.
+function modelGuest(t:TestContext,bytes:Uint8Array,cacheBudget=1<<20){
+  const device=new NullGraphicsDevice();
+  Object.assign(device,{_isImageBrowserInterface:()=>true,supportsImageBitmap:true,maxTextureSize:2048});
+  const app=new AppBase(device.canvas);
+  app.init(Object.assign(new AppOptions(),{graphicsDevice:device,resourceHandlers:[TextureHandler,ContainerHandler],devtools:false}));
+  const counts={reads:0,decodes:0,closed:0};
+  const control={before:async(_index:number)=>{}};
+  const old=Object.getOwnPropertyDescriptor(globalThis,'createImageBitmap');
+  Object.defineProperty(globalThis,'createImageBitmap',{configurable:true,value:async(_blob:Blob,opts:ImageBitmapOptions)=>{
+    await control.before(++counts.decodes);
+    return {width:opts.resizeWidth??512,height:opts.resizeHeight??512,close(){counts.closed++;}};
+  }});
+  const path='surface.glb';
+  const script=buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest:[
+    {path,mimeType:'model/gltf-binary',byteLength:bytes.byteLength}
+  ]});
+  const win={__STUDYVERSE_POLICY__:{encodedCacheBudgetBytes:cacheBudget},addEventListener(){},removeEventListener(){},
+    parent:{postMessage(message:{type:string}){
+      if (message.type!=='STUDYVERSE_ASSET_REQUEST') return;
+      counts.reads++;
+      const buffer=bytes.slice().buffer;
+      queueMicrotask(()=>deliver({source:win.parent,data:{...message,type:'STUDYVERSE_ASSET_RESPONSE',
+        byteLength:bytes.length,buffer}}));
+    }}
+  };
+  const {api,deliver}=new Function('app','pc','window',script+`
+    __registerPlayCanvasApp(app,pc);
+    return {api:window.StudyVerseAssets,deliver:__onAssetBrokerMessage};
+  `)(app,{Asset},win);
+  t.after(()=>{
+    if (old) Object.defineProperty(globalThis,'createImageBitmap',old);
+    else Reflect.deleteProperty(globalThis,'createImageBitmap');
+    app.destroy();api.dispose();
+  });
+  const load=(maxSize=512,opts={})=>api.loadModel(app,path,{maxSize,...opts});
+  const unload=(model:Asset)=>{model.unload();app.assets.remove(model);};
+  // The null backend never initializes GPU memory. PlayCanvas removes
+  // destroyed buffers from its registry but leaves their byte totals unchanged.
+  const buffers=()=>[device.buffers.size,device.textures.size];
+  return {app,api,counts,control,buffers,load,unload,path};
+}
+function modelImage(){
+  const png=makeMinimalPng();
+  for (const at of [16,20]) new DataView(png.buffer).setUint32(at,512);
+  return png;
+}
+
+test('A failed first or later image leaves no native geometry, even after a successful retry',async t=>{
+  const {app,api,load,unload,control,buffers,counts}=modelGuest(t,makeFakeGlb([modelImage(),modelImage()]));
+  const baseline=buffers();
+  const bytes=()=>[app.stats.vramVertexBufferBytes,app.stats.vramIndexBufferBytes];
+  const initial=bytes();
+  for (const failAt of [1,2,1]){
+    const start=counts.decodes;
+    control.before=async n=>{if(n===start+failAt) throw Error('decoder stopped');};
+    await assert.rejects(load(),/loading stopped/);
+    assert.deepEqual(bytes(),initial);
+    assert.deepEqual(buffers(),baseline);
+    assert.equal(app.assets.list().length,0);
+    assert.equal(api.getStats().encodedCachedBytes,0);
+  }
+  control.before=async()=>{};
+  const model=await load();
+  assert.ok(bytes()[0]>initial[0] && bytes()[1]>initial[1]);
+  assert.equal(buffers()[0],baseline[0]+2);
+  unload(model);
+  assert.deepEqual(buffers(),baseline);
+  assert.equal(counts.closed,3);
+});
+
+test('Cancelling a model drops queued images only for the last caller and isolates an immediate retry',async t=>{
+  const data=makeFakeGlb(Array.from({length:8},modelImage),[0,1,1,2,3,4,5,6,7]);
+  const {app,load,unload,control,counts,buffers}=modelGuest(t,data);
+  const baseline=buffers();
+  for (const mode of ['cancel','share','retry']){
+    let resume!:()=>void,notify!:()=>void;
+    const gate=new Promise<void>(resolve=>{resume=resolve;});
+    const started=new Promise<void>(resolve=>{notify=resolve;});
+    const start=counts.decodes;
+    control.before=async n=>{if(n===start+1){notify();await gate;}};
+    const cancel=new AbortController();
+    const first=load(512,{signal:cancel.signal,priority:'background'});
+    const other=mode==='share'?load():null;
+    await started;
+    const removed=new Promise<void>(resolve=>app.assets.list().find(a=>a.type==='container')!.once('remove',()=>resolve()));
+    cancel.abort();
+    await assert.rejects(first,/aborted/);
+    const retry=mode==='retry'?load():null;
+    resume();
+    if (other || retry) {
+      const asset=await (other || retry);
+      assert.equal(asset.resource.textures.length,9);
+      assert.notEqual(asset.resource.textures[1].resource,asset.resource.textures[2].resource);
+      unload(asset);
+    }
+    await removed;
+    assert.equal(counts.decodes-start,mode==='cancel'?1:mode==='share'?8:9);
+    assert.equal(counts.closed,counts.decodes);
+    assert.equal(app.assets.list().length,0);
+    assert.deepEqual(buffers(),baseline);
+  }
+});
+
+test('Same-span GLB image aliases share native textures only with compatible color space and sampler',async t=>{
+  const data=makeFakeGlb([modelImage()],[0,1,1,2],[0,0,0],[0,1,2]);
+  const {app,api,load,unload,counts,path}=modelGuest(t,data);
+  const model=await load();
+  const [a,b,c,d]=model.resource.textures;
+  assert.equal(counts.decodes,2);
+  assert.equal(a,b);
+  assert.notEqual(a.resource,c.resource);
+  assert.equal(a.resource.getSource(),c.resource.getSource());
+  assert.notEqual(a.resource.minFilter,c.resource.minFilter);
+  assert.equal(a.resource.format,PIXELFORMAT_SRGBA8);
+  assert.equal(d.resource.format,PIXELFORMAT_RGBA8);
+  assert.deepEqual(model.resource.data.gltf.textures.map((v:{source:number})=>v.source),[0,1,1,2]);
+  assert.deepEqual(await api.readBytes(path),data);
+  unload(model);
+  assert.equal(counts.closed,2);
+  assert.equal(app.assets.list().length,0);
+});
+
+test('Sequential GLB quality changes honor the encoded cache, revision, release and pressure',async t=>{
+  const data=makeFakeGlb([modelImage()]);
+  const {api,load,unload,counts,path}=modelGuest(t,data);
+  const low=await load(64);
+  assert.equal(api.getStats().encodedCachedBytes,data.length);
+  (await api.readBytes(path)).fill(0);
+  const high=await load(512);
+  assert.equal(counts.reads,1);
+  assert.equal(low.resource.data.renders[0].meshes[0],high.resource.data.renders[0].meshes[0]);
+  const changed=await load(512,{revision:'other'});
+  assert.equal(counts.reads,2);
+  assert.notEqual(changed.resource.data.renders[0].meshes[0],high.resource.data.renders[0].meshes[0]);
+  unload(changed);
+  assert.ok(api.release(path));
+  api.setMemoryPressure(true);
+  const middle=await load(256);
+  assert.equal(counts.reads,3);
+  assert.equal(api.getStats().encodedCachedBytes,0);
+  api.setMemoryPressure(false);
+  const next=await load(128);
+  assert.equal(counts.reads,4);
+  assert.equal(api.getStats().encodedCachedBytes,data.length);
+  for(const model of [low,high,middle,next]) unload(model);
+  assert.equal(api.getStats().encodedCachedBytes,0);
+});
+
+test('A GLB above the per-entry cache budget remains transient across quality changes',async t=>{
+  const data=makeFakeGlb([modelImage()]);
+  const {api,load,unload,counts}=modelGuest(t,data,data.length);
+  const low=await load(128),high=await load(512);
+  assert.equal(counts.reads,2);
+  assert.equal(api.getStats().encodedCachedBytes,0);
+  unload(low);unload(high);
+});
+
 test('Guests decode inline assets with native strict Base64 and omit model hooks without GLBs',()=>{
   const script=buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest:[
     {path:'map.png',mimeType:'image/png',byteLength:1}
@@ -977,6 +1137,7 @@ test('Native image elements work without bitmap creation and still enforce textu
     assert.equal(counts.decodes,0);
     if (known) assert.equal(handler.parsers.length,initial);
     const linear=await api.loadTexture(app,entry.path,{srgb:false});
+    if (known) assert.equal(handler.parsers.length,initial);
     assert.equal(linear.texture.getSource(),full.texture.getSource());
     assert.equal((app.assets.list()[0].file as {contents:unknown}).contents,null);
     if (!bitmap) {
@@ -1006,12 +1167,22 @@ test('The native PlayCanvas image parser reads local pixels with straight alpha 
     const full=await api.loadTexture(app,entry.path,{srgb:false});
     assert.equal(handler.parsers.length,initial);
     assert.equal(full.texture.format,PIXELFORMAT_RGBA8);
+    const url=app.assets.list()[0].getFileUrl()!;
+    assert.equal(app.loader.getFromCache(url,'texture'),full.texture);
     assert.equal((app.assets.list()[0].file as {contents:unknown}).contents,null);
     assert.equal(native,1);
     assert.equal(counts.decodes,0);
+    const variant=await api.loadTexture(app,entry.path,{srgb:true,mipmaps:false});
+    assert.equal(handler.parsers.length,initial,'a shared bitmap needs no extra parser');
+    assert.equal(variant.texture.format,PIXELFORMAT_SRGBA8);
+    assert.equal(variant.texture.mipmaps,false);
+    assert.equal(variant.texture.getSource(),full.texture.getSource());
+    assert.equal(counts.loads,2);
+    variant.dispose();
+    assert.equal(counts.closed,0);
     const small=await api.loadTexture(app,entry.path,{maxSize:128});
     assert.equal(small.width,128);
-    assert.equal(handler.parsers.length,initial+1);
+    assert.equal(handler.parsers.length,initial);
     assert.equal(native,1);
     full.dispose();small.dispose();
     assert.equal(counts.closed,2);

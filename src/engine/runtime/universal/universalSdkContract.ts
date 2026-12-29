@@ -8,7 +8,7 @@
 
 export const UNIVERSAL_SDK_PACKAGE_NAME = 'studyverse/sdk';
 export const UNIVERSAL_SDK_BUILTIN_ID = '__builtin:studyverse/sdk';
-export const UNIVERSAL_SDK_VERSION = '4.23.0';
+export const UNIVERSAL_SDK_VERSION = '4.24.0';
 
 export const UNIVERSAL_SDK_EXPORTS = [
   'SDK_VERSION',
