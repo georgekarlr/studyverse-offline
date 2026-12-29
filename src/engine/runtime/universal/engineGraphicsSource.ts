@@ -9,7 +9,15 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
   }
   function setAutomaticGraphics(enabled) {
     if (typeof enabled !== 'boolean') throw Error('Expected a graphics preference.');
+    const changed=automaticGraphics!==enabled;
     automaticGraphics = enabled;
+    if (changed) {
+      resetAdaptation();
+      for (const binding of engineBindings) {
+        binding.syncSampling();
+        binding.native?.reset();
+      }
+    }
     publishGraphics({resize:true,texture:true,relief:enabled && gameRelief});
   }
   function graphicsCapabilities() {
@@ -89,10 +97,22 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     var stopped = false, previous = null, lastReport = 0;
     var teardown = [];
     const loops=new Set();
+    // An explicit loop can call getStats even with telemetry disabled.
+    // A manually driven app with no consumers needs only the memory check.
+    function syncSampling() {
+      const needed=automaticGraphics || showGpuTimings || loops.size>0;
+      if (!!binding.frames===needed) return;
+      binding.frames=needed ? frameIntervals() : null;
+      previous=binding.renderTime=null;
+      binding.drawCalls=undefined;
+      binding.missed=binding.longFrames=0;
+      binding.resetDeadline?.();
+    }
     function syncLoop(clock,active) {
       if (stopped) return;
       if (active===null) loops.delete(clock);
       else {clock.active=active;loops.add(clock);}
+      syncSampling();
       let awake=0,requests=0;
       for (const item of loops) {
         if (item.active) {awake++;if(item.requestRender)requests++;}
@@ -110,7 +130,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     function report(now) {
       if (now-lastReport<1000) return;
       lastReport=now;
-      let emit=loops.size===0 && automaticGraphics;
+      let emit=loops.size===0 && (automaticGraphics || showGpuTimings);
       for (const item of loops) if (item.active && item.telemetry) {emit=true;break;}
       if (!emit) return;
       const metrics={...frameResources(engine),droppedFrames:binding.missed,
@@ -122,9 +142,9 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     }
     var binding = {
       app:engine, renderer:engine.graphicsDevice.deviceType,
-      syncLoop, idle:false, onDemand:false, time:0, due:true, missed:0, longFrames:0, frames:frameIntervals(),
+      syncLoop, syncSampling, idle:false, onDemand:false, time:0, due:true, missed:0, longFrames:0, frames:null,
       reset:function(){
-        binding.frames.reset();previous=null;
+        binding.frames?.reset();previous=null;
         binding.missed=binding.longFrames=0;
         binding.motion?.sync();
         binding.native?.reset();
@@ -159,14 +179,16 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
           const budget=frameBudget();
           if (dt>Math.max(34,budget*1.5)) binding.longFrames++;
           if (dt>budget*1.5+1) binding.missed+=Math.max(1,Math.round(dt/budget)-1);
-          if (automaticGraphics && (binding.sampleAllowed() || graphicsListeners.size) &&
-              dynamicResolution() && (engineBindings.size===1 || engineBindings.values().next().value===binding)) {
+          if (automaticGraphics && dynamicResolution() && (binding.sampleAllowed() || graphicsListeners.size) &&
+              (engineBindings.size===1 || engineBindings.values().next().value===binding)) {
+            binding.native.sampleLoad(now);
             sampleResolution(null,dt,now,binding.native);
           }
         }
         report(now);
       }
     };
+    syncSampling();
     function destroyed(){binding.dispose(true);}
     engine.once('destroy',destroyed);
     binding.cleanup(function(){engine.off('destroy',destroyed);});
@@ -201,6 +223,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     // PlayCanvas publishes counters for the preceding tick. A capped tick
     // with no presentation must not erase the last rendered draw count.
     function frameUpdate(ms){
+      if (!binding.frames) {presented=false;return;}
       binding.ticked=true;
       // PlayCanvas supplies the unscaled interval before component work.
       // Anchor once per active period. Simulation still receives scaled dt.
@@ -251,6 +274,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     // All clocks use one real-time presentation deadline. PlayCanvas supplies
     // scaled game time separately to update listeners before input snapshots.
     function beginUpdate(){
+      if (!binding.frames) return;
       binding.time=nativeTick ? tickTime : performance.now();
       nativeTick=false;
       binding.due=due(binding.time,app.xr?.active ? 0 : graphicsRate());
@@ -272,7 +296,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         skipped=true;
         app.autoRender=false;
       }
-      binding.renderTime=app.autoRender || app.renderNextFrame ? performance.now() : null;
+      binding.renderTime=binding.frames && (app.autoRender || app.renderNextFrame) ? performance.now() : null;
     }
     function endFrame(){
       if (skipped) {app.autoRender=true;skipped=false;}
@@ -282,10 +306,10 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       // postrender. Wait for device.frameEnd to submit before changing scale.
       if (app.xr?.active || document.hidden || hostPaused || binding.idle) return;
       if (presented) {
-        binding.native.complete(now);
-        binding.frame(intentional,now);
+        binding.native.checkMemory(now);
+        if (binding.frames) binding.frame(intentional,now);
         intentional=false;
-      } else if (binding.due && !intentional) {
+      } else if (binding.frames && binding.due && !intentional) {
         intentional=true;
         clearWindow();
       }

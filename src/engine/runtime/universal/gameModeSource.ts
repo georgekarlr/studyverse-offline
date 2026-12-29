@@ -20,7 +20,9 @@ export const GAME_MODE_SOURCE = String.raw`
   function effectiveEffect(key) {
     return graphicsOverrides[key] || (gameRelief ? (key==='shadows' ? 'low' : 'off') : null);
   }
+`;
 
+export const PREWARM_SOURCE = String.raw`
   // PlayCanvas owns shader and pipeline compilation, including concurrent
   // requests and teardown. An app driven only by manual draws has no engine
   // tick to complete the promise, so leave it on the ordinary first-draw path.

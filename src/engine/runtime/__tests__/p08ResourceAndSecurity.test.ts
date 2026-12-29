@@ -17,7 +17,7 @@ import {
   UNIVERSAL_SDK_SERVICES,
 } from '../universal/universalSdkContract';
 import { buildGuestSdkFactoryCode } from '../universal/guestSdkSource';
-import { buildGuestCleanupHostScript } from '../universal/sandboxBootstrap';
+import { buildGuestCleanupHostScript, buildGuestPolicyAndDiagnosticsScript } from '../universal/sandboxBootstrap';
 import { resolveModuleGraph } from '../universal/moduleGraphResolver';
 import { SANDBOX_CSP_POLICY, buildSandboxCspPolicy } from '../sandboxPolicy';
 import {
@@ -960,6 +960,117 @@ function performanceApp() {
   return {...env,app,device,profiler};
 }
 
+function countNativeReads(stats:object) {
+  const reads={timing:0,draw:0,memory:0};
+  for (const field of ['cpuUpdateTime','cpuRenderTime','gpuFrameTime','drawCallCount','vramTotalBytes']) {
+    const group=field==='vramTotalBytes' ? 'memory' : field==='drawCallCount' ? 'draw' : 'timing';
+    Object.defineProperty(stats,field,{get(){reads[group]++;return 1;}});
+  }
+  return reads;
+}
+
+test('Fixed presets read native timings on report only and dynamic resolution resumes sampling',()=>{
+  const {app,device,applyGraphics,mockWindow,runCleanups}=performanceApp();
+  Object.assign(device,{width:240,height:160});
+  const reads=countNativeReads(app.stats);
+  const reports:Record<string,number>[]=[];
+  mockWindow.__STUDYVERSE_REPORT_DIAGNOSTIC__=(p:{metrics?:Record<string,number>})=>{
+    if (p.metrics?.fps) reports.push(p.metrics);
+  };
+  applyGraphics('high');
+  for (let i=0;i<120;i++) app.step(1000/60);
+  assert.equal(app.draws,120);
+  assert.equal(reports.length,1);
+  assert.equal(reads.timing,3);
+  assert.deepEqual([reports[0].canvasWidth,reports[0].canvasHeight,reports[0].fps],[240,160,60]);
+  applyGraphics('high',{dynamic:'on'});
+  for (let i=0;i<15;i++) app.step(1000/60);
+  assert.ok(reads.timing>30);
+  const prior=reads.timing;
+  applyGraphics('auto',{dynamic:'off'});
+  for (let i=0;i<15;i++) app.step(1000/60);
+  assert.equal(reads.timing,prior);
+  app.fire('destroy');
+  runCleanups();
+});
+
+test('Manual rendering retains memory checks and enables statistics only for active consumers',()=>{
+  const {app,sdk,applyGraphics,profiler,runCleanups}=performanceApp();
+  const reads=countNativeReads(app.stats);
+  sdk.setAutomaticGraphics(false);
+  for (let i=0;i<120;i++) app.step(1000/60);
+  assert.equal(app.draws,120);
+  assert.deepEqual(reads,{timing:0,draw:0,memory:2});
+  applyGraphics('high',{},true);
+  for (let i=0;i<65;i++) app.step(1000/60);
+  assert.equal(profiler.enabled,true);
+  assert.equal(reads.timing,3);
+  applyGraphics('high',{},false);
+  const before=reads.draw;
+  for (let i=0;i<12;i++) app.step(1000/60);
+  assert.equal(profiler.enabled,false);
+  assert.equal(reads.draw,before);
+  const loop=sdk.createLoop(()=>{}, {emitTelemetry:false});
+  loop.start(app);
+  for (let i=0;i<12;i++) app.step(1000/60);
+  assert.equal(loop.getStats().fps,60);
+  assert.ok(reads.draw>before);
+  loop.dispose();
+  const stopped=reads.draw;
+  app.step(20);
+  assert.equal(reads.draw,stopped);
+  sdk.setAutomaticGraphics(true);
+  app.step(20);app.step(20);
+  assert.ok(reads.draw>stopped);
+  app.fire('destroy');
+  runCleanups();
+});
+
+test('Throttled diagnostics keep device dimensions and sample the DOM only for older reports',()=>{
+  const sent:Record<string,number>[]=[];
+  let now=0,scans=0;
+  const report=new Function('window','document','performance','send',
+    buildGuestPolicyAndDiagnosticsScript({diagnosticEventType:'test',sendExpr:'send',sampleCanvasDimensions:true})+
+    '\nreturn window.__STUDYVERSE_REPORT_DIAGNOSTIC__;')(
+      {},{querySelectorAll(){scans++;return [{width:1280,height:720}];}},
+      {now:()=>now},(_type:string,{payload}:{payload:{metrics:Record<string,number>}})=>sent.push(payload.metrics));
+  const frame={rendererKind:'webgpu',stage:'render',metrics:{fps:60,canvasWidth:240,canvasHeight:160}};
+  report(frame);
+  now=100;
+  assert.equal(report(frame),false);
+  now=1200;
+  report({stage:'decode',rendererKind:'webgpu',metrics:{activeRequests:2}});
+  assert.equal(scans,0);
+  assert.deepEqual(sent.map(m=>[m.canvasWidth,m.canvasHeight]),[[240,160],[240,160]]);
+  now=2300;
+  report({stage:'render',rendererKind:'canvas2d',metrics:{fps:30}});
+  assert.equal(scans,1);
+  assert.equal(sent[2].canvasWidth,1280);
+});
+
+test('Standalone fallback contexts stay separate from a silent PlayCanvas app',()=>{
+  const {sdk,mockWindow,runCleanups}=loadGuestSdkInMockEnv();
+  let opened=0,closed=0;
+  mockWindow.AudioContext=class {
+    state='running';
+    constructor(){opened++;}
+    close(){closed++;}
+  };
+  const tones=sdk.createAudio();
+  assert.equal(tones.unlock(),true);
+  tones.dispose();
+  const pc=sdk.bindGraphicsEngine('playcanvas',PlayCanvas);
+  const device=new PlayCanvas.NullGraphicsDevice();
+  Object.defineProperty(device,'deviceType',{value:'webgl2'});
+  const app=sdk.createPlayCanvasApp(pc,device.canvas,{graphicsDevice:device,audio:false});
+  const silent=sdk.createAudio({app});
+  assert.equal(silent.unlock(),false);
+  assert.equal(sdk.createAudio().unlock(),false);
+  app.destroy();
+  runCleanups();
+  assert.deepEqual([opened,closed],[1,1]);
+});
+
 test('A prepared loop simulates between capped draws and clears the accumulator after a pause',async()=>{
   const {sdk,app,applyGraphics,runCleanups,setHidden,pendingFrames}=performanceApp();
   app.autoRender=false;
@@ -1305,10 +1416,10 @@ function nativeAppTest() {
   return {...env,pc,device,create};
 }
 
-test('SDK 4.6 profiles install only their selected PlayCanvas systems and loaders',()=>{
+test('SDK 4.7 profiles install only their selected PlayCanvas systems and loaders',()=>{
   for (const profile of ['lightweight-2d',undefined,'advanced-3d']) {
     const {sdk,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'4.6.0');
+    assert.equal(sdk.SDK_VERSION,'4.7.0');
     const app=create({profile});
     assert.ok(app instanceof PlayCanvas.AppBase);
     const advanced=profile==='advanced-3d', world=profile!=='lightweight-2d';

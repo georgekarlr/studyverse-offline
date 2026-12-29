@@ -1,15 +1,21 @@
 import { NATIVE_PERFORMANCE_SOURCE } from './nativePerformanceSource';
 import { ANIMATION_SCHEDULER_SOURCE } from './animationSchedulerSource';
-import { FRAME_TOOLS_SOURCE } from './frameToolsSource';
+import { BROWSER_AUDIO_SOURCE, BROWSER_CLOCK_SOURCE } from './browserCompatibilitySource';
+import { FRAME_TOOLS_SOURCE, FRAME_SECTIONS_SOURCE } from './frameToolsSource';
 import { WORLD_STREAMING_SOURCE } from './worldStreamingSource';
-import { GAME_MODE_SOURCE } from './gameModeSource';
+import { GAME_MODE_SOURCE, PREWARM_SOURCE } from './gameModeSource';
 import { MEMORY_PRESSURE_SOURCE } from './memoryPressureSource';
 import { APPLICATION_SOURCE, PROFILE_SOURCE } from './applicationSource';
 import { MANAGED_EFFECTS_SOURCE } from './advancedGraphicsSource';
 import { GAMEPLAY_MOTION_SOURCE } from './gameplayMotionSource';
 import { ENGINE_GRAPHICS_SOURCE } from './engineGraphicsSource';
-import { PERFORMANCE_SDK_SOURCE } from './performanceSdkSource';
-import { UNIVERSAL_SDK_BUILTIN_ID, UNIVERSAL_SDK_VERSION } from './universalSdkContract';
+import { PERFORMANCE_SDK_SOURCE, WASM_SIMD_SOURCE } from './performanceSdkSource';
+import {
+  UNIVERSAL_SDK_BUILTIN_ID,
+  UNIVERSAL_SDK_EXPORTS,
+  UNIVERSAL_SDK_VERSION,
+  type UniversalSdkExportName,
+} from './universalSdkContract';
 
 /**
  * Generates the lazy CommonJS module factory source string for `'studyverse/sdk'`.
@@ -18,7 +24,7 @@ import { UNIVERSAL_SDK_BUILTIN_ID, UNIVERSAL_SDK_VERSION } from './universalSdkC
  * allocated unless game code calls `load('__builtin:studyverse/sdk')` /
  * `import ... from 'studyverse/sdk'`.
  */
-export function buildGuestSdkFactoryCode(bridgeOnly = false): string {
+export function buildGuestSdkFactoryCode(bridgeOnly = false, imports?: readonly string[]): string {
   const core = `function(module){
   'use strict';
   var SDK_VERSION = ${JSON.stringify(UNIVERSAL_SDK_VERSION)};
@@ -76,7 +82,17 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false): string {
     // Engine totals cover tracked buffers and textures. Never add them to
     // per-game estimates, which may refer to the same GPU allocations.
     if (!app) app=soleApp();
-    if (app) Object.assign(metrics,engineStats(app));
+    if (app) {
+      Object.assign(metrics,engineStats(app));
+      const device=app.graphicsDevice;
+      if (device) {
+        const width=device.width, height=device.height;
+        if (width>0 && height>0) {
+          metrics.canvasWidth=width;
+          metrics.canvasHeight=height;
+        }
+      }
+    }
     const bytes=app?.stats?.vramTotalBytes;
     if (Number.isSafeInteger(bytes) && bytes>0) metrics.reportedGpuBytes=bytes;
     return metrics;
@@ -184,11 +200,48 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false): string {
   // A direct PlayCanvas import needs only the host bridge. Keep optional
   // game services out of the sandbox until the project imports the SDK.
   if (bridgeOnly) return core + 'module.exports=Object.freeze({bindGraphicsEngine});}';
-  return `${core}
-  ${PROFILE_SOURCE}
-  ${MANAGED_EFFECTS_SOURCE}
-  ${GAMEPLAY_MOTION_SOURCE}
+  // Select only trusted contract names. Unknown or computed namespace access
+  // keeps the complete public interface. Dependencies stay private.
+  const names = imports === undefined ? UNIVERSAL_SDK_EXPORTS :
+    UNIVERSAL_SDK_EXPORTS.filter(name => name === 'bindGraphicsEngine' || imports.includes(name));
+  const needed = new Set<UniversalSdkExportName>(names);
+  for (const name of needed) {
+    for (const dependency of dependencies[name] ?? []) needed.add(dependency);
+  }
+  const source = Array.from(needed, name => services[name]).join('');
+  const fields = names.map(name => name === 'reportGraphicsDiagnostic' ? 'reportGraphicsDiagnostic:emitSdkDiagnostic' : name);
+  return `${core}${source}
+  module.exports = Object.freeze({__esModule:true,${fields.join(',')}});
+}`;
+}
 
+export function createGuestSdkModuleFactoryProperty(bridgeOnly = false, imports?: readonly string[]): string {
+  return `${JSON.stringify(UNIVERSAL_SDK_BUILTIN_ID)}: ${buildGuestSdkFactoryCode(bridgeOnly, imports)}`;
+}
+
+const dependencies: Partial<Record<UniversalSdkExportName, readonly UniversalSdkExportName[]>> = {
+  createLoop: ['createFixedStep', 'prewarmShaders'],
+  createAnimationScheduler: ['registerGameplayMotion'],
+  createWorldStreamer: ['createResourceTracker'],
+};
+
+// Empty entries are already provided by the host bridge. Keeping the map
+// exhaustive makes a missing service a build error when the contract grows.
+const services: Record<UniversalSdkExportName, string> = {
+  SDK_VERSION: '',
+  bindGraphicsEngine: '',
+  detectCapabilities: '',
+  getPerformanceProfile: '',
+  setAutomaticGraphics: '',
+  reportGraphicsDiagnostic: '',
+  createPlayCanvasApp: PROFILE_SOURCE,
+  registerGraphicsEffects: MANAGED_EFFECTS_SOURCE,
+  registerGameplayMotion: GAMEPLAY_MOTION_SOURCE,
+  prewarmShaders: PREWARM_SOURCE,
+  supportsWasmSimd: WASM_SIMD_SOURCE,
+  createAnimationScheduler: ANIMATION_SCHEDULER_SOURCE,
+  createWorldStreamer: WORLD_STREAMING_SOURCE,
+  createLifecycle: `
   function createLifecycle() {
     var tasks = [];
     var disposed = false;
@@ -254,7 +307,8 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false): string {
       dispose: dispose
     });
   }
-
+`,
+  createStore: `
   function createStore(initialState) {
     var state = initialState;
     var listeners = new Set();
@@ -329,7 +383,8 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false): string {
       select: select
     });
   }
-
+`,
+  el: `
   function appendChildSafe(parent, child) {
     if (child === null || child === undefined || typeof child === 'boolean') return;
     if (Array.isArray(child)) {
@@ -388,7 +443,8 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false): string {
     }
     return node;
   }
-
+`,
+  mountCustomElement: `
   function mountCustomElement(tagName, ElementClass, container, props) {
     if (typeof customElements === 'undefined') {
       throw new Error('Custom elements are unavailable in this runtime.');
@@ -412,16 +468,15 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false): string {
     }
     return instance;
   }
-
-  ${ANIMATION_SCHEDULER_SOURCE}
-
+`,
+  createLoop: FRAME_SECTIONS_SOURCE + BROWSER_CLOCK_SOURCE + `
   function createLoop(tick, options) {
     if (typeof tick !== 'function') throw new Error('createLoop requires a callback function.');
     var opts = options || {};
     var maxDt = Math.max(0.001, Math.min(0.25, Number(opts.maxDt) || 0.05));
     const input=typeof opts.input==='function' ? opts.input : null;
     const nativeLimit=opts.maxDt==null ? Infinity : maxDt;
-    var lastUpdate=null, pendingTime=0, actions=0, preparing=false, generation=0;
+    var firstUpdate=true, pendingTime=0, actions=0, preparing=false, generation=0;
     function takeActions(){
       const value=actions;
       actions=0;
@@ -439,7 +494,7 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false): string {
     // app.start() owns the clock when a PlayCanvas application is supplied.
     // Subscribe once per active period, including after a visibility change.
     var frameApp = null, binding = null, subscribed = false;
-    var rafId = 0;
+    var browserClock = null;
     var running = false;
     var paused = false;
     var disposed = false;
@@ -475,7 +530,8 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false): string {
     };
     function resetTime(){
       prevTime=pendingTime=actions=0;
-      lastUpdate=null;
+      firstUpdate=true;
+      browserClock?.reset();
     }
     function nowMs() {
       return typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
@@ -529,14 +585,17 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false): string {
       window.addEventListener('blur',clearActions);
     }
     function schedule() {
-      if (!running || disposed || rafId || suspended() || (hostPaused && !frameApp)) return;
+      if (!running || disposed || suspended() || (hostPaused && !frameApp)) return;
       if (frameApp) {
         if (!subscribed) {
           bindInput();
           frameApp.on('update', frame);
           subscribed = true;
         }
-      } else rafId = requestAnimationFrame(frame);
+      } else {
+        if (!browserClock) browserClock=browserFrameClock(frame,maxDt);
+        browserClock.schedule();
+      }
     }
     function cancel() {
       if (subscribed) {
@@ -549,10 +608,8 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false): string {
         clearActions();
         subscribed = false;
       }
-      if (rafId) {
-        cancelAnimationFrame(rafId);
-        rafId = 0;
-      }
+      browserClock?.cancel();
+      browserClock=null;
     }
     function maybeEmitTelemetry(curMs) {
       if (!emitTelemetry || !intervals?.count) return;
@@ -579,16 +636,13 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false): string {
         }
       });
     }
-    // For an app the argument is PlayCanvas time in seconds. Browser-only
-    // loops receive a RAF timestamp in milliseconds and need their own delta.
-    function frame(value) {
-      rafId = 0;
+    // Native update events already supply scaled simulation seconds.
+    function frame(value,browserTime) {
       if (!running || disposed || hostPaused || suspended()) return;
-      const cur=binding ? binding.time : frameApp ? nowMs() : value;
-      const first=lastUpdate===null;
-      const delta=first ? 0 : frameApp ? Math.min(nativeLimit,Math.max(0,value)) :
-        Math.min(maxDt,Math.max(0,(cur-lastUpdate)/1000));
-      lastUpdate=cur;
+      const cur=binding ? binding.time : frameApp ? nowMs() : browserTime;
+      const first=firstUpdate;
+      const delta=first ? 0 : Math.min(nativeLimit,Math.max(0,value));
+      firstUpdate=false;
       // Read transient edges once per update, even on a skipped presentation.
       // Carry optional action bits to exactly one simulation step or draw.
       if (input) {
@@ -701,6 +755,8 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false): string {
       if (!running || disposed || frameApp) return;
       waitingLoops.delete(adopt);
       cancel();
+      intervals=null;
+      cpuSubmissionMs=null;
       frameApp=app;
       binding=bindingFor(app);
       app.once('destroy',stop);
@@ -790,7 +846,8 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false): string {
       dispose: dispose
     });
   }
-
+`,
+  observeViewport: `
   // A managed application owns its backing store. Report what PlayCanvas
   // actually allocated, including rounding, browser DPR and device limits.
   function observeApplication(app, binding, onResize, opts) {
@@ -941,7 +998,8 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false): string {
       dispose: dispose
     });
   }
-
+`,
+  createAudio: BROWSER_AUDIO_SOURCE + `
   function createAudio(options) {
     var opts = options || {};
     var muted = Boolean(opts.muted);
@@ -967,11 +1025,7 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false): string {
               owner=app;
               owner.once('destroy',detachAudio);
             }
-          } else if (!playCanvasLoaded && typeof window!=='undefined') {
-            // Standalone HTML activities may have no engine or sound manager.
-            const Ctor=window.AudioContext || window.webkitAudioContext;
-            if (Ctor) ctx=new Ctor();
-          }
+          } else ctx=standaloneAudioContext();
         } catch (_e) { return false; }
         if (!ctx) return false;
       }
@@ -1047,7 +1101,8 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false): string {
       dispose: dispose
     });
   }
-
+`,
+  createSettings: `
   function createSettings(defaults, normalizers) {
     var base = Object.assign({}, defaults || {});
     var rules = normalizers || {};
@@ -1097,7 +1152,8 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false): string {
       }
     });
   }
-
+`,
+  createFixedStep: `
   function createFixedStep(stepFn, options) {
     if (typeof stepFn !== 'function') throw new Error('createFixedStep requires a step callback.');
     var opts = options || {};
@@ -1132,7 +1188,8 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false): string {
       getAlpha: function() { return accumulator / fixedDt; }
     });
   }
-
+`,
+  estimateResourceBytes: `
   function safeIntMul(a, b, c) {
     var x = Math.max(0, Math.floor(Number(a) || 0));
     var y = Math.max(0, Math.floor(Number(b) || 0));
@@ -1178,7 +1235,8 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false): string {
       return safeIntMul(byteLen, mime.indexOf('wav') >= 0 || mime.indexOf('pcm') >= 0 ? 2 : 9);
     }
   });
-
+`,
+  createResourceTracker: `
   function createResourceTracker(options) {
     var opts = options || {};
     var caps = detectCapabilities();
@@ -1483,9 +1541,8 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false): string {
       }
     });
   }
-
-  ${WORLD_STREAMING_SOURCE}
-
+`,
+  createObjectPool: `
   function createObjectPool(factory, options) {
     if (typeof factory !== 'function') throw new Error('createObjectPool requires a factory function.');
     var opts = options || {};
@@ -1550,7 +1607,8 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false): string {
       }
     });
   }
-
+`,
+  createQualityHelper: `
   function createQualityHelper(options) {
     var opts = options || {};
     var caps = detectCapabilities();
@@ -1675,7 +1733,8 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false): string {
     managedQuality.add(helper);
     return helper;
   }
-
+`,
+  attachContextLossHandler: `
   function attachContextLossHandler(target, handlers) {
     var h = handlers || {};
     var disposed = false;
@@ -1800,7 +1859,8 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false): string {
       dispose: dispose
     });
   }
-
+`,
+  createWorker: `
   function createWorker(scriptOrBlobUrl, workerOptions) {
     if (typeof Worker !== 'function') {
       throw new Error('Web Workers are unavailable in this runtime.');
@@ -1835,41 +1895,5 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false): string {
     if (registerGlobalCleanup) registerGlobalCleanup(cleanup);
     return worker;
   }
-
-  module.exports = Object.freeze({
-    __esModule: true,
-    SDK_VERSION: SDK_VERSION,
-    createLifecycle: createLifecycle,
-    createStore: createStore,
-    el: el,
-    mountCustomElement: mountCustomElement,
-    setAutomaticGraphics: setAutomaticGraphics,
-    createPlayCanvasApp: createPlayCanvasApp,
-    registerGameplayMotion: registerGameplayMotion,
-    registerGraphicsEffects: registerGraphicsEffects,
-    bindGraphicsEngine: bindGraphicsEngine,
-    prewarmShaders: prewarmShaders,
-    getPerformanceProfile: getPerformanceProfile,
-    createAnimationScheduler: createAnimationScheduler,
-    supportsWasmSimd: supportsWasmSimd,
-    createLoop: createLoop,
-    createFixedStep: createFixedStep,
-    observeViewport: observeViewport,
-    createAudio: createAudio,
-    createSettings: createSettings,
-    detectCapabilities: detectCapabilities,
-    createResourceTracker: createResourceTracker,
-    createWorldStreamer: createWorldStreamer,
-    createObjectPool: createObjectPool,
-    createQualityHelper: createQualityHelper,
-    attachContextLossHandler: attachContextLossHandler,
-    createWorker: createWorker,
-    estimateResourceBytes: estimateResourceBytes,
-    reportGraphicsDiagnostic: emitSdkDiagnostic
-  });
-}`;
-}
-
-export function createGuestSdkModuleFactoryProperty(bridgeOnly = false): string {
-  return `${JSON.stringify(UNIVERSAL_SDK_BUILTIN_ID)}: ${buildGuestSdkFactoryCode(bridgeOnly)}`;
-}
+`,
+};

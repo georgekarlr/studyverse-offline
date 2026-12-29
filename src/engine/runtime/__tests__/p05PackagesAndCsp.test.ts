@@ -6,6 +6,8 @@ import { compileMultiFileRuntime } from '../../multiFileBundler';
 import { getReadyRenderingEngines } from '../renderingEngines';
 import { offlinePackages } from '../../../pwa/offlineGamePackages';
 import { resolveModuleGraph } from '../universal/moduleGraphResolver';
+import { buildGuestModuleLoaderScript } from '../universal/sandboxBootstrap';
+import { UNIVERSAL_SDK_BUILTIN_ID, UNIVERSAL_SDK_EXPORTS } from '../universal/universalSdkContract';
 import {
   listRegisteredPackages,
   resolvePackageSpecifier,
@@ -33,6 +35,65 @@ test('P05: only PlayCanvas and the built-in study bridge are registered', () => 
   assert.deepEqual(offlinePackages.map(pkg => pkg.id), ['playcanvas']);
   assert.equal(isSupportedBundleId('playcanvas'), true);
   assert.equal(resolvePackageSpecifier('playcanvas/unknown', {}).ok, false);
+});
+
+function compileSdkImports(content: string, extra: {path:string;content:string}[] = []) {
+  const compiled = compileMultiFileRuntime({
+    framework:'vanilla',entryFile:'main.js',sourceCode:'',opaqueModuleIds:true,
+    files:[{path:'main.js',content},...extra],
+  });
+  const source = buildGuestModuleLoaderScript(compiled.moduleFactories, 'Module missing', false);
+  const load = new Function(source + '\nreturn load;')();
+  return { source, sdk:load(UNIVERSAL_SDK_BUILTIN_ID), entry:()=>load(compiled.entryModuleId) };
+}
+
+test('Named SDK imports, aliases and re-exports include one copy of each dependency', () => {
+  const {source,sdk,entry} = compileSdkImports(`
+    import {createLoop as run, SDK_VERSION} from 'studyverse/sdk';
+    import {clock, settings} from './tools.js';
+    export function check(){return [run===clock, settings({n:1}).get().n, SDK_VERSION];}
+  `,[{path:'tools.js',content:"export { createLoop as clock, createSettings as settings } from 'studyverse/sdk';"}]);
+  assert.deepEqual(entry().check(),[true,1,'4.7.0']);
+  assert.equal(source.match(/function createLoop\(/g)?.length,1);
+  assert.equal(source.match(/function createFixedStep\(/g)?.length,1);
+  assert.match(source,/function prewarmShaders\(/);
+  assert.doesNotMatch(source,/function (createWorker|createWorldStreamer|createPlayCanvasApp|createAudio|customPoses)\(/);
+  assert.equal(sdk.createFixedStep,undefined);
+  assert.ok(Object.isFrozen(sdk));
+  const loop=sdk.createLoop(()=>{}, {simulate(){}});
+  loop.dispose();
+});
+
+test('SDK namespace, wildcard and dynamic access keep the complete interface across modules', async () => {
+  for (const code of [
+    "import * as sdk from 'studyverse/sdk'; export function get(){return sdk;}",
+    "export * from 'studyverse/sdk';",
+    "export function get(){return import('studyverse/sdk');}",
+  ]) {
+    const {entry}=compileSdkImports(code,[{path:'other.js',content:"import {createStore} from 'studyverse/sdk';"}]);
+    const mod=entry();
+    const sdk=mod.get ? await mod.get() : mod;
+    for (const name of UNIVERSAL_SDK_EXPORTS) assert.ok(name in sdk,name);
+  }
+});
+
+test('Standalone named SDK services keep their private helpers and omit browser-only clocks', () => {
+  const {source,sdk}=compileSdkImports(`
+    import {createAnimationScheduler,createWorldStreamer,createPlayCanvasApp} from 'studyverse/sdk';
+  `);
+  assert.match(source,/function trackMotion\(/);
+  assert.match(source,/function createResourceTracker\(/);
+  assert.doesNotMatch(source,/function (browserFrameClock|standaloneAudioContext|createLoop|createAudio|frameSections)\(/);
+  assert.equal(sdk.createResourceTracker,undefined);
+  assert.equal(sdk.registerGameplayMotion,undefined);
+  const scheduler=sdk.createAnimationScheduler();
+  assert.equal(scheduler.update(0.016),0);
+  let sampled=0;
+  scheduler.add(()=>sampled++,{critical:true});
+  assert.equal(scheduler.update(0.016),1);
+  scheduler.dispose();
+  assert.equal(scheduler.update(0.016),0);
+  assert.equal(sampled,1);
 });
 
 test('P05: retired engines and packages cannot be resolved, loaded or compiled', async () => {
@@ -104,6 +165,7 @@ test('P05: PlayCanvas runs in every mode without enabling WebAssembly or workers
     );
     assert.equal(playcanvasSessionDoc.includes("'wasm-unsafe-eval'"), false);
     assert.match(playcanvasSessionDoc,/function bindGraphicsEngine/);
+    assert.doesNotMatch(playcanvasSessionDoc,/document\.querySelectorAll\('canvas'\)/);
     assert.doesNotMatch(playcanvasSessionDoc,/function (createLoop|createWorker|createAnimationScheduler|createPlayCanvasApp|createWorldStreamer)\(/);
     const explicitSdk=buildSessionSandboxDocument({
       framework:'vanilla',entryFile:'main.js',sourceCode:'',
@@ -112,6 +174,7 @@ test('P05: PlayCanvas runs in every mode without enabling WebAssembly or workers
     },'tok-sdk');
     assert.equal(explicitSdk.match(/function createLoop\(/g)?.length,1);
     assert.equal(explicitSdk.match(/function bindGraphicsEngine\(/g)?.length,1);
+    assert.doesNotMatch(explicitSdk,/function (createWorldStreamer|createAnimationScheduler|createAudio|createWorker)\(/);
 
     const withAsset = buildSessionSandboxDocument({
       framework: 'vanilla', entryFile: 'main.js', sourceCode: '',

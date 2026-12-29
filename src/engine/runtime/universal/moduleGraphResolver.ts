@@ -1,5 +1,6 @@
 import type { GameModuleFile } from '../../../types/study';
 import type { PackageBundleId } from '../localPackageBundles';
+import { UNIVERSAL_SDK_BUILTIN_ID, UNIVERSAL_SDK_PACKAGE_NAME } from './universalSdkContract';
 import {
   getRegisteredPackage,
   parseBarePackageSpecifier,
@@ -9,6 +10,8 @@ import {
 
 export interface ModuleImportRecord {
   specifier: string;
+  /** Original export names for a statically bounded SDK import. */
+  sdkImports?: readonly string[];
   kind: 'static' | 'side_effect' | 'reexport' | 'dynamic_literal' | 'require';
   resolvedPath: string | null;
   packageName: string | null;
@@ -54,6 +57,8 @@ export interface ResolvedModuleGraph {
   cycles: string[][];
   packages: RegisteredPackageEntry[];
   builtinIds: readonly string[];
+  /** Undefined when any module can access the full SDK namespace. */
+  sdkImports?: readonly string[];
   requiredBundleIds: readonly PackageBundleId[];
   requiresWasm: boolean;
   requiresWorkerBlob: boolean;
@@ -1060,8 +1065,11 @@ export function transformUniversalModuleSource(
             }
             const target = (res.resolvedPath && idMap?.get(res.resolvedPath)) ?? res.resolvedPath ?? spec;
             const varName = `__imp_${importCounter++}`;
+            const sdkImports: string[] | undefined =
+              res.packageName === UNIVERSAL_SDK_PACKAGE_NAME && clause.trimStart().startsWith('{') ? [] : undefined;
             const bindings = buildImportBindingCode(clause, varName, liveBindings, name => {
-              if (res.packageName !== 'studyverse/sdk') return;
+              if (res.packageName !== UNIVERSAL_SDK_PACKAGE_NAME) return;
+              sdkImports?.push(name);
               const hint = retiredSdkImports.get(name);
               if (hint) diagnostics.push({
                 filePath, line, severity: 'error',
@@ -1071,6 +1079,7 @@ export function transformUniversalModuleSource(
             imports.push({
               specifier: spec,
               kind: 'static',
+              sdkImports,
               resolvedPath: res.resolvedPath,
               packageName: res.packageName,
               requiredBundleIds: res.requiredBundleIds,
@@ -1250,12 +1259,14 @@ export function transformUniversalModuleSource(
             }
             const target = (res.resolvedPath && idMap?.get(res.resolvedPath)) ?? res.resolvedPath ?? fromSpec;
             const varName = `__reexp_${importCounter++}`;
+            const sdkImports: string[] | undefined = res.packageName === UNIVERSAL_SDK_PACKAGE_NAME ? [] : undefined;
             const defines = rawSpecs
               .map((spec) => {
                 const asMatch = spec.match(
                   /^([A-Za-z_$][A-Za-z0-9_$]*)\s+as\s+([A-Za-z_$][A-Za-z0-9_$]*)$/
                 );
                 const srcKey = asMatch ? asMatch[1] : spec;
+                sdkImports?.push(srcKey);
                 const dstKey = asMatch ? asMatch[2] : spec;
                 return `Object.defineProperty(exports, ${JSON.stringify(
                   dstKey
@@ -1270,6 +1281,7 @@ export function transformUniversalModuleSource(
             imports.push({
               specifier: fromSpec,
               kind: 'reexport',
+              sdkImports,
               resolvedPath: res.resolvedPath,
               packageName: res.packageName,
               requiredBundleIds: res.requiredBundleIds,
@@ -1560,6 +1572,7 @@ export function resolveModuleGraph(opts: {
   const adj = new Map<string, string[]>();
   const detectedPackages = new Map<string, RegisteredPackageEntry>();
   const builtinIdsSet = new Set<string>();
+  let sdkImports: Set<string> | undefined = new Set();
   const requiredBundleIdsSet = new Set<PackageBundleId>();
   let requiresWorkerBlob = false;
 
@@ -1581,6 +1594,12 @@ export function resolveModuleGraph(opts: {
     }
     const deps: string[] = [];
     for (const imp of transformed.imports) {
+      if (sdkImports && imp.resolvedPath === UNIVERSAL_SDK_BUILTIN_ID && imp.kind !== 'side_effect') {
+        // Namespace, wildcard re-export, default and dynamic access can read
+        // any property. Never infer helper names from arbitrary game text.
+        if (!imp.sdkImports) sdkImports = undefined;
+        else for (const name of imp.sdkImports) sdkImports.add(name);
+      }
       if (imp.resolvedPath && imp.resolvedPath.startsWith('__builtin:')) {
         builtinIdsSet.add(imp.resolvedPath);
       }
@@ -1656,6 +1675,7 @@ export function resolveModuleGraph(opts: {
     cycles,
     packages,
     builtinIds,
+    sdkImports: sdkImports && [...sdkImports],
     requiredBundleIds,
     requiresWasm,
     requiresWorkerBlob,

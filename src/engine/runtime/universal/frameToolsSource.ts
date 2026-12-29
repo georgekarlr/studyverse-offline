@@ -58,7 +58,9 @@ export const FRAME_TOOLS_SOURCE = String.raw`
       }
     };
   }
+`;
 
+export const FRAME_SECTIONS_SOURCE = String.raw`
   // A mark attributes elapsed CPU time since the preceding boundary. No
   // user-controlled names, allocation per mark or synchronous GPU queries.
   function frameSections(now) {

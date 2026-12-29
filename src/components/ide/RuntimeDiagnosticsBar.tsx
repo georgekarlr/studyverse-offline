@@ -207,7 +207,7 @@ export function RuntimeDiagnosticsBar({ diagnostics, paused = false, analyzer = 
                 {diagnostics.physicsMs!=null && <span className="block">Physics {formatMs(diagnostics.physicsMs)}</span>}
                 {diagnostics.effectsMs!=null && <span className="block">Effects {formatMs(diagnostics.effectsMs)}</span>}
                 {diagnostics.renderMs!=null && <span className="block">Render CPU {formatMs(diagnostics.renderMs)}</span>}
-                {diagnostics.canvasWidth && diagnostics.canvasHeight ? <span className="block text-[10px] font-normal text-slate-500 dark:text-slate-400" title="Largest sampled canvas backing dimensions, not CSS viewport size">Canvas {diagnostics.canvasWidth} × {diagnostics.canvasHeight}</span> : null}
+                {diagnostics.canvasWidth && diagnostics.canvasHeight ? <span className="block text-[10px] font-normal text-slate-500 dark:text-slate-400" title="Canvas dimensions in rendered pixels">Canvas {diagnostics.canvasWidth} × {diagnostics.canvasHeight}</span> : null}
               </dd>
             </div>
 

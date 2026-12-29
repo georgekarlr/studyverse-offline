@@ -98,7 +98,7 @@ export interface GraphicsDiagnosticMetrics extends CleanupMetrics, WorkloadMetri
   readonly effectsMs?: number | null;
   readonly renderMs?: number | null;
   readonly gpuElapsedMs?: number | null;
-  /** Largest sampled canvas backing store; optional guest-reported values. */
+  /** Backing pixels reported by the active graphics device or a legacy canvas. */
   readonly canvasWidth?: number;
   readonly canvasHeight?: number;
   readonly modelCount?: number;

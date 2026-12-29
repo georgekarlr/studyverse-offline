@@ -155,7 +155,7 @@ export function buildGuestPolicyAndDiagnosticsScript(options: {
         if (rawPayload.stage === 'render' && m && Number.isFinite(m.fps)) {
           __pendingFrameStats = { at: now, values: {} };
           if (typeof m.memoryPressure==='boolean') __pendingFrameStats.values.memoryPressure=m.memoryPressure;
-          for (const k of [...${JSON.stringify(workloadFields)},'animationMs','fps','frameIntervalP50Ms','frameIntervalP95Ms','cpuSubmissionMs','physicsMs','effectsMs','renderMs','gpuElapsedMs','gpuEstimatedBytes','reportedGpuBytes','decodedEstimatedBytes','optimizedTextures','avoidedTextureBytes','trackedBytes','resourceBudgetBytes','gpuEvictions','gpuEvictedBytes','trimmedCacheBytes']) {
+          for (const k of [...${JSON.stringify(workloadFields)},'canvasWidth','canvasHeight','animationMs','fps','frameIntervalP50Ms','frameIntervalP95Ms','cpuSubmissionMs','physicsMs','effectsMs','renderMs','gpuElapsedMs','gpuEstimatedBytes','reportedGpuBytes','decodedEstimatedBytes','optimizedTextures','avoidedTextureBytes','trackedBytes','resourceBudgetBytes','gpuEvictions','gpuEvictedBytes','trimmedCacheBytes']) {
             if (Number.isFinite(m[k])) __pendingFrameStats.values[k] = m[k];
           }
         }
@@ -181,9 +181,9 @@ export function buildGuestPolicyAndDiagnosticsScript(options: {
         }
         __pendingFrameStats = null;
       }
-      ${options.sampleCanvasDimensions ? `// Sample only when a throttled guest diagnostic is already being posted.
-      // Read backing dimensions, not layout or pixel contents.
-      if (clean.metrics && (clean.rendererKind === 'webgl2' || clean.rendererKind === 'webgl' || clean.rendererKind === 'webgpu' || clean.rendererKind === 'canvas2d')) {
+      ${options.sampleCanvasDimensions ? `// Older projects can report a renderer without a PlayCanvas device.
+      if (clean.metrics && !(clean.metrics.canvasWidth>0 && clean.metrics.canvasHeight>0) &&
+          (clean.rendererKind === 'webgl2' || clean.rendererKind === 'webgl' || clean.rendererKind === 'webgpu' || clean.rendererKind === 'canvas2d')) {
         const canvases = document.querySelectorAll('canvas');
         let largest = null, area = 0;
         for (let i = 0; i < Math.min(canvases.length, 32); i++) {

@@ -52,11 +52,15 @@ export const NATIVE_PERFORMANCE_SOURCE = String.raw`
     function expire(now){
       if (owned && !showGpuTimings && (now>=until || !automaticGraphics)) release();
     }
-    function complete(now){
+    function checkMemory(now){
       if (now>=nextMemory) {
         nextMemory=now+1000;
         sampleEngineMemory(binding,app.stats?.vramTotalBytes);
       }
+    }
+    // Only dynamic resolution consumes smoothed timings. Reports and
+    // getStats read the native counters directly at the time of the request.
+    function sampleLoad(now){
       const ms=gpuFrameTime(app);
       const current=device.gpuProfiler?.renderVersion;
       if (ms!==null && (!Number.isFinite(current) || (current!==version && current>=minimumVersion))) {
@@ -81,7 +85,7 @@ export const NATIVE_PERFORMANCE_SOURCE = String.raw`
     device.on?.('devicelost',lost);
     binding.cleanup(dispose);
     reset();
-    return {sync,reset,probe,expire,complete,invalidate,
+    return {sync,reset,probe,expire,checkMemory,sampleLoad,invalidate,
       get prep(){return prep;},
       get cpu(){return cpu;},
       gpu(now){return now-lastGpu<400 ? gpu : null;}

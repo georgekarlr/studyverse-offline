@@ -4,7 +4,8 @@ export const ANIMATION_SCHEDULER_SOURCE = String.raw`
   function createAnimationScheduler(options={}) {
     const budget=options.budgetMs ?? 2;
     if (!Number.isFinite(budget) || budget<=0 || budget>16) throw Error('Choose an animation budget up to 16 ms.');
-    const slots=[],free=[],native=new Map();
+    const native=new Map();
+    let poses=null,closed=false;
     // Native characters have no sampler, clock or visibility pass here.
     // PlayCanvas handles culling, clip events and spreading out evaluations.
     function track(anim,initial={}) {
@@ -40,6 +41,27 @@ export const ANIMATION_SCHEDULER_SOURCE = String.raw`
       setFar(initial.far);
       return Object.freeze({setFar,dispose:release});
     }
+    function add(sample,initial) {
+      if (closed) throw Error('Animation scheduler is closed.');
+      if (!poses) poses=customPoses(budget);
+      return poses.add(sample,initial);
+    }
+    function update(dt){return poses ? poses.update(dt) : 0;}
+    function dispose(){
+      if (closed) return;
+      closed=true;
+      if (typeof untrack==='function') untrack();
+      for (const release of native.values()) release();
+      poses?.dispose();
+      poses=null;
+    }
+    const untrack=registerGlobalCleanup?.(dispose);
+    return Object.freeze({track,add,update,dispose});
+  }
+
+  // Only the first explicit custom pose allocates the sampling queues.
+  function customPoses(budget) {
+    const slots=[],free=[];
     let cursor=0, closed=false, running=false,epoch=0;
     function add(sample,initial={}) {
       if (closed || typeof sample!=='function' || (!free.length && slots.length>=1024))
@@ -90,14 +112,10 @@ export const ANIMATION_SCHEDULER_SOURCE = String.raw`
       } finally {running=false;}
     }
     function dispose(){
-      if (closed) return;
       closed=true;
-      if (typeof untrack==='function') untrack();
-      for (const release of native.values()) release();
       for (const item of slots) if (item) item.sample=null;
       slots.length=free.length=0;
     }
-    const untrack=registerGlobalCleanup?.(dispose);
-    return Object.freeze({track,add,update,dispose});
+    return {add,update,dispose};
   }
 `;

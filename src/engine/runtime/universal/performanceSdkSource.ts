@@ -50,6 +50,7 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     const profiling=event.data.profileGpu===true;
     const profileChanged=profiling!==showGpuTimings;
     showGpuTimings=profiling;
+    if (profileChanged) engineBindings.forEach(binding=>binding.syncSampling());
     graphicsMode=mode;
     graphicsOverrides=next;
     if (resize) {
@@ -151,7 +152,9 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     }
     if (resize || relief!==gameRelief) publishGraphics({resize,relief});
   }
+`;
 
+export const WASM_SIMD_SOURCE = String.raw`
   function supportsWasmSimd() {
     try {
       // An empty function returning a v128 constant.

@@ -15,6 +15,7 @@ import { LOCAL_HTML_PROPOSAL_DECODER, LOCAL_GAME_RESPONSE_NORMALIZER } from './l
 import {
   createGuestSdkModuleFactoryProperty,
 } from './runtime/universal/guestSdkSource';
+import { UNIVERSAL_SDK_BUILTIN_ID } from './runtime/universal/universalSdkContract';
 import {
   buildGuestCleanupHostScript,
   buildGuestPolicyAndDiagnosticsScript,
@@ -584,7 +585,6 @@ export function compileMultiFileRuntime(opts: {
       throw Error(`Prepare the local "${requiredId}" package before compiling.`);
     }
   }
-  let usesSdk = false;
   const graphError = resolvedGraph.diagnostics.find(d => d.severity === 'error');
   if (graphError) throw new Error(graphError.message);
   const entryModuleId = idMap.get(actualEntry) ?? actualEntry;
@@ -643,7 +643,6 @@ export function compileMultiFileRuntime(opts: {
       htmlEntry,
       true
     );
-    if(transformed.imports.some(entry=>entry.resolvedPath==='__builtin:studyverse/sdk'))usesSdk=true;
     const entryAutoExport =
       file.path === project.entryFile
         ? `\nif (!exports.default && !exports.renderGame && typeof renderGame === 'function') exports.renderGame = renderGame;`
@@ -655,9 +654,9 @@ export function compileMultiFileRuntime(opts: {
     moduleFactories.push(`${keyLiteral}: function(module, exports, __require) {${optimized}}`);
   }
 
-  const includeSdk = usesSdk || resolvedGraph.builtinIds.includes('__builtin:studyverse/sdk');
+  const includeSdk = resolvedGraph.builtinIds.includes(UNIVERSAL_SDK_BUILTIN_ID);
   if (includeSdk || mergedBundles.has('playcanvas')) {
-    moduleFactories.push(createGuestSdkModuleFactoryProperty(!includeSdk));
+    moduleFactories.push(createGuestSdkModuleFactoryProperty(!includeSdk, resolvedGraph.sdkImports));
   }
   moduleFactories.push(...emitPackageModuleFactories(mergedBundles));
 
