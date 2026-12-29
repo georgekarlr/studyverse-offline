@@ -1,5 +1,8 @@
+import { jpegDimensions } from './jpegDimensions.js';
+
 // Runtime-only texture choices. Raw bytes, object URLs and saved assets remain exact.
 export const TEXTURE_RUNTIME = String.raw`
+  const __jpegDimensions=(${jpegDimensions.toString()});
   let __textureMode='auto', __optimizedTextures=0, __avoidedTextureBytes=0;
   const __rasterTypes=new Set(['image/jpeg','image/png','image/webp','image/avif']);
   function __setTextureQuality(mode) {
@@ -66,16 +69,23 @@ export const TEXTURE_RUNTIME = String.raw`
     try {
       // PlayCanvas decodes full-size pixels with straight alpha and no
       // color conversion. Provide only brokered contents, never a network URL.
-      if (!resize && parser?.load) {
+      if (resize) {
+        try {
+          bitmap=await createImageBitmap(new Blob([bytes],{type}),{...__bitmapOptions,...resize});
+        } catch (error) {
+          if (!parser?.load) throw error;
+          __checkAssetWork(signal);
+        }
+      }
+      if (!bitmap && parser?.load) {
         asset.file.contents=bytes;
         try {
           bitmap=await new Promise((resolve,reject)=>parser.load(
             {load:asset.file.url,original:asset.file.filename},
             (error,image)=>error ? reject(error) : resolve(image),asset));
         } finally {asset.file.contents=null;}
-      } else {
-        const options=resize ? {...__bitmapOptions,...resize} : __bitmapOptions;
-        bitmap=await createImageBitmap(new Blob([bytes],{type}),options);
+      } else if (!bitmap) {
+        bitmap=await createImageBitmap(new Blob([bytes],{type}),__bitmapOptions);
       }
       __checkAssetWork(signal);
       if (!resize || bitmap.width>limit || bitmap.height>limit) {
@@ -118,12 +128,15 @@ export const TEXTURE_RUNTIME = String.raw`
         const bytes=asset.file.contents;
         const png=/\.png$/i.test(asset.file.filename);
         const type=png ? 'image/png' : 'image/jpeg';
-        const meta={};
+        let meta={};
         // Dimensions are only a resize hint. Always check the decoded result.
-        if (png && bytes.byteLength>=24) {
-          const header=new DataView(bytes);
+        if (limit<8192 && png && bytes.byteLength>=24) {
+          const header=ArrayBuffer.isView(bytes) ? new DataView(bytes.buffer,bytes.byteOffset,24) : new DataView(bytes,0,24);
           meta.width=header.getUint32(16);
           meta.height=header.getUint32(20);
+        } else if (limit<8192 && !png) {
+          const header=ArrayBuffer.isView(bytes) ? new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength) : new Uint8Array(bytes);
+          meta=__jpegDimensions(header,true) || meta;
         }
         children.add(asset);
         __embeddedLane({signal,priority:opts.priority},()=>
@@ -255,13 +268,14 @@ export const TEXTURE_RUNTIME = String.raw`
     const meta=__assetManifest.get(clean);
     if (!meta) throw Error('Choose a declared texture.');
     const cap=Math.min(__textureLimit(opts),app.graphicsDevice.maxTextureSize);
+    const compressed=/\.dds$/i.test(clean);
+    const variant=compressed ? [] : [opts.srgb!==false,opts.mipmaps!==false];
+    if (opts.shared===false || (compressed && typeof opts.onPreview==='function')) variant.push(++__privateTextureId);
+    const base='studyverse-texture/'+encodeURIComponent(JSON.stringify([clean,opts.revision,variant]));
     // Resolve hard caps independently before joining a shared registry load.
-    const dds=/\.dds$/i.test(clean) ? await __selectDds(app,clean,meta,opts,cap) : null;
+    const dds=compressed ? await __selectDds(app,clean,meta,opts,cap,base) : null;
     __checkAssetWork(opts.signal);
     const limit=dds ? dds.edge : cap;
-    const variant=dds ? [] : [opts.srgb!==false,opts.mipmaps!==false];
-    if (opts.shared===false || (dds && typeof opts.onPreview==='function')) variant.push(++__privateTextureId);
-    const base='studyverse-texture/'+encodeURIComponent(JSON.stringify([clean,opts.revision,variant]));
     return __acquireTexture(app,clean,dds,opts,meta,limit,base);
   }
   function __sameTextureSize(edge,a,b){

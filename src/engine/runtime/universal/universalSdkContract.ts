@@ -8,7 +8,7 @@
 
 export const UNIVERSAL_SDK_PACKAGE_NAME = 'studyverse/sdk';
 export const UNIVERSAL_SDK_BUILTIN_ID = '__builtin:studyverse/sdk';
-export const UNIVERSAL_SDK_VERSION = '4.7.0';
+export const UNIVERSAL_SDK_VERSION = '4.8.0';
 
 export const UNIVERSAL_SDK_EXPORTS = [
   'SDK_VERSION',
@@ -72,11 +72,11 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   { name: 'setAutomaticGraphics', summary: 'Pass false before engine construction to own frame rate and resolution. Explicit SDK helpers retain their own adaptive option.' },
   { name: 'createPlayCanvasApp', summary: 'Use createPlayCanvasApp(pc, canvas, {graphicsDevice, profile}) for a native AppBase. Pass a native pc.AppOptions instance as the third argument to supply exactly your own systems and handlers. For profiles, choose lightweight-2d for sprites, standard-3d (default) for animated GLB scenes or advanced-3d for particles, sprites and batching as well. Pass audio:false to omit audio. Extend with componentSystems and resourceHandlers arrays of PlayCanvas constructors. Automatic graphics reserves MSAA for CameraFrame unless antialias:true is explicit at device creation. Call app.destroy() on exit. The sandbox cleans up remaining managed apps.' },
   { name: 'registerGameplayMotion', summary: 'Pass {animations:[entity.anim], particles:[entity.particlesystem], sprites:[entity.sprite], sounds:[{component:entity.sound,slots:["run"]}]} to pause native gameplay motion during host suspension, visibility loss or when every active SDK loop pauses. Returns an unregister function. Leave menu effects unregistered.' },
-  { name: 'registerGraphicsEffects', summary: 'Connect an existing PlayCanvas cameraFrame (sceneScale:false opts out of scene-only resolution scaling) and shadowLights array with adaptive real-time shadow cadence (shadowInterval:1 keeps full rate) or supply shadows and antiAliasing callbacks to Advanced graphics. Each receives a supported level or null to restore the game default. Clustered local lights share one scene atlas. Directional lights use independent maps and stagger native cascades at reduced rates unless the project supplies overrides. Explicit anti-aliasing settings use one native method at a time and restore the original effects on reset. Components detach independently. Call the unregister function before destroying a CameraFrame.' },
+  { name: 'registerGraphicsEffects', summary: 'Connect an existing PlayCanvas cameraFrame (sceneScale:false opts out of scene-only resolution scaling) and shadowLights array with adaptive real-time shadow cadence (shadowInterval:1 keeps full rate) or supply shadows and antiAliasing callbacks to Advanced graphics. Each receives a supported level or null to restore the game default. Clustered local lights share one scene atlas. Directional lights use independent maps and stagger native cascades at reduced rates unless the project supplies overrides. Native cached and one-shot shadow modes take priority. Explicit anti-aliasing settings use one native method at a time and restore the original effects on reset. Components detach independently. Call the unregister function before destroying a CameraFrame.' },
   { name: 'getPerformanceProfile', summary: 'Returns an advisory tier, particleScale, shadowInterval and lodScale based on device hints, graphics settings and current pressure.' },
   { name: 'prewarmShaders', summary: 'After app.start(), await prewarmShaders(app, app.scene) during loading. Calls PlayCanvas app.precompile() when Game Mode requests it. Pass {frustumCulling:true} as the third argument for visible meshes only. Full-scene warmup is the default. Returns false if disabled or no engine tick is running.' },
   { name: 'bindGraphicsEngine', summary: 'The compiler connects PlayCanvas to the host automatically. Import playcanvas directly for native Application and AppBase projects.' },
-  { name: 'createAnimationScheduler', summary: 'Use track(entity.anim, {far, critical}) to configure native PlayCanvas animation evaluation and pause with gameplay. Pass pauseWithGame:false for independent motion. Use add and update only for custom pose callbacks. Dispose to restore authored settings.' },
+  { name: 'createAnimationScheduler', summary: 'Use track(entity.anim, {far, critical}) after attaching meshes. Rigid clips stay animated. Critical tracks evaluate each tick. Other tracks respect longer intervals and OFFSCREENUPDATE_NONE. Tracked clips pause with gameplay. Pass pauseWithGame:false for independent motion. Use add and update only for custom pose callbacks. Dispose to restore authored settings.' },
   { name: 'supportsWasmSimd', summary: 'Check WebAssembly SIMD support before choosing a compatible module.' },
   {
     name: 'createLoop',
@@ -88,7 +88,7 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   },
   {
     name: 'observeViewport',
-    summary: 'Use observeViewport(app, callback, options) on a CSS-sized canvas for PlayCanvas automatic resolution and actual backing dimensions. Use the returned setLimits({maxDpr, maxDimension, maxPixels, scale, adaptive}) to update only the supplied limits in place. Pass a DOM element only for manual sizing.',
+    summary: 'Use observeViewport(app, callback, options) on a CSS-sized canvas for actual PlayCanvas backing dimensions. Let the observer own resolution while it enforces pixel and dimension limits. Use the returned setLimits({maxDpr, maxDimension, maxPixels, scale, adaptive}) to update only the supplied limits in place. Pass a DOM element only for manual sizing.',
   },
   {
     name: 'createAudio',

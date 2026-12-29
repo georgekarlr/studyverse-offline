@@ -858,9 +858,38 @@ const services: Record<UniversalSdkExportName, string> = {
     const priorMode=app.resolutionMode, priorWidth=canvas.width, priorHeight=canvas.height;
     const priorRatio=device.maxPixelRatio;
     let closed=false, measuring=false, last=null;
-    // Keep a single native RESOLUTION_AUTO viewport for the app's lifetime.
-    // Change only the limits, without restoring the original canvas in between.
-    const view=binding.viewport={maxDpr:2,maxDimension:maxSize,maxPixels:Infinity,scale:1,adaptive:true};
+    const {RESOLUTION_AUTO,RESOLUTION_FIXED}=binding.library;
+    const view=binding.viewport={maxDpr:2,maxDimension:maxSize,maxPixels:Infinity,scale:1,adaptive:true,
+      mode:priorMode,resize};
+    // AUTO can allocate at the previous DPR before ResizeObserver sees a CSS
+    // change. For hard budgets, let the observer size the native device once
+    // with the new ratio. No DOM measurements are needed in the frame loop.
+    function resize(scene){
+      if (closed || app.xr?.active || view.mode!==app.resolutionMode) return;
+      const width=canvas.clientWidth, height=canvas.clientHeight;
+      const scale=view.adaptive && automaticGraphics && !scene ? graphicsScale : 1;
+      const dpr=Math.min(view.maxDpr,window.devicePixelRatio || 1)*view.scale*scale;
+      const ratio=Math.min(dpr,view.maxDimension/Math.max(1,width,height),
+        view.maxPixels===Infinity ? Infinity : Math.sqrt(view.maxPixels/Math.max(1,width*height)));
+      if (device.maxPixelRatio!==ratio) device.maxPixelRatio=ratio;
+      const capped=view.maxPixels!==Infinity || view.maxDimension<maxSize || ratio<dpr;
+      const mode=capped && observer && RESOLUTION_FIXED!=null ? RESOLUTION_FIXED : RESOLUTION_AUTO;
+      const switching=view.mode!==mode;
+      if (switching) {
+        view.mode=mode;
+        app.setCanvasResolution(mode,width,height);
+        binding.canResize();
+      }
+      // resizeCanvas skips zero-sized results. A thin, nonempty viewport
+      // still needs a one-pixel short edge without exceeding the budget.
+      if (width && height && Math.min(width,height)*ratio<1 && device.setResolution) {
+        const w=Math.max(1,Math.floor(Math.min(view.maxPixels,width*ratio)));
+        const h=Math.max(1,Math.floor(Math.min(view.maxPixels,height*ratio)));
+        if (canvas.width!==w || canvas.height!==h) device.setResolution(w,h);
+      } else if (switching) return;
+      else if (mode===RESOLUTION_FIXED) device.resizeCanvas(width,height);
+      else app.updateCanvasSize();
+    }
     function configure(next) {
       const {maxDpr,maxDimension,maxPixels,scale,adaptive}=view;
       if ('maxDpr' in next) view.maxDpr=Math.max(.5,Math.min(Number(next.maxDpr) || 2,4));
@@ -898,30 +927,28 @@ const services: Record<UniversalSdkExportName, string> = {
       closed=true;
       observer?.disconnect();
       window.removeEventListener('resize',changed);
+      app.xr?.off?.('end',changed);
       device.off('resizecanvas',resized);
       app.off('destroy',destroy);
       binding.viewport=null;
-      if (!destroyed && app.graphicsDevice) {
+      if (!destroyed && app.graphicsDevice && app.resolutionMode===view.mode) {
         device.maxPixelRatio=priorRatio;
-        if (priorMode!==binding.autoMode) {
+        if (priorMode!==RESOLUTION_AUTO) {
           device.maxPixelRatio=1;
           app.setCanvasResolution(priorMode,priorWidth,priorHeight);
           device.maxPixelRatio=priorRatio;
-        }
+        } else if (view.mode!==priorMode) app.setCanvasResolution(priorMode);
         binding.apply();
-        app.updateCanvasSize();
+        if (priorMode===RESOLUTION_AUTO) app.updateCanvasSize();
       }
     }
     const observer=typeof ResizeObserver==='function' ? new ResizeObserver(changed) : null;
     try {
       configure(opts);
       binding.apply();
-      if (priorMode!==binding.autoMode) {
-        app.setCanvasResolution(binding.autoMode);
-        binding.canResize();
-      }
       observer?.observe(canvas);
       window.addEventListener('resize',changed);
+      app.xr?.on?.('end',changed);
       device.on('resizecanvas',resized);
       app.once('destroy',destroy);
       if (opts.immediate!==false) report(true);

@@ -27,17 +27,19 @@ export const FRAME_TOOLS_SOURCE = String.raw`
     return performanceProfiles[requested || (lower ? 'low' : defaultPerformanceTier())];
   }
 
-  // Keep a bounded sample of actual presentations. Allocate scratch space
-  // once and sort only while building the once-per-second report.
+  // HUDs, loops and the periodic report share a snapshot until the next
+  // presentation. Callers copy its fields into their own public results.
   function frameIntervals() {
     const values=new Float64Array(120), sorted=new Float64Array(values.length);
     let head=0,count=0,sum=0,average=16.67,last=0;
+    let snapshot=null;
     return {
       get count(){return count;},
       get average(){return average;},
       get last(){return last;},
-      reset(){head=count=sum=last=0;average=16.67;},
+      reset(){head=count=sum=last=0;average=16.67;snapshot=null;},
       add(ms){
+        snapshot=null;
         last=ms;
         average=average*.85+Math.min(250,ms)*.15;
         if (count===values.length) sum-=values[head]; else count++;
@@ -46,10 +48,11 @@ export const FRAME_TOOLS_SOURCE = String.raw`
         head=(head+1)%values.length;
       },
       read(){
-        if (!count) return {fps:0,frameIntervalP50Ms:null,frameIntervalP95Ms:null,worstFrameIntervalMs:null};
+        if (snapshot) return snapshot;
+        if (!count) return snapshot={fps:0,frameIntervalP50Ms:null,frameIntervalP95Ms:null,worstFrameIntervalMs:null};
         sorted.set(values);
         sorted.subarray(0,count).sort();
-        return {
+        return snapshot={
           fps:Math.round(10000*count/sum)/10,
           frameIntervalP50Ms:Math.round(sorted[Math.floor((count-1)*0.5)]*100)/100,
           frameIntervalP95Ms:Math.round(sorted[Math.floor((count-1)*0.95)]*100)/100,

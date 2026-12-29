@@ -1,3 +1,4 @@
+import { jpegDimensions } from './assets/jpegDimensions.js';
 // Staged Session & Universal GLB candidate validation, NOT a runtime loader.
 // Self-contained, uncompressed GLB 2.0 models with optional bounded embedded
 // image/png or image/jpeg textures via bufferViews (no external URIs or extensions).
@@ -56,32 +57,6 @@ const SAMPLER_MAG_FILTERS = new Set([9728, 9729]);
 const SAMPLER_MIN_FILTERS = new Set([9728, 9729, 9984, 9985, 9986, 9987]);
 const SAMPLER_WRAPS = new Set([33071, 33648, 10497]);
 
-function inspectEmbeddedJpegHeader(slice) {
-  if (!(slice instanceof Uint8Array) || slice.length < 4 || slice[0] !== 0xff || slice[1] !== 0xd8 || slice[2] !== 0xff) {
-    fail('Embedded JPEG image has an invalid signature.');
-  }
-  let pos = 2;
-  while (pos + 4 <= slice.length) {
-    if (slice[pos] !== 0xff) break;
-    while (pos < slice.length && slice[pos] === 0xff) pos++;
-    if (pos >= slice.length) break;
-    const marker = slice[pos++];
-    if (marker === 0xd8 || marker === 0xd9 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
-    if (pos + 2 > slice.length) break;
-    const segLen = (slice[pos] << 8) | slice[pos + 1];
-    if (segLen < 2 || pos + segLen > slice.length) break;
-    const isSof = (marker >= 0xc0 && marker <= 0xc3) || (marker >= 0xc5 && marker <= 0xc7) || (marker >= 0xc9 && marker <= 0xcb) || (marker >= 0xcd && marker <= 0xcf);
-    if (isSof && pos + 7 <= slice.length) {
-      const height = (slice[pos + 3] << 8) | slice[pos + 4];
-      const width = (slice[pos + 5] << 8) | slice[pos + 6];
-      if (!width || !height) fail('Embedded JPEG image has invalid dimensions.');
-      return { width, height };
-    }
-    pos += segLen;
-  }
-  fail('Embedded JPEG image is missing valid frame dimensions.');
-}
-
 function inspectEmbeddedImageSlice(slice, mimeType, maxDimension) {
   let width = 0;
   let height = 0;
@@ -95,7 +70,8 @@ function inspectEmbeddedImageSlice(slice, mimeType, maxDimension) {
     width = dims.width;
     height = dims.height;
   } else if (mimeType === 'image/jpeg') {
-    const dims = inspectEmbeddedJpegHeader(slice);
+    const dims = jpegDimensions(slice);
+    if (!dims) fail('Embedded JPEG image is missing valid frame dimensions.');
     width = dims.width;
     height = dims.height;
   } else {

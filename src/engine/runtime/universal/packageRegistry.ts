@@ -100,7 +100,7 @@ export const LOCAL_PACKAGE_REGISTRY: Readonly<Record<string, RegisteredPackageEn
     limitations: Object.freeze([
       'Use createGraphicsDevice(canvas, {deviceTypes:[DEVICETYPE_WEBGPU,DEVICETYPE_WEBGL2]}) for compatible scenes, then pass the device to createPlayCanvasApp(pc, canvas, {graphicsDevice, profile}) from studyverse/sdk. Check deviceType before starting.',
       'Use built-in materials or native WGSL for WebGPU. Runtime shader translators, remote scripts, Ammo and external decoders are not bundled.',
-      'Use a CSS-sized canvas and setCanvasResolution(RESOLUTION_AUTO) for adaptive resolution. Call app.destroy() on disposal.',
+      'Use a CSS-sized canvas. Let observeViewport manage resolution when setting pixel limits. Otherwise use setCanvasResolution(RESOLUTION_AUTO) for automatic sizing. Call app.destroy() on disposal.',
     ]),
     compatibleWithHtmlEntry: false,
     ready: true,

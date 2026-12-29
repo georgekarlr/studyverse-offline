@@ -1,6 +1,14 @@
 // Visual poses only. Game physics, hit windows and study state stay on the
 // simulation clock. No timers are created outside the game's own frame loop.
 export const ANIMATION_SCHEDULER_SOURCE = String.raw`
+  // Only deformed meshes mark their ancestors as rendered in PlayCanvas.
+  // Test once at registration. Rigid props and transform-only clips need
+  // full pose updates even when their entities are in the camera frustum.
+  function deformedInstance(mesh){return !!(mesh.skinInstance || mesh.morphInstance);}
+  function deformedNode(node){
+    return node.render?.meshInstances?.some(deformedInstance) ||
+      node.model?.meshInstances?.some(deformedInstance);
+  }
   function createAnimationScheduler(options={}) {
     const budget=options.budgetMs ?? 2;
     if (!Number.isFinite(budget) || budget<=0 || budget>16) throw Error('Choose an animation budget up to 16 ms.');
@@ -13,31 +21,39 @@ export const ANIMATION_SCHEDULER_SOURCE = String.raw`
       const binding=bindingFor(app), pc=binding?.library;
       if (closed || !pc?.AnimComponent || !(anim instanceof pc.AnimComponent) || native.has(anim))
         throw Error('Provide an active PlayCanvas animation component once.');
-      const interval=anim.evaluationInterval, offscreen=anim.offscreenUpdate;
-      const releaseMotion=initial.pauseWithGame===false ? null : trackMotion(binding,anim,'AnimComponent');
+      const offscreen=anim.offscreenUpdate;
       const critical=initial.critical===true;
-      let distant=false;
+      const mode=critical ? pc.OFFSCREENUPDATE_FULL :
+        offscreen===pc.OFFSCREENUPDATE_FULL && (anim.rootBone || anim.entity)?.findOne(deformedNode)
+          ? pc.OFFSCREENUPDATE_STATE : offscreen;
+      const releaseMotion=initial.pauseWithGame===false ? null : trackMotion(binding,anim,'AnimComponent');
+      let interval=anim.evaluationInterval, applied=interval;
       function setFar(far) {
-        distant=!!far;
         if (!native.has(anim)) return;
-        const tier=getPerformanceProfile().tier;
-        anim.evaluationInterval=critical || !far ? 1 : tier==='low' ? 4 : tier==='medium' ? 3 : 2;
+        if (applied!==anim.evaluationInterval) interval=anim.evaluationInterval;
+        let next=critical ? 1 : interval;
+        if (far && !critical) {
+          profileListeners.add(refresh);
+          const tier=getPerformanceProfile().tier;
+          next=Math.max(interval,tier==='low' ? 4 : tier==='medium' ? 3 : 2);
+        } else profileListeners.delete(refresh);
+        if (anim.evaluationInterval!==next) anim.evaluationInterval=next;
+        applied=next;
       }
-      function refresh(){if(distant && !critical)setFar(true);}
+      function refresh(){setFar(true);}
       function release(){
         if (!native.delete(anim)) return;
         releaseMotion?.();
         profileListeners.delete(refresh);
         app.off('destroy',release);
         anim.off('beforeremove',release);
-        anim.evaluationInterval=interval;
-        anim.offscreenUpdate=offscreen;
+        if (applied!==interval && anim.evaluationInterval===applied) anim.evaluationInterval=interval;
+        if (mode!==offscreen && anim.offscreenUpdate===mode) anim.offscreenUpdate=offscreen;
       }
       native.set(anim,release);
-      profileListeners.add(refresh);
       app.once('destroy',release);
       anim.once('beforeremove',release);
-      anim.offscreenUpdate=critical ? pc.OFFSCREENUPDATE_FULL : pc.OFFSCREENUPDATE_STATE;
+      if (mode!==offscreen) anim.offscreenUpdate=mode;
       setFar(initial.far);
       return Object.freeze({setFar,dispose:release});
     }

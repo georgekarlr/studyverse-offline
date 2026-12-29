@@ -234,17 +234,28 @@ export const LARGE_GAME_RUNTIME = String.raw`
     return layout;
   }
 
-  async function __selectDds(app,clean,meta,opts,limit) {
-    const {pc}=__engineFor(app), device=app.graphicsDevice;
+  async function __readDdsHeader(pc,clean,meta,opts) {
+    const whole=meta.byteLength<=__chunkBytes ? await __requestFromHost(clean,'bytes',{...opts,cache:false}) : null;
+    const header=whole || await __requestRangeFromHost(clean,0,128,opts);
+    __checkAssetWork(opts.signal);
+    return {layout:__ddsLayout(pc,header,meta,opts.revision),whole};
+  }
+  async function __selectDds(app,clean,meta,opts,limit,base) {
+    const {pc,loading}=__engineFor(app), device=app.graphicsDevice;
     if (meta.byteLength<128) throw Error('Choose a DDS texture.');
     if (device.contextLost) throw Error('Texture upload stopped.');
     if (!device.extCompressedTextureS3TC) throw Error('This GPU needs a fallback texture.');
     let layout=__ddsLayouts.get(meta), whole;
     if (!layout || layout.revision!==opts.revision) {
-      if (meta.byteLength<=__chunkBytes) whole=await __requestFromHost(clean,'bytes',{...opts,cache:false});
-      const header=whole || await __requestRangeFromHost(clean,0,128,opts);
+      // Join before requesting bytes. Small DDS files arrive in one transfer
+      // whose views may back a texture. Isolate private copies and mip caps.
+      const result=opts.shared===false || typeof opts.onPreview==='function'
+        ? await __readDdsHeader(pc,clean,meta,opts)
+        : await __joinEngineLoad(app,loading,base+'/'+limit,opts.signal,controller=>
+            __readDdsHeader(pc,clean,meta,{...opts,signal:controller.signal}));
       __checkAssetWork(opts.signal);
-      layout=__ddsLayout(pc,header,meta,opts.revision);
+      layout=result.layout;
+      whole=result.whole;
     }
     const {mips,format,native}=layout;
     let first=mips.findIndex(m=>Math.max(m.w,m.h)<=limit);

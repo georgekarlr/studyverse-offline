@@ -354,8 +354,12 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       __settleTxSuccess(tx, d.text);
     } else if (d.mode === 'bytes' && d.buffer instanceof ArrayBuffer && d.buffer.byteLength === d.byteLength) {
       const outBytes = new Uint8Array(d.buffer);
-      if (tx.cache !== false && outBytes.byteLength <= Math.floor(__maxEncodedCacheBytes * 0.5)) {
-        __cachedEncodedEntries.set(tx.path, { bytes: outBytes, byteLength: outBytes.byteLength, lastUsed: __useSeq++ });
+      // A simultaneous prefetch and decode share the transfer. Only retain
+      // an extra copy if a live reader needs caching after the handoff.
+      if (outBytes.byteLength <= Math.floor(__maxEncodedCacheBytes * 0.5) &&
+          tx.callers.some(c=>c.cache) && (__isPathProtected(tx.path) || !tx.callers.some(c=>c.consume))) {
+        __cachedEncodedEntries.set(tx.path, { bytes: outBytes, byteLength: outBytes.byteLength,
+          revision:tx.revision, lastUsed: __useSeq++ });
         __evictUnprotectedEncodedCache(tx.path);
         __settleTxSuccess(tx, Uint8Array.from(outBytes));
       } else {
@@ -367,13 +371,13 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   }
   window.addEventListener('message', __onAssetBrokerMessage);
 
-  function __attachCallerToTx(tx, opts) {
+  function __attachCallerToTx(tx, opts, consume=false) {
     const signal = opts && opts.signal;
     if (signal && signal.aborted) {
       return Promise.reject(Error('Asset request aborted.'));
     }
     return new Promise((resolve, reject) => {
-      const caller = { resolve, reject, abortCleanup: null };
+      const caller = { resolve, reject, abortCleanup: null, consume, cache:opts?.cache!==false };
       const onAbort = () => {
         const idx = tx.callers.indexOf(caller);
         if (idx >= 0) tx.callers.splice(idx, 1);
@@ -421,7 +425,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     });
   }
 
-  function __requestFromHost(rawPath, mode, opts) {
+  function __requestFromHost(rawPath, mode, opts, consume=false) {
     if (__assetDisposed) return Promise.reject(Error('Asset runtime disposed.'));
     const path = __normAssetPath(rawPath);
     const signal = opts && opts.signal;
@@ -429,8 +433,15 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     if (mode === 'bytes' && __inlineAssetStore.has(path)) {
       return Promise.resolve(Uint8Array.from(__inlineAssetStore.get(path).bytes));
     }
-    if (mode === 'bytes' && opts?.cache !== false && __cachedEncodedEntries.has(path)) {
-      const hit = __cachedEncodedEntries.get(path);
+    const revision=typeof opts?.revision==='string' ? opts.revision : '';
+    const hit=mode==='bytes' && (consume || opts?.cache!==false) && __cachedEncodedEntries.get(path);
+    if (hit && hit.revision===revision) {
+      // Public byte reads always return isolated arrays. Only an internal
+      // decoder may take the cache's own buffer, which audio can detach.
+      if (consume && !__isPathProtected(path)) {
+        __cachedEncodedEntries.delete(path);
+        return Promise.resolve(hit.bytes);
+      }
       hit.lastUsed = __useSeq++;
       return Promise.resolve(Uint8Array.from(hit.bytes));
     }
@@ -446,13 +457,12 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       return __readLargeAsset(path,size,opts);
     }
     ` : ''}
-    const cache = opts?.cache !== false;
-    const coalesceKey = 'full:' + mode + ':' + path + ':' + (cache ? 'cached' : 'owned');
+    const coalesceKey = 'full:' + mode + ':' + revision.length + ':' + revision + path;
     let tx = __inflightByKey.get(coalesceKey);
     if (!tx) {
       tx = {
         kind: 'full',
-        cache,
+        revision,
         protocolVersion: 1,
         requestId: 'ar_' + (__assetReqSeq++),
         path,
@@ -466,7 +476,13 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       };
       __inflightByKey.set(coalesceKey, tx);
     }
-    return __attachCallerToTx(tx, opts);
+    return __attachCallerToTx(tx, opts, consume);
+  }
+
+  async function __readAssetBuffer(path,opts,consume=false) {
+    const bytes=await __requestFromHost(path,'bytes',opts,consume);
+    return bytes.byteOffset===0 && bytes.byteLength===bytes.buffer.byteLength
+      ? bytes.buffer : bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength);
   }
 
   function __requestRangeFromHost(rawPath, offset, length, opts) {
@@ -711,10 +727,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     },
     ` : ''}
     readBytes: (path, opts) => __requestFromHost(path, 'bytes', opts),
-    readArrayBuffer: async (path, opts) => {
-      const bytes = await __requestFromHost(path, 'bytes', opts);
-      return bytes.byteOffset===0&&bytes.byteLength===bytes.buffer.byteLength?bytes.buffer:bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength);
-    },
+    readArrayBuffer: (path,opts) => __readAssetBuffer(path,opts),
     readRange: (path, offset, length, opts) => __requestRangeFromHost(path, offset, length, opts),
     readText: (path, opts) => {
       if (__assetDisposed || opts?.signal?.aborted) return Promise.reject(Error('Asset request aborted.'));

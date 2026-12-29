@@ -97,8 +97,20 @@ export const ADVANCED_GRAPHICS_SOURCE = String.raw`
 export const MANAGED_EFFECTS_SOURCE = String.raw`
   // Only throttle registered real-time maps on rendered frames.
   function shadowScheduler(binding) {
-    const {app,library:pc}=binding, lights=new Set();
+    const {app,library:pc}=binding, lights=new Set(), skipped=[];
+    // A skipped map is disabled only for this render. Between renders the
+    // native mode belongs to the game, including a consumed one-shot (NONE).
+    function resume(entry){
+      if (entry.skipped && entry.light.shadowUpdateMode===pc.SHADOWUPDATE_NONE)
+        entry.light.shadowUpdateMode=pc.SHADOWUPDATE_REALTIME;
+      entry.skipped=false;
+    }
+    function afterRender(){
+      for (let i=0;i<skipped.length;i++) resume(skipped[i]);
+      skipped.length=0;
+    }
     function restore(entry){
+      if (entry.skipped) resume(entry);
       if (entry.mask && entry.light.shadowUpdateOverrides===entry.mask)
         entry.light.shadowUpdateOverrides=entry.original;
       entry.mask=null;
@@ -110,22 +122,23 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
       const full=!automaticGraphics || app.xr?.active;
       for (const entry of lights) {
         const light=entry.light;
-        if (!light.castShadows || light.enabled===false) {restore(entry);continue;}
         const stride=entry.interval || adaptive;
-        const count=light.type==='directional' ? light.numCascades : 1;
-        if (entry.mask && light.shadowUpdateOverrides!==entry.mask) entry.mask=null;
-        if (!entry.mask && light.shadowUpdateOverrides?.length) continue;
-        if (entry.mask && (full || stride!==entry.stride || count!==entry.mask.length)) restore(entry);
-        if (full || stride===1) {
-          entry.remaining=0;
-          if (light.shadowUpdateMode!==pc.SHADOWUPDATE_REALTIME) light.shadowUpdateMode=pc.SHADOWUPDATE_REALTIME;
-        } else if (count>1) {
+        if (full || stride===1 || !light.castShadows || light.enabled===false ||
+            light.shadowUpdateMode!==pc.SHADOWUPDATE_REALTIME ||
+            (light.shadowUpdateOverrides!==entry.mask && light.shadowUpdateOverrides?.length)) {
+          if (entry.mask || entry.remaining || entry.skipped) restore(entry);
+          continue;
+        }
+        const count=light.type==='directional' && !light.shadowBounds ? light.numCascades : 1;
+        if (entry.mask && (stride!==entry.stride || count!==entry.mask.length ||
+            light.shadowUpdateOverrides!==entry.mask)) restore(entry);
+        if (count>1) {
           // Populate every split first. Then let the native directional
           // pass cull and update one phase at a time using a retained array.
           if (!entry.mask) {
             entry.stride=stride;
             entry.mask=new Array(count).fill(pc.SHADOWUPDATE_REALTIME);
-            light.shadowUpdateMode=pc.SHADOWUPDATE_REALTIME;
+            entry.original=light.shadowUpdateOverrides;
             light.shadowUpdateOverrides=entry.mask;
             entry.remaining=0;
           } else {
@@ -134,23 +147,30 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
             entry.remaining=(entry.remaining+1)%stride;
           }
         } else if (entry.remaining<=0 || entry.remaining>=stride) {
-          light.shadowUpdateMode=pc.SHADOWUPDATE_THISFRAME;
           entry.remaining=stride-1;
         } else {
           entry.remaining--;
-          if (light.shadowUpdateMode!==pc.SHADOWUPDATE_NONE) light.shadowUpdateMode=pc.SHADOWUPDATE_NONE;
+          entry.skipped=true;
+          skipped.push(entry);
+          light.shadowUpdateMode=pc.SHADOWUPDATE_NONE;
         }
       }
     }
     return function schedule(light,interval){
-      const entry={light,interval,remaining:0,mask:null,original:light.shadowUpdateOverrides};
-      if (!lights.size) app.on('prerender',update);
+      const entry={light,interval,remaining:0,mask:null,skipped:false};
+      if (!lights.size) {
+        app.on('prerender',update);
+        app.on('postrender',afterRender);
+      }
       lights.add(entry);
       return function(){
         lights.delete(entry);
         restore(entry);
-        if (!lights.size) app.off('prerender',update);
-        light.shadowUpdateMode=pc.SHADOWUPDATE_REALTIME;
+        if (!lights.size) {
+          app.off('prerender',update);
+          app.off('postrender',afterRender);
+          skipped.length=0;
+        }
       };
     };
   }

@@ -219,7 +219,6 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     binding.resetDeadline=function(){due=frameGate();intentional=nativeTick=false;tickTime=null;};
     binding.library=library;
     binding.native=nativePerformance(binding);
-    binding.autoMode=library.RESOLUTION_AUTO;
     // PlayCanvas publishes counters for the preceding tick. A capped tick
     // with no presentation must not erase the last rendered draw count.
     function frameUpdate(ms){
@@ -241,7 +240,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     binding.resolution=device.maxPixelRatio>0 && library.RESOLUTION_AUTO!=null;
     binding.canResize=function(){
       autoSize=binding.resolution && app.resolutionMode===library.RESOLUTION_AUTO;
-      resizable=autoSize && independentlySized(canvas);
+      resizable=binding.viewport ? binding.viewport.mode===app.resolutionMode : autoSize && independentlySized(canvas);
       return binding.sampleAllowed();
     };
     binding.sampleAllowed=function(){
@@ -249,19 +248,12 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     };
     var ratio=binding.resolution && managedNumber(function(){return device.maxPixelRatio;},
       function(value){device.maxPixelRatio=value;},function(base,scale){
-        if (binding.viewport) {
-          const view=binding.viewport;
-          const width=canvas.clientWidth, height=canvas.clientHeight;
-          const max=Math.min(view.maxDpr,window.devicePixelRatio || 1)*view.scale;
-          const scale=view.adaptive && automaticGraphics && !binding.sceneScale() ? graphicsScale : 1;
-          return Math.min(max*scale,view.maxDimension/Math.max(1,width,height),
-            view.maxPixels===Infinity ? Infinity : Math.sqrt(view.maxPixels/Math.max(1,width*height)));
-        }
         return scale===1 ? base : scaledRatio(Math.min(base,window.devicePixelRatio || 1),scale);
       });
     function applyScale() {
       const scene=binding.sceneScale();
       if (binding.camera) binding.camera.scale(scene && automaticGraphics ? graphicsScale : 1);
+      if (binding.viewport) return binding.viewport.resize(scene);
       if (!ratio) return;
       try {ratio(!scene && resizable && binding.usesLoop() ? binding.scale() : 1);}
       catch (_e) {binding.resolution=false;ratio=null;}
@@ -269,7 +261,6 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     binding.apply=function(){
       binding.canResize();
       applyScale();
-      if (binding.viewport && autoSize) app.updateCanvasSize();
     };
     // All clocks use one real-time presentation deadline. PlayCanvas supplies
     // scaled game time separately to update listeners before input snapshots.

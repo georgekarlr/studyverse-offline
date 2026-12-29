@@ -1,3 +1,4 @@
+import { jpegDimensions } from './jpegDimensions.js';
 import { decodeSessionGlb, decodeSessionGlbAsync } from '../sessionGlbDecode.js';
 import { inspectStaticPng, decodeStaticPng } from '../staticPngDecode.js';
 
@@ -265,38 +266,6 @@ function decodeUtf8Strict(bytes: Uint8Array, label: string): string {
   } catch {
     throw new Error(`${label} is not valid UTF-8 text.`);
   }
-}
-
-function inspectJpegDimensions(bytes: Uint8Array): { width?: number; height?: number } {
-  if (bytes.length < 4 || !startsWithBytes(bytes, [0xff, 0xd8, 0xff])) {
-    throw new Error('Invalid JPEG file signature.');
-  }
-  let offset = 2;
-  while (offset + 4 <= bytes.length) {
-    if (bytes[offset] !== 0xff) break;
-    while (offset < bytes.length && bytes[offset] === 0xff) offset++;
-    if (offset >= bytes.length) break;
-    const marker = bytes[offset++];
-    if (marker === 0xd8 || marker === 0xd9 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
-      continue;
-    }
-    if (offset + 2 > bytes.length) break;
-    const segLen = (bytes[offset] << 8) | bytes[offset + 1];
-    if (segLen < 2 || offset + segLen > bytes.length) break;
-    const isSof =
-      (marker >= 0xc0 && marker <= 0xc3) ||
-      (marker >= 0xc5 && marker <= 0xc7) ||
-      (marker >= 0xc9 && marker <= 0xcb) ||
-      (marker >= 0xcd && marker <= 0xcf);
-    if (isSof && offset + 7 <= bytes.length) {
-      const height = (bytes[offset + 3] << 8) | bytes[offset + 4];
-      const width = (bytes[offset + 5] << 8) | bytes[offset + 6];
-      if (!width || !height) throw new Error('Invalid JPEG dimensions.');
-      return { width, height };
-    }
-    offset += segLen;
-  }
-  return {};
 }
 
 function inspectWebpDimensions(bytes: Uint8Array): { width?: number; height?: number } {
@@ -788,17 +757,14 @@ export function validateUniversalAssetBytes(
     }
     case 'jpg':
     case 'jpeg': {
-      const dims = inspectJpegDimensions(rawBytes);
+      const dims = jpegDimensions(rawBytes);
+      if (!dims) throw new Error('JPEG spatial dimensions are unavailable.');
       width = dims.width;
       height = dims.height;
-      if (width && height) {
-        if (width * height > UNIVERSAL_ASSET_MAX_IMAGE_PIXELS) {
-          throw new Error(`JPEG "${path}" exceeds maximum pixel budget (${UNIVERSAL_ASSET_MAX_IMAGE_PIXELS} pixels).`);
-        }
-        estimatedDecodedBytes = width * height * 4;
-      } else {
-        throw new Error('JPEG spatial dimensions are unavailable.');
+      if (width * height > UNIVERSAL_ASSET_MAX_IMAGE_PIXELS) {
+        throw new Error(`JPEG "${path}" exceeds maximum pixel budget (${UNIVERSAL_ASSET_MAX_IMAGE_PIXELS} pixels).`);
       }
+      estimatedDecodedBytes = width * height * 4;
       break;
     }
     case 'webp': {

@@ -17,6 +17,7 @@ import {
   UNIVERSAL_SDK_SERVICES,
 } from '../universal/universalSdkContract';
 import { buildGuestSdkFactoryCode } from '../universal/guestSdkSource';
+import { FRAME_TOOLS_SOURCE } from '../universal/frameToolsSource';
 import { buildGuestCleanupHostScript, buildGuestPolicyAndDiagnosticsScript } from '../universal/sandboxBootstrap';
 import { resolveModuleGraph } from '../universal/moduleGraphResolver';
 import { SANDBOX_CSP_POLICY, buildSandboxCspPolicy } from '../sandboxPolicy';
@@ -43,6 +44,7 @@ function loadGuestSdkInMockEnv(overrides: {
   withWorkerMock?: boolean;
   launch?: string;
   bridgeOnly?: boolean;
+  observer?: unknown;
 } = {}) {
   const cleanups: Array<() => void> = [];
   const docListeners = new Map<string, Set<(ev?: unknown) => void>>();
@@ -126,6 +128,7 @@ function loadGuestSdkInMockEnv(overrides: {
     'URL',
     'Blob',
     'Worker',
+    'ResizeObserver',
     `
     const globalThis = window;
     if (Worker) globalThis.Worker = Worker;
@@ -155,7 +158,8 @@ function loadGuestSdkInMockEnv(overrides: {
     function MockBlob(parts: unknown[], opts?: { type?: string }) {
       return { parts, type: opts?.type ?? '' };
     },
-    MockWorker
+    MockWorker,
+    overrides.observer
   );
 
   return {
@@ -885,6 +889,7 @@ test('PlayCanvas owns automatic resolution, animation evaluation and the shared 
   class Anim extends EventHandler {
     evaluationInterval=1;
     offscreenUpdate='full';
+    entity=new PlayCanvas.Entity('Character');
     constructor(readonly system:{app:App}){super();}
   }
   const pc=sdk.bindGraphicsEngine('playcanvas',{Application:App,RESOLUTION_AUTO:'auto',
@@ -902,6 +907,9 @@ test('PlayCanvas owns automatic resolution, animation evaluation and the shared 
   assert.equal(device.hasEvent('resizecanvas'),false);
   const scheduler=sdk.createAnimationScheduler();
   const anim=new Anim({app});
+  const skin=new PlayCanvas.GraphNode();
+  Object.assign(skin,{render:{meshInstances:[{skinInstance:{}}]}});
+  anim.entity.addChild(skin);
   const track=scheduler.track(anim,{far:true});
   assert.equal(anim.offscreenUpdate,'state');
   assert.equal(anim.evaluationInterval,4);
@@ -1169,15 +1177,41 @@ test('Untracked PlayCanvas VRAM applies pressure with hysteresis and releases on
   runCleanups();
 });
 
+test('Frame percentile work is shared until a new presentation, including a full ring and resets',()=>{
+  let sorts=0;
+  class Counter extends Float64Array {
+    sort(){sorts++;return super.sort();}
+  }
+  const samples=new Function('Float64Array',FRAME_TOOLS_SOURCE+'\nreturn frameIntervals();')(Counter);
+  assert.equal(samples.read().fps,0);
+  samples.add(100);
+  for(let i=0;i<119;i++) samples.add(20);
+  for(let i=0;i<20;i++) assert.equal(samples.read().worstFrameIntervalMs,100);
+  assert.equal(sorts,1);
+  samples.add(20);
+  assert.equal(samples.read().worstFrameIntervalMs,20);
+  assert.equal(samples.read().fps,50);
+  assert.equal(sorts,2);
+  samples.reset();
+  assert.equal(samples.read().frameIntervalP95Ms,null);
+  samples.add(25);
+  assert.equal(samples.read().fps,40);
+  assert.equal(sorts,3);
+});
+
 test('Only managed real-time shadows change cadence and all light settings are restored',()=>{
   const {app,sdk,applyGraphics,runCleanups}=performanceApp();
   const light={system:{app},castShadows:true,shadowResolution:2048,shadowUpdateMode:2};
   const baked={...light,shadowUpdateMode:0};
   const release=sdk.registerGraphicsEffects({shadowLights:[light,baked]});
   applyGraphics('performance',{shadows:'low'});
-  const updates=[];
-  for(let i=0;i<5;i++) {app.step(34);updates.push(light.shadowUpdateMode);}
-  assert.deepEqual(updates,[1,0,0,1,0]);
+  const updates:number[]=[];
+  app.on('prerender',()=>updates.push(light.shadowUpdateMode));
+  for(let i=0;i<5;i++) {
+    app.step(34);
+    assert.equal(light.shadowUpdateMode,2);
+  }
+  assert.deepEqual(updates,[2,0,0,2,0]);
   assert.equal(baked.shadowUpdateMode,0);
   assert.equal(light.shadowResolution,512);
   release();
@@ -1416,10 +1450,53 @@ function nativeAppTest() {
   return {...env,pc,device,create};
 }
 
-test('SDK 4.7 profiles install only their selected PlayCanvas systems and loaders',()=>{
+test('Rigid PlayCanvas tracks keep moving and noncritical tracks keep stricter native budgets',()=>{
+  const {sdk,create,pc,applyGraphics,runCleanups}=nativeAppTest();
+  const app=create({audio:false});
+  const prop=new pc.Entity('Platform',app);
+  app.root.addChild(prop);
+  prop.addComponent('render',{type:'box'});
+  prop.addComponent('anim');
+  const anim=prop.anim, scheduler=sdk.createAnimationScheduler();
+  const slide=new pc.AnimTrack('Slide',10,[new pc.AnimData(1,new Float32Array([0,10]))],
+    [new pc.AnimData(3,new Float32Array([0,0,0,10,0,0]))],
+    [new pc.AnimCurve([{entityPath:[prop.name],component:'graph',propertyPath:['localPosition']}],
+      0,0,pc.INTERPOLATION_LINEAR)]);
+  anim.assignAnimation('Slide',slide);
+  anim.playing=true;
+  const tracked=scheduler.track(anim);
+  assert.equal(anim.offscreenUpdate,pc.OFFSCREENUPDATE_FULL);
+  for(let i=0;i<6;i++) app.update(1/30);
+  assert.ok(prop.getLocalPosition().x>0);
+  tracked.dispose();
+  anim.offscreenUpdate=pc.OFFSCREENUPDATE_NONE;
+  anim.evaluationInterval=6;
+  const far=scheduler.track(anim,{far:true});
+  const before=anim.baseLayer.activeStateCurrentTime;
+  for (const tier of ['performance','high']) {
+    applyGraphics(tier);
+    app.update(1/30);
+    assert.equal(anim.evaluationInterval,6);
+    assert.equal(anim.offscreenUpdate,pc.OFFSCREENUPDATE_NONE);
+    assert.equal(anim.baseLayer.activeStateCurrentTime,before);
+  }
+  far.setFar(false);
+  assert.equal(anim.evaluationInterval,6);
+  far.dispose();
+  const player=scheduler.track(anim,{critical:true,far:true});
+  assert.equal(anim.evaluationInterval,1);
+  assert.equal(anim.offscreenUpdate,pc.OFFSCREENUPDATE_FULL);
+  player.dispose();
+  assert.equal(anim.offscreenUpdate,pc.OFFSCREENUPDATE_NONE);
+  assert.equal(anim.evaluationInterval,6);
+  scheduler.dispose();
+  app.destroy();runCleanups();
+});
+
+test('SDK 4.8 profiles install only their selected PlayCanvas systems and loaders',()=>{
   for (const profile of ['lightweight-2d',undefined,'advanced-3d']) {
     const {sdk,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'4.7.0');
+    assert.equal(sdk.SDK_VERSION,'4.8.0');
     const app=create({profile});
     assert.ok(app instanceof PlayCanvas.AppBase);
     const advanced=profile==='advanced-3d', world=profile!=='lightweight-2d';
@@ -1601,7 +1678,7 @@ test('Removing one light or camera preserves sibling effects and unregisters onl
   applyGraphics('performance',{shadows:'low'});
   assert.equal(b.shadowResolution,512);
   app.step(40);
-  assert.equal(b.shadowUpdateMode,1);
+  assert.equal(b.shadowUpdateMode,2);
   app.fire('destroy');
   assert.equal(b.hasEvent('beforeremove'),false);
   assert.equal(app.hasEvent('prerender'),false);
@@ -1965,6 +2042,74 @@ test('Native AppOptions pass through without default systems, audio or a second 
   loop.dispose();app.destroy();runCleanups();
 });
 
+test('Hard canvas limits prevent transient oversized renders and return uncapped apps to AUTO',()=>{
+  let changed:()=>void,disconnected=false;
+  class Observer {
+    constructor(callback:()=>void){changed=callback;}
+    observe(){}
+    disconnect(){disconnected=true;}
+  }
+  const {sdk,applyGraphics,runCleanups}=loadGuestSdkInMockEnv({observer:Observer});
+  const canvas={width:240,height:160,clientWidth:240,clientHeight:160,style:{width:'100%',height:'100%'}};
+  const allocations:number[][]=[];
+  const device=Object.assign(new EventHandler(),{
+    canvas,deviceType:'webgl2',maxPixelRatio:1,maxTextureSize:4096,
+    resizeCanvas(w:number,h:number){
+      w=Math.floor(w*this.maxPixelRatio);h=Math.floor(h*this.maxPixelRatio);
+      if (!w || !h || (w===canvas.width && h===canvas.height)) return;
+      this.setResolution(w,h);
+    },
+    setResolution(w:number,h:number){
+      canvas.width=w;canvas.height=h;
+      allocations.push([w,h]);device.fire('resizecanvas',w,h);
+    }
+  });
+  class App extends EventHandler {
+    autoRender=true;
+    graphicsDevice=device;
+    resolutionMode='auto';
+    xr=Object.assign(new EventHandler(),{active:false});
+    render(){this.updateCanvasSize();}
+    updateCanvasSize(){
+      if (!this.xr.active && this.resolutionMode==='auto') device.resizeCanvas(canvas.clientWidth,canvas.clientHeight);
+    }
+    setCanvasResolution(mode:string,w=canvas.clientWidth,h=canvas.clientHeight){
+      this.resolutionMode=mode;device.resizeCanvas(w,h);
+    }
+  }
+  const pc=sdk.bindGraphicsEngine('playcanvas',{Application:App,RESOLUTION_AUTO:'auto',RESOLUTION_FIXED:'fixed'});
+  const app:App=new pc.Application();
+  const view=sdk.observeViewport(app,()=>{},{maxDpr:1});
+  assert.equal(app.resolutionMode,'auto');
+  view.setLimits({maxPixels:38400});
+  assert.equal(app.resolutionMode,'fixed');
+  for (const [w,h] of [[480,320],[480,270],[240,160]]) {
+    canvas.clientWidth=w;canvas.clientHeight=h;
+    app.render(); // PlayCanvas can render before the observer is notified.
+    changed!();app.render();
+  }
+  assert.deepEqual(allocations,[[261,146],[240,160]]);
+  view.setLimits({maxPixels:1});
+  assert.deepEqual(allocations.at(-1),[1,1]);
+  app.xr.active=true;
+  view.setLimits({maxPixels:Infinity,maxDimension:120});
+  assert.equal(allocations.length,3);
+  app.xr.active=false;app.xr.fire('end');
+  assert.equal(canvas.width,120);
+  view.setLimits({maxDimension:4096});
+  assert.equal(app.resolutionMode,'auto');
+  view.setLimits({maxPixels:38400});
+  applyGraphics('performance');
+  assert.equal(canvas.width,180);
+  applyGraphics('high');
+  view.dispose();
+  assert.equal(app.resolutionMode,'auto');
+  assert.equal(device.maxPixelRatio,1);
+  assert.equal(disconnected,true);
+  assert.equal(app.xr.hasEvent('end'),false);
+  app.fire('destroy');runCleanups();
+});
+
 test('Viewport changes keep one observer and apply the pixel budget in place',()=>{
   const {app,device,sdk,applyGraphics,cleanupCount,runCleanups}=performanceApp();
   const canvas=Object.assign(device.canvas,{width:480,height:320,clientWidth:480,clientHeight:320});
@@ -1991,6 +2136,33 @@ test('Viewport changes keep one observer and apply the pixel budget in place',()
   assert.equal(view.setLimits({maxDpr:1}),null);
   assert.equal(device.hasEvent('resizecanvas'),false);
   assert.equal(cleanupCount(),start);
+  app.fire('destroy');runCleanups();
+});
+
+test('Cached and one-shot shadow choices survive presets, manual graphics and deregistration',()=>{
+  const {app,sdk,applyGraphics,runCleanups}=performanceApp();
+  const light={system:{app},castShadows:true,shadowResolution:1024,shadowUpdateMode:2};
+  const sun={...light,type:'directional',numCascades:3,shadowUpdateOverrides:null as number[]|null};
+  const release=sdk.registerGraphicsEffects({shadowLights:[light,sun]});
+  applyGraphics('performance',{shadows:'low'});
+  app.step(34);app.step(34);
+  assert.ok(sun.shadowUpdateOverrides);
+  light.shadowUpdateMode=0;
+  sun.shadowUpdateMode=1;
+  app.step(34);
+  assert.equal(sun.shadowUpdateOverrides,null);
+  assert.equal(sun.shadowUpdateMode,1);
+  sun.shadowUpdateMode=0; // PlayCanvas consumes a one-shot on render.
+  applyGraphics('high',{shadows:'high'});
+  app.step(34);
+  assert.equal(sun.shadowUpdateMode,0);
+  assert.equal(light.shadowUpdateMode,0);
+  light.shadowUpdateMode=1;
+  sdk.setAutomaticGraphics(false);
+  app.step(34);
+  release();
+  assert.equal(light.shadowUpdateMode,1);
+  assert.equal(sun.shadowUpdateMode,0);
   app.fire('destroy');runCleanups();
 });
 
