@@ -784,25 +784,17 @@ test('PlayCanvas owns automatic resolution, animation evaluation and the shared 
   assert.equal(app.resolutionMode,'fixed');
   assert.equal(device.maxPixelRatio,1);
   assert.equal(device.hasEvent('resizecanvas'),false);
-  const scheduler=sdk.createAnimationScheduler();
   const system=Object.assign(new EventHandler(),{app});
   const anim=new Anim(system);
-  const skin=new PlayCanvas.GraphNode();
-  Object.assign(skin,{render:{meshInstances:[{skinInstance:{}}]}});
-  anim.entity.addChild(skin);
-  const track=scheduler.track(anim,{far:true});
-  assert.equal(anim.offscreenUpdate,'state');
+  const off=sdk.onPerformanceProfileChange(({farAnimationInterval}:{farAnimationInterval:number})=>{
+    anim.evaluationInterval=farAnimationInterval;
+  });
   assert.equal(anim.evaluationInterval,4);
   env.applyGraphics('high');
   assert.equal(anim.evaluationInterval,2);
-  assert.equal(scheduler.update(0.1),0);
-  track.setFar(false);
-  assert.equal(anim.evaluationInterval,1);
-  system.fire('beforeremove',anim.entity,anim);
-  assert.equal(anim.offscreenUpdate,'full');
-  scheduler.track(anim,{critical:true,far:true});
-  assert.equal(anim.evaluationInterval,1);
-  assert.equal(anim.offscreenUpdate,'full');
+  off();
+  env.applyGraphics('performance');
+  assert.equal(anim.evaluationInterval,2);
   const audio=sdk.createAudio();
   assert.equal(audio.unlock(),true);
   assert.equal(audio.isUnlocked(),true);
@@ -1359,28 +1351,28 @@ test('A CameraFrame scales the 3D target once and restores viewport scaling on r
   runCleanups();
 });
 
-test('Rigid PlayCanvas tracks keep moving and noncritical tracks keep stricter native budgets',()=>{
+test('PlayCanvas evaluates rigid tracks and gameplay pause preserves authored animation settings',()=>{
   const {sdk,create,pc,applyGraphics,runCleanups}=nativeAppTest();
   const app=create({audio:false});
   const prop=new pc.Entity('Platform',app);
   app.root.addChild(prop);
   prop.addComponent('render',{type:'box'});
   prop.addComponent('anim');
-  const anim=prop.anim, scheduler=sdk.createAnimationScheduler();
+  const anim=prop.anim;
   const slide=new pc.AnimTrack('Slide',10,[new pc.AnimData(1,new Float32Array([0,10]))],
     [new pc.AnimData(3,new Float32Array([0,0,0,10,0,0]))],
     [new pc.AnimCurve([{entityPath:[prop.name],component:'graph',propertyPath:['localPosition']}],
       0,0,pc.INTERPOLATION_LINEAR)]);
   anim.assignAnimation('Slide',slide);
   anim.playing=true;
-  const tracked=scheduler.track(anim);
+  const tracked=sdk.registerGameplayMotion({animations:[anim]});
   assert.equal(anim.offscreenUpdate,pc.OFFSCREENUPDATE_FULL);
   for(let i=0;i<6;i++) app.update(1/30);
   assert.ok(prop.getLocalPosition().x>0);
-  tracked.dispose();
+  tracked();
   anim.offscreenUpdate=pc.OFFSCREENUPDATE_NONE;
   anim.evaluationInterval=6;
-  const far=scheduler.track(anim,{far:true});
+  const release=sdk.registerGameplayMotion({animations:[anim]});
   const before=anim.baseLayer.activeStateCurrentTime;
   for (const tier of ['performance','high']) {
     applyGraphics(tier);
@@ -1389,23 +1381,16 @@ test('Rigid PlayCanvas tracks keep moving and noncritical tracks keep stricter n
     assert.equal(anim.offscreenUpdate,pc.OFFSCREENUPDATE_NONE);
     assert.equal(anim.baseLayer.activeStateCurrentTime,before);
   }
-  far.setFar(false);
-  assert.equal(anim.evaluationInterval,6);
-  far.dispose();
-  const player=scheduler.track(anim,{critical:true,far:true});
-  assert.equal(anim.evaluationInterval,1);
-  assert.equal(anim.offscreenUpdate,pc.OFFSCREENUPDATE_FULL);
-  player.dispose();
+  release();
   assert.equal(anim.offscreenUpdate,pc.OFFSCREENUPDATE_NONE);
   assert.equal(anim.evaluationInterval,6);
-  scheduler.dispose();
   app.destroy();runCleanups();
 });
 
-test('SDK 4.12 profiles install only their selected PlayCanvas systems and loaders',()=>{
+test('SDK 4.13 profiles install only their selected PlayCanvas systems and loaders',()=>{
   for (const profile of ['lightweight-2d',undefined,'advanced-3d']) {
     const {sdk,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'4.12.0');
+    assert.equal(sdk.SDK_VERSION,'4.13.0');
     const app=create({profile});
     assert.ok(app instanceof PlayCanvas.AppBase);
     const advanced=profile==='advanced-3d', world=profile!=='lightweight-2d';
@@ -1455,9 +1440,7 @@ test('Native gameplay motion waits for the last pause reason and preserves autho
   const player=actor(), menu=actor(), idle=actor();
   idle.anim!.playing=false;
   idle.particlesystem!.pause();
-  const scheduler=sdk.createAnimationScheduler();
-  scheduler.track(player.anim,{critical:true});
-  scheduler.track(menu.anim,{pauseWithGame:false});
+  const release=sdk.registerGameplayMotion({animations:[player.anim]});
   const off=sdk.registerGameplayMotion({animations:[idle.anim],particles:[player.particlesystem,idle.particlesystem]});
   const a=sdk.createLoop(()=>{}), b=sdk.createLoop(()=>{});
   a.start(app);b.start(app);
@@ -1478,7 +1461,7 @@ test('Native gameplay motion waits for the last pause reason and preserves autho
   setHidden(true);check(false);
   setHidden(false);check(true);
   a.pause();check(false);
-  scheduler.dispose();
+  release();
   assert.ok(player.anim!.playing);
   off();off();check(true);
   a.dispose();b.dispose();app.destroy();runCleanups();
@@ -1487,19 +1470,19 @@ test('Native gameplay motion waits for the last pause reason and preserves autho
 test('512 animations share one native removal listener with no extra application destroy listeners',t=>{
   const {sdk,create,applyGraphics,runCleanups}=nativeAppTest();
   const app=create({audio:false});
-  const scheduler=sdk.createAnimationScheduler();
   const system=app.systems.anim!;
   const once=t.mock.method(app,'once'),on=t.mock.method(system,'on');
-  const actors=Array.from({length:512},(_,i)=>{
+  const actors=Array.from({length:512},()=>{
     const entity=new PlayCanvas.Entity('Actor',app);
     app.root.addChild(entity);
     entity.addComponent('anim');
     const anim=entity.anim!;
     anim.playing=true;
-    scheduler.track(anim,{far:true,pauseWithGame:i!==0});
+    anim.evaluationInterval=3;
     assert.equal(anim.hasEvent('beforeremove'),false);
     return anim;
   });
+  const release=sdk.registerGameplayMotion({animations:actors.slice(1)});
   assert.equal(once.mock.calls.filter(c=>c.arguments[0]==='destroy').length,0);
   assert.equal(on.mock.calls.filter(c=>c.arguments[0]==='beforeremove').length,1);
   const other=sdk.registerGameplayMotion({animations:[actors[0],actors[1]]});
@@ -1510,12 +1493,12 @@ test('512 animations share one native removal listener with no extra application
   assert.equal(actors[1].playing,false);
   actors[1].entity.removeComponent('anim');
   applyGraphics('high');
-  assert.equal(actors[1].evaluationInterval,1);
+  assert.equal(actors[1].evaluationInterval,3);
   assert.equal(actors[1].playing,false);
-  assert.equal(actors[2].evaluationInterval,2);
+  assert.equal(actors[2].evaluationInterval,3);
   app.destroy();
-  scheduler.dispose();
-  assert.equal(actors[2].evaluationInterval,1);
+  release();
+  assert.equal(actors[2].evaluationInterval,3);
   runCleanups();
 });
 
@@ -1531,14 +1514,14 @@ test('Motion registration handles late joins, shared ownership, removal and fail
   assert.throws(()=>sdk.registerGameplayMotion({animations:[anim],particles:[anim]}),/component/);
   assert.equal(anim.playing,true);
   const off=sdk.registerGameplayMotion({animations:[anim]});
-  const tracked=sdk.createAnimationScheduler().track(anim);
+  const tracked=sdk.registerGameplayMotion({animations:[anim]});
   off();off();
   assert.equal(anim.playing,false);
   entity.removeComponent('anim');
   applyGraphics('auto');
   assert.equal(anim.playing,false);
   assert.equal(anim.hasEvent('beforeremove'),false);
-  tracked.dispose();
+  tracked();
   app.destroy();runCleanups();
 });
 
@@ -2305,7 +2288,6 @@ test('Explicitly disposed helpers release their sandbox cleanup entries',()=>{
   for(let i=0;i<20;i++) {
     sdk.createLoop(()=>{}).dispose();
     sdk.createLifecycle().dispose();
-    sdk.createAnimationScheduler().dispose();
     sdk.createAudio().dispose();
     sdk.onPerformanceProfileChange(()=>{})();
     sdk.createResourceTracker().disposeAll();

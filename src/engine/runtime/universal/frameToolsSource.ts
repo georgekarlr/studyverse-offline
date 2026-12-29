@@ -2,9 +2,9 @@
 export const FRAME_TOOLS_SOURCE = String.raw`
   // An advisory starting point without allocating a probe GL context.
   var performanceProfiles = Object.freeze({
-    low: Object.freeze({tier:'low',particleScale:0.5,shadowInterval:3,lodScale:1.5}),
-    medium: Object.freeze({tier:'medium',particleScale:0.75,shadowInterval:2,lodScale:1.15}),
-    high: Object.freeze({tier:'high',particleScale:1,shadowInterval:1,lodScale:1})
+    low: Object.freeze({tier:'low',particleScale:0.5,shadowInterval:3,farAnimationInterval:4,lodScale:1.5}),
+    medium: Object.freeze({tier:'medium',particleScale:0.75,shadowInterval:2,farAnimationInterval:3,lodScale:1.15}),
+    high: Object.freeze({tier:'high',particleScale:1,shadowInterval:1,farAnimationInterval:2,lodScale:1})
   });
   const profileListeners=new Set();
   function refreshProfile(){
@@ -29,19 +29,20 @@ export const FRAME_TOOLS_SOURCE = String.raw`
     return performanceProfiles[requested || (lower ? 'low' : defaultPerformanceTier())];
   }
 
-  // HUDs, loops and the periodic report share a snapshot until the next
-  // presentation. Callers copy its fields into their own public results.
+  // Count presentations separately from PlayCanvas update ticks. Ordinary
+  // FPS reads use the running sum. Only detailed diagnostics sort intervals.
   function frameIntervals() {
-    const values=new Float64Array(120), sorted=new Float64Array(values.length);
+    const values=new Float64Array(120);
     let head=0,count=0,sum=0,average=16.67,last=0;
-    let snapshot=null;
+    let snapshot=null,sorted=null,dirty=false;
     return {
-      get count(){return count;},
+      get fps(){return count ? Math.round(10000*count/sum)/10 : 0;},
+      get latest(){return snapshot;},
       get average(){return average;},
       get last(){return last;},
-      reset(){head=count=sum=last=0;average=16.67;snapshot=null;},
+      reset(){head=count=sum=last=0;average=16.67;snapshot=null;dirty=false;},
       add(ms){
-        snapshot=null;
+        dirty=true;
         last=ms;
         average=average*.85+Math.min(250,ms)*.15;
         if (count===values.length) sum-=values[head]; else count++;
@@ -50,12 +51,14 @@ export const FRAME_TOOLS_SOURCE = String.raw`
         head=(head+1)%values.length;
       },
       read(){
-        if (snapshot) return snapshot;
+        if (!dirty && snapshot) return snapshot;
+        dirty=false;
         if (!count) return snapshot={fps:0,frameIntervalP50Ms:null,frameIntervalP95Ms:null,worstFrameIntervalMs:null};
+        sorted ??= new Float64Array(values.length);
         sorted.set(values);
-        sorted.subarray(0,count).sort();
+        (count===sorted.length ? sorted : sorted.subarray(0,count)).sort();
         return snapshot={
-          fps:Math.round(10000*count/sum)/10,
+          fps:this.fps,
           frameIntervalP50Ms:Math.round(sorted[Math.floor((count-1)*0.5)]*100)/100,
           frameIntervalP95Ms:Math.round(sorted[Math.floor((count-1)*0.95)]*100)/100,
           worstFrameIntervalMs:Math.round(sorted[count-1]*100)/100

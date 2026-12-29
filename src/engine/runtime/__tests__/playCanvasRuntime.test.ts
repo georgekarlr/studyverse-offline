@@ -19,7 +19,7 @@ class MemoryApp extends EventHandler {
   render(){this.fire('postrender');this.fire('frameend');}
 }
 
-test('4.12 counts PlayCanvas memory and samples it once per device, through loss and teardown',()=>{
+test('4.13 counts PlayCanvas memory and samples it once per device, through loss and teardown',()=>{
   const {sdk,stepRaf,runCleanups}=loadGuestSdkInMockEnv({deviceMemory:8});
   const tracker=sdk.createResourceTracker();
   const mib=1024**2;
@@ -125,7 +125,7 @@ test('One shared profile respects low-power launch, overrides and listener teard
   app.fire('destroy');runCleanups();
 });
 
-test('4.12 reports native zero and nonzero GPU data without tracker overrides or browser clocks',()=>{
+test('4.13 reports native zero and nonzero GPU data without tracker overrides or browser clocks',()=>{
   const {sdk,app,mockWindow,runCleanups}=performanceApp();
   const tracker=sdk.createResourceTracker();
   assert.equal(tracker.setReportedGpuBytes,undefined);
@@ -398,4 +398,69 @@ test('A newer destination cancels abandoned reads, keeps shared work and admits 
   assert.equal(peak,4);
   assert.equal(world.getZoneState().activeZoneId,'f');
   assert.equal(world.getZoneState().residentAssets,4);
+});
+
+test('An active rendering canvas takes over resolution from an inactive first app',()=>{
+  for (const mode of ['paused','manual','on-demand','handoff','destroyed']) {
+    const env=loadGuestSdkInMockEnv({launch:'sv-game:default:warm'});
+    const {sdk,applyGraphics,runCleanups}=env;
+    const menu=performanceApp(env), scene=performanceApp(env);
+    const menuLoop=sdk.createLoop(()=>false,{requestRender:mode==='on-demand'});
+    menuLoop.start(menu.app);
+    applyGraphics('auto',{fps:'60',dynamic:'on'},true,false,true);
+    if (mode==='handoff' || mode==='destroyed') {
+      for(let i=0;i<90;i++) menu.app.step(1000/60);
+    }
+    if (mode==='manual') menu.app.autoRender=false;
+    if (mode==='paused' || mode==='handoff') menuLoop.pause();
+    if (mode==='destroyed') menu.app.fire('destroy');
+    const loop=sdk.createLoop(()=>{});
+    loop.start(scene.app);
+    scene.app.stats.gpuFrameTime=27;
+    for(let i=0;i<240;i++) {
+      scene.app.step(1000/30);
+      if (mode!=='destroyed') menu.app.step(0);
+    }
+    assert.equal(scene.device.maxPixelRatio,0.6,mode);
+    assert.equal(loop.getStats().fps,30,mode);
+    if (mode!=='destroyed') menu.app.fire('destroy');
+    scene.app.fire('destroy');
+    runCleanups();
+  }
+});
+
+test('Live FPS avoids percentile sorting until a report or an explicit sample',()=>{
+  let sorts=0;
+  class Counter extends Float64Array {
+    sort(){sorts++;return super.sort();}
+  }
+  const {sdk,app,runCleanups}=performanceApp(loadGuestSdkInMockEnv({floatType:Counter}));
+  const loop=sdk.createLoop(()=>{},{emitTelemetry:false});
+  loop.start(app);
+  for(let i=0;i<180;i++) {
+    app.step(1000/60);
+    const stats=loop.getStats();
+    if (i>0) assert.equal(stats.fps,60);
+    assert.equal(stats.frameIntervalP95Ms,null);
+  }
+  assert.equal(sorts,0);
+  for(let i=0;i<5;i++) assert.equal(loop.getStats({percentiles:true}).frameIntervalP95Ms,16.67);
+  assert.equal(sorts,1);
+  for(let i=0;i<120;i++) app.step(1000/30);
+  assert.equal(loop.getStats().fps,30);
+  assert.equal(loop.getStats().frameIntervalP95Ms,16.67);
+  assert.equal(sorts,1);
+  assert.equal(loop.getStats({percentiles:true}).frameIntervalP95Ms,33.33);
+  assert.equal(sorts,2);
+  loop.pause();
+  loop.resume();
+  assert.equal(loop.getStats().frameIntervalP95Ms,null);
+  loop.dispose();
+  const reporting=sdk.createLoop(()=>{});
+  reporting.start(app);
+  for(let i=0;i<65;i++) app.step(1000/60);
+  assert.equal(reporting.getStats().frameIntervalP95Ms,16.67);
+  assert.equal(sorts,3);
+  app.fire('destroy');
+  runCleanups();
 });

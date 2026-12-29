@@ -54,12 +54,11 @@ export const TEXTURE_RUNTIME = String.raw`
     const type=meta && (meta.mimeType || meta.mediaType);
     if (!__rasterTypes.has(type)) throw Error('Choose a PNG, JPEG, WebP or AVIF texture.');
     if (typeof createImageBitmap!=='function') throw Error('Texture bitmaps are unavailable. Use a local image URL instead.');
-    return __queueBitmap(opts,async()=>{
-      const limit=__textureLimit(opts);
+    const limit=__textureLimit(opts);
+    return __queueBitmapRead(opts,async()=>{
       const bytes=await __requestFromHost(clean,'bytes',{...opts,cache:false},true);
-      __checkAssetWork(opts.signal);
-      return __decodeBitmap(bytes,type,meta,limit,opts.signal,parser,asset);
-    });
+      return __queueBitmap(opts,()=>__decodeBitmap(bytes,type,meta,limit,opts.signal,parser,asset));
+    },meta.byteLength);
   }
 
   async function __decodeBitmap(bytes,type,meta,limit,signal,parser,asset){
@@ -109,53 +108,50 @@ export const TEXTURE_RUNTIME = String.raw`
   // TextureHandler. Intercept only this load's embedded PNG/JPEG data,
   // before upload, preserving PlayCanvas gamma, mip and sampler decisions.
   let __modelSequence=0;
-  const __embeddedLane=__assetLane(128);
+  const __modelTag='sv-model-';
+  function __loadEmbeddedImage(app,handler,asset,done,{limit,signal,priority,children}){
+    const bytes=asset.file.contents;
+    const png=/\.png$/i.test(asset.file.filename);
+    const type=png ? 'image/png' : 'image/jpeg';
+    let meta={};
+    // Dimensions are only a resize hint. Always check the decoded result.
+    if (limit<8192 && png && bytes.byteLength>=24) {
+      const header=ArrayBuffer.isView(bytes) ? new DataView(bytes.buffer,bytes.byteOffset,24) : new DataView(bytes,0,24);
+      meta.width=header.getUint32(16);
+      meta.height=header.getUint32(20);
+    } else if (limit<8192 && !png) {
+      const header=ArrayBuffer.isView(bytes) ? new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength) : new Uint8Array(bytes);
+      meta=__jpegDimensions(header,true) || meta;
+    }
+    children.add(asset);
+    __queueBitmap({signal,priority},()=>
+      __decodeBitmap(bytes,type,meta,limit,signal,handler.imgParser,asset)
+    ).then(bitmap=>{
+      if (signal.aborted || __assetDisposed || !app.graphicsDevice) {
+        bitmap.close();
+        done(Error('Model texture loading stopped.'));
+        return;
+      }
+      asset.once('unload',()=>bitmap.close());
+      try {done(null,bitmap);} finally {asset.file.contents=null;}
+    },error=>done(error));
+  }
   function __limitModelImages(app,model,opts,signal){
     const handler=app.assets.loader?.getHandler?.('texture');
     if (!handler?.addParser || !handler.removeParser || !handler.imgParser?.open ||
         typeof createImageBitmap!=='function' || app.graphicsDevice.supportsImageBitmap===false ||
         model.options?.image) return;
+    const state=__engineFor(app);
+    __installTextureParser(app,state);
     const limit=Math.min(app.graphicsDevice.maxTextureSize || 8192,__textureLimit(opts));
-    const prefix='sv-model-'+(++__modelSequence)+'-';
+    const prefix=__modelTag+(++__modelSequence)+'-';
     const original=model.options;
     const names=new Map(), children=new Set();
-    const parser={
-      canParse({asset,ext}){
-        return (ext==='png' || ext==='jpg' || ext==='jpeg') &&
-          !!asset?.file?.contents && asset.name.startsWith(prefix);
-      },
-      load(url,done,asset){
-        const bytes=asset.file.contents;
-        const png=/\.png$/i.test(asset.file.filename);
-        const type=png ? 'image/png' : 'image/jpeg';
-        let meta={};
-        // Dimensions are only a resize hint. Always check the decoded result.
-        if (limit<8192 && png && bytes.byteLength>=24) {
-          const header=ArrayBuffer.isView(bytes) ? new DataView(bytes.buffer,bytes.byteOffset,24) : new DataView(bytes,0,24);
-          meta.width=header.getUint32(16);
-          meta.height=header.getUint32(20);
-        } else if (limit<8192 && !png) {
-          const header=ArrayBuffer.isView(bytes) ? new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength) : new Uint8Array(bytes);
-          meta=__jpegDimensions(header,true) || meta;
-        }
-        children.add(asset);
-        __embeddedLane({signal,priority:opts.priority},()=>
-          __decodeBitmap(bytes,type,meta,limit,signal,handler.imgParser,asset)
-        ).then(bitmap=>{
-          if (signal.aborted || __assetDisposed || !app.graphicsDevice) {
-            bitmap.close();
-            done(Error('Model texture loading stopped.'));
-            return;
-          }
-          asset.once('unload',()=>bitmap.close());
-          done(null,bitmap);
-          asset.file.contents=null;
-        },error=>done(error));
-      },
-      open(url,data,device,options){
-        return handler.imgParser.open(url,data,device,options);
-      }
-    };
+    state.models.set(prefix,{limit,signal,priority:opts.priority,children});
+    function restoreName(image,label){
+      if (label===undefined) delete image.name;
+      else image.name=label;
+    }
     // Temporary tags distinguish concurrent container loads from project
     // textures. Restore authored labels before material construction.
     model.options={...original,image:{
@@ -166,17 +162,18 @@ export const TEXTURE_RUNTIME = String.raw`
       },
       postprocess(image,asset){
         if (!names.has(image)) return;
-        const label=names.get(image);
-        if (label===undefined) delete image.name;
-        else image.name=label;
+        restoreName(image,names.get(image));
+        names.delete(image);
         if (asset.name.startsWith(prefix)) asset.name=asset.name.slice(prefix.length);
         if (asset.resource?.name?.startsWith(prefix)) asset.resource.name=asset.resource.name.slice(prefix.length);
       }
     }};
-    handler.addParser(parser);
     return function(failed){
-      handler.removeParser(parser);
+      state.models.delete(prefix);
       model.options=original;
+      // A failed GLB can skip postprocess for some embedded images.
+      for (const [image,label] of names) restoreName(image,label);
+      names.clear();
       if (failed) for (const asset of children) {
         asset.unload();
         app.assets?.remove(asset);
@@ -194,12 +191,26 @@ export const TEXTURE_RUNTIME = String.raw`
     if (state.textures) return;
     const handler=app.assets.loader.getHandler('texture');
     if (!handler?.addParser || !handler.imgParser) throw Error('Include the PlayCanvas texture handler.');
+    // PlayCanvas selects a parser during both load and open. One stable
+    // parser routes concurrent models without walking all pending GLBs.
+    const models=state.models=new Map();
+    function modelFor(asset){
+      const name=asset?.name;
+      if (!models.size || !name?.startsWith(__modelTag)) return;
+      const model=models.get(name.slice(0,name.indexOf('-',__modelTag.length)+1));
+      if (model && (asset.file?.contents || model.children.has(asset))) return model;
+    }
     const parser={
-      canParse:({asset})=>__textureOwners.has(asset),
+      canParse({asset,ext}){
+        return __textureOwners.has(asset) ||
+          ((ext==='png' || ext==='jpg' || ext==='jpeg') && !!modelFor(asset));
+      },
       load(url,done,asset){
         const entry=__textureOwners.get(asset);
-        if (entry.data) done(null,entry.data);
-        else done(Error('Texture source unavailable.'));
+        if (entry?.data) return done(null,entry.data);
+        const model=modelFor(asset);
+        if (model) return __loadEmbeddedImage(app,handler,asset,done,model);
+        done(Error('Texture source unavailable.'));
       },
       open(url,data,device,options){
         return data.texture || handler.imgParser.open(url,data,device,options);
@@ -210,6 +221,7 @@ export const TEXTURE_RUNTIME = String.raw`
     state.textures=new Set();
     state.disposers.add(()=>{
       for (const dispose of state.textures) {try {dispose();} catch {}}
+      models.clear();
       handler.removeParser(parser);
     });
   }

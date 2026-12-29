@@ -10,8 +10,6 @@ const limits = {
   textureBytes: 16 * 1024 ** 3,
   vertexBufferBytes: 16 * 1024 ** 3,
   indexBufferBytes: 16 * 1024 ** 3,
-  animationSamples: Number.MAX_SAFE_INTEGER,
-  animationDeferrals: Number.MAX_SAFE_INTEGER,
   rangeReads: Number.MAX_SAFE_INTEGER,
   streamedBytes: Number.MAX_SAFE_INTEGER,
   physicsWorkers: 2,

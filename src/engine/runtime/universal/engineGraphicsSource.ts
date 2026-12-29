@@ -137,7 +137,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       if (binding.idle!==idle) {
         binding.idle=idle;
         binding.reset();
-        clearWindow();
+        if (idle) yieldResolution(binding);
       } else {syncSampling();binding.syncPresentation();}
     }
     // One report per application. Include custom profiling marks from active
@@ -173,6 +173,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       dispose:function(destroying=false){
         if (stopped) return;
         stopped = true;
+        yieldResolution(binding);
         pendingSizes.delete(binding);
         engineBindings.delete(binding);
         appBindings.delete(engine);
@@ -196,11 +197,8 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
           const budget=frameBudget();
           if (dt>Math.max(34,budget*1.5)) binding.longFrames++;
           if (dt>budget*1.5+1) binding.missed+=Math.max(1,Math.round(dt/budget)-1);
-          if (automaticGraphics && dynamicResolution() && binding.sampleAllowed() &&
-              (engineBindings.size===1 || engineBindings.values().next().value===binding)) {
-            binding.native.sampleLoad(now);
-            sampleResolution(dt,now,binding.native);
-          }
+          if (automaticGraphics && dynamicResolution() && binding.sampleAllowed())
+            samplePresentation(binding,dt,now);
         }
         report(now);
       }
@@ -341,13 +339,13 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         intentional=false;
       } else if (binding.frames && binding.due && !intentional) {
         intentional=true;
-        clearWindow();
+        yieldResolution(binding);
       }
     }
     function rendered(){presented=true;}
     function resetSamples(){
       binding.reset();
-      resetAdaptation();
+      yieldResolution(binding);
     }
     document.addEventListener('visibilitychange',resetSamples);
     device.on?.('devicerestored',resetSamples);

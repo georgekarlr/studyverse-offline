@@ -37,6 +37,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   );
 
   return String.raw`
+  const __maxConcurrentGuestRequests = 4;
   ${options.manifest?.length ? LARGE_GAME_RUNTIME + PROGRESSIVE_ASSET_RUNTIME + TEXTURE_RUNTIME : ''}
   ${withWasm ? PROJECT_WASM_RUNTIME : ''}
   ${PLAYCANVAS_ASSET_RUNTIME}
@@ -57,7 +58,6 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   const __v2RangeSupported = __policy && typeof __policy.v2RangeSupported === 'boolean'
     ? __policy.v2RangeSupported
     : true;
-  const __maxConcurrentGuestRequests = 4;
   const __maxQueuedGuestRequests = 32;
   const __inlineAssetStore = new Map();
   ${IDLE_LIST_SOURCE}

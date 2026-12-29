@@ -1,5 +1,4 @@
 import { NATIVE_PERFORMANCE_SOURCE } from './nativePerformanceSource';
-import { ANIMATION_SCHEDULER_SOURCE } from './animationSchedulerSource';
 import { FRAME_TOOLS_SOURCE, FRAME_SECTIONS_SOURCE } from './frameToolsSource';
 import { WORLD_STREAMING_SOURCE } from './worldStreamingSource';
 import { GAME_MODE_SOURCE, PREWARM_SOURCE } from './gameModeSource';
@@ -39,13 +38,10 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false, imports?: readonly 
   ${FRAME_TOOLS_SOURCE}
   ${MEMORY_PRESSURE_SOURCE}
 
-  var animationSamples=0, animationDeferrals=0;
   // Share bounded, once-per-report telemetry between the SDK loop and the
   // engine adapters. A resource estimate covers only explicitly tracked bytes.
   function frameResources(app) {
     var metrics = memoryMetrics();
-    metrics.animationSamples=animationSamples;
-    metrics.animationDeferrals=animationDeferrals;
     try {
       var assets = window.StudyVerseAssets?.getStats?.();
       if (assets) {
@@ -209,7 +205,6 @@ export function createGuestSdkModuleFactoryProperty(bridgeOnly = false, imports?
 
 const dependencies: Partial<Record<UniversalSdkExportName, readonly UniversalSdkExportName[]>> = {
   createLoop: ['createFixedStep', 'prewarmShaders'],
-  createAnimationScheduler: ['registerGameplayMotion'],
   createWorldStreamer: ['createResourceTracker'],
 };
 
@@ -241,7 +236,6 @@ const services: Record<UniversalSdkExportName, string> = {
   registerGameplayMotion: GAMEPLAY_MOTION_SOURCE,
   prewarmShaders: PREWARM_SOURCE,
   supportsWasmSimd: WASM_SIMD_SOURCE,
-  createAnimationScheduler: ANIMATION_SCHEDULER_SOURCE,
   createWorldStreamer: WORLD_STREAMING_SOURCE,
   createLifecycle: `
   function createLifecycle() {
@@ -521,13 +515,13 @@ const services: Record<UniversalSdkExportName, string> = {
     function nowMs() {
       return typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
     }
-    function getStats() {
+    function getStats(options) {
       const samples=binding?.frames;
-      const stats=samples?.read();
+      const stats=options?.percentiles===true ? samples?.read() : samples?.latest;
       return {
         ...engineStats(frameApp),
         ...(sections ? sections.stats() : {}),
-        fps: stats?.fps ?? 0,
+        fps: samples?.fps ?? 0,
         avgFrameMs: Math.round((samples?.average ?? 16.67) * 100) / 100,
         lastFrameMs: Math.round((samples?.last ?? 0) * 100) / 100,
         droppedFrames: binding?.missed ?? 0,

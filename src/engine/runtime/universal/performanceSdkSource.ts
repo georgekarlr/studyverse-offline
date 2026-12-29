@@ -79,17 +79,31 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     });
   }
   function frameBudget(){return 1000/(graphicsRate() || 60);}
-  let spareCadence=0;
+  let spareCadence=0, resolutionDriver=null, lastDriverDraw=0;
+  // Only an application actually presenting eligible frames can steer the
+  // shared resolution. Inactive canvases cannot reset another app's sample.
+  function yieldResolution(binding){
+    if (binding===resolutionDriver) resolutionDriver=null;
+  }
   function clearWindow(){
     slowTime=fastTime=windowMs=windowFrames=spareCadence=0;
   }
   function resetAdaptation(){
+    resolutionDriver=null;
     clearWindow();
     lastScaleAt=0;
   }
-  // Only the primary active PlayCanvas binding submits presentations.
-  function sampleResolution(ms,now,native) {
+  function samplePresentation(binding,ms,now){
+    if (resolutionDriver!==binding) {
+      if (resolutionDriver && now-lastDriverDraw<1000 &&
+          !resolutionDriver.app.xr?.active && resolutionDriver.sampleAllowed()) return;
+      resolutionDriver=binding;
+      clearWindow();
+    }
+    lastDriverDraw=now;
     if (ms>250) {clearWindow();return;}
+    const native=binding.native;
+    native.sampleLoad(now);
     // Average uneven display intervals. A 45 FPS cap on a 60 Hz display
     // alternates short and long frames even at steady performance.
     windowMs+=ms;windowFrames++;

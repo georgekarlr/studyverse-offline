@@ -57,7 +57,7 @@ export const GAMEPLAY_MOTION_SOURCE = String.raw`
       const next=shouldPause();
       if (suspended===next) return;
       suspended=next;
-      for (const [component,state] of entries) if (state.owners) setPaused(component,state,next);
+      for (const [component,state] of entries) setPaused(component,state,next);
     }
     // PlayCanvas supplies the actual component being removed. Sound slots
     // share a component and can be replaced, so index their original owner.
@@ -98,11 +98,9 @@ export const GAMEPLAY_MOTION_SOURCE = String.raw`
       entries.delete(component);
       state.component=null;
       if (restore) setPaused(component,state,false);
-      if (state.tracks) for (const release of state.tracks) release();
-      state.tracks=null;
       state.owner=state.listeners=state.audio=state.held=null;
     }
-    function track(component,kind,owner=component,releaseTrack,pause=true){
+    function track(component,kind,owner=component){
       let state=entries.get(component);
       if (!state) {
         state={component,kind,owner,held:false,owners:0};
@@ -119,28 +117,18 @@ export const GAMEPLAY_MOTION_SOURCE = String.raw`
             component.on('stop',forget),component.on('end',forget)];
         }
       }
-      if (releaseTrack) (state.tracks ??= new Set()).add(releaseTrack);
-      if (pause && ++state.owners===1 && suspended) setPaused(component,state,true);
+      if (++state.owners===1 && suspended) setPaused(component,state,true);
       let active=true;
       return function release(){
         if (!active) return;
         active=false;
-        if (!state.component) return;
-        if (releaseTrack) state.tracks.delete(releaseTrack);
-        if (pause) state.owners--;
-        if (state.owners) return;
-        if (!state.tracks?.size) detach(state,true);
-        else if (pause) setPaused(component,state,false);
+        if (state.component && --state.owners===0) detach(state,true);
       };
     }
     binding.cleanup(function(destroying){
       for (const state of entries.values()) detach(state,!destroying);
     });
     return {sync,track};
-  }
-  function trackMotion(binding,component,kind,owner,releaseTrack,pause){
-    if (!binding.motion) binding.motion=gameplayMotion(binding);
-    return binding.motion.track(component,kind,owner,releaseTrack,pause);
   }
   function registerGameplayMotion({animations=[],particles=[],sprites=[],sounds=[]}={}) {
     if (!Array.isArray(animations) || !Array.isArray(particles) || !Array.isArray(sprites) || !Array.isArray(sounds) ||
@@ -151,15 +139,16 @@ export const GAMEPLAY_MOTION_SOURCE = String.raw`
       const binding=bindingFor(component?.system?.app);
       const Type=binding?.library[kind];
       if (!Type || !(component instanceof Type)) throw Error('Provide an active PlayCanvas gameplay component.');
+      const motion=(binding.motion ??= gameplayMotion(binding));
       if (kind==='SoundComponent') {
         const keys=names ?? Object.keys(component.slots);
         if (!Array.isArray(keys) || !keys.length) throw Error('Provide gameplay sound slots.');
         for (const name of keys) {
           const slot=component.slot(name);
           if (!(slot instanceof binding.library.SoundSlot)) throw Error('Choose an existing PlayCanvas sound slot.');
-          releases.push(trackMotion(binding,slot,'SoundSlot',component));
+          releases.push(motion.track(slot,'SoundSlot',component));
         }
-      } else releases.push(trackMotion(binding,component,kind));
+      } else releases.push(motion.track(component,kind));
     }
     function release(){while (releases.length) releases.pop()();}
     try {

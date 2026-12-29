@@ -74,6 +74,7 @@ export const NATIVE_PERFORMANCE_SOURCE = String.raw`
       cpu=cpu ? cpu*.8+spent*.2 : spent;
     }
     function lost(){
+      yieldResolution(binding);
       release();
       memory.next=0;
       sampleEngineMemory(memory,0);

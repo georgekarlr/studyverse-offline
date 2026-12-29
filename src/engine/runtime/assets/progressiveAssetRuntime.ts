@@ -10,21 +10,35 @@ export const PROGRESSIVE_ASSET_RUNTIME = String.raw`
     if (__assetDisposed || signal?.aborted) throw Error('Asset loading stopped.');
   }
 
-  // Do not allocate large contiguous buffers or start another full bitmap
-  // decode until the previous job settles. Queued jobs own no asset bytes.
-  function __assetLane(maxQueued=16) {
-    const waiting = [];
-    let busy = false;
-    function pump() {
-      if (busy || __assetDisposed || !waiting.length) return;
-      const next = waiting.findIndex(job => !job.background);
-      const [job] = waiting.splice(Math.max(0,next),1);
+  // The read lane reserves encoded bytes through decode, including time
+  // waiting for the decoder. A large file always has a way to run alone.
+  function __assetLane(maxQueued=16,parallelReads=false) {
+    const waiting=[];
+    let active=0,reserved=0;
+    function run(job){
       job.detach();
-      busy = true;
+      active++;
+      reserved+=job.bytes;
       Promise.resolve().then(() => {
         __checkAssetWork(job.signal);
         return job.run();
-      }).then(job.resolve,job.reject).finally(() => {busy=false;pump();});
+      }).then(job.resolve,job.reject).finally(() => {
+        active--;
+        reserved-=job.bytes;
+        pump();
+      });
+    }
+    function pump() {
+      if (__assetDisposed || !waiting.length) return;
+      const limit=!parallelReads || __underPressure ? 1 : __smallWorkingSet() ? 2 : __maxConcurrentGuestRequests;
+      const budget=parallelReads ? Math.min(16*__chunkBytes,(__policy?.workingSetBudgetBytes || 96*__chunkBytes)/8) : 0;
+      while (active<limit && waiting.length) {
+        const index=Math.max(0,waiting.findIndex(job=>!job.background));
+        const job=waiting[index];
+        if (active && (reserved+job.bytes>budget || (job.background && active>=limit/2))) break;
+        waiting.splice(index,1);
+        run(job);
+      }
     }
     __assetJobs.add(() => {
       for (const job of waiting.splice(0)) {
@@ -32,11 +46,11 @@ export const PROGRESSIVE_ASSET_RUNTIME = String.raw`
         job.reject(Error('Asset runtime disposed.'));
       }
     });
-    return (opts,run) => new Promise((resolve,reject) => {
+    return (opts,run,bytes=0) => new Promise((resolve,reject) => {
       const signal = opts?.signal;
       __checkAssetWork(signal);
       if (waiting.length>=maxQueued) throw Error('Too many pending loads. Load the scene in stages.');
-      const job = {run,resolve,reject,signal,background:opts?.priority==='background',
+      const job = {run,resolve,reject,signal,bytes,background:opts?.priority==='background',
         detach:()=>signal?.removeEventListener('abort',cancel)};
       function cancel() {
         const index = waiting.indexOf(job);
@@ -44,6 +58,7 @@ export const PROGRESSIVE_ASSET_RUNTIME = String.raw`
         waiting.splice(index,1);
         job.detach();
         reject(Error('Asset loading stopped.'));
+        pump();
       }
       waiting.push(job);
       signal?.addEventListener('abort',cancel,{once:true});
@@ -51,7 +66,9 @@ export const PROGRESSIVE_ASSET_RUNTIME = String.raw`
     });
   }
   const __queueLargeRead = __assetLane();
-  const __queueBitmap = __assetLane();
+  const __queueBitmapRead = __assetLane(16,true);
+  // Standalone textures and embedded model images share one decoder.
+  const __queueBitmap = __assetLane(128+__maxConcurrentGuestRequests);
 
   function __idleAssetTurn(signal) {
     return new Promise((resolve,reject) => {

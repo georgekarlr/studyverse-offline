@@ -53,7 +53,7 @@ test('Named SDK imports, aliases and re-exports include one copy of each depende
     import {clock, settings} from './tools.js';
     export function check(){return [run===clock, settings({n:1}).get().n, SDK_VERSION];}
   `,[{path:'tools.js',content:"export { createLoop as clock, createSettings as settings } from 'studyverse/sdk';"}]);
-  assert.deepEqual(entry().check(),[true,1,'4.12.0']);
+  assert.deepEqual(entry().check(),[true,1,'4.13.0']);
   assert.equal(source.match(/function createLoop\(/g)?.length,1);
   assert.equal(source.match(/function createFixedStep\(/g)?.length,1);
   assert.match(source,/function prewarmShaders\(/);
@@ -79,21 +79,15 @@ test('SDK namespace, wildcard and dynamic access keep the complete interface acr
 
 test('Standalone named SDK services keep their private helpers and omit browser-only clocks', () => {
   const {source,sdk}=compileSdkImports(`
-    import {createAnimationScheduler,createWorldStreamer,createPlayCanvasApp} from 'studyverse/sdk';
+    import {registerGameplayMotion,createWorldStreamer,createPlayCanvasApp} from 'studyverse/sdk';
   `);
-  assert.match(source,/function trackMotion\(/);
+  assert.match(source,/function gameplayMotion\(/);
   assert.match(source,/function createResourceTracker\(/);
   assert.doesNotMatch(source,/function (browserFrameClock|standaloneAudioContext|createLoop|createAudio|frameSections)\(/);
   assert.equal(sdk.createResourceTracker,undefined);
-  assert.equal(sdk.registerGameplayMotion,undefined);
-  const scheduler=sdk.createAnimationScheduler();
-  assert.equal(scheduler.update(0.016),0);
-  let sampled=0;
-  scheduler.add(()=>sampled++,{critical:true});
-  assert.equal(scheduler.update(0.016),1);
-  scheduler.dispose();
-  assert.equal(scheduler.update(0.016),0);
-  assert.equal(sampled,1);
+  assert.equal(typeof sdk.registerGameplayMotion,'function');
+  assert.equal(sdk.createAnimationScheduler,undefined);
+  assert.doesNotMatch(source,/customPoses|animationSamples|animationDeferrals|createAnimationScheduler/);
 });
 
 test('P05: retired engines and packages cannot be resolved, loaded or compiled', async () => {

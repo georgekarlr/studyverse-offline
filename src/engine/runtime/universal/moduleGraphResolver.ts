@@ -368,6 +368,7 @@ function resolveImportTarget(
 }
 
 const retiredSdkImports = new Map([
+  ['createAnimationScheduler', 'Use PlayCanvas AnimComponent.evaluationInterval and offscreenUpdate. Register gameplay pauses with registerGameplayMotion.'],
   ['createQualityHelper', 'Read getPerformanceProfile() or use onPerformanceProfileChange(listener). PlayCanvas supplies frame timings automatically.'],
   ['createPhysicsSleep', 'Use PlayCanvas entity state and fixed-step movement. Skip inactive objects in your simulation.'],
   ['createInput', 'Use PlayCanvas Keyboard, Mouse, TouchDevice or GamePads for gameplay and HTML events for accessible controls.'],

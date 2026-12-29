@@ -7,7 +7,7 @@ class Entity {enabled=true;}
 class MeshInstance {visible=false;}
 
 function makeGuest(fourCC = 'DXT1', decode?: (input:unknown,options?:ImageBitmapOptions)=>Promise<unknown>,
-  singleLevel=false, broker=false, {edge=8,ranges=true,cacheBudget=0}={}) {
+  singleLevel=false, broker=false, {edge=8,ranges=true,cacheBudget=0,workingSetBudgetBytes=0,tileBytes=0}={}) {
   const mipCount=singleLevel ? 1 : 1+Math.log2(edge);
   let blocks=0;
   for (let i=0;i<mipCount;i++) blocks+=Math.max(1,(edge>>i)/4)**2;
@@ -24,11 +24,11 @@ function makeGuest(fourCC = 'DXT1', decode?: (input:unknown,options?:ImageBitmap
   ];
   const script = buildGuestAssetRuntimeScript({
     tokenExpr: '"token"',
-    manifest: files.map(f => ({path:f.path, mimeType:f.mediaType, byteLength:Buffer.byteLength(f.dataBase64,'base64')})),
+    manifest: files.map(f => ({path:f.path, mimeType:f.mediaType, byteLength:(f.path==='tile.png' && tileBytes) || Buffer.byteLength(f.dataBase64,'base64')})),
   });
   assert.doesNotMatch(script, /decodeGlbModel|compressedTexImage2D|gl\.bindTexture/);
   const messages:Array<{type:string,path:string,requestId:string,offset:number,length:number}>=[];
-  const win = {__STUDYVERSE_POLICY__:{v2RangeSupported:ranges,encodedCacheBudgetBytes:cacheBudget},
+  const win = {__STUDYVERSE_POLICY__:{workingSetBudgetBytes,v2RangeSupported:ranges,encodedCacheBudgetBytes:cacheBudget},
     addEventListener(){}, removeEventListener(){}, parent:{postMessage(message:typeof messages[number]){
     if (['STUDYVERSE_ASSET_REQUEST','STUDYVERSE_ASSET_CANCEL','STUDYVERSE_ASSET_RANGE_REQUEST'].includes(message.type))
       messages.push(message);
@@ -665,16 +665,18 @@ test('Embedded PNG and JPEG resize at decode, with a measured fallback for unkno
     assert.equal(asset.name,'surface-1');
     requests[0].complete(null,{});
     await pending;
-    assert.equal(parsers.size,0);
+    assert.equal(parsers.size,1);
+    assert.equal(parser.canParse({asset,ext}),false);
     assert.equal(api.getStats().optimizedTextures,1);
     asset.loaded=true;
     asset.unload();
     assert.equal(closed,decodes);
     api.dispose();
+    assert.equal(parsers.size,0);
   }
 });
 
-test('Container failure releases the temporary image parser, allowing an uncapped retry',async()=>{
+test('Container failure drops only the model context and reuses the app parser on retry',async()=>{
   const {api,requests,parsers}=makeGuest('DXT1',async()=>({}));
   const env=makeGuest('DXT1',async()=>({}));
   const pending=env.api.loadModel(env.app,'model.glb');
@@ -682,14 +684,122 @@ test('Container failure releases the temporary image parser, allowing an uncappe
   assert.equal(env.parsers.size,1);
   assert.equal(parsers.size,0);
   assert.equal(requests.length,0);
+  const [parser]=env.parsers;
+  const input={bufferView:0,mimeType:'image/png',name:'surface'};
+  (env.app.assets.list()[0].options as any).image.preprocess(input);
+  const query={ext:'png',asset:{name:input.name+'-1',file:{contents:new ArrayBuffer(1)}}};
+  assert.equal(parser.canParse(query),true);
   env.requests[0].complete('bad container');
   await assert.rejects(pending,/loading stopped/);
-  assert.equal(env.parsers.size,0);
+  assert.equal(parser.canParse(query),false);
+  assert.equal(input.name,'surface');
   const retry=env.api.loadModel(env.app,'model.glb',{original:true});
   await flush();
   env.requests[1].complete(null,{});
   assert.ok((await retry).loaded);
-  assert.equal(env.parsers.size,0);
+  assert.deepEqual([...env.parsers],[parser]);
   env.api.dispose();
+  assert.equal(env.parsers.size,0);
   api.dispose();
+});
+
+test('Simultaneous GLBs and raster textures share one parser and independent resize limits',async()=>{
+  const {api,app,requests,parsers}=makeGuest('DXT1',async (_input,options)=>({
+    width:options?.resizeWidth ?? 2048,height:options?.resizeHeight ?? 1024,close(){},
+  }));
+  const sizes=[512,1024];
+  const models=sizes.map((maxSize,i)=>api.loadModel(app,'model.glb',{revision:String(i),maxSize}));
+  await flush();
+  const [parser]=parsers;
+  const images=app.assets.list().map(model=>{
+    const hooks=(model.options as any).image;
+    const input={bufferView:0,mimeType:'image/png',name:'surface'};
+    hooks.preprocess(input);
+    const contents=new ArrayBuffer(24);
+    new DataView(contents).setUint32(16,2048);
+    new DataView(contents).setUint32(20,1024);
+    const asset=new Asset(input.name+'-1','texture',{url:'embedded',filename:'embedded.png',contents});
+    return {hooks,input,asset};
+  });
+  assert.equal(images.length,2);
+  const tile=await api.loadTexture(app,'tile.png');
+  assert.deepEqual([...parsers],[parser]);
+  // Complete in reverse order. The first model must remain routable.
+  for (const i of [1,0]) {
+    const {asset,input,hooks}=images[i];
+    assert.ok(parser.canParse({asset,ext:'png'}));
+    const bitmap=await new Promise<{width:number}>(resolve=>parser.load('',(error:unknown,value:{width:number})=>{
+      assert.ifError(error);
+      resolve(value);
+    },asset));
+    assert.equal(bitmap.width,sizes[i]);
+    assert.ok(parser.canParse({asset,ext:'png'}));
+    hooks.postprocess(input,asset);
+    assert.equal(asset.name,'surface-1');
+    assert.equal(input.name,'surface');
+    requests[i].complete(null,{});
+    await models[i];
+    asset.loaded=true;
+    asset.unload();
+  }
+  tile.dispose();
+  app.fire('destroy');
+  assert.equal(parsers.size,0);
+  api.dispose();
+});
+
+test('Four small texture reads overlap but only one bitmap decodes at a time',async()=>{
+  let release!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  let started=0,active=0,peak=0;
+  const {api,app,messages,deliver}=makeGuest('DXT1',async()=>{
+    started++;
+    peak=Math.max(peak,++active);
+    await gate;
+    active--;
+    return {width:8,height:8,close(){}};
+  },false,true);
+  const loads=Array.from({length:6},(_,i)=>api.loadTexture(app,'tile.png',{revision:String(i)}));
+  await flush();
+  assert.equal(messages.length,4);
+  for (let i=0;i<4;i++) deliver(i);
+  await flush();
+  assert.equal(started,1);
+  assert.equal(messages.length,4,'encoded bytes stay reserved through decode');
+  release();
+  await flush();
+  assert.equal(messages.length,6);
+  deliver(4);deliver(5);
+  for (const handle of await Promise.all(loads)) handle.dispose();
+  assert.equal(peak,1);
+  assert.equal(started,6);
+  assert.equal(app.assets.list().length,0);
+  api.dispose();
+});
+
+test('Texture read limits honor memory, priority and cancellation without allocating oversized buffers',async()=>{
+  const mib=1024*1024;
+  for (const [workingSetBudgetBytes,tileBytes,pressure,background,limit] of [
+    [64*mib,2,false,false,2],
+    [256*mib,2,true,false,1],
+    [256*mib,2,false,true,2],
+    [96*mib,5*mib,false,false,2],
+    [256*mib,20*mib,false,false,1],
+  ] as const) {
+    const {api,messages}=makeGuest('DXT1',async()=>{throw Error('Unexpected decode');},false,true,
+      {workingSetBudgetBytes,tileBytes});
+    api.setMemoryPressure(pressure);
+    const stop=new AbortController();
+    const loads=Promise.allSettled(Array.from({length:6},(_,i)=>api.loadTextureBitmap('tile.png',{
+      revision:String(i),signal:stop.signal,priority:background?'background':'required',
+    })));
+    await flush();
+    assert.equal(messages.length,limit);
+    stop.abort();
+    assert.ok((await loads).every(x=>x.status==='rejected'));
+    await flush();
+    assert.equal(messages.filter(m=>m.type==='STUDYVERSE_ASSET_REQUEST').length,limit);
+    assert.equal(messages.filter(m=>m.type==='STUDYVERSE_ASSET_CANCEL').length,limit);
+    api.dispose();
+  }
 });

@@ -13,6 +13,7 @@ export function loadGuestSdkInMockEnv(overrides: {
   observer?: unknown;
   assetSource?: string;
   mapType?: MapConstructor;
+  floatType?: Float64ArrayConstructor;
 } = {}) {
   const cleanups: Array<() => void> = [];
   const docListeners = new Map<string, Set<(ev?: unknown) => void>>();
@@ -98,6 +99,7 @@ export function loadGuestSdkInMockEnv(overrides: {
     'Worker',
     'ResizeObserver',
     'Map',
+    'Float64Array',
     `
     const globalThis = window;
     if (Worker) globalThis.Worker = Worker;
@@ -130,7 +132,8 @@ export function loadGuestSdkInMockEnv(overrides: {
     },
     MockWorker,
     overrides.observer,
-    overrides.mapType ?? Map
+    overrides.mapType ?? Map,
+    overrides.floatType ?? Float64Array
   );
 
   return {
