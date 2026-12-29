@@ -19,7 +19,7 @@ export function prepareInlineSessionAssets(inspected:InspectedEntries) {
   assets.push(entry);
   assetManifest.push({
    path:entry.path,mimeType:entry.mediaType,byteLength:entry.byteLength,
-   ...('width' in metadata ? {width:metadata.width,height:metadata.height}:{})
+   ...('width' in metadata ? {width:metadata.width,height:metadata.height} : {modelGpu:metadata.modelGpu})
   });
  }
  return {assets,assetManifest};

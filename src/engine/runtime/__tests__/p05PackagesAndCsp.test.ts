@@ -53,10 +53,11 @@ test('Named SDK imports, aliases and re-exports include one copy of each depende
     import {clock, settings} from './tools.js';
     export function check(){return [run===clock, settings({n:1}).get().n, SDK_VERSION];}
   `,[{path:'tools.js',content:"export { createLoop as clock, createSettings as settings } from 'studyverse/sdk';"}]);
-  assert.deepEqual(entry().check(),[true,1,'4.24.0']);
+  assert.deepEqual(entry().check(),[true,1,'4.25.0']);
   assert.equal(source.match(/function createLoop\(/g)?.length,1);
   assert.equal(source.match(/function createFixedStep\(/g)?.length,1);
   assert.match(source,/function prewarmShaders\(/);
+  assert.doesNotMatch(source,/function (modelAllocations|allocationLedger|disposeSingleResource)\(/);
   assert.doesNotMatch(source,/function (createWorker|createWorldStreamer|createPlayCanvasApp|createAudio|customPoses)\(/);
   assert.equal(sdk.createFixedStep,undefined);
   assert.ok(Object.isFrozen(sdk));
@@ -190,7 +191,7 @@ test('P05: PlayCanvas runs in every mode without enabling WebAssembly or workers
       assert.equal(typeof pc.Application,'function');
       assert.equal(sdk.bindGraphicsEngine,undefined);
       assert.equal(sdk.bindPlayCanvas,undefined);
-      assert.equal(sdk.SDK_VERSION,'4.24.0');
+      assert.equal(sdk.SDK_VERSION,'4.25.0');
     }
 
     const withAsset = buildSessionSandboxDocument({

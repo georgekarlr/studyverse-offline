@@ -1,8 +1,10 @@
+import { glbImageSources } from './glbImageSources.js';
 import { jpegDimensions } from './jpegDimensions.js';
 
 // Inject the native container hooks only for projects that declare GLB assets.
 export const MODEL_RUNTIME = String.raw`
   const __jpegDimensions=(${jpegDimensions.toString()});
+  const __glbImageSources=(${glbImageSources.toString()});
   // A different texture limit does not change rigid geometry. Ask the
   // native container parser for materials and images only, and give each
   // render its own references to the existing PlayCanvas meshes. Skins,
@@ -27,8 +29,10 @@ export const MODEL_RUNTIME = String.raw`
         for (let j=0;j<meshes.length;j++) {
           const index=data.meshDefaultMaterials[meshes[j].id];
           if (!(index>=count)) continue;
-          const source=primitives[j].material;
-          if (!data.materials[index]?.flatShading || source==null || source>=count ||
+          // PlayCanvas generates one extra flat material for primitives
+          // without an authored material. Keep it distinct from material 0.
+          const source=primitives[j].material ?? -1;
+          if (!data.materials[index]?.flatShading || source>=count ||
               (flat[index-count]!=null && flat[index-count]!==source)) return;
           flat[index-count]=source;
         }
@@ -36,6 +40,8 @@ export const MODEL_RUNTIME = String.raw`
       if (flat.includes(null)) return;
     }
     // Take the references before parsing so the donor can unload immediately.
+    const implicit=flat.indexOf(-1);
+    const defaultFlat=implicit<0 ? null : data.materials[count+implicit].clone();
     const renders=data.renders.map(source=>{
       const render=new source.constructor();
       render.meshes=source.meshes.slice();
@@ -45,7 +51,7 @@ export const MODEL_RUNTIME = String.raw`
     const {meshDefaultMaterials,meshVariants}=data;
     asset.options={...original,skipMeshes:true,global:{postprocess(_gltf,result){
       for (const index of flat) {
-        const material=result.materials[index].clone();
+        const material=index===-1 ? defaultFlat : result.materials[index].clone();
         material.flatShading=true;
         material.update();
         result.materials.push(material);
@@ -56,7 +62,10 @@ export const MODEL_RUNTIME = String.raw`
     }}};
     return failed=>{
       asset.options=original;
-      if (failed) for (const render of renders) render.destroy();
+      if (failed) {
+        defaultFlat?.destroy();
+        for (const render of renders) render.destroy();
+      }
     };
   }
 
@@ -168,44 +177,11 @@ export const MODEL_RUNTIME = String.raw`
     const header=new DataView(bytes.buffer,bytes.byteOffset,24);
     return {width:header.getUint32(16),height:header.getUint32(20)};
   }
-  // The validator only admits embedded PNG/JPEG and core glTF materials.
-  // Redirect identical image spans through PlayCanvas's texture hook. The
-  // engine still selects the sampler and clones textures for different ones.
-  // Preserve authored indices, labels and the original binary.
-  function __modelSources(gltf,jobs){
-    const textures=gltf.textures || [];
-    if (!textures.length) return;
-    for (const material of gltf.materials || []) {
-      const color=material.pbrMetallicRoughness?.baseColorTexture;
-      const light=material.emissiveTexture;
-      if (color) jobs[textures[color.index].source].srgb=true;
-      if (light) jobs[textures[light.index].source].srgb=true;
-    }
-    // At most eight image descriptors. Compare ranges without reading pixels.
-    for (let i=1;i<jobs.length;i++) {
-      const job=jobs[i], image=job.image;
-      const view=gltf.bufferViews?.[image.bufferView];
-      if (!job.targets || !view || image.extras) continue;
-      for (let j=0;j<i;j++) {
-        const other=jobs[j], candidate=other.image;
-        if (!other.targets || job.srgb!==other.srgb || image.mimeType!==candidate.mimeType ||
-            image.name!==candidate.name || candidate.extras) continue;
-        const span=gltf.bufferViews[candidate.bufferView];
-        if (span && view.buffer===span.buffer && (view.byteOffset||0)===(span.byteOffset||0) &&
-            view.byteLength===span.byteLength) {
-          job.alias=other;
-          other.targets.push(...job.targets);
-          job.targets=null;
-          break;
-        }
-      }
-    }
-  }
   function __limitModelImages(app,model,opts,work,limit,dimensions,group){
     if (model.options?.image) return;
     const original=model.options, registry=app.assets, state=__engineFor(app);
     const signal=work.controller.signal;
-    let pending,children,views,gate,remaining,queue,unused;
+    let pending,children,documentData,gate,remaining,queue,unused;
     // PlayCanvas builds meshes after resolving buffer views, before awaiting
     // textures. Hold one view until all textures succeed. This
     // prevents unreachable vertex/index buffers on a first-load image error.
@@ -263,7 +239,7 @@ export const MODEL_RUNTIME = String.raw`
     async function decode(job,buffer){
       if (work.discard) return skip(job);
       if (reuse(job)) return;
-      const view=views[job.image.bufferView], type=job.image.mimeType;
+      const view=documentData.bufferViews[job.image.bufferView], type=job.image.mimeType;
       const bytes=buffer.subarray(view.byteOffset||0,(view.byteOffset||0)+view.byteLength);
       const meta=__modelImageSize(bytes,type), asset=textureAsset(job);
       const bitmap=await __decodeBitmap(bytes,type,meta,limit,signal,__imageParser(app),asset);
@@ -281,6 +257,18 @@ export const MODEL_RUNTIME = String.raw`
     }
     function loadImages(buffer){
       if (!pending) return;
+      // Compare embedded payloads just once per live path and revision. Keep
+      // only source indices and color roles, never the GLB or pixel bytes.
+      const layout=group.layout ??= __glbImageSources(documentData,buffer);
+      for (let i=0;i<layout.length;i++) {
+        const job=pending[i], slot=layout[i];
+        if (!job.targets) continue;
+        job.srgb=slot.srgb;
+        if (slot.source===i) continue;
+        job.alias=pending[slot.source];
+        job.alias.targets.push(...job.targets);
+        job.targets=null;
+      }
       for (let i=0;i<pending.length;i++){
         const job=pending[i];
         job.index=i;
@@ -324,9 +312,7 @@ export const MODEL_RUNTIME = String.raw`
       original?.global?.preprocess?.(gltf);
       remaining=gltf.textures?.length || 0;
       if (!remaining) releaseGeometry(false);
-      if (!pending) return;
-      views=gltf.bufferViews;
-      __modelSources(gltf,pending);
+      documentData=gltf;
     }}};
     if (!options.skipMeshes) options.bufferView={
       processAsync(view,buffers,done){

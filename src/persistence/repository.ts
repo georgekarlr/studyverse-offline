@@ -1,3 +1,4 @@
+import { assetLayout } from '../engine/runtime/assets/assetLayout';
 import { backupImages, readImage, referencedImages, restoreImages, storeImages } from './studyImages';
 import type { StudyImage } from '../types/study';
 import {isSupportedRuntime} from '../marketplace/runtimeLimits';
@@ -575,7 +576,7 @@ export class StudyRepository {
     validateAssetReferenceGraph(checkedAssets);
     const validatedAssets = checkedAssets.map(asset => ({
       path: asset.path, mimeType: asset.mimeType, bytes: asset.bytes,
-      width: asset.width, height: asset.height,
+      ...assetLayout(asset),
     }));
     const contentStore = await this.getContentObjectBackend();
     if (!this.contentBackendOverride && contentStore.backendKind === 'memory') {
@@ -1062,8 +1063,7 @@ export class StudyRepository {
           category: spec.category,
           byteLength: bytes.byteLength,
           sha256: entry.digest.startsWith('sha256:') ? entry.digest.slice(7) : entry.digest,
-          ...(entry.width!==undefined?{width:entry.width}:{}),
-          ...(entry.height!==undefined?{height:entry.height}:{}),
+          ...assetLayout(entry),
           referencedPaths: Object.freeze([]),
         }),
         bytes,
@@ -2141,8 +2141,7 @@ export class StudyRepository {
       const existingManifest = readUniversalAssetManifest(this.sqlite.raw, id);
       const commitInputs: UniversalAssetCommitInput[] = checkedAssets.map(a=>({
         path:a.path,mimeType:a.mimeType,bytes:a.bytes,
-        ...(a.width!==undefined?{width:a.width}:{}),
-        ...(a.height!==undefined?{height:a.height}:{}),
+        ...assetLayout(a),
       }));
 
       let saved:GameModuleRecord|undefined;
@@ -2182,6 +2181,7 @@ export class StudyRepository {
       await this.syncWorkspaceCasLeases();
       if(checkedAssets.length)void requestPersistentStorage();
       const compatAssets:PreparedCandidateAsset[]=checkedAssets.map(a=>({
+        ...assetLayout(a),
         descriptor:{
           path:a.path,
           mediaType:(a.mimeType==='image/png'||a.mimeType==='image/jpeg'||a.mimeType==='image/webp'||a.mimeType==='model/gltf-binary'?a.mimeType:'model/gltf-binary'),
@@ -2200,8 +2200,7 @@ export class StudyRepository {
             category: a.category,
             byteLength: a.byteLength,
             sha256,
-            ...(a.width !== undefined ? { width: a.width } : {}),
-            ...(a.height !== undefined ? { height: a.height } : {}),
+            ...assetLayout(a),
             ...(a.sanitized ? { sanitized: true } : {}),
             referencedPaths: a.referencedPaths,
           }),
@@ -3408,8 +3407,7 @@ export class StudyRepository {
           mimeType:asset.descriptor.mimeType,
           byteLength:verified.byteLength,
           digest,
-          ...(asset.descriptor.width!==undefined?{width:asset.descriptor.width}:{}),
-          ...(asset.descriptor.height!==undefined?{height:asset.descriptor.height}:{}),
+          ...assetLayout(asset.descriptor),
         });
       }
       manifests.push({schemaVersion:1,moduleId:project.moduleId,revision:crypto.randomUUID(),storageBackend:contentStore.backendKind,totalBytes:entries.reduce((n,e)=>n+e.byteLength,0),entries,updatedAt});
@@ -3556,8 +3554,7 @@ export class StudyRepository {
           mimeType: e.mimeType,
           byteLength: e.byteLength,
           digest: e.digest,
-          ...(e.width !== undefined ? { width: e.width } : {}),
-          ...(e.height !== undefined ? { height: e.height } : {}),
+          ...assetLayout(e),
         })),
       });
     }
@@ -3628,8 +3625,7 @@ export class StudyRepository {
         mimeType: e.mimeType,
         byteLength: e.byteLength,
         digest: e.digest,
-        ...(e.width !== undefined ? { width: e.width } : {}),
-        ...(e.height !== undefined ? { height: e.height } : {}),
+        ...assetLayout(e),
       }));
       return {
         schemaVersion: 1,

@@ -266,18 +266,35 @@ export const WORLD_STREAMING_SOURCE = String.raw`
     function prune(keep) {
       records.forEach(function(record,id) { if (!keep.has(id)) releaseRecord(record); });
     }
+    function textureBytes(pc,w,h,cap){
+      const fit=__fitTexture(w,h,cap);
+      return pc.TextureUtils.calcGpuSize(fit?.resizeWidth ?? w,fit?.resizeHeight ?? h,
+        1,pc.PIXELFORMAT_RGBA8,true,false);
+    }
     function prefetchBytes(path){
       let bytes;
       try {bytes=Number(opts.gpuBytes?.(path));} catch (_e) {}
       if (Number.isFinite(bytes) && bytes>0) return bytes;
       const meta=window.StudyVerseAssets?.getMetadata(path);
       const app=opts.app || soleApp(),pc=bindingFor(app)?.library;
+      const type=meta?.mimeType || meta?.mediaType;
+      // A compressed transfer says nothing about resident model memory.
+      // An unknown model can still be requested explicitly.
+      if (type==='model/gltf-binary' || /\.glb$/i.test(path)) {
+        const layout=meta?.modelGpu;
+        if (!layout) return Infinity;
+        const sizes=layout.textureSizes,device=app?.graphicsDevice;
+        let total=layout.geometryBytes+(device?.isWebGPU===false ? 0 : layout.uint8Indices);
+        if (sizes.length) {
+          if (!pc?.TextureUtils || typeof __textureLimit==='undefined') return Infinity;
+          const cap=Math.min(device.maxTextureSize,__textureLimit());
+          for (let i=0;i<sizes.length;i+=2) total+=textureBytes(pc,sizes[i],sizes[i+1],cap);
+        }
+        return total;
+      }
       if (pc?.TextureUtils && meta?.width>0 && meta.height>0 &&
-          typeof __rasterTypes!=='undefined' && __rasterTypes.has(meta.mimeType || meta.mediaType)) {
-        const cap=Math.min(app.graphicsDevice.maxTextureSize,__textureLimit());
-        const fit=__fitTexture(meta.width,meta.height,cap);
-        return pc.TextureUtils.calcGpuSize(fit?.resizeWidth ?? meta.width,fit?.resizeHeight ?? meta.height,
-          1,pc.PIXELFORMAT_RGBA8,true,false);
+          typeof __rasterTypes!=='undefined' && __rasterTypes.has(type)) {
+        return textureBytes(pc,meta.width,meta.height,Math.min(app.graphicsDevice.maxTextureSize,__textureLimit()));
       }
       return meta?.byteLength || 0;
     }

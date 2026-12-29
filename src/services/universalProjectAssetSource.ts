@@ -1,3 +1,4 @@
+import { assetLayout } from '../engine/runtime/assets/assetLayout';
 import { sha256 } from '@noble/hashes/sha256';
 import type { StudyRepository } from '../persistence/repository';
 import type { UniversalAssetManifest } from '../persistence/projectContent/migrationJournal';
@@ -7,7 +8,7 @@ import {
   canonicalizeAssetPath,
   UNIVERSAL_ASSET_MAX_FILE_BYTES,
   validateAssetReferenceGraph,
-  validateUniversalAssetBytes,
+  validateUniversalAssetAsync,
   type ValidatedUniversalAsset,
 } from '../engine/runtime/assets/assetFormatRegistry';
 import type {
@@ -28,8 +29,7 @@ export function createRepositoryAssetByteSource(
         byteLength: entry.byteLength,
         digest: entry.digest,
         ...(entry.mediaType ? { mediaType: entry.mediaType } : {}),
-        ...(entry.width !== undefined ? { width: entry.width } : {}),
-        ...(entry.height !== undefined ? { height: entry.height } : {}),
+        ...assetLayout(entry),
       })
     )
   );
@@ -113,6 +113,7 @@ export function createCandidateAssetByteSource(
       mediaType: asset.descriptor.mediaType,
       byteLength: asset.descriptor.byteLength,
       digest: 'sha256:'+asset.descriptor.sha256,
+      ...assetLayout(asset),
     });
     descriptors.push(desc);
     byPath.set(desc.path, { descriptor: desc, bytes: asset.bytes });
@@ -190,8 +191,7 @@ export function createUniversalDraftAssetByteSource(
       mediaType: asset.descriptor.mimeType,
       byteLength: asset.descriptor.byteLength,
       digest: 'sha256:' + asset.descriptor.sha256,
-      ...(asset.descriptor.width !== undefined ? { width: asset.descriptor.width } : {}),
-      ...(asset.descriptor.height !== undefined ? { height: asset.descriptor.height } : {}),
+      ...assetLayout(asset.descriptor),
     });
     descriptors.push(desc);
     byPath.set(desc.path, { descriptor: desc, bytes: asset.bytes });
@@ -227,8 +227,7 @@ export function createValidatedAssetByteSource(
       mimeType: asset.mimeType,
       mediaType: asset.mimeType,
       byteLength: asset.byteLength,
-      ...(asset.width !== undefined ? { width: asset.width } : {}),
-      ...(asset.height !== undefined ? { height: asset.height } : {}),
+      ...assetLayout(asset),
     });
     descriptors.push(desc);
     byPath.set(desc.path, { descriptor: desc, bytes: asset.bytes });
@@ -271,7 +270,7 @@ export async function readAndValidateUniversalAssetFile(
   if (rawBytes.byteLength !== file.size) {
     throw new Error(`Asset "${path}" changed on disk while reading.`);
   }
-  const validated = validateUniversalAssetBytes(path, rawBytes, options);
+  const validated = await validateUniversalAssetAsync(path, rawBytes, options);
   const next = [...existing.filter((item) => item.path !== path), validated];
   validateAssetReferenceGraph(next);
   return next;

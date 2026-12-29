@@ -1,3 +1,4 @@
+import { assetLayout, type AssetLayout } from './assetLayout';
 // Scoped host-to-guest binary asset transfer broker.
 // Must remain strictly decoupled from persistence (SQLite/OPFS) and compilers
 // so standalone category host bundles stay lean and isolated.
@@ -27,14 +28,12 @@ function canonicalBrokerPath(raw: string): string {
   return path;
 }
 
-export interface AssetDescriptorEntry {
+export interface AssetDescriptorEntry extends AssetLayout {
   readonly path: string;
   readonly mimeType: string;
   readonly byteLength: number;
   readonly digest?: string;
   readonly mediaType?: string;
-  readonly width?: number;
-  readonly height?: number;
 }
 
 export interface AssetByteSource {
@@ -62,8 +61,7 @@ export function createMemoryAssetByteSource(
       byteLength: entry.bytes.byteLength,
       ...(entry.digest ? { digest: entry.digest } : {}),
       ...(entry.mediaType ? { mediaType: entry.mediaType } : {}),
-      ...(entry.width !== undefined ? { width: entry.width } : {}),
-      ...(entry.height !== undefined ? { height: entry.height } : {}),
+      ...assetLayout(entry),
     });
     byPath.set(cleanPath, { descriptor: desc, bytes: Uint8Array.from(entry.bytes) });
     descriptors.push(desc);

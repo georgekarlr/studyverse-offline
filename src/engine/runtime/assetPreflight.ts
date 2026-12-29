@@ -1,3 +1,4 @@
+import type { AssetLayout } from './assets/assetLayout';
 // Candidate binary assets for the first P05 storage experiments.
 // Header checks are preflight only, not a substitute for full decoder/model
 // validation. Do not expose these types to import or runtime until verified.
@@ -14,7 +15,7 @@ export interface CandidateAssetInput {
   readonly bytes: Uint8Array;
 }
 
-export interface PreparedCandidateAsset {
+export interface PreparedCandidateAsset extends AssetLayout {
   readonly descriptor: CandidateAssetDescriptor;
   readonly bytes: Uint8Array;
 }

@@ -1,3 +1,4 @@
+import type { AssetLayout } from './assetLayout';
 import { jpegDimensions } from './jpegDimensions.js';
 import { decodeSessionGlb, decodeSessionGlbAsync } from '../sessionGlbDecode.js';
 import { inspectStaticPng, decodeStaticPng } from '../staticPngDecode.js';
@@ -25,15 +26,13 @@ export interface AssetFormatCapability extends AssetFormatSpec {
   readonly notes?: string;
 }
 
-export interface ValidatedUniversalAsset {
+export interface ValidatedUniversalAsset extends AssetLayout {
   readonly path: string;
   readonly extension: string;
   readonly mimeType: string;
   readonly category: UniversalAssetCategory;
   readonly bytes: Uint8Array;
   readonly byteLength: number;
-  readonly width?: number;
-  readonly height?: number;
   readonly estimatedDecodedBytes: number;
   readonly referencedPaths: readonly string[];
   readonly sanitized?: boolean;
@@ -389,11 +388,12 @@ function validateAndInspectGlb(
   path: string,
   bytes: Uint8Array,
   strictSessionGlb: boolean
-): { referencedPaths: string[]; estimatedDecodedBytes: number } {
+): AssetLayout & { referencedPaths: string[]; estimatedDecodedBytes: number } {
   if (strictSessionGlb) {
     const info = decodeSessionGlb(bytes, 'universal');
     return {
       referencedPaths: [],
+      modelGpu: info.modelGpu,
       estimatedDecodedBytes: Math.max(bytes.byteLength, (info.decodedScalars ?? 0) * 4) + (info.decodedImageBytes ?? 0),
     };
   }
@@ -740,6 +740,7 @@ export function validateUniversalAssetBytes(
   let outBytes = rawBytes;
   let width: number | undefined;
   let height: number | undefined;
+  let modelGpu: AssetLayout['modelGpu'];
   let estimatedDecodedBytes = rawBytes.byteLength;
   let referencedPaths: string[] = [];
   let sanitized = false;
@@ -801,6 +802,7 @@ export function validateUniversalAssetBytes(
     case 'glb': {
       const glbInfo = validateAndInspectGlb(path, rawBytes, Boolean(options.strictSessionGlb));
       referencedPaths = glbInfo.referencedPaths;
+      modelGpu = glbInfo.modelGpu;
       estimatedDecodedBytes = glbInfo.estimatedDecodedBytes;
       break;
     }
@@ -896,6 +898,7 @@ export function validateUniversalAssetBytes(
     byteLength: outBytes.byteLength,
     ...(width !== undefined ? { width } : {}),
     ...(height !== undefined ? { height } : {}),
+    ...(modelGpu ? { modelGpu } : {}),
     estimatedDecodedBytes,
     referencedPaths: Object.freeze(referencedPaths),
     ...(sanitized ? { sanitized: true } : {}),
@@ -944,10 +947,10 @@ export async function validateUniversalAssetAsync(
       profile: 'universal',
       sha256: options.sha256,
     });
-    if (options.strictSessionGlb) {
-      return Object.freeze({ ...validated, estimatedDecodedBytes:
-        Math.max(validated.byteLength,(info.decodedScalars ?? 0)*4)+(info.decodedImageBytes ?? 0) });
-    }
+    return Object.freeze({ ...validated, modelGpu: info.modelGpu,
+      estimatedDecodedBytes: options.strictSessionGlb
+        ? Math.max(validated.byteLength,(info.decodedScalars ?? 0)*4)+(info.decodedImageBytes ?? 0)
+        : validated.estimatedDecodedBytes });
   }
   return validated;
 }

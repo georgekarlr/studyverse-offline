@@ -1,3 +1,4 @@
+import { assetLayout } from './assetLayout';
 import { convertTextureToPng, textureSourcePattern } from './textureImport';
 import {
   canonicalizeAssetPath,
@@ -314,18 +315,14 @@ export async function inspectBatchForUniversalAndModels(params: {
     for (const input of inputs) {
       const prior = existingByPath.get(input.path);
       if (prior && !incomingPaths.has(input.path) && prior.bytes === input.bytes) {
-        const validated = validateUniversalAssetBytes(input.path, input.bytes, {
-          strictSessionGlb,
-        });
+        const validated = validateUniversalAssetBytes(input.path, input.bytes);
         validatedSyncList.push(validated);
         shaByPath.set(input.path, prior.descriptor.sha256);
         // Existing drafts may predate the current embedded-image policy.
         if (validated.mimeType === 'model/gltf-binary') itemsToValidateAsync.push({path:validated.path, bytes:validated.bytes, sha256:prior.descriptor.sha256});
         continue;
       }
-      const validated = validateUniversalAssetBytes(input.path, input.bytes, {
-        strictSessionGlb,
-      });
+      const validated = validateUniversalAssetBytes(input.path, input.bytes);
       const sha256 = await computeSha256HexZeroCopy(validated.bytes);
       validatedSyncList.push(validated);
       shaByPath.set(input.path, sha256);
@@ -333,12 +330,8 @@ export async function inspectBatchForUniversalAndModels(params: {
     }
 
     validateAssetReferenceGraph(validatedSyncList);
-    if (itemsToValidateAsync.length > 0) {
-      await validateUniversalAssetBatchAsync(itemsToValidateAsync, {
-        strictSessionGlb,
-        concurrency: 2,
-      });
-    }
+    const checked = await validateUniversalAssetBatchAsync(itemsToValidateAsync, {strictSessionGlb, concurrency: 2});
+    const layouts = new Map(checked.map(asset => [asset.path, asset]));
 
     nextDirectAssets = Object.freeze(
       validatedSyncList
@@ -350,8 +343,7 @@ export async function inspectBatchForUniversalAndModels(params: {
               category: asset.category,
               byteLength: asset.byteLength,
               sha256: shaByPath.get(asset.path)!,
-              ...(asset.width !== undefined ? { width: asset.width } : {}),
-              ...(asset.height !== undefined ? { height: asset.height } : {}),
+              ...assetLayout(layouts.get(asset.path) ?? asset),
               ...(asset.sanitized ? { sanitized: true } : {}),
               referencedPaths: asset.referencedPaths,
             }),
@@ -513,7 +505,6 @@ export async function convertAndMergeAuthoringModels(params: {
 
   for (const input of byPath.values()) {
     const validated = validateUniversalAssetBytes(input.path, input.bytes, {
-      strictSessionGlb,
       maxFileBytes: UNIVERSAL_PROJECT_DRAFT_BUDGET.maxFileBytes,
     });
     totalBytes += validated.byteLength;
@@ -533,12 +524,8 @@ export async function convertAndMergeAuthoringModels(params: {
   }
 
   validateAssetReferenceGraph(validatedList);
-  if (asyncQueue.length > 0) {
-    await validateUniversalAssetBatchAsync(asyncQueue, {
-      strictSessionGlb,
-      concurrency: 2,
-    });
-  }
+  const checked = await validateUniversalAssetBatchAsync(asyncQueue, {strictSessionGlb, concurrency: 2});
+  const layouts = new Map(checked.map(asset => [asset.path, asset]));
 
   const out: UniversalDraftAsset[] = validatedList
     .map((asset) =>
@@ -549,8 +536,7 @@ export async function convertAndMergeAuthoringModels(params: {
           category: asset.category,
           byteLength: asset.byteLength,
           sha256: shaByPath.get(asset.path)!,
-          ...(asset.width !== undefined ? { width: asset.width } : {}),
-          ...(asset.height !== undefined ? { height: asset.height } : {}),
+          ...assetLayout(layouts.get(asset.path) ?? asset),
           ...(asset.sanitized ? { sanitized: true } : {}),
           referencedPaths: asset.referencedPaths,
         }),

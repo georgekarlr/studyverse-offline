@@ -8,7 +8,7 @@
 
 export const UNIVERSAL_SDK_PACKAGE_NAME = 'studyverse/sdk';
 export const UNIVERSAL_SDK_BUILTIN_ID = '__builtin:studyverse/sdk';
-export const UNIVERSAL_SDK_VERSION = '4.24.0';
+export const UNIVERSAL_SDK_VERSION = '4.25.0';
 
 export const UNIVERSAL_SDK_EXPORTS = [
   'SDK_VERSION',
@@ -96,11 +96,11 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   },
   {
     name: 'createResourceTracker',
-    summary: 'Ref-counted resource cache with pin/unpin, shared memory accounting and automatic cleanup of released GPU resources. Released keys are evicted in least recently used order. GPU entries use native texture and buffer sizes and count a shared allocation once. Pressure cleanup checks app.stats.vramTotalBytes after releasing a GPU allocation and stops at the recovery target. Read trackedBytes for the total. Native asset unload invalidates tracked handles even if pinned. Set autoTrim: false to disable idle and pressure sweeps.',
+    summary: 'Ref-counted resource cache with pin/unpin, shared memory accounting and automatic cleanup of released GPU resources. Released keys are evicted in least recently used order. GPU entries measure native buffers and textures, including those in GLB assets. Shared allocations count once across model variants. Pressure cleanup checks app.stats.vramTotalBytes after releasing a GPU allocation and stops at the recovery target. Read trackedBytes for the total. Native asset unload invalidates tracked handles even if pinned. Set autoTrim: false to disable idle and pressure sweeps.',
   },
   {
     name: 'createWorldStreamer',
-    summary: 'Zone streamer with shared ownership, priority reads, pressure-aware neighbor prefetch and checkpoint protection. Prefetch considers current PlayCanvas GPU usage and tracked allocations. Hidden or paused games defer new optional and neighboring reads until play resumes. Required transitions remain available. Required assets load concurrently in any completion order, with up to four reads shared by all zones or two on compact devices or under memory pressure. Changing destination preserves shared required assets anywhere in the list, including pending reads. All required assets must finish before entry. Use manageGpuAssets and getResource for disposable GPU objects. After native unload, getResource returns null. Use transitionTo to reacquire missing resources. A custom releaseAsset takes precedence. Forward the signal and priority to asset readers. getZoneState reports prefetchPaused, compactMode, activeReads, queuedReads, residentAssets and estimated gpuBytes.',
+    summary: 'Zone streamer with shared ownership, priority reads, pressure-aware neighbor prefetch and checkpoint protection. Prefetch considers current PlayCanvas GPU usage and tracked allocations. GLB estimates include geometry, effective texture sizes and mipmaps. Supply gpuBytes(path) for a custom estimate. Models with unknown cost wait for explicit travel. Hidden or paused games defer new optional and neighboring reads until play resumes. Required transitions remain available. Required assets load concurrently in any completion order, with up to four reads shared by all zones or two on compact devices or under memory pressure. Changing destination preserves shared required assets anywhere in the list, including pending reads. All required assets must finish before entry. Use manageGpuAssets and getResource for disposable GPU objects. After native unload, getResource returns null. Use transitionTo to reacquire missing resources. A custom releaseAsset takes precedence. Forward the signal and priority to asset readers. getZoneState reports prefetchPaused, compactMode, activeReads, queuedReads, residentAssets and estimated gpuBytes.',
   },
   {
     name: 'createObjectPool',

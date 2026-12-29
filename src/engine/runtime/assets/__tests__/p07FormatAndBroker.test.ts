@@ -1,5 +1,5 @@
 import { test, type TestContext } from 'node:test';
-import { AppBase, AppOptions, Asset, ContainerHandler, NullGraphicsDevice, TextureHandler, PIXELFORMAT_SRGBA8, PIXELFORMAT_RGBA8 } from 'playcanvas';
+import { AppBase, AppOptions, Asset, ContainerHandler, NullGraphicsDevice, RenderComponentSystem, TextureHandler, PIXELFORMAT_SRGBA8, PIXELFORMAT_RGBA8 } from 'playcanvas';
 import assert from 'node:assert/strict';
 import {
   getUniversalAssetCapabilities,
@@ -16,12 +16,15 @@ import {
   type ScopedAssetBrokerHostBus,
   type ScopedAssetBrokerTargetWindow,
 } from '../scopedAssetBroker';
+import { decodeSessionGlbAsync } from '../../sessionGlbDecode.js';
+import { loadGuestSdkInMockEnv } from '../../__tests__/playCanvasHarness';
 import { buildGuestAssetRuntimeScript } from '../guestAssetRuntime';
 import {
   prepareUniversalProjectAssets,
+  prepareUniversalSessionDraft,
   readUniversalProjectAssetFiles,
 } from '../universalSessionDraft';
-import { createUniversalDraftAssetByteSource } from '../../../../services/universalProjectAssetSource';
+import { createCandidateAssetByteSource, createRepositoryAssetByteSource, createUniversalDraftAssetByteSource } from '../../../../services/universalProjectAssetSource';
 import { buildMultiFileSandboxSrcDoc } from '../../../multiFileBundler';
 import { buildSessionSandboxDocument } from '../../sessionSandboxDocument';
 import { buildAdventureSandboxDocument } from '../../adventureSandboxDocument';
@@ -54,7 +57,7 @@ function makeMinimalPng(width = 1, height = 1): Uint8Array {
 }
 
 function makeFakeGlb(images:Uint8Array[]=[],sources=images.map((_,index)=>index),
-  imageViews=images.map((_,i)=>i),colors=[0]): Uint8Array {
+  imageViews=images.map((_,i)=>i),colors=[0],implicit=false): Uint8Array {
   let binLen=48;
   const views=images.map(image=>{
     const byteOffset=binLen;
@@ -65,7 +68,7 @@ function makeFakeGlb(images:Uint8Array[]=[],sources=images.map((_,index)=>index)
     asset: { version: '2.0' },
     scenes: [{ nodes: [0] }],
     nodes: [{ mesh: 0 }],
-    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1, material:sources.length?0:undefined }] }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1, material:sources.length&&!implicit?0:undefined }] }],
     buffers: [{ byteLength: binLen }],
     ...(images.length ? {
       images:imageViews.map(i=>({bufferView:i+2,mimeType:'image/png',name:'surface'})),
@@ -79,7 +82,7 @@ function makeFakeGlb(images:Uint8Array[]=[],sources=images.map((_,index)=>index)
       ...views,
     ],
     accessors: [
-      { bufferView: 0, byteOffset: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 1] },
+      { bufferView: 0, byteOffset: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] },
       { bufferView: 1, byteOffset: 0, componentType: 5123, count: 3, type: 'SCALAR' },
     ],
   });
@@ -99,6 +102,9 @@ function makeFakeGlb(images:Uint8Array[]=[],sources=images.map((_,index)=>index)
   const binHeader = 20 + padJsonLen;
   view.setUint32(binHeader, binLen, true);
   view.setUint32(binHeader + 4, 0x004e4942, true);
+  // Triangle positions match the declared accessor bounds for preflight.
+  view.setFloat32(binHeader + 8 + 12, 1, true);
+  view.setFloat32(binHeader + 8 + 28, 1, true);
   // populate 3 triangle indices 0,1,2
   const idxBase = binHeader + 8 + 36;
   view.setUint16(idxBase, 0, true);
@@ -465,15 +471,20 @@ test('P07: repository roundtrips quota-backed Adventure & Independent assets, bi
     },
     {
       expected: null,
-      inputs: [{ path: 'shaders/water.wgsl', bytes: enc.encode('@fragment fn main() {}') }],
+      inputs: [{ path: 'shaders/water.wgsl', bytes: enc.encode('@fragment fn main() {}') },
+        {path:'surface.glb',bytes:makeFakeGlb()}],
     }
   );
-  assert.equal(advSaved.universalAssets.length, 1);
+  assert.equal(advSaved.universalAssets.length, 2);
+  const expectedLayout={geometryBytes:78,uint8Indices:0,textureSizes:[]};
+  const savedSource=createRepositoryAssetByteSource(repo,advSaved.module.id,advSaved.manifest!);
+  assert.deepEqual(savedSource.getDescriptor('surface.glb')?.modelGpu,expectedLayout);
   assert.equal(advSaved.universalAssets[0]?.descriptor.path, 'shaders/water.wgsl');
 
   // Reopen via readSavedUniversalProjectAssets & install
   const reopened = await repo.readSavedUniversalProjectAssets(advSaved.module.id);
-  assert.equal(reopened.assets.length, 1);
+  assert.equal(reopened.assets.length, 2);
+  assert.deepEqual(reopened.assets[1].descriptor.modelGpu,expectedLayout);
   assert.equal(new TextDecoder().decode(reopened.assets[0]!.bytes), '@fragment fn main() {}');
   assert.ok(reopened.token.universalRevision);
 
@@ -944,7 +955,7 @@ function modelGuest(t:TestContext,bytes:Uint8Array,cacheBudget=1<<20){
   const device=new NullGraphicsDevice();
   Object.assign(device,{_isImageBrowserInterface:()=>true,supportsImageBitmap:true,maxTextureSize:2048});
   const app=new AppBase(device.canvas);
-  app.init(Object.assign(new AppOptions(),{graphicsDevice:device,resourceHandlers:[TextureHandler,ContainerHandler],devtools:false}));
+  app.init(Object.assign(new AppOptions(),{graphicsDevice:device,componentSystems:[RenderComponentSystem],resourceHandlers:[TextureHandler,ContainerHandler],devtools:false}));
   const counts={reads:0,decodes:0,closed:0};
   const control={before:async(_index:number)=>{}};
   const old=Object.getOwnPropertyDescriptor(globalThis,'createImageBitmap');
@@ -1011,7 +1022,12 @@ test('A failed first or later image leaves no native geometry, even after a succ
 });
 
 test('Cancelling a model drops queued images only for the last caller and isolates an immediate retry',async t=>{
-  const data=makeFakeGlb(Array.from({length:8},modelImage),[0,1,1,2,3,4,5,6,7]);
+  // Keep eight distinct decoder jobs even with byte-identical image sharing.
+  const data=makeFakeGlb(Array.from({length:8},(_,i)=>{
+    const image=modelImage();
+    image[43]+=i;
+    return image;
+  }),[0,1,1,2,3,4,5,6,7]);
   const {app,load,unload,control,counts,buffers}=modelGuest(t,data);
   const baseline=buffers();
   for (const mode of ['cancel','share','retry']){
@@ -1060,6 +1076,118 @@ test('Same-span GLB image aliases share native textures only with compatible col
   unload(model);
   assert.equal(counts.closed,2);
   assert.equal(app.assets.list().length,0);
+});
+
+test('Equal bytes at distinct GLB offsets share textures without merging different payloads or sampling roles',async t=>{
+  const images=Array.from({length:6},modelImage);
+  images[4][43]++;
+  images[5][images[5].length-1]++;
+  const data=makeFakeGlb(images,undefined,undefined,[0,1,2,4,5]);
+  const {app,load,unload,counts}=modelGuest(t,data);
+  const model=await load();
+  const [first,copy,sampler,linear,changed,tail]=model.resource.textures;
+  assert.equal(counts.decodes,4);
+  assert.equal(first,copy);
+  assert.notEqual(sampler,first);
+  assert.equal(sampler.resource.getSource(),first.resource.getSource());
+  assert.equal(linear.resource.format,PIXELFORMAT_RGBA8);
+  assert.notEqual(linear.resource.getSource(),first.resource.getSource());
+  assert.notEqual(changed,first);
+  assert.notEqual(tail,first);
+  assert.deepEqual(model.resource.data.gltf.images.map((i:{bufferView:number})=>i.bufferView),[2,3,4,5,6,7]);
+  unload(model);
+  assert.equal(counts.closed,4);
+  assert.equal(app.assets.list().length,0);
+});
+
+test('Native model accounting deduplicates mesh buffers and texture aliases across variants, pins and unloads',async t=>{
+  const data=makeFakeGlb([modelImage(),modelImage()],[0,1,1],undefined,[0,1,2]);
+  const {load,unload}=modelGuest(t,data);
+  const {sdk,runCleanups}=loadGuestSdkInMockEnv();
+  t.after(runCleanups);
+  const tracker=sdk.createResourceTracker();
+  const low=await load(128), high=await load(512);
+  const mesh=low.resource.data.renders[0].meshes[0];
+  const geometry=mesh.vertexBuffer.numBytes+mesh.indexBuffer[0].numBytes;
+  assert.equal(geometry,78);
+  assert.equal(high.resource.data.renders[0].meshes[0],mesh);
+  const lowBytes=low.resource.textures[0].resource.gpuSize*2;
+  const highBytes=high.resource.textures[0].resource.gpuSize*2;
+  const stats=(total:number,pinned:number)=>{
+    const s=tracker.getStats();
+    assert.deepEqual([tracker.trackedBytes,s.gpuEstimatedBytes,s.categoryBytes.gpu,s.pinnedBytes],
+      [total,total,total,pinned]);
+  };
+  const gpu={category:'gpu'};
+  tracker.retain('low',low,gpu);
+  tracker.retain('alias',low,gpu);
+  stats(geometry+lowBytes,geometry+lowBytes);
+  tracker.retain('high',high,gpu);
+  const total=geometry+lowBytes+highBytes;
+  stats(total,total);
+  tracker.pin('low');
+  tracker.release('low');tracker.release('alias');tracker.release('high');
+  stats(total,geometry+lowBytes);
+  unload(low);
+  stats(geometry+highBytes,0);
+  assert.equal(tracker.get('alias'),null);
+  assert.ok(mesh.vertexBuffer);
+  tracker.pin('high');
+  stats(geometry+highBytes,geometry+highBytes);
+  tracker.disposeAll();
+  stats(0,0);
+});
+
+test('Implicit flat material survives the donor unloading while its quality replacement decodes',async t=>{
+  const data=makeFakeGlb([modelImage()],undefined,undefined,undefined,true);
+  const {app,load,unload,control,buffers}=modelGuest(t,data);
+  const initial=buffers();
+  const low=await load(128);
+  const mesh=low.resource.data.renders[0].meshes[0];
+  const material=low.resource.data.materials[low.resource.data.meshDefaultMaterials[mesh.id]];
+  assert.equal(material.flatShading,true);
+  control.before=async()=>unload(low);
+  const high=await load(512);
+  const replacement=high.resource.data.renders[0].meshes[0];
+  const flat=high.resource.data.materials[high.resource.data.meshDefaultMaterials[replacement.id]];
+  assert.equal(replacement,mesh);
+  assert.ok(replacement.vertexBuffer);
+  assert.notEqual(flat,material);
+  assert.equal(flat.flatShading,true);
+  const entity=high.resource.instantiateRenderEntity();
+  assert.equal(entity.findComponent('render').meshInstances[0].material,flat);
+  entity.destroy();
+  unload(high);
+  assert.deepEqual(buffers(),initial);
+  assert.equal(app.assets.list().length,0);
+});
+
+test('Validated GLB layout survives draft delivery and counts mip sources by effective sampler and color space',async()=>{
+  const plain=makeFakeGlb();
+  const drafts=await prepareUniversalProjectAssets([{path:'simple.glb',bytes:plain}],[]);
+  const entry=createUniversalDraftAssetByteSource(drafts).getDescriptor('simple.glb');
+  assert.deepEqual(entry?.modelGpu,{geometryBytes:78,uint8Indices:0,textureSizes:[]});
+  const session=await prepareUniversalSessionDraft([{path:'simple.glb',bytes:plain}],[]);
+  assert.deepEqual(createCandidateAssetByteSource(session).list()[0].modelGpu,entry?.modelGpu);
+  const images=Array.from({length:4},()=>makeMinimalPng());
+  const data=makeFakeGlb(images,undefined,undefined,[0,1,2],true);
+  const {modelGpu}=validateUniversalAssetBytes('model.glb',data,{strictSessionGlb:true});
+  assert.deepEqual(modelGpu,{geometryBytes:78,uint8Indices:0,textureSizes:[1,1,1,1,1,1]});
+  let checks=0;
+  const summary=await decodeSessionGlbAsync(data,{profile:'universal',decodeImage:async()=>{
+    checks++;
+    return {width:1,height:1};
+  }});
+  assert.equal(checks,2,'identical color sources share validation, linear data stays separate');
+  assert.equal(summary.decodedImageBytes,16,'all four original images still count against safety limits');
+  const source=createMemoryAssetByteSource([{path:'model.glb',mimeType:'model/gltf-binary',bytes:data,byteLength:data.length,modelGpu}]);
+  const script=buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest:source.list()});
+  const api=new Function('window',script+';return window.StudyVerseAssets;')({addEventListener(){},removeEventListener(){}});
+  const meta=api.getMetadata('model.glb');
+  assert.deepEqual(meta.modelGpu,modelGpu);
+  assert.ok(Object.isFrozen(meta.modelGpu.textureSizes));
+  assert.ok(Object.isFrozen(meta.modelGpu));
+  api.dispose();
 });
 
 test('Sequential GLB quality changes honor the encoded cache, revision, release and pressure',async t=>{

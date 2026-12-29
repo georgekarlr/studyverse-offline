@@ -216,6 +216,9 @@ export async function validateGlbSnapshot(raw, profile, hasDecoder, decodeImageF
   // Process one image at a time per model; the existing batch validator runs
   // at most two models concurrently. No decoded image is retained.
   for (const desc of descriptors) {
+    // Preflight compared every byte and MIME type against an earlier image.
+    // Keep all structural limits, but verify each identical raster only once.
+    if (desc.duplicateOf !== undefined) continue;
     const slice = raw.slice(desc.byteOffset, desc.byteOffset + desc.byteLength);
     let decoded;
     try {

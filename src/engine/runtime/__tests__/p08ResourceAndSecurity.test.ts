@@ -1370,10 +1370,10 @@ test('PlayCanvas evaluates rigid tracks and gameplay pause preserves authored an
   app.destroy();runCleanups();
 });
 
-test('SDK 4.24 profiles install only their selected PlayCanvas systems and loaders',()=>{
+test('SDK 4.25 profiles install only their selected PlayCanvas systems and loaders',()=>{
   for (const profile of ['lightweight-2d',undefined]) {
     const {sdk,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'4.24.0');
+    assert.equal(sdk.SDK_VERSION,'4.25.0');
     const app=create({profile});
     assert.ok(app instanceof PlayCanvas.AppBase);
     const world=profile!=='lightweight-2d';
@@ -2026,6 +2026,60 @@ test('World prefetch reads native VRAM between frames and preserves the requeste
   assert.deepEqual(calls,['required']);
   assert.equal(streamer.getZoneState().activeZoneId,'next');
   streamer.dispose();app.fire('destroy');runCleanups();
+});
+
+test('Model prefetch reserves fitted mip chains and geometry, skips unknown costs and always honors explicit travel',async t=>{
+  const modelGpu={geometryBytes:1024*1024,uint8Indices:0,textureSizes:[2048,2048]};
+  const manifest=[
+    {path:'arena.glb',mimeType:'model/gltf-binary',byteLength:64,modelGpu},
+    {path:'unknown.glb',mimeType:'model/gltf-binary',byteLength:64},
+  ];
+  const env=nativeAppTest(buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest}));
+  const {sdk,device,mockWindow,create,runCleanups}=env;
+  Object.assign(device,{maxTextureSize:4096});
+  mockWindow.__STUDYVERSE_POLICY__={workingSetBudgetBytes:10*1024**2};
+  const app=create();
+  t.after(()=>{app.destroy();runCleanups();});
+  const api=mockWindow.StudyVerseAssets as {setTextureQuality(mode:string):void};
+  for (const [path,quality,override,expected] of [
+    ['arena.glb','original',false,'required'],
+    ['arena.glb','performance',false,'background'],
+    ['unknown.glb','performance',false,'required'],
+    ['unknown.glb','original',true,'background'],
+  ] as const) {
+    api.setTextureQuality(quality);
+    const calls:string[]=[];
+    const world=sdk.createWorldStreamer({app,manageGpuAssets:true,
+      zones:[{id:'entry',neighbors:['arena']},{id:'arena',requiredAssets:[path]}],
+      ...(override?{gpuBytes:()=>512}:{}),
+      loadAsset(_path:string,_signal:AbortSignal,priority:string){calls.push(priority);return {dispose(){}};},
+    });
+    await world.transitionTo('entry');
+    await new Promise(resolve=>setTimeout(resolve,40));
+    assert.deepEqual(calls,expected==='required'?[]:['background']);
+    await world.transitionTo('arena');
+    assert.deepEqual(calls,[expected]);
+    world.dispose();
+  }
+});
+
+test('Shared model buffers contribute once to global pressure even across separate trackers',()=>{
+  const {app,sdk,runCleanups}=performanceApp();
+  const budget=sdk.detectCapabilities().workingSetBudgetBytes;
+  const shared={numBytes:Math.floor(budget*.55)};
+  const model=()=>({type:'container',resource:{data:{renders:[{meshes:[{vertexBuffer:shared}]}]}}});
+  const a=sdk.createResourceTracker(),b=sdk.createResourceTracker();
+  a.retain('low',model(),{category:'gpu'});
+  b.retain('high',model(),{category:'gpu'});
+  app.stats.vramTotalBytes=1;app.step(1001);
+  assert.equal(a.getStats().memoryPressure,false);
+  assert.equal(b.trackedBytes,shared.numBytes);
+  a.disposeAll();
+  b.retain('scratch',{}, {bytes:Math.floor(budget*.42)});
+  app.stats.vramTotalBytes=2;app.step(1001);
+  assert.equal(b.getStats().memoryPressure,true);
+  b.disposeAll();
+  app.fire('destroy');runCleanups();
 });
 
 test('Device creation avoids a second MSAA pass and preserves explicit project settings',async()=>{

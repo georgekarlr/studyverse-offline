@@ -1,3 +1,4 @@
+import { assetLayout, type AssetLayout } from './assetLayout';
 import { prepareCandidateAssetBytes, validateAssetPath, type CandidateAssetInput, type PreparedCandidateAsset } from '../assetPreflight';
 import {
   canonicalizeAssetPath,
@@ -5,11 +6,10 @@ import {
   validateAssetReferenceGraph,
   validateUniversalAssetBatchAsync,
   validateUniversalAssetBytes,
+  validateUniversalAssetAsync,
   type UniversalAssetCategory,
   type ValidatedUniversalAsset,
 } from './assetFormatRegistry';
-import { decodeStaticPng } from '../staticPngDecode.js';
-import { decodeSessionGlbAsync } from '../sessionGlbDecode.js';
 
 // Editor working-set limits, not an allocation of the device's storage quota.
 export const UNIVERSAL_SESSION_DRAFT_BUDGET = Object.freeze({
@@ -24,14 +24,12 @@ export const UNIVERSAL_PROJECT_DRAFT_BUDGET = Object.freeze({
   maxTotalBytes: 2035 * 1024 * 1024,
 });
 
-export interface UniversalDraftAssetDescriptor {
+export interface UniversalDraftAssetDescriptor extends AssetLayout {
   readonly path: string;
   readonly mimeType: string;
   readonly category: UniversalAssetCategory;
   readonly byteLength: number;
   readonly sha256: string;
-  readonly width?: number;
-  readonly height?: number;
   readonly sanitized?: boolean;
   readonly referencedPaths: readonly string[];
 }
@@ -90,7 +88,6 @@ export async function prepareUniversalProjectAssets(
     }
     seenLower.add(lower);
     const validated = validateUniversalAssetBytes(path, input.bytes, {
-      strictSessionGlb: options.strictSessionGlb,
       maxFileBytes,
     });
     totalBytes += validated.byteLength;
@@ -107,7 +104,7 @@ export async function prepareUniversalProjectAssets(
     hashes[i] = await sha256Hex(validatedList[i].bytes);
   }
 
-  await validateUniversalAssetBatchAsync(
+  const checked = await validateUniversalAssetBatchAsync(
     validatedList.map((asset, i) => ({
       path: asset.path,
       bytes: asset.bytes,
@@ -128,8 +125,7 @@ export async function prepareUniversalProjectAssets(
         category: asset.category,
         byteLength: asset.byteLength,
         sha256: hashes[i],
-        ...(asset.width !== undefined ? { width: asset.width } : {}),
-        ...(asset.height !== undefined ? { height: asset.height } : {}),
+        ...assetLayout(checked[i]),
         ...(asset.sanitized ? { sanitized: true } : {}),
         referencedPaths: asset.referencedPaths,
       }),
@@ -212,26 +208,19 @@ export async function prepareUniversalSessionDraft(
 ): Promise<readonly PreparedCandidateAsset[]> {
   // The shared candidate codec checks bounds, collisions and hashes before publication.
   const prepared = await prepareCandidateAssetBytes(inputs, sourcePaths, UNIVERSAL_SESSION_DRAFT_BUDGET);
-  const checked = [];
+  const checked: ValidatedUniversalAsset[] = [];
   for (const asset of prepared) {
     if (asset.descriptor.mediaType !== 'image/png' && asset.descriptor.mediaType !== 'model/gltf-binary') {
       throw new Error('The Session Explorer currently supports static PNG and self-contained GLB models.');
     }
-    const info = validateUniversalAssetBytes(asset.descriptor.path, asset.bytes, { strictSessionGlb: true });
+    const info = await validateUniversalAssetAsync(asset.descriptor.path,asset.bytes,{
+      strictSessionGlb:true, sha256:asset.descriptor.sha256,
+    });
     if (info.mimeType !== asset.descriptor.mediaType) throw new Error('Asset media type mismatch.');
-    if (info.mimeType === 'image/png' && typeof createImageBitmap === 'function') {
-      const decoded = await decodeStaticPng(asset.bytes);
-      if (decoded.width !== info.width || decoded.height !== info.height) throw new Error('PNG decoded dimensions do not match its header.');
-    } else if (info.mimeType === 'model/gltf-binary') {
-      await decodeSessionGlbAsync(asset.bytes, {
-        profile: 'universal',
-        sha256: asset.descriptor.sha256,
-      });
-    }
     checked.push(info);
   }
   validateAssetReferenceGraph(checked);
-  return prepared;
+  return Object.freeze(prepared.map((item,i) => Object.freeze({...item,...assetLayout(checked[i])})));
 }
 
 export async function readUniversalSessionDraftFile(

@@ -1,3 +1,4 @@
+import { assetLayout } from './assetLayout';
 import { IDLE_LIST_SOURCE } from '../universal/idleListSource';
 import { PLAYCANVAS_ASSET_RUNTIME } from './playCanvasAssetRuntime';
 import { PROJECT_WASM_RUNTIME } from './physicsWorkerRuntime';
@@ -34,8 +35,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       byteLength: entry.byteLength,
       ...(entry.digest ? { digest: entry.digest } : {}),
       ...(entry.mediaType ? { mediaType: entry.mediaType } : {}),
-      ...(entry.width !== undefined ? { width: entry.width } : {}),
-      ...(entry.height !== undefined ? { height: entry.height } : {}),
+      ...assetLayout(entry),
     }))
   );
 
@@ -49,6 +49,10 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   ${options.manifest?.length ? 'let __supportsTextureQuality=false;' : ''}
   for (const __entry of ${manifestJson}) {
     if (!__entry || typeof __entry.path!=='string') continue;
+    ${withModels ? `if (__entry.modelGpu) {
+      Object.freeze(__entry.modelGpu.textureSizes);
+      Object.freeze(__entry.modelGpu);
+    }` : ''}
     __assetManifest.set(__entry.path, __entry);
     ${options.manifest?.length ? `__supportsTextureQuality ||= __rasterTypes.has(__entry.mimeType) ||
       __rasterTypes.has(__entry.mediaType) || __entry.path.toLowerCase().endsWith('.dds') ||

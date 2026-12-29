@@ -3,13 +3,15 @@ import { IDLE_LIST_SOURCE } from './idleListSource';
 // Shared by resource trackers within one isolated game. No browser memory
 // sampling or global cross-game cache. Only the last owner can destroy a handle.
 export const MEMORY_PRESSURE_SOURCE = String.raw`
-  var resident = new Map(), memoryObservers = new Set();
-  var trackedBytes = 0, memoryBudget = 0, memoryPressure = false;
+  var memoryObservers = new Set();
+  let resident,globalUsage;
+  var memoryBudget = 0, memoryPressure = false;
   // The engine counts submitted GPU resources. Trackers can describe the
   // same allocations, so take the larger GPU estimate, plus non-GPU bytes.
-  var engineBytes=0, trackedGpu=0, trackedDecoded=0;
+  var engineBytes=0;
   function workingBytes(){
-    return trackedBytes-trackedGpu+Math.max(engineBytes,trackedGpu);
+    if (!globalUsage) return engineBytes;
+    return globalUsage.total+Math.max(0,engineBytes-globalUsage.bytes.gpu);
   }
   // AppStats reports device-wide allocations. Multiple bindings can see
   // the same buffers, even when they render on independent clocks.
@@ -64,7 +66,7 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
   }
   function memoryMetrics() {
     return memoryBudget ? {
-      trackedBytes:trackedBytes, resourceBudgetBytes:memoryBudget, memoryPressure:memoryPressure,
+      trackedBytes:globalUsage?.total ?? 0, resourceBudgetBytes:memoryBudget, memoryPressure:memoryPressure,
       gpuEvictions:gpuEvictions, gpuEvictedBytes:gpuEvictedBytes
     } : {};
   }
@@ -95,121 +97,6 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
   // global cleanup only after every owner has released and unpinned it.
   ${IDLE_LIST_SOURCE}
   const idleGpu=idleList(),idleOther=idleList();
-  function scheduleIdle(group){
-    if (group.blocked || group.retired) return;
-    if (group.gpu) {
-      group.idleSince=memoryNow();
-      idleGpu.touch(group);
-      if (memoryPressure || workingBytes()>=memoryBudget*.9 ||
-          (typeof document!=='undefined' && document.hidden)) requestSweep(100);
-      else requestSweep(idleGpuMs);
-    } else {
-      idleOther.touch(group);
-      if (memoryPressure || workingBytes()>=memoryBudget*.9) requestSweep(100);
-    }
-  }
-  function protectResource(entry){
-    if (!entry.queue) return;
-    entry.queue.remove(entry);
-    if (entry.autoTrim) {
-      const group=entry.group;
-      group.blocked++;
-      group.queue?.remove(group);
-    }
-  }
-  // Texture handles have independent release callbacks but point at one
-  // native allocation. Plain numeric keys are only unique within a context.
-  function nativeAllocation(resource){
-    const texture=resource?.texture;
-    if (texture && typeof texture==='object' && typeof resource.dispose==='function' && 'gpuSize' in texture)
-      return texture;
-    if (resource?.type==='texture' && resource.resource && typeof resource.unload==='function')
-      return resource.resource;
-    return resource;
-  }
-  function allocationSize(resource,native){
-    return resource?.gpuBytes ?? native?.gpuSize ?? native?.numBytes ?? native?.byteSize ??
-      native?.format?.byteSize ?? resource?.userData?.studyVerseBytes;
-  }
-  function registeredResource(resource){
-    const native=nativeAllocation(resource);
-    return resident.has(resource) || resident.get(native)?.handles?.has(resource);
-  }
-  // One subscription per allocation, shared by every alias and tracker.
-  // Native unload owns destruction. Only forget our references and totals.
-  function watchAsset(group,asset) {
-    function retired(){
-      if (group.retired) return;
-      group.retired=true;
-      group.queue?.remove(group);
-      for (const entry of group.entries) entry.invalidate(entry);
-    }
-    const unload=asset.once('unload',retired), remove=asset.once('remove',retired);
-    group.detach=()=>{unload.off();remove.off();};
-  }
-  function rememberResource(entry,asset) {
-    var group=resident.get(entry.identity);
-    if (!group) {
-      group={entries:new Set(),bytes:0,gpu:false,decoded:false,disposer:null,blocked:0};
-      resident.set(entry.identity,group);
-    }
-    if (asset && !group.detach) watchAsset(group,asset);
-    group.entries.add(entry);
-    entry.group=group;
-    group.blocked++;
-    group.queue?.remove(group);
-    // Keep the best size and disposal information for the entire lifetime
-    // of the handle, including when its first alias leaves the cache.
-    const priorGpu=group.gpu ? group.bytes : 0;
-    const priorDecoded=group.decoded && !group.gpu ? group.bytes : 0;
-    if (entry.category==='gpu') group.gpu=true;
-    if (entry.category==='decoded' || entry.category==='audio') group.decoded=true;
-    if (entry.handle) {
-      const handles=group.handles ??= new Map();
-      const lease=handles.get(entry.resource) || {refs:0,disposer:null};
-      lease.refs++;
-      if (entry.disposer) lease.disposer=entry.disposer;
-      handles.set(entry.resource,lease);
-    } else if (entry.disposer) group.disposer=entry.disposer;
-    var bytes=Math.max(group.bytes,entry.bytes);
-    trackedBytes+=bytes-group.bytes;
-    if(group.gpu) trackedGpu+=bytes-priorGpu;
-    trackedDecoded+=(group.decoded && !group.gpu ? bytes : 0)-priorDecoded;
-    group.bytes=bytes;
-    memoryChanged();
-  }
-  function forgetResource(entry,automatic) {
-    const group=entry.group;
-    if (!group.entries.delete(entry)) return;
-    const blocked=!entry.queue || !entry.autoTrim;
-    entry.queue?.remove(entry);
-    if (blocked) group.blocked--;
-    if (!group.entries.size) group.queue?.remove(group);
-    else if (blocked) scheduleIdle(group);
-    const lease=group.handles?.get(entry.resource);
-    const releaseHandle=lease && --lease.refs===0 && group.handles.size>1;
-    if (releaseHandle) group.handles.delete(entry.resource);
-    if (!group.entries.size) {
-      resident.delete(entry.identity);
-      group.detach?.();
-      trackedBytes-=group.bytes;
-      if(group.gpu) trackedGpu-=group.bytes;
-      else if(group.decoded) trackedDecoded-=group.bytes;
-      if (group.retired) {memoryChanged();return;}
-      if (automatic && group.gpu) {
-        gpuEvictions++;
-        gpuEvictedBytes+=group.bytes;
-      }
-      // If the texture itself was also retained, let the final registry
-      // handle close it after all aliases are gone.
-      if (group.handles?.size) {
-        for (const [handle,owner] of group.handles) disposeSingleResource(handle,owner.disposer);
-      } else disposeSingleResource(entry.resource,entry.disposer || group.disposer);
-    } else if (group.retired) return;
-    // A custom disposer can re-enter the tracker. Finish bookkeeping first.
-    if (releaseHandle) disposeSingleResource(entry.resource,lease.disposer);
-    memoryChanged();
-  }
   function setPressure(next) {
     if (next===memoryPressure) return;
     memoryPressure=next;
@@ -266,7 +153,218 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
     memoryObservers.clear();
     backgroundObservers.clear();
     deviceMemory.clear();
-    for (const group of resident.values()) group.queue?.remove(group);
-    resident.clear();
+    if (resident) {
+      for (const group of resident.values()) group.queue?.remove(group);
+      resident.clear();
+    }
   });
+`;
+
+// Only the tracker and managed streamer need ownership and accounting code.
+// Direct PlayCanvas projects retain the native AppStats pressure signal.
+export const TRACKED_RESOURCE_SOURCE = String.raw`
+  function disposeSingleResource(res, customDisposer) {
+    if (typeof customDisposer === 'function') {
+      try { customDisposer(res); return; } catch (_e) {}
+    }
+    if (!res) return;
+    if (typeof res === 'string' && res.indexOf('blob:') === 0 && typeof URL !== 'undefined' && URL && typeof URL.revokeObjectURL === 'function') {
+      try { URL.revokeObjectURL(res); } catch (_e) {}
+      return;
+    }
+    if (typeof res === 'object' || typeof res === 'function') {
+      if (typeof res.unload === 'function' && typeof res.registry?.remove === 'function') {
+        try { res.unload(); res.registry?.remove(res); } catch (_e) {}
+        return;
+      }
+      if (typeof res.dispose === 'function') { try { res.dispose(); } catch (_e) {} return; }
+      if (typeof res.destroy === 'function') { try { res.destroy(); } catch (_e) {} return; }
+      if (typeof res.terminate === 'function') { try { res.terminate(); } catch (_e) {} return; }
+      if (typeof res.disconnect === 'function') { try { res.disconnect(); } catch (_e) {} }
+      if (typeof res.close === 'function') { try { res.close(); } catch (_e) {} }
+    }
+  }
+  function scheduleIdle(group){
+    if (group.blocked || group.retired) return;
+    if (group.gpu) {
+      group.idleSince=memoryNow();
+      idleGpu.touch(group);
+      if (memoryPressure || workingBytes()>=memoryBudget*.9 ||
+          (typeof document!=='undefined' && document.hidden)) requestSweep(100);
+      else requestSweep(idleGpuMs);
+    } else {
+      idleOther.touch(group);
+      if (memoryPressure || workingBytes()>=memoryBudget*.9) requestSweep(100);
+    }
+  }
+  function protectResource(entry){
+    if (!entry.queue) return;
+    entry.queue.remove(entry);
+    if (entry.autoTrim) {
+      const group=entry.group;
+      group.blocked++;
+      group.queue?.remove(group);
+    }
+  }
+  // Texture handles have independent release callbacks but point at one
+  // native allocation. Plain numeric keys are only unique within a context.
+  function nativeAllocation(resource){
+    const texture=resource?.texture;
+    if (texture && typeof texture==='object' && typeof resource.dispose==='function' && 'gpuSize' in texture)
+      return texture;
+    if (resource?.type==='texture' && resource.resource && typeof resource.unload==='function')
+      return resource.resource;
+    return resource;
+  }
+  function allocationSize(resource,native){
+    return resource?.gpuBytes ?? native?.gpuSize ?? native?.numBytes ?? native?.byteSize ??
+      native?.format?.byteSize ?? resource?.userData?.studyVerseBytes;
+  }
+  // Record native allocations on admission, never by walking instances in a
+  // frame or stats query. The container remains the sole disposal unit.
+  function modelAllocations(asset){
+    const model=asset.resource;
+    if (!model?.data?.renders) return;
+    const known=resident.get(asset)?.parts;
+    if (known) return known;
+    const parts=new Map();
+    function include(value){
+      if (!value || parts.has(value)) return;
+      const bytes=value.numBytes ?? value.gpuSize;
+      if (Number.isSafeInteger(bytes) && bytes>0) parts.set(value,bytes);
+    }
+    for (const render of model.data.renders) {
+      for (const mesh of render?.meshes || []) {
+        include(mesh.vertexBuffer);
+        for (const buffer of mesh.indexBuffer || []) include(buffer);
+      }
+    }
+    for (const texture of model.textures || []) include(texture?.resource);
+    if (parts.size) return parts;
+  }
+
+  // The same allocation may be reachable through two quality levels, several
+  // cache keys or a direct texture handle. Account by object identity at both
+  // tracker and guest scope, independently of the owner's unload lifecycle.
+  function allocationLedger(){
+    const allocations=new Map();
+    const bytes={encoded:0,decoded:0,gpu:0,audio:0,url:0,worker:0};
+    const usage={total:0,pinned:0,bytes,add,remove,protect};
+    function charge(id,size,category){
+      let record=allocations.get(id);
+      if (!record) {
+        record={count:0,bytes:0,category,protected:0};
+        allocations.set(id,record);
+      }
+      record.count++;
+      if (category==='gpu' && record.category!=='gpu') {
+        bytes[record.category]-=record.bytes;
+        record.category='gpu';
+        bytes.gpu+=record.bytes;
+      }
+      const extra=size-record.bytes;
+      if (extra>0) {
+        usage.total+=extra;
+        bytes[record.category]+=extra;
+        if (record.protected) usage.pinned+=extra;
+        record.bytes=size;
+      }
+      return record;
+    }
+    function add(entry){
+      if (!entry.parts) return charge(entry.identity,entry.bytes,entry.category);
+      for (const [id,size] of entry.parts) charge(id,size,'gpu');
+    }
+    function drop(id){
+      const record=allocations.get(id);
+      if (--record.count) return;
+      usage.total-=record.bytes;
+      bytes[record.category]-=record.bytes;
+      allocations.delete(id);
+    }
+    function remove(entry){
+      if (!entry.parts) return drop(entry.identity);
+      for (const id of entry.parts.keys()) drop(id);
+    }
+    function pin(record,active){
+      if (active) {
+        if (++record.protected===1) usage.pinned+=record.bytes;
+      } else if (!--record.protected) usage.pinned-=record.bytes;
+    }
+    function protect(entry,active){
+      if (!entry.parts) return pin(entry.allocation,active);
+      for (const id of entry.parts.keys()) pin(allocations.get(id),active);
+    }
+    return usage;
+  }
+  function registeredResource(resource){
+    const native=nativeAllocation(resource);
+    return resident.has(resource) || resident.get(native)?.handles?.has(resource);
+  }
+  // One subscription per allocation, shared by every alias and tracker.
+  // Native unload owns destruction. Only forget our references and totals.
+  function watchAsset(group,asset) {
+    function retired(){
+      if (group.retired) return;
+      group.retired=true;
+      group.queue?.remove(group);
+      for (const entry of group.entries) entry.invalidate(entry);
+    }
+    const unload=asset.once('unload',retired), remove=asset.once('remove',retired);
+    group.detach=()=>{unload.off();remove.off();};
+  }
+  function rememberResource(entry,asset) {
+    var group=resident.get(entry.identity);
+    if (!group) {
+      group={entries:new Set(),gpu:false,disposer:null,blocked:0};
+      resident.set(entry.identity,group);
+    }
+    if (asset && !group.detach) watchAsset(group,asset);
+    group.entries.add(entry);
+    entry.group=group;
+    group.blocked++;
+    group.queue?.remove(group);
+    if (entry.parts) group.parts=entry.parts;
+    if (entry.category==='gpu') group.gpu=true;
+    globalUsage.add(entry);
+    if (entry.handle) {
+      const handles=group.handles ??= new Map();
+      const lease=handles.get(entry.resource) || {refs:0,disposer:null};
+      lease.refs++;
+      if (entry.disposer) lease.disposer=entry.disposer;
+      handles.set(entry.resource,lease);
+    } else if (entry.disposer) group.disposer=entry.disposer;
+    memoryChanged();
+  }
+  function forgetResource(entry,automatic) {
+    const group=entry.group;
+    if (!group.entries.delete(entry)) return;
+    const before=globalUsage.total;
+    globalUsage.remove(entry);
+    const blocked=!entry.queue || !entry.autoTrim;
+    entry.queue?.remove(entry);
+    if (blocked) group.blocked--;
+    if (!group.entries.size) group.queue?.remove(group);
+    else if (blocked) scheduleIdle(group);
+    const lease=group.handles?.get(entry.resource);
+    const releaseHandle=lease && --lease.refs===0 && group.handles.size>1;
+    if (releaseHandle) group.handles.delete(entry.resource);
+    if (!group.entries.size) {
+      resident.delete(entry.identity);
+      group.detach?.();
+      if (group.retired) {memoryChanged();return;}
+      if (automatic && group.gpu) {
+        gpuEvictions++;
+        gpuEvictedBytes+=before-globalUsage.total;
+      }
+      // If the texture itself was also retained, let the final registry
+      // handle close it after all aliases are gone.
+      if (group.handles?.size) {
+        for (const [handle,owner] of group.handles) disposeSingleResource(handle,owner.disposer);
+      } else disposeSingleResource(entry.resource,entry.disposer || group.disposer);
+    } else if (group.retired) return;
+    // A custom disposer can re-enter the tracker. Finish bookkeeping first.
+    if (releaseHandle) disposeSingleResource(entry.resource,lease.disposer);
+    memoryChanged();
+  }
 `;

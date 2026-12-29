@@ -120,11 +120,11 @@ export async function parseSessionProjectTransfer(
       if (!parsed.ok) return parsed;
       const paths = [...parsed.parsed.files.map((f) => f.path), parsed.parsed.entryFile];
       const decoded = await decodeAssetBackupEntries(assets, paths, budget);
-      await prepareUniversalSessionDraft(
+      const checked = await prepareUniversalSessionDraft(
         decoded.map((a) => ({ path: a.descriptor.path, bytes: a.bytes })),
         paths
       );
-      return { ok: true, parsed: { ...parsed.parsed, assets: decoded } };
+      return { ok: true, parsed: { ...parsed.parsed, assets: checked } };
     }
 
     if (data.asset_format_version === 2) {

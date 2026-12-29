@@ -1,3 +1,4 @@
+import { assetLayout, type AssetLayout } from './assets/assetLayout';
 import {hasWasmAsset} from './assets/guestAssetRuntime';
 import type {
   FullLibraryBackup,
@@ -1065,8 +1066,7 @@ export async function readOfflinePackageZip(
         category: validated.category,
         byteLength: validated.byteLength,
         sha256: rawAssetBatch[index].actualSha,
-        ...(validated.width !== undefined ? { width: validated.width } : {}),
-        ...(validated.height !== undefined ? { height: validated.height } : {}),
+        ...assetLayout(validated),
         ...(validated.sanitized ? { sanitized: true } : {}),
         referencedPaths: validated.referencedPaths,
       }),
@@ -1107,14 +1107,12 @@ export interface BackupZipLegacyProject {
 export interface BackupZipUniversalProject {
   readonly moduleId: string;
   readonly storageBackend: 'opfs' | 'indexeddb' | 'memory';
-  readonly entries: readonly {
+  readonly entries: readonly (AssetLayout & {
     readonly path: string;
     readonly mimeType: string;
     readonly byteLength: number;
     readonly digest: string; // sha256:<hex>
-    readonly width?: number;
-    readonly height?: number;
-  }[];
+  })[];
 }
 
 export interface BackupZipManifest extends SaveLibraryRecords {

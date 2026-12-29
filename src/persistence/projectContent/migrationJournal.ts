@@ -1,3 +1,4 @@
+import { assetLayout, type AssetLayout } from '../../engine/runtime/assets/assetLayout';
 import type { Database } from 'sql.js';
 import {assertOrdinaryBackupAssetIdentity,hasUnexpectedManagedAssetRecords,isProtectedMarketplaceStorageId,ordinaryModuleSql} from '../../marketplace/ordinaryStorageBoundary';
 import {isReservedMarketplaceModuleId} from '../../marketplace/moduleIdentity';
@@ -20,14 +21,12 @@ import {
 
 export const DEFAULT_MIGRATION_GRACE_MS = 24 * 60 * 60 * 1000;
 
-export interface UniversalAssetManifestEntry {
+export interface UniversalAssetManifestEntry extends AssetLayout {
   readonly path: string;
   readonly mimeType: string;
   readonly byteLength: number;
   readonly digest: string;
   readonly mediaType?: string;
-  readonly width?: number;
-  readonly height?: number;
 }
 
 export interface UniversalAssetManifest {
@@ -40,13 +39,11 @@ export interface UniversalAssetManifest {
   readonly updatedAt: string;
 }
 
-export interface UniversalAssetCommitInput {
+export interface UniversalAssetCommitInput extends AssetLayout {
   readonly path: string;
   readonly mimeType: string;
   readonly bytes: Uint8Array;
   readonly mediaType?: string;
-  readonly width?: number;
-  readonly height?: number;
 }
 
 export interface AssetGarbageCollectionResult {
@@ -286,8 +283,7 @@ export async function commitUniversalAssetManifest(options: {
         byteLength,
         digest,
         ...(asset.mediaType ? { mediaType: asset.mediaType } : {}),
-        ...(asset.width !== undefined ? { width: asset.width } : {}),
-        ...(asset.height !== undefined ? { height: asset.height } : {}),
+        ...assetLayout(asset),
       };
       manifestEntries.push(entry);
       if (!asset.reused) {
@@ -770,8 +766,7 @@ export async function stageVerifiedUniversalAssets(options: {
       byteLength,
       digest,
       ...(asset.mediaType ? { mediaType: asset.mediaType } : {}),
-      ...(asset.width !== undefined ? { width: asset.width } : {}),
-      ...(asset.height !== undefined ? { height: asset.height } : {}),
+      ...assetLayout(asset),
     };
     manifestEntries.push(entry);
     if (!asset.reused) {

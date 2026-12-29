@@ -19,7 +19,7 @@ The game sandbox supplies one external package, `playcanvas`. The optional `stud
 | `advanced-3d` | Use `standard-3d` and enable only the native features the scene uses with `sprites: true`, `particles: true` and `batching: true`. |
 | A separate browser frame loop | For new projects, start the application once and attach a capped SDK loop with `loop.start(app)`. |
 
-SDK 4.24.0 rejects earlier SDK locks. Resolve retired imports, opt into required systems and rebuild with the current packages. Previously exported runnable games retain their own code until rebuilt. Local WebAssembly jobs remain available only when the project declares a WebAssembly asset. No physics or decoder package is downloaded for them.
+SDK 4.25.0 rejects earlier SDK locks. Resolve retired imports, opt into required systems and rebuild with the current packages. Previously exported runnable games retain their own code until rebuilt. Local WebAssembly jobs remain available only when the project declares a WebAssembly asset. No physics or decoder package is downloaded for them.
 
 Session Live Test, saved practice and exported games use the same inspected dimensions to select the PlayCanvas texture loader. Inline bytes travel separately from the manifest. The asset store keeps only the decoded bytes. The browser must support native typed array Base64 conversion. Inline assets use strict decoding. Imports retain their file, size and integrity checks. For runtime tests on Node 24, pass `--js-base-64` to Node to enable these built-ins.
 
@@ -48,13 +48,19 @@ PNG, JPEG, WebP and AVIF use the active texture quality and device size limit. P
 
 Use `StudyVerseAssets.loadModel(app, path, {maxSize, signal})` to limit embedded PNG and JPEG images. Omit `maxSize` to follow the current quality setting. Each caller can cancel independently. After the last caller cancels, queued images are skipped and any active decode finishes with its result discarded. A retry waits for the old registry entry to retire. On a fresh parse, geometry allocation waits for required textures to succeed.
 
-The loader skips unreferenced images. Compatible image entries pointing to the same embedded byte range share a decode. PlayCanvas reuses the texture for matching samplers and creates separate textures for different sampler settings. Color and linear data maps remain separate. Authored indices, labels and saved bytes stay intact.
+The loader skips unreferenced images. Byte-identical embedded images with compatible labels and color usage share a decode even when they occupy different byte ranges. PlayCanvas reuses the texture for matching samplers and creates separate textures for different sampler settings. Color and linear data maps remain separate. Authored indices, labels and saved bytes stay intact.
 
-Load the replacement model before unloading the previous quality. Matching effective sizes reuse one registered asset. Different sizes can share unchanged pixels and compatible rigid meshes within one application, path and revision. Each container owns its GPU textures. Models with skins or morph targets use the full native parser for each size. Destroy instances before unloading their asset.
+Load the replacement model before unloading the previous quality. Matching effective sizes reuse one registered asset. Different sizes can share unchanged pixels and compatible rigid meshes within one application, path and revision. Flat-shaded primitives with an implicit default material also share geometry. Each container owns its materials and GPU textures. Models with skins or morph targets use the full native parser for each size. Destroy instances before unloading their asset.
 
 For textured models, the runtime can keep the original transfer in the existing encoded cache until the last variant unloads. Admission requires free space, a transfer no larger than half the budget and normal memory pressure. Inline assets already have a local source. Eviction or `release(path)` can require another read. Use a pin or lease to protect cached data across unloads.
 
 For repeated geometry, group nearby objects that share a mesh and material. Use PlayCanvas `MeshInstance.setInstancing` with a shared vertex buffer, and switch distant groups to lower-detail meshes. Keep groups with different visibility or motion separate. Update only moving transforms and destroy the buffer on teardown. The platform does not walk the scene to regroup objects each frame.
+
+## Streaming models within a GPU budget
+
+Pass the PlayCanvas application to `createWorldStreamer` and set `manageGpuAssets` to true. Return the asset from `StudyVerseAssets.loadModel` in `loadAsset`. Forward the signal and priority. For a separate resource tracker, retain the asset in the `gpu` category. Both paths count native vertex buffers, index buffers and textures once per allocation, including across overlapping quality levels. `getZoneState().gpuBytes` includes managed assets still held in the streamer's cache.
+
+Before prefetching a neighbor, the streamer reserves space below 75% of the working budget. Model estimates use validated geometry, the renderer’s index format and PlayCanvas mip sizes at the current quality and device limit. A custom `gpuBytes(path)` estimate takes priority for prefetch. Supply one if your loader selects a different texture size. A model without a usable estimate waits for an explicit transition. Required travel remains available even when a model exceeds the prefetch allowance.
 
 ## Timing and native resources
 

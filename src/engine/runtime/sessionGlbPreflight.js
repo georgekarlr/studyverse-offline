@@ -1,10 +1,11 @@
+import { glbImageSources } from './assets/glbImageSources.js';
 import { jpegDimensions } from './assets/jpegDimensions.js';
 // Staged Session & Universal GLB candidate validation, NOT a runtime loader.
 // Self-contained, uncompressed GLB 2.0 models with optional bounded embedded
 // image/png or image/jpeg textures via bufferViews (no external URIs or extensions).
 import { inspectStaticPng } from './staticPngDecode.js';
 
-export const GLB_VALIDATOR_VERSION = 4;
+export const GLB_VALIDATOR_VERSION = 5;
 const DEFAULT_LIMITS = Object.freeze({
   maxBytes: 1024 * 1024,
   maxJsonBytes: 256 * 1024,
@@ -185,7 +186,7 @@ export function inspectSessionGlb(bytes, overrides = {}, profile = 'legacy') {
     }
     const decodedBytes = 4 * width * height;
     remainingDecodedBytes -= decodedBytes;
-    imageDescriptors.push(Object.freeze({
+    imageDescriptors.push({
       index: i,
       mimeType: img.mimeType,
       bufferView: img.bufferView,
@@ -194,7 +195,7 @@ export function inspectSessionGlb(bytes, overrides = {}, profile = 'legacy') {
       width,
       height,
       decodedBytes,
-    }));
+    });
   }
 
   for (const sampler of samplers) {
@@ -253,6 +254,10 @@ export function inspectSessionGlb(bytes, overrides = {}, profile = 'legacy') {
     elements += a.count * components;
   }
 
+  // PlayCanvas shares a vertex buffer for matching attribute/accessor sets,
+  // generates missing normals and allocates an index buffer per primitive.
+  const vertexSets = new Set();
+  let geometryBytes = 0, uint8Indices = 0;
   let primitives = 0;
   for (const mesh of meshes) {
     if (!Array.isArray(mesh.primitives) || !mesh.primitives.length || mesh.primitives.length > limits.maxMeshes - primitives) {
@@ -267,6 +272,17 @@ export function inspectSessionGlb(bytes, overrides = {}, profile = 'legacy') {
       const position = accessors[p.attributes.POSITION];
       if (position.type !== 'VEC3' || position.componentType !== 5126) fail('Invalid position accessor.');
       if (Object.values(p.attributes).some(i => accessors[i].count !== position.count)) fail('Mismatched attribute counts.');
+      const attributes = Object.keys(p.attributes).sort();
+      const key = attributes.map(name => name + ':' + p.attributes[name]).join();
+      if (!vertexSets.has(key)) {
+        vertexSets.add(key);
+        let stride = Object.hasOwn(p.attributes, 'NORMAL') ? 0 : 12;
+        for (const name of attributes) {
+          const a = accessors[p.attributes[name]];
+          stride += Math.ceil(TYPES[a.type] * COMPONENTS[a.componentType] / 4) * 4;
+        }
+        geometryBytes += stride * position.count;
+      }
       if (p.indices !== undefined) {
         ref(p.indices, accessors.length, 'indices');
         const a = accessors[p.indices];
@@ -274,6 +290,8 @@ export function inspectSessionGlb(bytes, overrides = {}, profile = 'legacy') {
         const view = views[a.bufferView];
         if (view.byteStride !== undefined) fail('Strided indices are unsupported.');
         const start = binStart + 8 + (view.byteOffset ?? 0) + (a.byteOffset ?? 0), width = COMPONENTS[a.componentType];
+        geometryBytes += a.count * width;
+        if (width === 1) uint8Indices += a.count; // WebGPU widens these to uint16.
         for (let i = 0; i < a.count; i++) {
           const at = start + i * width;
           const index = width === 1 ? v.getUint8(at) : width === 2 ? v.getUint16(at, true) : v.getUint32(at, true);
@@ -365,6 +383,26 @@ export function inspectSessionGlb(bytes, overrides = {}, profile = 'legacy') {
       }
     }
   }
+  // Each sampler state on a canonical source requires a separate texture.
+  // Store dimensions, leaving the actual mip cost to the selected device.
+  const sources = glbImageSources(doc, bytes.subarray(binStart + 8));
+  for (const desc of imageDescriptors) {
+    const source = sources[desc.index].source;
+    if (source !== desc.index) desc.duplicateOf = source;
+    Object.freeze(desc);
+  }
+  const unique = new Set(), textureSizes = [];
+  for (const texture of textures) {
+    const index = sources[texture.source].source;
+    const sampler = samplers[texture.sampler];
+    const key = [index, sampler?.minFilter ?? 9987, sampler?.magFilter ?? 9729,
+      sampler?.wrapS ?? 10497, sampler?.wrapT ?? 10497].join();
+    if (unique.has(key)) continue;
+    unique.add(key);
+    const { width, height } = imageDescriptors[index];
+    textureSizes.push(width, height);
+  }
+  const modelGpu = Object.freeze({ geometryBytes, uint8Indices, textureSizes: Object.freeze(textureSizes) });
   // Deliberately return only an immutable summary, not a runtime-ready model.
   return Object.freeze({
     byteLength: bytes.length,
@@ -383,6 +421,7 @@ export function inspectSessionGlb(bytes, overrides = {}, profile = 'legacy') {
     samplers: samplers.length,
     decodedImageBytes: limits.maxDecodedImageBytes - remainingDecodedBytes,
     imageDescriptors: Object.freeze(imageDescriptors),
+    modelGpu,
   });
 }
 /** The production Session path must reject supplied assets until all lifecycle gates are ready. */

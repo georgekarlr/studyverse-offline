@@ -2,7 +2,7 @@ import { NATIVE_PERFORMANCE_SOURCE } from './nativePerformanceSource';
 import { FRAME_TOOLS_SOURCE, FRAME_SECTIONS_SOURCE } from './frameToolsSource';
 import { WORLD_STREAMING_SOURCE } from './worldStreamingSource';
 import { GAME_MODE_SOURCE, PREWARM_SOURCE } from './gameModeSource';
-import { MEMORY_PRESSURE_SOURCE } from './memoryPressureSource';
+import { MEMORY_PRESSURE_SOURCE, TRACKED_RESOURCE_SOURCE } from './memoryPressureSource';
 import { APPLICATION_SOURCE, PROFILE_SOURCE } from './applicationSource';
 import { MANAGED_EFFECTS_SOURCE } from './advancedGraphicsSource';
 import { GAMEPLAY_MOTION_SOURCE } from './gameplayMotionSource';
@@ -60,9 +60,9 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false, imports?: readonly 
         metrics.queuedRequests = assets.queuedRequests;
       }
     } catch (_e) {}
-    if (memoryBudget) {
-      metrics.decodedEstimatedBytes=trackedDecoded;
-      metrics.gpuEstimatedBytes=trackedGpu;
+    if (globalUsage) {
+      metrics.decodedEstimatedBytes=globalUsage.bytes.decoded+globalUsage.bytes.audio;
+      metrics.gpuEstimatedBytes=globalUsage.bytes.gpu;
     }
     // Engine totals cover tracked buffers and textures. Never add them to
     // per-game estimates, which may refer to the same GPU allocations.
@@ -157,28 +157,6 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false, imports?: readonly 
       hardwareConcurrency: hardwareConcurrency,
       workingSetBudgetBytes: workingSetBudgetBytes
     });
-  }
-
-  function disposeSingleResource(res, customDisposer) {
-    if (typeof customDisposer === 'function') {
-      try { customDisposer(res); return; } catch (_e) {}
-    }
-    if (!res) return;
-    if (typeof res === 'string' && res.indexOf('blob:') === 0 && typeof URL !== 'undefined' && URL && typeof URL.revokeObjectURL === 'function') {
-      try { URL.revokeObjectURL(res); } catch (_e) {}
-      return;
-    }
-    if (typeof res === 'object' || typeof res === 'function') {
-      if (typeof res.unload === 'function' && typeof res.registry?.remove === 'function') {
-        try { res.unload(); res.registry?.remove(res); } catch (_e) {}
-        return;
-      }
-      if (typeof res.dispose === 'function') { try { res.dispose(); } catch (_e) {} return; }
-      if (typeof res.destroy === 'function') { try { res.destroy(); } catch (_e) {} return; }
-      if (typeof res.terminate === 'function') { try { res.terminate(); } catch (_e) {} return; }
-      if (typeof res.disconnect === 'function') { try { res.disconnect(); } catch (_e) {} }
-      if (typeof res.close === 'function') { try { res.close(); } catch (_e) {} }
-    }
   }
 
 `;
@@ -1011,6 +989,7 @@ const services: Record<UniversalSdkExportName, string> = {
   });
 `,
   createResourceTracker: `
+  ${TRACKED_RESOURCE_SOURCE}
   function createResourceTracker(options) {
     return resourceTracker(options);
   }
@@ -1026,7 +1005,11 @@ const services: Record<UniversalSdkExportName, string> = {
     var entries = new Map();
     var inflight = new Map();
     var pinnedKeys = new Set();
-    var totalBytes = 0;
+    if (!globalUsage) {
+      globalUsage=allocationLedger();
+      resident=new Map();
+    }
+    const usage=allocationLedger();
     var disposed = false;
     const idle=idleList();
 
@@ -1037,18 +1020,11 @@ const services: Record<UniversalSdkExportName, string> = {
       return 'decoded';
     }
 
-    // Charge each allocation once, even when several keys pin or use it.
-    const allocations=new Map();
-    const categoryBytes={encoded:0,decoded:0,gpu:0,audio:0,url:0,worker:0};
-    let pinnedBytes=0;
     function setProtected(entry,active){
       if (entry.protected===active) return;
       entry.protected=active;
-      const a=entry.allocation;
-      if (active) {
-        protectResource(entry);
-        if (++a.protected===1) pinnedBytes+=a.bytes;
-      } else if (!--a.protected) pinnedBytes-=a.bytes;
+      if (active) protectResource(entry);
+      usage.protect(entry,active);
     }
     function addRefs(entry,count){
       if (!entry.refs) setProtected(entry,true);
@@ -1056,36 +1032,13 @@ const services: Record<UniversalSdkExportName, string> = {
       return entry.resource;
     }
     function account(entry,asset){
-      let allocation=allocations.get(entry.identity);
-      if (!allocation) {
-        allocation={count:0,bytes:0,category:entry.category,protected:0};
-        allocations.set(entry.identity,allocation);
-      }
-      entry.allocation=allocation;
-      allocation.count++;
-      if (entry.category==='gpu' && allocation.category!=='gpu') {
-        categoryBytes[allocation.category]-=allocation.bytes;
-        allocation.category='gpu';
-        categoryBytes.gpu+=allocation.bytes;
-      }
-      const extra=entry.bytes-allocation.bytes;
-      if (extra>0) {
-        totalBytes+=extra;
-        categoryBytes[allocation.category]+=extra;
-        if (allocation.protected) pinnedBytes+=extra;
-        allocation.bytes=entry.bytes;
-      }
+      entry.allocation=usage.add(entry);
       setProtected(entry,true);
       rememberResource(entry,asset);
     }
     function unaccount(entry,automatic){
-      const allocation=entry.allocation;
       setProtected(entry,false);
-      if (!--allocation.count) {
-        totalBytes-=allocation.bytes;
-        categoryBytes[allocation.category]-=allocation.bytes;
-        allocations.delete(entry.identity);
-      }
+      usage.remove(entry);
       forgetResource(entry,automatic);
     }
     function invalidate(entry){
@@ -1112,7 +1065,7 @@ const services: Record<UniversalSdkExportName, string> = {
       if (autoTrim) scheduleIdle(entry.group);
     }
     function evictUnused(limit=maxBytes,automatic=true) {
-      while ((totalBytes>limit || entries.size>maxEntries) && idle.first) {
+      while ((usage.total>limit || entries.size>maxEntries) && idle.first) {
         if (!evict(idle.first,automatic)) break;
       }
     }
@@ -1133,10 +1086,11 @@ const services: Record<UniversalSdkExportName, string> = {
       if (owner===null) throw Error('Texture was unloaded.');
       const asset=owner?.asset || (resource?.registry && typeof resource.once==='function' &&
         typeof resource.unload==='function' ? resource : null);
-      if (native && !(rawBytes>0)) rawBytes=Number(allocationSize(resource,value));
+      const parts=native && resource?.type==='container' ? modelAllocations(resource) : null;
+      if (native && !parts && !(rawBytes>0)) rawBytes=Number(allocationSize(resource,value));
       var bytes = Number.isFinite(rawBytes) && rawBytes > 0 ? Math.min(16 * 1024 * 1024 * 1024, Math.floor(rawBytes)) : 0;
       var entry = {
-        key:k, resource:resource, bytes:bytes, category:category,
+        key:k, resource:resource, bytes:bytes, category:category, parts,
         gpuGeneration: meta && typeof meta.gpuGeneration === 'number' ? Math.floor(meta.gpuGeneration) : null,
         refs:existing ? existing.refs+1 : 1,
         disposer: meta && typeof meta.disposer === 'function' ? meta.disposer : null,
@@ -1282,9 +1236,9 @@ const services: Record<UniversalSdkExportName, string> = {
       unpin: unpin,
       trim: function(targetBytes = 0) {
         if (!Number.isFinite(targetBytes) || targetBytes < 0) return 0;
-        var before = totalBytes;
+        var before = usage.total;
         evictUnused(Math.min(maxBytes, targetBytes),false);
-        return Math.max(0, before - totalBytes);
+        return Math.max(0, before - usage.total);
       },
       invalidateGpu: invalidateGpu,
       dispose: disposeEntry,
@@ -1295,18 +1249,18 @@ const services: Record<UniversalSdkExportName, string> = {
         return hit ? hit.resource : null;
       },
       listKeys: function() { return Array.from(entries.keys()); },
-      get trackedBytes(){return totalBytes;},
+      get trackedBytes(){return usage.total;},
       getStats: function() {
         return {
           entryCount: entries.size,
           pendingLoads: inflight.size,
-          trackedBytes: totalBytes,
+          trackedBytes: usage.total,
           memoryPressure: memoryPressure,
           autoTrim: autoTrim,
-          pinnedBytes,
-          decodedEstimatedBytes: totalBytes-categoryBytes.gpu,
-          gpuEstimatedBytes: categoryBytes.gpu,
-          categoryBytes: {...categoryBytes},
+          pinnedBytes: usage.pinned,
+          decodedEstimatedBytes: usage.total-usage.bytes.gpu,
+          gpuEstimatedBytes: usage.bytes.gpu,
+          categoryBytes: {...usage.bytes},
           maxBytes: maxBytes,
           disposed: disposed
         };
