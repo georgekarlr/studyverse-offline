@@ -1,3 +1,4 @@
+import { NATIVE_PERFORMANCE_SOURCE } from './nativePerformanceSource';
 import { ANIMATION_SCHEDULER_SOURCE } from './animationSchedulerSource';
 import { FRAME_TOOLS_SOURCE } from './frameToolsSource';
 import { WORLD_STREAMING_SOURCE } from './worldStreamingSource';
@@ -24,6 +25,7 @@ export function buildGuestSdkFactoryCode(): string {
 
   ${GAME_MODE_SOURCE}
   ${PERFORMANCE_SDK_SOURCE}
+  ${NATIVE_PERFORMANCE_SOURCE}
   ${ENGINE_GRAPHICS_SOURCE}
   ${MEMORY_PRESSURE_SOURCE}
 
@@ -257,7 +259,11 @@ export function buildGuestSdkFactoryCode(): string {
     if (typeof tick !== 'function') throw new Error('createLoop requires a callback function.');
     var opts = options || {};
     var maxDt = Math.max(0.001, Math.min(0.25, Number(opts.maxDt) || 0.05));
-    var slowFrameMs = Math.max(18, Math.min(250, Number(opts.slowFrameMs) || 34));
+    var lastUpdate=null, preparing=false, generation=0;
+    var simulation=typeof opts.simulate==='function' ? createFixedStep(function(step){
+      if (running && !disposed && !suspended()) opts.simulate(step);
+    },{fixedDt:opts.fixedDt,maxSubSteps:opts.maxSubSteps,maxFrameDt:maxDt}) : null;
+    var slowFrameMs = Number(opts.slowFrameMs) ? Math.max(18,Math.min(250,Number(opts.slowFrameMs))) : 0;
     var slowFrameBurstLimit = Math.max(1, Math.min(30, Math.floor(Number(opts.slowFrameBurstLimit) || 5)));
     var quality = opts.qualityHelper;
     var pauseOnHidden = opts.pauseOnHidden !== false;
@@ -279,12 +285,18 @@ export function buildGuestSdkFactoryCode(): string {
     var intervals = null;
     var cpuSubmissionMs = null;
     var gpuElapsedMs = null;
-    var lastTelemetryEmitMs = 0;
+    var lastTelemetryEmitMs = 0, lastPresentation = -1;
     var consecutiveSlowFrames = 0;
     var fallbackGate = null;
     var adaptive = opts.adaptive !== false;
     if (adaptive) adaptiveLoops++;
-    var clock = {reset:function(){
+    var clock = {recover:function(app){
+      if (frameApp===app) {
+        prevTime=0;
+        lastUpdate=null;
+        sections?.reset();
+      }
+    },reset:function(){
       fallbackGate = null;
       sections?.reset();
       slowTime = fastTime = 0;
@@ -302,12 +314,12 @@ export function buildGuestSdkFactoryCode(): string {
         fps: stats?.fps ?? 0,
         avgFrameMs: Math.round(avgFrameMs * 100) / 100,
         lastFrameMs: Math.round(lastFrameMs * 100) / 100,
-        droppedFrames: droppedFrames,
-        longFrameCount: longFrameCount,
+        droppedFrames: binding?.ticked ? binding.missed : droppedFrames,
+        longFrameCount: binding?.ticked ? binding.longFrames : longFrameCount,
         frameIntervalP50Ms: stats?.frameIntervalP50Ms ?? null,
         frameIntervalP95Ms: stats?.frameIntervalP95Ms ?? null,
         worstFrameIntervalMs: stats?.worstFrameIntervalMs ?? null,
-        cpuSubmissionMs: cpuSubmissionMs !== null ? Math.round(cpuSubmissionMs * 100) / 100 : null,
+        cpuSubmissionMs: binding?.ticked ? binding.native.prep : cpuSubmissionMs,
         gpuElapsedMs: gpuElapsedMs !== null ? Math.round(gpuElapsedMs * 100) / 100 : gpuFrameTime(frameApp || soleApp()),
         paused: paused,
         running: running && !paused && !disposed,
@@ -340,6 +352,10 @@ export function buildGuestSdkFactoryCode(): string {
       if (!emitTelemetry || !(binding?.ticked ? binding.frames.count : intervals?.count)) return;
       if (typeof document !== 'undefined' && document.hidden) return;
       if (curMs - lastTelemetryEmitMs < 1000) return;
+      if (binding?.ticked) {
+        if (binding.presentations===lastPresentation) return;
+        lastPresentation=binding.presentations;
+      }
       lastTelemetryEmitMs = curMs;
       var s = getStats();
       sections?.reset();
@@ -369,6 +385,13 @@ export function buildGuestSdkFactoryCode(): string {
         return;
       }
       var cur = binding ? binding.time : typeof ts === 'number' ? ts : nowMs();
+      if (simulation) {
+        if (lastUpdate===null) simulation.reset();
+        const delta=lastUpdate===null ? 0 : Math.min(maxDt,(cur-lastUpdate)/1000);
+        lastUpdate=cur;
+        simulation.update(delta);
+        if (!running || disposed || suspended()) return;
+      }
       if (adaptive) {
         if (binding) {
           if (!binding.due) return;
@@ -381,7 +404,7 @@ export function buildGuestSdkFactoryCode(): string {
       var dt = prevTime > 0 ? Math.max(0, Math.min(maxDt, rawMs / 1000)) : 0;
       prevTime = cur;
       if (rawMs > 0) {
-        if (adaptive) sampleResolution(clock,rawMs,cur);
+        if (adaptive && !binding?.ticked) sampleResolution(clock,rawMs,cur);
         lastFrameMs = rawMs;
         avgFrameMs = avgFrameMs * 0.85 + Math.min(250, rawMs) * 0.15;
         if (!binding?.ticked) {
@@ -391,7 +414,7 @@ export function buildGuestSdkFactoryCode(): string {
         if (quality && typeof quality.recordFrameTime === 'function') {
           try { quality.recordFrameTime(rawMs); } catch (_e) {}
         }
-        if (rawMs > slowFrameMs) {
+        if (rawMs > (slowFrameMs || Math.max(34,frameBudget()*1.5))) {
           droppedFrames++;
           longFrameCount++;
           consecutiveSlowFrames++;
@@ -405,13 +428,19 @@ export function buildGuestSdkFactoryCode(): string {
       }
       if (!running || disposed || suspended()) return;
       elapsed += dt;
-      var tickStart = nowMs();
+      var tickStart = sections || !binding?.ticked ? nowMs() : 0;
+      var draw;
       if (sections) {
         sections.begin(tickStart);
-        try {tick(dt,elapsed,sections.mark);} finally {sections.end();}
-      } else tick(dt, elapsed);
-      var tickDur = Math.max(0, nowMs() - tickStart);
-      cpuSubmissionMs = cpuSubmissionMs === null ? tickDur : cpuSubmissionMs * 0.85 + tickDur * 0.15;
+        try {draw=simulation ? tick(dt,elapsed,sections.mark,simulation.getAlpha()) : tick(dt,elapsed,sections.mark);}
+        finally {sections.end();}
+      } else draw=simulation ? tick(dt,elapsed,undefined,simulation.getAlpha()) : tick(dt,elapsed);
+      if (opts.requestRender===true && draw!==false && running && !disposed && frameApp && !suspended())
+        frameApp.renderNextFrame=true;
+      if (!binding?.ticked) {
+        var tickDur = Math.max(0, nowMs() - tickStart);
+        cpuSubmissionMs = cpuSubmissionMs === null ? tickDur : cpuSubmissionMs * 0.85 + tickDur * 0.15;
+      }
       if (typeof opts.getGpuElapsedMs === 'function') {
         try {
           var measuredGpu = opts.getGpuElapsedMs();
@@ -422,6 +451,8 @@ export function buildGuestSdkFactoryCode(): string {
       if (running && !disposed) schedule();
     }
     function syncSchedule() {
+      lastUpdate=null;
+      lastPresentation=-1;
       sections?.reset();
       prevTime = 0;
       consecutiveSlowFrames = 0;
@@ -459,8 +490,27 @@ export function buildGuestSdkFactoryCode(): string {
       app.once('destroy',stop);
       syncSchedule();
     }
+    async function prepare(app,stage,signal) {
+      if (disposed || preparing || running || typeof stage!=='function' || !appBindings.has(app))
+        throw Error('Prepare a stopped loop with an active PlayCanvas app and a staging callback.');
+      const id=++generation;
+      function check() {
+        if (id!==generation || signal?.aborted || !appBindings.has(app) || !app.graphicsDevice || app.graphicsDevice.contextLost)
+          throw Error('Scene preparation interrupted.');
+      }
+      preparing=true;
+      try {
+        check();
+        await stage(app,signal);
+        check();
+        const warmed=await prewarmShaders(app,app.scene);
+        check();
+        return warmed;
+      } finally {preparing=false;}
+    }
     function start(app) {
       if (disposed || running) return;
+      if (preparing) throw Error('Wait for scene preparation before starting.');
       // Older manual-draw projects never start the application. Only adopt a
       // running engine clock, never start a second loop on their behalf.
       if (app == null) {
@@ -475,6 +525,7 @@ export function buildGuestSdkFactoryCode(): string {
       syncSchedule();
     }
     function stop() {
+      generation++;
       running = false;
       waitingLoops.delete(adopt);
       graphicsClocks.delete(clock);
@@ -505,6 +556,7 @@ export function buildGuestSdkFactoryCode(): string {
     }
     if (registerGlobalCleanup) registerGlobalCleanup(dispose);
     return Object.freeze({
+      prepare: prepare,
       start: start,
       stop: stop,
       pause: pause,
@@ -882,17 +934,16 @@ export function buildGuestSdkFactoryCode(): string {
       }
     } catch (_e) {}
     if (resourceReports.size || hadResourceReport) {
-      var decoded = 0, gpu = 0, reported = null;
+      var decoded = 0, reported = null;
       resident.forEach(function(group) {
-        if (group.gpu) gpu+=group.bytes;
-        else if (group.decoded) decoded+=group.bytes;
+        if (!group.gpu && group.decoded) decoded+=group.bytes;
       });
       resourceReports.forEach(function(read) {
         var value=read();
         if (value!==null) reported=Math.max(reported || 0,value);
       });
       metrics.decodedEstimatedBytes = decoded;
-      metrics.gpuEstimatedBytes = gpu;
+      metrics.gpuEstimatedBytes = trackedGpu;
       metrics.reportedGpuBytes = reported;
       hadResourceReport = true;
     }
@@ -1097,7 +1148,7 @@ export function buildGuestSdkFactoryCode(): string {
     function markIdle(entry) {
       if (!entry || entry.refs || !autoTrim) return;
       entry.idleSince=memoryNow();
-      if (memoryPressure || trackedBytes>=memoryBudget*0.9 ||
+      if (memoryPressure || workingBytes()>=memoryBudget*0.9 ||
           (typeof document!=='undefined' && document.hidden)) requestSweep(100);
       else if (resident.get(entry.identity)?.gpu) requestSweep(idleGpuMs);
     }
@@ -1357,19 +1408,27 @@ export function buildGuestSdkFactoryCode(): string {
       }
       return true;
     }
-    function releaseAll() {
-      var items = Array.from(active);
-      for (var i = 0; i < items.length; i++) release(items[i]);
-    }
-    function clear() {
-      var all = free.splice(0, free.length).concat(Array.from(active));
-      active.clear();
-      if (typeof opts.disposeItem === 'function') {
-        for (var i = 0; i < all.length; i++) {
-          try { opts.disposeItem(all[i]); } catch (_e) {}
+    // Keep snapshot semantics for reset/disposal callbacks that re-enter
+    // the pool, reusing the scratch array between ordinary batch releases.
+    var scratch=[];
+    function drain(clearing) {
+      const items=scratch || [];
+      scratch=null;
+      try {
+        if(clearing){
+          for (const item of free) items.push(item);
+          free.length=0;
         }
-      }
+        for (const item of active) items.push(item);
+        if(clearing) active.clear();
+        for (const item of items) {
+          if(!clearing) release(item);
+          else if(opts.disposeItem) try {opts.disposeItem(item);} catch (_e) {}
+        }
+      } finally {items.length=0;scratch=items;}
     }
+    function clear(){drain(true);}
+    function releaseAll(){drain(false);}
     if (registerGlobalCleanup) registerGlobalCleanup(clear);
     return Object.freeze({
       acquire: acquire,
@@ -1387,11 +1446,7 @@ export function buildGuestSdkFactoryCode(): string {
     var caps = detectCapabilities();
     var initialTier = opts.initialTier === 'low' || opts.initialTier === 'medium' || opts.initialTier === 'high'
       ? opts.initialTier
-      : (caps.deviceMemoryGiB !== null && caps.deviceMemoryGiB <= 2) || (!caps.webgl2 && !caps.webgpu)
-      ? 'low'
-      : caps.deviceMemoryGiB !== null && caps.deviceMemoryGiB >= 8
-      ? 'high'
-      : 'medium';
+      : !caps.webgl2 && !caps.webgpu ? 'low' : defaultPerformanceTier();
     var tier = initialTier;
     var locked = Boolean(opts.locked);
     var paused = false;
@@ -1455,8 +1510,8 @@ export function buildGuestSdkFactoryCode(): string {
       var t = nowMs();
       var ms = Number(frameMs);
       if (!Number.isFinite(ms) || ms <= 0 || ms > 250) { slowSamples = fastSamples = 0; return false; }
-      var downThresh = Number(opts.downgradeThresholdMs) || 34;
-      var upThresh = Number(opts.upgradeThresholdMs) || 17;
+      var downThresh = Number(opts.downgradeThresholdMs) || frameBudget()*1.55;
+      var upThresh = Number(opts.upgradeThresholdMs) || frameBudget()*1.06;
       var downCount = Number(opts.slowSamplesToDowngrade) || 8;
       var upCount = Number(opts.fastSamplesToUpgrade) || 60;
       if (ms > downThresh) {
@@ -1482,15 +1537,13 @@ export function buildGuestSdkFactoryCode(): string {
     }
     var qualityDisposed = false;
     explicitSizing++;
-    function adaptiveChange(){if (!locked && opts.adaptive!==false) emit();}
-    memoryObservers.add(adaptiveChange);
-    reliefListeners.add(adaptiveChange);
+    function adaptiveChange(publishing){if (!publishing && !locked && opts.adaptive!==false) emit();}
+    profileListeners.add(adaptiveChange);
     if (!locked && opts.adaptive !== false) graphicsListeners.add(emit);
     function dispose() {
       if (qualityDisposed) return;
       qualityDisposed = true;
-      memoryObservers.delete(adaptiveChange);
-      reliefListeners.delete(adaptiveChange);
+      profileListeners.delete(adaptiveChange);
       explicitSizing--;
       graphicsListeners.delete(emit);
       listeners.clear();

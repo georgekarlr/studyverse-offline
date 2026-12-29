@@ -158,8 +158,8 @@ function loadGuestSdkInMockEnv(overrides: {
 
   return {
     probes: () => probes,
-    applyGraphics(mode: string, advanced = {}) {
-      const event = {source:mockWindow.parent, data:{type:'STUDYVERSE_GRAPHICS_PRESET', mode, advanced},
+    applyGraphics(mode: string, advanced = {}, profileGpu=false) {
+      const event = {source:mockWindow.parent, data:{type:'STUDYVERSE_GRAPHICS_PRESET', mode, advanced, profileGpu},
         ports:[{postMessage() {}, close() {}}]};
       winListeners.get('message')?.forEach(fn => fn(event));
     },
@@ -893,6 +893,8 @@ test('PlayCanvas owns automatic resolution, animation evaluation and the shared 
   const track=scheduler.track(anim,{far:true});
   assert.equal(anim.offscreenUpdate,'state');
   assert.equal(anim.evaluationInterval,4);
+  env.applyGraphics('high');
+  assert.equal(anim.evaluationInterval,2);
   assert.equal(scheduler.update(0.1),0);
   track.setFar(false);
   assert.equal(anim.evaluationInterval,1);
@@ -908,4 +910,212 @@ test('PlayCanvas owns automatic resolution, animation evaluation and the shared 
   assert.equal(closes,0);
   app.fire('destroy');
   env.runCleanups();
+});
+
+function performanceApp() {
+  const env=loadGuestSdkInMockEnv({launch:'sv-game:default:warm'});
+  const profiler={enabled:false};
+  const device=Object.assign(new EventHandler(), {
+    canvas:{style:{width:'100%',height:'100%'}}, deviceType:'webgl2', maxPixelRatio:1,
+    extDisjointTimerQuery:true, gpuProfiler:profiler, maxTextureSize:4096, contextLost:false,
+  });
+  class App extends EventHandler {
+    graphicsDevice=device;
+    resolutionMode='auto';
+    frameRequestId=1;
+    scene={};
+    autoRender=true;
+    renderNextFrame=false;
+    compiled=0;
+    draws=0;
+    stats={vramTotalBytes:0,cpuUpdateTime:1,cpuRenderTime:1,gpuFrameTime:undefined as number|undefined};
+    async precompile(){this.compiled++;}
+    render(){this.fire('prerender');this.draws++;this.fire('postrender');}
+    step(ms:number) {
+      env.stepRaf(ms);
+      this.fire('frameupdate');
+      this.fire('framerender');
+      if (this.autoRender || this.renderNextFrame) this.render();
+      this.renderNextFrame=false;
+      this.fire('frameend');
+    }
+  }
+  const pc=env.sdk.bindGraphicsEngine('playcanvas',{Application:App, RESOLUTION_AUTO:'auto',
+    SHADOWUPDATE_NONE:0, SHADOWUPDATE_THISFRAME:1, SHADOWUPDATE_REALTIME:2});
+  const app:App=new pc.Application();
+  return {...env,app,device,profiler};
+}
+
+test('A prepared loop simulates between capped draws and clears the accumulator after a pause',async()=>{
+  const {sdk,app,applyGraphics,runCleanups,setHidden,pendingFrames}=performanceApp();
+  app.autoRender=false;
+  applyGraphics('performance');
+  let updates=0, ticks=0, staged=false;
+  const loop=sdk.createLoop((_dt:number,_elapsed:number,_mark:unknown,alpha:number)=>{
+    assert.ok(alpha>=0 && alpha<1);
+    return ++ticks!==2;
+  },{fixedDt:.01,simulate:()=>updates++,requestRender:true});
+  assert.equal(await loop.prepare(app,()=>{staged=true;}),true);
+  assert.ok(staged);
+  assert.equal(app.compiled,1);
+  const controller=new AbortController();
+  controller.abort();
+  await assert.rejects(loop.prepare(app,()=>assert.fail(),controller.signal),/interrupted/);
+  loop.start(app);
+  for(let i=0;i<11;i++) app.step(10);
+  assert.equal(updates,10);
+  assert.equal(ticks,4);
+  assert.equal(app.draws,3);
+  assert.equal(pendingFrames(),0);
+  setHidden(true);
+  app.step(1000);
+  setHidden(false);
+  app.step(1000);
+  assert.equal(updates,10);
+  app.step(10);
+  assert.equal(updates,11);
+  loop.stop();
+  const pending=loop.prepare(app,()=>loop.stop());
+  await assert.rejects(pending,/interrupted/);
+  app.fire('destroy');
+  runCleanups();
+});
+
+test('Native timing respects profiler ownership, visibility, context loss and idle frames',()=>{
+  const {app,device,profiler,applyGraphics,runCleanups,setHidden}=performanceApp();
+  applyGraphics('auto',{},true);
+  assert.ok(profiler.enabled);
+  setHidden(true);
+  assert.equal(profiler.enabled,false);
+  setHidden(false);
+  assert.ok(profiler.enabled);
+  device.fire('devicelost');
+  assert.equal(profiler.enabled,false);
+  device.fire('devicerestored');
+  assert.ok(profiler.enabled);
+  applyGraphics('auto');
+  assert.equal(profiler.enabled,false);
+  for (let i=0;i<10;i++) app.step(34);
+  assert.ok(profiler.enabled);
+  app.autoRender=false;
+  app.step(700);
+  assert.equal(profiler.enabled,false);
+  device.extDisjointTimerQuery=false;
+  applyGraphics('auto',{},true);
+  assert.equal(profiler.enabled,false);
+  device.extDisjointTimerQuery=true;
+  profiler.enabled=true;
+  applyGraphics('auto');
+  app.fire('destroy');
+  runCleanups();
+  assert.ok(profiler.enabled);
+});
+
+test('Dynamic scaling follows the selected frame budget and avoids CPU-limited reductions',()=>{
+  for (const [fps,cpu,gpu,reduce] of [['120',1,13,true],['90',1,15,true],['120',14,1,false],['120',1,1,false],['60',1,13,false],['30',1,23,false]] as const) {
+    const {app,device,applyGraphics,runCleanups}=performanceApp();
+    app.stats.cpuUpdateTime=cpu;
+    app.stats.gpuFrameTime=gpu;
+    applyGraphics('auto',{fps,dynamic:'on'},true);
+    for (let i=0;i<145;i++) app.step(1000/60);
+    assert.equal(device.maxPixelRatio<1,reduce,JSON.stringify({fps,cpu,gpu}));
+    app.fire('destroy');
+    runCleanups();
+  }
+});
+
+test('Untracked PlayCanvas VRAM applies pressure with hysteresis and releases on destroy',()=>{
+  const {app,sdk,runCleanups}=performanceApp();
+  const tier=sdk.getPerformanceProfile().tier;
+  assert.notEqual(tier,'low');
+  app.stats.vramTotalBytes=1024**3;
+  app.step(10);
+  assert.equal(sdk.getPerformanceProfile().tier,'low');
+  app.stats.vramTotalBytes=1024;
+  app.step(500);
+  assert.equal(sdk.getPerformanceProfile().tier,'low');
+  app.step(510);
+  assert.equal(sdk.getPerformanceProfile().tier,tier);
+  app.stats.vramTotalBytes=1024**3;
+  app.step(1010);
+  assert.equal(sdk.getPerformanceProfile().tier,'low');
+  app.fire('destroy');
+  assert.equal(sdk.getPerformanceProfile().tier,tier);
+  runCleanups();
+});
+
+test('Only managed real-time shadows change cadence and all light settings are restored',()=>{
+  const {app,sdk,applyGraphics,runCleanups}=performanceApp();
+  const light={system:{app},castShadows:true,shadowResolution:2048,shadowUpdateMode:2};
+  const baked={...light,shadowUpdateMode:0};
+  const release=sdk.registerGraphicsEffects({shadowLights:[light,baked]});
+  applyGraphics('performance',{shadows:'low'});
+  const updates=[];
+  for(let i=0;i<5;i++) {app.step(34);updates.push(light.shadowUpdateMode);}
+  assert.deepEqual(updates,[1,0,0,1,0]);
+  assert.equal(baked.shadowUpdateMode,0);
+  assert.equal(light.shadowResolution,512);
+  release();
+  assert.equal(light.shadowUpdateMode,2);
+  assert.equal(light.shadowResolution,2048);
+  app.fire('destroy');
+  runCleanups();
+});
+
+test('A 45 FPS cap accepts uneven display intervals and restoration resets the simulation delta',()=>{
+  const {app,sdk,applyGraphics,device,runCleanups}=performanceApp();
+  applyGraphics('auto',{fps:'45',dynamic:'on'});
+  let steps=0;
+  const loop=sdk.createLoop(()=>{}, {simulate:()=>steps++});
+  loop.start(app);
+  for(let i=0;i<180;i++) app.step(1000/60);
+  const stats=loop.getStats();
+  assert.ok(Math.abs(stats.fps-45)<1);
+  assert.equal(stats.droppedFrames,0);
+  assert.equal(device.maxPixelRatio,1);
+  const previous=steps;
+  device.fire('devicelost');
+  device.fire('devicerestored');
+  app.step(1500);
+  assert.equal(steps,previous);
+  app.fire('destroy');
+  runCleanups();
+});
+
+test('Resize follows command submission and multiple loops share one presentation sample',()=>{
+  const {app,sdk,device,applyGraphics,runCleanups}=performanceApp();
+  app.stats.gpuFrameTime=17;
+  applyGraphics('auto',{fps:'120',dynamic:'on'},true);
+  const a=sdk.createLoop(()=>{}), b=sdk.createLoop(()=>{});
+  a.start(app);
+  b.start(app);
+  let prior=device.maxPixelRatio;
+  app.on('postrender',()=>assert.equal(device.maxPixelRatio,prior));
+  for(let i=0;i<130;i++) {
+    app.step(1000/60);
+    prior=device.maxPixelRatio;
+  }
+  assert.equal(prior,.9);
+  assert.equal(a.getStats().fps,60);
+  assert.equal(b.getStats().fps,60);
+  app.fire('destroy');
+  runCleanups();
+});
+
+test('Engine and tracker estimates share one GPU budget and decoded memory counts separately',()=>{
+  const {app,sdk,runCleanups}=performanceApp();
+  const tracker=sdk.createResourceTracker();
+  const bytes=Math.floor(sdk.detectCapabilities(app.graphicsDevice).workingSetBudgetBytes*.6);
+  const texture={};
+  tracker.retain('texture',texture,{bytes,category:'gpu'});
+  tracker.retain('alias',texture,{bytes,category:'gpu'});
+  app.stats.vramTotalBytes=bytes;
+  app.step(20);
+  assert.notEqual(sdk.getPerformanceProfile().tier,'low');
+  tracker.retain('decoded',{}, {bytes:Math.floor(bytes*.55),category:'decoded'});
+  app.stats.vramTotalBytes++;
+  app.step(1001);
+  assert.equal(sdk.getPerformanceProfile().tier,'low');
+  app.fire('destroy');
+  runCleanups();
 });

@@ -2,8 +2,8 @@
 // owns decoded models, animation clips, audio and their registry lifetime.
 export const PLAYCANVAS_ASSET_RUNTIME = String.raw`
   const __playCanvasApps = new WeakMap(), __pendingEngineLoads = new Set();
-  function __registerPlayCanvasApp(app, pc) {
-    __playCanvasApps.set(app, {pc, loading:new Map()});
+  function __registerPlayCanvasApp(app, pc, profile) {
+    __playCanvasApps.set(app, {pc, profile, loading:new Map()});
     app.once('destroy', () => __playCanvasApps.delete(app));
   }
   function __engineFor(app) {

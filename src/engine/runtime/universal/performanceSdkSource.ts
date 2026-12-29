@@ -34,6 +34,9 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     var resize=!graphicsInitialized || modeChanged || previous.scale!==next.scale || previous.dynamic!==next.dynamic;
     var retime=modeChanged || previous.fps!==next.fps;
     gameModeEnabled=event.data.gameMode===true;
+    const profiling=event.data.profileGpu===true;
+    const profileChanged=profiling!==showGpuTimings;
+    showGpuTimings=profiling;
     graphicsMode=mode;
     graphicsOverrides=next;
     if (gameRelief && (!gameModeEnabled || mode!=='auto' || !dynamicResolution())) setGameRelief(false);
@@ -43,10 +46,12 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
         ? initial : scaleCeiling();
     }
     if (resize || retime) {
-      slowTime=fastTime=lastScaleAt=windowMs=windowFrames=0;
+      resetAdaptation();
       graphicsClocks.forEach(function(clock){clock.reset();});
       engineBindings.forEach(function(binding){binding.reset();});
     }
+    if(modeChanged) refreshProfile(true);
+    if(profileChanged) engineBindings.forEach(function(binding){binding.native?.sync(performance.now());});
     // A late renderer will read the latest settings when it attaches.
     if (resize || retime || previous.texture!==next.texture) publishGraphics();
     publishEffects(previous);
@@ -64,8 +69,12 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
       effectHandlers.shadows.clear();effectHandlers.antiAliasing.clear();
     });
   }
+  function frameBudget(){return 1000/(graphicsRate() || 60);}
+  function resetAdaptation(){
+    slowTime=fastTime=lastScaleAt=windowMs=windowFrames=0;
+  }
   // Sample the first running loop only. Ignore pauses and isolated hitches.
-  function sampleResolution(clock,ms,now) {
+  function sampleResolution(clock,ms,now,native) {
     if (!dynamicResolution() || !ms) return;
     if (clock && (graphicsClocks.values().next().value!==clock ||
         (!graphicsListeners.size && (!automaticGraphics || explicitSizing || !engineBindings.size)))) return;
@@ -76,11 +85,20 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     if (windowMs<250) return;
     var mean=windowMs/windowFrames, elapsed=windowMs;
     windowMs=windowFrames=0;
-    var budget=1000/Math.min(60,graphicsRate() || 60);
-    if (mean>budget*1.32) {slowTime+=elapsed;fastTime=0;}
+    const budget=frameBudget(), gpu=native?.gpu(now);
+    const late=mean>budget*1.16;
+    if(late && gpu==null) native?.probe(now);
+    const cpuLimited=native && native.cpu>=budget*.9 && (gpu==null || gpu<native.cpu*.85);
+    const gpuLimited=gpu!=null && gpu>budget*1.05;
+    // A display or project can impose a slower cadence than the requested
+    // rate. Fewer pixels cannot help when measured GPU work is already cheap.
+    const headroom=gpu!=null && gpu<budget*.82;
+    const overloaded=memoryPressure || (!cpuLimited && (gpuLimited || (late && !headroom)));
+    if (overloaded) {slowTime+=elapsed;fastTime=0;}
     else {
       slowTime=Math.max(0,slowTime-elapsed*2);
-      fastTime=memoryPressure ? 0 : mean<budget*1.08 ? fastTime+elapsed : Math.max(0,fastTime-elapsed*2);
+      fastTime=!late && mean<budget*1.08 && (gpu==null || headroom)
+        ? fastTime+elapsed : Math.max(0,fastTime-elapsed*2);
     }
     // Only reduce creator-registered effects after a sustained slowdown at
     // low resolution. Explicit overrides always win. Recover one step at a

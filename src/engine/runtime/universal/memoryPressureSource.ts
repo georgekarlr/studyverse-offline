@@ -3,6 +3,24 @@
 export const MEMORY_PRESSURE_SOURCE = String.raw`
   var resident = new Map(), memoryObservers = new Set();
   var trackedBytes = 0, memoryBudget = 0, memoryPressure = false;
+  // The engine counts submitted GPU resources. Trackers can describe the
+  // same allocations, so take the larger GPU estimate, plus non-GPU bytes.
+  var engineBytes=0, trackedGpu=0;
+  function workingBytes(){
+    return trackedBytes-trackedGpu+Math.max(engineBytes,trackedGpu);
+  }
+  function sampleEngineMemory(binding,bytes){
+    if (memoryStopped || !Number.isSafeInteger(bytes) || bytes<0 || (binding.bytes||0)===bytes) return;
+    if (!memoryBudget && bytes) memoryBudget=detectCapabilities(binding.app.graphicsDevice).workingSetBudgetBytes;
+    engineBytes+=bytes-(binding.bytes||0);
+    binding.bytes=bytes;
+    if (!memoryBudget) return;
+    const total=workingBytes();
+    if (total>=memoryBudget*.9 || memoryPressure && total<=memoryBudget*.75) {
+      setPressure(total>=memoryBudget*.9);
+      if (memoryPressure && resident.size) requestSweep(100);
+    }
+  }
   var gpuEvictions = 0, gpuEvictedBytes = 0;
   var sweepTimer = null, sweepDue = Infinity, reportTimer = null, memoryStopped = false;
   var idleGpuMs = 30000;
@@ -34,7 +52,7 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
     },delay);
   }
   function memoryChanged() {
-    if (memoryPressure || trackedBytes>=memoryBudget*0.9) requestSweep(100);
+    if (memoryPressure || workingBytes()>=memoryBudget*0.9) requestSweep(100);
     notifyMemory();
   }
   function rememberResource(entry) {
@@ -51,11 +69,13 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
     group.entries.add(entry);
     // Keep the best size and disposal information for the entire lifetime
     // of the handle, including when its first alias leaves the cache.
+    const priorGpu=group.gpu ? group.bytes : 0;
     if (entry.category==='gpu') group.gpu=true;
     if (entry.category==='decoded' || entry.category==='audio') group.decoded=true;
     if (entry.disposer) group.disposer=entry.disposer;
     var bytes=Math.max(group.bytes,entry.bytes);
     trackedBytes+=bytes-group.bytes;
+    if(group.gpu) trackedGpu+=bytes-priorGpu;
     group.bytes=bytes;
     memoryChanged();
   }
@@ -65,6 +85,7 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
     if (!group.entries.size) {
       resident.delete(entry.identity);
       trackedBytes-=group.bytes;
+      if(group.gpu) trackedGpu-=group.bytes;
       if (automatic && group.gpu) {
         gpuEvictions++;
         gpuEvictedBytes+=group.bytes;
@@ -79,6 +100,7 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
   function setPressure(next) {
     if (next===memoryPressure) return;
     memoryPressure=next;
+    refreshProfile();
     try {window.StudyVerseAssets?.setMemoryPressure?.(next);} catch (_e) {}
     memoryObservers.forEach(function(notify){try {notify(next);} catch (_e) {}});
     notifyMemory();
@@ -86,7 +108,7 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
   function sweepMemory(hidden) {
     if (memoryStopped || !memoryBudget) return;
     var now=memoryNow(), nextExpiry=Infinity, candidates=[];
-    if (trackedBytes>=memoryBudget*0.9) setPressure(true);
+    if (workingBytes()>=memoryBudget*0.9) setPressure(true);
     var target=Math.floor(memoryBudget*0.75);
     // Skip the entire group when a second tracker still holds the same object.
     resident.forEach(function(group) {
@@ -106,13 +128,13 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
     // since it can synchronously acquire or pin another candidate.
     var removed=0;
     for (var candidate of candidates) {
-      if (!candidate.expired && trackedBytes<=target) break;
+      if (!candidate.expired && workingBytes()<=target) break;
       if (removed>=12) {requestSweep(32);break;}
       var entries=Array.from(candidate.group.entries);
       if (entries.some(function(e){return !e.autoTrim || !e.canEvict(e) || e.idleSince>candidate.age;})) continue;
       for (var entry of entries) if (entry.evict(entry,true)) removed++;
     }
-    if (trackedBytes<=target) setPressure(false);
+    if (workingBytes()<=target) setPressure(false);
     if (Number.isFinite(nextExpiry)) requestSweep(Math.max(1,Math.ceil(nextExpiry-memoryNow())));
   }
   function onMemoryVisibility() {

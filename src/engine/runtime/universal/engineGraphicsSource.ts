@@ -18,7 +18,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     var fps = adaptiveLoops > 0, resolution = graphicsListeners.size > 0;
     if (automaticGraphics) engineBindings.forEach(function(binding) {
       fps = fps || (binding.fps && binding.usesLoop());
-      resolution = resolution || (!explicitSizing && binding.resolution && binding.canResize());
+      resolution = resolution || ((!explicitSizing || binding.viewport) && binding.resolution && binding.canResize());
     });
     return {fps:!!fps, resolution:!!resolution};
   }
@@ -87,7 +87,9 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     return {
       engineFps:stats.fps || null, engineFrameMs:stats.frameTime,
       engineUpdateMs:stats.cpuUpdateTime, engineRenderMs:stats.cpuRenderTime,
-      drawCalls:binding.drawCalls, textureBytes:stats.vramTextureBytes
+      engineAnimationMs:stats.cpuAnimationTime, enginePhysicsMs:stats.cpuPhysicsTime,
+      drawCalls:binding.drawCalls, textureBytes:stats.vramTextureBytes,
+      vertexBufferBytes:stats.vramVertexBufferBytes, indexBufferBytes:stats.vramIndexBufferBytes
     };
   }
   function engineBinding(engine) {
@@ -97,8 +99,8 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       app:engine, fps:false, resolution:false, hasFrameSamples:true, renderer:null, apply:function(){},
       usesLoop:function(){return true;}, canResize:function(){return true;},
       sampleAllowed:function(){return true;},
-      time:0, due:true, frames:frameIntervals(),
-      reset:function(){binding.frames.reset();previous=null;},
+      time:0, presentations:0, due:true, missed:0, longFrames:0, frames:frameIntervals(),
+      reset:function(){binding.frames.reset();previous=null;binding.missed=binding.longFrames=0;binding.native?.reset();},
       scale:function(){return automaticGraphics && !explicitSizing ? graphicsScale : 1;},
       cleanup:function(fn){teardown.push(fn);},
       dispose:function(){
@@ -110,6 +112,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       },
       frame:function(){
         if (stopped || document.hidden) {previous=null;return;}
+        binding.presentations++;
         const now=performance.now(), dt=now-previous;
         if (previous===null || dt>1000) {
           binding.frames.reset();
@@ -119,15 +122,22 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         if (dt<2) return;
         previous=now;
         binding.frames.add(dt);
-        if (!automaticGraphics || graphicsClocks.size) return;
-        if (binding.resolution && !explicitSizing && dynamicResolution() && binding.sampleAllowed()) {
-          sampleResolution(null,dt,now);
+        const budget=frameBudget();
+        if (dt>Math.max(34,budget*1.5)) binding.longFrames++;
+        if (dt>budget*1.5+1) binding.missed+=Math.max(1,Math.round(dt/budget)-1);
+        if (!automaticGraphics) return;
+        // One sample per presented frame, regardless of the number of SDK
+        // subscribers. Never adapt from a callback that didn't actually draw.
+        if ((binding.sampleAllowed() || graphicsListeners.size) && dynamicResolution() &&
+            (engineBindings.size===1 || engineBindings.values().next().value===binding)) {
+          sampleResolution(null,dt,now,binding.native);
         }
+        if (graphicsClocks.size) return;
         if (now-lastReport<1000) return;
         lastReport=now;
         emitSdkDiagnostic({stage:'render',severity:'info',code:'unknown_error',
           rendererKind:binding.renderer,rendererSupport:'supported',
-          metrics:{...frameResources(engine),gpuElapsedMs:gpuFrameTime(engine),...binding.frames.read()}
+          metrics:{...frameResources(engine),droppedFrames:binding.missed,longFrameCount:binding.longFrames,cpuSubmissionMs:binding.native.prep,gpuElapsedMs:gpuFrameTime(engine),...binding.frames.read()}
         });
       }
     };
@@ -157,6 +167,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     var binding=engineBinding(app), due=frameGate();
     var autoSize=false, resizable=false, skipped=false, presented=false;
     binding.library=library;
+    binding.native=nativePerformance(binding);
     binding.autoMode=library.RESOLUTION_AUTO;
     // PlayCanvas publishes counters for the preceding tick. A capped tick
     // with no presentation must not erase the last rendered draw count.
@@ -214,19 +225,31 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     }
     function endFrame(){
       if (skipped) {app.autoRender=true;skipped=false;}
+      binding.native.expire(binding.time);
+      // The WebGPU command buffer still references the current canvas at
+      // postrender. Wait for device.frameEnd to submit before changing scale.
+      if (presented && !app.xr?.active && !document.hidden) {
+        binding.native.complete(binding.time);
+        binding.frame();
+      }
     }
     function rendered(){
       presented=true;
-      if (!app.xr?.active) binding.frame();
     }
     function resetSamples(){
       binding.reset();
       due=frameGate();
+      resetAdaptation();
+    }
+    function recover(){
+      resetSamples();
+      graphicsClocks.forEach(function(clock){clock.recover(app);});
     }
     function started(){
       if (soleApp()===app) for (const adopt of waitingLoops) adopt(app);
     }
     document.addEventListener('visibilitychange',resetSamples);
+    device.on?.('devicerestored',recover);
     app.on('start',started);
     app.on('frameupdate',frameUpdate);
     app.on('framerender',beforeRender);
@@ -234,12 +257,13 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     app.on('postrender',rendered);
     binding.cleanup(function(){
       document.removeEventListener('visibilitychange',resetSamples);
+      device.off?.('devicerestored',recover);
       app.off('start',started);
       app.off('frameupdate',frameUpdate);
       app.off('framerender',beforeRender);
       app.off('frameend',endFrame);
       app.off('postrender',rendered);
-      endFrame();
+      if (skipped) app.autoRender=true;
     });
   }
 
@@ -257,7 +281,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         }
         var instance=Reflect.construct(Target,args,Derived);
         trackDevice(instance.graphicsDevice);
-        if (typeof __registerPlayCanvasApp==='function') __registerPlayCanvasApp(instance,library);
+        if (typeof __registerPlayCanvasApp==='function') __registerPlayCanvasApp(instance,library,getPerformanceProfile);
         try {attachPlayCanvas(instance,library);} catch (_e) { /* Optional APIs must not prevent launch. */ }
         return instance;
       }});

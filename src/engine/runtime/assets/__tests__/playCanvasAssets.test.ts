@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { Asset, AssetRegistry, EventHandler, PIXELFORMAT_DXT1, PIXELFORMAT_DXT3, PIXELFORMAT_DXT5, TextureUtils } from 'playcanvas';
 import { buildGuestAssetRuntimeScript } from '../guestAssetRuntime';
 
+class Entity {enabled=true;}
+class MeshInstance {visible=false;}
+
 function makeGuest(fourCC = 'DXT1') {
   const dds = Buffer.alloc(128 + (fourCC==='DXT1' ? 56 : 112));
   for (const [at, value] of [[0,0x20534444],[4,124],[12,8],[16,8],[28,4],[76,32],[80,4],[84,0x31545844]]) {
@@ -43,7 +46,7 @@ function makeGuest(fourCC = 'DXT1') {
     get height(){return this.options.height;}
     destroy() {this.destroyed++;}
   }
-  attach.register(app, {Asset,Texture,TextureUtils,PIXELFORMAT_DXT1,PIXELFORMAT_DXT3,PIXELFORMAT_DXT5});
+  attach.register(app, {Entity,MeshInstance,Asset,Texture,TextureUtils,PIXELFORMAT_DXT1,PIXELFORMAT_DXT3,PIXELFORMAT_DXT5});
   return {api:attach.api, app, requests};
 }
 const flush = () => new Promise<void>(resolve => setImmediate(resolve));
@@ -138,4 +141,22 @@ test('The native DDS handler opens complete DXT1 and DXT5 once per variant and D
     assert.equal(app.assets.list().length,0);
     api.dispose();
   }
+});
+
+test('Resident PlayCanvas LOD switches in place, resists threshold jitter and restores visibility',()=>{
+  const {api,app}=makeGuest();
+  const near=new MeshInstance(), far=new Entity();
+  const group=api.createLod([{distance:0,mesh:near},{distance:10,entity:far}],{app});
+  assert.equal(group.update(0,'high'),near);
+  assert.ok(near.visible && !far.enabled);
+  assert.equal(group.update(10.4,'high'),near);
+  assert.equal(group.update(11,'high'),far);
+  assert.ok(!near.visible && far.enabled);
+  assert.equal(group.update(9.8,'high'),far);
+  assert.equal(group.update(9,'high'),near);
+  assert.equal(group.update(6,'low'),far);
+  group.update(0);
+  app.fire('destroy');
+  assert.ok(!near.visible && far.enabled);
+  group.dispose();
 });

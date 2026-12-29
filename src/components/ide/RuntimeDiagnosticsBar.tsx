@@ -199,7 +199,7 @@ export function RuntimeDiagnosticsBar({ diagnostics, paused = false, analyzer = 
                 Frame Work
               </dt>
               <dd className="mt-0.5 font-mono text-[11px] font-semibold text-slate-800 dark:text-slate-100">
-                CPU {formatMs(diagnostics.cpuSubmissionMs)}
+                {diagnostics.engineRenderMs != null ? 'Scene preparation' : 'Callback CPU'} {formatMs(diagnostics.cpuSubmissionMs)}
                 <span className="block text-[10px] font-normal text-slate-500 dark:text-slate-400">
                   GPU {diagnostics.gpuElapsedMs === null ? 'Unknown' : formatMs(diagnostics.gpuElapsedMs)} · long {diagnostics.longFrameCount}
                 </span>

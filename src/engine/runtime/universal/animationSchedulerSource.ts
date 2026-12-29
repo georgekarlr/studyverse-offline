@@ -15,19 +15,24 @@ export const ANIMATION_SCHEDULER_SOURCE = String.raw`
         throw Error('Provide an active PlayCanvas animation component once.');
       const interval=anim.evaluationInterval, offscreen=anim.offscreenUpdate;
       const critical=initial.critical===true;
+      let distant=false;
       function setFar(far) {
+        distant=!!far;
         if (!native.has(anim)) return;
         const tier=getPerformanceProfile().tier;
         anim.evaluationInterval=critical || !far ? 1 : tier==='low' ? 4 : tier==='medium' ? 3 : 2;
       }
+      function refresh(){if(distant && !critical)setFar(true);}
       function release(){
         if (!native.delete(anim)) return;
+        profileListeners.delete(refresh);
         app.off('destroy',release);
         anim.off('beforeremove',release);
         anim.evaluationInterval=interval;
         anim.offscreenUpdate=offscreen;
       }
       native.set(anim,release);
+      profileListeners.add(refresh);
       app.once('destroy',release);
       anim.once('beforeremove',release);
       anim.offscreenUpdate=critical ? pc.OFFSCREENUPDATE_FULL : pc.OFFSCREENUPDATE_STATE;

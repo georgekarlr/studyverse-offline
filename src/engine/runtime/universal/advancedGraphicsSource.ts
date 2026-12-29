@@ -33,8 +33,37 @@ export const ADVANCED_GRAPHICS_SOURCE = String.raw`
     if (quality==='medium') return 'balanced';
     return quality || (graphicsMode==='battery' || gameRelief ? 'performance' : graphicsMode);
   }
-  function canSampleRate(limit) {
-    return !(limit>0 && limit<Math.min(50,graphicsRate() || 60));
+  // Only throttle registered real-time shadow maps on rendered frames.
+  // Leave baked maps and per-cascade policies entirely under project control.
+  function scheduleShadows(light, interval, subscriptions, release) {
+    const app=light.system?.app, pc=appBindings.get(app)?.library;
+    if (pc?.SHADOWUPDATE_REALTIME==null || light.shadowUpdateMode!==pc.SHADOWUPDATE_REALTIME ||
+        light.shadowUpdateOverrides?.length || interval===1) return;
+    let remaining=0;
+    function update(){
+      if (!light.castShadows || light.enabled===false) {remaining=0;return;}
+      const level=effectiveEffect('shadows');
+      const stride=interval || (level==='low' ? 3 : level==='medium' ? 2 : level ? 1 : getPerformanceProfile().shadowInterval);
+      if (stride===1 || !automaticGraphics || app.xr?.active) {
+        remaining=0;
+        if (light.shadowUpdateMode!==pc.SHADOWUPDATE_REALTIME) light.shadowUpdateMode=pc.SHADOWUPDATE_REALTIME;
+      } else if (remaining<=0 || remaining>=stride) {
+        light.shadowUpdateMode=pc.SHADOWUPDATE_THISFRAME;
+        remaining=stride-1;
+      } else {
+        remaining--;
+        if (light.shadowUpdateMode!==pc.SHADOWUPDATE_NONE) light.shadowUpdateMode=pc.SHADOWUPDATE_NONE;
+      }
+    }
+    app.on('prerender',update);
+    app.once('destroy',release);
+    light.once?.('beforeremove',release);
+    subscriptions.push(function(){
+      app.off('prerender',update);
+      app.off('destroy',release);
+      light.off?.('beforeremove',release);
+      light.shadowUpdateMode=pc.SHADOWUPDATE_REALTIME;
+    });
   }
   function effectChange(key,handler) {
     try {handler(effectiveEffect(key));}
@@ -58,7 +87,9 @@ export const ADVANCED_GRAPHICS_SOURCE = String.raw`
       restore.push(options.antiAliasing);
     }
     if (options?.shadowLights?.length && !options.shadows) {
+      const interval=Number.isInteger(options.shadowInterval) ? Math.min(12,Math.max(1,options.shadowInterval)) : 0;
       var lights=options.shadowLights.map(function(light){
+        scheduleShadows(light,interval,subscriptions,release);
         return {light:light,cast:light.castShadows,resolution:light.shadowResolution};
       });
       options=Object.assign({},options,{shadows:function(level){
@@ -78,7 +109,8 @@ export const ADVANCED_GRAPHICS_SOURCE = String.raw`
       if (effectiveEffect(key)) effectChange(key,handler);
     });
     if (!subscriptions.length) throw Error('Provide a shadows or antiAliasing callback.');
-    return function(){
+    return release;
+    function release(){
       if (!subscriptions.length) return;
       while(subscriptions.length) subscriptions.pop()();
       while(restore.length) {try {restore.pop()(null);} catch (_e) {}}

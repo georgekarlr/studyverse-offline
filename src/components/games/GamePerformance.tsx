@@ -56,8 +56,8 @@ export function useGamePerformance(root:RefObject<HTMLElement|null>, enabled:boo
   const update = (patch: Partial<GamePreferences>) => change({...settings, ...patch});
   const setMode = (graphics: Mode) => update({graphics});
   const [advancedSupport, setAdvancedSupport] = useState<GraphicsSupport>({});
-  // Session snapshots are cloned when a different game or the overlay changes.
-  // Send only a change in the actual overrides to the current iframe.
+  // Overlay visibility requests native GPU timings. Session snapshots are cloned when a different game or the overlay changes.
+  // Avoid reapplying unrelated settings from a cloned snapshot.
   const overrides = JSON.stringify(settings.advanced ?? {});
   const [batterySupported, setBatterySupported] = useState(false);
   const [support,setSupport] = useState<Support>('pending');
@@ -105,7 +105,7 @@ export function useGamePerformance(root:RefObject<HTMLElement|null>, enabled:boo
         type:'STUDYVERSE_GRAPHICS_PRESET',
         mode:mode==='battery' ? 'performance' : mode,
         batterySaver:mode==='battery',
-        autoScale, advanced, gameMode:options.enabled,
+        autoScale, advanced, gameMode:options.enabled, profileGpu:visible,
       };
       try{frame.contentWindow.postMessage(preset,'*',[channel.port2]);}
       catch{unavailable();}
@@ -115,7 +115,7 @@ export function useGamePerformance(root:RefObject<HTMLElement|null>, enabled:boo
     container.addEventListener('load',load,true);
     sync();
     return ()=>{checkSupport.current=null;stop();container.removeEventListener('load',load,true);};
-  },[root,enabled,mode,overrides,options.enabled]);
+  },[root,enabled,mode,overrides,options.enabled,visible]);
   // Collapse duplicate presets when the game exposes only one control.
   const selection=support==='fps'&&mode==='high'?'balanced':
     support==='resolution'&&mode==='ultra'?'high':mode;
@@ -187,7 +187,7 @@ function PerformanceOverlay({source,menuOnLeft}:{source:Source;menuOnLeft:boolea
       {d.frameIntervalP95Ms!==null && <span>P95 {ms(d.frameIntervalP95Ms)}</span>}
     </div>
     {d.frameIntervalP50Ms!==null && <div>Median frame {ms(d.frameIntervalP50Ms)}</div>}
-    {d.cpuSubmissionMs!==null && <div>CPU submission {ms(d.cpuSubmissionMs)}</div>}
+    {d.cpuSubmissionMs!==null && <div>{d.engineRenderMs!=null?'Scene preparation':'Callback CPU'} {ms(d.cpuSubmissionMs)}</div>}
     {d.animationMs!=null && <div>Animation {ms(d.animationMs)}</div>}
     {d.physicsMs!=null && <div>Physics {ms(d.physicsMs)}</div>}
     {d.effectsMs!=null && <div>Effects {ms(d.effectsMs)}</div>}

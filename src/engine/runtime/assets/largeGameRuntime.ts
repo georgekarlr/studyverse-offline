@@ -110,14 +110,26 @@ export const LARGE_GAME_RUNTIME = String.raw`
   // Levels are ordered nearest first. The renderer owns its meshes and supplies
   // a disposal hook. Retain the current model until the replacement is ready.
   function __createLod(levels, options) {
-    if (__assetDisposed || !Array.isArray(levels) || !levels.length || levels.length > 16 ||
-        typeof options?.load !== 'function' || typeof options?.unload !== 'function' ||
-        typeof options?.show !== 'function') throw Error('Provide LOD levels and load, show and unload callbacks.');
+    const engine=options?.app ? __engineFor(options.app) : null;
+    if (__assetDisposed || !Array.isArray(levels) || !levels.length || levels.length > 16)
+      throw Error('Provide one to sixteen LOD levels.');
+    if (!engine && (typeof options?.load !== 'function' || typeof options?.unload !== 'function' ||
+        typeof options?.show !== 'function')) throw Error('Provide LOD levels and load, show and unload callbacks.');
+    const targets=new Set();
     const entries = levels.map((l,i) => {
+      if (!Number.isFinite(l.distance) || (i ? l.distance <= levels[i-1].distance : l.distance !== 0))
+        throw Error('Use ascending LOD distances starting at zero.');
+      if (engine) {
+        const target=l.mesh || l.entity, key=l.mesh ? 'visible' : 'enabled';
+        const Type=l.mesh ? engine.pc.MeshInstance : engine.pc.Entity;
+        if (!Type || !(target instanceof Type) || targets.has(target) || (l.mesh && l.entity))
+          throw Error('Provide a distinct PlayCanvas mesh instance or entity per level.');
+        targets.add(target);
+        return {target,key,original:target[key],distance:l.distance};
+      }
       const path = __normAssetPath(l.path);
-      if (!__assetManifest.has(path) || !Number.isFinite(l.distance) ||
-          (i ? l.distance <= levels[i-1].distance : l.distance !== 0)) throw Error('Use ascending LOD distances starting at zero.');
-      return {path, distance:l.distance};
+      if (!__assetManifest.has(path)) throw Error('Missing LOD asset.');
+      return {path,distance:l.distance};
     });
     let active = -1, current, pending, disposed = false;
     function drop(index, value) {
@@ -128,25 +140,46 @@ export const LARGE_GAME_RUNTIME = String.raw`
       if (disposed) return;
       disposed = true;
       __lodControllers.delete(dispose);
+      if (engine) {
+        options.app.off('destroy',dispose);
+        for (const e of entries) e.target[e.key]=e.original;
+        return;
+      }
       pending?.controller.abort();
       pending = null;
       drop(active, current);
       current = null;
     }
     __lodControllers.add(dispose);
+    if (engine) options.app.once('destroy',dispose);
     function update(distance, tier = 'auto') {
       if (disposed || !Number.isFinite(distance) || distance < 0) return Promise.reject(Error('Invalid LOD update.'));
       // Auto follows live graphics choices on the next camera update. Explicit
       // tiers keep their authored thresholds, including the existing deadband.
-      if (tier==='auto') {
+      const profile=tier==='auto' && engine?.profile?.();
+      if (tier==='auto' && !profile) {
         const cap=__textureLimit();
         tier=__smallWorkingSet() || cap<=1024 ? 'low' : cap<=2048 ? 'medium' : 'high';
       }
-      const d = distance * (tier === 'low' ? 2 : tier === 'medium' ? 1.4 : 1);
+      const d = distance * (profile ? profile.lodScale : tier === 'low' ? 2 : tier === 'medium' ? 1.4 : 1);
       let next = pending?.index ?? Math.max(0, active);
       const margin = pending || active >= 0 ? 0.08 : 0;
       while (next + 1 < entries.length && d >= entries[next+1].distance * (1 + margin)) next++;
       while (next && d < entries[next].distance * (1 - margin)) next--;
+      // Resident levels switch synchronously with no promises or per-frame
+      // allocations. Only the outgoing and incoming levels change after setup.
+      if (engine) {
+        if (active!==next) {
+          if (active<0) {
+            for (let i=0;i<entries.length;i++) entries[i].target[entries[i].key]=i===next;
+          } else {
+            entries[active].target[entries[active].key]=false;
+            entries[next].target[entries[next].key]=true;
+          }
+          active=next;
+        }
+        return entries[active].target;
+      }
       if (pending?.index === next) return pending.promise;
       pending?.controller.abort();
       pending = null;

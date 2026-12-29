@@ -6,8 +6,12 @@ export const FRAME_TOOLS_SOURCE = String.raw`
     medium: Object.freeze({tier:'medium',particleScale:0.75,shadowInterval:2,lodScale:1.15}),
     high: Object.freeze({tier:'high',particleScale:1,shadowInterval:1,lodScale:1})
   });
+  const profileListeners=new Set();
+  function refreshProfile(publishingGraphics=false){
+    profileListeners.forEach(function(fn){try {fn(publishingGraphics);} catch (_e) {}});
+  }
   var deviceTier;
-  function getPerformanceProfile() {
+  function defaultPerformanceTier() {
     if (!deviceTier) {
       var nav=typeof navigator==='object' ? navigator : {};
       var ram=nav.deviceMemory, threads=nav.hardwareConcurrency;
@@ -15,9 +19,12 @@ export const FRAME_TOOLS_SOURCE = String.raw`
       var small=(ram>0 && ram<=2) || (threads>0 && threads<=2) || (budget>0 && budget<=67108864);
       deviceTier=small ? 'low' : ram>=8 && threads>=6 ? 'high' : 'medium';
     }
+    return deviceTier;
+  }
+  function getPerformanceProfile() {
     var requested=graphicsModes[graphicsMode].tier;
     var lower=gameRelief || memoryPressure || gamePower==='low-power';
-    return performanceProfiles[requested || (lower ? 'low' : deviceTier)];
+    return performanceProfiles[requested || (lower ? 'low' : defaultPerformanceTier())];
   }
 
   // Keep fractional display cadence, dropping expired deadlines after stalls.
@@ -30,16 +37,15 @@ export const FRAME_TOOLS_SOURCE = String.raw`
   // once and sort only while building the once-per-second report.
   function frameIntervals() {
     const values=new Float64Array(120), sorted=new Float64Array(values.length);
-    let head=0,count=0,sum=0,worst=0;
+    let head=0,count=0,sum=0;
     return {
       get count(){return count;},
-      reset(){head=count=sum=worst=0;},
+      reset(){head=count=sum=0;},
       add(ms){
         if (count===values.length) sum-=values[head]; else count++;
         sum+=ms;
         values[head]=ms;
         head=(head+1)%values.length;
-        worst=Math.max(worst,ms);
       },
       read(){
         if (!count) return {fps:0,frameIntervalP50Ms:null,frameIntervalP95Ms:null,worstFrameIntervalMs:null};
@@ -49,7 +55,7 @@ export const FRAME_TOOLS_SOURCE = String.raw`
           fps:Math.round(10000*count/sum)/10,
           frameIntervalP50Ms:Math.round(sorted[Math.floor((count-1)*0.5)]*100)/100,
           frameIntervalP95Ms:Math.round(sorted[Math.floor((count-1)*0.95)]*100)/100,
-          worstFrameIntervalMs:Math.round(worst*100)/100
+          worstFrameIntervalMs:Math.round(sorted[count-1]*100)/100
         };
       }
     };

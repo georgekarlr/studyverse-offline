@@ -18,6 +18,10 @@ export function GameWorkload({ data, compact = false }: {
   ].filter(Boolean).join(' · ');
   if (frame) rows.push('PlayCanvas · ' + frame);
   if (cpu) rows.push('Engine CPU · ' + cpu);
+  if (data.engineAnimationMs) rows.push('Animation CPU ' + data.engineAnimationMs + ' ms');
+  if (data.enginePhysicsMs) rows.push('Physics CPU ' + data.enginePhysicsMs + ' ms');
+  if (data.vertexBufferBytes) rows.push('Vertex buffers ' + formatIecBytes(data.vertexBufferBytes));
+  if (data.indexBufferBytes) rows.push('Index buffers ' + formatIecBytes(data.indexBufferBytes));
   if (data.textureBytes != null) rows.push('Textures ' + formatIecBytes(data.textureBytes));
   if (data.animationSamples || data.animationDeferrals)
     rows.push(`Poses ${count(data.animationSamples)} · deferred ${count(data.animationDeferrals)}`);
