@@ -2,8 +2,8 @@
 // SDK instance. Never replace browser scheduling, canvas or WebGL prototypes.
 
 export const ENGINE_GRAPHICS_SOURCE = String.raw`
-  var engineBindings = new Set(), automaticGraphics = true, explicitSizing = 0, playCanvasLoaded = false;
-  const appBindings = new WeakMap(), waitingLoops = new Set();
+  var engineBindings = new Set(), automaticGraphics = true;
+  const appBindings = new WeakMap();
   function soleApp() {
     return engineBindings.size === 1 ? engineBindings.values().next().value.app : null;
   }
@@ -25,7 +25,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     var fps = adaptiveLoops > 0, resolution = graphicsListeners.size > 0;
     if (automaticGraphics) engineBindings.forEach(function(binding) {
       fps = fps || binding.usesLoop();
-      resolution = resolution || binding.canResize() && (binding.sceneScale() || (!explicitSizing || binding.viewport) && binding.resolution);
+      resolution = resolution || binding.canResize() && (binding.sceneScale() || binding.resolution);
     });
     return {fps:!!fps, resolution:!!resolution};
   }
@@ -105,14 +105,20 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
   }
   function engineBinding(engine) {
     var stopped = false, previous = null, lastReport = 0;
+    let history=null;
     var teardown = [];
     const loops=new Set();
     // An explicit loop can call getStats even with telemetry disabled.
     // A manually driven app with no consumers needs only the memory check.
     function syncSampling() {
-      const needed=automaticGraphics || showGpuTimings || loops.size>0;
+      const needed=!hostPaused && !binding.idle && (automaticGraphics || showGpuTimings || loops.size>0);
       if (!!binding.frames===needed) return;
-      binding.frames=needed ? frameIntervals() : null;
+      // Reuse the interval buffers across question pauses.
+      if (needed) (history ??= frameIntervals()).reset();
+      binding.frames=needed ? history : null;
+      binding.ticked=false;
+      binding.due=true;
+      binding.sampleEvents(needed);
       previous=binding.renderTime=null;
       binding.drawCalls=undefined;
       binding.missed=binding.longFrames=0;
@@ -122,7 +128,6 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       if (stopped) return;
       if (active===null) loops.delete(clock);
       else {clock.active=active;loops.add(clock);}
-      syncSampling();
       let awake=0,requests=0;
       for (const item of loops) {
         if (item.active) {awake++;if(item.requestRender)requests++;}
@@ -133,7 +138,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         binding.idle=idle;
         binding.reset();
         clearWindow();
-      } else binding.syncPresentation();
+      } else {syncSampling();binding.syncPresentation();}
     }
     // One report per application. Include custom profiling marks from active
     // clocks without sorting the same presentation history for each of them.
@@ -154,6 +159,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       app:engine, renderer:engine.graphicsDevice.deviceType,
       syncLoop, syncSampling, idle:false, onDemand:false, time:0, due:true, missed:0, longFrames:0, frames:null,
       reset:function(){
+        syncSampling();
         binding.frames?.reset();previous=null;
         binding.syncPresentation();
         binding.missed=binding.longFrames=0;
@@ -162,7 +168,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         binding.resetDeadline?.();
         for (const clock of loops) clock.reset();
       },
-      scale:function(){return automaticGraphics && !explicitSizing ? graphicsScale : 1;},
+      scale:function(){return automaticGraphics ? graphicsScale : 1;},
       cleanup:function(fn){teardown.push(fn);},
       dispose:function(destroying=false){
         if (stopped) return;
@@ -193,13 +199,12 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
           if (automaticGraphics && dynamicResolution() && (binding.sampleAllowed() || graphicsListeners.size) &&
               (engineBindings.size===1 || engineBindings.values().next().value===binding)) {
             binding.native.sampleLoad(now);
-            sampleResolution(null,dt,now,binding.native);
+            sampleResolution(dt,now,binding.native);
           }
         }
         report(now);
       }
     };
-    syncSampling();
     function destroyed(){binding.dispose(true);}
     engine.once('destroy',destroyed);
     binding.cleanup(function(){engine.off('destroy',destroyed);});
@@ -241,23 +246,34 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       }
     };
     binding.syncPresentation();
-    let tickTime=null, nativeTick=false;
-    binding.resetDeadline=function(){due=frameGate();intentional=nativeTick=false;tickTime=null;};
+    let tickTime=null;
+    binding.resetDeadline=function(){due=frameGate();intentional=false;tickTime=null;};
     binding.library=library;
     binding.native=nativePerformance(binding);
-    // PlayCanvas publishes counters for the preceding tick. A capped tick
-    // with no presentation must not erase the last rendered draw count.
+    // PlayCanvas supplies real milliseconds before simulation. Resolve the
+    // shared presentation deadline here, with no extra update subscription.
     function frameUpdate(ms){
-      if (!binding.frames || binding.idle || hostPaused) {presented=false;return;}
       binding.ticked=true;
-      // PlayCanvas supplies the unscaled interval before component work.
-      // Anchor once per active period. Simulation still receives scaled dt.
-      nativeTick=Number.isFinite(ms) && ms>=0;
-      tickTime=nativeTick && tickTime!==null ? tickTime+ms : null;
-      if (nativeTick && tickTime===null) tickTime=performance.now();
+      tickTime=tickTime===null || !Number.isFinite(ms) || ms<0 ? performance.now() : tickTime+ms;
+      binding.time=tickTime;
+      binding.due=due(tickTime,app.xr?.active ? 0 : graphicsRate());
+      // A skipped tick must not erase the last rendered draw count.
       if (presented) binding.drawCalls=app.stats?.drawCallCount;
       presented=false;
     }
+    let frameEvent,prepEvent;
+    binding.sampleEvents=function(active){
+      presented=false;
+      if (active) {
+        frameEvent=app.on('frameupdate',frameUpdate);
+        prepEvent=app.on('prerender',binding.native.prepared);
+      } else {
+        frameEvent?.off();
+        prepEvent?.off();
+        frameEvent=prepEvent=null;
+      }
+    };
+    binding.syncSampling();
     binding.usesLoop=function(){return !!(app.autoRender || held || skipped || binding.onDemand) && !app.xr?.active;};
     binding.sceneScale=function(){
       return !!(binding.camera && binding.camera.frame.enabled!==false && !app.xr?.active &&
@@ -288,14 +304,6 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       binding.canResize();
       applyScale();
     };
-    // All clocks use one real-time presentation deadline. PlayCanvas supplies
-    // scaled game time separately to update listeners before input snapshots.
-    function beginUpdate(){
-      if (!binding.frames || binding.idle || hostPaused) return;
-      binding.time=nativeTick ? tickTime : performance.now();
-      nativeTick=false;
-      binding.due=due(binding.time,app.xr?.active ? 0 : graphicsRate());
-    }
     // PlayCanvas checks autoRender after framerender. Only a transient FPS
     // gate needs a one-tick override. XR and explicit draws bypass the gate.
     function beforeRender(){
@@ -318,12 +326,16 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     function endFrame(){
       if (skipped) {app.autoRender=true;skipped=false;}
       if (hostPaused || binding.idle) return;
-      const now=presented ? performance.now() : null;
+      const drew=presented;
+      // Without a frameupdate subscription there is no next-tick counter
+      // to collect. Consume the draw flag now so skipped ticks stay idle.
+      if (!binding.frames) presented=false;
+      const now=drew ? performance.now() : null;
       binding.native.expire(now);
       // The WebGPU command buffer still references the current canvas at
       // postrender. Wait for device.frameEnd to submit before changing scale.
       if (app.xr?.active || document.hidden) return;
-      if (presented) {
+      if (drew) {
         binding.native.checkMemory(now);
         if (binding.frames) binding.frame(intentional,now);
         intentional=false;
@@ -339,8 +351,6 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     }
     document.addEventListener('visibilitychange',resetSamples);
     device.on?.('devicerestored',resetSamples);
-    app.on('frameupdate',frameUpdate);
-    app.on('update',beginUpdate);
     app.on('framerender',beforeRender);
     app.on('frameend',endFrame);
     app.on('postrender',rendered);
@@ -348,8 +358,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       document.removeEventListener('visibilitychange',resetSamples);
       device.off?.('devicerestored',resetSamples);
       app.off('start',applicationStarted);
-      app.off('frameupdate',frameUpdate);
-      app.off('update',beginUpdate);
+      binding.sampleEvents(false);
       app.off('framerender',beforeRender);
       app.off('frameend',endFrame);
       app.off('postrender',rendered);
@@ -361,7 +370,6 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
   // getters from unrelated engine features. Preserve class/subclass identity.
   function bindGraphicsEngine(id,library) {
     if (id!=='playcanvas') return library;
-    playCanvasLoaded=true;
     var descriptors = Object.getOwnPropertyDescriptors(library);
     // A native AppBase is initialized by its caller after construction.
     // Register offline access up front, then attach to the initialized
@@ -413,6 +421,5 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       if (unattached) try {device.destroy();} catch (_e) {}
     }
     devices.clear();
-    waitingLoops.clear();
   });
 `;

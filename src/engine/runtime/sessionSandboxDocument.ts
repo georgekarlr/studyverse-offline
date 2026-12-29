@@ -51,7 +51,6 @@ export function buildSessionSandboxDocument(source:SessionSourceOptions,token:st
   ${buildGuestPolicyAndDiagnosticsScript({
     diagnosticEventType: 'STUDYVERSE_SESSION_DIAGNOSTIC',
     // A PlayCanvas report identifies its own device, even in multi-canvas scenes.
-    sampleCanvasDimensions: !compiled.resolvedGraph.requiredBundleIds.includes('playcanvas'),
     sendExpr: 'send',
     policy: { ...buildAdvisoryRuntimePolicy(), ...(source.runtimePolicy ?? {}) },
   })}

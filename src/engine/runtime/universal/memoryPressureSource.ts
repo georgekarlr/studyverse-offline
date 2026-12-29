@@ -9,11 +9,35 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
   function workingBytes(){
     return trackedBytes-trackedGpu+Math.max(engineBytes,trackedGpu);
   }
-  function sampleEngineMemory(binding,bytes){
-    if (memoryStopped || !Number.isSafeInteger(bytes) || bytes<0 || (binding.bytes||0)===bytes) return;
-    if (!memoryBudget && bytes) memoryBudget=detectCapabilities(binding.app.graphicsDevice).workingSetBudgetBytes;
-    engineBytes+=bytes-(binding.bytes||0);
-    binding.bytes=bytes;
+  // AppStats reports device-wide allocations. Multiple bindings can see
+  // the same buffers, even when they render on independent clocks.
+  const deviceMemory=new Map();
+  function attachMemory(app){
+    const device=app.graphicsDevice;
+    let memory=deviceMemory.get(device);
+    if (!memory) {
+      memory={device,apps:new Set(),bytes:0,next:0};
+      deviceMemory.set(device,memory);
+    }
+    memory.apps.add(app);
+    return memory;
+  }
+  function detachMemory(memory,app){
+    memory.apps.delete(app);
+    if (memory.apps.size) return;
+    deviceMemory.delete(memory.device);
+    sampleEngineMemory(memory,0);
+  }
+  function refreshEngineMemory(){
+    for (const memory of deviceMemory.values()) {
+      if (!memory.device.contextLost) sampleEngineMemory(memory,memory.apps.values().next().value.stats?.vramTotalBytes);
+    }
+  }
+  function sampleEngineMemory(memory,bytes){
+    if (memoryStopped || !Number.isSafeInteger(bytes) || bytes<0 || memory.bytes===bytes) return;
+    if (!memoryBudget && bytes) memoryBudget=detectCapabilities(memory.device).workingSetBudgetBytes;
+    engineBytes+=bytes-memory.bytes;
+    memory.bytes=bytes;
     if (!memoryBudget) return;
     const total=workingBytes();
     if (total>=memoryBudget*.9 || memoryPressure && total<=memoryBudget*.75) {
@@ -55,6 +79,54 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
     if (memoryPressure || workingBytes()>=memoryBudget*0.9) requestSweep(100);
     notifyMemory();
   }
+  // Intrusive LRU lists keep touches and removals allocation-free. A key
+  // belongs to its tracker. A shared allocation is separately eligible for
+  // global cleanup only after every owner has released and unpinned it.
+  function idleList(){
+    let first=null,last=null;
+    function remove(item){
+      if (item.previous) item.previous.next=item.next;
+      else first=item.next;
+      if (item.next) item.next.previous=item.previous;
+      else last=item.previous;
+      item.queue=item.next=item.previous=null;
+    }
+    function touch(item){
+      if (item===last) return;
+      item.queue?.remove(item);
+      item.queue=list;
+      item.previous=last;
+      item.next=null;
+      if (last) last.next=item;
+      else first=item;
+      last=item;
+    }
+    const list={get first(){return first;},touch,remove};
+    return list;
+  }
+  const idleGpu=idleList(),idleOther=idleList();
+  function scheduleIdle(group){
+    if (group.blocked || group.retired) return;
+    if (group.gpu) {
+      group.idleSince=memoryNow();
+      idleGpu.touch(group);
+      if (memoryPressure || workingBytes()>=memoryBudget*.9 ||
+          (typeof document!=='undefined' && document.hidden)) requestSweep(100);
+      else requestSweep(idleGpuMs);
+    } else {
+      idleOther.touch(group);
+      if (memoryPressure || workingBytes()>=memoryBudget*.9) requestSweep(100);
+    }
+  }
+  function protectResource(entry){
+    if (!entry.queue) return;
+    entry.queue.remove(entry);
+    if (entry.autoTrim) {
+      const group=entry.group;
+      group.blocked++;
+      group.queue?.remove(group);
+    }
+  }
   // Texture handles have independent release callbacks but point at one
   // native allocation. Plain numeric keys are only unique within a context.
   function nativeAllocation(resource){
@@ -79,6 +151,7 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
     function retired(){
       if (group.retired) return;
       group.retired=true;
+      group.queue?.remove(group);
       for (const entry of group.entries) entry.invalidate(entry);
     }
     const unload=asset.once('unload',retired), remove=asset.once('remove',retired);
@@ -87,11 +160,14 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
   function rememberResource(entry,asset) {
     var group=resident.get(entry.identity);
     if (!group) {
-      group={entries:new Set(),bytes:0,gpu:false,decoded:false,disposer:null};
+      group={entries:new Set(),bytes:0,gpu:false,decoded:false,disposer:null,blocked:0};
       resident.set(entry.identity,group);
     }
     if (asset && !group.detach) watchAsset(group,asset);
     group.entries.add(entry);
+    entry.group=group;
+    group.blocked++;
+    group.queue?.remove(group);
     // Keep the best size and disposal information for the entire lifetime
     // of the handle, including when its first alias leaves the cache.
     const priorGpu=group.gpu ? group.bytes : 0;
@@ -113,8 +189,13 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
     memoryChanged();
   }
   function forgetResource(entry,automatic) {
-    var group=resident.get(entry.identity);
-    if (!group || !group.entries.delete(entry)) return;
+    const group=entry.group;
+    if (!group.entries.delete(entry)) return;
+    const blocked=!entry.queue || !entry.autoTrim;
+    entry.queue?.remove(entry);
+    if (blocked) group.blocked--;
+    if (!group.entries.size) group.queue?.remove(group);
+    else if (blocked) scheduleIdle(group);
     const lease=group.handles?.get(entry.resource);
     const releaseHandle=lease && --lease.refs===0 && group.handles.size>1;
     if (releaseHandle) group.handles.delete(entry.resource);
@@ -135,10 +216,6 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
         for (const [handle,owner] of group.handles) disposeSingleResource(handle,owner.disposer);
       } else disposeSingleResource(entry.resource,entry.disposer || group.disposer);
     } else if (group.retired) return;
-    else if (group.gpu && !automatic) {
-      // Removing a pinned alias may unblock a previously skipped group.
-      requestSweep(100);
-    }
     // A custom disposer can re-enter the tracker. Finish bookkeeping first.
     if (releaseHandle) disposeSingleResource(entry.resource,lease.disposer);
     memoryChanged();
@@ -153,35 +230,23 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
   }
   function sweepMemory(hidden) {
     if (memoryStopped || !memoryBudget) return;
-    var now=memoryNow(), nextExpiry=Infinity, candidates=[];
-    if (workingBytes()>=memoryBudget*0.9) setPressure(true);
-    var target=Math.floor(memoryBudget*0.75);
-    // Skip the entire group when a second tracker still holds the same object.
-    resident.forEach(function(group) {
-      var newest=-Infinity, gpu=group.gpu;
-      for (var e of group.entries) {
-        if (!e.autoTrim || !e.canEvict(e)) return;
-        newest=Math.max(newest,e.idleSince);
-      }
-      var expired=gpu && (hidden || now-newest>=idleGpuMs);
-      if (gpu && !expired) nextExpiry=Math.min(nextExpiry,newest+idleGpuMs);
-      if (expired || memoryPressure) candidates.push({group:group,expired:expired,age:newest,gpu:gpu});
-    });
-    candidates.sort(function(a,b){
-      return Number(b.expired)-Number(a.expired) || Number(b.gpu)-Number(a.gpu) || a.age-b.age;
-    });
-    // Bound disposal work per turn. Recheck after every creator callback,
-    // since it can synchronously acquire or pin another candidate.
-    var removed=0;
-    for (var candidate of candidates) {
-      if (!candidate.expired && workingBytes()<=target) break;
+    const now=memoryNow(), target=Math.floor(memoryBudget*.75);
+    if (workingBytes()>=memoryBudget*.9) setPressure(true);
+    // GPU groups age in release order. Pressure also admits the oldest
+    // other allocation after the GPU queue is exhausted. Re-read the head
+    // after every disposal because user callbacks can acquire or pin keys.
+    for (let removed=0;;removed++) {
+      const group=idleGpu.first || idleOther.first;
+      if (!group) break;
+      const expired=group.gpu && (hidden || now-group.idleSince>=idleGpuMs);
+      if (!expired && (!memoryPressure || workingBytes()<=target)) break;
       if (removed>=12) {requestSweep(32);break;}
-      var entries=Array.from(candidate.group.entries);
-      if (entries.some(function(e){return !e.autoTrim || !e.canEvict(e) || e.idleSince>candidate.age;})) continue;
-      for (var entry of entries) if (entry.evict(entry,true)) removed++;
+      const entry=group.entries.values().next().value;
+      if (!entry.evict(entry,true)) break;
     }
     if (workingBytes()<=target) setPressure(false);
-    if (Number.isFinite(nextExpiry)) requestSweep(Math.max(1,Math.ceil(nextExpiry-memoryNow())));
+    if (idleGpu.first && !hidden && idleGpu.first.idleSince+idleGpuMs>now)
+      requestSweep(Math.max(1,Math.ceil(idleGpu.first.idleSince+idleGpuMs-memoryNow())));
   }
   function onMemoryVisibility() {
     if (document.hidden) sweepMemory(true);
@@ -195,6 +260,8 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
     if (typeof document!=='undefined' && document.removeEventListener)
       document.removeEventListener('visibilitychange',onMemoryVisibility);
     memoryObservers.clear();
+    deviceMemory.clear();
+    for (const group of resident.values()) group.queue?.remove(group);
     resident.clear();
   });
 `;

@@ -6,9 +6,7 @@ export const APPLICATION_SOURCE = String.raw`
   const pendingApps=new Map();
   function forgetPendingApp(){pendingApps.delete(this);}
   function applicationStarted() {
-    const app=this;
-    bindingFor(app);
-    if (soleApp()===app) for (const adopt of waitingLoops) adopt(app);
+    bindingFor(this);
   }
   function prepareApplication(app,pc) {
     if (typeof __registerPlayCanvasApp==='function') __registerPlayCanvasApp(app,pc,getPerformanceProfile);

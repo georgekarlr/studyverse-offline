@@ -53,7 +53,7 @@ test('Named SDK imports, aliases and re-exports include one copy of each depende
     import {clock, settings} from './tools.js';
     export function check(){return [run===clock, settings({n:1}).get().n, SDK_VERSION];}
   `,[{path:'tools.js',content:"export { createLoop as clock, createSettings as settings } from 'studyverse/sdk';"}]);
-  assert.deepEqual(entry().check(),[true,1,'4.10.0']);
+  assert.deepEqual(entry().check(),[true,1,'4.11.0']);
   assert.equal(source.match(/function createLoop\(/g)?.length,1);
   assert.equal(source.match(/function createFixedStep\(/g)?.length,1);
   assert.match(source,/function prewarmShaders\(/);

@@ -1,0 +1,210 @@
+import * as PlayCanvas from 'playcanvas';
+import { EventHandler } from 'playcanvas';
+import { buildGuestSdkFactoryCode } from '../universal/guestSdkSource';
+import { buildGuestCleanupHostScript } from '../universal/sandboxBootstrap';
+
+export function loadGuestSdkInMockEnv(overrides: {
+  deviceMemory?: number;
+  hardwareConcurrency?: number;
+  devicePixelRatio?: number;
+  withWorkerMock?: boolean;
+  launch?: string;
+  bridgeOnly?: boolean;
+  observer?: unknown;
+  assetSource?: string;
+  mapType?: MapConstructor;
+} = {}) {
+  const cleanups: Array<() => void> = [];
+  const docListeners = new Map<string, Set<(ev?: unknown) => void>>();
+  const winListeners = new Map<string, Set<(ev?: unknown) => void>>();
+  let hidden = false;
+  let now = 0;
+  let rafSeq = 1;
+  let probes = 0;
+  const rafQueue = new Map<number, (ts: number) => void>();
+  const createdWorkers: Array<{ url: string; terminated: boolean; terminate(): void }> = [];
+  const revokedUrls: string[] = [];
+  let blobUrlSeq = 1;
+
+  const mockDocument = {
+    get hidden() {
+      return hidden;
+    },
+    addEventListener(type: string, fn: (ev?: unknown) => void) {
+      if (!docListeners.has(type)) docListeners.set(type, new Set());
+      docListeners.get(type)!.add(fn);
+    },
+    removeEventListener(type: string, fn: (ev?: unknown) => void) {
+      docListeners.get(type)?.delete(fn);
+    },
+    createElement(tag: string) {
+      if (tag !== 'canvas') return {};
+      probes++;
+      return {};
+    },
+  };
+
+  const mockWindow: Record<string, unknown> = {
+    name: overrides.launch,
+    parent: {},
+    devicePixelRatio: overrides.devicePixelRatio ?? 2,
+    AudioContext: function MockAudioContext() {},
+    __STUDYVERSE_REGISTER_CLEANUP__: (fn: () => void) => cleanups.push(fn),
+    addEventListener(type: string, fn: (ev?: unknown) => void) {
+      if (!winListeners.has(type)) winListeners.set(type, new Set());
+      winListeners.get(type)!.add(fn);
+    },
+    removeEventListener(type: string, fn: (ev?: unknown) => void) {
+      winListeners.get(type)?.delete(fn);
+    },
+  };
+
+  const mockNavigator: Record<string, unknown> = {};
+  if (overrides.deviceMemory !== undefined) mockNavigator.deviceMemory = overrides.deviceMemory;
+  if (overrides.hardwareConcurrency !== undefined) {
+    mockNavigator.hardwareConcurrency = overrides.hardwareConcurrency;
+  }
+
+  const MockURL = {
+    createObjectURL: () => `blob:null/mock-${blobUrlSeq++}`,
+    revokeObjectURL: (url: string) => {
+      revokedUrls.push(url);
+    },
+  };
+
+  const MockWorker = overrides.withWorkerMock
+    ? function MockWorkerCtor(this: Record<string, unknown>, url: string) {
+        const w = {
+          url,
+          terminated: false,
+          terminate() {
+            w.terminated = true;
+          },
+        };
+        createdWorkers.push(w);
+        return w;
+      }
+    : undefined;
+
+  const factoryFn = new Function(
+    'window',
+    'document',
+    'navigator',
+    'performance',
+    'requestAnimationFrame',
+    'cancelAnimationFrame',
+    'URL',
+    'Blob',
+    'Worker',
+    'ResizeObserver',
+    'Map',
+    `
+    const globalThis = window;
+    if (Worker) globalThis.Worker = Worker;
+    ${buildGuestCleanupHostScript()}
+    ${overrides.assetSource || ''}
+    if (globalThis.Worker) Worker = globalThis.Worker;
+    const mod = { exports: {} };
+    const factory = ${buildGuestSdkFactoryCode(overrides.bridgeOnly)};
+    factory(mod);
+    return { sdk: mod.exports, runCleanups: runRegisteredSdkCleanups, cleanupCount:()=>__sdkCleanups.size, Worker: globalThis.Worker };
+    `
+  );
+
+  const res = factoryFn(
+    mockWindow,
+    mockDocument,
+    mockNavigator,
+    { now: () => now },
+    (cb: (ts: number) => void) => {
+      const id = rafSeq++;
+      rafQueue.set(id, cb);
+      return id;
+    },
+    (id: number) => {
+      rafQueue.delete(id);
+    },
+    MockURL,
+    function MockBlob(parts: unknown[], opts?: { type?: string }) {
+      return { parts, type: opts?.type ?? '' };
+    },
+    MockWorker,
+    overrides.observer,
+    overrides.mapType ?? Map
+  );
+
+  return {
+    mockWindow,
+    probes: () => probes,
+    applyGraphics(mode: string, advanced = {}, profileGpu=false, suspended=false, gameMode=false) {
+      const event = {source:mockWindow.parent, data:{type:'STUDYVERSE_GRAPHICS_PRESET', mode, advanced, profileGpu, suspended, gameMode},
+        ports:[{postMessage() {}, close() {}}]};
+      winListeners.get('message')?.forEach(fn => fn(event));
+    },
+    pendingFrames: () => rafQueue.size,
+    cleanupCount: res.cleanupCount as () => number,
+    sdk: res.sdk as Record<string, any>,
+    runCleanups: res.runCleanups as () => void,
+    TrackedWorker: res.Worker as new (url: string) => unknown,
+    cleanups,
+    createdWorkers,
+    revokedUrls,
+    setHidden(next: boolean) {
+      hidden = next;
+      docListeners.get('visibilitychange')?.forEach((fn) => fn());
+    },
+    stepRaf(deltaMs: number) {
+      now += deltaMs;
+      const batch = Array.from(rafQueue.entries());
+      rafQueue.clear();
+      for (const [, cb] of batch) cb(now);
+    },
+  };
+}
+
+export function performanceApp(env=loadGuestSdkInMockEnv({launch:'sv-game:default:warm'})) {
+  const profiler={enabled:false};
+  const device=Object.assign(new EventHandler(), {
+    canvas:{style:{width:'100%',height:'100%'}}, deviceType:'webgl2', maxPixelRatio:1, maxSamples:4,
+    extDisjointTimerQuery:true, gpuProfiler:profiler, maxTextureSize:4096, contextLost:false,
+  });
+  class App extends EventHandler {
+    graphicsDevice=device;
+    resolutionMode='auto';
+    frameRequestId=1;
+    scene={};
+    autoRender=true;
+    renderNextFrame=false;
+    compiled=0;
+    draws=0;
+    updateCanvasSize(){}
+    stats={vramTotalBytes:0,cpuUpdateTime:1,cpuRenderTime:1,gpuFrameTime:undefined as number|undefined};
+    async precompile(){this.compiled++;}
+    render(){this.fire('prerender');this.draws++;this.fire('postrender');}
+    step(ms:number) {
+      env.stepRaf(ms);
+      this.fire('frameupdate',ms);
+      this.fire('update',ms/1000);
+      this.fire('framerender');
+      if (this.autoRender || this.renderNextFrame) this.render();
+      this.renderNextFrame=false;
+      this.fire('frameend');
+    }
+  }
+  const pc=env.sdk.bindGraphicsEngine('playcanvas',{Application:App, RESOLUTION_AUTO:'auto',
+    SHADOWUPDATE_NONE:0, SHADOWUPDATE_THISFRAME:1, SHADOWUPDATE_REALTIME:2});
+  const app:App=new pc.Application();
+  return {...env,app,device,profiler};
+}
+
+export function nativeAppTest(assetSource='') {
+  const env=loadGuestSdkInMockEnv({assetSource});
+  const pc=env.sdk.bindGraphicsEngine('playcanvas',PlayCanvas);
+  // Use native systems and resource handlers with a CPU-only test device.
+  const device=new PlayCanvas.NullGraphicsDevice();
+  Object.defineProperty(device,'deviceType',{value:'webgl2'});
+  device.disableParticleSystem=false;
+  const create=(options={})=>env.sdk.createPlayCanvasApp(pc,device.canvas,
+    {graphicsDevice:device,...options}) as PlayCanvas.AppBase;
+  return {...env,pc,device,create};
+}

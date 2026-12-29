@@ -18,7 +18,8 @@ import {
 } from '../universal/universalSdkContract';
 import { buildGuestSdkFactoryCode } from '../universal/guestSdkSource';
 import { FRAME_TOOLS_SOURCE } from '../universal/frameToolsSource';
-import { buildGuestCleanupHostScript, buildGuestPolicyAndDiagnosticsScript } from '../universal/sandboxBootstrap';
+import { loadGuestSdkInMockEnv, nativeAppTest, performanceApp } from './playCanvasHarness';
+import { buildGuestPolicyAndDiagnosticsScript } from '../universal/sandboxBootstrap';
 import { resolveModuleGraph } from '../universal/moduleGraphResolver';
 import { SANDBOX_CSP_POLICY, buildSandboxCspPolicy } from '../sandboxPolicy';
 import {
@@ -36,165 +37,6 @@ import {
 } from '../assets/scopedAssetBroker';
 import { buildGuestAssetRuntimeScript } from '../assets/guestAssetRuntime';
 import { validateProjectFiles } from '../../multiFileBundler';
-
-function loadGuestSdkInMockEnv(overrides: {
-  deviceMemory?: number;
-  hardwareConcurrency?: number;
-  devicePixelRatio?: number;
-  withWorkerMock?: boolean;
-  launch?: string;
-  bridgeOnly?: boolean;
-  observer?: unknown;
-  assetSource?: string;
-  mapType?: MapConstructor;
-} = {}) {
-  const cleanups: Array<() => void> = [];
-  const docListeners = new Map<string, Set<(ev?: unknown) => void>>();
-  const winListeners = new Map<string, Set<(ev?: unknown) => void>>();
-  let hidden = false;
-  let now = 0;
-  let rafSeq = 1;
-  let probes = 0;
-  const rafQueue = new Map<number, (ts: number) => void>();
-  const createdWorkers: Array<{ url: string; terminated: boolean; terminate(): void }> = [];
-  const revokedUrls: string[] = [];
-  let blobUrlSeq = 1;
-
-  const mockDocument = {
-    get hidden() {
-      return hidden;
-    },
-    addEventListener(type: string, fn: (ev?: unknown) => void) {
-      if (!docListeners.has(type)) docListeners.set(type, new Set());
-      docListeners.get(type)!.add(fn);
-    },
-    removeEventListener(type: string, fn: (ev?: unknown) => void) {
-      docListeners.get(type)?.delete(fn);
-    },
-    createElement(tag: string) {
-      if (tag !== 'canvas') return {};
-      probes++;
-      return {};
-    },
-  };
-
-  const mockWindow: Record<string, unknown> = {
-    name: overrides.launch,
-    parent: {},
-    devicePixelRatio: overrides.devicePixelRatio ?? 2,
-    AudioContext: function MockAudioContext() {},
-    __STUDYVERSE_REGISTER_CLEANUP__: (fn: () => void) => cleanups.push(fn),
-    addEventListener(type: string, fn: (ev?: unknown) => void) {
-      if (!winListeners.has(type)) winListeners.set(type, new Set());
-      winListeners.get(type)!.add(fn);
-    },
-    removeEventListener(type: string, fn: (ev?: unknown) => void) {
-      winListeners.get(type)?.delete(fn);
-    },
-  };
-
-  const mockNavigator: Record<string, unknown> = {};
-  if (overrides.deviceMemory !== undefined) mockNavigator.deviceMemory = overrides.deviceMemory;
-  if (overrides.hardwareConcurrency !== undefined) {
-    mockNavigator.hardwareConcurrency = overrides.hardwareConcurrency;
-  }
-
-  const MockURL = {
-    createObjectURL: () => `blob:null/mock-${blobUrlSeq++}`,
-    revokeObjectURL: (url: string) => {
-      revokedUrls.push(url);
-    },
-  };
-
-  const MockWorker = overrides.withWorkerMock
-    ? function MockWorkerCtor(this: Record<string, unknown>, url: string) {
-        const w = {
-          url,
-          terminated: false,
-          terminate() {
-            w.terminated = true;
-          },
-        };
-        createdWorkers.push(w);
-        return w;
-      }
-    : undefined;
-
-  const factoryFn = new Function(
-    'window',
-    'document',
-    'navigator',
-    'performance',
-    'requestAnimationFrame',
-    'cancelAnimationFrame',
-    'URL',
-    'Blob',
-    'Worker',
-    'ResizeObserver',
-    'Map',
-    `
-    const globalThis = window;
-    if (Worker) globalThis.Worker = Worker;
-    ${buildGuestCleanupHostScript()}
-    ${overrides.assetSource || ''}
-    if (globalThis.Worker) Worker = globalThis.Worker;
-    const mod = { exports: {} };
-    const factory = ${buildGuestSdkFactoryCode(overrides.bridgeOnly)};
-    factory(mod);
-    return { sdk: mod.exports, runCleanups: runRegisteredSdkCleanups, cleanupCount:()=>__sdkCleanups.size, Worker: globalThis.Worker };
-    `
-  );
-
-  const res = factoryFn(
-    mockWindow,
-    mockDocument,
-    mockNavigator,
-    { now: () => now },
-    (cb: (ts: number) => void) => {
-      const id = rafSeq++;
-      rafQueue.set(id, cb);
-      return id;
-    },
-    (id: number) => {
-      rafQueue.delete(id);
-    },
-    MockURL,
-    function MockBlob(parts: unknown[], opts?: { type?: string }) {
-      return { parts, type: opts?.type ?? '' };
-    },
-    MockWorker,
-    overrides.observer,
-    overrides.mapType ?? Map
-  );
-
-  return {
-    mockWindow,
-    probes: () => probes,
-    applyGraphics(mode: string, advanced = {}, profileGpu=false, suspended=false, gameMode=false) {
-      const event = {source:mockWindow.parent, data:{type:'STUDYVERSE_GRAPHICS_PRESET', mode, advanced, profileGpu, suspended, gameMode},
-        ports:[{postMessage() {}, close() {}}]};
-      winListeners.get('message')?.forEach(fn => fn(event));
-    },
-    pendingFrames: () => rafQueue.size,
-    cleanupCount: res.cleanupCount as () => number,
-    sdk: res.sdk as Record<string, any>,
-    runCleanups: res.runCleanups as () => void,
-    TrackedWorker: res.Worker as new (url: string) => unknown,
-    cleanups,
-    createdWorkers,
-    revokedUrls,
-    setHidden(next: boolean) {
-      hidden = next;
-      docListeners.get('visibilitychange')?.forEach((fn) => fn());
-    },
-    stepRaf(deltaMs: number) {
-      now += deltaMs;
-      const batch = Array.from(rafQueue.entries());
-      rafQueue.clear();
-      for (const [, cb] of batch) cb(now);
-    },
-  };
-}
 
 test('P08.01: capability detection never fabricates RAM/VRAM and bounds budgets conservatively', () => {
   const unknownBudget = computeConservativeRuntimeBudget({
@@ -242,18 +84,19 @@ test('P08.01: capability detection never fabricates RAM/VRAM and bounds budgets 
 });
 
 test('P08.01: observeViewport preserves aspect ratio under the hardware texture limit', () => {
-  const env = loadGuestSdkInMockEnv({devicePixelRatio: 2});
-  const {sdk} = env;
-  const element = { clientWidth: 2000, clientHeight: 1500 };
-  const pc = sdk.bindGraphicsEngine('playcanvas', {
-    Application: class extends EventHandler {
-      graphicsDevice = Object.assign(new EventHandler(), {canvas:element, deviceType:'webgl2', maxTextureSize:1024});
-    },
-  });
-  new pc.Application();
+  const env = performanceApp();
+  const {sdk,app,device} = env;
+  const element=Object.assign(device.canvas,{clientWidth:2000,clientHeight:1500,width:1,height:1});
+  device.maxTextureSize=1024;
+  app.updateCanvasSize=()=>{
+    element.width=Math.floor(element.clientWidth*device.maxPixelRatio);
+    element.height=Math.floor(element.clientHeight*device.maxPixelRatio);
+    device.fire('resizecanvas');
+  };
+  assert.throws(()=>sdk.observeViewport(element,()=>{}),/PlayCanvas/);
   const sizes: number[][] = [];
   const viewport = sdk.observeViewport(
-    element,
+    app,
     ({ backingWidth, backingHeight }: { backingWidth: number; backingHeight: number }) => {
       sizes.push([backingWidth, backingHeight]);
     },
@@ -369,15 +212,16 @@ test('P08.02 & P08.03: resource tracker, object pool, quality helper, loop stats
       },
     }
   );
-  loop.start();
-  env.stepRaf(16); // initializes prevTime
-  env.stepRaf(50); // slow #1
-  env.stepRaf(50); // slow #2 triggers callback
+  const {app}=performanceApp(env);
+  loop.start(app);
+  app.step(16);
+  app.step(34);
+  app.step(34);
   assert.equal(slowNotified, 1);
   assert.equal(loop.getStats().droppedFrames, 2);
   const beforeHidden = dtSum;
   env.setHidden(true);
-  env.stepRaf(20);
+  app.step(20);
   assert.equal(dtSum, beforeHidden);
 
   // PlayCanvas abstracts loss and recovery for both backends.
@@ -702,7 +546,7 @@ test('PlayCanvas devices supply limits and recovery events without an extra cont
   });
   assert.equal(sdk.detectCapabilities(second).maxRenderbufferSize, 2048);
   assert.equal(sdk.detectCapabilities(app).maxTextureSize, 8192);
-  sdk.observeViewport(device.canvas, () => {}).dispose();
+  assert.throws(()=>sdk.observeViewport(device.canvas,()=>{}),/PlayCanvas/);
   sdk.createQualityHelper().dispose();
   let stopped = 0, resumed = 0;
   const recovery = sdk.attachContextLossHandler(device.canvas, {
@@ -791,6 +635,7 @@ test('PlayCanvas frame events cap presentation without replacing engine methods'
     render() {}
     setCanvasResolution() {}
     tick() {
+      this.fire('frameupdate');
       this.fire('update',1/60);
       this.fire('framerender');
       const due = this.autoRender || this.renderNextFrame;
@@ -835,7 +680,7 @@ test('PlayCanvas frame events cap presentation without replacing engine methods'
   env.runCleanups();
 });
 
-test('A started application adopts pending callbacks and shares the frame cap with rendering', () => {
+test('Only explicitly bound PlayCanvas loops run and share the presentation cap', () => {
   const env = loadGuestSdkInMockEnv();
   const {sdk} = env;
   const device = Object.assign(new EventHandler(), {canvas:{},deviceType:'webgpu'});
@@ -860,17 +705,22 @@ test('A started application adopts pending callbacks and shares the frame cap wi
   const pc=sdk.bindGraphicsEngine('playcanvas',{Application:App});
   let calls=0, other=0;
   const loop=sdk.createLoop(()=>calls++);
-  loop.start();
-  assert.equal(env.pendingFrames(),1);
+  assert.throws(()=>loop.start(),/PlayCanvas/);
+  assert.throws(()=>loop.start(new EventHandler()),/PlayCanvas/);
+  assert.equal(loop.setGpuElapsedMs,undefined);
+  assert.equal(env.pendingFrames(),0);
   const app:App=new pc.Application();
   app.fire('start');
   app.frameRequestId=3;
+  assert.equal(loop.isRunning(),false);
+  loop.start(app);
   assert.equal(env.pendingFrames(),0);
   env.applyGraphics('performance');
   let draws=Number(app.tick());
   env.stepRaf(10);
   const late=sdk.createLoop(()=>other++);
-  late.start();
+  assert.throws(()=>late.start(),/PlayCanvas/);
+  late.start(app);
   assert.equal(env.pendingFrames(),0);
   for (let i=0;i<10;i++) {
     draws+=Number(app.tick());
@@ -938,7 +788,8 @@ test('PlayCanvas owns automatic resolution, animation evaluation and the shared 
   assert.equal(device.maxPixelRatio,1);
   assert.equal(device.hasEvent('resizecanvas'),false);
   const scheduler=sdk.createAnimationScheduler();
-  const anim=new Anim({app});
+  const system=Object.assign(new EventHandler(),{app});
+  const anim=new Anim(system);
   const skin=new PlayCanvas.GraphNode();
   Object.assign(skin,{render:{meshInstances:[{skinInstance:{}}]}});
   anim.entity.addChild(skin);
@@ -950,7 +801,7 @@ test('PlayCanvas owns automatic resolution, animation evaluation and the shared 
   assert.equal(scheduler.update(0.1),0);
   track.setFar(false);
   assert.equal(anim.evaluationInterval,1);
-  anim.fire('beforeremove');
+  system.fire('beforeremove',anim.entity,anim);
   assert.equal(anim.offscreenUpdate,'full');
   scheduler.track(anim,{critical:true,far:true});
   assert.equal(anim.evaluationInterval,1);
@@ -963,42 +814,6 @@ test('PlayCanvas owns automatic resolution, animation evaluation and the shared 
   app.fire('destroy');
   env.runCleanups();
 });
-
-function performanceApp() {
-  const env=loadGuestSdkInMockEnv({launch:'sv-game:default:warm'});
-  const profiler={enabled:false};
-  const device=Object.assign(new EventHandler(), {
-    canvas:{style:{width:'100%',height:'100%'}}, deviceType:'webgl2', maxPixelRatio:1, maxSamples:4,
-    extDisjointTimerQuery:true, gpuProfiler:profiler, maxTextureSize:4096, contextLost:false,
-  });
-  class App extends EventHandler {
-    graphicsDevice=device;
-    resolutionMode='auto';
-    frameRequestId=1;
-    scene={};
-    autoRender=true;
-    renderNextFrame=false;
-    compiled=0;
-    draws=0;
-    updateCanvasSize(){}
-    stats={vramTotalBytes:0,cpuUpdateTime:1,cpuRenderTime:1,gpuFrameTime:undefined as number|undefined};
-    async precompile(){this.compiled++;}
-    render(){this.fire('prerender');this.draws++;this.fire('postrender');}
-    step(ms:number) {
-      env.stepRaf(ms);
-      this.fire('frameupdate');
-      this.fire('update',ms/1000);
-      this.fire('framerender');
-      if (this.autoRender || this.renderNextFrame) this.render();
-      this.renderNextFrame=false;
-      this.fire('frameend');
-    }
-  }
-  const pc=env.sdk.bindGraphicsEngine('playcanvas',{Application:App, RESOLUTION_AUTO:'auto',
-    SHADOWUPDATE_NONE:0, SHADOWUPDATE_THISFRAME:1, SHADOWUPDATE_REALTIME:2});
-  const app:App=new pc.Application();
-  return {...env,app,device,profiler};
-}
 
 function countNativeReads(stats:object) {
   const reads={timing:0,draw:0,memory:0};
@@ -1066,11 +881,11 @@ test('Manual rendering retains memory checks and enables statistics only for act
   runCleanups();
 });
 
-test('Throttled diagnostics keep device dimensions and sample the DOM only for older reports',()=>{
+test('Throttled diagnostics keep device dimensions without inspecting the DOM',()=>{
   const sent:Record<string,number>[]=[];
   let now=0,scans=0;
   const report=new Function('window','document','performance','send',
-    buildGuestPolicyAndDiagnosticsScript({diagnosticEventType:'test',sendExpr:'send',sampleCanvasDimensions:true})+
+    buildGuestPolicyAndDiagnosticsScript({diagnosticEventType:'test',sendExpr:'send'})+
     '\nreturn window.__STUDYVERSE_REPORT_DIAGNOSTIC__;')(
       {},{querySelectorAll(){scans++;return [{width:1280,height:720}];}},
       {now:()=>now},(_type:string,{payload}:{payload:{metrics:Record<string,number>}})=>sent.push(payload.metrics));
@@ -1084,11 +899,11 @@ test('Throttled diagnostics keep device dimensions and sample the DOM only for o
   assert.deepEqual(sent.map(m=>[m.canvasWidth,m.canvasHeight]),[[240,160],[240,160]]);
   now=2300;
   report({stage:'render',rendererKind:'canvas2d',metrics:{fps:30}});
-  assert.equal(scans,1);
-  assert.equal(sent[2].canvasWidth,1280);
+  assert.equal(scans,0);
+  assert.equal(sent[2].canvasWidth,undefined);
 });
 
-test('Standalone fallback contexts stay separate from a silent PlayCanvas app',()=>{
+test('Only the PlayCanvas SoundManager can supply an audio context',()=>{
   const {sdk,mockWindow,runCleanups}=loadGuestSdkInMockEnv();
   let opened=0,closed=0;
   mockWindow.AudioContext=class {
@@ -1097,7 +912,7 @@ test('Standalone fallback contexts stay separate from a silent PlayCanvas app',(
     close(){closed++;}
   };
   const tones=sdk.createAudio();
-  assert.equal(tones.unlock(),true);
+  assert.equal(tones.unlock(),false);
   tones.dispose();
   const pc=sdk.bindGraphicsEngine('playcanvas',PlayCanvas);
   const device=new PlayCanvas.NullGraphicsDevice();
@@ -1108,7 +923,7 @@ test('Standalone fallback contexts stay separate from a silent PlayCanvas app',(
   assert.equal(sdk.createAudio().unlock(),false);
   app.destroy();
   runCleanups();
-  assert.deepEqual([opened,closed],[1,1]);
+  assert.deepEqual([opened,closed],[0,0]);
 });
 
 test('A prepared loop simulates between capped draws and clears the accumulator after a pause',async()=>{
@@ -1446,7 +1261,7 @@ test('A managed quality helper does not downgrade a display-limited app on a 120
   applyGraphics('auto',{dynamic:'on',fps:'120'},true);
   app.stats.gpuFrameTime=1;
   const quality=sdk.createQualityHelper({initialTier:'high'});
-  const loop=sdk.createLoop(()=>{},{qualityHelper:quality});
+  const loop=sdk.createLoop(()=>{});
   loop.start(app);
   for (let i=0;i<380;i++) app.step(1000/60);
   assert.equal(quality.getTier(),'high');
@@ -1466,7 +1281,9 @@ test('Shadow hooks detach at native cadence and retain explicitly throttled real
   applyGraphics('high');
   const on=t.mock.method(app,'on'),off=t.mock.method(app,'off');
   function hooks(name:string){
-    return on.mock.calls.filter(c=>c.arguments[0]===name).length-off.mock.calls.filter(c=>c.arguments[0]===name).length;
+    // Profiling can independently reattach its preparation event.
+    return on.mock.calls.filter(c=>c.arguments[0]===name && c.arguments[1].name!=='prepared').length-
+      off.mock.calls.filter(c=>c.arguments[0]===name).length;
   }
   function check(expected:number){
     assert.equal(hooks('prerender'),expected);
@@ -1542,18 +1359,6 @@ test('A CameraFrame scales the 3D target once and restores viewport scaling on r
   runCleanups();
 });
 
-function nativeAppTest(assetSource='') {
-  const env=loadGuestSdkInMockEnv({assetSource});
-  const pc=env.sdk.bindGraphicsEngine('playcanvas',PlayCanvas);
-  // Use native systems and resource handlers with a CPU-only test device.
-  const device=new PlayCanvas.NullGraphicsDevice();
-  Object.defineProperty(device,'deviceType',{value:'webgl2'});
-  device.disableParticleSystem=false;
-  const create=(options={})=>env.sdk.createPlayCanvasApp(pc,device.canvas,
-    {graphicsDevice:device,...options}) as PlayCanvas.AppBase;
-  return {...env,pc,device,create};
-}
-
 test('Rigid PlayCanvas tracks keep moving and noncritical tracks keep stricter native budgets',()=>{
   const {sdk,create,pc,applyGraphics,runCleanups}=nativeAppTest();
   const app=create({audio:false});
@@ -1597,10 +1402,10 @@ test('Rigid PlayCanvas tracks keep moving and noncritical tracks keep stricter n
   app.destroy();runCleanups();
 });
 
-test('SDK 4.10 profiles install only their selected PlayCanvas systems and loaders',()=>{
+test('SDK 4.11 profiles install only their selected PlayCanvas systems and loaders',()=>{
   for (const profile of ['lightweight-2d',undefined,'advanced-3d']) {
     const {sdk,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'4.10.0');
+    assert.equal(sdk.SDK_VERSION,'4.11.0');
     const app=create({profile});
     assert.ok(app instanceof PlayCanvas.AppBase);
     const advanced=profile==='advanced-3d', world=profile!=='lightweight-2d';

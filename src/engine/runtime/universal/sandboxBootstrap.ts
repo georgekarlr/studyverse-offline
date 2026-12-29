@@ -125,7 +125,6 @@ export function buildGuestCleanupHostScript(): string {
 
 export function buildGuestPolicyAndDiagnosticsScript(options: {
   diagnosticEventType: string;
-  sampleCanvasDimensions?: boolean;
   sendExpr?: string;
   policy?: Record<string, unknown>;
 }): string {
@@ -181,17 +180,6 @@ export function buildGuestPolicyAndDiagnosticsScript(options: {
         }
         __pendingFrameStats = null;
       }
-      ${options.sampleCanvasDimensions ? `// Older projects can report a renderer without a PlayCanvas device.
-      if (clean.metrics && !(clean.metrics.canvasWidth>0 && clean.metrics.canvasHeight>0) &&
-          (clean.rendererKind === 'webgl2' || clean.rendererKind === 'webgl' || clean.rendererKind === 'webgpu' || clean.rendererKind === 'canvas2d')) {
-        const canvases = document.querySelectorAll('canvas');
-        let largest = null, area = 0;
-        for (let i = 0; i < Math.min(canvases.length, 32); i++) {
-          const canvas = canvases[i], pixels = canvas.width * canvas.height;
-          if (pixels > area) { largest = canvas; area = pixels; }
-        }
-        if (largest) clean.metrics = {...clean.metrics, canvasWidth: largest.width, canvasHeight: largest.height};
-      }` : ''}
       ${sendBlock}
       return true;
     } catch (_e) {

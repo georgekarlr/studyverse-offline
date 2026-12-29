@@ -8,7 +8,7 @@
 
 export const UNIVERSAL_SDK_PACKAGE_NAME = 'studyverse/sdk';
 export const UNIVERSAL_SDK_BUILTIN_ID = '__builtin:studyverse/sdk';
-export const UNIVERSAL_SDK_VERSION = '4.10.0';
+export const UNIVERSAL_SDK_VERSION = '4.11.0';
 
 export const UNIVERSAL_SDK_EXPORTS = [
   'SDK_VERSION',
@@ -80,7 +80,7 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   { name: 'supportsWasmSimd', summary: 'Check WebAssembly SIMD support before choosing a compatible module.' },
   {
     name: 'createLoop',
-    summary: 'Use loop.start(app) with a started PlayCanvas application to use its update delta, timeScale and maxDeltaTime. Presentation limits use the unscaled PlayCanvas tick interval. FPS measures actual draws. Use inputEvents with keydown, keyup, mousedown and mouseup callbacks returning action bits for taps between updates. Optional input(dt) runs before PlayCanvas clears transient input, even between draws. Return action bits to combine until the next simulate(step, actions) or the fifth tick argument without simulation. Optionally await loop.prepare(app, stage, signal) first to stage assets and warm shaders. Set frustumCulling:true for visible-only warmup. Pass simulate, fixedDt and maxSubSteps for fixed simulation before frame capping. The fourth tick argument gives interpolation alpha. Set requestRender:true on all active loops for native on-demand rendering. Return false for idle frames. The SDK manages autoRender and honors explicit renderNextFrame requests. Pause all loops to suppress automatic draws. Each app shares one diagnostics report. With one running app, loop.start() adopts its clock. Manual projects without a running app use browser frames. Both support visibility pause, bounded dt and timing stats. Set profile:true for tick(dt, elapsed, mark) and call mark with physics, animation, effects or render after each section.',
+    summary: 'Use loop.start(app) with a started PlayCanvas application to use its update delta, timeScale and maxDeltaTime. Presentation limits use the unscaled PlayCanvas tick interval. FPS measures actual draws. Use inputEvents with keydown, keyup, mousedown and mouseup callbacks returning action bits for taps between updates. Optional input(dt) runs before PlayCanvas clears transient input, even between draws. Return action bits to combine until the next simulate(step, actions) or the fifth tick argument without simulation. Optionally await loop.prepare(app, stage, signal) first to stage assets and warm shaders. Set frustumCulling:true for visible-only warmup. Pass simulate, fixedDt and maxSubSteps for fixed simulation before frame capping. The fourth tick argument gives interpolation alpha. Set requestRender:true on all active loops for native on-demand rendering. Return false for idle frames. The SDK manages autoRender and honors explicit renderNextFrame requests. Pause all loops to suppress automatic draws. Each app shares one diagnostics report. The app argument is required. PlayCanvas is the only clock and source of GPU timing. Loops support visibility pause, bounded dt and timing stats. Set profile:true for tick(dt, elapsed, mark) and call mark with physics, animation, effects or render after each section.',
   },
   {
     name: 'createFixedStep',
@@ -88,11 +88,11 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   },
   {
     name: 'observeViewport',
-    summary: 'Use observeViewport(app, callback, options) on a CSS-sized canvas for actual PlayCanvas backing dimensions. The observer uses a fixed resolution between changes where supported and enforces pixel and dimension limits. Use the returned setLimits({maxDpr, maxDimension, maxPixels, scale, adaptive}) to update only the supplied limits in place. Pass a DOM element only for manual sizing.',
+    summary: 'Use observeViewport(app, callback, options) on a CSS-sized canvas for actual PlayCanvas backing dimensions. The observer uses a fixed resolution between changes where supported and enforces pixel and dimension limits. Use the returned setLimits({maxDpr, maxDimension, maxPixels, scale, adaptive}) to update only the supplied limits in place. The first argument must be the PlayCanvas application.',
   },
   {
     name: 'createAudio',
-    summary: 'For generated tones, pass {app} to use its SoundManager. A single active application is selected automatically. For clips use StudyVerseAssets.loadSound and SoundComponent.',
+    summary: 'Generated tones require a PlayCanvas SoundManager. Pass {app} to select it. A single active application is selected automatically. For clips use StudyVerseAssets.loadSound and SoundComponent.',
   },
   {
     name: 'createSettings',
@@ -104,11 +104,11 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   },
   {
     name: 'createResourceTracker',
-    summary: 'Ref-counted resource cache with pin/unpin, shared memory accounting and automatic cleanup of released GPU resources. GPU entries use native texture and buffer sizes and count a shared allocation once. Read trackedBytes for the total. Native asset unload invalidates tracked handles even if pinned. Set autoTrim: false to disable idle and pressure sweeps.',
+    summary: 'Ref-counted resource cache with pin/unpin, shared memory accounting and automatic cleanup of released GPU resources. Released keys are evicted in least recently used order. GPU entries use native texture and buffer sizes and count a shared allocation once. Device totals come from app.stats.vramTotalBytes. Read trackedBytes for the total. Native asset unload invalidates tracked handles even if pinned. Set autoTrim: false to disable idle and pressure sweeps.',
   },
   {
     name: 'createWorldStreamer',
-    summary: 'Zone streamer with shared ownership, priority reads, pressure-aware neighbor prefetch and checkpoint protection. Prefetch considers current PlayCanvas GPU usage and tracked allocations. Required assets determine readiness. Use manageGpuAssets and getResource for disposable GPU objects. After native unload, getResource returns null. Use transitionTo to reacquire missing resources. A custom releaseAsset takes precedence. Forward the signal and priority to asset readers. getZoneState reports compactMode, activeReads, queuedReads, residentAssets and estimated gpuBytes.',
+    summary: 'Zone streamer with shared ownership, priority reads, pressure-aware neighbor prefetch and checkpoint protection. Prefetch considers current PlayCanvas GPU usage and tracked allocations. Required assets load concurrently in any completion order, with up to four reads shared by all zones or two on compact devices or under memory pressure. All required assets must finish before entry. Use manageGpuAssets and getResource for disposable GPU objects. After native unload, getResource returns null. Use transitionTo to reacquire missing resources. A custom releaseAsset takes precedence. Forward the signal and priority to asset readers. getZoneState reports compactMode, activeReads, queuedReads, residentAssets and estimated gpuBytes.',
   },
   {
     name: 'createObjectPool',

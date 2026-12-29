@@ -13,8 +13,7 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
   };
   var graphicsMode = 'auto', graphicsScale = 1, graphicsInitialized = false;
   var adaptiveLoops=0, hostPaused=false;
-  const managedQuality=new WeakSet();
-  var graphicsListeners = new Set(), graphicsClocks = new Set();
+  var graphicsListeners = new Set();
   var slowTime=0, fastTime=0, lastScaleAt=0, windowMs=0, windowFrames=0;
   // Presets and automatic load relief share the same commit. Callbacks may
   // install a camera, so choose the sizing target after notifying effects.
@@ -60,10 +59,8 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     }
     if (resize || retime || pauseChanged) {
       resetAdaptation();
-      for (const clock of graphicsClocks) clock.reset();
       engineBindings.forEach(function(binding){binding.reset();});
     }
-    if (pauseChanged) waitingLoops.forEach(function(adopt){adopt.hostPause();});
     if(profileChanged && !(resize || retime || pauseChanged)) engineBindings.forEach(function(binding){binding.native?.sync(performance.now());});
     // A late renderer will read the latest settings when it attaches.
     publishGraphics({previous,modeChanged,resize,retime,
@@ -79,7 +76,7 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     window.addEventListener('message',receiveGraphics);
     if (registerGlobalCleanup) registerGlobalCleanup(function(){
       window.removeEventListener('message',receiveGraphics);
-      graphicsClocks.clear(); graphicsListeners.clear();
+      graphicsListeners.clear();
       effectHandlers.shadows.clear();effectHandlers.antiAliasing.clear();
     });
   }
@@ -92,11 +89,8 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     clearWindow();
     lastScaleAt=0;
   }
-  // Sample the first running loop only. Ignore pauses and isolated hitches.
-  function sampleResolution(clock,ms,now,native) {
-    if (!dynamicResolution() || !ms) return;
-    if (clock && (graphicsClocks.values().next().value!==clock ||
-        (!graphicsListeners.size && (!automaticGraphics || explicitSizing || !engineBindings.size)))) return;
+  // Only the primary active PlayCanvas binding submits presentations.
+  function sampleResolution(ms,now,native) {
     if (ms>250) {clearWindow();return;}
     // Average uneven display intervals. A 45 FPS cap on a 60 Hz display
     // alternates short and long frames even at steady performance.
@@ -104,10 +98,10 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     if (windowMs<250) return;
     var mean=windowMs/windowFrames, elapsed=windowMs;
     windowMs=windowFrames=0;
-    const budget=frameBudget(), gpu=native?.gpu(now);
+    const budget=frameBudget(), gpu=native.gpu(now);
     const late=mean>budget*1.16;
-    if(late && gpu==null) native?.probe(now);
-    const cpuLimited=native && native.cpu>=budget*.9 && (gpu==null || gpu<native.cpu*.85);
+    if(late && gpu==null) native.probe(now);
+    const cpuLimited=native.cpu>=budget*.9 && (gpu==null || gpu<native.cpu*.85);
     const gpuLimited=gpu!=null && gpu>budget*1.05;
     // A display or project can impose a slower cadence than the requested
     // rate. Fewer pixels cannot help when measured GPU work is already cheap.
@@ -147,7 +141,7 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     if (resize) {
       graphicsScale=next;
       clearWindow();
-      native?.invalidate();
+      native.invalidate();
       lastScaleAt=now;
     }
     if (resize || relief!==gameRelief) publishGraphics({resize,relief});

@@ -44,7 +44,7 @@ import {
   buildPreparedRunnableApp,
   inspectLocalProjectDependencies,
 } from './runtime/localEngineProject';
-import { createPackageDependencyLock, type PackageDependencyLock } from './runtime/universal/moduleGraphResolver';
+import type { PackageDependencyLock } from './runtime/universal/moduleGraphResolver';
 import type { PreparedCandidateAsset } from './runtime/assetPreflight';
 import {
   prepareUniversalProjectAssets,
@@ -165,37 +165,14 @@ export function verifyProjectDependencyLock(
   });
   const actual = inspection.lock;
 
-  // Recreate the shipped versions from the imported source. Never trust
-  // an archive to choose a package path or bypass source verification.
-  const previousEngine = lock.packages.some(pkg =>
-    pkg?.name === 'playcanvas' && pkg.version === '2.10.0'
-  );
-  const previousSdk = lock.packages.find(pkg => pkg?.name === 'studyverse/sdk')?.version;
-  const knownSdk = ['1.0.0', '2.0.0', '3.0.0', '4.0.0', '4.1.0', '4.2.0', '4.3.0', '4.4.0', '4.5.0', '4.6.0', '4.7.0', '4.8.0', '4.9.0'].includes(previousSdk);
-  const expected = previousEngine || knownSdk
-    ? createPackageDependencyLock(
-        actual.entryFile,
-        actual.reachableFiles,
-        inspection.graph.packages.map(pkg => {
-          if (previousEngine && pkg.name === 'playcanvas') {
-            return { ...pkg, version: '2.10.0', assetPath: '/assets/studyverse-playcanvas-2.10.0.js' };
-          }
-          if (knownSdk && pkg.name === 'studyverse/sdk') return { ...pkg, version: previousSdk };
-          return pkg;
-        }),
-        project.files
-      )
-    : actual;
-  const expectedEntry = normalizeFilePath(lock.entryFile);
-  if (expectedEntry !== actual.entryFile || lock.lockHash !== expected.lockHash) {
-    throw new Error(
-      `Dependency lock mismatch for "${actual.entryFile}": imported source or entry does not match the locked graph (${String(lock.lockHash).slice(0, 14)}).`
-    );
+  // Never synthesize a matching hash for an older SDK or engine.
+  if (normalizeFilePath(lock.entryFile) !== actual.entryFile || lock.lockHash !== actual.lockHash) {
+    throw new Error('Dependency lock mismatch. Check the source and entry point, then rebuild the project for the current runtime.');
   }
-  if (lock.packages.length !== expected.packages.length) {
+  if (lock.packages.length !== actual.packages.length) {
     throw new Error('Dependency lock package list does not match the resolved project packages.');
   }
-  const expectedByName = new Map(expected.packages.map((p) => [p.name, p]));
+  const expectedByName = new Map(actual.packages.map((p) => [p.name, p]));
   for (const pkg of lock.packages) {
     if (!pkg || typeof pkg !== 'object') {
       throw new Error('Malformed package entry in dependency lock.');

@@ -174,12 +174,19 @@ export const WORLD_STREAMING_SOURCE = String.raw`
       }
       record.stale=false;
       record.loading=true;
-      // Sequential per-zone admission avoids unbounded host requests; shared
-      // paths coalesce, while the common queue caps all active loader calls.
-      record.promise = Promise.resolve().then(async function() {
-        for (const path of zone.requiredAssets) {
+      // Admit a bounded window of independent paths. All zones still share
+      // the same priority queue, pressure limits and abortable path claims.
+      // Keep a full window for a neighbor that becomes the destination.
+      const paths=zone.requiredAssets;
+      let cursor=0;
+      async function worker(){
+        while (cursor<paths.length && !record.cancelled && !record.stale && !disposed) {
+          const path=paths[cursor++];
           if (!record.claims.has(path)) await claim(record,path);
         }
+      }
+      const workers=Array.from({length:Math.min(compact ? 2 : 4,paths.length)},worker);
+      record.promise=Promise.all(workers).then(function() {
         if (record.cancelled || disposed || record.stale) throw new Error('Zone load cancelled.');
         record.loading=false;
         record.ready = true; return zone;
@@ -237,10 +244,7 @@ export const WORLD_STREAMING_SOURCE = String.raw`
       // Refresh between zones too. A newly uploaded scene may have no FPS
       // sample yet. Device counters require no synchronous GPU readback.
       if (active && !targetZoneId && maxPrefetch && active.neighbors.length) {
-        for (const binding of engineBindings) {
-          const app=binding.app;
-          if (!app.graphicsDevice?.contextLost) sampleEngineMemory(binding,app.stats?.vramTotalBytes);
-        }
+        refreshEngineMemory();
       }
       var neighbors = active && !memoryPressure && !targetZoneId ? neighborIds(active) : [];
       // Reserve headroom for the next visible frame. Count a shared path once.

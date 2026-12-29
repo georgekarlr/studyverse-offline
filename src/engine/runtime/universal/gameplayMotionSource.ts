@@ -2,8 +2,7 @@
 // can keep ticking for UI, input, shader compilation and explicit draws.
 export const GAMEPLAY_MOTION_SOURCE = String.raw`
   function gameplayMotion(binding) {
-    const entries=new Map();
-    let animationListener=null, animations=0;
+    const entries=new Map(), systems=new Map(), soundSlots=new Map();
     let suspended=shouldPause();
     function shouldPause(){return !!(binding.idle || hostPaused || document.hidden);}
     function holdClip(state,clip){
@@ -60,17 +59,40 @@ export const GAMEPLAY_MOTION_SOURCE = String.raw`
       suspended=next;
       for (const [component,state] of entries) if (state.owners) setPaused(component,state,next);
     }
-    function animationRemoved(entity,anim){
-      const state=entries.get(anim);
+    // PlayCanvas supplies the actual component being removed. Sound slots
+    // share a component and can be replaced, so index their original owner.
+    function removed(entity,owner){
+      const state=entries.get(owner);
       if (state) detach(state,false);
+      const slots=soundSlots.get(owner);
+      if (slots) for (const slot of slots) detach(slot,false);
+    }
+    function watch(state){
+      const system=state.owner.system;
+      let group=systems.get(system);
+      if (!group) {
+        group={count:0,handle:system.on('beforeremove',removed)};
+        systems.set(system,group);
+      }
+      group.count++;
+      if (state.kind==='SoundSlot') {
+        let slots=soundSlots.get(state.owner);
+        if (!slots) soundSlots.set(state.owner,slots=new Set());
+        slots.add(state);
+      }
     }
     function detach(state,restore){
       const component=state.component;
       if (!component) return;
-      if (state.remove) state.owner.off('beforeremove',state.remove);
-      else if (!--animations) {
-        animationListener.off();
-        animationListener=null;
+      const system=state.owner.system,group=systems.get(system);
+      if (!--group.count) {
+        group.handle.off();
+        systems.delete(system);
+      }
+      if (state.audio) {
+        const slots=soundSlots.get(state.owner);
+        slots.delete(state);
+        if (!slots.size) soundSlots.delete(state.owner);
       }
       if (state.listeners) for (const handle of state.listeners) handle.off();
       entries.delete(component);
@@ -85,14 +107,7 @@ export const GAMEPLAY_MOTION_SOURCE = String.raw`
       if (!state) {
         state={component,kind,owner,held:false,owners:0};
         entries.set(component,state);
-        // One native system listener serves all animation schedulers and
-        // gameplay owners. The binding already tears down with the app.
-        if (kind==='AnimComponent' && component.system.on) {
-          if (++animations===1) animationListener=component.system.on('beforeremove',animationRemoved);
-        } else {
-          state.remove=()=>detach(state,false);
-          owner.once('beforeremove',state.remove);
-        }
+        watch(state);
         if (kind==='SpriteComponent') state.listeners=[component.on('play',clip=>{
           if (suspended) holdClip(state,clip);
         })];

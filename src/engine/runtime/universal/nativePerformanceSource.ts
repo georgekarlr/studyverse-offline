@@ -4,7 +4,8 @@ export const NATIVE_PERFORMANCE_SOURCE = String.raw`
   var showGpuTimings=false;
   function nativePerformance(binding) {
     const app=binding.app, device=app.graphicsDevice;
-    let owned=null, until=0, retry=0, nextMemory=0;
+    const memory=attachMemory(app);
+    let owned=null, until=0, retry=0;
     let gpu=null, lastGpu=-Infinity, version=-1, cpu=0, prep=null;
     // Never reuse a measurement from another resolution. Delayed profiler
     // results can arrive more than one tick after the frame was submitted.
@@ -32,7 +33,7 @@ export const NATIVE_PERFORMANCE_SOURCE = String.raw`
       if (!profiler.enabled) {profiler.enabled=true;owned=profiler;}
     }
     function reset(){
-      prep=null;cpu=until=retry=nextMemory=0;
+      prep=null;cpu=until=retry=memory.next=0;
       version=-1;
       invalidate();
       sync(performance.now());
@@ -54,9 +55,9 @@ export const NATIVE_PERFORMANCE_SOURCE = String.raw`
       if (owned && !showGpuTimings && (!automaticGraphics || (now ?? performance.now())>=until)) release();
     }
     function checkMemory(now){
-      if (now>=nextMemory) {
-        nextMemory=now+1000;
-        sampleEngineMemory(binding,app.stats?.vramTotalBytes);
+      if (now>=memory.next) {
+        memory.next=now+1000;
+        sampleEngineMemory(memory,app.stats?.vramTotalBytes);
       }
     }
     // Only dynamic resolution consumes smoothed timings. Reports and
@@ -74,19 +75,19 @@ export const NATIVE_PERFORMANCE_SOURCE = String.raw`
     }
     function lost(){
       release();
-      sampleEngineMemory(binding,0);
+      memory.next=0;
+      sampleEngineMemory(memory,0);
       gpu=prep=null;cpu=until=0;lastGpu=-Infinity;
     }
     function dispose(){
-      app.off('prerender',prepared);
       device.off?.('devicelost',lost);
-      lost();
+      release();
+      detachMemory(memory,app);
     }
-    app.on('prerender',prepared);
     device.on?.('devicelost',lost);
     binding.cleanup(dispose);
     reset();
-    return {sync,reset,probe,expire,checkMemory,sampleLoad,invalidate,
+    return {sync,reset,probe,expire,checkMemory,sampleLoad,invalidate,prepared,
       get prep(){return prep;},
       get cpu(){return cpu;},
       gpu(now){return now-lastGpu<400 ? gpu : null;}

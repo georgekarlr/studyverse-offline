@@ -306,7 +306,7 @@ test('games workspace header is authoring-only; study launch remains in the Libr
   assert(app.includes('onConfigureMultiSetStudy={() => handleOpenPracticeSetup()}'));
 });
 
-test('Verified PlayCanvas 2.10.0 projects reopen with the current offline engine', () => {
+test('Imports require the installed PlayCanvas version and the original source', () => {
   const project = {
     framework: 'vanilla' as const,
     entryFile: 'main.js',
@@ -318,16 +318,16 @@ test('Verified PlayCanvas 2.10.0 projects reopen with the current offline engine
     graph.packages.map(pkg => ({ ...pkg, version: '2.10.0', assetPath: '/assets/studyverse-playcanvas-2.10.0.js' })),
     project.files
   );
-  const upgraded = verifyProjectDependencyLock(previous, project);
-  assert.equal(upgraded.packages[0].version, LOCAL_PLAYCANVAS_VERSION);
-  assert.deepEqual(upgraded, graph.lock);
-  assert.notEqual(previous.lockHash, upgraded.lockHash);
-  assert.throws(() => verifyProjectDependencyLock(previous, {
+  const verified = verifyProjectDependencyLock(graph.lock, project);
+  assert.equal(verified.packages[0].version, LOCAL_PLAYCANVAS_VERSION);
+  assert.deepEqual(verified, graph.lock);
+  assert.throws(() => verifyProjectDependencyLock(previous, project), /lock mismatch/i);
+  assert.throws(() => verifyProjectDependencyLock(graph.lock, {
     ...project, files: [{ ...project.files[0], content: project.files[0].content + ' // edited' }],
   }), /lock mismatch/i);
   for (const patch of [{version:'2.9.0'}, {assetPath:'/other.js'}, {builtinId:'other'}]) {
     assert.throws(() => verifyProjectDependencyLock({
-      ...previous, packages: [{...previous.packages[0], ...patch}],
+      ...graph.lock, packages: [{...graph.lock.packages[0], ...patch}],
     }, project), /dependency lock/i);
   }
 });
@@ -343,8 +343,8 @@ test('A comment ending in punctuation cannot hide an imported HUD function', () 
   assert.equal(code.match(/__imp_0\.setText/g)?.length, 1);
 });
 
-test('SDK 1 through 4.9 locks upgrade only after checking source and any legacy engine pin', () => {
-  for (const version of ['1.0.0','2.0.0','3.0.0','4.0.0','4.1.0','4.2.0','4.3.0','4.4.0','4.5.0','4.6.0','4.7.0','4.8.0','4.9.0']) {
+test('SDK 4.11 rejects all previous dependency locks even when their source matches', () => {
+  for (const version of ['1.0.0','2.0.0','3.0.0','4.0.0','4.1.0','4.2.0','4.3.0','4.4.0','4.5.0','4.6.0','4.7.0','4.8.0','4.9.0','4.10.0']) {
     for (const engine of ['none','current','previous']) {
       const content = (engine === 'none' ? '' : "import 'playcanvas';\n") +
         "import { createLoop } from 'studyverse/sdk';\nexport function renderGame(){return createLoop(()=>{});}";
@@ -355,7 +355,8 @@ test('SDK 1 through 4.9 locks upgrade only after checking source and any legacy 
           : engine === 'previous' ? {...pkg, version:'2.10.0', assetPath:'/assets/studyverse-playcanvas-2.10.0.js'} : pkg),
         project.files);
       assert.notEqual(lock.lockHash, graph.lock.lockHash);
-      assert.deepEqual(verifyProjectDependencyLock(lock, project), graph.lock);
+      assert.deepEqual(verifyProjectDependencyLock(graph.lock, project), graph.lock);
+      assert.throws(() => verifyProjectDependencyLock(lock, project), /lock mismatch/i);
       assert.throws(() => verifyProjectDependencyLock(lock, {
         ...project, files:[{path:'main.js', content:content + ' // edited'}],
       }), /lock mismatch/i);
