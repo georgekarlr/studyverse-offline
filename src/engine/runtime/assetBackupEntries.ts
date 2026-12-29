@@ -21,15 +21,6 @@ function sameDescriptor(a: CandidateAssetDescriptor, b: CandidateAssetDescriptor
     a.byteLength === b.byteLength && a.sha256 === b.sha256;
 }
 
-function encodeBase64(bytes: Uint8Array): string {
-  // Avoid spreading a large byte array into a single function call.
-  const chunks: string[] = [];
-  for (let offset = 0; offset < bytes.length; offset += 8192) {
-    chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + 8192)));
-  }
-  return btoa(chunks.join(''));
-}
-
 function checkDescriptor(value: unknown): asserts value is CandidateAssetDescriptor {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error('Invalid asset backup descriptor.');
@@ -62,7 +53,7 @@ export async function encodeAssetBackupEntries(
     if (!sameDescriptor(asset.descriptor, descriptors[index])) {
       throw new Error('Asset integrity mismatch. A complete backup cannot be exported.');
     }
-    return Object.freeze({...asset.descriptor, dataBase64:encodeBase64(asset.bytes)});
+    return Object.freeze({...asset.descriptor, dataBase64:asset.bytes.toBase64()});
   }));
 }
 
@@ -118,10 +109,10 @@ export async function decodeAssetBackupEntries(
   const checked = checkEntries(raw, textPaths, budget);
   const inputs: CandidateAssetInput[] = checked.map(({descriptor,dataBase64}) => {
     let bytes: Uint8Array;
-    try { bytes = Uint8Array.from(atob(dataBase64), (char) => char.charCodeAt(0)); }
+    try { bytes = Uint8Array.fromBase64(dataBase64, {lastChunkHandling: 'strict'}); }
     catch { throw new Error('Invalid backup asset base64.'); }
-    // Reject noncanonical padding bits or other alternate encodings.
-    if (bytes.byteLength !== descriptor.byteLength || encodeBase64(bytes) !== dataBase64) {
+    // Strict decoding already rejects noncanonical padding bits.
+    if (bytes.byteLength !== descriptor.byteLength) {
       throw new Error('Invalid backup asset base64 or byte length.');
     }
     return {path:descriptor.path, bytes};

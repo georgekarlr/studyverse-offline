@@ -37,24 +37,12 @@ function assertSize(raw: string): void {
   }
 }
 
-function encodeBytesBase64(bytes: Uint8Array): string {
-  const CHUNK = 0x8000;
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += CHUNK) {
-    binary += String.fromCharCode(...bytes.subarray(i, Math.min(bytes.length, i + CHUNK)));
-  }
-  return btoa(binary);
-}
-
 function decodeBytesBase64(raw: string): Uint8Array {
   const clean = raw.replace(/\s+/g, '');
   if (!clean || clean.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(clean)) {
     throw Error('Invalid base64 binary data inside project JSON transfer.');
   }
-  const binary = atob(clean);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return bytes;
+  return Uint8Array.fromBase64(clean, {lastChunkHandling: 'strict'});
 }
 
 export async function encodeSessionProjectTransfer(
@@ -88,7 +76,7 @@ export async function encodeUniversalProjectTransfer(
     mimeType: asset.descriptor.mimeType,
     byteLength: asset.descriptor.byteLength,
     sha256: asset.descriptor.sha256,
-    dataBase64: encodeBytesBase64(asset.bytes),
+    dataBase64: asset.bytes.toBase64(),
     ...(asset.descriptor.width !== undefined ? { width: asset.descriptor.width } : {}),
     ...(asset.descriptor.height !== undefined ? { height: asset.descriptor.height } : {}),
   }));

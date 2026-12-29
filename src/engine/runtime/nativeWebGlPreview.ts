@@ -67,7 +67,7 @@ export async function validateNativePngEntries(entries:readonly AssetBackupEntry
   // exact validated base64 snapshot, not mutable caller-owned byte buffers.
   const candidates=entries.map(entry=>{
     if(entry.mediaType!=='image/png') throw new Error('Only static PNG textures are supported by this preview.');
-    const bytes=Uint8Array.from(atob(entry.dataBase64),char=>char.charCodeAt(0));
+    const bytes=Uint8Array.fromBase64(entry.dataBase64, {lastChunkHandling: 'strict'});
     const {width,height}=pngSize(bytes);
     if(width>policy.maxDimension||height>policy.maxDimension||width>Math.floor((policy.maxTotalPixels-pixels)/height)) throw new Error('PNG decoded pixel budget exceeded.');
     pixels+=width*height;

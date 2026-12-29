@@ -1,6 +1,7 @@
 import { IDLE_LIST_SOURCE } from '../universal/idleListSource';
 import { PLAYCANVAS_ASSET_RUNTIME } from './playCanvasAssetRuntime';
 import { PROJECT_WASM_RUNTIME } from './physicsWorkerRuntime';
+import { MODEL_RUNTIME } from './modelRuntime';
 import { TEXTURE_RUNTIME } from './textureRuntime';
 import { PROGRESSIVE_ASSET_RUNTIME } from './progressiveAssetRuntime';
 import { LARGE_GAME_RUNTIME } from './largeGameRuntime';
@@ -23,6 +24,8 @@ export interface GuestAssetRuntimeOptions {
  * four game categories without embedding large binary blobs into `srcdoc`.
  */
 export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions): string {
+  const withModels = options.manifest?.some(entry => /\.glb$/i.test(entry.path) &&
+    (entry.mimeType || entry.mediaType) === 'model/gltf-binary');
   const withWasm = hasWasmAsset(options.manifest);
   const manifestJson = safeJsonForInlineScript(
     (options.manifest ?? []).map((entry) => ({
@@ -39,6 +42,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   return String.raw`
   const __maxConcurrentGuestRequests = 4;
   ${options.manifest?.length ? LARGE_GAME_RUNTIME + PROGRESSIVE_ASSET_RUNTIME + TEXTURE_RUNTIME : ''}
+  ${withModels ? MODEL_RUNTIME : ''}
   ${withWasm ? PROJECT_WASM_RUNTIME : ''}
   ${PLAYCANVAS_ASSET_RUNTIME}
   const __assetManifest = new Map();
@@ -84,11 +88,6 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     const path=p.normalize('NFC');
     if(!path||path.length>240||/[\\:%?#\u0000-\u001f\u007f]/u.test(path)||path.split('/').some(part=>!part||part==='.'||part==='..'||part!==part.trim()))throw Error('Invalid asset path.');
     return path;
-  }
-  function __decodeBase64Bytes(b64) {
-    const s = atob(b64), out = new Uint8Array(s.length);
-    for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
-    return out;
   }
   function __isPathProtected(path) {
     return __pinnedPaths.has(path) || __leasesByPath.has(path);
@@ -596,7 +595,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       if (!item || typeof item.path !== 'string' || typeof item.mediaType !== 'string' || typeof item.dataBase64 !== 'string') {
         throw Error('Invalid inline asset delivery.');
       }
-      const bytes = __decodeBase64Bytes(item.dataBase64);
+      const bytes = Uint8Array.fromBase64(item.dataBase64,{lastChunkHandling:'strict'});
       const path = __normAssetPath(item.path);
       // Keep just the decoded bytes. Metadata belongs to the manifest.
       __inlineAssetStore.set(path, { bytes });

@@ -19,9 +19,9 @@ The game sandbox supplies one external package, `playcanvas`. The optional `stud
 | `advanced-3d` | Use `standard-3d` and enable only the native features the scene uses with `sprites: true`, `particles: true` and `batching: true`. |
 | A separate browser frame loop | For new projects, start the application once and attach a capped SDK loop with `loop.start(app)`. |
 
-SDK 4.22.0 rejects earlier SDK locks. Resolve retired imports, opt into required systems and rebuild with the current packages. Previously exported runnable games retain their own code until rebuilt. Local WebAssembly jobs remain available only when the project declares a WebAssembly asset. No physics or decoder package is downloaded for them.
+SDK 4.23.0 rejects earlier SDK locks. Resolve retired imports, opt into required systems and rebuild with the current packages. Previously exported runnable games retain their own code until rebuilt. Local WebAssembly jobs remain available only when the project declares a WebAssembly asset. No physics or decoder package is downloaded for them.
 
-Session Live Test, saved practice and exported games use the same inspected dimensions to select the PlayCanvas texture loader. Inline bytes travel separately from the manifest. The asset store keeps only the decoded bytes.
+Session Live Test, saved practice and exported games use the same inspected dimensions to select the PlayCanvas texture loader. Inline bytes travel separately from the manifest. The asset store keeps only the decoded bytes. The browser must support native typed array Base64 conversion. Inline assets use strict decoding. Imports retain their file, size and integrity checks. For runtime tests on Node 24, pass `--js-base-64` to Node to enable these built-ins.
 
 Standard Study uses the shared asset runtime for inline PNGs in Live Test, saved practice and Download App. Use `loadTexture` for these images. The runtime document including inline PNGs must fit 12 MiB with PlayCanvas or 2 MiB without it.
 
@@ -46,7 +46,7 @@ PNG, JPEG, WebP and AVIF use the active texture quality and device size limit. P
 
 ## Loading models at different quality settings
 
-Use `StudyVerseAssets.loadModel(app, path, {maxSize})` to limit embedded PNG and JPEG images on either image path. Omit `maxSize` to follow the current quality setting. Models without embedded images leave the PlayCanvas texture parsers unchanged. Load again when changing quality, then replace the affected instances. Matching effective sizes reuse one registered asset. Compatible rigid models can share mesh buffers between sizes. Models with skins or morph targets use the full native parser for each size. Destroy instances before unloading their asset.
+Use `StudyVerseAssets.loadModel(app, path, {maxSize})` to limit embedded PNG and JPEG images on either image path. Omit `maxSize` to follow the current quality setting. The loader skips images that no texture references. Texture indices, authored labels and saved bytes stay intact. Models that only use images known to fit leave the PlayCanvas texture parsers unchanged. Oversized images and those with uncertain dimensions stay on the bounded resize path. Load again when changing quality, then replace the affected instances. Matching effective sizes reuse one registered asset. Within the same application, model path and revision, different quality levels reuse unchanged decoded images. Each container keeps its own GPU textures and samplers. PlayCanvas can restore each texture until the last owner releases the source. Compatible rigid models can also share mesh buffers between sizes. Models with skins or morph targets use the full native parser for each size. Destroy instances before unloading their asset.
 
 For repeated geometry, group nearby objects that share a mesh and material. Use PlayCanvas `MeshInstance.setInstancing` with a shared vertex buffer, and switch distant groups to lower-detail meshes. Keep groups with different visibility or motion separate. Update only moving transforms and destroy the buffer on teardown. The platform does not walk the scene to regroup objects each frame.
 

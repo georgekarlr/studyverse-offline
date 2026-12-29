@@ -97,7 +97,7 @@ function parseRunnableAssetsSync(raw:unknown):readonly AssetBackupEntry[]{
     }
     encoded+=dataBase64.length;
     let bytes:Uint8Array;
-    try{bytes=Uint8Array.from(atob(dataBase64),c=>c.charCodeAt(0));}catch{throw Error('Invalid session runnable asset base64.');}
+    try{bytes=Uint8Array.fromBase64(dataBase64, {lastChunkHandling: 'strict'});}catch{throw Error('Invalid session runnable asset base64.');}
     if(bytes.byteLength!==byteLength)throw Error('Session runnable asset byte length mismatch.');
     if(mediaType==='image/png'){
       const size=inspectStaticPng(bytes);

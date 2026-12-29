@@ -62,14 +62,6 @@ function exact(v: unknown, keys: readonly string[]): v is Record<string, unknown
   );
 }
 
-function encodeBase64(bytes: Uint8Array): string {
-  const chunks: string[] = [];
-  for (let offset = 0; offset < bytes.length; offset += 8192) {
-    chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + 8192)));
-  }
-  return btoa(chunks.join(''));
-}
-
 export function assertUniversalBackupSize(raw: string): void {
   if (
     raw.length > UNIVERSAL_LIBRARY_BACKUP_MAX_JSON_BYTES ||
@@ -111,7 +103,7 @@ export async function encodeUniversalBackupProject(
       mimeType: asset.descriptor.mimeType,
       byteLength: asset.descriptor.byteLength,
       sha256: asset.descriptor.sha256,
-      dataBase64: encodeBase64(asset.bytes),
+      dataBase64: asset.bytes.toBase64(),
       ...(asset.descriptor.width !== undefined ? { width: asset.descriptor.width } : {}),
       ...(asset.descriptor.height !== undefined ? { height: asset.descriptor.height } : {}),
     }),
@@ -232,11 +224,11 @@ export async function decodeUniversalLibraryBackup(
       }
       let decodedBytes: Uint8Array;
       try {
-        decodedBytes = Uint8Array.from(atob(dataBase64), (c) => c.charCodeAt(0));
+        decodedBytes = Uint8Array.fromBase64(dataBase64, {lastChunkHandling: 'strict'});
       } catch {
         throw Error(`Invalid base64 payload for "${String(e.path)}".`);
       }
-      if (decodedBytes.byteLength !== byteLength || encodeBase64(decodedBytes) !== dataBase64) {
+      if (decodedBytes.byteLength !== byteLength) {
         throw Error(`Byte length mismatch for "${String(e.path)}".`);
       }
       rawInputs.push({

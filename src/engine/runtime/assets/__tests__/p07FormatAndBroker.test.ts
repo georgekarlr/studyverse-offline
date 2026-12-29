@@ -53,19 +53,29 @@ function makeMinimalPng(width = 1, height = 1): Uint8Array {
   return buf;
 }
 
-function makeFakeGlb(image?:Uint8Array): Uint8Array {
-  const binLen=48+Math.ceil((image?.byteLength ?? 0)/4)*4;
+function makeFakeGlb(images:Uint8Array[]=[],sources=images.map((_,index)=>index)): Uint8Array {
+  let binLen=48;
+  const views=images.map(image=>{
+    const byteOffset=binLen;
+    binLen+=Math.ceil(image.byteLength/4)*4;
+    return {buffer:0,byteOffset,byteLength:image.byteLength};
+  });
   const jsonText = JSON.stringify({
     asset: { version: '2.0' },
     scenes: [{ nodes: [0] }],
     nodes: [{ mesh: 0 }],
     meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }],
     buffers: [{ byteLength: binLen }],
-    ...(image ? {images:[{bufferView:2,mimeType:'image/png'}],textures:[{source:0}]} : {}),
+    ...(images.length ? {
+      images:images.map((_,i)=>({bufferView:i+2,mimeType:'image/png',name:'surface'})),
+      textures:sources.map((source,i)=>({source,sampler:i===2?1:0})),
+      samplers:[{minFilter:9987},{minFilter:9728}],
+      ...(sources.length ? {materials:[{emissiveTexture:{index:0}}]} : {}),
+    } : {}),
     bufferViews: [
       { buffer: 0, byteOffset: 0, byteLength: 36, target: 34962 },
       { buffer: 0, byteOffset: 36, byteLength: 12, target: 34963 },
-      ...(image ? [{buffer:0,byteOffset:48,byteLength:image.byteLength}] : []),
+      ...views,
     ],
     accessors: [
       { bufferView: 0, byteOffset: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 1] },
@@ -93,7 +103,7 @@ function makeFakeGlb(image?:Uint8Array): Uint8Array {
   view.setUint16(idxBase, 0, true);
   view.setUint16(idxBase + 2, 1, true);
   view.setUint16(idxBase + 4, 2, true);
-  if (image) out.set(image,binHeader+8+48);
+  images.forEach((image,i)=>out.set(image,binHeader+8+views[i].byteOffset));
   return out;
 }
 
@@ -777,7 +787,7 @@ test('Native GLB loads skip textureless models and enforce per-size variants on 
   const header=new DataView(image.buffer);
   header.setUint32(16,1024);
   header.setUint32(20,512);
-  const files=[makeFakeGlb(),makeFakeGlb(image)].map((data,index)=>({
+  const files=[makeFakeGlb(),makeFakeGlb([image])].map((data,index)=>({
     path:index?'mesh.glb':'empty.glb',mediaType:'model/gltf-binary',byteLength:data.byteLength,
     dataBase64:Buffer.from(data).toString('base64')
   }));
@@ -816,6 +826,126 @@ test('Native GLB loads skip textureless models and enforce per-size variants on 
   assert.deepEqual([decodes,resizes],[2,1]);
   for(const asset of [plain,small,full]){asset.unload();app.assets.remove(asset);}
   assert.equal(app.assets.list().length,0);
+});
+
+test('Native GLBs skip unreachable images, preserve source indices and share pixels only across matching variants',async t=>{
+  const device=new NullGraphicsDevice();
+  Object.assign(device,{_isImageBrowserInterface:()=>true,supportsImageBitmap:true,maxTextureSize:2048});
+  const app=new AppBase(device.canvas);
+  app.init(Object.assign(new AppOptions(),{graphicsDevice:device,resourceHandlers:[TextureHandler,ContainerHandler],devtools:false}));
+  const handler=app.loader.getHandler('texture') as TextureHandler;
+  const initial=handler.parsers;
+  const png=(edge:number)=>{
+    const image=makeMinimalPng();
+    for(const i of [16,20]) new DataView(image.buffer).setUint32(i,edge);
+    return image;
+  };
+  const data=[
+    makeFakeGlb([png(1024),png(256)],[1]),
+    makeFakeGlb([png(1024)],[]),
+    makeFakeGlb([png(256),png(1024)],[0,1,0]),
+  ];
+  const files=data.map((bytes,i)=>({path:i+'.glb',mediaType:'model/gltf-binary',byteLength:bytes.byteLength,
+    dataBase64:Buffer.from(bytes).toString('base64')}));
+  const script=buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest:files.map(f=>({
+    path:f.path,byteLength:f.byteLength,mimeType:f.mediaType
+  }))});
+  const decodes:number[]=[],closed:number[]=[];
+  let fail=false;
+  const decode=async (blob:Blob,opts:ImageBitmapOptions)=>{
+    const edge=new DataView(await blob.arrayBuffer()).getUint32(16);
+    decodes.push(edge);
+    if (fail && edge===1024) throw Error('bad image');
+    return {width:opts.resizeWidth??edge,height:opts.resizeHeight??edge,close(){closed.push(edge);}};
+  };
+  const old=Object.getOwnPropertyDescriptor(globalThis,'createImageBitmap');
+  Object.defineProperty(globalThis,'createImageBitmap',{configurable:true,value:decode});
+  t.after(()=>{
+    if (old) Object.defineProperty(globalThis,'createImageBitmap',old);
+    else Reflect.deleteProperty(globalThis,'createImageBitmap');
+  });
+  const api=new Function('app','pc','window','files',script+`
+    __registerPlayCanvasApp(app,pc);
+    __installInlineAssets(files);
+    return window.StudyVerseAssets;
+  `)(app,{Asset},{addEventListener(){},removeEventListener(){}},files);
+  t.after(()=>{app.destroy();api.dispose();});
+  const load=(index:number,maxSize:number,revision='a')=>api.loadModel(app,files[index].path,{maxSize,revision});
+  function unload(model:Asset){model.unload();app.assets.remove(model);}
+  for(let i=0;i<3;i++){
+    const model=await load(0,1024);
+    assert.equal(await load(0,256),model,'unused image cannot increase the effective cap');
+    assert.equal(model.resource.textures[0].resource.width,256);
+    assert.equal(model.resource.data.gltf.images[1].name,'surface');
+    unload(model);
+    unload(await load(1,1024));
+    assert.equal(app.assets.list().length,0);
+  }
+  assert.deepEqual(decodes,[256,256,256]);
+  assert.deepEqual(closed,decodes);
+  assert.deepEqual(handler.parsers,initial,'no additional texture checks for subsequent project assets');
+  assert.deepEqual(await api.readBytes(files[0].path),data[0]);
+  for(const sizes of [[1024,256],[256,1024]]){
+    decodes.length=closed.length=0;
+    const [one,two]=await Promise.all(sizes.map(size=>load(2,size)));
+    const a=one.resource.textures,b=two.resource.textures;
+    assert.deepEqual(decodes,[256,1024,1024]);
+    assert.deepEqual([a[1].resource.width,b[1].resource.width],sizes);
+    assert.notEqual(a[0].resource,b[0].resource);
+    assert.notEqual(a[0].resource,a[2].resource);
+    assert.notEqual(a[0].resource.minFilter,a[2].resource.minFilter);
+    assert.equal(a[0].resource.format,PIXELFORMAT_SRGBA8);
+    assert.equal(b[0].resource.format,PIXELFORMAT_SRGBA8);
+    assert.equal(b[1].resource.format,PIXELFORMAT_RGBA8);
+    const shared=a[0].resource.getSource();
+    assert.equal(shared,b[0].resource.getSource());
+    assert.equal(shared,b[2].resource.getSource());
+    const other=await load(2,1024,'b');
+    assert.notEqual(shared,other.resource.textures[0].resource.getSource());
+    unload(other);
+    closed.length=0;
+    unload(one);
+    assert.deepEqual(closed,[1024]);
+    assert.equal(b[0].resource.getSource(),shared);
+    b[0].unload();
+    assert.deepEqual(closed,[1024],'second sampler still owns the pixels');
+    unload(two);
+    assert.deepEqual(closed.sort(),[1024,1024,256]);
+    assert.equal(app.assets.list().length,0);
+  }
+  decodes.length=closed.length=0;
+  const low=await load(2,128);
+  const [middle,high]=await Promise.all([load(2,256),load(2,1024)]);
+  assert.equal(decodes.length,5,'concurrent upgrades decode the unchanged image once');
+  const source=middle.resource.textures[0].resource.getSource();
+  assert.notEqual(low.resource.textures[0].resource.getSource(),source);
+  assert.equal(high.resource.textures[0].resource.getSource(),source);
+  unload(low);
+  unload(high);
+  const remaining=app.assets.list().length;
+  closed.length=0;
+  fail=true;
+  await assert.rejects(load(2,1024),/loading stopped/);
+  assert.equal(app.assets.list().length,remaining);
+  assert.equal(closed.length,0,'failed upgrade must not release the active source');
+  fail=false;
+  const retry=await load(2,1024);
+  assert.equal(retry.resource.textures[0].resource.getSource(),source);
+  unload(middle);
+  unload(retry);
+  assert.equal(closed.filter(edge=>edge===256).length,1);
+  assert.equal(app.assets.list().length,0);
+});
+
+test('Guests decode inline assets with native strict Base64 and omit model hooks without GLBs',()=>{
+  const script=buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest:[
+    {path:'map.png',mimeType:'image/png',byteLength:1}
+  ]});
+  assert.doesNotMatch(script,/function __loadModelVariant|__limitModelImages|__jpegDimensions|\batob\(/);
+  const install=new Function('window',script+';return __installInlineAssets;')({addEventListener(){},removeEventListener(){}});
+  const image={path:'map.png',mediaType:'image/png',dataBase64:'/w=='};
+  install([image]);
+  assert.throws(()=>install([{...image,dataBase64:'/x=='}]),SyntaxError,'reject nonzero padding bits');
 });
 
 test('Native image elements work without bitmap creation and still enforce texture limits',async t=>{

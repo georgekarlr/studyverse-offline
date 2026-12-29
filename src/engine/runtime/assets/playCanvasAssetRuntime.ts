@@ -94,12 +94,14 @@ export const PLAYCANVAS_ASSET_RUNTIME = String.raw`
     if (signal?.aborted) throw Error('Asset request aborted.');
     const revision=__assetRevision(opts);
     const url = (revision ? 'studyverse-revision/'+encodeURIComponent(revision)+'/' : 'studyverse-local/') + clean;
-    if (model && typeof __loadModelVariant==='function')
+    if (model) {
+      if (typeof __loadModelVariant!=='function') throw Error('Choose a declared GLB model.');
       return __loadModelVariant(app,clean,url,revision,opts);
+    }
     const registry = app.assets;
     const existing = registry.getByUrl(url);
     if (existing?.loaded && existing.resource) return existing;
-    if (!model && !registry.loader.getHandler('audio'))
+    if (!registry.loader.getHandler('audio'))
       throw Error('Enable audio:true in the PlayCanvas profile or provide a native AudioHandler and SoundManager.');
     return __joinEngineLoad(loading,url,opts,async (controller,work)=>{
       const contents=await __readAssetBuffer(clean, {

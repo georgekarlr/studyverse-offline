@@ -62,7 +62,7 @@ export async function inspectSessionAssetEntries(entries, decodePng = decodeStat
       throw Error('Encoded Session asset budget exceeded.');
     }
     const entry = Object.freeze({ ...e });
-    const raw = Uint8Array.from(atob(entry.dataBase64), (c) => c.charCodeAt(0));
+    const raw = Uint8Array.fromBase64(entry.dataBase64, {lastChunkHandling: 'strict'});
     if (raw.length !== entry.byteLength) {
       throw Error('Session asset length mismatch.');
     }

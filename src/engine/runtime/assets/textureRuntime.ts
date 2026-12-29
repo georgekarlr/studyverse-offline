@@ -1,8 +1,5 @@
-import { jpegDimensions } from './jpegDimensions.js';
-
 // Runtime-only texture choices. Raw bytes, object URLs and saved assets remain exact.
 export const TEXTURE_RUNTIME = String.raw`
-  const __jpegDimensions=(${jpegDimensions.toString()});
   let __textureMode='auto', __optimizedTextures=0, __avoidedTextureBytes=0;
   const __rasterTypes=new Set(['image/jpeg','image/png','image/webp','image/avif']);
   function __setTextureQuality(mode) {
@@ -130,206 +127,6 @@ export const TEXTURE_RUNTIME = String.raw`
     } catch (error) {bitmap?.close?.();throw error;}
   }
 
-  // A different texture limit does not change rigid geometry. Ask the
-  // native container parser for materials and images only, and give each
-  // render its own references to the existing PlayCanvas meshes. Skins,
-  // morph targets and specialized geometry still require a full parse.
-  function __shareModelMeshes(asset,donor){
-    const data=donor?.resource?.data, gltf=data?.gltf;
-    if (!data?.renders?.length || gltf?.skins?.length || data.gsplats?.some(Boolean) ||
-        !gltf?.meshes || !data.materials || data.renders.length!==gltf.meshes.length ||
-        gltf.meshes.some(m=>m.primitives.some(p=>p.targets?.length)) ||
-        data.renders.some(r=>!r.meshes?.length || r.meshes.some(m=>!m?.vertexBuffer))) return;
-    // PlayCanvas appends flat materials for primitives without normals.
-    // Match their native indices to authored materials, never by name.
-    // If any mapping is ambiguous leave the complete parse to PlayCanvas.
-    const count=gltf.materials?.length || 0;
-    if (count>data.materials.length) return;
-    const flat=Array(data.materials.length-count).fill(null);
-    if (flat.length) {
-      if (Object.keys(data.meshVariants).length) return;
-      for (let i=0;i<data.renders.length;i++) {
-        const meshes=data.renders[i].meshes, primitives=gltf.meshes[i].primitives;
-        if (meshes.length!==primitives.length) return;
-        for (let j=0;j<meshes.length;j++) {
-          const index=data.meshDefaultMaterials[meshes[j].id];
-          if (!(index>=count)) continue;
-          const source=primitives[j].material;
-          if (!data.materials[index]?.flatShading || source==null || source>=count ||
-              (flat[index-count]!=null && flat[index-count]!==source)) return;
-          flat[index-count]=source;
-        }
-      }
-      if (flat.includes(null)) return;
-    }
-    // Take the references before parsing so the donor can unload immediately.
-    const renders=data.renders.map(source=>{
-      const render=new source.constructor();
-      render.meshes=source.meshes.slice();
-      return render;
-    });
-    const original=asset.options;
-    const {meshDefaultMaterials,meshVariants}=data;
-    asset.options={...original,skipMeshes:true,global:{postprocess(_gltf,result){
-      for (const index of flat) {
-        const material=result.materials[index].clone();
-        material.flatShading=true;
-        material.update();
-        result.materials.push(material);
-      }
-      result.renders=renders;
-      result.meshDefaultMaterials=meshDefaultMaterials;
-      result.meshVariants=meshVariants;
-    }}};
-    return failed=>{
-      asset.options=original;
-      if (failed) for (const render of renders) render.destroy();
-    };
-  }
-
-  function __rememberModel(groups,base,group,size,asset){
-    group.live.set(size,asset);
-    groups.set(base,group);
-    function forget(){
-      asset.off('unload',forget);
-      asset.off('remove',forget);
-      if (group.live.get(size)===asset) group.live.delete(size);
-      if (!group.live.size && !group.pending && groups.get(base)===group) groups.delete(base);
-    }
-    asset.once('unload',forget);
-    asset.once('remove',forget);
-  }
-
-  async function __loadModelVariant(app,clean,base,revision,opts,buffer){
-    const state=__engineFor(app), {pc,loading}=state, registry=app.assets;
-    const groups=state.modelGroups ??= new Map();
-    const limit=Math.min(app.graphicsDevice.maxTextureSize || 8192,__textureLimit(opts));
-    let group=groups.get(base);
-    const size=group ? Math.min(group.edge,limit) : limit;
-    const ready=group?.live.get(size);
-    if (ready?.loaded && ready.resource) return ready;
-    // The first parse measures the largest source edge. Concurrent callers
-    // share those bytes and only create another asset for a different result.
-    const url=group && size!==group.first ? 'studyverse-model/'+size+'/'+base : base;
-    const result=await __joinEngineLoad(loading,url,opts,async(controller,work)=>{
-      const initial=!group;
-      group ??= {live:new Map(),pending:0,edge:0,first:0};
-      group.pending++;
-      try {
-        const contents=buffer || await __readAssetBuffer(clean,{
-          signal:controller.signal,priority:opts.priority,revision,cache:false
-        },true);
-        if (controller.signal.aborted) throw Error('Asset request aborted.');
-        const existing=registry.getByUrl(url);
-        const asset=existing || new pc.Asset('container','container',{url,filename:clean});
-        const dimensions={edge:0};
-        const releaseMeshes=__shareModelMeshes(asset,group.live.values().next().value);
-        const finishImages=__limitModelImages(app,asset,opts,controller.signal,limit,dimensions);
-        await __loadNativeSource(registry,asset,contents,work,!existing,failed=>{
-          finishImages?.(failed);
-          releaseMeshes?.(failed);
-        });
-        if (initial) {
-          group.edge=dimensions.edge;
-          group.first=Math.min(limit,group.edge);
-        }
-        const selected=Math.min(limit,group.edge);
-        __rememberModel(groups,base,group,selected,asset);
-        return {asset,selected,edge:group.edge,buffer:initial ? contents : null};
-      } finally {
-        group.pending--;
-        if (!group.pending && !group.live.size && groups.get(base)===group) groups.delete(base);
-      }
-    });
-    __checkAssetWork(opts.signal);
-    return Math.min(limit,result.edge)===result.selected ? result.asset :
-      __loadModelVariant(app,clean,base,revision,opts,result.buffer);
-  }
-
-  // The container parser supplies each embedded image to its ordinary
-  // TextureHandler. Intercept only this load's embedded PNG/JPEG data,
-  // before upload, preserving PlayCanvas gamma, mip and sampler decisions.
-  let __modelSequence=0;
-  const __modelTag='sv-model-';
-  function __loadEmbeddedImage(app,parser,asset,done,{limit,signal,priority,children,dimensions}){
-    const bytes=asset.file.contents;
-    const png=/\.png$/i.test(asset.file.filename);
-    const type=png ? 'image/png' : 'image/jpeg';
-    let meta={};
-    // Dimensions are only a resize hint. Always check the decoded result.
-    if (limit<8192 && png && bytes.byteLength>=24) {
-      const header=ArrayBuffer.isView(bytes) ? new DataView(bytes.buffer,bytes.byteOffset,24) : new DataView(bytes,0,24);
-      meta.width=header.getUint32(16);
-      meta.height=header.getUint32(20);
-    } else if (limit<8192 && !png) {
-      const header=ArrayBuffer.isView(bytes) ? new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength) : new Uint8Array(bytes);
-      meta=__jpegDimensions(header,true) || meta;
-    }
-    children.add(asset);
-    __queueBitmap({signal,priority},()=>
-      __decodeBitmap(bytes,type,meta,limit,signal,parser,asset)
-    ).then(bitmap=>{
-      asset.file.contents=null;
-      if (signal.aborted || __assetDisposed || !app.graphicsDevice) {
-        bitmap.close?.();
-        done(Error('Model texture loading stopped.'));
-        return;
-      }
-      dimensions.edge=Math.max(dimensions.edge,meta.width||0,meta.height||0,
-        __textureSizes.get(meta)||0,bitmap.width,bitmap.height);
-      if (bitmap.close) asset.once('unload',()=>bitmap.close());
-      done(null,bitmap);
-    },error=>{asset.file.contents=null;done(error);});
-  }
-  function __limitModelImages(app,model,opts,signal,limit,dimensions){
-    if (model.options?.image) return;
-    const original=model.options;
-    let prefix, models, names, children;
-    function restoreName(image,label){
-      if (label===undefined) delete image.name;
-      else image.name=label;
-    }
-    // Temporary tags distinguish concurrent container loads from project
-    // textures. Restore authored labels before material construction.
-    model.options={...original,image:{
-      preprocess(image){
-        if (!Number.isInteger(image.bufferView) || (image.mimeType!=='image/png' && image.mimeType!=='image/jpeg')) return;
-        // PlayCanvas calls preprocess before creating the texture asset.
-        // A model with no embedded images never touches TextureHandler.
-        if (!names) {
-          const state=__engineFor(app);
-          __installTextureParser(app,state);
-          prefix=__modelTag+(++__modelSequence)+'-';
-          names=new Map();
-          children=new Set();
-          models=state.models;
-          models.set(prefix,{limit,signal,priority:opts.priority,children,dimensions});
-        }
-        names.set(image,image.name);
-        image.name=prefix+(image.name || 'gltf-texture');
-      },
-      postprocess(image,asset){
-        if (!names?.has(image)) return;
-        restoreName(image,names.get(image));
-        names.delete(image);
-        if (asset.name.startsWith(prefix)) asset.name=asset.name.slice(prefix.length);
-        if (asset.resource?.name?.startsWith(prefix)) asset.resource.name=asset.resource.name.slice(prefix.length);
-      }
-    }};
-    return function(failed){
-      model.options=original;
-      if (!names) return;
-      models.delete(prefix);
-      // A failed GLB can skip postprocess for some embedded images.
-      for (const [image,label] of names) restoreName(image,label);
-      names.clear();
-      if (failed) for (const asset of children) {
-        asset.unload();
-        app.assets?.remove(asset);
-      }
-    };
-  }
-
   // The registry owns identity, load events and destruction. This parser only
   // supplies broker-backed sources. It cannot match other PlayCanvas assets.
   // Both the asset and its live texture lead to the same registry entry.
@@ -337,28 +134,15 @@ export const TEXTURE_RUNTIME = String.raw`
   const __textureOwners=new WeakMap(), __textureSizes=new WeakMap();
   let __privateTextureId=0;
   function __installTextureParser(app,state){
-    if (state.models) return;
+    if (state.imageParser!==undefined) return;
     const handler=app.assets.loader.getHandler('texture');
     if (!handler?.addParser || !handler.imgParser) throw Error('Include the PlayCanvas texture handler.');
-    // PlayCanvas selects a parser during both load and open. One stable
-    // parser routes concurrent models without walking all pending GLBs.
-    const models=state.models=new Map();
-    function modelFor(asset){
-      const name=asset?.name;
-      if (!models.size || !name?.startsWith(__modelTag)) return;
-      const model=models.get(name.slice(0,name.indexOf('-',__modelTag.length)+1));
-      if (model && (asset.file?.contents || model.children.has(asset))) return model;
-    }
     const parser={
-      canParse({asset,ext}){
-        return __textureOwners.get(asset)?.native===false ||
-          ((ext==='png' || ext==='jpg' || ext==='jpeg') && !!modelFor(asset));
-      },
+      canParse({asset}){return __textureOwners.get(asset)?.native===false;},
       load(url,done,asset){
         const entry=__textureOwners.get(asset);
         if (entry?.data) return done(null,entry.data);
-        const model=modelFor(asset);
-        if (model) return __loadEmbeddedImage(app,state.imageParser,asset,done,model);
+        if (entry?.decode) return entry.decode().then(image=>done(null,image),error=>done(error));
         done(Error('Texture source unavailable.'));
       },
       open(url,data,device,options){
@@ -367,10 +151,7 @@ export const TEXTURE_RUNTIME = String.raw`
     };
     handler.addParser(parser);
     state.imageParser=__nativeImageAvailable(app.graphicsDevice) ? handler.imgParser : null;
-    state.disposers.add(()=>{
-      models.clear();
-      handler.removeParser(parser);
-    });
+    state.disposers.add(()=>handler.removeParser(parser));
   }
   function __releaseTextureUser(entry){
     if (--entry.users===0 && !entry.decoding) entry.dispose();
