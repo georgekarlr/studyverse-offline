@@ -74,17 +74,45 @@ export const PROGRESSIVE_ASSET_RUNTIME = String.raw`
   // Standalone textures and embedded model images share one decoder.
   const __queueBitmap = __assetLane(128+__maxConcurrentGuestRequests);
 
+  // Only queued optional stages wait. Never block a shared in-flight read
+  // that may be needed by a newly requested destination.
+  const __idleTurns=new Set();
+  let __gamePaused=false;
+  function __syncAssetTurns(paused=__gamePaused) {
+    __gamePaused=paused;
+    for (const schedule of __idleTurns) schedule();
+  }
+  function __backgroundBlocked() {
+    return __gamePaused || (typeof document!=='undefined' && document.hidden);
+  }
   function __idleAssetTurn(signal) {
     return new Promise((resolve,reject) => {
       __checkAssetWork(signal);
       const idle = typeof requestIdleCallback==='function' && typeof cancelIdleCallback==='function';
-      const id = idle ? requestIdleCallback(done,{timeout:180}) : setTimeout(done,16);
-      function done() {signal.removeEventListener('abort',cancel);resolve();}
-      function cancel() {
+      let id=null;
+      function unschedule() {
+        if (id===null) return;
         if (idle) cancelIdleCallback(id); else clearTimeout(id);
+        id=null;
+      }
+      function finish() {
+        __idleTurns.delete(schedule);
+        signal.removeEventListener('abort',cancel);
+        resolve();
+      }
+      function cancel() {
+        unschedule();
+        __idleTurns.delete(schedule);
         reject(Error('Asset loading stopped.'));
       }
+      function schedule() {
+        if (__underPressure) {unschedule();finish();return;}
+        if (__backgroundBlocked()) {unschedule();return;}
+        if (id===null) id=idle ? requestIdleCallback(finish,{timeout:180}) : setTimeout(finish,16);
+      }
       signal.addEventListener('abort',cancel,{once:true});
+      __idleTurns.add(schedule);
+      schedule();
     });
   }
 
@@ -137,7 +165,7 @@ export const PROGRESSIVE_ASSET_RUNTIME = String.raw`
     async function finish() {
       try {
         for (const path of later) {
-          await __idleAssetTurn(signal);
+          do {await __idleAssetTurn(signal);} while (!__underPressure && __backgroundBlocked());
           // Optional content must not keep a pressure-bound stage open forever.
           if (__underPressure) {
             skipped=seen.size-loaded-failed;

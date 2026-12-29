@@ -28,18 +28,34 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
       if (resize) engineBindings.forEach(sizeEngine);
     });
   }
+  // Device creation can outlive iframe load. Keep only the most recent
+  // request until native sizing and scene effects can report real support.
+  let pendingGraphicsPort=null;
+  function reportGraphics(port) {
+    const support=graphicsCapabilities(), controls=advancedCapabilities(support);
+    if (!Object.values(controls).some(Boolean)) port.postMessage({status:'unsupported'});
+    else port.postMessage({status:'applied',fps:support.fps,resolution:support.resolution,advanced:controls});
+    port.close();
+  }
+  function reportAttachedGraphics() {
+    if (!pendingGraphicsPort || !engineBindings.size) return;
+    const port=pendingGraphicsPort;
+    pendingGraphicsPort=null;
+    if (graphicsScale!==1) engineBindings.forEach(sizeEngine);
+    reportGraphics(port);
+  }
   function receiveGraphics(event) {
     if (window.parent === window || event.source !== window.parent ||
         !event.data || event.data.type !== 'STUDYVERSE_GRAPHICS_PRESET' ||
         !event.ports || !event.ports[0]) return;
     var port=event.ports[0], mode=event.data.mode;
     if (typeof mode!=='string' || !Object.prototype.hasOwnProperty.call(graphicsModes,mode)) {
-      port.postMessage('unsupported');port.close();return;
+      port.postMessage({status:'unsupported'});port.close();return;
     }
-    if (mode==='performance' && event.data.batterySaver===true) mode='battery';
     var previous=graphicsOverrides, next=parseOverrides(event.data.advanced);
     const pauseChanged=hostPaused!==(event.data.suspended===true);
     hostPaused=event.data.suspended===true;
+    if (pauseChanged) syncBackground();
     var modeChanged=graphicsMode!==mode;
     var resize=!graphicsInitialized || modeChanged || previous.scale!==next.scale || previous.dynamic!==next.dynamic;
     var retime=modeChanged || previous.fps!==next.fps;
@@ -65,15 +81,17 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
       texture:!graphicsInitialized || modeChanged || previous.texture!==next.texture,
       relief:gameRelief && gameModeEnabled && mode==='auto' && dynamicResolution()});
     graphicsInitialized=true;
-    var support=graphicsCapabilities(), controls=advancedCapabilities(support);
-    if (!Object.values(controls).some(Boolean)) port.postMessage('unsupported');
-    else port.postMessage({status:'applied',fps:support.fps,resolution:support.resolution,batterySaver:true,advanced:controls});
-    port.close();
+    pendingGraphicsPort?.close();
+    pendingGraphicsPort=null;
+    if (!engineBindings.size && automaticGraphics) pendingGraphicsPort=port;
+    else reportGraphics(port);
   }
   if (typeof window!=='undefined' && typeof window.addEventListener==='function') {
     window.addEventListener('message',receiveGraphics);
     if (registerGlobalCleanup) registerGlobalCleanup(function(){
       window.removeEventListener('message',receiveGraphics);
+      pendingGraphicsPort?.close();
+      pendingGraphicsPort=null;
       profileListeners.clear();
       effectHandlers.shadows.clear();effectHandlers.antiAliasing.clear();
     });

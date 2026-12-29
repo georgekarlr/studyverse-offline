@@ -4,6 +4,18 @@
 export const ENGINE_GRAPHICS_SOURCE = String.raw`
   var engineBindings = new Set(), automaticGraphics = true;
   const appBindings = new WeakMap();
+  // Optional work follows changes in gameplay activity, never the frame tick.
+  const backgroundObservers=new Set();
+  let gameplayPaused=false;
+  function syncBackground(){
+    let idle=engineBindings.size>0;
+    for (const binding of engineBindings) {
+      if (!binding.idle) {idle=false;break;}
+    }
+    gameplayPaused=hostPaused || idle;
+    if (typeof __syncAssetTurns==='function') __syncAssetTurns(gameplayPaused);
+    if (!gameplayPaused) for (const resume of backgroundObservers) resume();
+  }
   function soleApp() {
     return engineBindings.size === 1 ? engineBindings.values().next().value.app : null;
   }
@@ -142,6 +154,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       const idle=loops.size>0 && !awake;
       if (binding.idle!==idle) {
         binding.idle=idle;
+        syncBackground();
         binding.reset();
         if (idle) yieldResolution(binding);
       } else {syncSampling();binding.syncPresentation();}
@@ -183,6 +196,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         pendingSizes.delete(binding);
         engineBindings.delete(binding);
         appBindings.delete(engine);
+        syncBackground();
         loops.clear();
         while (teardown.length) {try {teardown.pop()(destroying);} catch (_e) {}}
       },
@@ -214,6 +228,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     binding.cleanup(function(){engine.off('destroy',destroyed);});
     engineBindings.add(binding);
     appBindings.set(engine,binding);
+    if (gameplayPaused) syncBackground();
     return binding;
   }
 
@@ -361,6 +376,8 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     app.on('framerender',beforeRender);
     app.on('frameend',endFrame);
     app.on('postrender',rendered);
+    // Include the caller's synchronous CameraFrame and viewport setup.
+    if (pendingGraphicsPort) queueMicrotask(reportAttachedGraphics);
     binding.cleanup(function(){
       document.removeEventListener('visibilitychange',resetSamples);
       device.off?.('devicerestored',resetSamples);

@@ -68,10 +68,19 @@ export const WORLD_STREAMING_SOURCE = String.raw`
         } else record.optionalStarted=false;
       }
     }
+    function prefetchPaused() {
+      return memoryPressure || gameplayPaused || (typeof document!=='undefined' && document.hidden) ||
+        appBindings.get(opts.app)?.idle===true;
+    }
+    // The tracker can defer dispatch by a microtask. Return that work to
+    // the same queue if a pause intervenes, preserving owners and priority.
+    const deferred=Symbol();
     function loadZoneAsset(e) {
       function load() {
         if (e.controller.signal.aborted) throw new Error('Zone asset load cancelled.');
-        return loadAsset(e.path, e.controller.signal, priority(e)===0 ? 'required' : 'background');
+        const required=priority(e)===0;
+        if (!required && prefetchPaused()) throw deferred;
+        return loadAsset(e.path, e.controller.signal, required ? 'required' : 'background');
       }
       if (!gpuCache) return load();
       var bytes=typeof opts.gpuBytes==='function' ? opts.gpuBytes(e.path) : undefined;
@@ -85,17 +94,24 @@ export const WORLD_STREAMING_SOURCE = String.raw`
     // Aborted reads keep their concurrency slot until the loader settles.
     function priority(entry) {
       var target = records.get(targetZoneId), active = records.get(activeZoneId);
-      if (target && entry.owners.has(target)) return 0;
+      if (target && entry.owners.has(target) &&
+          (!target.optionalStarted || target.zone.requiredAssets.includes(entry.path))) return 0;
       if (active && entry.owners.has(active)) return 1;
       return 2;
     }
     function pump() {
+      if (!queue.length) return;
+      const paused=prefetchPaused();
+      if (paused && !targetZoneId) return;
       while (!disposed && activeReads < (compact || memoryPressure ? 2 : 4) && queue.length) {
         // Preserve a free slot for a player changing direction. An already
         // queued neighbor is promoted when it becomes the destination.
-        var index=0;
-        for (var i=1;i<queue.length;i++) if (priority(queue[i])<priority(queue[index])) index=i;
-        if (priority(queue[index])>0 && (memoryPressure || activeReads>=(compact ? 1 : 2))) break;
+        let index=0, rank=priority(queue[0]);
+        for (let i=1;rank>0 && i<queue.length;i++) {
+          const next=priority(queue[i]);
+          if (next<rank) {index=i;rank=next;}
+        }
+        if (rank>0 && (paused || activeReads>=(compact ? 1 : 2))) break;
         var entry=queue.splice(index,1)[0];
         if (entry.state !== 'queued') continue;
         if (!entry.owners.size) {
@@ -119,6 +135,11 @@ export const WORLD_STREAMING_SOURCE = String.raw`
               e.resolve();
             }
           }, function(error) {
+            if (error===deferred && !e.controller.signal.aborted) {
+              e.state='queued';
+              queue.push(e);
+              return;
+            }
             e.state = 'failed';
             if (assets.get(e.path) === e) assets.delete(e.path);
             e.reject(error);
@@ -366,6 +387,7 @@ export const WORLD_STREAMING_SOURCE = String.raw`
       return gpuCache && entry?.state==='ready' ? gpuCache.get(path) : null;
     }
     memoryObservers.add(onPressure);
+    backgroundObservers.add(pump);
     function getZoneState() {
       var loaded = [], loading = [];
       records.forEach(function(record,id) {
@@ -373,7 +395,7 @@ export const WORLD_STREAMING_SOURCE = String.raw`
         else if (record.loading) loading.push(id);
       });
       return { activeZoneId: activeZoneId, checkpointZoneId: checkpointZoneId, targetZoneId: targetZoneId,
-        loadedZones: loaded, loadingZones: loading, pausedOnError: pausedOnError, prefetchPaused: memoryPressure,
+        loadedZones: loaded, loadingZones: loading, pausedOnError: pausedOnError, prefetchPaused: prefetchPaused(),
         compactMode: !!compact, activeReads: activeReads, queuedReads: queue.length,
         residentAssets: readyAssets, gpuBytes: gpuCache ? gpuCache.trackedBytes : null };
     }
@@ -382,6 +404,7 @@ export const WORLD_STREAMING_SOURCE = String.raw`
       disposed = true; transitionSeq++;
       if (typeof untrack==='function') untrack();
       memoryObservers.delete(onPressure);
+      backgroundObservers.delete(pump);
       if (backgroundTimer!==null) clearTimeout(backgroundTimer);
       records.forEach(releaseRecord); records.clear(); queue.length = 0;
       if (gpuCache) gpuCache.disposeAll();

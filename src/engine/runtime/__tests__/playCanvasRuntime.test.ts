@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Entity, EventHandler } from 'playcanvas';
+import { buildGuestAssetRuntimeScript } from '../assets/guestAssetRuntime';
 import { buildGuestSdkFactoryCode } from '../universal/guestSdkSource';
 import { loadGuestSdkInMockEnv, nativeAppTest, performanceApp } from './playCanvasHarness';
 
@@ -274,6 +275,128 @@ test('128 sprites and 128 particle systems use just two removal subscriptions',t
   for (const e of entities) e.destroy();
   assert.ok(subscriptions.every(c=>c.result?.removed));
   release();second();app.destroy();runCleanups();
+});
+
+test('Paused worlds defer optional reads until visible and still admit the destination',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {app,sdk,applyGraphics,setHidden,runCleanups}=performanceApp();
+  t.after(runCleanups);
+  const loop=sdk.createLoop(()=>{});
+  loop.start(app);
+  for (const manageGpuAssets of [false,true]) {
+    const reads:string[]=[];
+    const world=sdk.createWorldStreamer({app,manageGpuAssets,
+      zones:[{id:'base',requiredAssets:['start'],optionalAssets:['scene'],neighbors:['next']},
+        {id:'next',requiredAssets:['bridge','road'],optionalAssets:['birds']}],
+      loadAsset(path:string,_signal:AbortSignal,priority:string){
+        reads.push(priority+' '+path);
+        return {gpuSize:4,destroy(){}};
+      }
+    });
+    applyGraphics('auto',{},false,true);
+    await world.transitionTo('base');
+    t.mock.timers.tick(20);
+    await turn();
+    assert.deepEqual(reads,['required start']);
+    assert.equal(world.getZoneState().activeReads,0);
+    assert.equal(world.getZoneState().prefetchPaused,true);
+    setHidden(true);
+    applyGraphics('auto');
+    await turn();
+    assert.deepEqual(reads,['required start']);
+    setHidden(false);
+    // Pause between the queue waking and the loader actually starting.
+    loop.pause();
+    await turn();
+    assert.deepEqual(reads,['required start']);
+    await world.transitionTo('next');
+    t.mock.timers.tick(20);
+    await turn();
+    assert.deepEqual(reads.slice(1).sort(),['required bridge','required road']);
+    assert.equal(world.getZoneState().prefetchPaused,true);
+    loop.resume();
+    await turn();
+    assert.equal(world.getZoneState().prefetchPaused,false);
+    assert.deepEqual(reads.slice(3),['background birds']);
+    assert.equal(world.getZoneState().queuedReads,0);
+    world.dispose();
+  }
+  loop.dispose();app.fire('destroy');
+});
+
+test('Paused prefetch finishes in-flight reads, resumes once and cannot restart a disposed world',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {sdk,setHidden,runCleanups}=loadGuestSdkInMockEnv();
+  t.after(runCleanups);
+  let finish!:()=>void;
+  const reads:string[]=[];
+  const world=sdk.createWorldStreamer({
+    zones:[{id:'base',optionalAssets:['first','later','last']}],
+    loadAsset(path:string){
+      reads.push(path);
+      if (path==='first') return new Promise<void>(resolve=>{finish=resolve;});
+      setHidden(true);
+    }
+  });
+  await world.transitionTo('base');
+  t.mock.timers.tick(20);
+  await turn();
+  setHidden(true);
+  finish();
+  await turn();
+  assert.deepEqual(reads,['first']);
+  assert.equal(world.getZoneState().residentAssets,1);
+  setHidden(false);
+  await turn();
+  assert.deepEqual(reads,['first','later']);
+  world.dispose();
+  setHidden(false);
+  await turn();
+  assert.deepEqual(reads,['first','later']);
+});
+
+test('Staged loading waits without polling, handles cancellation and skips optional work under pressure',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const manifest=['a','b','c'].map(path=>({path,mimeType:'image/png',byteLength:1}));
+  const assetSource=buildGuestAssetRuntimeScript({tokenExpr:'"token"',manifest});
+  const {sdk,app,mockWindow,setHidden,applyGraphics,runCleanups}=performanceApp(loadGuestSdkInMockEnv({assetSource}));
+  t.after(runCleanups);
+  const assets=mockWindow.StudyVerseAssets as any;
+  const reads:string[]=[];
+  const load=(path:string,{priority}:{priority:string})=>reads.push(priority+' '+path);
+  const loop=sdk.createLoop(()=>{});
+  loop.start(app);
+  loop.pause();
+  const stage=await assets.loadProgressive({required:['a'],background:['b','c'],load});
+  const advance=async()=>{t.mock.timers.tick(250);await turn();};
+  await advance();
+  assert.deepEqual(reads,['required a']);
+  loop.resume();
+  setHidden(true);
+  await advance();
+  assert.deepEqual(reads,['required a']);
+  setHidden(false);
+  await advance();
+  assert.deepEqual(reads,['required a','background b']);
+  applyGraphics('auto',{},false,true);
+  await advance();
+  assert.equal(reads.length,2);
+  const other=await assets.loadProgressive({background:['a'],load});
+  other.cancel();
+  assert.equal((await other.finished).phase,'cancelled');
+  assets.setMemoryPressure(true);
+  assert.equal((await stage.finished).skipped,1);
+  assets.setMemoryPressure(false);
+  const final=await assets.loadProgressive({background:['c'],load});
+  applyGraphics('auto');
+  await advance();
+  assert.equal((await final.finished).loaded,1);
+  assert.deepEqual(reads,['required a','background b','background c']);
+  loop.pause();
+  const stopped=await assets.loadProgressive({background:['c'],load});
+  assets.dispose();
+  assert.equal((await stopped.finished).phase,'cancelled');
+  loop.dispose();app.fire('destroy');
 });
 
 test('The destination fills the available read slots and never exceeds compact or pressure limits',async()=>{
@@ -670,6 +793,119 @@ test('Only a visible overlay or an active profiled loop measures scene preparati
   profiled.dispose();
   assert.equal(app.hasEvent('prerender'),false);
   app.fire('destroy');runCleanups();
+});
+
+test('Overlapping light groups keep one shadow schedule until the final release',t=>{
+  const {sdk,app,applyGraphics,runCleanups}=performanceApp();
+  t.after(runCleanups);
+  const light=Object.assign(new EventHandler(),{system:{app},type:'spot',enabled:true,
+    shadowResolution:256,castShadows:true,shadowUpdateMode:2});
+  const watch=t.mock.method(light,'once');
+  let updates=0;
+  app.on('postrender',()=>{
+    if (light.shadowUpdateMode!==0) updates++;
+    if (light.shadowUpdateMode===1) light.shadowUpdateMode=0;
+  });
+  const count=()=>{
+    updates=0;
+    for (let i=0;i<12;i++) app.render();
+    return updates;
+  };
+  const options={shadowLights:[light,light],shadowInterval:3};
+  const first=sdk.registerGraphicsEffects(options);
+  applyGraphics('high',{shadows:'low'});
+  app.render();
+  const second=sdk.registerGraphicsEffects(options);
+  assert.equal(watch.mock.callCount(),1);
+  assert.equal(count(),4);
+  first();first();
+  assert.equal(count(),4);
+  assert.equal(light.shadowResolution,512);
+  applyGraphics('high',{shadows:'medium'});
+  assert.equal(light.shadowResolution,1024);
+  second();
+  assert.deepEqual([count(),light.shadowResolution,light.shadowUpdateMode],[12,256,2]);
+  assert.equal(light.hasEvent('beforeremove'),false);
+
+  const stale=sdk.registerGraphicsEffects(options),alsoStale=sdk.registerGraphicsEffects(options);
+  light.fire('beforeremove');
+  assert.equal(light.shadowResolution,256);
+  const current=sdk.registerGraphicsEffects(options);
+  stale();alsoStale();
+  assert.equal(light.shadowResolution,1024);
+  app.fire('destroy');
+  assert.equal(light.hasEvent('beforeremove'),false);
+  current();
+});
+
+test('Sharing a CameraFrame preserves authored sampling and scale in either release order',t=>{
+  const {app,sdk,applyGraphics,runCleanups}=performanceApp();
+  t.after(runCleanups);
+  const camera=new EventHandler(),watch=t.mock.method(camera,'once');
+  let commits=0;
+  const rendering={samples:1,renderTargetScale:.8};
+  const frame={app,cameraComponent:camera,rendering,update(){commits++;}};
+  for (const reverse of [true,false]) {
+    const a=sdk.registerGraphicsEffects({cameraFrame:frame});
+    applyGraphics('performance',{scale:'50',antiAliasing:'high'});
+    const before=commits,calls=watch.mock.callCount();
+    const b=sdk.registerGraphicsEffects({cameraFrame:frame});
+    assert.throws(()=>sdk.registerGraphicsEffects({cameraFrame:frame,sceneScale:false}),/same graphics settings/);
+    const light={system:{app},shadowUpdateMode:2,shadowResolution:512,castShadows:true};
+    const off=sdk.registerGraphicsEffects({shadowLights:[light],shadowInterval:1});
+    assert.throws(()=>sdk.registerGraphicsEffects({cameraFrame:frame,shadowLights:[light],shadowInterval:3}),
+      /same graphics settings/);
+    off();
+    const [first,last]=reverse ? [b,a] : [a,b];
+    first();
+    assert.equal(watch.mock.callCount(),calls);
+    assert.equal(commits,before);
+    assert.deepEqual(rendering,{samples:4,renderTargetScale:.4});
+    applyGraphics('high',{antiAliasing:'off'});
+    assert.equal(commits,before+1);
+    applyGraphics('performance',{scale:'50',antiAliasing:'high'});
+    last();last();
+    assert.deepEqual(rendering,{samples:1,renderTargetScale:.8});
+    assert.equal(camera.hasEvent('beforeremove'),false);
+    assert.equal(commits,before+3);
+  }
+  app.fire('destroy');
+});
+
+test('A delayed PlayCanvas device answers only the latest preset after scene setup',async t=>{
+  const env=loadGuestSdkInMockEnv();
+  t.after(env.runCleanups);
+  const previous=env.applyGraphics('performance');
+  const current=env.applyGraphics('battery',{antiAliasing:'high'});
+  assert.deepEqual(previous,{closed:true,reply:undefined});
+  await turn();
+  assert.equal(current.closed,false);
+  const {sdk,app}=performanceApp(env);
+  const rendering={renderTargetScale:1,samples:1};
+  const release=sdk.registerGraphicsEffects({cameraFrame:{app,rendering,update(){}}});
+  await turn();
+  assert.deepEqual(current,{closed:true,reply:{status:'applied',fps:true,resolution:true,
+    advanced:{fps:true,scale:true,dynamic:true,texture:false,shadows:false,antiAliasing:true}}});
+  assert.deepEqual(rendering,{renderTargetScale:.6,samples:4});
+  release();
+  app.fire('destroy');
+  const pending=env.applyGraphics('auto');
+  env.runCleanups();
+  assert.deepEqual(pending,{closed:true,reply:undefined});
+});
+
+test('Graphics presets return structured capabilities and apply Battery Saver directly',t=>{
+  const {app,device,applyGraphics,runCleanups}=performanceApp();
+  t.after(runCleanups);
+  assert.deepEqual(applyGraphics('unknown').reply,{status:'unsupported'});
+  assert.deepEqual(applyGraphics('battery').reply,{status:'applied',fps:true,resolution:true,
+    advanced:{fps:true,scale:true,dynamic:true,texture:false,shadows:false,antiAliasing:false}});
+  assert.equal(device.maxPixelRatio,.6);
+  for (let i=0;i<120;i++) app.step(1000/120);
+  assert.equal(app.draws,30);
+  applyGraphics('performance');
+  assert.equal(device.maxPixelRatio,.75);
+  app.fire('destroy');
 });
 
 test('Six managed spotlights warm together and then refresh in pairs on rendered frames only',()=>{

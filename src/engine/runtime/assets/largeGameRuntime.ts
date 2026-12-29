@@ -246,7 +246,7 @@ export const LARGE_GAME_RUNTIME = String.raw`
     // Inline packages can slice locally. A full-object broker must verify
     // the entire file, subject to the normal transfer limits.
     if (__inlineAssetStore.has(clean)) return false;
-    const revision=typeof opts.revision==='string' ? opts.revision : '';
+    const revision=__assetRevision(opts);
     return !__v2RangeSupported || __cachedEncodedEntries.get(clean)?.revision===revision ||
       __inflightByKey.has(__fullReadKey(clean,'bytes',revision));
   }
@@ -262,7 +262,7 @@ export const LARGE_GAME_RUNTIME = String.raw`
       ? await __readWholeDds(clean,opts) : null;
     const header=whole || await __requestRangeFromHost(clean,0,128,opts);
     __checkAssetWork(opts.signal);
-    return {layout:__ddsLayout(pc,header,meta,opts.revision),whole};
+    return {layout:__ddsLayout(pc,header,meta,__assetRevision(opts)),whole};
   }
   async function __selectDds(app,clean,meta,opts,limit,base) {
     const {pc,loading}=__engineFor(app), device=app.graphicsDevice;
@@ -270,7 +270,7 @@ export const LARGE_GAME_RUNTIME = String.raw`
     if (device.contextLost) throw Error('Texture upload stopped.');
     if (!device.extCompressedTextureS3TC) throw Error('This GPU needs a fallback texture.');
     let layout=__ddsLayouts.get(meta), whole;
-    if (!layout || layout.revision!==opts.revision) {
+    if (!layout || layout.revision!==__assetRevision(opts)) {
       // Private and preview variants already have a unique base key.
       const result=await __joinEngineLoad(loading,base+'/'+limit,opts.signal,controller=>
         __readDdsHeader(pc,clean,meta,{...opts,signal:controller.signal},limit));

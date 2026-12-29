@@ -13,7 +13,7 @@ The game sandbox supplies one external package, `playcanvas`. The optional `stud
 | Canvas loss listeners or a raw GPU device | Pass the PlayCanvas application to `attachContextLossHandler`. Use its loss, rebuild and restoration hooks. |
 | A separate browser frame loop | For new projects, start the application once and attach a capped SDK loop with `loop.start(app)`. |
 
-SDK 4.15.0 rejects earlier SDK locks. Resolve retired imports, opt into required systems and rebuild with the current packages. Previously exported runnable games retain their own code until rebuilt. Local WebAssembly jobs remain available only when the project declares a WebAssembly asset. No physics or decoder package is downloaded for them.
+SDK 4.16.0 rejects earlier SDK locks. Resolve retired imports, opt into required systems and rebuild with the current packages. Previously exported runnable games retain their own code until rebuilt. Local WebAssembly jobs remain available only when the project declares a WebAssembly asset. No physics or decoder package is downloaded for them.
 
 ## Loading textures
 

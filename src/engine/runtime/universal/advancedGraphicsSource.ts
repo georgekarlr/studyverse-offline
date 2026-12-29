@@ -209,22 +209,39 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
     return ()=>effectHandlers[key].delete(handler);
   }
 
-  // The caller owns the group, each PlayCanvas component owns just its entry.
-  // One shared app cleanup also covers guest disposal without an app.destroy().
-  function manageEffect(group,binding,component,cleanup){
+  // A native object has one authored baseline, regardless of how many
+  // groups reference it. Never snapshot an already applied override.
+  const managedEffects=new WeakMap();
+  function manageEffect(group,key,policy,binding,component,install){
+    const existing=managedEffects.get(key);
+    if (existing) {
+      if (existing.policy!==policy) throw Error('Use the same graphics settings for a shared camera frame or light.');
+      existing.owners.add(group);
+      group.add(existing.release);
+      return;
+    }
+    const cleanup=install();
+    if (!cleanup) return;
+    const owners=new Set([group]);
     if (binding && !binding.effects) {
       const effects=binding.effects=new Set();
-      binding.cleanup(function(){for (const release of effects) release(true);});
+      binding.cleanup(function(){for (const stop of effects) stop(true);});
     }
-    function removed(){batchGraphics(()=>release(false,true));}
-    function release(destroying=false,removing=false){
-      if (!group.delete(release)) return;
-      binding?.effects.delete(release);
+    function release(owner){
+      if (owners.delete(owner) && !owners.size) stop();
+    }
+    function removed(){batchGraphics(()=>stop(false,true));}
+    function stop(destroying=false,removing=false){
+      managedEffects.delete(key);
+      binding?.effects.delete(stop);
       component?.off?.('beforeremove',removed);
+      for (const owner of owners) owner.delete(release);
+      owners.clear();
       cleanup(destroying,removing);
     }
+    managedEffects.set(key,{owners,release,policy});
     group.add(release);
-    binding?.effects.add(release);
+    binding?.effects.add(stop);
     component?.once?.('beforeremove',removed);
   }
   function shadowSize(level,original){
@@ -253,8 +270,7 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
       if (!destroying) atlas.resize(null);
     };
   }
-  function manageLight(group,light,interval){
-    const binding=bindingFor(light.system?.app);
+  function installLight(binding,light,interval){
     const cast=light.castShadows, resolution=light.shadowResolution;
     const releaseAtlas=useShadowAtlas(binding,light);
     const realtime=binding?.library.SHADOWUPDATE_REALTIME;
@@ -274,12 +290,12 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
       }
     }
     const off=listenEffect('shadows',apply);
-    manageEffect(group,binding,light,function(destroying){
+    return function(destroying){
       off();
       unschedule?.();
       releaseAtlas?.(destroying);
       if (!destroying) apply(null);
-    });
+    };
   }
   // One AA method per override. The project retains ownership of its own
   // effects. Only construct an extra pass for an explicit Low request.
@@ -319,8 +335,8 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
       if (changed && !dispose) updateCamera(frame);
     };
   }
-  function manageCamera(group,frame,options){
-    const binding=bindingFor(frame.app), device=frame.app.graphicsDevice;
+  function installCamera(binding,frame,options){
+    const device=frame.app.graphicsDevice;
     const rendering=frame.rendering;
     const scales=options.sceneScale!==false && binding && !binding.camera &&
       Number.isFinite(rendering.renderTargetScale);
@@ -339,7 +355,7 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
       binding.reset();
     }
     if (!off && !scales) return;
-    manageEffect(group,binding,frame.cameraComponent,function(destroying,removing){
+    return function(destroying,removing){
       off?.();
       const camera=scales && binding.camera;
       if (camera) binding.camera=null;
@@ -353,23 +369,30 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
       // Explicit unregister can be immediately followed by frame.destroy().
       if (removing) pendingFrames.delete(frame);
       else commitCamera(frame);
-    });
+    };
   }
   function registerGraphicsEffects(options) {
     const group=new Set();
-    function release(){batchGraphics(()=>{for (const off of group) off();});}
+    function release(){batchGraphics(()=>{for (const off of group) off(group);group.clear();});}
     return batchGraphics(function(){
       try {
         const frame=options?.cameraFrame;
-        if (frame?.rendering && typeof frame.update==='function') manageCamera(group,frame,options);
+        if (frame?.rendering && typeof frame.update==='function') {
+          const binding=bindingFor(frame.app);
+          // Compare requested ownership before reading the already managed frame.
+          const policy=(options.sceneScale===false ? '' : 'scale') + (options.antiAliasing ? '' : 'aa');
+          manageEffect(group,frame,policy,binding,frame.cameraComponent,()=>installCamera(binding,frame,options));
+        }
         if (options?.shadowLights?.length && !options.shadows) {
           const interval=Number.isInteger(options.shadowInterval) ? Math.min(maxShadowInterval,Math.max(1,options.shadowInterval)) : 0;
-          for (const light of new Set(options.shadowLights)) manageLight(group,light,interval);
+          for (const light of options.shadowLights) {
+            const binding=bindingFor(light.system?.app);
+            manageEffect(group,light,interval,binding,light,()=>installLight(binding,light,interval));
+          }
         }
         for (const key of Object.keys(effectHandlers)) {
           if (typeof options?.[key]==='function') {
-            const off=listenEffect(key,options[key].bind(options));
-            manageEffect(group,null,null,off);
+            group.add(listenEffect(key,options[key].bind(options)));
           }
         }
         if (!group.size) throw Error('Provide a shadows or antiAliasing callback.');

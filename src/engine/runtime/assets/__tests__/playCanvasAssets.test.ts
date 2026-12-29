@@ -527,6 +527,33 @@ test('The native DDS handler opens complete DXT1 and DXT5 once per variant and D
   }
 });
 
+test('Default revisions reuse one native texture and DDS layout across concurrent and warm loads',async()=>{
+  for (const path of ['tile.png','tiles.dds']) {
+    let decodes=0;
+    const {api,app,levelSizes}=makeGuest('DXT1',async()=>{
+      decodes++;
+      return {width:2,height:2,close(){}};
+    });
+    const [first,empty,absent]=await Promise.all([api.loadTexture(app,path),
+      api.loadTexture(app,path,Object.freeze({revision:''})),api.loadTexture(app,path,{revision:null})]);
+    const sizes=levelSizes();
+    const warm=await api.loadTexture(app,path,{revision:''});
+    assert.equal(levelSizes(),sizes);
+    assert.equal(decodes,path==='tile.png'?1:0);
+    assert.equal(app.assets.list().length,1);
+    for (const handle of [first,empty,absent]) {
+      assert.equal(handle.texture,warm.texture);
+      handle.dispose();
+    }
+    const separate=await api.loadTexture(app,path,{revision:'r2'});
+    assert.notEqual(separate.texture,warm.texture);
+    assert.equal(app.assets.list().length,2);
+    warm.dispose();separate.dispose();
+    assert.equal(app.assets.list().length,0);
+    api.dispose();
+  }
+});
+
 test('DDS caps resolve before sharing, and a rejected level cannot poison another request',async()=>{
   const {api,app}=makeGuest('DXT1',undefined,true);
   const stop=new AbortController();

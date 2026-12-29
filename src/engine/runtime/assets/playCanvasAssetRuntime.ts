@@ -71,7 +71,8 @@ export const PLAYCANVAS_ASSET_RUNTIME = String.raw`
     }
     const signal = opts.signal;
     if (signal?.aborted) throw Error('Asset request aborted.');
-    const url = (opts.revision ? 'studyverse-revision/'+encodeURIComponent(opts.revision)+'/' : 'studyverse-local/') + clean;
+    const revision=__assetRevision(opts);
+    const url = (revision ? 'studyverse-revision/'+encodeURIComponent(revision)+'/' : 'studyverse-local/') + clean;
     const registry = app.assets;
     const existing = registry.getByUrl(url);
     if (existing?.loaded && existing.resource) return existing;
@@ -79,7 +80,7 @@ export const PLAYCANVAS_ASSET_RUNTIME = String.raw`
       throw Error('Enable audio:true in the PlayCanvas profile or provide a native AudioHandler and SoundManager.');
     return __joinEngineLoad(loading,url,signal,async (controller,work)=>{
       const contents=await __readAssetBuffer(clean, {
-        signal:controller.signal, priority:opts.priority, revision:opts.revision, cache:false
+        signal:controller.signal, priority:opts.priority, revision, cache:false
       },true);
       if (controller.signal.aborted) throw Error('Asset request aborted.');
       work.decoding=true;

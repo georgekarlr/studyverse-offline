@@ -253,6 +253,7 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
   }
   function onMemoryVisibility() {
     if (document.hidden) sweepMemory(true);
+    else if (!gameplayPaused) for (const resume of backgroundObservers) resume();
   }
   if (typeof document!=='undefined' && document.addEventListener)
     document.addEventListener('visibilitychange',onMemoryVisibility);
@@ -263,6 +264,7 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
     if (typeof document!=='undefined' && document.removeEventListener)
       document.removeEventListener('visibilitychange',onMemoryVisibility);
     memoryObservers.clear();
+    backgroundObservers.clear();
     deviceMemory.clear();
     for (const group of resident.values()) group.queue?.remove(group);
     resident.clear();

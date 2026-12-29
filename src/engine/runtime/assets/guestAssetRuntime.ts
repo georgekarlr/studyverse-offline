@@ -200,10 +200,15 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   function __setMemoryPressure(active) {
     if (__assetDisposed) return;
     __underPressure=active===true;
-    if (__underPressure) __evictUnprotectedEncodedCache();
+    if (__underPressure) {
+      __evictUnprotectedEncodedCache();
+      ${options.manifest?.length ? '__syncAssetTurns();' : ''}
+    }
   }
   function __onAssetVisibility() {
-    if (!__assetDisposed && document.hidden) {
+    if (__assetDisposed) return;
+    ${options.manifest?.length ? '__syncAssetTurns();' : ''}
+    if (document.hidden) {
       const before=__cacheBytes;
       __trimCache(0,null,true);
       if (__cacheBytes<before) __emitAssetDiagnostic('unknown_error','decode','info');
@@ -428,6 +433,10 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     });
   }
 
+  // The broker and PlayCanvas registry must agree on the default revision.
+  function __assetRevision(opts) {
+    return typeof opts?.revision==='string' ? opts.revision : '';
+  }
   function __fullReadKey(path,mode,revision) {
     return 'full:' + mode + ':' + revision.length + ':' + revision + path;
   }
@@ -439,7 +448,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     if (mode === 'bytes' && __inlineAssetStore.has(path)) {
       return Promise.resolve(Uint8Array.from(__inlineAssetStore.get(path).bytes));
     }
-    const revision=typeof opts?.revision==='string' ? opts.revision : '';
+    const revision=__assetRevision(opts);
     const hit=mode==='bytes' && (consume || opts?.cache!==false) && __cachedEncodedEntries.get(path);
     if (hit && hit.revision===revision) {
       // Public byte reads always return isolated arrays. Only an internal
@@ -515,7 +524,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     if (!__v2RangeSupported) {
       return Promise.reject(Error('Verified byte ranges are unavailable for this asset source.'));
     }
-    const expectedRevision = (opts && typeof opts.revision === 'string' && opts.revision) || __knownHostRevision || undefined;
+    const expectedRevision = __assetRevision(opts) || __knownHostRevision || undefined;
     const coalesceKey = 'range:' + path + ':' + offset + ':' + length + ':' + (expectedRevision || '');
     let tx = __inflightByKey.get(coalesceKey);
     if (!tx) {

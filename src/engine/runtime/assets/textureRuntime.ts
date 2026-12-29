@@ -303,7 +303,7 @@ export const TEXTURE_RUNTIME = String.raw`
     const compressed=/\.dds$/i.test(clean);
     const variant=compressed ? [] : [opts.srgb!==false,opts.mipmaps!==false];
     if (opts.shared===false || (compressed && typeof opts.onPreview==='function')) variant.push(++__privateTextureId);
-    const base='studyverse-texture/'+encodeURIComponent(JSON.stringify([clean,opts.revision,variant]));
+    const base='studyverse-texture/'+encodeURIComponent(JSON.stringify([clean,__assetRevision(opts),variant]));
     // Resolve hard caps independently before joining a shared registry load.
     const dds=compressed ? await __selectDds(app,clean,meta,opts,cap,base) : null;
     __checkAssetWork(opts.signal);

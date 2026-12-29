@@ -58,7 +58,6 @@ export function useGamePerformance(root:RefObject<HTMLElement|null>, enabled:boo
   // Overlay visibility requests native GPU timings. Session snapshots are cloned when a different game or the overlay changes.
   // Avoid reapplying unrelated settings from a cloned snapshot.
   const overrides = JSON.stringify(settings.advanced ?? {});
-  const [batterySupported, setBatterySupported] = useState(false);
   const [support,setSupport] = useState<Support>('pending');
   useEffect(()=>{
     const container=root.current;
@@ -66,20 +65,14 @@ export function useGamePerformance(root:RefObject<HTMLElement|null>, enabled:boo
     const autoScale=deviceGraphicsAdvice().scale;
     const advanced=JSON.parse(overrides);
     let stop:()=>void=()=>{};
-    const sync=(attempt=0)=>{
+    const sync=()=>{
       stop();
       const frame=container.querySelector<HTMLIFrameElement>('.immersive-game-stage iframe');
-      // A heavy game can finish loading the document before its renderer
-      // is registered. Retry a chosen preset briefly, never poll during play.
-      const unavailable=()=>{
-        stop();
-        if ((mode!=='auto' || autoScale<1 || overrides!=='{}') && attempt<3) {
-          const retry=window.setTimeout(()=>sync(attempt+1),[350,1200,3000][attempt]);
-          stop=()=>window.clearTimeout(retry);
-        } else {setSupport('unavailable');setAdvancedSupport({});}
-      };
+      const unavailable=()=>{setSupport('unavailable');setAdvancedSupport({});};
       if(!frame?.contentWindow || typeof MessageChannel==='undefined'){unavailable();return;}
       const channel=new MessageChannel();
+      // Bound the checking indicator. A slow native device can still answer
+      // on the same port until this frame or its settings are replaced.
       const timer=window.setTimeout(unavailable,1800);
       stop=()=>{
         window.clearTimeout(timer);
@@ -87,27 +80,22 @@ export function useGamePerformance(root:RefObject<HTMLElement|null>, enabled:boo
         channel.port1.close();
       };
       channel.port1.onmessage=event=>{
+        stop();
+        if (!frame.isConnected) return;
         const reply=event.data;
-        if (!frame.isConnected) {stop();return;}
-        setBatterySupported(reply?.batterySaver===true);
-        if (reply==='applied') {stop();setAdvancedSupport({});setSupport('available');return;}
         if (reply?.status!=='applied') {unavailable();return;}
         const controls=readGraphicsSupport(reply.advanced);
         const fps=reply.fps===true, resolution=reply.resolution===true;
         if (!fps && !resolution && !Object.values(controls).some(Boolean)) {unavailable();return;}
-        stop();
         setAdvancedSupport(controls);
         setSupport(fps && resolution ? 'available' : fps ? 'fps' : resolution ? 'resolution' : 'unavailable');
       };
-      // Older packaged runtimes ignore the extra fields and apply Performance.
       const preset = {
         type:'STUDYVERSE_GRAPHICS_PRESET',
-        mode:mode==='battery' ? 'performance' : mode,
-        batterySaver:mode==='battery',
-        autoScale, advanced, gameMode:options.enabled, profileGpu:visible, suspended,
+        mode, autoScale, advanced, gameMode:options.enabled, profileGpu:visible, suspended,
       };
       try{frame.contentWindow.postMessage(preset,'*',[channel.port2]);}
-      catch{unavailable();}
+      catch{stop();unavailable();}
     };
     const load=(e:Event)=>{if(e.target instanceof HTMLIFrameElement)sync();};
     container.addEventListener('load',load,true);
@@ -127,9 +115,7 @@ export function useGamePerformance(root:RefObject<HTMLElement|null>, enabled:boo
       </select>
     </label>
     <p className="mt-1 text-xs opacity-80">
-      {mode==='battery' && !batterySupported && support!=='pending' && support!=='unavailable'
-        ? 'This game uses Performance as its Battery Saver fallback.'
-        : describeMode(selection,support)}
+      {describeMode(selection,support)}
     </p>
     {options.enabled && <p className="mt-2 flex items-center gap-2 text-xs font-medium">
       <span aria-hidden="true" className="size-2 rounded-full bg-emerald-500"/>Game Mode on{awake?' · Screen awake':''}
