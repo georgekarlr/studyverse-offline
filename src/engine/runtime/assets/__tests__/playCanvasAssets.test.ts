@@ -6,15 +6,20 @@ import { buildGuestAssetRuntimeScript } from '../guestAssetRuntime';
 class Entity {enabled=true;}
 class MeshInstance {visible=false;}
 
-function makeGuest(fourCC = 'DXT1', decode?: (input:unknown,options?:ImageBitmapOptions)=>Promise<unknown>, singleLevel=false, broker=false) {
-  const dds = Buffer.alloc(128 + (singleLevel ? 32 : 56) * (fourCC==='DXT1' ? 1 : 2));
-  for (const [at, value] of [[0,0x20534444],[4,124],[12,8],[16,8],[28,singleLevel ? 1 : 4],[76,32],[80,4],[84,0x31545844]]) {
+function makeGuest(fourCC = 'DXT1', decode?: (input:unknown,options?:ImageBitmapOptions)=>Promise<unknown>,
+  singleLevel=false, broker=false, {edge=8,ranges=true,cacheBudget=0}={}) {
+  const mipCount=singleLevel ? 1 : 1+Math.log2(edge);
+  let blocks=0;
+  for (let i=0;i<mipCount;i++) blocks+=Math.max(1,(edge>>i)/4)**2;
+  const dds = Buffer.alloc(128 + blocks * (fourCC==='DXT1' ? 8 : 16));
+  for (const [at, value] of [[0,0x20534444],[4,124],[12,edge],[16,edge],[28,mipCount],[76,32],[80,4],[84,0x31545844]]) {
     dds.writeUInt32LE(value, at);
   }
   dds.write(fourCC,84);
   const files = [
     {path:'model.glb', mediaType:'model/gltf-binary', dataBase64:'AQIDBA=='},
     {path:'clip.wav', mediaType:'audio/wav', dataBase64:'AA=='},
+    {path:'tile.png', mediaType:'image/png', dataBase64:'AQI='},
     {path:'tiles.dds', mediaType:'image/vnd-ms.dds', dataBase64:dds.toString('base64')},
   ];
   const script = buildGuestAssetRuntimeScript({
@@ -22,9 +27,11 @@ function makeGuest(fourCC = 'DXT1', decode?: (input:unknown,options?:ImageBitmap
     manifest: files.map(f => ({path:f.path, mimeType:f.mediaType, byteLength:Buffer.byteLength(f.dataBase64,'base64')})),
   });
   assert.doesNotMatch(script, /decodeGlbModel|compressedTexImage2D|gl\.bindTexture/);
-  const messages:Array<{type:string,path:string,requestId:string}>=[];
-  const win = {addEventListener(){}, removeEventListener(){}, parent:{postMessage(message:typeof messages[number]){
-    if (message.type==='STUDYVERSE_ASSET_REQUEST'||message.type==='STUDYVERSE_ASSET_CANCEL') messages.push(message);
+  const messages:Array<{type:string,path:string,requestId:string,offset:number,length:number}>=[];
+  const win = {__STUDYVERSE_POLICY__:{v2RangeSupported:ranges,encodedCacheBudgetBytes:cacheBudget},
+    addEventListener(){}, removeEventListener(){}, parent:{postMessage(message:typeof messages[number]){
+    if (['STUDYVERSE_ASSET_REQUEST','STUDYVERSE_ASSET_CANCEL','STUDYVERSE_ASSET_RANGE_REQUEST'].includes(message.type))
+      messages.push(message);
   }}};
   const attach = new Function('window','files','createImageBitmap', script + `
     __installInlineLegacyAssets(files);
@@ -33,7 +40,13 @@ function makeGuest(fourCC = 'DXT1', decode?: (input:unknown,options?:ImageBitmap
   function deliver(index:number) {
     const request=messages[index];
     const file=files.find(item=>item.path===request.path)!;
-    const buffer=Uint8Array.from(Buffer.from(file.dataBase64,'base64')).buffer;
+    const source=Buffer.from(file.dataBase64,'base64');
+    if (request.type==='STUDYVERSE_ASSET_RANGE_REQUEST') {
+      const buffer=Uint8Array.from(source.subarray(request.offset,request.offset+request.length)).buffer;
+      attach.deliver({source:win.parent,data:{...request,type:'STUDYVERSE_ASSET_RANGE_RESPONSE',buffer,totalByteLength:source.length}});
+      return buffer;
+    }
+    const buffer=Uint8Array.from(source).buffer;
     attach.deliver({source:win.parent,data:{...request,type:'STUDYVERSE_ASSET_RESPONSE',buffer,byteLength:buffer.byteLength}});
     return buffer;
   }
@@ -157,6 +170,185 @@ test('Concurrent DDS callers share the first header and buffer, and the last can
   for (const handle of items) handle.dispose();
   assert.equal(app.assets.list().length,0);
   assert.equal(items[0].texture.destroyed,1);
+  api.dispose();
+});
+
+test('A capped DDS reads the header and selected levels only, even after native unload',async()=>{
+  const {api,app,messages,deliver}=makeGuest('DXT1',undefined,false,true,{edge:1024});
+  const load=()=>api.loadTexture(app,'tiles.dds',{maxSize:128});
+  const both=Promise.all([load(),load()]);
+  assert.equal(messages.length,1);
+  deliver(0);
+  await flush();
+  assert.deepEqual(messages.map(m=>[m.offset,m.length]),[[0,128],[688256,10936]]);
+  const buffer=deliver(1);
+  const [first,second]=await both;
+  assert.equal(first.texture,second.texture);
+  assert.equal(first.width,128);
+  assert.equal(first.gpuBytes,10936);
+  assert.equal(api.getStats().streamedBytes,11064);
+  for (const mip of first.texture.options.levels) assert.equal(mip.buffer,buffer);
+  app.assets.list()[0].unload();
+  assert.equal(first.texture.destroyed,1);
+  const retry=load();
+  await flush();
+  assert.equal(messages.length,3);
+  assert.equal(messages[2].length,10936);
+  deliver(2);
+  const next=await retry;
+  first.dispose();
+  second.dispose();
+  assert.equal(next.texture.destroyed,0);
+  assert.equal(app.assets.list()[0].resource,next.texture);
+  next.dispose();
+  api.dispose();
+});
+
+test('A whole-file broker loads multi-megabyte DDS and drops unselected levels on cold and warm layouts',async()=>{
+  for (const fourCC of ['DXT1','DXT3']) {
+    const {api,app,messages,deliver}=makeGuest(fourCC,undefined,false,true,{edge:2048,ranges:false});
+    for (const [index,maxSize] of [128,2048,256].entries()) {
+      const pending=api.loadDds(app,'tiles.dds',{maxSize});
+      await flush();
+      assert.equal(messages[index].type,'STUDYVERSE_ASSET_REQUEST');
+      const buffer=deliver(index);
+      const handle=await pending;
+      assert.equal(handle.width,maxSize);
+      const levels=handle.texture.options.levels as Uint8Array[];
+      assert.equal(levels[0].buffer.byteLength,maxSize===2048 ? buffer.byteLength : handle.gpuBytes);
+      assert.ok(levels.every(level=>level.buffer===levels[0].buffer));
+      handle.dispose();
+    }
+    assert.equal(messages.length,3);
+    api.dispose();
+  }
+});
+
+test('Raster and DDS decoders take matching prefetched bytes once, respecting leases and pins',async()=>{
+  for (const protect of [false,true]) {
+    const decode=async()=>({width:1,height:1,close(){}});
+    const {api,app,messages,deliver}=makeGuest('DXT1',decode,false,true,{edge:2048});
+    const dds='tiles.dds', png='tile.png';
+    const lease=protect && api.acquireLease(dds);
+    if (protect) api.pin(png);
+    const prefetch=Promise.all([api.readBytes(dds),api.readBytes(png)]);
+    const total=deliver(0).byteLength+deliver(1).byteLength;
+    for (const bytes of await prefetch) bytes.fill(0);
+    const image=await api.loadTexture(app,png);
+    const small=await api.loadDds(app,dds,{maxSize:128});
+    assert.equal(small.texture.options.levels[0].buffer.byteLength,10936);
+    assert.equal(messages.length,2);
+    assert.equal(api.getStats().encodedCachedBytes,protect ? total : 0);
+    if (protect) {
+      assert.equal((await api.readBytes(dds))[0],0x44);
+      assert.equal((await api.readBytes(png))[0],1);
+      api.unpin(png);
+      lease.release();
+    }
+    image.dispose();
+    small.dispose();
+    api.dispose();
+  }
+});
+
+test('Concurrent DDS decode joins a matching full read and keeps different revisions isolated',async()=>{
+  const {api,app,messages,deliver}=makeGuest('DXT1',undefined,false,true,{edge:1024});
+  const raw=api.readBytes('tiles.dds',{revision:'a'});
+  const small=api.loadDds(app,'tiles.dds',{revision:'a',maxSize:128});
+  const other=api.readBytes('tiles.dds',{revision:'b'});
+  assert.equal(messages.length,2);
+  deliver(0);
+  deliver(1);
+  (await raw).fill(0);
+  await other;
+  const result=await small;
+  assert.equal(result.width,128);
+  assert.equal(api.getStats().encodedCachedBytes,699192);
+  result.dispose();
+  api.dispose();
+});
+
+test('Cache inserts, lease releases and statistics below the budget avoid full map scans',async()=>{
+  const manifest=Array.from({length:512},(_,i)=>({path:'map'+i+'.png',mimeType:'image/png',byteLength:1024}));
+  const script=buildGuestAssetRuntimeScript({tokenExpr:'"token"',manifest});
+  let scans=0;
+  class MeteredMap<K,V> extends Map<K,V> {
+    override entries(){scans++;return super.entries();}
+    override values(){scans++;return super.values();}
+    override [Symbol.iterator](){scans++;return super[Symbol.iterator]();}
+  }
+  const win={addEventListener(){},removeEventListener(){},parent:{postMessage(request:{type:string}){
+    if (request.type==='STUDYVERSE_ASSET_REQUEST') {
+      deliver({source:win.parent,data:{...request,type:'STUDYVERSE_ASSET_RESPONSE',buffer:new ArrayBuffer(1024),byteLength:1024}});
+    }
+  }}};
+  const {api,deliver}=new Function('window','Map',script+
+    ';return {api:window.StudyVerseAssets,deliver:__onAssetBrokerMessage};')(win,MeteredMap);
+  const leases=manifest.map(({path})=>api.acquireLease(path));
+  for (const {path} of manifest) await api.readBytes(path);
+  assert.equal(api.getStats().pinnedBytes,512*1024);
+  for (const lease of leases) lease.release();
+  assert.equal(api.getStats().pinnedBytes,0);
+  assert.equal(api.getStats().encodedCachedBytes,512*1024);
+  assert.equal(scans,0);
+  api.dispose();
+});
+
+test('Cache totals count both resident copies, protect each path once and follow eviction and disposal',async()=>{
+  const {api,deliver}=makeGuest('DXT1',undefined,false,true,{cacheBudget:10});
+  const path='model.glb';
+  const totals=()=>{
+    const s=api.getStats();
+    return [s.encodedCachedBytes,s.cachedUrlBytes,s.pinnedBytes,s.cachedResourceCount];
+  };
+  const one=api.acquireLease(path),two=api.acquireLease(path);
+  const read=api.readBytes(path);
+  deliver(0);
+  await read;
+  assert.deepEqual(totals(),[4,0,4,1]);
+  api.pin(path);
+  api.pin(path);
+  const url=await api.getObjectUrl(path);
+  assert.equal(await api.getObjectUrl(path),url);
+  assert.deepEqual(totals(),[8,4,4,2]);
+  assert.equal(api.releaseLease(path),true);
+  assert.equal(one.release(),false);
+  api.setMemoryPressure(true);
+  api.unpin(path);
+  assert.equal(api.release(path),false);
+  assert.deepEqual(totals(),[8,4,4,2]);
+  two.release();
+  assert.deepEqual(totals(),[4,4,0,1]);
+  assert.equal(api.getStats().trimmedCacheBytes,4);
+  api.pin(path);
+  assert.deepEqual(totals(),[4,4,4,1]);
+  api.unpin(path);
+  api.release(path);
+  assert.deepEqual(totals(),[0,0,0,0]);
+  const next=api.getObjectUrl('clip.wav');
+  deliver(1);
+  await next;
+  api.pin('clip.wav');
+  assert.deepEqual(totals(),[1,1,1,1]);
+  api.dispose();
+  assert.deepEqual(totals(),[0,0,0,0]);
+});
+
+test('Hard eviction reclaims unprotected URLs without dropping pinned URLs',async()=>{
+  const {api,deliver}=makeGuest('DXT1',undefined,false,true,{cacheBudget:6});
+  const paths=['model.glb','clip.wav','tile.png'];
+  for (const [index,path] of paths.entries()) {
+    const url=api.getObjectUrl(path);
+    deliver(index);
+    await url;
+    if (index===0) api.pin(path);
+  }
+  const stats=api.getStats();
+  assert.deepEqual([stats.cachedUrlCount,stats.cachedUrlBytes,stats.encodedCachedBytes,stats.pinnedBytes],[2,6,6,4]);
+  const retry=api.getObjectUrl('clip.wav');
+  deliver(3);
+  await retry;
+  assert.equal(api.getStats().cachedUrlBytes,5);
   api.dispose();
 });
 

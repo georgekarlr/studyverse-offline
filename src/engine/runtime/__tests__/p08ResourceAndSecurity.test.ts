@@ -585,7 +585,11 @@ test('P08.04 & P08.05: origin gate, console cap, worker termination, and broker 
     manifest: guestMem.list(),
   });
   assert.equal(runtimeScript.includes('getStats'), true);
-  assert.equal(runtimeScript.includes('__cachedUrlBytes'), true);
+  const guest=new Function('window',runtimeScript+';return window.StudyVerseAssets;')({
+    addEventListener(){},removeEventListener(){}
+  });
+  assert.equal(guest.getStats().cachedUrlBytes,0);
+  guest.dispose();
 });
 
 test('P08.06: IDE diagnostics warn on missing asset refs, huge textures, excessive working sets, and reject bad Workers', () => {
@@ -643,6 +647,29 @@ test('P08.06: IDE diagnostics warn on missing asset refs, huge textures, excessi
     projDiags.some((d) => d.severity === 'error' && d.message.includes('SharedWorker')),
     true
   );
+});
+
+test('Session exit handles orphaned, adopted, already destroyed and late native devices once',async()=>{
+  const {sdk,runCleanups}=loadGuestSdkInMockEnv();
+  const destroyed:number[]=[];
+  const pc=sdk.bindGraphicsEngine('playcanvas',{...PlayCanvas,async createGraphicsDevice(){
+    const device=new PlayCanvas.NullGraphicsDevice();
+    Object.defineProperty(device,'deviceType',{value:'webgl2'});
+    const index=destroyed.push(0)-1;
+    device.on('destroy',()=>destroyed[index]++);
+    return device;
+  }});
+  await pc.createGraphicsDevice();
+  const managed=await pc.createGraphicsDevice();
+  sdk.createPlayCanvasApp(pc,managed.canvas,{graphicsDevice:managed,audio:false});
+  const raw=await pc.createGraphicsDevice();
+  new pc.AppBase(raw.canvas).init(Object.assign(new pc.AppOptions(),{graphicsDevice:raw,devtools:false}));
+  (await pc.createGraphicsDevice()).destroy();
+  const late=pc.createGraphicsDevice();
+  runCleanups();
+  await assert.rejects(late,/session has ended/);
+  await assert.rejects(pc.createGraphicsDevice(),/session has ended/);
+  assert.deepEqual(destroyed,[1,1,1,1,1]);
 });
 
 test('PlayCanvas devices supply limits and recovery events without an extra context', async () => {
@@ -1295,6 +1322,42 @@ test('An expired GPU result cannot lower resolution after recovery, including re
   }
 });
 
+test('On-demand and paused ticks leave native autoRender alone between mode changes',()=>{
+  const {app,sdk,applyGraphics,runCleanups}=performanceApp();
+  let auto=true,writes=0,ticks=0;
+  Object.defineProperty(app,'autoRender',{get:()=>auto,set:v=>{writes++;auto=v;}});
+  const xr={active:false};
+  Object.assign(app,{xr});
+  const loop=sdk.createLoop(()=>++ticks%30===0,{requestRender:true,telemetry:false});
+  loop.start(app);
+  assert.equal(auto,false);
+  for (let i=0;i<120;i++) app.step(1000/60);
+  assert.deepEqual([ticks,app.draws,writes],[120,4,1]);
+  loop.pause();
+  for (let i=0;i<120;i++) app.step(1000/60);
+  assert.deepEqual([ticks,app.draws,writes],[120,4,1]);
+  loop.resume();
+  const continuous=sdk.createLoop(()=>{});
+  continuous.start(app);
+  assert.equal(auto,true);
+  applyGraphics('auto',{},false,true);
+  assert.equal(auto,false);
+  applyGraphics('auto');
+  assert.equal(auto,true);
+  continuous.dispose();
+  assert.equal(auto,false);
+  xr.active=true;
+  app.step(16);
+  assert.equal(auto,true);
+  xr.active=false;
+  app.step(16);
+  assert.equal(auto,false);
+  loop.dispose();
+  assert.equal(auto,true);
+  app.fire('destroy');
+  runCleanups();
+});
+
 test('A deliberate 10 Hz scene on a 60 Hz clock has no false misses or downscaling',()=>{
   for (const auto of [true,false]) {
     const {app,sdk,device,applyGraphics,runCleanups}=performanceApp();
@@ -1493,10 +1556,10 @@ test('Rigid PlayCanvas tracks keep moving and noncritical tracks keep stricter n
   app.destroy();runCleanups();
 });
 
-test('SDK 4.8 profiles install only their selected PlayCanvas systems and loaders',()=>{
+test('SDK 4.9 profiles install only their selected PlayCanvas systems and loaders',()=>{
   for (const profile of ['lightweight-2d',undefined,'advanced-3d']) {
     const {sdk,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'4.8.0');
+    assert.equal(sdk.SDK_VERSION,'4.9.0');
     const app=create({profile});
     assert.ok(app instanceof PlayCanvas.AppBase);
     const advanced=profile==='advanced-3d', world=profile!=='lightweight-2d';

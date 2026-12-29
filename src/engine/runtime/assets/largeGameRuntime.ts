@@ -234,8 +234,24 @@ export const LARGE_GAME_RUNTIME = String.raw`
     return layout;
   }
 
-  async function __readDdsHeader(pc,clean,meta,opts) {
-    const whole=meta.byteLength<=__chunkBytes ? await __requestFromHost(clean,'bytes',{...opts,cache:false}) : null;
+  function __preferWholeDds(clean,opts) {
+    // Inline packages can slice locally. A full-object broker must verify
+    // the entire file, subject to the normal transfer limits.
+    if (__inlineAssetStore.has(clean)) return false;
+    const revision=typeof opts.revision==='string' ? opts.revision : '';
+    return !__v2RangeSupported || __cachedEncodedEntries.get(clean)?.revision===revision ||
+      __inflightByKey.has(__fullReadKey(clean,'bytes',revision));
+  }
+  function __readWholeDds(clean,opts) {
+    return __requestFromHost(clean,'bytes',{...opts,cache:false,progressive:true},true);
+  }
+  async function __readDdsHeader(pc,clean,meta,opts,limit) {
+    // Unknown dimensions are common in legacy manifests. Even a one-block
+    // high BC1 level costs two bytes per pixel along its longest edge.
+    const mayCrop=meta.width && meta.height ? Math.max(meta.width,meta.height)>limit :
+      limit<8192 && meta.byteLength-128>2*limit && (opts.maxSize!=null || meta.byteLength-128>limit*limit/2);
+    const whole=(meta.byteLength<=__chunkBytes && !mayCrop) || __preferWholeDds(clean,opts)
+      ? await __readWholeDds(clean,opts) : null;
     const header=whole || await __requestRangeFromHost(clean,0,128,opts);
     __checkAssetWork(opts.signal);
     return {layout:__ddsLayout(pc,header,meta,opts.revision),whole};
@@ -247,12 +263,11 @@ export const LARGE_GAME_RUNTIME = String.raw`
     if (!device.extCompressedTextureS3TC) throw Error('This GPU needs a fallback texture.');
     let layout=__ddsLayouts.get(meta), whole;
     if (!layout || layout.revision!==opts.revision) {
-      // Join before requesting bytes. Small DDS files arrive in one transfer
-      // whose views may back a texture. Isolate private copies and mip caps.
+      // Isolate private copies and mip caps before sharing a backing buffer.
       const result=opts.shared===false || typeof opts.onPreview==='function'
-        ? await __readDdsHeader(pc,clean,meta,opts)
+        ? await __readDdsHeader(pc,clean,meta,opts,limit)
         : await __joinEngineLoad(app,loading,base+'/'+limit,opts.signal,controller=>
-            __readDdsHeader(pc,clean,meta,{...opts,signal:controller.signal}));
+            __readDdsHeader(pc,clean,meta,{...opts,signal:controller.signal},limit));
       __checkAssetWork(opts.signal);
       layout=result.layout;
       whole=result.whole;
@@ -274,8 +289,8 @@ export const LARGE_GAME_RUNTIME = String.raw`
     const {pc}=__engineFor(app), device=app.graphicsDevice;
     const meta=__assetManifest.get(clean), {format,first}=selection;
     const handler=selection.native && app.loader?.getHandler('texture');
-    const whole=selection.whole || ((handler || meta.byteLength<=__chunkBytes) ?
-      await __requestFromHost(clean,'bytes',{...opts,cache:false,progressive:true}) : null);
+    const whole=selection.whole || ((handler || (!first && meta.byteLength<=__chunkBytes) || __preferWholeDds(clean,opts))
+      ? await __readWholeDds(clean,opts) : null);
     __checkAssetWork(opts.signal);
     if (device.contextLost || (whole && whole.byteLength!==meta.byteLength)) throw Error('Texture upload stopped.');
     const mips=first ? selection.mips.slice(first) : selection.mips;
@@ -310,12 +325,15 @@ export const LARGE_GAME_RUNTIME = String.raw`
     try {
       // A single range can contain the entire small-mip tail. Each level
       // keeps a view into the response instead of another CPU allocation.
-      let tail=mips.length;
+      let tail=whole ? 0 : mips.length;
       while (tail && offset-mips[tail-1].offset<=__chunkBytes) tail--;
       if (tail<mips.length) {
         const start=mips[tail].offset;
-        await __paceStream(offset-start,opts.signal);
-        const bytes=whole ? whole.subarray(start) : await __requestRangeFromHost(clean,start,offset-start,opts);
+        // Drop skipped levels even when a prefetch or legacy store supplied
+        // the full file. Uncapped textures keep their original zero-copy views.
+        if (!whole) await __paceStream(offset-start,opts.signal);
+        const bytes=whole ? (first ? whole.slice(start) : whole.subarray(start))
+          : await __requestRangeFromHost(clean,start,offset-start,opts);
         if (bytes.byteLength!==offset-start) throw Error('Incomplete texture.');
         for (let i=tail;i<mips.length;i++) {
           const at=mips[i].offset-start;

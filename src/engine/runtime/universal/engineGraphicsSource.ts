@@ -58,21 +58,30 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     }
     return !!(w && h && w!=='auto' && h!=='auto');
   }
-  // Track a device even when graphics overrides are disabled. The device
-  // factory and Application constructor can both see the same instance.
-  var devices=new Set();
-  function trackDevice(device) {
-    if (device && !devices.has(device) && typeof device.once==='function') {
-      devices.add(device);
-      device.once('destroy',function(){devices.delete(device);});
+  // Only a device still waiting for an application belongs to the factory.
+  // PlayCanvas can defer application destruction until the end of its tick.
+  const devices=new Map();
+  let graphicsClosed=false;
+  function trackDevice(device,unattached=false) {
+    if (device && typeof device.once==='function') {
+      if (!devices.has(device)) device.once('destroy',()=>devices.delete(device));
+      devices.set(device,unattached);
     }
+    return device;
+  }
+  function factoryDevice(device) {
+    if (graphicsClosed) {
+      device.destroy();
+      throw Error('The session has ended.');
+    }
+    if (!devices.has(device)) trackDevice(device,true);
     return device;
   }
   function playCanvasDevice(target) {
     var explicit=target?.graphicsDevice || target;
     if (explicit?.deviceType==='webgpu' || explicit?.deviceType==='webgl2') return explicit;
     var canvas=target?.canvas || target;
-    for (var device of devices) if (!canvas || device.canvas===canvas) return device;
+    for (const device of devices.keys()) if (!canvas || device.canvas===canvas) return device;
     return null;
   }
   function gpuFrameTime(app) {
@@ -123,7 +132,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         binding.idle=idle;
         binding.reset();
         clearWindow();
-      }
+      } else binding.syncPresentation();
     }
     // One report per application. Include custom profiling marks from active
     // clocks without sorting the same presentation history for each of them.
@@ -145,6 +154,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       syncLoop, syncSampling, idle:false, onDemand:false, time:0, due:true, missed:0, longFrames:0, frames:null,
       reset:function(){
         binding.frames?.reset();previous=null;
+        binding.syncPresentation();
         binding.missed=binding.longFrames=0;
         binding.motion?.sync();
         binding.native?.reset();
@@ -215,6 +225,21 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     if (!canvas || typeof app.render!=='function' || !['webgpu','webgl2'].includes(device.deviceType)) return;
     var binding=engineBinding(app), due=frameGate();
     var autoSize=false, resizable=false, skipped=false, presented=false, intentional=false;
+    let held=false;
+    // Native renderNextFrame still works in manual mode. Only restore
+    // autoRender if we disabled it. Preserve manually driven applications.
+    binding.syncPresentation=function(){
+      const hold=(hostPaused || binding.idle || binding.onDemand) && !app.xr?.active;
+      if (hold && (app.autoRender || skipped)) {
+        if (!skipped) app.autoRender=false;
+        held=true;
+        skipped=false;
+      } else if (!hold && held) {
+        held=false;
+        app.autoRender=true;
+      }
+    };
+    binding.syncPresentation();
     let tickTime=null, nativeTick=false;
     binding.resetDeadline=function(){due=frameGate();intentional=nativeTick=false;tickTime=null;};
     binding.library=library;
@@ -222,7 +247,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     // PlayCanvas publishes counters for the preceding tick. A capped tick
     // with no presentation must not erase the last rendered draw count.
     function frameUpdate(ms){
-      if (!binding.frames) {presented=false;return;}
+      if (!binding.frames || binding.idle || hostPaused) {presented=false;return;}
       binding.ticked=true;
       // PlayCanvas supplies the unscaled interval before component work.
       // Anchor once per active period. Simulation still receives scaled dt.
@@ -232,7 +257,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       if (presented) binding.drawCalls=app.stats?.drawCallCount;
       presented=false;
     }
-    binding.usesLoop=function(){return !!(app.autoRender || skipped || binding.onDemand) && !app.xr?.active;};
+    binding.usesLoop=function(){return !!(app.autoRender || held || skipped || binding.onDemand) && !app.xr?.active;};
     binding.sceneScale=function(){
       return !!(binding.camera && binding.camera.frame.enabled!==false && !app.xr?.active &&
         (!binding.viewport || binding.viewport.adaptive));
@@ -265,25 +290,25 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     // All clocks use one real-time presentation deadline. PlayCanvas supplies
     // scaled game time separately to update listeners before input snapshots.
     function beginUpdate(){
-      if (!binding.frames) return;
+      if (!binding.frames || binding.idle || hostPaused) return;
       binding.time=nativeTick ? tickTime : performance.now();
       nativeTick=false;
       binding.due=due(binding.time,app.xr?.active ? 0 : graphicsRate());
     }
-    // PlayCanvas checks autoRender after framerender. Suppress only an
-    // automatic presentation for this tick. Manual draws, renderNextFrame,
-    // shader precompilation, simulation, and XR stay under engine control.
+    // PlayCanvas checks autoRender after framerender. Only a transient FPS
+    // gate needs a one-tick override. XR and explicit draws bypass the gate.
     function beforeRender(){
-      if (app.xr?.active) return;
+      if (app.xr?.active) {
+        if (held) binding.syncPresentation();
+        return;
+      }
+      if (app.autoRender && (hostPaused || binding.idle || binding.onDemand)) binding.syncPresentation();
       if (binding.camera && binding.camera.active!==binding.sceneScale()) binding.apply();
       if (ratio && autoSize!==(app.resolutionMode===library.RESOLUTION_AUTO)) {
         binding.canResize();
         applyScale();
       }
-      // A request already made by the application remains authoritative.
-      // An unpaused sibling loop can still drive automatic presentation.
-      if (app.autoRender && !app.renderNextFrame && (hostPaused || binding.idle || binding.onDemand ||
-          (automaticGraphics && (document.hidden || !binding.due)))) {
+      if (app.autoRender && !app.renderNextFrame && automaticGraphics && (document.hidden || !binding.due)) {
         skipped=true;
         app.autoRender=false;
       }
@@ -291,11 +316,12 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     }
     function endFrame(){
       if (skipped) {app.autoRender=true;skipped=false;}
-      const now=performance.now();
+      if (hostPaused || binding.idle) return;
+      const now=presented ? performance.now() : null;
       binding.native.expire(now);
       // The WebGPU command buffer still references the current canvas at
       // postrender. Wait for device.frameEnd to submit before changing scale.
-      if (app.xr?.active || document.hidden || hostPaused || binding.idle) return;
+      if (app.xr?.active || document.hidden) return;
       if (presented) {
         binding.native.checkMemory(now);
         if (binding.frames) binding.frame(intentional,now);
@@ -326,7 +352,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       app.off('framerender',beforeRender);
       app.off('frameend',endFrame);
       app.off('postrender',rendered);
-      if (skipped) app.autoRender=true;
+      if (skipped || held) app.autoRender=true;
     });
   }
 
@@ -356,14 +382,16 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     }
     if (typeof library.createGraphicsDevice==='function') {
       descriptors.createGraphicsDevice={enumerable:true,value:function(canvas,options){
+        if (graphicsClosed) return Promise.reject(Error('The session has ended.'));
         var selected=Object.assign({},graphicsOptions(options));
         if (Array.isArray(selected.deviceTypes)) selected.deviceTypes=selected.deviceTypes.slice();
-        return library.createGraphicsDevice(canvas,selected).then(trackDevice);
+        return library.createGraphicsDevice(canvas,selected).then(factoryDevice);
       }};
     }
     return Object.freeze(Object.create(Object.getPrototypeOf(library),descriptors));
   }
   if (registerGlobalCleanup) registerGlobalCleanup(function(){
+    graphicsClosed=true;
     // Guest cleanup runs after the project's own disposer. An app that has
     // already fired destroy has removed itself from this set.
     for (const binding of Array.from(engineBindings)) {
@@ -372,9 +400,17 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     }
     // A loading screen can close after AppBase.init but before app.start.
     for (const app of pendingApps.keys()) {
-      try {if (app.graphicsDevice) app.destroy();} catch (_e) {}
+      try {
+        if (app.graphicsDevice) {
+          devices.delete(app.graphicsDevice);
+          app.destroy();
+        }
+      } catch (_e) {}
     }
     pendingApps.clear();
+    for (const [device,unattached] of devices) {
+      if (unattached) try {device.destroy();} catch (_e) {}
+    }
     devices.clear();
     waitingLoops.clear();
   });

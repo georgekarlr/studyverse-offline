@@ -56,7 +56,7 @@ export const TEXTURE_RUNTIME = String.raw`
     if (typeof createImageBitmap!=='function') throw Error('Texture bitmaps are unavailable. Use a local image URL instead.');
     return __queueBitmap(opts,async()=>{
       const limit=__textureLimit(opts);
-      const bytes=await __requestFromHost(clean,'bytes',{...opts,cache:__cachedEncodedEntries.has(clean)});
+      const bytes=await __requestFromHost(clean,'bytes',{...opts,cache:false},true);
       __checkAssetWork(opts.signal);
       return __decodeBitmap(bytes,type,meta,limit,opts.signal,parser,asset);
     });
@@ -223,14 +223,27 @@ export const TEXTURE_RUNTIME = String.raw`
     const asset=new pc.Asset('texture','texture',{url,filename:clean},data);
     const controller=new AbortController();
     const entry={asset,limit,users:0,closed:false,dispose,ready:null,data:null};
-    function dispose(){
+    let bitmap=null;
+    // Native unload fires before PlayCanvas destroys the resource. Retire
+    // this identity immediately, even if callers still hold old handles.
+    function retire(){
       if (entry.closed) return;
       entry.closed=true;
+      __textureOwners.delete(asset);
       state.textures.delete(dispose);
+      asset.off('remove',dispose);
+      asset.off('unload',retire);
       controller.abort();
-      asset.unload();
+      bitmap?.close();
+      bitmap=null;
       registry.remove(asset);
     }
+    function dispose(){
+      if (entry.closed) return;
+      try {asset.unload();} finally {retire();}
+    }
+    asset.once('unload',retire);
+    asset.once('remove',dispose);
     __textureOwners.set(asset,entry);
     state.textures.add(dispose);
     // Finish cancellable byte reads before entering PlayCanvas's synchronous
@@ -239,6 +252,16 @@ export const TEXTURE_RUNTIME = String.raw`
     const source=dds ? __openDds(app,clean,{...opts,signal},dds) :
       __loadTextureBitmap(clean,{...opts,signal,original:false,maxSize:limit},state.imageParser,asset);
     entry.ready=source.then(result=>{
+      // Do not capture the DDS selection in the registry callbacks. A full
+      // source can be much larger than the selected texture's backing store.
+      const texture=result.texture;
+      if (entry.closed) {
+        if (texture) texture.destroy();
+        else result.close();
+        throw Error('Texture was unloaded.');
+      }
+      // Keep raster pixels for native device recovery until unload.
+      if (!texture) bitmap=result;
       try {
         __checkAssetWork(controller.signal);
         entry.data=result;
@@ -246,12 +269,9 @@ export const TEXTURE_RUNTIME = String.raw`
         const failed=asset.once('error',err=>{failure=err;});
         try {registry.load(asset);} finally {failed.off();}
         if (failure || !asset.resource) throw failure || Error('Texture loading stopped.');
-        // Retain the bitmap for native device recovery until the last release.
-        if (!dds) asset.once('unload',()=>result.close());
-        return dds ? result.gpuBytes : asset.resource.gpuSize;
+        return texture ? result.gpuBytes : asset.resource.gpuSize;
       } catch (error) {
-        if (dds && !asset.resource) result.texture.destroy();
-        if (!dds) result.close();
+        if (texture && !entry.closed && !asset.resource) texture.destroy();
         throw error;
       } finally {entry.data=null;}
     }).catch(error=>{dispose();throw error;});

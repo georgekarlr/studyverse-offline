@@ -50,7 +50,8 @@ export const NATIVE_PERFORMANCE_SOURCE = String.raw`
         prep=Math.max(0,performance.now()-binding.renderTime);
     }
     function expire(now){
-      if (owned && !showGpuTimings && (now>=until || !automaticGraphics)) release();
+      // A skipped draw only needs a timestamp during an active GPU probe.
+      if (owned && !showGpuTimings && (!automaticGraphics || (now ?? performance.now())>=until)) release();
     }
     function checkMemory(now){
       if (now>=nextMemory) {

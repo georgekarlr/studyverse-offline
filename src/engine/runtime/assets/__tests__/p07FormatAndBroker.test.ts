@@ -610,6 +610,28 @@ test('PlayCanvas raster textures keep a restorable source until disposal or app 
   assert.deepEqual([counts.destroyed,counts.closed],[2,2]);
 });
 
+test('Native unload and registry removal let raster textures reload before old handles are released',async()=>{
+  for (const remove of [false,true]) {
+    const {app,api,entry,counts}=textureGuest(512,true);
+    const old=await api.loadTexture(app,entry.path);
+    const shared=await api.loadTexture(app,entry.path);
+    const asset=app.assets.list()[0];
+    if (remove) app.assets.remove(asset);
+    else asset.unload();
+    assert.equal(app.assets.list().length,0);
+    assert.deepEqual([counts.destroyed,counts.closed],[1,1]);
+    const next=await api.loadTexture(app,entry.path);
+    assert.notEqual(next.texture,old.texture);
+    old.dispose();
+    shared.dispose();
+    assert.equal(app.assets.list()[0].resource,next.texture);
+    next.dispose();
+    app.destroy();
+    api.dispose();
+    assert.deepEqual([counts.loads,counts.destroyed,counts.closed],[2,2,2]);
+  }
+});
+
 function textureGuest(edge=1,known=false){
   const entry={path:'map.png',mimeType:'image/png',byteLength:1,...(known ? {width:edge,height:edge} : {})};
   const source=buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest:[entry]});
