@@ -1096,6 +1096,7 @@ const services: Record<UniversalSdkExportName, string> = {
         disposer: meta && typeof meta.disposer === 'function' ? meta.disposer : null,
         autoTrim, evict, invalidate, protected:false
       };
+      if (onRetired) entry.variant=meta.variant;
       entry.handle=value!==resource;
       entry.identity=value!==null && (typeof value==='object' || typeof value==='function') ||
         (typeof value==='string' && value.startsWith('blob:')) ? value : entry;
@@ -1248,6 +1249,8 @@ const services: Record<UniversalSdkExportName, string> = {
         if (hit && hit.queue) markIdle(hit);
         return hit ? hit.resource : null;
       },
+      // Private world lookups must not refresh idle entries or acquire a ref.
+      ...(onRetired ? {peek:key=>entries.get(key)} : {}),
       listKeys: function() { return Array.from(entries.keys()); },
       get trackedBytes(){return usage.total;},
       getStats: function() {

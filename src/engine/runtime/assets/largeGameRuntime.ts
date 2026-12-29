@@ -235,21 +235,17 @@ export const LARGE_GAME_RUNTIME = String.raw`
   }
 
   // Read only selected BC levels. PlayCanvas owns upload, sampling and context restoration.
-  // Cache only validated offsets. The broker owns bytes and the app's
-  // AssetRegistry owns textures. A caller's size constraint is local to it.
+  // Preflight and upload share one table of authored levels. A speculative
+  // table has no revision and can never bypass the header check on first use.
   const __ddsLayouts=new WeakMap();
-  function __ddsLayout(pc,header,meta,revision) {
-    const v=new DataView(header.buffer,header.byteOffset,128);
-    const word=n=>v.getUint32(n,true);
-    let w=word(16), h=word(12);
-    const cc=word(84), count=Math.max(1,word(28));
+  function __ddsLevels(pc,meta,w,h,count,cc) {
+    const cached=__ddsLayouts.get(meta);
+    if (cached && cached.cc===cc && cached.mips.length===count &&
+        cached.mips[0].w===w && cached.mips[0].h===h) return cached;
     const format=cc===0x31545844 ? pc.PIXELFORMAT_DXT1 :
       cc===0x33545844 ? pc.PIXELFORMAT_DXT3 : cc===0x35545844 ? pc.PIXELFORMAT_DXT5 : 0;
-    if (word(0)!==0x20534444 || word(4)!==124 || word(76)!==32 || !(word(80)&4) ||
-        !format || word(112) || word(24)>1 || !w || !h || w>8192 || h>8192 ||
+    if (!format || !w || !h || w>8192 || h>8192 ||
         count>1+Math.floor(Math.log2(Math.max(w,h)))) throw Error('Use a flat DXT1, DXT3 or DXT5 texture.');
-    const native=word(80)===4 && format!==pc.PIXELFORMAT_DXT3 &&
-      (count===1 || count===1+Math.log2(Math.max(w,h)));
     const mips=[];
     let offset=128;
     for (let i=0;i<count;i++) {
@@ -260,8 +256,20 @@ export const LARGE_GAME_RUNTIME = String.raw`
       h=Math.max(1,h>>1);
     }
     if (offset!==meta.byteLength) throw Error('Incomplete texture.');
-    const layout={format,mips,native,revision};
+    const layout={format,mips,cc};
     __ddsLayouts.set(meta,layout);
+    return layout;
+  }
+  function __ddsLayout(pc,header,meta,revision) {
+    const v=new DataView(header.buffer,header.byteOffset,128);
+    const word=n=>v.getUint32(n,true);
+    if (word(0)!==0x20534444 || word(4)!==124 || word(76)!==32 || !(word(80)&4) ||
+        word(112) || word(24)>1) throw Error('Use a flat DXT1, DXT3 or DXT5 texture.');
+    const w=word(16), h=word(12), count=Math.max(1,word(28));
+    const layout=__ddsLevels(pc,meta,w,h,count,word(84));
+    layout.native=word(80)===4 && layout.format!==pc.PIXELFORMAT_DXT3 &&
+      (count===1 || count===1+Math.log2(Math.max(w,h)));
+    layout.revision=revision;
     return layout;
   }
 
@@ -313,16 +321,20 @@ export const LARGE_GAME_RUNTIME = String.raw`
       whole=result.whole;
     }
     const {mips,format,native}=layout;
+    const first=__ddsFirstLevel(device,mips,limit,opts.maxSize!=null && !opts.original);
+    return {mips,first,format,whole,native:native && !first && !opts.onPreview,edge:Math.max(mips[first].w,mips[first].h)};
+  }
+  function __ddsFirstLevel(device,mips,limit,hardLimit) {
     let first=mips.findIndex(m=>Math.max(m.w,m.h)<=limit);
     if (first<0) {
-      if (opts.maxSize!=null && !opts.original) throw Error('No texture level fits the requested size.');
+      if (hardLimit) throw Error('No texture level fits the requested size.');
       first=mips.length-1;
     }
     const {w,h}=mips[first];
     if (Math.max(w,h)>device.maxTextureSize || (w & (w-1)) || (h & (h-1)))
       throw Error('Provide power-of-two mip levels that fit the device.');
     if (device.deviceType==='webgpu' && (w%4 || h%4)) throw Error('Choose a block-aligned fallback texture.');
-    return {mips,first,format,whole,native:native && !first && !opts.onPreview,edge:Math.max(w,h)};
+    return first;
   }
 
   async function __openDds(app,clean,opts,selection) {

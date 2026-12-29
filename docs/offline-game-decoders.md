@@ -19,7 +19,7 @@ The game sandbox supplies one external package, `playcanvas`. The optional `stud
 | `advanced-3d` | Use `standard-3d` and enable only the native features the scene uses with `sprites: true`, `particles: true` and `batching: true`. |
 | A separate browser frame loop | For new projects, start the application once and attach a capped SDK loop with `loop.start(app)`. |
 
-SDK 4.25.0 rejects earlier SDK locks. Resolve retired imports, opt into required systems and rebuild with the current packages. Previously exported runnable games retain their own code until rebuilt. Local WebAssembly jobs remain available only when the project declares a WebAssembly asset. No physics or decoder package is downloaded for them.
+SDK 4.26.0 rejects earlier SDK locks. Resolve retired imports, opt into required systems and rebuild with the current packages. Previously exported runnable games retain their own code until rebuilt. Local WebAssembly jobs remain available only when the project declares a WebAssembly asset. No physics or decoder package is downloaded for them.
 
 Session Live Test, saved practice and exported games use the same inspected dimensions to select the PlayCanvas texture loader. Inline bytes travel separately from the manifest. The asset store keeps only the decoded bytes. The browser must support native typed array Base64 conversion. Inline assets use strict decoding. Imports retain their file, size and integrity checks. For runtime tests on Node 24, pass `--js-base-64` to Node to enable these built-ins.
 
@@ -56,11 +56,15 @@ For textured models, the runtime can keep the original transfer in the existing 
 
 For repeated geometry, group nearby objects that share a mesh and material. Use PlayCanvas `MeshInstance.setInstancing` with a shared vertex buffer, and switch distant groups to lower-detail meshes. Keep groups with different visibility or motion separate. Update only moving transforms and destroy the buffer on teardown. The platform does not walk the scene to regroup objects each frame.
 
-## Streaming models within a GPU budget
+## Streaming worlds within a GPU budget
 
 Pass the PlayCanvas application to `createWorldStreamer` and set `manageGpuAssets` to true. Return the asset from `StudyVerseAssets.loadModel` in `loadAsset`. Forward the signal and priority. For a separate resource tracker, retain the asset in the `gpu` category. Both paths count native vertex buffers, index buffers and textures once per allocation, including across overlapping quality levels. `getZoneState().gpuBytes` includes managed assets still held in the streamer's cache.
 
-Before prefetching a neighbor, the streamer reserves space below 75% of the working budget. Model estimates use validated geometry, the renderer’s index format and PlayCanvas mip sizes at the current quality and device limit. A custom `gpuBytes(path)` estimate takes priority for prefetch. Supply one if your loader selects a different texture size. A model without a usable estimate waits for an explicit transition. Required travel remains available even when a model exceeds the prefetch allowance.
+The streamer reserves up to 75% of the working budget for the current scene and background work together. It checks PlayCanvas memory, tracked allocations and pending reads across worlds in the guest. It admits whole neighbors in priority order and uses the remaining space for individual scenery items. A shared path or a compatible cached allocation costs no extra space. A queued read checks available memory again when it starts. Required travel always takes priority.
+
+GLB estimates include geometry, the renderer’s index format and fitted texture mipmaps. For supported flat DXT1, DXT3 and DXT5 textures, the streamer uses PlayCanvas level sizes and the same authored mip selection as the loader. The first upload still verifies the file header. Unknown or unsupported GLB and DDS layouts wait for explicit travel. Supply `gpuBytes(path)` for a custom loader, fallback or size override.
+
+Idle entries are reused only when the application, graphics device, revision and effective texture size agree. A change of quality preserves current and checkpoint assets until their owners release them. For mutable content, set `revision(path)` on the streamer and forward the fourth argument of `loadAsset(path, signal, priority, revision)` to the asset reader. Change the revision when a custom loader changes how it selects a variant.
 
 ## Timing and native resources
 

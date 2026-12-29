@@ -1,4 +1,4 @@
-import type { AssetLayout } from './assetLayout';
+import { assetLayout, type AssetLayout } from './assetLayout';
 import { jpegDimensions } from './jpegDimensions.js';
 import { decodeSessionGlb, decodeSessionGlbAsync } from '../sessionGlbDecode.js';
 import { inspectStaticPng, decodeStaticPng } from '../staticPngDecode.js';
@@ -588,7 +588,7 @@ function validateAndInspectStl(bytes: Uint8Array): number {
 function validateCompressedOrEnvTexture(
   ext: string,
   bytes: Uint8Array
-): { width?: number; height?: number; estimatedDecodedBytes: number } {
+): AssetLayout & { estimatedDecodedBytes: number } {
   if (ext === 'ktx2') {
     const magic = [0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a];
     if (bytes.byteLength < 80 || !startsWithBytes(bytes, magic)) {
@@ -622,8 +622,8 @@ function validateCompressedOrEnvTexture(
       throw new Error('Invalid DDS surface header.');
     }
     return {
-      width,
-      height,
+      ...assetLayout({width, height, dds: view.getUint32(80, true) & 4
+        ? {fourCC: view.getUint32(84, true), mipCount} : undefined}),
       estimatedDecodedBytes: Math.max(bytes.byteLength, width * height * 4),
     };
   }
@@ -741,6 +741,7 @@ export function validateUniversalAssetBytes(
   let width: number | undefined;
   let height: number | undefined;
   let modelGpu: AssetLayout['modelGpu'];
+  let dds: AssetLayout['dds'];
   let estimatedDecodedBytes = rawBytes.byteLength;
   let referencedPaths: string[] = [];
   let sanitized = false;
@@ -836,6 +837,7 @@ export function validateUniversalAssetBytes(
       const texInfo = validateCompressedOrEnvTexture(spec.extension, rawBytes);
       width = texInfo.width;
       height = texInfo.height;
+      dds = texInfo.dds;
       estimatedDecodedBytes = texInfo.estimatedDecodedBytes;
       break;
     }
@@ -899,6 +901,7 @@ export function validateUniversalAssetBytes(
     ...(width !== undefined ? { width } : {}),
     ...(height !== undefined ? { height } : {}),
     ...(modelGpu ? { modelGpu } : {}),
+    ...(dds ? { dds } : {}),
     estimatedDecodedBytes,
     referencedPaths: Object.freeze(referencedPaths),
     ...(sanitized ? { sanitized: true } : {}),

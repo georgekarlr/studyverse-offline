@@ -53,6 +53,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       Object.freeze(__entry.modelGpu.textureSizes);
       Object.freeze(__entry.modelGpu);
     }` : ''}
+    if (__entry.dds) Object.freeze(__entry.dds);
     __assetManifest.set(__entry.path, __entry);
     ${options.manifest?.length ? `__supportsTextureQuality ||= __rasterTypes.has(__entry.mimeType) ||
       __rasterTypes.has(__entry.mediaType) || __entry.path.toLowerCase().endsWith('.dds') ||
