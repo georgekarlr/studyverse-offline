@@ -8,7 +8,7 @@
 
 export const UNIVERSAL_SDK_PACKAGE_NAME = 'studyverse/sdk';
 export const UNIVERSAL_SDK_BUILTIN_ID = '__builtin:studyverse/sdk';
-export const UNIVERSAL_SDK_VERSION = '4.13.0';
+export const UNIVERSAL_SDK_VERSION = '4.14.0';
 
 export const UNIVERSAL_SDK_EXPORTS = [
   'SDK_VERSION',
@@ -71,7 +71,7 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   { name: 'setAutomaticGraphics', summary: 'Pass false before engine construction to own frame rate and resolution. Explicit SDK helpers retain their own adaptive option.' },
   { name: 'createPlayCanvasApp', summary: 'Use createPlayCanvasApp(pc, canvas, {graphicsDevice, profile}) for a native AppBase. Pass a native pc.AppOptions instance as the third argument to supply exactly your own systems and handlers. For profiles, choose lightweight-2d for sprites, standard-3d (default) for animated GLB scenes or advanced-3d for particles, sprites and batching as well. Pass audio:false to omit audio. Extend with componentSystems and resourceHandlers arrays of PlayCanvas constructors. Automatic graphics reserves MSAA for CameraFrame unless antialias:true is explicit at device creation. Call app.destroy() on exit. The sandbox cleans up remaining managed apps and unattached devices from pc.createGraphicsDevice.' },
   { name: 'registerGameplayMotion', summary: 'Pass {animations:[entity.anim], particles:[entity.particlesystem], sprites:[entity.sprite], sounds:[{component:entity.sound,slots:["run"]}]} to pause native gameplay motion during host suspension, visibility loss or when every active SDK loop pauses. Returns an unregister function. Leave menu effects unregistered.' },
-  { name: 'registerGraphicsEffects', summary: 'Connect an existing PlayCanvas cameraFrame (sceneScale:false opts out of scene-only resolution scaling) and shadowLights array with adaptive real-time shadow cadence (shadowInterval:1 keeps full rate) or supply shadows and antiAliasing callbacks to Advanced graphics. Each receives a supported level or null to restore the game default. Clustered local lights share one scene atlas. Directional lights use independent maps and stagger native cascades at reduced rates unless the project supplies overrides. Native cached and one-shot shadow modes take priority. Explicit anti-aliasing settings use one native method at a time and restore the original effects on reset. Components detach independently. Call the unregister function before destroying a CameraFrame.' },
+  { name: 'registerGraphicsEffects', summary: 'Connect an existing PlayCanvas cameraFrame (sceneScale:false opts out of scene-only resolution scaling) and shadowLights array with adaptive real-time shadow cadence (shadowInterval:1 keeps full rate) or supply shadows and antiAliasing callbacks to Advanced graphics. Each receives a supported level or null to restore the game default. Clustered local lights share one scene atlas. Throttled lights refresh in phases using native one-shot requests or directional cascade masks. Unregister before changing a managed shadow mode. Native cached and one-shot shadow modes take priority. Explicit anti-aliasing settings use one native method at a time and restore the original effects on reset. Components detach independently. Call the unregister function before destroying a CameraFrame.' },
   { name: 'getPerformanceProfile', summary: 'Returns an advisory tier, particleScale, farAnimationInterval, shadowInterval and lodScale. For distant decorative actors, apply farAnimationInterval to the PlayCanvas AnimComponent.evaluationInterval. Keep player and attack cues at 1.' },
   { name: 'onPerformanceProfileChange', summary: 'Pass a listener to receive the current immutable performance profile immediately and whenever its tier changes. Call the returned function to unsubscribe. PlayCanvas supplies frame timings automatically.' },
   { name: 'prewarmShaders', summary: 'After app.start(), await prewarmShaders(app, app.scene) during loading. Calls PlayCanvas app.precompile() when Game Mode requests it. Pass {frustumCulling:true} as the third argument for visible meshes only. Full-scene warmup is the default. Returns false if disabled or no engine tick is running.' },
@@ -79,7 +79,7 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   { name: 'supportsWasmSimd', summary: 'Check WebAssembly SIMD support before choosing a compatible module.' },
   {
     name: 'createLoop',
-    summary: 'Use loop.start(app) with a started PlayCanvas application to use its update delta, timeScale and maxDeltaTime. Presentation limits use the unscaled PlayCanvas tick interval. FPS measures actual draws. loop.getStats() reads live FPS and the last reported percentiles. Request loop.getStats({percentiles:true}) for current percentiles on demand. Use inputEvents with keydown, keyup, mousedown and mouseup callbacks returning action bits for taps between updates. Optional input(dt) runs before PlayCanvas clears transient input, even between draws. Return action bits to combine until the next simulate(step, actions) or the fifth tick argument without simulation. Optionally await loop.prepare(app, stage, signal) first to stage assets and warm shaders. Set frustumCulling:true for visible-only warmup. Pass simulate, fixedDt and maxSubSteps for fixed simulation before frame capping. The fourth tick argument gives interpolation alpha. Set requestRender:true on all active loops for native on-demand rendering. Return false for idle frames. The SDK manages autoRender and honors explicit renderNextFrame requests. Pause all loops to suppress automatic draws. Each app shares one diagnostics report. The app argument is required. PlayCanvas is the only clock and source of GPU timing. Loops support visibility pause, bounded dt and timing stats. Set profile:true for tick(dt, elapsed, mark) and call mark with physics, animation, effects or render after each section.',
+    summary: 'Use loop.start(app) with a started PlayCanvas application to use its update delta, timeScale and maxDeltaTime. Presentation limits use the unscaled PlayCanvas tick interval and renderNextFrame. Set autoRender to false before starting for manual control. FPS measures actual draws. loop.getStats() reads live FPS and the last reported percentiles. Request loop.getStats({percentiles:true}) for current percentiles on demand. Use inputEvents with keydown, keyup, mousedown and mouseup callbacks returning action bits for taps between updates. Optional input(dt) runs before PlayCanvas clears transient input, even between draws. Return action bits to combine until the next simulate(step, actions) or the fifth tick argument without simulation. Optionally await loop.prepare(app, stage, signal) first to stage assets and warm shaders. Set frustumCulling:true for visible-only warmup. Pass simulate, fixedDt and maxSubSteps for fixed simulation before frame capping. The fourth tick argument gives interpolation alpha. Set requestRender:true on all active loops for native on-demand rendering. Return false for idle frames. The SDK manages autoRender and honors explicit renderNextFrame requests. Pause all loops to suppress automatic draws. Each app shares one diagnostics report. The app argument is required. PlayCanvas is the only clock and source of GPU timing. Loops support visibility pause, bounded dt and timing stats. Set profile:true for tick(dt, elapsed, mark) and call mark with physics, animation, effects or render after each section. Scene preparation timing (cpuSubmissionMs) is null unless a profiled loop or the performance overlay is active.',
   },
   {
     name: 'createFixedStep',
@@ -111,7 +111,7 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   },
   {
     name: 'createObjectPool',
-    summary: 'Bounded reusable object pool reducing frame-loop allocations with explicit release and clear.',
+    summary: 'Reuse objects with acquire and release. clear() disposes active and idle objects and detaches cleanup until the next acquire.',
   },
   {
     name: 'attachContextLossHandler',
@@ -119,7 +119,7 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   },
   {
     name: 'createWorker',
-    summary: 'Creates a scoped in-memory Blob Worker (rejecting external/SharedWorker URLs) and terminates it automatically on disposal.',
+    summary: 'Creates a scoped in-memory Blob Worker. Call terminate() to release it early. The SDK revokes its own URLs. Callers retain ownership of supplied Blob URLs.',
   },
   {
     name: 'estimateResourceBytes',

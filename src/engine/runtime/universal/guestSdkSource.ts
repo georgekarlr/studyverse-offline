@@ -493,7 +493,7 @@ const services: Record<UniversalSdkExportName, string> = {
     let prevTime=null, elapsed=0, consecutiveSlowFrames=0;
     var adaptive = opts.adaptive !== false;
     var clock = {
-      requestRender:opts.requestRender===true, telemetry:emitTelemetry, active:false,
+      requestRender:opts.requestRender===true, telemetry:emitTelemetry, profile:!!sections, active:false,
       contribute:function(metrics){
         if (!sections) return;
         const times=sections.stats();
@@ -1399,6 +1399,7 @@ const services: Record<UniversalSdkExportName, string> = {
     var active = new Set();
     var created = 0;
     var reused = 0;
+    let untrack;
     function acquire() {
       var item;
       if (free.length > 0) {
@@ -1408,6 +1409,8 @@ const services: Record<UniversalSdkExportName, string> = {
         item = factory();
         created++;
       }
+      // An empty pool holds no resources. Reattach lazily after clear().
+      if (!untrack && registerGlobalCleanup) untrack=registerGlobalCleanup(clear);
       active.add(item);
       if (typeof opts.onAcquire === 'function') opts.onAcquire(item);
       return item;
@@ -1442,9 +1445,13 @@ const services: Record<UniversalSdkExportName, string> = {
         }
       } finally {items.length=0;scratch=items;}
     }
-    function clear(){drain(true);}
+    function clear(){
+      // Release first so a reentrant acquire in disposeItem can register again.
+      if (typeof untrack==='function') untrack();
+      untrack=null;
+      drain(true);
+    }
     function releaseAll(){drain(false);}
-    if (registerGlobalCleanup) registerGlobalCleanup(clear);
     return Object.freeze({
       acquire: acquire,
       release: release,
@@ -1588,34 +1595,11 @@ const services: Record<UniversalSdkExportName, string> = {
       throw new Error('Web Workers are unavailable in this runtime.');
     }
     var src = String(scriptOrBlobUrl || '');
-    var blobUrl = null;
-    var targetUrl;
-    if (src.indexOf('blob:') === 0) {
-      targetUrl = src;
-    } else if (new RegExp('^(?:https?:|data:|javascript:|/|\\\\.{1,2}/)', 'i').test(src.trim())) {
+    if (src.startsWith('blob:')) return __createTrackedWorker(src,workerOptions);
+    if (new RegExp('^(?:https?:|data:|javascript:|/|\\\\.{1,2}/)', 'i').test(src.trim()))
       throw new Error('External or relative Worker script URLs are blocked inside the sandbox.');
-    } else {
-      blobUrl = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
-      if (typeof window !== 'undefined' && typeof window.__STUDYVERSE_TRACK_BLOB_URL__ === 'function') {
-        window.__STUDYVERSE_TRACK_BLOB_URL__(blobUrl);
-      }
-      targetUrl = blobUrl;
-    }
-    var worker = workerOptions !== undefined ? new Worker(targetUrl, workerOptions) : new Worker(targetUrl);
-    if (typeof window !== 'undefined' && typeof window.__STUDYVERSE_TRACK_WORKER__ === 'function') {
-      window.__STUDYVERSE_TRACK_WORKER__(worker);
-    }
-    var origTerminate = typeof worker.terminate === 'function' ? worker.terminate.bind(worker) : function() {};
-    var cleanup = function() {
-      try { origTerminate(); } catch (_e) {}
-      if (blobUrl && typeof URL !== 'undefined' && URL && typeof URL.revokeObjectURL === 'function') {
-        try { URL.revokeObjectURL(blobUrl); } catch (_e) {}
-        blobUrl = null;
-      }
-    };
-    worker.terminate = cleanup;
-    if (registerGlobalCleanup) registerGlobalCleanup(cleanup);
-    return worker;
+    const url=URL.createObjectURL(new Blob([src],{type:'text/javascript'}));
+    return __createTrackedWorker(url,workerOptions,true);
   }
 `,
 };

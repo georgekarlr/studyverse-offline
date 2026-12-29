@@ -10,6 +10,10 @@ export const PROGRESSIVE_ASSET_RUNTIME = String.raw`
     if (__assetDisposed || signal?.aborted) throw Error('Asset loading stopped.');
   }
 
+  function __bitmapReadBudget(){
+    return Math.min(16*__chunkBytes,(__policy?.workingSetBudgetBytes || 96*__chunkBytes)/8);
+  }
+
   // The read lane reserves encoded bytes through decode, including time
   // waiting for the decoder. A large file always has a way to run alone.
   function __assetLane(maxQueued=16,parallelReads=false) {
@@ -31,7 +35,7 @@ export const PROGRESSIVE_ASSET_RUNTIME = String.raw`
     function pump() {
       if (__assetDisposed || !waiting.length) return;
       const limit=!parallelReads || __underPressure ? 1 : __smallWorkingSet() ? 2 : __maxConcurrentGuestRequests;
-      const budget=parallelReads ? Math.min(16*__chunkBytes,(__policy?.workingSetBudgetBytes || 96*__chunkBytes)/8) : 0;
+      const budget=parallelReads ? __bitmapReadBudget() : 0;
       while (active<limit && waiting.length) {
         const index=Math.max(0,waiting.findIndex(job=>!job.background));
         const job=waiting[index];
@@ -153,15 +157,25 @@ export const PROGRESSIVE_ASSET_RUNTIME = String.raw`
     opts.signal?.addEventListener('abort',cancel,{once:true});
     try {
       let cursor=0;
-      // Limit simultaneous large decodes while keeping small startup reads parallel.
-      async function worker(secondary) {
+      // Small rasters already share a byte budget and a single decoder.
+      // Custom mixed stages retain the lower limit for parallel decoding.
+      let width=__maxConcurrentGuestRequests;
+      const smallImage=__bitmapReadBudget()/width;
+      if (__smallWorkingSet()) width=1;
+      else for (const path of first) {
+        const meta=__assetManifest.get(path);
+        if (meta.byteLength>=16*__chunkBytes) {width=1;break;}
+        if (meta.byteLength>smallImage || !__rasterTypes.has(meta.mimeType || meta.mediaType)) width=2;
+      }
+      async function worker(index) {
         while (cursor<first.length) {
-          if (secondary && __smallWorkingSet()) return;
+          if (index && __smallWorkingSet()) return;
           await run(first[cursor++],'required');
         }
       }
-      const serial = __smallWorkingSet() || first.some(path => sizeOf(path)>=16*1024*1024);
-      await Promise.all(serial ? [worker(false)] : [worker(false),worker(true)]);
+      const workers=[];
+      for (let i=0;i<Math.min(width,first.length);i++) workers.push(worker(i));
+      await Promise.all(workers);
       __checkAssetWork(signal);
       progress('ready');
       return Object.freeze({cancel,finished:finish()});

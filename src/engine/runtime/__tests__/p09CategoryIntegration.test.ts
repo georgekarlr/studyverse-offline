@@ -122,7 +122,7 @@ test('P09.01: Standard Study uses shared SDK, scoped assets, CSP, unhandledrejec
   assert.equal(doc.includes('__builtin:studyverse/sdk'), true);
   assert.equal(doc.includes('StudyVerseAssets'), true);
   assert.equal(doc.includes('unhandledrejection'), true);
-  assert.equal(doc.includes('__STUDYVERSE_TRACK_WORKER__'), true);
+  assert.equal(doc.includes('__createTrackedWorker'), true);
   assert.equal(doc.includes('correct_choice_id'), false); // answer key stripped from guest
 
   const fakeWin = {};
@@ -186,7 +186,7 @@ test('P09.02 & P09.03: Study Session preserves token slot, revision gating, and 
   assert.equal(sessionDoc.includes('const token="tok-sess-1",version=1'), true);
   assert.equal(sessionDoc.includes('__builtin:studyverse/sdk'), true);
   assert.equal(sessionDoc.includes('StudyVerseAssets'), true);
-  assert.equal(sessionDoc.includes('__STUDYVERSE_TRACK_WORKER__'), true);
+  assert.equal(sessionDoc.includes('__createTrackedWorker'), true);
 
   // Existing Vanilla WebGL2 / native session game without studyverse/sdk still builds without changes
   const vanillaSessionDoc = buildSessionSandboxDocument(

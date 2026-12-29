@@ -8,6 +8,8 @@ export function loadGuestSdkInMockEnv(overrides: {
   hardwareConcurrency?: number;
   devicePixelRatio?: number;
   withWorkerMock?: boolean;
+  failWorker?: boolean;
+  clockRead?: () => void;
   launch?: string;
   bridgeOnly?: boolean;
   observer?: unknown;
@@ -75,6 +77,7 @@ export function loadGuestSdkInMockEnv(overrides: {
 
   const MockWorker = overrides.withWorkerMock
     ? function MockWorkerCtor(this: Record<string, unknown>, url: string) {
+        if (overrides.failWorker) throw Error('Worker creation failed');
         const w = {
           url,
           terminated: false,
@@ -117,7 +120,7 @@ export function loadGuestSdkInMockEnv(overrides: {
     mockWindow,
     mockDocument,
     mockNavigator,
-    { now: () => now },
+    { now: () => {overrides.clockRead?.();return now;} },
     (cb: (ts: number) => void) => {
       const id = rafSeq++;
       rafQueue.set(id, cb);

@@ -89,6 +89,7 @@ export const NATIVE_PERFORMANCE_SOURCE = String.raw`
     binding.cleanup(dispose);
     reset();
     return {sync,reset,probe,expire,checkMemory,sampleLoad,invalidate,prepared,
+      clearPreparation(){prep=null;},
       get prep(){return prep;},
       get cpu(){return cpu;},
       gpu(now){return now-lastGpu<400 ? gpu : null;}

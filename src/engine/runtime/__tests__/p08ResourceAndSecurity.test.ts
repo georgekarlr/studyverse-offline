@@ -657,7 +657,7 @@ test('PlayCanvas frame events cap presentation without replacing engine methods'
   assert.equal(app.tick(),true);
   env.stepRaf(10);
   assert.equal(app.tick(),false);
-  assert.equal(app.autoRender,true);
+  assert.equal(app.autoRender,false);
   app.renderNextFrame=true;
   assert.equal(app.tick(),true);
   app.xr.active=true;
@@ -684,6 +684,7 @@ test('Only explicitly bound PlayCanvas loops run and share the presentation cap'
   class App extends EventHandler {
     graphicsDevice=device;
     autoRender=true;
+    renderNextFrame=false;
     frameRequestId: number | null=null;
     stats={fps:60,frameTime:16.67,cpuUpdateTime:1.7,cpuRenderTime:3.9,
       drawCallCount:0,vramTextureBytes:1024,gpuFrameTime:4.6};
@@ -692,8 +693,8 @@ test('Only explicitly bound PlayCanvas loops run and share the presentation cap'
       this.fire('frameupdate');
       this.fire('update',1/60);
       this.fire('framerender');
-      const drew=this.autoRender;
-      if (drew) this.render();
+      const drew=this.autoRender || this.renderNextFrame;
+      if (drew) {this.render();this.renderNextFrame=false;}
       this.fire('frameend');
       this.stats.drawCallCount=drew ? 17 : 0;
       return drew;
@@ -881,11 +882,12 @@ test('Throttled diagnostics keep device dimensions without inspecting the DOM',(
   const frame={rendererKind:'webgpu',stage:'render',metrics:{fps:60,canvasWidth:240,canvasHeight:160}};
   report(frame);
   now=100;
-  assert.equal(report(frame),false);
+  assert.equal(report({...frame,metrics:{...frame.metrics,cpuSubmissionMs:null}}),false);
   now=1200;
   report({stage:'decode',rendererKind:'webgpu',metrics:{activeRequests:2}});
   assert.equal(scans,0);
   assert.deepEqual(sent.map(m=>[m.canvasWidth,m.canvasHeight]),[[240,160],[240,160]]);
+  assert.equal(sent[1].cpuSubmissionMs,null);
   now=2300;
   report({stage:'render',rendererKind:'canvas2d',metrics:{fps:30}});
   assert.equal(scans,0);
@@ -1042,12 +1044,16 @@ test('Only managed real-time shadows change cadence and all light settings are r
   const release=sdk.registerGraphicsEffects({shadowLights:[light,baked]});
   applyGraphics('performance',{shadows:'low'});
   const updates:number[]=[];
-  app.on('prerender',()=>updates.push(light.shadowUpdateMode));
+  app.on('prerender',()=>{
+    updates.push(light.shadowUpdateMode);
+    // A submitted one-shot becomes cached inside the native renderer.
+    if (light.shadowUpdateMode===1) light.shadowUpdateMode=0;
+  });
   for(let i=0;i<5;i++) {
     app.step(34);
-    assert.equal(light.shadowUpdateMode,2);
+    assert.equal(light.shadowUpdateMode,0);
   }
-  assert.deepEqual(updates,[2,0,0,2,0]);
+  assert.deepEqual(updates,[1,0,0,1,0]);
   assert.equal(baked.shadowUpdateMode,0);
   assert.equal(light.shadowResolution,512);
   release();
@@ -1279,7 +1285,7 @@ test('Shadow hooks detach at native cadence and retain explicitly throttled real
   }
   function check(expected:number){
     assert.equal(hooks('prerender'),expected);
-    assert.equal(hooks('postrender'),expected);
+    assert.equal(hooks('postrender'),0,'one-shots need no restore hook');
   }
   const lights=Array.from({length:16},()=>({system:{app},castShadows:true,shadowResolution:1024,shadowUpdateMode:2}));
   const release=sdk.registerGraphicsEffects({shadowLights:lights});
@@ -1387,10 +1393,10 @@ test('PlayCanvas evaluates rigid tracks and gameplay pause preserves authored an
   app.destroy();runCleanups();
 });
 
-test('SDK 4.13 profiles install only their selected PlayCanvas systems and loaders',()=>{
+test('SDK 4.14 profiles install only their selected PlayCanvas systems and loaders',()=>{
   for (const profile of ['lightweight-2d',undefined,'advanced-3d']) {
     const {sdk,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'4.13.0');
+    assert.equal(sdk.SDK_VERSION,'4.14.0');
     const app=create({profile});
     assert.ok(app instanceof PlayCanvas.AppBase);
     const advanced=profile==='advanced-3d', world=profile!=='lightweight-2d';
@@ -1605,8 +1611,9 @@ test('Removing one light or camera preserves sibling effects and unregisters onl
   applyGraphics('performance',{shadows:'low'});
   assert.equal(b.shadowResolution,512);
   app.step(40);
-  assert.equal(b.shadowUpdateMode,2);
+  assert.equal(b.shadowUpdateMode,1);
   app.fire('destroy');
+  assert.equal(b.shadowUpdateMode,2);
   assert.equal(b.hasEvent('beforeremove'),false);
   assert.equal(app.hasEvent('prerender'),false);
   applyGraphics('auto');
@@ -2217,11 +2224,16 @@ test('Cached and one-shot shadow choices survive presets, manual graphics and de
   const {app,sdk,applyGraphics,runCleanups}=performanceApp();
   const light={system:{app},castShadows:true,shadowResolution:1024,shadowUpdateMode:2};
   const sun={...light,type:'directional',numCascades:3,shadowUpdateOverrides:null as number[]|null};
-  const release=sdk.registerGraphicsEffects({shadowLights:[light,sun]});
+  const release=sdk.registerGraphicsEffects({shadowLights:[sun]});
+  const releaseLight=sdk.registerGraphicsEffects({shadowLights:[light]});
   applyGraphics('performance',{shadows:'low'});
   app.step(34);app.step(34);
   assert.ok(sun.shadowUpdateOverrides);
+  // Hand the single-map light back before choosing a manual cached mode.
+  releaseLight();
+  assert.equal(light.shadowUpdateMode,2);
   light.shadowUpdateMode=0;
+  const releaseCached=sdk.registerGraphicsEffects({shadowLights:[light]});
   sun.shadowUpdateMode=1;
   app.step(34);
   assert.equal(sun.shadowUpdateOverrides,null);
@@ -2235,6 +2247,7 @@ test('Cached and one-shot shadow choices survive presets, manual graphics and de
   sdk.setAutomaticGraphics(false);
   app.step(34);
   release();
+  releaseCached();
   assert.equal(light.shadowUpdateMode,1);
   assert.equal(sun.shadowUpdateMode,0);
   app.fire('destroy');runCleanups();

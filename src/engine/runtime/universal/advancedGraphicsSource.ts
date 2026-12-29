@@ -95,27 +95,23 @@ export const ADVANCED_GRAPHICS_SOURCE = String.raw`
 
 // Only projects importing the SDK can register scene effects.
 export const MANAGED_EFFECTS_SOURCE = String.raw`
+  const maxShadowInterval=12;
   // Only throttle registered real-time maps on rendered frames.
   function shadowScheduler(binding) {
-    const {app,library:pc}=binding, lights=new Set(), active=new Set(), skipped=[];
-    let listening=false, offEffect, cadence;
-    // A skipped map is disabled only for this render. Between renders the
-    // native mode belongs to the game, including a consumed one-shot (NONE).
-    function resume(entry){
-      if (entry.skipped && entry.light.shadowUpdateMode===pc.SHADOWUPDATE_NONE)
-        entry.light.shadowUpdateMode=pc.SHADOWUPDATE_REALTIME;
-      entry.skipped=false;
-    }
-    function afterRender(){
-      for (let i=0;i<skipped.length;i++) resume(skipped[i]);
-      skipped.length=0;
-    }
+    const {app,library:pc}=binding, lights=new Set(), active=new Set();
+    const nextPhase=new Uint32Array(maxShadowInterval+1);
+    let listening=false, offEffect, cadence, frame=0;
     function restore(entry){
-      if (entry.skipped) resume(entry);
-      if (entry.mask && entry.light.shadowUpdateOverrides===entry.mask)
-        entry.light.shadowUpdateOverrides=entry.original;
+      const light=entry.light;
+      if (entry.owned) {
+        // PlayCanvas consumes THISFRAME after rendering the map and leaves
+        // NONE in its place. An invisible light may still be armed.
+        light.shadowUpdateMode=pc.SHADOWUPDATE_REALTIME;
+        entry.owned=false;
+      }
+      if (entry.mask && light.shadowUpdateOverrides===entry.mask)
+        light.shadowUpdateOverrides=entry.original;
       entry.mask=null;
-      entry.remaining=0;
     }
     // Resolve presets on transitions. Only lights that actually need a
     // reduced update rate belong in the render callbacks.
@@ -129,20 +125,16 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
       if (entry.stride===stride) return;
       restore(entry);
       entry.stride=stride;
-      if (stride>1) active.add(entry);
-      else active.delete(entry);
+      if (stride>1) {
+        entry.phase=nextPhase[stride]++ % stride;
+        active.add(entry);
+      } else active.delete(entry);
     }
     function syncHooks(){
       if (listening===!!active.size) return;
       listening=!!active.size;
-      if (listening) {
-        app.on('prerender',update);
-        app.on('postrender',afterRender);
-      } else {
-        app.off('prerender',update);
-        app.off('postrender',afterRender);
-        skipped.length=0;
-      }
+      if (listening) app.on('prerender',update);
+      else app.off('prerender',update);
     }
     function refresh(){
       const next=rate();
@@ -153,43 +145,42 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
     }
     function update(){
       const xr=app.xr?.active;
+      const index=frame++;
       for (const entry of active) {
-        const light=entry.light;
-        const stride=entry.stride;
+        const {light,stride,phase}=entry;
         if (xr || !light.castShadows || light.enabled===false ||
-            light.shadowUpdateMode!==pc.SHADOWUPDATE_REALTIME ||
+            (!entry.owned && light.shadowUpdateMode!==pc.SHADOWUPDATE_REALTIME) ||
             (light.shadowUpdateOverrides!==entry.mask && light.shadowUpdateOverrides?.length)) {
-          if (entry.mask || entry.remaining || entry.skipped) restore(entry);
+          if (entry.mask || entry.owned) restore(entry);
           continue;
         }
         const count=light.type==='directional' && !light.shadowBounds ? light.numCascades : 1;
-        if (entry.mask && (count!==entry.mask.length ||
-            light.shadowUpdateOverrides!==entry.mask)) restore(entry);
+        if (entry.mask && (count!==entry.mask.length || light.shadowUpdateOverrides!==entry.mask))
+          restore(entry);
         if (count>1) {
-          // Populate every split first. Then let the native directional
-          // pass cull and update one phase at a time using a retained array.
+          // Initialize all cascades, then rotate their native override mask.
+          if (entry.owned) restore(entry);
           if (!entry.mask) {
             entry.mask=new Array(count).fill(pc.SHADOWUPDATE_REALTIME);
             entry.original=light.shadowUpdateOverrides;
             light.shadowUpdateOverrides=entry.mask;
-            entry.remaining=0;
+            entry.remaining=phase;
           } else {
             for (let i=0;i<count;i++) entry.mask[i]=i%stride===entry.remaining ?
               pc.SHADOWUPDATE_REALTIME : pc.SHADOWUPDATE_NONE;
             entry.remaining=(entry.remaining+1)%stride;
           }
-        } else if (entry.remaining<=0 || entry.remaining>=stride) {
-          entry.remaining=stride-1;
-        } else {
-          entry.remaining--;
-          entry.skipped=true;
-          skipped.push(entry);
-          light.shadowUpdateMode=pc.SHADOWUPDATE_NONE;
+        } else if (!entry.owned || index%stride===phase) {
+          // Warm all maps once. Subsequent frames spread the lights across
+          // the interval, with no postrender restore or skipped-light list.
+          entry.owned=true;
+          if (light.shadowUpdateMode!==pc.SHADOWUPDATE_THISFRAME)
+            light.shadowUpdateMode=pc.SHADOWUPDATE_THISFRAME;
         }
       }
     }
     return function schedule(light,interval){
-      const entry={light,interval,remaining:0,mask:null,skipped:false};
+      const entry={light,interval,remaining:0,phase:0,mask:null,owned:false};
       if (!lights.size) {
         cadence=rate();
         binding.syncShadows=refresh;
@@ -372,7 +363,7 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
         const frame=options?.cameraFrame;
         if (frame?.rendering && typeof frame.update==='function') manageCamera(group,frame,options);
         if (options?.shadowLights?.length && !options.shadows) {
-          const interval=Number.isInteger(options.shadowInterval) ? Math.min(12,Math.max(1,options.shadowInterval)) : 0;
+          const interval=Number.isInteger(options.shadowInterval) ? Math.min(maxShadowInterval,Math.max(1,options.shadowInterval)) : 0;
           for (const light of new Set(options.shadowLights)) manageLight(group,light,interval);
         }
         for (const key of Object.keys(effectHandlers)) {

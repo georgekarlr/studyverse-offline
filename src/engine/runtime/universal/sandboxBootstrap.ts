@@ -65,60 +65,47 @@ export function buildGuestModuleLoaderScript(
 
 export function buildGuestCleanupHostScript(): string {
   return `const __sdkCleanups = new Set();
-  const __trackedWorkers = new Set();
-  const __trackedBlobUrls = new Set();
   window.__STUDYVERSE_REGISTER_CLEANUP__ = fn => {
     if (typeof fn !== 'function') return;
     __sdkCleanups.add(fn);
     return () => __sdkCleanups.delete(fn);
   };
-  window.__STUDYVERSE_TRACK_WORKER__ = w => {
-    if (w && typeof w.terminate === 'function') __trackedWorkers.add(w);
-    return w;
-  };
-  window.__STUDYVERSE_TRACK_BLOB_URL__ = url => {
-    if (typeof url === 'string' && url.startsWith('blob:')) __trackedBlobUrls.add(url);
-    return url;
-  };
-  if (typeof globalThis.Worker === 'function' && !globalThis.Worker.__studyverseWrapped) {
-    const OriginalWorker = globalThis.Worker;
-    const WrappedWorker = function StudyVerseTrackedWorker(scriptURL, options) {
-      const urlStr = String(scriptURL || '');
-      if (!urlStr.startsWith('blob:')) {
-        throw new Error('Only in-memory Blob Workers (blob:) are permitted inside the StudyVerse sandbox.');
+  // SDK and direct Blob workers share one termination path. Only an SDK
+  // source string gives the sandbox ownership of the constructed URL.
+  const __createTrackedWorker=(()=>{
+    const NativeWorker=globalThis.Worker;
+    function create(scriptURL,options,owned=false) {
+      const url=String(scriptURL || '');
+      if (!url.startsWith('blob:')) throw Error('Only in-memory Blob Workers (blob:) are permitted inside the StudyVerse sandbox.');
+      let worker;
+      try {worker=new NativeWorker(url,options);}
+      catch (error) {
+        if (owned) URL.revokeObjectURL(url);
+        throw error;
       }
-      const instance = options !== undefined ? new OriginalWorker(scriptURL, options) : new OriginalWorker(scriptURL);
-      __trackedWorkers.add(instance);
-      const origTerminate = typeof instance.terminate === 'function' ? instance.terminate.bind(instance) : null;
-      if (origTerminate) {
-        instance.terminate = function() {
-          __trackedWorkers.delete(instance);
-          return origTerminate();
-        };
+      const stop=worker.terminate.bind(worker);
+      function terminate(){
+        if (!worker) return;
+        worker=null;
+        __sdkCleanups.delete(terminate);
+        try {stop();} finally {if (owned) URL.revokeObjectURL(url);}
       }
-      return instance;
-    };
-    WrappedWorker.prototype = OriginalWorker.prototype;
-    Object.defineProperty(WrappedWorker, '__studyverseWrapped', { value: true });
-    try { globalThis.Worker = WrappedWorker; } catch (_e) {}
-  }
+      worker.terminate=terminate;
+      __sdkCleanups.add(terminate);
+      return worker;
+    }
+    if (typeof NativeWorker==='function') {
+      function StudyVerseTrackedWorker(url,options){return create(url,options);}
+      StudyVerseTrackedWorker.prototype=NativeWorker.prototype;
+      globalThis.Worker=StudyVerseTrackedWorker;
+    }
+    return create;
+  })();
   function runRegisteredSdkCleanups() {
     const pending = Array.from(__sdkCleanups).reverse();
     __sdkCleanups.clear();
     for (let i = 0; i < pending.length; i++) {
       try { pending[i](); } catch (_e) {}
-    }
-    const workers = Array.from(__trackedWorkers);
-    __trackedWorkers.clear();
-    for (let i = 0; i < workers.length; i++) {
-      try { workers[i].terminate(); } catch (_e) {}
-    }
-    const blobUrls = Array.from(__trackedBlobUrls);
-    __trackedBlobUrls.clear();
-    for (let i = 0; i < blobUrls.length; i++) {
-      if (typeof URL !== 'undefined' && URL && typeof URL.revokeObjectURL === 'function') {
-        try { URL.revokeObjectURL(blobUrls[i]); } catch (_e) {}
-      }
     }
   }`;
 }
@@ -154,6 +141,7 @@ export function buildGuestPolicyAndDiagnosticsScript(options: {
         if (rawPayload.stage === 'render' && m && Number.isFinite(m.fps)) {
           __pendingFrameStats = { at: now, values: {} };
           if (typeof m.memoryPressure==='boolean') __pendingFrameStats.values.memoryPressure=m.memoryPressure;
+          if (m.cpuSubmissionMs===null) __pendingFrameStats.values.cpuSubmissionMs=null;
           for (const k of [...${JSON.stringify(workloadFields)},'canvasWidth','canvasHeight','animationMs','fps','frameIntervalP50Ms','frameIntervalP95Ms','cpuSubmissionMs','physicsMs','effectsMs','renderMs','gpuElapsedMs','gpuEstimatedBytes','reportedGpuBytes','decodedEstimatedBytes','optimizedTextures','avoidedTextureBytes','trackedBytes','resourceBudgetBytes','gpuEvictions','gpuEvictedBytes','trimmedCacheBytes']) {
             if (Number.isFinite(m[k])) __pendingFrameStats.values[k] = m[k];
           }

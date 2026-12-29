@@ -19,7 +19,7 @@ class MemoryApp extends EventHandler {
   render(){this.fire('postrender');this.fire('frameend');}
 }
 
-test('4.13 counts PlayCanvas memory and samples it once per device, through loss and teardown',()=>{
+test('4.14 counts PlayCanvas memory and samples it once per device, through loss and teardown',()=>{
   const {sdk,stepRaf,runCleanups}=loadGuestSdkInMockEnv({deviceMemory:8});
   const tracker=sdk.createResourceTracker();
   const mib=1024**2;
@@ -125,7 +125,7 @@ test('One shared profile respects low-power launch, overrides and listener teard
   app.fire('destroy');runCleanups();
 });
 
-test('4.13 reports native zero and nonzero GPU data without tracker overrides or browser clocks',()=>{
+test('4.14 reports native zero and nonzero GPU data without tracker overrides or browser clocks',()=>{
   const {sdk,app,mockWindow,runCleanups}=performanceApp();
   const tracker=sdk.createResourceTracker();
   assert.equal(tracker.setReportedGpuBytes,undefined);
@@ -171,7 +171,7 @@ test('Idle sampling detaches from the native clock and preserves unrelated subsc
     applyGraphics('high');
     assert.deepEqual(hooks(),[false,false,false]);
     loop.start(app);
-    assert.deepEqual(hooks(),[true,true,true]);
+    assert.deepEqual(hooks(),[true,true,false]);
     loop.pause();
     assert.deepEqual(hooks(),[false,false,false]);
     loop.resume();
@@ -463,4 +463,170 @@ test('Live FPS avoids percentile sorting until a report or an explicit sample',(
   assert.equal(sorts,3);
   app.fire('destroy');
   runCleanups();
+});
+
+test('Native requests cap a 120 Hz PlayCanvas clock without toggling automatic rendering each tick',()=>{
+  const {app,sdk,applyGraphics,runCleanups}=performanceApp();
+  let auto=true,writes=0,updates=0,callbacks=0;
+  Object.defineProperty(app,'autoRender',{get:()=>auto,set:value=>{writes++;auto=value;}});
+  app.on('update',()=>updates++);
+  const loop=sdk.createLoop(()=>callbacks++);
+  loop.start(app);
+  applyGraphics('performance');
+  for (let i=0;i<240;i++) app.step(1000/120);
+  assert.deepEqual([updates,callbacks,app.draws,writes,auto],[240,60,60,1,false]);
+  assert.equal(loop.getStats().fps,30);
+  loop.pause();
+  app.step(20);
+  assert.equal(app.draws,60);
+  app.renderNextFrame=true;
+  app.step(20);
+  app.step(20);
+  assert.equal(app.draws,61);
+  loop.resume();
+  app.step(20);
+  assert.equal(app.draws,62);
+  applyGraphics('auto',{fps:'unlimited'});
+  assert.deepEqual([auto,writes],[true,2]);
+  applyGraphics('balanced');
+  sdk.setAutomaticGraphics(false);
+  assert.deepEqual([auto,writes],[true,4]);
+  app.fire('destroy');runCleanups();
+});
+
+test('A manual canvas created under a cap retains exclusive control of native draw requests',()=>{
+  const env=loadGuestSdkInMockEnv();
+  env.applyGraphics('performance');
+  const {sdk,app,applyGraphics,runCleanups}=performanceApp(env);
+  app.autoRender=false;
+  const loop=sdk.createLoop(()=>{});
+  loop.start(app);
+  for (let i=0;i<12;i++) app.step(34);
+  assert.equal(app.draws,0);
+  app.renderNextFrame=true;
+  app.step(34);
+  applyGraphics('auto');
+  app.step(34);
+  assert.equal(app.draws,1);
+  assert.equal(app.autoRender,false);
+  app.fire('destroy');runCleanups();
+});
+
+test('Only a visible overlay or an active profiled loop measures scene preparation',()=>{
+  let reads=0;
+  const {app,sdk,applyGraphics,runCleanups}=performanceApp(loadGuestSdkInMockEnv({clockRead:()=>reads++}));
+  const normal=sdk.createLoop(()=>{},{emitTelemetry:false});
+  normal.start(app);
+  applyGraphics('high');
+  app.step(17);
+  const measure=()=>{
+    reads=0;
+    for (let i=0;i<120;i++) app.step(1000/60);
+    return reads;
+  };
+  assert.equal(measure(),120);
+  assert.equal(normal.getStats().cpuSubmissionMs,null);
+  assert.equal(app.hasEvent('prerender'),false);
+  applyGraphics('high',{},true);
+  assert.equal(measure(),360);
+  assert.equal(normal.getStats().cpuSubmissionMs,0);
+  const profiled=sdk.createLoop(()=>{},{profile:true});
+  profiled.start(app);
+  applyGraphics('high');
+  app.step(17);
+  assert.equal(profiled.getStats().cpuSubmissionMs,0);
+  profiled.pause();
+  assert.equal(app.hasEvent('prerender'),false);
+  assert.equal(normal.getStats().cpuSubmissionMs,null,'do not publish stale profiling data');
+  assert.equal(measure(),120);
+  profiled.resume();
+  assert.equal(app.hasEvent('prerender'),true);
+  profiled.dispose();
+  assert.equal(app.hasEvent('prerender'),false);
+  app.fire('destroy');runCleanups();
+});
+
+test('Six managed spotlights warm together and then refresh in pairs on rendered frames only',()=>{
+  const {sdk,app,applyGraphics,runCleanups}=performanceApp();
+  applyGraphics('high');
+  const lights=Array.from({length:6},()=>({system:{app},type:'spot',shadowResolution:512,
+    enabled:true,castShadows:true,shadowUpdateMode:2}));
+  const cached={...lights[0],shadowUpdateMode:0}, once={...lights[0],shadowUpdateMode:1};
+  const release=sdk.registerGraphicsEffects({shadowLights:[...lights,cached,once],shadowInterval:3});
+  const draws:number[][]=[];
+  // Read the submitted modes after all prerender hooks, including reattached ones.
+  app.on('postrender',()=>{
+    const indices:number[]=[];
+    lights.forEach((light,i)=>{
+      if (light.shadowUpdateMode===1) {
+        indices.push(i);
+        light.shadowUpdateMode=0;
+      }
+    });
+    draws.push(indices);
+  });
+  for(let i=0;i<20;i++) app.step(1000/120);
+  const phase=[[1,4],[2,5],[0,3]];
+  assert.deepEqual(draws,[[0,1,2,3,4,5],...phase,...phase,...phase]);
+  assert.equal(cached.shadowUpdateMode,0);
+  assert.equal(once.shadowUpdateMode,1);
+  sdk.setAutomaticGraphics(false);
+  assert.ok(lights.every(l=>l.shadowUpdateMode===2));
+  sdk.setAutomaticGraphics(true);
+  app.step(17);
+  assert.deepEqual(draws.at(-1),[0,1,2,3,4,5]);
+  release();
+  assert.ok(lights.every(l=>l.shadowUpdateMode===2));
+  app.fire('destroy');runCleanups();
+});
+
+test('Workers release cleanup and owned URLs once, including failure and sandbox shutdown',()=>{
+  const {sdk,cleanupCount,runCleanups,revokedUrls,createdWorkers,TrackedWorker}=
+    loadGuestSdkInMockEnv({withWorkerMock:true});
+  const base=cleanupCount();
+  for (let i=0;i<100;i++) {
+    const worker=sdk.createWorker('self.onmessage=()=>{}');
+    assert.equal(cleanupCount(),base+1);
+    worker.terminate();
+    worker.terminate();
+  }
+  assert.equal(cleanupCount(),base);
+  sdk.createWorker('blob:project-owned').terminate();
+  new TrackedWorker('blob:project-direct');
+  sdk.createWorker('self.onmessage=()=>{}');
+  assert.equal(cleanupCount(),base+2);
+  runCleanups();
+  assert.ok(createdWorkers.every(worker=>worker.terminated));
+  assert.equal(revokedUrls.length,101);
+  assert.equal(new Set(revokedUrls).size,101);
+  assert.ok(revokedUrls.every(url=>url.startsWith('blob:null/mock-')));
+  const bad=loadGuestSdkInMockEnv({withWorkerMock:true,failWorker:true});
+  const initial=bad.cleanupCount();
+  for (const script of ['self.close()','blob:owned-by-caller'])
+    assert.throws(()=>bad.sdk.createWorker(script),/creation failed/);
+  assert.equal(bad.cleanupCount(),initial);
+  bad.runCleanups();
+  assert.equal(bad.revokedUrls.length,1);
+});
+
+test('Pools release empty registrations and reacquire safely during disposal',()=>{
+  const {sdk,cleanupCount,runCleanups}=loadGuestSdkInMockEnv();
+  const initial=cleanupCount();
+  for(let i=0;i<100;i++) {
+    const pool=sdk.createObjectPool(()=>({}));
+    assert.equal(cleanupCount(),initial);
+    pool.acquire();pool.releaseAll();
+    assert.equal(cleanupCount(),initial+1);
+    pool.clear();pool.clear();
+    assert.equal(cleanupCount(),initial);
+  }
+  let freed=0;
+  const pool=sdk.createObjectPool(()=>({}),{disposeItem(){if (++freed===1) pool.acquire();}});
+  pool.acquire();
+  pool.clear();
+  assert.equal(cleanupCount(),initial+1);
+  assert.equal(pool.stats().active,1);
+  runCleanups();
+  assert.equal(freed,2);
+  assert.equal(cleanupCount(),0);
 });

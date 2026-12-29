@@ -803,3 +803,62 @@ test('Texture read limits honor memory, priority and cancellation without alloca
     api.dispose();
   }
 });
+
+function startupAssets({mixed=false,workingSetBudgetBytes=0,byteLength=4096}={}) {
+  const required=Array.from({length:9},(_,i)=>i+'.png');
+  if (mixed) required[8]='mesh.glb';
+  const script=buildGuestAssetRuntimeScript({
+    tokenExpr:'"stage"',
+    manifest:required.map(path=>({path,byteLength,
+      mimeType:path.endsWith('.png')?'image/png':'model/gltf-binary'})),
+  });
+  const win={__STUDYVERSE_POLICY__:{workingSetBudgetBytes},addEventListener(){},removeEventListener(){}};
+  return {required,api:new Function('window',script+'\nreturn window.StudyVerseAssets;')(win)};
+}
+
+test('Progressive startup admits four small images and keeps conservative mixed and large limits',async()=>{
+  const mib=1024*1024;
+  for (const [options,expected] of [
+    [{},4],[{mixed:true},2],[{byteLength:5*mib},2],[{byteLength:16*mib},1],
+    [{workingSetBudgetBytes:64*mib},1],
+  ] as const) {
+    const {api,required}=startupAssets(options);
+    const seen=new Set<string>();
+    let peak=0,active=0;
+    const stage=await api.loadProgressive({required,async load(path:string,opts:{priority:string}){
+      assert.equal(opts.priority,'required');
+      seen.add(path);
+      peak=Math.max(peak,++active);
+      await flush();
+      active--;
+    }});
+    assert.equal(peak,expected);
+    assert.equal(seen.size,required.length);
+    assert.equal((await stage.finished).loaded,required.length);
+    api.dispose();
+  }
+});
+
+test('Pressure drains extra startup slots and cancellation stops the entire required stage',async()=>{
+  const {api,required}=startupAssets();
+  const signals:AbortSignal[]=[];
+  const stop=new AbortController();
+  let release!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  const pending=api.loadProgressive({required,signal:stop.signal,
+    async load(_path:string,{signal}:{signal:AbortSignal}){
+      signals.push(signal);
+      if (signals.length<=4) return gate;
+      return new Promise<void>(resolve=>signal.addEventListener('abort',()=>resolve(),{once:true}));
+    }});
+  assert.equal(signals.length,4);
+  api.setMemoryPressure(true);
+  release();
+  await flush();
+  assert.equal(signals.length,5);
+  stop.abort();
+  await assert.rejects(pending,/stopped/);
+  assert.ok(signals.every(s=>s.aborted));
+  assert.equal(signals.length,5);
+  api.dispose();
+});

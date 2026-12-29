@@ -15,6 +15,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       resetAdaptation();
       for (const binding of engineBindings) {
         binding.syncSampling();
+        binding.syncPresentation();
         binding.syncShadows?.();
         binding.native?.reset();
       }
@@ -105,13 +106,14 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
   }
   function engineBinding(engine) {
     var stopped = false, previous = null, lastReport = 0;
-    let history=null;
+    let history=null, profile=false;
     var teardown = [];
     const loops=new Set();
     // An explicit loop can call getStats even with telemetry disabled.
     // A manually driven app with no consumers needs only the memory check.
     function syncSampling() {
       const needed=!hostPaused && !binding.idle && (automaticGraphics || showGpuTimings || loops.size>0);
+      binding.profilePreparation(needed && (profile || showGpuTimings));
       if (!!binding.frames===needed) return;
       // Reuse the interval buffers across question pauses.
       if (needed) (history ??= frameIntervals()).reset();
@@ -129,8 +131,12 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       if (active===null) loops.delete(clock);
       else {clock.active=active;loops.add(clock);}
       let awake=0,requests=0;
+      profile=false;
       for (const item of loops) {
-        if (item.active) {awake++;if(item.requestRender)requests++;}
+        if (!item.active) continue;
+        awake++;
+        if (item.requestRender) requests++;
+        if (item.profile) profile=true;
       }
       binding.onDemand=awake>0 && requests===awake;
       const idle=loops.size>0 && !awake;
@@ -228,22 +234,24 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     var device=app.graphicsDevice, canvas=device?.canvas;
     if (!canvas || typeof app.render!=='function' || !['webgpu','webgl2'].includes(device.deviceType)) return;
     var binding=engineBinding(app), due=frameGate();
-    var autoSize=false, resizable=false, skipped=false, presented=false, intentional=false;
-    let held=false;
-    // Native renderNextFrame still works in manual mode. Only restore
-    // autoRender if we disabled it. Preserve manually driven applications.
+    var autoSize=false, resizable=false, presented=false, intentional=false;
+    // Take ownership only of automatic drawing. Native requests, including
+    // one-off draws from the project, are consumed by PlayCanvas itself.
+    // Give a newly constructed application time to choose manual rendering
+    // before its first loop or framerender, even with a preset already set.
+    let held=false, capped=automaticGraphics && graphicsRate()>0;
     binding.syncPresentation=function(){
-      const hold=(hostPaused || binding.idle || binding.onDemand) && !app.xr?.active;
-      if (hold && (app.autoRender || skipped)) {
-        if (!skipped) app.autoRender=false;
+      capped=automaticGraphics && graphicsRate()>0;
+      const hold=!app.xr?.active && (hostPaused || binding.idle || binding.onDemand ||
+        capped || (automaticGraphics && document.hidden));
+      if (hold && app.autoRender) {
+        app.autoRender=false;
         held=true;
-        skipped=false;
       } else if (!hold && held) {
         held=false;
         app.autoRender=true;
       }
     };
-    binding.syncPresentation();
     let tickTime=null;
     binding.resetDeadline=function(){due=frameGate();intentional=false;tickTime=null;};
     binding.library=library;
@@ -262,17 +270,20 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     let frameEvent,prepEvent;
     binding.sampleEvents=function(active){
       presented=false;
-      if (active) {
-        frameEvent=app.on('frameupdate',frameUpdate);
-        prepEvent=app.on('prerender',binding.native.prepared);
-      } else {
-        frameEvent?.off();
-        prepEvent?.off();
-        frameEvent=prepEvent=null;
+      if (active) frameEvent=app.on('frameupdate',frameUpdate);
+      else {frameEvent?.off();frameEvent=null;}
+    };
+    binding.profilePreparation=function(active){
+      if (active===!!prepEvent) return;
+      if (active) prepEvent=app.on('prerender',binding.native.prepared);
+      else {
+        prepEvent.off();
+        prepEvent=binding.renderTime=null;
+        binding.native.clearPreparation();
       }
     };
     binding.syncSampling();
-    binding.usesLoop=function(){return !!(app.autoRender || held || skipped || binding.onDemand) && !app.xr?.active;};
+    binding.usesLoop=function(){return !!(app.autoRender || held || binding.onDemand) && !app.xr?.active;};
     binding.sceneScale=function(){
       return !!(binding.camera && binding.camera.frame.enabled!==false && !app.xr?.active &&
         (!binding.viewport || binding.viewport.adaptive));
@@ -302,27 +313,25 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       binding.canResize();
       applyScale();
     };
-    // PlayCanvas checks autoRender after framerender. Only a transient FPS
-    // gate needs a one-tick override. XR and explicit draws bypass the gate.
+    // A managed cap requests due frames only. Keep every native update,
+    // honor explicit draws between deadlines and let XR own presentation.
     function beforeRender(){
       if (app.xr?.active) {
         if (held) binding.syncPresentation();
         return;
       }
-      if (app.autoRender && (hostPaused || binding.idle || binding.onDemand)) binding.syncPresentation();
+      if (app.autoRender && (capped || hostPaused || binding.idle || binding.onDemand ||
+          (automaticGraphics && document.hidden))) binding.syncPresentation();
       if (binding.camera && binding.camera.active!==binding.sceneScale()) binding.apply();
       if (ratio && autoSize!==(app.resolutionMode===library.RESOLUTION_AUTO)) {
         binding.canResize();
         applyScale();
       }
-      if (app.autoRender && !app.renderNextFrame && automaticGraphics && (document.hidden || !binding.due)) {
-        skipped=true;
-        app.autoRender=false;
-      }
-      binding.renderTime=binding.frames && (app.autoRender || app.renderNextFrame) ? performance.now() : null;
+      if (capped && held && binding.due && !binding.onDemand && !hostPaused && !binding.idle &&
+          !document.hidden && !app.renderNextFrame) app.renderNextFrame=true;
+      if (prepEvent) binding.renderTime=(app.autoRender || app.renderNextFrame) ? performance.now() : null;
     }
     function endFrame(){
-      if (skipped) {app.autoRender=true;skipped=false;}
       if (hostPaused || binding.idle) return;
       const drew=presented;
       // Without a frameupdate subscription there is no next-tick counter
@@ -357,10 +366,11 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       device.off?.('devicerestored',resetSamples);
       app.off('start',applicationStarted);
       binding.sampleEvents(false);
+      binding.profilePreparation(false);
       app.off('framerender',beforeRender);
       app.off('frameend',endFrame);
       app.off('postrender',rendered);
-      if (skipped || held) app.autoRender=true;
+      if (held) app.autoRender=true;
     });
   }
 
