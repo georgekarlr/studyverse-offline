@@ -8,7 +8,7 @@
 
 export const UNIVERSAL_SDK_PACKAGE_NAME = 'studyverse/sdk';
 export const UNIVERSAL_SDK_BUILTIN_ID = '__builtin:studyverse/sdk';
-export const UNIVERSAL_SDK_VERSION = '4.3.0';
+export const UNIVERSAL_SDK_VERSION = '4.4.0';
 
 export const UNIVERSAL_SDK_EXPORTS = [
   'SDK_VERSION',
@@ -71,7 +71,7 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   },
   { name: 'setAutomaticGraphics', summary: 'Pass false before engine construction to own frame rate and resolution. Explicit SDK helpers retain their own adaptive option.' },
   { name: 'createPlayCanvasApp', summary: 'Use createPlayCanvasApp(pc, canvas, {graphicsDevice, profile}) for a native AppBase. Choose lightweight-2d for sprites, standard-3d (default) for animated GLB scenes or advanced-3d for particles, sprites and batching as well. Pass audio:false to omit audio. Extend with componentSystems and resourceHandlers arrays of PlayCanvas constructors.' },
-  { name: 'registerGameplayMotion', summary: 'Pass {animations:[entity.anim], particles:[entity.particlesystem]} to pause native gameplay motion during host suspension, visibility loss or when every active SDK loop pauses. Returns an unregister function. Leave menu effects unregistered.' },
+  { name: 'registerGameplayMotion', summary: 'Pass {animations:[entity.anim], particles:[entity.particlesystem], sprites:[entity.sprite]} to pause native gameplay motion during host suspension, visibility loss or when every active SDK loop pauses. Returns an unregister function. Leave menu effects unregistered.' },
   { name: 'registerGraphicsEffects', summary: 'Connect an existing PlayCanvas cameraFrame (sceneScale:false opts out of scene-only resolution scaling) and shadowLights array with adaptive real-time shadow cadence (shadowInterval:1 keeps full rate) or supply shadows and antiAliasing callbacks to Advanced graphics. Each receives a supported level or null to restore the game default. Components detach independently. Call the unregister function before destroying a CameraFrame.' },
   { name: 'getPerformanceProfile', summary: 'Returns an advisory tier, particleScale, shadowInterval and lodScale based on device hints, graphics settings and current pressure.' },
   { name: 'prewarmShaders', summary: 'After app.start(), await prewarmShaders(app, app.scene) during loading. Calls PlayCanvas app.precompile() when Game Mode requests it. Returns false if disabled or no engine tick is running.' },
@@ -80,7 +80,7 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   { name: 'supportsWasmSimd', summary: 'Check WebAssembly SIMD support before choosing a compatible module.' },
   {
     name: 'createLoop',
-    summary: 'Use loop.start(app) with a started PlayCanvas application to share the presentation deadline. Optionally await loop.prepare(app, stage, signal) first to stage assets and warm shaders. Pass simulate, fixedDt and maxSubSteps for fixed simulation before frame capping. The fourth tick argument gives interpolation alpha. Use requestRender:true to draw on demand and return false for idle frames. Pause all loops to suppress automatic draws. Each app shares one diagnostics report. With one running app, loop.start() adopts its clock. Manual projects without a running app use browser frames. Both support visibility pause, bounded dt and timing stats. Set profile:true for tick(dt, elapsed, mark) and call mark with physics, animation, effects or render after each section.',
+    summary: 'Use loop.start(app) with a started PlayCanvas application to use its update delta, timeScale and maxDeltaTime. Presentation and FPS use real time. Optional input(dt) runs before PlayCanvas clears transient input, even between draws. Return action bits to combine until the next simulate(step, actions) or the fifth tick argument without simulation. Optionally await loop.prepare(app, stage, signal) first to stage assets and warm shaders. Pass simulate, fixedDt and maxSubSteps for fixed simulation before frame capping. The fourth tick argument gives interpolation alpha. Use requestRender:true to draw on demand and return false for idle frames. Pause all loops to suppress automatic draws. Each app shares one diagnostics report. With one running app, loop.start() adopts its clock. Manual projects without a running app use browser frames. Both support visibility pause, bounded dt and timing stats. Set profile:true for tick(dt, elapsed, mark) and call mark with physics, animation, effects or render after each section.',
   },
   {
     name: 'createFixedStep',

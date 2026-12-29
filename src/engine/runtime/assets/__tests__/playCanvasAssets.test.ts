@@ -37,7 +37,12 @@ function makeGuest(fourCC = 'DXT1', decode?: (input:unknown,options?:ImageBitmap
   };
   const loader = {
     getHandler(type:string) {return type==='texture' ? textures : undefined;},
-    load(_url:string, type:string, complete:(error:string|null, resource?:object)=>void) {
+    load(url:string, type:string, complete:(error:string|null, resource?:object)=>void,asset:Asset) {
+      if (type==='texture') {
+        const parser=[...parsers].find(p=>p.canParse({asset}));
+        parser.load(url,(error:string|null,data:unknown)=>complete(error,error ? undefined : parser.open(url,data)),asset);
+        return;
+      }
       requests.push({type,complete});
     },
     patch() {}, clearCache() {},
@@ -125,10 +130,9 @@ test('The native DDS handler opens complete DXT1 and DXT5 once per variant and D
     let opened=0;
     Object.assign(app,{loader:{getHandler(type:string){
       assert.equal(type,'texture');
-      return {open(path:string,bytes:ArrayBuffer,asset:Asset){
+      return {open(path:string,bytes:ArrayBuffer){
         opened++;
         assert.equal(path,'tiles.dds');
-        assert.equal(asset.type,'texture');
         assert.equal(Buffer.from(bytes).toString('ascii',84,88),fourCC);
         return {width:8,height:8,format:fourCC==='DXT1'?PIXELFORMAT_DXT1:PIXELFORMAT_DXT5,
           destroyed:0,destroy(){this.destroyed++;}};

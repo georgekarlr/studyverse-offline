@@ -46,8 +46,8 @@ export const NATIVE_PERFORMANCE_SOURCE = String.raw`
     function prepared(){
       // framerender listeners finish immediately before prerender. This
       // includes project listeners outside createLoop, excludes app.render.
-      if (binding.ticked && !document.hidden && !app.xr?.active)
-        prep=Math.max(0,performance.now()-binding.time);
+      if (binding.ticked && binding.renderTime!=null && !document.hidden && !app.xr?.active)
+        prep=Math.max(0,performance.now()-binding.renderTime);
     }
     function expire(now){
       if (owned && !showGpuTimings && (now>=until || !automaticGraphics)) release();

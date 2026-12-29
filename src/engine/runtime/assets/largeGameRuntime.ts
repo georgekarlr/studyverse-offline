@@ -204,13 +204,12 @@ export const LARGE_GAME_RUNTIME = String.raw`
   }
 
   // Read only selected BC levels. PlayCanvas owns upload, sampling and context restoration.
-  async function __openDds(app, path, opts, asset) {
+  async function __openDds(app, path, opts, limit) {
     const {pc} = __engineFor(app), device = app.graphicsDevice;
     const clean = __normAssetPath(path), meta = __assetManifest.get(clean);
     if (!meta || !/\.dds$/i.test(clean) || meta.byteLength < 128) throw Error('Choose a DDS texture.');
     if (!device.extCompressedTextureS3TC) throw Error('This GPU needs a fallback texture.');
     const hardware = Math.min(device.maxTextureSize,8192);
-    const limit = Math.min(hardware,__textureLimit(opts));
     // Small DDS files need only one broker request. For larger textures
     // inspect the header before deciding whether to stream a mip subset.
     const whole=meta.byteLength<=__chunkBytes
@@ -227,6 +226,7 @@ export const LARGE_GAME_RUNTIME = String.raw`
     if (word(0) !== 0x20534444 || word(4) !== 124 || word(76) !== 32 || !(word(80)&4) ||
         !format || word(112) || word(24)>1 || !w || !h || w>8192 || h>8192 ||
         levelCount > 1 + Math.floor(Math.log2(Math.max(w,h)))) throw Error('Use a flat DXT1, DXT3 or DXT5 texture.');
+    if (!meta.width || !meta.height) __textureSizes.set(meta,Math.max(w,h));
     // Let the registered PlayCanvas DDS parser own full DXT1/5 chains.
     // It does not support DXT3, partial uploads or progressive previews.
     const handler=app.loader?.getHandler('texture');
@@ -241,7 +241,7 @@ export const LARGE_GAME_RUNTIME = String.raw`
       if (device.contextLost || bytes.byteLength!==meta.byteLength) throw Error('Texture upload stopped.');
       const buffer=bytes.byteOffset===0 && bytes.buffer.byteLength===bytes.byteLength
         ? bytes.buffer : bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength);
-      const texture=handler.open(clean,buffer,asset);
+      const texture=handler.open(clean,buffer);
       if (!texture || texture.format!==format || texture.width!==w || texture.height!==h) {
         texture?.destroy();
         throw Error('Unsupported DDS texture.');
@@ -330,9 +330,8 @@ export const LARGE_GAME_RUNTIME = String.raw`
       dispose();
     }
   }
-  const __textureDisposers = new Set();
   function __stopLargeGameWork() {
-    for (const group of [__assetJobs,__lodControllers,__textureDisposers]) {
+    for (const group of [__assetJobs,__lodControllers]) {
       for (const dispose of group) { try { dispose(); } catch {} }
       group.clear();
     }

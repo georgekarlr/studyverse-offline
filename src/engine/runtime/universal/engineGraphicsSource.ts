@@ -245,13 +245,16 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       applyScale();
       if (binding.viewport && autoSize) app.updateCanvasSize();
     };
+    // All clocks use one real-time presentation deadline. PlayCanvas supplies
+    // scaled game time separately to update listeners before input snapshots.
+    function beginUpdate(){
+      binding.time=performance.now();
+      binding.due=due(binding.time,app.xr?.active ? 0 : graphicsRate());
+    }
     // PlayCanvas checks autoRender after framerender. Suppress only an
     // automatic presentation for this tick. Manual draws, renderNextFrame,
     // shader precompilation, simulation, and XR stay under engine control.
     function beforeRender(){
-      // All adaptive subscribers and automatic presentation share one deadline.
-      binding.time=performance.now();
-      binding.due=due(binding.time,app.xr?.active ? 0 : graphicsRate());
       if (app.xr?.active) return;
       if (binding.camera && binding.camera.active!==binding.sceneScale()) binding.apply();
       if (ratio && autoSize!==(app.resolutionMode===library.RESOLUTION_AUTO)) {
@@ -265,6 +268,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         skipped=true;
         app.autoRender=false;
       }
+      binding.renderTime=app.autoRender || app.renderNextFrame ? performance.now() : null;
     }
     function endFrame(){
       if (skipped) {app.autoRender=true;skipped=false;}
@@ -293,6 +297,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     device.on?.('devicerestored',resetSamples);
     app.on('start',started);
     app.on('frameupdate',frameUpdate);
+    app.on('update',beginUpdate);
     app.on('framerender',beforeRender);
     app.on('frameend',endFrame);
     app.on('postrender',rendered);
@@ -301,6 +306,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       device.off?.('devicerestored',resetSamples);
       app.off('start',started);
       app.off('frameupdate',frameUpdate);
+      app.off('update',beginUpdate);
       app.off('framerender',beforeRender);
       app.off('frameend',endFrame);
       app.off('postrender',rendered);

@@ -77,6 +77,7 @@ export const TEXTURE_RUNTIME = String.raw`
         }
       }
       if (bitmap.width>limit || bitmap.height>limit) throw Error('The browser could not resize this texture.');
+      if (!meta.width || !meta.height) __textureSizes.set(meta,Math.max(w,h));
       __recordTextureReduction((w*h-bitmap.width*bitmap.height)*4);
       return bitmap;
     } catch (error) {bitmap?.close();throw error;}
@@ -158,81 +159,109 @@ export const TEXTURE_RUNTIME = String.raw`
     };
   }
 
-  async function __openRaster(app, path, opts) {
-    const {pc}=__engineFor(app);
-    const bitmap=await __loadTextureBitmap(path,opts);
-    let texture;
-    try {
-      __checkAssetWork(opts.signal);
-      __engineFor(app);
-      const mipmaps=opts.mipmaps!==false;
-      texture=new pc.Texture(app.graphicsDevice,{
-        width:bitmap.width,height:bitmap.height,mipmaps,
-        format:opts.srgb===false ? pc.PIXELFORMAT_RGBA8 : pc.PIXELFORMAT_SRGBA8,
-        minFilter:mipmaps ? pc.FILTER_LINEAR_MIPMAP_LINEAR : pc.FILTER_LINEAR
-      });
-      texture.setSource(bitmap);
-      return {texture,source:bitmap,gpuBytes:texture.gpuSize};
-    } catch (error) {texture?.destroy();bitmap.close();throw error;}
-  }
-
-  // Registry identity is per application and upload configuration. The
-  // weak metadata holds only lifetime information, never a second cache.
-  const __textureOwners=new WeakMap();
+  // The registry owns identity, load events and destruction. This parser only
+  // supplies broker-backed sources. It cannot match other PlayCanvas assets.
+  const __textureOwners=new WeakMap(), __textureSizes=new WeakMap();
   let __privateTextureId=0;
-  function __registerTexture(app,clean,url,dds,opts) {
-    const {pc}=__engineFor(app), registry=app.assets;
-    const asset=new pc.Asset('texture','texture',{url,filename:clean});
+  function __installTextureParser(app,state){
+    if (state.textures) return;
+    const handler=app.assets.loader.getHandler('texture');
+    if (!handler?.addParser || !handler.imgParser) throw Error('Include the PlayCanvas texture handler.');
+    const parser={
+      canParse:({asset})=>__textureOwners.has(asset),
+      load(url,done,asset){
+        const entry=__textureOwners.get(asset);
+        if (entry.data) done(null,entry.data);
+        else done(Error('Texture source unavailable.'));
+      },
+      open(url,data,device,options){
+        return data.texture || handler.imgParser.open(url,data,device,options);
+      }
+    };
+    handler.addParser(parser);
+    state.textures=new Set();
+    function close(){
+      app.off('destroy',close);
+      __assetJobs.delete(close);
+      for (const dispose of state.textures) dispose();
+      handler.removeParser(parser);
+    }
+    __assetJobs.add(close);
+    app.once('destroy',close);
+  }
+  function __registerTexture(app,clean,url,dds,opts,limit){
+    const state=__engineFor(app), {pc}=state, registry=app.assets;
+    __installTextureParser(app,state);
+    const mipmaps=opts.mipmaps!==false;
+    const data=dds ? {} : {srgb:opts.srgb!==false,mipmaps,minfilter:mipmaps ? 'linear_mip_linear' : 'linear'};
+    const asset=new pc.Asset('texture','texture',{url,filename:clean},data);
     const controller=new AbortController();
-    const entry={asset,users:0,closed:false,dispose,ready:null};
+    const entry={asset,limit,users:0,closed:false,dispose,ready:null,data:null};
     function dispose(){
       if (entry.closed) return;
       entry.closed=true;
-      app.off('destroy',dispose);
-      __textureDisposers.delete(dispose);
+      state.textures.delete(dispose);
       controller.abort();
-      asset.loading=false;
-      registry.remove(asset);
       asset.unload();
+      registry.remove(asset);
     }
     __textureOwners.set(asset,entry);
-    __textureDisposers.add(dispose);
-    app.once('destroy',dispose);
-    asset.loading=true;
-    const options={...opts,signal:controller.signal};
-    const source=dds ? __openDds(app,clean,options,asset) : __openRaster(app,clean,options);
+    state.textures.add(dispose);
+    // Finish cancellable byte reads before entering PlayCanvas's synchronous
+    // open stage. A cancelled read can be retried immediately at the same URL.
+    const signal=controller.signal;
+    const source=dds ? __openDds(app,clean,{...opts,signal},limit) :
+      __loadTextureBitmap(clean,{...opts,signal,original:false,maxSize:limit});
     entry.ready=source.then(result=>{
-      if (entry.closed || __assetDisposed) {
-        result.texture.destroy();
-        result.source?.close();
-        throw Error('Texture loading stopped.');
-      }
-      asset.loading=false;
-      asset.loaded=true;
-      // Keep ImageBitmap available for native device recovery until unload.
-      if (result.source) asset.once('unload',()=>result.source.close());
-      asset.resource=result.texture;
-      asset.fire('load',asset);
-      return result.gpuBytes;
+      try {
+        __checkAssetWork(controller.signal);
+        entry.data=result;
+        let failure;
+        const failed=asset.once('error',err=>{failure=err;});
+        try {registry.load(asset);} finally {failed.off();}
+        if (failure || !asset.resource) throw failure || Error('Texture loading stopped.');
+        // Retain the bitmap for native device recovery until the last release.
+        if (!dds) asset.once('unload',()=>result.close());
+        return dds ? result.gpuBytes : asset.resource.gpuSize;
+      } catch (error) {
+        if (dds && !asset.resource) result.texture.destroy();
+        if (!dds) result.close();
+        throw error;
+      } finally {entry.data=null;}
     }).catch(error=>{dispose();throw error;});
     try {registry.add(asset);}
     catch (error) {dispose();entry.ready.catch(()=>{});throw error;}
     return entry;
   }
 
+  // Two limits that select the same source pixels share one registry entry.
   async function __loadTexture(app,path,opts={}) {
     __checkAssetWork(opts.signal);
     __engineFor(app);
     const clean=__normAssetPath(path), dds=/\.dds$/i.test(clean);
-    const limit=Math.min(__textureLimit(opts),app.graphicsDevice.maxTextureSize);
-    const variant=dds ? [limit,opts.maxSize!=null && !opts.original] :
-      [limit,opts.srgb!==false,opts.mipmaps!==false];
-    // Preview callbacks have individual timing and cancellation semantics.
+    const meta=__assetManifest.get(clean);
+    if (!meta) throw Error('Choose a declared texture.');
+    const cap=Math.min(__textureLimit(opts),app.graphicsDevice.maxTextureSize);
+    const limit=dds ? 2**Math.floor(Math.log2(cap)) : cap;
+    const variant=dds ? [opts.maxSize!=null && !opts.original] : [opts.srgb!==false,opts.mipmaps!==false];
     if (opts.shared===false || (dds && typeof opts.onPreview==='function')) variant.push(++__privateTextureId);
-    const url='studyverse-texture/'+encodeURIComponent(JSON.stringify([clean,opts.revision,variant]));
-    const current=__textureOwners.get(app.assets.getByUrl(url));
-    const entry=current || __registerTexture(app,clean,url,dds,
-      dds ? opts : {...opts,original:false,maxSize:limit});
+    const base='studyverse-texture/'+encodeURIComponent(JSON.stringify([clean,opts.revision,variant]));
+    return __acquireTexture(app,clean,dds,opts,meta,limit,base);
+  }
+  function __sameTextureSize(edge,a,b){
+    return !edge || a===b || (a>=edge && b>=edge);
+  }
+  async function __acquireTexture(app,clean,dds,opts,meta,limit,base) {
+    // Older projects lack dimensions. Coalesce the first decode per variant,
+    // then compare its own size limit against the measured source extent.
+    const known=meta.width>0 && meta.height>0;
+    const edge=known ? Math.max(meta.width,meta.height) : __textureSizes.get(meta);
+    let entry=known ? null : __textureOwners.get(app.assets.getByUrl(base));
+    if (!entry || !__sameTextureSize(edge,entry.limit,limit)) {
+      const url=edge ? base+'/'+Math.min(edge,limit) : base;
+      entry=(edge && __textureOwners.get(app.assets.getByUrl(url))) ||
+        __registerTexture(app,clean,url,dds,opts,limit);
+    }
     entry.users++;
     let released=false;
     function dispose(){
@@ -243,6 +272,10 @@ export const TEXTURE_RUNTIME = String.raw`
     try {
       const gpuBytes=await __awaitEngineLoad(entry.ready,opts.signal);
       __checkAssetWork(opts.signal);
+      if (!edge && !__sameTextureSize(__textureSizes.get(meta),entry.limit,limit)) {
+        dispose();
+        return __acquireTexture(app,clean,dds,opts,meta,limit,base);
+      }
       const texture=entry.asset.resource;
       if (entry.closed || !texture) throw Error('Texture was unloaded.');
       return {texture,width:texture.width,height:texture.height,gpuBytes,dispose};

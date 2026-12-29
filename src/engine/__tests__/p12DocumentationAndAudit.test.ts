@@ -169,7 +169,10 @@ test('All game visual profiles use PlayCanvas with accessible HTML controls', ()
   for (const { value: visuals } of gameVisuals) {
     const prompt = buildGameRenderingPrompt({ visuals });
     assert.match(prompt, /createPlayCanvasApp/);
-    assert.match(prompt, /registerGameplayMotion/);
+    assert.match(prompt, /registerGameplayMotion.*sprites:/);
+    assert.match(prompt, /app\.timeScale.*app\.maxDeltaTime/);
+    assert.match(prompt, /wasPressed.*wasReleased.*input\(dt\).*simulate\(step, actions\)/);
+    assert.match(prompt, /GPU allocation across presets/);
     assert.match(prompt, /every game scene and visual effect with PlayCanvas/);
     assert.match(prompt, /study questions and focusable answer elements in accessible HTML/);
     if (visuals === '2d') assert.match(prompt, /orthographic PlayCanvas camera/);

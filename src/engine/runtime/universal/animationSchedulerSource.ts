@@ -14,7 +14,7 @@ export const ANIMATION_SCHEDULER_SOURCE = String.raw`
       if (closed || !pc?.AnimComponent || !(anim instanceof pc.AnimComponent) || native.has(anim))
         throw Error('Provide an active PlayCanvas animation component once.');
       const interval=anim.evaluationInterval, offscreen=anim.offscreenUpdate;
-      const releaseMotion=initial.pauseWithGame===false ? null : trackMotion(binding,anim,false);
+      const releaseMotion=initial.pauseWithGame===false ? null : trackMotion(binding,anim,'AnimComponent');
       const critical=initial.critical===true;
       let distant=false;
       function setFar(far) {

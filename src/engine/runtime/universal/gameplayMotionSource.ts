@@ -5,9 +5,18 @@ export const GAMEPLAY_MOTION_SOURCE = String.raw`
     const entries=new Map();
     let suspended=shouldPause();
     function shouldPause(){return !!(binding.idle || hostPaused || document.hidden);}
+    function holdClip(state,clip){
+      if (!clip?.isPlaying || clip.isPaused) return;
+      state.held=clip;
+      clip.pause();
+    }
     function setPaused(component,state,paused){
       if (paused) {
-        if (state.particle) {
+        if (state.kind==='SpriteComponent') {
+          holdClip(state,component.currentClip);
+          return;
+        }
+        if (state.kind==='ParticleSystemComponent') {
           if (!component.isPlaying()) return;
           component.pause();
         } else {
@@ -16,8 +25,11 @@ export const GAMEPLAY_MOTION_SOURCE = String.raw`
         }
         state.held=true;
       } else if (state.held) {
+        const held=state.held;
         state.held=false;
-        if (state.particle) component.resume();
+        if (state.kind==='SpriteComponent') {
+          if (held===component.currentClip && held.isPlaying && held.isPaused) held.resume();
+        } else if (state.kind==='ParticleSystemComponent') component.resume();
         else component.playing=true;
       }
     }
@@ -29,17 +41,23 @@ export const GAMEPLAY_MOTION_SOURCE = String.raw`
     }
     function detach(state,restore){
       const component=state.component;
+      if (!component) return;
       component.off('beforeremove',state.remove);
+      state.play?.off();
       entries.delete(component);
       state.component=null;
       if (restore) setPaused(component,state,false);
+      state.play=state.held=null;
     }
-    function track(component,particle){
+    function track(component,kind){
       let state=entries.get(component);
       if (!state) {
-        state={component,particle,held:false,owners:0,remove:()=>detach(state,false)};
+        state={component,kind,held:false,owners:0,remove:()=>detach(state,false)};
         entries.set(component,state);
         component.once('beforeremove',state.remove);
+        if (kind==='SpriteComponent') state.play=component.on('play',clip=>{
+          if (suspended) holdClip(state,clip);
+        });
         if (suspended) setPaused(component,state,true);
       }
       state.owners++;
@@ -55,24 +73,26 @@ export const GAMEPLAY_MOTION_SOURCE = String.raw`
     });
     return {sync,track};
   }
-  function trackMotion(binding,component,particle){
+  function trackMotion(binding,component,kind){
     if (!binding.motion) binding.motion=gameplayMotion(binding);
-    return binding.motion.track(component,particle);
+    return binding.motion.track(component,kind);
   }
-  function registerGameplayMotion({animations=[],particles=[]}={}) {
-    if (!Array.isArray(animations) || !Array.isArray(particles) || !(animations.length || particles.length))
-      throw Error('Provide gameplay animations or particle systems.');
+  function registerGameplayMotion({animations=[],particles=[],sprites=[]}={}) {
+    if (!Array.isArray(animations) || !Array.isArray(particles) || !Array.isArray(sprites) ||
+        !(animations.length || particles.length || sprites.length))
+      throw Error('Provide gameplay animations, particle systems or sprites.');
     const releases=[];
-    function add(component,particle){
+    function add(component,kind){
       const binding=appBindings.get(component?.system?.app);
-      const Type=particle ? binding?.library.ParticleSystemComponent : binding?.library.AnimComponent;
+      const Type=binding?.library[kind];
       if (!Type || !(component instanceof Type)) throw Error('Provide an active PlayCanvas gameplay component.');
-      releases.push(trackMotion(binding,component,particle));
+      releases.push(trackMotion(binding,component,kind));
     }
     function release(){while (releases.length) releases.pop()();}
     try {
-      for (const anim of animations) add(anim,false);
-      for (const particlesystem of particles) add(particlesystem,true);
+      for (const anim of animations) add(anim,'AnimComponent');
+      for (const particlesystem of particles) add(particlesystem,'ParticleSystemComponent');
+      for (const sprite of sprites) add(sprite,'SpriteComponent');
       return release;
     } catch (error) {release();throw error;}
   }

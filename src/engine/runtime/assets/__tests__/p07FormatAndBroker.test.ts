@@ -1,5 +1,5 @@
 import { test } from 'node:test';
-import { Asset, AssetRegistry, EventHandler, ResourceLoader } from 'playcanvas';
+import { AppBase, AppOptions, Asset, NullGraphicsDevice, TextureHandler, PIXELFORMAT_SRGBA8, PIXELFORMAT_RGBA8 } from 'playcanvas';
 import assert from 'node:assert/strict';
 import {
   getUniversalAssetCapabilities,
@@ -579,24 +579,8 @@ test('PlayCanvas raster textures keep a restorable source until disposal or app 
   for (const ext of ['png','jpg','webp','avif','dds']) {
     assert.ok(getUniversalAssetFormatCapability('map.' + ext)?.runtimeAccess.includes('loadTexture'));
   }
-  const entry = {path:'map.png',mimeType:'image/png',byteLength:1};
-  const source = buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest:[entry]});
-  const assets = new AssetRegistry(new ResourceLoader(null!));
-  const app = Object.assign(new EventHandler(), {assets, graphicsDevice:{maxTextureSize:4096}});
-  let destroyed=0, closed=0;
-  class Texture {
-    constructor(readonly device:unknown, readonly options:{format:number}) {}
-    gpuSize=4;
-    setSource(bitmap:{width:number}) { assert.equal(bitmap.width,1); }
-    destroy() { destroyed++; }
-  }
-  const api = new Function('window','createImageBitmap','app','pc', source + `
-    __registerPlayCanvasApp(app,pc);
-    __installInlineLegacyAssets([{path:'map.png',mediaType:'image/png',dataBase64:'AA=='}]);
-    return window.StudyVerseAssets;
-  `)({addEventListener(){},removeEventListener(){}},
-    async () => ({width:1,height:1,close(){closed++;}}),app,
-    {Asset,Texture,PIXELFORMAT_SRGBA8:20,PIXELFORMAT_RGBA8:7});
+  const {app,api,entry,counts}=textureGuest();
+  const assets=app.assets;
   const stop=new AbortController();
   const cancelled=api.loadTexture(app,entry.path,{signal:stop.signal});
   const first=api.loadTexture(app,entry.path);
@@ -608,18 +592,104 @@ test('PlayCanvas raster textures keep a restorable source until disposal or app 
   assert.equal(assets.list()[0].resource,color.texture);
   assert.equal(other.texture,color.texture);
   other.dispose();
-  assert.equal(destroyed,0);
-  assert.equal(color.texture.options.format,20);
+  assert.equal(counts.destroyed,0);
+  assert.equal(counts.loads,1);
+  assert.equal(color.texture.format,PIXELFORMAT_SRGBA8);
   assert.equal(color.gpuBytes,4);
-  assert.equal(closed,0);
+  assert.equal(counts.closed,0);
   color.dispose();
   color.dispose();
-  assert.deepEqual([destroyed,closed],[1,1]);
+  assert.deepEqual([counts.destroyed,counts.closed],[1,1]);
   assert.equal(assets.list().length,0);
   const data=await api.loadTexture(app,entry.path,{srgb:false});
-  assert.equal(data.texture.options.format,7);
-  app.fire('destroy');
+  assert.equal(data.texture.format,PIXELFORMAT_RGBA8);
+  assert.equal(counts.loads,2);
+  app.destroy();
   await assert.rejects(api.loadTexture(app,entry.path),/active PlayCanvas/);
   api.dispose();
-  assert.deepEqual([destroyed,closed],[2,2]);
+  assert.deepEqual([counts.destroyed,counts.closed],[2,2]);
+});
+
+function textureGuest(edge=1,known=false){
+  const entry={path:'map.png',mimeType:'image/png',byteLength:1,...(known ? {width:edge,height:edge} : {})};
+  const source=buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest:[entry]});
+  const device=new NullGraphicsDevice();
+  // Accept the test bitmap in a Node environment without a browser decoder.
+  Object.assign(device,{_isImageBrowserInterface:()=>true});
+  const app=new AppBase(device.canvas);
+  app.init(Object.assign(new AppOptions(),{graphicsDevice:device,resourceHandlers:[TextureHandler],devtools:false}));
+  const counts={loads:0,decodes:0,destroyed:0,closed:0};
+  app.assets.on('load',(asset:Asset)=>{
+    counts.loads++;
+    const texture=asset.resource as {destroy():void};
+    const destroy=texture.destroy.bind(texture);
+    texture.destroy=()=>{counts.destroyed++;destroy();};
+  });
+  const api=new Function('window','createImageBitmap','app','pc', source + `
+    __registerPlayCanvasApp(app,pc);
+    __installInlineLegacyAssets([{path:'map.png',mediaType:'image/png',dataBase64:'AA=='}]);
+    return window.StudyVerseAssets;
+  `)({addEventListener(){},removeEventListener(){}},
+    async (_image:unknown,opts?:ImageBitmapOptions)=>{
+      counts.decodes++;
+      return {width:opts?.resizeWidth ?? edge,height:opts?.resizeHeight ?? edge,close(){counts.closed++;}};
+    },app,{Asset});
+  return {app,api,entry,counts};
+}
+
+test('Equivalent texture presets share one native load and one retained bitmap across concurrent callers',async()=>{
+  for (const known of [true,false]) {
+    const {app,api,entry,counts}=textureGuest(512,known);
+    const handles=await Promise.all(['performance','balanced','high'].map(mode=>{
+      api.setTextureQuality(mode);
+      return api.loadTexture(app,entry.path);
+    }));
+    assert.equal(new Set(handles.map(h=>h.texture)).size,1);
+    assert.deepEqual(counts,{loads:1,decodes:1,destroyed:0,closed:0});
+    assert.equal(handles[0].gpuBytes,1398100);
+    const url=app.assets.list()[0].getFileUrl();
+    assert.ok(url);
+    assert.equal(app.loader.getFromCache(url,'texture'),handles[0].texture);
+    const variants=await Promise.all([{maxSize:128},{srgb:false},{mipmaps:false},{shared:false},{revision:'new'}]
+      .map(opts=>api.loadTexture(app,entry.path,opts)));
+    assert.equal(variants[0].texture.width,128);
+    assert.equal(variants[2].texture.mipmaps,false);
+    assert.equal(new Set([...handles,...variants].map(h=>h.texture)).size,6);
+    assert.equal(counts.loads,6);
+    for (const handle of [...handles,...variants]) handle.dispose();
+    assert.equal(counts.destroyed,6);
+    assert.equal(counts.closed,counts.decodes);
+    assert.equal(app.assets.list().length,0);
+    assert.ok(!app.loader.getFromCache(url,'texture'));
+    app.destroy();api.dispose();
+  }
+});
+
+test('Unknown texture dimensions resolve concurrent downscaling requests to distinct native resources',async()=>{
+  const {app,api,entry,counts}=textureGuest(2048);
+  const [small,full,copy]=await Promise.all([512,2048,4096].map(maxSize=>api.loadTexture(app,entry.path,{maxSize})));
+  assert.equal(small.width,512);
+  assert.equal(full.width,2048);
+  assert.equal(copy.texture,full.texture);
+  assert.equal(counts.loads,2);
+  small.dispose();full.dispose();copy.dispose();
+  assert.equal(counts.closed,counts.decodes);
+  app.destroy();api.dispose();
+});
+
+test('Unknown image dimensions keep concurrent color and data maps at their requested sizes',async()=>{
+  const {app,api,entry,counts}=textureGuest(2048);
+  const [color,full,small,copy]=await Promise.all([
+    api.loadTexture(app,entry.path,{maxSize:512}),
+    api.loadTexture(app,entry.path,{maxSize:2048,srgb:false}),
+    api.loadTexture(app,entry.path,{maxSize:512,srgb:false}),
+    api.loadTexture(app,entry.path,{maxSize:4096,srgb:false}),
+  ]);
+  assert.deepEqual([color.width,full.width,small.width,copy.width],[512,2048,512,2048]);
+  assert.equal(copy.texture,full.texture);
+  assert.notEqual(small.texture,color.texture);
+  assert.equal(counts.loads,3);
+  for (const handle of [color,full,small,copy]) handle.dispose();
+  assert.equal(counts.closed,counts.decodes);
+  app.destroy();api.dispose();
 });

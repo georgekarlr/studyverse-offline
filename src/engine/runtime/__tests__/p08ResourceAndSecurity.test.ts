@@ -710,17 +710,23 @@ test('Engine tick owns precompilation, profiling, pause, resume and disposal', a
   assert.equal(loop.getStats().gpuElapsedMs, 3.5);
   app.graphicsDevice.gpuProfiler.frameTime = undefined;
   assert.equal(loop.getStats().gpuElapsedMs, null);
+  app.fire('update',1/60);
   app.fire('framerender');
   env.setHidden(true);
+  app.fire('update',1/60);
   app.fire('framerender');
   env.setHidden(false);
+  app.fire('update',1/60);
   app.fire('framerender');
   loop.stop();
+  app.fire('update',1/60);
   app.fire('framerender');
   loop.start(app);
+  app.fire('update',1/60);
   app.fire('framerender');
   assert.equal(env.pendingFrames(), 0);
   app.fire('destroy');
+  app.fire('update',1/60);
   app.fire('framerender');
   assert.equal(ticks, 3);
   assert.equal(loop.isRunning(), false);
@@ -747,6 +753,7 @@ test('PlayCanvas frame events cap presentation without replacing engine methods'
     render() {}
     setCanvasResolution() {}
     tick() {
+      this.fire('update',1/60);
       this.fire('framerender');
       const due = this.autoRender || this.renderNextFrame;
       if (due) this.fire('postrender');
@@ -803,6 +810,7 @@ test('A started application adopts pending callbacks and shares the frame cap wi
     render() { this.fire('postrender'); }
     tick() {
       this.fire('frameupdate');
+      this.fire('update',1/60);
       this.fire('framerender');
       const drew=this.autoRender;
       if (drew) this.render();
@@ -937,6 +945,7 @@ function performanceApp() {
     step(ms:number) {
       env.stepRaf(ms);
       this.fire('frameupdate');
+      this.fire('update',ms/1000);
       this.fire('framerender');
       if (this.autoRender || this.renderNextFrame) this.render();
       this.renderNextFrame=false;
@@ -1294,10 +1303,10 @@ function nativeAppTest() {
   return {...env,pc,device,create};
 }
 
-test('SDK 4.3 profiles install only their selected PlayCanvas systems and loaders',()=>{
+test('SDK 4.4 profiles install only their selected PlayCanvas systems and loaders',()=>{
   for (const profile of ['lightweight-2d',undefined,'advanced-3d']) {
     const {sdk,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'4.3.0');
+    assert.equal(sdk.SDK_VERSION,'4.4.0');
     const app=create({profile});
     assert.ok(app instanceof PlayCanvas.AppBase);
     const advanced=profile==='advanced-3d', world=profile!=='lightweight-2d';
@@ -1486,4 +1495,142 @@ test('Removing one light or camera preserves sibling effects and unregisters onl
   applyGraphics('auto');
   assert.equal(updates,2);
   off();off();other();runCleanups();
+});
+
+test('Native update time drives gameplay independently of real presentation deadlines',()=>{
+  const {create,sdk,applyGraphics,stepRaf,runCleanups}=nativeAppTest();
+  const app=create();
+  app.autoRender=app.renderNextFrame=false;
+  let t=1000, steps=0, draws=0, seconds=0;
+  function frames(count:number) {
+    for (let i=0;i<count;i++) {
+      stepRaf(20);
+      app.tick(t+=20);
+    }
+  }
+  const loop=sdk.createLoop((dt:number)=>{draws++;seconds+=dt;return false;},
+    {simulate:()=>steps++,fixedDt:.01,requestRender:true});
+  applyGraphics('performance');
+  loop.start(app);
+  frames(1);
+  for (const [speed,cap,expected] of [[1,.1,1],[.5,.1,.5],[0,.1,0],[1,.01,.5],[2,.1,2]]) {
+    app.timeScale=speed;
+    app.maxDeltaTime=cap;
+    draws=steps=seconds=0;
+    frames(50);
+    assert.equal(draws,30);
+    assert.equal(steps,Math.round(expected*100));
+    assert.ok(Math.abs(seconds-expected)<1e-6);
+  }
+  assert.equal(loop.getStats().droppedFrames,0);
+  loop.dispose();
+  app.destroy();runCleanups();
+});
+
+test('Input precedes PlayCanvas snapshots and survives a skipped draw or a substep without repeating',()=>{
+  const {create,sdk,applyGraphics,stepRaf,setHidden,runCleanups}=nativeAppTest();
+  let edge=0, snapshots=0, reads=0;
+  const keyboard={update(){edge=0;snapshots++;},off(){},detach(){}};
+  const app=create({keyboard});
+  app.autoRender=app.renderNextFrame=false;
+  let t=1000;
+  function frame(ms:number,flags=0){
+    edge=flags;stepRaf(ms);app.tick(t+=ms);
+    assert.equal(edge,0);
+  }
+  const actions:number[]=[], draws:number[]=[];
+  const simulation=sdk.createLoop(()=>false,{
+    input(){reads++;return edge;},
+    simulate(_dt:number,bits:number){actions.push(bits);},
+    fixedDt:.02,requestRender:true,
+  });
+  const presentation=sdk.createLoop((_dt:number,_elapsed:number,_mark:unknown,_alpha:unknown,bits:number)=>{
+    draws.push(bits);
+    return false;
+  },{input:()=>edge,requestRender:true});
+  applyGraphics('performance');
+  simulation.start(app);presentation.start(app);
+  frame(10);frame(5,1);frame(5,2);
+  assert.deepEqual(actions,[]);
+  assert.deepEqual(draws,[0]);
+  frame(55);
+  assert.deepEqual(actions,[3,0,0]);
+  assert.deepEqual(draws,[0,3]);
+  assert.equal(reads,snapshots);
+  frame(2,4);simulation.pause();frame(50,8);simulation.resume();
+  frame(20);frame(20);
+  assert.equal(actions.at(-1),0);
+  frame(2,16);setHidden(true);frame(100);setHidden(false);
+  frame(20);frame(20);
+  assert.equal(actions.at(-1),0);
+  frame(1,32);applyGraphics('performance',{},false,true);frame(20);
+  applyGraphics('performance');frame(20);frame(20);
+  assert.equal(actions.at(-1),0);
+  frame(1,64);app.timeScale=0;frame(50,128);app.timeScale=1;frame(20);
+  assert.equal(actions.at(-1),0);
+  simulation.dispose();presentation.dispose();app.destroy();runCleanups();
+});
+
+test('A render callback cannot consume pending simulation input before the first fixed step',()=>{
+  const {create,sdk,runCleanups}=nativeAppTest();
+  const app=create();
+  let edge=0;
+  const actions:number[]=[];
+  const loop=sdk.createLoop(()=>false,{input:()=>edge,fixedDt:.02,
+    simulate:(_dt:number,mask:number)=>actions.push(mask)});
+  loop.start(app);
+  app.update(0);
+  edge=1;app.update(.01);edge=0;app.update(.01);
+  assert.deepEqual(actions,[1]);
+  loop.dispose();app.destroy();runCleanups();
+});
+
+test('Registered sprite clips freeze on nested pauses and respect stop, replacement and removal',()=>{
+  const {create,sdk,applyGraphics,setHidden,runCleanups}=nativeAppTest();
+  const app=create({profile:'lightweight-2d',audio:false});
+  const sprite=new PlayCanvas.Sprite(app.graphicsDevice,{frameKeys:['0','1','2','3']});
+  function actor(){
+    const entity=new PlayCanvas.Entity('sprite',app);
+    app.root.addChild(entity);
+    entity.addComponent('sprite',{type:'animated'});
+    const component=entity.sprite!;
+    for (const name of ['run','jump']) component.addClip({name,fps:4,loop:true,sprite});
+    component.play('run');
+    return component;
+  }
+  const hero=actor(), menu=actor(), idle=actor();
+  idle.pause();
+  const loop=sdk.createLoop(()=>false);
+  loop.start(app);
+  const release=sdk.registerGameplayMotion({sprites:[hero,idle]});
+  const run=hero.currentClip;
+  app.update(.1);
+  const time=run.time;
+  loop.pause();
+  applyGraphics('auto',{},false,true);
+  loop.resume();
+  app.update(.2);
+  assert.equal(run.time,time);
+  assert.ok(menu.currentClip.time>time);
+  assert.ok(run.isPaused && idle.currentClip.isPaused);
+  setHidden(true);applyGraphics('auto');app.update(.1);
+  assert.equal(run.time,time);
+  setHidden(false);app.update(.1);
+  assert.ok(run.time>time && idle.currentClip.isPaused);
+  loop.pause();
+  const jump=hero.play('jump');
+  assert.ok(jump.isPaused);
+  loop.resume();
+  assert.ok(!jump.isPaused && jump.isPlaying);
+  loop.pause();hero.stop();loop.resume();
+  assert.equal(jump.isPlaying,false);
+  hero.play('run');loop.pause();
+  const also=sdk.registerGameplayMotion({sprites:[hero]});
+  release();release();
+  assert.ok(hero.currentClip.isPaused);
+  also();assert.ok(!hero.currentClip.isPaused);
+  const remove=sdk.registerGameplayMotion({sprites:[hero]});
+  hero.entity.removeComponent('sprite');
+  assert.equal(hero.hasEvent('beforeremove'),false);
+  remove();loop.dispose();app.destroy();sprite.destroy();runCleanups();
 });

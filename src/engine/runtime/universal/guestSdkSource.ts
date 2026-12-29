@@ -263,10 +263,17 @@ export function buildGuestSdkFactoryCode(): string {
     if (typeof tick !== 'function') throw new Error('createLoop requires a callback function.');
     var opts = options || {};
     var maxDt = Math.max(0.001, Math.min(0.25, Number(opts.maxDt) || 0.05));
-    var lastUpdate=null, preparing=false, generation=0;
+    const input=typeof opts.input==='function' ? opts.input : null;
+    const nativeLimit=opts.maxDt==null ? Infinity : maxDt;
+    var lastUpdate=null, pendingTime=0, actions=0, preparing=false, generation=0;
+    function takeActions(){
+      const value=actions;
+      actions=0;
+      return value;
+    }
     var simulation=typeof opts.simulate==='function' ? createFixedStep(function(step){
-      if (running && !disposed && !suspended()) opts.simulate(step);
-    },{fixedDt:opts.fixedDt,maxSubSteps:opts.maxSubSteps,maxFrameDt:maxDt}) : null;
+      if (running && !disposed && !suspended()) opts.simulate(step,takeActions());
+    },{fixedDt:opts.fixedDt,maxSubSteps:opts.maxSubSteps,maxFrameDt:Math.min(nativeLimit,.25)}) : null;
     var slowFrameMs = Number(opts.slowFrameMs) ? Math.max(18,Math.min(250,Number(opts.slowFrameMs))) : 0;
     var slowFrameBurstLimit = Math.max(1, Math.min(30, Math.floor(Number(opts.slowFrameBurstLimit) || 5)));
     var quality = opts.qualityHelper;
@@ -306,14 +313,17 @@ export function buildGuestSdkFactoryCode(): string {
         sections.reset();
       },
       reset:function(){
-        prevTime=0;
-        lastUpdate=null;
+        resetTime();
         consecutiveSlowFrames=0;
         fallbackGate=null;
         sections?.reset();
         intervals?.reset();
       }
     };
+    function resetTime(){
+      prevTime=pendingTime=actions=0;
+      lastUpdate=null;
+    }
     function nowMs() {
       return typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
     }
@@ -345,14 +355,14 @@ export function buildGuestSdkFactoryCode(): string {
       if (!running || disposed || rafId || suspended() || (hostPaused && !frameApp)) return;
       if (frameApp) {
         if (!subscribed) {
-          frameApp.on('framerender', frame);
+          frameApp.on('update', frame);
           subscribed = true;
         }
       } else rafId = requestAnimationFrame(frame);
     }
     function cancel() {
       if (subscribed) {
-        frameApp.off('framerender', frame);
+        frameApp.off('update', frame);
         subscribed = false;
       }
       if (rafId) {
@@ -385,20 +395,27 @@ export function buildGuestSdkFactoryCode(): string {
         }
       });
     }
-    function frame(ts) {
+    // For an app the argument is PlayCanvas time in seconds. Browser-only
+    // loops receive a RAF timestamp in milliseconds and need their own delta.
+    function frame(value) {
       rafId = 0;
-      if (!running || disposed) return;
-      if (hostPaused || suspended()) {
-        lastUpdate=null;
-        prevTime = 0;
-        return;
+      if (!running || disposed || hostPaused || suspended()) return;
+      const cur=binding ? binding.time : frameApp ? nowMs() : value;
+      const first=lastUpdate===null;
+      const delta=first ? 0 : frameApp ? Math.min(nativeLimit,Math.max(0,value)) :
+        Math.min(maxDt,Math.max(0,(cur-lastUpdate)/1000));
+      lastUpdate=cur;
+      // Read transient edges once per update, even on a skipped presentation.
+      // Carry optional action bits to exactly one simulation step or draw.
+      if (input) {
+        const bits=input(delta);
+        if (!running || disposed || suspended()) return;
+        actions=frameApp?.timeScale===0 ? 0 : actions | bits;
       }
-      var cur = binding ? binding.time : typeof ts === 'number' ? ts : nowMs();
+      if (frameApp) pendingTime=frameApp.timeScale===0 ? 0 : pendingTime+delta;
       if (simulation) {
-        if (lastUpdate===null) simulation.reset();
-        const delta=lastUpdate===null ? 0 : Math.min(maxDt,(cur-lastUpdate)/1000);
-        lastUpdate=cur;
-        simulation.update(delta);
+        if (first) simulation.reset();
+        if (delta>0) simulation.update(delta);
         if (!running || disposed || suspended()) return;
       }
       if (adaptive) {
@@ -410,7 +427,8 @@ export function buildGuestSdkFactoryCode(): string {
         }
       }
       var rawMs = prevTime > 0 ? Math.max(0, cur - prevTime) : 0;
-      var dt = prevTime > 0 ? Math.max(0, Math.min(maxDt, rawMs / 1000)) : 0;
+      const dt=frameApp ? Math.min(nativeLimit,pendingTime) : Math.min(maxDt,rawMs/1000);
+      pendingTime=0;
       prevTime = cur;
       if (rawMs > 0) {
         if (adaptive && !binding?.ticked) sampleResolution(clock,rawMs,cur);
@@ -439,11 +457,12 @@ export function buildGuestSdkFactoryCode(): string {
       elapsed += dt;
       var tickStart = sections || !binding?.ticked ? nowMs() : 0;
       var draw;
+      const alpha=simulation?.getAlpha(), drawActions=simulation ? 0 : takeActions();
       if (sections) {
         sections.begin(tickStart);
-        try {draw=simulation ? tick(dt,elapsed,sections.mark,simulation.getAlpha()) : tick(dt,elapsed,sections.mark);}
+        try {draw=tick(dt,elapsed,sections.mark,alpha,drawActions);}
         finally {sections.end();}
-      } else draw=simulation ? tick(dt,elapsed,undefined,simulation.getAlpha()) : tick(dt,elapsed);
+      } else draw=tick(dt,elapsed,undefined,alpha,drawActions);
       if (opts.requestRender===true && draw!==false && running && !disposed && frameApp && !suspended())
         frameApp.renderNextFrame=true;
       if (!binding?.ticked) {
@@ -457,13 +476,12 @@ export function buildGuestSdkFactoryCode(): string {
         } catch (_e) {}
       }
       maybeEmitTelemetry(cur);
-      if (running && !disposed) schedule();
+      if (!frameApp && running && !disposed) schedule();
     }
     function syncSchedule() {
-      lastUpdate=null;
+      resetTime();
       binding?.syncLoop(clock,running && !disposed && !suspended());
       sections?.reset();
-      prevTime = 0;
       consecutiveSlowFrames = 0;
       fallbackGate = null;
       if (suspended() || !running || disposed) {graphicsClocks.delete(clock);cancel();}
@@ -883,17 +901,21 @@ export function buildGuestSdkFactoryCode(): string {
     var maxSubSteps = Math.max(1, Math.min(12, Math.floor(Number(opts.maxSubSteps) || 4)));
     var maxFrameDt = Math.max(fixedDt, Math.min(0.25, Number(opts.maxFrameDt) || 0.1));
     var accumulator = 0;
+    // Round only at a step boundary. Repeated subtraction can leave an
+    // integral number of steps a few machine epsilons short.
+    const boundary=fixedDt-Number.EPSILON*8;
     function update(dt) {
       var clamped = Math.max(0, Math.min(maxFrameDt, Number(dt) || 0));
       accumulator += clamped;
       var steps = 0;
-      while (accumulator >= fixedDt && steps < maxSubSteps) {
+      while (accumulator >= boundary && steps < maxSubSteps) {
         stepFn(fixedDt);
         accumulator -= fixedDt;
         steps++;
       }
       // Discard only overdue whole steps. Preserve interpolation phase.
       if (steps >= maxSubSteps && accumulator >= fixedDt) accumulator %= fixedDt;
+      if (accumulator<0 || accumulator>=boundary) accumulator=0;
       return steps;
     }
     function reset() {
