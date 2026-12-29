@@ -9,6 +9,9 @@ The game sandbox supplies one external package, `playcanvas`. The optional `stud
 | Matter.js, Rapier, or `createPhysicsSleep` | Review the movement model. Use PlayCanvas transforms, bounding boxes, spheres and rays with bounded fixed steps for simple collisions. Full rigid-body dynamics require a separate physics library and are unavailable here. |
 | Draco or Meshopt decoding | Export self-contained, uncompressed GLB models before import. Load with `StudyVerseAssets.loadModel(app, path)` and instantiate the render entity. |
 | Basis or KTX2 transcoding | Export raster textures or DDS with authored mip levels. Existing KTX2 bytes can still be stored and exported. |
+| `bindGraphicsEngine` | Import `playcanvas` directly. The compiler connects the engine to StudyVerse once per sandbox. |
+| `loadTextureBitmap` | Use `await StudyVerseAssets.loadTexture(app, path, options)`. Assign the returned handle’s `texture` to a material and call `dispose()` on the handle when finished. |
+| `reportTextureSavings` | Remove manual reports. StudyVerse records savings during resizing. |
 | `getImageUrl(path)` | Use `await StudyVerseAssets.loadTexture(app, path)` for PlayCanvas textures. For an HTML image, use `await StudyVerseAssets.getObjectUrl(path)` and release the path when finished. |
 | `getGlbBytes(path)` | Use `await StudyVerseAssets.loadModel(app, path)` for PlayCanvas models or `await StudyVerseAssets.readBytes(path)` for a private copy of the data. |
 | `loadDds`, `fitColorMap` or manual texture uploads | Use `StudyVerseAssets.loadTexture(app, path, options)`. Choose linear sampling for data maps with `srgb: false`. |
@@ -16,7 +19,7 @@ The game sandbox supplies one external package, `playcanvas`. The optional `stud
 | `advanced-3d` | Use `standard-3d` and enable only the native features the scene uses with `sprites: true`, `particles: true` and `batching: true`. |
 | A separate browser frame loop | For new projects, start the application once and attach a capped SDK loop with `loop.start(app)`. |
 
-SDK 4.20.0 rejects earlier SDK locks. Resolve retired imports, opt into required systems and rebuild with the current packages. Previously exported runnable games retain their own code until rebuilt. Local WebAssembly jobs remain available only when the project declares a WebAssembly asset. No physics or decoder package is downloaded for them.
+SDK 4.21.0 rejects earlier SDK locks. Resolve retired imports, opt into required systems and rebuild with the current packages. Previously exported runnable games retain their own code until rebuilt. Local WebAssembly jobs remain available only when the project declares a WebAssembly asset. No physics or decoder package is downloaded for them.
 
 Session Live Test, saved practice and exported games use the same inspected dimensions to select the PlayCanvas texture loader. Inline bytes travel separately from the manifest. The asset store keeps only the decoded bytes.
 
@@ -39,7 +42,7 @@ export async function loadSurface(app, material, path, signal, priority) {
 }
 ```
 
-PNG, JPEG, WebP and AVIF use the active texture quality and device size limit. On devices with ImageBitmap support, PlayCanvas loads compatible full-size textures through `app.assets.load`. Images that need resizing still use the SDK decoder. Pass `original: true` for atlases within the hardware limit. DDS requires compatible block compression. Set `maxSize` to select an authored mip level. Pinned and leased sources keep the original bytes and copy only the requested levels for upload. Supply a raster fallback for unsupported devices. The handle exposes `gpuBytes` for the world streamer and a safe repeatable `dispose()` method.
+PNG, JPEG, WebP and AVIF use the active texture quality and device size limit. PlayCanvas loads compatible full-size textures through `app.assets.load` using the device’s image decoder. When PlayCanvas selects an image element, full-size textures work without `createImageBitmap`. Resizing requires bitmap support. Provide a smaller image when a device cannot resize to the requested limit. Pass `original: true` for atlases within the hardware limit. DDS requires compatible block compression. Set `maxSize` to select an authored mip level. Pinned and leased sources keep the original bytes and copy only the requested levels for upload. Supply a raster fallback for unsupported devices. The handle exposes `gpuBytes` for the world streamer and a safe repeatable `dispose()` method.
 
 ## Loading models at different quality settings
 
@@ -70,7 +73,7 @@ Register gameplay slots with `registerGameplayMotion({ sounds: [{ component: ent
 
 For distant decorative actors, set `entity.anim.evaluationInterval` from the current performance profile and restore it on approach. Keep timing-sensitive clips at 1. Animated sprite clips only need the native sprite system.
 
-For manual graphics, call `setAutomaticGraphics(false)` and pass `{adaptive:false, emitTelemetry:false}` to `createLoop`. The SDK skips presentation timing while no loop, profiler, slow-frame callback or performance overlay needs it. Memory checks still use the PlayCanvas render timestamp. The first `loop.getStats()` call opts that loop into sampling until it stops. Without existing samples, FPS starts at zero and percentiles start at null.
+For fixed resolution, set `emitTelemetry:false` on every active loop to skip frame history while no profiler, performance overlay, slow-frame callback or stats request needs it. Dynamic resolution still samples presentations. Frame caps use PlayCanvas tick intervals independently of frame history. Leave `adaptive` enabled for capped game callbacks, or pass `adaptive:false` to run on every engine update. For manual graphics, call `setAutomaticGraphics(false)` and choose your own rendering cadence. Memory checks still use the PlayCanvas render timestamp. The first `loop.getStats()` call opts that loop into sampling until it stops. Without existing samples, FPS starts at zero and percentiles start at null.
 
 FPS and mean frame time use the most recent 120 presentation intervals. Active draw intervals over one second count in full toward those metrics and stall statistics. Automatic graphics counts at most 250 ms per interval and waits for multiple intervals before assessing load. Pauses, hidden tabs, XR and device restoration interrupt the measurement window.
 

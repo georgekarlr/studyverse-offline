@@ -496,9 +496,9 @@ test('P08.06: IDE diagnostics warn on missing asset refs, huge textures, excessi
 });
 
 test('Session exit handles orphaned, adopted, already destroyed and late native devices once',async()=>{
-  const {sdk,runCleanups}=loadGuestSdkInMockEnv();
+  const {sdk,bindPlayCanvas,runCleanups}=loadGuestSdkInMockEnv();
   const destroyed:number[]=[];
-  const pc=sdk.bindGraphicsEngine('playcanvas',{...PlayCanvas,async createGraphicsDevice(){
+  const pc=bindPlayCanvas({...PlayCanvas,async createGraphicsDevice(){
     const device=new PlayCanvas.NullGraphicsDevice();
     Object.defineProperty(device,'deviceType',{value:'webgl2'});
     const index=destroyed.push(0)-1;
@@ -520,12 +520,12 @@ test('Session exit handles orphaned, adopted, already destroyed and late native 
 
 test('PlayCanvas devices supply limits and recovery events without an extra context', async () => {
   const env = loadGuestSdkInMockEnv({ deviceMemory: 8 });
-  const { sdk } = env;
+  const { sdk,bindPlayCanvas } = env;
   const device = Object.assign(new EventHandler(), {
     canvas: {clientWidth: 2000, clientHeight: 1200},
     deviceType: 'webgpu', maxTextureSize: 8192, textureFloatRenderable: true,
   });
-  const pc = sdk.bindGraphicsEngine('playcanvas', {
+  const pc = bindPlayCanvas({
     createGraphicsDevice: async () => device,
     Application: class extends EventHandler { graphicsDevice = device; },
   });
@@ -573,7 +573,7 @@ test('Engine tick owns precompilation, profiling, pause, resume and disposal', a
     async precompile() { compiled++; }
     render() {}
   }
-  const pc = env.sdk.bindGraphicsEngine('playcanvas', {Application: App});
+  const pc = env.bindPlayCanvas({Application: App});
   const app: App = new pc.Application();
   assert.equal(await env.sdk.prewarmShaders(app, app.scene), false);
   app.frameRequestId = 1;
@@ -642,7 +642,7 @@ test('PlayCanvas frame events cap presentation without replacing engine methods'
       return due;
     }
   }
-  const pc = env.sdk.bindGraphicsEngine('playcanvas', {Application:App, RESOLUTION_AUTO:'AUTO'});
+  const pc = env.bindPlayCanvas({Application:App, RESOLUTION_AUTO:'AUTO'});
   const app: App = new pc.Application();
   const light = {castShadows:true, shadowResolution:4096};
   let changes=0;
@@ -679,7 +679,7 @@ test('PlayCanvas frame events cap presentation without replacing engine methods'
 
 test('Only explicitly bound PlayCanvas loops run and share the presentation cap', () => {
   const env = loadGuestSdkInMockEnv();
-  const {sdk} = env;
+  const {sdk,bindPlayCanvas} = env;
   const device = Object.assign(new EventHandler(), {canvas:{},deviceType:'webgpu'});
   class App extends EventHandler {
     graphicsDevice=device;
@@ -700,7 +700,7 @@ test('Only explicitly bound PlayCanvas loops run and share the presentation cap'
       return drew;
     }
   }
-  const pc=sdk.bindGraphicsEngine('playcanvas',{Application:App});
+  const pc=bindPlayCanvas({Application:App});
   let calls=0, other=0;
   const loop=sdk.createLoop(()=>calls++);
   assert.throws(()=>loop.start(),/PlayCanvas/);
@@ -744,7 +744,7 @@ test('Only explicitly bound PlayCanvas loops run and share the presentation cap'
 
 test('PlayCanvas owns automatic resolution and animation evaluation', () => {
   const env=loadGuestSdkInMockEnv();
-  const {sdk}=env;
+  const {sdk,bindPlayCanvas}=env;
   const canvas={width:320,height:240,clientWidth:400,clientHeight:300,style:{width:'100%',height:'100%'}};
   const device=Object.assign(new EventHandler(),{canvas,deviceType:'webgl2',maxPixelRatio:1,maxTextureSize:4096});
   class App extends EventHandler {
@@ -770,7 +770,7 @@ test('PlayCanvas owns automatic resolution and animation evaluation', () => {
     entity=new PlayCanvas.Entity('Character');
     constructor(readonly system:{app:App}){super();}
   }
-  const pc=sdk.bindGraphicsEngine('playcanvas',{Application:App,RESOLUTION_AUTO:'auto',
+  const pc=bindPlayCanvas({Application:App,RESOLUTION_AUTO:'auto',
     AnimComponent:Anim,OFFSCREENUPDATE_FULL:'full',OFFSCREENUPDATE_STATE:'state'});
   const app:App=new pc.Application();
   const sizes:number[][]=[];
@@ -850,6 +850,9 @@ test('Manual rendering retains memory checks and enables statistics only for act
   assert.equal(reads.draw,before);
   const loop=sdk.createLoop(()=>{}, {emitTelemetry:false});
   loop.start(app);
+  for (let i=0;i<12;i++) app.step(1000/60);
+  assert.equal(reads.draw,before);
+  assert.equal(loop.getStats().fps,0);
   for (let i=0;i<12;i++) app.step(1000/60);
   assert.equal(loop.getStats().fps,60);
   assert.ok(reads.draw>before);
@@ -1367,10 +1370,10 @@ test('PlayCanvas evaluates rigid tracks and gameplay pause preserves authored an
   app.destroy();runCleanups();
 });
 
-test('SDK 4.20 profiles install only their selected PlayCanvas systems and loaders',()=>{
+test('SDK 4.21 profiles install only their selected PlayCanvas systems and loaders',()=>{
   for (const profile of ['lightweight-2d',undefined]) {
     const {sdk,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'4.20.0');
+    assert.equal(sdk.SDK_VERSION,'4.21.0');
     const app=create({profile});
     assert.ok(app instanceof PlayCanvas.AppBase);
     const world=profile!=='lightweight-2d';
@@ -2026,8 +2029,8 @@ test('World prefetch reads native VRAM between frames and preserves the requeste
 });
 
 test('Device creation avoids a second MSAA pass and preserves explicit project settings',async()=>{
-  const {sdk,runCleanups}=loadGuestSdkInMockEnv({launch:'sv-game:high-performance:warm'});
-  const pc=sdk.bindGraphicsEngine('playcanvas',{createGraphicsDevice:async (_:unknown,options:unknown)=>options});
+  const {sdk,bindPlayCanvas,runCleanups}=loadGuestSdkInMockEnv({launch:'sv-game:high-performance:warm'});
+  const pc=bindPlayCanvas({createGraphicsDevice:async (_:unknown,options:unknown)=>options});
   const original=Object.freeze({deviceTypes:Object.freeze(['webgpu'])});
   const defaults=await pc.createGraphicsDevice({},original);
   assert.equal(defaults.antialias,false);
@@ -2175,7 +2178,7 @@ test('Hard canvas limits prevent transient oversized renders and return uncapped
     observe(){}
     disconnect(){disconnected=true;}
   }
-  const {sdk,mockWindow,applyGraphics,runCleanups}=loadGuestSdkInMockEnv({observer:Observer});
+  const {sdk,bindPlayCanvas,mockWindow,applyGraphics,runCleanups}=loadGuestSdkInMockEnv({observer:Observer});
   const density=new EventTarget();
   const queries:string[]=[];
   mockWindow.matchMedia=(query:string)=>{queries.push(query);return density;};
@@ -2208,7 +2211,7 @@ test('Hard canvas limits prevent transient oversized renders and return uncapped
       this.resolutionMode=mode;device.resizeCanvas(w,h);
     }
   }
-  const pc=sdk.bindGraphicsEngine('playcanvas',{Application:App,RESOLUTION_AUTO:'auto',RESOLUTION_FIXED:'fixed'});
+  const pc=bindPlayCanvas({Application:App,RESOLUTION_AUTO:'auto',RESOLUTION_FIXED:'fixed'});
   const app:App=new pc.Application();
   const view=sdk.observeViewport(app,()=>{},{maxDpr:1});
   assert.equal(app.resolutionMode,'fixed');
@@ -2370,9 +2373,9 @@ test('Explicitly disposed helpers release their sandbox cleanup entries',()=>{
 });
 
 test('A bare PlayCanvas AppBase uses just the bridge and native lifecycle',()=>{
-  const {sdk,applyGraphics,stepRaf,pendingFrames,runCleanups}=loadGuestSdkInMockEnv({bridgeOnly:true});
-  assert.deepEqual(Object.keys(sdk),['bindGraphicsEngine']);
-  const pc=sdk.bindGraphicsEngine('playcanvas',PlayCanvas);
+  const {sdk,bindPlayCanvas,applyGraphics,stepRaf,pendingFrames,runCleanups}=loadGuestSdkInMockEnv({bridgeOnly:true});
+  assert.deepEqual(Object.keys(sdk),[]);
+  const pc=bindPlayCanvas(PlayCanvas);
   const device=new PlayCanvas.NullGraphicsDevice();
   Object.defineProperty(device,'deviceType',{value:'webgl2'});
   const app=new pc.AppBase(device.canvas);
@@ -2421,8 +2424,8 @@ test('Low uses a single native SMAA pass group and releases it on change',()=>{
 });
 
 test('Closing a native loading screen releases an initialized AppBase before start',()=>{
-  const {sdk,runCleanups}=loadGuestSdkInMockEnv({bridgeOnly:true});
-  const pc=sdk.bindGraphicsEngine('playcanvas',PlayCanvas);
+  const {sdk,bindPlayCanvas,runCleanups}=loadGuestSdkInMockEnv({bridgeOnly:true});
+  const pc=bindPlayCanvas(PlayCanvas);
   const device=new PlayCanvas.NullGraphicsDevice();
   const app=new pc.AppBase(device.canvas);
   app.init(Object.assign(new pc.AppOptions(),{graphicsDevice:device,devtools:false}));
@@ -2433,11 +2436,15 @@ test('Closing a native loading screen releases an initialized AppBase before sta
   assert.ok(!app.graphicsDevice);
 });
 
-test('IDE flags retired synchronous asset calls with native and asynchronous replacements',()=>{
+test('IDE explains retired asset calls and automatic texture accounting',()=>{
   const diagnostics=evaluateProjectResourceDiagnostics([{path:'main.js',content:[
     "window.StudyVerseAssets.getImageUrl('tile.png')",
-    "StudyVerseAssets.getGlbBytes('mesh.glb')"
+    "StudyVerseAssets.getGlbBytes('mesh.glb')",
+    "StudyVerseAssets.loadTextureBitmap('tile.png')",
+    "window.StudyVerseAssets.reportTextureSavings(2048)"
   ].join('\n')}],[]);
   assert.ok(diagnostics.some(d=>d.line===1 && /loadTexture.*getObjectUrl/.test(d.message)));
   assert.ok(diagnostics.some(d=>d.line===2 && /loadModel.*readBytes/.test(d.message)));
+  assert.ok(diagnostics.some(d=>d.line===3 && /loadTexture.*dispose/.test(d.message)));
+  assert.ok(diagnostics.some(d=>d.line===4 && /measures texture savings/.test(d.message)));
 });

@@ -21,11 +21,11 @@ class MemoryApp extends EventHandler {
 }
 
 test('4.14 counts PlayCanvas memory and samples it once per device, through loss and teardown',()=>{
-  const {sdk,stepRaf,runCleanups}=loadGuestSdkInMockEnv({deviceMemory:8});
+  const {sdk,bindPlayCanvas,stepRaf,runCleanups}=loadGuestSdkInMockEnv({deviceMemory:8});
   const tracker=sdk.createResourceTracker();
   const mib=1024**2;
   assert.equal(tracker.getStats().maxBytes,256*mib);
-  const pc=sdk.bindGraphicsEngine('playcanvas',{Application:MemoryApp});
+  const pc=bindPlayCanvas({Application:MemoryApp});
   const shared=memoryDevice(120*mib),independent=memoryDevice(120*mib);
   const a=new pc.Application(shared),b=new pc.Application(shared);
   a.render();b.render();
@@ -48,12 +48,12 @@ test('4.14 counts PlayCanvas memory and samples it once per device, through loss
 
 test('Pressure cleanup samples the owning device once per allocation and stops at 75% without another draw',t=>{
   t.mock.timers.enable({apis:['setTimeout']});
-  const {sdk,mockWindow,runCleanups}=loadGuestSdkInMockEnv();
+  const {sdk,bindPlayCanvas,mockWindow,runCleanups}=loadGuestSdkInMockEnv();
   t.after(runCleanups);
   const mib=1024**2;
   mockWindow.__STUDYVERSE_POLICY__={workingSetBudgetBytes:16*mib};
   const cache=sdk.createResourceTracker();
-  const pc=sdk.bindGraphicsEngine('playcanvas',{Application:MemoryApp});
+  const pc=bindPlayCanvas({Application:MemoryApp});
   const primary=memoryDevice(15*mib),other=memoryDevice(mib/8);
   const a=new pc.Application(primary),b=new pc.Application(other);
   const freed:number[]=[];
@@ -773,8 +773,9 @@ test('Only a visible overlay or an active profiled loop measures scene preparati
     for (let i=0;i<120;i++) app.step(1000/60);
     return reads;
   };
-  assert.equal(measure(),120);
+  assert.equal(measure(),0);
   assert.equal(normal.getStats().cpuSubmissionMs,null);
+  assert.equal(measure(),120);
   assert.equal(app.hasEvent('prerender'),false);
   applyGraphics('high',{},true);
   assert.equal(measure(),360);
@@ -1261,4 +1262,107 @@ test('Manual on-demand rendering shares timing only while a consumer needs it',t
   profile.dispose();
   assert.equal(app.hasEvent('frameend'),false);
   assert.equal(app.hasEvent('prerender'),false);
+});
+
+test('The private PlayCanvas connection attaches only one set of frame and teardown listeners',()=>{
+  let reads=0,reports=0,destroys=0;
+  const env=loadGuestSdkInMockEnv({clockRead:()=>reads++});
+  const {sdk,bindPlayCanvas,mockWindow,runCleanups}=env;
+  const device=Object.assign(new EventHandler(),{deviceType:'webgl2',canvas:{}});
+  class App extends EventHandler {
+    graphicsDevice=device;
+    autoRender=true;
+    stats={frame:{renderStart:0},vramTotalBytes:0};
+    render(){this.fire('postrender');}
+    destroy(){destroys++;this.fire('destroy');}
+  }
+  const library={Application:App};
+  const pc=bindPlayCanvas(library);
+  assert.equal(bindPlayCanvas(library),pc);
+  assert.equal(bindPlayCanvas(pc),pc);
+  const app=new pc.Application();
+  const loop=sdk.createLoop(()=>{});
+  loop.start(app);
+  mockWindow.__STUDYVERSE_REPORT_DIAGNOSTIC__=(report:{stage:string})=>{
+    if (report.stage==='render') reports++;
+  };
+  const before=reads;
+  for(let i=0;i<600;i++){
+    env.stepRaf(16);
+    app.fire('frameupdate',16);
+    app.fire('update',.016);
+    app.fire('framerender');
+    app.render();
+    app.fire('frameend');
+  }
+  assert.equal(reads-before,600);
+  assert.equal(reports,9);
+  runCleanups();
+  assert.equal(destroys,1);
+});
+
+test('Fixed graphics skip unused presentation timing across caps, overlay and dynamic resolution changes',t=>{
+  for (const adaptive of [false,true]) {
+    let reads=0,ticks=0;
+    const {app,sdk,applyGraphics,runCleanups}=performanceApp(loadGuestSdkInMockEnv({
+      clockRead:()=>reads++,launch:'sv-game:default:warm'
+    }));
+    t.after(runCleanups);
+    const loop=sdk.createLoop(()=>{ticks++;},{adaptive,emitTelemetry:false});
+    loop.start(app);
+    const hooks=()=>['frameupdate','framerender','frameend','postrender'].map(event=>app.hasEvent(event));
+    const silent=[false,false,false,true],timed=[true,true,true,true];
+    for (const mode of ['auto','high']) {
+      applyGraphics(mode,{dynamic:'off',fps:'unlimited'});
+      assert.deepEqual(hooks(),silent);
+      const start=reads,draws=app.draws,updates=ticks;
+      for(let i=0;i<600;i++) app.step(16);
+      assert.deepEqual([reads-start,app.draws-draws,ticks-updates],[0,600,600]);
+    }
+    applyGraphics('performance');
+    assert.deepEqual(hooks(),[true,true,false,true]);
+    const start=reads,draws=app.draws,updates=ticks;
+    for(let i=0;i<240;i++) app.step(1000/120);
+    assert.deepEqual([reads-start,app.draws-draws,ticks-updates],[0,60,adaptive?60:240]);
+    app.renderNextFrame=true;
+    app.step(1);
+    assert.equal(app.draws,draws+61);
+    applyGraphics('performance',{},true);
+    assert.deepEqual(hooks(),timed);
+    applyGraphics('performance',{},false,true);
+    assert.deepEqual(hooks(),[false,false,false,false]);
+    applyGraphics('auto');
+    assert.deepEqual(hooks(),timed);
+    applyGraphics('auto',{dynamic:'off'});
+    assert.deepEqual(hooks(),silent);
+    assert.equal(loop.getStats().fps,0);
+    assert.deepEqual(hooks(),timed);
+    app.step(16);app.step(16);
+    assert.equal(loop.getStats().fps,62.5);
+    loop.stop();loop.start(app);
+    assert.deepEqual(hooks(),silent);
+  }
+});
+
+test('Enabling timing midway through a capped interval preserves native draw deadlines',t=>{
+  for (const change of ['stats','overlay','second loop']) {
+    const {app,sdk,applyGraphics,runCleanups}=performanceApp();
+    t.after(runCleanups);
+    const loop=sdk.createLoop(()=>{},{emitTelemetry:false}),reporting=sdk.createLoop(()=>{});
+    loop.start(app);
+    applyGraphics('performance');
+    const drawn=[];
+    for (let tick=1;tick<=16;tick++) {
+      if (change==='stats' && tick===2) loop.getStats();
+      if (change==='overlay' && tick%2===0) applyGraphics('performance',{},tick%4===2);
+      if (change==='second loop' && tick%2===0) {
+        if (tick%4===2) reporting.start(app);
+        else reporting.stop();
+      }
+      const before=app.draws;
+      app.step(1000/120);
+      if (app.draws>before) drawn.push(tick);
+    }
+    assert.deepEqual(drawn,[1,5,9,13],change);
+  }
 });

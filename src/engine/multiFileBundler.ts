@@ -7,7 +7,7 @@ import type {
 } from '../types/study';
 import type { LocalEngineBundle } from './runtime/localEngineBundle';
 import {
-  emitPackageModuleFactories,
+  emitPlayCanvasModuleFactory,
   type PackageBundleId,
 } from './runtime/localPackageBundles';
 import { findHtmlEntry, parseLocalHtmlEntry } from './localHtmlEntry';
@@ -657,10 +657,10 @@ export function compileMultiFileRuntime(opts: {
   }
 
   const includeSdk = resolvedGraph.builtinIds.includes(UNIVERSAL_SDK_BUILTIN_ID);
-  if (includeSdk || mergedBundles.has('playcanvas')) {
-    moduleFactories.push(createGuestSdkModuleFactoryProperty(!includeSdk, resolvedGraph.sdkImports));
+  const engineFactory = emitPlayCanvasModuleFactory(mergedBundles);
+  if (includeSdk || engineFactory) {
+    moduleFactories.push(createGuestSdkModuleFactoryProperty(!includeSdk, resolvedGraph.sdkImports, engineFactory));
   }
-  moduleFactories.push(...emitPackageModuleFactories(mergedBundles));
 
   const beforeEntry=html?`\n__container.style.display='contents';\n__container.innerHTML=${JSON.stringify(html.body).replace(/</g,'\\u003c')};\nvar __moduleItem=Object.assign({},__item,{id:typeof __item.id==='string'&&__item.id?__item.id:'offline-study-item'});\nwindow.GameSDK={module:Object.freeze({getItem:async function(){return __moduleItem;},submitAnswer:async function(proposal){if(__submitted)throw new Error('Answer already submitted.');var decode=(${LOCAL_HTML_PROPOSAL_DECODER});ctx.submit(decode(__moduleItem,proposal));return {ok:true};},exitToStandard:async function(){if(window.parent!==window)window.parent.postMessage({type:'STUDYVERSE_EXIT',token:__token},'*');else window.location.reload();}})};\n`:'';
   const mountCode =

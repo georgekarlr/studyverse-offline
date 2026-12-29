@@ -632,7 +632,7 @@ test('Native unload and registry removal let raster textures reload before old h
   }
 });
 
-function textureGuest(edge=1,known=false){
+function textureGuest(edge=1,known=false,bitmap=true){
   const entry={path:'map.png',mimeType:'image/png',byteLength:1,...(known ? {width:edge,height:edge} : {})};
   const source=buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest:[entry]});
   const device=new NullGraphicsDevice();
@@ -652,10 +652,10 @@ function textureGuest(edge=1,known=false){
     __installInlineAssets([{path:'map.png',mediaType:'image/png',dataBase64:'AA=='}]);
     return window.StudyVerseAssets;
   `)({addEventListener(){},removeEventListener(){}},
-    async (_image:unknown,opts?:ImageBitmapOptions)=>{
+    bitmap ? async (_image:unknown,opts?:ImageBitmapOptions)=>{
       counts.decodes++;
       return {width:opts?.resizeWidth ?? edge,height:opts?.resizeHeight ?? edge,close(){counts.closed++;}};
-    },app,{Asset});
+    } : undefined,app,{Asset});
   return {app,api,entry,counts};
 }
 
@@ -746,6 +746,46 @@ test('Unknown image dimensions keep concurrent color and data maps at their requ
   for (const handle of [color,full,small,copy]) handle.dispose();
   assert.equal(counts.closed,counts.decodes);
   app.destroy();api.dispose();
+});
+
+test('Native image elements work without bitmap creation and still enforce texture limits',async t=>{
+  const original=Object.getOwnPropertyDescriptor(globalThis,'Image');
+  let images=0;
+  class LocalImage {
+    width=512;
+    height=512;
+    onload!:()=>void;
+    set src(url:string) {
+      assert.match(url,/^blob:/);
+      images++;
+      queueMicrotask(()=>this.onload());
+    }
+  }
+  Object.defineProperty(globalThis,'Image',{configurable:true,value:LocalImage});
+  t.after(()=>{
+    if (original) Object.defineProperty(globalThis,'Image',original);
+    else Reflect.deleteProperty(globalThis,'Image');
+  });
+  for (const [known,bitmap] of [[true,false],[false,false],[true,true]]) {
+    const {app,api,entry,counts}=textureGuest(512,known,bitmap);
+    t.after(()=>{app.destroy();api.dispose();});
+    const handler=app.loader.getHandler('texture') as TextureHandler;
+    const initial=handler.parsers.length, before=images;
+    const full=await api.loadTexture(app,entry.path);
+    assert.ok(full.texture.getSource() instanceof LocalImage);
+    assert.equal(images,before+1);
+    assert.equal(counts.decodes,0);
+    if (known) assert.equal(handler.parsers.length,initial);
+    const linear=await api.loadTexture(app,entry.path,{srgb:false});
+    assert.equal(linear.texture.getSource(),full.texture.getSource());
+    assert.equal((app.assets.list()[0].file as {contents:unknown}).contents,null);
+    if (!bitmap) {
+      await assert.rejects(api.loadTexture(app,entry.path,{maxSize:128}),/texture limit/);
+      assert.equal(app.assets.list().length,2);
+    }
+    full.dispose();linear.dispose();
+    assert.equal(app.assets.list().length,0);
+  }
 });
 
 test('The native PlayCanvas image parser reads local pixels with straight alpha and releases encoded bytes',async()=>{

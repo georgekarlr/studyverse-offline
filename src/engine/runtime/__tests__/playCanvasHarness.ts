@@ -111,8 +111,8 @@ export function loadGuestSdkInMockEnv(overrides: {
     if (globalThis.Worker) Worker = globalThis.Worker;
     const mod = { exports: {} };
     const factory = ${buildGuestSdkFactoryCode(overrides.bridgeOnly)};
-    factory(mod);
-    return { sdk: mod.exports, runCleanups: runRegisteredSdkCleanups, cleanupCount:()=>__sdkCleanups.size, Worker: globalThis.Worker };
+    const bindPlayCanvas=factory(mod);
+    return { bindPlayCanvas, sdk: mod.exports, runCleanups: runRegisteredSdkCleanups, cleanupCount:()=>__sdkCleanups.size, Worker: globalThis.Worker };
     `
   );
 
@@ -153,6 +153,7 @@ export function loadGuestSdkInMockEnv(overrides: {
     pendingFrames: () => rafQueue.size,
     cleanupCount: res.cleanupCount as () => number,
     sdk: res.sdk as Record<string, any>,
+    bindPlayCanvas: res.bindPlayCanvas as (pc:object)=>any,
     runCleanups: res.runCleanups as () => void,
     TrackedWorker: res.Worker as new (url: string) => unknown,
     cleanups,
@@ -200,7 +201,7 @@ export function performanceApp(env=loadGuestSdkInMockEnv({launch:'sv-game:defaul
       this.fire('frameend');
     }
   }
-  const pc=env.sdk.bindGraphicsEngine('playcanvas',{Application:App, RESOLUTION_AUTO:'auto',
+  const pc=env.bindPlayCanvas({Application:App, RESOLUTION_AUTO:'auto',
     SHADOWUPDATE_NONE:0, SHADOWUPDATE_THISFRAME:1, SHADOWUPDATE_REALTIME:2});
   const app:App=new pc.Application();
   return {...env,app,device,profiler};
@@ -208,7 +209,7 @@ export function performanceApp(env=loadGuestSdkInMockEnv({launch:'sv-game:defaul
 
 export function nativeAppTest(assetSource='',deviceType:'webgl2'|'webgpu'='webgl2') {
   const env=loadGuestSdkInMockEnv({assetSource});
-  const pc=env.sdk.bindGraphicsEngine('playcanvas',PlayCanvas);
+  const pc=env.bindPlayCanvas(PlayCanvas);
   // Use native systems and resource handlers with a CPU-only test device.
   const device=new PlayCanvas.NullGraphicsDevice();
   Object.defineProperty(device,'deviceType',{value:deviceType});

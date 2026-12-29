@@ -731,13 +731,8 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     loadProgressive: __loadProgressive,
     createLod: __createLod,
     loadTexture: __loadTexture,
-    loadTextureBitmap: (path,opts)=>__loadTextureBitmap(path,opts),
     setTextureQuality: __setTextureQuality,
     getTextureLimit: () => __textureLimit(),
-    reportTextureSavings: bytes => {
-      if (!__assetDisposed && Number.isSafeInteger(bytes) && bytes>0 && bytes<=96*1024*1024)
-        __recordTextureReduction(bytes);
-    },
     supportsTextureQuality: __supportsTextureQuality,
     ` : ''}
     ${withWasm ? `

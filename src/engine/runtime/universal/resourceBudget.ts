@@ -278,6 +278,8 @@ const retiredAssetMessages: Readonly<Record<string,string>> = {
   getModelData: 'Use await StudyVerseAssets.loadModel(app, path) and call asset.resource.instantiateRenderEntity().',
   fitColorMap: 'Use StudyVerseAssets.loadTexture(app, path) for quality-scaled PlayCanvas textures.',
   loadDds: 'Use StudyVerseAssets.loadTexture(app, path) for DDS textures.',
+  loadTextureBitmap: 'Use await StudyVerseAssets.loadTexture(app, path) and dispose the handle when finished.',
+  reportTextureSavings: 'Remove this call. StudyVerse measures texture savings during loading.',
   getImageUrl: 'Use await StudyVerseAssets.loadTexture(app, path) for PlayCanvas or await StudyVerseAssets.getObjectUrl(path) for HTML.',
   getGlbBytes: 'Use await StudyVerseAssets.loadModel(app, path) for PlayCanvas or await StudyVerseAssets.readBytes(path) for raw data.',
 };

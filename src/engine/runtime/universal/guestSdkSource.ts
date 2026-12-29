@@ -183,11 +183,11 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false, imports?: readonly 
 `;
   // A direct PlayCanvas import needs only the host bridge. Keep optional
   // game services out of the sandbox until the project imports the SDK.
-  if (bridgeOnly) return core + 'module.exports=Object.freeze({bindGraphicsEngine});}';
+  if (bridgeOnly) return core + 'module.exports=Object.freeze({});return bindPlayCanvas;}';
   // Select only trusted contract names. Unknown or computed namespace access
   // keeps the complete public interface. Dependencies stay private.
   const names = imports === undefined ? UNIVERSAL_SDK_EXPORTS :
-    UNIVERSAL_SDK_EXPORTS.filter(name => name === 'bindGraphicsEngine' || imports.includes(name));
+    UNIVERSAL_SDK_EXPORTS.filter(name => imports.includes(name));
   const needed = new Set<UniversalSdkExportName>(names);
   for (const name of needed) {
     for (const dependency of dependencies[name] ?? []) needed.add(dependency);
@@ -196,11 +196,25 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false, imports?: readonly 
   const fields = names.map(name => name === 'reportGraphicsDiagnostic' ? 'reportGraphicsDiagnostic:emitSdkDiagnostic' : name);
   return `${core}${source}
   module.exports = Object.freeze({__esModule:true,${fields.join(',')}});
+  return bindPlayCanvas;
 }`;
 }
 
-export function createGuestSdkModuleFactoryProperty(bridgeOnly = false, imports?: readonly string[]): string {
-  return `${JSON.stringify(UNIVERSAL_SDK_BUILTIN_ID)}: ${buildGuestSdkFactoryCode(bridgeOnly, imports)}`;
+// The module loader caches only exports. Share the private return value of
+// the SDK factory with the trusted engine factory, regardless of import order.
+export function createGuestSdkModuleFactoryProperty(
+  bridgeOnly = false, imports?: readonly string[], engineFactory?: string,
+): string {
+  const key = JSON.stringify(UNIVERSAL_SDK_BUILTIN_ID);
+  const factory = buildGuestSdkFactoryCode(bridgeOnly, imports);
+  if (!engineFactory) return `${key}: ${factory}`;
+  return `...(()=>{
+    let __connectPlayCanvas;
+    return {
+      ${key}:function(module){__connectPlayCanvas=(${factory})(module);},
+      ${engineFactory}
+    };
+  })()`;
 }
 
 const dependencies: Partial<Record<UniversalSdkExportName, readonly UniversalSdkExportName[]>> = {
@@ -212,7 +226,6 @@ const dependencies: Partial<Record<UniversalSdkExportName, readonly UniversalSdk
 // exhaustive makes a missing service a build error when the contract grows.
 const services: Record<UniversalSdkExportName, string> = {
   SDK_VERSION: '',
-  bindGraphicsEngine: '',
   detectCapabilities: '',
   getPerformanceProfile: '',
   onPerformanceProfileChange: `
@@ -492,10 +505,10 @@ const services: Record<UniversalSdkExportName, string> = {
     let running=false, paused=false, disposed=false;
     let prevTime=null, elapsed=0, consecutiveSlowFrames=0;
     var adaptive = opts.adaptive !== false;
-    const needsTiming=adaptive || emitTelemetry || !!sections || !!onSlowFrame;
+    const needsTiming=emitTelemetry || !!sections || !!onSlowFrame;
     var clock = {
       requestRender:opts.requestRender===true, telemetry:emitTelemetry, profile:!!sections, active:false,
-      sample:needsTiming,
+      adaptive,sample:needsTiming,
       contribute:function(metrics){
         if (!sections) return;
         const times=sections.stats();

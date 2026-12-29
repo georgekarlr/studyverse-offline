@@ -8,7 +8,7 @@
 
 export const UNIVERSAL_SDK_PACKAGE_NAME = 'studyverse/sdk';
 export const UNIVERSAL_SDK_BUILTIN_ID = '__builtin:studyverse/sdk';
-export const UNIVERSAL_SDK_VERSION = '4.20.0';
+export const UNIVERSAL_SDK_VERSION = '4.21.0';
 
 export const UNIVERSAL_SDK_EXPORTS = [
   'SDK_VERSION',
@@ -20,7 +20,6 @@ export const UNIVERSAL_SDK_EXPORTS = [
   'createPlayCanvasApp',
   'registerGameplayMotion',
   'registerGraphicsEffects',
-  'bindGraphicsEngine',
   'prewarmShaders',
   'getPerformanceProfile',
   'onPerformanceProfileChange',
@@ -74,11 +73,10 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   { name: 'getPerformanceProfile', summary: 'Returns an advisory tier, particleScale, farAnimationInterval, shadowInterval and lodScale. For distant decorative actors, apply farAnimationInterval to the PlayCanvas AnimComponent.evaluationInterval. Keep player and attack cues at 1.' },
   { name: 'onPerformanceProfileChange', summary: 'Pass a listener to receive the current immutable performance profile immediately and whenever its tier changes. Call the returned function to unsubscribe. PlayCanvas supplies frame timings automatically.' },
   { name: 'prewarmShaders', summary: 'After app.start(), await prewarmShaders(app, app.scene) during loading. Calls PlayCanvas app.precompile() when Game Mode requests it. Pass {frustumCulling:true} as the third argument for visible meshes only. Full-scene warmup is the default. Returns false if disabled or no engine tick is running.' },
-  { name: 'bindGraphicsEngine', summary: 'The compiler connects PlayCanvas to the host automatically. Import playcanvas directly for native Application and AppBase projects.' },
   { name: 'supportsWasmSimd', summary: 'Check WebAssembly SIMD support before choosing a compatible module.' },
   {
     name: 'createLoop',
-    summary: 'Use loop.start(app) with a started PlayCanvas application to use its update delta, timeScale and maxDeltaTime. Presentation limits use the unscaled PlayCanvas tick interval and renderNextFrame. Set autoRender to false before starting for manual control. FPS measures actual draws including long stalls. With automatic graphics off, use adaptive:false and emitTelemetry:false to skip sampling when no profiler, overlay or slow-frame callback needs it. The first loop.getStats() call enables sampling until stop, starting with an empty history if sampling was off. loop.getStats() reads live FPS and the last reported percentiles. Request loop.getStats({percentiles:true}) for current percentiles on demand. Use inputEvents with keydown, keyup, mousedown and mouseup callbacks returning action bits for taps between updates. Optional input(dt) runs before PlayCanvas clears transient input, even between draws. Return action bits to combine until the next simulate(step, actions) or the fifth tick argument without simulation. Optionally await loop.prepare(app, stage, signal) first to stage assets and warm shaders. Set frustumCulling:true for visible-only warmup. Pass simulate, fixedDt and maxSubSteps for fixed simulation before frame capping. The fourth tick argument gives interpolation alpha. Set requestRender:true on all active loops for native on-demand rendering. Return false for idle frames. The SDK manages autoRender and honors explicit renderNextFrame requests. Pause all loops to suppress automatic draws. Each app shares one diagnostics report. The app argument is required. PlayCanvas is the only clock and source of GPU timing. Loops support visibility pause, bounded dt and timing stats. Set profile:true for tick(dt, elapsed, mark) and call mark with physics, animation, effects or render after each section. Scene preparation timing (cpuSubmissionMs) is null unless a profiled loop or the performance overlay is active.',
+    summary: 'Use loop.start(app) with a started PlayCanvas application to use its update delta, timeScale and maxDeltaTime. Presentation limits use the unscaled PlayCanvas tick interval and renderNextFrame. Set autoRender to false before starting for manual control. FPS measures actual draws including long stalls. With dynamic resolution off, use emitTelemetry:false on all loops to skip sampling when no profiler, overlay, statistics request or slow-frame callback needs it. Frame limits still work. Set adaptive:false to run the callback on every update. The first loop.getStats() call enables sampling until stop, starting with an empty history if sampling was off. loop.getStats() reads live FPS and the last reported percentiles. Request loop.getStats({percentiles:true}) for current percentiles on demand. Use inputEvents with keydown, keyup, mousedown and mouseup callbacks returning action bits for taps between updates. Optional input(dt) runs before PlayCanvas clears transient input, even between draws. Return action bits to combine until the next simulate(step, actions) or the fifth tick argument without simulation. Optionally await loop.prepare(app, stage, signal) first to stage assets and warm shaders. Set frustumCulling:true for visible-only warmup. Pass simulate, fixedDt and maxSubSteps for fixed simulation before frame capping. The fourth tick argument gives interpolation alpha. Set requestRender:true on all active loops for native on-demand rendering. Return false for idle frames. The SDK manages autoRender and honors explicit renderNextFrame requests. Pause all loops to suppress automatic draws. Each app shares one diagnostics report. The app argument is required. PlayCanvas is the only clock and source of GPU timing. Loops support visibility pause, bounded dt and timing stats. Set profile:true for tick(dt, elapsed, mark) and call mark with physics, animation, effects or render after each section. Scene preparation timing (cpuSubmissionMs) is null unless a profiled loop or the performance overlay is active.',
   },
   {
     name: 'createFixedStep',

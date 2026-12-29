@@ -1175,11 +1175,11 @@ test('Texture read limits honor memory, priority and cancellation without alloca
     [96*mib,5*mib,false,false,2],
     [256*mib,20*mib,false,false,1],
   ] as const) {
-    const {api,messages}=makeGuest('DXT1',async()=>{throw Error('Unexpected decode');},false,true,
+    const {api,app,messages}=makeGuest('DXT1',async()=>{throw Error('Unexpected decode');},false,true,
       {workingSetBudgetBytes,tileBytes});
     api.setMemoryPressure(pressure);
     const stop=new AbortController();
-    const loads=Promise.allSettled(Array.from({length:6},(_,i)=>api.loadTextureBitmap('tile.png',{
+    const loads=Promise.allSettled(Array.from({length:6},(_,i)=>api.loadTexture(app,'tile.png',{
       revision:String(i),signal:stop.signal,priority:background?'background':'required',
     })));
     await flush();
@@ -1256,6 +1256,8 @@ test('Inline assets share one catalogue and keep asynchronous byte reads and HTM
   const {api,messages}=makeGuest();
   t.after(()=>api.dispose());
   assert.equal(api.getImageUrl,undefined);
+  assert.equal(api.loadTextureBitmap,undefined);
+  assert.equal(api.reportTextureSavings,undefined);
   assert.equal(api.getGlbBytes,undefined);
   assert.equal(api.list().length,4);
   assert.ok(api.has('tile.png'));

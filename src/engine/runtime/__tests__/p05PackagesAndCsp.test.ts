@@ -53,7 +53,7 @@ test('Named SDK imports, aliases and re-exports include one copy of each depende
     import {clock, settings} from './tools.js';
     export function check(){return [run===clock, settings({n:1}).get().n, SDK_VERSION];}
   `,[{path:'tools.js',content:"export { createLoop as clock, createSettings as settings } from 'studyverse/sdk';"}]);
-  assert.deepEqual(entry().check(),[true,1,'4.20.0']);
+  assert.deepEqual(entry().check(),[true,1,'4.21.0']);
   assert.equal(source.match(/function createLoop\(/g)?.length,1);
   assert.equal(source.match(/function createFixedStep\(/g)?.length,1);
   assert.match(source,/function prewarmShaders\(/);
@@ -75,6 +75,7 @@ test('SDK namespace, wildcard and dynamic access keep the complete interface acr
     const sdk=mod.get ? await mod.get() : mod;
     for (const name of UNIVERSAL_SDK_EXPORTS) assert.ok(name in sdk,name);
     assert.ok(!('createAudio' in sdk));
+    assert.ok(!('bindGraphicsEngine' in sdk) && !('bindPlayCanvas' in sdk));
     assert.doesNotMatch(source,/createOscillator|playTone|createGain/);
   }
 });
@@ -160,7 +161,7 @@ test('P05: PlayCanvas runs in every mode without enabling WebAssembly or workers
       'tok-session-pc'
     );
     assert.equal(playcanvasSessionDoc.includes("'wasm-unsafe-eval'"), false);
-    assert.match(playcanvasSessionDoc,/function bindGraphicsEngine/);
+    assert.match(playcanvasSessionDoc,/function bindPlayCanvas/);
     assert.doesNotMatch(playcanvasSessionDoc,/document\.querySelectorAll\('canvas'\)/);
     assert.doesNotMatch(playcanvasSessionDoc,/function (createLoop|createWorker|createAnimationScheduler|createPlayCanvasApp|createWorldStreamer)\(/);
     const explicitSdk=buildSessionSandboxDocument({
@@ -169,8 +170,28 @@ test('P05: PlayCanvas runs in every mode without enabling WebAssembly or workers
       packageBundles:playcanvasMap,
     },'tok-sdk');
     assert.equal(explicitSdk.match(/function createLoop\(/g)?.length,1);
-    assert.equal(explicitSdk.match(/function bindGraphicsEngine\(/g)?.length,1);
+    assert.equal(explicitSdk.match(/function bindPlayCanvas\(/g)?.length,1);
     assert.doesNotMatch(explicitSdk,/function (createWorldStreamer|createAnimationScheduler|createAudio|createWorker)\(/);
+
+    // Both factory orders must share one engine without exposing the connection.
+    for (const imports of [
+      "import * as pc from 'playcanvas'; import * as sdk from 'studyverse/sdk';",
+      "import * as sdk from 'studyverse/sdk'; import * as pc from 'playcanvas';",
+    ]) {
+      const content=imports+' export function check(){return {pc,sdk};}';
+      const compiled=compileMultiFileRuntime({
+        framework:'vanilla',entryFile:'main.js',sourceCode:content,opaqueModuleIds:true,
+        files:[{path:'main.js',content}],packageBundles:playcanvasMap
+      });
+      const load=new Function(buildGuestModuleLoaderScript(compiled.moduleFactories,'Missing module',false)+'\nreturn load;')();
+      const {pc,sdk}=load(compiled.entryModuleId).check();
+      assert.equal(pc,load('__builtin:playcanvas'));
+      assert.equal(sdk,load(UNIVERSAL_SDK_BUILTIN_ID));
+      assert.equal(typeof pc.Application,'function');
+      assert.equal(sdk.bindGraphicsEngine,undefined);
+      assert.equal(sdk.bindPlayCanvas,undefined);
+      assert.equal(sdk.SDK_VERSION,'4.21.0');
+    }
 
     const withAsset = buildSessionSandboxDocument({
       framework: 'vanilla', entryFile: 'main.js', sourceCode: '',

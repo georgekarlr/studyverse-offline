@@ -59,9 +59,9 @@ export async function loadRequiredPackageBundles(
   return new Map(entries);
 }
 
-export function emitPackageModuleFactories(
+export function emitPlayCanvasModuleFactory(
   bundles: ReadonlyMap<PackageBundleId, LocalEngineBundle<string>>,
-): string[] {
+): string | undefined {
   const bundle = bundles.get('playcanvas');
-  return bundle ? [playCanvasCapability.factory(bundle)] : [];
+  return bundle && playCanvasCapability.factory(bundle);
 }

@@ -9,6 +9,7 @@ export const APPLICATION_SOURCE = String.raw`
     bindingFor(this);
   }
   function prepareApplication(app,pc) {
+    if (appBindings.has(app) || pendingApps.has(app)) return app;
     if (typeof __registerPlayCanvasApp==='function') __registerPlayCanvasApp(app,pc,getPerformanceProfile);
     if (!app.graphicsDevice) {
       pendingApps.set(app,pc);
@@ -24,6 +25,7 @@ export const APPLICATION_SOURCE = String.raw`
     return appBindings.get(app);
   }
   function registerApplication(app,pc) {
+    if (appBindings.has(app)) return app;
     if (pendingApps.delete(app)) app.off('destroy',forgetPendingApp);
     else prepareApplication(app,pc);
     trackDevice(app.graphicsDevice);

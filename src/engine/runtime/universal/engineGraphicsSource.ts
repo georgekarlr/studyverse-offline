@@ -118,37 +118,38 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
   }
   function engineBinding(engine) {
     var stopped = false, previous = null, lastReport = 0;
-    let history=null, profile=false, sampleLoops=false, reportLoops=false;
+    let history=null, profile=false, sampleLoops=false, reportLoops=false, gateLoops=false;
     var teardown = [];
     const loops=new Set();
-    // Recompute demand on loop and host changes, never on a native tick.
-    // Manual loops can still request statistics after they start.
+    // Presentation history and frame limits have independent consumers.
+    // A direct engine import still reports to the host without an SDK loop.
     function syncSampling() {
-      const needed=!hostPaused && !binding.idle && (automaticGraphics || showGpuTimings || sampleLoops);
-      binding.profilePreparation(needed && (profile || showGpuTimings));
-      if (!!binding.frames===needed) return;
-      // Reuse the interval buffers across question pauses.
-      if (needed) (history ??= frameIntervals()).reset();
-      binding.frames=needed ? history : null;
-      binding.ticked=false;
-      binding.due=true;
-      binding.sampleEvents(needed);
-      previous=binding.renderTime=null;
-      binding.drawCalls=undefined;
-      binding.missed=binding.longFrames=0;
-      binding.resetDeadline?.();
+      const active=!hostPaused && !binding.idle;
+      const timed=active && (showGpuTimings || sampleLoops ||
+        (automaticGraphics && (!loops.size || dynamicResolution())));
+      binding.profilePreparation(active && (profile || showGpuTimings));
+      if (!!binding.frames!==timed) {
+        if (timed) (history ??= frameIntervals()).reset();
+        binding.frames=timed ? history : null;
+        binding.ticked=false;
+        previous=binding.renderTime=null;
+        binding.drawCalls=undefined;
+        binding.missed=binding.longFrames=0;
+      }
+      binding.sampleEvents(active,gateLoops);
     }
     function syncLoop(clock,active) {
       if (stopped) return;
       if (active===null) loops.delete(clock);
       else {clock.active=active;loops.add(clock);}
       let awake=0,requests=0;
-      profile=sampleLoops=reportLoops=false;
+      profile=sampleLoops=reportLoops=gateLoops=false;
       for (const item of loops) {
         if (!item.active) continue;
         awake++;
         if (item.requestRender) requests++;
         if (item.profile) profile=true;
+        if (item.adaptive) gateLoops=true;
         if (item.sample) sampleLoops=true;
         if (item.telemetry) reportLoops=true;
       }
@@ -184,7 +185,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         binding.missed=binding.longFrames=0;
         binding.motion?.sync();
         binding.native?.reset();
-        binding.resetDeadline?.();
+        binding.resetDeadline();
         for (const clock of loops) clock.reset();
       },
       scale:function(){return automaticGraphics ? graphicsScale : 1;},
@@ -235,52 +236,41 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     return binding;
   }
 
-  // The engine owns its scheduler. Preserve fractional frame deadlines.
-  function frameGate() {
-    var nextDue = 0, previousRate = 0;
-    return function(timestamp,fps) {
-      if (previousRate!==fps) {previousRate=fps;nextDue=0;}
-      if (!fps || !Number.isFinite(timestamp)) {nextDue=0;return true;}
-      var step = 1000/fps;
-      if (nextDue && timestamp+0.65 < nextDue) return false;
-      nextDue=(!nextDue || timestamp-nextDue>=step || nextDue-timestamp>step ? timestamp : nextDue)+step;
-      return true;
-    };
-  }
-
   function attachPlayCanvas(app,library) {
     var device=app.graphicsDevice, canvas=device?.canvas;
     if (!canvas || typeof app.render!=='function' || !['webgpu','webgl2'].includes(device.deviceType)) return;
-    var binding=engineBinding(app), due=frameGate();
+    const binding=engineBinding(app);
     var autoSize=false, resizable=false, presented=false, intentional=false;
     // Take ownership only of automatic drawing. Native requests, including
     // one-off draws from the project, are consumed by PlayCanvas itself.
     // Give a newly constructed application time to choose manual rendering
     // before its first loop or framerender, even with a preset already set.
-    let held=false, capped=automaticGraphics && graphicsRate()>0;
-    let renderEvent,postEvent,endEvent;
-    // In manual mode with no timing consumers, only a real PlayCanvas
-    // draw needs the memory check. Idle ticks do no SDK work.
-    function presentationEvents(active){
-      if (active!==!!postEvent) {
-        postEvent?.off();
-        postEvent=active ? app.on('postrender',rendered) : null;
-      }
-      const timed=active && !!binding.frames;
-      if (timed===!!renderEvent) return;
-      presented=false;
-      if (timed) {
-        renderEvent=app.on('framerender',beforeRender);
-        endEvent=app.on('frameend',endFrame);
-      } else {
-        renderEvent.off();
-        endEvent.off();
-        renderEvent=endEvent=null;
-      }
+    let held=false, capped=false, period=0, nextDue=0, tickTime=0;
+    let frameEvent,renderEvent,postEvent,endEvent,prepEvent;
+    function listen(handle,wanted,name,fn){
+      if (wanted===!!handle) return handle;
+      if (wanted) return app.on(name,fn);
+      handle.off();
+      return null;
     }
+    binding.sampleEvents=function(active,gateLoops){
+      const timed=active && !!binding.frames;
+      const rate=active && (automaticGraphics || gateLoops) ? graphicsRate() : 0;
+      const interval=rate ? 1000/rate : 0;
+      // Changing a stats consumer must never pull the next draw forward.
+      if (period!==interval) {
+        period=interval;
+        binding.resetDeadline();
+      }
+      capped=automaticGraphics && period>0;
+      const control=capped || (active && automaticGraphics && (binding.onDemand || graphicsScale!==1));
+      if (timed!==!!endEvent) presented=intentional=false;
+      frameEvent=listen(frameEvent,timed || rate>0,'frameupdate',frameUpdate);
+      renderEvent=listen(renderEvent,timed || control,'framerender',beforeRender);
+      postEvent=listen(postEvent,active,'postrender',rendered);
+      endEvent=listen(endEvent,timed,'frameend',endFrame);
+    };
     binding.syncPresentation=function(){
-      presentationEvents(!hostPaused && !binding.idle);
-      capped=automaticGraphics && graphicsRate()>0;
       const hold=!app.xr?.active && (hostPaused || binding.idle || binding.onDemand ||
         capped || (automaticGraphics && document.hidden));
       if (hold && app.autoRender) {
@@ -291,28 +281,34 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         app.autoRender=true;
       }
     };
-    let tickTime=null;
-    binding.resetDeadline=function(){due=frameGate();intentional=false;tickTime=null;};
+    binding.resetDeadline=function(){
+      binding.due=true;
+      intentional=false;
+      tickTime=nextDue=0;
+    };
     binding.library=library;
     binding.native=nativePerformance(binding);
     // PlayCanvas supplies real milliseconds before simulation. Resolve the
     // shared presentation deadline here, with no extra update subscription.
     function frameUpdate(ms){
+      tickTime=Number.isFinite(ms) && ms>=0 ? tickTime+ms : performance.now();
+      if (period) {
+        if (app.xr?.active) {
+          nextDue=0;
+          binding.due=true;
+        } else {
+          binding.due=!nextDue || tickTime+0.65>=nextDue;
+          // Keep fractional deadlines, dropping catch-up draws after stalls.
+          if (binding.due) nextDue=(!nextDue || tickTime-nextDue>=period ? tickTime : nextDue)+period;
+        }
+      }
+      if (!binding.frames) return;
       binding.ticked=true;
-      tickTime=tickTime===null || !Number.isFinite(ms) || ms<0 ? performance.now() : tickTime+ms;
       binding.time=tickTime;
-      binding.due=due(tickTime,app.xr?.active ? 0 : graphicsRate());
       // A skipped tick must not erase the last rendered draw count.
       if (presented) binding.drawCalls=app.stats?.drawCallCount;
       presented=false;
     }
-    let frameEvent,prepEvent;
-    binding.sampleEvents=function(active){
-      presented=false;
-      if (active) frameEvent=app.on('frameupdate',frameUpdate);
-      else {frameEvent?.off();frameEvent=null;}
-      presentationEvents(!hostPaused && !binding.idle);
-    };
     binding.profilePreparation=function(active){
       if (active===!!prepEvent) return;
       if (active) prepEvent=app.on('prerender',binding.native.prepared);
@@ -406,7 +402,6 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     document.addEventListener('visibilitychange',resetSamples);
     device.on?.('devicerestored',resetSamples);
     if (hostPaused) binding.syncPresentation();
-    else presentationEvents(true);
     // Include the caller's synchronous CameraFrame and viewport setup.
     if (pendingGraphicsPort) queueMicrotask(reportAttachedGraphics);
     binding.cleanup(function(){
@@ -415,15 +410,16 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       app.off('start',applicationStarted);
       binding.sampleEvents(false);
       binding.profilePreparation(false);
-      presentationEvents(false);
       if (held) app.autoRender=true;
     });
   }
 
   // Copy descriptors rather than mutating frozen exports or enumerating
   // getters from unrelated engine features. Preserve class/subclass identity.
-  function bindGraphicsEngine(id,library) {
-    if (id!=='playcanvas') return library;
+  const boundLibraries=new WeakMap();
+  function bindPlayCanvas(library) {
+    const known=boundLibraries.get(library);
+    if (known) return known;
     var descriptors = Object.getOwnPropertyDescriptors(library);
     // A native AppBase is initialized by its caller after construction.
     // Register offline access up front, then attach to the initialized
@@ -451,7 +447,10 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         return library.createGraphicsDevice(canvas,selected).then(factoryDevice);
       }};
     }
-    return Object.freeze(Object.create(Object.getPrototypeOf(library),descriptors));
+    const bound=Object.freeze(Object.create(Object.getPrototypeOf(library),descriptors));
+    boundLibraries.set(library,bound);
+    boundLibraries.set(bound,bound);
+    return bound;
   }
   if (registerGlobalCleanup) registerGlobalCleanup(function(){
     graphicsClosed=true;

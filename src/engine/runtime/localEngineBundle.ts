@@ -94,7 +94,7 @@ export function createLocalEngineCapability<V extends string>(config: EngineConf
 
   function factory(bundle: LocalEngineBundle<V>) {
     const exported = config.moduleId === PLAYCANVAS_BUILTIN_ID
-      ? `__require("__builtin:studyverse/sdk").bindGraphicsEngine("playcanvas",${config.globalName})`
+      ? `(__require("__builtin:studyverse/sdk"),__connectPlayCanvas(${config.globalName}))`
       : config.globalName;
     return (
       engineFactoryPrefix(config.moduleId) +

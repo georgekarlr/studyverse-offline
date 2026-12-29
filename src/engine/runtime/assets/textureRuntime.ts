@@ -46,22 +46,27 @@ export const TEXTURE_RUNTIME = String.raw`
     }
   }
 
-  // The caller owns the resulting bitmap. Always close intermediate or
-  // cancelled results, including browser decodes that finish after disposal.
+  // PlayCanvas selects ImageBitmap or an image element for this device.
+  // Only the resize path requires browser bitmap creation.
   const __bitmapOptions={premultiplyAlpha:'none',colorSpaceConversion:'none'};
-  async function __loadTextureBitmap(path,opts={},parser,entry) {
-    const clean=__normAssetPath(path), meta=__assetManifest.get(clean);
-    const type=meta && (meta.mimeType || meta.mediaType);
+  function __nativeImageAvailable(device){
+    return device.supportsImageBitmap ? typeof createImageBitmap==='function' : typeof Image==='function';
+  }
+  async function __loadRasterSource(clean,opts,parser,entry) {
+    const meta=__assetManifest.get(clean);
+    const type=meta.mimeType || meta.mediaType;
     if (!__rasterTypes.has(type)) throw Error('Choose a PNG, JPEG, WebP or AVIF texture.');
-    if (typeof createImageBitmap!=='function') throw Error('Texture bitmaps are unavailable. Use a local image URL instead.');
-    const limit=__textureLimit(opts);
+    const limit=entry.limit;
+    if (!entry.native && typeof createImageBitmap!=='function' &&
+        (!parser?.load || __fitTexture(meta.width,meta.height,limit)))
+      throw Error('This device needs an image within the selected texture limit.');
     return __queueBitmapRead(opts,async()=>{
       const bytes=await __readAssetBuffer(clean,{...opts,cache:false},true);
       // Native and resized images use one admission budget. Let the
       // registry decode directly when no intermediate resize is needed.
-      return __queueBitmap(opts,()=>entry?.native
+      return __queueBitmap(opts,()=>entry.native
         ? __loadNativeSource(entry.asset.registry,entry.asset,bytes,entry)
-        : __decodeBitmap(bytes,type,meta,limit,opts.signal,parser,entry?.asset));
+        : __decodeBitmap(bytes,type,meta,limit,opts.signal,parser,entry.asset));
     },meta.byteLength);
   }
 
@@ -95,9 +100,10 @@ export const TEXTURE_RUNTIME = String.raw`
         w=bitmap.width;h=bitmap.height;
         const fallback=__fitTexture(w,h,limit);
         if (fallback) {
+          if (typeof createImageBitmap!=='function') throw Error('This device needs an image within the selected texture limit.');
           const original=bitmap;
           bitmap=await createImageBitmap(original,{...__bitmapOptions,...fallback});
-          original.close();
+          original.close?.();
           __checkAssetWork(signal);
         }
       }
@@ -105,7 +111,7 @@ export const TEXTURE_RUNTIME = String.raw`
       if (!meta.width || !meta.height) __textureSizes.set(meta,Math.max(w,h));
       __recordTextureReduction((w*h-bitmap.width*bitmap.height)*4);
       return bitmap;
-    } catch (error) {bitmap?.close();throw error;}
+    } catch (error) {bitmap?.close?.();throw error;}
   }
 
   // A different texture limit does not change rigid geometry. Ask the
@@ -338,7 +344,7 @@ export const TEXTURE_RUNTIME = String.raw`
       }
     };
     handler.addParser(parser);
-    state.imageParser=app.graphicsDevice.supportsImageBitmap ? handler.imgParser : null;
+    state.imageParser=__nativeImageAvailable(app.graphicsDevice) ? handler.imgParser : null;
     state.disposers.add(()=>{
       models.clear();
       handler.removeParser(parser);
@@ -366,12 +372,12 @@ export const TEXTURE_RUNTIME = String.raw`
   }
   function __registerTexture(app,clean,url,dds,opts,limit,edge){
     const state=__engineFor(app), {pc}=state, registry=app.assets;
-    // A secondary variant opens the same immutable ImageBitmap through
+    // A secondary variant opens the same decoded image through
     // TextureHandler. A private texture never shares an editable source.
     const sources=!dds && opts.shared!==false && (state.sources ??= new Map());
     const key=sources && JSON.stringify([clean,__assetRevision(opts),edge ? Math.min(edge,limit) : limit]);
     const shared=sources && sources.get(key);
-    const native=dds ? dds.native : !shared && !!app.graphicsDevice.supportsImageBitmap &&
+    const native=dds ? dds.native : !shared && __nativeImageAvailable(app.graphicsDevice) &&
       (edge ? edge<=limit : limit>=8192);
     if (!native) __installTextureParser(app,state);
     const mipmaps=opts.mipmaps!==false;
@@ -421,7 +427,7 @@ export const TEXTURE_RUNTIME = String.raw`
     state.disposers.add(dispose);
     const signal=controller.signal;
     if (native && !dds) {
-      // Retain the native bitmap for device restoration until final unload.
+      // Retain the native image for device restoration until final unload.
       // A late decode after removal has no remaining owner.
       asset.once('load',()=>{
         const image=asset.resource?.getSource();
@@ -430,7 +436,7 @@ export const TEXTURE_RUNTIME = String.raw`
       });
     }
     const source=shared ? __borrowBitmap(pixels,signal,opts) : dds ? __openDds(app,clean,{...opts,signal},dds) :
-      __loadTextureBitmap(clean,{...opts,signal,original:false,maxSize:limit},state.imageParser,entry);
+      __loadRasterSource(clean,{...opts,signal},state.imageParser,entry);
     function published(texture,bytes){
       if (entry.primary) entry.primary=null;
       if (pixels && !shared) {
@@ -471,7 +477,7 @@ export const TEXTURE_RUNTIME = String.raw`
       }
       if (entry.closed || !result) {
         if (dds) result?.texture?.destroy();
-        else if (!shared) result?.close();
+        else if (!shared) result?.close?.();
         throw Error('Texture was unloaded.');
       }
       const texture=result.texture;

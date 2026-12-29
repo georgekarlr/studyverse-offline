@@ -36,7 +36,7 @@ export function getSessionFrameworkGuide(_framework: GameFrameworkId = 'vanilla'
 export function buildUniversalPackageCapabilityText(options?: { isHtmlEntry?: boolean }): string {
   const packages = listRegisteredPackages();
   const sdkLines = UNIVERSAL_SDK_SERVICES
-    .filter(svc => !options?.isHtmlEntry || !['bindGraphicsEngine', 'createPlayCanvasApp', 'registerGameplayMotion', 'prewarmShaders'].includes(svc.name))
+    .filter(svc => !options?.isHtmlEntry || !['createPlayCanvasApp', 'registerGameplayMotion', 'prewarmShaders'].includes(svc.name))
     .map(svc => `  - \`${svc.name}\`: ${svc.summary}`).join('\n');
 
   if (options?.isHtmlEntry) {
