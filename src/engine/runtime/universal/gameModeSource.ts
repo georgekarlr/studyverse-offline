@@ -7,8 +7,15 @@ export const GAME_MODE_SOURCE = String.raw`
   var gamePower = launchHints && launchHints[1]!=='default' ? launchHints[1] : null;
   var gameRelief = false;
   function graphicsOptions(options) {
-    if (!automaticGraphics || !gameModeEnabled || !gamePower || options?.powerPreference != null) return options;
-    return Object.assign({},options,{powerPreference:gamePower});
+    if (!automaticGraphics) return options;
+    // The back buffer is immutable after creation. Keep MSAA on CameraFrame
+    // alone unless the project explicitly requests it for direct drawing.
+    const power=gameModeEnabled && gamePower && options?.powerPreference==null;
+    if (!power && options?.antialias!=null) return options;
+    const device={...options};
+    if (device.antialias==null) device.antialias=false;
+    if (power) device.powerPreference=gamePower;
+    return device;
   }
   function effectiveEffect(key) {
     return graphicsOverrides[key] || (gameRelief ? (key==='shadows' ? 'low' : 'off') : null);
@@ -17,12 +24,12 @@ export const GAME_MODE_SOURCE = String.raw`
   // PlayCanvas owns shader and pipeline compilation, including concurrent
   // requests and teardown. An app driven only by manual draws has no engine
   // tick to complete the promise, so leave it on the ordinary first-draw path.
-  async function prewarmShaders(app,scene) {
+  async function prewarmShaders(app,scene,options) {
     if (launchHints?.[2]!=='warm' || !scene || app?.scene!==scene || !app.graphicsDevice ||
         typeof app.precompile!=='function' || app.frameRequestId==null || app.xr?.active ||
         app.graphicsDevice.contextLost || document.hidden || memoryPressure || memoryStopped) return false;
     try {
-      await app.precompile();
+      await app.precompile({frustumCulling:options?.frustumCulling===true});
       return !!app.graphicsDevice && !app.graphicsDevice.contextLost && !memoryPressure && !memoryStopped;
     } catch (_e) {return false;}
   }

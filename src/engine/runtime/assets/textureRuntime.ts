@@ -45,7 +45,8 @@ export const TEXTURE_RUNTIME = String.raw`
 
   // The caller owns the resulting bitmap. Always close intermediate or
   // cancelled results, including browser decodes that finish after disposal.
-  async function __loadTextureBitmap(path,opts={}) {
+  const __bitmapOptions={premultiplyAlpha:'none',colorSpaceConversion:'none'};
+  async function __loadTextureBitmap(path,opts={},parser,asset) {
     const clean=__normAssetPath(path), meta=__assetManifest.get(clean);
     const type=meta && (meta.mimeType || meta.mediaType);
     if (!__rasterTypes.has(type)) throw Error('Choose a PNG, JPEG, WebP or AVIF texture.');
@@ -54,24 +55,35 @@ export const TEXTURE_RUNTIME = String.raw`
       const limit=__textureLimit(opts);
       const bytes=await __requestFromHost(clean,'bytes',{...opts,cache:__cachedEncodedEntries.has(clean)});
       __checkAssetWork(opts.signal);
-      return __decodeBitmap(bytes,type,meta,limit,opts.signal);
+      return __decodeBitmap(bytes,type,meta,limit,opts.signal,parser,asset);
     });
   }
 
-  async function __decodeBitmap(bytes,type,meta,limit,signal,decode){
-    const blob=new Blob([bytes],{type});
+  async function __decodeBitmap(bytes,type,meta,limit,signal,parser,asset){
     let w=meta.width, h=meta.height;
     const resize=__fitTexture(w,h,limit);
     let bitmap;
     try {
-      bitmap=await createImageBitmap(blob,resize ? {...decode,...resize} : decode);
+      // PlayCanvas decodes full-size pixels with straight alpha and no
+      // color conversion. Provide only brokered contents, never a network URL.
+      if (!resize && parser?.load) {
+        asset.file.contents=bytes;
+        try {
+          bitmap=await new Promise((resolve,reject)=>parser.load(
+            {load:asset.file.url,original:asset.file.filename},
+            (error,image)=>error ? reject(error) : resolve(image),asset));
+        } finally {asset.file.contents=null;}
+      } else {
+        const options=resize ? {...__bitmapOptions,...resize} : __bitmapOptions;
+        bitmap=await createImageBitmap(new Blob([bytes],{type}),options);
+      }
       __checkAssetWork(signal);
       if (!resize || bitmap.width>limit || bitmap.height>limit) {
         w=bitmap.width;h=bitmap.height;
         const fallback=__fitTexture(w,h,limit);
         if (fallback) {
           const original=bitmap;
-          bitmap=await createImageBitmap(original,{...decode,...fallback});
+          bitmap=await createImageBitmap(original,{...__bitmapOptions,...fallback});
           original.close();
           __checkAssetWork(signal);
         }
@@ -115,7 +127,7 @@ export const TEXTURE_RUNTIME = String.raw`
         }
         children.add(asset);
         __embeddedLane({signal,priority:opts.priority},()=>
-          __decodeBitmap(bytes,type,meta,limit,signal,{premultiplyAlpha:'none',colorSpaceConversion:'none'})
+          __decodeBitmap(bytes,type,meta,limit,signal,handler.imgParser,asset)
         ).then(bitmap=>{
           if (signal.aborted || __assetDisposed || !app.graphicsDevice) {
             bitmap.close();
@@ -179,6 +191,7 @@ export const TEXTURE_RUNTIME = String.raw`
       }
     };
     handler.addParser(parser);
+    state.imageParser=app.graphicsDevice.supportsImageBitmap ? handler.imgParser : null;
     state.textures=new Set();
     function close(){
       app.off('destroy',close);
@@ -211,7 +224,7 @@ export const TEXTURE_RUNTIME = String.raw`
     // open stage. A cancelled read can be retried immediately at the same URL.
     const signal=controller.signal;
     const source=dds ? __openDds(app,clean,{...opts,signal},limit) :
-      __loadTextureBitmap(clean,{...opts,signal,original:false,maxSize:limit});
+      __loadTextureBitmap(clean,{...opts,signal,original:false,maxSize:limit},state.imageParser,asset);
     entry.ready=source.then(result=>{
       try {
         __checkAssetWork(controller.signal);

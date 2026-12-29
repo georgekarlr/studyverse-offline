@@ -55,12 +55,25 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
     if (memoryPressure || workingBytes()>=memoryBudget*0.9) requestSweep(100);
     notifyMemory();
   }
+  // Texture handles have independent release callbacks but point at one
+  // native allocation. Plain numeric keys are only unique within a context.
+  function nativeAllocation(resource){
+    const texture=resource?.texture;
+    if (texture && typeof texture==='object' && typeof resource.dispose==='function' && 'gpuSize' in texture)
+      return texture;
+    if (resource?.type==='texture' && resource.resource && typeof resource.unload==='function')
+      return resource.resource;
+    return resource;
+  }
+  function allocationSize(resource,native){
+    return resource?.gpuBytes ?? native?.gpuSize ?? native?.numBytes ?? native?.byteSize ??
+      native?.format?.byteSize ?? resource?.userData?.studyVerseBytes;
+  }
+  function registeredResource(resource){
+    const native=nativeAllocation(resource);
+    return resident.has(resource) || resident.get(native)?.handles?.has(resource);
+  }
   function rememberResource(entry) {
-    // Equal numeric handles in different contexts can represent different
-    // resources. Only references and blob URLs identify shared ownership.
-    var value=entry.resource;
-    entry.identity=(value!==null && (typeof value==='object' || typeof value==='function') ||
-      (typeof value==='string' && value.indexOf('blob:')===0)) ? value : entry;
     var group=resident.get(entry.identity);
     if (!group) {
       group={entries:new Set(),bytes:0,gpu:false,decoded:false,disposer:null};
@@ -72,7 +85,13 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
     const priorGpu=group.gpu ? group.bytes : 0;
     if (entry.category==='gpu') group.gpu=true;
     if (entry.category==='decoded' || entry.category==='audio') group.decoded=true;
-    if (entry.disposer) group.disposer=entry.disposer;
+    if (entry.handle) {
+      const handles=group.handles ??= new Map();
+      const lease=handles.get(entry.resource) || {refs:0,disposer:null};
+      lease.refs++;
+      if (entry.disposer) lease.disposer=entry.disposer;
+      handles.set(entry.resource,lease);
+    } else if (entry.disposer) group.disposer=entry.disposer;
     var bytes=Math.max(group.bytes,entry.bytes);
     trackedBytes+=bytes-group.bytes;
     if(group.gpu) trackedGpu+=bytes-priorGpu;
@@ -82,6 +101,9 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
   function forgetResource(entry,automatic) {
     var group=resident.get(entry.identity);
     if (!group || !group.entries.delete(entry)) return;
+    const lease=group.handles?.get(entry.resource);
+    const releaseHandle=lease && --lease.refs===0 && group.handles.size>1;
+    if (releaseHandle) group.handles.delete(entry.resource);
     if (!group.entries.size) {
       resident.delete(entry.identity);
       trackedBytes-=group.bytes;
@@ -90,11 +112,17 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
         gpuEvictions++;
         gpuEvictedBytes+=group.bytes;
       }
-      disposeSingleResource(entry.resource,entry.disposer || group.disposer);
+      // If the texture itself was also retained, let the final registry
+      // handle close it after all aliases are gone.
+      if (group.handles?.size) {
+        for (const [handle,owner] of group.handles) disposeSingleResource(handle,owner.disposer);
+      } else disposeSingleResource(entry.resource,entry.disposer || group.disposer);
     } else if (group.gpu && !automatic) {
       // Removing a pinned alias may unblock a previously skipped group.
       requestSweep(100);
     }
+    // A custom disposer can re-enter the tracker. Finish bookkeeping first.
+    if (releaseHandle) disposeSingleResource(entry.resource,lease.disposer);
     memoryChanged();
   }
   function setPressure(next) {

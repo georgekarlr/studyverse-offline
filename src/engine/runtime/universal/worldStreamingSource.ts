@@ -188,25 +188,43 @@ export const WORLD_STREAMING_SOURCE = String.raw`
     function prune(keep) {
       records.forEach(function(record,id) { if (!keep.has(id)) releaseRecord(record); });
     }
+    function prefetchBytes(path){
+      let bytes;
+      try {bytes=Number(opts.gpuBytes?.(path));} catch (_e) {}
+      if (Number.isFinite(bytes) && bytes>0) return bytes;
+      const meta=window.StudyVerseAssets?.getMetadata(path);
+      const app=opts.app || soleApp(),pc=appBindings.get(app)?.library;
+      if (pc?.TextureUtils && meta?.width>0 && meta.height>0 &&
+          typeof __rasterTypes!=='undefined' && __rasterTypes.has(meta.mimeType || meta.mediaType)) {
+        const cap=Math.min(app.graphicsDevice.maxTextureSize,__textureLimit());
+        const fit=__fitTexture(meta.width,meta.height,cap);
+        return pc.TextureUtils.calcGpuSize(fit?.resizeWidth ?? meta.width,fit?.resizeHeight ?? meta.height,
+          1,pc.PIXELFORMAT_RGBA8,true,false);
+      }
+      return meta?.byteLength || 0;
+    }
     function retainActiveHorizon() {
       var keep = new Set([activeZoneId, checkpointZoneId, targetZoneId]);
       var active = zonesById.get(activeZoneId);
+      // Refresh between zones too. A newly uploaded scene may have no FPS
+      // sample yet. Device counters require no synchronous GPU readback.
+      if (active && !targetZoneId && maxPrefetch && active.neighbors.length) {
+        for (const binding of engineBindings) {
+          const app=binding.app;
+          if (!app.graphicsDevice?.contextLost) sampleEngineMemory(binding,app.stats?.vramTotalBytes);
+        }
+      }
       var neighbors = active && !memoryPressure && !targetZoneId ? neighborIds(active) : [];
       // Reserve headroom for the next visible frame. Count a shared path once.
       // Estimates only govern speculative loads, never a requested transition.
-      if (gpuCache && neighbors.length) {
-        var remaining=Math.max(0,Math.floor(memoryBudget*0.75)-trackedBytes);
+      if (memoryBudget && neighbors.length && (gpuCache || engineBindings.size)) {
+        var remaining=Math.max(0,Math.floor(memoryBudget*0.75)-workingBytes());
         var reserved=new Set();
         neighbors=neighbors.filter(function(id) {
           var paths=zonesById.get(id).requiredAssets, extra=0;
           for (var path of paths) {
             if (reserved.has(path) || assets.get(path)?.state==='ready') continue;
-            var bytes=0;
-            try { bytes=Number(opts.gpuBytes?.(path)); } catch (_e) {}
-            if (!(Number.isFinite(bytes) && bytes>0)) {
-              try { bytes=Number(window.StudyVerseAssets?.getMetadata(path)?.byteLength); } catch (_e) {}
-            }
-            if (Number.isFinite(bytes) && bytes>0) extra+=bytes;
+            try {extra+=prefetchBytes(path);} catch (_e) {return false;}
           }
           if (extra>remaining) return false;
           remaining-=extra;

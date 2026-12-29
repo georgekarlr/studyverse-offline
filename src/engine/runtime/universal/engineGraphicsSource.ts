@@ -340,7 +340,12 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     return Object.freeze(Object.create(Object.getPrototypeOf(library),descriptors));
   }
   if (registerGlobalCleanup) registerGlobalCleanup(function(){
-    engineBindings.forEach(function(binding){binding.dispose();});
+    // Guest cleanup runs after the project's own disposer. An app that has
+    // already fired destroy has removed itself from this set.
+    for (const binding of Array.from(engineBindings)) {
+      try {binding.app.destroy?.();} catch (_e) {}
+      finally {binding.dispose(true);}
+    }
     devices.clear();
     waitingLoops.clear();
   });

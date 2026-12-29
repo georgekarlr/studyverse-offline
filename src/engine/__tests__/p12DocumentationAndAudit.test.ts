@@ -171,7 +171,10 @@ test('All game visual profiles use PlayCanvas with accessible HTML controls', ()
     assert.match(prompt, /createPlayCanvasApp/);
     assert.match(prompt, /registerGameplayMotion.*sprites:/);
     assert.match(prompt, /app\.timeScale.*app\.maxDeltaTime/);
-    assert.match(prompt, /wasPressed.*wasReleased.*input\(dt\).*simulate\(step, actions\)/);
+    assert.match(prompt, /inputEvents.*keydown.*mouseup.*input\(dt\).*simulate\(step, actions\)/);
+    assert.match(prompt, /frustumCulling:true/);
+    assert.match(prompt, /sounds:.*slots:/);
+    assert.match(prompt, /shadow atlas.*antialias/);
     assert.match(prompt, /GPU allocation across presets/);
     assert.match(prompt, /every game scene and visual effect with PlayCanvas/);
     assert.match(prompt, /study questions and focusable answer elements in accessible HTML/);

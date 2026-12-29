@@ -687,7 +687,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     loadTexture: __loadTexture,
     loadDds: (app,path,opts) => /\.dds$/i.test(path)
       ? __loadTexture(app,path,opts) : Promise.reject(Error('Choose a DDS texture.')),
-    loadTextureBitmap: __loadTextureBitmap,
+    loadTextureBitmap: (path,opts)=>__loadTextureBitmap(path,opts),
     setTextureQuality: __setTextureQuality,
     getTextureLimit: () => __textureLimit(),
     reportTextureSavings: bytes => {

@@ -351,10 +351,35 @@ export function buildGuestSdkFactoryCode(): string {
     function suspended() {
       return paused || (pauseOnHidden && typeof document !== 'undefined' && document.hidden);
     }
+    // Capture both edges even when down and up occur before the next
+    // PlayCanvas snapshot. No event objects are retained or polled per frame.
+    let inputHandles=null;
+    function clearActions(){actions=0;}
+    function bindInput(){
+      const handlers=opts.inputEvents;
+      if (!handlers) return;
+      inputHandles=[];
+      function listen(device,name){
+        const map=handlers[name];
+        if (!device || typeof map!=='function') return;
+        inputHandles.push(device.on(name,event=>{
+          if (!running || disposed || hostPaused || suspended() || frameApp.timeScale===0 ||
+              frameApp.graphicsDevice?.contextLost || event?.event?.repeat) return;
+          const bits=map(event);
+          if (running && !disposed && !hostPaused && !suspended()) actions|=bits;
+        }));
+      }
+      listen(frameApp.keyboard,'keydown');
+      listen(frameApp.keyboard,'keyup');
+      listen(frameApp.mouse,'mousedown');
+      listen(frameApp.mouse,'mouseup');
+      window.addEventListener('blur',clearActions);
+    }
     function schedule() {
       if (!running || disposed || rafId || suspended() || (hostPaused && !frameApp)) return;
       if (frameApp) {
         if (!subscribed) {
+          bindInput();
           frameApp.on('update', frame);
           subscribed = true;
         }
@@ -363,6 +388,12 @@ export function buildGuestSdkFactoryCode(): string {
     function cancel() {
       if (subscribed) {
         frameApp.off('update', frame);
+        if (inputHandles) {
+          for (const handle of inputHandles) handle.off();
+          inputHandles=null;
+          window.removeEventListener('blur',clearActions);
+        }
+        clearActions();
         subscribed = false;
       }
       if (rafId) {
@@ -410,9 +441,10 @@ export function buildGuestSdkFactoryCode(): string {
       if (input) {
         const bits=input(delta);
         if (!running || disposed || suspended()) return;
-        actions=frameApp?.timeScale===0 ? 0 : actions | bits;
+        actions|=bits;
       }
-      if (frameApp) pendingTime=frameApp.timeScale===0 ? 0 : pendingTime+delta;
+      if (frameApp?.timeScale===0) actions=pendingTime=0;
+      else if (frameApp) pendingTime+=delta;
       if (simulation) {
         if (first) simulation.reset();
         if (delta>0) simulation.update(delta);
@@ -530,7 +562,7 @@ export function buildGuestSdkFactoryCode(): string {
         check();
         await stage(app,signal);
         check();
-        const warmed=await prewarmShaders(app,app.scene);
+        const warmed=await prewarmShaders(app,app.scene,opts);
         check();
         return warmed;
       } finally {preparing=false;}
@@ -1148,28 +1180,43 @@ export function buildGuestSdkFactoryCode(): string {
       return 'decoded';
     }
 
+    // Per-tracker budgets and diagnostics count allocations, not keys.
+    const allocations=new Map();
+    function account(entry){
+      let allocation=allocations.get(entry.identity);
+      if (!allocation) {
+        allocation={count:0,bytes:0,category:entry.category};
+        allocations.set(entry.identity,allocation);
+      }
+      allocation.count++;
+      if (entry.category==='gpu') allocation.category='gpu';
+      if (entry.bytes>allocation.bytes) {
+        totalBytes+=entry.bytes-allocation.bytes;
+        allocation.bytes=entry.bytes;
+      }
+      rememberResource(entry);
+    }
+    function unaccount(entry,automatic){
+      const allocation=allocations.get(entry.identity);
+      if (!--allocation.count) {
+        totalBytes-=allocation.bytes;
+        allocations.delete(entry.identity);
+      }
+      forgetResource(entry,automatic);
+    }
     function computeBreakdown() {
-      var pinnedBytes = 0;
-      var decodedEstimatedBytes = 0;
-      var gpuEstimatedBytes = 0;
-      var categoryBytes = { encoded: 0, decoded: 0, gpu: 0, audio: 0, url: 0, worker: 0 };
-      entries.forEach(function(entry) {
-        categoryBytes[entry.category] += entry.bytes;
-        if (pinnedKeys.has(entry.key) || entry.refs > 0) {
-          pinnedBytes += entry.bytes;
-        }
-        if (entry.category === 'gpu') {
-          gpuEstimatedBytes += entry.bytes;
-        } else {
-          decodedEstimatedBytes += entry.bytes;
-        }
-      });
-      return {
-        pinnedBytes: pinnedBytes,
-        decodedEstimatedBytes: decodedEstimatedBytes,
-        gpuEstimatedBytes: gpuEstimatedBytes,
-        categoryBytes: categoryBytes
-      };
+      const categoryBytes={encoded:0,decoded:0,gpu:0,audio:0,url:0,worker:0};
+      const pinned=new Set();
+      for (const entry of entries.values()) {
+        if (pinnedKeys.has(entry.key) || entry.refs>0) pinned.add(entry.identity);
+      }
+      let pinnedBytes=0;
+      for (const [identity,allocation] of allocations) {
+        categoryBytes[allocation.category]+=allocation.bytes;
+        if (pinned.has(identity)) pinnedBytes+=allocation.bytes;
+      }
+      return {pinnedBytes,categoryBytes,gpuEstimatedBytes:categoryBytes.gpu,
+        decodedEstimatedBytes:totalBytes-categoryBytes.gpu};
     }
 
     function canEvict(entry) {
@@ -1179,8 +1226,7 @@ export function buildGuestSdkFactoryCode(): string {
     function evict(entry,automatic) {
       if (!canEvict(entry)) return false;
       entries.delete(entry.key);
-      totalBytes-=entry.bytes;
-      forgetResource(entry,automatic);
+      unaccount(entry,automatic);
       return true;
     }
     function markIdle(entry) {
@@ -1204,7 +1250,7 @@ export function buildGuestSdkFactoryCode(): string {
 
     function retain(key, resource, meta) {
       if (disposed) {
-        if (!resident.has(resource)) disposeSingleResource(resource, meta && meta.disposer);
+        if (!registeredResource(resource)) disposeSingleResource(resource, meta && meta.disposer);
         return resource;
       }
       var k = String(key);
@@ -1216,9 +1262,9 @@ export function buildGuestSdkFactoryCode(): string {
       }
       var category = normalizeCategory(meta && meta.category);
       var rawBytes = Number(meta && meta.bytes);
-      if (category==='gpu' && !(rawBytes>0) && resource) {
-        try { rawBytes=Number(resource.gpuBytes ?? resource.userData?.studyVerseBytes); } catch (_e) {}
-      }
+      const native=category==='gpu';
+      const value=native ? nativeAllocation(resource) : resource;
+      if (native && !(rawBytes>0)) rawBytes=Number(allocationSize(resource,value));
       var bytes = Number.isFinite(rawBytes) && rawBytes > 0 ? Math.min(16 * 1024 * 1024 * 1024, Math.floor(rawBytes)) : 0;
       var entry = {
         key:k, resource:resource, bytes:bytes, category:category,
@@ -1227,10 +1273,12 @@ export function buildGuestSdkFactoryCode(): string {
         disposer: meta && typeof meta.disposer === 'function' ? meta.disposer : null,
         autoTrim:autoTrim, canEvict:canEvict, evict:evict
       };
+      entry.handle=value!==resource;
+      entry.identity=value!==null && (typeof value==='object' || typeof value==='function') ||
+        (typeof value==='string' && value.startsWith('blob:')) ? value : entry;
       entries.set(k,entry);
-      totalBytes+=bytes-(existing ? existing.bytes : 0);
-      rememberResource(entry);
-      if (existing) forgetResource(existing,false);
+      account(entry);
+      if (existing) unaccount(existing,false);
       evictUnused(k);
       return resource;
     }
@@ -1256,14 +1304,14 @@ export function buildGuestSdkFactoryCode(): string {
         return loader();
       }).then(function(resource) {
         if (disposed || inflight.get(k) !== pending) {
-          if (!resident.has(resource)) disposeSingleResource(resource, meta && meta.disposer);
+          if (!registeredResource(resource)) disposeSingleResource(resource, meta && meta.disposer);
           throw new Error('Resource load invalidated.');
         }
         inflight.delete(k);
         var current = entries.get(k);
         // A synchronous retain may have published the key while loading.
         if (current) {
-          if (!resident.has(resource)) disposeSingleResource(resource, meta && meta.disposer);
+          if (!registeredResource(resource)) disposeSingleResource(resource, meta && meta.disposer);
           current.refs += pending.refs; current.lastUsed = seq++;
           return current.resource;
         }
@@ -1346,8 +1394,7 @@ export function buildGuestSdkFactoryCode(): string {
       var invalidatedLoad = inflight.delete(k);
       if (!entry) return invalidatedLoad;
       entries.delete(k);
-      totalBytes = Math.max(0, totalBytes - entry.bytes);
-      forgetResource(entry,false);
+      unaccount(entry,false);
       return true;
     }
 
@@ -1363,6 +1410,7 @@ export function buildGuestSdkFactoryCode(): string {
       pinnedKeys.clear();
       var all = Array.from(entries.values());
       entries.clear();
+      allocations.clear();
       totalBytes = 0;
       for (var i = all.length - 1; i >= 0; i--) {
         forgetResource(all[i],false);

@@ -130,9 +130,36 @@ export const ADVANCED_GRAPHICS_SOURCE = String.raw`
     binding?.effects.add(release);
     component?.once?.('beforeremove',removed);
   }
+  function shadowSize(level,original){
+    if (level===null || level==='off') return original;
+    const size=level==='low' ? 512 : level==='medium' ? 1024 : 2048;
+    return gameRelief && !graphicsOverrides.shadows ? Math.min(original,size) : size;
+  }
+  // Clustered omni and spot lights share one atlas. Apply the preset only
+  // once per scene and restore the authored size after the last owner leaves.
+  function useShadowAtlas(binding,light){
+    const scene=binding?.app.scene;
+    if (!scene?.clusteredLightingEnabled || (light.type!=='omni' && light.type!=='spot')) return;
+    const lighting=scene.lighting;
+    if (!Number.isFinite(lighting?.shadowAtlasResolution)) return;
+    if (!binding.atlas) {
+      const resize=managedNumber(()=>lighting.shadowAtlasResolution,
+        size=>{lighting.shadowAtlasResolution=size;},(start,level)=>shadowSize(level,start));
+      binding.atlas={owners:0,resize,off:listenEffect('shadows',resize)};
+    }
+    const atlas=binding.atlas;
+    atlas.owners++;
+    return function(destroying){
+      if (--atlas.owners) return;
+      binding.atlas=null;
+      atlas.off();
+      if (!destroying) atlas.resize(null);
+    };
+  }
   function manageLight(group,light,interval){
     const binding=appBindings.get(light.system?.app);
     const cast=light.castShadows, resolution=light.shadowResolution;
+    const releaseAtlas=useShadowAtlas(binding,light);
     const realtime=binding?.library.SHADOWUPDATE_REALTIME;
     let unschedule;
     if (interval!==1 && realtime!=null && light.shadowUpdateMode===realtime && !light.shadowUpdateOverrides?.length) {
@@ -140,18 +167,20 @@ export const ADVANCED_GRAPHICS_SOURCE = String.raw`
       unschedule=binding.scheduleShadow(light,interval);
     }
     function apply(level){
-      const limit=level==='low' ? 512 : level==='medium' ? 1024 : 2048;
       const relief=gameRelief && !graphicsOverrides.shadows;
       // Relief only caps authored shadows. Explicit choices stay in charge.
       const enabled=level===null || relief ? cast : level!=='off';
-      const size=level===null ? resolution : relief ? Math.min(resolution,limit) : limit;
       if (light.castShadows!==enabled) light.castShadows=enabled;
-      if (level!=='off' && light.shadowResolution!==size) light.shadowResolution=size;
+      if (!releaseAtlas && level!=='off') {
+        const size=shadowSize(level,resolution);
+        if (light.shadowResolution!==size) light.shadowResolution=size;
+      }
     }
     const off=listenEffect('shadows',apply);
     manageEffect(group,binding,light,function(destroying){
       off();
       unschedule?.();
+      releaseAtlas?.(destroying);
       if (!destroying) apply(null);
     });
   }

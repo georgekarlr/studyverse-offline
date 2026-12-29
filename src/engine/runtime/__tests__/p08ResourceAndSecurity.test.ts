@@ -1303,10 +1303,10 @@ function nativeAppTest() {
   return {...env,pc,device,create};
 }
 
-test('SDK 4.4 profiles install only their selected PlayCanvas systems and loaders',()=>{
+test('SDK 4.5 profiles install only their selected PlayCanvas systems and loaders',()=>{
   for (const profile of ['lightweight-2d',undefined,'advanced-3d']) {
     const {sdk,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'4.4.0');
+    assert.equal(sdk.SDK_VERSION,'4.5.0');
     const app=create({profile});
     assert.ok(app instanceof PlayCanvas.AppBase);
     const advanced=profile==='advanced-3d', world=profile!=='lightweight-2d';
@@ -1633,4 +1633,192 @@ test('Registered sprite clips freeze on nested pauses and respect stop, replacem
   hero.entity.removeComponent('sprite');
   assert.equal(hero.hasEvent('beforeremove'),false);
   remove();loop.dispose();app.destroy();sprite.destroy();runCleanups();
+});
+
+test('Clustered point and spot lights share a reversible atlas override independently of directional lights',()=>{
+  const {sdk,app,applyGraphics,runCleanups}=performanceApp();
+  const lighting={shadowAtlasResolution:4096};
+  Object.assign(app.scene,{clusteredLightingEnabled:true,lighting});
+  const light=(type:string)=>Object.assign(new EventHandler(),{
+    system:{app},type,castShadows:true,shadowResolution:2048,shadowUpdateMode:2,
+  });
+  const point=light('omni'), spot=light('spot'), sun=light('directional');
+  const off=sdk.registerGraphicsEffects({shadowLights:[point,sun]});
+  applyGraphics('performance',{shadows:'low'});
+  const other=sdk.registerGraphicsEffects({shadowLights:[spot]});
+  assert.equal(lighting.shadowAtlasResolution,512);
+  assert.deepEqual([point.shadowResolution,spot.shadowResolution,sun.shadowResolution],[2048,2048,512]);
+  point.fire('beforeremove');
+  applyGraphics('balanced',{shadows:'medium'});
+  assert.equal(lighting.shadowAtlasResolution,1024);
+  assert.equal(sun.shadowResolution,1024);
+  other();other();
+  assert.equal(lighting.shadowAtlasResolution,4096);
+  assert.equal(sun.shadowResolution,1024);
+  off();assert.equal(sun.shadowResolution,2048);
+  app.fire('destroy');runCleanups();
+});
+
+test('PlayCanvas GPU accounting charges allocations once while disposing independent handles and aliases',()=>{
+  const {sdk,create,device,runCleanups}=nativeAppTest();
+  const app=create();
+  const first=sdk.createResourceTracker(),second=sdk.createResourceTracker();
+  const texture=new PlayCanvas.Texture(device,{width:512,height:512,mipmaps:true});
+  const bytes=texture.gpuSize;
+  assert.equal(bytes,1398100);
+  const buffer=new PlayCanvas.IndexBuffer(device,PlayCanvas.INDEXFORMAT_UINT16,16);
+  first.retain('raw',texture,{category:'gpu'});
+  first.retain('index',buffer,{category:'gpu'});
+  assert.equal(first.getStats().gpuEstimatedBytes,bytes+32);
+  first.dispose('index');
+  let closed=0;
+  const wrap=()=>({texture,gpuBytes:bytes,dispose(){closed++;}});
+  const a=wrap(),b=wrap();
+  first.retain('a',a,{category:'gpu'});
+  first.retain('b',b,{category:'gpu'});
+  second.retain('alias',a,{category:'gpu'});
+  const stats=first.getStats();
+  assert.deepEqual([stats.trackedBytes,stats.gpuEstimatedBytes,stats.pinnedBytes,stats.categoryBytes.gpu],
+    [bytes,bytes,bytes,bytes]);
+  first.dispose('raw'); first.dispose('a');
+  assert.equal(closed,0);
+  first.disposeAll();
+  assert.equal(closed,1);
+  assert.equal(second.getStats().trackedBytes,bytes);
+  second.disposeAll();
+  assert.equal(closed,2);
+  texture.destroy();app.destroy();runCleanups();
+});
+
+test('World prefetch reads native VRAM between frames and preserves the requested transition',async()=>{
+  const {sdk,app,runCleanups}=performanceApp();
+  const budget=sdk.detectCapabilities().workingSetBudgetBytes;
+  const calls:string[]=[];
+  const streamer=sdk.createWorldStreamer({
+    zones:[{id:'first',neighbors:['next'],requiredAssets:[]},{id:'next',requiredAssets:['bridge']}],
+    manageGpuAssets:true,gpuBytes:()=>8*1024**2,
+    loadAsset(_path:string,_signal:AbortSignal,priority:string){calls.push(priority);return {dispose(){}};},
+  });
+  app.stats.vramTotalBytes=budget*.75-4*1024**2;
+  await streamer.transitionTo('first');
+  await new Promise(resolve=>setTimeout(resolve,40));
+  assert.deepEqual(calls,[]);
+  await streamer.transitionTo('next');
+  assert.deepEqual(calls,['required']);
+  assert.equal(streamer.getZoneState().activeZoneId,'next');
+  streamer.dispose();app.fire('destroy');runCleanups();
+});
+
+test('Device creation avoids a second MSAA pass and preserves explicit project settings',async()=>{
+  const {sdk,runCleanups}=loadGuestSdkInMockEnv({launch:'sv-game:high-performance:warm'});
+  const pc=sdk.bindGraphicsEngine('playcanvas',{createGraphicsDevice:async (_:unknown,options:unknown)=>options});
+  const original=Object.freeze({deviceTypes:Object.freeze(['webgpu'])});
+  const defaults=await pc.createGraphicsDevice({},original);
+  assert.equal(defaults.antialias,false);
+  assert.equal(defaults.powerPreference,'high-performance');
+  assert.notEqual(original.deviceTypes,defaults.deviceTypes);
+  assert.equal((await pc.createGraphicsDevice({},{antialias:true})).antialias,true);
+  sdk.setAutomaticGraphics(false);
+  assert.equal((await pc.createGraphicsDevice({},{})).antialias,undefined);
+  runCleanups();
+});
+
+test('PlayCanvas events preserve complete taps between updates, ignore repeats and drop stale input',()=>{
+  const {app,sdk,applyGraphics,runCleanups,setHidden}=performanceApp();
+  const keyboard=new EventHandler(),mouse=new EventHandler();
+  Object.assign(app,{keyboard,mouse,timeScale:1});
+  const actions:number[]=[];
+  const loop=sdk.createLoop(()=>false,{fixedDt:.01,simulate:(_dt:number,bits:number)=>actions.push(bits),
+    inputEvents:{keydown:()=>1,keyup:()=>2,mousedown:()=>4,mouseup:()=>8}});
+  applyGraphics('performance');
+  loop.start(app);
+  const tap=()=>{
+    keyboard.fire('keydown',{});keyboard.fire('keyup',{});
+    mouse.fire('mousedown',{});mouse.fire('mouseup',{});
+  };
+  app.step(5);tap();app.step(5);
+  assert.deepEqual(actions,[]);
+  app.step(25);
+  assert.deepEqual(actions,[15,0,0]);
+  keyboard.fire('keydown',{event:{repeat:true}});app.step(10);
+  assert.equal(actions.at(-1),0);
+  tap();loop.pause();assert.equal(keyboard.hasEvent('keydown'),false);
+  loop.resume();app.step(10);app.step(10);
+  tap();applyGraphics('performance',{},false,true);tap();applyGraphics('performance');
+  app.step(10);app.step(10);
+  tap();setHidden(true);tap();setHidden(false);app.step(10);app.step(10);
+  assert.ok(actions.slice(1).every(bits=>bits===0));
+  tap();app.step(10);assert.equal(actions.at(-1),15);
+  loop.dispose();assert.ok(!keyboard.hasEvent('keyup') && !mouse.hasEvent('mousedown'));
+  app.fire('destroy');runCleanups();
+});
+
+test('Sandbox disposal destroys a remaining native app once and skips already destroyed apps',()=>{
+  for(const manual of [false,true]){
+    const {create,runCleanups}=nativeAppTest();
+    const app=create();
+    let calls=0;
+    const destroy=app.destroy.bind(app);
+    app.destroy=()=>{calls++;destroy();};
+    if(manual) app.destroy();
+    runCleanups();runCleanups();
+    assert.equal(calls,1);
+    assert.ok(!app.graphicsDevice);
+  }
+});
+
+test('Whole-scene precompile is the default and visibility filtering is opt in for both warmup APIs',async()=>{
+  const {sdk,app,runCleanups}=performanceApp();
+  const modes:boolean[]=[];
+  Object.assign(app,{precompile:async (options:{frustumCulling:boolean})=>{modes.push(options.frustumCulling);}});
+  assert.ok(await sdk.prewarmShaders(app,app.scene));
+  assert.ok(await sdk.prewarmShaders(app,app.scene,{frustumCulling:true}));
+  const loop=sdk.createLoop(()=>{}, {frustumCulling:true});
+  assert.ok(await loop.prepare(app,()=>{}));
+  assert.deepEqual(modes,[false,true,true]);
+  loop.dispose();app.fire('destroy');runCleanups();
+});
+
+test('Gameplay audio holds only registered instances and respects overlapping pauses, stop and removal',()=>{
+  const {sdk,create,setHidden,applyGraphics,runCleanups}=nativeAppTest();
+  const app=create();
+  const entity=new PlayCanvas.Entity('source',app);
+  app.root.addChild(entity);
+  entity.addComponent('sound',{positional:false});
+  const component=entity.sound!;
+  const run=component.addSlot('run',{overlap:true})!;
+  const menu=component.addSlot('menu')!;
+  // Drive native slot events with silent test instances in Node.
+  function start(slot:PlayCanvas.SoundSlot,paused=false){
+    const instance={
+      isPlaying:!paused,isPaused:paused,
+      pause(){this.isPaused=true;this.isPlaying=false;return true;},
+      resume(){this.isPaused=false;this.isPlaying=true;slot.fire('resume',this);},
+      stop(){this.isPlaying=this.isPaused=false;slot.instances.splice(slot.instances.indexOf(this as unknown as PlayCanvas.SoundInstance),1);slot.fire('stop',this);},
+    };
+    slot.instances.push(instance as unknown as PlayCanvas.SoundInstance);
+    if(!paused) slot.fire('play',instance);
+    return instance;
+  }
+  const a=start(run),idle=start(run,true),ui=start(menu);
+  const loop=sdk.createLoop(()=>false);
+  loop.start(app);
+  const config={sounds:[{component,slots:['run']}]};
+  const off=sdk.registerGameplayMotion(config), duplicate=sdk.registerGameplayMotion(config);
+  loop.pause();
+  assert.ok(a.isPaused && idle.isPaused && ui.isPlaying);
+  const b=start(run);
+  assert.ok(b.isPaused);
+  applyGraphics('auto',{},false,true);setHidden(true);loop.resume();
+  a.stop();off();off();setHidden(false);
+  assert.ok(b.isPaused);
+  applyGraphics('auto');
+  assert.ok(b.isPlaying && idle.isPaused && !a.isPlaying);
+  loop.pause();duplicate();
+  assert.ok(b.isPlaying && idle.isPaused);
+  const release=sdk.registerGameplayMotion({sounds:[component]});
+  assert.ok(ui.isPaused);
+  entity.removeComponent('sound');
+  assert.equal(run.hasEvent('play'),false);
+  release();loop.dispose();app.destroy();runCleanups();
 });

@@ -693,3 +693,33 @@ test('Unknown image dimensions keep concurrent color and data maps at their requ
   assert.equal(counts.closed,counts.decodes);
   app.destroy();api.dispose();
 });
+
+test('The native PlayCanvas image parser reads local pixels with straight alpha and releases encoded bytes',async()=>{
+  const {app,api,entry,counts}=textureGuest(512,true);
+  Object.assign(app.graphicsDevice,{supportsImageBitmap:true});
+  const old=Object.getOwnPropertyDescriptor(globalThis,'createImageBitmap');
+  let native=0;
+  Object.defineProperty(globalThis,'createImageBitmap',{configurable:true,value:async (blob:Blob,opts:ImageBitmapOptions)=>{
+    native++;
+    assert.equal(blob.size,1);
+    assert.equal(opts.premultiplyAlpha,'none');
+    assert.equal(opts.colorSpaceConversion,'none');
+    return {width:512,height:512,close(){counts.closed++;}};
+  }});
+  try {
+    const full=await api.loadTexture(app,entry.path,{srgb:false});
+    assert.equal(full.texture.format,PIXELFORMAT_RGBA8);
+    assert.equal((app.assets.list()[0].file as {contents:unknown}).contents,null);
+    assert.equal(native,1);
+    assert.equal(counts.decodes,0);
+    const small=await api.loadTexture(app,entry.path,{maxSize:128});
+    assert.equal(small.width,128);
+    assert.equal(native,1);
+    full.dispose();small.dispose();
+    assert.equal(counts.closed,2);
+  } finally {
+    if (old) Object.defineProperty(globalThis,'createImageBitmap',old);
+    else Reflect.deleteProperty(globalThis,'createImageBitmap');
+    app.destroy();api.dispose();
+  }
+});
