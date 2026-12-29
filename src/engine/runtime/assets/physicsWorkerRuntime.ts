@@ -1,6 +1,95 @@
 // Guest-only, one self-contained module and one in-flight batch per worker.
 // No host imports, shared memory or external worker URLs.
-export const PHYSICS_WORKER_RUNTIME = String.raw`
+export const PROJECT_WASM_RUNTIME = String.raw`
+  const __largeTasks = new Set();
+  const __wasmModules = new Map();
+  const __wasmCompiling = new Map();
+  function __stopProjectWasm() {
+    for (const cancel of __largeTasks) { try { cancel(); } catch {} }
+    __largeTasks.clear();
+    __wasmModules.clear();
+    __wasmCompiling.clear();
+  }
+
+  // Only immutable modules are shared. Each instantiation has its own imports and state.
+  async function __compileProjectWasm(path) {
+    if (__assetDisposed) throw Error('Asset runtime disposed.');
+    const clean = __normAssetPath(path);
+    const meta = __assetManifest.get(clean);
+    if (!meta || meta.mimeType !== 'application/wasm' || !/\.wasm$/i.test(clean))
+      throw Error('Choose a declared WebAssembly asset.');
+    if (typeof WebAssembly !== 'object' || typeof WebAssembly.compile !== 'function')
+      throw Error('This device cannot compile WebAssembly.');
+    const hit = __wasmModules.get(clean);
+    if (hit) {
+      __wasmModules.delete(clean);
+      __wasmModules.set(clean, hit);
+      return hit.module;
+    }
+    if (__wasmCompiling.has(clean)) return __wasmCompiling.get(clean);
+    const task = __requestFromHost(clean, 'bytes', {cache:false}).then(bytes => {
+      if (__assetDisposed || __wasmCompiling.get(clean) !== task) throw Error('WebAssembly asset released.');
+      return WebAssembly.compile(bytes);
+    }).then(module => {
+      if (__assetDisposed || __wasmCompiling.get(clean) !== task) throw Error('WebAssembly asset released.');
+      const limit = Math.min(16 * 1024 * 1024, __maxEncodedCacheBytes);
+      if (meta.byteLength <= limit) {
+        let total = meta.byteLength;
+        for (const entry of __wasmModules.values()) total += entry.size;
+        for (const [key,entry] of __wasmModules) {
+          if (__wasmModules.size < 3 && total <= limit) break;
+          __wasmModules.delete(key);
+          total -= entry.size;
+        }
+        __wasmModules.set(clean, {module, size:meta.byteLength});
+      }
+      return module;
+    }).finally(() => {
+      if (__wasmCompiling.get(clean) === task) __wasmCompiling.delete(clean);
+    });
+    __wasmCompiling.set(clean, task);
+    return task;
+  }
+
+  // Each job gets a fresh instance, a bounded lifetime and numeric inputs.
+  // Imported functions and shared memory are deliberately unavailable here.
+  async function __runWasm(path, name, args = [], opts = {}) {
+    if (!Array.isArray(args) || args.length > 64 || args.some(v => typeof v !== 'bigint' && !Number.isFinite(v))
+        || typeof name !== 'string' || !name || name.length > 256) throw Error('Invalid WebAssembly task.');
+    if (typeof Worker !== 'function') throw Error('This device cannot start a background worker.');
+    if (opts.signal?.aborted) throw Error('WebAssembly task stopped.');
+    const module = await __compileProjectWasm(path);
+    if (__assetDisposed || opts.signal?.aborted) throw Error('WebAssembly task stopped.');
+    if (__largeTasks.size >= 2) throw Error('Wait for a background task to finish.');
+    if (WebAssembly.Module.imports(module).length) throw Error('Background tasks require a self-contained module.');
+    const source = 'self.onmessage=async function(e){try{const {module,name,args}=e.data;const instance=await WebAssembly.instantiate(module,{});const fn=instance.exports[name];if(typeof fn!=="function")throw Error();const value=fn(...args);self.postMessage({ok:true,value})}catch{self.postMessage({ok:false})}}';
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(new Blob([source], {type:'text/javascript'}));
+      let worker, timer, done = false;
+      function finish(ok, value) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        __largeTasks.delete(cancel);
+        opts.signal?.removeEventListener('abort', cancel);
+        worker?.terminate();
+        URL.revokeObjectURL(url);
+        if (ok) resolve(value);
+        else reject(Error('Background WebAssembly task stopped or failed.'));
+      }
+      function cancel() { finish(false); }
+      try {
+        worker = new Worker(url);
+        __largeTasks.add(cancel);
+        opts.signal?.addEventListener('abort', cancel, {once:true});
+        worker.onerror = worker.onmessageerror = cancel;
+        worker.onmessage = e => finish(e.data?.ok === true, e.data?.value);
+        timer = setTimeout(cancel, Math.min(30000, Math.max(100, Number(opts.timeoutMs) || 10000)));
+        worker.postMessage({module, name, args});
+      } catch { cancel(); }
+    });
+  }
+
   let __physicsWorkers=0, __physicsBatches=0;
   async function __createPhysicsWorker(path, options={}) {
     const {signal}=options;

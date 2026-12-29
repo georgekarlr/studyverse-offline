@@ -1,5 +1,5 @@
 import { PLAYCANVAS_ASSET_RUNTIME } from './playCanvasAssetRuntime';
-import { PHYSICS_WORKER_RUNTIME } from './physicsWorkerRuntime';
+import { PROJECT_WASM_RUNTIME } from './physicsWorkerRuntime';
 import { TEXTURE_RUNTIME } from './textureRuntime';
 import { PROGRESSIVE_ASSET_RUNTIME } from './progressiveAssetRuntime';
 import { LARGE_GAME_RUNTIME } from './largeGameRuntime';
@@ -22,6 +22,7 @@ export interface GuestAssetRuntimeOptions {
  * four game categories without embedding large binary blobs into `srcdoc`.
  */
 export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions): string {
+  const withWasm = hasWasmAsset(options.manifest);
   const manifestJson = safeJsonForInlineScript(
     (options.manifest ?? []).map((entry) => ({
       path: entry.path,
@@ -35,7 +36,8 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   );
 
   return String.raw`
-  ${options.manifest?.length ? LARGE_GAME_RUNTIME + PHYSICS_WORKER_RUNTIME + PROGRESSIVE_ASSET_RUNTIME + TEXTURE_RUNTIME : ''}
+  ${options.manifest?.length ? LARGE_GAME_RUNTIME + PROGRESSIVE_ASSET_RUNTIME + TEXTURE_RUNTIME : ''}
+  ${withWasm ? PROJECT_WASM_RUNTIME : ''}
   ${PLAYCANVAS_ASSET_RUNTIME}
   const __assetManifest = new Map();
   for (const __entry of ${manifestJson}) {
@@ -64,8 +66,6 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   const __queuedAssetRequests = [];
   const __inflightByKey = new Map();
   const __pendingUrlPromises = new Map();
-  const __wasmModules = new Map();
-  const __wasmCompiling = new Map();
   let __knownHostRevision = null;
   let __assetDisposed = false;
   let __underPressure = false, __trimmedCacheBytes = 0;
@@ -602,52 +602,11 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     __cachedUrlBytes.clear();
     __urlUse.clear();
     __cachedEncodedEntries.clear();
-    __wasmModules.clear();
-    __wasmCompiling.clear();
+    ${withWasm ? '__stopProjectWasm();' : ''}
     __pinnedPaths.clear();
     __leasesByToken.clear();
     __leasesByPath.clear();
     __inlineAssetStore.clear();
-  }
-
-  // Only immutable modules are shared. Each instantiation has its own imports and state.
-  async function __compileProjectWasm(path) {
-    if (__assetDisposed) throw Error('Asset runtime disposed.');
-    const clean = __normAssetPath(path);
-    const meta = __assetManifest.get(clean);
-    if (!meta || meta.mimeType !== 'application/wasm' || !/\.wasm$/i.test(clean))
-      throw Error('Choose a declared WebAssembly asset.');
-    if (typeof WebAssembly !== 'object' || typeof WebAssembly.compile !== 'function')
-      throw Error('This device cannot compile WebAssembly.');
-    const hit = __wasmModules.get(clean);
-    if (hit) {
-      __wasmModules.delete(clean);
-      __wasmModules.set(clean, hit);
-      return hit.module;
-    }
-    if (__wasmCompiling.has(clean)) return __wasmCompiling.get(clean);
-    const task = __requestFromHost(clean, 'bytes', {cache:false}).then(bytes => {
-      if (__assetDisposed || __wasmCompiling.get(clean) !== task) throw Error('WebAssembly asset released.');
-      return WebAssembly.compile(bytes);
-    }).then(module => {
-      if (__assetDisposed || __wasmCompiling.get(clean) !== task) throw Error('WebAssembly asset released.');
-      const limit = Math.min(16 * 1024 * 1024, __maxEncodedCacheBytes);
-      if (meta.byteLength <= limit) {
-        let total = meta.byteLength;
-        for (const entry of __wasmModules.values()) total += entry.size;
-        for (const [key,entry] of __wasmModules) {
-          if (__wasmModules.size < 3 && total <= limit) break;
-          __wasmModules.delete(key);
-          total -= entry.size;
-        }
-        __wasmModules.set(clean, {module, size:meta.byteLength});
-      }
-      return module;
-    }).finally(() => {
-      if (__wasmCompiling.get(clean) === task) __wasmCompiling.delete(clean);
-    });
-    __wasmCompiling.set(clean, task);
-    return task;
   }
 
   const __studyVerseAssetsApi = Object.freeze({
@@ -725,6 +684,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     readRanges: __readRanges,
     loadProgressive: __loadProgressive,
     createLod: __createLod,
+    loadTexture: __loadTexture,
     loadDds: __loadDds,
     loadTextureBitmap: __loadTextureBitmap,
     setTextureQuality: __setTextureQuality,
@@ -734,12 +694,12 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
         __recordTextureReduction(bytes);
     },
     supportsTextureQuality: Array.from(__assetManifest.values()).some(e =>
-      __rasterTypes.has(e.mimeType) || __rasterTypes.has(e.mediaType) || e.path.toLowerCase().endsWith('.dds') || e.path.toLowerCase().endsWith('.ktx2')),
-    fitColorMap: __fitColorMap,
+      __rasterTypes.has(e.mimeType) || __rasterTypes.has(e.mediaType) || e.path.toLowerCase().endsWith('.dds')),
+    ` : ''}
+    ${withWasm ? `
     runWasm: __runWasm,
     createPhysicsWorker: __createPhysicsWorker,
     createPhysicsPool: __createPhysicsPool,
-    ` : ''}
     compileWasm: __compileProjectWasm,
     instantiateWasm: async (path, imports = {}) => {
       const module = await __compileProjectWasm(path);
@@ -748,8 +708,8 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       if (__assetDisposed) throw Error('Asset runtime disposed.');
       return {module, instance};
     },
+    ` : ''}
     readBytes: (path, opts) => __requestFromHost(path, 'bytes', opts),
-    // Loader.parse/parseAsync consumes local bytes directly; no network URL or relaxed CSP is needed.
     readArrayBuffer: async (path, opts) => {
       const bytes = await __requestFromHost(path, 'bytes', opts);
       return bytes.byteOffset===0&&bytes.byteLength===bytes.buffer.byteLength?bytes.buffer:bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength);
@@ -841,8 +801,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
         return false;
       }
       __pendingUrlPromises.delete(clean);
-      __wasmCompiling.delete(clean);
-      __wasmModules.delete(clean);
+      ${withWasm ? '__wasmCompiling.delete(clean); __wasmModules.delete(clean);' : ''}
       __cachedEncodedEntries.delete(clean);
       const url = __cachedAssetUrls.get(clean);
       if (url) __revokeBlobUrl(url);
@@ -860,8 +819,8 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       return {
         manifestCount: __assetManifest.size,
         ${options.manifest?.length ? 'optimizedTextures:__optimizedTextures, avoidedTextureBytes:__avoidedTextureBytes, textureLimit:__textureLimit(),' : ''}
-        ${options.manifest?.length ? 'physicsWorkers:__physicsWorkers,physicsBatches:__physicsBatches,streamedBytes:__streamedBytes,rangeReads:__rangeReads,' : ''}
-        compiledWasmCount: __wasmModules.size,
+        ${options.manifest?.length ? 'streamedBytes:__streamedBytes,rangeReads:__rangeReads,' : ''}
+        ${withWasm ? 'physicsWorkers:__physicsWorkers,physicsBatches:__physicsBatches,compiledWasmCount:__wasmModules.size,' : 'compiledWasmCount:0,'}
         inlineCount: __inlineAssetStore.size,
         cachedUrlCount: __cachedAssetUrls.size,
         cachedUrlBytes,

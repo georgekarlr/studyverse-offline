@@ -38,7 +38,7 @@ function walkSourceFiles(dirRel: string): string[] {
 test('P12.01 & P12.02: AI Prompt Guide dynamically pulls live packages, SDK services, and formats across all four categories', () => {
   const registeredPkgs = listRegisteredPackages();
   const assetCaps = getUniversalAssetCapabilities();
-  assert.ok(registeredPkgs.length >= 6);
+  assert.deepEqual(registeredPkgs.map(pkg => pkg.name).sort(), ['playcanvas', 'studyverse/sdk']);
   assert.ok(assetCaps.length >= 25);
 
   const standardVanilla = buildStudyVerseAiPrompt({
@@ -84,6 +84,8 @@ test('P12.01 & P12.02: AI Prompt Guide dynamically pulls live packages, SDK serv
     for (const ext of ['.png', '.glb', '.gltf', '.obj', '.ogg', '.woff2', '.glsl', '.wasm']) {
       assert.equal(prompt.includes(ext), true, `Expected validated extension ${ext} in prompt`);
     }
+    assert.doesNotMatch(prompt, /@studyverse\/decoders|matter-js|rapier[23]d|createPhysicsSleep/i);
+    assert.match(prompt, /StudyVerseAssets\.loadTexture\(app/);
     assert.equal(prompt.includes('window.StudyVerseAssets'), true);
     assert.equal(prompt.includes('studyverse.game.json'), true);
     assert.equal(prompt.includes('.studyverse-package.zip'), true);

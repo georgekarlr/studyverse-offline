@@ -1,6 +1,5 @@
 // Guest-only helpers. No external URLs, host credentials or file system access.
 export const LARGE_GAME_RUNTIME = String.raw`
-  const __largeTasks = new Set();
   const __lodControllers = new Set();
   const __chunkBytes = 1024 * 1024;
   // Leave headroom for simultaneous scene and UI reads under the managed
@@ -105,45 +104,6 @@ export const LARGE_GAME_RUNTIME = String.raw`
       __checkAssetWork(opts?.signal);
       if (offset !== size) throw Error('Incomplete asset stream.');
       return out;
-    });
-  }
-
-  // Each job gets a fresh instance, a bounded lifetime and numeric inputs.
-  // Imported functions and shared memory are deliberately unavailable here.
-  async function __runWasm(path, name, args = [], opts = {}) {
-    if (!Array.isArray(args) || args.length > 64 || args.some(v => typeof v !== 'bigint' && !Number.isFinite(v))
-        || typeof name !== 'string' || !name || name.length > 256) throw Error('Invalid WebAssembly task.');
-    if (typeof Worker !== 'function') throw Error('This device cannot start a background worker.');
-    if (opts.signal?.aborted) throw Error('WebAssembly task stopped.');
-    const module = await __compileProjectWasm(path);
-    if (__assetDisposed || opts.signal?.aborted) throw Error('WebAssembly task stopped.');
-    if (__largeTasks.size >= 2) throw Error('Wait for a background task to finish.');
-    if (WebAssembly.Module.imports(module).length) throw Error('Background tasks require a self-contained module.');
-    const source = 'self.onmessage=async function(e){try{const {module,name,args}=e.data;const instance=await WebAssembly.instantiate(module,{});const fn=instance.exports[name];if(typeof fn!=="function")throw Error();const value=fn(...args);self.postMessage({ok:true,value})}catch{self.postMessage({ok:false})}}';
-    return new Promise((resolve, reject) => {
-      const url = URL.createObjectURL(new Blob([source], {type:'text/javascript'}));
-      let worker, timer, done = false;
-      function finish(ok, value) {
-        if (done) return;
-        done = true;
-        clearTimeout(timer);
-        __largeTasks.delete(cancel);
-        opts.signal?.removeEventListener('abort', cancel);
-        worker?.terminate();
-        URL.revokeObjectURL(url);
-        if (ok) resolve(value);
-        else reject(Error('Background WebAssembly task stopped or failed.'));
-      }
-      function cancel() { finish(false); }
-      try {
-        worker = new Worker(url);
-        __largeTasks.add(cancel);
-        opts.signal?.addEventListener('abort', cancel, {once:true});
-        worker.onerror = worker.onmessageerror = cancel;
-        worker.onmessage = e => finish(e.data?.ok === true, e.data?.value);
-        timer = setTimeout(cancel, Math.min(30000, Math.max(100, Number(opts.timeoutMs) || 10000)));
-        worker.postMessage({module, name, args});
-      } catch { cancel(); }
     });
   }
 
@@ -253,7 +213,7 @@ export const LARGE_GAME_RUNTIME = String.raw`
       if (released) return;
       released=true;
       app.off('destroy',dispose);
-      __ddsDisposers.delete(dispose);
+      __textureDisposers.delete(dispose);
       preview?.destroy();
       texture?.destroy();
     }
@@ -265,7 +225,7 @@ export const LARGE_GAME_RUNTIME = String.raw`
         minFilter:chain.length>1 ? pc.FILTER_LINEAR_MIPMAP_LINEAR : pc.FILTER_LINEAR
       });
     }
-    __ddsDisposers.add(dispose);
+    __textureDisposers.add(dispose);
     app.once('destroy',dispose);
     try {
       // A single range can contain the entire small-mip tail. Each level
@@ -314,9 +274,9 @@ export const LARGE_GAME_RUNTIME = String.raw`
       return {texture,width:mips[0].w,height:mips[0].h,gpuBytes:offset-mips[0].offset,dispose};
     } catch (err) { dispose(); throw err; }
   }
-  const __ddsDisposers = new Set();
+  const __textureDisposers = new Set();
   function __stopLargeGameWork() {
-    for (const group of [__assetJobs,__largeTasks,__lodControllers,__ddsDisposers]) {
+    for (const group of [__assetJobs,__lodControllers,__textureDisposers]) {
       for (const dispose of group) { try { dispose(); } catch {} }
       group.clear();
     }

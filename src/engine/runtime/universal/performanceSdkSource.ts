@@ -108,21 +108,6 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
   }
 
   // Enable native sleeping where available and expose explicit wake on input.
-  function createPhysicsSleep(engine, matter) {
-    var previous=engine && engine.enableSleeping;
-    if(engine && matter && matter.Sleeping) engine.enableSleeping=true;
-    function sleeping(body) {
-      return typeof body.isSleeping==='function' ? body.isSleeping() : body.isSleeping===true;
-    }
-    function wake(body) {
-      if(typeof body.wakeUp==='function')body.wakeUp();
-      else if(matter && matter.Sleeping)matter.Sleeping.set(body,false);
-    }
-    function dispose(){if(engine && matter && matter.Sleeping)engine.enableSleeping=previous;}
-    if(registerGlobalCleanup)registerGlobalCleanup(dispose);
-    return Object.freeze({sleeping:sleeping,wake:wake,dispose:dispose});
-  }
-
   function supportsWasmSimd() {
     try {
       // An empty function returning a v128 constant.

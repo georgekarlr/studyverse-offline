@@ -18,7 +18,6 @@ import {
   isSupportedBundleId,
   type PackageBundleId,
   LOCAL_PLAYCANVAS_PATH,
-  LOCAL_RAPIER2D_PATH,
   loadPackageBundle,
 } from '../localPackageBundles';
 import { prepareStandardStudyRuntime } from '../prepareRuntime';
@@ -27,34 +26,24 @@ import { buildAdventureSandboxDocument } from '../adventureSandboxDocument';
 import { buildIndependentSandboxDocument } from '../independentSandboxDocument';
 import type { GameModuleRecord } from '../../../types/study';
 
-test('P05: package registry covers all curated engine, decoder and physics packages', () => {
-  const names = new Set(listRegisteredPackages().map((p) => p.name));
-  for (const expected of [
-    'studyverse/sdk',
-    'playcanvas',
-    '@studyverse/decoders',
-    'matter-js',
-    '@dimforge/rapier2d-compat',
-    '@dimforge/rapier3d-compat',
-  ]) {
-    assert.equal(names.has(expected), true, `Missing package "${expected}" in registry`);
-  }
-  assert.equal(names.has('howler'), false);
+test('P05: only PlayCanvas and the built-in study bridge are registered', () => {
+  assert.deepEqual(listRegisteredPackages().map(p => p.name).sort(), ['playcanvas','studyverse/sdk']);
   assert.match(resolvePackageSpecifier('howler').reason ?? '', /loadSound/);
   assert.deepEqual(getReadyRenderingEngines('vanilla').map(engine => engine.id), ['playcanvas']);
-  assert.deepEqual(offlinePackages.map(pkg => pkg.id), ['playcanvas', '@studyverse/decoders']);
+  assert.deepEqual(offlinePackages.map(pkg => pkg.id), ['playcanvas']);
   assert.equal(isSupportedBundleId('playcanvas'), true);
   assert.equal(resolvePackageSpecifier('playcanvas/unknown', {}).ok, false);
 });
 
-test('P05: retired engines cannot be resolved, loaded or compiled', async () => {
+test('P05: retired engines and packages cannot be resolved, loaded or compiled', async () => {
   for (const id of ['three','three/addons','three/webgpu','three/addons/loaders/GLTFLoader.js',
-    '@babylonjs/core','@babylonjs/loaders','@babylonjs/gui/2D','@babylonjs/materials','pixi.js']) {
+    '@babylonjs/core','@babylonjs/loaders','@babylonjs/gui/2D','@babylonjs/materials','pixi.js',
+    'matter-js','@dimforge/rapier2d-compat','@dimforge/rapier3d-compat','@studyverse/decoders']) {
     assert.equal(isSupportedBundleId(id), false);
     await assert.rejects(loadPackageBundle(id as PackageBundleId), /Unsupported offline package/);
     const resolved = resolvePackageSpecifier(id, { allowBundledPackages: true });
     assert.equal(resolved.ok, false);
-    assert.match(resolved.reason ?? '', /retired game engine.*PlayCanvas/);
+    assert.match(resolved.reason ?? '', /retired.*PlayCanvas/);
     const source = {
       framework: 'vanilla' as const, entryFile: 'main.js', sourceCode: '',
       files: [{path:'main.js', content:"import * as old from '"+id+"';\nexport function renderGame(){return old;}"}],
@@ -62,50 +51,22 @@ test('P05: retired engines cannot be resolved, loaded or compiled', async () => 
     const graph = resolveModuleGraph(source);
     assert.deepEqual(graph.requiredBundleIds, []);
     assert.ok(graph.diagnostics.some(d => d.severity === 'error'));
-    assert.throws(() => compileMultiFileRuntime(source), /retired game engine/);
+    assert.throws(() => compileMultiFileRuntime(source), /retired/);
   }
 });
 
-test('P05: PlayCanvas resolves offline and conflicting physics libraries are rejected', () => {
+test('P05: PlayCanvas runs in every mode without enabling WebAssembly or workers', async () => {
   const graph = resolveModuleGraph({
     entryFile:'main.js',
     files:[{path:'main.js',content:"import * as pc from 'playcanvas';\nexport function renderGame(){return pc;}"}],
   });
   assert.deepEqual(graph.requiredBundleIds, ['playcanvas']);
   assert.deepEqual(graph.diagnostics, []);
-  const mixedRapier = resolveModuleGraph({
-    entryFile: 'src/main.js',
-    files: [
-      {
-        path: 'src/main.js',
-        content: `import R2 from '@dimforge/rapier2d-compat';\nimport R3 from '@dimforge/rapier3d-compat';\nexport function renderGame() { return [R2, R3]; }`,
-      },
-    ],
-    allowBundledPackages: true,
-  });
-  assert.equal(
-    mixedRapier.diagnostics.some((d) => d.severity === 'error' && d.message.includes('Incompatible')),
-    true
-  );
-});
-
-test('P05: WASM CSP is omitted by default and strictly scoped only when Rapier WASM is imported', async () => {
+  assert.equal(graph.requiresWasm, false);
+  assert.equal(graph.requiresWorkerBlob, false);
   assert.equal(SANDBOX_CSP_POLICY.includes('wasm-unsafe-eval'), false);
   assert.equal(buildSandboxCspPolicy({ allowWasm: false }).includes('wasm-unsafe-eval'), false);
   assert.equal(buildSandboxCspPolicy({ allowWasm: true }).includes("'wasm-unsafe-eval'"), true);
-
-  const rapierGraph = resolveModuleGraph({
-    entryFile: 'src/main.js',
-    files: [
-      {
-        path: 'src/main.js',
-        content: `import RAPIER from '@dimforge/rapier3d-compat';\nexport function renderGame() { return RAPIER; }`,
-      },
-    ],
-    allowBundledPackages: true,
-  });
-  assert.equal(rapierGraph.requiresWasm, true);
-  assert.deepEqual(rapierGraph.requiredBundleIds, ['@dimforge/rapier3d-compat']);
 
   const origFetch = globalThis.fetch;
   globalThis.fetch = (async (input: RequestInfo | URL) => {
@@ -116,24 +77,17 @@ test('P05: WASM CSP is omitted by default and strictly scoped only when Rapier W
       return new Response(fs.readFileSync(distFile));
     }
     const stub =
-      url === LOCAL_RAPIER2D_PATH
-        ? '/* stub */\nvar StudyVerseRapier2DModule = { version: "0.21.0" };'
-        : url === LOCAL_PLAYCANVAS_PATH
+      url === LOCAL_PLAYCANVAS_PATH
         ? '/* stub */\nvar StudyVersePlayCanvasModule = { Application: function() {} };'
         : '/* stub */';
     return new Response(stub);
   }) as typeof fetch;
 
   try {
-    const [rapier2dBundle, playcanvasBundle] = await Promise.all([
-      loadPackageBundle('@dimforge/rapier2d-compat'),
-      loadPackageBundle('playcanvas'),
-    ]);
-
-    const wasmMap = new Map([['@dimforge/rapier2d-compat' as const, rapier2dBundle]]);
+    const playcanvasBundle = await loadPackageBundle('playcanvas');
     const playcanvasMap = new Map([['playcanvas' as const, playcanvasBundle]]);
 
-    const rapierSessionDoc = buildSessionSandboxDocument(
+    const playcanvasSessionDoc = buildSessionSandboxDocument(
       {
         framework: 'vanilla',
         entryFile: 'src/main.js',
@@ -141,14 +95,21 @@ test('P05: WASM CSP is omitted by default and strictly scoped only when Rapier W
         files: [
           {
             path: 'src/main.js',
-            content: `import RAPIER from '@dimforge/rapier2d-compat';\nexport function renderSession(ctx) { ctx.container.textContent = String(Boolean(RAPIER)); }`,
+            content: `import * as PLAYCANVAS from 'playcanvas';\nexport function renderSession(ctx) { ctx.container.textContent = String(Boolean(PLAYCANVAS)); }`,
           },
         ],
-        packageBundles: wasmMap,
+        packageBundles: playcanvasMap,
       },
-      'tok-session-wasm'
+      'tok-session-pc'
     );
-    assert.equal(rapierSessionDoc.includes("'wasm-unsafe-eval'"), true);
+    assert.equal(playcanvasSessionDoc.includes("'wasm-unsafe-eval'"), false);
+
+    const withAsset = buildSessionSandboxDocument({
+      framework: 'vanilla', entryFile: 'main.js', sourceCode: '',
+      files: [{ path: 'main.js', content: 'export function renderSession() {}' }],
+      assetManifest: [{path:'simulation.wasm', mimeType:'application/wasm', byteLength:8}],
+    }, 'tok-local-wasm');
+    assert.ok(withAsset.includes("'wasm-unsafe-eval'"));
 
     const playcanvasAdventureDoc = buildAdventureSandboxDocument(
       {
@@ -167,7 +128,7 @@ test('P05: WASM CSP is omitted by default and strictly scoped only when Rapier W
     );
     assert.equal(playcanvasAdventureDoc.includes('wasm-unsafe-eval'), false);
 
-    const independentWasmDoc = buildIndependentSandboxDocument(
+    const independentDoc = buildIndependentSandboxDocument(
       {
         framework: 'vanilla',
         entryFile: 'src/main.js',
@@ -175,19 +136,19 @@ test('P05: WASM CSP is omitted by default and strictly scoped only when Rapier W
         files: [
           {
             path: 'src/main.js',
-            content: `import RAPIER from '@dimforge/rapier2d-compat';\nexport function renderIndependent(ctx) { ctx.container.textContent = String(Boolean(RAPIER)); }`,
+            content: `import * as PLAYCANVAS from 'playcanvas';\nexport function renderIndependent(ctx) { ctx.container.textContent = String(Boolean(PLAYCANVAS)); }`,
           },
         ],
-        packageBundles: wasmMap,
+        packageBundles: playcanvasMap,
       },
-      'tok-ind-wasm'
+      'tok-ind-pc'
     );
-    assert.equal(independentWasmDoc.includes("'wasm-unsafe-eval'"), true);
+    assert.equal(independentDoc.includes("'wasm-unsafe-eval'"), false);
 
     const stdMod: GameModuleRecord = {
-      id: 'mod_std_wasm',
-      name: 'Rapier Study',
-      bundle_name: 'RapierStudy',
+      id: 'mod_std_pc',
+      name: 'PlayCanvas Study',
+      bundle_name: 'PlayCanvasStudy',
       description: 'desc',
       game_type: 'standard_study',
       framework: 'vanilla',
@@ -197,7 +158,7 @@ test('P05: WASM CSP is omitted by default and strictly scoped only when Rapier W
       files: [
         {
           path: 'src/main.js',
-          content: `import RAPIER from '@dimforge/rapier2d-compat';\nexport function renderGame(ctx) { void RAPIER; ctx.submit({ kind: 'flashcard', reviewed: true }); }`,
+          content: `import * as PLAYCANVAS from 'playcanvas';\nexport function renderGame(ctx) { void PLAYCANVAS; ctx.submit({ kind: 'flashcard', reviewed: true }); }`,
         },
       ],
       installed: true,
@@ -213,11 +174,11 @@ test('P05: WASM CSP is omitted by default and strictly scoped only when Rapier W
         answer_key: { grading_policy: 'completion' },
       },
       purpose: 'practice',
-      packageBundles: wasmMap,
+      packageBundles: playcanvasMap,
     });
     assert.equal(stdPrep.ok, true);
     if (stdPrep.ok && stdPrep.prepared.transport === 'source_html') {
-      assert.equal(stdPrep.prepared.srcDoc.includes("'wasm-unsafe-eval'"), true);
+      assert.equal(stdPrep.prepared.srcDoc.includes("'wasm-unsafe-eval'"), false);
     }
   } finally {
     globalThis.fetch = origFetch;

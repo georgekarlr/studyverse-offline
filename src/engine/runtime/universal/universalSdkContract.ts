@@ -8,7 +8,7 @@
 
 export const UNIVERSAL_SDK_PACKAGE_NAME = 'studyverse/sdk';
 export const UNIVERSAL_SDK_BUILTIN_ID = '__builtin:studyverse/sdk';
-export const UNIVERSAL_SDK_VERSION = '3.0.0';
+export const UNIVERSAL_SDK_VERSION = '4.0.0';
 
 export const UNIVERSAL_SDK_EXPORTS = [
   'SDK_VERSION',
@@ -22,7 +22,6 @@ export const UNIVERSAL_SDK_EXPORTS = [
   'prewarmShaders',
   'getPerformanceProfile',
   'createAnimationScheduler',
-  'createPhysicsSleep',
   'supportsWasmSimd',
   'createLoop',
   'createFixedStep',
@@ -74,7 +73,6 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   { name: 'prewarmShaders', summary: 'After app.start(), await prewarmShaders(app, app.scene) during loading. Calls PlayCanvas app.precompile() when Game Mode requests it. Returns false if disabled or no engine tick is running.' },
   { name: 'bindGraphicsEngine', summary: 'Used by the compiler to connect bundled engines to the graphics menu. Do not wrap managed engines again.' },
   { name: 'createAnimationScheduler', summary: 'For custom poses outside PlayCanvas AnimComponent only. Register pose samplers with add, update once per frame in seconds and dispose on exit. Critical animations always run. Hide or reduce distant decorative poses.' },
-  { name: 'createPhysicsSleep', summary: 'Enable Matter.js sleeping or observe and wake Rapier bodies without pausing simulation.' },
   { name: 'supportsWasmSimd', summary: 'Check WebAssembly SIMD support before choosing a compatible module.' },
   {
     name: 'createLoop',
@@ -82,7 +80,7 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   },
   {
     name: 'createFixedStep',
-    summary: 'Bounded fixed-timestep accumulator helper for physics engines such as Rapier or Matter.js.',
+    summary: 'Bounded fixed-timestep accumulator helper for gameplay simulation and collision checks.',
   },
   {
     name: 'observeViewport',

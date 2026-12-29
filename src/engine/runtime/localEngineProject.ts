@@ -7,7 +7,6 @@ import type {LocalEngineBundle} from './localEngineBundle';
 import {loadRequiredPackageBundles,type PackageBundleId} from './localPackageBundles';
 import {resolveModuleGraph,type PackageDependencyLock,type ResolvedModuleGraph} from './universal/moduleGraphResolver';
 
-import {getRegisteredPackage} from './universal/packageRegistry';
 import {projectRenderer, RENDERER_BUNDLES, type LocalEngineSelection} from './projectRenderer';
 
 export {LOCAL_ENGINE_LABELS, type LocalEngineSelection} from './projectRenderer';
@@ -102,11 +101,9 @@ export function moduleRequiredBundleIds(module:GameModuleRecord):PackageBundleId
 export async function loadRequiredProjectBundles(bundleIds:readonly PackageBundleId[]):Promise<LocalEngineBundles>{
   if(!bundleIds.length)return {};
   const map=await loadRequiredPackageBundles(bundleIds);
-  const requiresWasm=bundleIds.some(id => getRegisteredPackage(id)?.runtimeNeeds.includes('wasm'));
   return {
     packageBundles:map,
     requiredBundleIds:[...map.keys()],
-    requiresWasm,
   };
 }
 
@@ -127,7 +124,7 @@ export async function prepareLocalEngineSource(project:LocalEngineSourceProject)
   const error=graph.diagnostics.find(d=>d.severity==='error');
   if(error)throw Error(error.message);
   if(!graph.requiredBundleIds.length&&!engine)return {};
-  if(project.framework!=='vanilla'||!normalized.entryFile.toLowerCase().endsWith('.js'))throw Error('Local engine and physics packages require a Vanilla JavaScript entry.');
+  if(project.framework!=='vanilla'||!normalized.entryFile.toLowerCase().endsWith('.js'))throw Error('PlayCanvas requires a Vanilla JavaScript entry.');
   if(hasValidationError)throw Error('Fix local engine/package project errors before compiling.');
   const loaded=await loadRequiredProjectBundles(graph.requiredBundleIds);
   return {...loaded,requiresWasm:graph.requiresWasm};

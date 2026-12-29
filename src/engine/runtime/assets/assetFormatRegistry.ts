@@ -20,7 +20,7 @@ export interface AssetFormatSpec {
 
 export interface AssetFormatCapability extends AssetFormatSpec {
   readonly browserVerified: boolean;
-  readonly runtimeAccess: readonly ('getObjectUrl' | 'readArrayBuffer' | 'readBytes' | 'readText' | 'readJson' | 'loadTextureBitmap' | 'loadDds' | 'loadModel' | 'loadSound')[];
+  readonly runtimeAccess: readonly ('getObjectUrl' | 'readArrayBuffer' | 'readBytes' | 'readText' | 'readJson' | 'loadTexture' | 'loadTextureBitmap' | 'loadDds' | 'loadModel' | 'loadSound')[];
   readonly notes?: string;
 }
 
@@ -87,7 +87,7 @@ const SPEC_BY_EXT = new Map<string, AssetFormatSpec>(
 );
 
 const UNSUPPORTED_FORMAT_REASONS: Readonly<Record<string, string>> = {
-  exr: 'OpenEXR (.exr) images are not supported offline without a local EXR decoder. Use .hdr, .ktx2, or .png instead.',
+  exr: 'OpenEXR (.exr) images are not supported offline without a local EXR decoder. Use .hdr or .png instead.',
   fbx: 'FBX (.fbx) models are not directly runtime-ready. Import via the IDE model converter (ASCII FBX) or export to .glb in Blender.',
   blend: 'Blender (.blend) files are authoring projects, not runtime models. Export to self-contained .glb inside Blender before saving.',
   usdz: 'USDZ (.usdz) models must be converted to self-contained .glb in the IDE converter or exported from Blender.',
@@ -107,7 +107,7 @@ const FORMAT_CAPABILITY_NOTES: Readonly<Record<string, string>> = {
   svg: 'Sanitized on upload (scripts, foreignObject, inline event handlers, and external URLs stripped).',
   gltf: 'Multi-file .gltf requires all referenced relative .bin and texture files in the same project.',
   obj: 'Supports relative mtllib material files; referenced .mtl and texture maps must exist in project assets.',
-  ktx2: 'Validated KTX2 container bytes; GPU/BasisU transcoding requires a bundled project transcoder in user code.',
+  ktx2: 'KTX2 is stored as bytes only. Export raster images or compatible DDS textures before importing for rendering.',
   dds: 'PlayCanvas requires S3TC or BC compression support for DDS textures. Supply a fallback image.',
   hdr: 'Radiance RGBE environment map parsed via readArrayBuffer()/readBytes() inside WebGL/PlayCanvas games.',
   wasm: 'Compile or instantiate locally with StudyVerseAssets.compileWasm() or instantiateWasm().',
@@ -121,10 +121,10 @@ function runtimeAccessForSpec(spec: AssetFormatSpec): AssetFormatCapability['run
     return Object.freeze(['readText', 'readBytes', 'getObjectUrl']);
   }
   if (spec.category === 'image') {
-    return Object.freeze(['loadTextureBitmap', 'getObjectUrl', 'readArrayBuffer', 'readBytes'] as const);
+    return Object.freeze(['loadTexture', 'loadTextureBitmap', 'getObjectUrl', 'readArrayBuffer', 'readBytes'] as const);
   }
   if (spec.extension === 'dds') {
-    return Object.freeze(['loadDds', 'readArrayBuffer', 'readBytes', 'getObjectUrl'] as const);
+    return Object.freeze(['loadTexture', 'loadDds', 'readArrayBuffer', 'readBytes', 'getObjectUrl'] as const);
   }
   if (spec.extension === 'glb') {
     return Object.freeze(['loadModel', 'readArrayBuffer', 'readBytes', 'getObjectUrl'] as const);

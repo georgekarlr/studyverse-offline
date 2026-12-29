@@ -357,12 +357,7 @@ export function prepareStandardStudyRuntime(
     });
     const rawHtml = built.html;
 
-    const allowWasm =
-      built.requiresWasm || hasWasmAsset(options.assetManifest) ||
-      Boolean(
-        options.packageBundles?.has('@dimforge/rapier2d-compat') ||
-          options.packageBundles?.has('@dimforge/rapier3d-compat')
-      );
+    const allowWasm = built.requiresWasm || hasWasmAsset(options.assetManifest);
     const allowWorkerBlob = built.requiresWorkerBlob;
     const cspOptions =
       allowWasm || allowWorkerBlob ? { allowWasm, allowWorkerBlob } : undefined;

@@ -363,6 +363,7 @@ function resolveImportTarget(
 }
 
 const retiredSdkImports = new Map([
+  ['createPhysicsSleep', 'Use PlayCanvas entity state and fixed-step movement. Skip inactive objects in your simulation.'],
   ['createInput', 'Use PlayCanvas Keyboard, Mouse, TouchDevice or GamePads for gameplay and HTML events for accessible controls.'],
   ['createGameRenderer', 'Create the device with pc.createGraphicsDevice and pass it to pc.Application.'],
   ['prepareWebGLPrograms', 'Use app.precompile() during loading.'],
@@ -1606,27 +1607,6 @@ export function resolveModuleGraph(opts: {
       }
     }
     adj.set(file.path, deps);
-  }
-
-  // Enforce mutually exclusive package groups
-  const groups = new Map<string, RegisteredPackageEntry[]>();
-  for (const pkg of detectedPackages.values()) {
-    if (pkg.mutuallyExclusiveGroup) {
-      const list = groups.get(pkg.mutuallyExclusiveGroup) ?? [];
-      list.push(pkg);
-      groups.set(pkg.mutuallyExclusiveGroup, list);
-    }
-  }
-  for (const pkgsInGroup of groups.values()) {
-    if (pkgsInGroup.length > 1) {
-      diagnostics.push({
-        filePath: opts.entryFile,
-        severity: 'error',
-        message: `Incompatible package combination: ${pkgsInGroup
-          .map((p) => p.name)
-          .join(' and ')} cannot be used together in the same project.`,
-      });
-    }
   }
 
   // DFS traversal for reachable files, post-order, and cycles

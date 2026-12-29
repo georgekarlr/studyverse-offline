@@ -1521,14 +1521,10 @@ export function buildGuestSdkFactoryCode(): string {
     }
 
     var device = target && playCanvasDevice(target);
-    if (device) {
-      device.on('devicelost',onLost);
-      device.on('devicerestored',onRestored);
-      device.once('destroy',dispose);
-    } else if (target && typeof target.addEventListener === 'function') {
-      target.addEventListener('webglcontextlost', onLost);
-      target.addEventListener('webglcontextrestored', onRestored);
-    }
+    if (!device) throw Error('Pass a PlayCanvas application or graphics device for recovery.');
+    device.on('devicelost',onLost);
+    device.on('devicerestored',onRestored);
+    device.once('destroy',dispose);
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('pagehide', onPageHide);
       window.addEventListener('pageshow', onPageShow);
@@ -1536,31 +1532,12 @@ export function buildGuestSdkFactoryCode(): string {
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
       document.addEventListener('visibilitychange', onVisibilityChange);
     }
-    if (!device && h.gpuDevice && h.gpuDevice.lost && typeof h.gpuDevice.lost.then === 'function') {
-      h.gpuDevice.lost.then(function(info) {
-        if (disposed) return;
-        generation++;
-        emitSdkDiagnostic({
-          code: 37442,
-          stage: 'recovery',
-          severity: 'warn',
-          rendererKind: 'webgpu',
-          recoveryStatus: info && info.reason === 'destroyed' ? 'none' : 'restoring'
-        });
-        if (typeof h.onDeviceLost === 'function') h.onDeviceLost(info, generation);
-      });
-    }
     function dispose() {
       if (disposed) return;
       disposed = true;
-      if (device) {
-        device.off('devicelost',onLost);
-        device.off('devicerestored',onRestored);
-        device.off('destroy',dispose);
-      } else if (target && typeof target.removeEventListener === 'function') {
-        target.removeEventListener('webglcontextlost', onLost);
-        target.removeEventListener('webglcontextrestored', onRestored);
-      }
+      device.off('devicelost',onLost);
+      device.off('devicerestored',onRestored);
+      device.off('destroy',dispose);
       if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
         window.removeEventListener('pagehide', onPageHide);
         window.removeEventListener('pageshow', onPageShow);
@@ -1625,7 +1602,6 @@ export function buildGuestSdkFactoryCode(): string {
     prewarmShaders: prewarmShaders,
     getPerformanceProfile: getPerformanceProfile,
     createAnimationScheduler: createAnimationScheduler,
-    createPhysicsSleep: createPhysicsSleep,
     supportsWasmSimd: supportsWasmSimd,
     createLoop: createLoop,
     createFixedStep: createFixedStep,

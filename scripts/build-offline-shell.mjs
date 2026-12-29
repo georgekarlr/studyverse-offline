@@ -23,10 +23,6 @@ export const requiredOfflineAssets=[
   'sql-wasm-browser.wasm',
   // Required in the release inventory. The worker downloads these only on demand.
   LOCAL_PLAYCANVAS_PATH.slice(1),
-  'assets/studyverse-decoders-1.0.0.js',
-  'assets/studyverse-matter-0.20.0.js',
-  'assets/studyverse-rapier2d-0.21.0.js',
-  'assets/studyverse-rapier3d-0.21.0.js',
   'assets/studyverse-session-host-v1.js',
   'assets/studyverse-adventure-host-v1.js',
   'assets/studyverse-independent-host-v1.js',

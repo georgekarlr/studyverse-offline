@@ -27,12 +27,12 @@ export function createLocalEngineCapability<V extends string>(config: EngineConf
       response = await fetch(config.path, { credentials: 'same-origin', redirect: 'error' });
     } catch {
       throw Error(
-        `Local ${config.label} package (${config.path}) is unavailable offline. Reconnect and complete Offline Preparation in Settings.`
+        `Local ${config.label} package is unavailable offline. Reconnect and complete Offline Preparation in Settings.`
       );
     }
     if (!response.ok) {
       throw Error(
-        `Local ${config.label} package (${config.path}) is unavailable (status ${response.status}). Reconnect and retry Offline Preparation in Settings.`
+        `Local ${config.label} package is unavailable (status ${response.status}). Reconnect and retry Offline Preparation in Settings.`
       );
     }
     const contentType = (response.headers.get('content-type') || '').toLowerCase();

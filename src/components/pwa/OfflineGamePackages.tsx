@@ -44,7 +44,7 @@ export function OfflineGamePackages({ online, locked }: Props) {
         </button>
       </div>
       <p className="text-sm text-slate-600 dark:text-slate-300">
-        Games download these extras on first use. Prepare the ones you need before going offline.
+        PlayCanvas downloads when you first open a game that uses it. Prepare it here before going offline.
         WebGPU also needs a compatible browser and device.
       </p>
       <ul className="space-y-2" aria-live="polite" aria-busy={!!request}>

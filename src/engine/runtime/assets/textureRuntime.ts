@@ -43,31 +43,6 @@ export const TEXTURE_RUNTIME = String.raw`
     }
   }
 
-  // Use only for an explicitly tagged
-  // colour map. The image and its URL may still be used by other consumers.
-  function __fitColorMap(url,source) {
-    if (__assetDisposed || !source || typeof url!=='string' || !url.startsWith('blob:')) return source;
-    if ((source.currentSrc || source.src)!==url) return source;
-    const w=source.naturalWidth, h=source.naturalHeight;
-    const size=__fitTexture(w,h,__textureLimit());
-    if (!size) return source;
-    let entry;
-    for (const [path,current] of __cachedAssetUrls) {
-      if (current===url) {entry=__assetManifest.get(path);break;}
-    }
-    if (!entry || !['image/jpeg','image/png'].includes(entry.mimeType || entry.mediaType)) return source;
-    const canvas=document.createElement('canvas');
-    canvas.width=size.resizeWidth;
-    canvas.height=size.resizeHeight;
-    const ctx=canvas.getContext('2d');
-    if (!ctx) return source;
-    ctx.imageSmoothingEnabled=true;
-    ctx.imageSmoothingQuality='high';
-    ctx.drawImage(source,0,0,canvas.width,canvas.height);
-    __recordTextureReduction((w*h-canvas.width*canvas.height)*4);
-    return canvas;
-  }
-
   // The caller owns the resulting bitmap. Always close intermediate or
   // cancelled results, including browser decodes that finish after disposal.
   async function __loadTextureBitmap(path,opts={}) {
@@ -101,5 +76,38 @@ export const TEXTURE_RUNTIME = String.raw`
         return bitmap;
       } catch (error) {bitmap?.close();throw error;}
     });
+  }
+
+  // Use one native resource contract for raster images and streamed DDS.
+  // Keep the decoded source available for PlayCanvas device restoration.
+  async function __loadTexture(app, path, opts={}) {
+    if (/\.dds$/i.test(path)) return __loadDds(app,path,opts);
+    const {pc}=__engineFor(app);
+    const limit=Math.min(__textureLimit(opts), app.graphicsDevice.maxTextureSize);
+    const bitmap=await __loadTextureBitmap(path,{...opts,original:false,maxSize:limit});
+    let texture, released=false;
+    function dispose() {
+      if (released) return;
+      released=true;
+      app.off('destroy',dispose);
+      __textureDisposers.delete(dispose);
+      texture?.destroy();
+      bitmap.close();
+    }
+    try {
+      __checkAssetWork(opts.signal);
+      __engineFor(app);
+      const {width,height}=bitmap;
+      const mipmaps=opts.mipmaps!==false;
+      texture=new pc.Texture(app.graphicsDevice,{
+        width,height,mipmaps,
+        format:opts.srgb===false ? pc.PIXELFORMAT_RGBA8 : pc.PIXELFORMAT_SRGBA8,
+        minFilter:mipmaps ? pc.FILTER_LINEAR_MIPMAP_LINEAR : pc.FILTER_LINEAR
+      });
+      texture.setSource(bitmap);
+      __textureDisposers.add(dispose);
+      app.once('destroy',dispose);
+      return {texture,width,height,gpuBytes:texture.gpuSize,dispose};
+    } catch (error) {dispose();throw error;}
   }
 `;

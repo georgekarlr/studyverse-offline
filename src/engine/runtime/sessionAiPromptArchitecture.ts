@@ -22,9 +22,9 @@ interface SessionFrameworkGuide {
 const VANILLA_GUIDE: SessionFrameworkGuide = {
   label: 'PlayCanvas with Vanilla JavaScript',
   supports:
-    'Multi-file local ES modules (.js, .css, .json), PlayCanvas scenes and effects with WebGL 2 or WebGPU, accessible HTML controls and questions, optional studyverse/sdk utilities, pinned offline packages (PlayCanvas, @studyverse/decoders, Matter.js, Rapier 2D/3D WASM), and scoped on-demand assets via window.StudyVerseAssets.',
+    'Multi-file local ES modules (.js, .css, .json), PlayCanvas scenes and effects with WebGL 2 or WebGPU, accessible HTML controls and questions, optional studyverse/sdk utilities, a single bundled engine (PlayCanvas), and scoped on-demand assets via window.StudyVerseAssets.',
   restrictions:
-    'Vanilla JS only (no JSX, TypeScript transpilation, removed React/Canvas2D/Web Components game adapters, remote CDNs, network fetches, or unregistered npm packages). Use PlayCanvas for game rendering and at most one Rapier physics variant per project.',
+    'Vanilla JS only (no JSX, TypeScript transpilation, removed React/Canvas2D/Web Components game adapters, remote CDNs, network fetches, or unregistered npm packages). Use PlayCanvas for game rendering and collision bounds.',
   rendering:
     'Mount one cohesive root inside ctx.container, pause active simulation when hidden or blocked by overlays, release held inputs on blur, and dispose all loops, listeners, GPU objects, AudioNodes, Blob URLs, and Blob Workers cleanly on teardown.',
 };
@@ -36,7 +36,7 @@ export function getSessionFrameworkGuide(_framework: GameFrameworkId = 'vanilla'
 export function buildUniversalPackageCapabilityText(options?: { isHtmlEntry?: boolean }): string {
   const packages = listRegisteredPackages();
   const sdkLines = UNIVERSAL_SDK_SERVICES
-    .filter(svc => !options?.isHtmlEntry || !['bindGraphicsEngine', 'createPhysicsSleep', 'prewarmShaders'].includes(svc.name))
+    .filter(svc => !options?.isHtmlEntry || !['bindGraphicsEngine', 'prewarmShaders'].includes(svc.name))
     .map(svc => `  - \`${svc.name}\`: ${svc.summary}`).join('\n');
 
   if (options?.isHtmlEntry) {
@@ -59,7 +59,6 @@ export function buildUniversalPackageCapabilityText(options?: { isHtmlEntry?: bo
         .join('; ');
       const notes: string[] = [];
       if (pkg.peerDependencies.length) notes.push(`auto-loads peer: ${pkg.peerDependencies.join(', ')}`);
-      if (pkg.mutuallyExclusiveGroup) notes.push(`exclusive group: ${pkg.mutuallyExclusiveGroup}`);
       if (pkg.webgpuSupport === 'conditional') notes.push('conditional WebGPU');
       if (pkg.workerSupport === 'optional_blob') notes.push('supports in-memory Blob Worker');
       if (pkg.limitations.length) notes.push(`notes: ${pkg.limitations[0]}`);
@@ -70,8 +69,7 @@ export function buildUniversalPackageCapabilityText(options?: { isHtmlEntry?: bo
   return [
     '### Pinned offline dependencies & optional `studyverse/sdk` (code-resolved)',
     '- Write standard ES `import` statements; StudyVerse resolves supported local packages automatically from your code and generates deterministic dependency locks with zero CDN calls or user engine checkboxes.',
-    '- Use PlayCanvas for game rendering. Do not mix `@dimforge/rapier2d-compat` with `@dimforge/rapier3d-compat`.',
-    '- Rapier WASM packages require `await RAPIER.init()` before constructing a `World` and automatically enable narrowly scoped `wasm-unsafe-eval` CSP only when imported.',
+    '- Use PlayCanvas for game rendering. Use native bounds and fixed gameplay steps. Ammo and external codecs are unavailable.',
     `- **Optional \`studyverse/sdk\` v${UNIVERSAL_SDK_VERSION}** (import only what helps; never forces a game template):`,
     sdkLines,
     '- **Registered offline package catalog**:',
@@ -103,7 +101,7 @@ export function buildUniversalAssetCapabilityText(options: RenderingPromptOption
     '- Attach project resources via IDE Explorer using canonical relative paths (e.g. `assets/sprite.png`, `models/hero.glb`, `audio/hit.ogg`). Never fetch external URLs or assume filesystem paths via `fetch()` — request project assets exclusively through `window.StudyVerseAssets`.',
     '- **On-demand async API (recommended across all categories)**: `window.StudyVerseAssets.list()`, `has(path)`, `getMediaType(path)`, `getMetadata(path)`, `resolvePath(basePath, relativeUri)`, `await getObjectUrl(path)`, `await readArrayBuffer(path)`, `await readBytes(path)`, `await readRange(path, offset, length, opts?)`, `await readText(path)`, `await readJson(path)`, `acquireLease(path)` / `releaseLease(tokenOrPath)`, `pin(path)` / `unpin(path)`, and `release(path)`. Requests coalesce identically per kind/path/range with independent `AbortSignal` support, scoped to the launched project revision with at most 4 concurrent transfers, 64 MiB combined in flight, ' +
       `${maxTextMiB} MiB max text read, and a 30s timeout. Acquire or pin active-scene assets while decoding/rendering, release/unpin off-screen URLs so bounded LRU eviction can reclaim cache safely, and handle rejections cleanly.`,
-    '- Combine adjacent asset slices with StudyVerseAssets.readRanges(path, ranges, {signal}). For large textures, provide authored mip chains, choose maxBytes for KTX2 output and keep a smaller fallback.',
+    '- Combine adjacent asset slices with StudyVerseAssets.readRanges(path, ranges, {signal}). For large textures, provide authored mip chains, use compatible DDS textures and keep a smaller fallback.',
     '- For large scenes await `window.StudyVerseAssets.loadProgressive({required,background,load,signal})` with declared path arrays. Store results in load(path,options) and forward options to the reader. Start gameplay after required assets, inspect failed and skipped counts via stage.finished, use loadedBytes and totalBytes for declared asset progress and call stage.cancel() on disposal. For large binary data use for await over StudyVerseAssets.streamBytes(path, {signal}).',
     '- Use the project asset picker to convert PLY/OFF meshes to GLB and BMP/TGA textures to PNG. Reference the converted paths.',
     '- **Supported asset extensions validated offline**:',
@@ -146,6 +144,6 @@ export function buildSessionArchitectureGuide(_framework: GameFrameworkId = 'van
     `- Capture \`state.revision\` on the rendered prompt; call \`${call}submit(answer, revision)\` at most once per pending round, lock controls cleanly, wait for newer host acknowledgment before unlocking feedback/rewards, and provide an explicit safe retry path preserving learner input on timeout/false return.`,
     `- Gate victory strictly on \`encounter.eligible\` (and perfect shortcuts only on \`encounter.perfect\`), calling \`${call}requestFinish(revision)\` once when ready. For terminal defeat (e.g. HP reaches zero in continuous mode), stop gameplay and call \`${call}requestDefeatReview(revision)\` once; once \`encounter.defeatPending\` is acknowledged, keep the run locked (no Resume, Cancel, or bypass) so the host Finish & Review flow owns closure. Voluntary exits use \`${call}requestExit(revision)\`.`,
     '## Rendering, performance and disposal',
-    '- Use getPerformanceProfile for optional detail and createLoop with profile:true to mark physics, animation, effects and render work. Let PlayCanvas schedule AnimComponent poses. Keep scoring, timing and collisions independent of pose updates. Clamp per-frame delta (`<= 0.05s`), reuse buffers/pools (`createObjectPool`), track decoded GPU resources with `createResourceTracker` (`pin`/`unpin`/`invalidateGpu`), stream multi-zone worlds with `createWorldStreamer`, forward priority and signal to offline decoders and provide alternate models for automatic detail with `StudyVerseAssets.createLod`, use `createLoop` (which automatically coalesces bounded p50/p95/worst frame intervals, long frames, CPU submission duration, and optional `getGpuElapsedMs` telemetry at <= 1 Hz when visible without calling `gl.getError`), and handle WebGL/WebGPU context loss cooperatively via `attachContextLossHandler` (`onStopLoop`, `onSuspendInput`, `onRestoring`, `onRebuildResources`, `onResumeLoop`, `onRestoreFailed`) without wiping study state or exposing file paths in learner UI. Return an idempotent synchronous `dispose()` cleanup releasing timers, listeners, animation frames, audio nodes, custom elements, GPU objects, released `StudyVerseAssets` leases/URLs, and Workers.',
+    '- Use getPerformanceProfile for optional detail and createLoop with profile:true to mark physics, animation, effects and render work. Let PlayCanvas schedule AnimComponent poses. Keep scoring, timing and collisions independent of pose updates. Clamp per-frame delta (`<= 0.05s`), reuse buffers/pools (`createObjectPool`), track decoded GPU resources with `createResourceTracker` (`pin`/`unpin`/`invalidateGpu`), stream multi-zone worlds with `createWorldStreamer`, forward priority and signal to local asset readers and provide alternate models for automatic detail with `StudyVerseAssets.createLod`, use `createLoop` (which automatically coalesces bounded p50/p95/worst frame intervals, long frames, CPU submission duration, and optional `getGpuElapsedMs` telemetry at <= 1 Hz when visible without calling `gl.getError`), and handle WebGL/WebGPU context loss cooperatively via `attachContextLossHandler` (`onStopLoop`, `onSuspendInput`, `onRestoring`, `onRebuildResources`, `onResumeLoop`, `onRestoreFailed`) without wiping study state or exposing file paths in learner UI. Return an idempotent synchronous `dispose()` cleanup releasing timers, listeners, animation frames, audio nodes, custom elements, GPU objects, released `StudyVerseAssets` leases/URLs, and Workers.',
   ].join('\n\n');
 }

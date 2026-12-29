@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { EventHandler } from 'playcanvas';
 import assert from 'node:assert/strict';
 import {
   getUniversalAssetCapabilities,
@@ -557,3 +558,55 @@ test('P07: repository roundtrips quota-backed Adventure & Independent assets, bi
   await clearCasLeaseRegistryForTests();
 });
 
+
+test('Only declared WebAssembly assets add project workers to the sandbox', async () => {
+  for (const wasm of [false,true]) {
+    const entry = wasm ? {path:'logic.wasm', mimeType:'application/wasm', byteLength:8}
+      : {path:'art.ktx2', mimeType:'image/ktx2', byteLength:80};
+    const source = buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest:[entry]});
+    const api = new Function('window', source + '\nreturn window.StudyVerseAssets;')({
+      addEventListener() {}, removeEventListener() {},
+    });
+    assert.equal(api.supportsTextureQuality, false);
+    assert.equal(typeof api.createPhysicsPool, wasm ? 'function' : 'undefined');
+    assert.equal(source.includes('WebAssembly.compile('), wasm);
+    assert.equal(api.getStats().compiledWasmCount, 0);
+    api.dispose();
+  }
+});
+
+test('PlayCanvas raster textures keep a restorable source until disposal or app teardown', async () => {
+  for (const ext of ['png','jpg','webp','avif','dds']) {
+    assert.ok(getUniversalAssetFormatCapability('map.' + ext)?.runtimeAccess.includes('loadTexture'));
+  }
+  const entry = {path:'map.png',mimeType:'image/png',byteLength:1};
+  const source = buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest:[entry]});
+  const app = Object.assign(new EventHandler(), {graphicsDevice:{maxTextureSize:4096}});
+  let destroyed=0, closed=0;
+  class Texture {
+    constructor(readonly device:unknown, readonly options:{format:number}) {}
+    gpuSize=4;
+    setSource(bitmap:{width:number}) { assert.equal(bitmap.width,1); }
+    destroy() { destroyed++; }
+  }
+  const api = new Function('window','createImageBitmap','app','pc', source + `
+    __registerPlayCanvasApp(app,pc);
+    __installInlineLegacyAssets([{path:'map.png',mediaType:'image/png',dataBase64:'AA=='}]);
+    return window.StudyVerseAssets;
+  `)({addEventListener(){},removeEventListener(){}},
+    async () => ({width:1,height:1,close(){closed++;}}),app,
+    {Texture,PIXELFORMAT_SRGBA8:20,PIXELFORMAT_RGBA8:7});
+  const color=await api.loadTexture(app,entry.path);
+  assert.equal(color.texture.options.format,20);
+  assert.equal(color.gpuBytes,4);
+  assert.equal(closed,0);
+  color.dispose();
+  color.dispose();
+  assert.deepEqual([destroyed,closed],[1,1]);
+  const data=await api.loadTexture(app,entry.path,{srgb:false});
+  assert.equal(data.texture.options.format,7);
+  app.fire('destroy');
+  await assert.rejects(api.loadTexture(app,entry.path),/active PlayCanvas/);
+  api.dispose();
+  assert.deepEqual([destroyed,closed],[2,2]);
+});

@@ -367,47 +367,25 @@ test('P08.02 & P08.03: resource tracker, object pool, quality helper, loop stats
   env.stepRaf(20);
   assert.equal(dtSum, beforeHidden);
 
-  // WebGL & WebGPU context loss handler
-  const fakeCanvasListeners = new Map<string, (ev?: unknown) => void>();
-  let lostCount = 0;
-  let restoredCount = 0;
-  let gpuLostInfo: unknown = null;
-  let resolveGpuLost!: (info: { reason: string }) => void;
-  const gpuLostPromise = new Promise<{ reason: string }>((resolve) => {
-    resolveGpuLost = resolve;
-  });
-  env.sdk.attachContextLossHandler(
-    {
-      addEventListener(type: string, fn: (ev?: unknown) => void) {
-        fakeCanvasListeners.set(type, fn);
-      },
-      removeEventListener(type: string) {
-        fakeCanvasListeners.delete(type);
-      },
-    },
-    {
-      gpuDevice: { lost: gpuLostPromise },
-      onLost: () => lostCount++,
-      onRestored: () => restoredCount++,
-      onDeviceLost: (info: unknown) => {
-        gpuLostInfo = info;
-      },
-    }
-  );
-  let prevented = false;
-  fakeCanvasListeners.get('webglcontextlost')?.({
-    preventDefault() {
-      prevented = true;
-    },
-  });
-  fakeCanvasListeners.get('webglcontextrestored')?.({});
-  resolveGpuLost({ reason: 'destroyed' });
-  await Promise.resolve();
-  await Promise.resolve();
-  assert.equal(prevented, true);
-  assert.equal(lostCount, 1);
-  assert.equal(restoredCount, 1);
-  assert.deepEqual(gpuLostInfo, { reason: 'destroyed' });
+  // PlayCanvas abstracts loss and recovery for both backends.
+  for (const deviceType of ['webgl2', 'webgpu']) {
+    const device = Object.assign(new EventHandler(), {deviceType});
+    const events: string[] = [];
+    env.sdk.attachContextLossHandler({graphicsDevice:device}, {
+      onLost: () => events.push('lost'),
+      onRestored: () => events.push('restored'),
+      onRebuildResources: () => events.push('rebuild'),
+    });
+    device.fire('devicelost');
+    device.fire('devicerestored');
+    device.fire('devicerestored');
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.deepEqual(events, ['lost', 'rebuild', 'restored']);
+    device.fire('destroy');
+    assert.equal(device.hasEvent('devicelost'), false);
+    assert.equal(device.hasEvent('devicerestored'), false);
+  }
 
   // Cleanups terminate all active resources & listeners
   env.runCleanups();

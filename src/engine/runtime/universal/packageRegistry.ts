@@ -1,14 +1,6 @@
 import {
-  LOCAL_DECODER_PATH,
-  LOCAL_DECODER_VERSION,
-  LOCAL_MATTER_PATH,
-  LOCAL_MATTER_VERSION,
   LOCAL_PLAYCANVAS_PATH,
   LOCAL_PLAYCANVAS_VERSION,
-  LOCAL_RAPIER2D_PATH,
-  LOCAL_RAPIER2D_VERSION,
-  LOCAL_RAPIER3D_PATH,
-  LOCAL_RAPIER3D_VERSION,
   type PackageBundleId,
 } from '../localPackageBundles';
 import {
@@ -40,7 +32,6 @@ export interface RegisteredPackageEntry {
   readonly compressedTextureSupport: readonly string[];
   readonly limitations: readonly string[];
   readonly compatibleWithHtmlEntry: boolean;
-  readonly mutuallyExclusiveGroup?: string;
   readonly ready: boolean;
   readonly summary: string;
 }
@@ -70,32 +61,6 @@ export const LOCAL_PACKAGE_REGISTRY: Readonly<Record<string, RegisteredPackageEn
     ready: true,
     summary: 'Optional composable StudyVerse guest SDK utilities (lifecycle, store, DOM, loop, fixed step, viewport, procedural tones, settings, capability detection).',
   }),
-  '@studyverse/decoders': Object.freeze({
-    name: '@studyverse/decoders',
-    version: LOCAL_DECODER_VERSION,
-    builtinId: '__builtin:@studyverse/decoders',
-    bundleId: '@studyverse/decoders',
-    license: 'Apache-2.0 AND MIT',
-    transport: 'bundled_asset',
-    assetPath: LOCAL_DECODER_PATH,
-    integrityScheme: 'versioned-surface-lock',
-    exportMap: Object.freeze({ '.': Object.freeze(['createDecoders']) }),
-    browserConditions: Object.freeze(['browser', 'import', 'module', 'default']),
-    peerDependencies: Object.freeze([]),
-    transitiveDependencies: Object.freeze([]),
-    runtimeNeeds: Object.freeze(['wasm']),
-    workerSupport: 'optional_blob',
-    webgpuSupport: 'conditional',
-    compressedTextureSupport: Object.freeze(['ktx2-basis-etc1s', 'ktx2-basis-uastc']),
-    limitations: Object.freeze([
-      'Import { createWorker } from "studyverse/sdk" and call const decoders = createDecoders(url => createWorker(url)) to request a scoped Blob worker. Dispose the set on exit.',
-      'Read standalone 2D Basis .ktx2 textures and Draco or Meshopt .bin buffers via StudyVerseAssets.readArrayBuffer. Strict GLB rules still apply.',
-      'Use await decoders.meshopt(bytes, {count,stride,mode,filter}) for a raw stream with a known layout. Provide uncompressed fallbacks on unsupported devices.',
-    ]),
-    compatibleWithHtmlEntry: false,
-    ready: true,
-    summary: 'Offline worker decoders for standalone KTX2/Basis, Draco triangle meshes and Meshopt streams. Requires WebAssembly and Blob workers.',
-  }),
   playcanvas: Object.freeze({
     name: 'playcanvas',
     version: LOCAL_PLAYCANVAS_VERSION,
@@ -116,7 +81,7 @@ export const LOCAL_PACKAGE_REGISTRY: Readonly<Record<string, RegisteredPackageEn
       'MeshInstance', 'StandardMaterial', 'Texture', 'RenderTarget', 'Layer', 'Camera',
       'Keyboard', 'Mouse', 'TouchDevice', 'GamePads', 'Controller',
       'Sound', 'SoundComponent', 'SoundManager', 'AudioListenerComponent', 'ContainerResource',
-      'PIXELFORMAT_DXT1', 'PIXELFORMAT_DXT3', 'PIXELFORMAT_DXT5', 'createGraphicsDevice', 'DEVICETYPE_WEBGPU',
+      'PIXELFORMAT_RGBA8', 'PIXELFORMAT_SRGBA8', 'PIXELFORMAT_DXT1', 'PIXELFORMAT_DXT3', 'PIXELFORMAT_DXT5', 'createGraphicsDevice', 'DEVICETYPE_WEBGPU',
       'DEVICETYPE_WEBGL2', 'FILLMODE_NONE', 'FILLMODE_FILL_WINDOW', 'FILLMODE_KEEP_ASPECT',
       'RESOLUTION_AUTO', 'RESOLUTION_FIXED', 'LIGHTTYPE_DIRECTIONAL', 'LIGHTTYPE_OMNI',
       'LIGHTTYPE_SPOT', 'PROJECTION_ORTHOGRAPHIC', 'PROJECTION_PERSPECTIVE',
@@ -127,7 +92,7 @@ export const LOCAL_PACKAGE_REGISTRY: Readonly<Record<string, RegisteredPackageEn
     runtimeNeeds: Object.freeze(['webgl2', 'webgpu-optional']),
     workerSupport: 'main_thread_only',
     webgpuSupport: 'conditional',
-    compressedTextureSupport: Object.freeze([]),
+    compressedTextureSupport: Object.freeze(['dds-dxt1', 'dds-dxt3', 'dds-dxt5']),
     limitations: Object.freeze([
       'Use createGraphicsDevice(canvas, {deviceTypes:[DEVICETYPE_WEBGPU,DEVICETYPE_WEBGL2]}) for compatible scenes, then pass graphicsDevice to Application. Check deviceType before starting.',
       'Use built-in materials or native WGSL for WebGPU. Runtime shader translators, remote scripts, Ammo and external decoders are not bundled.',
@@ -136,90 +101,6 @@ export const LOCAL_PACKAGE_REGISTRY: Readonly<Record<string, RegisteredPackageEn
     compatibleWithHtmlEntry: false,
     ready: true,
     summary: 'Render 2D and 3D scenes and effects with PlayCanvas. Use accessible HTML for controls, menus and study questions.',
-  }),
-  'matter-js': Object.freeze({
-    name: 'matter-js',
-    version: LOCAL_MATTER_VERSION,
-    builtinId: '__builtin:matter-js',
-    bundleId: 'matter-js',
-    license: 'MIT',
-    transport: 'bundled_asset',
-    assetPath: LOCAL_MATTER_PATH,
-    integrityScheme: 'versioned-surface-lock',
-    exportMap: Object.freeze({
-      '.': Object.freeze(['Engine', 'World', 'Composite', 'Bodies', 'Body', 'Constraint', 'Events', 'Vector', 'Runner', 'Query']),
-    }),
-    browserConditions: Object.freeze(['browser', 'import', 'module', 'default']),
-    peerDependencies: Object.freeze([]),
-    transitiveDependencies: Object.freeze([]),
-    runtimeNeeds: Object.freeze([]),
-    workerSupport: 'optional_blob',
-    webgpuSupport: 'none',
-    compressedTextureSupport: Object.freeze([]),
-    limitations: Object.freeze([
-      'Single-precision 2D CPU rigid-body solver; prefer createFixedStep() for deterministic frame pacing.',
-    ]),
-    compatibleWithHtmlEntry: false,
-    ready: true,
-    summary: 'Pinned offline Matter.js 2D rigid-body physics engine.',
-  }),
-  '@dimforge/rapier2d-compat': Object.freeze({
-    name: '@dimforge/rapier2d-compat',
-    version: LOCAL_RAPIER2D_VERSION,
-    builtinId: '__builtin:@dimforge/rapier2d-compat',
-    bundleId: '@dimforge/rapier2d-compat',
-    license: 'Apache-2.0',
-    transport: 'bundled_asset',
-    assetPath: LOCAL_RAPIER2D_PATH,
-    integrityScheme: 'versioned-surface-lock',
-    exportMap: Object.freeze({
-      '.': Object.freeze(['init', 'World', 'RigidBodyDesc', 'ColliderDesc', 'JointData', 'EventQueue', 'Vector2', 'version']),
-    }),
-    browserConditions: Object.freeze(['browser', 'import', 'module', 'default']),
-    peerDependencies: Object.freeze([]),
-    transitiveDependencies: Object.freeze([]),
-    runtimeNeeds: Object.freeze(['wasm']),
-    workerSupport: 'main_thread_only',
-    webgpuSupport: 'none',
-    compressedTextureSupport: Object.freeze([]),
-    limitations: Object.freeze([
-      'Requires awaiting RAPIER.init() before instantiating World or bodies.',
-      'Enables scoped script-src wasm-unsafe-eval in the guest CSP; cannot run in the same project as @dimforge/rapier3d-compat.',
-      'Pinned WASM runtime executes on the guest main thread.',
-    ]),
-    compatibleWithHtmlEntry: false,
-    mutuallyExclusiveGroup: 'rapier-physics',
-    ready: true,
-    summary: 'Pinned offline Rapier 2D physics (WASM, requires await init() and scoped wasm-unsafe-eval CSP).',
-  }),
-  '@dimforge/rapier3d-compat': Object.freeze({
-    name: '@dimforge/rapier3d-compat',
-    version: LOCAL_RAPIER3D_VERSION,
-    builtinId: '__builtin:@dimforge/rapier3d-compat',
-    bundleId: '@dimforge/rapier3d-compat',
-    license: 'Apache-2.0',
-    transport: 'bundled_asset',
-    assetPath: LOCAL_RAPIER3D_PATH,
-    integrityScheme: 'versioned-surface-lock',
-    exportMap: Object.freeze({
-      '.': Object.freeze(['init', 'World', 'RigidBodyDesc', 'ColliderDesc', 'JointData', 'EventQueue', 'Vector3', 'version']),
-    }),
-    browserConditions: Object.freeze(['browser', 'import', 'module', 'default']),
-    peerDependencies: Object.freeze([]),
-    transitiveDependencies: Object.freeze([]),
-    runtimeNeeds: Object.freeze(['wasm']),
-    workerSupport: 'main_thread_only',
-    webgpuSupport: 'none',
-    compressedTextureSupport: Object.freeze([]),
-    limitations: Object.freeze([
-      'Requires awaiting RAPIER.init() before instantiating World or bodies.',
-      'Enables scoped script-src wasm-unsafe-eval in the guest CSP; cannot run in the same project as @dimforge/rapier2d-compat.',
-      'Pinned WASM runtime executes on the guest main thread; synchronize transforms explicitly with PlayCanvas.',
-    ]),
-    compatibleWithHtmlEntry: false,
-    mutuallyExclusiveGroup: 'rapier-physics',
-    ready: true,
-    summary: 'Pinned offline Rapier 3D physics (WASM, requires await init() and scoped wasm-unsafe-eval CSP).',
   }),
 });
 
@@ -276,7 +157,7 @@ export interface PackageResolutionOptions {
 }
 
 const KNOWN_UNSUPPORTED_SPECIFIER_HINTS: Readonly<Record<string, string>> = Object.freeze({
-  'cannon-es': 'cannon-es is not installed. Use "@dimforge/rapier3d-compat" for 3D physics.',
+  'cannon-es': 'cannon-es is not installed. Use PlayCanvas bounds and fixed-step movement.',
 });
 
 export function resolvePackageSpecifier(
@@ -314,6 +195,15 @@ export function resolvePackageSpecifier(
       builtinId: null,
       requiredBundleIds: [],
       reason: KNOWN_UNSUPPORTED_SPECIFIER_HINTS[trimmed],
+    };
+  }
+
+  if (/^(?:matter-js|@dimforge\/rapier[23]d-compat|@studyverse\/decoders)(?:\/|$)/.test(trimmed)) {
+    return {
+      ok: false, pkg: null, subpath: null, builtinId: null, requiredBundleIds: [],
+      reason: trimmed.startsWith('@studyverse/decoders')
+        ? 'The decoder package was retired. Export uncompressed GLB models and raster or DDS textures for PlayCanvas before importing.'
+        : 'This physics package was retired. Use PlayCanvas bounds and fixed-step movement for collisions.',
     };
   }
 
