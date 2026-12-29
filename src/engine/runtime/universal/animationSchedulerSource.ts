@@ -10,10 +10,11 @@ export const ANIMATION_SCHEDULER_SOURCE = String.raw`
     // PlayCanvas handles culling, clip events and spreading out evaluations.
     function track(anim,initial={}) {
       const app=anim?.system?.app;
-      const pc=appBindings.get(app)?.library;
+      const binding=appBindings.get(app), pc=binding?.library;
       if (closed || !pc?.AnimComponent || !(anim instanceof pc.AnimComponent) || native.has(anim))
         throw Error('Provide an active PlayCanvas animation component once.');
       const interval=anim.evaluationInterval, offscreen=anim.offscreenUpdate;
+      const releaseMotion=initial.pauseWithGame===false ? null : trackMotion(binding,anim,false);
       const critical=initial.critical===true;
       let distant=false;
       function setFar(far) {
@@ -25,6 +26,7 @@ export const ANIMATION_SCHEDULER_SOURCE = String.raw`
       function refresh(){if(distant && !critical)setFar(true);}
       function release(){
         if (!native.delete(anim)) return;
+        releaseMotion?.();
         profileListeners.delete(refresh);
         app.off('destroy',release);
         anim.off('beforeremove',release);

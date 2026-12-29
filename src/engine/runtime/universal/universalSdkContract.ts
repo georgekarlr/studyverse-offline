@@ -8,7 +8,7 @@
 
 export const UNIVERSAL_SDK_PACKAGE_NAME = 'studyverse/sdk';
 export const UNIVERSAL_SDK_BUILTIN_ID = '__builtin:studyverse/sdk';
-export const UNIVERSAL_SDK_VERSION = '4.2.0';
+export const UNIVERSAL_SDK_VERSION = '4.3.0';
 
 export const UNIVERSAL_SDK_EXPORTS = [
   'SDK_VERSION',
@@ -17,6 +17,8 @@ export const UNIVERSAL_SDK_EXPORTS = [
   'el',
   'mountCustomElement',
   'setAutomaticGraphics',
+  'createPlayCanvasApp',
+  'registerGameplayMotion',
   'registerGraphicsEffects',
   'bindGraphicsEngine',
   'prewarmShaders',
@@ -68,11 +70,13 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
     summary: 'Registers and mounts native custom elements/Shadow DOM safely inside a container.',
   },
   { name: 'setAutomaticGraphics', summary: 'Pass false before engine construction to own frame rate and resolution. Explicit SDK helpers retain their own adaptive option.' },
-  { name: 'registerGraphicsEffects', summary: 'Connect an existing PlayCanvas cameraFrame (sceneScale:false opts out of scene-only resolution scaling) and shadowLights array with adaptive real-time shadow cadence (shadowInterval:1 keeps full rate) or supply shadows and antiAliasing callbacks to Advanced graphics. Each receives a supported level or null to restore the game default. Returns an unregister function.' },
+  { name: 'createPlayCanvasApp', summary: 'Use createPlayCanvasApp(pc, canvas, {graphicsDevice, profile}) for a native AppBase. Choose lightweight-2d for sprites, standard-3d (default) for animated GLB scenes or advanced-3d for particles, sprites and batching as well. Pass audio:false to omit audio. Extend with componentSystems and resourceHandlers arrays of PlayCanvas constructors.' },
+  { name: 'registerGameplayMotion', summary: 'Pass {animations:[entity.anim], particles:[entity.particlesystem]} to pause native gameplay motion during host suspension, visibility loss or when every active SDK loop pauses. Returns an unregister function. Leave menu effects unregistered.' },
+  { name: 'registerGraphicsEffects', summary: 'Connect an existing PlayCanvas cameraFrame (sceneScale:false opts out of scene-only resolution scaling) and shadowLights array with adaptive real-time shadow cadence (shadowInterval:1 keeps full rate) or supply shadows and antiAliasing callbacks to Advanced graphics. Each receives a supported level or null to restore the game default. Components detach independently. Call the unregister function before destroying a CameraFrame.' },
   { name: 'getPerformanceProfile', summary: 'Returns an advisory tier, particleScale, shadowInterval and lodScale based on device hints, graphics settings and current pressure.' },
   { name: 'prewarmShaders', summary: 'After app.start(), await prewarmShaders(app, app.scene) during loading. Calls PlayCanvas app.precompile() when Game Mode requests it. Returns false if disabled or no engine tick is running.' },
   { name: 'bindGraphicsEngine', summary: 'Used by the compiler to connect bundled engines to the graphics menu. Do not wrap managed engines again.' },
-  { name: 'createAnimationScheduler', summary: 'Use track(entity.anim, {far, critical}) to configure native PlayCanvas animation evaluation. Use add and update only for custom pose callbacks. Dispose to restore authored settings.' },
+  { name: 'createAnimationScheduler', summary: 'Use track(entity.anim, {far, critical}) to configure native PlayCanvas animation evaluation and pause with gameplay. Pass pauseWithGame:false for independent motion. Use add and update only for custom pose callbacks. Dispose to restore authored settings.' },
   { name: 'supportsWasmSimd', summary: 'Check WebAssembly SIMD support before choosing a compatible module.' },
   {
     name: 'createLoop',

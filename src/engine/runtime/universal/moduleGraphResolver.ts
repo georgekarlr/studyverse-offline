@@ -365,7 +365,7 @@ function resolveImportTarget(
 const retiredSdkImports = new Map([
   ['createPhysicsSleep', 'Use PlayCanvas entity state and fixed-step movement. Skip inactive objects in your simulation.'],
   ['createInput', 'Use PlayCanvas Keyboard, Mouse, TouchDevice or GamePads for gameplay and HTML events for accessible controls.'],
-  ['createGameRenderer', 'Create the device with pc.createGraphicsDevice and pass it to pc.Application.'],
+  ['createGameRenderer', 'Create the device with pc.createGraphicsDevice and pass it to createPlayCanvasApp from studyverse/sdk.'],
   ['prepareWebGLPrograms', 'Use app.precompile() during loading.'],
   ['createGpuCullingBatch', 'Use PlayCanvas mesh culling and MeshInstance.setInstancing for repeated geometry.'],
   ['createVisibilityQueries', 'Use PlayCanvas frustum culling for visibility. Review occlusion-specific logic separately.'],

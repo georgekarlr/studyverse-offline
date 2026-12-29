@@ -171,7 +171,7 @@ export function verifyProjectDependencyLock(
     pkg?.name === 'playcanvas' && pkg.version === '2.10.0'
   );
   const previousSdk = lock.packages.find(pkg => pkg?.name === 'studyverse/sdk')?.version;
-  const knownSdk = previousSdk === '1.0.0' || previousSdk === '2.0.0' || previousSdk === '3.0.0' || previousSdk === '4.0.0' || previousSdk === '4.1.0';
+  const knownSdk = ['1.0.0', '2.0.0', '3.0.0', '4.0.0', '4.1.0', '4.2.0'].includes(previousSdk);
   const expected = previousEngine || knownSdk
     ? createPackageDependencyLock(
         actual.entryFile,

@@ -71,7 +71,11 @@ export const LOCAL_PACKAGE_REGISTRY: Readonly<Record<string, RegisteredPackageEn
     assetPath: LOCAL_PLAYCANVAS_PATH,
     integrityScheme: 'versioned-surface-lock',
     exportMap: Object.freeze({ '.': Object.freeze([
-      'Application', 'Entity', 'Sprite', 'TextureAtlas', 'SpriteComponent', 'SPRITE_RENDERMODE_SIMPLE',
+      'Application', 'AppBase', 'AppOptions', 'BatchManager', 'Entity', 'Sprite', 'TextureAtlas', 'SpriteComponent', 'SPRITE_RENDERMODE_SIMPLE',
+      'CameraComponentSystem', 'RenderComponentSystem', 'AnimComponentSystem', 'LightComponentSystem',
+      'ParticleSystemComponentSystem', 'SpriteComponentSystem', 'SoundComponentSystem', 'AudioListenerComponentSystem',
+      'RenderHandler', 'MaterialHandler', 'CubemapHandler', 'AnimationHandler', 'AnimClipHandler', 'AnimStateGraphHandler',
+      'TextureHandler', 'JsonHandler', 'BinaryHandler', 'ContainerHandler', 'TextureAtlasHandler', 'SpriteHandler', 'AudioHandler',
       'ParticleSystemComponent', 'ParticleEmitter', 'CameraFrame', 'PostEffect', 'PostEffectQueue',
       'ShaderMaterial', 'RenderPass', 'RenderPassForward', 'RenderPassShaderQuad', 'AnimComponent',
       'BLEND_ADDITIVE', 'BLEND_NORMAL', 'LAYERID_WORLD', 'Asset', 'AssetRegistry', 'Scene', 'GraphNode', 'Color',
@@ -94,7 +98,7 @@ export const LOCAL_PACKAGE_REGISTRY: Readonly<Record<string, RegisteredPackageEn
     webgpuSupport: 'conditional',
     compressedTextureSupport: Object.freeze(['dds-dxt1', 'dds-dxt3', 'dds-dxt5']),
     limitations: Object.freeze([
-      'Use createGraphicsDevice(canvas, {deviceTypes:[DEVICETYPE_WEBGPU,DEVICETYPE_WEBGL2]}) for compatible scenes, then pass graphicsDevice to Application. Check deviceType before starting.',
+      'Use createGraphicsDevice(canvas, {deviceTypes:[DEVICETYPE_WEBGPU,DEVICETYPE_WEBGL2]}) for compatible scenes, then pass the device to createPlayCanvasApp(pc, canvas, {graphicsDevice, profile}) from studyverse/sdk. Check deviceType before starting.',
       'Use built-in materials or native WGSL for WebGPU. Runtime shader translators, remote scripts, Ammo and external decoders are not bundled.',
       'Use a CSS-sized canvas and setCanvasResolution(RESOLUTION_AUTO) for adaptive resolution. Call app.destroy() on disposal.',
     ]),

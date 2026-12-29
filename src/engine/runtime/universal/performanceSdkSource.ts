@@ -16,10 +16,20 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
   const managedQuality=new WeakSet();
   var graphicsListeners = new Set(), graphicsClocks = new Set();
   var slowTime=0, fastTime=0, lastScaleAt=0, windowMs=0, windowFrames=0;
-  function publishGraphics() {
-    try {window.StudyVerseAssets?.setTextureQuality?.(textureQuality());} catch (_e) {}
-    updateEngines();
-    graphicsListeners.forEach(function(fn){ try { fn(); } catch(_e) {} });
+  // Presets and automatic load relief share the same commit. Callbacks may
+  // install a camera, so choose the sizing target after notifying effects.
+  function publishGraphics({previous=graphicsOverrides,relief=gameRelief,resize,retime,texture,modeChanged}) {
+    const reliefChanged=relief!==gameRelief, notify=!!(resize || retime || texture);
+    gameRelief=relief;
+    batchGraphics(function(){
+      if (previous!==graphicsOverrides || reliefChanged) publishEffects(previous,reliefChanged);
+      if (modeChanged || reliefChanged) refreshProfile(notify);
+      if (texture || reliefChanged) {
+        try {window.StudyVerseAssets?.setTextureQuality?.(textureQuality());} catch (_e) {}
+      }
+      if (resize) engineBindings.forEach(sizeEngine);
+    });
+    if (notify) graphicsListeners.forEach(function(fn){try {fn();} catch (_e) {}});
   }
   function receiveGraphics(event) {
     if (window.parent === window || event.source !== window.parent ||
@@ -42,7 +52,6 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     showGpuTimings=profiling;
     graphicsMode=mode;
     graphicsOverrides=next;
-    if (gameRelief && (!gameModeEnabled || mode!=='auto' || !dynamicResolution())) setGameRelief(false);
     if (resize) {
       var initial=event.data.autoScale;
       graphicsScale=mode==='auto' && !next.scale && dynamicResolution() && (initial===0.8 || initial===0.9)
@@ -54,11 +63,11 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
       engineBindings.forEach(function(binding){binding.reset();});
     }
     if (pauseChanged) waitingLoops.forEach(function(adopt){adopt.hostPause();});
-    if(modeChanged) refreshProfile(true);
     if(profileChanged && !(resize || retime || pauseChanged)) engineBindings.forEach(function(binding){binding.native?.sync(performance.now());});
     // A late renderer will read the latest settings when it attaches.
-    if (resize || retime || previous.texture!==next.texture) publishGraphics();
-    publishEffects(previous);
+    publishGraphics({previous,modeChanged,resize,retime,
+      texture:!graphicsInitialized || modeChanged || previous.texture!==next.texture,
+      relief:gameRelief && gameModeEnabled && mode==='auto' && dynamicResolution()});
     graphicsInitialized=true;
     var support=graphicsCapabilities(), controls=advancedCapabilities(support);
     if (!Object.values(controls).some(Boolean)) port.postMessage('unsupported');
@@ -116,28 +125,31 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     // Only reduce creator-registered effects after a sustained slowdown at
     // low resolution. Explicit overrides always win. Recover one step at a
     // time and require a longer stable interval to avoid quality oscillation.
+    let relief=gameRelief;
     if (gameModeEnabled && automaticGraphics && graphicsMode==='auto') {
       if (!gameRelief && (memoryPressure || (slowTime>=1100 && graphicsScale<=0.7))) {
-        setGameRelief(true);
+        relief=true;
         fastTime=0;
       } else if (gameRelief && !memoryPressure && fastTime>=6500 && graphicsScale>=scaleCeiling()) {
-        setGameRelief(false);
+        relief=false;
         fastTime=0;
         lastScaleAt=now;
       }
     }
-    if (now-lastScaleAt<1800) return;
-    var next=graphicsScale, ceiling=scaleCeiling();
-    if (slowTime>=550) next=Math.max(graphicsOverrides.dynamic ? 0.5 : 0.6,graphicsScale-0.1);
-    else if (fastTime>=4500) next=Math.min(ceiling,graphicsScale+0.1);
-    next=Math.min(ceiling,Math.round(next*100)/100);
-    if(next!==graphicsScale){
+    let next=graphicsScale;
+    if (now-lastScaleAt>=1800) {
+      if (slowTime>=550) next=Math.max(graphicsOverrides.dynamic ? 0.5 : 0.6,graphicsScale-0.1);
+      else if (fastTime>=4500) next=Math.min(scaleCeiling(),graphicsScale+0.1);
+      next=Math.min(scaleCeiling(),Math.round(next*100)/100);
+    }
+    const resize=next!==graphicsScale;
+    if (resize) {
       graphicsScale=next;
       clearWindow();
       native?.invalidate();
       lastScaleAt=now;
-      publishGraphics();
     }
+    if (resize || relief!==gameRelief) publishGraphics({resize,relief});
   }
 
   function supportsWasmSimd() {

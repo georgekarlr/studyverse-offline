@@ -33,126 +33,201 @@ export const ADVANCED_GRAPHICS_SOURCE = String.raw`
     if (quality==='medium') return 'balanced';
     return quality || (graphicsMode==='battery' || gameRelief ? 'performance' : graphicsMode);
   }
-  // Only throttle registered real-time shadow maps on rendered frames.
-  // Leave baked maps and per-cascade policies entirely under project control.
-  function scheduleShadows(light, interval, subscriptions, release) {
-    const app=light.system?.app, pc=appBindings.get(app)?.library;
-    if (pc?.SHADOWUPDATE_REALTIME==null || light.shadowUpdateMode!==pc.SHADOWUPDATE_REALTIME ||
-        light.shadowUpdateOverrides?.length || interval===1) return;
-    let remaining=0;
-    function update(){
-      if (!light.castShadows || light.enabled===false) {remaining=0;return;}
-      const level=effectiveEffect('shadows');
-      const stride=interval || (level==='low' ? 3 : level==='medium' ? 2 : level ? 1 : getPerformanceProfile().shadowInterval);
-      if (stride===1 || !automaticGraphics || app.xr?.active) {
-        remaining=0;
-        if (light.shadowUpdateMode!==pc.SHADOWUPDATE_REALTIME) light.shadowUpdateMode=pc.SHADOWUPDATE_REALTIME;
-      } else if (remaining<=0 || remaining>=stride) {
-        light.shadowUpdateMode=pc.SHADOWUPDATE_THISFRAME;
-        remaining=stride-1;
-      } else {
-        remaining--;
-        if (light.shadowUpdateMode!==pc.SHADOWUPDATE_NONE) light.shadowUpdateMode=pc.SHADOWUPDATE_NONE;
+  // Effects can create or release a CameraFrame inside a preset callback.
+  // Resolve the final sizing owner before committing each changed pass once.
+  const pendingSizes=new Set(), pendingFrames=new Set();
+  let graphicsDepth=0;
+  function sizeEngine(binding){
+    if (graphicsDepth) pendingSizes.add(binding);
+    else applyEngine(binding);
+  }
+  function applyEngine(binding){
+    try {binding.apply();} catch (_e) {binding.dispose();}
+  }
+  function updateCamera(frame){
+    if (frame.enabled===false || !frame.app.graphicsDevice) return;
+    if (graphicsDepth) pendingFrames.add(frame);
+    else frame.update();
+  }
+  function commitCamera(frame){
+    if (pendingFrames.delete(frame) && frame.enabled!==false && frame.app.graphicsDevice) {
+      try {frame.update();} catch (_e) { /* Isolate a failed optional pass. */ }
+    }
+  }
+  function batchGraphics(apply){
+    graphicsDepth++;
+    try {return apply();}
+    finally {
+      if (graphicsDepth===1) {
+        for (const binding of pendingSizes) applyEngine(binding);
+        pendingSizes.clear();
+      }
+      if (--graphicsDepth===0) {
+        for (const frame of pendingFrames) commitCamera(frame);
       }
     }
-    app.on('prerender',update);
-    app.once('destroy',release);
-    light.once?.('beforeremove',release);
-    subscriptions.push(function(){
-      app.off('prerender',update);
-      app.off('destroy',release);
-      light.off?.('beforeremove',release);
-      light.shadowUpdateMode=pc.SHADOWUPDATE_REALTIME;
-    });
+  }
+
+  // Only throttle registered real-time maps on rendered frames.
+  function shadowScheduler(binding) {
+    const {app,library:pc}=binding, lights=new Set();
+    function update(){
+      const level=effectiveEffect('shadows');
+      const adaptive=level==='low' ? 3 : level==='medium' ? 2 : level ? 1 : getPerformanceProfile().shadowInterval;
+      const full=!automaticGraphics || app.xr?.active;
+      for (const entry of lights) {
+        const light=entry.light;
+        if (!light.castShadows || light.enabled===false) {entry.remaining=0;continue;}
+        const stride=entry.interval || adaptive;
+        if (full || stride===1) {
+          entry.remaining=0;
+          if (light.shadowUpdateMode!==pc.SHADOWUPDATE_REALTIME) light.shadowUpdateMode=pc.SHADOWUPDATE_REALTIME;
+        } else if (entry.remaining<=0 || entry.remaining>=stride) {
+          light.shadowUpdateMode=pc.SHADOWUPDATE_THISFRAME;
+          entry.remaining=stride-1;
+        } else {
+          entry.remaining--;
+          if (light.shadowUpdateMode!==pc.SHADOWUPDATE_NONE) light.shadowUpdateMode=pc.SHADOWUPDATE_NONE;
+        }
+      }
+    }
+    return function schedule(light,interval){
+      const entry={light,interval,remaining:0};
+      if (!lights.size) app.on('prerender',update);
+      lights.add(entry);
+      return function(){
+        lights.delete(entry);
+        if (!lights.size) app.off('prerender',update);
+        light.shadowUpdateMode=pc.SHADOWUPDATE_REALTIME;
+      };
+    };
   }
   function effectChange(key,handler) {
     try {handler(effectiveEffect(key));}
     catch (_e) {effectHandlers[key].delete(handler);}
   }
-  // A registered CameraFrame already upscales the 3D scene before the UI.
-  // Keep the backing store at its authored resolution, using one scale only.
-  function useCameraScale(frame,subscriptions,release){
-    const app=frame?.app, binding=appBindings.get(app);
-    if (!binding || binding.camera || !Number.isFinite(frame.rendering?.renderTargetScale) ||
-        typeof frame.update!=='function') return;
-    const value=managedNumber(()=>frame.rendering.renderTargetScale, next=>{
-      frame.rendering.renderTargetScale=next;
-      if (frame.enabled!==false && app.graphicsDevice) frame.update();
-    },(base,scale)=>scale===1 ? base : Math.max(.1,base*scale));
-    binding.camera={frame,active:false,scale(scale){
-      this.active=binding.sceneScale();
-      value(scale);
-    }};
-    function destroyed(){release(true);}
-    app.once('destroy',destroyed);
-    subscriptions.push(function(destroying){
-      app.off('destroy',destroyed);
-      binding.camera=null;
-      if (!destroying && app.graphicsDevice) {
-        value(1);
-        binding.apply();
+  function listenEffect(key,handler){
+    effectHandlers[key].add(handler);
+    if (effectiveEffect(key)) effectChange(key,handler);
+    return ()=>effectHandlers[key].delete(handler);
+  }
+
+  // The caller owns the group, each PlayCanvas component owns just its entry.
+  // One shared app cleanup also covers guest disposal without an app.destroy().
+  function manageEffect(group,binding,component,cleanup){
+    if (binding && !binding.effects) {
+      const effects=binding.effects=new Set();
+      binding.cleanup(function(){for (const release of effects) release(true);});
+    }
+    function removed(){batchGraphics(()=>release(false,true));}
+    function release(destroying=false,removing=false){
+      if (!group.delete(release)) return;
+      binding?.effects.delete(release);
+      component?.off?.('beforeremove',removed);
+      cleanup(destroying,removing);
+    }
+    group.add(release);
+    binding?.effects.add(release);
+    component?.once?.('beforeremove',removed);
+  }
+  function manageLight(group,light,interval){
+    const binding=appBindings.get(light.system?.app);
+    const cast=light.castShadows, resolution=light.shadowResolution;
+    const realtime=binding?.library.SHADOWUPDATE_REALTIME;
+    let unschedule;
+    if (interval!==1 && realtime!=null && light.shadowUpdateMode===realtime && !light.shadowUpdateOverrides?.length) {
+      if (!binding.scheduleShadow) binding.scheduleShadow=shadowScheduler(binding);
+      unschedule=binding.scheduleShadow(light,interval);
+    }
+    function apply(level){
+      const limit=level==='low' ? 512 : level==='medium' ? 1024 : 2048;
+      const relief=gameRelief && !graphicsOverrides.shadows;
+      // Relief only caps authored shadows. Explicit choices stay in charge.
+      const enabled=level===null || relief ? cast : level!=='off';
+      const size=level===null ? resolution : relief ? Math.min(resolution,limit) : limit;
+      if (light.castShadows!==enabled) light.castShadows=enabled;
+      if (level!=='off' && light.shadowResolution!==size) light.shadowResolution=size;
+    }
+    const off=listenEffect('shadows',apply);
+    manageEffect(group,binding,light,function(destroying){
+      off();
+      unschedule?.();
+      if (!destroying) apply(null);
+    });
+  }
+  function manageCamera(group,frame,options){
+    const binding=appBindings.get(frame.app), device=frame.app.graphicsDevice;
+    const rendering=frame.rendering, base=rendering.samples;
+    const scales=options.sceneScale!==false && binding && !binding.camera &&
+      Number.isFinite(rendering.renderTargetScale);
+    let off;
+    if (!options.antiAliasing) {
+      off=listenEffect('antiAliasing',function(level){
+        const requested=level==='off' ? 1 : level==='low' && device.deviceType!=='webgpu' ? 2 : 4;
+        const samples=level===null ? base : Math.min(device.maxSamples || 1,requested);
+        if (samples!==rendering.samples) {
+          rendering.samples=samples;
+          updateCamera(frame);
+        }
+      });
+    }
+    if (scales) {
+      const value=managedNumber(()=>rendering.renderTargetScale,next=>{
+        rendering.renderTargetScale=next;
+        updateCamera(frame);
+      },(start,scale)=>scale===1 ? start : Math.max(.1,start*scale));
+      binding.camera={frame,active:false,scale(scale){
+        this.active=binding.sceneScale();
+        value(scale);
+      }};
+      sizeEngine(binding);
+      binding.reset();
+    }
+    if (!off && !scales) return;
+    manageEffect(group,binding,frame.cameraComponent,function(destroying,removing){
+      off?.();
+      const camera=scales && binding.camera;
+      if (camera) binding.camera=null;
+      if (destroying || !device) {pendingFrames.delete(frame);return;}
+      if (off && rendering.samples!==base) {
+        rendering.samples=base;
+        pendingFrames.add(frame);
+      }
+      if (camera) {
+        camera.scale(1);
+        sizeEngine(binding);
         binding.reset();
       }
+      // Explicit unregister can be immediately followed by frame.destroy().
+      if (removing) pendingFrames.delete(frame);
+      else commitCamera(frame);
     });
-    binding.apply();
-    binding.reset();
   }
   function registerGraphicsEffects(options) {
-    var subscriptions=[], restore=[];
-    // Reuse authored passes and lights. Never introduce a second camera
-    // pipeline or allocate a render target for an unrequested effect.
-    var frame=options?.cameraFrame;
-    if (options?.sceneScale!==false) useCameraScale(frame,subscriptions,release);
-    if (frame?.rendering && typeof frame.update==='function' && !options.antiAliasing) {
-      var base=frame.rendering.samples, device=frame.app.graphicsDevice;
-      options=Object.assign({},options,{antiAliasing:function(level){
-        var requested=level==='off' ? 1 : level==='low' && device.deviceType!=='webgpu' ? 2 : 4;
-        var samples=level===null ? base : Math.min(device.maxSamples || 1,requested);
-        if (samples!==frame.rendering.samples) {
-          frame.rendering.samples=samples;
-          frame.update();
+    const group=new Set();
+    function release(){batchGraphics(()=>{for (const off of group) off();});}
+    return batchGraphics(function(){
+      try {
+        const frame=options?.cameraFrame;
+        if (frame?.rendering && typeof frame.update==='function') manageCamera(group,frame,options);
+        if (options?.shadowLights?.length && !options.shadows) {
+          const interval=Number.isInteger(options.shadowInterval) ? Math.min(12,Math.max(1,options.shadowInterval)) : 0;
+          for (const light of new Set(options.shadowLights)) manageLight(group,light,interval);
         }
-      }});
-      restore.push(options.antiAliasing);
-    }
-    if (options?.shadowLights?.length && !options.shadows) {
-      const interval=Number.isInteger(options.shadowInterval) ? Math.min(12,Math.max(1,options.shadowInterval)) : 0;
-      var lights=options.shadowLights.map(function(light){
-        scheduleShadows(light,interval,subscriptions,release);
-        return {light:light,cast:light.castShadows,resolution:light.shadowResolution};
-      });
-      options=Object.assign({},options,{shadows:function(level){
-        var limit=level==='low' ? 512 : level==='medium' ? 1024 : 2048;
-        lights.forEach(function(saved){
-          const relief=gameRelief && !graphicsOverrides.shadows;
-          // Automatic relief is a cap, never permission to create a shadow
-          // map or increase its size. Explicit menu choices remain in charge.
-          saved.light.castShadows=level===null || relief ? saved.cast : level!=='off';
-          if (level!=='off') saved.light.shadowResolution=level===null ? saved.resolution :
-            relief ? Math.min(saved.resolution,limit) : limit;
-        });
-      }});
-      restore.push(options.shadows);
-    }
-    Object.keys(effectHandlers).forEach(function(key){
-      if (typeof options?.[key]!=='function') return;
-      var handler=options[key].bind(options);
-      effectHandlers[key].add(handler);
-      subscriptions.push(function(){effectHandlers[key].delete(handler);});
-      if (effectiveEffect(key)) effectChange(key,handler);
+        for (const key of Object.keys(effectHandlers)) {
+          if (typeof options?.[key]==='function') {
+            const off=listenEffect(key,options[key].bind(options));
+            manageEffect(group,null,null,off);
+          }
+        }
+        if (!group.size) throw Error('Provide a shadows or antiAliasing callback.');
+        return release;
+      } catch (error) {release();throw error;}
     });
-    if (!subscriptions.length) throw Error('Provide a shadows or antiAliasing callback.');
-    return release;
-    function release(destroying){
-      if (!subscriptions.length) return;
-      while(subscriptions.length) subscriptions.pop()(destroying===true);
-      if (destroying===true) {restore.length=0;return;}
-      while(restore.length) {try {restore.pop()(null);} catch (_e) {}}
-    };
   }
-  function publishEffects(previous) {
+  function publishEffects(previous,reliefChanged) {
     Object.keys(effectHandlers).forEach(function(key){
-      if (previous[key]===graphicsOverrides[key]) return;
+      if (previous[key]===graphicsOverrides[key] && (!reliefChanged || graphicsOverrides[key])) return;
       for (var handler of Array.from(effectHandlers[key])) {
         if (effectHandlers[key].has(handler)) effectChange(key,handler);
       }

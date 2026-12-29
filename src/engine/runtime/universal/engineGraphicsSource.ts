@@ -11,8 +11,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
   function setAutomaticGraphics(enabled) {
     if (typeof enabled !== 'boolean') throw Error('Expected a graphics preference.');
     automaticGraphics = enabled;
-    if (!enabled) setGameRelief(false);
-    publishGraphics();
+    publishGraphics({resize:true,texture:true,relief:enabled && gameRelief});
   }
   function graphicsCapabilities() {
     var fps = adaptiveLoops > 0, resolution = graphicsListeners.size > 0;
@@ -21,11 +20,6 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       resolution = resolution || binding.canResize() && (binding.sceneScale() || (!explicitSizing || binding.viewport) && binding.resolution);
     });
     return {fps:!!fps, resolution:!!resolution};
-  }
-  function updateEngines() {
-    engineBindings.forEach(function(binding) {
-      try { binding.apply(); } catch (_e) { binding.dispose(); }
-    });
   }
 
   // Track the game's own baseline, including changes made after initialization.
@@ -135,19 +129,21 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       reset:function(){
         binding.frames.reset();previous=null;
         binding.missed=binding.longFrames=0;
+        binding.motion?.sync();
         binding.native?.reset();
         binding.resetDeadline?.();
         for (const clock of loops) clock.reset();
       },
       scale:function(){return automaticGraphics && !explicitSizing ? graphicsScale : 1;},
       cleanup:function(fn){teardown.push(fn);},
-      dispose:function(){
+      dispose:function(destroying=false){
         if (stopped) return;
         stopped = true;
+        pendingSizes.delete(binding);
         engineBindings.delete(binding);
         appBindings.delete(engine);
         loops.clear();
-        while (teardown.length) {try {teardown.pop()();} catch (_e) {}}
+        while (teardown.length) {try {teardown.pop()(destroying);} catch (_e) {}}
       },
       frame:function(intentional){
         if (stopped || document.hidden || hostPaused) {previous=null;return;}
@@ -174,8 +170,9 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         report(now);
       }
     };
-    engine.once('destroy',binding.dispose);
-    binding.cleanup(function(){engine.off('destroy',binding.dispose);});
+    function destroyed(){binding.dispose(true);}
+    engine.once('destroy',destroyed);
+    binding.cleanup(function(){engine.off('destroy',destroyed);});
     engineBindings.add(binding);
     appBindings.set(engine,binding);
     return binding;
@@ -323,11 +320,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
           var original=args[1]?.graphicsDeviceOptions, options=graphicsOptions(original);
           if (options!==original) args[1]=Object.assign({},args[1],{graphicsDeviceOptions:options});
         }
-        var instance=Reflect.construct(Target,args,Derived);
-        trackDevice(instance.graphicsDevice);
-        if (typeof __registerPlayCanvasApp==='function') __registerPlayCanvasApp(instance,library,getPerformanceProfile);
-        try {attachPlayCanvas(instance,library);} catch (_e) { /* Optional APIs must not prevent launch. */ }
-        return instance;
+        return registerApplication(Reflect.construct(Target,args,Derived),library);
       }});
       descriptors.Application={enumerable:true,value:wrapped};
     }

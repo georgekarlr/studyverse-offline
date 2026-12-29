@@ -4,6 +4,8 @@ import { FRAME_TOOLS_SOURCE } from './frameToolsSource';
 import { WORLD_STREAMING_SOURCE } from './worldStreamingSource';
 import { GAME_MODE_SOURCE } from './gameModeSource';
 import { MEMORY_PRESSURE_SOURCE } from './memoryPressureSource';
+import { APPLICATION_SOURCE } from './applicationSource';
+import { GAMEPLAY_MOTION_SOURCE } from './gameplayMotionSource';
 import { ENGINE_GRAPHICS_SOURCE } from './engineGraphicsSource';
 import { PERFORMANCE_SDK_SOURCE } from './performanceSdkSource';
 import { UNIVERSAL_SDK_BUILTIN_ID, UNIVERSAL_SDK_VERSION } from './universalSdkContract';
@@ -27,6 +29,8 @@ export function buildGuestSdkFactoryCode(): string {
   ${PERFORMANCE_SDK_SOURCE}
   ${NATIVE_PERFORMANCE_SOURCE}
   ${ENGINE_GRAPHICS_SOURCE}
+  ${APPLICATION_SOURCE}
+  ${GAMEPLAY_MOTION_SOURCE}
   ${MEMORY_PRESSURE_SOURCE}
 
   function createLifecycle() {
@@ -1744,6 +1748,8 @@ export function buildGuestSdkFactoryCode(): string {
     el: el,
     mountCustomElement: mountCustomElement,
     setAutomaticGraphics: setAutomaticGraphics,
+    createPlayCanvasApp: createPlayCanvasApp,
+    registerGameplayMotion: registerGameplayMotion,
     registerGraphicsEffects: registerGraphicsEffects,
     bindGraphicsEngine: bindGraphicsEngine,
     prewarmShaders: prewarmShaders,

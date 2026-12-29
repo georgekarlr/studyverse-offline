@@ -13,15 +13,6 @@ export const GAME_MODE_SOURCE = String.raw`
   function effectiveEffect(key) {
     return graphicsOverrides[key] || (gameRelief ? (key==='shadows' ? 'low' : 'off') : null);
   }
-  function setGameRelief(next) {
-    if (gameRelief===next) return;
-    gameRelief=next;
-    refreshProfile();
-    Object.keys(effectHandlers).forEach(function(key){
-      if (!graphicsOverrides[key]) effectHandlers[key].forEach(function(handler){effectChange(key,handler);});
-    });
-    try {window.StudyVerseAssets?.setTextureQuality?.(textureQuality());} catch (_e) {}
-  }
 
   // PlayCanvas owns shader and pipeline compilation, including concurrent
   // requests and teardown. An app driven only by manual draws has no engine

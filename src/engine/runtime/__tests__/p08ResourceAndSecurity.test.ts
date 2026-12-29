@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import * as PlayCanvas from 'playcanvas';
 import { EventHandler } from 'playcanvas';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -159,8 +160,8 @@ function loadGuestSdkInMockEnv(overrides: {
   return {
     mockWindow,
     probes: () => probes,
-    applyGraphics(mode: string, advanced = {}, profileGpu=false, suspended=false) {
-      const event = {source:mockWindow.parent, data:{type:'STUDYVERSE_GRAPHICS_PRESET', mode, advanced, profileGpu, suspended},
+    applyGraphics(mode: string, advanced = {}, profileGpu=false, suspended=false, gameMode=false) {
+      const event = {source:mockWindow.parent, data:{type:'STUDYVERSE_GRAPHICS_PRESET', mode, advanced, profileGpu, suspended, gameMode},
         ports:[{postMessage() {}, close() {}}]};
       winListeners.get('message')?.forEach(fn => fn(event));
     },
@@ -917,7 +918,7 @@ function performanceApp() {
   const env=loadGuestSdkInMockEnv({launch:'sv-game:default:warm'});
   const profiler={enabled:false};
   const device=Object.assign(new EventHandler(), {
-    canvas:{style:{width:'100%',height:'100%'}}, deviceType:'webgl2', maxPixelRatio:1,
+    canvas:{style:{width:'100%',height:'100%'}}, deviceType:'webgl2', maxPixelRatio:1, maxSamples:4,
     extDisjointTimerQuery:true, gpuProfiler:profiler, maxTextureSize:4096, contextLost:false,
   });
   class App extends EventHandler {
@@ -1279,4 +1280,210 @@ test('A CameraFrame scales the 3D target once and restores viewport scaling on r
   manual();
   app.fire('destroy');
   runCleanups();
+});
+
+function nativeAppTest() {
+  const env=loadGuestSdkInMockEnv();
+  const pc=env.sdk.bindGraphicsEngine('playcanvas',PlayCanvas);
+  // Use native systems and resource handlers with a CPU-only test device.
+  const device=new PlayCanvas.NullGraphicsDevice();
+  Object.defineProperty(device,'deviceType',{value:'webgl2'});
+  device.disableParticleSystem=false;
+  const create=(options={})=>env.sdk.createPlayCanvasApp(pc,device.canvas,
+    {graphicsDevice:device,...options}) as PlayCanvas.AppBase;
+  return {...env,pc,device,create};
+}
+
+test('SDK 4.3 profiles install only their selected PlayCanvas systems and loaders',()=>{
+  for (const profile of ['lightweight-2d',undefined,'advanced-3d']) {
+    const {sdk,create,runCleanups}=nativeAppTest();
+    assert.equal(sdk.SDK_VERSION,'4.3.0');
+    const app=create({profile});
+    assert.ok(app instanceof PlayCanvas.AppBase);
+    const advanced=profile==='advanced-3d', world=profile!=='lightweight-2d';
+    assert.ok(app.systems.camera && app.systems.sound && app.systems.audiolistener);
+    assert.ok(app.loader.getHandler('texture') && app.loader.getHandler('audio'));
+    assert.equal(!!app.systems.sprite,!world || advanced);
+    assert.equal(!!app.loader.getHandler('textureatlas'),!world || advanced);
+    assert.equal(!!app.loader.getHandler('container'),world);
+    assert.equal(!!app.systems.render,world);
+    assert.equal(!!app.systems.anim,world);
+    assert.equal(!!app.systems.light,world);
+    assert.equal(!!app.systems.particlesystem,advanced);
+    assert.equal(!!app.batcher,advanced);
+    assert.ok(!app.systems.rigidbody && !app.systems.element && !app.systems.script && !app.xr);
+    assert.ok(!app.loader.getHandler('html') && !app.loader.getHandler('css'));
+    assert.equal(app.hasEvent('framerender'),true);
+    app.destroy();
+    assert.equal(app.hasEvent('framerender'),false);
+    runCleanups();
+  }
+});
+
+test('AppBase validates profiles before initialization and supports deduplicated native additions',()=>{
+  const {pc,create,runCleanups}=nativeAppTest();
+  assert.throws(()=>create({profile:'unknown'}),/profile/);
+  assert.throws(()=>create({graphicsDevice:null}),/graphics device/);
+  assert.throws(()=>create({componentSystems:[undefined]}),/constructor/);
+  const app=create({audio:false,componentSystems:[pc.CameraComponentSystem,pc.ParticleSystemComponentSystem],
+    resourceHandlers:[pc.TextureHandler,pc.TextHandler]});
+  assert.ok(app.systems.particlesystem && app.loader.getHandler('text'));
+  assert.ok(!app.soundManager && !app.systems.sound && !app.loader.getHandler('audio'));
+  app.destroy();
+  runCleanups();
+});
+
+test('Native gameplay motion waits for the last pause reason and preserves authored playback',()=>{
+  const {create,sdk,applyGraphics,setHidden,runCleanups}=nativeAppTest();
+  const app=create({profile:'advanced-3d'});
+  function actor(){
+    const entity=new PlayCanvas.Entity('actor',app);
+    app.root.addChild(entity);
+    entity.addComponent('anim');
+    entity.anim!.playing=true;
+    entity.addComponent('particlesystem',{numParticles:2,loop:true});
+    return entity;
+  }
+  const player=actor(), menu=actor(), idle=actor();
+  idle.anim!.playing=false;
+  idle.particlesystem!.pause();
+  const scheduler=sdk.createAnimationScheduler();
+  scheduler.track(player.anim,{critical:true});
+  scheduler.track(menu.anim,{pauseWithGame:false});
+  const off=sdk.registerGameplayMotion({animations:[idle.anim],particles:[player.particlesystem,idle.particlesystem]});
+  const a=sdk.createLoop(()=>{}), b=sdk.createLoop(()=>{});
+  a.start(app);b.start(app);
+  function check(active:boolean){
+    assert.equal(player.anim!.playing,active);
+    assert.equal(player.particlesystem!.isPlaying(),active);
+    assert.equal(idle.anim!.playing,false);
+    assert.equal(idle.particlesystem!.isPlaying(),false);
+    assert.ok(menu.anim!.playing && menu.particlesystem!.isPlaying());
+  }
+  a.pause();check(true);
+  b.pause();check(false);
+  applyGraphics('performance',{},false,true);
+  a.resume();check(false);
+  setHidden(true);
+  applyGraphics('auto');check(false);
+  setHidden(false);check(true);
+  setHidden(true);check(false);
+  setHidden(false);check(true);
+  a.pause();check(false);
+  scheduler.dispose();
+  assert.ok(player.anim!.playing);
+  off();off();check(true);
+  a.dispose();b.dispose();app.destroy();runCleanups();
+});
+
+test('Motion registration handles late joins, shared ownership, removal and failed registration',()=>{
+  const {create,sdk,applyGraphics,runCleanups}=nativeAppTest();
+  const app=create();
+  const entity=new PlayCanvas.Entity('actor',app);
+  app.root.addChild(entity);
+  entity.addComponent('anim');
+  const anim=entity.anim!;
+  anim.playing=true;
+  applyGraphics('auto',{},false,true);
+  assert.throws(()=>sdk.registerGameplayMotion({animations:[anim],particles:[anim]}),/component/);
+  assert.equal(anim.playing,true);
+  const off=sdk.registerGameplayMotion({animations:[anim]});
+  const tracked=sdk.createAnimationScheduler().track(anim);
+  off();off();
+  assert.equal(anim.playing,false);
+  entity.removeComponent('anim');
+  applyGraphics('auto');
+  assert.equal(anim.playing,false);
+  assert.equal(anim.hasEvent('beforeremove'),false);
+  tracked.dispose();
+  app.destroy();runCleanups();
+});
+
+test('A lazy CameraFrame commits AA and scale together without a canvas ratio round trip',()=>{
+  const {app,sdk,device,applyGraphics,runCleanups}=performanceApp();
+  Object.assign(device.canvas,{width:800,height:600,clientWidth:800,clientHeight:600});
+  let resizes=0, ratio=1;
+  app.updateCanvasSize=()=>{resizes++;};
+  const viewport=sdk.observeViewport(app,()=>{},{maxDpr:1});
+  const writes:number[]=[], frames:number[][]=[];
+  Object.defineProperty(device,'maxPixelRatio',{get:()=>ratio,set(next){writes.push(next);ratio=next;}});
+  const frame={app,rendering:{samples:1,renderTargetScale:1},update(){
+    frames.push([this.rendering.samples,this.rendering.renderTargetScale]);
+  }};
+  let release:(()=>void)|undefined;
+  const off=sdk.registerGraphicsEffects({antiAliasing(level:string|null){
+    if (!level || level==='off') {release?.();release=undefined;}
+    else if (!release) release=sdk.registerGraphicsEffects({cameraFrame:frame});
+  }});
+  resizes=0;
+  applyGraphics('performance',{antiAliasing:'high'});
+  assert.deepEqual(frames,[[4,.75]]);
+  assert.deepEqual(writes,[]);
+  assert.equal(resizes,1);
+  applyGraphics('balanced',{antiAliasing:'low'});
+  assert.deepEqual(frames,[[4,.75],[2,.9]]);
+  applyGraphics('balanced',{antiAliasing:'low',texture:'low'});
+  assert.equal(resizes,2);
+  applyGraphics('performance',{antiAliasing:'off'});
+  assert.deepEqual(frames,[[4,.75],[2,.9],[1,1]]);
+  assert.deepEqual(writes,[.75]);
+  assert.equal(resizes,3);
+  off();viewport.dispose();app.fire('destroy');runCleanups();
+});
+
+test('Leaving automatic relief publishes a single restore for each affected setting',()=>{
+  const {app,sdk,applyGraphics,mockWindow,runCleanups}=performanceApp();
+  const textures:string[]=[], levels:(string|null)[]=[];
+  mockWindow.StudyVerseAssets={setTextureQuality:(quality:string)=>textures.push(quality)};
+  const off=sdk.registerGraphicsEffects({antiAliasing:(level:string|null)=>levels.push(level)});
+  applyGraphics('auto',{antiAliasing:'high'},false,false,true);
+  app.stats.vramTotalBytes=1024**3;
+  for (let i=0;i<150;i++) app.step(1000/60);
+  assert.deepEqual(levels,['high']);
+  assert.deepEqual(textures,['auto','performance']);
+  applyGraphics('balanced');
+  assert.deepEqual(levels,['high',null]);
+  assert.deepEqual(textures,['auto','performance','balanced']);
+  off();app.fire('destroy');runCleanups();
+});
+
+test('Removing one light or camera preserves sibling effects and unregisters only its own listeners',()=>{
+  const {app,sdk,device,applyGraphics,runCleanups}=performanceApp();
+  const light=(mode=2)=>Object.assign(new EventHandler(),{
+    system:{app},castShadows:true,shadowResolution:2048,shadowUpdateMode:mode,
+  });
+  const a=light(), b=light(), baked=light(0), full=light();
+  const camera=new EventHandler();
+  let updates=0;
+  const frame={app,cameraComponent:camera,rendering:{samples:1,renderTargetScale:1},update(){updates++;}};
+  const off=sdk.registerGraphicsEffects({cameraFrame:frame,shadowLights:[a,b,b,baked]});
+  const other=sdk.registerGraphicsEffects({shadowLights:[full],shadowInterval:1});
+  applyGraphics('performance',{antiAliasing:'high',shadows:'low'});
+  assert.equal(updates,1);
+  a.fire('beforeremove');baked.fire('beforeremove');full.fire('beforeremove');
+  for (const removed of [a,baked,full]) {
+    assert.equal(removed.hasEvent('beforeremove'),false);
+    assert.equal(removed.shadowResolution,2048);
+  }
+  assert.equal(baked.shadowUpdateMode,0);
+  assert.equal(b.shadowResolution,512);
+  assert.equal(frame.rendering.samples,4);
+  assert.equal(device.maxPixelRatio,1);
+  applyGraphics('balanced',{antiAliasing:'low',shadows:'medium'});
+  assert.equal(updates,2);
+  assert.equal(b.shadowResolution,1024);
+  camera.fire('beforeremove');
+  assert.equal(camera.hasEvent('beforeremove'),false);
+  assert.equal(device.maxPixelRatio,.9);
+  assert.equal(updates,2);
+  applyGraphics('performance',{shadows:'low'});
+  assert.equal(b.shadowResolution,512);
+  app.step(40);
+  assert.equal(b.shadowUpdateMode,1);
+  app.fire('destroy');
+  assert.equal(b.hasEvent('beforeremove'),false);
+  assert.equal(app.hasEvent('prerender'),false);
+  applyGraphics('auto');
+  assert.equal(updates,2);
+  off();off();other();runCleanups();
 });
