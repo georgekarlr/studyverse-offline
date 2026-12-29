@@ -68,7 +68,9 @@ export function buildGuestCleanupHostScript(): string {
   const __trackedWorkers = new Set();
   const __trackedBlobUrls = new Set();
   window.__STUDYVERSE_REGISTER_CLEANUP__ = fn => {
-    if (typeof fn === 'function') __sdkCleanups.add(fn);
+    if (typeof fn !== 'function') return;
+    __sdkCleanups.add(fn);
+    return () => __sdkCleanups.delete(fn);
   };
   window.__STUDYVERSE_TRACK_WORKER__ = w => {
     if (w && typeof w.terminate === 'function') __trackedWorkers.add(w);

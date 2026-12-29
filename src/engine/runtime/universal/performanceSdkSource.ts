@@ -59,7 +59,7 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     }
     if (resize || retime || pauseChanged) {
       resetAdaptation();
-      graphicsClocks.forEach(function(clock){if (!clock.bound()) clock.reset();});
+      for (const clock of graphicsClocks) clock.reset();
       engineBindings.forEach(function(binding){binding.reset();});
     }
     if (pauseChanged) waitingLoops.forEach(function(adopt){adopt.hostPause();});

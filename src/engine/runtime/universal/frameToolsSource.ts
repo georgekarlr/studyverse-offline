@@ -27,21 +27,19 @@ export const FRAME_TOOLS_SOURCE = String.raw`
     return performanceProfiles[requested || (lower ? 'low' : defaultPerformanceTier())];
   }
 
-  // Keep fractional display cadence, dropping expired deadlines after stalls.
-  function nextFrameDeadline(now,due,interval) {
-    if (!due || now-due>=interval || due-now>interval) return now+interval;
-    return due+interval;
-  }
-
   // Keep a bounded sample of actual presentations. Allocate scratch space
   // once and sort only while building the once-per-second report.
   function frameIntervals() {
     const values=new Float64Array(120), sorted=new Float64Array(values.length);
-    let head=0,count=0,sum=0;
+    let head=0,count=0,sum=0,average=16.67,last=0;
     return {
       get count(){return count;},
-      reset(){head=count=sum=0;},
+      get average(){return average;},
+      get last(){return last;},
+      reset(){head=count=sum=last=0;average=16.67;},
       add(ms){
+        last=ms;
+        average=average*.85+Math.min(250,ms)*.15;
         if (count===values.length) sum-=values[head]; else count++;
         sum+=ms;
         values[head]=ms;

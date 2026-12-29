@@ -1,4 +1,3 @@
-import { GRAPHICS_PACKAGES } from './runtime/universal/engineGraphicsSource';
 import type {RunnableCodeOptimizer} from './runtime/runnableCodeOptimizer';
 import type {
   GameFileLanguage,
@@ -656,9 +655,9 @@ export function compileMultiFileRuntime(opts: {
     moduleFactories.push(`${keyLiteral}: function(module, exports, __require) {${optimized}}`);
   }
 
-  const managedEngine = Array.from(mergedBundles.keys()).some(id => GRAPHICS_PACKAGES.includes(id));
-  if (managedEngine || usesSdk || resolvedGraph.builtinIds.includes('__builtin:studyverse/sdk')) {
-    moduleFactories.push(createGuestSdkModuleFactoryProperty());
+  const includeSdk = usesSdk || resolvedGraph.builtinIds.includes('__builtin:studyverse/sdk');
+  if (includeSdk || mergedBundles.has('playcanvas')) {
+    moduleFactories.push(createGuestSdkModuleFactoryProperty(!includeSdk));
   }
   moduleFactories.push(...emitPackageModuleFactories(mergedBundles));
 

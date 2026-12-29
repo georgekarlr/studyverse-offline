@@ -4,7 +4,8 @@ import { FRAME_TOOLS_SOURCE } from './frameToolsSource';
 import { WORLD_STREAMING_SOURCE } from './worldStreamingSource';
 import { GAME_MODE_SOURCE } from './gameModeSource';
 import { MEMORY_PRESSURE_SOURCE } from './memoryPressureSource';
-import { APPLICATION_SOURCE } from './applicationSource';
+import { APPLICATION_SOURCE, PROFILE_SOURCE } from './applicationSource';
+import { MANAGED_EFFECTS_SOURCE } from './advancedGraphicsSource';
 import { GAMEPLAY_MOTION_SOURCE } from './gameplayMotionSource';
 import { ENGINE_GRAPHICS_SOURCE } from './engineGraphicsSource';
 import { PERFORMANCE_SDK_SOURCE } from './performanceSdkSource';
@@ -17,8 +18,8 @@ import { UNIVERSAL_SDK_BUILTIN_ID, UNIVERSAL_SDK_VERSION } from './universalSdkC
  * allocated unless game code calls `load('__builtin:studyverse/sdk')` /
  * `import ... from 'studyverse/sdk'`.
  */
-export function buildGuestSdkFactoryCode(): string {
-  return `function(module){
+export function buildGuestSdkFactoryCode(bridgeOnly = false): string {
+  const core = `function(module){
   'use strict';
   var SDK_VERSION = ${JSON.stringify(UNIVERSAL_SDK_VERSION)};
   var registerGlobalCleanup = typeof window !== 'undefined' && typeof window.__STUDYVERSE_REGISTER_CLEANUP__ === 'function'
@@ -30,8 +31,163 @@ export function buildGuestSdkFactoryCode(): string {
   ${NATIVE_PERFORMANCE_SOURCE}
   ${ENGINE_GRAPHICS_SOURCE}
   ${APPLICATION_SOURCE}
-  ${GAMEPLAY_MOTION_SOURCE}
+  ${FRAME_TOOLS_SOURCE}
   ${MEMORY_PRESSURE_SOURCE}
+
+  var animationSamples=0, animationDeferrals=0;
+  // Share bounded, once-per-report telemetry between the SDK loop and the
+  // engine adapters. A resource estimate covers only explicitly tracked bytes.
+  var resourceReports = new Set(), hadResourceReport = false;
+  function frameResources(app) {
+    var metrics = memoryMetrics();
+    metrics.animationSamples=animationSamples;
+    metrics.animationDeferrals=animationDeferrals;
+    try {
+      var assets = window.StudyVerseAssets?.getStats?.();
+      if (assets) {
+        metrics.physicsWorkers=assets.physicsWorkers;
+        metrics.physicsBatches=assets.physicsBatches;
+        metrics.streamedBytes=assets.streamedBytes;
+        metrics.rangeReads=assets.rangeReads;
+        metrics.cachedResourceCount = assets.cachedResourceCount;
+        metrics.encodedCachedBytes = assets.encodedCachedBytes;
+        metrics.trimmedCacheBytes = assets.trimmedCacheBytes;
+        metrics.optimizedTextures = assets.optimizedTextures;
+        metrics.avoidedTextureBytes = assets.avoidedTextureBytes;
+        metrics.pinnedBytes = assets.pinnedBytes;
+        metrics.activeRequests = assets.pendingRequests;
+        metrics.queuedRequests = assets.queuedRequests;
+      }
+    } catch (_e) {}
+    if (resourceReports.size || hadResourceReport) {
+      var decoded = 0, reported = null;
+      resident.forEach(function(group) {
+        if (!group.gpu && group.decoded) decoded+=group.bytes;
+      });
+      resourceReports.forEach(function(read) {
+        var value=read();
+        if (value!==null) reported=Math.max(reported || 0,value);
+      });
+      metrics.decodedEstimatedBytes = decoded;
+      metrics.gpuEstimatedBytes = trackedGpu;
+      metrics.reportedGpuBytes = reported;
+      hadResourceReport = true;
+    }
+    // Engine totals cover tracked buffers and textures. Never add them to
+    // per-game estimates, which may refer to the same GPU allocations.
+    if (!app) app=soleApp();
+    if (app) Object.assign(metrics,engineStats(app));
+    const bytes=app?.stats?.vramTotalBytes;
+    if (Number.isSafeInteger(bytes) && bytes>0) metrics.reportedGpuBytes=bytes;
+    return metrics;
+  }
+  function emitSdkDiagnostic(payload) {
+    if (typeof window !== 'undefined' && typeof window.__STUDYVERSE_REPORT_DIAGNOSTIC__ === 'function') {
+      try {
+        return Boolean(window.__STUDYVERSE_REPORT_DIAGNOSTIC__(payload));
+      } catch (_e) { return false; }
+    }
+    return false;
+  }
+
+  // The selected PlayCanvas device is the only source of renderer limits.
+  // Before initialization, keep conservative budgets and unknown support.
+  function detectCapabilities(target) {
+    var device=playCanvasDevice(target);
+    var webgpu=device?.deviceType==='webgpu', webgl2=device?.deviceType==='webgl2';
+    var maxTextureSize=device?.maxTextureSize || null;
+    var webgpuApi = webgpu || typeof navigator !== 'undefined' && Boolean(navigator.gpu) && typeof navigator.gpu.requestAdapter === 'function';
+    var audio = typeof window !== 'undefined' && Boolean(window.AudioContext || window.webkitAudioContext);
+    var wasm = typeof WebAssembly === 'object' && typeof WebAssembly.instantiate === 'function';
+    var offscreenCanvas = typeof OffscreenCanvas === 'function';
+    var rawDpr = typeof window !== 'undefined' ? (Number(window.devicePixelRatio) || 1) : 1;
+    var deviceMemoryGiB = typeof navigator !== 'undefined' && typeof navigator.deviceMemory === 'number' && Number.isFinite(navigator.deviceMemory) && navigator.deviceMemory > 0
+      ? navigator.deviceMemory
+      : null;
+    var hardwareConcurrency = typeof navigator !== 'undefined' && typeof navigator.hardwareConcurrency === 'number' && Number.isFinite(navigator.hardwareConcurrency) && navigator.hardwareConcurrency > 0
+      ? Math.floor(navigator.hardwareConcurrency)
+      : null;
+    var workingSetBudgetBytes = 96 * 1024 * 1024;
+    if (deviceMemoryGiB !== null) {
+      if (deviceMemoryGiB <= 2) workingSetBudgetBytes = 64 * 1024 * 1024;
+      else if (deviceMemoryGiB >= 8) workingSetBudgetBytes = 256 * 1024 * 1024;
+      else if (deviceMemoryGiB >= 4) workingSetBudgetBytes = 160 * 1024 * 1024;
+    }
+    var policy = typeof window !== 'undefined' && window.__STUDYVERSE_POLICY__ && typeof window.__STUDYVERSE_POLICY__ === 'object'
+      ? window.__STUDYVERSE_POLICY__
+      : null;
+    if (policy && typeof policy.workingSetBudgetBytes === 'number' && Number.isFinite(policy.workingSetBudgetBytes) && policy.workingSetBudgetBytes > 0) {
+      workingSetBudgetBytes = Math.min(workingSetBudgetBytes, Math.floor(policy.workingSetBudgetBytes));
+    }
+    var dprCap = deviceMemoryGiB !== null && deviceMemoryGiB <= 2 ? 1.5 : 2;
+    var boundedDpr = Math.max(1, Math.min(dprCap, rawDpr));
+    var recommendedMaxTextureSize = Math.min(
+      deviceMemoryGiB !== null && deviceMemoryGiB <= 2 ? 2048 : deviceMemoryGiB >= 8 && (webgl2 || webgpu) ? 8192 : 4096,
+      maxTextureSize !== null ? maxTextureSize : 2048
+    );
+    emitSdkDiagnostic({
+      code: 'unknown_error',
+      stage: 'init',
+      severity: 'info',
+      rendererKind: device?.deviceType || 'unknown',
+      rendererSupport: device ? 'supported' : 'unknown',
+    });
+    return Object.freeze({
+      webgl2: webgl2,
+      webgl: webgl2,
+      webgpu: webgpu,
+      webgpuApi: webgpuApi,
+      checkWebGpuAdapter: function(){ return Promise.resolve(webgpu); },
+      audio: audio,
+      wasm: wasm,
+      offscreenCanvas: offscreenCanvas,
+      devicePixelRatio: rawDpr,
+      recommendedDpr: boundedDpr,
+      recommendedMaxDpr: boundedDpr,
+      maxTextureSize: maxTextureSize,
+      maxRenderbufferSize: device?.maxRenderBufferSize || null,
+      extensions: Object.freeze({
+        instancing: webgl2 || webgpu,
+        floatTextures: !!device?.textureFloatRenderable,
+        compressedS3tc: !!device?.extCompressedTextureS3TC
+      }),
+      recommendedMaxTextureSize: recommendedMaxTextureSize,
+      deviceMemoryGiB: deviceMemoryGiB,
+      hardwareConcurrency: hardwareConcurrency,
+      workingSetBudgetBytes: workingSetBudgetBytes
+    });
+  }
+
+  function disposeSingleResource(res, customDisposer) {
+    if (typeof customDisposer === 'function') {
+      try { customDisposer(res); return; } catch (_e) {}
+    }
+    if (!res) return;
+    if (typeof res === 'string' && res.indexOf('blob:') === 0 && typeof URL !== 'undefined' && URL && typeof URL.revokeObjectURL === 'function') {
+      try { URL.revokeObjectURL(res); } catch (_e) {}
+      return;
+    }
+    if (typeof res === 'object' || typeof res === 'function') {
+      if (typeof res.unload === 'function' && typeof res.registry?.remove === 'function') {
+        try { res.unload(); res.registry?.remove(res); } catch (_e) {}
+        return;
+      }
+      if (typeof res.dispose === 'function') { try { res.dispose(); } catch (_e) {} return; }
+      if (typeof res.destroy === 'function') { try { res.destroy(); } catch (_e) {} return; }
+      if (typeof res.terminate === 'function') { try { res.terminate(); } catch (_e) {} return; }
+      if (typeof res.disconnect === 'function') { try { res.disconnect(); } catch (_e) {} }
+      if (typeof res.close === 'function') { try { res.close(); } catch (_e) {} }
+    }
+  }
+
+`;
+  // A direct PlayCanvas import needs only the host bridge. Keep optional
+  // game services out of the sandbox until the project imports the SDK.
+  if (bridgeOnly) return core + 'module.exports=Object.freeze({bindGraphicsEngine});}';
+  return `${core}
+  ${PROFILE_SOURCE}
+  ${MANAGED_EFFECTS_SOURCE}
+  ${GAMEPLAY_MOTION_SOURCE}
 
   function createLifecycle() {
     var tasks = [];
@@ -80,13 +236,14 @@ export function buildGuestSdkFactoryCode(): string {
     function dispose() {
       if (disposed) return;
       disposed = true;
+      if (typeof untrack==='function') untrack();
       var pending = tasks.slice().reverse();
       tasks.length = 0;
       for (var i = 0; i < pending.length; i++) {
         try { pending[i](); } catch (_err) {}
       }
     }
-    if (registerGlobalCleanup) registerGlobalCleanup(dispose);
+    const untrack=registerGlobalCleanup?.(dispose);
     return Object.freeze({
       add: add,
       onDispose: add,
@@ -256,7 +413,6 @@ export function buildGuestSdkFactoryCode(): string {
     return instance;
   }
 
-  ${FRAME_TOOLS_SOURCE}
   ${ANIMATION_SCHEDULER_SOURCE}
 
   function createLoop(tick, options) {
@@ -289,8 +445,6 @@ export function buildGuestSdkFactoryCode(): string {
     var disposed = false;
     var prevTime = 0;
     var elapsed = 0;
-    var avgFrameMs = 16.67;
-    var lastFrameMs = 0;
     var droppedFrames = 0;
     var longFrameCount = 0;
     var intervals = null;
@@ -303,7 +457,6 @@ export function buildGuestSdkFactoryCode(): string {
     if (adaptive) adaptiveLoops++;
     var clock = {
       requestRender:opts.requestRender===true, telemetry:emitTelemetry, active:false,
-      bound:function(){return !!binding;},
       contribute:function(metrics){
         if (gpuElapsedMs!==null) metrics.gpuElapsedMs=gpuElapsedMs;
         if (!sections) return;
@@ -334,8 +487,8 @@ export function buildGuestSdkFactoryCode(): string {
         ...engineStats(frameApp || soleApp()),
         ...(sections ? sections.stats() : {}),
         fps: stats?.fps ?? 0,
-        avgFrameMs: Math.round(avgFrameMs * 100) / 100,
-        lastFrameMs: Math.round(lastFrameMs * 100) / 100,
+        avgFrameMs: Math.round((samples?.average ?? 16.67) * 100) / 100,
+        lastFrameMs: Math.round((samples?.last ?? 0) * 100) / 100,
         droppedFrames: binding?.ticked ? binding.missed : droppedFrames,
         longFrameCount: binding?.ticked ? binding.longFrames : longFrameCount,
         frameIntervalP50Ms: stats?.frameIntervalP50Ms ?? null,
@@ -402,7 +555,7 @@ export function buildGuestSdkFactoryCode(): string {
       }
     }
     function maybeEmitTelemetry(curMs) {
-      if (binding?.ticked || !emitTelemetry || !intervals?.count) return;
+      if (!emitTelemetry || !intervals?.count) return;
       if (typeof document !== 'undefined' && document.hidden) return;
       if (curMs - lastTelemetryEmitMs < 1000) return;
       lastTelemetryEmitMs = curMs;
@@ -462,11 +615,11 @@ export function buildGuestSdkFactoryCode(): string {
       const dt=frameApp ? Math.min(nativeLimit,pendingTime) : Math.min(maxDt,rawMs/1000);
       pendingTime=0;
       prevTime = cur;
-      if (rawMs > 0) {
-        if (adaptive && !binding?.ticked) sampleResolution(clock,rawMs,cur);
-        lastFrameMs = rawMs;
-        avgFrameMs = avgFrameMs * 0.85 + Math.min(250, rawMs) * 0.15;
-        if (!binding?.ticked) {
+      // Native presentations are sampled once per app, even with multiple loops.
+      const native=binding?.ticked;
+      if (rawMs > 0 && (!native || opts.onSlowFrame || (quality && !managedQuality.has(quality)))) {
+        if (!native) {
+          if (adaptive) sampleResolution(clock,rawMs,cur);
           if (!intervals) intervals=frameIntervals();
           intervals.add(Math.min(60000,rawMs));
         }
@@ -507,7 +660,7 @@ export function buildGuestSdkFactoryCode(): string {
           gpuElapsedMs = typeof measuredGpu === 'number' && Number.isFinite(measuredGpu) && measuredGpu >= 0 ? measuredGpu : null;
         } catch (_e) {}
       }
-      maybeEmitTelemetry(cur);
+      if (!native) maybeEmitTelemetry(cur);
       if (!frameApp && running && !disposed) schedule();
     }
     function syncSchedule() {
@@ -517,7 +670,11 @@ export function buildGuestSdkFactoryCode(): string {
       consecutiveSlowFrames = 0;
       fallbackGate = null;
       if (suspended() || !running || disposed) {graphicsClocks.delete(clock);cancel();}
-      else {if(adaptive)graphicsClocks.add(clock);schedule();}
+      else {
+        if (adaptive && !binding) graphicsClocks.add(clock);
+        else graphicsClocks.delete(clock);
+        schedule();
+      }
     }
     function onVisChange() {
       syncSchedule();
@@ -545,12 +702,12 @@ export function buildGuestSdkFactoryCode(): string {
       waitingLoops.delete(adopt);
       cancel();
       frameApp=app;
-      binding=appBindings.get(app);
+      binding=bindingFor(app);
       app.once('destroy',stop);
       syncSchedule();
     }
     async function prepare(app,stage,signal) {
-      if (disposed || preparing || running || typeof stage!=='function' || !appBindings.has(app))
+      if (disposed || preparing || running || typeof stage!=='function' || !bindingFor(app))
         throw Error('Prepare a stopped loop with an active PlayCanvas app and a staging callback.');
       const id=++generation;
       function check() {
@@ -580,7 +737,7 @@ export function buildGuestSdkFactoryCode(): string {
         if (candidate?.frameRequestId != null) app=candidate;
       }
       frameApp = app?.graphicsDevice && typeof app.on==='function' && typeof app.off==='function' ? app : null;
-      binding=frameApp && appBindings.get(frameApp);
+      binding=frameApp && bindingFor(frameApp);
       if (!frameApp) waitingLoops.add(adopt);
       frameApp?.once('destroy',stop);
       running = true;
@@ -608,6 +765,7 @@ export function buildGuestSdkFactoryCode(): string {
     function dispose() {
       if (disposed) return;
       disposed = true;
+      if (typeof untrack==='function') untrack();
       if (adaptive) adaptiveLoops--;
       stop();
       if (typeof document !== 'undefined' && pauseOnHidden) {
@@ -617,7 +775,7 @@ export function buildGuestSdkFactoryCode(): string {
         window.removeEventListener('pageshow', onPageShow);
       }
     }
-    if (registerGlobalCleanup) registerGlobalCleanup(dispose);
+    const untrack=registerGlobalCleanup?.(dispose);
     return Object.freeze({
       prepare: prepare,
       start: start,
@@ -643,11 +801,22 @@ export function buildGuestSdkFactoryCode(): string {
     const priorMode=app.resolutionMode, priorWidth=canvas.width, priorHeight=canvas.height;
     const priorRatio=device.maxPixelRatio;
     let closed=false, measuring=false, last=null;
-    binding.viewport={
-      maxDpr:Math.max(0.5,Math.min(Number(opts.maxDpr) || 2,4)),
-      maxDimension:Math.max(1,Math.min(Number(opts.maxDimension) || maxSize,maxSize)),
-      adaptive:opts.adaptive!==false
-    };
+    // Keep a single native RESOLUTION_AUTO viewport for the app's lifetime.
+    // Change only the limits, without restoring the original canvas in between.
+    const view=binding.viewport={maxDpr:2,maxDimension:maxSize,maxPixels:Infinity,scale:1,adaptive:true};
+    function configure(next) {
+      const {maxDpr,maxDimension,maxPixels,scale,adaptive}=view;
+      if ('maxDpr' in next) view.maxDpr=Math.max(.5,Math.min(Number(next.maxDpr) || 2,4));
+      if ('maxDimension' in next) view.maxDimension=Math.max(1,Math.min(Number(next.maxDimension) || maxSize,maxSize));
+      if ('maxPixels' in next) view.maxPixels=Math.max(1,Number(next.maxPixels) || Infinity);
+      if ('scale' in next) view.scale=Math.min(1,Math.max(.1,Number(next.scale) || 1));
+      if ('adaptive' in next) view.adaptive=next.adaptive!==false;
+      return scale!==view.scale || maxPixels!==view.maxPixels || maxDpr!==view.maxDpr ||
+        maxDimension!==view.maxDimension || adaptive!==view.adaptive;
+    }
+    function setLimits(next) {
+      return !closed && configure(next) ? measure(false) : null;
+    }
     function report(force){
       if (measuring || closed) return null;
       const width=canvas.clientWidth, height=canvas.clientHeight;
@@ -688,19 +857,20 @@ export function buildGuestSdkFactoryCode(): string {
     }
     const observer=typeof ResizeObserver==='function' ? new ResizeObserver(changed) : null;
     try {
-      if (priorMode!==binding.autoMode) {
-        binding.apply();
-        app.setCanvasResolution(binding.autoMode);
-      }
+      configure(opts);
       binding.apply();
+      if (priorMode!==binding.autoMode) {
+        app.setCanvasResolution(binding.autoMode);
+        binding.canResize();
+      }
       observer?.observe(canvas);
       window.addEventListener('resize',changed);
       device.on('resizecanvas',resized);
       app.once('destroy',destroy);
       if (opts.immediate!==false) report(true);
     } catch (error) {dispose();throw error;}
-    if (registerGlobalCleanup) registerGlobalCleanup(dispose);
-    return Object.freeze({measure:()=>measure(true),dispose:()=>dispose(false)});
+    // Managed apps already have a sandbox destroy hook.
+    return Object.freeze({measure:()=>measure(true),setLimits,dispose:()=>dispose(false)});
   }
 
   function observeViewport(element, onResize, options) {
@@ -708,7 +878,7 @@ export function buildGuestSdkFactoryCode(): string {
       throw new Error('observeViewport requires an element and callback.');
     }
     var opts = options || {};
-    var managed=appBindings.get(element);
+    var managed=bindingFor(element);
     if (managed) return observeApplication(element,managed,onResize,opts);
     // Fixed-resolution projects still supply a DOM element and own sizing.
     var viewportDevice=playCanvasDevice(element);
@@ -727,7 +897,7 @@ export function buildGuestSdkFactoryCode(): string {
       var height = Math.max(0, Math.round(rect.height || element.clientHeight || 0));
       var rawDpr = typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1;
       const app=soleApp();
-      const scaledScene=app && viewportDevice===app.graphicsDevice && appBindings.get(app)?.sceneScale();
+      const scaledScene=app && viewportDevice===app.graphicsDevice && bindingFor(app)?.sceneScale();
       var scale = opts.adaptive === false || scaledScene ? 1 : graphicsScale;
       var dpr = Math.max(1, Math.min(maxDpr, rawDpr)) * scale;
       // Preserve the aspect ratio when one axis reaches the hardware cap.
@@ -757,6 +927,7 @@ export function buildGuestSdkFactoryCode(): string {
     function dispose() {
       if (disposed) return;
       disposed = true;
+      if (typeof untrack==='function') untrack();
       explicitSizing--;
       graphicsListeners.delete(onWinResize);
       if (obs) { obs.disconnect(); obs = null; }
@@ -764,7 +935,7 @@ export function buildGuestSdkFactoryCode(): string {
         window.removeEventListener('resize', onWinResize);
       }
     }
-    if (registerGlobalCleanup) registerGlobalCleanup(dispose);
+    const untrack=registerGlobalCleanup?.(dispose);
     return Object.freeze({
       measure: function() { return measure(true); },
       dispose: dispose
@@ -857,12 +1028,13 @@ export function buildGuestSdkFactoryCode(): string {
     function dispose() {
       if (disposed) return;
       disposed = true;
+      if (typeof untrack==='function') untrack();
       if (!owner && ctx && typeof ctx.close === 'function') {
         try { ctx.close(); } catch (_e) {}
       }
       detachAudio();
     }
-    if (registerGlobalCleanup) registerGlobalCleanup(dispose);
+    const untrack=registerGlobalCleanup?.(dispose);
     return Object.freeze({
       unlock: unlock,
       playTone: playTone,
@@ -979,65 +1151,6 @@ export function buildGuestSdkFactoryCode(): string {
     return x + y;
   }
 
-  // Share bounded, once-per-report telemetry between the SDK loop and the
-  // engine adapters. A resource estimate covers only explicitly tracked bytes.
-  var resourceReports = new Set(), hadResourceReport = false;
-  function frameResources(app) {
-    var metrics = memoryMetrics();
-    metrics.animationSamples=animationSamples;
-    metrics.animationDeferrals=animationDeferrals;
-    try {
-      var assets = window.StudyVerseAssets?.getStats?.();
-      if (assets) {
-        metrics.physicsWorkers=assets.physicsWorkers;
-        metrics.physicsBatches=assets.physicsBatches;
-        metrics.streamedBytes=assets.streamedBytes;
-        metrics.rangeReads=assets.rangeReads;
-        metrics.cachedResourceCount = assets.cachedResourceCount;
-        metrics.encodedCachedBytes = assets.encodedCachedBytes;
-        metrics.trimmedCacheBytes = assets.trimmedCacheBytes;
-        metrics.optimizedTextures = assets.optimizedTextures;
-        metrics.avoidedTextureBytes = assets.avoidedTextureBytes;
-        metrics.pinnedBytes = assets.pinnedBytes;
-        metrics.activeRequests = assets.pendingRequests;
-        metrics.queuedRequests = assets.queuedRequests;
-      }
-    } catch (_e) {}
-    if (resourceReports.size || hadResourceReport) {
-      var decoded = 0, reported = null;
-      resident.forEach(function(group) {
-        if (!group.gpu && group.decoded) decoded+=group.bytes;
-      });
-      resourceReports.forEach(function(read) {
-        var value=read();
-        if (value!==null) reported=Math.max(reported || 0,value);
-      });
-      metrics.decodedEstimatedBytes = decoded;
-      metrics.gpuEstimatedBytes = trackedGpu;
-      metrics.reportedGpuBytes = reported;
-      hadResourceReport = true;
-    }
-    // Engine totals cover tracked buffers and textures. Never add them to
-    // per-game estimates, which may refer to the same GPU allocations.
-    if (!app) app=soleApp();
-    if (app) Object.assign(metrics,engineStats(app));
-    const bytes=app?.stats?.vramTotalBytes;
-    if (Number.isSafeInteger(bytes) && bytes>0) metrics.reportedGpuBytes=bytes;
-    return metrics;
-  }
-  function emitSdkDiagnostic(payload) {
-    if (typeof window !== 'undefined' && typeof window.__STUDYVERSE_REPORT_DIAGNOSTIC__ === 'function') {
-      try {
-        return Boolean(window.__STUDYVERSE_REPORT_DIAGNOSTIC__(payload));
-      } catch (_e) { return false; }
-    }
-    return false;
-  }
-
-  function reportGraphicsDiagnostic(payload) {
-    return emitSdkDiagnostic(payload);
-  }
-
   var estimateResourceBytes = Object.freeze({
     image: function(width, height, bytesPerPixel) {
       var bpp = Math.max(1, Math.min(16, Math.floor(Number(bytesPerPixel) || 4)));
@@ -1065,96 +1178,6 @@ export function buildGuestSdkFactoryCode(): string {
       return safeIntMul(byteLen, mime.indexOf('wav') >= 0 || mime.indexOf('pcm') >= 0 ? 2 : 9);
     }
   });
-
-  // The selected PlayCanvas device is the only source of renderer limits.
-  // Before initialization, keep conservative budgets and unknown support.
-  function detectCapabilities(target) {
-    var device=playCanvasDevice(target);
-    var webgpu=device?.deviceType==='webgpu', webgl2=device?.deviceType==='webgl2';
-    var maxTextureSize=device?.maxTextureSize || null;
-    var webgpuApi = webgpu || typeof navigator !== 'undefined' && Boolean(navigator.gpu) && typeof navigator.gpu.requestAdapter === 'function';
-    var audio = typeof window !== 'undefined' && Boolean(window.AudioContext || window.webkitAudioContext);
-    var wasm = typeof WebAssembly === 'object' && typeof WebAssembly.instantiate === 'function';
-    var offscreenCanvas = typeof OffscreenCanvas === 'function';
-    var rawDpr = typeof window !== 'undefined' ? (Number(window.devicePixelRatio) || 1) : 1;
-    var deviceMemoryGiB = typeof navigator !== 'undefined' && typeof navigator.deviceMemory === 'number' && Number.isFinite(navigator.deviceMemory) && navigator.deviceMemory > 0
-      ? navigator.deviceMemory
-      : null;
-    var hardwareConcurrency = typeof navigator !== 'undefined' && typeof navigator.hardwareConcurrency === 'number' && Number.isFinite(navigator.hardwareConcurrency) && navigator.hardwareConcurrency > 0
-      ? Math.floor(navigator.hardwareConcurrency)
-      : null;
-    var workingSetBudgetBytes = 96 * 1024 * 1024;
-    if (deviceMemoryGiB !== null) {
-      if (deviceMemoryGiB <= 2) workingSetBudgetBytes = 64 * 1024 * 1024;
-      else if (deviceMemoryGiB >= 8) workingSetBudgetBytes = 256 * 1024 * 1024;
-      else if (deviceMemoryGiB >= 4) workingSetBudgetBytes = 160 * 1024 * 1024;
-    }
-    var policy = typeof window !== 'undefined' && window.__STUDYVERSE_POLICY__ && typeof window.__STUDYVERSE_POLICY__ === 'object'
-      ? window.__STUDYVERSE_POLICY__
-      : null;
-    if (policy && typeof policy.workingSetBudgetBytes === 'number' && Number.isFinite(policy.workingSetBudgetBytes) && policy.workingSetBudgetBytes > 0) {
-      workingSetBudgetBytes = Math.min(workingSetBudgetBytes, Math.floor(policy.workingSetBudgetBytes));
-    }
-    var dprCap = deviceMemoryGiB !== null && deviceMemoryGiB <= 2 ? 1.5 : 2;
-    var boundedDpr = Math.max(1, Math.min(dprCap, rawDpr));
-    var recommendedMaxTextureSize = Math.min(
-      deviceMemoryGiB !== null && deviceMemoryGiB <= 2 ? 2048 : deviceMemoryGiB >= 8 && (webgl2 || webgpu) ? 8192 : 4096,
-      maxTextureSize !== null ? maxTextureSize : 2048
-    );
-    emitSdkDiagnostic({
-      code: 'unknown_error',
-      stage: 'init',
-      severity: 'info',
-      rendererKind: device?.deviceType || 'unknown',
-      rendererSupport: device ? 'supported' : 'unknown',
-    });
-    return Object.freeze({
-      webgl2: webgl2,
-      webgl: webgl2,
-      webgpu: webgpu,
-      webgpuApi: webgpuApi,
-      checkWebGpuAdapter: function(){ return Promise.resolve(webgpu); },
-      audio: audio,
-      wasm: wasm,
-      offscreenCanvas: offscreenCanvas,
-      devicePixelRatio: rawDpr,
-      recommendedDpr: boundedDpr,
-      recommendedMaxDpr: boundedDpr,
-      maxTextureSize: maxTextureSize,
-      maxRenderbufferSize: device?.maxRenderBufferSize || null,
-      extensions: Object.freeze({
-        instancing: webgl2 || webgpu,
-        floatTextures: !!device?.textureFloatRenderable,
-        compressedS3tc: !!device?.extCompressedTextureS3TC
-      }),
-      recommendedMaxTextureSize: recommendedMaxTextureSize,
-      deviceMemoryGiB: deviceMemoryGiB,
-      hardwareConcurrency: hardwareConcurrency,
-      workingSetBudgetBytes: workingSetBudgetBytes
-    });
-  }
-
-  function disposeSingleResource(res, customDisposer) {
-    if (typeof customDisposer === 'function') {
-      try { customDisposer(res); return; } catch (_e) {}
-    }
-    if (!res) return;
-    if (typeof res === 'string' && res.indexOf('blob:') === 0 && typeof URL !== 'undefined' && URL && typeof URL.revokeObjectURL === 'function') {
-      try { URL.revokeObjectURL(res); } catch (_e) {}
-      return;
-    }
-    if (typeof res === 'object' || typeof res === 'function') {
-      if (typeof res.unload === 'function' && typeof res.registry?.remove === 'function') {
-        try { res.unload(); res.registry?.remove(res); } catch (_e) {}
-        return;
-      }
-      if (typeof res.dispose === 'function') { try { res.dispose(); } catch (_e) {} return; }
-      if (typeof res.destroy === 'function') { try { res.destroy(); } catch (_e) {} return; }
-      if (typeof res.terminate === 'function') { try { res.terminate(); } catch (_e) {} return; }
-      if (typeof res.disconnect === 'function') { try { res.disconnect(); } catch (_e) {} }
-      if (typeof res.close === 'function') { try { res.close(); } catch (_e) {} }
-    }
-  }
 
   function createResourceTracker(options) {
     var opts = options || {};
@@ -1405,6 +1428,7 @@ export function buildGuestSdkFactoryCode(): string {
     function disposeAll() {
       if (disposed) return;
       disposed = true;
+      if (typeof untrack==='function') untrack();
       resourceReports.delete(resourceReport);
       inflight.clear();
       pinnedKeys.clear();
@@ -1417,7 +1441,7 @@ export function buildGuestSdkFactoryCode(): string {
       }
     }
 
-    if (registerGlobalCleanup) registerGlobalCleanup(disposeAll);
+    const untrack=registerGlobalCleanup?.(disposeAll);
     return Object.freeze({
       retain: retain,
       acquire: acquire,
@@ -1558,7 +1582,7 @@ export function buildGuestSdkFactoryCode(): string {
         // A native camera target already owns scale. Keep legacy consumers
         // from applying it to the backing store a second time.
         const app=soleApp();
-        if (!app || !appBindings.get(app)?.sceneScale()) profile.dpr *= graphicsScale;
+        if (!app || !bindingFor(app)?.sceneScale()) profile.dpr *= graphicsScale;
       }
       return profile;
     }
@@ -1627,11 +1651,12 @@ export function buildGuestSdkFactoryCode(): string {
     function dispose() {
       if (qualityDisposed) return;
       qualityDisposed = true;
+      if (typeof untrack==='function') untrack();
       profileListeners.delete(adaptiveChange);
       graphicsListeners.delete(emit);
       listeners.clear();
     }
-    if (registerGlobalCleanup) registerGlobalCleanup(dispose);
+    const untrack=registerGlobalCleanup?.(dispose);
     const helper=Object.freeze({
       getProfile: getProfile,
       getTier: function() { return getProfile().tier; },
@@ -1756,6 +1781,7 @@ export function buildGuestSdkFactoryCode(): string {
     function dispose() {
       if (disposed) return;
       disposed = true;
+      if (typeof untrack==='function') untrack();
       device.off('devicelost',onLost);
       device.off('devicerestored',onRestored);
       device.off('destroy',dispose);
@@ -1767,7 +1793,7 @@ export function buildGuestSdkFactoryCode(): string {
         document.removeEventListener('visibilitychange', onVisibilityChange);
       }
     }
-    if (registerGlobalCleanup) registerGlobalCleanup(dispose);
+    const untrack=registerGlobalCleanup?.(dispose);
     return Object.freeze({
       getGeneration: function() { return generation; },
       isRestoring: function() { return restoring; },
@@ -1839,11 +1865,11 @@ export function buildGuestSdkFactoryCode(): string {
     attachContextLossHandler: attachContextLossHandler,
     createWorker: createWorker,
     estimateResourceBytes: estimateResourceBytes,
-    reportGraphicsDiagnostic: reportGraphicsDiagnostic
+    reportGraphicsDiagnostic: emitSdkDiagnostic
   });
 }`;
 }
 
-export function createGuestSdkModuleFactoryProperty(): string {
-  return `${JSON.stringify(UNIVERSAL_SDK_BUILTIN_ID)}: ${buildGuestSdkFactoryCode()}`;
+export function createGuestSdkModuleFactoryProperty(bridgeOnly = false): string {
+  return `${JSON.stringify(UNIVERSAL_SDK_BUILTIN_ID)}: ${buildGuestSdkFactoryCode(bridgeOnly)}`;
 }

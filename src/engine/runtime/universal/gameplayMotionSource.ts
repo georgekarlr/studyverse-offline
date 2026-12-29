@@ -110,7 +110,7 @@ export const GAMEPLAY_MOTION_SOURCE = String.raw`
       throw Error('Provide gameplay animations, particle systems, sprites or sounds.');
     const releases=[];
     function add(component,kind,names){
-      const binding=appBindings.get(component?.system?.app);
+      const binding=bindingFor(component?.system?.app);
       const Type=binding?.library[kind];
       if (!Type || !(component instanceof Type)) throw Error('Provide an active PlayCanvas gameplay component.');
       if (kind==='SoundComponent') {

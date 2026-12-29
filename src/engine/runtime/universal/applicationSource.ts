@@ -1,17 +1,42 @@
 // Each profile selects native PlayCanvas constructors at application startup.
 // Keep the bundled namespace intact for projects that need additional systems.
 export const APPLICATION_SOURCE = String.raw`
-  function registerApplication(app,pc) {
-    trackDevice(app.graphicsDevice);
+  // Raw AppBase instances get a graphics device during init. Attach exactly
+  // once at start or when the first host helper needs the initialized app.
+  const pendingApps=new Map();
+  function forgetPendingApp(){pendingApps.delete(this);}
+  function applicationStarted() {
+    const app=this;
+    bindingFor(app);
+    if (soleApp()===app) for (const adopt of waitingLoops) adopt(app);
+  }
+  function prepareApplication(app,pc) {
     if (typeof __registerPlayCanvasApp==='function') __registerPlayCanvasApp(app,pc,getPerformanceProfile);
+    if (!app.graphicsDevice) {
+      pendingApps.set(app,pc);
+      app.once('destroy',forgetPendingApp);
+    }
+    app.once('start',applicationStarted);
+    return app;
+  }
+  function bindingFor(app) {
+    const binding=appBindings.get(app);
+    if (binding || !app?.graphicsDevice || !pendingApps.has(app)) return binding;
+    registerApplication(app,pendingApps.get(app));
+    return appBindings.get(app);
+  }
+  function registerApplication(app,pc) {
+    if (pendingApps.delete(app)) app.off('destroy',forgetPendingApp);
+    else prepareApplication(app,pc);
+    trackDevice(app.graphicsDevice);
     try {attachPlayCanvas(app,pc);} catch (_e) { /* Optional APIs must not prevent launch. */ }
     return app;
   }
-  function createPlayCanvasApp(pc,canvas,options={}) {
+`;
+
+export const PROFILE_SOURCE = String.raw`
+  function profileOptions(pc,options) {
     const {profile='standard-3d',graphicsDevice,audio=true,componentSystems=[],resourceHandlers=[],...extra}=options;
-    if (!pc?.AppBase || !pc.AppOptions || !canvas || graphicsDevice?.canvas!==canvas ||
-        !['webgl2','webgpu'].includes(graphicsDevice.deviceType))
-      throw Error('Create a PlayCanvas graphics device for this canvas first.');
     const advanced=profile==='advanced-3d', sprites=profile==='lightweight-2d';
     if (!advanced && !sprites && profile!=='standard-3d') throw Error('Unknown PlayCanvas application profile.');
     const systems=[pc.CameraComponentSystem], handlers=[pc.TextureHandler,pc.JsonHandler,pc.BinaryHandler];
@@ -44,6 +69,15 @@ export const APPLICATION_SOURCE = String.raw`
       resourceHandlers:constructors(handlers,resourceHandlers)
     });
     if (audio && !settings.soundManager) settings.soundManager=new pc.SoundManager();
+    return settings;
+  }
+  function createPlayCanvasApp(pc,canvas,options={}) {
+    const device=options.graphicsDevice;
+    if (!pc?.AppBase || !pc.AppOptions || !canvas || device?.canvas!==canvas ||
+        !['webgl2','webgpu'].includes(device.deviceType))
+      throw Error('Create a PlayCanvas graphics device for this canvas first.');
+    // Native projects can supply exactly their own systems and handlers.
+    const settings=options instanceof pc.AppOptions ? options : profileOptions(pc,options);
     const app=new pc.AppBase(canvas);
     try {
       app.init(settings);

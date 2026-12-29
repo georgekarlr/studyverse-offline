@@ -6,9 +6,9 @@ import { buildGuestAssetRuntimeScript } from '../guestAssetRuntime';
 class Entity {enabled=true;}
 class MeshInstance {visible=false;}
 
-function makeGuest(fourCC = 'DXT1', decode?: (input:unknown,options?:ImageBitmapOptions)=>Promise<unknown>) {
-  const dds = Buffer.alloc(128 + (fourCC==='DXT1' ? 56 : 112));
-  for (const [at, value] of [[0,0x20534444],[4,124],[12,8],[16,8],[28,4],[76,32],[80,4],[84,0x31545844]]) {
+function makeGuest(fourCC = 'DXT1', decode?: (input:unknown,options?:ImageBitmapOptions)=>Promise<unknown>, singleLevel=false) {
+  const dds = Buffer.alloc(128 + (singleLevel ? 32 : 56) * (fourCC==='DXT1' ? 1 : 2));
+  for (const [at, value] of [[0,0x20534444],[4,124],[12,8],[16,8],[28,singleLevel ? 1 : 4],[76,32],[80,4],[84,0x31545844]]) {
     dds.writeUInt32LE(value, at);
   }
   dds.write(fourCC,84);
@@ -152,6 +152,49 @@ test('The native DDS handler opens complete DXT1 and DXT5 once per variant and D
     assert.equal(app.assets.list().length,0);
     api.dispose();
   }
+});
+
+test('DDS caps resolve before sharing, and a rejected level cannot poison another request',async()=>{
+  const {api,app}=makeGuest('DXT1',undefined,true);
+  const stop=new AbortController();
+  const tooSmall=api.loadDds(app,'tiles.dds',{maxSize:4});
+  const fit=api.loadTexture(app,'tiles.dds',{maxSize:8});
+  const cancelled=api.loadDds(app,'tiles.dds',{maxSize:12,signal:stop.signal});
+  stop.abort();
+  await Promise.all([assert.rejects(tooSmall,/No texture level/),assert.rejects(cancelled,/loading stopped/)]);
+  const full=await fit;
+  const same=await api.loadDds(app,'tiles.dds',{original:true});
+  const inferred=await api.loadDds(app,'tiles.dds');
+  assert.equal(full.texture,same.texture);
+  assert.equal(full.texture,inferred.texture);
+  await assert.rejects(api.loadDds(app,'tiles.dds',{maxSize:4}),/No texture level/);
+  assert.equal(app.assets.list().length,1);
+  const changed=await api.loadDds(app,'tiles.dds',{revision:'new'});
+  assert.notEqual(changed.texture,full.texture);
+  changed.dispose();
+  full.dispose();same.dispose();
+  assert.equal(inferred.texture.destroyed,0);
+  inferred.dispose();
+  assert.equal(full.texture.destroyed,1);
+  assert.equal(app.assets.list().length,0);
+  api.dispose();
+});
+
+test('DDS keeps distinct mip chains and private previews isolated on a warm registry',async()=>{
+  const {api,app}=makeGuest();
+  const full=await api.loadDds(app,'tiles.dds');
+  const small=await api.loadDds(app,'tiles.dds',{maxSize:7});
+  const alias=await api.loadTexture(app,'tiles.dds',{maxSize:4});
+  let previews=0;
+  const copy=await api.loadDds(app,'tiles.dds',{onPreview(){previews++;}});
+  assert.equal(previews,1);
+  assert.notEqual(copy.texture,full.texture);
+  assert.notEqual(small.texture,full.texture);
+  assert.equal(small.texture,alias.texture);
+  assert.equal(app.assets.list().length,3);
+  for(const h of [copy,full,small,alias]) h.dispose();
+  assert.equal(app.assets.list().length,0);
+  api.dispose();
 });
 
 test('Resident PlayCanvas LOD switches in place, resists threshold jitter and restores visibility',()=>{

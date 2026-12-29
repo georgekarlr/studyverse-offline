@@ -204,68 +204,82 @@ export const LARGE_GAME_RUNTIME = String.raw`
   }
 
   // Read only selected BC levels. PlayCanvas owns upload, sampling and context restoration.
-  async function __openDds(app, path, opts, limit) {
-    const {pc} = __engineFor(app), device = app.graphicsDevice;
-    const clean = __normAssetPath(path), meta = __assetManifest.get(clean);
-    if (!meta || !/\.dds$/i.test(clean) || meta.byteLength < 128) throw Error('Choose a DDS texture.');
-    if (!device.extCompressedTextureS3TC) throw Error('This GPU needs a fallback texture.');
-    const hardware = Math.min(device.maxTextureSize,8192);
-    // Small DDS files need only one broker request. For larger textures
-    // inspect the header before deciding whether to stream a mip subset.
-    const whole=meta.byteLength<=__chunkBytes
-      ? await __requestFromHost(clean,'bytes',{...opts,cache:false}) : null;
-    const header=whole || await __requestRangeFromHost(clean,0,128,opts);
-    __checkAssetWork(opts.signal);
-    const v = new DataView(header.buffer, header.byteOffset, 128);
-    const word = n => v.getUint32(n, true);
-    let w = word(16), h = word(12);
-    const cc = word(84), levelCount = Math.max(1,word(28));
-    const format = cc === 0x31545844 ? pc.PIXELFORMAT_DXT1 :
-      cc === 0x33545844 ? pc.PIXELFORMAT_DXT3 :
-      cc === 0x35545844 ? pc.PIXELFORMAT_DXT5 : 0;
-    if (word(0) !== 0x20534444 || word(4) !== 124 || word(76) !== 32 || !(word(80)&4) ||
+  // Cache only validated offsets. The broker owns bytes and the app's
+  // AssetRegistry owns textures. A caller's size constraint is local to it.
+  const __ddsLayouts=new WeakMap();
+  function __ddsLayout(pc,header,meta,revision) {
+    const v=new DataView(header.buffer,header.byteOffset,128);
+    const word=n=>v.getUint32(n,true);
+    let w=word(16), h=word(12);
+    const cc=word(84), count=Math.max(1,word(28));
+    const format=cc===0x31545844 ? pc.PIXELFORMAT_DXT1 :
+      cc===0x33545844 ? pc.PIXELFORMAT_DXT3 : cc===0x35545844 ? pc.PIXELFORMAT_DXT5 : 0;
+    if (word(0)!==0x20534444 || word(4)!==124 || word(76)!==32 || !(word(80)&4) ||
         !format || word(112) || word(24)>1 || !w || !h || w>8192 || h>8192 ||
-        levelCount > 1 + Math.floor(Math.log2(Math.max(w,h)))) throw Error('Use a flat DXT1, DXT3 or DXT5 texture.');
-    if (!meta.width || !meta.height) __textureSizes.set(meta,Math.max(w,h));
-    // Let the registered PlayCanvas DDS parser own full DXT1/5 chains.
-    // It does not support DXT3, partial uploads or progressive previews.
-    const handler=app.loader?.getHandler('texture');
-    const complete=levelCount===1 || levelCount===1+Math.log2(Math.max(w,h));
-    if (handler && complete && !opts.onPreview && word(80)===4 && format!==pc.PIXELFORMAT_DXT3 &&
-        w<=limit && h<=limit && !(w & (w-1)) && !(h & (h-1)) &&
-        (device.deviceType!=='webgpu' || !(w%4 || h%4))) {
-      const gpuBytes=pc.TextureUtils.calcGpuSize(w,h,1,format,levelCount>1,false);
-      if (meta.byteLength!==128+gpuBytes) throw Error('Incomplete texture.');
-      const bytes=whole || await __requestFromHost(clean,'bytes',{...opts,cache:false,progressive:true});
+        count>1+Math.floor(Math.log2(Math.max(w,h)))) throw Error('Use a flat DXT1, DXT3 or DXT5 texture.');
+    const native=word(80)===4 && format!==pc.PIXELFORMAT_DXT3 &&
+      (count===1 || count===1+Math.log2(Math.max(w,h)));
+    const mips=[];
+    let offset=128;
+    for (let i=0;i<count;i++) {
+      const length=pc.TextureUtils.calcLevelGpuSize(w,h,1,format);
+      mips.push({offset,length,w,h});
+      offset+=length;
+      w=Math.max(1,w>>1);
+      h=Math.max(1,h>>1);
+    }
+    if (offset!==meta.byteLength) throw Error('Incomplete texture.');
+    const layout={format,mips,native,revision};
+    __ddsLayouts.set(meta,layout);
+    return layout;
+  }
+
+  async function __selectDds(app,clean,meta,opts,limit) {
+    const {pc}=__engineFor(app), device=app.graphicsDevice;
+    if (meta.byteLength<128) throw Error('Choose a DDS texture.');
+    if (device.contextLost) throw Error('Texture upload stopped.');
+    if (!device.extCompressedTextureS3TC) throw Error('This GPU needs a fallback texture.');
+    let layout=__ddsLayouts.get(meta), whole;
+    if (!layout || layout.revision!==opts.revision) {
+      if (meta.byteLength<=__chunkBytes) whole=await __requestFromHost(clean,'bytes',{...opts,cache:false});
+      const header=whole || await __requestRangeFromHost(clean,0,128,opts);
       __checkAssetWork(opts.signal);
-      if (device.contextLost || bytes.byteLength!==meta.byteLength) throw Error('Texture upload stopped.');
-      const buffer=bytes.byteOffset===0 && bytes.buffer.byteLength===bytes.byteLength
-        ? bytes.buffer : bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength);
+      layout=__ddsLayout(pc,header,meta,opts.revision);
+    }
+    const {mips,format,native}=layout;
+    let first=mips.findIndex(m=>Math.max(m.w,m.h)<=limit);
+    if (first<0) {
+      if (opts.maxSize!=null && !opts.original) throw Error('No texture level fits the requested size.');
+      first=mips.length-1;
+    }
+    const {w,h}=mips[first];
+    if (Math.max(w,h)>device.maxTextureSize || (w & (w-1)) || (h & (h-1)))
+      throw Error('Provide power-of-two mip levels that fit the device.');
+    if (device.deviceType==='webgpu' && (w%4 || h%4)) throw Error('Choose a block-aligned fallback texture.');
+    return {mips,first,format,whole,native:native && !first && !opts.onPreview,edge:Math.max(w,h)};
+  }
+
+  async function __openDds(app,clean,opts,selection) {
+    const {pc}=__engineFor(app), device=app.graphicsDevice;
+    const meta=__assetManifest.get(clean), {format,first}=selection;
+    const handler=selection.native && app.loader?.getHandler('texture');
+    const whole=selection.whole || ((handler || meta.byteLength<=__chunkBytes) ?
+      await __requestFromHost(clean,'bytes',{...opts,cache:false,progressive:true}) : null);
+    __checkAssetWork(opts.signal);
+    if (device.contextLost || (whole && whole.byteLength!==meta.byteLength)) throw Error('Texture upload stopped.');
+    const mips=first ? selection.mips.slice(first) : selection.mips;
+    // Full supported chains go straight through PlayCanvas's DDS parser.
+    if (handler) {
+      const buffer=whole.byteOffset===0 && whole.buffer.byteLength===whole.byteLength
+        ? whole.buffer : whole.buffer.slice(whole.byteOffset,whole.byteOffset+whole.byteLength);
       const texture=handler.open(clean,buffer);
-      if (!texture || texture.format!==format || texture.width!==w || texture.height!==h) {
+      if (!texture || texture.format!==format || texture.width!==mips[0].w || texture.height!==mips[0].h) {
         texture?.destroy();
         throw Error('Unsupported DDS texture.');
       }
-      return {texture,gpuBytes};
+      return {texture,gpuBytes:meta.byteLength-128};
     }
-    const mips = [];
-    let offset = 128;
-    for (let i=0;i<levelCount;i++) {
-      const length = pc.TextureUtils.calcLevelGpuSize(w,h,1,format);
-      if (w <= hardware && h <= hardware) mips.push({offset,length,w,h});
-      offset += length;
-      w = Math.max(1,w>>1);
-      h = Math.max(1,h>>1);
-    }
-    if (offset !== meta.byteLength || !mips.length || (mips[0].w & (mips[0].w-1)) ||
-        (mips[0].h & (mips[0].h-1))) throw Error('Provide power-of-two mip levels that fit the device.');
-    // A single-level or partial chain may have no advisory-size mip. Keep
-    // its smallest usable level unless an explicit hard cap was requested.
-    const first=mips.findIndex(m=>Math.max(m.w,m.h)<=limit);
-    if (first<0 && opts.maxSize!=null && !opts.original) throw Error('No texture level fits the requested size.');
-    mips.splice(0,first<0 ? mips.length-1 : first);
-    const gpu=device.deviceType==='webgpu';
-    if (gpu && (mips[0].w%4 || mips[0].h%4)) throw Error('Choose a block-aligned fallback texture.');
+    const gpu=device.deviceType==='webgpu', offset=meta.byteLength;
     const levels=new Array(mips.length);
     let preview,released=false;
     function dispose() {

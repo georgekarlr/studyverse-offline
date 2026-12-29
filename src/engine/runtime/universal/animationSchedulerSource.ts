@@ -1,7 +1,6 @@
 // Visual poses only. Game physics, hit windows and study state stay on the
 // simulation clock. No timers are created outside the game's own frame loop.
 export const ANIMATION_SCHEDULER_SOURCE = String.raw`
-  var animationSamples=0, animationDeferrals=0;
   function createAnimationScheduler(options={}) {
     const budget=options.budgetMs ?? 2;
     if (!Number.isFinite(budget) || budget<=0 || budget>16) throw Error('Choose an animation budget up to 16 ms.');
@@ -10,7 +9,7 @@ export const ANIMATION_SCHEDULER_SOURCE = String.raw`
     // PlayCanvas handles culling, clip events and spreading out evaluations.
     function track(anim,initial={}) {
       const app=anim?.system?.app;
-      const binding=appBindings.get(app), pc=binding?.library;
+      const binding=bindingFor(app), pc=binding?.library;
       if (closed || !pc?.AnimComponent || !(anim instanceof pc.AnimComponent) || native.has(anim))
         throw Error('Provide an active PlayCanvas animation component once.');
       const interval=anim.evaluationInterval, offscreen=anim.offscreenUpdate;
@@ -93,11 +92,12 @@ export const ANIMATION_SCHEDULER_SOURCE = String.raw`
     function dispose(){
       if (closed) return;
       closed=true;
+      if (typeof untrack==='function') untrack();
       for (const release of native.values()) release();
       for (const item of slots) if (item) item.sample=null;
       slots.length=free.length=0;
     }
-    if (registerGlobalCleanup) registerGlobalCleanup(dispose);
+    const untrack=registerGlobalCleanup?.(dispose);
     return Object.freeze({track,add,update,dispose});
   }
 `;

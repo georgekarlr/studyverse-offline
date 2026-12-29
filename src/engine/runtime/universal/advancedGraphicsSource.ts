@@ -68,20 +68,71 @@ export const ADVANCED_GRAPHICS_SOURCE = String.raw`
     }
   }
 
+  function effectChange(key,handler) {
+    try {handler(effectiveEffect(key));}
+    catch (_e) {effectHandlers[key].delete(handler);}
+  }
+  function publishEffects(previous,reliefChanged) {
+    Object.keys(effectHandlers).forEach(function(key){
+      if (previous[key]===graphicsOverrides[key] && (!reliefChanged || graphicsOverrides[key])) return;
+      for (var handler of Array.from(effectHandlers[key])) {
+        if (effectHandlers[key].has(handler)) effectChange(key,handler);
+      }
+    });
+  }
+  function advancedCapabilities(support) {
+    var timed=adaptiveLoops>0;
+    if (automaticGraphics) engineBindings.forEach(function(binding){
+      if (binding.sampleAllowed()) timed=true;
+    });
+    return {
+      fps:support.fps, scale:support.resolution, dynamic:support.resolution && timed,
+      texture:automaticGraphics && window.StudyVerseAssets?.supportsTextureQuality===true,
+      shadows:effectHandlers.shadows.size>0, antiAliasing:effectHandlers.antiAliasing.size>0
+    };
+  }
+`;
+
+// Only projects importing the SDK can register scene effects.
+export const MANAGED_EFFECTS_SOURCE = String.raw`
   // Only throttle registered real-time maps on rendered frames.
   function shadowScheduler(binding) {
     const {app,library:pc}=binding, lights=new Set();
+    function restore(entry){
+      if (entry.mask && entry.light.shadowUpdateOverrides===entry.mask)
+        entry.light.shadowUpdateOverrides=entry.original;
+      entry.mask=null;
+      entry.remaining=0;
+    }
     function update(){
       const level=effectiveEffect('shadows');
       const adaptive=level==='low' ? 3 : level==='medium' ? 2 : level ? 1 : getPerformanceProfile().shadowInterval;
       const full=!automaticGraphics || app.xr?.active;
       for (const entry of lights) {
         const light=entry.light;
-        if (!light.castShadows || light.enabled===false) {entry.remaining=0;continue;}
+        if (!light.castShadows || light.enabled===false) {restore(entry);continue;}
         const stride=entry.interval || adaptive;
+        const count=light.type==='directional' ? light.numCascades : 1;
+        if (entry.mask && light.shadowUpdateOverrides!==entry.mask) entry.mask=null;
+        if (!entry.mask && light.shadowUpdateOverrides?.length) continue;
+        if (entry.mask && (full || stride!==entry.stride || count!==entry.mask.length)) restore(entry);
         if (full || stride===1) {
           entry.remaining=0;
           if (light.shadowUpdateMode!==pc.SHADOWUPDATE_REALTIME) light.shadowUpdateMode=pc.SHADOWUPDATE_REALTIME;
+        } else if (count>1) {
+          // Populate every split first. Then let the native directional
+          // pass cull and update one phase at a time using a retained array.
+          if (!entry.mask) {
+            entry.stride=stride;
+            entry.mask=new Array(count).fill(pc.SHADOWUPDATE_REALTIME);
+            light.shadowUpdateMode=pc.SHADOWUPDATE_REALTIME;
+            light.shadowUpdateOverrides=entry.mask;
+            entry.remaining=0;
+          } else {
+            for (let i=0;i<count;i++) entry.mask[i]=i%stride===entry.remaining ?
+              pc.SHADOWUPDATE_REALTIME : pc.SHADOWUPDATE_NONE;
+            entry.remaining=(entry.remaining+1)%stride;
+          }
         } else if (entry.remaining<=0 || entry.remaining>=stride) {
           light.shadowUpdateMode=pc.SHADOWUPDATE_THISFRAME;
           entry.remaining=stride-1;
@@ -92,19 +143,16 @@ export const ADVANCED_GRAPHICS_SOURCE = String.raw`
       }
     }
     return function schedule(light,interval){
-      const entry={light,interval,remaining:0};
+      const entry={light,interval,remaining:0,mask:null,original:light.shadowUpdateOverrides};
       if (!lights.size) app.on('prerender',update);
       lights.add(entry);
       return function(){
         lights.delete(entry);
+        restore(entry);
         if (!lights.size) app.off('prerender',update);
         light.shadowUpdateMode=pc.SHADOWUPDATE_REALTIME;
       };
     };
-  }
-  function effectChange(key,handler) {
-    try {handler(effectiveEffect(key));}
-    catch (_e) {effectHandlers[key].delete(handler);}
   }
   function listenEffect(key,handler){
     effectHandlers[key].add(handler);
@@ -157,7 +205,7 @@ export const ADVANCED_GRAPHICS_SOURCE = String.raw`
     };
   }
   function manageLight(group,light,interval){
-    const binding=appBindings.get(light.system?.app);
+    const binding=bindingFor(light.system?.app);
     const cast=light.castShadows, resolution=light.shadowResolution;
     const releaseAtlas=useShadowAtlas(binding,light);
     const realtime=binding?.library.SHADOWUPDATE_REALTIME;
@@ -184,22 +232,51 @@ export const ADVANCED_GRAPHICS_SOURCE = String.raw`
       if (!destroying) apply(null);
     });
   }
+  // One AA method per override. The project retains ownership of its own
+  // effects. Only construct an extra pass for an explicit Low request.
+  function cameraAA(frame,pc,device) {
+    const {rendering,taa}=frame;
+    let low, original;
+    return function apply(level,dispose=false) {
+      const restore=level===null;
+      if (restore && !original) return;
+      if (!original) {
+        const smaa=frame.getEffect?.('smaa');
+        original={samples:rendering.samples,smaa,spatial:smaa?.enabled,temporal:taa?.enabled};
+      }
+      const {samples,smaa,temporal,spatial}=original;
+      const useTaa=restore ? temporal : level==='high' && temporal;
+      const useSmaa=restore ? spatial : level==='low' || (level==='high' && !useTaa && spatial);
+      const createLow=level==='low' && !smaa && device.maxSamples>2 && pc?.SmaaEffect && frame.addEffect;
+      let changed=false;
+      if (createLow && !low) {
+        low=new pc.SmaaEffect(device);
+        Object.assign(low,{threshold:.15,maxSearchSteps:4,maxSearchStepsDiag:0,cornerRounding:100});
+        frame.addEffect(low);
+        changed=true;
+      } else if (!createLow && low) {
+        low.destroy();
+        low=null;
+        changed=true;
+      }
+      let target=1;
+      if (restore) target=samples;
+      else if (level!=='off' && !useTaa && !(smaa && useSmaa) && !low)
+        target=Math.min(device.maxSamples || 1,level==='low' && device.deviceType!=='webgpu' ? 2 : 4);
+      if (taa && taa.enabled!==useTaa) {taa.enabled=useTaa;changed=true;}
+      if (smaa && smaa.enabled!==useSmaa) {smaa.enabled=useSmaa;changed=true;}
+      if (target!==rendering.samples) {rendering.samples=target;changed=true;}
+      if (restore) original=null;
+      if (changed && !dispose) updateCamera(frame);
+    };
+  }
   function manageCamera(group,frame,options){
-    const binding=appBindings.get(frame.app), device=frame.app.graphicsDevice;
-    const rendering=frame.rendering, base=rendering.samples;
+    const binding=bindingFor(frame.app), device=frame.app.graphicsDevice;
+    const rendering=frame.rendering;
     const scales=options.sceneScale!==false && binding && !binding.camera &&
       Number.isFinite(rendering.renderTargetScale);
-    let off;
-    if (!options.antiAliasing) {
-      off=listenEffect('antiAliasing',function(level){
-        const requested=level==='off' ? 1 : level==='low' && device.deviceType!=='webgpu' ? 2 : 4;
-        const samples=level===null ? base : Math.min(device.maxSamples || 1,requested);
-        if (samples!==rendering.samples) {
-          rendering.samples=samples;
-          updateCamera(frame);
-        }
-      });
-    }
+    const aa=!options.antiAliasing && cameraAA(frame,binding?.library,device);
+    const off=aa && listenEffect('antiAliasing',aa);
     if (scales) {
       const value=managedNumber(()=>rendering.renderTargetScale,next=>{
         rendering.renderTargetScale=next;
@@ -217,11 +294,8 @@ export const ADVANCED_GRAPHICS_SOURCE = String.raw`
       off?.();
       const camera=scales && binding.camera;
       if (camera) binding.camera=null;
+      if (aa) aa(null,destroying || removing || !device);
       if (destroying || !device) {pendingFrames.delete(frame);return;}
-      if (off && rendering.samples!==base) {
-        rendering.samples=base;
-        pendingFrames.add(frame);
-      }
       if (camera) {
         camera.scale(1);
         sizeEngine(binding);
@@ -253,24 +327,5 @@ export const ADVANCED_GRAPHICS_SOURCE = String.raw`
         return release;
       } catch (error) {release();throw error;}
     });
-  }
-  function publishEffects(previous,reliefChanged) {
-    Object.keys(effectHandlers).forEach(function(key){
-      if (previous[key]===graphicsOverrides[key] && (!reliefChanged || graphicsOverrides[key])) return;
-      for (var handler of Array.from(effectHandlers[key])) {
-        if (effectHandlers[key].has(handler)) effectChange(key,handler);
-      }
-    });
-  }
-  function advancedCapabilities(support) {
-    var timed=adaptiveLoops>0;
-    if (automaticGraphics) engineBindings.forEach(function(binding){
-      if ((binding.resolution || binding.sceneScale()) && binding.hasFrameSamples && binding.sampleAllowed()) timed=true;
-    });
-    return {
-      fps:support.fps, scale:support.resolution, dynamic:support.resolution && timed,
-      texture:automaticGraphics && window.StudyVerseAssets?.supportsTextureQuality===true,
-      shadows:effectHandlers.shadows.size>0, antiAliasing:effectHandlers.antiAliasing.size>0
-    };
   }
 `;

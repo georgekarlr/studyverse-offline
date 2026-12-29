@@ -103,6 +103,15 @@ test('P05: PlayCanvas runs in every mode without enabling WebAssembly or workers
       'tok-session-pc'
     );
     assert.equal(playcanvasSessionDoc.includes("'wasm-unsafe-eval'"), false);
+    assert.match(playcanvasSessionDoc,/function bindGraphicsEngine/);
+    assert.doesNotMatch(playcanvasSessionDoc,/function (createLoop|createWorker|createAnimationScheduler|createPlayCanvasApp|createWorldStreamer)\(/);
+    const explicitSdk=buildSessionSandboxDocument({
+      framework:'vanilla',entryFile:'main.js',sourceCode:'',
+      files:[{path:'main.js',content:"import * as pc from 'playcanvas'; import {createLoop} from 'studyverse/sdk'; export function renderSession(){return createLoop(()=>pc).dispose;}"}],
+      packageBundles:playcanvasMap,
+    },'tok-sdk');
+    assert.equal(explicitSdk.match(/function createLoop\(/g)?.length,1);
+    assert.equal(explicitSdk.match(/function bindGraphicsEngine\(/g)?.length,1);
 
     const withAsset = buildSessionSandboxDocument({
       framework: 'vanilla', entryFile: 'main.js', sourceCode: '',

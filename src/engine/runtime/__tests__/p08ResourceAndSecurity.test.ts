@@ -42,6 +42,7 @@ function loadGuestSdkInMockEnv(overrides: {
   devicePixelRatio?: number;
   withWorkerMock?: boolean;
   launch?: string;
+  bridgeOnly?: boolean;
 } = {}) {
   const cleanups: Array<() => void> = [];
   const docListeners = new Map<string, Set<(ev?: unknown) => void>>();
@@ -131,9 +132,9 @@ function loadGuestSdkInMockEnv(overrides: {
     ${buildGuestCleanupHostScript()}
     if (globalThis.Worker) Worker = globalThis.Worker;
     const mod = { exports: {} };
-    const factory = ${buildGuestSdkFactoryCode()};
+    const factory = ${buildGuestSdkFactoryCode(overrides.bridgeOnly)};
     factory(mod);
-    return { sdk: mod.exports, runCleanups: runRegisteredSdkCleanups, Worker: globalThis.Worker };
+    return { sdk: mod.exports, runCleanups: runRegisteredSdkCleanups, cleanupCount:()=>__sdkCleanups.size, Worker: globalThis.Worker };
     `
   );
 
@@ -166,6 +167,7 @@ function loadGuestSdkInMockEnv(overrides: {
       winListeners.get('message')?.forEach(fn => fn(event));
     },
     pendingFrames: () => rafQueue.size,
+    cleanupCount: res.cleanupCount as () => number,
     sdk: res.sdk as Record<string, any>,
     runCleanups: res.runCleanups as () => void,
     TrackedWorker: res.Worker as new (url: string) => unknown,
@@ -1303,10 +1305,10 @@ function nativeAppTest() {
   return {...env,pc,device,create};
 }
 
-test('SDK 4.5 profiles install only their selected PlayCanvas systems and loaders',()=>{
+test('SDK 4.6 profiles install only their selected PlayCanvas systems and loaders',()=>{
   for (const profile of ['lightweight-2d',undefined,'advanced-3d']) {
     const {sdk,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'4.5.0');
+    assert.equal(sdk.SDK_VERSION,'4.6.0');
     const app=create({profile});
     assert.ok(app instanceof PlayCanvas.AppBase);
     const advanced=profile==='advanced-3d', world=profile!=='lightweight-2d';
@@ -1821,4 +1823,184 @@ test('Gameplay audio holds only registered instances and respects overlapping pa
   entity.removeComponent('sound');
   assert.equal(run.hasEvent('play'),false);
   release();loop.dispose();app.destroy();runCleanups();
+});
+
+test('Native AppOptions pass through without default systems, audio or a second clock',()=>{
+  const {sdk,pc,device,stepRaf,pendingFrames,applyGraphics,runCleanups}=nativeAppTest();
+  const options=new pc.AppOptions();
+  options.graphicsDevice=device;
+  options.devtools=false;
+  options.componentSystems=[pc.CameraComponentSystem];
+  options.resourceHandlers=[pc.BinaryHandler];
+  const app=sdk.createPlayCanvasApp(pc,device.canvas,options);
+  assert.ok(app instanceof PlayCanvas.AppBase && app.systems.camera && app.loader.getHandler('binary'));
+  assert.ok(!app.systems.render && !app.soundManager && !app.loader.getHandler('texture'));
+  assert.equal(app.update,PlayCanvas.AppBase.prototype.update);
+  assert.equal(app.render,PlayCanvas.AppBase.prototype.render);
+  app.start();
+  let calls=0,steps=0,draws=0;
+  app.on('postrender',()=>draws++);
+  const loop=sdk.createLoop(()=>{calls++;},{fixedDt:1/60,simulate(){steps++;}});
+  loop.start(app);
+  applyGraphics('balanced');
+  for (let i=0;i<120;i++) {
+    stepRaf(1000/60+(i%2 ? -1 : 1));
+    app.tick(3200+i*1000/60);
+  }
+  assert.equal(calls,120);
+  assert.equal(draws,120);
+  assert.equal(steps,119);
+  assert.equal(pendingFrames(),0);
+  loop.dispose();app.destroy();runCleanups();
+});
+
+test('Viewport changes keep one observer and apply the pixel budget in place',()=>{
+  const {app,device,sdk,applyGraphics,cleanupCount,runCleanups}=performanceApp();
+  const canvas=Object.assign(device.canvas,{width:480,height:320,clientWidth:480,clientHeight:320});
+  const start=cleanupCount();
+  let resizes=0;
+  app.updateCanvasSize=()=>{
+    const w=Math.floor(canvas.clientWidth*device.maxPixelRatio),h=Math.floor(canvas.clientHeight*device.maxPixelRatio);
+    if (w===canvas.width && h===canvas.height) return;
+    resizes++;canvas.width=w;canvas.height=h;device.fire('resizecanvas',w,h);
+  };
+  const sizes:number[]=[];
+  const view=sdk.observeViewport(app,(s:{backingWidth:number})=>sizes.push(s.backingWidth),{maxDpr:1,scale:.75});
+  for(const scale of [.85,.75,.85,.75,.75]) view.setLimits({scale});
+  assert.deepEqual(sizes,[360,408,360,408,360]);
+  assert.equal(resizes,5);
+  view.setLimits({scale:1,maxPixels:240*160});
+  assert.equal(canvas.width,240);
+  view.setLimits({maxPixels:Infinity,maxDimension:384,adaptive:false});
+  applyGraphics('performance');
+  assert.equal(canvas.width,384);
+  view.setLimits({adaptive:true});
+  assert.equal(canvas.width,360);
+  view.dispose();
+  assert.equal(view.setLimits({maxDpr:1}),null);
+  assert.equal(device.hasEvent('resizecanvas'),false);
+  assert.equal(cleanupCount(),start);
+  app.fire('destroy');runCleanups();
+});
+
+test('Directional shadows initialize all cascades then reuse the native override array',()=>{
+  const {app,sdk,applyGraphics,runCleanups}=performanceApp();
+  const sun={system:{app},type:'directional',numCascades:3,castShadows:true,
+    shadowResolution:1024,shadowUpdateMode:2,shadowUpdateOverrides:null as number[]|null};
+  const authored={...sun,shadowUpdateOverrides:[2,0,0]};
+  const release=sdk.registerGraphicsEffects({shadowLights:[sun,authored]});
+  applyGraphics('performance',{shadows:'low'});
+  app.step(34);
+  const mask=sun.shadowUpdateOverrides;
+  assert.deepEqual(mask,[2,2,2]);
+  for(const expected of [[2,0,0],[0,2,0],[0,0,2],[2,0,0]]) {
+    app.step(34);
+    assert.equal(sun.shadowUpdateOverrides,mask);
+    assert.deepEqual(mask,expected);
+  }
+  applyGraphics('high',{shadows:'high'});app.step(34);
+  assert.equal(sun.shadowUpdateOverrides,null);
+  assert.equal(sun.shadowUpdateMode,2);
+  applyGraphics('auto',{shadows:'medium'});app.step(34);
+  assert.deepEqual(sun.shadowUpdateOverrides,[2,2,2]);
+  release();
+  assert.equal(sun.shadowUpdateOverrides,null);
+  assert.deepEqual(authored.shadowUpdateOverrides,[2,0,0]);
+  app.fire('destroy');runCleanups();
+});
+
+test('CameraFrame AA switches one active method at a time and restores authored effects',()=>{
+  const {app,sdk,applyGraphics,runCleanups}=performanceApp();
+  const taa={enabled:true}, smaa={enabled:false};
+  const frame={app,rendering:{samples:1},taa,getEffect:()=>smaa,update(){}};
+  const release=sdk.registerGraphicsEffects({cameraFrame:frame});
+  applyGraphics('high',{antiAliasing:'high'});
+  assert.deepEqual([frame.rendering.samples,taa.enabled,smaa.enabled],[1,true,false]);
+  applyGraphics('high',{antiAliasing:'low'});
+  assert.deepEqual([frame.rendering.samples,taa.enabled,smaa.enabled],[1,false,true]);
+  applyGraphics('high',{antiAliasing:'off'});
+  assert.deepEqual([frame.rendering.samples,taa.enabled,smaa.enabled],[1,false,false]);
+  release();
+  assert.deepEqual([frame.rendering.samples,taa.enabled,smaa.enabled],[1,true,false]);
+  app.fire('destroy');runCleanups();
+});
+
+test('Explicitly disposed helpers release their sandbox cleanup entries',()=>{
+  const {sdk,cleanupCount,runCleanups}=loadGuestSdkInMockEnv();
+  const baseline=cleanupCount();
+  for(let i=0;i<20;i++) {
+    sdk.createLoop(()=>{}).dispose();
+    sdk.createLifecycle().dispose();
+    sdk.createAnimationScheduler().dispose();
+    sdk.createAudio().dispose();
+    sdk.createQualityHelper().dispose();
+    sdk.createResourceTracker().disposeAll();
+  }
+  assert.equal(cleanupCount(),baseline);
+  runCleanups();
+  assert.equal(cleanupCount(),0);
+});
+
+test('A bare PlayCanvas AppBase uses just the bridge and native lifecycle',()=>{
+  const {sdk,applyGraphics,stepRaf,pendingFrames,runCleanups}=loadGuestSdkInMockEnv({bridgeOnly:true});
+  assert.deepEqual(Object.keys(sdk),['bindGraphicsEngine']);
+  const pc=sdk.bindGraphicsEngine('playcanvas',PlayCanvas);
+  const device=new PlayCanvas.NullGraphicsDevice();
+  Object.defineProperty(device,'deviceType',{value:'webgl2'});
+  const app=new pc.AppBase(device.canvas);
+  const options=new pc.AppOptions();
+  options.graphicsDevice=device;
+  options.devtools=false;
+  options.componentSystems=[pc.CameraComponentSystem];
+  app.init(options);
+  assert.equal(app.init,PlayCanvas.AppBase.prototype.init);
+  assert.equal(app.update,PlayCanvas.AppBase.prototype.update);
+  assert.equal(app.render,PlayCanvas.AppBase.prototype.render);
+  app.start();
+  applyGraphics('performance',{shadows:'low',antiAliasing:'off'});
+  let renders=0;
+  app.on('postrender',()=>renders++);
+  for (let i=0;i<90;i++) {stepRaf(1000/60);app.tick(1000+i*1000/60);}
+  assert.equal(renders,45);
+  assert.equal(pendingFrames(),0);
+  runCleanups();
+  assert.ok(!app.graphicsDevice);
+});
+
+test('Low uses a single native SMAA pass group and releases it on change',()=>{
+  const {device,create,sdk,applyGraphics,runCleanups}=nativeAppTest();
+  Object.assign(device,{maxSamples:4});
+  const app=create({audio:false});
+  const camera=new PlayCanvas.Entity('camera',app);
+  app.root.addChild(camera);camera.addComponent('camera');
+  const frame=new PlayCanvas.CameraFrame(app,camera.camera!);
+  const off=sdk.registerGraphicsEffects({cameraFrame:frame});
+  applyGraphics('balanced',{antiAliasing:'low'});
+  const low=frame.getEffect('smaa');
+  assert.ok(low instanceof PlayCanvas.SmaaEffect && low.active);
+  assert.equal(low.maxSearchSteps,4);
+  assert.equal(frame.rendering.samples,1);
+  applyGraphics('high',{antiAliasing:'low'});
+  assert.equal(frame.getEffect('smaa'),low);
+  applyGraphics('high',{antiAliasing:'high'});
+  assert.ok(!frame.getEffect('smaa'));
+  assert.equal(frame.rendering.samples,4);
+  applyGraphics('high',{antiAliasing:'low'});
+  off();
+  assert.ok(!frame.getEffect('smaa'));
+  assert.equal(frame.rendering.samples,1);
+  frame.destroy();app.destroy();runCleanups();
+});
+
+test('Closing a native loading screen releases an initialized AppBase before start',()=>{
+  const {sdk,runCleanups}=loadGuestSdkInMockEnv({bridgeOnly:true});
+  const pc=sdk.bindGraphicsEngine('playcanvas',PlayCanvas);
+  const device=new PlayCanvas.NullGraphicsDevice();
+  const app=new pc.AppBase(device.canvas);
+  app.init(Object.assign(new pc.AppOptions(),{graphicsDevice:device,devtools:false}));
+  let destroyed=0;
+  app.on('destroy',()=>destroyed++);
+  runCleanups();runCleanups();
+  assert.equal(destroyed,1);
+  assert.ok(!app.graphicsDevice);
 });

@@ -1,4 +1,3 @@
-import { GRAPHICS_PACKAGES } from './universal/engineGraphicsSource';
 // Host-only capability; neither the host nor a legacy game evaluates the engine.
 export interface LocalEngineBundle<V extends string> {
   readonly version: V;
@@ -88,9 +87,8 @@ export function createLocalEngineCapability<V extends string>(config: EngineConf
   }
 
   function factory(bundle: LocalEngineBundle<V>) {
-    const packageName = config.moduleId.slice('__builtin:'.length);
-    const exported = GRAPHICS_PACKAGES.includes(packageName)
-      ? `__require("__builtin:studyverse/sdk").bindGraphicsEngine(${JSON.stringify(packageName)},${config.globalName})`
+    const exported = config.moduleId === '__builtin:playcanvas'
+      ? `__require("__builtin:studyverse/sdk").bindGraphicsEngine("playcanvas",${config.globalName})`
       : config.globalName;
     return (
       JSON.stringify(config.moduleId) +

@@ -223,7 +223,7 @@ export const TEXTURE_RUNTIME = String.raw`
     // Finish cancellable byte reads before entering PlayCanvas's synchronous
     // open stage. A cancelled read can be retried immediately at the same URL.
     const signal=controller.signal;
-    const source=dds ? __openDds(app,clean,{...opts,signal},limit) :
+    const source=dds ? __openDds(app,clean,{...opts,signal},dds) :
       __loadTextureBitmap(clean,{...opts,signal,original:false,maxSize:limit},state.imageParser,asset);
     entry.ready=source.then(result=>{
       try {
@@ -251,12 +251,15 @@ export const TEXTURE_RUNTIME = String.raw`
   async function __loadTexture(app,path,opts={}) {
     __checkAssetWork(opts.signal);
     __engineFor(app);
-    const clean=__normAssetPath(path), dds=/\.dds$/i.test(clean);
+    const clean=__normAssetPath(path);
     const meta=__assetManifest.get(clean);
     if (!meta) throw Error('Choose a declared texture.');
     const cap=Math.min(__textureLimit(opts),app.graphicsDevice.maxTextureSize);
-    const limit=dds ? 2**Math.floor(Math.log2(cap)) : cap;
-    const variant=dds ? [opts.maxSize!=null && !opts.original] : [opts.srgb!==false,opts.mipmaps!==false];
+    // Resolve hard caps independently before joining a shared registry load.
+    const dds=/\.dds$/i.test(clean) ? await __selectDds(app,clean,meta,opts,cap) : null;
+    __checkAssetWork(opts.signal);
+    const limit=dds ? dds.edge : cap;
+    const variant=dds ? [] : [opts.srgb!==false,opts.mipmaps!==false];
     if (opts.shared===false || (dds && typeof opts.onPreview==='function')) variant.push(++__privateTextureId);
     const base='studyverse-texture/'+encodeURIComponent(JSON.stringify([clean,opts.revision,variant]));
     return __acquireTexture(app,clean,dds,opts,meta,limit,base);
@@ -267,8 +270,8 @@ export const TEXTURE_RUNTIME = String.raw`
   async function __acquireTexture(app,clean,dds,opts,meta,limit,base) {
     // Older projects lack dimensions. Coalesce the first decode per variant,
     // then compare its own size limit against the measured source extent.
-    const known=meta.width>0 && meta.height>0;
-    const edge=known ? Math.max(meta.width,meta.height) : __textureSizes.get(meta);
+    const known=dds || (meta.width>0 && meta.height>0);
+    const edge=dds ? limit : known ? Math.max(meta.width,meta.height) : __textureSizes.get(meta);
     let entry=known ? null : __textureOwners.get(app.assets.getByUrl(base));
     if (!entry || !__sameTextureSize(edge,entry.limit,limit)) {
       const url=edge ? base+'/'+Math.min(edge,limit) : base;

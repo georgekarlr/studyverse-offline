@@ -1,6 +1,5 @@
 // Engine bundles are evaluated inside the guest only. Each guest has its own
 // SDK instance. Never replace browser scheduling, canvas or WebGL prototypes.
-export const GRAPHICS_PACKAGES: readonly string[] = ['playcanvas'];
 
 export const ENGINE_GRAPHICS_SOURCE = String.raw`
   var engineBindings = new Set(), automaticGraphics = true, explicitSizing = 0, playCanvasLoaded = false;
@@ -16,7 +15,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
   function graphicsCapabilities() {
     var fps = adaptiveLoops > 0, resolution = graphicsListeners.size > 0;
     if (automaticGraphics) engineBindings.forEach(function(binding) {
-      fps = fps || (binding.fps && binding.usesLoop());
+      fps = fps || binding.usesLoop();
       resolution = resolution || binding.canResize() && (binding.sceneScale() || (!explicitSizing || binding.viewport) && binding.resolution);
     });
     return {fps:!!fps, resolution:!!resolution};
@@ -122,9 +121,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         rendererKind:binding.renderer,rendererSupport:'supported',metrics});
     }
     var binding = {
-      app:engine, fps:false, resolution:false, hasFrameSamples:true, renderer:null, apply:function(){},
-      usesLoop:function(){return true;}, canResize:function(){return true;},
-      sampleAllowed:function(){return true;},
+      app:engine, renderer:engine.graphicsDevice.deviceType,
       syncLoop, idle:false, onDemand:false, time:0, due:true, missed:0, longFrames:0, frames:frameIntervals(),
       reset:function(){
         binding.frames.reset();previous=null;
@@ -145,9 +142,9 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         loops.clear();
         while (teardown.length) {try {teardown.pop()(destroying);} catch (_e) {}}
       },
-      frame:function(intentional){
+      frame:function(intentional,now){
         if (stopped || document.hidden || hostPaused) {previous=null;return;}
-        const now=performance.now(), dt=now-previous;
+        const dt=now-previous;
         if (previous===null || dt>1000) {
           binding.frames.reset();
           previous=lastReport=now;
@@ -186,7 +183,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       if (!fps || !Number.isFinite(timestamp)) {nextDue=0;return true;}
       var step = 1000/fps;
       if (nextDue && timestamp+0.65 < nextDue) return false;
-      nextDue=nextFrameDeadline(timestamp,nextDue,step);
+      nextDue=(!nextDue || timestamp-nextDue>=step || nextDue-timestamp>step ? timestamp : nextDue)+step;
       return true;
     };
   }
@@ -196,19 +193,23 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     if (!canvas || typeof app.render!=='function' || !['webgpu','webgl2'].includes(device.deviceType)) return;
     var binding=engineBinding(app), due=frameGate();
     var autoSize=false, resizable=false, skipped=false, presented=false, intentional=false;
-    binding.resetDeadline=function(){due=frameGate();intentional=false;};
+    let tickTime=null, nativeTick=false;
+    binding.resetDeadline=function(){due=frameGate();intentional=nativeTick=false;tickTime=null;};
     binding.library=library;
     binding.native=nativePerformance(binding);
     binding.autoMode=library.RESOLUTION_AUTO;
     // PlayCanvas publishes counters for the preceding tick. A capped tick
     // with no presentation must not erase the last rendered draw count.
-    function frameUpdate(){
+    function frameUpdate(ms){
       binding.ticked=true;
+      // PlayCanvas supplies the unscaled interval before component work.
+      // Anchor once per active period. Simulation still receives scaled dt.
+      nativeTick=Number.isFinite(ms) && ms>=0;
+      tickTime=nativeTick && tickTime!==null ? tickTime+ms : null;
+      if (nativeTick && tickTime===null) tickTime=performance.now();
       if (presented) binding.drawCalls=app.stats?.drawCallCount;
       presented=false;
     }
-    binding.renderer=device.deviceType;
-    binding.fps=true;
     binding.usesLoop=function(){return !!(app.autoRender || skipped || binding.onDemand) && !app.xr?.active;};
     binding.sceneScale=function(){
       return !!(binding.camera && binding.camera.frame.enabled!==false && !app.xr?.active &&
@@ -227,9 +228,11 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       function(value){device.maxPixelRatio=value;},function(base,scale){
         if (binding.viewport) {
           const view=binding.viewport;
-          const max=Math.min(view.maxDpr,window.devicePixelRatio || 1);
-          return Math.min(view.adaptive && automaticGraphics && !binding.sceneScale() ? max * graphicsScale : max,
-            view.maxDimension/Math.max(1,canvas.clientWidth,canvas.clientHeight));
+          const width=canvas.clientWidth, height=canvas.clientHeight;
+          const max=Math.min(view.maxDpr,window.devicePixelRatio || 1)*view.scale;
+          const scale=view.adaptive && automaticGraphics && !binding.sceneScale() ? graphicsScale : 1;
+          return Math.min(max*scale,view.maxDimension/Math.max(1,width,height),
+            view.maxPixels===Infinity ? Infinity : Math.sqrt(view.maxPixels/Math.max(1,width*height)));
         }
         return scale===1 ? base : scaledRatio(Math.min(base,window.devicePixelRatio || 1),scale);
       });
@@ -248,7 +251,8 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     // All clocks use one real-time presentation deadline. PlayCanvas supplies
     // scaled game time separately to update listeners before input snapshots.
     function beginUpdate(){
-      binding.time=performance.now();
+      binding.time=nativeTick ? tickTime : performance.now();
+      nativeTick=false;
       binding.due=due(binding.time,app.xr?.active ? 0 : graphicsRate());
     }
     // PlayCanvas checks autoRender after framerender. Suppress only an
@@ -272,13 +276,14 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     }
     function endFrame(){
       if (skipped) {app.autoRender=true;skipped=false;}
-      binding.native.expire(binding.time);
+      const now=performance.now();
+      binding.native.expire(now);
       // The WebGPU command buffer still references the current canvas at
       // postrender. Wait for device.frameEnd to submit before changing scale.
       if (app.xr?.active || document.hidden || hostPaused || binding.idle) return;
       if (presented) {
-        binding.native.complete(binding.time);
-        binding.frame(intentional);
+        binding.native.complete(now);
+        binding.frame(intentional,now);
         intentional=false;
       } else if (binding.due && !intentional) {
         intentional=true;
@@ -290,12 +295,8 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       binding.reset();
       resetAdaptation();
     }
-    function started(){
-      if (soleApp()===app) for (const adopt of waitingLoops) adopt(app);
-    }
     document.addEventListener('visibilitychange',resetSamples);
     device.on?.('devicerestored',resetSamples);
-    app.on('start',started);
     app.on('frameupdate',frameUpdate);
     app.on('update',beginUpdate);
     app.on('framerender',beforeRender);
@@ -304,7 +305,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     binding.cleanup(function(){
       document.removeEventListener('visibilitychange',resetSamples);
       device.off?.('devicerestored',resetSamples);
-      app.off('start',started);
+      app.off('start',applicationStarted);
       app.off('frameupdate',frameUpdate);
       app.off('update',beginUpdate);
       app.off('framerender',beforeRender);
@@ -317,9 +318,17 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
   // Copy descriptors rather than mutating frozen exports or enumerating
   // getters from unrelated engine features. Preserve class/subclass identity.
   function bindGraphicsEngine(id,library) {
-    if (typeof Proxy!=='function' || !${JSON.stringify(GRAPHICS_PACKAGES)}.includes(id)) return library;
+    if (id!=='playcanvas') return library;
     playCanvasLoaded=true;
     var descriptors = Object.getOwnPropertyDescriptors(library);
+    // A native AppBase is initialized by its caller after construction.
+    // Register offline access up front, then attach to the initialized
+    // application on its start event. Do not replace init, tick or render.
+    if (typeof library.AppBase==='function') {
+      descriptors.AppBase={enumerable:true,value:new Proxy(library.AppBase,{construct(Target,args,Derived){
+        return prepareApplication(Reflect.construct(Target,args,Derived),library);
+      }})};
+    }
     if (typeof library.Application==='function') {
       var wrapped=new Proxy(library.Application,{construct:function(Target,args,Derived){
         if (!args[1]?.graphicsDevice) {
@@ -346,6 +355,11 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       try {binding.app.destroy?.();} catch (_e) {}
       finally {binding.dispose(true);}
     }
+    // A loading screen can close after AppBase.init but before app.start.
+    for (const app of pendingApps.keys()) {
+      try {if (app.graphicsDevice) app.destroy();} catch (_e) {}
+    }
+    pendingApps.clear();
     devices.clear();
     waitingLoops.clear();
   });

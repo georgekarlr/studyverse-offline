@@ -193,7 +193,7 @@ export const WORLD_STREAMING_SOURCE = String.raw`
       try {bytes=Number(opts.gpuBytes?.(path));} catch (_e) {}
       if (Number.isFinite(bytes) && bytes>0) return bytes;
       const meta=window.StudyVerseAssets?.getMetadata(path);
-      const app=opts.app || soleApp(),pc=appBindings.get(app)?.library;
+      const app=opts.app || soleApp(),pc=bindingFor(app)?.library;
       if (pc?.TextureUtils && meta?.width>0 && meta.height>0 &&
           typeof __rasterTypes!=='undefined' && __rasterTypes.has(meta.mimeType || meta.mediaType)) {
         const cap=Math.min(app.graphicsDevice.maxTextureSize,__textureLimit());
@@ -317,6 +317,7 @@ export const WORLD_STREAMING_SOURCE = String.raw`
     function dispose() {
       if (disposed) return;
       disposed = true; transitionSeq++;
+      if (typeof untrack==='function') untrack();
       memoryObservers.delete(onPressure);
       if (backgroundTimer!==null) clearTimeout(backgroundTimer);
       records.forEach(releaseRecord); records.clear(); queue.length = 0;
@@ -324,7 +325,7 @@ export const WORLD_STREAMING_SOURCE = String.raw`
       recentExit.clear();
       activeZoneId = null; checkpointZoneId = null; targetZoneId = null;
     }
-    if (registerGlobalCleanup) registerGlobalCleanup(dispose);
+    const untrack=registerGlobalCleanup?.(dispose);
     return Object.freeze({ transitionTo: transitionTo, predictNext: predictNext, pinCheckpoint: pinCheckpoint, canReleaseZone: canReleaseZone,
       releaseZone: releaseZone, getZoneState: getZoneState, getResource: getZoneResource, dispose: dispose });
   }
