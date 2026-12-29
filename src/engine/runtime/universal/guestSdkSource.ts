@@ -66,15 +66,12 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false, imports?: readonly 
       }
     } catch (_e) {}
     if (resourceReports.size || hadResourceReport) {
-      var decoded = 0, reported = null;
-      resident.forEach(function(group) {
-        if (!group.gpu && group.decoded) decoded+=group.bytes;
-      });
+      var reported = null;
       resourceReports.forEach(function(read) {
         var value=read();
         if (value!==null) reported=Math.max(reported || 0,value);
       });
-      metrics.decodedEstimatedBytes = decoded;
+      metrics.decodedEstimatedBytes = trackedDecoded;
       metrics.gpuEstimatedBytes = trackedGpu;
       metrics.reportedGpuBytes = reported;
       hadResourceReport = true;
@@ -857,13 +854,12 @@ const services: Record<UniversalSdkExportName, string> = {
     const maxSize=Math.min(8192,device.maxTextureSize || 4096);
     const priorMode=app.resolutionMode, priorWidth=canvas.width, priorHeight=canvas.height;
     const priorRatio=device.maxPixelRatio;
-    let closed=false, measuring=false, last=null;
+    let closed=false, measuring=false, last=null, densityQuery=null;
     const {RESOLUTION_AUTO,RESOLUTION_FIXED}=binding.library;
     const view=binding.viewport={maxDpr:2,maxDimension:maxSize,maxPixels:Infinity,scale:1,adaptive:true,
       mode:priorMode,resize};
-    // AUTO can allocate at the previous DPR before ResizeObserver sees a CSS
-    // change. For hard budgets, let the observer size the native device once
-    // with the new ratio. No DOM measurements are needed in the frame loop.
+    // A CSS-sized canvas with an observer needs no per-draw AUTO check.
+    // Keep PlayCanvas AUTO available when a resize cannot be observed.
     function resize(scene){
       if (closed || app.xr?.active || view.mode!==app.resolutionMode) return;
       const width=canvas.clientWidth, height=canvas.clientHeight;
@@ -872,8 +868,7 @@ const services: Record<UniversalSdkExportName, string> = {
       const ratio=Math.min(dpr,view.maxDimension/Math.max(1,width,height),
         view.maxPixels===Infinity ? Infinity : Math.sqrt(view.maxPixels/Math.max(1,width*height)));
       if (device.maxPixelRatio!==ratio) device.maxPixelRatio=ratio;
-      const capped=view.maxPixels!==Infinity || view.maxDimension<maxSize || ratio<dpr;
-      const mode=capped && observer && RESOLUTION_FIXED!=null ? RESOLUTION_FIXED : RESOLUTION_AUTO;
+      const mode=fixed ? RESOLUTION_FIXED : RESOLUTION_AUTO;
       const switching=view.mode!==mode;
       if (switching) {
         view.mode=mode;
@@ -920,12 +915,26 @@ const services: Record<UniversalSdkExportName, string> = {
       return report(force);
     }
     function changed(){measure(false);}
+    // A window can move between displays without a CSS size change.
+    function watchDensity(){
+      const query=fixed && window.matchMedia?.('(resolution: '+(window.devicePixelRatio || 1)+'dppx)');
+      if (query?.addEventListener) {
+        densityQuery=query;
+        query.addEventListener('change',densityChanged,{once:true});
+      } else window.addEventListener('resize',changed);
+    }
+    function densityChanged(){
+      if (closed) return;
+      watchDensity();
+      changed();
+    }
     function resized(){report(false);}
     function destroy(){dispose(true);}
     function dispose(destroyed){
       if (closed) return;
       closed=true;
       observer?.disconnect();
+      densityQuery?.removeEventListener('change',densityChanged);
       window.removeEventListener('resize',changed);
       app.xr?.off?.('end',changed);
       device.off('resizecanvas',resized);
@@ -943,11 +952,12 @@ const services: Record<UniversalSdkExportName, string> = {
       }
     }
     const observer=typeof ResizeObserver==='function' ? new ResizeObserver(changed) : null;
+    const fixed=observer && RESOLUTION_FIXED!=null && typeof device.resizeCanvas==='function';
     try {
       configure(opts);
       binding.apply();
       observer?.observe(canvas);
-      window.addEventListener('resize',changed);
+      watchDensity();
       app.xr?.on?.('end',changed);
       device.on('resizecanvas',resized);
       app.once('destroy',destroy);
@@ -1265,6 +1275,9 @@ const services: Record<UniversalSdkExportName, string> = {
 `,
   createResourceTracker: `
   function createResourceTracker(options) {
+    return resourceTracker(options);
+  }
+  function resourceTracker(options,onRetired) {
     var opts = options || {};
     var caps = detectCapabilities();
     memoryBudget=caps.workingSetBudgetBytes;
@@ -1288,43 +1301,62 @@ const services: Record<UniversalSdkExportName, string> = {
       return 'decoded';
     }
 
-    // Per-tracker budgets and diagnostics count allocations, not keys.
+    // Charge each allocation once, even when several keys pin or use it.
     const allocations=new Map();
-    function account(entry){
+    const categoryBytes={encoded:0,decoded:0,gpu:0,audio:0,url:0,worker:0};
+    let pinnedBytes=0;
+    function setProtected(entry,active){
+      if (entry.protected===active) return;
+      entry.protected=active;
+      const a=entry.allocation;
+      if (active) {
+        if (++a.protected===1) pinnedBytes+=a.bytes;
+      } else if (!--a.protected) pinnedBytes-=a.bytes;
+    }
+    function addRefs(entry,count){
+      if (!entry.refs) setProtected(entry,true);
+      entry.refs+=count;
+      entry.lastUsed=seq++;
+      return entry.resource;
+    }
+    function account(entry,asset){
       let allocation=allocations.get(entry.identity);
       if (!allocation) {
-        allocation={count:0,bytes:0,category:entry.category};
+        allocation={count:0,bytes:0,category:entry.category,protected:0};
         allocations.set(entry.identity,allocation);
       }
+      entry.allocation=allocation;
       allocation.count++;
-      if (entry.category==='gpu') allocation.category='gpu';
-      if (entry.bytes>allocation.bytes) {
-        totalBytes+=entry.bytes-allocation.bytes;
+      if (entry.category==='gpu' && allocation.category!=='gpu') {
+        categoryBytes[allocation.category]-=allocation.bytes;
+        allocation.category='gpu';
+        categoryBytes.gpu+=allocation.bytes;
+      }
+      const extra=entry.bytes-allocation.bytes;
+      if (extra>0) {
+        totalBytes+=extra;
+        categoryBytes[allocation.category]+=extra;
+        if (allocation.protected) pinnedBytes+=extra;
         allocation.bytes=entry.bytes;
       }
-      rememberResource(entry);
+      setProtected(entry,true);
+      rememberResource(entry,asset);
     }
     function unaccount(entry,automatic){
-      const allocation=allocations.get(entry.identity);
+      const allocation=entry.allocation;
+      setProtected(entry,false);
       if (!--allocation.count) {
         totalBytes-=allocation.bytes;
+        categoryBytes[allocation.category]-=allocation.bytes;
         allocations.delete(entry.identity);
       }
       forgetResource(entry,automatic);
     }
-    function computeBreakdown() {
-      const categoryBytes={encoded:0,decoded:0,gpu:0,audio:0,url:0,worker:0};
-      const pinned=new Set();
-      for (const entry of entries.values()) {
-        if (pinnedKeys.has(entry.key) || entry.refs>0) pinned.add(entry.identity);
-      }
-      let pinnedBytes=0;
-      for (const [identity,allocation] of allocations) {
-        categoryBytes[allocation.category]+=allocation.bytes;
-        if (pinned.has(identity)) pinnedBytes+=allocation.bytes;
-      }
-      return {pinnedBytes,categoryBytes,gpuEstimatedBytes:categoryBytes.gpu,
-        decodedEstimatedBytes:totalBytes-categoryBytes.gpu};
+    function invalidate(entry){
+      if (entries.get(entry.key)!==entry) return;
+      entries.delete(entry.key);
+      unaccount(entry,false);
+      onRetired?.(entry.key);
     }
 
     function canEvict(entry) {
@@ -1363,15 +1395,15 @@ const services: Record<UniversalSdkExportName, string> = {
       }
       var k = String(key);
       var existing = entries.get(k);
-      if (existing && existing.resource===resource) {
-        existing.refs++;
-        existing.lastUsed=seq++;
-        return existing.resource;
-      }
+      if (existing && existing.resource===resource) return addRefs(existing,1);
       var category = normalizeCategory(meta && meta.category);
       var rawBytes = Number(meta && meta.bytes);
       const native=category==='gpu';
-      const value=native ? nativeAllocation(resource) : resource;
+      const value=nativeAllocation(resource);
+      const owner=typeof __textureOwners==='undefined' ? undefined : __textureOwners.get(value);
+      if (owner===null) throw Error('Texture was unloaded.');
+      const asset=owner?.asset || (resource?.registry && typeof resource.once==='function' &&
+        typeof resource.unload==='function' ? resource : null);
       if (native && !(rawBytes>0)) rawBytes=Number(allocationSize(resource,value));
       var bytes = Number.isFinite(rawBytes) && rawBytes > 0 ? Math.min(16 * 1024 * 1024 * 1024, Math.floor(rawBytes)) : 0;
       var entry = {
@@ -1379,13 +1411,13 @@ const services: Record<UniversalSdkExportName, string> = {
         gpuGeneration: meta && typeof meta.gpuGeneration === 'number' ? Math.floor(meta.gpuGeneration) : null,
         refs:existing ? existing.refs+1 : 1, lastUsed:seq++, idleSince:0,
         disposer: meta && typeof meta.disposer === 'function' ? meta.disposer : null,
-        autoTrim:autoTrim, canEvict:canEvict, evict:evict
+        autoTrim:autoTrim, canEvict:canEvict, evict:evict, invalidate, protected:false
       };
       entry.handle=value!==resource;
       entry.identity=value!==null && (typeof value==='object' || typeof value==='function') ||
         (typeof value==='string' && value.startsWith('blob:')) ? value : entry;
       entries.set(k,entry);
-      account(entry);
+      account(entry,asset);
       if (existing) unaccount(existing,false);
       evictUnused(k);
       return resource;
@@ -1395,11 +1427,7 @@ const services: Record<UniversalSdkExportName, string> = {
       var k = String(key);
       if (disposed) return Promise.reject(new Error('Resource tracker has been disposed.'));
       var existing = entries.get(k);
-      if (existing) {
-        existing.refs += 1;
-        existing.lastUsed = seq++;
-        return Promise.resolve(existing.resource);
-      }
+      if (existing) return Promise.resolve(addRefs(existing,1));
       var pending = inflight.get(k);
       if (pending) { pending.refs++; return pending.promise; }
       pending = {
@@ -1420,8 +1448,7 @@ const services: Record<UniversalSdkExportName, string> = {
         // A synchronous retain may have published the key while loading.
         if (current) {
           if (!registeredResource(resource)) disposeSingleResource(resource, meta && meta.disposer);
-          current.refs += pending.refs; current.lastUsed = seq++;
-          return current.resource;
+          return addRefs(current,pending.refs);
         }
         var result = retain(k, resource, meta);
         var entry = entries.get(k);
@@ -1445,6 +1472,7 @@ const services: Record<UniversalSdkExportName, string> = {
       if (!entry) return false;
       if (!entry.refs) return !!(releaseOpts && releaseOpts.immediate && evict(entry,false));
       entry.refs--;
+      if (!entry.refs && !pinnedKeys.has(k)) setProtected(entry,false);
       entry.lastUsed=seq++;
       if (releaseOpts && releaseOpts.immediate && evict(entry,false)) return true;
       markIdle(entry);
@@ -1456,14 +1484,18 @@ const services: Record<UniversalSdkExportName, string> = {
       var k = String(key);
       pinnedKeys.add(k);
       var entry = entries.get(k);
-      if (entry) entry.lastUsed = seq++;
+      if (entry) {entry.lastUsed=seq++;setProtected(entry,true);}
       return true;
     }
 
     function unpin(key) {
       var k = String(key);
       var removed = pinnedKeys.delete(k);
-      if (removed) markIdle(entries.get(k));
+      const entry=entries.get(k);
+      if (removed && entry && !entry.refs) {
+        setProtected(entry,false);
+        markIdle(entry);
+      }
       evictUnused();
       return removed;
     }
@@ -1519,10 +1551,8 @@ const services: Record<UniversalSdkExportName, string> = {
       pinnedKeys.clear();
       var all = Array.from(entries.values());
       entries.clear();
-      allocations.clear();
-      totalBytes = 0;
       for (var i = all.length - 1; i >= 0; i--) {
-        forgetResource(all[i],false);
+        unaccount(all[i],false);
       }
     }
 
@@ -1549,19 +1579,19 @@ const services: Record<UniversalSdkExportName, string> = {
         return hit ? hit.resource : null;
       },
       listKeys: function() { return Array.from(entries.keys()); },
+      get trackedBytes(){return totalBytes;},
       getStats: function() {
-        var breakdown = computeBreakdown();
         return {
           entryCount: entries.size,
           pendingLoads: inflight.size,
           trackedBytes: totalBytes,
           memoryPressure: memoryPressure,
           autoTrim: autoTrim,
-          pinnedBytes: breakdown.pinnedBytes,
-          decodedEstimatedBytes: breakdown.decodedEstimatedBytes,
-          gpuEstimatedBytes: breakdown.gpuEstimatedBytes,
+          pinnedBytes,
+          decodedEstimatedBytes: totalBytes-categoryBytes.gpu,
+          gpuEstimatedBytes: categoryBytes.gpu,
           reportedGpuBytes: reportedGpuBytes,
-          categoryBytes: breakdown.categoryBytes,
+          categoryBytes: {...categoryBytes},
           maxBytes: maxBytes,
           disposed: disposed
         };

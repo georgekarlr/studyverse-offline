@@ -5,7 +5,7 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
   var trackedBytes = 0, memoryBudget = 0, memoryPressure = false;
   // The engine counts submitted GPU resources. Trackers can describe the
   // same allocations, so take the larger GPU estimate, plus non-GPU bytes.
-  var engineBytes=0, trackedGpu=0;
+  var engineBytes=0, trackedGpu=0, trackedDecoded=0;
   function workingBytes(){
     return trackedBytes-trackedGpu+Math.max(engineBytes,trackedGpu);
   }
@@ -73,16 +73,29 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
     const native=nativeAllocation(resource);
     return resident.has(resource) || resident.get(native)?.handles?.has(resource);
   }
-  function rememberResource(entry) {
+  // One subscription per allocation, shared by every alias and tracker.
+  // Native unload owns destruction. Only forget our references and totals.
+  function watchAsset(group,asset) {
+    function retired(){
+      if (group.retired) return;
+      group.retired=true;
+      for (const entry of group.entries) entry.invalidate(entry);
+    }
+    const unload=asset.once('unload',retired), remove=asset.once('remove',retired);
+    group.detach=()=>{unload.off();remove.off();};
+  }
+  function rememberResource(entry,asset) {
     var group=resident.get(entry.identity);
     if (!group) {
       group={entries:new Set(),bytes:0,gpu:false,decoded:false,disposer:null};
       resident.set(entry.identity,group);
     }
+    if (asset && !group.detach) watchAsset(group,asset);
     group.entries.add(entry);
     // Keep the best size and disposal information for the entire lifetime
     // of the handle, including when its first alias leaves the cache.
     const priorGpu=group.gpu ? group.bytes : 0;
+    const priorDecoded=group.decoded && !group.gpu ? group.bytes : 0;
     if (entry.category==='gpu') group.gpu=true;
     if (entry.category==='decoded' || entry.category==='audio') group.decoded=true;
     if (entry.handle) {
@@ -95,6 +108,7 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
     var bytes=Math.max(group.bytes,entry.bytes);
     trackedBytes+=bytes-group.bytes;
     if(group.gpu) trackedGpu+=bytes-priorGpu;
+    trackedDecoded+=(group.decoded && !group.gpu ? bytes : 0)-priorDecoded;
     group.bytes=bytes;
     memoryChanged();
   }
@@ -106,8 +120,11 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
     if (releaseHandle) group.handles.delete(entry.resource);
     if (!group.entries.size) {
       resident.delete(entry.identity);
+      group.detach?.();
       trackedBytes-=group.bytes;
       if(group.gpu) trackedGpu-=group.bytes;
+      else if(group.decoded) trackedDecoded-=group.bytes;
+      if (group.retired) {memoryChanged();return;}
       if (automatic && group.gpu) {
         gpuEvictions++;
         gpuEvictedBytes+=group.bytes;
@@ -117,7 +134,8 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
       if (group.handles?.size) {
         for (const [handle,owner] of group.handles) disposeSingleResource(handle,owner.disposer);
       } else disposeSingleResource(entry.resource,entry.disposer || group.disposer);
-    } else if (group.gpu && !automatic) {
+    } else if (group.retired) return;
+    else if (group.gpu && !automatic) {
       // Removing a pinned alias may unblock a previously skipped group.
       requestSweep(100);
     }

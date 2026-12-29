@@ -51,7 +51,23 @@ export const WORLD_STREAMING_SOURCE = String.raw`
 
     // Transfer ownership only when requested. A custom release callback
     // always retains control of its own lifetime.
-    var gpuCache=opts.manageGpuAssets===true && !releaseAsset ? createResourceTracker() : null;
+    let readyAssets=0;
+    var gpuCache=opts.manageGpuAssets===true && !releaseAsset ? resourceTracker(null,retireAsset) : null;
+    function retireAsset(path) {
+      const entry=assets.get(path);
+      if (entry?.state!=='ready') return;
+      assets.delete(path);
+      readyAssets--;
+      // Preserve unrelated claims and checkpoints. Reacquire missing assets
+      // on demand, never from inside the native unload callback.
+      for (const record of entry.owners) {
+        record.claims.delete(path);
+        if (record.zone.requiredAssets.includes(path)) {
+          record.ready=false;
+          record.stale=true;
+        } else record.optionalStarted=false;
+      }
+    }
     function loadZoneAsset(e) {
       function load() {
         if (e.controller.signal.aborted) throw new Error('Zone asset load cancelled.');
@@ -92,14 +108,15 @@ export const WORLD_STREAMING_SOURCE = String.raw`
             if (e.controller.signal.aborted) throw new Error('Zone asset load cancelled.');
             return loadZoneAsset(e);
           }).then(function(value) {
-            e.state = 'ready';
-            if (disposed || !e.owners.size || e.controller.signal.aborted) {
+            if (disposed || !e.owners.size || e.controller.signal.aborted || (gpuCache && gpuCache.get(e.path)!==value)) {
+              e.state='failed';
               safeRelease(e.path);
               if (assets.get(e.path) === e) assets.delete(e.path);
               e.reject(new Error('Zone asset load cancelled.'));
             } else {
-              if (gpuCache) e.value=value;
-              e.resolve(value);
+              e.state='ready';
+              readyAssets++;
+              e.resolve();
             }
           }, function(error) {
             e.state = 'failed';
@@ -134,7 +151,10 @@ export const WORLD_STREAMING_SOURCE = String.raw`
         entry.owners.delete(record);
         if (entry.owners.size) return;
         if (entry.state === 'ready') {
-          if (assets.get(path) === entry) assets.delete(path);
+          if (assets.get(path) === entry) {
+            assets.delete(path);
+            readyAssets--;
+          }
           safeRelease(path);
         } else if (entry.state === 'queued') {
           entry.state = 'failed';
@@ -146,14 +166,22 @@ export const WORLD_STREAMING_SOURCE = String.raw`
       record.claims.clear();
     }
     function ensureZone(zone) {
-      var current = records.get(zone.id); if (current) return current;
-      var record = { zone: zone, claims: new Map(), cancelled: false, ready: false, optionalStarted: false, promise: null };
-      records.set(zone.id, record);
+      var record=records.get(zone.id);
+      if (record && (!record.stale || record.loading)) return record;
+      if (!record) {
+        record={zone,claims:new Map(),cancelled:false,ready:false,optionalStarted:false,promise:null};
+        records.set(zone.id,record);
+      }
+      record.stale=false;
+      record.loading=true;
       // Sequential per-zone admission avoids unbounded host requests; shared
       // paths coalesce, while the common queue caps all active loader calls.
       record.promise = Promise.resolve().then(async function() {
-        for (var j = 0; j < zone.requiredAssets.length; j++) await claim(record, zone.requiredAssets[j]);
-        if (record.cancelled || disposed) throw new Error('Zone load cancelled.');
+        for (const path of zone.requiredAssets) {
+          if (!record.claims.has(path)) await claim(record,path);
+        }
+        if (record.cancelled || disposed || record.stale) throw new Error('Zone load cancelled.');
+        record.loading=false;
         record.ready = true; return zone;
       }).catch(function(error) { releaseRecord(record); throw error; });
       return record;
@@ -253,6 +281,13 @@ export const WORLD_STREAMING_SOURCE = String.raw`
       emitZoneState('info');
       return record.promise.then(function() {
         if (disposed || seqId !== transitionSeq || record.cancelled) throw new Error('Zone transition cancelled.');
+        // A previously ready zone can lose a required asset between the
+        // transition request and this continuation. Leave it retryable.
+        if (!record.ready) {
+          targetZoneId=null;
+          emitZoneState('info');
+          throw new Error('Zone asset was unloaded during transition.');
+        }
         var previous = zonesById.get(activeZoneId);
         if (previous && previous.neighbors.indexOf(zone.id) >= 0) recentExit.set(previous.id,zone.id);
         activeZoneId = zone.id; targetZoneId = null; predicted = recentExit.get(zone.id) || null;
@@ -302,17 +337,19 @@ export const WORLD_STREAMING_SOURCE = String.raw`
     }
     function getZoneResource(path) {
       var entry=assets.get(path);
-      return gpuCache && entry && entry.state==='ready' && entry.owners.size ? entry.value : null;
+      return gpuCache && entry?.state==='ready' ? gpuCache.get(path) : null;
     }
     memoryObservers.add(onPressure);
     function getZoneState() {
-      var loaded = [], loading = [], readyAssets = 0;
-      records.forEach(function(record,id) { (record.ready ? loaded : loading).push(id); });
-      assets.forEach(function(entry){if (entry.state==='ready') readyAssets++;});
+      var loaded = [], loading = [];
+      records.forEach(function(record,id) {
+        if (record.ready) loaded.push(id);
+        else if (record.loading) loading.push(id);
+      });
       return { activeZoneId: activeZoneId, checkpointZoneId: checkpointZoneId, targetZoneId: targetZoneId,
         loadedZones: loaded, loadingZones: loading, pausedOnError: pausedOnError, prefetchPaused: memoryPressure,
         compactMode: !!compact, activeReads: activeReads, queuedReads: queue.length,
-        residentAssets: readyAssets, gpuBytes: gpuCache ? gpuCache.getStats().trackedBytes : null };
+        residentAssets: readyAssets, gpuBytes: gpuCache ? gpuCache.trackedBytes : null };
     }
     function dispose() {
       if (disposed) return;

@@ -97,7 +97,8 @@ export const ADVANCED_GRAPHICS_SOURCE = String.raw`
 export const MANAGED_EFFECTS_SOURCE = String.raw`
   // Only throttle registered real-time maps on rendered frames.
   function shadowScheduler(binding) {
-    const {app,library:pc}=binding, lights=new Set(), skipped=[];
+    const {app,library:pc}=binding, lights=new Set(), active=new Set(), skipped=[];
+    let listening=false, offEffect, cadence;
     // A skipped map is disabled only for this render. Between renders the
     // native mode belongs to the game, including a consumed one-shot (NONE).
     function resume(entry){
@@ -116,27 +117,58 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
       entry.mask=null;
       entry.remaining=0;
     }
-    function update(){
+    // Resolve presets on transitions. Only lights that actually need a
+    // reduced update rate belong in the render callbacks.
+    function rate(){
       const level=effectiveEffect('shadows');
-      const adaptive=level==='low' ? 3 : level==='medium' ? 2 : level ? 1 : getPerformanceProfile().shadowInterval;
-      const full=!automaticGraphics || app.xr?.active;
-      for (const entry of lights) {
+      if (!automaticGraphics || level==='off') return 0;
+      return level==='low' ? 3 : level==='medium' ? 2 : level ? 1 : getPerformanceProfile().shadowInterval;
+    }
+    function select(entry){
+      const stride=cadence && (entry.interval || cadence);
+      if (entry.stride===stride) return;
+      restore(entry);
+      entry.stride=stride;
+      if (stride>1) active.add(entry);
+      else active.delete(entry);
+    }
+    function syncHooks(){
+      if (listening===!!active.size) return;
+      listening=!!active.size;
+      if (listening) {
+        app.on('prerender',update);
+        app.on('postrender',afterRender);
+      } else {
+        app.off('prerender',update);
+        app.off('postrender',afterRender);
+        skipped.length=0;
+      }
+    }
+    function refresh(){
+      const next=rate();
+      if (cadence===next) return;
+      cadence=next;
+      for (const entry of lights) select(entry);
+      syncHooks();
+    }
+    function update(){
+      const xr=app.xr?.active;
+      for (const entry of active) {
         const light=entry.light;
-        const stride=entry.interval || adaptive;
-        if (full || stride===1 || !light.castShadows || light.enabled===false ||
+        const stride=entry.stride;
+        if (xr || !light.castShadows || light.enabled===false ||
             light.shadowUpdateMode!==pc.SHADOWUPDATE_REALTIME ||
             (light.shadowUpdateOverrides!==entry.mask && light.shadowUpdateOverrides?.length)) {
           if (entry.mask || entry.remaining || entry.skipped) restore(entry);
           continue;
         }
         const count=light.type==='directional' && !light.shadowBounds ? light.numCascades : 1;
-        if (entry.mask && (stride!==entry.stride || count!==entry.mask.length ||
+        if (entry.mask && (count!==entry.mask.length ||
             light.shadowUpdateOverrides!==entry.mask)) restore(entry);
         if (count>1) {
           // Populate every split first. Then let the native directional
           // pass cull and update one phase at a time using a retained array.
           if (!entry.mask) {
-            entry.stride=stride;
             entry.mask=new Array(count).fill(pc.SHADOWUPDATE_REALTIME);
             entry.original=light.shadowUpdateOverrides;
             light.shadowUpdateOverrides=entry.mask;
@@ -159,17 +191,23 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
     return function schedule(light,interval){
       const entry={light,interval,remaining:0,mask:null,skipped:false};
       if (!lights.size) {
-        app.on('prerender',update);
-        app.on('postrender',afterRender);
+        cadence=rate();
+        binding.syncShadows=refresh;
+        profileListeners.add(refresh);
+        offEffect=listenEffect('shadows',refresh);
       }
       lights.add(entry);
+      select(entry);
+      syncHooks();
       return function(){
         lights.delete(entry);
+        active.delete(entry);
         restore(entry);
+        syncHooks();
         if (!lights.size) {
-          app.off('prerender',update);
-          app.off('postrender',afterRender);
-          skipped.length=0;
+          binding.syncShadows=null;
+          profileListeners.delete(refresh);
+          offEffect();
         }
       };
     };

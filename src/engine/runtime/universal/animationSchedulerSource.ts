@@ -26,7 +26,7 @@ export const ANIMATION_SCHEDULER_SOURCE = String.raw`
       const mode=critical ? pc.OFFSCREENUPDATE_FULL :
         offscreen===pc.OFFSCREENUPDATE_FULL && (anim.rootBone || anim.entity)?.findOne(deformedNode)
           ? pc.OFFSCREENUPDATE_STATE : offscreen;
-      const releaseMotion=initial.pauseWithGame===false ? null : trackMotion(binding,anim,'AnimComponent');
+      const releaseMotion=trackMotion(binding,anim,'AnimComponent',anim,release,initial.pauseWithGame!==false);
       let interval=anim.evaluationInterval, applied=interval;
       function setFar(far) {
         if (!native.has(anim)) return;
@@ -43,16 +43,12 @@ export const ANIMATION_SCHEDULER_SOURCE = String.raw`
       function refresh(){setFar(true);}
       function release(){
         if (!native.delete(anim)) return;
-        releaseMotion?.();
+        releaseMotion();
         profileListeners.delete(refresh);
-        app.off('destroy',release);
-        anim.off('beforeremove',release);
         if (applied!==interval && anim.evaluationInterval===applied) anim.evaluationInterval=interval;
         if (mode!==offscreen && anim.offscreenUpdate===mode) anim.offscreenUpdate=offscreen;
       }
       native.set(anim,release);
-      app.once('destroy',release);
-      anim.once('beforeremove',release);
       if (mode!==offscreen) anim.offscreenUpdate=mode;
       setFar(initial.far);
       return Object.freeze({setFar,dispose:release});

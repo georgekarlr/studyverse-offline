@@ -8,7 +8,7 @@
 
 export const UNIVERSAL_SDK_PACKAGE_NAME = 'studyverse/sdk';
 export const UNIVERSAL_SDK_BUILTIN_ID = '__builtin:studyverse/sdk';
-export const UNIVERSAL_SDK_VERSION = '4.9.0';
+export const UNIVERSAL_SDK_VERSION = '4.10.0';
 
 export const UNIVERSAL_SDK_EXPORTS = [
   'SDK_VERSION',
@@ -88,7 +88,7 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   },
   {
     name: 'observeViewport',
-    summary: 'Use observeViewport(app, callback, options) on a CSS-sized canvas for actual PlayCanvas backing dimensions. Let the observer own resolution while it enforces pixel and dimension limits. Use the returned setLimits({maxDpr, maxDimension, maxPixels, scale, adaptive}) to update only the supplied limits in place. Pass a DOM element only for manual sizing.',
+    summary: 'Use observeViewport(app, callback, options) on a CSS-sized canvas for actual PlayCanvas backing dimensions. The observer uses a fixed resolution between changes where supported and enforces pixel and dimension limits. Use the returned setLimits({maxDpr, maxDimension, maxPixels, scale, adaptive}) to update only the supplied limits in place. Pass a DOM element only for manual sizing.',
   },
   {
     name: 'createAudio',
@@ -104,11 +104,11 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   },
   {
     name: 'createResourceTracker',
-    summary: 'Ref-counted resource cache with pin/unpin, shared memory accounting and automatic cleanup of released GPU resources. GPU entries use native texture and buffer sizes and count a shared allocation once. Set autoTrim: false to disable idle and pressure sweeps.',
+    summary: 'Ref-counted resource cache with pin/unpin, shared memory accounting and automatic cleanup of released GPU resources. GPU entries use native texture and buffer sizes and count a shared allocation once. Read trackedBytes for the total. Native asset unload invalidates tracked handles even if pinned. Set autoTrim: false to disable idle and pressure sweeps.',
   },
   {
     name: 'createWorldStreamer',
-    summary: 'Zone streamer with shared ownership, priority reads, pressure-aware neighbor prefetch and checkpoint protection. Prefetch considers current PlayCanvas GPU usage and tracked allocations. Required assets determine readiness. Use manageGpuAssets and getResource for disposable GPU objects. A custom releaseAsset takes precedence. Forward the signal and priority to asset readers. getZoneState reports compactMode, activeReads, queuedReads, residentAssets and estimated gpuBytes.',
+    summary: 'Zone streamer with shared ownership, priority reads, pressure-aware neighbor prefetch and checkpoint protection. Prefetch considers current PlayCanvas GPU usage and tracked allocations. Required assets determine readiness. Use manageGpuAssets and getResource for disposable GPU objects. After native unload, getResource returns null. Use transitionTo to reacquire missing resources. A custom releaseAsset takes precedence. Forward the signal and priority to asset readers. getZoneState reports compactMode, activeReads, queuedReads, residentAssets and estimated gpuBytes.',
   },
   {
     name: 'createObjectPool',

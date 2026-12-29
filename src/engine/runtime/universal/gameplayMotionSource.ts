@@ -3,6 +3,7 @@
 export const GAMEPLAY_MOTION_SOURCE = String.raw`
   function gameplayMotion(binding) {
     const entries=new Map();
+    let animationListener=null, animations=0;
     let suspended=shouldPause();
     function shouldPause(){return !!(binding.idle || hostPaused || document.hidden);}
     function holdClip(state,clip){
@@ -57,24 +58,41 @@ export const GAMEPLAY_MOTION_SOURCE = String.raw`
       const next=shouldPause();
       if (suspended===next) return;
       suspended=next;
-      for (const [component,state] of entries) setPaused(component,state,next);
+      for (const [component,state] of entries) if (state.owners) setPaused(component,state,next);
+    }
+    function animationRemoved(entity,anim){
+      const state=entries.get(anim);
+      if (state) detach(state,false);
     }
     function detach(state,restore){
       const component=state.component;
       if (!component) return;
-      state.owner.off('beforeremove',state.remove);
+      if (state.remove) state.owner.off('beforeremove',state.remove);
+      else if (!--animations) {
+        animationListener.off();
+        animationListener=null;
+      }
       if (state.listeners) for (const handle of state.listeners) handle.off();
       entries.delete(component);
       state.component=null;
       if (restore) setPaused(component,state,false);
+      if (state.tracks) for (const release of state.tracks) release();
+      state.tracks=null;
       state.owner=state.listeners=state.audio=state.held=null;
     }
-    function track(component,kind,owner=component){
+    function track(component,kind,owner=component,releaseTrack,pause=true){
       let state=entries.get(component);
       if (!state) {
-        state={component,kind,owner,held:false,owners:0,remove:()=>detach(state,false)};
+        state={component,kind,owner,held:false,owners:0};
         entries.set(component,state);
-        owner.once('beforeremove',state.remove);
+        // One native system listener serves all animation schedulers and
+        // gameplay owners. The binding already tears down with the app.
+        if (kind==='AnimComponent' && component.system.on) {
+          if (++animations===1) animationListener=component.system.on('beforeremove',animationRemoved);
+        } else {
+          state.remove=()=>detach(state,false);
+          owner.once('beforeremove',state.remove);
+        }
         if (kind==='SpriteComponent') state.listeners=[component.on('play',clip=>{
           if (suspended) holdClip(state,clip);
         })];
@@ -85,14 +103,19 @@ export const GAMEPLAY_MOTION_SOURCE = String.raw`
           state.listeners=[component.on('play',hold),component.on('resume',hold),
             component.on('stop',forget),component.on('end',forget)];
         }
-        if (suspended) setPaused(component,state,true);
       }
-      state.owners++;
+      if (releaseTrack) (state.tracks ??= new Set()).add(releaseTrack);
+      if (pause && ++state.owners===1 && suspended) setPaused(component,state,true);
       let active=true;
       return function release(){
         if (!active) return;
         active=false;
-        if (state.component && --state.owners===0) detach(state,true);
+        if (!state.component) return;
+        if (releaseTrack) state.tracks.delete(releaseTrack);
+        if (pause) state.owners--;
+        if (state.owners) return;
+        if (!state.tracks?.size) detach(state,true);
+        else if (pause) setPaused(component,state,false);
       };
     }
     binding.cleanup(function(destroying){
@@ -100,9 +123,9 @@ export const GAMEPLAY_MOTION_SOURCE = String.raw`
     });
     return {sync,track};
   }
-  function trackMotion(binding,component,kind,owner){
+  function trackMotion(binding,component,kind,owner,releaseTrack,pause){
     if (!binding.motion) binding.motion=gameplayMotion(binding);
-    return binding.motion.track(component,kind,owner);
+    return binding.motion.track(component,kind,owner,releaseTrack,pause);
   }
   function registerGameplayMotion({animations=[],particles=[],sprites=[],sounds=[]}={}) {
     if (!Array.isArray(animations) || !Array.isArray(particles) || !Array.isArray(sprites) || !Array.isArray(sounds) ||

@@ -186,6 +186,8 @@ export const TEXTURE_RUNTIME = String.raw`
 
   // The registry owns identity, load events and destruction. This parser only
   // supplies broker-backed sources. It cannot match other PlayCanvas assets.
+  // Both the asset and its live texture lead to the same registry entry.
+  // A retired texture must never be published by a late tracker acquisition.
   const __textureOwners=new WeakMap(), __textureSizes=new WeakMap();
   let __privateTextureId=0;
   function __installTextureParser(app,state){
@@ -230,6 +232,7 @@ export const TEXTURE_RUNTIME = String.raw`
       if (entry.closed) return;
       entry.closed=true;
       __textureOwners.delete(asset);
+      if (asset.resource) __textureOwners.set(asset.resource,null);
       state.textures.delete(dispose);
       asset.off('remove',dispose);
       asset.off('unload',retire);
@@ -268,7 +271,8 @@ export const TEXTURE_RUNTIME = String.raw`
         let failure;
         const failed=asset.once('error',err=>{failure=err;});
         try {registry.load(asset);} finally {failed.off();}
-        if (failure || !asset.resource) throw failure || Error('Texture loading stopped.');
+        if (failure || entry.closed || !asset.resource) throw failure || Error('Texture loading stopped.');
+        __textureOwners.set(asset.resource,entry);
         return texture ? result.gpuBytes : asset.resource.gpuSize;
       } catch (error) {
         if (texture && !entry.closed && !asset.resource) texture.destroy();

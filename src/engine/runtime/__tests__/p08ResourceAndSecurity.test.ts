@@ -45,6 +45,8 @@ function loadGuestSdkInMockEnv(overrides: {
   launch?: string;
   bridgeOnly?: boolean;
   observer?: unknown;
+  assetSource?: string;
+  mapType?: MapConstructor;
 } = {}) {
   const cleanups: Array<() => void> = [];
   const docListeners = new Map<string, Set<(ev?: unknown) => void>>();
@@ -129,10 +131,12 @@ function loadGuestSdkInMockEnv(overrides: {
     'Blob',
     'Worker',
     'ResizeObserver',
+    'Map',
     `
     const globalThis = window;
     if (Worker) globalThis.Worker = Worker;
     ${buildGuestCleanupHostScript()}
+    ${overrides.assetSource || ''}
     if (globalThis.Worker) Worker = globalThis.Worker;
     const mod = { exports: {} };
     const factory = ${buildGuestSdkFactoryCode(overrides.bridgeOnly)};
@@ -159,7 +163,8 @@ function loadGuestSdkInMockEnv(overrides: {
       return { parts, type: opts?.type ?? '' };
     },
     MockWorker,
-    overrides.observer
+    overrides.observer,
+    overrides.mapType ?? Map
   );
 
   return {
@@ -1456,6 +1461,42 @@ test('A managed quality helper does not downgrade a display-limited app on a 120
   runCleanups();
 });
 
+test('Shadow hooks detach at native cadence and retain explicitly throttled real-time lights',t=>{
+  const {sdk,app,applyGraphics,runCleanups}=performanceApp();
+  applyGraphics('high');
+  const on=t.mock.method(app,'on'),off=t.mock.method(app,'off');
+  function hooks(name:string){
+    return on.mock.calls.filter(c=>c.arguments[0]===name).length-off.mock.calls.filter(c=>c.arguments[0]===name).length;
+  }
+  function check(expected:number){
+    assert.equal(hooks('prerender'),expected);
+    assert.equal(hooks('postrender'),expected);
+  }
+  const lights=Array.from({length:16},()=>({system:{app},castShadows:true,shadowResolution:1024,shadowUpdateMode:2}));
+  const release=sdk.registerGraphicsEffects({shadowLights:lights});
+  check(0);
+  applyGraphics('balanced');
+  check(1);
+  const explicit=sdk.registerGraphicsEffects({shadowLights:[{...lights[0]}],shadowInterval:3});
+  applyGraphics('ultra');
+  check(1);
+  applyGraphics('ultra',{shadows:'off'});
+  check(0);
+  applyGraphics('ultra');
+  check(1);
+  explicit();
+  check(0);
+  applyGraphics('auto',{shadows:'medium'});
+  check(1);
+  sdk.setAutomaticGraphics(false);
+  check(0);
+  sdk.setAutomaticGraphics(true);
+  check(1);
+  release();
+  check(0);
+  app.fire('destroy');runCleanups();
+});
+
 test('Automatic shadow relief never enables disabled lights or enlarges their maps',()=>{
   const {app,sdk,runCleanups}=performanceApp();
   const disabled={system:{app},castShadows:false,shadowResolution:256,shadowUpdateMode:2};
@@ -1501,8 +1542,8 @@ test('A CameraFrame scales the 3D target once and restores viewport scaling on r
   runCleanups();
 });
 
-function nativeAppTest() {
-  const env=loadGuestSdkInMockEnv();
+function nativeAppTest(assetSource='') {
+  const env=loadGuestSdkInMockEnv({assetSource});
   const pc=env.sdk.bindGraphicsEngine('playcanvas',PlayCanvas);
   // Use native systems and resource handlers with a CPU-only test device.
   const device=new PlayCanvas.NullGraphicsDevice();
@@ -1556,10 +1597,10 @@ test('Rigid PlayCanvas tracks keep moving and noncritical tracks keep stricter n
   app.destroy();runCleanups();
 });
 
-test('SDK 4.9 profiles install only their selected PlayCanvas systems and loaders',()=>{
+test('SDK 4.10 profiles install only their selected PlayCanvas systems and loaders',()=>{
   for (const profile of ['lightweight-2d',undefined,'advanced-3d']) {
     const {sdk,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'4.9.0');
+    assert.equal(sdk.SDK_VERSION,'4.10.0');
     const app=create({profile});
     assert.ok(app instanceof PlayCanvas.AppBase);
     const advanced=profile==='advanced-3d', world=profile!=='lightweight-2d';
@@ -1636,6 +1677,41 @@ test('Native gameplay motion waits for the last pause reason and preserves autho
   assert.ok(player.anim!.playing);
   off();off();check(true);
   a.dispose();b.dispose();app.destroy();runCleanups();
+});
+
+test('512 animations share one native removal listener with no extra application destroy listeners',t=>{
+  const {sdk,create,applyGraphics,runCleanups}=nativeAppTest();
+  const app=create({audio:false});
+  const scheduler=sdk.createAnimationScheduler();
+  const system=app.systems.anim!;
+  const once=t.mock.method(app,'once'),on=t.mock.method(system,'on');
+  const actors=Array.from({length:512},(_,i)=>{
+    const entity=new PlayCanvas.Entity('Actor',app);
+    app.root.addChild(entity);
+    entity.addComponent('anim');
+    const anim=entity.anim!;
+    anim.playing=true;
+    scheduler.track(anim,{far:true,pauseWithGame:i!==0});
+    assert.equal(anim.hasEvent('beforeremove'),false);
+    return anim;
+  });
+  assert.equal(once.mock.calls.filter(c=>c.arguments[0]==='destroy').length,0);
+  assert.equal(on.mock.calls.filter(c=>c.arguments[0]==='beforeremove').length,1);
+  const other=sdk.registerGameplayMotion({animations:[actors[0],actors[1]]});
+  applyGraphics('performance',{},false,true);
+  assert.equal(actors[0].playing,false);
+  other();
+  assert.equal(actors[0].playing,true);
+  assert.equal(actors[1].playing,false);
+  actors[1].entity.removeComponent('anim');
+  applyGraphics('high');
+  assert.equal(actors[1].evaluationInterval,1);
+  assert.equal(actors[1].playing,false);
+  assert.equal(actors[2].evaluationInterval,2);
+  app.destroy();
+  scheduler.dispose();
+  assert.equal(actors[2].evaluationInterval,1);
+  runCleanups();
 });
 
 test('Motion registration handles late joins, shared ownership, removal and failed registration',()=>{
@@ -1912,6 +1988,138 @@ test('Clustered point and spot lights share a reversible atlas override independ
   app.fire('destroy');runCleanups();
 });
 
+function trackedTextures(){
+  const manifest=['one.png','two.png'].map(path=>({path,mimeType:'image/png',byteLength:1,width:1,height:1}));
+  const env=nativeAppTest(buildGuestAssetRuntimeScript({tokenExpr:'"token"',manifest})+`
+    const createImageBitmap=async()=>({width:1,height:1,close(){}});
+    __installInlineLegacyAssets(${JSON.stringify(manifest.map(({path})=>({path,mediaType:'image/png',dataBase64:'AA=='})))});
+  `);
+  Object.assign(env.device,{_isImageBrowserInterface:()=>true});
+  const app=env.create({audio:false});
+  const assets=env.mockWindow.StudyVerseAssets as {
+    loadTexture(app:PlayCanvas.AppBase,path:string):Promise<{texture:PlayCanvas.Texture,dispose():void}>;
+    dispose():void;
+  };
+  const load=(path='one.png')=>assets.loadTexture(app,path);
+  const close=()=>{app.destroy();assets.dispose();env.runCleanups();};
+  return {...env,app,load,close};
+}
+
+test('Native retirement clears pinned handles, direct textures and aliases across trackers without damaging a replacement',async()=>{
+  for (const remove of [true,false]) {
+    const {sdk,app,load,close}=trackedTextures();
+    const a=sdk.createResourceTracker(),b=sdk.createResourceTracker();
+    const meta={category:'gpu'};
+    const first=await a.acquire('a',load,meta);
+    const asset=app.assets.list()[0];
+    const second=await load();
+    a.retain('alias',second,meta);
+    a.pin('a');
+    a.release('a');
+    b.retain('direct',first.texture,meta);
+    b.retain('native',asset,meta);
+    assert.equal(a.trackedBytes,4);
+    assert.equal(b.trackedBytes,4);
+    if (remove) app.assets.remove(asset);
+    else asset.unload();
+    assert.equal(a.get('a'),null);
+    assert.equal(b.get('direct'),null);
+    assert.equal(a.getStats().entryCount+b.getStats().entryCount,0);
+    assert.equal(a.getStats().pinnedBytes+b.trackedBytes,0);
+    await assert.rejects(a.acquire('late',()=>first,meta),/unloaded/);
+    const fresh=await a.acquire('a',load,meta);
+    first.dispose();
+    second.dispose();
+    assert.notEqual(first.texture,fresh.texture);
+    assert.equal(app.assets.list()[0].resource,fresh.texture);
+    a.disposeAll();b.disposeAll();close();
+  }
+});
+
+test('Managed worlds retire shared required assets once and reload only missing claims on transition',async()=>{
+  const {sdk,app,load,close}=trackedTextures();
+  const reads:string[]=[];
+  const world=sdk.createWorldStreamer({manageGpuAssets:true,maxPrefetch:0,
+    zones:['a','b'].map(id=>({id,requiredAssets:['one.png','two.png']})),
+    loadAsset(path:string){reads.push(path);return load(path);}});
+  await world.transitionTo('a');
+  world.pinCheckpoint('a');
+  await world.transitionTo('b');
+  const first=world.getResource('one.png'),other=world.getResource('two.png');
+  app.assets.list().find(asset=>asset.resource===first.texture)!.unload();
+  const stale=world.getZoneState();
+  assert.equal(world.getResource('one.png'),null);
+  assert.deepEqual([stale.gpuBytes,stale.residentAssets,stale.checkpointZoneId],[4,1,'a']);
+  assert.deepEqual(stale.loadedZones,[]);
+  await world.transitionTo('b');
+  await world.transitionTo('a');
+  assert.notEqual(world.getResource('one.png').texture,first.texture);
+  assert.equal(world.getResource('two.png'),other);
+  assert.deepEqual(reads,['one.png','two.png','one.png']);
+  assert.equal(world.getZoneState().residentAssets,2);
+  assert.equal(world.getZoneState().gpuBytes,8);
+  const pending=world.transitionTo('b');
+  app.assets.list().find(asset=>asset.resource===other.texture)!.unload();
+  await assert.rejects(pending,/unloaded/);
+  assert.equal(world.getZoneState().targetZoneId,null);
+  await world.transitionTo('b');
+  assert.deepEqual(reads,['one.png','two.png','one.png','two.png']);
+  world.dispose();
+  assert.equal(world.getZoneState().residentAssets,0);
+  close();
+});
+
+test('Resource counters follow aliases, promotions, pins, replacements and concurrent acquisitions',async()=>{
+  const {sdk,runCleanups}=loadGuestSdkInMockEnv();
+  const t=sdk.createResourceTracker(), shared={};
+  const check=(bytes:number,pinned:number,gpu:number)=>{
+    const s=t.getStats();
+    assert.deepEqual([t.trackedBytes,s.trackedBytes,s.pinnedBytes,s.gpuEstimatedBytes,s.categoryBytes.gpu,
+      s.decodedEstimatedBytes],[bytes,bytes,pinned,gpu,gpu,bytes-gpu]);
+    s.categoryBytes.gpu=-1;
+  };
+  t.retain('one',shared,{bytes:64});
+  t.retain('two',shared,{bytes:128,category:'gpu'});
+  check(128,128,128);
+  t.release('one');t.pin('one');t.pin('one');t.release('two');
+  check(128,128,128);
+  t.unpin('one');check(128,0,128);
+  await Promise.all([t.acquire('two',()=>{}),t.acquire('two',()=>{})]);
+  t.release('two');check(128,128,128);
+  t.retain('two',{}, {bytes:10,category:'audio'});
+  check(138,10,128);
+  t.release('two');t.release('two');check(138,0,128);
+  t.trim();check(0,0,0);
+  const refs=await Promise.all([1,2].map(()=>t.acquire('key',()=>({}),{bytes:32})));
+  assert.equal(refs[0],refs[1]);
+  t.release('key');check(32,32,0);
+  t.release('key');check(32,0,0);
+  t.disposeAll();check(0,0,0);runCleanups();
+});
+
+test('Polling 512 tracked resources and a 128-asset zone visits only the zone record',async()=>{
+  let visits=0;
+  class MeteredMap<K,V> extends Map<K,V> {
+    override forEach(...args:Parameters<Map<K,V>['forEach']>){visits+=this.size;super.forEach(...args);}
+    override values(){visits+=this.size;return super.values();}
+    override entries(){visits+=this.size;return super.entries();}
+    override [Symbol.iterator](){visits+=this.size;return super[Symbol.iterator]();}
+  }
+  const {sdk,runCleanups}=loadGuestSdkInMockEnv({mapType:MeteredMap});
+  const t=sdk.createResourceTracker({maxEntries:512});
+  for(let i=0;i<512;i++)t.retain(i,{},{bytes:256});
+  const world=sdk.createWorldStreamer({manageGpuAssets:true,
+    zones:[{id:'one',requiredAssets:Array.from({length:128},(_,i)=>'asset'+i)}],
+    loadAsset:()=>({gpuSize:256})});
+  await world.transitionTo('one');
+  visits=0;
+  for(let i=0;i<60;i++)assert.equal(t.getStats().trackedBytes,512*256);
+  assert.equal(visits,0);
+  for(let i=0;i<60;i++)assert.equal(world.getZoneState().gpuBytes,128*256);
+  assert.equal(visits,60);
+  world.dispose();t.disposeAll();runCleanups();
+});
+
 test('PlayCanvas GPU accounting charges allocations once while disposing independent handles and aliases',()=>{
   const {sdk,create,device,runCleanups}=nativeAppTest();
   const app=create();
@@ -2112,12 +2320,17 @@ test('Hard canvas limits prevent transient oversized renders and return uncapped
     observe(){}
     disconnect(){disconnected=true;}
   }
-  const {sdk,applyGraphics,runCleanups}=loadGuestSdkInMockEnv({observer:Observer});
+  const {sdk,mockWindow,applyGraphics,runCleanups}=loadGuestSdkInMockEnv({observer:Observer});
+  const density=new EventTarget();
+  const queries:string[]=[];
+  mockWindow.matchMedia=(query:string)=>{queries.push(query);return density;};
   const canvas={width:240,height:160,clientWidth:240,clientHeight:160,style:{width:'100%',height:'100%'}};
   const allocations:number[][]=[];
+  let checks=0;
   const device=Object.assign(new EventHandler(),{
     canvas,deviceType:'webgl2',maxPixelRatio:1,maxTextureSize:4096,
     resizeCanvas(w:number,h:number){
+      checks++;
       w=Math.floor(w*this.maxPixelRatio);h=Math.floor(h*this.maxPixelRatio);
       if (!w || !h || (w===canvas.width && h===canvas.height)) return;
       this.setResolution(w,h);
@@ -2143,7 +2356,10 @@ test('Hard canvas limits prevent transient oversized renders and return uncapped
   const pc=sdk.bindGraphicsEngine('playcanvas',{Application:App,RESOLUTION_AUTO:'auto',RESOLUTION_FIXED:'fixed'});
   const app:App=new pc.Application();
   const view=sdk.observeViewport(app,()=>{},{maxDpr:1});
-  assert.equal(app.resolutionMode,'auto');
+  assert.equal(app.resolutionMode,'fixed');
+  checks=0;
+  for(let i=0;i<60;i++) app.render();
+  assert.equal(checks,0);
   view.setLimits({maxPixels:38400});
   assert.equal(app.resolutionMode,'fixed');
   for (const [w,h] of [[480,320],[480,270],[240,160]]) {
@@ -2160,12 +2376,19 @@ test('Hard canvas limits prevent transient oversized renders and return uncapped
   app.xr.active=false;app.xr.fire('end');
   assert.equal(canvas.width,120);
   view.setLimits({maxDimension:4096});
-  assert.equal(app.resolutionMode,'auto');
+  assert.equal(app.resolutionMode,'fixed');
   view.setLimits({maxPixels:38400});
   applyGraphics('performance');
   assert.equal(canvas.width,180);
   applyGraphics('high');
+  view.setLimits({maxDpr:2,maxPixels:Infinity});
+  mockWindow.devicePixelRatio=1.5;
+  density.dispatchEvent(new Event('change'));
+  assert.equal(canvas.width,360);
+  assert.deepEqual(queries,['(resolution: 2dppx)','(resolution: 1.5dppx)']);
   view.dispose();
+  density.dispatchEvent(new Event('change'));
+  assert.equal(queries.length,2);
   assert.equal(app.resolutionMode,'auto');
   assert.equal(device.maxPixelRatio,1);
   assert.equal(disconnected,true);

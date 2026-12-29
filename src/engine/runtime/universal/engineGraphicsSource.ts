@@ -15,6 +15,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       resetAdaptation();
       for (const binding of engineBindings) {
         binding.syncSampling();
+        binding.syncShadows?.();
         binding.native?.reset();
       }
     }
