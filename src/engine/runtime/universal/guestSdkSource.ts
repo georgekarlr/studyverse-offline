@@ -25,6 +25,7 @@ import {
 export function buildGuestSdkFactoryCode(bridgeOnly = false, imports?: readonly string[]): string {
   const core = `function(module){
   'use strict';
+  const hostTelemetry=typeof window!=='undefined' && typeof window.__STUDYVERSE_REPORT_DIAGNOSTIC__==='function';
   var SDK_VERSION = ${JSON.stringify(UNIVERSAL_SDK_VERSION)};
   var registerGlobalCleanup = typeof window !== 'undefined' && typeof window.__STUDYVERSE_REGISTER_CLEANUP__ === 'function'
     ? window.__STUDYVERSE_REGISTER_CLEANUP__
@@ -125,7 +126,7 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false, imports?: readonly 
       deviceMemoryGiB !== null && deviceMemoryGiB <= 2 ? 2048 : deviceMemoryGiB >= 8 && (webgl2 || webgpu) ? 8192 : 4096,
       maxTextureSize !== null ? maxTextureSize : 2048
     );
-    emitSdkDiagnostic({
+    if (hostTelemetry) emitSdkDiagnostic({
       code: 'unknown_error',
       stage: 'init',
       severity: 'info',
@@ -498,7 +499,7 @@ const services: Record<UniversalSdkExportName, string> = {
     var slowFrameBurstLimit = Math.max(1, Math.min(30, Math.floor(Number(opts.slowFrameBurstLimit) || 5)));
     const onSlowFrame=typeof opts.onSlowFrame==='function' ? opts.onSlowFrame : null;
     var pauseOnHidden = opts.pauseOnHidden !== false;
-    var emitTelemetry = opts.emitTelemetry !== false;
+    const emitTelemetry=hostTelemetry && opts.emitTelemetry!==false;
     var sections = opts.profile===true ? frameSections(nowMs) : null;
     // Only the registered PlayCanvas app owns time and presentation data.
     let frameApp=null, binding=null, updateEvent=null, destroyEvent=null;

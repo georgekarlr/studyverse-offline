@@ -2,7 +2,7 @@
 // presentation hints. It is never a token, a capability or a source of trust.
 export const GAME_MODE_SOURCE = String.raw`
   var launchHints = typeof window === 'object' && typeof window.name === 'string'
-    ? /^sv-game:(default|low-power|high-performance):(warm|cold)$/.exec(window.name) : null;
+    ? /^sv-game:(default|low-power|high-performance):(warm|cold)(?::quiet)?$/.exec(window.name) : null;
   var gameModeEnabled = !!launchHints;
   var gamePower = launchHints && launchHints[1]!=='default' ? launchHints[1] : null;
   var gameRelief = false;

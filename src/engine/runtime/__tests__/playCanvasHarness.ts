@@ -10,6 +10,7 @@ export function loadGuestSdkInMockEnv(overrides: {
   withWorkerMock?: boolean;
   failWorker?: boolean;
   clockRead?: () => void;
+  telemetry?: boolean;
   launch?: string;
   bridgeOnly?: boolean;
   observer?: unknown;
@@ -49,6 +50,7 @@ export function loadGuestSdkInMockEnv(overrides: {
 
   const mockWindow: Record<string, unknown> = {
     name: overrides.launch,
+    __STUDYVERSE_REPORT_DIAGNOSTIC__: overrides.telemetry===false ? undefined : () => true,
     parent: {},
     devicePixelRatio: overrides.devicePixelRatio ?? 2,
     AudioContext: function MockAudioContext() {},

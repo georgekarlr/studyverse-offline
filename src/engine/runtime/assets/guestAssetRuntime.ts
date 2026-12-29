@@ -47,7 +47,8 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     if (!__entry || typeof __entry.path!=='string') continue;
     __assetManifest.set(__entry.path, __entry);
     ${options.manifest?.length ? `__supportsTextureQuality ||= __rasterTypes.has(__entry.mimeType) ||
-      __rasterTypes.has(__entry.mediaType) || __entry.path.toLowerCase().endsWith('.dds');` : ''}
+      __rasterTypes.has(__entry.mediaType) || __entry.path.toLowerCase().endsWith('.dds') ||
+      (__entry.mimeType || __entry.mediaType)==='model/gltf-binary';` : ''}
   }
   const __policy = typeof window !== 'undefined' && window.__STUDYVERSE_POLICY__ && typeof window.__STUDYVERSE_POLICY__ === 'object'
     ? window.__STUDYVERSE_POLICY__

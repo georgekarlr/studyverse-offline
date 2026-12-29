@@ -150,7 +150,7 @@ export function buildGuestPolicyAndDiagnosticsScript(options: {
   }
   let __lastDiagPostMs = -Infinity;
   let __pendingFrameStats = null;
-  window.__STUDYVERSE_REPORT_DIAGNOSTIC__ = function(rawPayload) {
+  if (!window.name?.endsWith(':quiet')) window.__STUDYVERSE_REPORT_DIAGNOSTIC__ = function(rawPayload) {
     try {
       if (!rawPayload || typeof rawPayload !== 'object' || Array.isArray(rawPayload)) return false;
       const sev = rawPayload.severity === 'warn' || rawPayload.severity === 'error' || rawPayload.severity === 'fatal' ? rawPayload.severity : 'info';

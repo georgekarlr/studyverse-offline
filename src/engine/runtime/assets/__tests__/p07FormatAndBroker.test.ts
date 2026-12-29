@@ -1,5 +1,5 @@
 import { test } from 'node:test';
-import { AppBase, AppOptions, Asset, NullGraphicsDevice, TextureHandler, PIXELFORMAT_SRGBA8, PIXELFORMAT_RGBA8 } from 'playcanvas';
+import { AppBase, AppOptions, Asset, ContainerHandler, NullGraphicsDevice, TextureHandler, PIXELFORMAT_SRGBA8, PIXELFORMAT_RGBA8 } from 'playcanvas';
 import assert from 'node:assert/strict';
 import {
   getUniversalAssetCapabilities,
@@ -53,16 +53,19 @@ function makeMinimalPng(width = 1, height = 1): Uint8Array {
   return buf;
 }
 
-function makeFakeGlb(): Uint8Array {
+function makeFakeGlb(image?:Uint8Array): Uint8Array {
+  const binLen=48+Math.ceil((image?.byteLength ?? 0)/4)*4;
   const jsonText = JSON.stringify({
     asset: { version: '2.0' },
     scenes: [{ nodes: [0] }],
     nodes: [{ mesh: 0 }],
     meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }],
-    buffers: [{ byteLength: 48 }],
+    buffers: [{ byteLength: binLen }],
+    ...(image ? {images:[{bufferView:2,mimeType:'image/png'}],textures:[{source:0}]} : {}),
     bufferViews: [
       { buffer: 0, byteOffset: 0, byteLength: 36, target: 34962 },
       { buffer: 0, byteOffset: 36, byteLength: 12, target: 34963 },
+      ...(image ? [{buffer:0,byteOffset:48,byteLength:image.byteLength}] : []),
     ],
     accessors: [
       { bufferView: 0, byteOffset: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 1] },
@@ -72,7 +75,6 @@ function makeFakeGlb(): Uint8Array {
   const enc = new TextEncoder();
   const rawJson = enc.encode(jsonText);
   const padJsonLen = Math.ceil(rawJson.byteLength / 4) * 4;
-  const binLen = 48;
   const total = 12 + 8 + padJsonLen + 8 + binLen;
   const out = new Uint8Array(total);
   const view = new DataView(out.buffer);
@@ -91,6 +93,7 @@ function makeFakeGlb(): Uint8Array {
   view.setUint16(idxBase, 0, true);
   view.setUint16(idxBase + 2, 1, true);
   view.setUint16(idxBase + 4, 2, true);
+  if (image) out.set(image,binHeader+8+48);
   return out;
 }
 
@@ -746,6 +749,73 @@ test('Unknown image dimensions keep concurrent color and data maps at their requ
   for (const handle of [color,full,small,copy]) handle.dispose();
   assert.equal(counts.closed,counts.decodes);
   app.destroy();api.dispose();
+});
+
+test('Native GLB loads skip textureless models and enforce per-size variants on image-only devices',async t=>{
+  const original=Object.getOwnPropertyDescriptor(globalThis,'Image');
+  let decodes=0, resizes=0;
+  class LocalImage {
+    width=1024; height=512;
+    onload!:()=>void;
+    set src(url:string){
+      assert.match(url,/^blob:/);
+      decodes++;
+      queueMicrotask(()=>this.onload());
+    }
+  }
+  Object.defineProperty(globalThis,'Image',{configurable:true,value:LocalImage});
+  t.after(()=>{
+    if (original) Object.defineProperty(globalThis,'Image',original);
+    else Reflect.deleteProperty(globalThis,'Image');
+  });
+  const device=new NullGraphicsDevice();
+  Object.assign(device,{_isImageBrowserInterface:()=>true,supportsImageBitmap:false,maxTextureSize:2048});
+  const app=new AppBase(device.canvas);
+  app.init(Object.assign(new AppOptions(),{graphicsDevice:device,resourceHandlers:[TextureHandler,ContainerHandler],devtools:false}));
+  const handler=app.loader.getHandler('texture') as TextureHandler;
+  const image=makeMinimalPng();
+  const header=new DataView(image.buffer);
+  header.setUint32(16,1024);
+  header.setUint32(20,512);
+  const files=[makeFakeGlb(),makeFakeGlb(image)].map((data,index)=>({
+    path:index?'mesh.glb':'empty.glb',mediaType:'model/gltf-binary',byteLength:data.byteLength,
+    dataBase64:Buffer.from(data).toString('base64')
+  }));
+  const source=buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest:files.map(f=>({
+    path:f.path,byteLength:f.byteLength,mimeType:f.mediaType
+  }))});
+  const doc={createElement(tag:string){
+    assert.equal(tag,'canvas');
+    return {getContext:()=>({drawImage(src:unknown,x:number,y:number,w:number,h:number){
+      assert.ok(src instanceof LocalImage);
+      assert.deepEqual([x,y,w,h],[0,0,256,128]);
+      resizes++;
+    }})};
+  }};
+  const api=new Function('app','pc','window','document','files','createImageBitmap',source+`
+    __registerPlayCanvasApp(app,pc);
+    __installInlineAssets(files);
+    return window.StudyVerseAssets;
+  `)(app,{Asset},{addEventListener(){},removeEventListener(){}},doc,files,undefined);
+  t.after(()=>{app.destroy();api.dispose();});
+  const before=handler.parsers;
+  const plain=await api.loadModel(app,'empty.glb');
+  assert.equal(await api.loadModel(app,'empty.glb',{maxSize:64}),plain);
+  assert.deepEqual(handler.parsers,before);
+  assert.equal(api.supportsTextureQuality,true);
+  const load=(maxSize:number)=>api.loadModel(app,'mesh.glb',{maxSize});
+  const [small,full]=await Promise.all([load(256),load(1024)]);
+  assert.notEqual(small,full);
+  assert.equal(await load(2048),full);
+  assert.equal(await load(256),small);
+  for (const [model,width] of [[small,256],[full,1024]] as const){
+    const texture=model.resource.textures[0];
+    assert.deepEqual([texture.resource.width,texture.resource.height],[width,width/2]);
+    assert.equal(texture.file.contents,null);
+  }
+  assert.deepEqual([decodes,resizes],[2,1]);
+  for(const asset of [plain,small,full]){asset.unload();app.assets.remove(asset);}
+  assert.equal(app.assets.list().length,0);
 });
 
 test('Native image elements work without bitmap creation and still enforce texture limits',async t=>{

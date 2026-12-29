@@ -72,7 +72,7 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
   frame.setAttribute('sandbox','allow-scripts');
   frame.title=options.session.moduleName;
   frame.style.cssText='display:block;width:100%;height:100%;min-height:240px;border:0';
-  frame.name = gameFrameName();
+  frame.name = gameFrameName(!!options.onDiagnostic);
   frame.srcdoc=srcdoc;
   let phase:Phase='loading',lastSecond:number|null=null,loads=0,consoleCount=0,rejectionConsoleCount=0;
   let disposal:Promise<void>|undefined,resolveDisposal:(()=>void)|undefined;

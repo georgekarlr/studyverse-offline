@@ -31,8 +31,10 @@ export function setGameMode(change:Partial<GameModeOptions>) {
 
 // The sandbox may construct its renderer before the first graphics message.
 // Pass only enumerated hints at frame creation, never change signed game HTML.
-export function gameFrameName() {
-  return options.enabled ? 'sv-game:'+options.power+':'+(options.prewarm?'warm':'cold') : '';
+export function gameFrameName(diagnostics = true) {
+  const launch = options.enabled ? 'sv-game:'+options.power+':'+(options.prewarm?'warm':'cold') : '';
+  // The same exported guest can be mounted in a monitored player later.
+  return diagnostics ? launch : (launch || 'sv-game:off') + ':quiet';
 }
 
 let players=0;

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Entity, EventHandler } from 'playcanvas';
 import { buildGuestAssetRuntimeScript } from '../assets/guestAssetRuntime';
+import { gameFrameName } from '../../../runtime/gameMode';
+import { buildGuestPolicyAndDiagnosticsScript } from '../universal/sandboxBootstrap';
 import { buildGuestSdkFactoryCode } from '../universal/guestSdkSource';
 import { loadGuestSdkInMockEnv, nativeAppTest, performanceApp } from './playCanvasHarness';
 
@@ -1332,7 +1334,7 @@ test('Fixed graphics skip unused presentation timing across caps, overlay and dy
     applyGraphics('performance',{},false,true);
     assert.deepEqual(hooks(),[false,false,false,false]);
     applyGraphics('auto');
-    assert.deepEqual(hooks(),timed);
+    assert.deepEqual(hooks(),[false,true,true,true]);
     applyGraphics('auto',{dynamic:'off'});
     assert.deepEqual(hooks(),silent);
     assert.equal(loop.getStats().fps,0);
@@ -1364,5 +1366,89 @@ test('Enabling timing midway through a capped interval preserves native draw dea
       if (app.draws>before) drawn.push(tick);
     }
     assert.deepEqual(drawn,[1,5,9,13],change);
+  }
+});
+
+test('Automatic quality skips history and draw counters and follows a change in canvas sizing',t=>{
+  let reads=0,buffers=0,drawReads=0;
+  class CountIntervals extends Float64Array {
+    constructor(size:number){
+      super(size);
+      if (size===120) buffers++;
+    }
+  }
+  const {sdk,app,device,applyGraphics,runCleanups}=performanceApp(loadGuestSdkInMockEnv({
+    clockRead:()=>reads++,floatType:CountIntervals as Float64ArrayConstructor
+  }));
+  t.after(runCleanups);
+  Object.defineProperty(app.stats,'drawCallCount',{get(){drawReads++;return 4;}});
+  const loop=sdk.createLoop(()=>{},{emitTelemetry:false});
+  loop.start(app);
+  app.resolutionMode='fixed';
+  assert.equal((applyGraphics('auto').reply as {resolution:boolean}).resolution,false);
+  const start=reads;
+  for (let i=0;i<600;i++) app.step(16);
+  assert.deepEqual([app.draws,reads-start,drawReads,buffers],[600,0,0,0]);
+  assert.ok(!app.hasEvent('frameend') && !app.hasEvent('frameupdate'));
+  applyGraphics('auto',{fps:'30'});
+  const before=reads;
+  for (let i=0;i<240;i++) app.step(1000/120);
+  assert.deepEqual([app.draws-600,reads-before,drawReads,buffers],[60,0,0,0]);
+  applyGraphics('auto');
+  app.resolutionMode='auto';
+  app.stats.gpuFrameTime=29;
+  for (let i=0;i<240;i++) app.step(1000/30);
+  assert.ok(device.maxPixelRatio<1);
+  assert.ok(app.hasEvent('frameend') && !app.hasEvent('frameupdate'));
+  assert.deepEqual([drawReads,buffers],[0,0]);
+  assert.equal(loop.getStats().fps,0);
+  app.step(16);app.step(16);
+  assert.equal(loop.getStats().fps,62.5);
+  assert.equal(buffers,1);
+  assert.ok(drawReads>0);
+  loop.stop();loop.start(app);
+  app.resolutionMode='fixed';
+  app.step(16);
+  const restored=reads;
+  for(let i=0;i<120;i++) app.step(16);
+  assert.equal(reads,restored);
+  assert.equal(app.hasEvent('frameend'),false);
+});
+
+test('Standalone hosts skip periodic reports while retaining game mode, adaptation and local stats',async t=>{
+  const setup=new Function('window','send',buildGuestPolicyAndDiagnosticsScript({
+    diagnosticEventType:'diagnostic',sendExpr:'send'
+  }));
+  for (const monitored of [true,false]){
+    let reports=0;
+    const win={name:gameFrameName(monitored)} as {name:string,__STUDYVERSE_REPORT_DIAGNOSTIC__?:unknown};
+    setup(win,()=>reports++);
+    const telemetry=typeof win.__STUDYVERSE_REPORT_DIAGNOSTIC__==='function';
+    assert.equal(telemetry,monitored);
+    const {app,sdk,mockWindow,applyGraphics,runCleanups,device}=performanceApp(
+      loadGuestSdkInMockEnv({launch:win.name,telemetry})
+    );
+    t.after(runCleanups);
+    // Detect attempts to emit even if the real host has no message receiver.
+    mockWindow.__STUDYVERSE_REPORT_DIAGNOSTIC__=()=>{reports++;};
+    assert.ok(await sdk.prewarmShaders(app,app.scene));
+    applyGraphics('high',{fps:'unlimited'});
+    for(let i=0;i<130;i++) app.step(16);
+    assert.equal(app.hasEvent('frameend'),monitored);
+    assert.equal(reports,monitored?2:0);
+    const loop=sdk.createLoop(()=>{});
+    loop.start(app);
+    for(let i=0;i<130;i++) app.step(16);
+    assert.equal(reports,monitored?4:0);
+    assert.equal(app.hasEvent('frameend'),monitored);
+    applyGraphics('auto');
+    app.stats.gpuFrameTime=29;
+    for(let i=0;i<200;i++) app.step(1000/30);
+    assert.ok(device.maxPixelRatio<1);
+    assert.equal(loop.getStats().fps,monitored?30:0);
+    app.step(1000/30);app.step(1000/30);
+    assert.equal(loop.getStats().fps,30);
+    if (!monitored) assert.equal(reports,0);
+    app.fire('destroy');
   }
 });

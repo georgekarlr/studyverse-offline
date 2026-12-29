@@ -121,18 +121,20 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     let history=null, profile=false, sampleLoops=false, reportLoops=false, gateLoops=false;
     var teardown = [];
     const loops=new Set();
-    // Presentation history and frame limits have independent consumers.
-    // A direct engine import still reports to the host without an SDK loop.
+    // Only consumers of displayed statistics need the interval ring. A
+    // scalable scene can adjust quality using just the preceding draw.
+    let reporting=false;
     function syncSampling() {
       const active=!hostPaused && !binding.idle;
-      const timed=active && (showGpuTimings || sampleLoops ||
-        (automaticGraphics && (!loops.size || dynamicResolution())));
+      reporting=active && hostTelemetry && (showGpuTimings || reportLoops || (!loops.size && automaticGraphics));
+      const collect=active && (reporting || sampleLoops || showGpuTimings);
       binding.profilePreparation(active && (profile || showGpuTimings));
-      if (!!binding.frames!==timed) {
-        if (timed) (history ??= frameIntervals()).reset();
-        binding.frames=timed ? history : null;
+      if (binding.collect!==collect) {
+        binding.collect=collect;
+        binding.frames=null;
+        if (collect && previous!==null) lastReport=previous;
         binding.ticked=false;
-        previous=binding.renderTime=null;
+        binding.renderTime=null;
         binding.drawCalls=undefined;
         binding.missed=binding.longFrames=0;
       }
@@ -167,7 +169,6 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     function report(now) {
       if (now-lastReport<1000) return;
       lastReport=now;
-      if (!reportLoops && !showGpuTimings && (loops.size || !automaticGraphics)) return;
       const metrics={...frameResources(engine),droppedFrames:binding.missed,
         longFrameCount:binding.longFrames,cpuSubmissionMs:binding.native.prep,
         gpuElapsedMs:gpuFrameTime(engine),...binding.frames.read()};
@@ -177,7 +178,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     }
     var binding = {
       app:engine, renderer:engine.graphicsDevice.deviceType,
-      syncLoop, syncSampling, idle:false, onDemand:false, time:0, due:true, missed:0, longFrames:0, frames:null,
+      collect:false, adapting:false, syncLoop, syncSampling, idle:false, onDemand:false, time:0, due:true, missed:0, longFrames:0, frames:null,
       reset:function(){
         syncSampling();
         binding.frames?.reset();previous=null;
@@ -204,27 +205,31 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       interruptPresentation(){previous=null;},
       frame:function(intentional,now){
         if (stopped || document.hidden || hostPaused) {previous=null;return;}
-        const dt=now-previous;
-        // Suspension and device recovery reset the clock explicitly.
-        // Keep the entire active interval, including stalls over a second.
         if (previous===null) {
-          binding.frames.reset();
+          binding.frames?.reset();
           previous=lastReport=now;
           return;
         }
+        const dt=now-previous;
         if (dt<2) return;
         previous=now;
-        // FPS describes actual presentations. Deliberately skipped engine
-        // ticks are not missed deadlines or evidence of a GPU bottleneck.
-        binding.frames.add(dt);
-        if (!intentional) {
-          const budget=frameBudget();
-          if (dt>Math.max(34,budget*1.5)) binding.longFrames++;
-          if (dt>budget*1.5+1) binding.missed+=Math.max(1,Math.round(dt/budget)-1);
-          if (automaticGraphics && dynamicResolution() && binding.sampleAllowed())
-            samplePresentation(binding,dt,now);
+        if (binding.collect) {
+          // Defer allocation until an interval is actually consumed. Reuse
+          // the buffer after pauses without retaining old measurements.
+          if (!binding.frames) {
+            if (history) history.reset();
+            else history=frameIntervals();
+            binding.frames=history;
+          }
+          history.add(dt);
+          if (!intentional) {
+            const budget=frameBudget();
+            if (dt>Math.max(34,budget*1.5)) binding.longFrames++;
+            if (dt>budget*1.5+1) binding.missed+=Math.max(1,Math.round(dt/budget)-1);
+          }
+          if (reporting) report(now);
         }
-        report(now);
+        if (!intentional && binding.adapting) samplePresentation(binding,dt,now);
       }
     };
     function destroyed(){binding.dispose(true);}
@@ -246,6 +251,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     // Give a newly constructed application time to choose manual rendering
     // before its first loop or framerender, even with a preset already set.
     let held=false, capped=false, period=0, nextDue=0, tickTime=0;
+    let watchScale=false;
     let frameEvent,renderEvent,postEvent,endEvent,prepEvent;
     function listen(handle,wanted,name,fn){
       if (wanted===!!handle) return handle;
@@ -254,7 +260,16 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       return null;
     }
     binding.sampleEvents=function(active,gateLoops){
-      const timed=active && !!binding.frames;
+      watchScale=active && automaticGraphics && dynamicResolution();
+      const adapt=watchScale && binding.sampleAllowed();
+      if (binding.adapting!==adapt) {
+        binding.adapting=adapt;
+        if (!adapt) {
+          yieldResolution(binding);
+          binding.native.stopProbe();
+        }
+      }
+      const timed=binding.collect || adapt;
       const rate=active && (automaticGraphics || gateLoops) ? graphicsRate() : 0;
       const interval=rate ? 1000/rate : 0;
       // Changing a stats consumer must never pull the next draw forward.
@@ -264,9 +279,12 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       }
       capped=automaticGraphics && period>0;
       const control=capped || (active && automaticGraphics && (binding.onDemand || graphicsScale!==1));
-      if (timed!==!!endEvent) presented=intentional=false;
-      frameEvent=listen(frameEvent,timed || rate>0,'frameupdate',frameUpdate);
-      renderEvent=listen(renderEvent,timed || control,'framerender',beforeRender);
+      if (timed!==!!endEvent) {
+        presented=intentional=false;
+        binding.interruptPresentation();
+      }
+      frameEvent=listen(frameEvent,binding.collect || rate>0,'frameupdate',frameUpdate);
+      renderEvent=listen(renderEvent,watchScale || timed || control,'framerender',beforeRender);
       postEvent=listen(postEvent,active,'postrender',rendered);
       endEvent=listen(endEvent,timed,'frameend',endFrame);
     };
@@ -302,7 +320,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
           if (binding.due) nextDue=(!nextDue || tickTime-nextDue>=period ? tickTime : nextDue)+period;
         }
       }
-      if (!binding.frames) return;
+      if (!binding.collect) return;
       binding.ticked=true;
       binding.time=tickTime;
       // A skipped tick must not erase the last rendered draw count.
@@ -318,7 +336,6 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         binding.native.clearPreparation();
       }
     };
-    binding.syncSampling();
     binding.usesLoop=function(){return !!(app.autoRender || held || binding.onDemand) && !app.xr?.active;};
     binding.sceneScale=function(){
       return !!(binding.camera && binding.camera.frame.enabled!==false && !app.xr?.active &&
@@ -348,7 +365,10 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     binding.apply=function(){
       binding.canResize();
       applyScale();
+      if (watchScale && binding.adapting!==binding.sampleAllowed()) binding.syncSampling();
     };
+    binding.canResize();
+    binding.syncSampling();
     // A managed cap requests due frames only. Keep every native update,
     // honor explicit draws between deadlines and let XR own presentation.
     function beforeRender(){
@@ -358,11 +378,11 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       }
       if (app.autoRender && (capped || binding.onDemand ||
           (automaticGraphics && document.hidden))) binding.syncPresentation();
-      if (binding.camera && binding.camera.active!==binding.sceneScale()) binding.apply();
-      if (ratio && autoSize!==(app.resolutionMode===library.RESOLUTION_AUTO)) {
-        binding.canResize();
-        applyScale();
-      }
+      if ((binding.camera && binding.camera.active!==binding.sceneScale()) ||
+          (ratio && autoSize!==(app.resolutionMode===library.RESOLUTION_AUTO))) binding.apply();
+      // Native projects may change autoRender or enable their CameraFrame
+      // without going through a host setting. Only rebind on a transition.
+      else if (watchScale && binding.adapting!==binding.sampleAllowed()) binding.syncSampling();
       if (capped && held && binding.due && !binding.onDemand &&
           !document.hidden && !app.renderNextFrame) app.renderNextFrame=true;
       if (prepEvent) binding.renderTime=(app.autoRender || app.renderNextFrame) ? performance.now() : null;
@@ -381,15 +401,15 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       }
       if (drew) {
         binding.native.checkMemory(now);
-        if (binding.frames) binding.frame(intentional,now);
+        binding.frame(intentional,now);
         intentional=false;
-      } else if (binding.frames && binding.due && !intentional) {
+      } else if (binding.due && !intentional) {
         intentional=true;
         yieldResolution(binding);
       }
     }
     function rendered(){
-      if (binding.frames) presented=true;
+      if (endEvent) presented=true;
       // PlayCanvas records this timestamp before every render, even when
       // the project renders manually between native update ticks.
       else if (!document.hidden && !app.xr?.active)
@@ -408,6 +428,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       document.removeEventListener('visibilitychange',resetSamples);
       device.off?.('devicerestored',resetSamples);
       app.off('start',applicationStarted);
+      binding.collect=false;
       binding.sampleEvents(false);
       binding.profilePreparation(false);
       if (held) app.autoRender=true;

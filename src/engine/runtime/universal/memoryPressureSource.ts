@@ -69,7 +69,7 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
     } : {};
   }
   function notifyMemory() {
-    if (memoryStopped || reportTimer!==null || typeof setTimeout!=='function') return;
+    if (!hostTelemetry || memoryStopped || reportTimer!==null || typeof setTimeout!=='function') return;
     reportTimer=setTimeout(function(){
       reportTimer=null;
       if (!memoryStopped) emitSdkDiagnostic({stage:'render',severity:'info',code:'unknown_error',metrics:frameResources()});

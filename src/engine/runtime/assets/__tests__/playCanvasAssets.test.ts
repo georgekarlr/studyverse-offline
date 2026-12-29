@@ -1051,12 +1051,13 @@ test('Container failure drops only the model context and reuses the app parser o
   const env=makeGuest('DXT1',async()=>({}));
   const pending=env.api.loadModel(env.app,'model.glb');
   await flush();
-  assert.equal(env.parsers.size,1);
+  assert.equal(env.parsers.size,0);
   assert.equal(parsers.size,0);
   assert.equal(requests.length,0);
-  const [parser]=env.parsers;
   const input={bufferView:0,mimeType:'image/png',name:'surface'};
   (env.app.assets.list()[0].options as any).image.preprocess(input);
+  assert.equal(env.parsers.size,1);
+  const [parser]=env.parsers;
   const query={ext:'png',asset:{name:input.name+'-1',file:{contents:new ArrayBuffer(1)}}};
   assert.equal(parser.canParse(query),true);
   env.requests[0].complete('bad container');
@@ -1080,7 +1081,7 @@ test('Simultaneous GLBs and raster textures share one parser and independent res
   const sizes=[512,1024];
   const models=sizes.map((maxSize,i)=>api.loadModel(app,'model.glb',{revision:String(i),maxSize}));
   await flush();
-  const [parser]=parsers;
+  assert.equal(parsers.size,0);
   const images=app.assets.list().map(model=>{
     const hooks=(model.options as any).image;
     const input={bufferView:0,mimeType:'image/png',name:'surface'};
@@ -1092,6 +1093,7 @@ test('Simultaneous GLBs and raster textures share one parser and independent res
     return {hooks,input,asset};
   });
   assert.equal(images.length,2);
+  const [parser]=parsers;
   const tile=await api.loadTexture(app,'tile.png');
   assert.deepEqual([...parsers],[parser]);
   // Complete in reverse order. The first model must remain routable.

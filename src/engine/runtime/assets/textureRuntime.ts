@@ -38,7 +38,7 @@ export const TEXTURE_RUNTIME = String.raw`
     __optimizedTextures++;
     __avoidedTextureBytes+=bytes;
     // Static scenes might never start a telemetry loop.
-    if (__textureReportTimer===null) {
+    if (__textureReportTimer===null && typeof window.__STUDYVERSE_REPORT_DIAGNOSTIC__==='function') {
       __textureReportTimer=setTimeout(()=>{
         __textureReportTimer=null;
         if (!__assetDisposed) __emitAssetDiagnostic('unknown_error','decode','info');
@@ -47,7 +47,7 @@ export const TEXTURE_RUNTIME = String.raw`
   }
 
   // PlayCanvas selects ImageBitmap or an image element for this device.
-  // Only the resize path requires browser bitmap creation.
+  // Only oversized sources need preprocessing before native texture upload.
   const __bitmapOptions={premultiplyAlpha:'none',colorSpaceConversion:'none'};
   function __nativeImageAvailable(device){
     return device.supportsImageBitmap ? typeof createImageBitmap==='function' : typeof Image==='function';
@@ -58,7 +58,7 @@ export const TEXTURE_RUNTIME = String.raw`
     if (!__rasterTypes.has(type)) throw Error('Choose a PNG, JPEG, WebP or AVIF texture.');
     const limit=entry.limit;
     if (!entry.native && typeof createImageBitmap!=='function' &&
-        (!parser?.load || __fitTexture(meta.width,meta.height,limit)))
+        (!parser?.load || (typeof document==='undefined' && __fitTexture(meta.width,meta.height,limit))))
       throw Error('This device needs an image within the selected texture limit.');
     return __queueBitmapRead(opts,async()=>{
       const bytes=await __readAssetBuffer(clean,{...opts,cache:false},true);
@@ -70,14 +70,29 @@ export const TEXTURE_RUNTIME = String.raw`
     },meta.byteLength);
   }
 
+  // Image-only devices have no bitmap resize operation. Downsample once
+  // before TextureHandler.open, retaining only the sized source for restore.
+  function __resizeImage(image,size){
+    if (typeof document==='undefined') throw Error('This device needs an image within the selected texture limit.');
+    const source=document.createElement('canvas');
+    source.width=size.resizeWidth;
+    source.height=size.resizeHeight;
+    const context=source.getContext('2d');
+    if (!context) throw Error('This device needs an image within the selected texture limit.');
+    context.imageSmoothingQuality='high';
+    context.drawImage(image,0,0,source.width,source.height);
+    return source;
+  }
+
   async function __decodeBitmap(bytes,type,meta,limit,signal,parser,asset){
+    const canBitmap=typeof createImageBitmap==='function' && parser?.device?.supportsImageBitmap!==false;
     let w=meta.width, h=meta.height;
     const resize=__fitTexture(w,h,limit);
     let bitmap;
     try {
       // PlayCanvas decodes full-size pixels with straight alpha and no
       // color conversion. Provide only brokered contents, never a network URL.
-      if (resize) {
+      if (resize && canBitmap) {
         try {
           bitmap=await createImageBitmap(new Blob([bytes],{type}),{...__bitmapOptions,...resize});
         } catch (error) {
@@ -93,6 +108,7 @@ export const TEXTURE_RUNTIME = String.raw`
             (error,image)=>error ? reject(error) : resolve(image),asset));
         } finally {asset.file.contents=null;}
       } else if (!bitmap) {
+        if (!canBitmap) throw Error('This device needs an image within the selected texture limit.');
         bitmap=await createImageBitmap(new Blob([bytes],{type}),__bitmapOptions);
       }
       __checkAssetWork(signal);
@@ -100,9 +116,9 @@ export const TEXTURE_RUNTIME = String.raw`
         w=bitmap.width;h=bitmap.height;
         const fallback=__fitTexture(w,h,limit);
         if (fallback) {
-          if (typeof createImageBitmap!=='function') throw Error('This device needs an image within the selected texture limit.');
           const original=bitmap;
-          bitmap=await createImageBitmap(original,{...__bitmapOptions,...fallback});
+          bitmap=canBitmap ? await createImageBitmap(original,{...__bitmapOptions,...fallback})
+            : __resizeImage(original,fallback);
           original.close?.();
           __checkAssetWork(signal);
         }
@@ -235,7 +251,7 @@ export const TEXTURE_RUNTIME = String.raw`
   // before upload, preserving PlayCanvas gamma, mip and sampler decisions.
   let __modelSequence=0;
   const __modelTag='sv-model-';
-  function __loadEmbeddedImage(app,handler,asset,done,{limit,signal,priority,children,dimensions}){
+  function __loadEmbeddedImage(app,parser,asset,done,{limit,signal,priority,children,dimensions}){
     const bytes=asset.file.contents;
     const png=/\.png$/i.test(asset.file.filename);
     const type=png ? 'image/png' : 'image/jpeg';
@@ -251,30 +267,24 @@ export const TEXTURE_RUNTIME = String.raw`
     }
     children.add(asset);
     __queueBitmap({signal,priority},()=>
-      __decodeBitmap(bytes,type,meta,limit,signal,handler.imgParser,asset)
+      __decodeBitmap(bytes,type,meta,limit,signal,parser,asset)
     ).then(bitmap=>{
+      asset.file.contents=null;
       if (signal.aborted || __assetDisposed || !app.graphicsDevice) {
-        bitmap.close();
+        bitmap.close?.();
         done(Error('Model texture loading stopped.'));
         return;
       }
       dimensions.edge=Math.max(dimensions.edge,meta.width||0,meta.height||0,
         __textureSizes.get(meta)||0,bitmap.width,bitmap.height);
-      asset.once('unload',()=>bitmap.close());
-      try {done(null,bitmap);} finally {asset.file.contents=null;}
-    },error=>done(error));
+      if (bitmap.close) asset.once('unload',()=>bitmap.close());
+      done(null,bitmap);
+    },error=>{asset.file.contents=null;done(error);});
   }
   function __limitModelImages(app,model,opts,signal,limit,dimensions){
-    const handler=app.assets.loader?.getHandler?.('texture');
-    if (!handler?.addParser || !handler.removeParser || !handler.imgParser?.open ||
-        typeof createImageBitmap!=='function' || app.graphicsDevice.supportsImageBitmap===false ||
-        model.options?.image) return;
-    const state=__engineFor(app);
-    __installTextureParser(app,state);
-    const prefix=__modelTag+(++__modelSequence)+'-';
+    if (model.options?.image) return;
     const original=model.options;
-    const names=new Map(), children=new Set();
-    state.models.set(prefix,{limit,signal,priority:opts.priority,children,dimensions});
+    let prefix, models, names, children;
     function restoreName(image,label){
       if (label===undefined) delete image.name;
       else image.name=label;
@@ -283,12 +293,23 @@ export const TEXTURE_RUNTIME = String.raw`
     // textures. Restore authored labels before material construction.
     model.options={...original,image:{
       preprocess(image){
-        if (!Number.isInteger(image.bufferView) || !['image/png','image/jpeg'].includes(image.mimeType)) return;
+        if (!Number.isInteger(image.bufferView) || (image.mimeType!=='image/png' && image.mimeType!=='image/jpeg')) return;
+        // PlayCanvas calls preprocess before creating the texture asset.
+        // A model with no embedded images never touches TextureHandler.
+        if (!names) {
+          const state=__engineFor(app);
+          __installTextureParser(app,state);
+          prefix=__modelTag+(++__modelSequence)+'-';
+          names=new Map();
+          children=new Set();
+          models=state.models;
+          models.set(prefix,{limit,signal,priority:opts.priority,children,dimensions});
+        }
         names.set(image,image.name);
         image.name=prefix+(image.name || 'gltf-texture');
       },
       postprocess(image,asset){
-        if (!names.has(image)) return;
+        if (!names?.has(image)) return;
         restoreName(image,names.get(image));
         names.delete(image);
         if (asset.name.startsWith(prefix)) asset.name=asset.name.slice(prefix.length);
@@ -296,8 +317,9 @@ export const TEXTURE_RUNTIME = String.raw`
       }
     }};
     return function(failed){
-      state.models.delete(prefix);
       model.options=original;
+      if (!names) return;
+      models.delete(prefix);
       // A failed GLB can skip postprocess for some embedded images.
       for (const [image,label] of names) restoreName(image,label);
       names.clear();
@@ -336,7 +358,7 @@ export const TEXTURE_RUNTIME = String.raw`
         const entry=__textureOwners.get(asset);
         if (entry?.data) return done(null,entry.data);
         const model=modelFor(asset);
-        if (model) return __loadEmbeddedImage(app,handler,asset,done,model);
+        if (model) return __loadEmbeddedImage(app,state.imageParser,asset,done,model);
         done(Error('Texture source unavailable.'));
       },
       open(url,data,device,options){

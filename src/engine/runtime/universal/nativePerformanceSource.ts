@@ -44,6 +44,10 @@ export const NATIVE_PERFORMANCE_SOURCE = String.raw`
         sync(now);
       }
     }
+    function stopProbe(){
+      until=retry=0;
+      if (!showGpuTimings) release();
+    }
     function prepared(){
       // framerender listeners finish immediately before prerender. This
       // includes project listeners outside createLoop, excludes app.render.
@@ -89,7 +93,7 @@ export const NATIVE_PERFORMANCE_SOURCE = String.raw`
     device.on?.('devicelost',lost);
     binding.cleanup(dispose);
     reset();
-    return {sync,reset,probe,expire,checkMemory,sampleLoad,invalidate,prepared,
+    return {sync,reset,probe,stopProbe,expire,checkMemory,sampleLoad,invalidate,prepared,
       clearPreparation(){prep=null;},
       get prep(){return prep;},
       get cpu(){return cpu;},

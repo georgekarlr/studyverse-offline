@@ -75,7 +75,7 @@ export function mountPreparedIndependentSandbox(
   frame.setAttribute('sandbox', 'allow-scripts');
   frame.title = options.independent.moduleName;
   frame.style.cssText = 'display:block;width:100%;height:100%;min-height:280px;border:0';
-  frame.name = gameFrameName();
+  frame.name = gameFrameName(!!options.onDiagnostic);
   frame.srcdoc = srcdoc;
 
   let mountPhase: MountPhase = 'loading';
