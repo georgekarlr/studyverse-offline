@@ -105,7 +105,9 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
   const immersive = recoveryGate === 'active' && !mountError;
   const { root, nativeFullscreen, fullscreenSupported, fullscreenNotice, toggleFullscreen } =
     useImmersivePresentation(immersive);
-  const gamePerformance=useGamePerformance(root,immersive && active,{store:diagnosticsStore},launch.module.id,props.owner);
+  const overlayOpen = state?.phase === 'exit_confirm';
+  const [menuOpen,setMenuOpen]=useState(false);
+  const gamePerformance=useGamePerformance(root,immersive && active,{store:diagnosticsStore},launch.module.id,props.owner,menuOpen || overlayOpen || confirmExitNoSave);
   const menuRef = useRef<HTMLDialogElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -115,9 +117,8 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
   };
   const openMenu = () => {
     const d = menuRef.current;
-    if (d && !d.open) { gamePerformance.refresh(); d.showModal(); }
+    if (d && !d.open) { setMenuOpen(true); d.showModal(); }
   };
-  const overlayOpen = state?.phase === 'exit_confirm';
 
   useEffect(() => {
     if (overlayOpen || confirmExitNoSave || !immersive) closeMenu();
@@ -643,7 +644,7 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
             </p>
           )}
           <dialog
-            ref={menuRef}
+            ref={menuRef} onClose={()=>setMenuOpen(false)}
             aria-label="Independent game controls"
             className="adventure-immersive-dialog app-confirm-dialog m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border-0 bg-transparent p-0 backdrop:bg-slate-950/60"
             onClick={(e) => {

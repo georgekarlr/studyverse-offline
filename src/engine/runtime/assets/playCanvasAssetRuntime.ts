@@ -53,8 +53,15 @@ export const PLAYCANVAS_ASSET_RUNTIME = String.raw`
         work.decoding=true;
         const asset = existing || new pc.Asset(type, type, {url, filename:clean});
         asset.file.contents = contents;
+        const finishImages=model && typeof __limitModelImages==='function'
+          ? __limitModelImages(app,asset,opts,controller.signal) : null;
         return new Promise((resolve,reject) => {
+          let finished=false;
           const finish = ok => {
+            if (finished) return;
+            finished=true;
+            if (!ok) controller.abort();
+            finishImages?.(!ok);
             asset.off('load', loaded);
             asset.off('error', failed);
             controller.signal.removeEventListener('abort', failed);

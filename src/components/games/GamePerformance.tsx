@@ -1,6 +1,6 @@
 import {GameWorkload} from './GameWorkload';
 import {useGameMode} from './useGameMode';
-import React, {useEffect, useRef, useState, type RefObject} from 'react';
+import React, {useEffect, useState, type RefObject} from 'react';
 import {Activity} from 'lucide-react';
 import type {RuntimeDiagnosticsSnapshot, RuntimeDiagnosticsStore} from '../../engine/runtime/graphicsDiagnostics';
 
@@ -38,9 +38,8 @@ type Source = {store:RuntimeDiagnosticsStore} | {snapshot:RuntimeDiagnosticsSnap
 
 // A preference can never update study or game state. Only the current frame
 // receives a preset, with a one-use reply port for feature detection.
-export function useGamePerformance(root:RefObject<HTMLElement|null>, enabled:boolean, source:Source, id:string, standaloneOwner?:string) {
+export function useGamePerformance(root:RefObject<HTMLElement|null>, enabled:boolean, source:Source, id:string, standaloneOwner?:string, suspended=false) {
   const {options,awake}=useGameMode(enabled);
-  const checkSupport=useRef<(() => void) | null>(null);
   const session = useStudyPlatform();
   const owner = session?.owner ?? standaloneOwner ?? '';
   // Session games resume their exact checkpoint. Standalone games start
@@ -105,17 +104,16 @@ export function useGamePerformance(root:RefObject<HTMLElement|null>, enabled:boo
         type:'STUDYVERSE_GRAPHICS_PRESET',
         mode:mode==='battery' ? 'performance' : mode,
         batterySaver:mode==='battery',
-        autoScale, advanced, gameMode:options.enabled, profileGpu:visible,
+        autoScale, advanced, gameMode:options.enabled, profileGpu:visible, suspended,
       };
       try{frame.contentWindow.postMessage(preset,'*',[channel.port2]);}
       catch{unavailable();}
     };
     const load=(e:Event)=>{if(e.target instanceof HTMLIFrameElement)sync();};
-    checkSupport.current=sync;
     container.addEventListener('load',load,true);
     sync();
-    return ()=>{checkSupport.current=null;stop();container.removeEventListener('load',load,true);};
-  },[root,enabled,mode,overrides,options.enabled,visible]);
+    return ()=>{stop();container.removeEventListener('load',load,true);};
+  },[root,enabled,mode,overrides,options.enabled,visible,suspended]);
   // Collapse duplicate presets when the game exposes only one control.
   const selection=support==='fps'&&mode==='high'?'balanced':
     support==='resolution'&&mode==='ultra'?'high':mode;
@@ -160,7 +158,7 @@ export function useGamePerformance(root:RefObject<HTMLElement|null>, enabled:boo
     </label>}
     {owner && <GameProfileControls key={id} checking={support==='pending'} support={advancedSupport} owner={owner} id={id} value={settings} onChange={change} />}
   </section>;
-  return {controls,settings,refresh:()=>checkSupport.current?.(),
+  return {controls,settings,
     overlay:visible&&enabled?<PerformanceOverlay source={source} menuOnLeft={settings.menuSide==='left'}/>:null};
 }
 

@@ -69,11 +69,40 @@ export const ADVANCED_GRAPHICS_SOURCE = String.raw`
     try {handler(effectiveEffect(key));}
     catch (_e) {effectHandlers[key].delete(handler);}
   }
+  // A registered CameraFrame already upscales the 3D scene before the UI.
+  // Keep the backing store at its authored resolution, using one scale only.
+  function useCameraScale(frame,subscriptions,release){
+    const app=frame?.app, binding=appBindings.get(app);
+    if (!binding || binding.camera || !Number.isFinite(frame.rendering?.renderTargetScale) ||
+        typeof frame.update!=='function') return;
+    const value=managedNumber(()=>frame.rendering.renderTargetScale, next=>{
+      frame.rendering.renderTargetScale=next;
+      if (frame.enabled!==false && app.graphicsDevice) frame.update();
+    },(base,scale)=>scale===1 ? base : Math.max(.1,base*scale));
+    binding.camera={frame,active:false,scale(scale){
+      this.active=binding.sceneScale();
+      value(scale);
+    }};
+    function destroyed(){release(true);}
+    app.once('destroy',destroyed);
+    subscriptions.push(function(destroying){
+      app.off('destroy',destroyed);
+      binding.camera=null;
+      if (!destroying && app.graphicsDevice) {
+        value(1);
+        binding.apply();
+        binding.reset();
+      }
+    });
+    binding.apply();
+    binding.reset();
+  }
   function registerGraphicsEffects(options) {
     var subscriptions=[], restore=[];
     // Reuse authored passes and lights. Never introduce a second camera
     // pipeline or allocate a render target for an unrequested effect.
     var frame=options?.cameraFrame;
+    if (options?.sceneScale!==false) useCameraScale(frame,subscriptions,release);
     if (frame?.rendering && typeof frame.update==='function' && !options.antiAliasing) {
       var base=frame.rendering.samples, device=frame.app.graphicsDevice;
       options=Object.assign({},options,{antiAliasing:function(level){
@@ -95,8 +124,12 @@ export const ADVANCED_GRAPHICS_SOURCE = String.raw`
       options=Object.assign({},options,{shadows:function(level){
         var limit=level==='low' ? 512 : level==='medium' ? 1024 : 2048;
         lights.forEach(function(saved){
-          saved.light.castShadows=level===null ? saved.cast : level!=='off';
-          if (level!=='off') saved.light.shadowResolution=level===null ? saved.resolution : limit;
+          const relief=gameRelief && !graphicsOverrides.shadows;
+          // Automatic relief is a cap, never permission to create a shadow
+          // map or increase its size. Explicit menu choices remain in charge.
+          saved.light.castShadows=level===null || relief ? saved.cast : level!=='off';
+          if (level!=='off') saved.light.shadowResolution=level===null ? saved.resolution :
+            relief ? Math.min(saved.resolution,limit) : limit;
         });
       }});
       restore.push(options.shadows);
@@ -110,9 +143,10 @@ export const ADVANCED_GRAPHICS_SOURCE = String.raw`
     });
     if (!subscriptions.length) throw Error('Provide a shadows or antiAliasing callback.');
     return release;
-    function release(){
+    function release(destroying){
       if (!subscriptions.length) return;
-      while(subscriptions.length) subscriptions.pop()();
+      while(subscriptions.length) subscriptions.pop()(destroying===true);
+      if (destroying===true) {restore.length=0;return;}
       while(restore.length) {try {restore.pop()(null);} catch (_e) {}}
     };
   }
@@ -127,7 +161,7 @@ export const ADVANCED_GRAPHICS_SOURCE = String.raw`
   function advancedCapabilities(support) {
     var timed=adaptiveLoops>0;
     if (automaticGraphics) engineBindings.forEach(function(binding){
-      if (binding.resolution && binding.hasFrameSamples && binding.sampleAllowed()) timed=true;
+      if ((binding.resolution || binding.sceneScale()) && binding.hasFrameSamples && binding.sampleAllowed()) timed=true;
     });
     return {
       fps:support.fps, scale:support.resolution, dynamic:support.resolution && timed,

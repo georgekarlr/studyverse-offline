@@ -8,7 +8,7 @@
 
 export const UNIVERSAL_SDK_PACKAGE_NAME = 'studyverse/sdk';
 export const UNIVERSAL_SDK_BUILTIN_ID = '__builtin:studyverse/sdk';
-export const UNIVERSAL_SDK_VERSION = '4.1.0';
+export const UNIVERSAL_SDK_VERSION = '4.2.0';
 
 export const UNIVERSAL_SDK_EXPORTS = [
   'SDK_VERSION',
@@ -68,7 +68,7 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
     summary: 'Registers and mounts native custom elements/Shadow DOM safely inside a container.',
   },
   { name: 'setAutomaticGraphics', summary: 'Pass false before engine construction to own frame rate and resolution. Explicit SDK helpers retain their own adaptive option.' },
-  { name: 'registerGraphicsEffects', summary: 'Connect an existing PlayCanvas cameraFrame and shadowLights array with adaptive real-time shadow cadence (shadowInterval:1 keeps full rate) or supply shadows and antiAliasing callbacks to Advanced graphics. Each receives a supported level or null to restore the game default. Returns an unregister function.' },
+  { name: 'registerGraphicsEffects', summary: 'Connect an existing PlayCanvas cameraFrame (sceneScale:false opts out of scene-only resolution scaling) and shadowLights array with adaptive real-time shadow cadence (shadowInterval:1 keeps full rate) or supply shadows and antiAliasing callbacks to Advanced graphics. Each receives a supported level or null to restore the game default. Returns an unregister function.' },
   { name: 'getPerformanceProfile', summary: 'Returns an advisory tier, particleScale, shadowInterval and lodScale based on device hints, graphics settings and current pressure.' },
   { name: 'prewarmShaders', summary: 'After app.start(), await prewarmShaders(app, app.scene) during loading. Calls PlayCanvas app.precompile() when Game Mode requests it. Returns false if disabled or no engine tick is running.' },
   { name: 'bindGraphicsEngine', summary: 'Used by the compiler to connect bundled engines to the graphics menu. Do not wrap managed engines again.' },
@@ -76,7 +76,7 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   { name: 'supportsWasmSimd', summary: 'Check WebAssembly SIMD support before choosing a compatible module.' },
   {
     name: 'createLoop',
-    summary: 'Use loop.start(app) with a started PlayCanvas application to share the presentation deadline. Optionally await loop.prepare(app, stage, signal) first to stage assets and warm shaders. Pass simulate, fixedDt and maxSubSteps for fixed simulation before frame capping. The fourth tick argument gives interpolation alpha. With autoRender off, requestRender:true requests draws unless tick returns false. With one running app, loop.start() adopts its clock. Manual projects without a running app use browser frames. Both support visibility pause, bounded dt, timing stats and qualityHelper sampling. Set profile:true for tick(dt, elapsed, mark) and call mark with physics, animation, effects or render after each section.',
+    summary: 'Use loop.start(app) with a started PlayCanvas application to share the presentation deadline. Optionally await loop.prepare(app, stage, signal) first to stage assets and warm shaders. Pass simulate, fixedDt and maxSubSteps for fixed simulation before frame capping. The fourth tick argument gives interpolation alpha. Use requestRender:true to draw on demand and return false for idle frames. Pause all loops to suppress automatic draws. Each app shares one diagnostics report. With one running app, loop.start() adopts its clock. Manual projects without a running app use browser frames. Both support visibility pause, bounded dt and timing stats. Set profile:true for tick(dt, elapsed, mark) and call mark with physics, animation, effects or render after each section.',
   },
   {
     name: 'createFixedStep',
@@ -112,7 +112,7 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   },
   {
     name: 'createQualityHelper',
-    summary: 'Adaptive render quality helper (low/medium/high) informed by hardware capabilities, pause state, and slow-frame hysteresis.',
+    summary: 'Adaptive detail presets follow managed PlayCanvas quality, device hints and pressure. Use recordFrameTime only for independent clocks.',
   },
   {
     name: 'attachContextLossHandler',

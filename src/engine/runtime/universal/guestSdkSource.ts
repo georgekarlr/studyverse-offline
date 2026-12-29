@@ -285,23 +285,31 @@ export function buildGuestSdkFactoryCode(): string {
     var intervals = null;
     var cpuSubmissionMs = null;
     var gpuElapsedMs = null;
-    var lastTelemetryEmitMs = 0, lastPresentation = -1;
+    var lastTelemetryEmitMs = 0;
     var consecutiveSlowFrames = 0;
     var fallbackGate = null;
     var adaptive = opts.adaptive !== false;
     if (adaptive) adaptiveLoops++;
-    var clock = {recover:function(app){
-      if (frameApp===app) {
+    var clock = {
+      requestRender:opts.requestRender===true, telemetry:emitTelemetry, active:false,
+      bound:function(){return !!binding;},
+      contribute:function(metrics){
+        if (gpuElapsedMs!==null) metrics.gpuElapsedMs=gpuElapsedMs;
+        if (!sections) return;
+        const times=sections.stats();
+        for (const key of Object.keys(times)) if (times[key]!=null)
+          metrics[key]=(metrics[key] || 0)+times[key];
+        sections.reset();
+      },
+      reset:function(){
         prevTime=0;
         lastUpdate=null;
+        consecutiveSlowFrames=0;
+        fallbackGate=null;
         sections?.reset();
+        intervals?.reset();
       }
-    },reset:function(){
-      fallbackGate = null;
-      sections?.reset();
-      slowTime = fastTime = 0;
-      intervals?.reset();
-    }};
+    };
     function nowMs() {
       return typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
     }
@@ -321,8 +329,8 @@ export function buildGuestSdkFactoryCode(): string {
         worstFrameIntervalMs: stats?.worstFrameIntervalMs ?? null,
         cpuSubmissionMs: binding?.ticked ? binding.native.prep : cpuSubmissionMs,
         gpuElapsedMs: gpuElapsedMs !== null ? Math.round(gpuElapsedMs * 100) / 100 : gpuFrameTime(frameApp || soleApp()),
-        paused: paused,
-        running: running && !paused && !disposed,
+        paused: paused || hostPaused,
+        running: running && !hostPaused && !paused && !disposed,
         elapsed: elapsed
       };
     }
@@ -330,7 +338,7 @@ export function buildGuestSdkFactoryCode(): string {
       return paused || (pauseOnHidden && typeof document !== 'undefined' && document.hidden);
     }
     function schedule() {
-      if (!running || disposed || rafId || suspended()) return;
+      if (!running || disposed || rafId || suspended() || (hostPaused && !frameApp)) return;
       if (frameApp) {
         if (!subscribed) {
           frameApp.on('framerender', frame);
@@ -349,13 +357,9 @@ export function buildGuestSdkFactoryCode(): string {
       }
     }
     function maybeEmitTelemetry(curMs) {
-      if (!emitTelemetry || !(binding?.ticked ? binding.frames.count : intervals?.count)) return;
+      if (binding?.ticked || !emitTelemetry || !intervals?.count) return;
       if (typeof document !== 'undefined' && document.hidden) return;
       if (curMs - lastTelemetryEmitMs < 1000) return;
-      if (binding?.ticked) {
-        if (binding.presentations===lastPresentation) return;
-        lastPresentation=binding.presentations;
-      }
       lastTelemetryEmitMs = curMs;
       var s = getStats();
       sections?.reset();
@@ -380,7 +384,8 @@ export function buildGuestSdkFactoryCode(): string {
     function frame(ts) {
       rafId = 0;
       if (!running || disposed) return;
-      if (suspended()) {
+      if (hostPaused || suspended()) {
+        lastUpdate=null;
         prevTime = 0;
         return;
       }
@@ -411,7 +416,7 @@ export function buildGuestSdkFactoryCode(): string {
           if (!intervals) intervals=frameIntervals();
           intervals.add(Math.min(60000,rawMs));
         }
-        if (quality && typeof quality.recordFrameTime === 'function') {
+        if (quality && (!binding?.ticked || !managedQuality.has(quality)) && typeof quality.recordFrameTime === 'function') {
           try { quality.recordFrameTime(rawMs); } catch (_e) {}
         }
         if (rawMs > (slowFrameMs || Math.max(34,frameBudget()*1.5))) {
@@ -452,7 +457,7 @@ export function buildGuestSdkFactoryCode(): string {
     }
     function syncSchedule() {
       lastUpdate=null;
-      lastPresentation=-1;
+      binding?.syncLoop(clock,running && !disposed && !suspended());
       sections?.reset();
       prevTime = 0;
       consecutiveSlowFrames = 0;
@@ -508,6 +513,9 @@ export function buildGuestSdkFactoryCode(): string {
         return warmed;
       } finally {preparing=false;}
     }
+    adopt.hostPause=function(){
+      if (!frameApp && running) {clock.reset();if (hostPaused) cancel();else schedule();}
+    };
     function start(app) {
       if (disposed || running) return;
       if (preparing) throw Error('Wait for scene preparation before starting.');
@@ -531,6 +539,7 @@ export function buildGuestSdkFactoryCode(): string {
       graphicsClocks.delete(clock);
       prevTime = 0;
       cancel();
+      binding?.syncLoop(clock,null);
       frameApp?.off('destroy',stop);
       frameApp = binding = null;
     }
@@ -565,7 +574,7 @@ export function buildGuestSdkFactoryCode(): string {
         gpuElapsedMs = typeof ms === 'number' && Number.isFinite(ms) && ms >= 0 ? ms : null;
       },
       getStats: getStats,
-      isRunning: function() { return running && !paused && !disposed; },
+      isRunning: function() { return running && !hostPaused && !paused && !disposed; },
       dispose: dispose
     });
   }
@@ -648,7 +657,8 @@ export function buildGuestSdkFactoryCode(): string {
     var managed=appBindings.get(element);
     if (managed) return observeApplication(element,managed,onResize,opts);
     // Fixed-resolution projects still supply a DOM element and own sizing.
-    var caps = detectCapabilities(playCanvasDevice(element));
+    var viewportDevice=playCanvasDevice(element);
+    var caps = detectCapabilities(viewportDevice);
     var hwTexCap = typeof caps.maxTextureSize === 'number' && caps.maxTextureSize >= 256 ? Math.min(4096, caps.maxTextureSize) : 4096;
     var maxDpr = Math.max(1, Math.min(caps.recommendedMaxDpr || 2, Number(opts.maxDpr) || 2));
     var maxDimension = Math.max(256, Math.min(hwTexCap, Number(opts.maxDimension) || Math.min(2048, hwTexCap)));
@@ -662,7 +672,9 @@ export function buildGuestSdkFactoryCode(): string {
       var width = Math.max(0, Math.round(rect.width || element.clientWidth || 0));
       var height = Math.max(0, Math.round(rect.height || element.clientHeight || 0));
       var rawDpr = typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1;
-      var scale = opts.adaptive === false ? 1 : graphicsScale;
+      const app=soleApp();
+      const scaledScene=app && viewportDevice===app.graphicsDevice && appBindings.get(app)?.sceneScale();
+      var scale = opts.adaptive === false || scaledScene ? 1 : graphicsScale;
       var dpr = Math.max(1, Math.min(maxDpr, rawDpr)) * scale;
       // Preserve the aspect ratio when one axis reaches the hardware cap.
       dpr = Math.min(dpr, maxDimension/Math.max(1,width,height));
@@ -1466,14 +1478,13 @@ export function buildGuestSdkFactoryCode(): string {
     }
     function getProfile() {
       var selected = !locked && opts.adaptive !== false ? graphicsModes[graphicsMode].tier : null;
-      var profile = Object.assign({}, presets[selected || tier]);
+      var reduced=!selected && !locked && opts.adaptive!==false && (gameRelief || memoryPressure);
+      var profile = Object.assign({}, presets[selected || (reduced ? 'low' : tier)]);
       if (!locked && opts.adaptive !== false) {
-        profile.dpr *= graphicsScale;
-        if (!selected && (gameRelief || memoryPressure)) {
-          profile.particleScale=presets.low.particleScale;
-          profile.postProcessing=false;
-          profile.shadows=false;
-        }
+        // A native camera target already owns scale. Keep legacy consumers
+        // from applying it to the backing store a second time.
+        const app=soleApp();
+        if (!app || !appBindings.get(app)?.sceneScale()) profile.dpr *= graphicsScale;
       }
       return profile;
     }
@@ -1536,7 +1547,6 @@ export function buildGuestSdkFactoryCode(): string {
       return false;
     }
     var qualityDisposed = false;
-    explicitSizing++;
     function adaptiveChange(publishing){if (!publishing && !locked && opts.adaptive!==false) emit();}
     profileListeners.add(adaptiveChange);
     if (!locked && opts.adaptive !== false) graphicsListeners.add(emit);
@@ -1544,12 +1554,11 @@ export function buildGuestSdkFactoryCode(): string {
       if (qualityDisposed) return;
       qualityDisposed = true;
       profileListeners.delete(adaptiveChange);
-      explicitSizing--;
       graphicsListeners.delete(emit);
       listeners.clear();
     }
     if (registerGlobalCleanup) registerGlobalCleanup(dispose);
-    return Object.freeze({
+    const helper=Object.freeze({
       getProfile: getProfile,
       getTier: function() { return getProfile().tier; },
       setTier: setTier,
@@ -1564,6 +1573,8 @@ export function buildGuestSdkFactoryCode(): string {
       },
       dispose: dispose
     });
+    managedQuality.add(helper);
+    return helper;
   }
 
   function attachContextLossHandler(target, handlers) {

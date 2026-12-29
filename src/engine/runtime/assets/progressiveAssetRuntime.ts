@@ -12,7 +12,7 @@ export const PROGRESSIVE_ASSET_RUNTIME = String.raw`
 
   // Do not allocate large contiguous buffers or start another full bitmap
   // decode until the previous job settles. Queued jobs own no asset bytes.
-  function __assetLane() {
+  function __assetLane(maxQueued=16) {
     const waiting = [];
     let busy = false;
     function pump() {
@@ -35,7 +35,7 @@ export const PROGRESSIVE_ASSET_RUNTIME = String.raw`
     return (opts,run) => new Promise((resolve,reject) => {
       const signal = opts?.signal;
       __checkAssetWork(signal);
-      if (waiting.length>=16) throw Error('Too many pending loads. Load the scene in stages.');
+      if (waiting.length>=maxQueued) throw Error('Too many pending loads. Load the scene in stages.');
       const job = {run,resolve,reject,signal,background:opts?.priority==='background',
         detach:()=>signal?.removeEventListener('abort',cancel)};
       function cancel() {

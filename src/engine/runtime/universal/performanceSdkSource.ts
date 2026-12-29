@@ -12,7 +12,8 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     ultra: {fps:120,scale:1,tier:'high'}
   };
   var graphicsMode = 'auto', graphicsScale = 1, graphicsInitialized = false;
-  var adaptiveLoops=0;
+  var adaptiveLoops=0, hostPaused=false;
+  const managedQuality=new WeakSet();
   var graphicsListeners = new Set(), graphicsClocks = new Set();
   var slowTime=0, fastTime=0, lastScaleAt=0, windowMs=0, windowFrames=0;
   function publishGraphics() {
@@ -30,6 +31,8 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     }
     if (mode==='performance' && event.data.batterySaver===true) mode='battery';
     var previous=graphicsOverrides, next=parseOverrides(event.data.advanced);
+    const pauseChanged=hostPaused!==(event.data.suspended===true);
+    hostPaused=event.data.suspended===true;
     var modeChanged=graphicsMode!==mode;
     var resize=!graphicsInitialized || modeChanged || previous.scale!==next.scale || previous.dynamic!==next.dynamic;
     var retime=modeChanged || previous.fps!==next.fps;
@@ -45,13 +48,14 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
       graphicsScale=mode==='auto' && !next.scale && dynamicResolution() && (initial===0.8 || initial===0.9)
         ? initial : scaleCeiling();
     }
-    if (resize || retime) {
+    if (resize || retime || pauseChanged) {
       resetAdaptation();
-      graphicsClocks.forEach(function(clock){clock.reset();});
+      graphicsClocks.forEach(function(clock){if (!clock.bound()) clock.reset();});
       engineBindings.forEach(function(binding){binding.reset();});
     }
+    if (pauseChanged) waitingLoops.forEach(function(adopt){adopt.hostPause();});
     if(modeChanged) refreshProfile(true);
-    if(profileChanged) engineBindings.forEach(function(binding){binding.native?.sync(performance.now());});
+    if(profileChanged && !(resize || retime || pauseChanged)) engineBindings.forEach(function(binding){binding.native?.sync(performance.now());});
     // A late renderer will read the latest settings when it attaches.
     if (resize || retime || previous.texture!==next.texture) publishGraphics();
     publishEffects(previous);
@@ -70,15 +74,20 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     });
   }
   function frameBudget(){return 1000/(graphicsRate() || 60);}
+  let spareCadence=0;
+  function clearWindow(){
+    slowTime=fastTime=windowMs=windowFrames=spareCadence=0;
+  }
   function resetAdaptation(){
-    slowTime=fastTime=lastScaleAt=windowMs=windowFrames=0;
+    clearWindow();
+    lastScaleAt=0;
   }
   // Sample the first running loop only. Ignore pauses and isolated hitches.
   function sampleResolution(clock,ms,now,native) {
     if (!dynamicResolution() || !ms) return;
     if (clock && (graphicsClocks.values().next().value!==clock ||
         (!graphicsListeners.size && (!automaticGraphics || explicitSizing || !engineBindings.size)))) return;
-    if (ms>250) {windowMs=windowFrames=slowTime=fastTime=0;return;}
+    if (ms>250) {clearWindow();return;}
     // Average uneven display intervals. A 45 FPS cap on a 60 Hz display
     // alternates short and long frames even at steady performance.
     windowMs+=ms;windowFrames++;
@@ -92,7 +101,11 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     const gpuLimited=gpu!=null && gpu>budget*1.05;
     // A display or project can impose a slower cadence than the requested
     // rate. Fewer pixels cannot help when measured GPU work is already cheap.
-    const headroom=gpu!=null && gpu<budget*.82;
+    // Keep a display-limited cadence stable between short probes, but
+    // abandon that classification immediately if the cadence deteriorates.
+    if (gpu!=null) spareCadence=late && gpu<budget*.82 ? mean : 0;
+    if (mean>spareCadence*1.12 || !late) spareCadence=0;
+    const headroom=gpu!=null ? gpu<budget*.82 : spareCadence>0;
     const overloaded=memoryPressure || (!cpuLimited && (gpuLimited || (late && !headroom)));
     if (overloaded) {slowTime+=elapsed;fastTime=0;}
     else {
@@ -120,7 +133,8 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
     next=Math.min(ceiling,Math.round(next*100)/100);
     if(next!==graphicsScale){
       graphicsScale=next;
-      slowTime=fastTime=0;
+      clearWindow();
+      native?.invalidate();
       lastScaleAt=now;
       publishGraphics();
     }

@@ -48,10 +48,7 @@ export function ImmersiveGameHost(p:Props){
   const [diagnostics,setDiagnostics]=useState<RuntimeDiagnosticsSnapshot|null>(null);
   const accepted=useRef(Boolean(p.savedResult||(deferred&&p.initialAnswer)));
   const {root:host,nativeFullscreen,fullscreenSupported,fullscreenNotice,toggleFullscreen}=useImmersivePresentation();
-  const gamePerformance=useGamePerformance(host, overlay!=='error', {snapshot:diagnostics}, launch.module.id);
-  useEffect(()=>{
-    if (overlay==='menu') gamePerformance.refresh();
-  },[overlay]);
+  const gamePerformance=useGamePerformance(host,overlay!=='error',{snapshot:diagnostics},launch.module.id,undefined,overlay!==null);
   const dialog=useRef<HTMLDivElement>(null);
   const previousFocus=useRef<HTMLElement|null>(null);
   const hint='hint' in launch.item.content?launch.item.content.hint:undefined;

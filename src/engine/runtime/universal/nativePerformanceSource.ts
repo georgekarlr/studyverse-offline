@@ -5,7 +5,15 @@ export const NATIVE_PERFORMANCE_SOURCE = String.raw`
   function nativePerformance(binding) {
     const app=binding.app, device=app.graphicsDevice;
     let owned=null, until=0, retry=0, nextMemory=0;
-    let gpu=null, lastGpu=-Infinity, cpu=0, prep=null;
+    let gpu=null, lastGpu=-Infinity, version=-1, cpu=0, prep=null;
+    // Never reuse a measurement from another resolution. Delayed profiler
+    // results can arrive more than one tick after the frame was submitted.
+    let minimumVersion=0;
+    function invalidate(){
+      gpu=null;
+      lastGpu=-Infinity;
+      minimumVersion=Number.isFinite(device.renderVersion) ? device.renderVersion+1 : 0;
+    }
     function release(){
       if (owned) owned.enabled=false;
       owned=null;
@@ -13,7 +21,7 @@ export const NATIVE_PERFORMANCE_SOURCE = String.raw`
     function sync(now){
       const profiler=device.gpuProfiler;
       if (owned && owned!==profiler) release();
-      if (document.hidden || device.contextLost || !profiler ||
+      if (hostPaused || binding.idle || document.hidden || device.contextLost || !profiler ||
           (!showGpuTimings && !(automaticGraphics && dynamicResolution() && now<until))) {
         release();
         return;
@@ -24,8 +32,9 @@ export const NATIVE_PERFORMANCE_SOURCE = String.raw`
       if (!profiler.enabled) {profiler.enabled=true;owned=profiler;}
     }
     function reset(){
-      gpu=prep=null;cpu=until=retry=nextMemory=0;
-      lastGpu=-Infinity;
+      prep=null;cpu=until=retry=nextMemory=0;
+      version=-1;
+      invalidate();
       sync(performance.now());
     }
     function probe(now){
@@ -49,8 +58,10 @@ export const NATIVE_PERFORMANCE_SOURCE = String.raw`
         sampleEngineMemory(binding,app.stats?.vramTotalBytes);
       }
       const ms=gpuFrameTime(app);
-      if (ms!==null) {
-        gpu=now-lastGpu>1000 ? ms : gpu*.8+ms*.2;
+      const current=device.gpuProfiler?.renderVersion;
+      if (ms!==null && (!Number.isFinite(current) || (current!==version && current>=minimumVersion))) {
+        version=current;
+        gpu=now-lastGpu>400 ? ms : gpu*.8+ms*.2;
         lastGpu=now;
       }
       const spent=(app.stats?.cpuUpdateTime||0)+(prep||0)+(app.stats?.cpuRenderTime||0);
@@ -70,10 +81,10 @@ export const NATIVE_PERFORMANCE_SOURCE = String.raw`
     device.on?.('devicelost',lost);
     binding.cleanup(dispose);
     reset();
-    return {sync,reset,probe,expire,complete,
+    return {sync,reset,probe,expire,complete,invalidate,
       get prep(){return prep;},
       get cpu(){return cpu;},
-      gpu(now){return now-lastGpu<6000 ? gpu : null;}
+      gpu(now){return now-lastGpu<400 ? gpu : null;}
     };
   }
 `;

@@ -6,7 +6,7 @@ import { buildGuestAssetRuntimeScript } from '../guestAssetRuntime';
 class Entity {enabled=true;}
 class MeshInstance {visible=false;}
 
-function makeGuest(fourCC = 'DXT1') {
+function makeGuest(fourCC = 'DXT1', decode?: (input:unknown,options?:ImageBitmapOptions)=>Promise<unknown>) {
   const dds = Buffer.alloc(128 + (fourCC==='DXT1' ? 56 : 112));
   for (const [at, value] of [[0,0x20534444],[4,124],[12,8],[16,8],[28,4],[76,32],[80,4],[84,0x31545844]]) {
     dds.writeUInt32LE(value, at);
@@ -23,13 +23,20 @@ function makeGuest(fourCC = 'DXT1') {
   });
   assert.doesNotMatch(script, /decodeGlbModel|compressedTexImage2D|gl\.bindTexture/);
   const win = {addEventListener(){}, removeEventListener(){}, parent:{postMessage(){}}};
-  const attach = new Function('window','files', script + `
+  const attach = new Function('window','files','createImageBitmap', script + `
     __installInlineLegacyAssets(files);
     return {api:window.StudyVerseAssets, register:__registerPlayCanvasApp};
-  `)(win, files);
+  `)(win, files, decode);
 
   const requests: Array<{type:string, complete:(error:string|null, resource?:object)=>void}> = [];
+  const parsers = new Set<any>();
+  const textures = {
+    addParser(p:unknown){parsers.add(p);},
+    removeParser(p:unknown){parsers.delete(p);},
+    imgParser:{open:(_url:string,image:unknown,_device:unknown,options:unknown)=>({image,options})},
+  };
   const loader = {
+    getHandler(type:string) {return type==='texture' ? textures : undefined;},
     load(_url:string, type:string, complete:(error:string|null, resource?:object)=>void) {
       requests.push({type,complete});
     },
@@ -47,7 +54,7 @@ function makeGuest(fourCC = 'DXT1') {
     destroy() {this.destroyed++;}
   }
   attach.register(app, {Entity,MeshInstance,Asset,Texture,TextureUtils,PIXELFORMAT_DXT1,PIXELFORMAT_DXT3,PIXELFORMAT_DXT5});
-  return {api:attach.api, app, requests};
+  return {api:attach.api, app, requests,parsers};
 }
 const flush = () => new Promise<void>(resolve => setImmediate(resolve));
 
@@ -159,4 +166,67 @@ test('Resident PlayCanvas LOD switches in place, resists threshold jitter and re
   app.fire('destroy');
   assert.ok(!near.visible && far.enabled);
   group.dispose();
+});
+
+test('Embedded PNG and JPEG respect the texture cap before native open, preserving names and gamma',async()=>{
+  for (const png of [true,false]) {
+    let closed=0, decodes=0;
+    const {api,app,requests,parsers}=makeGuest('DXT1',async (_input,options)=>{
+      decodes++;
+      assert.equal(options?.colorSpaceConversion,'none');
+      return {width:options?.resizeWidth ?? 2048,height:options?.resizeHeight ?? 1024,close(){closed++;}};
+    });
+    api.setTextureQuality('performance');
+    const pending=api.loadModel(app,'model.glb');
+    await flush();
+    const model=app.assets.list()[0];
+    const hooks=(model.options as any).image;
+    const input={bufferView:0,mimeType:png?'image/png':'image/jpeg',name:'surface'};
+    hooks.preprocess(input);
+    const [parser]=parsers;
+    const ext=png?'png':'jpg';
+    const bytes=new ArrayBuffer(24);
+    new DataView(bytes).setUint32(16,2048);
+    new DataView(bytes).setUint32(20,1024);
+    const asset=new Asset(input.name+'-1','texture',{url:'embedded',filename:'embedded.'+ext,contents:bytes});
+    assert.ok(parser.canParse({asset,ext}));
+    assert.ok(!parser.canParse({asset:{name:'unrelated',file:asset.file},ext}));
+    const data=await new Promise((resolve,reject)=>parser.load('',(error:unknown,value:unknown)=>error?reject(error):resolve(value),asset));
+    const native=parser.open('',data,app.graphicsDevice,{srgb:true});
+    assert.deepEqual([native.image.width,native.image.height],[1024,512]);
+    assert.ok(native.options.srgb);
+    assert.equal((asset.file as {contents:unknown}).contents,null);
+    assert.equal(decodes,png?1:2);
+    hooks.postprocess(input,asset);
+    assert.equal(input.name,'surface');
+    assert.equal(asset.name,'surface-1');
+    requests[0].complete(null,{});
+    await pending;
+    assert.equal(parsers.size,0);
+    assert.equal(api.getStats().optimizedTextures,1);
+    asset.loaded=true;
+    asset.unload();
+    assert.equal(closed,decodes);
+    api.dispose();
+  }
+});
+
+test('Container failure releases the temporary image parser, allowing an uncapped retry',async()=>{
+  const {api,requests,parsers}=makeGuest('DXT1',async()=>({}));
+  const env=makeGuest('DXT1',async()=>({}));
+  const pending=env.api.loadModel(env.app,'model.glb');
+  await flush();
+  assert.equal(env.parsers.size,1);
+  assert.equal(parsers.size,0);
+  assert.equal(requests.length,0);
+  env.requests[0].complete('bad container');
+  await assert.rejects(pending,/loading stopped/);
+  assert.equal(env.parsers.size,0);
+  const retry=env.api.loadModel(env.app,'model.glb',{original:true});
+  await flush();
+  env.requests[1].complete(null,{});
+  assert.ok((await retry).loaded);
+  assert.equal(env.parsers.size,0);
+  env.api.dispose();
+  api.dispose();
 });

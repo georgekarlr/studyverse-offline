@@ -125,15 +125,16 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
 
   const immersive = recoveryGate === 'active' && !mountError;
   const {root,nativeFullscreen,fullscreenSupported,fullscreenNotice,toggleFullscreen}=useImmersivePresentation(immersive);
-  const gamePerformance=useGamePerformance(root,immersive && active,{store:diagnosticsStore},launch.module.id,props.owner);
+  const activityOverlay=Boolean(state&&['activity_requested','activity_active','review_pending','completion_saving','exit_confirm'].includes(state.phase)||committedReceipt);
+  const [menuOpen,setMenuOpen]=useState(false);
+  const gamePerformance=useGamePerformance(root,immersive && active,{store:diagnosticsStore},launch.module.id,props.owner,menuOpen || activityOverlay || confirmExitNoSave);
   const menuRef=useRef<HTMLDialogElement>(null);
   const studyButtonRef = useRef<HTMLButtonElement>(null);
   const menuButtonRef=useRef<HTMLButtonElement>(null);
   const overlayRef=useRef<HTMLDivElement>(null);
   const mountErrorRef=useRef<HTMLDivElement>(null);
   const closeMenu=()=>{if(menuRef.current?.open)menuRef.current.close();};
-  const openMenu=()=>{const d=menuRef.current;if(d&&!d.open){gamePerformance.refresh();d.showModal();}};
-  const activityOverlay=Boolean(state&&['activity_requested','activity_active','review_pending','completion_saving','exit_confirm'].includes(state.phase)||committedReceipt);
+  const openMenu=()=>{const d=menuRef.current;if(d&&!d.open){setMenuOpen(true);d.showModal();}};
   useEffect(()=>{if(activityOverlay||confirmExitNoSave||!immersive)closeMenu();},[activityOverlay,confirmExitNoSave,immersive]);
   useEffect(()=>{if(mountError)mountErrorRef.current?.focus({preventScroll:true});},[mountError]);
   useEffect(()=>{
@@ -693,7 +694,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
         {active&&diagnostics.launchPhase==='restoring_graphics'&&<p role="status" aria-live="polite" className="session-immersive-loading">Restoring graphics…</p>}
         <RecoverySaveNotice message={recovery.error} onRetry={recovery.retry} immersive/>
          {hostNotice&&<p role="status" className="adventure-immersive-notice">{hostNotice}</p>}
-        <dialog ref={menuRef} aria-label="Adventure game controls" className="adventure-immersive-dialog app-confirm-dialog m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border-0 bg-transparent p-0 backdrop:bg-slate-950/60" onClick={e=>{if(e.target===e.currentTarget)closeMenu();}}>
+        <dialog ref={menuRef} onClose={()=>setMenuOpen(false)} aria-label="Adventure game controls" className="adventure-immersive-dialog app-confirm-dialog m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border-0 bg-transparent p-0 backdrop:bg-slate-950/60" onClick={e=>{if(e.target===e.currentTarget)closeMenu();}}>
       <div className="holo-modal rounded-2xl p-4 space-y-3 text-slate-900 dark:text-slate-100">
         <div className="min-w-0 space-y-0.5">
           <RecoverySaveNotice message={recovery.error} onRetry={recovery.retry}/>

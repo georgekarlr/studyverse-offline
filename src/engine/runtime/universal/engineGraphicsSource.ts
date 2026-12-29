@@ -18,7 +18,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     var fps = adaptiveLoops > 0, resolution = graphicsListeners.size > 0;
     if (automaticGraphics) engineBindings.forEach(function(binding) {
       fps = fps || (binding.fps && binding.usesLoop());
-      resolution = resolution || ((!explicitSizing || binding.viewport) && binding.resolution && binding.canResize());
+      resolution = resolution || binding.canResize() && (binding.sceneScale() || (!explicitSizing || binding.viewport) && binding.resolution);
     });
     return {fps:!!fps, resolution:!!resolution};
   }
@@ -95,12 +95,50 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
   function engineBinding(engine) {
     var stopped = false, previous = null, lastReport = 0;
     var teardown = [];
+    const loops=new Set();
+    function syncLoop(clock,active) {
+      if (stopped) return;
+      if (active===null) loops.delete(clock);
+      else {clock.active=active;loops.add(clock);}
+      let awake=0,requests=0;
+      for (const item of loops) {
+        if (item.active) {awake++;if(item.requestRender)requests++;}
+      }
+      binding.onDemand=awake>0 && requests===awake;
+      const idle=loops.size>0 && !awake;
+      if (binding.idle!==idle) {
+        binding.idle=idle;
+        binding.reset();
+        clearWindow();
+      }
+    }
+    // One report per application. Include custom profiling marks from active
+    // clocks without sorting the same presentation history for each of them.
+    function report(now) {
+      if (now-lastReport<1000) return;
+      lastReport=now;
+      let emit=loops.size===0 && automaticGraphics;
+      for (const item of loops) if (item.active && item.telemetry) {emit=true;break;}
+      if (!emit) return;
+      const metrics={...frameResources(engine),droppedFrames:binding.missed,
+        longFrameCount:binding.longFrames,cpuSubmissionMs:binding.native.prep,
+        gpuElapsedMs:gpuFrameTime(engine),...binding.frames.read()};
+      for (const item of loops) if (item.active && item.telemetry) item.contribute(metrics);
+      emitSdkDiagnostic({stage:'render',severity:'info',code:'unknown_error',
+        rendererKind:binding.renderer,rendererSupport:'supported',metrics});
+    }
     var binding = {
       app:engine, fps:false, resolution:false, hasFrameSamples:true, renderer:null, apply:function(){},
       usesLoop:function(){return true;}, canResize:function(){return true;},
       sampleAllowed:function(){return true;},
-      time:0, presentations:0, due:true, missed:0, longFrames:0, frames:frameIntervals(),
-      reset:function(){binding.frames.reset();previous=null;binding.missed=binding.longFrames=0;binding.native?.reset();},
+      syncLoop, idle:false, onDemand:false, time:0, due:true, missed:0, longFrames:0, frames:frameIntervals(),
+      reset:function(){
+        binding.frames.reset();previous=null;
+        binding.missed=binding.longFrames=0;
+        binding.native?.reset();
+        binding.resetDeadline?.();
+        for (const clock of loops) clock.reset();
+      },
       scale:function(){return automaticGraphics && !explicitSizing ? graphicsScale : 1;},
       cleanup:function(fn){teardown.push(fn);},
       dispose:function(){
@@ -108,11 +146,11 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         stopped = true;
         engineBindings.delete(binding);
         appBindings.delete(engine);
+        loops.clear();
         while (teardown.length) {try {teardown.pop()();} catch (_e) {}}
       },
-      frame:function(){
-        if (stopped || document.hidden) {previous=null;return;}
-        binding.presentations++;
+      frame:function(intentional){
+        if (stopped || document.hidden || hostPaused) {previous=null;return;}
         const now=performance.now(), dt=now-previous;
         if (previous===null || dt>1000) {
           binding.frames.reset();
@@ -121,24 +159,19 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         }
         if (dt<2) return;
         previous=now;
+        // FPS describes actual presentations. Deliberately skipped engine
+        // ticks are not missed deadlines or evidence of a GPU bottleneck.
         binding.frames.add(dt);
-        const budget=frameBudget();
-        if (dt>Math.max(34,budget*1.5)) binding.longFrames++;
-        if (dt>budget*1.5+1) binding.missed+=Math.max(1,Math.round(dt/budget)-1);
-        if (!automaticGraphics) return;
-        // One sample per presented frame, regardless of the number of SDK
-        // subscribers. Never adapt from a callback that didn't actually draw.
-        if ((binding.sampleAllowed() || graphicsListeners.size) && dynamicResolution() &&
-            (engineBindings.size===1 || engineBindings.values().next().value===binding)) {
-          sampleResolution(null,dt,now,binding.native);
+        if (!intentional) {
+          const budget=frameBudget();
+          if (dt>Math.max(34,budget*1.5)) binding.longFrames++;
+          if (dt>budget*1.5+1) binding.missed+=Math.max(1,Math.round(dt/budget)-1);
+          if (automaticGraphics && (binding.sampleAllowed() || graphicsListeners.size) &&
+              dynamicResolution() && (engineBindings.size===1 || engineBindings.values().next().value===binding)) {
+            sampleResolution(null,dt,now,binding.native);
+          }
         }
-        if (graphicsClocks.size) return;
-        if (now-lastReport<1000) return;
-        lastReport=now;
-        emitSdkDiagnostic({stage:'render',severity:'info',code:'unknown_error',
-          rendererKind:binding.renderer,rendererSupport:'supported',
-          metrics:{...frameResources(engine),droppedFrames:binding.missed,longFrameCount:binding.longFrames,cpuSubmissionMs:binding.native.prep,gpuElapsedMs:gpuFrameTime(engine),...binding.frames.read()}
-        });
+        report(now);
       }
     };
     engine.once('destroy',binding.dispose);
@@ -165,7 +198,8 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     var device=app.graphicsDevice, canvas=device?.canvas;
     if (!canvas || typeof app.render!=='function' || !['webgpu','webgl2'].includes(device.deviceType)) return;
     var binding=engineBinding(app), due=frameGate();
-    var autoSize=false, resizable=false, skipped=false, presented=false;
+    var autoSize=false, resizable=false, skipped=false, presented=false, intentional=false;
+    binding.resetDeadline=function(){due=frameGate();intentional=false;};
     binding.library=library;
     binding.native=nativePerformance(binding);
     binding.autoMode=library.RESOLUTION_AUTO;
@@ -178,27 +212,35 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     }
     binding.renderer=device.deviceType;
     binding.fps=true;
-    binding.usesLoop=function(){return !!(app.autoRender || skipped) && !app.xr?.active;};
+    binding.usesLoop=function(){return !!(app.autoRender || skipped || binding.onDemand) && !app.xr?.active;};
+    binding.sceneScale=function(){
+      return !!(binding.camera && binding.camera.frame.enabled!==false && !app.xr?.active &&
+        (!binding.viewport || binding.viewport.adaptive));
+    };
     binding.resolution=device.maxPixelRatio>0 && library.RESOLUTION_AUTO!=null;
     binding.canResize=function(){
       autoSize=binding.resolution && app.resolutionMode===library.RESOLUTION_AUTO;
       resizable=autoSize && independentlySized(canvas);
       return binding.sampleAllowed();
     };
-    binding.sampleAllowed=function(){return resizable && (binding.viewport ? binding.viewport.adaptive : binding.usesLoop());};
+    binding.sampleAllowed=function(){
+      return binding.sceneScale() || resizable && (binding.viewport ? binding.viewport.adaptive : binding.usesLoop());
+    };
     var ratio=binding.resolution && managedNumber(function(){return device.maxPixelRatio;},
       function(value){device.maxPixelRatio=value;},function(base,scale){
         if (binding.viewport) {
           const view=binding.viewport;
           const max=Math.min(view.maxDpr,window.devicePixelRatio || 1);
-          return Math.min(view.adaptive && automaticGraphics ? max * graphicsScale : max,
+          return Math.min(view.adaptive && automaticGraphics && !binding.sceneScale() ? max * graphicsScale : max,
             view.maxDimension/Math.max(1,canvas.clientWidth,canvas.clientHeight));
         }
         return scale===1 ? base : scaledRatio(Math.min(base,window.devicePixelRatio || 1),scale);
       });
     function applyScale() {
+      const scene=binding.sceneScale();
+      if (binding.camera) binding.camera.scale(scene && automaticGraphics ? graphicsScale : 1);
       if (!ratio) return;
-      try {ratio(resizable && binding.usesLoop() ? binding.scale() : 1);}
+      try {ratio(!scene && resizable && binding.usesLoop() ? binding.scale() : 1);}
       catch (_e) {binding.resolution=false;ratio=null;}
     }
     binding.apply=function(){
@@ -213,12 +255,16 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       // All adaptive subscribers and automatic presentation share one deadline.
       binding.time=performance.now();
       binding.due=due(binding.time,app.xr?.active ? 0 : graphicsRate());
-      if (!automaticGraphics || app.xr?.active) return;
+      if (app.xr?.active) return;
+      if (binding.camera && binding.camera.active!==binding.sceneScale()) binding.apply();
       if (ratio && autoSize!==(app.resolutionMode===library.RESOLUTION_AUTO)) {
         binding.canResize();
         applyScale();
       }
-      if (app.autoRender && !app.renderNextFrame && (document.hidden || !binding.due)) {
+      // A request already made by the application remains authoritative.
+      // An unpaused sibling loop can still drive automatic presentation.
+      if (app.autoRender && !app.renderNextFrame && (hostPaused || binding.idle || binding.onDemand ||
+          (automaticGraphics && (document.hidden || !binding.due)))) {
         skipped=true;
         app.autoRender=false;
       }
@@ -228,28 +274,26 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       binding.native.expire(binding.time);
       // The WebGPU command buffer still references the current canvas at
       // postrender. Wait for device.frameEnd to submit before changing scale.
-      if (presented && !app.xr?.active && !document.hidden) {
+      if (app.xr?.active || document.hidden || hostPaused || binding.idle) return;
+      if (presented) {
         binding.native.complete(binding.time);
-        binding.frame();
+        binding.frame(intentional);
+        intentional=false;
+      } else if (binding.due && !intentional) {
+        intentional=true;
+        clearWindow();
       }
     }
-    function rendered(){
-      presented=true;
-    }
+    function rendered(){presented=true;}
     function resetSamples(){
       binding.reset();
-      due=frameGate();
       resetAdaptation();
-    }
-    function recover(){
-      resetSamples();
-      graphicsClocks.forEach(function(clock){clock.recover(app);});
     }
     function started(){
       if (soleApp()===app) for (const adopt of waitingLoops) adopt(app);
     }
     document.addEventListener('visibilitychange',resetSamples);
-    device.on?.('devicerestored',recover);
+    device.on?.('devicerestored',resetSamples);
     app.on('start',started);
     app.on('frameupdate',frameUpdate);
     app.on('framerender',beforeRender);
@@ -257,7 +301,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     app.on('postrender',rendered);
     binding.cleanup(function(){
       document.removeEventListener('visibilitychange',resetSamples);
-      device.off?.('devicerestored',recover);
+      device.off?.('devicerestored',resetSamples);
       app.off('start',started);
       app.off('frameupdate',frameUpdate);
       app.off('framerender',beforeRender);

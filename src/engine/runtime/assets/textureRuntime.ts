@@ -54,28 +54,108 @@ export const TEXTURE_RUNTIME = String.raw`
       const limit=__textureLimit(opts);
       const bytes=await __requestFromHost(clean,'bytes',{...opts,cache:__cachedEncodedEntries.has(clean)});
       __checkAssetWork(opts.signal);
-      const blob=new Blob([bytes],{type});
-      let w=meta.width, h=meta.height;
-      const resize=__fitTexture(w,h,limit);
-      let bitmap;
-      try {
-        bitmap=resize ? await createImageBitmap(blob,resize) : await createImageBitmap(blob);
-        __checkAssetWork(opts.signal);
-        if (!resize || bitmap.width>limit || bitmap.height>limit) {
-          w=bitmap.width;h=bitmap.height;
-          const fallback=__fitTexture(w,h,limit);
-          if (fallback) {
-            const original=bitmap;
-            bitmap=await createImageBitmap(original,fallback);
-            original.close();
-            __checkAssetWork(opts.signal);
-          }
-        }
-        if (bitmap.width>limit || bitmap.height>limit) throw Error('The browser could not resize this texture.');
-        __recordTextureReduction((w*h-bitmap.width*bitmap.height)*4);
-        return bitmap;
-      } catch (error) {bitmap?.close();throw error;}
+      return __decodeBitmap(bytes,type,meta,limit,opts.signal);
     });
+  }
+
+  async function __decodeBitmap(bytes,type,meta,limit,signal,decode){
+    const blob=new Blob([bytes],{type});
+    let w=meta.width, h=meta.height;
+    const resize=__fitTexture(w,h,limit);
+    let bitmap;
+    try {
+      bitmap=await createImageBitmap(blob,resize ? {...decode,...resize} : decode);
+      __checkAssetWork(signal);
+      if (!resize || bitmap.width>limit || bitmap.height>limit) {
+        w=bitmap.width;h=bitmap.height;
+        const fallback=__fitTexture(w,h,limit);
+        if (fallback) {
+          const original=bitmap;
+          bitmap=await createImageBitmap(original,{...decode,...fallback});
+          original.close();
+          __checkAssetWork(signal);
+        }
+      }
+      if (bitmap.width>limit || bitmap.height>limit) throw Error('The browser could not resize this texture.');
+      __recordTextureReduction((w*h-bitmap.width*bitmap.height)*4);
+      return bitmap;
+    } catch (error) {bitmap?.close();throw error;}
+  }
+
+  // The container parser supplies each embedded image to its ordinary
+  // TextureHandler. Intercept only this load's embedded PNG/JPEG data,
+  // before upload, preserving PlayCanvas gamma, mip and sampler decisions.
+  let __modelSequence=0;
+  const __embeddedLane=__assetLane(128);
+  function __limitModelImages(app,model,opts,signal){
+    const handler=app.assets.loader?.getHandler?.('texture');
+    if (!handler?.addParser || !handler.removeParser || !handler.imgParser?.open ||
+        typeof createImageBitmap!=='function' || app.graphicsDevice.supportsImageBitmap===false ||
+        model.options?.image) return;
+    const limit=Math.min(app.graphicsDevice.maxTextureSize || 8192,__textureLimit(opts));
+    const prefix='sv-model-'+(++__modelSequence)+'-';
+    const original=model.options;
+    const names=new Map(), children=new Set();
+    const parser={
+      canParse({asset,ext}){
+        return (ext==='png' || ext==='jpg' || ext==='jpeg') &&
+          !!asset?.file?.contents && asset.name.startsWith(prefix);
+      },
+      load(url,done,asset){
+        const bytes=asset.file.contents;
+        const png=/\.png$/i.test(asset.file.filename);
+        const type=png ? 'image/png' : 'image/jpeg';
+        const meta={};
+        // Dimensions are only a resize hint. Always check the decoded result.
+        if (png && bytes.byteLength>=24) {
+          const header=new DataView(bytes);
+          meta.width=header.getUint32(16);
+          meta.height=header.getUint32(20);
+        }
+        children.add(asset);
+        __embeddedLane({signal,priority:opts.priority},()=>
+          __decodeBitmap(bytes,type,meta,limit,signal,{premultiplyAlpha:'none',colorSpaceConversion:'none'})
+        ).then(bitmap=>{
+          if (signal.aborted || __assetDisposed || !app.graphicsDevice) {
+            bitmap.close();
+            done(Error('Model texture loading stopped.'));
+            return;
+          }
+          asset.once('unload',()=>bitmap.close());
+          done(null,bitmap);
+          asset.file.contents=null;
+        },error=>done(error));
+      },
+      open(url,data,device,options){
+        return handler.imgParser.open(url,data,device,options);
+      }
+    };
+    // Temporary tags distinguish concurrent container loads from project
+    // textures. Restore authored labels before material construction.
+    model.options={...original,image:{
+      preprocess(image){
+        if (!Number.isInteger(image.bufferView) || !['image/png','image/jpeg'].includes(image.mimeType)) return;
+        names.set(image,image.name);
+        image.name=prefix+(image.name || 'gltf-texture');
+      },
+      postprocess(image,asset){
+        if (!names.has(image)) return;
+        const label=names.get(image);
+        if (label===undefined) delete image.name;
+        else image.name=label;
+        if (asset.name.startsWith(prefix)) asset.name=asset.name.slice(prefix.length);
+        if (asset.resource?.name?.startsWith(prefix)) asset.resource.name=asset.resource.name.slice(prefix.length);
+      }
+    }};
+    handler.addParser(parser);
+    return function(failed){
+      handler.removeParser(parser);
+      model.options=original;
+      if (failed) for (const asset of children) {
+        asset.unload();
+        app.assets?.remove(asset);
+      }
+    };
   }
 
   async function __openRaster(app, path, opts) {
