@@ -362,6 +362,39 @@ test('Promoting a prefetched zone fills its remaining slots without restarting s
   assert.equal(world.getZoneState().residentAssets,4);
 });
 
+test('Promoting a neighbor also waits for a queued dependency acquired by a later prefetch',async t=>{
+  const {sdk,runCleanups}=loadGuestSdkInMockEnv();
+  t.after(runCleanups);
+  let started!:()=>void;
+  const prefetched=new Promise<void>(resolve=>{started=resolve;});
+  const requests=new Map<string,()=>void>();
+  const world=sdk.createWorldStreamer({
+    zones:[{id:'base',neighbors:['next','other']},{id:'next',requiredAssets:['a','b','c','d','shared']},
+      {id:'other',requiredAssets:['shared']}],
+    loadAsset(path:string){
+      assert.ok(!requests.has(path));
+      return new Promise<void>(finish=>{
+        requests.set(path,finish);
+        if (requests.size===2) started();
+      });
+    }
+  });
+  await world.transitionTo('base');
+  await prefetched;
+  assert.equal(world.getZoneState().queuedReads,3);
+  const next=world.transitionTo('next');
+  await turn();
+  for (const path of ['a','b','c','d']) requests.get(path)!();
+  await turn();
+  assert.equal(requests.size,5);
+  assert.deepEqual(world.getZoneState().loadedZones,['base']);
+  assert.equal(world.getZoneState().activeReads,1);
+  requests.get('shared')!();
+  await next;
+  assert.equal(world.getZoneState().activeZoneId,'next');
+  assert.equal(world.getZoneState().residentAssets,5);
+});
+
 test('A newer destination cancels abandoned reads, keeps shared work and admits no fifth load',async t=>{
   const {sdk,runCleanups}=loadGuestSdkInMockEnv();
   t.after(runCleanups);
@@ -398,6 +431,99 @@ test('A newer destination cancels abandoned reads, keeps shared work and admits 
   assert.equal(peak,4);
   assert.equal(world.getZoneState().activeZoneId,'f');
   assert.equal(world.getZoneState().residentAssets,4);
+});
+
+test('A destination waits for a shared read beyond its first window without restarting it',async t=>{
+  for (const deviceMemory of [1,8]) {
+    const {sdk,runCleanups}=loadGuestSdkInMockEnv({deviceMemory});
+    t.after(runCleanups);
+    const reads:string[]=[],aborted:string[]=[];
+    let finish!:()=>void;
+    const pending=new Promise<void>(resolve=>{finish=resolve;});
+    const world=sdk.createWorldStreamer({
+      zones:[{id:'old',requiredAssets:['common','unused']},
+        {id:'new',requiredAssets:['a','b','c','d','common']}],
+      async loadAsset(path:string,signal:AbortSignal){
+        reads.push(path);
+        if (path==='common' || path==='unused') await new Promise<void>((resolve,reject)=>{
+          signal.addEventListener('abort',()=>{aborted.push(path);reject(Error('cancelled'));},{once:true});
+          if (path==='common') pending.then(resolve);
+        });
+      }
+    });
+    const old=assert.rejects(world.transitionTo('old'),/cancelled/);
+    await turn();
+    const next=world.transitionTo('new');
+    await old;
+    await turn();
+    assert.deepEqual(aborted,['unused']);
+    assert.deepEqual(reads,['common','unused','a','b','c','d']);
+    assert.equal(world.getZoneState().activeZoneId,null);
+    assert.equal(world.getZoneState().activeReads,1);
+    finish();
+    await next;
+    assert.equal(world.getZoneState().activeZoneId,'new');
+    assert.equal(world.getZoneState().residentAssets,5);
+    world.dispose();
+  }
+});
+
+test('A shared failure outside the worker window immediately cancels the destination and allows retry',async t=>{
+  const {sdk,runCleanups}=loadGuestSdkInMockEnv();
+  t.after(runCleanups);
+  const aborted:string[]=[];
+  let fail!:(error:Error)=>void, retry=false;
+  const world=sdk.createWorldStreamer({
+    zones:[{id:'a',requiredAssets:['shared','unused']},{id:'b',requiredAssets:['w','x','y','z','shared']}],
+    async loadAsset(path:string,signal:AbortSignal){
+      if (retry) return;
+      await new Promise<void>((_,reject)=>{
+        if (path==='shared') fail=reject;
+        signal.addEventListener('abort',()=>{aborted.push(path);reject(Error('cancelled'));},{once:true});
+      });
+    }
+  });
+  const old=assert.rejects(world.transitionTo('a'),/cancelled/);
+  await turn();
+  const next=assert.rejects(world.transitionTo('b'),/broken/);
+  await old;
+  await turn();
+  fail(Error('broken'));
+  await turn();
+  assert.equal(world.getZoneState().pausedOnError,true);
+  await next;
+  assert.equal(world.getZoneState().activeReads,0);
+  assert.ok(aborted.includes('unused') && aborted.includes('w'));
+  retry=true;
+  await world.transitionTo('b');
+  assert.equal(world.getZoneState().residentAssets,5);
+});
+
+test('Compact transitions retain a ready shared upload in the last slot and release it once',async t=>{
+  const {sdk,runCleanups}=loadGuestSdkInMockEnv({deviceMemory:1});
+  t.after(runCleanups);
+  const reads:string[]=[],freed:string[]=[];
+  const world=sdk.createWorldStreamer({
+    zones:[{id:'old',requiredAssets:['shared','unused']},{id:'new',requiredAssets:['a','b','shared']}],
+    manageGpuAssets:true,
+    async loadAsset(path:string,signal:AbortSignal){
+      reads.push(path);
+      if (path==='unused') await new Promise<void>((_,reject)=>
+        signal.addEventListener('abort',()=>reject(Error('cancelled')),{once:true}));
+      return {gpuSize:4,destroy(){freed.push(path);}};
+    }
+  });
+  const old=assert.rejects(world.transitionTo('old'),/cancelled/);
+  await turn();
+  const original=world.getResource('shared');
+  assert.ok(original);
+  await world.transitionTo('new');
+  await old;
+  assert.equal(world.getResource('shared'),original);
+  assert.deepEqual(reads,['shared','unused','a','b']);
+  assert.deepEqual(freed,[]);
+  world.dispose();
+  assert.deepEqual(freed.sort(),['a','b','shared']);
 });
 
 test('An active rendering canvas takes over resolution from an inactive first app',()=>{

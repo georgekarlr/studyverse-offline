@@ -8,7 +8,7 @@
 
 export const UNIVERSAL_SDK_PACKAGE_NAME = 'studyverse/sdk';
 export const UNIVERSAL_SDK_BUILTIN_ID = '__builtin:studyverse/sdk';
-export const UNIVERSAL_SDK_VERSION = '4.14.0';
+export const UNIVERSAL_SDK_VERSION = '4.15.0';
 
 export const UNIVERSAL_SDK_EXPORTS = [
   'SDK_VERSION',
@@ -28,7 +28,6 @@ export const UNIVERSAL_SDK_EXPORTS = [
   'createLoop',
   'createFixedStep',
   'observeViewport',
-  'createAudio',
   'createSettings',
   'detectCapabilities',
   'createResourceTracker',
@@ -69,7 +68,7 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
     summary: 'Registers and mounts native custom elements/Shadow DOM safely inside a container.',
   },
   { name: 'setAutomaticGraphics', summary: 'Pass false before engine construction to own frame rate and resolution. Explicit SDK helpers retain their own adaptive option.' },
-  { name: 'createPlayCanvasApp', summary: 'Use createPlayCanvasApp(pc, canvas, {graphicsDevice, profile}) for a native AppBase. Pass a native pc.AppOptions instance as the third argument to supply exactly your own systems and handlers. For profiles, choose lightweight-2d for sprites, standard-3d (default) for animated GLB scenes or advanced-3d for particles, sprites and batching as well. Pass audio:false to omit audio. Extend with componentSystems and resourceHandlers arrays of PlayCanvas constructors. Automatic graphics reserves MSAA for CameraFrame unless antialias:true is explicit at device creation. Call app.destroy() on exit. The sandbox cleans up remaining managed apps and unattached devices from pc.createGraphicsDevice.' },
+  { name: 'createPlayCanvasApp', summary: 'Use createPlayCanvasApp(pc, canvas, {graphicsDevice, profile}) for a native AppBase. Pass a native pc.AppOptions instance as the third argument to supply exactly your own systems and handlers. Choose lightweight-2d for unlit sprites, standard-3d (default) for GLB scenes or advanced-3d to add particles, sprites and batching. Opt in with animation:true for AnimComponent and audio:true for SoundManager, sound slots, listener and audio loading. Sprite clips work without AnimComponent. Extend with componentSystems and resourceHandlers arrays of PlayCanvas constructors. Automatic graphics reserves MSAA for CameraFrame unless antialias:true is explicit at device creation. Call app.destroy() on exit. The sandbox cleans up remaining managed apps and unattached devices from pc.createGraphicsDevice.' },
   { name: 'registerGameplayMotion', summary: 'Pass {animations:[entity.anim], particles:[entity.particlesystem], sprites:[entity.sprite], sounds:[{component:entity.sound,slots:["run"]}]} to pause native gameplay motion during host suspension, visibility loss or when every active SDK loop pauses. Returns an unregister function. Leave menu effects unregistered.' },
   { name: 'registerGraphicsEffects', summary: 'Connect an existing PlayCanvas cameraFrame (sceneScale:false opts out of scene-only resolution scaling) and shadowLights array with adaptive real-time shadow cadence (shadowInterval:1 keeps full rate) or supply shadows and antiAliasing callbacks to Advanced graphics. Each receives a supported level or null to restore the game default. Clustered local lights share one scene atlas. Throttled lights refresh in phases using native one-shot requests or directional cascade masks. Unregister before changing a managed shadow mode. Native cached and one-shot shadow modes take priority. Explicit anti-aliasing settings use one native method at a time and restore the original effects on reset. Components detach independently. Call the unregister function before destroying a CameraFrame.' },
   { name: 'getPerformanceProfile', summary: 'Returns an advisory tier, particleScale, farAnimationInterval, shadowInterval and lodScale. For distant decorative actors, apply farAnimationInterval to the PlayCanvas AnimComponent.evaluationInterval. Keep player and attack cues at 1.' },
@@ -90,10 +89,6 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
     summary: 'Use observeViewport(app, callback, options) on a CSS-sized canvas for actual PlayCanvas backing dimensions. The observer uses a fixed resolution between changes where supported and enforces pixel and dimension limits. Use the returned setLimits({maxDpr, maxDimension, maxPixels, scale, adaptive}) to update only the supplied limits in place. The first argument must be the PlayCanvas application.',
   },
   {
-    name: 'createAudio',
-    summary: 'Generated tones require a PlayCanvas SoundManager. Pass {app} to select it. A single active application is selected automatically. For clips use StudyVerseAssets.loadSound and SoundComponent.',
-  },
-  {
     name: 'createSettings',
     summary: 'Validated session-local settings helper with schema clamping and change subscriptions.',
   },
@@ -107,7 +102,7 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   },
   {
     name: 'createWorldStreamer',
-    summary: 'Zone streamer with shared ownership, priority reads, pressure-aware neighbor prefetch and checkpoint protection. Prefetch considers current PlayCanvas GPU usage and tracked allocations. Required assets load concurrently in any completion order, with up to four reads shared by all zones or two on compact devices or under memory pressure. All required assets must finish before entry. Use manageGpuAssets and getResource for disposable GPU objects. After native unload, getResource returns null. Use transitionTo to reacquire missing resources. A custom releaseAsset takes precedence. Forward the signal and priority to asset readers. getZoneState reports compactMode, activeReads, queuedReads, residentAssets and estimated gpuBytes.',
+    summary: 'Zone streamer with shared ownership, priority reads, pressure-aware neighbor prefetch and checkpoint protection. Prefetch considers current PlayCanvas GPU usage and tracked allocations. Required assets load concurrently in any completion order, with up to four reads shared by all zones or two on compact devices or under memory pressure. Changing destination preserves shared required assets anywhere in the list, including pending reads. All required assets must finish before entry. Use manageGpuAssets and getResource for disposable GPU objects. After native unload, getResource returns null. Use transitionTo to reacquire missing resources. A custom releaseAsset takes precedence. Forward the signal and priority to asset readers. getZoneState reports compactMode, activeReads, queuedReads, residentAssets and estimated gpuBytes.',
   },
   {
     name: 'createObjectPool',

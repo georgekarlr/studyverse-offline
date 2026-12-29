@@ -59,7 +59,7 @@ function makeGuest(fourCC = 'DXT1', decode?: (input:unknown,options?:ImageBitmap
     imgParser:{open:(_url:string,image:unknown,_device:unknown,options:unknown)=>({image,options})},
   };
   const loader = {
-    getHandler(type:string) {return type==='texture' ? textures : undefined;},
+    getHandler(type:string) {return type==='texture' ? textures : type==='audio' ? {} : undefined;},
     load(url:string, type:string, complete:(error:string|null, resource?:object)=>void,asset:Asset) {
       if (type==='texture') {
         const parser=[...parsers].find(p=>p.canParse({asset}));
@@ -605,6 +605,57 @@ test('One asset destroy hook covers 512 LOD groups, textures and pending loads p
   assert.equal(app.hasEvent('destroy'),false);
   texture.dispose();
   assert.equal(texture.texture.destroyed,1);
+});
+
+test('Streamed LOD reuses the selected result across frames, cancellation, retry and replacement',async()=>{
+  const {api}=makeGuest();
+  const loaded:string[]=[],shown:string[]=[],unloaded:string[]=[];
+  let fail=false;
+  const group=api.createLod([{distance:0,path:'model.glb'},{distance:10,path:'tile.png'}],{
+    async load(path:string){
+      loaded.push(path);
+      if (fail) throw Error('failed');
+      return {path};
+    },
+    show(value:{path:string}){shown.push(value.path);},
+    unload(value:{path:string}){unloaded.push(value.path);}
+  });
+  const first=group.update(1,'high');
+  assert.equal(group.update(1,'high'),first);
+  assert.equal((await first).path,'model.glb');
+  for (let i=0;i<600;i++) assert.equal(group.update(1+i%8,'high'),first);
+  const cancelled=group.update(20,'high');
+  assert.equal(group.update(1,'high'),first);
+  await cancelled;
+  fail=true;
+  await assert.rejects(group.update(20,'high'),/failed/);
+  assert.equal(group.update(1,'high'),first);
+  fail=false;
+  const next=group.update(20,'high');
+  assert.notEqual(first,next);
+  assert.equal((await next).path,'tile.png');
+  assert.equal(group.update(10,'high'),next);
+  assert.deepEqual(loaded,['model.glb','tile.png','tile.png']);
+  assert.deepEqual(shown,['model.glb','tile.png']);
+  assert.deepEqual(unloaded,['model.glb']);
+  group.dispose();
+  group.dispose();
+  assert.deepEqual(unloaded,shown);
+  await assert.rejects(group.update(0),/Invalid LOD/);
+});
+
+test('An outgoing LOD cleanup error does not poison the visible replacement',async()=>{
+  const {api}=makeGuest();
+  const group=api.createLod([{distance:0,path:'model.glb'},{distance:10,path:'tile.png'}],{
+    load:(path:string)=>path,show(){},
+    unload(path:string){if (path==='model.glb') throw Error('cleanup');}
+  });
+  await group.update(1);
+  await assert.rejects(group.update(20),/cleanup/);
+  const current=group.update(20);
+  assert.equal(await current,'tile.png');
+  assert.equal(group.update(20),current);
+  group.dispose();
 });
 
 test('Resident PlayCanvas LOD switches in place, resists threshold jitter and restores visibility',()=>{

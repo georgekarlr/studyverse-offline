@@ -347,7 +347,7 @@ const IMMERSIVE_LAYOUT_REQUIREMENTS = `## Composable design, controller, accessi
 ## Trusted answer flow & host boundary
 - Map learner gameplay to a response and an explicit final confirmation action inside the game; moving or hovering alone must not auto-submit. Guard against duplicate submissions so at most one normalized submission runs per round, and provide clear retry feedback if a host submission cannot complete cleanly without silently inventing acceptance.
 - StudyVerse exclusively owns correctness, scoring, explanations, timers, progression, retry rounds, and results UI. Never build a duplicate academic grading popup, answer key check, fake results summary, or direct storage/parent DOM bridge.
-- Clean up all animation frames, intervals, observers, listeners, audio nodes, GPU buffers/textures, released \`StudyVerseAssets\` leases/URLs (or \`createWorldStreamer\` handles), and Workers synchronously when the instance tears down.
+- Clean up all animation frames, intervals, observers, listeners, PlayCanvas sound slots, GPU buffers/textures, released \`StudyVerseAssets\` leases/URLs (or \`createWorldStreamer\` handles), and Workers synchronously when the instance tears down.
 - No remote URLs/CDNs/fonts/media, cookies, localStorage, IndexedDB, network requests, eval, dynamic remote script loads, or parent navigation.`;
 
 function buildHtmlModuleContract(spec: ItemContractSpec): string {

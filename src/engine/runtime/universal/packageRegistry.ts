@@ -59,7 +59,7 @@ export const LOCAL_PACKAGE_REGISTRY: Readonly<Record<string, RegisteredPackageEn
     ]),
     compatibleWithHtmlEntry: true,
     ready: true,
-    summary: 'Optional composable StudyVerse guest SDK utilities (lifecycle, store, DOM, loop, fixed step, viewport, procedural tones, settings, capability detection).',
+    summary: 'Optional composable StudyVerse guest SDK utilities (lifecycle, store, DOM, loop, fixed step, viewport, settings, capability detection).',
   }),
   playcanvas: Object.freeze({
     name: 'playcanvas',
@@ -84,7 +84,7 @@ export const LOCAL_PACKAGE_REGISTRY: Readonly<Record<string, RegisteredPackageEn
       'OFFSCREENUPDATE_FULL', 'OFFSCREENUPDATE_STATE', 'OFFSCREENUPDATE_NONE',
       'MeshInstance', 'StandardMaterial', 'Texture', 'TextureUtils', 'RenderTarget', 'Layer', 'Camera',
       'Keyboard', 'Mouse', 'TouchDevice', 'GamePads', 'Controller',
-      'Sound', 'SoundComponent', 'SoundManager', 'AudioListenerComponent', 'ContainerResource',
+      'Sound', 'SoundComponent', 'SoundSlot', 'SoundManager', 'AudioListenerComponent', 'ContainerResource',
       'PIXELFORMAT_RGBA8', 'PIXELFORMAT_SRGBA8', 'PIXELFORMAT_DXT1', 'PIXELFORMAT_DXT3', 'PIXELFORMAT_DXT5', 'createGraphicsDevice', 'DEVICETYPE_WEBGPU',
       'DEVICETYPE_WEBGL2', 'FILLMODE_NONE', 'FILLMODE_FILL_WINDOW', 'FILLMODE_KEEP_ASPECT',
       'RESOLUTION_AUTO', 'RESOLUTION_FIXED', 'LIGHTTYPE_DIRECTIONAL', 'LIGHTTYPE_OMNI',

@@ -742,16 +742,14 @@ test('Only explicitly bound PlayCanvas loops run and share the presentation cap'
   env.runCleanups();
 });
 
-test('PlayCanvas owns automatic resolution, animation evaluation and the shared sound context', () => {
+test('PlayCanvas owns automatic resolution and animation evaluation', () => {
   const env=loadGuestSdkInMockEnv();
   const {sdk}=env;
   const canvas={width:320,height:240,clientWidth:400,clientHeight:300,style:{width:'100%',height:'100%'}};
   const device=Object.assign(new EventHandler(),{canvas,deviceType:'webgl2',maxPixelRatio:1,maxTextureSize:4096});
-  let closes=0;
   class App extends EventHandler {
     autoRender=false;
     graphicsDevice=device;
-    soundManager={context:{state:'running',close(){closes++;}},suspended:false};
     resolutionMode='fixed';
     render(){}
     setCanvasResolution(mode:string,w?:number,h?:number){
@@ -796,11 +794,6 @@ test('PlayCanvas owns automatic resolution, animation evaluation and the shared 
   off();
   env.applyGraphics('performance');
   assert.equal(anim.evaluationInterval,2);
-  const audio=sdk.createAudio();
-  assert.equal(audio.unlock(),true);
-  assert.equal(audio.isUnlocked(),true);
-  audio.dispose();
-  assert.equal(closes,0);
   app.fire('destroy');
   env.runCleanups();
 });
@@ -892,29 +885,6 @@ test('Throttled diagnostics keep device dimensions without inspecting the DOM',(
   report({stage:'render',rendererKind:'canvas2d',metrics:{fps:30}});
   assert.equal(scans,0);
   assert.equal(sent[2].canvasWidth,undefined);
-});
-
-test('Only the PlayCanvas SoundManager can supply an audio context',()=>{
-  const {sdk,mockWindow,runCleanups}=loadGuestSdkInMockEnv();
-  let opened=0,closed=0;
-  mockWindow.AudioContext=class {
-    state='running';
-    constructor(){opened++;}
-    close(){closed++;}
-  };
-  const tones=sdk.createAudio();
-  assert.equal(tones.unlock(),false);
-  tones.dispose();
-  const pc=sdk.bindGraphicsEngine('playcanvas',PlayCanvas);
-  const device=new PlayCanvas.NullGraphicsDevice();
-  Object.defineProperty(device,'deviceType',{value:'webgl2'});
-  const app=sdk.createPlayCanvasApp(pc,device.canvas,{graphicsDevice:device,audio:false});
-  const silent=sdk.createAudio({app});
-  assert.equal(silent.unlock(),false);
-  assert.equal(sdk.createAudio().unlock(),false);
-  app.destroy();
-  runCleanups();
-  assert.deepEqual([opened,closed],[0,0]);
 });
 
 test('A prepared loop simulates between capped draws and clears the accumulator after a pause',async()=>{
@@ -1359,7 +1329,7 @@ test('A CameraFrame scales the 3D target once and restores viewport scaling on r
 
 test('PlayCanvas evaluates rigid tracks and gameplay pause preserves authored animation settings',()=>{
   const {sdk,create,pc,applyGraphics,runCleanups}=nativeAppTest();
-  const app=create({audio:false});
+  const app=create({animation:true});
   const prop=new pc.Entity('Platform',app);
   app.root.addChild(prop);
   prop.addComponent('render',{type:'box'});
@@ -1393,20 +1363,21 @@ test('PlayCanvas evaluates rigid tracks and gameplay pause preserves authored an
   app.destroy();runCleanups();
 });
 
-test('SDK 4.14 profiles install only their selected PlayCanvas systems and loaders',()=>{
+test('SDK 4.15 profiles install only their selected PlayCanvas systems and loaders',()=>{
   for (const profile of ['lightweight-2d',undefined,'advanced-3d']) {
     const {sdk,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'4.14.0');
+    assert.equal(sdk.SDK_VERSION,'4.15.0');
     const app=create({profile});
     assert.ok(app instanceof PlayCanvas.AppBase);
     const advanced=profile==='advanced-3d', world=profile!=='lightweight-2d';
-    assert.ok(app.systems.camera && app.systems.sound && app.systems.audiolistener);
-    assert.ok(app.loader.getHandler('texture') && app.loader.getHandler('audio'));
+    assert.ok(app.systems.camera && app.loader.getHandler('texture'));
+    assert.ok(!app.soundManager && !app.systems.sound && !app.systems.audiolistener && !app.systems.anim);
+    for (const type of ['audio','animation','animclip','animstategraph']) assert.ok(!app.loader.getHandler(type));
+    assert.equal(app.scene.clusteredLightingEnabled,world);
     assert.equal(!!app.systems.sprite,!world || advanced);
     assert.equal(!!app.loader.getHandler('textureatlas'),!world || advanced);
     assert.equal(!!app.loader.getHandler('container'),world);
     assert.equal(!!app.systems.render,world);
-    assert.equal(!!app.systems.anim,world);
     assert.equal(!!app.systems.light,world);
     assert.equal(!!app.systems.particlesystem,advanced);
     assert.equal(!!app.batcher,advanced);
@@ -1417,6 +1388,59 @@ test('SDK 4.14 profiles install only their selected PlayCanvas systems and loade
     assert.equal(app.hasEvent('framerender'),false);
     runCleanups();
   }
+});
+
+test('Only stock unlit sprites skip lighting work and WebGPU keeps clustered rendering',()=>{
+  for (const backend of ['webgl2','webgpu'] as const) {
+    for (const mode of ['sprite','lit','native','world']) {
+      const {create,pc,device,sdk,runCleanups}=nativeAppTest('',backend);
+      const options=new pc.AppOptions();
+      options.graphicsDevice=device;
+      options.componentSystems=[pc.CameraComponentSystem,pc.SpriteComponentSystem];
+      options.devtools=false;
+      const app=mode==='native' ? sdk.createPlayCanvasApp(pc,device.canvas,options)
+        : mode==='world' ? create() : create({profile:'lightweight-2d',
+          componentSystems:mode==='lit' ? [pc.LightComponentSystem] : []});
+      assert.equal(app.scene.clusteredLightingEnabled,mode!=='sprite' || backend==='webgpu');
+      assert.equal(app.scene.lighting.shadowsEnabled,mode!=='sprite' || backend==='webgl2');
+      app.destroy();
+      runCleanups();
+    }
+  }
+});
+
+test('Silent and static profiles omit idle updates while explicit audio and animation use native systems',t=>{
+  const sound=t.mock.method(PlayCanvas.SoundComponentSystem.prototype,'onUpdate');
+  const listener=t.mock.method(PlayCanvas.AudioListenerComponentSystem.prototype,'onUpdate');
+  const anim=t.mock.method(PlayCanvas.AnimComponentSystem.prototype,'onAnimationUpdate');
+  for (const enabled of [false,true]) {
+    const {create,pc,runCleanups}=nativeAppTest();
+    const manager=enabled ? new pc.SoundManager() : undefined;
+    const app=create(enabled ? {audio:true,animation:true,soundManager:manager,
+      componentSystems:[pc.SoundComponentSystem,pc.AnimComponentSystem],resourceHandlers:[pc.AudioHandler]} : {});
+    if (enabled) {
+      assert.equal(app.soundManager,manager);
+      assert.ok(app.systems.sound && app.systems.audiolistener && app.systems.anim);
+      for (const type of ['audio','animation','animclip','animstategraph']) assert.ok(app.loader.getHandler(type));
+    }
+    for (let i=0;i<240;i++) app.update(1/60);
+    for (const fn of [sound,listener,anim]) assert.equal(fn.mock.callCount(),enabled?240:0);
+    app.destroy();
+    runCleanups();
+  }
+});
+
+test('A silent application rejects sound requests before reading offline bytes',async()=>{
+  const manifest=[{path:'clip.wav',mimeType:'audio/wav',byteLength:1}];
+  const {mockWindow,create,runCleanups}=nativeAppTest(buildGuestAssetRuntimeScript({tokenExpr:'"token"',manifest}));
+  const app=create();
+  const assets=mockWindow.StudyVerseAssets as {
+    loadSound(app:PlayCanvas.AppBase,path:string):Promise<PlayCanvas.Asset>;
+    dispose():void;
+  };
+  await assert.rejects(assets.loadSound(app,'clip.wav'),/audio:true/);
+  assert.equal(app.assets.list().length,0);
+  app.destroy();assets.dispose();runCleanups();
 });
 
 test('AppBase validates profiles before initialization and supports deduplicated native additions',()=>{
@@ -1434,7 +1458,7 @@ test('AppBase validates profiles before initialization and supports deduplicated
 
 test('Native gameplay motion waits for the last pause reason and preserves authored playback',()=>{
   const {create,sdk,applyGraphics,setHidden,runCleanups}=nativeAppTest();
-  const app=create({profile:'advanced-3d'});
+  const app=create({profile:'advanced-3d',animation:true});
   function actor(){
     const entity=new PlayCanvas.Entity('actor',app);
     app.root.addChild(entity);
@@ -1475,7 +1499,7 @@ test('Native gameplay motion waits for the last pause reason and preserves autho
 
 test('512 animations share one native removal listener with no extra application destroy listeners',t=>{
   const {sdk,create,applyGraphics,runCleanups}=nativeAppTest();
-  const app=create({audio:false});
+  const app=create({animation:true});
   const system=app.systems.anim!;
   const once=t.mock.method(app,'once'),on=t.mock.method(system,'on');
   const actors=Array.from({length:512},()=>{
@@ -1510,7 +1534,7 @@ test('512 animations share one native removal listener with no extra application
 
 test('Motion registration handles late joins, shared ownership, removal and failed registration',()=>{
   const {create,sdk,applyGraphics,runCleanups}=nativeAppTest();
-  const app=create();
+  const app=create({animation:true});
   const entity=new PlayCanvas.Entity('actor',app);
   app.root.addChild(entity);
   entity.addComponent('anim');
@@ -2037,7 +2061,7 @@ test('Whole-scene precompile is the default and visibility filtering is opt in f
 
 test('Gameplay audio holds only registered instances and respects overlapping pauses, stop and removal',()=>{
   const {sdk,create,setHidden,applyGraphics,runCleanups}=nativeAppTest();
-  const app=create();
+  const app=create({audio:true});
   const entity=new PlayCanvas.Entity('source',app);
   app.root.addChild(entity);
   entity.addComponent('sound',{positional:false});
@@ -2301,7 +2325,6 @@ test('Explicitly disposed helpers release their sandbox cleanup entries',()=>{
   for(let i=0;i<20;i++) {
     sdk.createLoop(()=>{}).dispose();
     sdk.createLifecycle().dispose();
-    sdk.createAudio().dispose();
     sdk.onPerformanceProfileChange(()=>{})();
     sdk.createResourceTracker().disposeAll();
   }

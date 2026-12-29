@@ -13,7 +13,7 @@ The game sandbox supplies one external package, `playcanvas`. The optional `stud
 | Canvas loss listeners or a raw GPU device | Pass the PlayCanvas application to `attachContextLossHandler`. Use its loss, rebuild and restoration hooks. |
 | A separate browser frame loop | For new projects, start the application once and attach a capped SDK loop with `loop.start(app)`. |
 
-SDK 4 verifies source and package locks before upgrading compatible older projects. Resolve retired imports before rebuilding. Previously exported runnable games retain their own code until rebuilt. Local WebAssembly jobs remain available only when the project declares a WebAssembly asset. No physics or decoder package is downloaded for them.
+SDK 4.15.0 rejects earlier SDK locks. Resolve retired imports, opt into required systems and rebuild with the current packages. Previously exported runnable games retain their own code until rebuilt. Local WebAssembly jobs remain available only when the project declares a WebAssembly asset. No physics or decoder package is downloaded for them.
 
 ## Loading textures
 
@@ -32,13 +32,26 @@ PNG, JPEG, WebP and AVIF use the active texture quality and device size limit. P
 
 ## Timing and native resources
 
-Start the application once. Call `loop.start(app)` for capped gameplay callbacks. An unbound loop adopts the single application when it starts. Existing manual renderers without a running application keep their browser clock. Avoid calling `app.update()` or `app.render()` inside the engine tick.
+Start the application once. Call `loop.start(app)` for capped gameplay callbacks. Avoid calling `app.update()` or `app.render()` inside the engine tick.
 
 Use `observeViewport(app, onResize, {maxDpr, maxDimension})` with a CSS-sized canvas. PlayCanvas sets the buffer dimensions. The callback reports the actual size for layout and input. Dispose the observer to restore the original resolution mode.
 
-Use `createAudio({app})` after application setup. The tone helper borrows the engine context. Use PlayCanvas sound slots for recorded audio.
+SDK profiles omit sound and model animation by default. Set `audio: true` for sound and `animation: true` for AnimComponent. The stock `lightweight-2d` profile uses unlit sprites. For lit sprites, add `pc.LightComponentSystem` to `componentSystems` before initialization. Native `pc.AppOptions` uses the systems and handlers you supply.
 
-Use `scheduler.track(entity.anim, {far: true})` for distant actors and `{critical: true}` for timing-sensitive clips. Native animation state and event progression stay on the PlayCanvas clock. Call `setFar(false)` on the handle when the actor approaches, and `dispose()` to restore the original settings.
+Replace `createAudio` and generated tones with local clips. Prepare each sound slot once and play it after user interaction.
+
+```js
+export async function prepareCue(app, entity, path, signal) {
+  const clip = await StudyVerseAssets.loadSound(app, path, { signal })
+  if (!entity.sound) entity.addComponent('sound', { positional: false })
+  entity.sound.addSlot('cue', { asset: clip.id })
+  return () => entity.sound.play('cue')
+}
+```
+
+Register gameplay slots with `registerGameplayMotion({ sounds: [{ component: entity.sound, slots: ['cue'] }] })` when they should pause during a question. Release the registration on teardown. PlayCanvas owns the audio context.
+
+For distant decorative actors, set `entity.anim.evaluationInterval` from the current performance profile and restore it on approach. Keep timing-sensitive clips at 1. Animated sprite clips only need the native sprite system.
 
 Live Test reports engine tick rate, CPU update and render time, draw calls and texture bytes from PlayCanvas. Presentation FPS and percentiles sample completed renders. GPU time is optional and may lag the current frame. Profiling stays off unless explicitly enabled.
 
@@ -46,5 +59,5 @@ Live Test reports engine tick rate, CPU update and render time, draw calls and t
 
 1. Set one exact PlayCanvas version in the platform development dependencies. Install the dependencies. The local bundle, package registry, offline inventory and cache URL derive their version from that pin.
 2. Run the type check, platform tests and production build. Verify the installed engine exports and the offline inventory. Keep the engine out of the host bundle.
-3. Exercise Live Test with WebGPU and WebGL 2. Check texture cleanup, graphics settings, suspension and resumption. Verify a project exported against the previous engine before releasing an upgrade. Add a verified legacy lock mapping for the outgoing engine version if required.
+3. Exercise Live Test with WebGPU and WebGL 2. Check texture cleanup, graphics settings, suspension and resumption. Verify that a project rebuilt against the new engine works and that stale dependency locks are rejected.
 4. In Settings → Offline game packages, prepare PlayCanvas and confirm it is ready before testing offline launch.

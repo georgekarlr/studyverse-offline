@@ -75,6 +75,8 @@ export const PLAYCANVAS_ASSET_RUNTIME = String.raw`
     const registry = app.assets;
     const existing = registry.getByUrl(url);
     if (existing?.loaded && existing.resource) return existing;
+    if (!model && !registry.loader.getHandler('audio'))
+      throw Error('Enable audio:true in the PlayCanvas profile or provide a native AudioHandler and SoundManager.');
     return __joinEngineLoad(loading,url,signal,async (controller,work)=>{
       const contents=await __readAssetBuffer(clean, {
         signal:controller.signal, priority:opts.priority, revision:opts.revision, cache:false

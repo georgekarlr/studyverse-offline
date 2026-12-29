@@ -34,14 +34,17 @@ export const APPLICATION_SOURCE = String.raw`
 
 export const PROFILE_SOURCE = String.raw`
   function profileOptions(pc,options) {
-    const {profile='standard-3d',graphicsDevice,audio=true,componentSystems=[],resourceHandlers=[],...extra}=options;
+    const {profile='standard-3d',graphicsDevice,audio=false,animation=false,componentSystems=[],resourceHandlers=[],...extra}=options;
     const advanced=profile==='advanced-3d', sprites=profile==='lightweight-2d';
     if (!advanced && !sprites && profile!=='standard-3d') throw Error('Unknown PlayCanvas application profile.');
     const systems=[pc.CameraComponentSystem], handlers=[pc.TextureHandler,pc.JsonHandler,pc.BinaryHandler];
     if (!sprites) {
-      systems.push(pc.RenderComponentSystem,pc.LightComponentSystem,pc.AnimComponentSystem);
-      handlers.push(pc.RenderHandler,pc.MaterialHandler,pc.CubemapHandler,pc.AnimationHandler,
-        pc.AnimClipHandler,pc.AnimStateGraphHandler,pc.ContainerHandler);
+      systems.push(pc.RenderComponentSystem,pc.LightComponentSystem);
+      handlers.push(pc.RenderHandler,pc.MaterialHandler,pc.CubemapHandler,pc.ContainerHandler);
+    }
+    if (animation) {
+      systems.push(pc.AnimComponentSystem);
+      handlers.push(pc.AnimationHandler,pc.AnimClipHandler,pc.AnimStateGraphHandler);
     }
     if (sprites || advanced) {
       systems.push(pc.SpriteComponentSystem);
@@ -66,7 +69,9 @@ export const PROFILE_SOURCE = String.raw`
       componentSystems:constructors(systems,componentSystems),
       resourceHandlers:constructors(handlers,resourceHandlers)
     });
-    if (audio && !settings.soundManager) settings.soundManager=new pc.SoundManager();
+    if (!settings.soundManager && (audio || settings.componentSystems.includes(pc.SoundComponentSystem) ||
+        settings.componentSystems.includes(pc.AudioListenerComponentSystem) || settings.resourceHandlers.includes(pc.AudioHandler)))
+      settings.soundManager=new pc.SoundManager();
     return settings;
   }
   function createPlayCanvasApp(pc,canvas,options={}) {
@@ -75,10 +80,17 @@ export const PROFILE_SOURCE = String.raw`
         !['webgl2','webgpu'].includes(device.deviceType))
       throw Error('Create a PlayCanvas graphics device for this canvas first.');
     // Native projects can supply exactly their own systems and handlers.
-    const settings=options instanceof pc.AppOptions ? options : profileOptions(pc,options);
+    const native=options instanceof pc.AppOptions;
+    const settings=native ? options : profileOptions(pc,options);
     const app=new pc.AppBase(canvas);
     try {
       app.init(settings);
+      // Disabling clustered lighting is one-way in PlayCanvas. Only make
+      // this choice for the stock sprite profile, before the first render.
+      if (!native && options.profile==='lightweight-2d' && !options.componentSystems?.length) {
+        if (device.deviceType==='webgl2') app.scene.clusteredLightingEnabled=false;
+        else app.scene.lighting.shadowsEnabled=false;
+      }
       return registerApplication(app,pc);
     } catch (error) {
       try {app.destroy();} catch (_e) {}

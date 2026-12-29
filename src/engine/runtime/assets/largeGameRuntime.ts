@@ -131,7 +131,7 @@ export const LARGE_GAME_RUNTIME = String.raw`
       return {path,distance:l.distance};
     });
     const disposers=engine ? engine.disposers : __assetJobs;
-    let active = -1, current, pending, disposed = false;
+    let active = -1, current, ready, pending, disposed = false;
     function drop(index, value) {
       if (index < 0) return;
       try { options.unload(value); } finally { __studyVerseAssetsApi.release(entries[index].path); }
@@ -146,8 +146,9 @@ export const LARGE_GAME_RUNTIME = String.raw`
       }
       pending?.controller.abort();
       pending = null;
-      drop(active, current);
-      current = null;
+      const old = current;
+      ready = current = null;
+      drop(active, old);
     }
     disposers.add(dispose);
     function update(distance, tier = 'auto') {
@@ -178,10 +179,13 @@ export const LARGE_GAME_RUNTIME = String.raw`
         }
         return entries[active].target;
       }
-      if (pending?.index === next) return pending.promise;
-      pending?.controller.abort();
-      pending = null;
-      if (active === next) return Promise.resolve(current);
+      if (pending) {
+        if (pending.index === next) return pending.promise;
+        pending.controller.abort();
+        pending = null;
+      }
+      // Reuse the successful load across camera updates and cancelled switches.
+      if (active === next) return ready;
       const job = {index:next, controller:new AbortController()};
       pending = job;
       job.promise = Promise.resolve().then(async () => {
@@ -192,7 +196,13 @@ export const LARGE_GAME_RUNTIME = String.raw`
         const previous = active, old = current;
         active = next;
         current = value;
-        drop(previous,old);
+        ready = job.promise;
+        try { drop(previous,old); }
+        catch (error) {
+          // The replacement is visible even if cleanup of the old level failed.
+          if (!disposed && ready === job.promise) ready = Promise.resolve(value);
+          throw error;
+        }
         return value;
       }).catch(err => { if (!job.controller.signal.aborted) throw err; })
         .finally(() => { if (pending === job) pending = null; });

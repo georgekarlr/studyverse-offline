@@ -126,6 +126,10 @@ export const WORLD_STREAMING_SOURCE = String.raw`
         })(entry);
       }
     }
+    function own(record, entry) {
+      entry.owners.add(record);
+      record.claims.set(entry.path,entry);
+    }
     function claim(record, path) {
       if (disposed || record.cancelled) return Promise.reject(new Error('Zone load cancelled.'));
       var entry = assets.get(path);
@@ -140,7 +144,7 @@ export const WORLD_STREAMING_SOURCE = String.raw`
           promise: promise, resolve: resolve, reject: reject };
         assets.set(path, entry); queue.push(entry);
       }
-      entry.owners.add(record); record.claims.set(path, entry);
+      own(record,entry);
       pump(); return entry.promise;
     }
     function releaseRecord(record) {
@@ -167,30 +171,48 @@ export const WORLD_STREAMING_SOURCE = String.raw`
     }
     function ensureZone(zone) {
       var record=records.get(zone.id);
-      if (record && (!record.stale || record.loading)) return record;
+      if (record?.ready) return record;
       if (!record) {
         record={zone,claims:new Map(),cancelled:false,ready:false,optionalStarted:false,promise:null};
         records.set(zone.id,record);
       }
-      record.stale=false;
-      record.loading=true;
-      // Admit a bounded window of independent paths. All zones still share
-      // the same priority queue, pressure limits and abortable path claims.
-      // Keep a full window for a neighbor that becomes the destination.
-      const paths=zone.requiredAssets;
-      let cursor=0;
-      async function worker(){
-        while (cursor<paths.length && !record.cancelled && !record.stale && !disposed) {
-          const path=paths[cursor++];
-          if (!record.claims.has(path)) await claim(record,path);
-        }
+      const paths=zone.requiredAssets, jobs=[];
+      // Protect shared reads and uploads before pruning their last owner.
+      // Wait on shared work immediately so a failed read cancels siblings
+      // even when its path is beyond the current worker window.
+      if (assets.size) for (const path of paths) {
+        const entry=assets.get(path);
+        if (!entry || entry.controller.signal.aborted || record.claims.has(path)) continue;
+        own(record,entry);
+        if (entry.state!=='ready') jobs.push(entry.promise);
       }
-      const workers=Array.from({length:Math.min(compact ? 2 : 4,paths.length)},worker);
-      record.promise=Promise.all(workers).then(function() {
+      if (record.loading) {
+        // Promoting a neighbor can uncover reads started by a later prefetch.
+        if (!jobs.length) return record;
+        jobs.push(record.promise);
+      } else {
+        record.stale=false;
+        record.loading=true;
+        // Bound new work independently of the shared priority queue.
+        let cursor=0;
+        async function worker(){
+          while (cursor<paths.length && !record.cancelled && !record.stale && !disposed) {
+            const path=paths[cursor++];
+            if (!record.claims.has(path)) await claim(record,path);
+          }
+        }
+        for (let i=0; i<(compact ? 2 : 4) && cursor<paths.length; i++) jobs.push(worker());
+      }
+      const ready=Promise.all(jobs).then(function() {
         if (record.cancelled || disposed || record.stale) throw new Error('Zone load cancelled.');
-        record.loading=false;
-        record.ready = true; return zone;
+        // Only the latest set of dependencies can declare the zone ready.
+        if (record.promise===ready) {
+          record.loading=false;
+          record.ready=true;
+        }
+        return zone;
       }).catch(function(error) { releaseRecord(record); throw error; });
+      record.promise=ready;
       return record;
     }
     function loadOptional(record) {
@@ -265,11 +287,11 @@ export const WORLD_STREAMING_SOURCE = String.raw`
         });
       }
       neighbors.forEach(function(id) { keep.add(id); });
-      prune(keep);
       neighbors.forEach(function(id) {
         var record = ensureZone(zonesById.get(id));
         record.promise.catch(function() {});
       });
+      prune(keep);
     }
     function transitionTo(rawZoneId) {
       if (disposed) return Promise.reject(new Error('World streamer has been disposed.'));

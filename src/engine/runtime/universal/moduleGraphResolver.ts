@@ -368,6 +368,7 @@ function resolveImportTarget(
 }
 
 const retiredSdkImports = new Map([
+  ['createAudio', 'Enable audio with audio:true in the PlayCanvas profile. Load clips with StudyVerseAssets.loadSound(app, path) and play them through SoundComponent slots.'],
   ['createAnimationScheduler', 'Use PlayCanvas AnimComponent.evaluationInterval and offscreenUpdate. Register gameplay pauses with registerGameplayMotion.'],
   ['createQualityHelper', 'Read getPerformanceProfile() or use onPerformanceProfileChange(listener). PlayCanvas supplies frame timings automatically.'],
   ['createPhysicsSleep', 'Use PlayCanvas entity state and fixed-step movement. Skip inactive objects in your simulation.'],

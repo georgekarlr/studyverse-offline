@@ -10,9 +10,9 @@ export const TEXTURE_RUNTIME = String.raw`
       throw Error('Unknown texture quality.');
     __textureMode=mode;
   }
-  function __textureLimit(opts={}) {
-    if (opts.original===true) return 8192;
-    if (opts.maxSize!=null) {
+  function __textureLimit(opts) {
+    if (opts?.original===true) return 8192;
+    if (opts?.maxSize!=null) {
       if (!Number.isInteger(opts.maxSize) || opts.maxSize<1) throw Error('Choose a positive texture size.');
       return Math.min(8192,opts.maxSize);
     }

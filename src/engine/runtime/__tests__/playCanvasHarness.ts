@@ -203,12 +203,12 @@ export function performanceApp(env=loadGuestSdkInMockEnv({launch:'sv-game:defaul
   return {...env,app,device,profiler};
 }
 
-export function nativeAppTest(assetSource='') {
+export function nativeAppTest(assetSource='',deviceType:'webgl2'|'webgpu'='webgl2') {
   const env=loadGuestSdkInMockEnv({assetSource});
   const pc=env.sdk.bindGraphicsEngine('playcanvas',PlayCanvas);
   // Use native systems and resource handlers with a CPU-only test device.
   const device=new PlayCanvas.NullGraphicsDevice();
-  Object.defineProperty(device,'deviceType',{value:'webgl2'});
+  Object.defineProperty(device,'deviceType',{value:deviceType});
   device.disableParticleSystem=false;
   const create=(options={})=>env.sdk.createPlayCanvasApp(pc,device.canvas,
     {graphicsDevice:device,...options}) as PlayCanvas.AppBase;
