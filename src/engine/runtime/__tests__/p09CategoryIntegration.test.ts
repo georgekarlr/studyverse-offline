@@ -11,6 +11,16 @@ import { createAdventureController } from '../adventureController';
 import { buildIndependentSandboxDocument } from '../independentSandboxDocument';
 import { createIndependentController } from '../independentController';
 import type { GameModuleRecord, StudyQueueItem } from '../../../types/study';
+import { buildPreparedSessionRunnableApp } from '../sessionRunnableBuilder';
+import { parseSessionRunnableApp } from '../sessionRunnableImport';
+import { buildSavedAdventureRunnableApp } from '../adventureRunnableBuilder';
+import { parseAdventureRunnableApp } from '../adventureRunnableImport';
+import { buildSavedIndependentRunnableApp } from '../independentRunnableBuilder';
+import { parseIndependentRunnableApp } from '../independentRunnableImport';
+import { prepareCandidateAssetBytes } from '../assetPreflight';
+import { SESSION_ASSET_LIMITS } from '../sessionAssetInspection.js';
+import { LOCAL_PLAYCANVAS_PATH } from '../localPackageBundles';
+import { isStandaloneGuestDocument, SANDBOX_DOCUMENT_PREFIX } from '../universal/sandboxBootstrap';
 
 function makeStudyQueue(): StudyQueueItem[] {
   return [
@@ -444,4 +454,48 @@ test('trusted recovery snapshots reuse only immutable queues, ordinary exports r
   const a=controller.exportSnapshot(true),b=controller.exportSnapshot(true),normal=controller.exportSnapshot();
   assert.equal(a.queue,b.queue);assert(Object.isFrozen(a.queue));assert(Object.isFrozen(a.queue[0].item.data));
   normal.queue[0].studySetTitle='changed';assert.notEqual(a.queue[0].studySetTitle,'changed');assert.notEqual(a.answers,b.answers);
+});
+
+test('Standalone PlayCanvas exports round-trip bundled guests and inline texture metadata across categories',async t=>{
+  const mib=1024**2;
+  const hosts:Record<string,string>={
+    '/assets/studyverse-session-host-v1.js':'StudyVerseSessionStandalone',
+    '/assets/studyverse-independent-host-v1.js':'StudyVerseIndependentStandalone',
+    '/assets/studyverse-adventure-host-v1.js':'StudyVerseAdventureStandalone',
+  };
+  t.mock.method(globalThis,'fetch',async (url:string)=>{
+    if (url===LOCAL_PLAYCANVAS_PATH)
+      return new Response('/*'+'x'.repeat(2*mib)+'*/var StudyVersePlayCanvasModule={};');
+    assert.ok(Object.hasOwn(hosts,url));
+    return new Response('/* test host */var '+hosts[url]+'={};');
+  });
+  const project=(game_type:GameModuleRecord['game_type'],name:string):GameModuleRecord=>{
+    const source_code="import * as pc from 'playcanvas';\nexport function render"+name+"(ctx){ctx.container.textContent=String(!!pc.Entity);}";
+    return {id:'sample',game_type,framework:'vanilla',name,bundle_name:null,description:'',
+      supported_types:game_type==='independent'?[]:['multiple_choice'],is_builtin:false,installed:false,
+      files:[{path:'main.js',content:source_code}],entry_file:'main.js',source_code,created_at:'',updated_at:''};
+  };
+  const session=project('study_session','Session');
+  const bytes=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64');
+  const assets=await prepareCandidateAssetBytes([{path:'tile.png',bytes}],['main.js'],SESSION_ASSET_LIMITS.assets);
+  const source={framework:session.framework,name:session.name,supportedTypes:session.supported_types,
+    files:session.files,sourceCode:session.source_code,entryFile:session.entry_file};
+  const plain=parseSessionRunnableApp(await buildPreparedSessionRunnableApp(source));
+  const embedded=parseSessionRunnableApp(await buildPreparedSessionRunnableApp({...source,assets,
+    decoder:async()=>({width:1,height:1})}));
+  assert.equal(embedded.assets?.[0].dataBase64,bytes.toString('base64'));
+  assert.match(embedded.guestDocument,/loadTexture: __loadTexture/);
+  assert.match(embedded.guestDocument,/"width":1,"height":1/);
+  assert.ok(!embedded.guestDocument.includes(bytes.toString('base64')));
+  const adventure=parseAdventureRunnableApp(await buildSavedAdventureRunnableApp(project('study_adventure','Adventure')));
+  const independent=parseIndependentRunnableApp(await buildSavedIndependentRunnableApp(project('independent','Independent')));
+  for (const {guestDocument:guest} of [plain,embedded,adventure,independent]){
+    assert.ok(guest.length>2*mib && isStandaloneGuestDocument(guest));
+    assert.ok(!isStandaloneGuestDocument(guest.replace(SANDBOX_DOCUMENT_PREFIX,'<html>')));
+    assert.ok(!isStandaloneGuestDocument(guest.replace('studyverse-engine','other')));
+    assert.ok(!isStandaloneGuestDocument(guest.replace('"__builtin:playcanvas":function','"unknown":function')));
+  }
+  const end='</script></body></html>';
+  assert.ok(!isStandaloneGuestDocument(SANDBOX_DOCUMENT_PREFIX+'é'.repeat(mib)+end));
+  assert.ok(!isStandaloneGuestDocument(plain.guestDocument.slice(0,-end.length)+'é'.repeat(5*mib)+end));
 });

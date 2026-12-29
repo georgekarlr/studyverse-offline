@@ -1,8 +1,5 @@
 import { MAX_RUNNABLE_APP_BYTES } from '../runnableAppBuilder';
-import {
-  MAX_INDEPENDENT_DOCUMENT_BYTES,
-  INDEPENDENT_DOCUMENT_PREFIX,
-} from './independentSandboxDocument';
+import {isStandaloneGuestDocument} from './universal/sandboxBootstrap';
 import { isIndependentFrameworkSupported } from './independentFrameworkPolicy';
 import { validateIndependentSupportedTypes } from './independentAuthoring';
 import { normalizeSaveStateVersion } from './gameSaveCodec';
@@ -103,13 +100,7 @@ export function parseIndependentRunnableApp(raw: string) {
     throw Error('Independent runnable manifest and configuration do not match.');
   }
   const guest = config.guestDocument;
-  if (
-    typeof guest !== 'string' ||
-    guest.length > MAX_INDEPENDENT_DOCUMENT_BYTES ||
-    new TextEncoder().encode(guest).byteLength > MAX_INDEPENDENT_DOCUMENT_BYTES ||
-    !guest.startsWith(INDEPENDENT_DOCUMENT_PREFIX) ||
-    !guest.endsWith('</script></body></html>')
-  ) {
+  if (!isStandaloneGuestDocument(guest)) {
     throw Error('Invalid isolated Independent guest document.');
   }
   instantiateIndependentGuest(guest, 'independent-validation');

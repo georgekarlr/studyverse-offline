@@ -35,19 +35,20 @@ export const APPLICATION_SOURCE = String.raw`
 export const PROFILE_SOURCE = String.raw`
   function profileOptions(pc,options) {
     const {profile='standard-3d',graphicsDevice,audio=false,animation=false,sprites=false,particles=false,
-      batching=false,componentSystems=[],resourceHandlers=[],...extra}=options;
-    const unlit=profile==='lightweight-2d';
-    if (!unlit && profile!=='standard-3d') throw Error('Unknown PlayCanvas application profile.');
+      batching=false,unlit=false,componentSystems=[],resourceHandlers=[],...extra}=options;
+    const spriteProfile=profile==='lightweight-2d';
+    if (!spriteProfile && profile!=='standard-3d') throw Error('Unknown PlayCanvas application profile.');
     const systems=[pc.CameraComponentSystem], handlers=[pc.TextureHandler,pc.JsonHandler,pc.BinaryHandler];
-    if (!unlit) {
-      systems.push(pc.RenderComponentSystem,pc.LightComponentSystem);
+    if (!spriteProfile) {
+      systems.push(pc.RenderComponentSystem);
+      if (unlit!==true) systems.push(pc.LightComponentSystem);
       handlers.push(pc.RenderHandler,pc.MaterialHandler,pc.CubemapHandler,pc.ContainerHandler);
     }
     if (animation) {
       systems.push(pc.AnimComponentSystem);
       handlers.push(pc.AnimationHandler,pc.AnimClipHandler,pc.AnimStateGraphHandler);
     }
-    if (unlit || sprites) {
+    if (spriteProfile || sprites) {
       systems.push(pc.SpriteComponentSystem);
       handlers.push(pc.TextureAtlasHandler,pc.SpriteHandler);
     }
@@ -86,9 +87,10 @@ export const PROFILE_SOURCE = String.raw`
     const app=new pc.AppBase(canvas);
     try {
       app.init(settings);
-      // Disabling clustered lighting is one-way in PlayCanvas. Only make
-      // this choice for the stock sprite profile, before the first render.
-      if (!native && options.profile==='lightweight-2d' && !options.componentSystems?.length) {
+      // Disabling clusters is one-way. Preserve native options and explicitly
+      // installed lights. WebGPU requires clusters even for baked scenes.
+      if (!native && !app.systems.light && (options.unlit===true ||
+          (options.profile==='lightweight-2d' && !options.componentSystems?.length))) {
         if (device.deviceType==='webgl2') app.scene.clusteredLightingEnabled=false;
         else app.scene.lighting.shadowsEnabled=false;
       }

@@ -1,6 +1,6 @@
 import type {RunnableCodeOptimizer} from './runnableCodeOptimizer';
 import { compileMultiFileRuntime, normalizeProjectFiles, validateProjectFiles } from '../multiFileBundler';
-import { MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES, type LocalEngineBundles, type LocalEngineSourceProject } from './localEngineProject';
+import type {LocalEngineBundles, LocalEngineSourceProject} from './localEngineProject';
 import { INDEPENDENT_PROTOCOL_VERSION } from './independentProtocol';
 import {
   isIndependentEntryPath,
@@ -8,7 +8,7 @@ import {
   isIndependentSourcePath,
 } from './independentFrameworkPolicy';
 import {
-  SANDBOX_DOCUMENT_PREFIX,
+  fitsGuestDocumentBudget,
   buildGuestCleanupHostScript,
   buildGuestConsoleCaptureScript,
   buildGuestModuleLoaderScript,
@@ -21,8 +21,6 @@ import { buildAdvisoryRuntimePolicy, type AdvisoryRuntimePolicy } from './univer
 import { buildGuestAssetRuntimeScript, hasWasmAsset } from './assets/guestAssetRuntime';
 import type { AssetDescriptorEntry } from './assets/scopedAssetBroker';
 
-export const MAX_INDEPENDENT_DOCUMENT_BYTES = 2 * 1024 * 1024;
-export const INDEPENDENT_DOCUMENT_PREFIX = SANDBOX_DOCUMENT_PREFIX;
 export type IndependentSourceOptions = LocalEngineSourceProject &
   LocalEngineBundles & {
     readonly codeOptimizer?:RunnableCodeOptimizer;
@@ -66,7 +64,9 @@ export function buildIndependentSandboxDocument(
   validateInlineProjectSafety(compiled.moduleFactories.join(',\n'), compiled.cssTags);
 
   const json = safeJsonForInlineScript;
+  const playCanvas = compiled.resolvedGraph.requiredBundleIds.includes('playcanvas');
   const html = composeSandboxHtmlDocument({
+    playCanvas,
     cssTags: compiled.cssTags,
     cspOptions: { allowWasm: compiled.requiresWasm || hasWasmAsset(source.assetManifest), allowWorkerBlob: compiled.requiresWorkerBlob },
     scriptBody: `  const token = ${json(token)}, version = ${INDEPENDENT_PROTOCOL_VERSION}, container = document.getElementById('game-root');
@@ -148,10 +148,7 @@ export function buildIndependentSandboxDocument(
   send('STUDYVERSE_INDEPENDENT_READY');`,
   });
 
-  const maxDocBytes = compiled.resolvedGraph.requiredBundleIds.length > 0
-    ? MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES
-    : MAX_INDEPENDENT_DOCUMENT_BYTES;
-  if (new TextEncoder().encode(html).byteLength > maxDocBytes) {
+  if (!fitsGuestDocumentBudget(html, playCanvas)) {
     throw new Error('Independent runtime exceeds the document budget.');
   }
   return html;

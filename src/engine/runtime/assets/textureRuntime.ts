@@ -49,15 +49,19 @@ export const TEXTURE_RUNTIME = String.raw`
   // The caller owns the resulting bitmap. Always close intermediate or
   // cancelled results, including browser decodes that finish after disposal.
   const __bitmapOptions={premultiplyAlpha:'none',colorSpaceConversion:'none'};
-  async function __loadTextureBitmap(path,opts={},parser,asset) {
+  async function __loadTextureBitmap(path,opts={},parser,entry) {
     const clean=__normAssetPath(path), meta=__assetManifest.get(clean);
     const type=meta && (meta.mimeType || meta.mediaType);
     if (!__rasterTypes.has(type)) throw Error('Choose a PNG, JPEG, WebP or AVIF texture.');
     if (typeof createImageBitmap!=='function') throw Error('Texture bitmaps are unavailable. Use a local image URL instead.');
     const limit=__textureLimit(opts);
     return __queueBitmapRead(opts,async()=>{
-      const bytes=await __requestFromHost(clean,'bytes',{...opts,cache:false},true);
-      return __queueBitmap(opts,()=>__decodeBitmap(bytes,type,meta,limit,opts.signal,parser,asset));
+      const bytes=await __readAssetBuffer(clean,{...opts,cache:false},true);
+      // Native and resized images use one admission budget. Let the
+      // registry decode directly when no intermediate resize is needed.
+      return __queueBitmap(opts,()=>entry?.native
+        ? __loadNativeSource(entry.asset.registry,entry.asset,bytes,entry)
+        : __decodeBitmap(bytes,type,meta,limit,opts.signal,parser,entry?.asset));
     },meta.byteLength);
   }
 
@@ -223,9 +227,10 @@ export const TEXTURE_RUNTIME = String.raw`
       handler.removeParser(parser);
     });
   }
-  function __registerTexture(app,clean,url,dds,opts,limit){
+  function __registerTexture(app,clean,url,dds,opts,limit,edge){
     const state=__engineFor(app), {pc}=state, registry=app.assets;
-    const native=!!dds?.native;
+    const native=dds ? dds.native : !!app.graphicsDevice.supportsImageBitmap &&
+      (edge ? edge<=limit : limit>=8192);
     if (!native) __installTextureParser(app,state);
     const mipmaps=opts.mipmaps!==false;
     const data=dds ? {} : {srgb:opts.srgb!==false,mipmaps,minfilter:mipmaps ? 'linear_mip_linear' : 'linear'};
@@ -247,7 +252,7 @@ export const TEXTURE_RUNTIME = String.raw`
       asset.off('remove',dispose);
       asset.off('unload',retire);
       controller.abort();
-      bitmap?.close();
+      bitmap?.close?.();
       bitmap=null;
       registry.remove(asset);
     }
@@ -260,11 +265,28 @@ export const TEXTURE_RUNTIME = String.raw`
     __textureOwners.set(asset,entry);
     state.disposers.add(dispose);
     const signal=controller.signal;
+    if (native && !dds) {
+      // Retain the native bitmap for device restoration until final unload.
+      // A late decode after removal has no remaining owner.
+      asset.once('load',()=>{
+        const pixels=asset.resource?.getSource();
+        if (entry.closed) pixels?.close?.();
+        else bitmap=pixels;
+      });
+    }
     const source=dds ? __openDds(app,clean,{...opts,signal},dds) :
-      __loadTextureBitmap(clean,{...opts,signal,original:false,maxSize:limit},state.imageParser,asset);
+      __loadTextureBitmap(clean,{...opts,signal,original:false,maxSize:limit},state.imageParser,entry);
     entry.ready=source.then(result=>{
       // Do not capture the DDS selection in the registry callbacks. A full
       // source can be much larger than the selected texture's backing store.
+      if (result===asset) {
+        const texture=asset.resource;
+        if (entry.closed || !texture || texture.width>limit || texture.height>limit)
+          throw Error('Unsupported texture dimensions.');
+        if (!edge) __textureSizes.set(__assetManifest.get(clean),Math.max(texture.width,texture.height));
+        __textureOwners.set(texture,entry);
+        return texture.gpuSize;
+      }
       if (native) {
         __checkAssetWork(signal);
         return __loadNativeSource(registry,asset,result.contents,entry).then(()=>{
@@ -333,7 +355,7 @@ export const TEXTURE_RUNTIME = String.raw`
     if (!entry || !__sameTextureSize(edge,entry.limit,limit)) {
       const url=edge ? base+'/'+Math.min(edge,limit) : base;
       entry=(edge && __textureOwners.get(app.assets.getByUrl(url))) ||
-        __registerTexture(app,clean,url,dds,opts,limit);
+        __registerTexture(app,clean,url,dds,opts,limit,edge);
     }
     entry.users++;
     let released=false;

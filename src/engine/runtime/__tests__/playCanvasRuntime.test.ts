@@ -906,6 +906,36 @@ test('Host pause unbinds SDK update and input handles without touching native li
   app.fire('destroy');
 });
 
+test('Suspension releases presentation events and leaves native one-shot UI draws alone',t=>{
+  const {app,sdk,applyGraphics,runCleanups}=performanceApp();
+  t.after(runCleanups);
+  const events=['framerender','postrender','frameend','frameupdate'];
+  const hooks=()=>events.map(event=>app.hasEvent(event));
+  const loop=sdk.createLoop(()=>{});
+  loop.start(app);
+  for (const host of [true,false,true]) {
+    const pause=(on:boolean)=>host ? applyGraphics('auto',{},false,on) : on ? loop.pause() : loop.resume();
+    const before=app.draws;
+    pause(true);
+    assert.deepEqual(hooks(),[false,false,false,false]);
+    let native=0;
+    const handle=app.on('frameend',()=>native++);
+    app.renderNextFrame=true;
+    for(let i=0;i<30;i++)app.step(17);
+    assert.equal(native,30);
+    assert.equal(app.draws,before+1);
+    pause(false);
+    assert.deepEqual(hooks(),[true,true,true,true]);
+    app.step(17);
+    assert.equal(native,31);
+    assert.equal(app.draws,before+2);
+    handle.off();
+  }
+  loop.dispose();
+  app.fire('destroy');
+  assert.ok(!hooks().some(Boolean));
+});
+
 test('Streaming defers speculative chunks across host, visibility and loop pauses while serving explicit demand',async t=>{
   const mib=1024**2;
   const assetSource=buildGuestAssetRuntimeScript({tokenExpr:'"token"',manifest:[

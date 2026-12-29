@@ -1,12 +1,12 @@
 import type {RunnableCodeOptimizer} from './runnableCodeOptimizer';
 import {compileMultiFileRuntime,normalizeProjectFiles,validateProjectFiles} from '../multiFileBundler';
-import {MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES,type LocalEngineBundles,type LocalEngineSourceProject} from './localEngineProject';
+import type {LocalEngineBundles, LocalEngineSourceProject} from './localEngineProject';
 import {SESSION_PROTOCOL_VERSION} from './sessionController';
 import {isSessionRuntimeCandidate,isSessionEntryPath,isSessionSourcePath} from './sessionFrameworkPolicy';
 import {buildGuestAssetRuntimeScript,hasWasmAsset} from './assets/guestAssetRuntime';
 import type {AssetDescriptorEntry} from './assets/scopedAssetBroker';
 import {
-  SANDBOX_DOCUMENT_PREFIX,
+  fitsGuestDocumentBudget,
   buildGuestCleanupHostScript,
   buildGuestConsoleCaptureScript,
   buildGuestModuleLoaderScript,
@@ -17,8 +17,6 @@ import {
 } from './universal/sandboxBootstrap';
 import { buildAdvisoryRuntimePolicy, type AdvisoryRuntimePolicy } from './universal/resourceBudget';
 
-export const MAX_SESSION_DOCUMENT_BYTES=2*1024*1024;
-export const SESSION_DOCUMENT_PREFIX=SANDBOX_DOCUMENT_PREFIX;
 export type SessionSourceOptions=LocalEngineSourceProject&LocalEngineBundles&{codeOptimizer?:RunnableCodeOptimizer;assetManifest?:readonly AssetDescriptorEntry[];runtimePolicy?:Partial<AdvisoryRuntimePolicy>};
 
 /** The guest bootstrap is inert on the host. Only compiled source inside
@@ -32,7 +30,9 @@ export function buildSessionSandboxDocument(source:SessionSourceOptions,token:st
   const factories=compiled.moduleFactories.join(',\n');
   validateInlineProjectSafety(factories,compiled.cssTags);
   const json=safeJsonForInlineScript;
-  const html=composeSandboxHtmlDocument({
+  const playCanvas = compiled.resolvedGraph.requiredBundleIds.includes('playcanvas');
+  const html = composeSandboxHtmlDocument({
+    playCanvas,
     cssTags:compiled.cssTags,
     cspOptions:{allowWasm:compiled.requiresWasm || hasWasmAsset(source.assetManifest),allowWorkerBlob:compiled.requiresWorkerBlob},
     scriptBody:`  const token=${json(token)},version=${SESSION_PROTOCOL_VERSION},container=document.getElementById('game-root');
@@ -129,7 +129,6 @@ export function buildSessionSandboxDocument(source:SessionSourceOptions,token:st
   window.addEventListener('pagehide',onPageHide);
   send('STUDYVERSE_SESSION_READY');`,
   });
-  const maxDocBytes=compiled.resolvedGraph.requiredBundleIds.length>0?MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES:MAX_SESSION_DOCUMENT_BYTES;
-  if(new TextEncoder().encode(html).byteLength>maxDocBytes)throw Error('Session runtime exceeds the document budget.');
+  if (!fitsGuestDocumentBudget(html, playCanvas))throw Error('Session runtime exceeds the document budget.');
   return html;
 }

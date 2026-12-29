@@ -32,20 +32,16 @@ export const LARGE_GAME_RUNTIME = String.raw`
     const controller=new AbortController(), signal=controller.signal;
     const cancel=()=>controller.abort();
     opts.signal?.addEventListener('abort',cancel,{once:true});
-    function read(at,length,priority) {
-      return __requestRangeFromHost(clean,at,length,{signal,priority,revision:opts.revision});
+    function read(at,pace) {
+      return __requestRangeFromHost(clean,at,Math.min(__chunkBytes,end-at),{
+        signal,priority:pace==='ahead' ? 'background' : opts.priority,revision:opts.revision,cache:opts.cache
+      },pace);
     }
     let ahead=null;
     try {
       for (let at=start;at<end;at+=__chunkBytes) {
         __checkAssetWork(signal);
-        if (!ahead) {
-          const length=Math.min(__chunkBytes,end-at);
-          await __paceStream(length,signal);
-          __checkAssetWork(signal);
-          ahead=read(at,length,opts.priority);
-        }
-        const bytes=await ahead;
+        const bytes=await (ahead || read(at,'stream'));
         ahead=null;
         __checkAssetWork(signal);
         const next=at+__chunkBytes;
@@ -53,11 +49,8 @@ export const LARGE_GAME_RUNTIME = String.raw`
         // leave a credit timer that can issue a new request during a pause.
         if (opts.readAhead===true && next<end && !__backgroundBlocked() && !__smallWorkingSet() &&
             __pendingAssetRequests.size<2 && !__queuedAssetRequests.length) {
-          const length=Math.min(__chunkBytes,end-next);
-          if (__takeStreamCredit(length)) {
-            ahead=read(next,length,'background');
-            ahead.catch(()=>{});
-          }
+          ahead=read(next,'ahead');
+          ahead?.catch(()=>{});
         }
         yield bytes;
       }
@@ -90,9 +83,14 @@ export const LARGE_GAME_RUNTIME = String.raw`
       while (j<plan.length && plan[j].offset<=end+256 && plan[j].end-start<=__chunkBytes) {
         end=Math.max(end,plan[j++].end);
       }
-      await __paceStream(end-start,opts.signal);
-      const data=await __requestRangeFromHost(clean,start,end-start,opts);
+      const data=await __requestRangeFromHost(clean,start,end-start,opts,'stream');
       __checkAssetWork(opts.signal);
+      // The broker already returns a private, exactly sized buffer. Split
+      // only a combined response, keeping overlapping ranges independent.
+      if (j===i+1) {
+        result[plan[i++].i]=data;
+        continue;
+      }
       for (;i<j;i++) {
         const r=plan[i];
         result[r.i]=data.slice(r.offset-start,r.end-start);
@@ -110,7 +108,7 @@ export const LARGE_GAME_RUNTIME = String.raw`
     const tx={kind:'stream',path,revision,coalesceKey,callers:[],controller};
     __inflightByKey.set(coalesceKey,tx);
     const result=__attachCallerToTx(tx,opts,consume);
-    const stream={signal,revision,readAhead:opts?.readAhead,
+    const stream={signal,revision,cache:opts?.cache,readAhead:opts?.readAhead,
       get priority(){return tx.background ? 'background' : 'required';}};
     __queueLargeRead(stream,async()=>{
       const out=new Uint8Array(size);

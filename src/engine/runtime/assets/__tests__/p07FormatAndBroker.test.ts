@@ -729,13 +729,17 @@ test('The native PlayCanvas image parser reads local pixels with straight alpha 
     return {width:512,height:512,close(){counts.closed++;}};
   }});
   try {
+    const handler=app.loader.getHandler('texture') as TextureHandler;
+    const initial=handler.parsers.length;
     const full=await api.loadTexture(app,entry.path,{srgb:false});
+    assert.equal(handler.parsers.length,initial);
     assert.equal(full.texture.format,PIXELFORMAT_RGBA8);
     assert.equal((app.assets.list()[0].file as {contents:unknown}).contents,null);
     assert.equal(native,1);
     assert.equal(counts.decodes,0);
     const small=await api.loadTexture(app,entry.path,{maxSize:128});
     assert.equal(small.width,128);
+    assert.equal(handler.parsers.length,initial+1);
     assert.equal(native,1);
     full.dispose();small.dispose();
     assert.equal(counts.closed,2);
@@ -744,4 +748,37 @@ test('The native PlayCanvas image parser reads local pixels with straight alpha 
     else Reflect.deleteProperty(globalThis,'createImageBitmap');
     app.destroy();api.dispose();
   }
+});
+
+test('Removing a native raster during decode closes the late bitmap and leaves a fresh retry usable',async t=>{
+  const {app,api,entry,counts}=textureGuest(64,true);
+  Object.assign(app.graphicsDevice,{supportsImageBitmap:true});
+  const prior=Object.getOwnPropertyDescriptor(globalThis,'createImageBitmap');
+  t.after(()=>{
+    if (prior) Object.defineProperty(globalThis,'createImageBitmap',prior);
+    else Reflect.deleteProperty(globalThis,'createImageBitmap');
+    app.destroy();api.dispose();
+  });
+  let ready!:()=>void;
+  const started=new Promise<void>(resolve=>{ready=resolve;});
+  let resume!:()=>void;
+  const gate=new Promise<void>(resolve=>{resume=resolve;});
+  Object.defineProperty(globalThis,'createImageBitmap',{configurable:true,value:async()=>{
+    ready();await gate;
+    return {width:64,height:64,close(){counts.closed++;}};
+  }});
+  const pending=api.loadTexture(app,entry.path);
+  await started;
+  const retired=app.assets.list()[0];
+  retired.unload();
+  await assert.rejects(pending,/stopped/);
+  const retry=api.loadTexture(app,entry.path);
+  resume();
+  const fresh=await retry;
+  assert.equal(counts.closed,1);
+  assert.equal(retired.loaded,false);
+  assert.equal(app.assets.list().length,1);
+  assert.equal(app.assets.list()[0].resource,fresh.texture);
+  fresh.dispose();
+  assert.equal(counts.closed,2);
 });

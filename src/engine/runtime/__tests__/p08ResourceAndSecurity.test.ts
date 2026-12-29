@@ -1363,10 +1363,10 @@ test('PlayCanvas evaluates rigid tracks and gameplay pause preserves authored an
   app.destroy();runCleanups();
 });
 
-test('SDK 4.17 profiles install only their selected PlayCanvas systems and loaders',()=>{
+test('SDK 4.18 profiles install only their selected PlayCanvas systems and loaders',()=>{
   for (const profile of ['lightweight-2d',undefined]) {
     const {sdk,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'4.17.0');
+    assert.equal(sdk.SDK_VERSION,'4.18.0');
     const app=create({profile});
     assert.ok(app instanceof PlayCanvas.AppBase);
     const world=profile!=='lightweight-2d';
@@ -1414,19 +1414,27 @@ test('3D sprites, particles and batching install independently and reject the re
   runCleanups();
 });
 
-test('Only stock unlit sprites skip lighting work and WebGPU keeps clustered rendering',()=>{
+test('Unlit 3D and stock sprites skip lighting work while WebGPU keeps clusters and native options stay intact',()=>{
   for (const backend of ['webgl2','webgpu'] as const) {
-    for (const mode of ['sprite','lit','native','world']) {
+    for (const mode of ['sprite','lit','native','world','baked','bakedWithLights']) {
       const {create,pc,device,sdk,runCleanups}=nativeAppTest('',backend);
       const options=new pc.AppOptions();
       options.graphicsDevice=device;
       options.componentSystems=[pc.CameraComponentSystem,pc.SpriteComponentSystem];
       options.devtools=false;
       const app=mode==='native' ? sdk.createPlayCanvasApp(pc,device.canvas,options)
+        : mode==='baked' ? create({unlit:true,batching:true})
+        : mode==='bakedWithLights' ? create({unlit:true,componentSystems:[pc.LightComponentSystem]})
         : mode==='world' ? create() : create({profile:'lightweight-2d',
           componentSystems:mode==='lit' ? [pc.LightComponentSystem] : []});
-      assert.equal(app.scene.clusteredLightingEnabled,mode!=='sprite' || backend==='webgpu');
-      assert.equal(app.scene.lighting.shadowsEnabled,mode!=='sprite' || backend==='webgl2');
+      const unlit=mode==='sprite' || mode==='baked';
+      assert.equal(app.scene.clusteredLightingEnabled,!unlit || backend==='webgpu');
+      assert.equal(app.scene.lighting.shadowsEnabled,!unlit || backend==='webgl2');
+      if(mode==='baked') {
+        assert.ok(app.batcher && app.systems.render && app.loader.getHandler('container'));
+        assert.ok(!app.systems.light && !app.systems.sprite);
+      }
+      if(mode==='bakedWithLights') assert.ok(app.systems.light);
       app.destroy();
       runCleanups();
     }

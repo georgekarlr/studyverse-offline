@@ -1,3 +1,4 @@
+import { PLAYCANVAS_BUILTIN_ID } from '../localEngineBundle';
 import {
   LOCAL_PLAYCANVAS_PATH,
   LOCAL_PLAYCANVAS_VERSION,
@@ -64,7 +65,7 @@ export const LOCAL_PACKAGE_REGISTRY: Readonly<Record<string, RegisteredPackageEn
   playcanvas: Object.freeze({
     name: 'playcanvas',
     version: LOCAL_PLAYCANVAS_VERSION,
-    builtinId: '__builtin:playcanvas',
+    builtinId: PLAYCANVAS_BUILTIN_ID,
     bundleId: 'playcanvas',
     license: 'MIT',
     transport: 'bundled_asset',

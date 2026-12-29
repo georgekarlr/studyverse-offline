@@ -419,6 +419,119 @@ test('Cache inserts, lease releases and statistics below the budget avoid full m
   api.dispose();
 });
 
+test('Range, batch and stream readers use matching verified bytes without exposing the cache',async()=>{
+  const {api,deliver,messages}=makeGuest('DXT1',undefined,false,true);
+  const path='model.glb', opts={revision:'a'};
+  const pending=api.readBytes(path,opts);
+  deliver(0);
+  (await pending).fill(99);
+  const first=await api.readRange(path,0,2,opts);
+  assert.deepEqual([...first],[1,2]);
+  first.fill(7);
+  const [a,b]=await api.readRanges(path,[{offset:1,length:2},{offset:0,length:2}],opts);
+  a.fill(8);
+  assert.deepEqual([...b],[1,2]);
+  for await (const part of api.streamBytes(path,{...opts,readAhead:true})) {
+    assert.deepEqual([...part],[1,2,3,4]);
+    part.fill(0);
+  }
+  assert.deepEqual([...await api.readBytes(path,opts)],[1,2,3,4]);
+  assert.equal(messages.length,1);
+  assert.equal(api.getStats().streamedBytes,0);
+  await assert.rejects(api.readRange(path,2,3,opts),/out of bounds/);
+  const stop=new AbortController();
+  stop.abort();
+  await assert.rejects(api.readRange(path,0,1,{...opts,signal:stop.signal}),/aborted/);
+  const cold=api.readRange(path,0,2,{revision:'b'});
+  assert.equal(messages[1].expectedRevision,'b');
+  deliver(1);
+  await cold;
+  const forced=api.readRange(path,0,2,{revision:'b',cache:false});
+  deliver(2);
+  await forced;
+  assert.equal(api.getStats().streamedBytes,4);
+  api.dispose();
+});
+
+test('Disjoint batch reads hand off the exact broker buffers in caller order',async()=>{
+  const {api,deliver,messages}=makeGuest('DXT1',undefined,false,true,{modelBytes:4096});
+  const pending=api.readRanges('model.glb',[{offset:2048,length:512},{offset:0,length:512}]);
+  await flush();
+  const low=deliver(0);await flush();
+  const high=deliver(1);
+  const [a,b]=await pending;
+  assert.equal(a.buffer,high);
+  assert.equal(b.buffer,low);
+  assert.equal(messages.length,2);
+  const merged=api.readRanges('model.glb',[{offset:0,length:3},{offset:1,length:3}]);
+  await flush();deliver(2);
+  const [c,d]=await merged;
+  assert.notEqual(c.buffer,d.buffer);
+  assert.equal(c.buffer.byteLength,3);
+  assert.equal(d.buffer.byteLength,3);
+  api.dispose();
+});
+
+test('Object URL callers share one buffer and keep cancellation and revisions independent',async t=>{
+  const {api,deliver,messages}=makeGuest('DXT1',undefined,false,true);
+  const path='model.glb';
+  const copies=t.mock.method(Uint8Array,'from');
+  const controls=Array.from({length:6},()=>new AbortController());
+  const urls=controls.map(c=>api.getObjectUrl(path,{revision:'a',signal:c.signal}));
+  controls[0].abort();
+  await assert.rejects(urls.shift(),/aborted/);
+  assert.equal(messages.length,1);
+  const buffer=deliver(0);
+  const results=await Promise.all(urls);
+  const first=results[0];
+  assert.equal(new Set(results).size,1);
+  assert.ok(!copies.mock.calls.some(({arguments:[arg]})=>ArrayBuffer.isView(arg) && arg.buffer===buffer));
+  const pending=api.getObjectUrl(path,{revision:'b'});
+  deliver(1);
+  const second=await pending;
+  assert.notEqual(first,second);
+  assert.equal(first,await api.getObjectUrl(path,{revision:'a'}));
+  assert.equal(api.getStats().cachedUrlCount,2);
+  assert.equal(api.getStats().cachedUrlBytes,8);
+  api.release(path);
+  assert.equal(api.getStats().cachedUrlCount,0);
+  const cancel=new AbortController();
+  const group=[0,1].map(()=>api.getObjectUrl(path,{signal:cancel.signal}));
+  cancel.abort();
+  await Promise.all(group.map(p=>assert.rejects(p,/aborted/)));
+  assert.equal(messages[3].type,'STUDYVERSE_ASSET_CANCEL');
+  assert.equal(messages[2].requestId,messages[3].requestId);
+  const retry=api.getObjectUrl(path);
+  deliver(4);
+  assert.notEqual(await retry,first);
+  api.dispose();
+});
+
+test('Cancelling the last cached URL request skips Blob creation and allows immediate retry',async t=>{
+  const {api,deliver,messages}=makeGuest('DXT1',undefined,false,true);
+  const path='model.glb';
+  const bytes=api.readBytes(path);
+  deliver(0);
+  await bytes;
+  const create=t.mock.method(URL,'createObjectURL');
+  const cancel=new AbortController();
+  const request=api.getObjectUrl(path,{signal:cancel.signal});
+  cancel.abort();
+  await assert.rejects(request,/aborted/);
+  assert.equal(create.mock.callCount(),0);
+  assert.equal(api.getStats().cachedUrlCount,0);
+  assert.equal(api.getStats().encodedCachedBytes,4);
+  const next=new AbortController();
+  const cancelled=api.getObjectUrl(path,{signal:next.signal});
+  next.abort();
+  const retry=api.getObjectUrl(path);
+  await assert.rejects(cancelled,/aborted/);
+  assert.ok(await retry);
+  assert.equal(create.mock.callCount(),1);
+  assert.equal(messages.length,1);
+  api.dispose();
+});
+
 test('Soft and pressure trims visit only eligible cache entries in recency order',async()=>{
   const {api,files,scans,reads,script}=meteredByteCache(256*1024);
   const read=(i:number)=>api.readBytes(files[i].path);

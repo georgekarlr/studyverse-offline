@@ -24,7 +24,7 @@ import {
   type GameModuleRecord,
 } from '../../types/study';
 import type { LocalEngineBundle } from './localEngineBundle';
-import { MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES } from './localEngineProject';
+import { fitsGuestDocumentBudget } from './universal/sandboxBootstrap';
 import type { PackageBundleId } from './localPackageBundles';
 import type { AssetDescriptorEntry } from './assets/scopedAssetBroker';
 import type { AdvisoryRuntimePolicy } from './universal/resourceBudget';
@@ -377,7 +377,7 @@ export function prepareStandardStudyRuntime(
       }
     }
     const hasPackagedDeps = Boolean(options.packageBundles?.size);
-    if (hasPackagedDeps && new TextEncoder().encode(srcDoc).byteLength > MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES) {
+    if (hasPackagedDeps && !fitsGuestDocumentBudget(srcDoc, true)) {
       throw new Error('Packaged runtime document exceeds the 12 MiB limit.');
     }
     return {

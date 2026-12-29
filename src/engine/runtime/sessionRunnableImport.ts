@@ -1,5 +1,5 @@
 import {MAX_RUNNABLE_APP_BYTES} from '../runnableAppBuilder';
-import {MAX_SESSION_DOCUMENT_BYTES,SESSION_DOCUMENT_PREFIX} from './sessionSandboxDocument';
+import {isStandaloneGuestDocument} from './universal/sandboxBootstrap';
 import {isSessionFrameworkSupported} from './sessionFrameworkPolicy';
 import {validateSessionSupportedTypes} from './sessionAuthoring';
 import {detectCrossCategoryRunnableMismatch} from './runnableCrossCategoryGuard';
@@ -130,8 +130,7 @@ export function parseSessionRunnableApp(raw:string):ParsedSessionRunnable{
   if(!exact(config,expectedKeys)||JSON.stringify(parseManifest(config.manifest))!==JSON.stringify(manifest)||!Array.isArray(config.queue))throw Error('Session runnable manifest and configuration do not match.');
   const assets=isV3?parseRunnableAssetsSync(config.assets):undefined;
   const guest=config.guestDocument;
-  if(typeof guest!=='string'||guest.length>MAX_SESSION_DOCUMENT_BYTES||new TextEncoder().encode(guest).byteLength>MAX_SESSION_DOCUMENT_BYTES||
-    !guest.startsWith(SESSION_DOCUMENT_PREFIX)||!guest.endsWith('</script></body></html>'))throw Error('Invalid or oversized isolated session guest document.');
+  if (!isStandaloneGuestDocument(guest))throw Error('Invalid or oversized isolated session guest document.');
   // Check the token slot now; every launch replaces it with a fresh token.
   instantiateSessionGuest(guest,'session-import-validation');
   const frozenRequirements=manifest.session_requirements?Object.freeze({...manifest.session_requirements,allowedEncounterModes:Object.freeze([...manifest.session_requirements.allowedEncounterModes]) as SessionRunnableManifest['session_requirements'] extends infer R?R extends {allowedEncounterModes:infer A}?A:never:never}):undefined;

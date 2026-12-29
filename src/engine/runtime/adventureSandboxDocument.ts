@@ -1,6 +1,6 @@
 import type {RunnableCodeOptimizer} from './runnableCodeOptimizer';
 import { compileMultiFileRuntime, normalizeProjectFiles, validateProjectFiles } from '../multiFileBundler';
-import { MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES, type LocalEngineBundles, type LocalEngineSourceProject } from './localEngineProject';
+import type {LocalEngineBundles, LocalEngineSourceProject} from './localEngineProject';
 import { ADVENTURE_PROTOCOL_VERSION } from './adventureProtocol';
 import {
   isAdventureEntryPath,
@@ -8,7 +8,7 @@ import {
   isAdventureSourcePath,
 } from './adventureFrameworkPolicy';
 import {
-  SANDBOX_DOCUMENT_PREFIX,
+  fitsGuestDocumentBudget,
   buildGuestCleanupHostScript,
   buildGuestConsoleCaptureScript,
   buildGuestModuleLoaderScript,
@@ -21,8 +21,6 @@ import { buildAdvisoryRuntimePolicy, type AdvisoryRuntimePolicy } from './univer
 import { buildGuestAssetRuntimeScript, hasWasmAsset } from './assets/guestAssetRuntime';
 import type { AssetDescriptorEntry } from './assets/scopedAssetBroker';
 
-export const MAX_ADVENTURE_DOCUMENT_BYTES = 2 * 1024 * 1024;
-export const ADVENTURE_DOCUMENT_PREFIX = SANDBOX_DOCUMENT_PREFIX;
 export type AdventureSourceOptions = LocalEngineSourceProject &
   LocalEngineBundles & {
     readonly codeOptimizer?:RunnableCodeOptimizer;
@@ -66,7 +64,9 @@ export function buildAdventureSandboxDocument(
   validateInlineProjectSafety(compiled.moduleFactories.join(',\n'), compiled.cssTags);
 
   const json = safeJsonForInlineScript;
+  const playCanvas = compiled.resolvedGraph.requiredBundleIds.includes('playcanvas');
   const html = composeSandboxHtmlDocument({
+    playCanvas,
     cssTags: compiled.cssTags,
     cspOptions: { allowWasm: compiled.requiresWasm || hasWasmAsset(source.assetManifest), allowWorkerBlob: compiled.requiresWorkerBlob },
     scriptBody: `  const token = ${json(token)}, version = ${ADVENTURE_PROTOCOL_VERSION}, container = document.getElementById('game-root');
@@ -168,10 +168,7 @@ export function buildAdventureSandboxDocument(
   send('STUDYVERSE_ADVENTURE_READY');`,
   });
 
-  const maxDocBytes = compiled.resolvedGraph.requiredBundleIds.length > 0
-    ? MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES
-    : MAX_ADVENTURE_DOCUMENT_BYTES;
-  if (new TextEncoder().encode(html).byteLength > maxDocBytes) {
+  if (!fitsGuestDocumentBudget(html, playCanvas)) {
     throw new Error('Adventure runtime exceeds the document budget.');
   }
   return html;

@@ -1,8 +1,29 @@
+import { engineFactoryPrefix, PLAYCANVAS_BUILTIN_ID } from '../localEngineBundle';
 import { workloadFields } from '../workloadMetrics';
 import { buildSandboxCspPolicy, SANDBOX_CSP_POLICY, type SandboxCspOptions } from '../sandboxPolicy';
 import { createGuestSdkModuleFactoryProperty } from './guestSdkSource';
 
 export const SANDBOX_DOCUMENT_PREFIX = `<!doctype html>\n<html><head><meta http-equiv="Content-Security-Policy" content="${SANDBOX_CSP_POLICY}">`;
+
+const MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES = 12 * 1024 * 1024;
+const MAX_PLAIN_DOCUMENT_BYTES = 2 * 1024 * 1024;
+const PLAYCANVAS_FACTORY = engineFactoryPrefix(PLAYCANVAS_BUILTIN_ID);
+const PLAYCANVAS_HEADER = '\n<meta name="studyverse-engine" content="playcanvas">';
+
+export function fitsGuestDocumentBudget(html: string, packaged: boolean): boolean {
+  const limit = packaged ? MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES : MAX_PLAIN_DOCUMENT_BYTES;
+  return html.length <= limit && new TextEncoder().encode(html).byteLength <= limit;
+}
+
+// The fixed compiler header selects only a byte budget. Never execute the
+// imported host or give the guest additional permissions based on this tag.
+export function isStandaloneGuestDocument(html: unknown): html is string {
+  if (typeof html !== 'string' || !html.startsWith(SANDBOX_DOCUMENT_PREFIX) ||
+      !html.endsWith('</script></body></html>')) return false;
+  const packaged = html.startsWith(PLAYCANVAS_HEADER, SANDBOX_DOCUMENT_PREFIX.length);
+  return fitsGuestDocumentBudget(html, packaged) &&
+    (!packaged || html.includes(PLAYCANVAS_FACTORY));
+}
 
 export function buildSandboxDocumentPrefix(cspOptions?: SandboxCspOptions): string {
   const policy = cspOptions ? buildSandboxCspPolicy(cspOptions) : SANDBOX_CSP_POLICY;
@@ -177,6 +198,7 @@ export function buildGuestPolicyAndDiagnosticsScript(options: {
 }
 
 export interface ComposeSandboxHtmlOptions {
+  playCanvas?: boolean;
   cssTags: readonly string[];
   bodyMarkup?: string;
   baseStyle?: string;
@@ -190,7 +212,7 @@ export function composeSandboxHtmlDocument(opts: ComposeSandboxHtmlOptions): str
   const styleTag = opts.baseStyle ?? DEFAULT_SANDBOX_BASE_STYLE;
   const body = opts.bodyMarkup ?? '<div id="game-root"></div>';
   const headExtra = opts.headExtra ? `\n${opts.headExtra}` : '';
-  return `${prefix}
+  return `${prefix}${opts.playCanvas ? PLAYCANVAS_HEADER : ''}
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 ${styleTag}
 ${opts.cssTags.join('\n')}${headExtra}

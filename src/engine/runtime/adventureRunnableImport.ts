@@ -1,5 +1,5 @@
 import {MAX_RUNNABLE_APP_BYTES} from '../runnableAppBuilder';
-import {MAX_ADVENTURE_DOCUMENT_BYTES,ADVENTURE_DOCUMENT_PREFIX} from './adventureSandboxDocument';
+import {isStandaloneGuestDocument} from './universal/sandboxBootstrap';
 import {isAdventureFrameworkSupported} from './adventureFrameworkPolicy';
 import {validateAdventureSupportedTypes} from './adventureAuthoring';
 import {normalizeSaveStateVersion} from './gameSaveCodec';
@@ -28,7 +28,7 @@ export function parseAdventureRunnableApp(raw:string){
   const metadata=manifest(block(raw,ADVENTURE_MANIFEST_TAG)),config=block(raw,ADVENTURE_CONFIG_TAG);
   if(!exact(config,['manifest','guestDocument','queue'])||JSON.stringify(manifest(config.manifest))!==JSON.stringify(metadata)||!Array.isArray(config.queue))throw Error('Adventure runnable manifest and configuration do not match.');
   const guest=config.guestDocument;
-  if(typeof guest!=='string'||guest.length>MAX_ADVENTURE_DOCUMENT_BYTES||new TextEncoder().encode(guest).byteLength>MAX_ADVENTURE_DOCUMENT_BYTES||!guest.startsWith(ADVENTURE_DOCUMENT_PREFIX)||!guest.endsWith('</script></body></html>'))throw Error('Invalid isolated Adventure guest document.');
+  if (!isStandaloneGuestDocument(guest))throw Error('Invalid isolated Adventure guest document.');
   instantiateAdventureGuest(guest,'adventure-validation');
   return {manifest:metadata,guestDocument:guest};
 }

@@ -14,6 +14,7 @@ import {SANDBOX_CSP_POLICY} from './sandboxPolicy';
 import {STANDALONE_PRESENTATION_CSS,standalonePresentationMarkup} from './standalonePresentation';
 import type {PreparedCandidateAsset} from './assetPreflight';
 import {encodeAssetBackupEntries,type AssetBackupEntry} from './assetBackupEntries';
+import type {AssetDescriptorEntry} from './assets/scopedAssetBroker';
 import {inspectSessionAssetEntries,SESSION_ASSET_LIMITS} from './sessionAssetInspection.js';
 import {decodeStaticPng} from './staticPngDecode.js';
 import {
@@ -56,15 +57,21 @@ export async function buildPreparedSessionRunnableApp(input:BuildSessionRunnable
   const sourceCode=project.files.find(f=>f.path===project.entryFile)?.content??'';
   assertSessionSourceFiles(snapshot.framework,project.files,project.entryFile,sourceCode);
   let assetEntries:readonly AssetBackupEntry[]|undefined;
+  let assetManifest:AssetDescriptorEntry[]|undefined;
   if(snapshot.assets?.length){
     if(snapshot.framework!=='vanilla')throw Error('Binary assets in session runnables require a Vanilla JS game.');
     const encoded=await encodeAssetBackupEntries(snapshot.assets,project.files.map(f=>f.path),SESSION_ASSET_LIMITS.assets);
     const inspected=await inspectSessionAssetEntries(encoded,snapshot.decoder??decodeStaticPng);
     assetEntries=inspected.map(item=>item.entry);
+    // Inline delivery still needs the same texture loaders as Live Test.
+    assetManifest=inspected.map(({entry,metadata})=>({
+      path:entry.path,mimeType:entry.mediaType,byteLength:entry.byteLength,
+      ...('width' in metadata ? {width:metadata.width,height:metadata.height}:{})
+    }));
   }
   const source={framework:snapshot.framework,files:project.files,entryFile:project.entryFile,sourceCode};
   const bundles=await prepareLocalEngineSource(source);
-  const guestDocument=buildSessionSandboxDocument({...source,...bundles,codeOptimizer},SESSION_GUEST_TOKEN_SLOT);
+  const guestDocument=buildSessionSandboxDocument({...source,...bundles,codeOptimizer,assetManifest},SESSION_GUEST_TOKEN_SLOT);
   const manifest:SessionRunnableManifest={
     format:SESSION_RUNNABLE_FORMAT,
     version:assetEntries?.length?SESSION_RUNNABLE_V3_VERSION:requirements?SESSION_RUNNABLE_V2_VERSION:SESSION_RUNNABLE_VERSION,

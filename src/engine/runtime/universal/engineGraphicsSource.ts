@@ -255,7 +255,25 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     // Give a newly constructed application time to choose manual rendering
     // before its first loop or framerender, even with a preset already set.
     let held=false, capped=automaticGraphics && graphicsRate()>0;
+    let renderEvent,postEvent,endEvent;
+    // Native autoRender and renderNextFrame continue to handle explicit UI
+    // draws even while SDK presentation and measurement are suspended.
+    function presentationEvents(active){
+      if (active===!!renderEvent) return;
+      presented=false;
+      if (active) {
+        renderEvent=app.on('framerender',beforeRender);
+        postEvent=app.on('postrender',rendered);
+        endEvent=app.on('frameend',endFrame);
+      } else {
+        renderEvent.off();
+        postEvent.off();
+        endEvent.off();
+        renderEvent=postEvent=endEvent=null;
+      }
+    }
     binding.syncPresentation=function(){
+      presentationEvents(!hostPaused && !binding.idle);
       capped=automaticGraphics && graphicsRate()>0;
       const hold=!app.xr?.active && (hostPaused || binding.idle || binding.onDemand ||
         capped || (automaticGraphics && document.hidden));
@@ -335,19 +353,18 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         if (held) binding.syncPresentation();
         return;
       }
-      if (app.autoRender && (capped || hostPaused || binding.idle || binding.onDemand ||
+      if (app.autoRender && (capped || binding.onDemand ||
           (automaticGraphics && document.hidden))) binding.syncPresentation();
       if (binding.camera && binding.camera.active!==binding.sceneScale()) binding.apply();
       if (ratio && autoSize!==(app.resolutionMode===library.RESOLUTION_AUTO)) {
         binding.canResize();
         applyScale();
       }
-      if (capped && held && binding.due && !binding.onDemand && !hostPaused && !binding.idle &&
+      if (capped && held && binding.due && !binding.onDemand &&
           !document.hidden && !app.renderNextFrame) app.renderNextFrame=true;
       if (prepEvent) binding.renderTime=(app.autoRender || app.renderNextFrame) ? performance.now() : null;
     }
     function endFrame(){
-      if (hostPaused || binding.idle) return;
       const drew=presented;
       // Without a frameupdate subscription there is no next-tick counter
       // to collect. Consume the draw flag now so skipped ticks stay idle.
@@ -373,9 +390,8 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     }
     document.addEventListener('visibilitychange',resetSamples);
     device.on?.('devicerestored',resetSamples);
-    app.on('framerender',beforeRender);
-    app.on('frameend',endFrame);
-    app.on('postrender',rendered);
+    if (hostPaused) binding.syncPresentation();
+    else presentationEvents(true);
     // Include the caller's synchronous CameraFrame and viewport setup.
     if (pendingGraphicsPort) queueMicrotask(reportAttachedGraphics);
     binding.cleanup(function(){
@@ -384,9 +400,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       app.off('start',applicationStarted);
       binding.sampleEvents(false);
       binding.profilePreparation(false);
-      app.off('framerender',beforeRender);
-      app.off('frameend',endFrame);
-      app.off('postrender',rendered);
+      presentationEvents(false);
       if (held) app.autoRender=true;
     });
   }

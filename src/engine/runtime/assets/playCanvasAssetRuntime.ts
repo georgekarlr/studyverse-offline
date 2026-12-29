@@ -23,18 +23,21 @@ export const PLAYCANVAS_ASSET_RUNTIME = String.raw`
     if (!state || !app.graphicsDevice || __assetDisposed) throw Error('Use an active PlayCanvas application.');
     return state;
   }
-  function __awaitEngineLoad(promise,signal) {
+  function __awaitEngineLoad(promise,signal,onAbort) {
     if (!signal) return promise;
     return new Promise((resolve,reject) => {
-      const abort = () => reject(Error('Asset request aborted.'));
+      const abort = () => {
+        reject(Error('Asset request aborted.'));
+        onAbort?.();
+      };
       signal.addEventListener('abort',abort,{once:true});
       if (signal.aborted) abort();
       promise.then(resolve,reject).finally(() => signal.removeEventListener('abort',abort));
     });
   }
-  // One cancellable job per app and variant. Only in-flight work lives
-  // here. Completed assets belong to the native registry.
-  async function __joinEngineLoad(loading,key,signal,start) {
+  // Keep only in-flight jobs here. Completed assets belong to the
+  // native registry or the object URL cache.
+  function __joinEngineLoad(loading,key,signal,start) {
     let job = loading.get(key);
     if (!job) {
       const controller = new AbortController();
@@ -45,19 +48,17 @@ export const PLAYCANVAS_ASSET_RUNTIME = String.raw`
         if (loading.get(key) === work) loading.delete(key);
       });
     }
-    // One cancelled consumer must not cancel a second caller's decode.
+    // Count interested callers until completion. Drop cancellations
+    // synchronously, before a cached read can publish an unwanted URL.
     job.users++;
-    try {
-      return await __awaitEngineLoad(job.promise,signal);
-    } finally {
-      job.users--;
-      // The byte broker can cancel. A PlayCanvas decode already in flight
-      // completes once, then releases the result if no consumer remains.
-      if (!job.users && loading.get(key) === job && !job.decoding) {
+    if (!signal) return job.promise;
+    return __awaitEngineLoad(job.promise,signal,()=>{
+      // A native decode in flight releases its result on completion.
+      if (--job.users===0 && !job.decoding && loading.get(key)===job) {
         loading.delete(key);
         job.controller.abort();
       }
-    }
+    });
   }
   async function __loadEngineAsset(app, path, type, opts = {}) {
     const {pc, loading} = __engineFor(app);
@@ -115,8 +116,8 @@ export const PLAYCANVAS_ASSET_RUNTIME = String.raw`
       function loaded(){finish(true);}
       function failed(){finish(false);}
       function aborted(){
-        // Native DDS fetch reads file.contents on its next turn. Reject
-        // immediately but let the load event retire its late GPU resource.
+        // Native texture decoders may still need the source. Reject now
+        // and let the final event release late CPU and GPU resources.
         if (work.native && asset.loading) reject(Error('PlayCanvas asset loading stopped.'));
         else failed();
       }

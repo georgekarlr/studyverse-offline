@@ -1,4 +1,4 @@
-import { createLocalEngineCapability, type LocalEngineBundle } from './localEngineBundle';
+import { createLocalEngineCapability, PLAYCANVAS_BUILTIN_ID, type LocalEngineBundle } from './localEngineBundle';
 import { verifyOfflinePackageAssets } from '../../pwa/pwaRegistration';
 
 import { LOCAL_PLAYCANVAS_PATH, LOCAL_PLAYCANVAS_VERSION } from './playCanvasPackage.js';
@@ -8,7 +8,7 @@ const playCanvasCapability = createLocalEngineCapability({
   version: LOCAL_PLAYCANVAS_VERSION,
   path: LOCAL_PLAYCANVAS_PATH,
   globalName: 'StudyVersePlayCanvasModule',
-  moduleId: '__builtin:playcanvas',
+  moduleId: PLAYCANVAS_BUILTIN_ID,
   label: 'PlayCanvas',
   maxBytes: 4 * 1024 * 1024,
 });

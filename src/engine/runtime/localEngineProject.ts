@@ -6,7 +6,7 @@ import type {PreparedCandidateAsset} from './assetPreflight';
 import type {LocalEngineBundle} from './localEngineBundle';
 import {loadRequiredPackageBundles,type PackageBundleId} from './localPackageBundles';
 import {resolveModuleGraph,type PackageDependencyLock,type ResolvedModuleGraph} from './universal/moduleGraphResolver';
-
+import {fitsGuestDocumentBudget} from './universal/sandboxBootstrap';
 import {projectRenderer, RENDERER_BUNDLES, type LocalEngineSelection} from './projectRenderer';
 
 export {LOCAL_ENGINE_LABELS, type LocalEngineSelection} from './projectRenderer';
@@ -16,7 +16,6 @@ export interface LocalEngineBundles {
   requiredBundleIds?:readonly PackageBundleId[];
   requiresWasm?:boolean;
 }
-export const MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES = 12 * 1024 * 1024;
 
 const MAX_SOURCE_INSPECTION_CACHE = 24;
 
@@ -137,7 +136,6 @@ export async function buildPreparedRunnableApp(opts:BuildRunnableAppOptions,asse
   const prepared={...project,packageBundles:undefined,...bundles};
   const html=snapshot.length?await buildAssetRunnableAppHtml(prepared,snapshot):buildRunnableAppHtml(prepared);
   const hasPackagedDeps=Boolean(bundles.packageBundles?.size);
-  const maxBytes=hasPackagedDeps?MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES:2*1024*1024;
-  if(hasPackagedDeps&&new TextEncoder().encode(html).byteLength>maxBytes)throw Error('Packaged runnable document exceeds the 12 MiB limit.');
+  if(hasPackagedDeps&&!fitsGuestDocumentBudget(html,true))throw Error('Packaged runnable document exceeds the 12 MiB limit.');
   return html;
 }

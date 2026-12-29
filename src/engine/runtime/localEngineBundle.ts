@@ -13,6 +13,12 @@ interface EngineConfig<V extends string> {
   maxBytes?: number;
 }
 
+export const PLAYCANVAS_BUILTIN_ID = '__builtin:playcanvas';
+
+export function engineFactoryPrefix(moduleId: string): string {
+  return JSON.stringify(moduleId) + ':function(module,exports,__require){\n';
+}
+
 const DEFAULT_MAX_BUNDLE_BYTES = 8 * 1024 * 1024;
 
 export function createLocalEngineCapability<V extends string>(config: EngineConfig<V>) {
@@ -87,12 +93,11 @@ export function createLocalEngineCapability<V extends string>(config: EngineConf
   }
 
   function factory(bundle: LocalEngineBundle<V>) {
-    const exported = config.moduleId === '__builtin:playcanvas'
+    const exported = config.moduleId === PLAYCANVAS_BUILTIN_ID
       ? `__require("__builtin:studyverse/sdk").bindGraphicsEngine("playcanvas",${config.globalName})`
       : config.globalName;
     return (
-      JSON.stringify(config.moduleId) +
-      ':function(module,exports,__require){\n' +
+      engineFactoryPrefix(config.moduleId) +
       scriptFor(bundle) +
       '\nmodule.exports=Object.freeze(' +
       exported +
