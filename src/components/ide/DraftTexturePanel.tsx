@@ -167,7 +167,7 @@ export function DraftTexturePanel({
           </>
         ) : (
           <>
-            Use <code>window.StudyVerseAssets.getImageUrl(path)</code> in your JavaScript. Choose the same project path to replace a texture.
+            Use <code>await StudyVerseAssets.loadTexture(app, path)</code> in PlayCanvas. Call <code>dispose()</code> on the handle when finished.
           </>
         )}
       </p>

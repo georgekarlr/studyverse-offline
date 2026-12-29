@@ -275,7 +275,7 @@ const KNOWN_BINARY_ASSET_EXT_RE =
   /\.(?:png|jpe?g|webp|gif|avif|svg|ktx2|dds|hdr|exr|glb|gltf|obj|stl|mtl|bin|wav|mp3|ogg|flac|aac|m4a|woff2?|ttf|otf|wgsl|glsl|vert|frag|wasm)$/i;
 
 const ASSET_API_LITERAL_RE =
-  /StudyVerseAssets\.(?:(?:readBytes|readArrayBuffer|readText|readJson|getObjectUrl|getImageUrl|getGlbBytes|getMediaType|getMetadata)\(|(?:loadModel|loadSound|loadTexture|loadDds)\(\s*[\w$.]+\s*,)\s*(['"])([^'"\\]+)\1/g;
+  /StudyVerseAssets\.(?:(?:readBytes|readArrayBuffer|readText|readJson|getObjectUrl|getImageUrl|getGlbBytes|getMediaType|getMetadata)\(|(?:loadModel|loadSound|loadTexture)\(\s*[\w$.]+\s*,)\s*(['"])([^'"\\]+)\1/g;
 
 const RELATIVE_BINARY_ASSET_LITERAL_RE = /(['"])(\.?\/?(?:assets|models|textures|audio|fonts|shaders)\/[A-Za-z0-9_./-]+)\1/g;
 
@@ -362,7 +362,6 @@ export function evaluateProjectResourceDiagnostics(
 
     for (const match of file.content.matchAll(/\bStudyVerseAssets\.(getModelData|fitColorMap|loadDds)\(\s*([\w$.]*)/g)) {
       const oldModel = match[1] === 'getModelData';
-      if (match[1] === 'loadDds' && !/(?:^|\.)gl$/i.test(match[2])) continue;
       diagnostics.push({
         filePath: file.path,
         severity: 'warning',
@@ -371,7 +370,7 @@ export function evaluateProjectResourceDiagnostics(
           ? 'Use await StudyVerseAssets.loadModel(app, path) and call asset.resource.instantiateRenderEntity().'
           : match[1] === 'fitColorMap'
             ? 'Use StudyVerseAssets.loadTexture(app, path) for quality-scaled PlayCanvas textures.'
-            : 'Pass a PlayCanvas application to loadDds(app, path). The result now contains a PlayCanvas texture.',
+            : 'Use StudyVerseAssets.loadTexture(app, path) for DDS textures.',
       });
     }
     ASSET_API_LITERAL_RE.lastIndex = 0;

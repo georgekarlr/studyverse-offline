@@ -7,8 +7,8 @@ export const SANDBOX_DOCUMENT_PREFIX = `<!doctype html>\n<html><head><meta http-
 
 const MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES = 12 * 1024 * 1024;
 const MAX_PLAIN_DOCUMENT_BYTES = 2 * 1024 * 1024;
-const PLAYCANVAS_FACTORY = engineFactoryPrefix(PLAYCANVAS_BUILTIN_ID);
-const PLAYCANVAS_HEADER = '\n<meta name="studyverse-engine" content="playcanvas">';
+export const PLAYCANVAS_FACTORY = engineFactoryPrefix(PLAYCANVAS_BUILTIN_ID);
+export const PLAYCANVAS_HEADER = '\n<meta name="studyverse-engine" content="playcanvas">';
 
 export function fitsGuestDocumentBudget(html: string, packaged: boolean): boolean {
   const limit = packaged ? MAX_PACKAGED_RUNTIME_DOCUMENT_BYTES : MAX_PLAIN_DOCUMENT_BYTES;

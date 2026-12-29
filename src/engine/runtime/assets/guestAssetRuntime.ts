@@ -437,7 +437,10 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
         caller.abortCleanup = () => signal.removeEventListener('abort', onAbort);
       }
       // A foreground reader promotes an already queued prefetch.
-      if (!tx.callers.length || opts?.priority !== 'background') tx.background = opts?.priority === 'background';
+      const background=__isBackground(opts);
+      if (!tx.callers.length || !background) tx.background=background;
+      const work=background && __backgroundLoads.get(signal);
+      if (work) work.tx=tx;
       tx.callers.push(caller);
       if (signal?.aborted) return cancel(Error('Asset request aborted.'));
       if (tx.controller) {
@@ -750,8 +753,6 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     loadProgressive: __loadProgressive,
     createLod: __createLod,
     loadTexture: __loadTexture,
-    loadDds: (app,path,opts) => /\.dds$/i.test(path)
-      ? __loadTexture(app,path,opts) : Promise.reject(Error('Choose a DDS texture.')),
     loadTextureBitmap: (path,opts)=>__loadTextureBitmap(path,opts),
     setTextureQuality: __setTextureQuality,
     getTextureLimit: () => __textureLimit(),
@@ -802,7 +803,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
         __holdCache(clean);
       }
       try {
-        return await __joinEngineLoad(jobs,revision,opts?.signal,async controller=>{
+        return await __joinEngineLoad(jobs,revision,opts,async controller=>{
           const cached=__cachedEncodedEntries.get(clean);
           const local=__inlineAssetStore.get(clean) || (cached?.revision===revision && cached);
           const bytes=local ? await local.bytes : await __requestFromHost(clean,'bytes',{

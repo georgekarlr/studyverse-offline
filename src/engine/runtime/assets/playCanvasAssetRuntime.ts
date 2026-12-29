@@ -35,19 +35,39 @@ export const PLAYCANVAS_ASSET_RUNTIME = String.raw`
       promise.then(resolve,reject).finally(() => signal.removeEventListener('abort',abort));
     });
   }
+  // The request signal follows a load through the byte, image and
+  // registry stages. Promote only the shared job, never a caller's signal.
+  const __backgroundLoads=new WeakMap();
+  function __trackPriority(controller,opts){
+    if (opts?.priority==='background') __backgroundLoads.set(controller.signal,
+      __backgroundLoads.get(opts.signal) || {background:true});
+  }
+  function __isBackground(opts){
+    return opts?.priority==='background' && __backgroundLoads.get(opts.signal)?.background!==false;
+  }
+  function __promote(controller,opts){
+    if (!controller || opts?.priority==='background') return;
+    const work=__backgroundLoads.get(controller.signal);
+    if (!work?.background) return;
+    work.background=false;
+    if (work.tx) work.tx.background=false;
+    work.pump?.();
+  }
   // Keep only in-flight jobs here. Completed assets belong to the
   // native registry or the object URL cache.
-  function __joinEngineLoad(loading,key,signal,start) {
+  function __joinEngineLoad(loading,key,opts,start) {
+    const signal=opts?.signal;
     let job = loading.get(key);
     if (!job) {
       const controller = new AbortController();
+      __trackPriority(controller,opts);
       const work = {users:0, controller, decoding:false};
       job = work;
       loading.set(key, work);
       work.promise = start(controller,work).finally(() => {
         if (loading.get(key) === work) loading.delete(key);
       });
-    }
+    } else __promote(job.controller,opts);
     // Count interested callers until completion. Drop cancellations
     // synchronously, before a cached read can publish an unwanted URL.
     job.users++;
@@ -74,20 +94,20 @@ export const PLAYCANVAS_ASSET_RUNTIME = String.raw`
     if (signal?.aborted) throw Error('Asset request aborted.');
     const revision=__assetRevision(opts);
     const url = (revision ? 'studyverse-revision/'+encodeURIComponent(revision)+'/' : 'studyverse-local/') + clean;
+    if (model && typeof __loadModelVariant==='function')
+      return __loadModelVariant(app,clean,url,revision,opts);
     const registry = app.assets;
     const existing = registry.getByUrl(url);
     if (existing?.loaded && existing.resource) return existing;
     if (!model && !registry.loader.getHandler('audio'))
       throw Error('Enable audio:true in the PlayCanvas profile or provide a native AudioHandler and SoundManager.');
-    return __joinEngineLoad(loading,url,signal,async (controller,work)=>{
+    return __joinEngineLoad(loading,url,opts,async (controller,work)=>{
       const contents=await __readAssetBuffer(clean, {
         signal:controller.signal, priority:opts.priority, revision, cache:false
       },true);
       if (controller.signal.aborted) throw Error('Asset request aborted.');
       const asset = existing || new pc.Asset(type, type, {url, filename:clean});
-      const finishImages=model && typeof __limitModelImages==='function'
-        ? __limitModelImages(app,asset,opts,controller.signal) : null;
-      return __loadNativeSource(registry,asset,contents,work,!existing,finishImages);
+      return __loadNativeSource(registry,asset,contents,work,!existing);
     });
   }
   // The registered PlayCanvas handler consumes verified local bytes exactly

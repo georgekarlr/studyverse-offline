@@ -19,6 +19,10 @@ import { buildSavedIndependentRunnableApp } from '../independentRunnableBuilder'
 import { parseIndependentRunnableApp } from '../independentRunnableImport';
 import { prepareCandidateAssetBytes } from '../assetPreflight';
 import { SESSION_ASSET_LIMITS } from '../sessionAssetInspection.js';
+import { prepareLocalEngineSource } from '../localEngineProject';
+import { DRAFT_TEXTURE_LIMITS } from '../draftTextureAssets';
+import { prepareNativeWebGlPreviewAssets, prepareSavedNativeWebGlAssets } from '../nativeWebGlPreview';
+import { buildAssetRunnableAppHtml, validateRunnableTextureApp } from '../../runnableTextureApp';
 import { LOCAL_PLAYCANVAS_PATH } from '../localPackageBundles';
 import { isStandaloneGuestDocument, SANDBOX_DOCUMENT_PREFIX } from '../universal/sandboxBootstrap';
 
@@ -498,4 +502,50 @@ test('Standalone PlayCanvas exports round-trip bundled guests and inline texture
   const end='</script></body></html>';
   assert.ok(!isStandaloneGuestDocument(SANDBOX_DOCUMENT_PREFIX+'é'.repeat(mib)+end));
   assert.ok(!isStandaloneGuestDocument(plain.guestDocument.slice(0,-end.length)+'é'.repeat(5*mib)+end));
+});
+
+test('Standard Study shares scoped PNGs in Live Test, saved practice and PlayCanvas HTML',async t=>{
+  t.mock.method(globalThis,'fetch',async(url:string)=>{
+    assert.equal(url,LOCAL_PLAYCANVAS_PATH);
+    return new Response('/*'+'x'.repeat(2*1024**2)+'*/var StudyVersePlayCanvasModule={};');
+  });
+  const sourceCode="import * as pc from 'playcanvas';\nexport function renderGame(ctx){ctx.container.textContent=typeof pc.Entity;}";
+  const files=[{path:'main.js',content:sourceCode}];
+  const module:GameModuleRecord={id:'standard-demo',game_type:'standard_study',framework:'vanilla',
+    name:'Standard',description:'',bundle_name:null,is_builtin:false,installed:true,created_at:'',updated_at:'',
+    supported_types:['multiple_choice'],source_code:sourceCode,entry_file:'main.js',files};
+  const source={framework:'vanilla' as const,name:module.name,supportedType:'multiple_choice' as const,entryFile:'main.js',sourceCode,files};
+  const bundles=await prepareLocalEngineSource(source);
+  const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const assets=await prepareCandidateAssetBytes([{path:'tile.png',bytes:Buffer.from(png,'base64')}],['main.js'],DRAFT_TEXTURE_LIMITS.assets);
+  const decoder=async()=>({width:1,height:1});
+  const preview=await prepareNativeWebGlPreviewAssets(module,assets,DRAFT_TEXTURE_LIMITS,decoder);
+  const saved=await prepareSavedNativeWebGlAssets(module,assets,DRAFT_TEXTURE_LIMITS,decoder);
+  assert.ok(Object.isFrozen(saved.entries[0]) && Object.isFrozen(saved.manifest[0]));
+  const options={module,item:makeStudyQueue()[0].item.data,...bundles};
+  assert.equal(prepareStandardStudyRuntime({...options,purpose:'practice',nativeWebGlPreview:preview}).ok,false);
+  assert.equal(prepareStandardStudyRuntime({...options,module:{...module,id:'other'},purpose:'preview',nativeWebGlPreview:saved}).ok,false);
+  function check(doc:string){
+    assert.ok(doc.length>2*1024**2);
+    assert.equal(doc.split(png).length,2);
+    assert.match(doc,/loadTexture: __loadTexture/);
+    assert.match(doc,/"width":1,"height":1/);
+    assert.doesNotMatch(doc,/data:image\/png;base64,iVBOR/);
+    assert.ok(doc.indexOf('Content-Security-Policy')<doc.indexOf('<script'));
+  }
+  for (const purpose of ['preview','practice'] as const) {
+    const result=prepareStandardStudyRuntime({...options,purpose,nativeWebGlPreview:purpose==='preview'?preview:saved});
+    assert.ok(result.ok && result.prepared.transport==='source_html');
+    check(result.prepared.srcDoc);
+  }
+  const html=await buildAssetRunnableAppHtml({...source,...bundles},assets,decoder);
+  check(html);
+  await validateRunnableTextureApp(html,decoder);
+  for (const bad of [html.replace('studyverse-engine','other'),html.replace('Content-Security-Policy','other'),
+    html.replace(png,'AAAA'),html+'<!--STUDYVERSE_PNG_ASSETS_END-->',html+'é'.repeat(5*1024**2)])
+    await assert.rejects(validateRunnableTextureApp(bad,decoder));
+  const simple='export function renderGame(ctx){ctx.container.textContent="Ready";}';
+  const plain=await buildAssetRunnableAppHtml({...source,sourceCode:simple,files:[{path:'main.js',content:simple}]},assets,decoder);
+  await validateRunnableTextureApp(plain,decoder);
+  await assert.rejects(validateRunnableTextureApp(plain+'é'.repeat(1024**2),decoder),/2 MiB/);
 });

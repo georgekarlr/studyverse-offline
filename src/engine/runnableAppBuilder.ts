@@ -18,7 +18,10 @@ import type {
 import { compileMultiFileRuntime } from './multiFileBundler';
 import type { LocalEngineBundle } from './runtime/localEngineBundle';
 import type { PackageBundleId } from './runtime/localPackageBundles';
-import { buildSandboxCspPolicy } from './runtime/sandboxPolicy';
+import { buildSandboxCspPolicy, type SandboxCspOptions } from './runtime/sandboxPolicy';
+import { buildGuestAssetRuntimeScript } from './runtime/assets/guestAssetRuntime';
+import type { AssetDescriptorEntry } from './runtime/assets/scopedAssetBroker';
+import { buildGuestCleanupHostScript, PLAYCANVAS_HEADER } from './runtime/universal/sandboxBootstrap';
 import {STANDARD_STANDALONE_CSS,STANDARD_STANDALONE_SETUP} from './runtime/standardStandalonePresentation';
 import { RunnableAppManifestSchema } from './schemas';
 
@@ -59,7 +62,15 @@ export interface BuildRunnableAppOptions {
   packageBundles?:ReadonlyMap<PackageBundleId,LocalEngineBundle<string>>;
 }
 
-export function buildRunnableAppHtml(opts: BuildRunnableAppOptions): string {
+export function standardRunnableHead(policy: SandboxCspOptions, playCanvas: boolean): string {
+  const csp = buildSandboxCspPolicy(policy);
+  return `<!doctype html>\n<html lang="en">\n<head>\n<meta http-equiv="Content-Security-Policy" content="${csp}" />${playCanvas ? PLAYCANVAS_HEADER : ''}\n<meta charset="utf-8" />\n`;
+}
+
+export function buildRunnableAppHtml(opts: BuildRunnableAppOptions, inline?: {
+  block: string;
+  manifest: readonly AssetDescriptorEntry[];
+}): string {
   const supportedType = opts.supportedType;
   const fallbackSample =
     opts.sampleItem ??
@@ -116,13 +127,13 @@ export function buildRunnableAppHtml(opts: BuildRunnableAppOptions): string {
     requiresWasm,
     requiresWorkerBlob,
   } = compiled;
-  const hasPackagedDeps = Boolean(resolvedGraph.requiredBundleIds.length > 0 || requiresWorkerBlob);
-  const cspPolicy = buildSandboxCspPolicy({ allowWasm: requiresWasm, allowWorkerBlob: requiresWorkerBlob });
+  const playCanvas = resolvedGraph.requiredBundleIds.includes('playcanvas');
+  const useHost = playCanvas || requiresWorkerBlob || !!inline;
+  const head = useHost
+    ? standardRunnableHead({allowWasm: requiresWasm, allowWorkerBlob: requiresWorkerBlob}, playCanvas)
+    : '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8" />\n';
 
-  return `<!doctype html>
-<html lang="en">
-<head>
-${hasPackagedDeps?`<meta http-equiv="Content-Security-Policy" content="${cspPolicy}" />\n`:''}<meta charset="utf-8" />
+  return `${head}${inline?.block ?? ''}
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>${escapeHtml(manifest.name)} — StudyVerse Runnable App</title>
 <style>
@@ -232,6 +243,13 @@ ${configBlock}
     }
   };
 
+  ${useHost ? buildGuestCleanupHostScript() : ''}
+  ${inline ? buildGuestAssetRuntimeScript({tokenExpr:'__token', manifest:inline.manifest}) : ''}
+  ${inline ? `{
+    const block = document.getElementById('studyverse-inline-assets');
+    __installInlineLegacyAssets(JSON.parse(block.textContent));
+    block.remove();
+  }` : ''}
   var __cleanupFn = null;
 
   function __mountApp() {
@@ -239,6 +257,7 @@ ${configBlock}
       try { __cleanupFn(); } catch (_e) {}
       __cleanupFn = null;
     }
+    ${useHost ? 'runRegisteredSdkCleanups();' : ''}
     __submitted = false;
     if (__banner) __banner.classList.remove('visible');
     __container.innerHTML = '';
@@ -270,7 +289,14 @@ ${configBlock}
   if (__resetBtn) {
     __resetBtn.addEventListener('click', ${htmlEntry?'function(){window.location.reload();}':'__mountApp'});
   }
-  ${hasPackagedDeps?`function __onAppPageHide(ev){if(ev&&ev.persisted)return;window.removeEventListener('pagehide',__onAppPageHide);if(typeof __cleanupFn==='function'){try{__cleanupFn();}catch(_e){}__cleanupFn=null;}}window.addEventListener('pagehide',__onAppPageHide);`:''}
+  ${useHost ? `function __onAppPageHide(ev){
+    if (ev && ev.persisted) return;
+    window.removeEventListener('pagehide',__onAppPageHide);
+    if (typeof __cleanupFn==='function') {try {__cleanupFn();} catch(_e) {} __cleanupFn=null;}
+    runRegisteredSdkCleanups();
+    ${inline ? '__disposeUniversalAssets();' : ''}
+  }
+  window.addEventListener('pagehide',__onAppPageHide);` : ''}
   __mountApp();
 })();
 </script>

@@ -254,8 +254,8 @@ test('Cancelling all progressive owners stops the active range and frees the tra
 test('A DDS unloaded during native decoding retains source bytes until completion and isolates a fresh retry',async()=>{
   const {api,app,nativeDds}=makeGuest();
   app.assets.once('load:start',(asset:Asset)=>queueMicrotask(()=>asset.unload()));
-  await assert.rejects(api.loadDds(app,'tiles.dds'),/stopped/);
-  const fresh=await api.loadDds(app,'tiles.dds');
+  await assert.rejects(api.loadTexture(app,'tiles.dds'),/stopped/);
+  const fresh=await api.loadTexture(app,'tiles.dds');
   assert.equal(nativeDds.length,2);
   assert.notEqual(nativeDds[0].getFileUrl(),nativeDds[1].getFileUrl());
   assert.equal(nativeDds[0].loaded,false);
@@ -269,13 +269,13 @@ test('A DDS unloaded during native decoding retains source bytes until completio
 test('Concurrent DDS callers share the first header and buffer, and the last cancellation stops the broker',async()=>{
   const {api,app,messages,deliver,levelSizes}=makeGuest('DXT1',undefined,false,true);
   const cancel=new AbortController();
-  const group=Array.from({length:3},()=>api.loadDds(app,'tiles.dds',{signal:cancel.signal}));
+  const group=Array.from({length:3},()=>api.loadTexture(app,'tiles.dds',{signal:cancel.signal}));
   cancel.abort();
   await Promise.all(group.map(p=>assert.rejects(p,/aborted/)));
   assert.deepEqual(messages.map(m=>m.type),['STUDYVERSE_ASSET_REQUEST','STUDYVERSE_ASSET_CANCEL']);
   const single=new AbortController();
   const cancelled=api.loadTexture(app,'tiles.dds',{signal:single.signal});
-  const waiting=Promise.all(Array.from({length:16},()=>api.loadDds(app,'tiles.dds')));
+  const waiting=Promise.all(Array.from({length:16},()=>api.loadTexture(app,'tiles.dds')));
   single.abort();
   await assert.rejects(cancelled,/aborted/);
   assert.equal(messages.length,3);
@@ -321,11 +321,40 @@ test('A capped DDS reads the header and selected levels only, even after native 
   api.dispose();
 });
 
+test('Pinned and leased DDS reads only copy the selected mips, even on whole-file sources',async t=>{
+  const copies=t.mock.method(Uint8Array,'from');
+  for (const ranges of [false,true]) {
+    const {api,app,messages,deliver}=makeGuest('DXT1',undefined,false,true,{edge:2048,ranges});
+    assert.equal(api.loadDds,undefined);
+    const path='tiles.dds';
+    const lease=ranges ? api.acquireLease(path) : null;
+    if (!lease) api.pin(path);
+    const pending=api.readBytes(path);
+    const original=deliver(0);
+    await pending;
+    copies.mock.resetCalls();
+    for (let i=0;i<2;i++) {
+      const handle=await api.loadTexture(app,path,{maxSize:128});
+      const top=handle.texture.options.levels[0];
+      assert.equal(top.buffer.byteLength,10936);
+      assert.notEqual(top.buffer,original);
+      assert.equal(top[0],0);
+      top[0]=42;
+      handle.dispose();
+    }
+    assert.equal(copies.mock.calls.some(({arguments:[v]})=>ArrayBuffer.isView(v) && v.buffer===original),false);
+    assert.equal(messages.length,1);
+    assert.equal(api.getStats().pinnedBytes,original.byteLength);
+    if (lease) lease.release();else api.unpin(path);
+    api.dispose();
+  }
+});
+
 test('A whole-file broker loads multi-megabyte DDS and drops unselected levels on cold and warm layouts',async()=>{
   for (const fourCC of ['DXT1','DXT3']) {
     const {api,app,messages,deliver}=makeGuest(fourCC,undefined,false,true,{edge:2048,ranges:false});
     for (const [index,maxSize] of [128,2048,256].entries()) {
-      const pending=api.loadDds(app,'tiles.dds',{maxSize});
+      const pending=api.loadTexture(app,'tiles.dds',{maxSize});
       await flush();
       assert.equal(messages[index].type,'STUDYVERSE_ASSET_REQUEST');
       const buffer=deliver(index);
@@ -352,7 +381,7 @@ test('Raster and DDS decoders take matching prefetched bytes once, respecting le
     const total=deliver(0).byteLength+deliver(1).byteLength;
     for (const bytes of await prefetch) bytes.fill(0);
     const image=await api.loadTexture(app,png);
-    const small=await api.loadDds(app,dds,{maxSize:128});
+    const small=await api.loadTexture(app,dds,{maxSize:128});
     assert.equal(small.texture.options.levels[0].buffer.byteLength,10936);
     assert.equal(messages.length,2);
     assert.equal(api.getStats().encodedCachedBytes,protect ? total : 0);
@@ -371,7 +400,7 @@ test('Raster and DDS decoders take matching prefetched bytes once, respecting le
 test('Concurrent DDS decode joins a matching full read and keeps different revisions isolated',async()=>{
   const {api,app,messages,deliver}=makeGuest('DXT1',undefined,false,true,{edge:1024});
   const raw=api.readBytes('tiles.dds',{revision:'a'});
-  const small=api.loadDds(app,'tiles.dds',{revision:'a',maxSize:128});
+  const small=api.loadTexture(app,'tiles.dds',{revision:'a',maxSize:128});
   const other=api.readBytes('tiles.dds',{revision:'b'});
   assert.equal(messages.length,2);
   deliver(0);
@@ -681,7 +710,7 @@ test('Registry shares decoded assets, isolates cancellation and permits retry af
 test('App destruction and sandbox shutdown both cancel private DDS reads exactly once',async()=>{
   for(const shutdown of [false,true]){
     const {api,app,messages}=makeGuest('DXT1',undefined,false,true);
-    const pending=api.loadDds(app,'tiles.dds',{shared:false});
+    const pending=api.loadTexture(app,'tiles.dds',{shared:false});
     await flush();
     assert.equal(messages.length,1);
     if (shutdown) api.dispose();
@@ -706,18 +735,18 @@ test('Application destruction rejects pending PlayCanvas assets and removes fail
 test('PlayCanvas DDS uses shared mip views, caps resolution and releases temporary textures', async () => {
   const {api, app} = makeGuest();
   let preview: {destroyed:number} | undefined;
-  const full = await api.loadDds(app,'tiles.dds',{onPreview: (p: {texture:{destroyed:number}}) => {preview=p.texture;}});
+  const full = await api.loadTexture(app,'tiles.dds',{onPreview: (p: {texture:{destroyed:number}}) => {preview=p.texture;}});
   assert.equal(preview?.destroyed,1);
   const levels = full.texture.options.levels as Uint8Array[];
   assert.deepEqual(levels.map(l=>l.byteLength),[32,8,8,8]);
   assert.equal(levels[0].buffer,levels[3].buffer);
   assert.equal(full.gpuBytes,56);
-  const small = await api.loadDds(app,'tiles.dds',{maxSize:4});
+  const small = await api.loadTexture(app,'tiles.dds',{maxSize:4});
   assert.equal(small.width,4);
   assert.equal(small.gpuBytes,24);
   small.dispose();
   app.graphicsDevice.extCompressedTextureS3TC=false;
-  await assert.rejects(api.loadDds(app,'tiles.dds'),/fallback/);
+  await assert.rejects(api.loadTexture(app,'tiles.dds'),/fallback/);
   app.fire('destroy');
   api.dispose();
   assert.equal(full.texture.destroyed,1);
@@ -727,7 +756,7 @@ test('PlayCanvas DDS uses shared mip views, caps resolution and releases tempora
 test('The native DDS handler opens complete DXT1 and DXT5 once per variant and DXT3 uses mip views', async () => {
   for (const fourCC of ['DXT1','DXT3','DXT5']) {
     const {api,app,nativeDds,parsers}=makeGuest(fourCC);
-    const [a,b]=await Promise.all([api.loadTexture(app,'tiles.dds'),api.loadDds(app,'tiles.dds')]);
+    const [a,b]=await Promise.all([api.loadTexture(app,'tiles.dds'),api.loadTexture(app,'tiles.dds')]);
     assert.equal(a.texture,b.texture);
     assert.equal(nativeDds.length,fourCC==='DXT3'?0:1);
     assert.equal(parsers.size,fourCC==='DXT3'?1:0);
@@ -775,19 +804,19 @@ test('Default revisions reuse one native texture and DDS layout across concurren
 test('DDS caps resolve before sharing, and a rejected level cannot poison another request',async()=>{
   const {api,app}=makeGuest('DXT1',undefined,true);
   const stop=new AbortController();
-  const tooSmall=api.loadDds(app,'tiles.dds',{maxSize:4});
+  const tooSmall=api.loadTexture(app,'tiles.dds',{maxSize:4});
   const fit=api.loadTexture(app,'tiles.dds',{maxSize:8});
-  const cancelled=api.loadDds(app,'tiles.dds',{maxSize:12,signal:stop.signal});
+  const cancelled=api.loadTexture(app,'tiles.dds',{maxSize:12,signal:stop.signal});
   stop.abort();
   await Promise.all([assert.rejects(tooSmall,/No texture level/),assert.rejects(cancelled,/aborted/)]);
   const full=await fit;
-  const same=await api.loadDds(app,'tiles.dds',{original:true});
-  const inferred=await api.loadDds(app,'tiles.dds');
+  const same=await api.loadTexture(app,'tiles.dds',{original:true});
+  const inferred=await api.loadTexture(app,'tiles.dds');
   assert.equal(full.texture,same.texture);
   assert.equal(full.texture,inferred.texture);
-  await assert.rejects(api.loadDds(app,'tiles.dds',{maxSize:4}),/No texture level/);
+  await assert.rejects(api.loadTexture(app,'tiles.dds',{maxSize:4}),/No texture level/);
   assert.equal(app.assets.list().length,1);
-  const changed=await api.loadDds(app,'tiles.dds',{revision:'new'});
+  const changed=await api.loadTexture(app,'tiles.dds',{revision:'new'});
   assert.notEqual(changed.texture,full.texture);
   changed.dispose();
   full.dispose();same.dispose();
@@ -800,11 +829,11 @@ test('DDS caps resolve before sharing, and a rejected level cannot poison anothe
 
 test('DDS keeps distinct mip chains and private previews isolated on a warm registry',async()=>{
   const {api,app}=makeGuest();
-  const full=await api.loadDds(app,'tiles.dds');
-  const small=await api.loadDds(app,'tiles.dds',{maxSize:7});
+  const full=await api.loadTexture(app,'tiles.dds');
+  const small=await api.loadTexture(app,'tiles.dds',{maxSize:7});
   const alias=await api.loadTexture(app,'tiles.dds',{maxSize:4});
   let previews=0;
-  const copy=await api.loadDds(app,'tiles.dds',{onPreview(){previews++;}});
+  const copy=await api.loadTexture(app,'tiles.dds',{onPreview(){previews++;}});
   assert.equal(previews,1);
   assert.notEqual(copy.texture,full.texture);
   assert.notEqual(small.texture,full.texture);
@@ -830,7 +859,7 @@ test('One asset destroy hook covers 512 LOD groups, textures and pending loads p
   levels[0].lod.dispose();
   assert.equal(levels[0].near.visible,false);
   levels[0].near.visible=true;
-  const texture=await api.loadDds(second,'tiles.dds');
+  const texture=await api.loadTexture(second,'tiles.dds');
   const model=api.loadModel(second,'model.glb'),sound=api.loadSound(second,'clip.wav');
   const survivor=api.loadSound(app,'clip.wav');
   await flush();
@@ -972,6 +1001,50 @@ test('Embedded PNG and JPEG resize at decode, with a measured fallback for unkno
   }
 });
 
+test('GLB texture caps share matching results, raw reads and rigid meshes but isolate different sizes',async()=>{
+  for (const caps of [[64,512],[512,64]]) {
+    const {api,app,deliver,requests,messages,parsers}=makeGuest('DXT1',async (_input,opts)=>({
+      width:opts?.resizeWidth??512,height:opts?.resizeHeight??512,close(){}
+    }),false,true);
+    const load=(maxSize:number)=>api.loadModel(app,'model.glb',{maxSize});
+    const promised=caps.map(load);
+    deliver(0);
+    class Render {
+      meshes=[{vertexBuffer:{},id:77}];
+      destroy(){this.meshes=[];}
+    }
+    for(let i=0;i<2;i++){
+      await flush();
+      const asset=app.assets.list()[i];
+      const options=asset.options as any;
+      const image={name:'tile',bufferView:0,mimeType:'image/png'};
+      options.image.preprocess(image);
+      const contents=new ArrayBuffer(24);
+      for (const at of [16,20]) new DataView(contents).setUint32(at,512);
+      const embedded=new Asset(image.name+'-1','texture',{url:'embedded',filename:'tile.png',contents});
+      const [parser]=parsers;
+      const bitmap:any=await new Promise((resolve,reject)=>parser.load('',(error:unknown,value:unknown)=>
+        error?reject(error):resolve(value),embedded));
+      options.image.postprocess(image,embedded);
+      assert.equal(bitmap.width,caps[i]);
+      assert.equal(Boolean(options.skipMeshes),i===1);
+      const gltf={meshes:[{primitives:[{}]}]};
+      const data={gltf,materials:[],meshDefaultMaterials:{},meshVariants:{},renders:i?[]:[new Render()]};
+      options.global?.postprocess(gltf,data);
+      requests[i].complete(null,{data,destroy(){data.renders[0].destroy();}});
+    }
+    const [a,b]=await Promise.all(promised);
+    assert.equal(messages.length,1);
+    assert.notEqual(a,b);
+    assert.equal(await load(4096),caps[0]===512?a:b);
+    assert.equal(await load(64),caps[0]===64?a:b);
+    const mesh=a.resource.data.renders[0].meshes[0];
+    a.unload();
+    assert.equal(b.resource.data.renders[0].meshes[0],mesh);
+    b.unload();api.dispose();
+  }
+});
+
 test('Container failure drops only the model context and reuses the app parser on retry',async()=>{
   const {api,requests,parsers}=makeGuest('DXT1',async()=>({}));
   const env=makeGuest('DXT1',async()=>({}));
@@ -1070,6 +1143,25 @@ test('Four small texture reads overlap but only one bitmap decodes at a time',as
   assert.equal(peak,1);
   assert.equal(started,6);
   assert.equal(app.assets.list().length,0);
+  api.dispose();
+});
+
+test('Foreground requests promote a queued texture and share its original work under pressure',async()=>{
+  const {api,app,deliver,messages}=makeGuest('DXT1',async()=>({width:8,height:8,close(){}}),false,true);
+  api.setMemoryPressure(true);
+  const order:string[]=[];
+  const load=(revision:string,priority='background')=>
+    api.loadTexture(app,'tile.png',{revision,priority}).then((h:any)=>{order.push(revision);return h;});
+  const pending=[load('gate'),load('optional'),load('current'),load('current','required'),load('later','required')];
+  for (let i=0;i<4;i++) {
+    await flush();
+    assert.equal(messages.length,i+1);
+    deliver(i);
+  }
+  const handles=await Promise.all(pending);
+  assert.deepEqual(order,['gate','current','current','later','optional']);
+  assert.equal(handles[2].texture,handles[3].texture);
+  handles.forEach(h=>h.dispose());
   api.dispose();
 });
 

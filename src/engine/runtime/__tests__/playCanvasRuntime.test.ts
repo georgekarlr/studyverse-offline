@@ -906,6 +906,34 @@ test('Host pause unbinds SDK update and input handles without touching native li
   app.fire('destroy');
 });
 
+test('Manual graphics without telemetry keep only the native postrender memory sample',t=>{
+  const {app,sdk,applyGraphics,runCleanups}=performanceApp();
+  t.after(runCleanups);
+  const hooks=()=>['framerender','frameend','frameupdate','postrender'].map(event=>app.hasEvent(event));
+  app.autoRender=false;
+  sdk.setAutomaticGraphics(false);
+  assert.deepEqual(hooks(),[false,false,false,true]);
+  const before=app.draws;
+  for (let i=0;i<20;i++) app.step(16);
+  assert.equal(app.draws,before);
+  app.renderNextFrame=true;
+  app.step(16);
+  assert.equal(app.draws,before+1);
+  applyGraphics('auto',{},false,true);
+  assert.deepEqual(hooks(),[false,false,false,false]);
+  applyGraphics('auto',{},false,false);
+  assert.deepEqual(hooks(),[false,false,false,true]);
+  const loop=sdk.createLoop(()=>{});
+  loop.start(app);
+  assert.deepEqual(hooks(),[true,true,true,true]);
+  loop.dispose();
+  assert.deepEqual(hooks(),[false,false,false,true]);
+  sdk.setAutomaticGraphics(true);
+  assert.deepEqual(hooks(),[true,true,true,true]);
+  app.fire('destroy');
+  assert.ok(!hooks().some(Boolean));
+});
+
 test('Suspension releases presentation events and leaves native one-shot UI draws alone',t=>{
   const {app,sdk,applyGraphics,runCleanups}=performanceApp();
   t.after(runCleanups);

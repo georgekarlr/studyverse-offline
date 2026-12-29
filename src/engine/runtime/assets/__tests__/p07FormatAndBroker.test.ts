@@ -687,6 +687,38 @@ test('Equivalent texture presets share one native load and one retained bitmap a
   }
 });
 
+test('Texture variants share one bitmap until the last release, including cancelled callers',async()=>{
+  for (const known of [true,false]) {
+    const {app,api,entry,counts}=textureGuest(512,known);
+    const cancel=new AbortController();
+    const first=api.loadTexture(app,entry.path,{signal:cancel.signal});
+    const others=Promise.all([api.loadTexture(app,entry.path,{srgb:false}),api.loadTexture(app,entry.path,{mipmaps:false})]);
+    cancel.abort();
+    await assert.rejects(first,/aborted/);
+    const [linear,flat]=await others;
+    assert.equal(counts.decodes,1);
+    const image=linear.texture.getSource();
+    assert.ok(image);
+    assert.equal(flat.texture.getSource(),image);
+    assert.notEqual(linear.texture,flat.texture);
+    assert.equal(linear.texture.srgb,false);
+    assert.equal(flat.texture.mipmaps,false);
+    linear.dispose();
+    assert.equal(counts.closed,0);
+    const next=await api.loadTexture(app,entry.path);
+    assert.equal(next.texture.getSource(),image);
+    const own=await api.loadTexture(app,entry.path,{shared:false});
+    assert.notEqual(own.texture.getSource(),image);
+    assert.equal(counts.decodes,2);
+    flat.dispose();next.dispose();
+    assert.equal(counts.closed,1);
+    own.dispose();
+    assert.equal(counts.closed,2);
+    assert.equal(app.assets.list().length,0);
+    app.destroy();api.dispose();
+  }
+});
+
 test('Unknown texture dimensions resolve concurrent downscaling requests to distinct native resources',async()=>{
   const {app,api,entry,counts}=textureGuest(2048);
   const [small,full,copy]=await Promise.all([512,2048,4096].map(maxSize=>api.loadTexture(app,entry.path,{maxSize})));

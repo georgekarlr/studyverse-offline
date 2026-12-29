@@ -30,6 +30,7 @@ export const LARGE_GAME_RUNTIME = String.raw`
     const end = start + count;
     __checkAssetWork(opts.signal);
     const controller=new AbortController(), signal=controller.signal;
+    __trackPriority(controller,opts);
     const cancel=()=>controller.abort();
     opts.signal?.addEventListener('abort',cancel,{once:true});
     function read(at,pace) {
@@ -105,6 +106,7 @@ export const LARGE_GAME_RUNTIME = String.raw`
     if (size>256*__chunkBytes || !__v2RangeSupported)
       return Promise.reject(Error('Large assets require a range-capable source.'));
     const controller=new AbortController(), signal=controller.signal;
+    __trackPriority(controller,opts);
     const tx={kind:'stream',path,revision,coalesceKey,callers:[],controller};
     __inflightByKey.set(coalesceKey,tx);
     const result=__attachCallerToTx(tx,opts,consume);
@@ -263,6 +265,15 @@ export const LARGE_GAME_RUNTIME = String.raw`
     return layout;
   }
 
+  // These buffers remain owned by the cache. Read their headers directly
+  // and copy just the selected tail before handing any memory to PlayCanvas.
+  function __residentDds(clean,opts) {
+    const inline=__inlineAssetStore.get(clean);
+    if (inline) return inline.bytes;
+    if (!__isPathProtected(clean)) return;
+    const cached=__cachedEncodedEntries.get(clean);
+    if (cached?.revision===__assetRevision(opts)) return cached.bytes;
+  }
   function __preferWholeDds(clean,opts) {
     // Inline packages can slice locally. A full-object broker must verify
     // the entire file, subject to the normal transfer limits.
@@ -275,6 +286,8 @@ export const LARGE_GAME_RUNTIME = String.raw`
     return __requestFromHost(clean,'bytes',{...opts,cache:false,progressive:true},true);
   }
   async function __readDdsHeader(pc,clean,meta,opts,limit) {
+    const resident=__residentDds(clean,opts);
+    if (resident) return {layout:__ddsLayout(pc,resident,meta,__assetRevision(opts)),whole:null};
     // Unknown dimensions are common in legacy manifests. Even a one-block
     // high BC1 level costs two bytes per pixel along its longest edge.
     const mayCrop=meta.width && meta.height ? Math.max(meta.width,meta.height)>limit :
@@ -293,7 +306,7 @@ export const LARGE_GAME_RUNTIME = String.raw`
     let layout=__ddsLayouts.get(meta), whole;
     if (!layout || layout.revision!==__assetRevision(opts)) {
       // Private and preview variants already have a unique base key.
-      const result=await __joinEngineLoad(loading,base+'/'+limit,opts.signal,controller=>
+      const result=await __joinEngineLoad(loading,base+'/'+limit,opts,controller=>
         __readDdsHeader(pc,clean,meta,{...opts,signal:controller.signal},limit));
       __checkAssetWork(opts.signal);
       layout=result.layout;
@@ -315,7 +328,7 @@ export const LARGE_GAME_RUNTIME = String.raw`
   async function __openDds(app,clean,opts,selection) {
     const {pc}=__engineFor(app), device=app.graphicsDevice;
     const meta=__assetManifest.get(clean), {format,first}=selection;
-    const whole=selection.whole || ((selection.native || (!first && meta.byteLength<=__chunkBytes) || __preferWholeDds(clean,opts))
+    const whole=selection.whole || (first && __residentDds(clean,opts)) || ((selection.native || (!first && meta.byteLength<=__chunkBytes) || __preferWholeDds(clean,opts))
       ? await __readWholeDds(clean,opts) : null);
     __checkAssetWork(opts.signal);
     if (device.contextLost || (whole && whole.byteLength!==meta.byteLength)) throw Error('Texture upload stopped.');

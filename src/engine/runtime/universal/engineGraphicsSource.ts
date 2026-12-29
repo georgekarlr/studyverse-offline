@@ -256,20 +256,23 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     // before its first loop or framerender, even with a preset already set.
     let held=false, capped=automaticGraphics && graphicsRate()>0;
     let renderEvent,postEvent,endEvent;
-    // Native autoRender and renderNextFrame continue to handle explicit UI
-    // draws even while SDK presentation and measurement are suspended.
+    // In manual mode with no timing consumers, only a real PlayCanvas
+    // draw needs the memory check. Idle ticks do no SDK work.
     function presentationEvents(active){
-      if (active===!!renderEvent) return;
+      if (active!==!!postEvent) {
+        postEvent?.off();
+        postEvent=active ? app.on('postrender',rendered) : null;
+      }
+      const timed=active && !!binding.frames;
+      if (timed===!!renderEvent) return;
       presented=false;
-      if (active) {
+      if (timed) {
         renderEvent=app.on('framerender',beforeRender);
-        postEvent=app.on('postrender',rendered);
         endEvent=app.on('frameend',endFrame);
       } else {
         renderEvent.off();
-        postEvent.off();
         endEvent.off();
-        renderEvent=postEvent=endEvent=null;
+        renderEvent=endEvent=null;
       }
     }
     binding.syncPresentation=function(){
@@ -305,6 +308,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       presented=false;
       if (active) frameEvent=app.on('frameupdate',frameUpdate);
       else {frameEvent?.off();frameEvent=null;}
+      presentationEvents(!hostPaused && !binding.idle);
     };
     binding.profilePreparation=function(active){
       if (active===!!prepEvent) return;
@@ -366,9 +370,6 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     }
     function endFrame(){
       const drew=presented;
-      // Without a frameupdate subscription there is no next-tick counter
-      // to collect. Consume the draw flag now so skipped ticks stay idle.
-      if (!binding.frames) presented=false;
       const now=drew ? performance.now() : null;
       binding.native.expire(now);
       // The WebGPU command buffer still references the current canvas at
@@ -383,7 +384,10 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         yieldResolution(binding);
       }
     }
-    function rendered(){presented=true;}
+    function rendered(){
+      if (binding.frames) presented=true;
+      else if (!document.hidden && !app.xr?.active) binding.native.checkMemory(performance.now());
+    }
     function resetSamples(){
       binding.reset();
       yieldResolution(binding);

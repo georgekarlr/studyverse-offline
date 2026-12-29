@@ -9,7 +9,7 @@ import type { GameModuleRecord } from '../../types/study';
 // Conservative, temporary preview caps, not a storage quota or device benchmark.
 export const DRAFT_TEXTURE_LIMITS: NativeWebGlPreviewLimits=Object.freeze({
   assets:Object.freeze({maxFiles:4,maxFileBytes:256*1024,maxTotalBytes:512*1024}),
-  maxDimension:1024,maxTotalPixels:2*1024*1024,maxDocumentBytes:2*1024*1024,
+  maxDimension:1024,maxTotalPixels:2*1024*1024,
 });
 export const EMPTY_DRAFT_TEXTURES:readonly PreparedCandidateAsset[]=Object.freeze([]);
 export function validateDraftTextureSelection(

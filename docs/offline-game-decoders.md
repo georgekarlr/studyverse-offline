@@ -9,12 +9,14 @@ The game sandbox supplies one external package, `playcanvas`. The optional `stud
 | Matter.js, Rapier, or `createPhysicsSleep` | Review the movement model. Use PlayCanvas transforms, bounding boxes, spheres and rays with bounded fixed steps for simple collisions. Full rigid-body dynamics require a separate physics library and are unavailable here. |
 | Draco or Meshopt decoding | Export self-contained, uncompressed GLB models before import. Load with `StudyVerseAssets.loadModel(app, path)` and instantiate the render entity. |
 | Basis or KTX2 transcoding | Export raster textures or DDS with authored mip levels. Existing KTX2 bytes can still be stored and exported. |
-| `fitColorMap` or manual texture uploads | Use `StudyVerseAssets.loadTexture(app, path, options)`. Choose linear sampling for data maps with `srgb: false`. |
+| `loadDds`, `fitColorMap` or manual texture uploads | Use `StudyVerseAssets.loadTexture(app, path, options)`. Choose linear sampling for data maps with `srgb: false`. |
 | Canvas loss listeners or a raw GPU device | Pass the PlayCanvas application to `attachContextLossHandler`. Use its loss, rebuild and restoration hooks. |
 | `advanced-3d` | Use `standard-3d` and enable only the native features the scene uses with `sprites: true`, `particles: true` and `batching: true`. |
 | A separate browser frame loop | For new projects, start the application once and attach a capped SDK loop with `loop.start(app)`. |
 
-SDK 4.18.0 rejects earlier SDK locks. Resolve retired imports, opt into required systems and rebuild with the current packages. Previously exported runnable games retain their own code until rebuilt. Local WebAssembly jobs remain available only when the project declares a WebAssembly asset. No physics or decoder package is downloaded for them.
+SDK 4.19.0 rejects earlier SDK locks. Resolve retired imports, opt into required systems and rebuild with the current packages. Previously exported runnable games retain their own code until rebuilt. Local WebAssembly jobs remain available only when the project declares a WebAssembly asset. No physics or decoder package is downloaded for them.
+
+Standard Study uses the shared asset runtime for inline PNGs in Live Test, saved practice and Download App. Use `loadTexture` for these images. The runtime document including inline PNGs must fit 12 MiB with PlayCanvas or 2 MiB without it.
 
 Standalone Session, Adventure and Independent HTML exports allow up to 12 MiB for the compiled PlayCanvas game or 2 MiB without the engine. The whole HTML document, including the sample content and any inline assets, must fit 14 MiB. Use Export Package for quota-backed resources.
 
@@ -22,7 +24,7 @@ Range and stream reads reuse cached data for the same revision. Callers can edit
 
 ## Loading textures
 
-Pass the world streamer's signal and priority through to the asset reader. The PlayCanvas asset registry shares matching texture loads per application, including concurrent requests. Each caller owns a handle. Release the handle once its materials stop using the texture. Cancelling one request leaves other users intact. The last release unloads the texture and closes the source bitmap. Application destruction also clears outstanding handles. Use `shared: false` if you will change pixels or sampling settings for just one material. Preview requests stay independent.
+Pass the world streamer's signal and priority through to the asset reader. When gameplay requests the same asset as a queued background job, the job moves ahead of other optional work. The PlayCanvas asset registry shares matching texture loads per application, including concurrent requests. Each caller owns a handle. Release the handle once its materials stop using the texture. Cancelling one request leaves other users intact. Variants at the same resolution can share a decoded bitmap while keeping independent color space and mipmap settings. The last release for each variant unloads its texture. The bitmap closes when its last user releases it. Application destruction also clears outstanding handles. Use `shared: false` if you will change pixels or sampling settings for just one material. Preview requests stay independent.
 
 ```js
 export async function loadSurface(app, material, path, signal, priority) {
@@ -33,7 +35,11 @@ export async function loadSurface(app, material, path, signal, priority) {
 }
 ```
 
-PNG, JPEG, WebP and AVIF use the active texture quality and device size limit. On devices with ImageBitmap support, PlayCanvas loads compatible full-size textures through `app.assets.load`. Images that need resizing still use the SDK decoder. Pass `original: true` for atlases within the hardware limit. DDS requires compatible block compression. Supply a raster fallback for unsupported devices. The handle exposes `gpuBytes` for the world streamer and a safe repeatable `dispose()` method.
+PNG, JPEG, WebP and AVIF use the active texture quality and device size limit. On devices with ImageBitmap support, PlayCanvas loads compatible full-size textures through `app.assets.load`. Images that need resizing still use the SDK decoder. Pass `original: true` for atlases within the hardware limit. DDS requires compatible block compression. Set `maxSize` to select an authored mip level. Pinned and leased sources keep the original bytes and copy only the requested levels for upload. Supply a raster fallback for unsupported devices. The handle exposes `gpuBytes` for the world streamer and a safe repeatable `dispose()` method.
+
+## Loading models at different quality settings
+
+Use `StudyVerseAssets.loadModel(app, path, {maxSize})` to limit embedded images or omit `maxSize` to follow the current quality setting. Load again when changing quality, then replace the affected instances. Matching effective sizes reuse one registered asset. Compatible rigid models can share mesh buffers between sizes. Models with skins or morph targets use the full native parser for each size. Destroy instances before unloading their asset.
 
 ## Timing and native resources
 
@@ -58,7 +64,7 @@ Register gameplay slots with `registerGameplayMotion({ sounds: [{ component: ent
 
 For distant decorative actors, set `entity.anim.evaluationInterval` from the current performance profile and restore it on approach. Keep timing-sensitive clips at 1. Animated sprite clips only need the native sprite system.
 
-During a host pause the SDK detaches its presentation and measurement callbacks. Native PlayCanvas UI can still request a frame. Live Test reports engine tick rate, CPU update and render time, draw calls and texture bytes from PlayCanvas. Presentation FPS and percentiles sample completed renders. GPU time is optional and may lag the current frame. Profiling stays off unless explicitly enabled.
+With automatic graphics disabled and no active frame controls or profiling, the SDK skips frame start and end callbacks. During a host pause the SDK detaches its presentation and measurement callbacks. Native PlayCanvas UI can still request a frame. Live Test reports engine tick rate, CPU update and render time, draw calls and texture bytes from PlayCanvas. Presentation FPS and percentiles sample completed renders. GPU time is optional and may lag the current frame. Profiling stays off unless explicitly enabled.
 
 ## Updating PlayCanvas
 

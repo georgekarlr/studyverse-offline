@@ -28,7 +28,7 @@ import { fitsGuestDocumentBudget } from './universal/sandboxBootstrap';
 import type { PackageBundleId } from './localPackageBundles';
 import type { AssetDescriptorEntry } from './assets/scopedAssetBroker';
 import type { AdvisoryRuntimePolicy } from './universal/resourceBudget';
-import { nativeWebGlAssetScript, assertPreviewDocumentSize, type NativeWebGlPreviewAssets } from './nativeWebGlPreview';
+import { assertStandardTextureSource, type NativeWebGlPreviewAssets } from './nativeWebGlPreview';
 import type {
   PreparedRuntime,
   RuntimeCapability,
@@ -178,12 +178,12 @@ export function prepareStandardStudyRuntime(
   }
 
   const assetPreview=options.nativeWebGlPreview;
-  let assetScript='';
   if(assetPreview!==undefined) {
     try {
-      assetScript=nativeWebGlAssetScript(module,assetPreview,purpose);
+      assertStandardTextureSource(module,assetPreview,purpose);
+      if (options.assetManifest?.length) throw Error('Choose a single source for Standard assets.');
     } catch(error) {
-      return {ok:false,code:'invalid_runtime_assets',error:error instanceof Error?error.message:'Invalid native WebGL assets.'};
+      return {ok:false,code:'invalid_runtime_assets',error:error instanceof Error?error.message:'Invalid Standard textures.'};
     }
   }
 
@@ -352,7 +352,8 @@ export function prepareStandardStudyRuntime(
       token: context.token,
       immersive,
       packageBundles: options.packageBundles,
-      assetManifest: options.assetManifest,
+      assetManifest: assetPreview?.manifest ?? options.assetManifest,
+      inlineAssets: assetPreview?.entries,
       runtimePolicy: options.runtimePolicy,
     });
     const rawHtml = built.html;
@@ -361,24 +362,12 @@ export function prepareStandardStudyRuntime(
     const allowWorkerBlob = built.requiresWorkerBlob;
     const cspOptions =
       allowWasm || allowWorkerBlob ? { allowWasm, allowWorkerBlob } : undefined;
-    let srcDoc = finalizeSandboxedHtmlDocument(rawHtml, context.token, cspOptions);
-    if (assetPreview) {
-      // Keep the restrictive CSP as the first head child, before every
-      // guest script. The texture resolver itself needs no network or bridge.
-      try {
-        srcDoc = finalizeSandboxedHtmlDocument(insertAtDocumentHead(rawHtml, assetScript), context.token, cspOptions);
-        assertPreviewDocumentSize(srcDoc, assetPreview);
-      } catch (error) {
-        return {
-          ok: false,
-          code: 'invalid_runtime_assets',
-          error: error instanceof Error ? error.message : 'Invalid native WebGL preview.',
-        };
-      }
-    }
-    const hasPackagedDeps = Boolean(options.packageBundles?.size);
-    if (hasPackagedDeps && !fitsGuestDocumentBudget(srcDoc, true)) {
-      throw new Error('Packaged runtime document exceeds the 12 MiB limit.');
+    const srcDoc = finalizeSandboxedHtmlDocument(rawHtml, context.token, cspOptions);
+    const playCanvas = options.packageBundles?.has('playcanvas') === true;
+    if ((assetPreview || playCanvas) && !fitsGuestDocumentBudget(srcDoc, playCanvas)) {
+      return {ok:false, code:'invalid_runtime_assets', error:playCanvas
+        ? 'Packaged runtime document exceeds the 12 MiB limit.'
+        : 'Standard texture preview exceeds the 2 MiB document limit.'};
     }
     return {
       ok: true,

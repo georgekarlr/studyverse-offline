@@ -37,9 +37,9 @@ export const PROGRESSIVE_ASSET_RUNTIME = String.raw`
       const limit=!parallelReads || __underPressure ? 1 : __smallWorkingSet() ? 2 : __maxConcurrentGuestRequests;
       const budget=parallelReads ? __bitmapReadBudget() : 0;
       while (active<limit && waiting.length) {
-        const index=Math.max(0,waiting.findIndex(job=>job.opts?.priority!=='background'));
+        const index=Math.max(0,waiting.findIndex(job=>!__isBackground(job.opts)));
         const job=waiting[index];
-        if (active && (reserved+job.bytes>budget || (job.opts?.priority==='background' && active>=limit/2))) break;
+        if (active && (reserved+job.bytes>budget || (__isBackground(job.opts) && active>=limit/2))) break;
         waiting.splice(index,1);
         run(job);
       }
@@ -54,8 +54,12 @@ export const PROGRESSIVE_ASSET_RUNTIME = String.raw`
       const signal = opts?.signal;
       __checkAssetWork(signal);
       if (waiting.length>=maxQueued) throw Error('Too many pending loads. Load the scene in stages.');
-      const job = {run,resolve,reject,signal,bytes,opts,
-        detach:()=>signal?.removeEventListener('abort',cancel)};
+      const work=__backgroundLoads.get(signal);
+      if (work?.background) work.pump=pump;
+      const job = {run,resolve,reject,signal,bytes,opts,detach(){
+        if (work?.pump===pump) work.pump=null;
+        signal?.removeEventListener('abort',cancel);
+      }};
       function cancel() {
         const index = waiting.indexOf(job);
         if (index<0) return;

@@ -22,6 +22,7 @@ import {
   safeJsonForInlineScript,
 } from './runtime/universal/sandboxBootstrap';
 import { buildAdvisoryRuntimePolicy, type AdvisoryRuntimePolicy } from './runtime/universal/resourceBudget';
+import type { AssetBackupEntry } from './runtime/assetBackupEntries';
 import { buildGuestAssetRuntimeScript, hasWasmAsset } from './runtime/assets/guestAssetRuntime';
 import type { AssetDescriptorEntry } from './runtime/assets/scopedAssetBroker';
 import {
@@ -482,6 +483,7 @@ export interface MultiFileSandboxOptions {
   immersive?: boolean;
   packageBundles?: ReadonlyMap<PackageBundleId, LocalEngineBundle<string>>;
   assetManifest?: readonly AssetDescriptorEntry[];
+  inlineAssets?: readonly AssetBackupEntry[];
   runtimePolicy?: Partial<AdvisoryRuntimePolicy>;
 }
 
@@ -777,6 +779,7 @@ ${cssTags.join('\n')}
     tokenExpr: '__token',
     manifest: opts.assetManifest,
   })}
+  ${opts.inlineAssets?.length ? `__installInlineLegacyAssets(${safeJsonForInlineScript(opts.inlineAssets)});` : ''}
 
   function __reportError(err) {
     var msg = err && err.message ? err.message : String(err);

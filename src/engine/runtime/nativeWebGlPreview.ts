@@ -3,21 +3,21 @@ import type { GameModuleRecord } from '../../types/study';
 import { normalizeProjectFiles } from '../multiFileBundler';
 import { encodeAssetBackupEntries,type AssetBackupEntry } from './assetBackupEntries';
 import { assertAssetBudget, type AssetBudget, type PreparedCandidateAsset } from './assetPreflight';
+import type { AssetDescriptorEntry } from './assets/scopedAssetBroker';
 
-// Native WebGL texture delivery. Initial texture support is PNG
-// only; no GLB loader, remote URLs, external engines or storage bridge.
+// Standard inline PNGs retain the source and practice checks. Delivery
+// uses the same asset runtime as quota-backed projects and sessions.
 export interface NativeWebGlPreviewLimits {
   readonly assets: AssetBudget;
   readonly maxDimension: number;
   readonly maxTotalPixels: number;
-  readonly maxDocumentBytes: number;
 }
 export interface NativeWebGlPreviewAssets {
   readonly moduleId: string;
   readonly sourceIdentity: string;
   readonly inventory?: readonly {mediaType:string;byteLength:number}[];
-  readonly imageUrls: readonly (readonly [string,string])[];
-  readonly maxDocumentBytes: number;
+  readonly entries: readonly AssetBackupEntry[];
+  readonly manifest: readonly AssetDescriptorEntry[];
 }
 const verified = new WeakSet<NativeWebGlPreviewAssets>();
 const practiceVerified = new WeakSet<NativeWebGlPreviewAssets>();
@@ -25,9 +25,9 @@ const practiceVerified = new WeakSet<NativeWebGlPreviewAssets>();
 function sourceProject(module:GameModuleRecord) {
   if(module.game_type!=='standard_study'||module.is_builtin||module.id==='standard'||
     module.framework!=='vanilla'||module.is_compiled_app||module.compiled_html!==undefined||
-    module.portable_package!==undefined) throw new Error('Native WebGL preview requires an editable Vanilla Standard project.');
+    module.portable_package!==undefined) throw new Error('Standard texture preview requires an editable Vanilla Standard project.');
   const project=normalizeProjectFiles(module.framework,module.files,module.entry_file,module.source_code);
-  if(!/\.js$/i.test(project.entryFile)) throw new Error('Native WebGL preview requires a JavaScript entry file.');
+  if(!/\.js$/i.test(project.entryFile)) throw new Error('Standard texture preview requires a JavaScript entry file.');
   return project;
 }
 function identity(module:GameModuleRecord,project:ReturnType<typeof sourceProject>):string {
@@ -35,7 +35,7 @@ function identity(module:GameModuleRecord,project:ReturnType<typeof sourceProjec
 }
 function checkLimits(limits:NativeWebGlPreviewLimits) {
   assertAssetBudget(limits.assets);
-  if(![limits.maxDimension,limits.maxTotalPixels,limits.maxDocumentBytes].every(n=>Number.isSafeInteger(n)&&n>0)) throw new Error('Invalid WebGL preview limits.');
+  if(![limits.maxDimension,limits.maxTotalPixels].every(n=>Number.isSafeInteger(n)&&n>0)) throw new Error('Invalid Standard texture limits.');
 }
 
 /**
@@ -52,18 +52,17 @@ export async function prepareNativeWebGlPreviewAssets(
   const project=sourceProject(module),sourceIdentity=identity(module,project),moduleId=module.id;
   const policy={...limits,assets:{...limits.assets}};
   const entries=await encodeAssetBackupEntries(assets,project.files.map(file=>file.path),policy.assets);
-  const imageUrls=await validateNativePngEntries(entries,policy,decoder);
+  const manifest=await validateNativePngEntries(entries,policy,decoder);
   const inventory=Object.freeze(entries.map(({mediaType,byteLength})=>Object.freeze({mediaType,byteLength})));
-  const bundle=Object.freeze({moduleId,sourceIdentity,inventory,imageUrls:Object.freeze(imageUrls),maxDocumentBytes:policy.maxDocumentBytes});
+  const bundle=Object.freeze({moduleId,sourceIdentity,inventory,entries:Object.freeze(entries.map(entry=>Object.freeze(entry))),manifest});
   verified.add(bundle);
   return bundle;
 }
 
 /** Call only with entries already checked by the bounded asset codec. */
-export async function validateNativePngEntries(entries:readonly AssetBackupEntry[],policy:NativeWebGlPreviewLimits,decoder:typeof decodeImage=decodeImage):Promise<Array<readonly [string,string]>> {
+export async function validateNativePngEntries(entries:readonly AssetBackupEntry[],policy:NativeWebGlPreviewLimits,decoder:typeof decodeImage=decodeImage):Promise<readonly AssetDescriptorEntry[]> {
   checkLimits(policy);
   let pixels=0;
-  const imageUrls:Array<readonly [string,string]>=[];
   // Validate all dimensions before invoking any decoder. Recompute from the
   // exact validated base64 snapshot, not mutable caller-owned byte buffers.
   const candidates=entries.map(entry=>{
@@ -77,9 +76,10 @@ export async function validateNativePngEntries(entries:readonly AssetBackupEntry
   for(const candidate of candidates) {
     const decoded=await decoder(candidate.bytes);
     if(decoded.width!==candidate.width||decoded.height!==candidate.height) throw new Error('PNG decoded dimensions do not match the header.');
-    imageUrls.push(Object.freeze([candidate.entry.path,'data:image/png;base64,'+candidate.entry.dataBase64] as const));
   }
-  return imageUrls;
+  return Object.freeze(candidates.map(({entry,width,height})=>Object.freeze({
+    path:entry.path,mimeType:entry.mediaType,byteLength:entry.byteLength,width,height
+  })));
 }
 
 /** Host-only preparation of a saved, installed project. */
@@ -93,16 +93,8 @@ export async function prepareSavedNativeWebGlAssets(
   return bundle;
 }
 
-export function nativeWebGlAssetScript(module:GameModuleRecord,bundle:NativeWebGlPreviewAssets,purpose:'preview'|'practice'='preview'):string {
+export function assertStandardTextureSource(module:GameModuleRecord,bundle:NativeWebGlPreviewAssets,purpose:'preview'|'practice'):void {
   if(purpose==='practice'&&(!module.installed||!practiceVerified.has(bundle)))throw Error('Practice requires a verified saved texture bundle.');
   const project=sourceProject(module);
   if(!verified.has(bundle)||bundle.moduleId!==module.id||bundle.sourceIdentity!==identity(module,project)) throw new Error('The prepared textures belong to a different project revision. Prepare the preview again.');
-  // Array entries avoid prototype-key interpretation. Escape all '<' so
-  // developer paths containing markup cannot terminate the script element.
-  const payload=JSON.stringify(bundle.imageUrls).replace(/</g,'\\u003c').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');
-  return '<script>(function(){var images=new Map('+payload+');Object.defineProperty(window,"StudyVerseAssets",{configurable:false,writable:false,value:Object.freeze({getImageUrl:function(path){if(typeof path!=="string"||!images.has(path))throw new Error("Unknown local texture.");return images.get(path);}})});})();</script>';
-}
-
-export function assertPreviewDocumentSize(html:string,bundle:NativeWebGlPreviewAssets):void {
-  if(html.length>bundle.maxDocumentBytes||new TextEncoder().encode(html).byteLength>bundle.maxDocumentBytes) throw new Error('Native WebGL preview document exceeds its UTF-8 byte budget.');
 }

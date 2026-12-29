@@ -136,6 +136,6 @@ export async function buildPreparedRunnableApp(opts:BuildRunnableAppOptions,asse
   const prepared={...project,packageBundles:undefined,...bundles};
   const html=snapshot.length?await buildAssetRunnableAppHtml(prepared,snapshot):buildRunnableAppHtml(prepared);
   const hasPackagedDeps=Boolean(bundles.packageBundles?.size);
-  if(hasPackagedDeps&&!fitsGuestDocumentBudget(html,true))throw Error('Packaged runnable document exceeds the 12 MiB limit.');
+  if(!snapshot.length&&hasPackagedDeps&&!fitsGuestDocumentBudget(html,true))throw Error('Packaged runnable document exceeds the 12 MiB limit.');
   return html;
 }
