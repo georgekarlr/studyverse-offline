@@ -274,8 +274,19 @@ export function evaluateRendererRequirement(options: {
 const KNOWN_BINARY_ASSET_EXT_RE =
   /\.(?:png|jpe?g|webp|gif|avif|svg|ktx2|dds|hdr|exr|glb|gltf|obj|stl|mtl|bin|wav|mp3|ogg|flac|aac|m4a|woff2?|ttf|otf|wgsl|glsl|vert|frag|wasm)$/i;
 
+const retiredAssetMessages: Readonly<Record<string,string>> = {
+  getModelData: 'Use await StudyVerseAssets.loadModel(app, path) and call asset.resource.instantiateRenderEntity().',
+  fitColorMap: 'Use StudyVerseAssets.loadTexture(app, path) for quality-scaled PlayCanvas textures.',
+  loadDds: 'Use StudyVerseAssets.loadTexture(app, path) for DDS textures.',
+  getImageUrl: 'Use await StudyVerseAssets.loadTexture(app, path) for PlayCanvas or await StudyVerseAssets.getObjectUrl(path) for HTML.',
+  getGlbBytes: 'Use await StudyVerseAssets.loadModel(app, path) for PlayCanvas or await StudyVerseAssets.readBytes(path) for raw data.',
+};
+
+const RETIRED_ASSET_API_RE = new RegExp(
+  String.raw`\bStudyVerseAssets\.(${Object.keys(retiredAssetMessages).join('|')})\s*\(`, 'g'
+);
 const ASSET_API_LITERAL_RE =
-  /StudyVerseAssets\.(?:(?:readBytes|readArrayBuffer|readText|readJson|getObjectUrl|getImageUrl|getGlbBytes|getMediaType|getMetadata)\(|(?:loadModel|loadSound|loadTexture)\(\s*[\w$.]+\s*,)\s*(['"])([^'"\\]+)\1/g;
+  /StudyVerseAssets\.(?:(?:readBytes|readArrayBuffer|readText|readJson|getObjectUrl|getMediaType|getMetadata)\(|(?:loadModel|loadSound|loadTexture)\(\s*[\w$.]+\s*,)\s*(['"])([^'"\\]+)\1/g;
 
 const RELATIVE_BINARY_ASSET_LITERAL_RE = /(['"])(\.?\/?(?:assets|models|textures|audio|fonts|shaders)\/[A-Za-z0-9_./-]+)\1/g;
 
@@ -360,17 +371,12 @@ export function evaluateProjectResourceDiagnostics(
     const lower = file.path.toLowerCase();
     if (!lower.endsWith('.js') && !lower.endsWith('.html')) continue;
 
-    for (const match of file.content.matchAll(/\bStudyVerseAssets\.(getModelData|fitColorMap|loadDds)\(\s*([\w$.]*)/g)) {
-      const oldModel = match[1] === 'getModelData';
+    for (const match of file.content.matchAll(RETIRED_ASSET_API_RE)) {
       diagnostics.push({
         filePath: file.path,
         severity: 'warning',
         line: getLineNumberAt(file.content, match.index),
-        message: oldModel
-          ? 'Use await StudyVerseAssets.loadModel(app, path) and call asset.resource.instantiateRenderEntity().'
-          : match[1] === 'fitColorMap'
-            ? 'Use StudyVerseAssets.loadTexture(app, path) for quality-scaled PlayCanvas textures.'
-            : 'Use StudyVerseAssets.loadTexture(app, path) for DDS textures.',
+        message: retiredAssetMessages[match[1]],
       });
     }
     ASSET_API_LITERAL_RE.lastIndex = 0;

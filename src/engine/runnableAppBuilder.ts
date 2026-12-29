@@ -247,7 +247,7 @@ ${configBlock}
   ${inline ? buildGuestAssetRuntimeScript({tokenExpr:'__token', manifest:inline.manifest}) : ''}
   ${inline ? `{
     const block = document.getElementById('studyverse-inline-assets');
-    __installInlineLegacyAssets(JSON.parse(block.textContent));
+    __installInlineAssets(JSON.parse(block.textContent));
     block.remove();
   }` : ''}
   var __cleanupFn = null;

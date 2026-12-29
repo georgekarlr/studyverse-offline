@@ -163,7 +163,7 @@ export function buildGuestPolicyAndDiagnosticsScript(options: {
           __pendingFrameStats = { at: now, values: {} };
           if (typeof m.memoryPressure==='boolean') __pendingFrameStats.values.memoryPressure=m.memoryPressure;
           if (m.cpuSubmissionMs===null) __pendingFrameStats.values.cpuSubmissionMs=null;
-          for (const k of [...${JSON.stringify(workloadFields)},'canvasWidth','canvasHeight','animationMs','fps','frameIntervalP50Ms','frameIntervalP95Ms','cpuSubmissionMs','physicsMs','effectsMs','renderMs','gpuElapsedMs','gpuEstimatedBytes','reportedGpuBytes','decodedEstimatedBytes','optimizedTextures','avoidedTextureBytes','trackedBytes','resourceBudgetBytes','gpuEvictions','gpuEvictedBytes','trimmedCacheBytes']) {
+          for (const k of [...${JSON.stringify(workloadFields)},'canvasWidth','canvasHeight','animationMs','fps','frameIntervalP50Ms','frameIntervalP95Ms','worstFrameIntervalMs','longFrameCount','droppedFrames','cpuSubmissionMs','physicsMs','effectsMs','renderMs','gpuElapsedMs','gpuEstimatedBytes','reportedGpuBytes','decodedEstimatedBytes','optimizedTextures','avoidedTextureBytes','trackedBytes','resourceBudgetBytes','gpuEvictions','gpuEvictedBytes','trimmedCacheBytes']) {
             if (Number.isFinite(m[k])) __pendingFrameStats.values[k] = m[k];
           }
         }

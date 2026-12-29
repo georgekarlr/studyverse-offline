@@ -141,6 +141,7 @@ export function loadGuestSdkInMockEnv(overrides: {
 
   return {
     mockWindow,
+    get time(){return now;},
     probes: () => probes,
     applyGraphics(mode: string, advanced = {}, profileGpu=false, suspended=false, gameMode=false) {
       const response={closed:false,reply:undefined as unknown};
@@ -186,9 +187,9 @@ export function performanceApp(env=loadGuestSdkInMockEnv({launch:'sv-game:defaul
     compiled=0;
     draws=0;
     updateCanvasSize(){}
-    stats={vramTotalBytes:0,cpuUpdateTime:1,cpuRenderTime:1,gpuFrameTime:undefined as number|undefined};
+    stats={frame:{renderStart:0},vramTotalBytes:0,cpuUpdateTime:1,cpuRenderTime:1,gpuFrameTime:undefined as number|undefined};
     async precompile(){this.compiled++;}
-    render(){this.fire('prerender');this.draws++;this.fire('postrender');}
+    render(){this.stats.frame.renderStart=env.time;this.fire('prerender');this.draws++;this.fire('postrender');}
     step(ms:number) {
       env.stepRaf(ms);
       this.fire('frameupdate',ms);

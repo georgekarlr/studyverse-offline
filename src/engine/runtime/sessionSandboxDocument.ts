@@ -42,7 +42,7 @@ export function buildSessionSandboxDocument(source:SessionSourceOptions,token:st
   function installSessionAssets(rawAssets){
     if(sessionAssetsInstalled)return;
     sessionAssetsInstalled=true;
-    __installInlineLegacyAssets(rawAssets);
+    __installInlineAssets(rawAssets);
   }
   function disposeSessionAssets(){__disposeUniversalAssets();}
   const listeners=new Set();

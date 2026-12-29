@@ -18,6 +18,7 @@ import { parseAdventureRunnableApp } from '../adventureRunnableImport';
 import { buildSavedIndependentRunnableApp } from '../independentRunnableBuilder';
 import { parseIndependentRunnableApp } from '../independentRunnableImport';
 import { prepareCandidateAssetBytes } from '../assetPreflight';
+import { prepareInlineSessionAssets, prepareSessionAssetCandidate } from '../sessionAssetPreparation';
 import { SESSION_ASSET_LIMITS } from '../sessionAssetInspection.js';
 import { prepareLocalEngineSource } from '../localEngineProject';
 import { DRAFT_TEXTURE_LIMITS } from '../draftTextureAssets';
@@ -484,11 +485,18 @@ test('Standalone PlayCanvas exports round-trip bundled guests and inline texture
   const assets=await prepareCandidateAssetBytes([{path:'tile.png',bytes}],['main.js'],SESSION_ASSET_LIMITS.assets);
   const source={framework:session.framework,name:session.name,supportedTypes:session.supported_types,
     files:session.files,sourceCode:session.source_code,entryFile:session.entry_file};
+  const decoder=async()=>({width:1,height:1});
+  const candidate=await prepareSessionAssetCandidate(session,assets,'revision',decoder);
+  const inline=prepareInlineSessionAssets(candidate.entries);
+  assert.deepEqual(inline.assetManifest,[{
+    path:'tile.png',mimeType:'image/png',byteLength:bytes.length,width:1,height:1
+  }]);
+  assert.equal(inline.assets[0].dataBase64,bytes.toString('base64'));
   const plain=parseSessionRunnableApp(await buildPreparedSessionRunnableApp(source));
-  const embedded=parseSessionRunnableApp(await buildPreparedSessionRunnableApp({...source,assets,
-    decoder:async()=>({width:1,height:1})}));
+  const embedded=parseSessionRunnableApp(await buildPreparedSessionRunnableApp({...source,assets,decoder}));
   assert.equal(embedded.assets?.[0].dataBase64,bytes.toString('base64'));
   assert.match(embedded.guestDocument,/loadTexture: __loadTexture/);
+  assert.doesNotMatch(embedded.guestDocument,/getImageUrl:|getGlbBytes:|__installInlineLegacyAssets/);
   assert.match(embedded.guestDocument,/"width":1,"height":1/);
   assert.ok(!embedded.guestDocument.includes(bytes.toString('base64')));
   const adventure=parseAdventureRunnableApp(await buildSavedAdventureRunnableApp(project('study_adventure','Adventure')));

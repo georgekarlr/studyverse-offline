@@ -4,12 +4,28 @@ import {localEngineForProject} from './localEngineProject';
 import {assertSessionSourceFiles} from './sessionSourceValidation';
 import {parseSessionRequirements} from './sessionCompatibility';
 import {validateSessionSupportedTypes} from './sessionAuthoring';
-import {encodeAssetBackupEntries} from './assetBackupEntries';
+import {encodeAssetBackupEntries,type AssetBackupEntry} from './assetBackupEntries';
+import type {AssetDescriptorEntry} from './assets/scopedAssetBroker';
 import type {PreparedCandidateAsset} from './assetPreflight';
 import {inspectSessionAssetEntries,SESSION_ASSET_LIMITS} from './sessionAssetInspection.js';
 import {decodeStaticPng} from './staticPngDecode.js';
 
 type InspectedEntries=Awaited<ReturnType<typeof inspectSessionAssetEntries>>;
+// Compile the loaders from inspected metadata. Only the delivery message
+// carries the encoded data, so the guest document never duplicates it.
+export function prepareInlineSessionAssets(inspected:InspectedEntries) {
+ const assets:AssetBackupEntry[]=[],assetManifest:AssetDescriptorEntry[]=[];
+ for (const {entry,metadata} of inspected) {
+  assets.push(entry);
+  assetManifest.push({
+   path:entry.path,mimeType:entry.mediaType,byteLength:entry.byteLength,
+   ...('width' in metadata ? {width:metadata.width,height:metadata.height}:{})
+  });
+ }
+ return {assets,assetManifest};
+}
+export type InlineSessionAssets=ReturnType<typeof prepareInlineSessionAssets>;
+
 export interface PreparedSessionAssetCandidate {
  readonly moduleId:string;
  readonly sourceIdentity:string;

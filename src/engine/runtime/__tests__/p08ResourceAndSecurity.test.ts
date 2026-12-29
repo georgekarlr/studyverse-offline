@@ -875,12 +875,14 @@ test('Throttled diagnostics keep device dimensions without inspecting the DOM',(
   const frame={rendererKind:'webgpu',stage:'render',metrics:{fps:60,canvasWidth:240,canvasHeight:160}};
   report(frame);
   now=100;
-  assert.equal(report({...frame,metrics:{...frame.metrics,cpuSubmissionMs:null}}),false);
+  const stalled={fps:.9,worstFrameIntervalMs:1100,longFrameCount:3,droppedFrames:195};
+  assert.equal(report({...frame,metrics:{...frame.metrics,...stalled,cpuSubmissionMs:null}}),false);
   now=1200;
   report({stage:'decode',rendererKind:'webgpu',metrics:{activeRequests:2}});
   assert.equal(scans,0);
   assert.deepEqual(sent.map(m=>[m.canvasWidth,m.canvasHeight]),[[240,160],[240,160]]);
   assert.equal(sent[1].cpuSubmissionMs,null);
+  for (const [key,value] of Object.entries(stalled)) assert.equal(sent[1][key],value);
   now=2300;
   report({stage:'render',rendererKind:'canvas2d',metrics:{fps:30}});
   assert.equal(scans,0);
@@ -999,11 +1001,13 @@ test('Frame percentile work is shared until a new presentation, including a full
   samples.add(20);
   assert.equal(samples.read().worstFrameIntervalMs,20);
   assert.equal(samples.read().fps,50);
+  assert.equal(samples.average,20);
   assert.equal(sorts,2);
   samples.reset();
   assert.equal(samples.read().frameIntervalP95Ms,null);
   samples.add(25);
   assert.equal(samples.read().fps,40);
+  assert.equal(samples.average,25);
   assert.equal(sorts,3);
 });
 
@@ -1363,10 +1367,10 @@ test('PlayCanvas evaluates rigid tracks and gameplay pause preserves authored an
   app.destroy();runCleanups();
 });
 
-test('SDK 4.19 profiles install only their selected PlayCanvas systems and loaders',()=>{
+test('SDK 4.20 profiles install only their selected PlayCanvas systems and loaders',()=>{
   for (const profile of ['lightweight-2d',undefined]) {
     const {sdk,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'4.19.0');
+    assert.equal(sdk.SDK_VERSION,'4.20.0');
     const app=create({profile});
     assert.ok(app instanceof PlayCanvas.AppBase);
     const world=profile!=='lightweight-2d';
@@ -1843,7 +1847,7 @@ function trackedTextures(){
   const manifest=['one.png','two.png'].map(path=>({path,mimeType:'image/png',byteLength:1,width:1,height:1}));
   const env=nativeAppTest(buildGuestAssetRuntimeScript({tokenExpr:'"token"',manifest})+`
     const createImageBitmap=async()=>({width:1,height:1,close(){}});
-    __installInlineLegacyAssets(${JSON.stringify(manifest.map(({path})=>({path,mediaType:'image/png',dataBase64:'AA=='})))});
+    __installInlineAssets(${JSON.stringify(manifest.map(({path})=>({path,mediaType:'image/png',dataBase64:'AA=='})))});
   `);
   Object.assign(env.device,{_isImageBrowserInterface:()=>true});
   const app=env.create({audio:false});
@@ -2427,4 +2431,13 @@ test('Closing a native loading screen releases an initialized AppBase before sta
   runCleanups();runCleanups();
   assert.equal(destroyed,1);
   assert.ok(!app.graphicsDevice);
+});
+
+test('IDE flags retired synchronous asset calls with native and asynchronous replacements',()=>{
+  const diagnostics=evaluateProjectResourceDiagnostics([{path:'main.js',content:[
+    "window.StudyVerseAssets.getImageUrl('tile.png')",
+    "StudyVerseAssets.getGlbBytes('mesh.glb')"
+  ].join('\n')}],[]);
+  assert.ok(diagnostics.some(d=>d.line===1 && /loadTexture.*getObjectUrl/.test(d.message)));
+  assert.ok(diagnostics.some(d=>d.line===2 && /loadModel.*readBytes/.test(d.message)));
 });

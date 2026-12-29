@@ -649,7 +649,7 @@ function textureGuest(edge=1,known=false){
   });
   const api=new Function('window','createImageBitmap','app','pc', source + `
     __registerPlayCanvasApp(app,pc);
-    __installInlineLegacyAssets([{path:'map.png',mediaType:'image/png',dataBase64:'AA=='}]);
+    __installInlineAssets([{path:'map.png',mediaType:'image/png',dataBase64:'AA=='}]);
     return window.StudyVerseAssets;
   `)({addEventListener(){},removeEventListener(){}},
     async (_image:unknown,opts?:ImageBitmapOptions)=>{

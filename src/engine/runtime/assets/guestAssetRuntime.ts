@@ -492,7 +492,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       hit.queue?.touch(hit);
       return Promise.resolve(Uint8Array.from(hit.bytes));
     }
-    if (!__assetManifest.has(path) && !__inlineAssetStore.has(path)) {
+    if (!__assetManifest.has(path)) {
       return Promise.reject(Error('Unknown project asset: ' + path));
     }
     const coalesceKey=__fullReadKey(path,mode,revision);
@@ -589,15 +589,16 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     return __attachCallerToTx(tx, opts);
   }
 
-  function __installInlineLegacyAssets(rawAssets) {
+  function __installInlineAssets(rawAssets) {
     if (!Array.isArray(rawAssets)) return;
     for (const item of rawAssets) {
       if (!item || typeof item.path !== 'string' || typeof item.mediaType !== 'string' || typeof item.dataBase64 !== 'string') {
-        throw Error('Invalid session asset delivery.');
+        throw Error('Invalid inline asset delivery.');
       }
       const bytes = __decodeBase64Bytes(item.dataBase64);
       const path = __normAssetPath(item.path);
-      __inlineAssetStore.set(path, { path, mediaType: item.mediaType, dataBase64: item.dataBase64, bytes });
+      // Keep just the decoded bytes. Metadata belongs to the manifest.
+      __inlineAssetStore.set(path, { bytes });
       if (!__assetManifest.has(path)) {
         __assetManifest.set(path, { path, mimeType: item.mediaType, mediaType: item.mediaType, byteLength: bytes.byteLength });
       }
@@ -679,7 +680,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   }
 
   const __studyVerseAssetsApi = Object.freeze({
-    list: () => Array.from(new Set([...__inlineAssetStore.keys(), ...__assetManifest.keys()])),
+    list: () => Array.from(__assetManifest.keys()),
     listManifest: () => Array.from(__assetManifest.values()).map(m => Object.assign({}, m)),
     resolvePath: (basePath, relativeUri) => {
       const base = __normAssetPath(basePath);
@@ -708,7 +709,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     has: path => {
       try {
         const clean = __normAssetPath(path);
-        return __inlineAssetStore.has(clean) || __assetManifest.has(clean);
+        return __assetManifest.has(clean);
       } catch { return false; }
     },
     getMetadata: path => {
@@ -718,35 +719,12 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     },
     getMediaType: path => {
       const clean = __normAssetPath(path);
-      const inline = __inlineAssetStore.get(clean);
-      if (inline) return inline.mediaType;
       const m = __assetManifest.get(clean);
       if (m) return m.mediaType || m.mimeType;
       throw Error('Unknown local asset.');
     },
-    getImageUrl: path => {
-      const clean = __normAssetPath(path);
-      const hit=__cachedAssetUrls.get(clean);
-      const ready=__urlFor(hit,'');
-      if (ready) {hit.queue?.touch(hit);return ready;}
-      const entry = __inlineAssetStore.get(clean);
-      if (!entry) throw Error('Asset "' + clean + '" is not synchronously preloaded; use await getObjectUrl(path).');
-      const mime = entry.mediaType || 'image/png';
-      if (!mime.startsWith('image/')) throw Error('Local asset is not an image.');
-      const url = typeof URL === 'function' && typeof URL.createObjectURL === 'function'
-        ? URL.createObjectURL(new Blob([entry.bytes], { type: mime }))
-        : 'data:' + mime + ';base64,' + entry.dataBase64;
-      return __cacheUrl(clean,url,entry.bytes.byteLength);
-    },
     loadModel: (app, path, opts) => __loadEngineAsset(app, path, 'container', opts),
     loadSound: (app, path, opts) => __loadEngineAsset(app, path, 'audio', opts),
-    getGlbBytes: path => {
-      const clean = __normAssetPath(path);
-      const entry = __inlineAssetStore.get(clean);
-      if (!entry) throw Error('Model "' + clean + '" is not synchronously preloaded; use await readBytes(path).');
-      if (entry.mediaType !== 'model/gltf-binary') throw Error('Local asset is not a GLB model.');
-      return Uint8Array.from(entry.bytes);
-    },
     ${options.manifest?.length ? `
     streamBytes: __streamAsset,
     readRanges: __readRanges,
@@ -829,7 +807,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     acquireLease: path => {
       if (__assetDisposed) throw Error('Asset runtime disposed.');
       const clean = __normAssetPath(path);
-      if (!__assetManifest.has(clean) && !__inlineAssetStore.has(clean)) {
+      if (!__assetManifest.has(clean)) {
         throw Error('Unknown project asset: ' + clean);
       }
       const token = 'lease_' + (__leaseSeq++);

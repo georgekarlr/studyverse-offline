@@ -1,6 +1,7 @@
 import type {OpenedRunnablePackage} from '../../marketplace/runnablePackage';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Menu } from 'lucide-react';
+import { prepareInlineSessionAssets } from '../../engine/runtime/sessionAssetPreparation';
 import { createSessionSampleQueue } from '../../engine/runtime/sessionAuthoring';
 import { mountSessionSandbox, mountImportedSessionSandbox, mountPackagedSessionSandbox, type MountedSessionSandbox } from '../../engine/runtime/sessionSandbox';
 import { prepareLocalEngineSource, type LocalEngineSourceProject } from '../../engine/runtime/localEngineProject';
@@ -342,7 +343,7 @@ export function SessionLiveTestStage({
         diagnosticsStore.setLaunchPhase(snap.assetSource ? 'loading_resources' : 'starting');
         const options:Parameters<typeof mountSessionSandbox>[1]={
           source: { ...snap.source, ...bundles },
-          assets: inspectedAssets?.map((item) => item.entry),
+          inlineAssets: inspectedAssets && prepareInlineSessionAssets(inspectedAssets),
           assetSource: snap.assetSource,
           session: {
             queue,
@@ -403,7 +404,7 @@ export function SessionLiveTestStage({
             : undefined,
           onError: fail,
         };
-        const {source:_source,assets:_assets,...importedOptions}=options;
+        const {source:_source,inlineAssets:_assets,...importedOptions}=options;
         const mounted=snap.preparedPackage?mountPackagedSessionSandbox(hostRef.current,snap.preparedPackage,importedOptions):snap.preparedHtml?mountImportedSessionSandbox(hostRef.current,snap.preparedHtml,importedOptions):mountSessionSandbox(hostRef.current,options);
         handle.onCleanup(async () => {
           if (runtimeRef.current === mounted) runtimeRef.current = null;

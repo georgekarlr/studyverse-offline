@@ -16,10 +16,11 @@ import { prepareLocalEngineSource } from '../../engine/runtime/localEngineProjec
 import { sessionGameEligibility } from '../../engine/runtime/sessionEligibility';
 import {
   prepareSessionAssetCandidate,
+  prepareInlineSessionAssets,
+  type InlineSessionAssets,
   assertSessionAssetCandidate,
 } from '../../engine/runtime/sessionAssetPreparation';
 import { SESSION_ASSET_LIMITS } from '../../engine/runtime/sessionAssetInspection.js';
-import type { AssetBackupEntry } from '../../engine/runtime/assetBackupEntries';
 import { sameProjectSaveToken } from '../../persistence/repository';
 import {
   acquireLaunchAssetLease,
@@ -453,7 +454,7 @@ function SessionGameRound(
         if (!managed && (!saved || !expected || JSON.stringify(saved) !== JSON.stringify(m)))
           throw Error('The saved session project changed. Reopen Practice Setup.');
         const validationStartMs = performance.now();
-        let assets: readonly AssetBackupEntry[] | undefined;
+        let inlineAssets: InlineSessionAssets | undefined;
         if (!m.is_compiled_app && expected?.assetRevision) {
           const loaded = await p.repo.readSavedProjectAssets(m.id, SESSION_ASSET_LIMITS.assets);
           if (!sameProjectSaveToken(loaded.token, expected) || !loaded.revision)
@@ -464,7 +465,7 @@ function SessionGameRound(
             expected.assetRevision
           );
           assertSessionAssetCandidate(loaded.module, candidate, expected.assetRevision);
-          assets = candidate.entries.map((item) => item.entry);
+          inlineAssets = prepareInlineSessionAssets(candidate.entries);
         }
         const source = {
           framework: m.framework,
@@ -562,9 +563,9 @@ function SessionGameRound(
           },
         };
         const manifest =
-          !m.is_compiled_app && !assets ? p.repo.getUniversalAssetManifest(m.id) : null;
+          !m.is_compiled_app && !inlineAssets ? p.repo.getUniversalAssetManifest(m.id) : null;
         diagnosticsStore.recordResourceInventory(
-          summarizeAssetInventory(manifest?.entries ?? assets)
+          summarizeAssetInventory(manifest?.entries ?? inlineAssets?.assets)
         );
         if (manifest && manifest.entries.length > 0) {
           const leaseId = `launch:session:${m.id}:${crypto.randomUUID()}`;
@@ -590,7 +591,7 @@ function SessionGameRound(
           ? mountImportedSessionSandbox(host.current, m.compiled_html!, options)
           : mountSessionSandbox(host.current, {
               ...options,
-              assets,
+              inlineAssets,
               assetSource,
               source: { ...source, ...bundles },
             });

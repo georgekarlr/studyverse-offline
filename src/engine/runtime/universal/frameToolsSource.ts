@@ -33,18 +33,17 @@ export const FRAME_TOOLS_SOURCE = String.raw`
   // FPS reads use the running sum. Only detailed diagnostics sort intervals.
   function frameIntervals() {
     const values=new Float64Array(120);
-    let head=0,count=0,sum=0,average=16.67,last=0;
+    let head=0,count=0,sum=0,last=0;
     let snapshot=null,sorted=null,dirty=false;
     return {
       get fps(){return count ? Math.round(10000*count/sum)/10 : 0;},
       get latest(){return snapshot;},
-      get average(){return average;},
+      get average(){return count ? sum/count : 16.67;},
       get last(){return last;},
-      reset(){head=count=sum=last=0;average=16.67;snapshot=null;dirty=false;},
+      reset(){head=count=sum=last=0;snapshot=null;dirty=false;},
       add(ms){
         dirty=true;
         last=ms;
-        average=average*.85+Math.min(250,ms)*.15;
         if (count===values.length) sum-=values[head]; else count++;
         sum+=ms;
         values[head]=ms;

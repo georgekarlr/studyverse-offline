@@ -1126,3 +1126,139 @@ test('Pools release empty registrations and reacquire safely during disposal',()
   assert.equal(freed,2);
   assert.equal(cleanupCount(),0);
 });
+
+test('Sustained slow draws adapt on either side of 250 ms while measured CPU pressure keeps resolution',t=>{
+  for (const [ms,cpu] of [[250,1],[251,1],[400,1],[400,30]]) {
+    const {app,sdk,device,applyGraphics,runCleanups}=performanceApp();
+    t.after(runCleanups);
+    applyGraphics('auto',{},false,false,true);
+    app.stats.cpuRenderTime=cpu;
+    const loop=sdk.createLoop(()=>{});
+    loop.start(app);
+    app.step(16);
+    app.step(ms);
+    assert.equal(device.maxPixelRatio,1);
+    for (let elapsed=ms;elapsed<12000;elapsed+=ms) app.step(ms);
+    assert.equal(device.maxPixelRatio,cpu===30 ? 1 : .6);
+    assert.equal(loop.getStats({percentiles:true}).worstFrameIntervalMs,ms);
+  }
+});
+
+test('Long active presentations keep their full timing and diagnostics across one-second boundaries',t=>{
+  const {app,sdk,device,mockWindow,applyGraphics,runCleanups}=performanceApp();
+  t.after(runCleanups);
+  applyGraphics('auto',{},false,false,true);
+  let reports=0;
+  mockWindow.__STUDYVERSE_REPORT_DIAGNOSTIC__=(m:{stage:string,metrics?:{fps?:number}})=>{
+    if (m.stage==='render' && m.metrics?.fps!=null) reports++;
+  };
+  const loop=sdk.createLoop(()=>{});
+  loop.start(app);
+  for (let i=0;i<12;i++) app.step(1100);
+  const stats=loop.getStats({percentiles:true});
+  assert.equal(stats.fps,.9);
+  assert.equal(stats.avgFrameMs,1100);
+  assert.equal(stats.worstFrameIntervalMs,1100);
+  assert.equal(stats.longFrameCount,11);
+  assert.ok(stats.droppedFrames>0);
+  assert.equal(reports,11);
+  assert.ok(device.maxPixelRatio<1);
+});
+
+test('Hidden, suspended, XR and restored device intervals are excluded from presentation timing',t=>{
+  const {app,sdk,device,setHidden,applyGraphics,runCleanups}=performanceApp();
+  t.after(runCleanups);
+  const loop=sdk.createLoop(()=>{});
+  const xr={active:false};
+  Object.assign(app,{xr});
+  loop.start(app);
+  app.step(16);
+  for (const interrupt of [
+    setHidden,
+    (paused:boolean)=>applyGraphics('auto',{},false,paused),
+    (active:boolean)=>{xr.active=active;},
+    (lost:boolean)=>{
+      device.contextLost=lost;
+      device.fire(lost ? 'devicelost' : 'devicerestored');
+    }
+  ]) {
+    interrupt(true);
+    app.step(4000);
+    app.step(4000);
+    assert.equal(loop.getStats().longFrameCount,0);
+    interrupt(false);
+    app.step(16);
+    app.step(16);
+    const stats=loop.getStats({percentiles:true});
+    assert.equal(stats.worstFrameIntervalMs,16);
+    assert.equal(stats.longFrameCount,0);
+    assert.equal(stats.droppedFrames,0);
+  }
+});
+
+test('Manual loops skip unused timing, keep memory checks and enable history on first request',t=>{
+  let reads=0,ticks=0;
+  const {app,sdk,applyGraphics,runCleanups}=performanceApp(loadGuestSdkInMockEnv({
+    launch:'sv-game:default:warm',clockRead:()=>reads++
+  }));
+  t.after(runCleanups);
+  const tracker=sdk.createResourceTracker();
+  const timing=()=>['frameupdate','framerender','frameend'].map(event=>app.hasEvent(event));
+  const off=[false,false,false],on=[true,true,true];
+  sdk.setAutomaticGraphics(false);
+  const loop=sdk.createLoop(()=>{ticks++;},{adaptive:false,emitTelemetry:false});
+  loop.start(app);
+  const setup=reads;
+  for (let i=0;i<600;i++) app.step(16);
+  assert.equal(ticks,600);
+  assert.equal(app.draws,600);
+  assert.equal(reads,setup);
+  assert.deepEqual(timing(),off);
+  assert.ok(app.hasEvent('postrender'));
+  app.stats.vramTotalBytes=1024**3;
+  app.step(1010);
+  assert.equal(tracker.getStats().memoryPressure,true);
+  applyGraphics('auto',{},true);
+  assert.deepEqual(timing(),on);
+  applyGraphics('auto');
+  assert.deepEqual(timing(),off);
+  assert.equal(loop.getStats().fps,0);
+  assert.deepEqual(timing(),on);
+  app.step(16);
+  app.step(16);
+  assert.equal(loop.getStats({percentiles:true}).worstFrameIntervalMs,16);
+  loop.stop();
+  loop.start(app);
+  assert.deepEqual(timing(),off);
+});
+
+test('Manual on-demand rendering shares timing only while a consumer needs it',t=>{
+  const {app,sdk,runCleanups}=performanceApp();
+  t.after(runCleanups);
+  sdk.setAutomaticGraphics(false);
+  const manual={adaptive:false,emitTelemetry:false,requestRender:true};
+  let draw=false,slow=0;
+  const loop=sdk.createLoop(()=>draw,manual);
+  loop.start(app);
+  app.step(16);
+  draw=true;
+  app.step(16);
+  assert.equal(app.draws,1);
+  assert.equal(app.hasEvent('frameupdate'),false);
+  const watch=sdk.createLoop(()=>false,{...manual,slowFrameBurstLimit:1,onSlowFrame:()=>slow++});
+  watch.start(app);
+  app.step(16);
+  app.step(100);
+  assert.equal(slow,1);
+  watch.pause();
+  assert.equal(app.hasEvent('frameupdate'),false);
+  watch.resume();
+  assert.equal(app.hasEvent('frameupdate'),true);
+  watch.dispose();
+  const profile=sdk.createLoop(()=>false,{...manual,profile:true});
+  profile.start(app);
+  assert.ok(app.hasEvent('prerender') && app.hasEvent('frameend'));
+  profile.dispose();
+  assert.equal(app.hasEvent('frameend'),false);
+  assert.equal(app.hasEvent('prerender'),false);
+});

@@ -119,13 +119,16 @@ export const PERFORMANCE_SDK_SOURCE = String.raw`
       clearWindow();
     }
     lastDriverDraw=now;
-    if (ms>250) {clearWindow();return;}
+    // Limit one frame's influence on quality. Sustained overload must
+    // still advance the window. Presentation statistics keep the raw time.
+    ms=Math.min(ms,250);
     const native=binding.native;
     native.sampleLoad(now);
     // Average uneven display intervals. A 45 FPS cap on a 60 Hz display
     // alternates short and long frames even at steady performance.
     windowMs+=ms;windowFrames++;
-    if (windowMs<250) return;
+    // One delayed draw alone cannot establish sustained pressure.
+    if (windowMs<250 || windowFrames<2) return;
     var mean=windowMs/windowFrames, elapsed=windowMs;
     windowMs=windowFrames=0;
     const budget=frameBudget(), gpu=native.gpu(now);

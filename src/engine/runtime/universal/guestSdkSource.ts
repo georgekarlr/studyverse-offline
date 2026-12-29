@@ -492,8 +492,10 @@ const services: Record<UniversalSdkExportName, string> = {
     let running=false, paused=false, disposed=false;
     let prevTime=null, elapsed=0, consecutiveSlowFrames=0;
     var adaptive = opts.adaptive !== false;
+    const needsTiming=adaptive || emitTelemetry || !!sections || !!onSlowFrame;
     var clock = {
       requestRender:opts.requestRender===true, telemetry:emitTelemetry, profile:!!sections, active:false,
+      sample:needsTiming,
       contribute:function(metrics){
         if (!sections) return;
         const times=sections.stats();
@@ -517,6 +519,11 @@ const services: Record<UniversalSdkExportName, string> = {
       return typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
     }
     function getStats(options) {
+      // A quiet manual loop pays for history only once it asks for it.
+      if (!clock.sample) {
+        clock.sample=true;
+        if (binding && clock.active) binding.syncLoop(clock,true);
+      }
       const samples=binding?.frames;
       const stats=options?.percentiles===true ? samples?.read() : samples?.latest;
       return {
@@ -688,6 +695,7 @@ const services: Record<UniversalSdkExportName, string> = {
       running=false;
       cancel();
       binding?.syncLoop(clock,null);
+      clock.sample=needsTiming;
       destroyEvent?.off();
       destroyEvent=frameApp=binding=null;
     }

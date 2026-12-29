@@ -162,8 +162,8 @@ export function DraftTexturePanel({
           </>
         ) : session ? (
           <>
-            Use <code>window.StudyVerseAssets.getImageUrl(path)</code>, <code>getGlbBytes(path)</code>, or{' '}
-            <code>await StudyVerseAssets.loadModel(app, path)</code> in PlayCanvas. Choose the same path to replace an asset.
+            Use <code>await StudyVerseAssets.loadTexture(app, path)</code> for images or{' '}
+            <code>await StudyVerseAssets.loadModel(app, path)</code> for models. Choose the same path to replace an asset.
           </>
         ) : (
           <>

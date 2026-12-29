@@ -35,7 +35,7 @@ function makeGuest(fourCC = 'DXT1', decode?: (input:unknown,options?:ImageBitmap
       messages.push(message);
   }}};
   const attach = new Function('window','files','createImageBitmap', script + `
-    __installInlineLegacyAssets(files);
+    __installInlineAssets(files);
     return {api:window.StudyVerseAssets, register:__registerPlayCanvasApp, deliver:__onAssetBrokerMessage};
   `)(win, broker ? [] : files, decode);
   function deliver(index:number) {
@@ -595,9 +595,10 @@ test('Hard budget eviction respects URL hits and leases without scanning cache m
   const lease=api.acquireLease(files[1].path);
   await url(3);
   assert.equal(api.getStats().cachedUrlCount,3);
-  assert.equal(api.getImageUrl(files[0].path),first);
-  assert.throws(()=>api.getImageUrl(files[2].path),/not synchronously preloaded/);
+  assert.equal(await url(0),first);
   assert.equal(reads.length,4);
+  await url(2);
+  assert.equal(reads.length,5,'the evicted URL must be loaded again');
   lease.release();
   assert.equal(scans(),0);
   api.dispose();
@@ -1249,4 +1250,22 @@ test('Pressure drains extra startup slots and cancellation stops the entire requ
   assert.ok(signals.every(s=>s.aborted));
   assert.equal(signals.length,5);
   api.dispose();
+});
+
+test('Inline assets share one catalogue and keep asynchronous byte reads and HTML URLs independent',async t=>{
+  const {api,messages}=makeGuest();
+  t.after(()=>api.dispose());
+  assert.equal(api.getImageUrl,undefined);
+  assert.equal(api.getGlbBytes,undefined);
+  assert.equal(api.list().length,4);
+  assert.ok(api.has('tile.png'));
+  assert.equal(api.getMediaType('tile.png'),'image/png');
+  const bytes=await api.readBytes('model.glb');
+  bytes.fill(0);
+  assert.deepEqual([...await api.readBytes('model.glb')],[1,2,3,4]);
+  const url=await api.getObjectUrl('tile.png');
+  assert.equal(await api.getObjectUrl('tile.png'),url);
+  api.release('tile.png');
+  assert.notEqual(await api.getObjectUrl('tile.png'),url);
+  assert.equal(messages.length,0);
 });

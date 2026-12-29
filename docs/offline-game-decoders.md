@@ -9,12 +9,16 @@ The game sandbox supplies one external package, `playcanvas`. The optional `stud
 | Matter.js, Rapier, or `createPhysicsSleep` | Review the movement model. Use PlayCanvas transforms, bounding boxes, spheres and rays with bounded fixed steps for simple collisions. Full rigid-body dynamics require a separate physics library and are unavailable here. |
 | Draco or Meshopt decoding | Export self-contained, uncompressed GLB models before import. Load with `StudyVerseAssets.loadModel(app, path)` and instantiate the render entity. |
 | Basis or KTX2 transcoding | Export raster textures or DDS with authored mip levels. Existing KTX2 bytes can still be stored and exported. |
+| `getImageUrl(path)` | Use `await StudyVerseAssets.loadTexture(app, path)` for PlayCanvas textures. For an HTML image, use `await StudyVerseAssets.getObjectUrl(path)` and release the path when finished. |
+| `getGlbBytes(path)` | Use `await StudyVerseAssets.loadModel(app, path)` for PlayCanvas models or `await StudyVerseAssets.readBytes(path)` for a private copy of the data. |
 | `loadDds`, `fitColorMap` or manual texture uploads | Use `StudyVerseAssets.loadTexture(app, path, options)`. Choose linear sampling for data maps with `srgb: false`. |
 | Canvas loss listeners or a raw GPU device | Pass the PlayCanvas application to `attachContextLossHandler`. Use its loss, rebuild and restoration hooks. |
 | `advanced-3d` | Use `standard-3d` and enable only the native features the scene uses with `sprites: true`, `particles: true` and `batching: true`. |
 | A separate browser frame loop | For new projects, start the application once and attach a capped SDK loop with `loop.start(app)`. |
 
-SDK 4.19.0 rejects earlier SDK locks. Resolve retired imports, opt into required systems and rebuild with the current packages. Previously exported runnable games retain their own code until rebuilt. Local WebAssembly jobs remain available only when the project declares a WebAssembly asset. No physics or decoder package is downloaded for them.
+SDK 4.20.0 rejects earlier SDK locks. Resolve retired imports, opt into required systems and rebuild with the current packages. Previously exported runnable games retain their own code until rebuilt. Local WebAssembly jobs remain available only when the project declares a WebAssembly asset. No physics or decoder package is downloaded for them.
+
+Session Live Test, saved practice and exported games use the same inspected dimensions to select the PlayCanvas texture loader. Inline bytes travel separately from the manifest. The asset store keeps only the decoded bytes.
 
 Standard Study uses the shared asset runtime for inline PNGs in Live Test, saved practice and Download App. Use `loadTexture` for these images. The runtime document including inline PNGs must fit 12 MiB with PlayCanvas or 2 MiB without it.
 
@@ -41,6 +45,8 @@ PNG, JPEG, WebP and AVIF use the active texture quality and device size limit. O
 
 Use `StudyVerseAssets.loadModel(app, path, {maxSize})` to limit embedded images or omit `maxSize` to follow the current quality setting. Load again when changing quality, then replace the affected instances. Matching effective sizes reuse one registered asset. Compatible rigid models can share mesh buffers between sizes. Models with skins or morph targets use the full native parser for each size. Destroy instances before unloading their asset.
 
+For repeated geometry, group nearby objects that share a mesh and material. Use PlayCanvas `MeshInstance.setInstancing` with a shared vertex buffer, and switch distant groups to lower-detail meshes. Keep groups with different visibility or motion separate. Update only moving transforms and destroy the buffer on teardown. The platform does not walk the scene to regroup objects each frame.
+
 ## Timing and native resources
 
 Start the application once. Call `loop.start(app)` for capped gameplay callbacks. Avoid calling `app.update()` or `app.render()` inside the engine tick.
@@ -64,7 +70,11 @@ Register gameplay slots with `registerGameplayMotion({ sounds: [{ component: ent
 
 For distant decorative actors, set `entity.anim.evaluationInterval` from the current performance profile and restore it on approach. Keep timing-sensitive clips at 1. Animated sprite clips only need the native sprite system.
 
-With automatic graphics disabled and no active frame controls or profiling, the SDK skips frame start and end callbacks. During a host pause the SDK detaches its presentation and measurement callbacks. Native PlayCanvas UI can still request a frame. Live Test reports engine tick rate, CPU update and render time, draw calls and texture bytes from PlayCanvas. Presentation FPS and percentiles sample completed renders. GPU time is optional and may lag the current frame. Profiling stays off unless explicitly enabled.
+For manual graphics, call `setAutomaticGraphics(false)` and pass `{adaptive:false, emitTelemetry:false}` to `createLoop`. The SDK skips presentation timing while no loop, profiler, slow-frame callback or performance overlay needs it. Memory checks still use the PlayCanvas render timestamp. The first `loop.getStats()` call opts that loop into sampling until it stops. Without existing samples, FPS starts at zero and percentiles start at null.
+
+FPS and mean frame time use the most recent 120 presentation intervals. Active draw intervals over one second count in full toward those metrics and stall statistics. Automatic graphics counts at most 250 ms per interval and waits for multiple intervals before assessing load. Pauses, hidden tabs, XR and device restoration interrupt the measurement window.
+
+During a host pause the SDK detaches its presentation and measurement callbacks. Native PlayCanvas UI can still request a frame. Live Test reports engine tick rate, CPU update and render time, draw calls and texture bytes from PlayCanvas. Presentation FPS and percentiles sample completed renders. GPU time is optional and may lag the current frame. Profiling stays off unless explicitly enabled.
 
 ## Updating PlayCanvas
 

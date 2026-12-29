@@ -779,7 +779,7 @@ ${cssTags.join('\n')}
     tokenExpr: '__token',
     manifest: opts.assetManifest,
   })}
-  ${opts.inlineAssets?.length ? `__installInlineLegacyAssets(${safeJsonForInlineScript(opts.inlineAssets)});` : ''}
+  ${opts.inlineAssets?.length ? `__installInlineAssets(${safeJsonForInlineScript(opts.inlineAssets)});` : ''}
 
   function __reportError(err) {
     var msg = err && err.message ? err.message : String(err);

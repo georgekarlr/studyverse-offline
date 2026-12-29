@@ -1,15 +1,23 @@
 import type {OpenedRunnablePackage} from '../../marketplace/runnablePackage';
+import type {InlineSessionAssets} from './sessionAssetPreparation';
 import {buildSessionSandboxDocument,type SessionSourceOptions} from './sessionSandboxDocument';
 import {mountPreparedSessionSandbox,type PreparedSessionSandboxOptions,type MountedSessionSandbox} from './preparedSessionSandbox';
 import {parseSessionRunnableApp} from './sessionRunnableImport';
 import {instantiateSessionGuest} from './sessionRunnableContract';
 export type {MountedSessionSandbox} from './preparedSessionSandbox';
-export interface SessionSandboxOptions extends Omit<PreparedSessionSandboxOptions,'srcdoc'|'token'>{source:SessionSourceOptions}
+export interface SessionSandboxOptions extends Omit<PreparedSessionSandboxOptions,'srcdoc'|'token'|'assets'> {
+  source:SessionSourceOptions;
+  inlineAssets?:InlineSessionAssets;
+}
 export function mountSessionSandbox(host:HTMLElement,options:SessionSandboxOptions):MountedSessionSandbox{
-  const {source,assets,...rest}=options;
+  const {source,inlineAssets,...rest}=options;
+  const assets=inlineAssets?.assets;
   if(assets?.length&&source.framework!=='vanilla')throw Error('Binary assets require a Vanilla JS session game.');
   const token=crypto.randomUUID();
-  const assetManifest=source.assetManifest??rest.assetSource?.list();
+  const external=source.assetManifest??rest.assetSource?.list();
+  const assetManifest=inlineAssets?.assets.length
+    ? external?.length ? [...external,...inlineAssets.assetManifest] : inlineAssets.assetManifest
+    : external;
   const v2RangeSupported=Boolean(rest.assetSource?.supportsRanges);
   const runtimePolicy=v2RangeSupported?{...source.runtimePolicy,v2RangeSupported:true}:source.runtimePolicy;
   const effectiveSource={...source,...(assetManifest?{assetManifest}:{}),...(runtimePolicy?{runtimePolicy}:{})};

@@ -118,13 +118,13 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
   }
   function engineBinding(engine) {
     var stopped = false, previous = null, lastReport = 0;
-    let history=null, profile=false;
+    let history=null, profile=false, sampleLoops=false, reportLoops=false;
     var teardown = [];
     const loops=new Set();
-    // An explicit loop can call getStats even with telemetry disabled.
-    // A manually driven app with no consumers needs only the memory check.
+    // Recompute demand on loop and host changes, never on a native tick.
+    // Manual loops can still request statistics after they start.
     function syncSampling() {
-      const needed=!hostPaused && !binding.idle && (automaticGraphics || showGpuTimings || loops.size>0);
+      const needed=!hostPaused && !binding.idle && (automaticGraphics || showGpuTimings || sampleLoops);
       binding.profilePreparation(needed && (profile || showGpuTimings));
       if (!!binding.frames===needed) return;
       // Reuse the interval buffers across question pauses.
@@ -143,12 +143,14 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       if (active===null) loops.delete(clock);
       else {clock.active=active;loops.add(clock);}
       let awake=0,requests=0;
-      profile=false;
+      profile=sampleLoops=reportLoops=false;
       for (const item of loops) {
         if (!item.active) continue;
         awake++;
         if (item.requestRender) requests++;
         if (item.profile) profile=true;
+        if (item.sample) sampleLoops=true;
+        if (item.telemetry) reportLoops=true;
       }
       binding.onDemand=awake>0 && requests===awake;
       const idle=loops.size>0 && !awake;
@@ -164,9 +166,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     function report(now) {
       if (now-lastReport<1000) return;
       lastReport=now;
-      let emit=loops.size===0 && (automaticGraphics || showGpuTimings);
-      for (const item of loops) if (item.active && item.telemetry) {emit=true;break;}
-      if (!emit) return;
+      if (!reportLoops && !showGpuTimings && (loops.size || !automaticGraphics)) return;
       const metrics={...frameResources(engine),droppedFrames:binding.missed,
         longFrameCount:binding.longFrames,cpuSubmissionMs:binding.native.prep,
         gpuElapsedMs:gpuFrameTime(engine),...binding.frames.read()};
@@ -200,10 +200,13 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         loops.clear();
         while (teardown.length) {try {teardown.pop()(destroying);} catch (_e) {}}
       },
+      interruptPresentation(){previous=null;},
       frame:function(intentional,now){
         if (stopped || document.hidden || hostPaused) {previous=null;return;}
         const dt=now-previous;
-        if (previous===null || dt>1000) {
+        // Suspension and device recovery reset the clock explicitly.
+        // Keep the entire active interval, including stalls over a second.
+        if (previous===null) {
           binding.frames.reset();
           previous=lastReport=now;
           return;
@@ -374,7 +377,12 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       binding.native.expire(now);
       // The WebGPU command buffer still references the current canvas at
       // postrender. Wait for device.frameEnd to submit before changing scale.
-      if (app.xr?.active || document.hidden) return;
+      if (app.xr?.active || document.hidden || device.contextLost) {
+        binding.interruptPresentation();
+        intentional=false;
+        yieldResolution(binding);
+        return;
+      }
       if (drew) {
         binding.native.checkMemory(now);
         if (binding.frames) binding.frame(intentional,now);
@@ -386,7 +394,10 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     }
     function rendered(){
       if (binding.frames) presented=true;
-      else if (!document.hidden && !app.xr?.active) binding.native.checkMemory(performance.now());
+      // PlayCanvas records this timestamp before every render, even when
+      // the project renders manually between native update ticks.
+      else if (!document.hidden && !app.xr?.active)
+        binding.native.checkMemory(app.stats?.frame?.renderStart ?? performance.now());
     }
     function resetSamples(){
       binding.reset();
