@@ -505,6 +505,7 @@ const services: Record<UniversalSdkExportName, string> = {
         resetTime();
         consecutiveSlowFrames=0;
         sections?.reset();
+        syncEvents();
       }
     };
     function resetTime(){
@@ -617,17 +618,18 @@ const services: Record<UniversalSdkExportName, string> = {
       if (opts.requestRender===true && draw!==false && running && !disposed && frameApp && !suspended())
         frameApp.renderNextFrame=true;
     }
-    function syncSchedule() {
-      resetTime();
-      sections?.reset();
-      consecutiveSlowFrames=0;
-      const active=running && !disposed && !suspended();
-      binding?.syncLoop(clock,active);
-      if (!active) cancel();
+    // The host suspends all clocks without changing which ones the game
+    // paused. Release only our event handles and leave native UI updates live.
+    function syncEvents() {
+      if (hostPaused || !running || disposed || suspended()) cancel();
       else if (!updateEvent) {
         bindInput();
         updateEvent=frameApp.on('update',frame);
       }
+    }
+    function syncSchedule() {
+      binding?.syncLoop(clock,running && !disposed && !suspended());
+      clock.reset();
     }
     function onVisChange() {
       syncSchedule();

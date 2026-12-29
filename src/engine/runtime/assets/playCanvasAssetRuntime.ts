@@ -83,37 +83,50 @@ export const PLAYCANVAS_ASSET_RUNTIME = String.raw`
         signal:controller.signal, priority:opts.priority, revision, cache:false
       },true);
       if (controller.signal.aborted) throw Error('Asset request aborted.');
-      work.decoding=true;
       const asset = existing || new pc.Asset(type, type, {url, filename:clean});
-      asset.file.contents = contents;
       const finishImages=model && typeof __limitModelImages==='function'
         ? __limitModelImages(app,asset,opts,controller.signal) : null;
-      return new Promise((resolve,reject) => {
-        let finished=false;
-        const finish = ok => {
-          if (finished) return;
-          finished=true;
-          if (!ok) controller.abort();
-          finishImages?.(!ok);
-          asset.off('load', loaded);
-          asset.off('error', failed);
-          controller.signal.removeEventListener('abort', failed);
-          asset.file.contents = null;
-          if (ok && work.users && !controller.signal.aborted) return resolve(asset);
+      return __loadNativeSource(registry,asset,contents,work,!existing,finishImages);
+    });
+  }
+  // The registered PlayCanvas handler consumes verified local bytes exactly
+  // once. Keep them alive through asynchronous parsing, including DDS fetch.
+  function __loadNativeSource(registry,asset,contents,work,add=false,finishImages) {
+    const {controller}=work;
+    work.decoding=true;
+    asset.file.contents=contents;
+    return new Promise((resolve,reject)=>{
+      function finish(ok) {
+        if (!work.decoding) return;
+        work.decoding=false;
+        asset.off('load',loaded);
+        asset.off('error',failed);
+        controller.signal.removeEventListener('abort',aborted);
+        if (!ok) controller.abort();
+        finishImages?.(!ok);
+        asset.file.contents=null;
+        if (ok && work.users && !controller.signal.aborted) return resolve(asset);
+        if (!work.closed || ok) {
           asset.unload();
           registry.remove(asset);
-          reject(Error('PlayCanvas asset loading stopped.'));
-        };
-        const loaded = () => finish(true);
-        const failed = () => finish(false);
-        asset.once('load', loaded);
-        asset.once('error', failed);
-        controller.signal.addEventListener('abort', failed, {once:true});
-        try {
-          if (!existing) registry.add(asset);
-          registry.load(asset);
-        } catch { failed(); }
-      });
+        }
+        reject(Error('PlayCanvas asset loading stopped.'));
+      }
+      function loaded(){finish(true);}
+      function failed(){finish(false);}
+      function aborted(){
+        // Native DDS fetch reads file.contents on its next turn. Reject
+        // immediately but let the load event retire its late GPU resource.
+        if (work.native && asset.loading) reject(Error('PlayCanvas asset loading stopped.'));
+        else failed();
+      }
+      asset.once('load',loaded);
+      asset.once('error',failed);
+      controller.signal.addEventListener('abort',aborted,{once:true});
+      try {
+        if (add) registry.add(asset);
+        registry.load(asset);
+      } catch {failed();}
     });
   }
 `;

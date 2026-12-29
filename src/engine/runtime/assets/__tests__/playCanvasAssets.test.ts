@@ -7,7 +7,7 @@ class Entity {enabled=true;}
 class MeshInstance {visible=false;}
 
 function makeGuest(fourCC = 'DXT1', decode?: (input:unknown,options?:ImageBitmapOptions)=>Promise<unknown>,
-  singleLevel=false, broker=false, {edge=8,ranges=true,cacheBudget=0,workingSetBudgetBytes=0,tileBytes=0}={}) {
+  singleLevel=false, broker=false, {edge=8,ranges=true,cacheBudget=0,workingSetBudgetBytes=0,tileBytes=0,modelBytes=0}={}) {
   const mipCount=singleLevel ? 1 : 1+Math.log2(edge);
   let blocks=0;
   for (let i=0;i<mipCount;i++) blocks+=Math.max(1,(edge>>i)/4)**2;
@@ -24,10 +24,11 @@ function makeGuest(fourCC = 'DXT1', decode?: (input:unknown,options?:ImageBitmap
   ];
   const script = buildGuestAssetRuntimeScript({
     tokenExpr: '"token"',
-    manifest: files.map(f => ({path:f.path, mimeType:f.mediaType, byteLength:(f.path==='tile.png' && tileBytes) || Buffer.byteLength(f.dataBase64,'base64')})),
+    manifest: files.map(f => ({path:f.path, mimeType:f.mediaType, byteLength:
+      (f.path==='tile.png' && tileBytes) || (f.path==='model.glb' && modelBytes) || Buffer.byteLength(f.dataBase64,'base64')})),
   });
   assert.doesNotMatch(script, /decodeGlbModel|compressedTexImage2D|gl\.bindTexture/);
-  const messages:Array<{type:string,path:string,requestId:string,offset:number,length:number}>=[];
+  const messages:Array<{type:string,path:string,requestId:string,offset:number,length:number,expectedRevision?:string}>=[];
   const win = {__STUDYVERSE_POLICY__:{workingSetBudgetBytes,v2RangeSupported:ranges,encodedCacheBudgetBytes:cacheBudget},
     addEventListener(){}, removeEventListener(){}, parent:{postMessage(message:typeof messages[number]){
     if (['STUDYVERSE_ASSET_REQUEST','STUDYVERSE_ASSET_CANCEL','STUDYVERSE_ASSET_RANGE_REQUEST'].includes(message.type))
@@ -40,10 +41,11 @@ function makeGuest(fourCC = 'DXT1', decode?: (input:unknown,options?:ImageBitmap
   function deliver(index:number) {
     const request=messages[index];
     const file=files.find(item=>item.path===request.path)!;
-    const source=Buffer.from(file.dataBase64,'base64');
+    const source=request.path==='model.glb' && modelBytes
+      ? Buffer.alloc(modelBytes,42) : Buffer.from(file.dataBase64,'base64');
     if (request.type==='STUDYVERSE_ASSET_RANGE_REQUEST') {
       const buffer=Uint8Array.from(source.subarray(request.offset,request.offset+request.length)).buffer;
-      attach.deliver({source:win.parent,data:{...request,type:'STUDYVERSE_ASSET_RANGE_RESPONSE',buffer,totalByteLength:source.length}});
+      attach.deliver({source:win.parent,data:{...request,revision:request.expectedRevision,type:'STUDYVERSE_ASSET_RANGE_RESPONSE',buffer,totalByteLength:source.length}});
       return buffer;
     }
     const buffer=Uint8Array.from(source).buffer;
@@ -58,11 +60,24 @@ function makeGuest(fourCC = 'DXT1', decode?: (input:unknown,options?:ImageBitmap
     removeParser(p:unknown){parsers.delete(p);},
     imgParser:{open:(_url:string,image:unknown,_device:unknown,options:unknown)=>({image,options})},
   };
+  const nativeDds:Asset[]=[];
   const loader = {
     getHandler(type:string) {return type==='texture' ? textures : type==='audio' ? {} : undefined;},
     load(url:string, type:string, complete:(error:string|null, resource?:object)=>void,asset:Asset) {
       if (type==='texture') {
         const parser=[...parsers].find(p=>p.canParse({asset}));
+        if (!parser) {
+          // Mirror the native DDS handler's asynchronous use of file.contents.
+          nativeDds.push(asset);
+          setImmediate(()=>{
+            const contents=(asset.file as {contents:ArrayBuffer}).contents;
+            assert.ok(contents instanceof ArrayBuffer);
+            assert.equal(Buffer.from(contents).toString('ascii',84,88),fourCC);
+            const texture=new Texture(null,{width:edge,height:edge,levels:[new Uint8Array(contents,128)]});
+            complete(null,Object.assign(texture,{format:fourCC==='DXT1'?PIXELFORMAT_DXT1:PIXELFORMAT_DXT5}));
+          });
+          return;
+        }
         parser.load(url,(error:string|null,data:unknown)=>complete(error,error ? undefined : parser.open(url,data)),asset);
         return;
       }
@@ -89,7 +104,7 @@ function makeGuest(fourCC = 'DXT1', decode?: (input:unknown,options?:ImageBitmap
     {Entity,MeshInstance,Asset,Texture,TextureUtils:utils,PIXELFORMAT_DXT1,PIXELFORMAT_DXT3,PIXELFORMAT_DXT5});
   const app=createApp();
   register(app);
-  return {api:attach.api, app, createApp,register,requests,parsers,deliver,messages,levelSizes:()=>levelSizes};
+  return {api:attach.api, app, createApp,register,requests,parsers,deliver,messages,nativeDds,levelSizes:()=>levelSizes};
 }
 const flush = () => new Promise<void>(resolve => setImmediate(resolve));
 
@@ -149,6 +164,105 @@ test('Simultaneous raw and native reads share only matching revisions and isolat
   deliver(2);await flush();
   requests[1].complete(null,{});
   assert.notEqual(await third,await native);
+  api.dispose();
+});
+
+test('A progressive prefetch and native model share one transfer with independent progress, cancellation and bytes',async()=>{
+  const chunk=1024**2, modelBytes=2*chunk+8;
+  const {api,app,requests,messages,deliver}=makeGuest('DXT1',undefined,false,true,{modelBytes});
+  const progress:number[]=[];
+  const stop=new AbortController();
+  const opts={progressive:true,revision:'a',cache:false};
+  const cancelled=assert.rejects(api.readBytes('model.glb',{...opts,signal:stop.signal,priority:'background'}),/aborted/);
+  const prefetch=api.readBytes('model.glb',{...opts,onProgress:(offset:number)=>{
+    progress.push(offset);
+    stop.abort();
+  }});
+  const failed=assert.rejects(api.readBytes('model.glb',{...opts,onProgress(){throw Error('Bad observer');}}),/Bad observer/);
+  const buffer=api.readArrayBuffer('model.glb',{revision:'a'});
+  const native=api.loadModel(app,'model.glb',{revision:'a'});
+  await flush();
+  for (let index=0;index<3;index++) {
+    assert.equal(messages[index].type,'STUDYVERSE_ASSET_RANGE_REQUEST');
+    assert.equal(messages[index].expectedRevision,'a');
+    assert.equal(messages[index].offset,index*chunk);
+    deliver(index);
+    await flush();
+  }
+  await Promise.all([cancelled,failed]);
+  assert.deepEqual(progress,[chunk,chunk*2,modelBytes]);
+  assert.equal(messages.length,3);
+  assert.equal(api.getStats().streamedBytes,modelBytes);
+  (await prefetch).fill(0);
+  const raw=new Uint8Array(await buffer);
+  assert.equal(raw[0],42);
+  raw.fill(1);
+  const source=(app.assets.list()[0].file as {contents:ArrayBuffer}).contents;
+  assert.equal(source.byteLength,modelBytes);
+  assert.equal(new Uint8Array(source)[0],42);
+  assert.equal(requests.length,1);
+  requests[0].complete(null,{});
+  await native;
+  api.dispose();
+});
+
+test('Completed progressive prefetch uses the normal cache budget and hands off isolated bytes once',async()=>{
+  const modelBytes=1024**2+8;
+  for (const [cache,cacheBudget,retained] of [[true,modelBytes*2,true],[false,modelBytes*2,false],[true,modelBytes,false]] as const) {
+    const {api,app,requests,messages,deliver}=makeGuest('DXT1',undefined,false,true,{modelBytes,cacheBudget});
+    const prefetch=api.readBytes('model.glb',{revision:'a',progressive:true,cache});
+    await flush();
+    deliver(0);await flush();deliver(1);
+    (await prefetch).fill(0);
+    assert.equal(api.getStats().encodedCachedBytes,retained?modelBytes:0);
+    const native=api.loadModel(app,'model.glb',{revision:'a'});
+    if (!retained) deliver(2);
+    await flush();
+    assert.equal(messages.length,retained?2:3);
+    assert.equal(api.getStats().encodedCachedBytes,0);
+    assert.equal(new Uint8Array((app.assets.list()[0].file as {contents:ArrayBuffer}).contents)[0],42);
+    requests[0].complete(null,{});
+    await native;
+    api.dispose();
+  }
+});
+
+test('Cancelling all progressive owners stops the active range and frees the transfer for a revision-safe retry',async()=>{
+  const {api,messages,deliver}=makeGuest('DXT1',undefined,false,true,{modelBytes:1024**2+1});
+  const stop=new AbortController();
+  const read=(revision:string,signal?:AbortSignal)=>api.readBytes('model.glb',{progressive:true,revision,signal,readAhead:false});
+  const first=assert.rejects(read('a',stop.signal),/aborted/);
+  const second=assert.rejects(read('a',stop.signal),/aborted/);
+  const other=assert.rejects(read('b'),/disposed/);
+  await flush();
+  stop.abort();
+  const retry=assert.rejects(read('a'),/disposed/);
+  await Promise.all([first,second]);
+  await flush();
+  assert.deepEqual(messages.map(m=>m.type),['STUDYVERSE_ASSET_RANGE_REQUEST','STUDYVERSE_ASSET_CANCEL','STUDYVERSE_ASSET_RANGE_REQUEST']);
+  assert.equal(messages[0].requestId,messages[1].requestId);
+  assert.equal(messages[2].expectedRevision,'b');
+  deliver(0);
+  await flush();
+  assert.equal(api.getStats().streamedBytes,0);
+  api.dispose();
+  await Promise.all([other,retry]);
+  assert.equal(messages[3].type,'STUDYVERSE_ASSET_CANCEL');
+  assert.equal(messages[3].requestId,messages[2].requestId);
+});
+
+test('A DDS unloaded during native decoding retains source bytes until completion and isolates a fresh retry',async()=>{
+  const {api,app,nativeDds}=makeGuest();
+  app.assets.once('load:start',(asset:Asset)=>queueMicrotask(()=>asset.unload()));
+  await assert.rejects(api.loadDds(app,'tiles.dds'),/stopped/);
+  const fresh=await api.loadDds(app,'tiles.dds');
+  assert.equal(nativeDds.length,2);
+  assert.notEqual(nativeDds[0].getFileUrl(),nativeDds[1].getFileUrl());
+  assert.equal(nativeDds[0].loaded,false);
+  assert.equal((nativeDds[0].file as {contents:unknown}).contents,null);
+  assert.equal(app.assets.list().length,1);
+  assert.equal(app.assets.list()[0].resource,fresh.texture);
+  fresh.dispose();
   api.dispose();
 });
 
@@ -499,21 +613,12 @@ test('PlayCanvas DDS uses shared mip views, caps resolution and releases tempora
 
 test('The native DDS handler opens complete DXT1 and DXT5 once per variant and DXT3 uses mip views', async () => {
   for (const fourCC of ['DXT1','DXT3','DXT5']) {
-    const {api,app}=makeGuest(fourCC);
-    let opened=0;
-    Object.assign(app,{loader:{getHandler(type:string){
-      assert.equal(type,'texture');
-      return {open(path:string,bytes:ArrayBuffer){
-        opened++;
-        assert.equal(path,'tiles.dds');
-        assert.equal(Buffer.from(bytes).toString('ascii',84,88),fourCC);
-        return {width:8,height:8,format:fourCC==='DXT1'?PIXELFORMAT_DXT1:PIXELFORMAT_DXT5,
-          destroyed:0,destroy(){this.destroyed++;}};
-      }};
-    }}});
+    const {api,app,nativeDds,parsers}=makeGuest(fourCC);
     const [a,b]=await Promise.all([api.loadTexture(app,'tiles.dds'),api.loadDds(app,'tiles.dds')]);
     assert.equal(a.texture,b.texture);
-    assert.equal(opened,fourCC==='DXT3'?0:1);
+    assert.equal(nativeDds.length,fourCC==='DXT3'?0:1);
+    assert.equal(parsers.size,fourCC==='DXT3'?1:0);
+    for (const asset of nativeDds) assert.equal((asset.file as {contents:unknown}).contents,null);
     assert.equal(a.gpuBytes,fourCC==='DXT1'?56:112);
     const privateCopy=await api.loadTexture(app,'tiles.dds',{shared:false});
     assert.notEqual(privateCopy.texture,a.texture);

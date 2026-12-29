@@ -257,7 +257,7 @@ test('Global cleanup rechecks shared aliases, pins, replacements and reentrant d
 
 test('128 sprites and 128 particle systems use just two removal subscriptions',t=>{
   const {sdk,create,runCleanups}=nativeAppTest();
-  const app=create({profile:'advanced-3d',audio:false});
+  const app=create({sprites:true,particles:true});
   const spriteOn=t.mock.method(app.systems.sprite!,'on');
   const particleOn=t.mock.method(app.systems.particlesystem!,'on');
   const entities=Array.from({length:128},()=>{
@@ -870,6 +870,82 @@ test('Sharing a CameraFrame preserves authored sampling and scale in either rele
     assert.equal(commits,before+3);
   }
   app.fire('destroy');
+});
+
+test('Host pause unbinds SDK update and input handles without touching native listeners or reviving a paused sibling',t=>{
+  const {app,sdk,applyGraphics,setHidden,runCleanups}=performanceApp();
+  t.after(runCleanups);
+  const keyboard=new EventHandler();
+  Object.assign(app,{keyboard});
+  let ticks=0,siblingTicks=0,uiTicks=0;
+  const loop=sdk.createLoop(()=>ticks++,{inputEvents:{keydown:()=>1}});
+  const sibling=sdk.createLoop(()=>siblingTicks++);
+  loop.start(app);
+  const pause=(paused:boolean)=>applyGraphics('auto',{},false,paused);
+  for(let i=0;i<3;i++){
+    pause(true);
+    if (!i) {sibling.start(app);sibling.pause();}
+    assert.equal(app.hasEvent('update'),false);
+    assert.equal(keyboard.hasEvent('keydown'),false);
+    const ui=app.on('update',()=>uiTicks++);
+    for(let j=0;j<30;j++) app.step(17);
+    ui.off();
+    assert.equal(uiTicks,30*(i+1));
+    setHidden(true);
+    pause(false);
+    assert.equal(app.hasEvent('update'),false);
+    setHidden(false);
+    pause(false);
+    assert.ok(keyboard.hasEvent('keydown'));
+    app.step(17);
+    assert.equal(ticks,i+1);
+    assert.equal(siblingTicks,0);
+  }
+  loop.dispose();sibling.dispose();
+  assert.ok(!app.hasEvent('update') && !keyboard.hasEvent('keydown'));
+  app.fire('destroy');
+});
+
+test('Streaming defers speculative chunks across host, visibility and loop pauses while serving explicit demand',async t=>{
+  const mib=1024**2;
+  const assetSource=buildGuestAssetRuntimeScript({tokenExpr:'"token"',manifest:[
+    {path:'map.bin',mimeType:'application/octet-stream',byteLength:6*mib}
+  ]})+'window.deliver=__onAssetBrokerMessage;';
+  const {sdk,app,mockWindow,applyGraphics,setHidden,runCleanups}=performanceApp(
+    loadGuestSdkInMockEnv({assetSource,deviceMemory:8}));
+  t.after(runCleanups);
+  const assets=mockWindow.StudyVerseAssets as any;
+  t.after(()=>assets.dispose());
+  const offsets:number[]=[];
+  const parent=mockWindow.parent as {postMessage:(msg:any)=>void};
+  parent.postMessage=msg=>{
+    if (msg.type!=='STUDYVERSE_ASSET_RANGE_REQUEST') return;
+    offsets.push(msg.offset/mib);
+    queueMicrotask(()=> (mockWindow.deliver as Function)({source:parent,data:{...msg,
+      type:'STUDYVERSE_ASSET_RANGE_RESPONSE',buffer:new ArrayBuffer(msg.length),totalByteLength:6*mib}}));
+  };
+  const loop=sdk.createLoop(()=>{});
+  loop.start(app);
+  const stream=assets.streamBytes('map.bin',{readAhead:true});
+  applyGraphics('auto',{},false,true);
+  await stream.next();await turn();
+  assert.deepEqual(offsets,[0]);
+  setHidden(true);
+  applyGraphics('auto');
+  await stream.next();await turn();
+  assert.deepEqual(offsets,[0,1]);
+  loop.pause();
+  setHidden(false);
+  await stream.next();await turn();
+  assert.deepEqual(offsets,[0,1,2]);
+  loop.resume();
+  await stream.next();await turn();
+  assert.deepEqual(offsets,[0,1,2,3,4]);
+  loop.pause();
+  await stream.next();await turn();
+  assert.equal(offsets.length,5);
+  await stream.return();
+  loop.dispose();app.fire('destroy');
 });
 
 test('A delayed PlayCanvas device answers only the latest preset after scene setup',async t=>{

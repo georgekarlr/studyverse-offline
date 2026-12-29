@@ -188,7 +188,7 @@ export const TEXTURE_RUNTIME = String.raw`
   const __textureOwners=new WeakMap(), __textureSizes=new WeakMap();
   let __privateTextureId=0;
   function __installTextureParser(app,state){
-    if (state.textures) return;
+    if (state.models) return;
     const handler=app.assets.loader.getHandler('texture');
     if (!handler?.addParser || !handler.imgParser) throw Error('Include the PlayCanvas texture handler.');
     // PlayCanvas selects a parser during both load and open. One stable
@@ -202,7 +202,7 @@ export const TEXTURE_RUNTIME = String.raw`
     }
     const parser={
       canParse({asset,ext}){
-        return __textureOwners.has(asset) ||
+        return __textureOwners.get(asset)?.native===false ||
           ((ext==='png' || ext==='jpg' || ext==='jpeg') && !!modelFor(asset));
       },
       load(url,done,asset){
@@ -218,21 +218,23 @@ export const TEXTURE_RUNTIME = String.raw`
     };
     handler.addParser(parser);
     state.imageParser=app.graphicsDevice.supportsImageBitmap ? handler.imgParser : null;
-    state.textures=new Set();
     state.disposers.add(()=>{
-      for (const dispose of state.textures) {try {dispose();} catch {}}
       models.clear();
       handler.removeParser(parser);
     });
   }
   function __registerTexture(app,clean,url,dds,opts,limit){
     const state=__engineFor(app), {pc}=state, registry=app.assets;
-    __installTextureParser(app,state);
+    const native=!!dds?.native;
+    if (!native) __installTextureParser(app,state);
     const mipmaps=opts.mipmaps!==false;
     const data=dds ? {} : {srgb:opts.srgb!==false,mipmaps,minfilter:mipmaps ? 'linear_mip_linear' : 'linear'};
     const asset=new pc.Asset('texture','texture',{url,filename:clean},data);
     const controller=new AbortController();
-    const entry={asset,limit,users:0,closed:false,dispose,ready:null,data:null};
+    // Keep the registry URL stable, but isolate a retried native decode
+    // from a retired asset still finishing in the PlayCanvas loader.
+    if (native) asset.file.hash=String(asset.id);
+    const entry={asset,limit,native,controller,users:0,closed:false,dispose,ready:null,data:null};
     let bitmap=null;
     // Native unload fires before PlayCanvas destroys the resource. Retire
     // this identity immediately, even if callers still hold old handles.
@@ -241,7 +243,7 @@ export const TEXTURE_RUNTIME = String.raw`
       entry.closed=true;
       __textureOwners.delete(asset);
       if (asset.resource) __textureOwners.set(asset.resource,null);
-      state.textures.delete(dispose);
+      state.disposers.delete(dispose);
       asset.off('remove',dispose);
       asset.off('unload',retire);
       controller.abort();
@@ -256,15 +258,24 @@ export const TEXTURE_RUNTIME = String.raw`
     asset.once('unload',retire);
     asset.once('remove',dispose);
     __textureOwners.set(asset,entry);
-    state.textures.add(dispose);
-    // Finish cancellable byte reads before entering PlayCanvas's synchronous
-    // open stage. A cancelled read can be retried immediately at the same URL.
+    state.disposers.add(dispose);
     const signal=controller.signal;
     const source=dds ? __openDds(app,clean,{...opts,signal},dds) :
       __loadTextureBitmap(clean,{...opts,signal,original:false,maxSize:limit},state.imageParser,asset);
     entry.ready=source.then(result=>{
       // Do not capture the DDS selection in the registry callbacks. A full
       // source can be much larger than the selected texture's backing store.
+      if (native) {
+        __checkAssetWork(signal);
+        return __loadNativeSource(registry,asset,result.contents,entry).then(()=>{
+          const texture=asset.resource;
+          if (entry.closed || !texture || texture.width!==result.width ||
+              texture.height!==result.height || texture.format!==result.format)
+            throw Error('Unsupported DDS texture.');
+          __textureOwners.set(texture,entry);
+          return result.gpuBytes;
+        });
+      }
       const texture=result.texture;
       if (entry.closed) {
         if (texture) texture.destroy();
@@ -329,7 +340,7 @@ export const TEXTURE_RUNTIME = String.raw`
     function dispose(){
       if (released) return;
       released=true;
-      if (--entry.users===0) entry.dispose();
+      if (--entry.users===0 && !entry.decoding) entry.dispose();
     }
     try {
       const gpuBytes=await __awaitEngineLoad(entry.ready,opts.signal);

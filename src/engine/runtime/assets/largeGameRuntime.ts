@@ -4,13 +4,18 @@ export const LARGE_GAME_RUNTIME = String.raw`
   // Leave headroom for simultaneous scene and UI reads under the managed
   // host's refillable 32 MiB/s allowance. Never bypass the host ledger.
   let __streamCredit = 128 * __chunkBytes, __streamAt = performance.now();
+  function __takeStreamCredit(length) {
+    const now=performance.now();
+    __streamCredit=Math.min(128*__chunkBytes,__streamCredit+Math.max(0,now-__streamAt)*30*__chunkBytes/1000);
+    __streamAt=now;
+    if (__streamCredit<length) return false;
+    __streamCredit-=length;
+    return true;
+  }
   async function __paceStream(length, signal) {
     while (true) {
-      if (__assetDisposed || signal?.aborted) throw Error('Asset stream stopped.');
-      const now = performance.now();
-      __streamCredit = Math.min(128 * __chunkBytes, __streamCredit + Math.max(0,now-__streamAt)*30*__chunkBytes/1000);
-      __streamAt = now;
-      if (__streamCredit >= length) { __streamCredit -= length; return; }
+      __checkAssetWork(signal);
+      if (__takeStreamCredit(length)) return;
       await new Promise(resolve => setTimeout(resolve,Math.ceil((length-__streamCredit)*1000/(30*__chunkBytes))));
     }
   }
@@ -27,24 +32,32 @@ export const LARGE_GAME_RUNTIME = String.raw`
     const controller=new AbortController(), signal=controller.signal;
     const cancel=()=>controller.abort();
     opts.signal?.addEventListener('abort',cancel,{once:true});
-    async function read(at,priority) {
-      const length=Math.min(__chunkBytes,end-at);
-      await __paceStream(length,signal);
-      __checkAssetWork(signal);
+    function read(at,length,priority) {
       return __requestRangeFromHost(clean,at,length,{signal,priority,revision:opts.revision});
     }
     let ahead=null;
     try {
       for (let at=start;at<end;at+=__chunkBytes) {
         __checkAssetWork(signal);
-        const bytes=await (ahead || read(at,opts.priority));
+        if (!ahead) {
+          const length=Math.min(__chunkBytes,end-at);
+          await __paceStream(length,signal);
+          __checkAssetWork(signal);
+          ahead=read(at,length,opts.priority);
+        }
+        const bytes=await ahead;
         ahead=null;
         __checkAssetWork(signal);
-        if (opts.readAhead===true && at+__chunkBytes<end && !__smallWorkingSet() &&
+        const next=at+__chunkBytes;
+        // A speculative read must start now or wait for actual demand. Never
+        // leave a credit timer that can issue a new request during a pause.
+        if (opts.readAhead===true && next<end && !__backgroundBlocked() && !__smallWorkingSet() &&
             __pendingAssetRequests.size<2 && !__queuedAssetRequests.length) {
-          ahead=read(at+__chunkBytes,'background');
-          // The consumer may pause or stop before requesting another chunk.
-          ahead.catch(()=>{});
+          const length=Math.min(__chunkBytes,end-next);
+          if (__takeStreamCredit(length)) {
+            ahead=read(next,length,'background');
+            ahead.catch(()=>{});
+          }
         }
         yield bytes;
       }
@@ -88,22 +101,32 @@ export const LARGE_GAME_RUNTIME = String.raw`
     return result;
   }
 
-  // Existing loaders can still request one contiguous model. Only one large
-  // reconstruction may run at once. Stream world data directly when possible.
-  async function __readLargeAsset(path, size, opts) {
-    if (size > 256 * __chunkBytes || !__v2RangeSupported) throw Error('Large assets require a range-capable source.');
-    return __queueLargeRead(opts, async () => {
-      const out = new Uint8Array(size);
-      let offset = 0;
-      for await (const part of __streamAsset(path, {signal:opts?.signal,revision:opts?.revision,priority:opts?.priority,readAhead:opts?.readAhead ?? (opts?.priority!=='background')})) {
-        out.set(part, offset);
-        offset += part.length;
-        opts?.onProgress?.(offset,size);
+  // A progressive prefetch and a native decoder share the same full-read
+  // transaction. Only the individual chunks occupy host transfer slots.
+  function __readLargeAsset(path,size,revision,coalesceKey,opts,consume) {
+    if (size>256*__chunkBytes || !__v2RangeSupported)
+      return Promise.reject(Error('Large assets require a range-capable source.'));
+    const controller=new AbortController(), signal=controller.signal;
+    const tx={kind:'stream',path,revision,coalesceKey,callers:[],controller};
+    __inflightByKey.set(coalesceKey,tx);
+    const result=__attachCallerToTx(tx,opts,consume);
+    const stream={signal,revision,readAhead:opts?.readAhead,
+      get priority(){return tx.background ? 'background' : 'required';}};
+    __queueLargeRead(stream,async()=>{
+      const out=new Uint8Array(size);
+      let offset=0;
+      stream.readAhead ??= !tx.background;
+      for await (const part of __streamAsset(path,stream)) {
+        out.set(part,offset);
+        offset+=part.length;
+        // A callback may cancel itself or another reader during iteration.
+        if (tx.progress) for (const report of tx.progress) report(offset,size);
       }
-      __checkAssetWork(opts?.signal);
-      if (offset !== size) throw Error('Incomplete asset stream.');
+      __checkAssetWork(signal);
+      if (offset!==size) throw Error('Incomplete asset stream.');
       return out;
-    });
+    }).then(bytes=>__settleTxSuccess(tx,bytes),error=>__settleTxFailure(tx,error));
+    return result;
   }
 
   // Levels are ordered nearest first. The renderer owns its meshes and supplies
@@ -294,22 +317,16 @@ export const LARGE_GAME_RUNTIME = String.raw`
   async function __openDds(app,clean,opts,selection) {
     const {pc}=__engineFor(app), device=app.graphicsDevice;
     const meta=__assetManifest.get(clean), {format,first}=selection;
-    const handler=selection.native && app.loader?.getHandler('texture');
-    const whole=selection.whole || ((handler || (!first && meta.byteLength<=__chunkBytes) || __preferWholeDds(clean,opts))
+    const whole=selection.whole || ((selection.native || (!first && meta.byteLength<=__chunkBytes) || __preferWholeDds(clean,opts))
       ? await __readWholeDds(clean,opts) : null);
     __checkAssetWork(opts.signal);
     if (device.contextLost || (whole && whole.byteLength!==meta.byteLength)) throw Error('Texture upload stopped.');
     const mips=first ? selection.mips.slice(first) : selection.mips;
-    // Full supported chains go straight through PlayCanvas's DDS parser.
-    if (handler) {
-      const buffer=whole.byteOffset===0 && whole.buffer.byteLength===whole.byteLength
+    // Let AssetRegistry select the native DDS parser for complete chains.
+    if (selection.native) {
+      const contents=whole.byteOffset===0 && whole.buffer.byteLength===whole.byteLength
         ? whole.buffer : whole.buffer.slice(whole.byteOffset,whole.byteOffset+whole.byteLength);
-      const texture=handler.open(clean,buffer);
-      if (!texture || texture.format!==format || texture.width!==mips[0].w || texture.height!==mips[0].h) {
-        texture?.destroy();
-        throw Error('Unsupported DDS texture.');
-      }
-      return {texture,gpuBytes:meta.byteLength-128};
+      return {contents,format,width:mips[0].w,height:mips[0].h,gpuBytes:meta.byteLength-128};
     }
     const gpu=device.deviceType==='webgpu', offset=meta.byteLength;
     const levels=new Array(mips.length);

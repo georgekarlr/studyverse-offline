@@ -11,9 +11,10 @@ The game sandbox supplies one external package, `playcanvas`. The optional `stud
 | Basis or KTX2 transcoding | Export raster textures or DDS with authored mip levels. Existing KTX2 bytes can still be stored and exported. |
 | `fitColorMap` or manual texture uploads | Use `StudyVerseAssets.loadTexture(app, path, options)`. Choose linear sampling for data maps with `srgb: false`. |
 | Canvas loss listeners or a raw GPU device | Pass the PlayCanvas application to `attachContextLossHandler`. Use its loss, rebuild and restoration hooks. |
+| `advanced-3d` | Use `standard-3d` and enable only the native features the scene uses with `sprites: true`, `particles: true` and `batching: true`. |
 | A separate browser frame loop | For new projects, start the application once and attach a capped SDK loop with `loop.start(app)`. |
 
-SDK 4.16.0 rejects earlier SDK locks. Resolve retired imports, opt into required systems and rebuild with the current packages. Previously exported runnable games retain their own code until rebuilt. Local WebAssembly jobs remain available only when the project declares a WebAssembly asset. No physics or decoder package is downloaded for them.
+SDK 4.17.0 rejects earlier SDK locks. Resolve retired imports, opt into required systems and rebuild with the current packages. Previously exported runnable games retain their own code until rebuilt. Local WebAssembly jobs remain available only when the project declares a WebAssembly asset. No physics or decoder package is downloaded for them.
 
 ## Loading textures
 

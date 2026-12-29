@@ -266,14 +266,21 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     }
     if (tx.timer) clearTimeout(tx.timer);
     const pendingCallers = tx.callers.splice(0, tx.callers.length);
-    // Hand the original isolated buffer to the last caller, copying only for other readers.
+    // Full reads follow the same cache policy whether delivered in one
+    // response or assembled from ranges. A live decoder takes ownership
+    // unless a pin or lease requires retaining the original bytes.
+    const bytes=value instanceof Uint8Array;
+    const cache=bytes && tx.kind!=='range' && value.byteLength<=__maxEncodedCacheBytes/2 &&
+      pendingCallers.some(c=>c.cache) && (__isPathProtected(tx.path) || !pendingCallers.some(c=>c.consume));
+    if (cache) {
+      __changeCache(__cachedEncodedEntries,tx.path,{bytes:value,byteLength:value.byteLength,
+        path:tx.path,revision:tx.revision});
+      __evictUnprotectedEncodedCache(tx.path);
+    }
+    const owner=cache ? null : pendingCallers[pendingCallers.length-1];
     for (const c of pendingCallers) {
       if (c.abortCleanup) c.abortCleanup();
-      if (value instanceof Uint8Array && c !== pendingCallers[pendingCallers.length - 1]) {
-        c.resolve(Uint8Array.from(value));
-      } else {
-        c.resolve(value);
-      }
+      c.resolve(bytes && c!==owner ? Uint8Array.from(value) : value);
     }
     __emitAssetDiagnostic('unknown_error', tx.kind === 'range' ? 'stream' : 'decode', 'info');
     __pumpGuestAssetQueue();
@@ -361,18 +368,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     if (d.mode === 'text' && typeof d.text === 'string') {
       __settleTxSuccess(tx, d.text);
     } else if (d.mode === 'bytes' && d.buffer instanceof ArrayBuffer && d.buffer.byteLength === d.byteLength) {
-      const outBytes = new Uint8Array(d.buffer);
-      // A simultaneous prefetch and decode share the transfer. Only retain
-      // an extra copy if a live reader needs caching after the handoff.
-      if (outBytes.byteLength <= Math.floor(__maxEncodedCacheBytes * 0.5) &&
-          tx.callers.some(c=>c.cache) && (__isPathProtected(tx.path) || !tx.callers.some(c=>c.consume))) {
-        __changeCache(__cachedEncodedEntries,tx.path, { bytes: outBytes, byteLength: outBytes.byteLength,
-          path:tx.path, revision:tx.revision });
-        __evictUnprotectedEncodedCache(tx.path);
-        __settleTxSuccess(tx, Uint8Array.from(outBytes));
-      } else {
-        __settleTxSuccess(tx, outBytes);
-      }
+      __settleTxSuccess(tx,new Uint8Array(d.buffer));
     } else {
       __settleTxFailure(tx, Error('Invalid asset transfer payload from host.'), 'read_failed');
     }
@@ -386,16 +382,19 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     }
     return new Promise((resolve, reject) => {
       const caller = { resolve, reject, abortCleanup: null, consume, cache:opts?.cache!==false };
-      const onAbort = () => {
+      function cancel(error) {
         const idx = tx.callers.indexOf(caller);
-        if (idx >= 0) tx.callers.splice(idx, 1);
+        if (idx < 0) return;
+        tx.callers.splice(idx, 1);
+        tx.progress?.delete(caller.progress);
         if (caller.abortCleanup) caller.abortCleanup();
-        reject(Error('Asset request aborted.'));
+        reject(error);
         if (tx.callers.length === 0 && !tx.settled) {
           tx.settled = true;
           if (tx.coalesceKey && __inflightByKey.get(tx.coalesceKey) === tx) {
             __inflightByKey.delete(tx.coalesceKey);
           }
+          if (tx.controller) {tx.controller.abort();return;}
           if (tx.timer) clearTimeout(tx.timer);
           if (tx.dispatched) {
             __pendingAssetRequests.delete(tx.requestId);
@@ -408,16 +407,23 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
             if (qIdx >= 0) __queuedAssetRequests.splice(qIdx, 1);
           }
         }
-      };
+      }
       if (signal && typeof signal.addEventListener === 'function') {
+        const onAbort=()=>cancel(Error('Asset request aborted.'));
         signal.addEventListener('abort', onAbort, { once: true });
         caller.abortCleanup = () => signal.removeEventListener('abort', onAbort);
       }
       // A foreground reader promotes an already queued prefetch.
       if (!tx.callers.length || opts?.priority !== 'background') tx.background = opts?.priority === 'background';
       tx.callers.push(caller);
-      if (signal && signal.aborted) {
-        onAbort();
+      if (signal?.aborted) return cancel(Error('Asset request aborted.'));
+      if (tx.controller) {
+        if (typeof opts?.onProgress==='function') {
+          caller.progress=(offset,size)=>{
+            try {opts.onProgress(offset,size);} catch (error) {cancel(error);}
+          };
+          (tx.progress ??= new Set()).add(caller.progress);
+        }
         return;
       }
       if (!tx.dispatched && !tx.enqueued) {
@@ -472,7 +478,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     // full-read path below the broker ceiling unless streaming was requested.
     if (mode === 'bytes' && (size > 64 * __chunkBytes ||
         (opts?.progressive === true && __v2RangeSupported && size > __chunkBytes))) {
-      return __readLargeAsset(path,size,opts);
+      return __readLargeAsset(path,size,revision,coalesceKey,opts,consume);
     }
     ` : ''}
     const tx = {
@@ -598,7 +604,13 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     for (const state of __playCanvasApps.values()) state.close();
     if (typeof document!=='undefined' && document.removeEventListener)
       document.removeEventListener('visibilitychange',__onAssetVisibility);
-    ${options.manifest?.length ? '__stopLargeGameWork();' : ''}
+    ${options.manifest?.length ? `
+    for (const tx of __inflightByKey.values()) {
+      if (!tx.controller) continue;
+      tx.controller.abort();
+      __settleTxFailure(tx,Error('Asset runtime disposed.'));
+    }
+    __stopLargeGameWork();` : ''}
     window.removeEventListener('message', __onAssetBrokerMessage);
     for (const [requestId, tx] of __pendingAssetRequests) {
       try{window.parent.postMessage({version:tx.protocolVersion,token:${options.tokenExpr},type:'STUDYVERSE_ASSET_CANCEL',requestId},'*');}catch{}

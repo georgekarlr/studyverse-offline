@@ -1363,24 +1363,24 @@ test('PlayCanvas evaluates rigid tracks and gameplay pause preserves authored an
   app.destroy();runCleanups();
 });
 
-test('SDK 4.16 profiles install only their selected PlayCanvas systems and loaders',()=>{
-  for (const profile of ['lightweight-2d',undefined,'advanced-3d']) {
+test('SDK 4.17 profiles install only their selected PlayCanvas systems and loaders',()=>{
+  for (const profile of ['lightweight-2d',undefined]) {
     const {sdk,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'4.16.0');
+    assert.equal(sdk.SDK_VERSION,'4.17.0');
     const app=create({profile});
     assert.ok(app instanceof PlayCanvas.AppBase);
-    const advanced=profile==='advanced-3d', world=profile!=='lightweight-2d';
+    const world=profile!=='lightweight-2d';
     assert.ok(app.systems.camera && app.loader.getHandler('texture'));
     assert.ok(!app.soundManager && !app.systems.sound && !app.systems.audiolistener && !app.systems.anim);
     for (const type of ['audio','animation','animclip','animstategraph']) assert.ok(!app.loader.getHandler(type));
     assert.equal(app.scene.clusteredLightingEnabled,world);
-    assert.equal(!!app.systems.sprite,!world || advanced);
-    assert.equal(!!app.loader.getHandler('textureatlas'),!world || advanced);
+    assert.equal(!!app.systems.sprite,!world);
+    assert.equal(!!app.loader.getHandler('textureatlas'),!world);
     assert.equal(!!app.loader.getHandler('container'),world);
     assert.equal(!!app.systems.render,world);
     assert.equal(!!app.systems.light,world);
-    assert.equal(!!app.systems.particlesystem,advanced);
-    assert.equal(!!app.batcher,advanced);
+    assert.equal(!!app.systems.particlesystem,false);
+    assert.equal(!!app.batcher,false);
     assert.ok(!app.systems.rigidbody && !app.systems.element && !app.systems.script && !app.xr);
     assert.ok(!app.loader.getHandler('html') && !app.loader.getHandler('css'));
     assert.equal(app.hasEvent('framerender'),true);
@@ -1388,6 +1388,30 @@ test('SDK 4.16 profiles install only their selected PlayCanvas systems and loade
     assert.equal(app.hasEvent('framerender'),false);
     runCleanups();
   }
+});
+
+test('3D sprites, particles and batching install independently and reject the retired profile',t=>{
+  const sprite=t.mock.method(PlayCanvas.SpriteComponentSystem.prototype,'onUpdate');
+  const particle=t.mock.method(PlayCanvas.ParticleSystemComponentSystem.prototype,'onUpdate');
+  for (let flags=0;flags<8;flags++) {
+    const {create,runCleanups}=nativeAppTest();
+    const sprites=!!(flags&1),particles=!!(flags&2),batching=!!(flags&4);
+    const app=create({sprites,particles,batching});
+    assert.equal(!!app.systems.sprite,sprites);
+    assert.equal(!!app.loader.getHandler('sprite'),sprites);
+    assert.equal(!!app.loader.getHandler('textureatlas'),sprites);
+    assert.equal(!!app.systems.particlesystem,particles);
+    assert.equal(!!app.batcher,batching);
+    assert.ok(app.systems.render && app.systems.light && app.loader.getHandler('container'));
+    const before=[sprite.mock.callCount(),particle.mock.callCount()];
+    for(let i=0;i<24;i++) app.update(1/60);
+    assert.deepEqual([sprite.mock.callCount()-before[0],particle.mock.callCount()-before[1]],
+      [sprites?24:0,particles?24:0]);
+    app.destroy();runCleanups();
+  }
+  const {create,runCleanups}=nativeAppTest();
+  assert.throws(()=>create({profile:'advanced-3d'}),/Unknown PlayCanvas application profile/);
+  runCleanups();
 });
 
 test('Only stock unlit sprites skip lighting work and WebGPU keeps clustered rendering',()=>{
@@ -1458,7 +1482,7 @@ test('AppBase validates profiles before initialization and supports deduplicated
 
 test('Native gameplay motion waits for the last pause reason and preserves authored playback',()=>{
   const {create,sdk,applyGraphics,setHidden,runCleanups}=nativeAppTest();
-  const app=create({profile:'advanced-3d',animation:true});
+  const app=create({particles:true,animation:true});
   function actor(){
     const entity=new PlayCanvas.Entity('actor',app);
     app.root.addChild(entity);

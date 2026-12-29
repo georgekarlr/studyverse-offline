@@ -34,11 +34,12 @@ export const APPLICATION_SOURCE = String.raw`
 
 export const PROFILE_SOURCE = String.raw`
   function profileOptions(pc,options) {
-    const {profile='standard-3d',graphicsDevice,audio=false,animation=false,componentSystems=[],resourceHandlers=[],...extra}=options;
-    const advanced=profile==='advanced-3d', sprites=profile==='lightweight-2d';
-    if (!advanced && !sprites && profile!=='standard-3d') throw Error('Unknown PlayCanvas application profile.');
+    const {profile='standard-3d',graphicsDevice,audio=false,animation=false,sprites=false,particles=false,
+      batching=false,componentSystems=[],resourceHandlers=[],...extra}=options;
+    const unlit=profile==='lightweight-2d';
+    if (!unlit && profile!=='standard-3d') throw Error('Unknown PlayCanvas application profile.');
     const systems=[pc.CameraComponentSystem], handlers=[pc.TextureHandler,pc.JsonHandler,pc.BinaryHandler];
-    if (!sprites) {
+    if (!unlit) {
       systems.push(pc.RenderComponentSystem,pc.LightComponentSystem);
       handlers.push(pc.RenderHandler,pc.MaterialHandler,pc.CubemapHandler,pc.ContainerHandler);
     }
@@ -46,11 +47,11 @@ export const PROFILE_SOURCE = String.raw`
       systems.push(pc.AnimComponentSystem);
       handlers.push(pc.AnimationHandler,pc.AnimClipHandler,pc.AnimStateGraphHandler);
     }
-    if (sprites || advanced) {
+    if (unlit || sprites) {
       systems.push(pc.SpriteComponentSystem);
       handlers.push(pc.TextureAtlasHandler,pc.SpriteHandler);
     }
-    if (advanced) systems.push(pc.ParticleSystemComponentSystem);
+    if (particles) systems.push(pc.ParticleSystemComponentSystem);
     if (audio) {
       systems.push(pc.SoundComponentSystem,pc.AudioListenerComponentSystem);
       handlers.push(pc.AudioHandler);
@@ -63,7 +64,7 @@ export const PROFILE_SOURCE = String.raw`
       return Array.from(types);
     }
     const settings=Object.assign(new pc.AppOptions(),{
-      devtools:false,batchManager:advanced ? pc.BatchManager : undefined
+      devtools:false,batchManager:batching ? pc.BatchManager : undefined
     },extra,{
       graphicsDevice,
       componentSystems:constructors(systems,componentSystems),
