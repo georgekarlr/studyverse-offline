@@ -20,7 +20,7 @@ The game sandbox supplies one external package, `playcanvas`. The optional `stud
 | `advanced-3d` | Use `standard-3d` and enable only the native features the scene uses with `sprites: true`, `particles: true` and `batching: true`. |
 | A separate browser frame loop | For new projects, start the application once and attach a capped SDK loop with `loop.start(app)`. |
 
-SDK 4.39.0 rejects earlier SDK locks. The AppBase-only renderer has its own offline asset URL. Rebuild PlayCanvas-only projects against that package too. Use `detectCapabilities(device)` to read `webgl2` and `webgpu` for the active renderer, `webgpuApi` for browser API availability and `recommendedMaxDpr` for the suggested pixel ratio limit. Each PlayCanvas device reports initialization once. The SDK reads current limits and policy without probing adapters. Resolve retired imports, opt into required systems and rebuild with the current packages. Previously exported runnable games retain their own code until rebuilt. Local WebAssembly jobs remain available only when the project declares a WebAssembly asset. No physics or decoder package is downloaded for them.
+SDK 4.40.0 rejects earlier SDK locks. The AppBase-only renderer has its own offline asset URL. Rebuild PlayCanvas-only projects against that package too. Use `detectCapabilities(device)` to read `webgl2` and `webgpu` for the active renderer, `webgpuApi` for browser API availability and `recommendedMaxDpr` for the suggested pixel ratio limit. Each PlayCanvas device reports initialization once. The SDK reads current limits and policy without probing adapters. Resolve retired imports, opt into required systems and rebuild with the current packages. Previously exported runnable games retain their own code until rebuilt. Local WebAssembly jobs remain available only when the project declares a WebAssembly asset. No physics or decoder package is downloaded for them.
 
 Session protocol 2 requires rebuilt guests. Use `ctx.requestDefeatReview(revision)` for terminal defeat review. The old defeat exit alias has been removed. Use `ctx.subscribeClock(listener)` for remaining seconds and `ctx.subscribe(listener)` for independent public state snapshots. A timer change sends just the current revision and seconds in the authenticated session envelope. Dispose both subscriptions with the session. Untimed sessions receive `null` and have no countdown callback scheduled.
 
@@ -95,11 +95,11 @@ For on-demand rendering, leave automatic rendering enabled at setup and pass `re
 
 During `await loop.prepare(app, stage, signal)`, PlayCanvas continues to tick and compile shaders. When no other loop is active, automatic draws stop. Request a loading screen refresh with `app.renderNextFrame = true`. Completion, cancellation and errors release the hold. A manually rendered app stays manual.
 
-On registered cameras, Performance disables depth of field and screen-space ambient occlusion and limits bloom to two standard-quality blur levels. Battery Saver and automatic relief disable all three. Other presets and the final release restore authored values. Set `postProcessing: false` on all owners of a camera to leave those effects under game control.
+On registered cameras, Performance disables depth of field and screen-space ambient occlusion and limits bloom to two standard-quality blur levels. Performance also caps `cameraFrame.volumetricFog` at `scale = 0.25`, `steps = 12` and `localSteps = 6`, preserving smaller values. Battery Saver and automatic relief disable all four optional effects. Balanced, High, Ultra and the final release restore the original values. Set `postProcessing: false` on all owners of a camera to leave those effects under game control.
 
 With automatic graphics, Performance and Battery Saver select Low for registered shadows and anti-aliasing. Explicit Advanced settings take priority per effect. Leaving these presets restores the authored settings unless another override applies. Low anti-aliasing uses one sample on both WebGL2 and WebGPU, reuses enabled SMAA and disables temporal anti-aliasing.
 
-Low shadows and automatic shadow relief preserve disabled shadows and cap registered directional maps and the shared clustered light atlas at 512 pixels. Smaller authored sizes stay intact. Medium and High still select 1024 and 2048 pixels respectively.
+Only lights that the project enables for shadows can cast them at any quality. Off temporarily suppresses those lights’ shadows. Low shadows and automatic shadow relief cap registered directional maps and the shared clustered light atlas at 512 pixels. Smaller authored sizes stay intact. Medium and High still select 1024 and 2048 pixels respectively.
 
 SDK profiles omit sound and model animation by default. Set `audio: true` for sound and `animation: true` for AnimComponent. For `standard-3d` scenes with only unlit materials or baked lighting, pass `unlit: true` at startup to omit the light system while keeping GLB loading. The stock `lightweight-2d` profile uses unlit sprites. Both modes disable clustered lighting on WebGL2. WebGPU requires clusters, so only clustered shadows are disabled. For lit sprites, add `pc.LightComponentSystem` to `componentSystems` before initialization. Native `pc.AppOptions` uses the systems and handlers you supply.
 
@@ -116,7 +116,11 @@ export async function prepareCue(app, entity, path, signal) {
 }
 ```
 
-With SDK 4.39.0, remove the `particles` array from `registerGameplayMotion`. Continue enabling the native particle system with `particles: true` in a profile. Gameplay particles pause during host suspension, while hidden or when all active SDK loops pause. The SDK tracks components added and removed during suspension and resumes only those it paused. For menu effects use `layers: [pc.LAYERID_UI]` or call `entity.tags.add("studyverse-ui")` before adding the particle component. Continue registering gameplay animation, sprite and sound components explicitly.
+SDK 4.40.0 rejects `animations` and `particles` in `registerGameplayMotion`. Remove both keys and drop the registration if no sprites or sounds remain. Keep `animation: true` and `particles: true` in profiles that use those native systems.
+
+Native gameplay animations and particles pause during host suspension, while hidden or when all active SDK loops pause. The SDK temporarily disables animation evaluation, preserving `AnimComponent.playing`, layer state and timing. Animations assigned during a pause wait for the last pause reason to clear. Tag the component’s entity with `entity.tags.add("studyverse-ui")` before setup to keep a menu effect running. A visual component on `layers: [pc.LAYERID_UI]` alone is also exempt.
+
+Register gameplay sprites with `registerGameplayMotion({ sprites: [actor.sprite] })`. A registered clip started or resumed during suspension stays paused until play resumes. Sprite and sound playback listeners are attached only during suspension.
 
 Register gameplay slots with `registerGameplayMotion({ sounds: [{ component: entity.sound, slots: ['cue'] }] })` when they should pause during a question. Release the registration on teardown. PlayCanvas owns the audio context.
 

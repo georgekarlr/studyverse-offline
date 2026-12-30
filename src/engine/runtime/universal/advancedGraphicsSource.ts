@@ -277,9 +277,6 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
     if (level==='low') return Math.min(512,original);
     return level==='medium' ? 1024 : level==='high' ? 2048 : original;
   }
-  function shadowEnabled(original,level){
-    return level===null || level==='low' ? original : level!=='off';
-  }
   // Clustered omni and spot lights share one atlas. Apply the preset only
   // once per scene and restore the authored size after the last owner leaves.
   function useShadowAtlas(binding,light){
@@ -302,7 +299,9 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
     };
   }
   function installLight(binding,light,interval){
-    const cast=managedSetting(light,'castShadows',shadowEnabled);
+    // A quality override may suppress authored casters. It must never
+    // turn a fill light into another shadow pass.
+    const cast=managedSetting(light,'castShadows',(base,level)=>level==='off' ? false : base);
     const releaseAtlas=useShadowAtlas(binding,light);
     const resize=!releaseAtlas && managedSetting(light,'shadowResolution',shadowSize);
     const realtime=binding?.library.SHADOWUPDATE_REALTIME;
@@ -358,12 +357,23 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
       if (typeof effect?.enabled==='boolean')
         settings.push(managedSetting(effect,'enabled',(base,level)=>disabled(level) ? false : base));
     }
+    function cap(effect,key,limit){
+      if (Number.isFinite(effect?.[key]))
+        settings.push(managedSetting(effect,key,(base,level)=>
+          level==='low' && effect.enabled ? Math.min(base,limit) : base));
+    }
     toggle(frame.dof,Boolean);
     toggle(frame.ssao,Boolean);
+    // Restore enabled first when moving from Battery Saver to Performance.
+    // Let CameraFrame manage depth dependencies and release unused passes.
+    const fog=frame.volumetricFog;
+    toggle(fog,level=>level==='off');
+    cap(fog,'scale',.25);
+    cap(fog,'steps',12);
+    cap(fog,'localSteps',6);
     const bloom=frame.bloom;
     toggle(bloom,level=>level==='off');
-    if (Number.isFinite(bloom?.blurLevel))
-      settings.push(managedSetting(bloom,'blurLevel',(base,level)=>level==='low' ? Math.min(2,base) : base));
+    cap(bloom,'blurLevel',2);
     if (typeof bloom?.highQuality==='boolean')
       settings.push(managedSetting(bloom,'highQuality',(base,level)=>level==='low' ? false : base));
     if (!settings.length) return;

@@ -1776,6 +1776,81 @@ test('Standalone hosts skip periodic reports while retaining game mode, adaptati
   }
 });
 
+test('Every native shadow quality preserves non-casters, authored changes and shared registrations',()=>{
+  const {create,applyGraphics,sdk,runCleanups}=nativeAppTest();
+  const app=create();
+  const shadowLights=Array.from({length:6},(_,i)=>{
+    const e=new Entity('spot',app);
+    app.root.addChild(e);
+    e.addComponent('light',{type:'spot',castShadows:i===0});
+    return e.light!;
+  });
+  const release=sdk.registerGraphicsEffects({shadowLights});
+  const second=sdk.registerGraphicsEffects({shadowLights:shadowLights.slice(1)});
+  const current=()=>shadowLights.map(light=>light.castShadows);
+  const original=[true,false,false,false,false,false];
+  for (const shadows of ['medium','high','low','off','high']) {
+    applyGraphics('balanced',{shadows});
+    assert.deepEqual(current(),shadows==='off'?Array(6).fill(false):original);
+  }
+  shadowLights[0].castShadows=false;
+  shadowLights[2].castShadows=true;
+  applyGraphics('balanced',{shadows:'medium'});
+  const changed=[false,false,true,false,false,false];
+  assert.deepEqual(current(),changed);
+  release();
+  applyGraphics('high',{shadows:'off'});
+  assert.deepEqual(current(),Array(6).fill(false));
+  second();
+  assert.deepEqual(current(),changed);
+  app.destroy();runCleanups();
+});
+
+test('Volumetric fog follows camera presets, pressure, authored caps and final ownership',t=>{
+  const {app,sdk,applyGraphics,runCleanups}=performanceApp();
+  t.after(runCleanups);
+  let updates=0;
+  const fog={enabled:true,scale:.5,steps:24,localSteps:12,density:.012};
+  const frame={app,rendering:{samples:1,renderTargetScale:1},volumetricFog:fog,update(){updates++;}};
+  const snapshot=()=>[fog.enabled,fog.scale,fog.steps,fog.localSteps];
+  const original=snapshot();
+  const release=sdk.registerGraphicsEffects({cameraFrame:frame});
+  const other=sdk.registerGraphicsEffects({cameraFrame:frame});
+  applyGraphics('performance');
+  assert.deepEqual(snapshot(),[true,.25,12,6]);
+  applyGraphics('performance');
+  release();
+  assert.equal(updates,1);
+  applyGraphics('battery');
+  assert.deepEqual(snapshot(),[false,.5,24,12]);
+  applyGraphics('performance');
+  assert.deepEqual(snapshot(),[true,.25,12,6]);
+  applyGraphics('balanced');
+  assert.deepEqual(snapshot(),original);
+  assert.equal(updates,4);
+  fog.steps=7;fog.localSteps=3;
+  applyGraphics('performance');
+  assert.deepEqual(snapshot(),[true,.25,7,3]);
+  sdk.setAutomaticGraphics(false);
+  assert.deepEqual(snapshot(),[true,.5,7,3]);
+  sdk.setAutomaticGraphics(true);
+  applyGraphics('battery');
+  other();
+  assert.deepEqual(snapshot(),[true,.5,7,3]);
+  assert.equal(fog.density,.012);
+  const unmanaged=sdk.registerGraphicsEffects({cameraFrame:frame,postProcessing:false});
+  applyGraphics('performance');
+  applyGraphics('battery');
+  assert.deepEqual(snapshot(),[true,.5,7,3]);
+  unmanaged();
+  fog.enabled=false;
+  const disabled=sdk.registerGraphicsEffects({cameraFrame:frame});
+  applyGraphics('performance');
+  applyGraphics('ultra');
+  assert.deepEqual(snapshot(),[false,.5,7,3]);
+  disabled();app.fire('destroy');
+});
+
 test('CameraFrame presets batch native effects and restore the authored configuration',t=>{
   const {app,sdk,applyGraphics,runCleanups}=performanceApp();
   t.after(runCleanups);
@@ -1823,15 +1898,18 @@ test('CameraFrame presets batch native effects and restore the authored configur
 test('Automatic pressure relief suppresses optional camera effects until recovery',t=>{
   const {app,sdk,applyGraphics,runCleanups}=performanceApp();
   t.after(runCleanups);
-  const frame={app,rendering:{samples:1,renderTargetScale:1},bloom:{enabled:true},update(){}};
+  const frame={app,rendering:{samples:1,renderTargetScale:1},bloom:{enabled:true},
+    volumetricFog:{enabled:true,steps:24},update(){}};
   const off=sdk.registerGraphicsEffects({cameraFrame:frame});
   applyGraphics('auto',{},false,false,true);
   app.stats.vramTotalBytes=300*1024*1024;
   for(let i=0;i<40;i++) app.step(16);
   assert.equal(frame.bloom.enabled,false);
+  assert.equal(frame.volumetricFog.enabled,false);
   app.stats.vramTotalBytes=0;
   for(let i=0;i<1300;i++) app.step(16);
   assert.equal(frame.bloom.enabled,true);
+  assert.equal(frame.volumetricFog.enabled,true);
   off();app.fire('destroy');
 });
 

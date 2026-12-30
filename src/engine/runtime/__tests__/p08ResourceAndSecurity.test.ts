@@ -1278,7 +1278,7 @@ test('An atlas-only change refreshes the managed scene once across all its owner
   loop.dispose();app.fire('destroy');runCleanups();
 });
 
-test('Low caps the authored map and atlas and keeps disabled shadows off',()=>{
+test('Shadow overrides keep disabled shadows off and Low caps only larger maps and atlases',()=>{
   const {app,sdk,applyGraphics,runCleanups}=performanceApp();
   const lighting={shadowAtlasResolution:256};
   Object.assign(app.scene,{clusteredLightingEnabled:true,lighting});
@@ -1291,7 +1291,12 @@ test('Low caps the authored map and atlas and keeps disabled shadows off',()=>{
   applyGraphics('auto',{shadows:'low'});
   assert.deepEqual(values(),[128,512,false,256]);
   applyGraphics('auto',{shadows:'high'});
-  assert.deepEqual(values(),[2048,2048,true,2048]);
+  assert.deepEqual(values(),[2048,2048,false,2048]);
+  applyGraphics('auto',{shadows:'off'});
+  assert.deepEqual([large.castShadows,disabled.castShadows],[false,false]);
+  applyGraphics('auto',{shadows:'medium'});
+  assert.deepEqual([large.castShadows,disabled.castShadows],[true,false]);
+  assert.deepEqual(values(),[1024,1024,false,1024]);
   applyGraphics('auto',{shadows:'low'});
   assert.deepEqual(values(),[128,512,false,256]);
   tiny.shadowResolution=64;
@@ -1522,14 +1527,22 @@ test('PlayCanvas evaluates rigid tracks and gameplay pause preserves authored an
       0,0,pc.INTERPOLATION_LINEAR)]);
   anim.assignAnimation('Slide',slide);
   anim.playing=true;
-  const tracked=sdk.registerGameplayMotion({animations:[anim]});
+  assert.throws(()=>sdk.registerGameplayMotion({animations:[anim]}),/pause automatically/);
   assert.equal(anim.offscreenUpdate,pc.OFFSCREENUPDATE_FULL);
   for(let i=0;i<6;i++) app.update(1/30);
   assert.ok(prop.getLocalPosition().x>0);
-  tracked();
+  const x=prop.getLocalPosition().x;
+  applyGraphics('performance',{},false,true);
+  for(let i=0;i<60;i++) {
+    app.update(1/60);
+    assert.equal(app.stats.frame.animEvaluated,0);
+  }
+  assert.equal(prop.getLocalPosition().x,x);
+  applyGraphics('high');
+  app.update(1/30);
+  assert.ok(prop.getLocalPosition().x>x);
   anim.offscreenUpdate=pc.OFFSCREENUPDATE_NONE;
   anim.evaluationInterval=6;
-  const release=sdk.registerGameplayMotion({animations:[anim]});
   const before=anim.baseLayer.activeStateCurrentTime;
   for (const tier of ['performance','high']) {
     applyGraphics(tier);
@@ -1538,16 +1551,15 @@ test('PlayCanvas evaluates rigid tracks and gameplay pause preserves authored an
     assert.equal(anim.offscreenUpdate,pc.OFFSCREENUPDATE_NONE);
     assert.equal(anim.baseLayer.activeStateCurrentTime,before);
   }
-  release();
   assert.equal(anim.offscreenUpdate,pc.OFFSCREENUPDATE_NONE);
   assert.equal(anim.evaluationInterval,6);
   app.destroy();runCleanups();
 });
 
-test('SDK 4.39 profiles install only their selected PlayCanvas systems and loaders',()=>{
+test('SDK 4.40 profiles install only their selected PlayCanvas systems and loaders',()=>{
   for (const profile of ['lightweight-2d',undefined]) {
     const {sdk,pc,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'4.39.0');
+    assert.equal(sdk.SDK_VERSION,'4.40.0');
     assert.equal('Application' in pc,false);
     const app=create({profile});
     assert.ok(app instanceof PlayCanvas.AppBase);
@@ -1685,12 +1697,12 @@ test('Native gameplay motion waits for the last pause reason and preserves autho
   menu.tags.add("studyverse-ui");
   idle.anim!.playing=false;
   idle.particlesystem!.pause();
-  const release=sdk.registerGameplayMotion({animations:[player.anim]});
-  const off=sdk.registerGameplayMotion({animations:[idle.anim]});
   const a=sdk.createLoop(()=>{}), b=sdk.createLoop(()=>{});
   a.start(app);b.start(app);
   function check(active:boolean){
-    assert.equal(player.anim!.playing,active);
+    assert.equal(player.anim!.enabled,active);
+    assert.equal(player.anim!.playing,true);
+    assert.equal(menu.anim!.enabled,true);
     assert.equal(player.particlesystem!.isPlaying(),active);
     assert.equal(idle.anim!.playing,false);
     assert.equal(idle.particlesystem!.isPlaying(),false);
@@ -1706,16 +1718,12 @@ test('Native gameplay motion waits for the last pause reason and preserves autho
   setHidden(true);check(false);
   setHidden(false);check(true);
   a.pause();check(false);
-  release();
-  assert.ok(player.anim!.playing);
-  off();off();
-  assert.equal(player.particlesystem!.isPlaying(),false,'releasing animations never resumes particles');
   a.resume();check(true);
   a.dispose();b.dispose();app.destroy();runCleanups();
 });
 
-test('512 animations share one native removal listener with no extra application destroy listeners',t=>{
-  const {sdk,create,applyGraphics,runCleanups}=nativeAppTest();
+test('Automatic animation suspension uses two system listeners during pauses and none during gameplay',t=>{
+  const {create,applyGraphics,runCleanups}=nativeAppTest();
   const app=create({animation:true});
   const system=app.systems.anim!;
   const once=t.mock.method(app,'once'),on=t.mock.method(system,'on');
@@ -1726,48 +1734,104 @@ test('512 animations share one native removal listener with no extra application
     const anim=entity.anim!;
     anim.playing=true;
     anim.evaluationInterval=3;
-    assert.equal(anim.hasEvent('beforeremove'),false);
     return anim;
   });
-  const release=sdk.registerGameplayMotion({animations:actors.slice(1)});
-  assert.equal(once.mock.calls.filter(c=>c.arguments[0]==='destroy').length,0);
-  assert.equal(on.mock.calls.filter(c=>c.arguments[0]==='beforeremove').length,1);
-  const other=sdk.registerGameplayMotion({animations:[actors[0],actors[1]]});
+  assert.equal(on.mock.callCount(),0);
   applyGraphics('performance',{},false,true);
-  assert.equal(actors[0].playing,false);
-  other();
-  assert.equal(actors[0].playing,true);
-  assert.equal(actors[1].playing,false);
+  applyGraphics('high',{},false,true);
+  assert.equal(once.mock.calls.filter(c=>c.arguments[0]==='destroy').length,0);
+  assert.deepEqual(on.mock.calls.map(c=>c.arguments[0]),['add','beforeremove']);
+  assert.ok(actors.every(a=>!a.enabled && a.playing && !a.hasEvent('beforeremove')));
+  actors[0].playing=false;
   actors[1].entity.removeComponent('anim');
   applyGraphics('high');
-  assert.equal(actors[1].evaluationInterval,3);
-  assert.equal(actors[1].playing,false);
-  assert.equal(actors[2].evaluationInterval,3);
-  app.destroy();
-  release();
-  assert.equal(actors[2].evaluationInterval,3);
-  runCleanups();
+  assert.ok(on.mock.calls.every(c=>c.result?.removed));
+  assert.ok(actors[0].enabled && !actors[0].playing);
+  assert.equal(actors[1].enabled,false);
+  assert.ok(actors.slice(2).every(a=>a.enabled && a.playing && a.evaluationInterval===3));
+  applyGraphics('auto',{},false,true);
+  app.destroy();runCleanups();
+  assert.ok(on.mock.calls.every(c=>c.result?.removed));
 });
 
-test('Motion registration handles late joins, shared ownership, removal and failed registration',()=>{
-  const {create,sdk,applyGraphics,runCleanups}=nativeAppTest();
+test('A direct AppBase with no SDK imports honors a host pause present before start',()=>{
+  const {applyGraphics,bindPlayCanvas,runCleanups}=loadGuestSdkInMockEnv({bridgeOnly:true,telemetry:false});
+  const pc=bindPlayCanvas(PlayCanvas);
+  const device=new PlayCanvas.NullGraphicsDevice();
+  Object.defineProperty(device,'deviceType',{value:'webgl2'});
+  const app=new pc.AppBase(device.canvas);
+  app.init(Object.assign(new pc.AppOptions(),{
+    graphicsDevice:device,devtools:false,componentSystems:[pc.AnimComponentSystem]
+  }));
+  const add=(menu=false)=>{
+    const entity=new pc.Entity('actor',app);
+    if (menu) entity.tags.add('studyverse-ui');
+    app.root.addChild(entity);
+    return entity.addComponent('anim',{playing:true});
+  };
+  const early=add();
+  applyGraphics('auto',{},false,true);
+  app.start();
+  const late=add(),menu=add(true);
+  assert.ok(!early.enabled && !late.enabled && menu.enabled);
+  applyGraphics('auto');
+  assert.ok(early.enabled && late.enabled && menu.enabled);
+  app.destroy();runCleanups();
+});
+
+test('Animations assigned after a pause stay frozen and preserve disabled actors, UI and replacements',()=>{
+  const {create,pc,applyGraphics,setHidden,runCleanups}=nativeAppTest();
   const app=create({animation:true});
+  const add=(ui=false,enabled=true)=>{
+    const entity=new pc.Entity('Actor',app);
+    if (ui) entity.addComponent('render',{type:'box',layers:[pc.LAYERID_UI]});
+    entity.addComponent('anim',{enabled});
+    app.root.addChild(entity);
+    return entity;
+  };
+  const disabled=add(false,false);
+  applyGraphics('high',{},false,true);
+  const game=add(),menu=add(true),old=add();
+  const removed=old.anim;
+  old.removeComponent('anim');
+  old.addComponent('anim');
+  const slide=new pc.AnimTrack('Slide',10,[new pc.AnimData(1,new Float32Array([0,10]))],
+    [new pc.AnimData(3,new Float32Array([0,0,0,10,0,0]))],
+    [new pc.AnimCurve([{entityPath:['Actor'],component:'graph',propertyPath:['localPosition']}],
+      0,0,pc.INTERPOLATION_LINEAR)]);
+  for (const actor of [game,menu,old,disabled]) actor.anim.assignAnimation('Slide',slide);
+  setHidden(true);applyGraphics('auto');
+  for(let i=0;i<6;i++) app.update(1/30);
+  assert.equal(game.getLocalPosition().x,0);
+  assert.equal(old.getLocalPosition().x,0);
+  assert.ok(menu.getLocalPosition().x>0);
+  setHidden(false);
+  for(let i=0;i<6;i++) app.update(1/30);
+  assert.ok(game.getLocalPosition().x>0 && old.getLocalPosition().x>0);
+  assert.equal(disabled.anim.enabled,false);
+  assert.equal(removed.enabled,false);
+  app.destroy();runCleanups();
+});
+
+test('Motion registration rolls back partial sprite registration and rejects retired arrays',()=>{
+  const {create,sdk,applyGraphics,runCleanups}=nativeAppTest();
+  const app=create({sprites:true});
   const entity=new PlayCanvas.Entity('actor',app);
   app.root.addChild(entity);
-  entity.addComponent('anim');
-  const anim=entity.anim!;
-  anim.playing=true;
+  entity.addComponent('sprite');
+  const sprite=entity.sprite!;
   applyGraphics('auto',{},false,true);
-  assert.throws(()=>sdk.registerGameplayMotion({animations:[anim],sprites:[anim]}),/component/);
-  assert.equal(anim.playing,true);
-  const off=sdk.registerGameplayMotion({animations:[anim]});
-  const tracked=sdk.registerGameplayMotion({animations:[anim]});
+  assert.throws(()=>sdk.registerGameplayMotion({sprites:[sprite,{}]}),/component/);
+  for(const retired of [{animations:[]},{particles:[]}])
+    assert.throws(()=>sdk.registerGameplayMotion({sprites:[sprite],...retired}),/pause automatically/);
+  assert.ok(!sprite.hasEvent('play') && !sprite.hasEvent('resume'));
+  const off=sdk.registerGameplayMotion({sprites:[sprite]});
+  const tracked=sdk.registerGameplayMotion({sprites:[sprite]});
   off();off();
-  assert.equal(anim.playing,false);
-  entity.removeComponent('anim');
+  assert.ok(sprite.hasEvent('play'));
+  entity.removeComponent('sprite');
+  assert.ok(!sprite.hasEvent('play') && !sprite.hasEvent('resume'));
   applyGraphics('auto');
-  assert.equal(anim.playing,false);
-  assert.equal(anim.hasEvent('beforeremove'),false);
   tracked();
   app.destroy();runCleanups();
 });
@@ -1968,12 +2032,23 @@ test('Registered sprite clips freeze on nested pauses and respect stop, replacem
   const loop=sdk.createLoop(()=>false);
   loop.start(app);
   const release=sdk.registerGameplayMotion({sprites:[hero,idle]});
+  const watching=(active:boolean)=>{
+    for (const event of ['play','resume']) assert.equal(hero.hasEvent(event),active);
+  };
+  watching(false);
   const run=hero.currentClip;
   app.update(.1);
   const time=run.time;
   loop.pause();
+  watching(true);
+  hero.resume();
+  app.update(.1);
+  assert.ok(run.isPaused);
+  assert.equal(run.time,time);
   applyGraphics('auto',{},false,true);
   loop.resume();
+  watching(true);
+  run.resume();
   app.update(.2);
   assert.equal(run.time,time);
   assert.ok(menu.currentClip.time>time);
@@ -1981,6 +2056,7 @@ test('Registered sprite clips freeze on nested pauses and respect stop, replacem
   setHidden(true);applyGraphics('auto');app.update(.1);
   assert.equal(run.time,time);
   setHidden(false);app.update(.1);
+  watching(false);
   assert.ok(run.time>time && idle.currentClip.isPaused);
   loop.pause();
   const jump=hero.play('jump');
@@ -1994,8 +2070,10 @@ test('Registered sprite clips freeze on nested pauses and respect stop, replacem
   release();release();
   assert.ok(hero.currentClip.isPaused);
   also();assert.ok(!hero.currentClip.isPaused);
+  watching(false);
   const remove=sdk.registerGameplayMotion({sprites:[hero]});
   hero.entity.removeComponent('sprite');
+  watching(false);
   assert.equal(hero.hasEvent('beforeremove'),false);
   remove();loop.dispose();app.destroy();sprite.destroy();runCleanups();
 });
@@ -2356,21 +2434,30 @@ test('Gameplay audio holds only registered instances and respects overlapping pa
   loop.start(app);
   const config={sounds:[{component,slots:['run']}]};
   const off=sdk.registerGameplayMotion(config), duplicate=sdk.registerGameplayMotion(config);
+  const watching=(active:boolean)=>{
+    for(const event of ['play','resume','stop','end']) assert.equal(run.hasEvent(event),active);
+  };
+  watching(false);
   loop.pause();
+  watching(true);
+  a.resume();
   assert.ok(a.isPaused && idle.isPaused && ui.isPlaying);
   const b=start(run);
   assert.ok(b.isPaused);
   applyGraphics('auto',{},false,true);setHidden(true);loop.resume();
   a.stop();off();off();setHidden(false);
+  watching(true);
   assert.ok(b.isPaused);
   applyGraphics('auto');
+  watching(false);
   assert.ok(b.isPlaying && idle.isPaused && !a.isPlaying);
   loop.pause();duplicate();
+  watching(false);
   assert.ok(b.isPlaying && idle.isPaused);
   const release=sdk.registerGameplayMotion({sounds:[component]});
   assert.ok(ui.isPaused);
   entity.removeComponent('sound');
-  assert.equal(run.hasEvent('play'),false);
+  watching(false);
   release();loop.dispose();app.destroy();runCleanups();
 });
 

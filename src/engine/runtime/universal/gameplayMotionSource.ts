@@ -1,94 +1,117 @@
-// Available to direct PlayCanvas imports too. Stay off the update loop:
-// inspect only the native particle store on suspension, then handle changes
-// via the system until the final pause reason clears.
-export const PARTICLE_MOTION_SOURCE = String.raw`
+// Direct PlayCanvas imports and SDK applications share the native systems.
+// Visit each store only on suspension. Changes while paused arrive as events.
+export const AUTOMATIC_MOTION_SOURCE = String.raw`
   function motionPaused(binding) {
     return !!(binding.idle || hostPaused || document.hidden);
   }
-  function syncParticles(binding) {
-    const system=binding.app.systems?.particlesystem;
-    if (system && motionPaused(binding)) {
-      if (binding.releaseParticles) return;
-      const held=new Set(), ui=binding.library.LAYERID_UI;
-      function hold(entity,component) {
-        const layers=component.layers;
-        if ((layers.length===1 && layers[0]===ui) || entity.tags.has('studyverse-ui')) return;
-        // An autoplay component can be added before its entity is parented.
-        // Native pause also prevents that first emitter from advancing.
-        if (!component.isPlaying() && (component.emitter || !component.autoPlay)) return;
-        component.pause();
+  function suspendSystem(system,ui) {
+    const anim=system.id==='anim', held=new Set();
+    function hold(entity,component) {
+      if (entity.tags.has('studyverse-ui')) return;
+      const layers=anim ? (entity.render ?? entity.sprite ?? entity.element ?? entity.model)?.layers : component.layers;
+      if (layers?.length===1 && layers[0]===ui) return;
+      if (anim) {
+        // Keep playing and all layer state under game control. Assigning a
+        // track can start playback asynchronously, even after the add event.
+        if (!component.enabled) return;
         held.add(component);
+        component.enabled=false;
+      } else {
+        // An autoplay emitter may not exist until its entity is parented.
+        if (!component.isPlaying() && (component.emitter || !component.autoPlay)) return;
+        held.add(component);
+        component.pause();
       }
-      const added=system.on('add',hold);
-      const removed=system.on('beforeremove',(_,component)=>held.delete(component));
-      binding.releaseParticles=function(destroying){
-        added.off();
-        removed.off();
-        binding.releaseParticles=null;
-        if (!destroying) for (const component of held) component.resume();
+    }
+    const added=system.on('add',hold);
+    const removed=system.on('beforeremove',(_,component)=>held.delete(component));
+    const store=system.store;
+    for (const id in store) {
+      const entity=store[id].entity;
+      hold(entity,entity[system.id]);
+    }
+    return function release(destroying) {
+      added.off();
+      if (!destroying) for (const component of held) {
+        if (anim) component.enabled=true;
+        else component.resume();
+      }
+      removed.off();
+    };
+  }
+  function syncMotion(binding) {
+    const paused=motionPaused(binding);
+    if (paused && !binding.releaseMotion) {
+      const systems=binding.app.systems,ui=binding.library.LAYERID_UI;
+      const animations=systems?.anim && suspendSystem(systems.anim,ui);
+      const particles=systems?.particlesystem && suspendSystem(systems.particlesystem,ui);
+      if (animations || particles) binding.releaseMotion=function(destroying){
+        binding.releaseMotion=null;
+        animations?.(destroying);
+        particles?.(destroying);
       };
-      const store=system.store;
-      for (const id in store) {
-        const entity=store[id].entity;
-        hold(entity,entity.particlesystem);
-      }
-    } else binding.releaseParticles?.(false);
+    } else if (!paused) binding.releaseMotion?.(false);
+    binding.motion?.sync(paused);
   }
 `;
 
-// Suspend registered PlayCanvas components only on pause transitions. The app
-// can keep ticking for UI, input, shader compilation and explicit draws.
+// Only sprite clips and individual sound slots require explicit ownership.
 export const GAMEPLAY_MOTION_SOURCE = String.raw`
   function gameplayMotion(binding) {
     const entries=new Map(), systems=new Map(), soundSlots=new Map();
     let suspended=motionPaused(binding);
-    function holdClip(state,clip){
-      if (!clip?.isPlaying || clip.isPaused) return;
-      state.held=clip;
-      clip.pause();
-    }
-    function holdSound(state,instance){
-      if (!instance.isPlaying || instance.isSuspended) return;
-      // pause() can synchronously fire stop or removal callbacks.
-      state.audio.add(instance);
-      if (!instance.pause()) state.audio?.delete(instance);
-    }
-    function setPaused(component,state,paused){
-      if (state.audio) {
-        // A slot may overlap sounds and may contain instances paused by the
-        // creator. Only resume the instances that we actually stopped.
-        if (paused) {
-          for (const instance of component.instances) holdSound(state,instance);
-        } else {
-          const held=state.audio;
-          for (const instance of held) {
-            held.delete(instance);
-            if (instance.isPaused) instance.resume();
-          }
-        }
-        return;
-      }
-      if (paused) {
-        if (state.kind==='SpriteComponent') {
-          holdClip(state,component.currentClip);
-          return;
-        }
-        if (!component.playing) return;
-        component.playing=false;
-        state.held=true;
-      } else if (state.held) {
-        const held=state.held;
-        state.held=false;
-        if (state.kind==='SpriteComponent') {
-          if (held===component.currentClip && held.isPlaying && held.isPaused) held.resume();
-        } else component.playing=true;
+    // PlayCanvas passes our state as the event scope. These shared callbacks
+    // are attached only while suspended, including for late registrations.
+    function hold(item){
+      if (!this.watching || !item?.isPlaying) return;
+      if (this.sound) {
+        if (item.isSuspended) return;
+        (this.held ??= new Set()).add(item);
+        // pause can synchronously trigger stop or removal.
+        if (!item.pause()) this.held?.delete(item);
+      } else if (!item.isPaused) {
+        this.held=item;
+        item.pause();
       }
     }
-    function sync(){
-      const next=motionPaused(binding);
-      if (suspended===next) return;
-      suspended=next;
-      for (const [component,state] of entries) setPaused(component,state,next);
+    function forget(instance){this.held?.delete(instance);}
+    function suspend(state){
+      // A synchronous pause callback can register another entry in this pass.
+      if (state.watching) return;
+      const component=state.component;
+      state.watching=true;
+      component.on('play',hold,state);
+      component.on('resume',hold,state);
+      if (state.sound) {
+        component.on('stop',forget,state);
+        component.on('end',forget,state);
+        for (const instance of component.instances) hold.call(state,instance);
+      } else hold.call(state,component.currentClip);
+    }
+    function unwatch(state,restore){
+      if (!state.watching) return;
+      const {component,held}=state;
+      state.watching=false;
+      state.held=null;
+      component.off('play',hold,state);
+      component.off('resume',hold,state);
+      if (state.sound) {
+        component.off('stop',forget,state);
+        component.off('end',forget,state);
+        if (restore && held) for (const instance of held) {
+          if (instance.isPaused) instance.resume();
+        }
+      } else if (restore && held && held===component.currentClip && held.isPlaying && held.isPaused)
+        held.resume();
+    }
+    function sync(paused){
+      if (suspended===paused) return;
+      suspended=paused;
+      for (const state of entries.values()) {
+        if (suspended!==paused) break;
+        if (paused) suspend(state);
+        else unwatch(state,true);
+      }
     }
     // PlayCanvas supplies the actual component being removed. Sound slots
     // share a component and can be replaced, so index their original owner.
@@ -106,7 +129,7 @@ export const GAMEPLAY_MOTION_SOURCE = String.raw`
         systems.set(system,group);
       }
       group.count++;
-      if (state.kind==='SoundSlot') {
+      if (state.sound) {
         let slots=soundSlots.get(state.owner);
         if (!slots) soundSlots.set(state.owner,slots=new Set());
         slots.add(state);
@@ -120,35 +143,23 @@ export const GAMEPLAY_MOTION_SOURCE = String.raw`
         group.handle.off();
         systems.delete(system);
       }
-      if (state.audio) {
+      if (state.sound) {
         const slots=soundSlots.get(state.owner);
         slots.delete(state);
         if (!slots.size) soundSlots.delete(state.owner);
       }
-      if (state.listeners) for (const handle of state.listeners) handle.off();
       entries.delete(component);
-      state.component=null;
-      if (restore) setPaused(component,state,false);
-      state.owner=state.listeners=state.audio=state.held=null;
+      unwatch(state,restore);
+      state.owner=state.component=null;
     }
-    function track(component,kind,owner=component){
+    function track(component,owner=component){
       let state=entries.get(component);
       if (!state) {
-        state={component,kind,owner,held:false,owners:0};
+        state={component,owner,sound:owner!==component,watching:false,held:null,owners:0};
         entries.set(component,state);
         watch(state);
-        if (kind==='SpriteComponent') state.listeners=[component.on('play',clip=>{
-          if (suspended) holdClip(state,clip);
-        })];
-        if (kind==='SoundSlot') {
-          state.audio=new Set();
-          const hold=instance=>{if (suspended) holdSound(state,instance);};
-          const forget=instance=>state.audio.delete(instance);
-          state.listeners=[component.on('play',hold),component.on('resume',hold),
-            component.on('stop',forget),component.on('end',forget)];
-        }
       }
-      if (++state.owners===1 && suspended) setPaused(component,state,true);
+      if (++state.owners===1 && suspended) suspend(state);
       let active=true;
       return function release(){
         if (!active) return;
@@ -162,11 +173,12 @@ export const GAMEPLAY_MOTION_SOURCE = String.raw`
     return {sync,track};
   }
   function registerGameplayMotion(options={}) {
-    if ('particles' in options) throw Error('Particle components pause automatically. Remove the particles option.');
-    const {animations=[],sprites=[],sounds=[]}=options;
-    if (!Array.isArray(animations) || !Array.isArray(sprites) || !Array.isArray(sounds) ||
-        !(animations.length || sprites.length || sounds.length))
-      throw Error('Provide gameplay animations, sprites or sounds.');
+    if ('animations' in options || 'particles' in options)
+      throw Error('Animations and particles pause automatically. Register only gameplay sprites and sounds.');
+    const {sprites=[],sounds=[]}=options;
+    if (!Array.isArray(sprites) || !Array.isArray(sounds) ||
+        !(sprites.length || sounds.length))
+      throw Error('Provide gameplay sprites or sounds.');
     const releases=[];
     function add(component,kind,names){
       const binding=bindingFor(component?.system?.app);
@@ -179,13 +191,12 @@ export const GAMEPLAY_MOTION_SOURCE = String.raw`
         for (const name of keys) {
           const slot=component.slot(name);
           if (!(slot instanceof binding.library.SoundSlot)) throw Error('Choose an existing PlayCanvas sound slot.');
-          releases.push(motion.track(slot,'SoundSlot',component));
+          releases.push(motion.track(slot,component));
         }
-      } else releases.push(motion.track(component,kind));
+      } else releases.push(motion.track(component));
     }
     function release(){while (releases.length) releases.pop()();}
     try {
-      for (const anim of animations) add(anim,'AnimComponent');
       for (const sprite of sprites) add(sprite,'SpriteComponent');
       for (const sound of sounds) add(sound?.component ?? sound,'SoundComponent',sound?.component ? sound.slots : undefined);
       return release;
