@@ -444,7 +444,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       // A foreground reader promotes an already queued prefetch.
       const background=__isBackground(opts);
       if (!tx.callers.length || !background) tx.background=background;
-      const work=background && __backgroundLoads.get(signal);
+      const work=background && __loadContexts.get(signal);
       if (work) work.tx=tx;
       tx.callers.push(caller);
       if (signal?.aborted) return cancel(Error('Asset request aborted.'));

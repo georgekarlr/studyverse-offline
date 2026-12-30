@@ -15,11 +15,8 @@ export const FRAME_TOOLS_SOURCE = String.raw`
   var deviceTier;
   function defaultPerformanceTier() {
     if (!deviceTier) {
-      var nav=typeof navigator==='object' ? navigator : {};
-      var ram=nav.deviceMemory, threads=nav.hardwareConcurrency;
-      var budget=typeof window==='object' && window.__STUDYVERSE_POLICY__?.workingSetBudgetBytes;
-      var small=(ram>0 && ram<=2) || (threads>0 && threads<=2) || (budget>0 && budget<=67108864);
-      deviceTier=small ? 'low' : ram>=8 && threads>=6 ? 'high' : 'medium';
+      const small=(hardwareConcurrency>0 && hardwareConcurrency<=2) || workingSetLimit()<=67108864;
+      deviceTier=small ? 'low' : deviceMemoryGiB>=8 && hardwareConcurrency>=6 ? 'high' : 'medium';
     }
     return deviceTier;
   }

@@ -78,8 +78,13 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
   let graphicsClosed=false;
   function trackDevice(device,unattached=false) {
     if (device && typeof device.once==='function') {
-      if (!devices.has(device)) device.once('destroy',()=>devices.delete(device));
+      const fresh=!devices.has(device);
       devices.set(device,unattached);
+      if (fresh) {
+        device.once('destroy',()=>devices.delete(device));
+        if (hostTelemetry) emitSdkDiagnostic({code:'unknown_error',stage:'init',severity:'info',
+          rendererKind:device.deviceType,rendererSupport:'supported'});
+      }
     }
     return device;
   }

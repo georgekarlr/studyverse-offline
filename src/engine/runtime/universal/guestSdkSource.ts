@@ -1,3 +1,4 @@
+import { workingSetForMemory } from './resourceBudget';
 import { NATIVE_PERFORMANCE_SOURCE } from './nativePerformanceSource';
 import { FRAME_TOOLS_SOURCE, FRAME_SECTIONS_SOURCE } from './frameToolsSource';
 import { WORLD_STREAMING_SOURCE } from './worldStreamingSource';
@@ -30,6 +31,19 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false, imports?: readonly 
   var registerGlobalCleanup = typeof window !== 'undefined' && typeof window.__STUDYVERSE_REGISTER_CLEANUP__ === 'function'
     ? window.__STUDYVERSE_REGISTER_CLEANUP__
     : null;
+
+  // Host policy can lower the device budget. Internal tracking never
+  // needs to allocate a public capability report or probe an adapter.
+  const nav=typeof navigator==='object' ? navigator : {};
+  const ram=typeof __assetRam==='number' ? __assetRam : nav.deviceMemory;
+  const threads=typeof __assetThreads==='number' ? __assetThreads : nav.hardwareConcurrency;
+  const deviceMemoryGiB=Number.isFinite(ram) && ram>0 ? ram : null;
+  const hardwareConcurrency=Number.isFinite(threads) && threads>0 ? Math.floor(threads) : null;
+  const deviceBudget=(${workingSetForMemory.toString()})(deviceMemoryGiB);
+  function workingSetLimit(){
+    const cap=typeof window!=='undefined' && window.__STUDYVERSE_POLICY__?.workingSetBudgetBytes;
+    return Number.isFinite(cap) && cap>=1 ? Math.min(deviceBudget,Math.floor(cap)) : deviceBudget;
+  }
 
   ${GAME_MODE_SOURCE}
   ${PERFORMANCE_SDK_SOURCE}
@@ -91,74 +105,6 @@ export function buildGuestSdkFactoryCode(bridgeOnly = false, imports?: readonly 
     return false;
   }
 
-  // The selected PlayCanvas device is the only source of renderer limits.
-  // Before initialization, keep conservative budgets and unknown support.
-  function detectCapabilities(target) {
-    var device=playCanvasDevice(target);
-    var webgpu=device?.deviceType==='webgpu', webgl2=device?.deviceType==='webgl2';
-    var maxTextureSize=device?.maxTextureSize || null;
-    var webgpuApi = webgpu || typeof navigator !== 'undefined' && Boolean(navigator.gpu) && typeof navigator.gpu.requestAdapter === 'function';
-    var audio = typeof window !== 'undefined' && Boolean(window.AudioContext || window.webkitAudioContext);
-    var wasm = typeof WebAssembly === 'object' && typeof WebAssembly.instantiate === 'function';
-    var offscreenCanvas = typeof OffscreenCanvas === 'function';
-    var rawDpr = typeof window !== 'undefined' ? (Number(window.devicePixelRatio) || 1) : 1;
-    var deviceMemoryGiB = typeof navigator !== 'undefined' && typeof navigator.deviceMemory === 'number' && Number.isFinite(navigator.deviceMemory) && navigator.deviceMemory > 0
-      ? navigator.deviceMemory
-      : null;
-    var hardwareConcurrency = typeof navigator !== 'undefined' && typeof navigator.hardwareConcurrency === 'number' && Number.isFinite(navigator.hardwareConcurrency) && navigator.hardwareConcurrency > 0
-      ? Math.floor(navigator.hardwareConcurrency)
-      : null;
-    var workingSetBudgetBytes = 96 * 1024 * 1024;
-    if (deviceMemoryGiB !== null) {
-      if (deviceMemoryGiB <= 2) workingSetBudgetBytes = 64 * 1024 * 1024;
-      else if (deviceMemoryGiB >= 8) workingSetBudgetBytes = 256 * 1024 * 1024;
-      else if (deviceMemoryGiB >= 4) workingSetBudgetBytes = 160 * 1024 * 1024;
-    }
-    var policy = typeof window !== 'undefined' && window.__STUDYVERSE_POLICY__ && typeof window.__STUDYVERSE_POLICY__ === 'object'
-      ? window.__STUDYVERSE_POLICY__
-      : null;
-    if (policy && typeof policy.workingSetBudgetBytes === 'number' && Number.isFinite(policy.workingSetBudgetBytes) && policy.workingSetBudgetBytes > 0) {
-      workingSetBudgetBytes = Math.min(workingSetBudgetBytes, Math.floor(policy.workingSetBudgetBytes));
-    }
-    var dprCap = deviceMemoryGiB !== null && deviceMemoryGiB <= 2 ? 1.5 : 2;
-    var boundedDpr = Math.max(1, Math.min(dprCap, rawDpr));
-    var recommendedMaxTextureSize = Math.min(
-      deviceMemoryGiB !== null && deviceMemoryGiB <= 2 ? 2048 : deviceMemoryGiB >= 8 && (webgl2 || webgpu) ? 8192 : 4096,
-      maxTextureSize !== null ? maxTextureSize : 2048
-    );
-    if (hostTelemetry) emitSdkDiagnostic({
-      code: 'unknown_error',
-      stage: 'init',
-      severity: 'info',
-      rendererKind: device?.deviceType || 'unknown',
-      rendererSupport: device ? 'supported' : 'unknown',
-    });
-    return Object.freeze({
-      webgl2: webgl2,
-      webgl: webgl2,
-      webgpu: webgpu,
-      webgpuApi: webgpuApi,
-      checkWebGpuAdapter: function(){ return Promise.resolve(webgpu); },
-      audio: audio,
-      wasm: wasm,
-      offscreenCanvas: offscreenCanvas,
-      devicePixelRatio: rawDpr,
-      recommendedDpr: boundedDpr,
-      recommendedMaxDpr: boundedDpr,
-      maxTextureSize: maxTextureSize,
-      maxRenderbufferSize: device?.maxRenderBufferSize || null,
-      extensions: Object.freeze({
-        instancing: webgl2 || webgpu,
-        floatTextures: !!device?.textureFloatRenderable,
-        compressedS3tc: !!device?.extCompressedTextureS3TC
-      }),
-      recommendedMaxTextureSize: recommendedMaxTextureSize,
-      deviceMemoryGiB: deviceMemoryGiB,
-      hardwareConcurrency: hardwareConcurrency,
-      workingSetBudgetBytes: workingSetBudgetBytes
-    });
-  }
-
 `;
   // A direct PlayCanvas import needs only the host bridge. Keep optional
   // game services out of the sandbox until the project imports the SDK.
@@ -205,7 +151,43 @@ const dependencies: Partial<Record<UniversalSdkExportName, readonly UniversalSdk
 // exhaustive makes a missing service a build error when the contract grows.
 const services: Record<UniversalSdkExportName, string> = {
   SDK_VERSION: '',
-  detectCapabilities: '',
+  detectCapabilities: String.raw`
+  // Only projects that request capabilities need snapshots. Read the
+  // selected device, including restored limits and changes of display.
+  const deviceCapabilities=new WeakMap();
+  let initialCapabilities;
+  function detectCapabilities(target) {
+    const device=playCanvasDevice(target);
+    const previous=device ? deviceCapabilities.get(device) : initialCapabilities;
+    const maxTextureSize=device?.maxTextureSize || null;
+    const maxRenderbufferSize=device?.maxRenderBufferSize || null;
+    const floatTextures=!!device?.textureFloatRenderable;
+    const compressedS3tc=!!device?.extCompressedTextureS3TC;
+    const devicePixelRatio=typeof window!=='undefined' && Number(window.devicePixelRatio) || 1;
+    const workingSetBudgetBytes=workingSetLimit();
+    if (previous && previous.devicePixelRatio===devicePixelRatio &&
+        previous.workingSetBudgetBytes===workingSetBudgetBytes && previous.maxTextureSize===maxTextureSize &&
+        previous.maxRenderbufferSize===maxRenderbufferSize && previous.extensions.floatTextures===floatTextures &&
+        previous.extensions.compressedS3tc===compressedS3tc) return previous;
+    const webgpu=device?.deviceType==='webgpu', webgl2=device?.deviceType==='webgl2';
+    const low=deviceMemoryGiB>0 && deviceMemoryGiB<=2;
+    const result=Object.freeze({
+      webgl2,webgpu,webgpuApi:webgpu || typeof nav.gpu?.requestAdapter==='function',
+      audio:typeof window!=='undefined' && !!(window.AudioContext || window.webkitAudioContext),
+      wasm:typeof WebAssembly==='object' && typeof WebAssembly.instantiate==='function',
+      offscreenCanvas:typeof OffscreenCanvas==='function',
+      devicePixelRatio,recommendedMaxDpr:Math.max(1,Math.min(low ? 1.5 : 2,devicePixelRatio)),
+      maxTextureSize,maxRenderbufferSize,
+      extensions:Object.freeze({instancing:webgl2 || webgpu,floatTextures,compressedS3tc}),
+      recommendedMaxTextureSize:Math.min(low ? 2048 : deviceMemoryGiB>=8 && (webgl2 || webgpu) ? 8192 : 4096,
+        maxTextureSize ?? 2048),
+      deviceMemoryGiB,hardwareConcurrency,workingSetBudgetBytes
+    });
+    if (device) deviceCapabilities.set(device,result);
+    else initialCapabilities=result;
+    return result;
+  }
+`,
   getPerformanceProfile: '',
   onPerformanceProfileChange: `
   function onPerformanceProfileChange(listener) {
@@ -995,11 +977,10 @@ const services: Record<UniversalSdkExportName, string> = {
   }
   function resourceTracker(options,onRetired) {
     var opts = options || {};
-    var caps = detectCapabilities();
-    memoryBudget=caps.workingSetBudgetBytes;
+    memoryBudget=workingSetLimit();
     var autoTrim=opts.autoTrim!==false;
     var requestedBytes = Number(opts.maxBytes);
-    var maxBytes = Number.isFinite(requestedBytes) && requestedBytes > 0 ? Math.max(1024 * 1024, Math.min(16 * 1024 * 1024 * 1024, Math.floor(requestedBytes))) : (caps.workingSetBudgetBytes || 96 * 1024 * 1024);
+    var maxBytes = Number.isFinite(requestedBytes) && requestedBytes > 0 ? Math.max(1024 * 1024, Math.min(16 * 1024 * 1024 * 1024, Math.floor(requestedBytes))) : memoryBudget;
     var requestedEntries = Number(opts.maxEntries);
     var maxEntries = Number.isFinite(requestedEntries) && requestedEntries > 0 ? Math.max(4, Math.min(4096, Math.floor(requestedEntries))) : 256;
     var entries = new Map();

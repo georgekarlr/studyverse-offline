@@ -37,22 +37,24 @@ export const PLAYCANVAS_ASSET_RUNTIME = String.raw`
   }
   // The request signal follows a load through the byte, image and
   // registry stages. Promote only the shared job, never a caller's signal.
-  const __backgroundLoads=new WeakMap();
-  function __trackPriority(controller,opts){
-    if (opts?.priority==='background') __backgroundLoads.set(controller.signal,
-      __backgroundLoads.get(opts.signal) || {background:true});
+  const __loadContexts=new WeakMap();
+  function __trackPriority(controller,opts,reservation){
+    const parent=opts?.signal && __loadContexts.get(opts.signal);
+    const background=opts?.priority==='background';
+    if (parent || background || reservation)
+      __loadContexts.set(controller.signal,parent || {background,reservation});
   }
   function __isBackground(opts){
-    return opts?.priority==='background' && __backgroundLoads.get(opts.signal)?.background!==false;
+    return opts?.priority==='background' && __loadContexts.get(opts.signal)?.background!==false;
   }
   function __promote(controller,opts){
     if (!controller) return;
-    const work=__backgroundLoads.get(controller.signal);
+    const work=__loadContexts.get(controller.signal);
     if (!work?.background) return;
     // A second background caller can join an existing registry load. Keep
     // its promotion connected without coupling either caller's cancellation.
     if (__isBackground(opts)) {
-      const caller=__backgroundLoads.get(opts.signal);
+      const caller=__loadContexts.get(opts.signal);
       if (caller && caller!==work) (caller.joined ??= new Set()).add(controller);
       return;
     }

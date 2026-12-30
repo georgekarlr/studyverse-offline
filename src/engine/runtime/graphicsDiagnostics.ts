@@ -44,7 +44,7 @@ export type GraphicsDiagnosticStage =
 
 export type GraphicsDiagnosticSeverity = 'info' | 'warn' | 'error' | 'fatal';
 
-export type RendererKind = 'webgl2' | 'webgl' | 'webgpu' | 'canvas2d' | 'unknown';
+export type RendererKind = 'webgl2' | 'webgpu' | 'unknown';
 export type RendererSupportStatus = 'supported' | 'unsupported' | 'unknown';
 export type RendererRecoveryStatus = 'none' | 'restoring' | 'restored' | 'failed';
 export type LaunchPhaseStatus =
@@ -204,7 +204,7 @@ const VALID_STAGES = new Set<GraphicsDiagnosticStage>([
 ]);
 
 const VALID_SEVERITIES = new Set<GraphicsDiagnosticSeverity>(['info', 'warn', 'error', 'fatal']);
-const VALID_RENDERER_KINDS = new Set<RendererKind>(['webgl2', 'webgl', 'webgpu', 'canvas2d', 'unknown']);
+const VALID_RENDERER_KINDS = new Set<RendererKind>(['webgl2', 'webgpu', 'unknown']);
 const VALID_SUPPORT = new Set<RendererSupportStatus>(['supported', 'unsupported', 'unknown']);
 const VALID_RECOVERY = new Set<RendererRecoveryStatus>(['none', 'restoring', 'restored', 'failed']);
 

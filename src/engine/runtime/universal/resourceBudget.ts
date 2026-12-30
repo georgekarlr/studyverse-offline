@@ -1,5 +1,4 @@
 import type { AssetDescriptorEntry } from '../assets/scopedAssetBroker';
-import type { RendererSupportStatus } from '../graphicsDiagnostics';
 
 /**
  * Pure runtime capacity, capability normalization, and decoded allocation budget helpers.
@@ -8,10 +7,16 @@ import type { RendererSupportStatus } from '../graphicsDiagnostics';
  * host IDE diagnostics, and capability estimation without inflating standalone host bundles.
  */
 
-export const DEFAULT_CONSERVATIVE_WORKING_SET_BYTES = 96 * 1024 * 1024; // 96 MiB conservative fallback
-export const LOW_MEMORY_WORKING_SET_BYTES = 64 * 1024 * 1024;
-export const MEDIUM_MEMORY_WORKING_SET_BYTES = 160 * 1024 * 1024;
-export const HIGH_MEMORY_WORKING_SET_BYTES = 256 * 1024 * 1024;
+// Also embedded verbatim in the isolated guest. Keep this function pure
+// and independent of host state.
+export function workingSetForMemory(ram?: number | null): number {
+  const mib = !ram || !Number.isFinite(ram) || ram < 0 ? 96
+    : ram <= 2 ? 64 : ram >= 8 ? 256 : ram >= 4 ? 160 : 96;
+  return mib * 1024 * 1024;
+}
+
+export const DEFAULT_CONSERVATIVE_WORKING_SET_BYTES = workingSetForMemory();
+export const LOW_MEMORY_WORKING_SET_BYTES = workingSetForMemory(2);
 export const MAX_TRANSFER_RESERVATION_BYTES = 64 * 1024 * 1024;
 
 export const MAX_SAFE_TEXTURE_DIMENSION = 4096;
@@ -146,16 +151,7 @@ export function computeConservativeRuntimeBudget(
   const memoryHintAvailable =
     typeof rawMemory === 'number' && Number.isFinite(rawMemory) && rawMemory > 0;
 
-  let workingSetBudgetBytes = DEFAULT_CONSERVATIVE_WORKING_SET_BYTES;
-  if (memoryHintAvailable) {
-    if (rawMemory <= 2) {
-      workingSetBudgetBytes = LOW_MEMORY_WORKING_SET_BYTES;
-    } else if (rawMemory >= 8) {
-      workingSetBudgetBytes = HIGH_MEMORY_WORKING_SET_BYTES;
-    } else if (rawMemory >= 4) {
-      workingSetBudgetBytes = MEDIUM_MEMORY_WORKING_SET_BYTES;
-    }
-  }
+  const workingSetBudgetBytes = workingSetForMemory(rawMemory);
 
   const concurrency =
     typeof hints.hardwareConcurrency === 'number' &&
@@ -234,41 +230,6 @@ export function buildAdvisoryRuntimePolicy(
     recommendedMaxDpr: budget.recommendedMaxDpr,
     v2RangeSupported: Boolean(hints.v2RangeSupported),
   };
-}
-
-export function evaluateRendererRequirement(options: {
-  readonly required?: 'webgl2' | 'webgl' | 'webgpu' | 'canvas2d' | 'none';
-  readonly capabilities?: {
-    readonly webgl2?: boolean | null;
-    readonly webgl?: boolean | null;
-    readonly webgpuApi?: boolean | null;
-    readonly webgpuAdapter?: boolean | null;
-    readonly canvas2d?: boolean | null;
-  };
-}): RendererSupportStatus {
-  const req = options.required ?? 'none';
-  if (req === 'none') return 'supported';
-  const caps = options.capabilities;
-  if (!caps) return 'unknown';
-
-  switch (req) {
-    case 'webgl2':
-      if (caps.webgl2 === true) return 'supported';
-      if (caps.webgl2 === false) return 'unsupported';
-      return 'unknown';
-    case 'webgl':
-      if (caps.webgl2 === true || caps.webgl === true) return 'supported';
-      if (caps.webgl === false && (caps.webgl2 === false || caps.webgl2 === undefined)) return 'unsupported';
-      return 'unknown';
-    case 'webgpu':
-      if (caps.webgpuAdapter === true) return 'supported';
-      if (caps.webgpuApi === false || caps.webgpuAdapter === false) return 'unsupported';
-      return 'unknown';
-    case 'canvas2d':
-      if (caps.canvas2d === true) return 'supported';
-      if (caps.canvas2d === false) return 'unsupported';
-      return 'unknown';
-  }
 }
 
 const KNOWN_BINARY_ASSET_EXT_RE =

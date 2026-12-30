@@ -1,10 +1,13 @@
 // Emitted inside the isolated guest. All reads still use the launch's broker.
 export const PROGRESSIVE_ASSET_RUNTIME = String.raw`
   const __assetJobs = new Set();
+  // Immutable hints are shared by the asset queues and the lazy SDK.
+  const {deviceMemory:__assetRam=0,hardwareConcurrency:__assetThreads=0}=
+    typeof navigator==='object' ? navigator : {};
+  const __lowMemory=__assetRam>0 && __assetRam<=2;
   function __smallWorkingSet() {
-    const ram=typeof navigator==='object' ? navigator.deviceMemory : undefined;
     const budget=__policy?.workingSetBudgetBytes;
-    return __underPressure || (ram>0 && ram<=2) || (budget>0 && budget<=64*1024*1024);
+    return __underPressure || __lowMemory || (budget>0 && budget<=64*1024*1024);
   }
   function __checkAssetWork(signal) {
     if (__assetDisposed || signal?.aborted) throw Error('Asset loading stopped.');
@@ -54,7 +57,7 @@ export const PROGRESSIVE_ASSET_RUNTIME = String.raw`
       const signal = opts?.signal;
       __checkAssetWork(signal);
       if (waiting.length>=maxQueued) throw Error('Too many pending loads. Load the scene in stages.');
-      const work=__backgroundLoads.get(signal);
+      const work=__loadContexts.get(signal);
       if (work?.background) work.pump=pump;
       const job = {run,resolve,reject,signal,bytes,opts,detach(){
         if (work?.pump===pump) work.pump=null;

@@ -12,9 +12,7 @@ export const WORLD_STREAMING_SOURCE = String.raw`
     var releaseAsset = typeof opts.releaseAsset === 'function' ? opts.releaseAsset : null;
     var maxPrefetch = Number(opts.maxPrefetch === undefined ? 2 : opts.maxPrefetch);
     maxPrefetch = Number.isFinite(maxPrefetch) ? Math.max(0, Math.min(4, Math.floor(maxPrefetch))) : 2;
-    var availableRam = typeof navigator !== 'undefined' ? navigator.deviceMemory : null;
-    var policyBudget = typeof window !== 'undefined' ? window.__STUDYVERSE_POLICY__?.workingSetBudgetBytes : null;
-    var compact = (availableRam>0 && availableRam<=2) || (policyBudget>0 && policyBudget<=64*1024*1024);
+    const compact=workingSetLimit()<=64*1024*1024;
     if (compact) maxPrefetch=Math.min(1,maxPrefetch);
     var zonesById = new Map(), records = new Map(), assets = new Map(), queue = [];
     var activeReads = 0, activeZoneId = null, checkpointZoneId = null, targetZoneId = null;
@@ -166,7 +164,7 @@ export const WORLD_STREAMING_SOURCE = String.raw`
     // load with a matching world reservation can reduce the pending charge.
     function pendingAllocation(job,path,selection) {
       if (!job || job.discard || job.controller.signal.aborted) return;
-      const ticket=__backgroundLoads.get(job.controller.signal)?.reservation;
+      const ticket=__loadContexts.get(job.controller.signal)?.reservation;
       if (ticket?.bytes && ticket.path===path && compatible(path,ticket.selection,selection)) return ticket;
     }
     function sharedAllocation(path,selection) {
@@ -203,9 +201,13 @@ export const WORLD_STREAMING_SOURCE = String.raw`
     }
     function canDonate(path,hit,selection) {
       const old=hit.variant;
-      return !compact && !memoryPressure && hit.resource?.type==='container' &&
-        old.app===selection.app && old.device===selection.device && old.revision===selection.revision &&
-        registeredModel(path,old)===hit.resource;
+      if (compact || memoryPressure || old.app!==selection.app || old.device!==selection.device ||
+          old.revision!==selection.revision) return false;
+      if (hit.resource?.type==='container') return registeredModel(path,old)===hit.resource;
+      const texture=hit.resource?.texture;
+      if (!texture || old.cap<=selection.cap || registeredRaster(path,old)?.asset.resource!==texture) return false;
+      const meta=metadata(path),edge=Math.max(meta.width||0,meta.height||0,__textureSizes.get(meta)||0);
+      return edge>selection.cap && edge<=old.cap;
     }
     function freeReservation(e,published=false) {
       const ticket=e.reservation;
@@ -218,7 +220,7 @@ export const WORLD_STREAMING_SOURCE = String.raw`
         }
         e.reservation=null;
       }
-      if (typeof __backgroundLoads!=='undefined') __backgroundLoads.delete(e.controller.signal);
+      if (typeof __loadContexts!=='undefined') __loadContexts.delete(e.controller.signal);
     }
     function loadZoneAsset(e) {
       if (e.controller.signal.aborted) throw new Error('Zone asset load cancelled.');
@@ -233,43 +235,42 @@ export const WORLD_STREAMING_SOURCE = String.raw`
       }
       e.cached=null;
       if (selection.cost===undefined) selection.bytes=customBytes(e.path);
+      // Travel is never gated by the speculative budget. Account for its
+      // pending allocations before another world can spend the same space.
+      // Only speculative work and potential donors need a fresh VRAM sample.
       if (!required || hit) {
-        // A stale container can supply PlayCanvas meshes and decoded pixels
-        // until the replacement is retained. Reserve the full replacement
-        // even if its parser might ultimately share part of that allocation.
         refreshEngineMemory();
         if (e.controller.signal.aborted) throw new Error('Zone asset load cancelled.');
         if (!required && prefetchPaused()) throw deferred;
-        let cost,shared;
-        try {
-          shared=sharedAllocation(e.path,selection);
-          cost=shared ? 0 :
-            selection.cost ?? prefetchBytes(e.path,selection,selection.bytes);
-        } catch (_e) { cost=Infinity; }
-        const donate=hit && Number.isFinite(cost) && cost<=headroom() && canDonate(e.path,hit,selection);
-        if (hit && !donate) {
-          gpuCache.dispose(e.path);
-          if (!required) refreshEngineMemory();
-        }
-        if (!required) {
-          if (e.controller.signal.aborted) throw new Error('Zone asset load cancelled.');
-          if (prefetchPaused()) throw deferred;
-          if (!Number.isFinite(cost) || cost>headroom()) throw overBudget;
-        }
-        if (shared?.bytes) {
-          shared.users++;
-          e.reservation=shared;
-        } else if (cost && (!required || donate)) {
-          pendingWorldBytes+=cost;
-          e.reservation={path:e.path,selection,bytes:cost,users:1};
-        }
+      }
+      let cost,shared;
+      try {
+        shared=sharedAllocation(e.path,selection);
+        cost=shared ? 0 : selection.cost ?? estimateBytes(e.path,selection);
+      } catch (_e) { cost=Infinity; }
+      if (hit && !(Number.isFinite(cost) && cost<=headroom() && canDonate(e.path,hit,selection))) {
+        gpuCache.dispose(e.path);
+        if (!required) refreshEngineMemory();
+      }
+      if (!required) {
+        if (e.controller.signal.aborted) throw new Error('Zone asset load cancelled.');
+        if (prefetchPaused()) throw deferred;
+        if (!Number.isFinite(cost) || cost>headroom()) throw overBudget;
+      }
+      if (shared?.bytes) {
+        shared.users++;
+        e.reservation=shared;
+      } else if (cost>0) {
+        // Unknown required GLB/DDS costs temporarily leave no room for
+        // speculation. Never put Infinity into a subtractable counter.
+        const bytes=Number.isSafeInteger(cost) ? cost : workingSetLimit();
+        pendingWorldBytes+=bytes;
+        e.reservation={path:e.path,selection,bytes,users:1};
       }
       const rank=required ? 'required' : 'background';
-      if (!required && typeof __trackPriority==='function') {
-        __trackPriority(e.controller,{priority:rank});
-        if (gpuCache && e.reservation && !selection.bytes)
-          __backgroundLoads.get(e.controller.signal).reservation=e.reservation;
-      }
+      const nativeReservation=gpuCache && !selection.bytes && e.reservation;
+      if ((!required || nativeReservation) && typeof __trackPriority==='function')
+        __trackPriority(e.controller,{priority:rank},nativeReservation);
       return loadAsset(e.path,e.controller.signal,rank,selection.revision);
     }
     // The world queue already owns the one in-flight promise per path.
@@ -508,8 +509,8 @@ export const WORLD_STREAMING_SOURCE = String.raw`
         if (Number.isFinite(n) && n>0) return Math.ceil(n);
       } catch (_e) {}
     }
-    function prefetchBytes(path,selection,bytes) {
-      if (bytes) return bytes;
+    function estimateBytes(path,selection) {
+      if (selection.bytes) return selection.bytes;
       const meta=metadata(path), type=meta?.mimeType || meta?.mediaType;
       const {app,device,cap,revision}=selection, pc=bindingFor(app)?.library;
       // Never substitute encoded file size for unknown GLB or DDS residency.
@@ -548,7 +549,7 @@ export const WORLD_STREAMING_SOURCE = String.raw`
       if (!active || targetZoneId) { prune(keep); return; }
       const scenery=includeScenery && !record.optionalStarted && active.optionalAssets.length;
       if (!scenery && !(maxPrefetch && active.neighbors.length)) { prune(keep); return; }
-      if (!memoryBudget) memoryBudget=detectCapabilities().workingSetBudgetBytes;
+      if (!memoryBudget) memoryBudget=workingSetLimit();
       const neighbors=maxPrefetch ? neighborIds(active) : [];
       // Compact mode has at most one candidate. Release outgoing allocations
       // before sampling VRAM, but leave shared claims for ensureZone to take.
@@ -584,7 +585,7 @@ export const WORLD_STREAMING_SOURCE = String.raw`
           if (cached && compatible(path,cached.variant,selection)) return 0;
           selection.bytes=customBytes(path);
           if (sharedAllocation(path,selection)) return 0;
-          selection.cost=prefetchBytes(path,selection,selection.bytes);
+          selection.cost=estimateBytes(path,selection);
           plan.set(path,selection);
           return selection.cost;
         } catch (_e) { return Infinity; }

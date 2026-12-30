@@ -175,11 +175,10 @@ export const PROJECT_WASM_RUNTIME = String.raw`
   // memory. A batch is published only after every partition has succeeded.
   async function __createPhysicsPool(path,options={}) {
     const {signal,timeoutMs}=options;
-    const threads=typeof navigator==='object' ? navigator.hardwareConcurrency : 0;
     const limit=options.workers ?? 2;
     if (limit!==1 && limit!==2) throw Error('Choose one or two physics workers.');
     const lanes=[await __createPhysicsWorker(path,{signal,timeoutMs})];
-    const compact=__smallWorkingSet() || (threads>0 && threads<=2);
+    const compact=__smallWorkingSet() || (__assetThreads>0 && __assetThreads<=2);
     if (limit===2 && !compact && __largeTasks.size<2) {
       try {lanes.push(await __createPhysicsWorker(path,{signal,timeoutMs}));}
       catch { /* The first lane can still process the complete batch. */ }

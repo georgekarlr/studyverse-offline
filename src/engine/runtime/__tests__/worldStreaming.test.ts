@@ -314,11 +314,15 @@ function worldTextures(t:TestContext,edge=32,tile=edge){
   });
   const env=nativeAppTest(buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest})+`
     window.deliver=__onAssetBrokerMessage;
-    window.decodes=[];
+    window.decodes=[];window.resizes=[];window.closedImages=[];
     const createImageBitmap=async(_source,options)=>{
       const width=options.resizeWidth??(_source.parts[0].byteLength===2?${tile}:${edge});
       window.decodes.push(width);
-      return {width,height:width,close(){}};
+      if (_source.width) {
+        window.resizes.push(_source.width);
+        if (window.onResize) await window.onResize();
+      }
+      return {width,height:width,close(){window.closedImages.push(width);}};
     };
   `);
   const {mockWindow,device,create,sdk}=env;
@@ -511,10 +515,12 @@ for (const change of ['quality','revision']) test(
     if (change==='quality') api.setTextureQuality('performance');
     else revision='new';
     const next=w.transitionTo('second');
-    await turn();
     assert.equal(w.getResource(path),original);
-    assert.equal(requests.length,2);
-    complete(1);await next;await tick();
+    await turn();
+    const transfers=change==='quality'?1:2;
+    assert.equal(requests.length,transfers);
+    if (change==='revision') complete(1);
+    await next;await tick();
     const current=w.getResource(path);
     assert.notEqual(current.texture,original.texture);
     assert.equal(current.width,change==='quality'?1024:2048);
@@ -524,7 +530,7 @@ for (const change of ['quality','revision']) test(
     assert.equal(w.getResource(path),current);
     w.pinCheckpoint(null);
     assert.equal(w.getZoneState().gpuBytes,current.gpuBytes);
-    assert.equal(requests.length,2);
+    assert.equal(requests.length,transfers);
     assert.equal(app.assets.list().length,1);
     w.dispose();
     assert.equal(app.assets.list().length,0);
@@ -706,4 +712,190 @@ for (const next of ['next','old']) test(
     assert.deepEqual(w.getZoneState().loadedZones.sort(),['near',next]);
     assert.equal(app.assets.list().length,1);
     w.dispose();
+  });
+
+test('Required reads reserve the guest budget without blocking travel or charging a shared native job twice',async t=>{
+  const tick=background(t);
+  const {mockWindow,world,reads,complete,requests,app}=worldTextures(t,1024);
+  mockWindow.__STUDYVERSE_POLICY__={workingSetBudgetBytes:10*MiB};
+  const first=world(),same=world(),different=world({revision:'other'});
+  const travel=first.transitionTo('next');
+  await turn();
+  await different.transitionTo('start');await tick();
+  await same.transitionTo('start');await tick();
+  assert.deepEqual(same.getZoneState().loadingZones,['next']);
+  assert.deepEqual(different.getZoneState().loadingZones,[]);
+  assert.deepEqual(reads,['required','background']);
+  assert.equal(requests.length,1);
+  complete(0);await travel;await turn();
+  assert.equal(first.getResource('tile.png').texture,same.getResource('tile.png').texture);
+  // Even with no room for a background copy the player can enter immediately.
+  const next=different.transitionTo('next');
+  await turn();assert.equal(requests.length,2);
+  assert.equal(reads.at(-1),'required');
+  complete(1);await next;
+  different.dispose();first.dispose();same.dispose();
+  assert.equal(app.assets.list().length,0);
+});
+
+test('A failed required load frees its reservation for another world',async t=>{
+  const tick=background(t);
+  const {sdk,mockWindow,runCleanups}=loadGuestSdkInMockEnv();
+  t.after(runCleanups);
+  mockWindow.__STUDYVERSE_POLICY__={workingSetBudgetBytes:10*MiB};
+  const calls:string[]=[];
+  let fail!:(e:Error)=>void;
+  const zones=[{id:'base',neighbors:['end']},{id:'end',requiredAssets:['mesh']}];
+  const opts={manageGpuAssets:true,zones,gpuBytes:()=>6*MiB};
+  const a=sdk.createWorldStreamer({...opts,loadAsset:()=>new Promise((_,reject)=>{fail=reject;})});
+  const b=sdk.createWorldStreamer({...opts,loadAsset:(p:string)=>{calls.push(p);return {dispose(){}};}});
+  const pending=assert.rejects(a.transitionTo('end'),/unavailable/);
+  await b.transitionTo('base');await tick();
+  assert.deepEqual(calls,[]);
+  fail(Error('unavailable'));await pending;
+  b.predictNext('end');await tick();
+  assert.deepEqual(calls,['mesh']);
+  a.dispose();b.dispose();
+});
+
+for (const mode of ['shared','fixed leaves','fixed leaves first']) test(
+  'Only live explicit requests constrain the raster decode when '+mode,async t=>{
+    const tick=background(t);
+    const {mockWindow,world,api,start,complete,requests,app}=worldTextures(t,2048);
+    api.setTextureQuality('original');
+    const a=world(),b=world(),path='tile.png',cancel=new AbortController();
+    const fixed=()=>start(path,{original:true,signal:cancel.signal});
+    let other=mode==='fixed leaves first'?fixed():null;
+    await a.transitionTo('start');await tick();
+    if (mode==='shared') {await b.transitionTo('start');await tick();}
+    if (mode==='fixed leaves') other=fixed();
+    if (other) {
+      const cancelled=assert.rejects(other,/aborted/);
+      cancel.abort();await cancelled;
+    }
+    api.setTextureQuality('performance');
+    const next=a.transitionTo('next');
+    const more=mode==='shared'?b.transitionTo('next'):null;
+    complete(0);await turn();
+    assert.deepEqual(mockWindow.decodes,[1024]);
+    assert.equal(requests.length,1);
+    await Promise.all([next,more]);
+    if (more) assert.equal(a.getResource(path).texture,b.getResource(path).texture);
+    assert.equal(app.assets.list().length,1);
+    a.dispose();b.dispose();
+    assert.equal(app.assets.list().length,0);
+  });
+
+test('A retained full-size image supplies smaller variants without another transfer',async t=>{
+  const {world,api,requests,complete,start,app,mockWindow}=worldTextures(t,2048);
+  const path='tile.png';
+  api.setTextureQuality('original');
+  const w=world();
+  const load=w.transitionTo('next');await turn();complete(0);await load;
+  const full=w.getResource(path);
+  const smaller=start(path,{maxSize:512});
+  await turn();
+  assert.equal(requests.length,1);
+  const scaled=await smaller;
+  assert.equal(full.width,2048);
+  assert.deepEqual(mockWindow.decodes,[2048,512]);
+  assert.deepEqual(mockWindow.resizes,[2048]);
+  w.dispose();
+  assert.equal(app.assets.list().length,1);
+  const privateCopy=start(path,{shared:false,maxSize:256});
+  await turn();assert.equal(requests.length,2);
+  complete(1);(await privateCopy).dispose();
+  // Never cascade a second resize from a reduced source.
+  const fresh=start(path,{maxSize:128});
+  await turn();assert.equal(requests.length,3);
+  complete(2);(await fresh).dispose();
+  scaled.dispose();
+  assert.equal(app.assets.list().length,0);
+});
+
+test('An in-flight resize keeps the original image alive until cancellation settles',async t=>{
+  const {start,complete,mockWindow,app,requests}=worldTextures(t,2048);
+  const original=start('tile.png',{original:true});
+  await turn();complete(0);
+  const handle=await original;
+  const controller=new AbortController();
+  let finish!:()=>void;
+  mockWindow.onResize=()=>new Promise<void>(resolve=>{finish=resolve;});
+  const pending=assert.rejects(start('tile.png',{maxSize:512,signal:controller.signal}),/aborted/);
+  await turn();
+  assert.deepEqual(mockWindow.resizes,[2048]);
+  handle.dispose();
+  controller.abort();await pending;
+  assert.deepEqual(mockWindow.closedImages,[]);
+  finish();await turn();
+  assert.deepEqual(mockWindow.closedImages,[512,2048]);
+  assert.equal(requests.length,1);
+  assert.equal(app.assets.list().length,0);
+});
+
+test('An unsupported source resize falls back to declared bytes and leaves the original usable',async t=>{
+  const {start,complete,mockWindow,app,requests}=worldTextures(t,2048);
+  const original=start('tile.png',{original:true});
+  await turn();complete(0);
+  const handle=await original;
+  mockWindow.onResize=()=>{throw Error('Unsupported image source');};
+  const pending=start('tile.png',{maxSize:512});
+  await turn();
+  assert.deepEqual(mockWindow.resizes,[2048]);
+  assert.equal(requests.length,2);
+  complete(1);
+  const smaller=await pending;
+  assert.deepEqual(mockWindow.closedImages,[]);
+  const again=await start('tile.png',{original:true});
+  assert.equal(handle.texture,again.texture);
+  smaller.dispose();again.dispose();
+  assert.deepEqual(mockWindow.closedImages,[512]);
+  handle.dispose();
+  assert.deepEqual(mockWindow.closedImages,[512,2048]);
+  assert.equal(app.assets.list().length,0);
+});
+
+test('Asset scheduling and SDK services share one set of browser hardware hints',t=>{
+  const assets=buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest:[
+    {path:'tile.png',mimeType:'image/png',width:32,height:32,byteLength:1}
+  ]});
+  const {mockWindow,sdk,runCleanups}=loadGuestSdkInMockEnv({assetSource:`
+    window.hintReads=0;
+    Object.defineProperties(navigator,{
+      deviceMemory:{get(){window.hintReads++;return 2;}},
+      hardwareConcurrency:{get(){window.hintReads++;return 4;}}
+    });
+    ${assets}
+    window.checkHints=()=>__smallWorkingSet() && __textureLimit()===1024;
+  `});
+  t.after(runCleanups);
+  for (let i=0;i<16;i++) {
+    assert.equal((mockWindow.checkHints as ()=>boolean)(),true);
+    assert.equal(sdk.detectCapabilities().hardwareConcurrency,4);
+    assert.equal(sdk.detectCapabilities().workingSetBudgetBytes,64*MiB);
+    sdk.createResourceTracker().disposeAll();
+  }
+  assert.equal(mockWindow.hintReads,2);
+});
+
+for (const compact of [false,true]) test(
+  'Idle originals '+(compact?'unload before travel on compact devices':'supply a smaller texture when capacity permits'),async t=>{
+    const tick=background(t);
+    const {world,api,complete,mockWindow,app,requests}=worldTextures(t,2048);
+    mockWindow.__STUDYVERSE_POLICY__={workingSetBudgetBytes:(compact?64:96)*MiB};
+    api.setTextureQuality('original');
+    const w=world({zones:[{id:'image',requiredAssets:['tile.png']},{id:'empty'}]});
+    const first=w.transitionTo('image');await turn();complete(0);await first;
+    await w.transitionTo('empty');await tick();
+    assert.equal(app.assets.list().length,compact?0:1);
+    api.setTextureQuality('performance');
+    const next=w.transitionTo('image');await turn();
+    assert.equal(requests.length,compact?2:1);
+    if (compact) complete(1);
+    await next;
+    assert.deepEqual(mockWindow.resizes,compact?[]:[2048]);
+    assert.equal(w.getResource('tile.png').width,1024);
+    assert.equal(app.assets.list().length,1);
+    w.dispose();
+    assert.equal(app.assets.list().length,0);
   });

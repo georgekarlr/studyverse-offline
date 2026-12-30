@@ -34,7 +34,7 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
   }
   function recordEngineMemory(memory,bytes){
     if (memoryStopped || !Number.isSafeInteger(bytes) || bytes<0 || memory.bytes===bytes) return false;
-    if (!memoryBudget && bytes) memoryBudget=detectCapabilities(memory.device).workingSetBudgetBytes;
+    if (!memoryBudget && bytes) memoryBudget=workingSetLimit();
     engineBytes+=bytes-memory.bytes;
     memory.bytes=bytes;
     return true;

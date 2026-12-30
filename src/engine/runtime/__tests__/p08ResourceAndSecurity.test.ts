@@ -77,8 +77,8 @@ test('P08.01: capability detection never fabricates RAM/VRAM and bounds budgets 
   assert.equal(unknownCaps.deviceMemoryGiB, null);
   assert.equal(unknownCaps.hardwareConcurrency, null);
   assert.equal(unknownCaps.maxTextureSize, null);
-  assert.equal(unknownCaps.webgl, false);
-  assert.equal(unknownCaps.recommendedDpr, 2);
+  assert.equal(unknownCaps.webgl2, false);
+  assert.equal(unknownCaps.recommendedMaxDpr, 2);
   assert.equal(unknownCaps.workingSetBudgetBytes, DEFAULT_CONSERVATIVE_WORKING_SET_BYTES);
   assert.equal(Object.prototype.hasOwnProperty.call(unknownCaps, 'vramBytes'), false);
 });
@@ -536,7 +536,7 @@ test('PlayCanvas devices supply limits and recovery events without an extra cont
   assert.equal(caps.webgpu, true);
   assert.equal(caps.webgl2, false);
   assert.equal(caps.recommendedMaxTextureSize, 8192);
-  assert.equal(await caps.checkWebGpuAdapter(), true);
+  assert.equal(caps.webgpuApi, true);
   const app = new pc.Application();
   const second = Object.assign(new EventHandler(), {
     deviceType: 'webgl2', maxTextureSize: 1024, maxRenderBufferSize: 2048,
@@ -1370,10 +1370,10 @@ test('PlayCanvas evaluates rigid tracks and gameplay pause preserves authored an
   app.destroy();runCleanups();
 });
 
-test('SDK 4.28 profiles install only their selected PlayCanvas systems and loaders',()=>{
+test('SDK 4.29 profiles install only their selected PlayCanvas systems and loaders',()=>{
   for (const profile of ['lightweight-2d',undefined]) {
     const {sdk,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'4.28.0');
+    assert.equal(sdk.SDK_VERSION,'4.29.0');
     const app=create({profile});
     assert.ok(app instanceof PlayCanvas.AppBase);
     const world=profile!=='lightweight-2d';
@@ -2501,4 +2501,28 @@ test('IDE explains retired asset calls and automatic texture accounting',()=>{
   assert.ok(diagnostics.some(d=>d.line===2 && /loadModel.*readBytes/.test(d.message)));
   assert.ok(diagnostics.some(d=>d.line===3 && /loadTexture.*dispose/.test(d.message)));
   assert.ok(diagnostics.some(d=>d.line===4 && /measures texture savings/.test(d.message)));
+});
+
+test('Trackers share one hardware budget and one initialization report per native device',t=>{
+  const {sdk,mockWindow,create,device,runCleanups}=nativeAppTest();
+  let init=0;
+  mockWindow.__STUDYVERSE_REPORT_DIAGNOSTIC__=(payload:{stage:string})=>{
+    if (payload.stage==='init') init++;
+  };
+  const app=create();
+  t.after(()=>{app.destroy();runCleanups();});
+  const before=sdk.detectCapabilities(app);
+  for (let i=0;i<16;i++) sdk.createResourceTracker().disposeAll();
+  assert.equal(init,1);
+  assert.equal(sdk.detectCapabilities(device),before);
+  assert.ok(Object.isFrozen(before) && Object.isFrozen(before.extensions));
+  for (const key of ['recommendedDpr','webgl','checkWebGpuAdapter']) assert.equal(key in before,false);
+  mockWindow.devicePixelRatio=1;
+  assert.equal(sdk.detectCapabilities().recommendedMaxDpr,1);
+  mockWindow.__STUDYVERSE_POLICY__={workingSetBudgetBytes:10*1024**2};
+  assert.equal(sdk.detectCapabilities().workingSetBudgetBytes,10*1024**2);
+  Object.assign(device,{maxTextureSize:2048});
+  device.fire('devicerestored');
+  assert.equal(sdk.detectCapabilities(app).maxTextureSize,2048);
+  assert.equal(init,1);
 });
