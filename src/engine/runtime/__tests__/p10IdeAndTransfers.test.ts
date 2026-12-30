@@ -141,10 +141,10 @@ test('P10.04/P11.01: dependency_lock embeds cleanly in editable module JSON and 
     files: [
       {
         path: 'src/main.js',
-        content: "import * as PLAYCANVAS from 'playcanvas';\nexport function renderGame() { return !!PLAYCANVAS; }\n",
+        content: "import {AppBase as PLAYCANVAS} from 'playcanvas';\nexport function renderGame() { return !!PLAYCANVAS; }\n",
       },
     ],
-    sourceCode: "import * as PLAYCANVAS from 'playcanvas';\nexport function renderGame() { return !!PLAYCANVAS; }\n",
+    sourceCode: "import {AppBase as PLAYCANVAS} from 'playcanvas';\nexport function renderGame() { return !!PLAYCANVAS; }\n",
   });
 
   assert.ok(payload.dependency_lock);
@@ -169,7 +169,7 @@ test('P10.04/P11.01: dependency_lock embeds cleanly in editable module JSON and 
     files: [
       {
         path: 'src/main.js',
-        content: "import * as SDK from 'studyverse/sdk';\nexport function renderGame() { return !!SDK; }\n",
+        content: "import {SDK_VERSION as SDK} from 'studyverse/sdk';\nexport function renderGame() { return !!SDK; }\n",
       },
     ],
   };
@@ -343,10 +343,10 @@ test('A comment ending in punctuation cannot hide an imported HUD function', () 
   assert.equal(code.match(/__imp_0\.setText/g)?.length, 1);
 });
 
-test('SDK 10.0 rejects all previous dependency locks even when their source matches', () => {
-  for (const version of ['1.0.0','2.0.0','3.0.0','5.0.0','6.0.0','7.0.0','8.0.0','9.0.0',...Array.from({length:44},(_,minor)=>'4.'+minor+'.0')]) {
+test('SDK 11.0 rejects all previous dependency locks even when their source matches', () => {
+  for (const version of ['1.0.0','2.0.0','3.0.0','5.0.0','6.0.0','7.0.0','8.0.0','9.0.0','10.0.0',...Array.from({length:44},(_,minor)=>'4.'+minor+'.0')]) {
     for (const engine of ['none','current','previous']) {
-      const content = (engine === 'none' ? '' : "import 'playcanvas';\n") +
+      const content = (engine === 'none' ? '' : "import {Entity} from 'playcanvas';\n") +
         "import { createLoop } from 'studyverse/sdk';\nexport function renderGame(){return createLoop(()=>{});}";
       const project = { framework:'vanilla' as const, entryFile:'main.js', files:[{path:'main.js', content}] };
       const graph = resolveModuleGraph(project);

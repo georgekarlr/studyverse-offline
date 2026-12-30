@@ -2,7 +2,12 @@ import { sceneFeatures, type SceneType } from '../playCanvasTemplate';
 import * as PlayCanvas from 'playcanvas';
 import { EventHandler } from 'playcanvas';
 import { buildGuestSdkFactoryCode } from '../universal/guestSdkSource';
+import { UNIVERSAL_SDK_EXPORTS } from '../universal/universalSdkContract';
 import { buildGuestCleanupHostScript } from '../universal/sandboxBootstrap';
+
+export function testSdkFactory(imports:readonly string[]=UNIVERSAL_SDK_EXPORTS) {
+  return buildGuestSdkFactoryCode(imports,Object.keys(PlayCanvas));
+}
 
 export function loadGuestSdkInMockEnv(overrides: {
   imports?:readonly string[];
@@ -116,7 +121,7 @@ export function loadGuestSdkInMockEnv(overrides: {
     ${overrides.assetSource || ''}
     if (globalThis.Worker) Worker = globalThis.Worker;
     const mod = { exports: {} };
-    const factory = ${buildGuestSdkFactoryCode(overrides.imports)};
+    const factory = ${testSdkFactory(overrides.imports)};
     const bindPlayCanvas=factory(mod);
     return { bindPlayCanvas, sdk: mod.exports, runCleanups: runRegisteredSdkCleanups, cleanupCount:()=>__sdkCleanups.size, Worker: globalThis.Worker };
     `
@@ -202,7 +207,7 @@ export function performanceApp(env=loadGuestSdkInMockEnv({launch:'sv-game:defaul
     draws=0;
     updateCanvasSize(){}
     stats={frame:{renderStart:0},vramTotalBytes:0,cpuUpdateTime:1,cpuRenderTime:1,gpuFrameTime:undefined as number|undefined};
-    async precompile(){this.compiled++;}
+    async precompile(){this.compiled++;this.fire('precompile:start');}
     render(){this.stats.frame.renderStart=env.time;this.fire('prerender');this.draws++;this.fire('postrender');}
     step(ms:number) {
       env.stepRaf(ms);

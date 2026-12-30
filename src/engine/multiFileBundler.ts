@@ -523,7 +523,6 @@ export interface CompiledMultiFileRuntime {
   htmlEntry: boolean;
   beforeEntry: string;
   cssTags: string[];
-  cssMap: Record<string, string>;
   moduleFactories: string[];
   mountCode: string;
   resolvedGraph: ResolvedModuleGraph;
@@ -592,7 +591,6 @@ export function compileMultiFileRuntime(opts: {
   if (graphError) throw new Error(graphError.message);
   const entryModuleId = idMap.get(actualEntry) ?? actualEntry;
   const cssTags: string[] = [];
-  const cssMap: Record<string, string> = {};
   const moduleFactories: string[] = [];
 
   const reachable = new Set(resolvedGraph.reachableFiles);
@@ -605,16 +603,19 @@ export function compileMultiFileRuntime(opts: {
     const keyLiteral = JSON.stringify(moduleId);
 
     if (lang === 'css') {
-      const safeCss = (opts.codeOptimizer?.css(file.content)??file.content).replace(/<\/style>/gi, '<\\/style>');
-      if(!html||html.styles.includes(file.path))cssTags.push(
-        opaqueModuleIds
-          ? `<style>\n${safeCss}\n</style>`
-          : `<style data-file=${keyLiteral}>\n${safeCss}\n</style>`
-      );
-      cssMap[moduleId] = file.content;
-      moduleFactories.push(
-        `${keyLiteral}: function(module) { module.exports = ${JSON.stringify(file.content)}; }`
-      );
+      const applied=!html || html.styles.includes(file.path);
+      const imported=reachable.has(file.path);
+      const styleId='sv-style-'+cssTags.length;
+      if (applied) {
+        const css=(opts.codeOptimizer?.css(file.content)??file.content).replace(/<\/style/gi,'<\\/style');
+        cssTags.push(imported ? `<style id="${styleId}">${css}</style>` : `<style>${css}</style>`);
+      }
+      // An applied stylesheet is already in the DOM. Only explicit imports
+      // need a module, and unlinked HTML styles must stay inert.
+      if (imported) {
+        const value=applied ? `document.getElementById('${styleId}').textContent` : safeJsonForInlineScript(file.content);
+        moduleFactories.push(`${keyLiteral}: function(module) { module.exports = ${value}; }`);
+      }
       continue;
     }
 
@@ -692,7 +693,6 @@ export function compileMultiFileRuntime(opts: {
     htmlEntry,
     beforeEntry,
     cssTags,
-    cssMap,
     moduleFactories,
     mountCode,
     resolvedGraph,
@@ -752,7 +752,6 @@ function buildMultiFileSandboxHtmlFromCompiled(
     htmlEntry,
     beforeEntry,
     cssTags,
-    cssMap,
     moduleFactories,
     mountCode,
   } = compiled;
@@ -778,7 +777,6 @@ ${cssTags.join('\n')}
   var __item = ${serializedItem};
   var __container = document.getElementById('game-root');
   var __cleanupFn = null;
-  window.__STUDYVERSE_CSS__ = ${safeJsonForInlineScript(cssMap).replace(/<\/script>/gi, '<\\/script>')};
   ${buildGuestPolicyAndDiagnosticsScript({
     diagnosticEventType: 'STUDYVERSE_GRAPHICS_DIAGNOSTIC',
     policy: { ...buildAdvisoryRuntimePolicy(), ...(opts.runtimePolicy ?? {}) },

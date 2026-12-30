@@ -42,7 +42,7 @@ export function buildUniversalPackageCapabilityText(options?: { isHtmlEntry?: bo
   if (options?.isHtmlEntry) {
     return [
       '### Offline packages and optional SDK (`index.html` profile)',
-      '- Use HTML for accessible interfaces and relative ES modules for behavior. In the local external module script you may import `studyverse/sdk` and use `window.StudyVerseAssets`. Keep `window.GameSDK.module` for item access and submission. Bundled game engines require the JavaScript entry profile.',
+      '- Use HTML for accessible interfaces and relative ES modules for behavior. In the local external module script you may use named imports from `studyverse/sdk` and use `window.StudyVerseAssets`. Keep `window.GameSDK.module` for item access and submission. Bundled game engines require the JavaScript entry profile.',
       `- Optional StudyVerse SDK v${UNIVERSAL_SDK_VERSION} utilities available to this profile:`,
       sdkLines,
     ].join('\n');
@@ -69,7 +69,7 @@ export function buildUniversalPackageCapabilityText(options?: { isHtmlEntry?: bo
   return [
     '### Pinned offline dependencies & optional `studyverse/sdk` (code-resolved)',
     '- Write standard ES `import` statements; StudyVerse resolves supported local packages automatically from your code and generates deterministic dependency locks with zero CDN calls or user engine checkboxes.',
-    '- Use PlayCanvas for game rendering. Use native bounds and fixed gameplay steps. Only import AmmoPhysicsWorld by name when using rigid bodies. Use named loadKtx2 from studyverse/sdk for Basis textures.',
+    '- Use only named imports and named re-exports from `playcanvas` and `studyverse/sdk`. Use PlayCanvas for game rendering. Use native bounds and fixed gameplay steps. Only import AmmoPhysicsWorld by name when using rigid bodies. Use named loadKtx2 from studyverse/sdk for Basis textures.',
     `- **Optional \`studyverse/sdk\` v${UNIVERSAL_SDK_VERSION}** (import only what helps; never forces a game template):`,
     sdkLines,
     '- **Registered offline package catalog**:',

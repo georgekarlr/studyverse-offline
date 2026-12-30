@@ -1,9 +1,8 @@
 // The engine linker and guest SDK must agree about native dependencies.
-// A namespace import can use any export. Named imports include aliases and
-// re-exports resolved across the project's complete module graph.
-export function playCanvasFeatures(sdk?:readonly string[], engine?:readonly string[], assets?:readonly string[]) {
-  const uses=(name:string)=>!sdk || sdk.includes(name);
-  const has=(name:string)=>!engine || engine.includes(name);
+// The graph resolves aliases and named re-exports before selecting features.
+export function playCanvasFeatures(sdk:readonly string[], engine:readonly string[], assets?:readonly string[]) {
+  const uses=(name:string)=>sdk.includes(name);
+  const has=(name:string)=>engine.includes(name);
   const effects=uses('registerGraphicsEffects');
   const camera=effects && has('CameraFrame');
   const shadows=effects && has('LightComponentSystem');

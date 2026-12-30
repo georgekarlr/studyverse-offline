@@ -123,7 +123,6 @@ export function buildRunnableAppHtml(opts: BuildRunnableAppOptions, inline?: {
     htmlEntry,
     beforeEntry,
     cssTags,
-    cssMap,
     moduleFactories,
     mountCode,
     resolvedGraph,
@@ -194,7 +193,6 @@ ${configBlock}
   var __banner = document.getElementById('sv-standalone-banner');
   var __bannerText = document.getElementById('sv-standalone-text');
   var __resetBtn = document.getElementById('sv-standalone-reset');
-  window.__STUDYVERSE_CSS__ = ${serializeJsonForScriptTag(cssMap)};
   ${STANDARD_STANDALONE_SETUP}
   ${htmlEntry?"if(__standalonePresentation)document.documentElement.classList.add('sv-html-entry');":''}
 

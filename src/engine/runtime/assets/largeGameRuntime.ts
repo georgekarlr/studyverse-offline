@@ -1,5 +1,5 @@
 // Guest-only helpers. No external URLs, host credentials or file system access.
-export const LARGE_GAME_RUNTIME = String.raw`
+export const STREAM_CREDIT = String.raw`
   // Leave headroom for simultaneous scene and UI reads under the managed
   // host's refillable 32 MiB/s allowance. Never bypass the host ledger.
   let __streamCredit = 128 * __chunkBytes, __streamAt = performance.now();
@@ -18,6 +18,9 @@ export const LARGE_GAME_RUNTIME = String.raw`
       await new Promise(resolve => setTimeout(resolve,Math.ceil((length-__streamCredit)*1000/(30*__chunkBytes))));
     }
   }
+`;
+
+export const STREAM_ASSET=String.raw`
   async function* __streamAsset(path, opts = {}, stop) {
     const clean = __normAssetPath(path);
     const entry = __assetManifest.get(clean);
@@ -66,6 +69,9 @@ export const LARGE_GAME_RUNTIME = String.raw`
     }
   }
 
+`;
+
+export const READ_RANGES=String.raw`
   // Gather nearby model sections into bounded broker requests. Return exact
   // independent slices in the caller's order, even for overlapping ranges.
   async function __readRanges(path,ranges,opts={}) {
@@ -105,6 +111,9 @@ export const LARGE_GAME_RUNTIME = String.raw`
     return result;
   }
 
+`;
+
+export const COLLECT_STREAM=String.raw`
   // Both full assets and individual mip levels have exact bounds. Keep
   // a single private range as-is and allocate longer buffers on demand.
   async function __collectStream(path,opts,stop) {
@@ -122,6 +131,9 @@ export const LARGE_GAME_RUNTIME = String.raw`
     return out;
   }
 
+`;
+
+export const READ_LARGE_ASSET=String.raw`
   // A progressive prefetch and a native decoder share the same full-read
   // transaction. Only the individual chunks occupy host transfer slots.
   function __readLargeAsset(path,size,revision,coalesceKey,opts,consume,stop) {

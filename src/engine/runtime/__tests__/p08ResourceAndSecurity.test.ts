@@ -1,4 +1,4 @@
-import { initOptions, initializeNativeApp } from './playCanvasHarness';
+import { testSdkFactory, initOptions, initializeNativeApp } from './playCanvasHarness';
 import { test } from 'node:test';
 import * as PlayCanvas from 'playcanvas';
 import { EventHandler } from 'playcanvas';
@@ -17,7 +17,6 @@ import {
   UNIVERSAL_SDK_EXPORTS,
   UNIVERSAL_SDK_SERVICES,
 } from '../universal/universalSdkContract';
-import { buildGuestSdkFactoryCode } from '../universal/guestSdkSource';
 import { FRAME_TOOLS_SOURCE } from '../universal/frameToolsSource';
 import { loadGuestSdkInMockEnv, nativeAppTest, performanceApp } from './playCanvasHarness';
 import { buildGuestPolicyAndDiagnosticsScript } from '../universal/sandboxBootstrap';
@@ -574,7 +573,7 @@ test('Engine tick owns precompilation, profiling, pause, resume and disposal', a
       deviceType: 'webgl2', canvas: {}, contextLost: false,
       gpuProfiler: {frameTime: 3.5 as number | undefined},
     });
-    async precompile() { compiled++; }
+    async precompile() { compiled++;this.fire('precompile:start'); }
     render() {}
   }
   const pc = env.bindPlayCanvas({AppBase: App});
@@ -620,7 +619,7 @@ test('Engine tick owns precompilation, profiling, pause, resume and disposal', a
 });
 
 test('Retired graphics implementations stay out of the sandbox', () => {
-  assert.doesNotMatch(buildGuestSdkFactoryCode(),
+  assert.doesNotMatch(testSdkFactory(),
     /createGameRenderer|prepareWebGLPrograms|createGpuCullingBatch|createVisibilityQueries|pollDisjointTimerQuery/);
 });
 
@@ -1564,10 +1563,10 @@ test('PlayCanvas evaluates rigid tracks and gameplay pause preserves authored an
   app.destroy();runCleanups();
 });
 
-test('SDK 10.0 starters install only their selected PlayCanvas systems and loaders',()=>{
+test('SDK 11.0 starters install only their selected PlayCanvas systems and loaders',()=>{
   for (const scene of ['sprites','lit']) {
     const {sdk,pc,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'10.0.0');
+    assert.equal(sdk.SDK_VERSION,'11.0.0');
     assert.equal('Application' in pc,false);
     const app=create({scene});
     assert.ok(app instanceof PlayCanvas.AppBase);
@@ -2469,7 +2468,7 @@ test('Sandbox disposal destroys a remaining native app once and skips already de
 test('Whole-scene precompile is the default and visibility filtering is opt in for both warmup APIs',async()=>{
   const {sdk,app,runCleanups}=performanceApp();
   const modes:boolean[]=[];
-  Object.assign(app,{precompile:async (options:{frustumCulling:boolean})=>{modes.push(options.frustumCulling);}});
+  Object.assign(app,{precompile:async (options:{frustumCulling:boolean})=>{modes.push(options.frustumCulling);app.fire('precompile:start');}});
   assert.ok(await sdk.prewarmShaders(app,app.scene));
   assert.ok(await sdk.prewarmShaders(app,app.scene,{frustumCulling:true}));
   const loop=sdk.createLoop(()=>{}, {frustumCulling:true});
@@ -2497,7 +2496,7 @@ test('Shader warmup uses the same opted-in camera passes as the next native draw
   }));
   const snapshot=()=>frames.map(frame=>frame.cameraComponent.framePasses.length);
   const compiled:number[][]=[];
-  Object.assign(app,{async precompile(){compiled.push(snapshot());}});
+  Object.assign(app,{async precompile(){compiled.push(snapshot());app.fire('precompile:start');}});
   const loop=sdk.createLoop(()=>{});
   assert.equal(await sdk.prewarmShaders(app,app.scene),false);
   assert.deepEqual(snapshot(),[1,1,1]);

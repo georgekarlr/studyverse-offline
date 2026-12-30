@@ -3,11 +3,14 @@ import {assetLane} from './assetLane';
 
 // Emitted inside the isolated guest. All reads still use the launch's broker.
 export const ASSET_HINTS = String.raw`
-  const __assetJobs = new Set();
   // Immutable hints are shared by the asset queues and the lazy SDK.
   const {deviceMemory:__assetRam=0,hardwareConcurrency:__assetThreads=0}=
     typeof navigator==='object' ? navigator : {};
   const __lowMemory=__assetRam>0 && __assetRam<=2;
+`;
+
+export const ASSET_JOBS=String.raw`
+  const __assetJobs = new Set();
   function __smallWorkingSet() {
     const budget=__policy?.workingSetBudgetBytes;
     return __underPressure || __lowMemory || (budget>0 && budget<=64*1024*1024);
@@ -18,11 +21,14 @@ export const ASSET_HINTS = String.raw`
 
 `;
 
-export const ASSET_LANES=String.raw`
+export const BITMAP_BUDGET=String.raw`
   function __bitmapReadBudget(){
     return Math.min(16*__chunkBytes,(__policy?.workingSetBudgetBytes || 96*__chunkBytes)/8);
   }
 
+`;
+
+export const ASSET_LANES=String.raw`
   const __laneCapacity={
     check:__checkAssetWork,background:__isBackground,
     get contexts(){return __loadContexts;},

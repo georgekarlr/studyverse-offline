@@ -36,10 +36,9 @@ const services = {
   ],
 };
 
-function requiredExports(graph: ResolvedModuleGraph, entries: EngineIndex['entries'],manifest?:readonly AssetDescriptorEntry[]) {
-  if (!graph.playCanvasImports) return Object.keys(entries);
+function requiredExports(graph: ResolvedModuleGraph,manifest?:readonly AssetDescriptorEntry[]) {
   const names = new Set(graph.playCanvasImports);
-  const uses = (name: string) => !graph.sdkImports || graph.sdkImports.includes(name);
+  const uses = (name: string) => graph.sdkImports.includes(name);
   if (uses('registerPlayCanvasApp')) {
     for (const name of managed) names.add(name);
     const features=playCanvasFeatures(graph.sdkImports,graph.playCanvasImports,graph.assetMethods);
@@ -85,7 +84,7 @@ export function linkPlayCanvas(bundle: LocalEngineBundle<string>, graph: Resolve
   if (!index) throw Error('Prepare the offline PlayCanvas package.');
   const {entries,chunks}=index;
   const selected=new Set<string>();
-  const roots=requiredExports(graph,entries,manifest).map(name=>{
+  const roots=requiredExports(graph,manifest).map(name=>{
     if (!Object.hasOwn(entries,name)) throw Error(`Unknown PlayCanvas export "${name}".`);
     return entries[name];
   });

@@ -1,12 +1,13 @@
 // Guest-only, one self-contained module and one in-flight batch per worker.
 // No host imports, shared memory or external worker URLs.
-export const PROJECT_WASM_RUNTIME = String.raw`
-  const __largeTasks = new Set();
+export function projectWasmRuntime(run:boolean,physics:boolean,pool:boolean) {
+  return String.raw`
+  ${run || physics ? 'const __largeTasks = new Set();' : ''}
   const __wasmModules = new Map();
   const __wasmCompiling = new Map();
   function __stopProjectWasm() {
-    for (const cancel of __largeTasks) { try { cancel(); } catch {} }
-    __largeTasks.clear();
+    ${run || physics ? `for (const cancel of __largeTasks) { try { cancel(); } catch {} }
+    __largeTasks.clear();` : ''}
     __wasmModules.clear();
     __wasmCompiling.clear();
   }
@@ -51,6 +52,13 @@ export const PROJECT_WASM_RUNTIME = String.raw`
     return task;
   }
 
+  ${run ? RUN_WASM : ''}
+  ${physics ? PHYSICS_WORKER : ''}
+  ${pool ? PHYSICS_POOL : ''}
+`;
+}
+
+const RUN_WASM=String.raw`
   // Each job gets a fresh instance, a bounded lifetime and numeric inputs.
   // Imported functions and shared memory are deliberately unavailable here.
   async function __runWasm(path, name, args = [], opts = {}) {
@@ -90,6 +98,9 @@ export const PROJECT_WASM_RUNTIME = String.raw`
     });
   }
 
+`;
+
+const PHYSICS_WORKER=String.raw`
   let __physicsWorkers=0, __physicsBatches=0;
   async function __createPhysicsWorker(path, options={}) {
     const {signal}=options;
@@ -171,6 +182,9 @@ export const PROJECT_WASM_RUNTIME = String.raw`
     return Object.freeze({step,dispose,get busy(){return !!pending;},get disposed(){return closed;}});
   }
 
+`;
+
+const PHYSICS_POOL=String.raw`
   // Independent records only. Each lane owns its module instance and private
   // memory. A batch is published only after every partition has succeeded.
   async function __createPhysicsPool(path,options={}) {

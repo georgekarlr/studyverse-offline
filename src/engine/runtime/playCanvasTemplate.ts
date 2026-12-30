@@ -1,18 +1,18 @@
 // Authoring only. The generated game imports native constructors by name,
 // so the offline linker can omit all unselected systems and handlers.
-export const sceneTypes = {sprites:'2D sprites', unlit:'Unlit 3D', lit:'Lit 3D'} as const;
+export const sceneTypes = {sprites:'2D sprites', procedural:'Procedural 3D', unlit:'Unlit 3D', lit:'Lit 3D'} as const;
 export type SceneType = keyof typeof sceneTypes;
 
 export function sceneFeatures(type:SceneType) {
   const systems=['CameraComponentSystem'];
-  const handlers=['TextureHandler'];
+  const handlers=type==='procedural' ? [] : ['TextureHandler'];
   if (type==='sprites') {
     systems.push('SpriteComponentSystem');
     handlers.push('TextureAtlasHandler','SpriteHandler');
   } else {
     systems.push('RenderComponentSystem');
     if (type==='lit') systems.push('LightComponentSystem');
-    handlers.push('RenderHandler');
+    if (type!=='procedural') handlers.push('RenderHandler');
   }
   return {systems,handlers};
 }
@@ -24,8 +24,7 @@ export function playCanvasTemplate(type:SceneType) {
     else app.scene.lighting.shadowsEnabled = false;`;
   return `import {
   AppBase, AppOptions, createGraphicsDevice, DEVICETYPE_WEBGPU, DEVICETYPE_WEBGL2,
-  ${systems.join(', ')},
-  ${handlers.join(', ')}
+  ${[...systems,...handlers].join(', ')}
 } from 'playcanvas';
 import { registerPlayCanvasApp } from 'studyverse/sdk';
 
@@ -42,8 +41,7 @@ export async function createScene(canvas, signal) {
     const options = new AppOptions();
     options.graphicsDevice = device;
     options.devtools = false;
-    options.componentSystems = [${systems.join(', ')}];
-    options.resourceHandlers = [${handlers.join(', ')}];
+    options.componentSystems = [${systems.join(', ')}];${handlers.length ? `\n    options.resourceHandlers = [${handlers.join(', ')}];` : ''}
     app.init(options);${lighting}
     registerPlayCanvasApp(app);
     return app;

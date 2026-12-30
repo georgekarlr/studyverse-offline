@@ -122,7 +122,6 @@ export function buildIndependentSandboxDocument(
     requestSaveCheckpoint: gameState => sendReq('STUDYVERSE_INDEPENDENT_SAVE_CHECKPOINT', { state: gameState }),
     requestExit: () => sendReq('STUDYVERSE_INDEPENDENT_REQUEST_EXIT')
   });
-  window.__STUDYVERSE_CSS__ = ${json(compiled.cssMap)};
   ${buildGuestModuleLoaderScript(compiled.moduleFactories, 'Independent game module unavailable.')}
   function receive(event) {
     const d = event.data;

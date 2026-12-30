@@ -59,13 +59,11 @@ export interface ResolvedModuleGraph {
   cycles: string[][];
   packages: RegisteredPackageEntry[];
   builtinIds: readonly string[];
-  /** Undefined when any module can access the full SDK namespace. */
-  sdkImports?: readonly string[];
+  sdkImports: readonly string[];
   /** Reachable direct calls only. Opaque use keeps the complete asset API. */
   assetMethods?:readonly string[];
   usesAssetWorker:boolean;
-  /** Missing for namespace, default or dynamic PlayCanvas access. */
-  playCanvasImports?: readonly string[];
+  playCanvasImports: readonly string[];
   requiredBundleIds: readonly PackageBundleId[];
   requiresWasm: boolean;
   requiresWorkerBlob: boolean;
@@ -1426,6 +1424,16 @@ export function transformUniversalModuleSource(
     i++;
   }
 
+  // Package factories are closed over exactly the requested public names.
+  // Local modules can still be imported as namespaces or loaded on demand.
+  for (const imp of imports) {
+    if (imp.packageName!=='playcanvas' && imp.packageName!==UNIVERSAL_SDK_PACKAGE_NAME) continue;
+    if (!imp.namedImports?.length || imp.namedImports.includes('default')) {
+      const example=imp.packageName==='playcanvas' ? 'AppBase, AppOptions' : 'registerPlayCanvasApp';
+      diagnostics.push({filePath,line:imp.line,severity:'error',
+        message:`Use named imports or named re-exports for ${imp.packageName}. Example: import { ${example} } from '${imp.packageName}';`});
+    }
+  }
   if (liveExports.length > 0) {
     out += `\n${liveExports.join('\n')}\n`;
   }
@@ -1679,8 +1687,8 @@ function analyzeGraph(opts: GraphInput, files: Map<string, TransformedJsModule>,
   const adj = new Map<string, string[]>();
   const detectedPackages = new Map<string, RegisteredPackageEntry>();
   const builtinIdsSet = new Set<string>();
-  let sdkImports: Set<string> | undefined = new Set();
-  let playCanvasImports: Set<string> | undefined = new Set();
+  const sdkImports=new Set<string>();
+  const playCanvasImports=new Set<string>();
   const requiredBundleIdsSet = new Set<PackageBundleId>();
   const usage=new Map<string,ReturnType<typeof inspectRuntimeUsage>>();
 
@@ -1756,17 +1764,12 @@ function analyzeGraph(opts: GraphInput, files: Map<string, TransformedJsModule>,
     }
     for (const imp of files.get(path)?.imports ?? []) {
       if (imp.resolvedPath===UNIVERSAL_SDK_BUILTIN_ID) {
+        for (const name of imp.namedImports ?? []) sdkImports.add(name);
         if (imp.namedImports?.includes('loadKtx2')) {
           requiredBundleIdsSet.add('basis');
           requiresWorkerBlob=true;
         }
         if (imp.namedImports?.includes('createWorker')) requiresWorkerBlob=true;
-      }
-      if (sdkImports && imp.resolvedPath === UNIVERSAL_SDK_BUILTIN_ID && imp.kind !== 'side_effect') {
-        // Namespace, wildcard re-export, default and dynamic access can read
-        // any property. Never infer helper names from arbitrary game text.
-        if (!imp.namedImports) sdkImports = undefined;
-        else for (const name of imp.namedImports) sdkImports.add(name);
       }
       if (imp.resolvedPath && imp.resolvedPath.startsWith('__builtin:')) {
         builtinIdsSet.add(imp.resolvedPath);
@@ -1779,10 +1782,9 @@ function analyzeGraph(opts: GraphInput, files: Map<string, TransformedJsModule>,
       if (imp.packageName && imp.resolvedPath && imp.resolvedPath.startsWith('__builtin:')) {
         const pkg = getRegisteredPackage(imp.packageName);
         if (pkg) {
-          if (pkg.name==='playcanvas' && imp.kind!=='side_effect') {
-            if (!imp.namedImports) playCanvasImports=undefined;
-            else for (const name of imp.namedImports) {
-              playCanvasImports?.add(name);
+          if (pkg.name==='playcanvas') {
+            for (const name of imp.namedImports ?? []) {
+              playCanvasImports.add(name);
               if (name==='AmmoPhysicsWorld') requiredBundleIdsSet.add('ammo');
             }
           }
@@ -1812,10 +1814,10 @@ function analyzeGraph(opts: GraphInput, files: Map<string, TransformedJsModule>,
     cycles,
     packages,
     builtinIds,
-    sdkImports: sdkImports && [...sdkImports],
+    sdkImports: [...sdkImports],
     assetMethods:assetMethods && [...assetMethods],
     usesAssetWorker,
-    playCanvasImports: playCanvasImports && [...playCanvasImports],
+    playCanvasImports: [...playCanvasImports],
     requiredBundleIds,
     requiresWasm,
     requiresWorkerBlob,

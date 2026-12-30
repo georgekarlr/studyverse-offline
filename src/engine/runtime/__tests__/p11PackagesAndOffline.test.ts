@@ -137,10 +137,10 @@ test('P11.01/P11.03: .studyverse-package.zip exports & imports across all catego
     files: [
       {
         path: 'src/main.js',
-        content: "import * as PLAYCANVAS from 'playcanvas';\nexport function mountAdventure(){ return { PLAYCANVAS, dispose(){} }; }\n",
+        content: "import {AppBase as PLAYCANVAS} from 'playcanvas';\nexport function mountAdventure(){ return { PLAYCANVAS, dispose(){} }; }\n",
       },
     ],
-    source_code: "import * as PLAYCANVAS from 'playcanvas';\nexport function mountAdventure(){ return { PLAYCANVAS, dispose(){} }; }\n",
+    source_code: "import {AppBase as PLAYCANVAS} from 'playcanvas';\nexport function mountAdventure(){ return { PLAYCANVAS, dispose(){} }; }\n",
     assets: [
       { path: 'assets/hero.png', bytes: MINIMAL_PNG },
       { path: 'audio/blip.wav', bytes: MINIMAL_WAV },

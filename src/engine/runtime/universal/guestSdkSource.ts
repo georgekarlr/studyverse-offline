@@ -30,9 +30,8 @@ import {
  * allocated unless game code calls `load('__builtin:studyverse/sdk')` /
  * `import ... from 'studyverse/sdk'`.
  */
-export function buildGuestSdkFactoryCode(imports?: readonly string[],engineImports?:readonly string[],assetMethods?:readonly string[]): string {
-  const names = imports === undefined ? UNIVERSAL_SDK_EXPORTS :
-    UNIVERSAL_SDK_EXPORTS.filter(name => imports.includes(name));
+export function buildGuestSdkFactoryCode(imports:readonly string[],engineImports:readonly string[]=[],assetMethods?:readonly string[]): string {
+  const names = UNIVERSAL_SDK_EXPORTS.filter(name => imports.includes(name));
   const needed = new Set<UniversalSdkExportName>(names);
   for (const name of needed) {
     for (const dependency of dependencies[name] ?? []) needed.add(dependency);
@@ -81,7 +80,7 @@ export function buildGuestSdkFactoryCode(imports?: readonly string[],engineImpor
     return library=>library;
   }`;
   }
-  const motion=motionSource(!engineImports || engineImports.includes('RigidBodyComponentSystem'),
+  const motion=motionSource(engineImports.includes('RigidBodyComponentSystem'),
     needed.has('registerGameplayMotion'),needed.has('isGameplayPaused'));
   const core = `${base}
   ${budgetSource}
@@ -121,8 +120,7 @@ export function buildGuestSdkFactoryCode(imports?: readonly string[],engineImpor
   ${diagnosticSource}
 
 `;
-  // Select only trusted contract names. Unknown or computed namespace access
-  // keeps the complete public interface. Dependencies stay private.
+  // Export only the requested contract names. Dependencies stay private.
   return `${core}${source}
   module.exports = Object.freeze({__esModule:true,${fields.join(',')}});
   return bindPlayCanvas;
@@ -132,7 +130,7 @@ export function buildGuestSdkFactoryCode(imports?: readonly string[],engineImpor
 // The module loader caches only exports. Share the private return value of
 // the SDK factory with the trusted engine factory, regardless of import order.
 export function createGuestSdkModuleFactoryProperty(
-  imports?: readonly string[], engineFactory?: string, engineImports?:readonly string[], assetMethods?:readonly string[],
+  imports:readonly string[], engineFactory:string|undefined, engineImports:readonly string[], assetMethods?:readonly string[],
 ): string {
   const key = JSON.stringify(UNIVERSAL_SDK_BUILTIN_ID);
   const factory = buildGuestSdkFactoryCode(imports,engineImports,assetMethods);
@@ -209,8 +207,8 @@ const independent = new Set<UniversalSdkExportName>([
   'el','mountCustomElement','createWorker','estimateResourceBytes','createObjectPool','supportsWasmSimd'
 ]);
 
-export function needsEngineBridge(names?:readonly string[]) {
-  return names===undefined || names.some(name=>!independent.has(name as UniversalSdkExportName));
+export function needsEngineBridge(names:readonly string[]) {
+  return names.some(name=>!independent.has(name as UniversalSdkExportName));
 }
 
 const dependencies: Partial<Record<UniversalSdkExportName, readonly UniversalSdkExportName[]>> = {
@@ -1087,6 +1085,7 @@ const services: Record<UniversalSdkExportName, ServiceSource> = {
     var restoring = false;
     var rebuilding = false;
     var recoveryFailed = false;
+    let pendingResume=0;
 
     function runSafe(fn, a, b) {
       if (typeof fn !== 'function') return undefined;
@@ -1097,6 +1096,7 @@ const services: Record<UniversalSdkExportName, ServiceSource> = {
       if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
       if (disposed) return;
       generation++;
+      pendingResume=0;
       restoring = true; rebuilding = false; recoveryFailed = false;
       runSafe(h.onStopLoop);
       runSafe(h.onSuspendInput);
@@ -1109,47 +1109,38 @@ const services: Record<UniversalSdkExportName, ServiceSource> = {
       if (typeof h.onLost === 'function') h.onLost(ev, generation);
     }
 
+    function current(gen) {return !disposed && gen===generation;}
+    function resumeLoop() {
+      if (!pendingResume || pageHidden || !current(pendingResume)) return;
+      const gen=pendingResume;
+      pendingResume=0;
+      runSafe(h.onResumeLoop,gen);
+    }
     function onRestored(ev) {
       if (disposed || !restoring || rebuilding) return;
-      var activeGen = generation;
-      rebuilding = true;
-      runSafe(h.onRestoring, activeGen);
-      if (typeof h.onRebuildResources === 'function') {
-        Promise.resolve().then(function() {
-          return h.onRebuildResources(activeGen, ev);
-        }).then(function() {
-          if (disposed || activeGen !== generation) return;
-          restoring = false; rebuilding = false; recoveryFailed = false;
-          if (!pageHidden) runSafe(h.onResumeLoop, activeGen);
-          emitSdkDiagnostic({
-            code: 37442,
-            stage: 'recovery',
-            severity: 'info',
-            recoveryStatus: 'restored'
-          });
-          if (typeof h.onRestored === 'function') h.onRestored(ev, activeGen);
-        }, function(err) {
-          if (disposed || activeGen !== generation) return;
-          restoring = false; rebuilding = false; recoveryFailed = true;
-          emitSdkDiagnostic({
-            code: 'context_restore_failed',
-            stage: 'recovery',
-            severity: 'error',
-            recoveryStatus: 'failed'
-          });
-          if (typeof h.onRestoreFailed === 'function') h.onRestoreFailed(err, activeGen);
-        });
-      } else {
-        restoring = false; rebuilding = false; recoveryFailed = false;
-        if (!pageHidden) runSafe(h.onResumeLoop, activeGen);
-        emitSdkDiagnostic({
-          code: 37442,
-          stage: 'recovery',
-          severity: 'info',
-          recoveryStatus: 'restored'
-        });
-        if (typeof h.onRestored === 'function') h.onRestored(ev, activeGen);
+      const gen=generation;
+      rebuilding=true;
+      runSafe(h.onRestoring,gen);
+      function restored(){
+        if (!current(gen)) return;
+        restoring=rebuilding=recoveryFailed=false;
+        pendingResume=gen;
+        resumeLoop();
+        if (!current(gen)) return;
+        emitSdkDiagnostic({code:37442,stage:'recovery',severity:'info',recoveryStatus:'restored'});
+        runSafe(h.onRestored,ev,gen);
       }
+      if (typeof h.onRebuildResources!=='function') return restored();
+      Promise.resolve().then(()=>{
+        // Loss or disposal may have happened before the queued rebuild ran.
+        if (current(gen)) return h.onRebuildResources(gen,ev);
+      }).then(restored,error=>{
+        if (!current(gen)) return;
+        restoring=rebuilding=false;
+        recoveryFailed=true;
+        emitSdkDiagnostic({code:'context_restore_failed',stage:'recovery',severity:'error',recoveryStatus:'failed'});
+        runSafe(h.onRestoreFailed,error,gen);
+      });
     }
 
     function onPageHide(ev) {
@@ -1160,7 +1151,10 @@ const services: Record<UniversalSdkExportName, ServiceSource> = {
     function onVisibilityChange(restored) {
       if (disposed) return;
       if (pageHidden) runSafe(h.onPause, false);
-      else if (!restoring && !recoveryFailed) runSafe(h.onResume, restored);
+      else if (!restoring && !recoveryFailed) {
+        resumeLoop();
+        if (!disposed && !restoring) runSafe(h.onResume, restored);
+      }
     }
 
     var device = target && playCanvasDevice(target);
@@ -1176,6 +1170,8 @@ const services: Record<UniversalSdkExportName, ServiceSource> = {
       if (disposed) return;
       disposed = true;
       if (typeof untrack==='function') untrack();
+      pendingResume=0;
+      restoring=rebuilding=false;
       device.off('devicelost',onLost);
       device.off('devicerestored',onRestored);
       device.off('destroy',dispose);

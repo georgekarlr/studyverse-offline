@@ -1,8 +1,7 @@
 // Runtime-only texture choices. Raw bytes, object URLs and saved assets remain exact.
 export const RASTER_TYPES = ['image/jpeg','image/png','image/webp','image/avif'] as const;
-export const TEXTURE_POLICY = String.raw`
-  let __textureMode='auto', __optimizedTextures=0, __avoidedTextureBytes=0;
-  const __rasterTypes=new Set(${JSON.stringify(RASTER_TYPES)});
+export const TEXTURE_LIMITS = String.raw`
+  let __textureMode='auto';
   function __setTextureQuality(mode) {
     if (!['auto','performance','balanced','high','ultra','original'].includes(mode))
       throw Error('Unknown texture quality.');
@@ -25,6 +24,10 @@ export const TEXTURE_POLICY = String.raw`
     const policyLimit=__policy?.recommendedMaxTextureSize;
     return policyLimit>0 ? Math.min(policyLimit,__automaticEdge) : __automaticEdge;
   }
+`;
+
+export const TEXTURE_POLICY = String.raw`
+  let __optimizedTextures=0, __avoidedTextureBytes=0;
   function __fitTexture(w,h,limit) {
     if (!Number.isSafeInteger(w) || !Number.isSafeInteger(h) || w<1 || h<1 ||
         w>8192 || h>8192 || Math.max(w,h)<=limit) return null;

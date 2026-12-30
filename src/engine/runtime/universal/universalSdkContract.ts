@@ -8,7 +8,7 @@
 
 export const UNIVERSAL_SDK_PACKAGE_NAME = 'studyverse/sdk';
 export const UNIVERSAL_SDK_BUILTIN_ID = '__builtin:studyverse/sdk';
-export const UNIVERSAL_SDK_VERSION = '10.0.0';
+export const UNIVERSAL_SDK_VERSION = '11.0.0';
 
 export const UNIVERSAL_SDK_EXPORTS = [
   'SDK_VERSION',
@@ -112,7 +112,7 @@ export const UNIVERSAL_SDK_SERVICES: readonly UniversalSdkServiceDescriptor[] = 
   },
   {
     name: 'attachContextLossHandler',
-    summary: 'Pass the PlayCanvas application, device or its canvas for native device loss and recovery events. Coordinates page suspension, loop stop, generation-checked rebuild and failure reporting.',
+    summary: 'Pass the PlayCanvas application, device or its canvas for native device loss and recovery events. Skips stale rebuilds on disposal or another device loss. Defers onResumeLoop until the page is visible after recovery.',
   },
   {
     name: 'createWorker',

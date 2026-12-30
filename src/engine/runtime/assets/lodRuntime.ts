@@ -1,7 +1,7 @@
 import {DEVICE_TIER,LOD_SCALE} from '../universal/profileSource';
 
 // Link the distance selector with either resident PlayCanvas levels or
-// asynchronous project assets. Only streamed levels depend on the broker.
+// asynchronous project assets. Only the load callback can require asset bytes.
 export const LOD_SELECTION=String.raw`
   // The SDK publishes scale once per profile change, independent of texture size.
   const __lodScales=Object.freeze(${JSON.stringify(LOD_SCALE)});
@@ -110,7 +110,23 @@ export const STREAMED_LOD=String.raw`
     if (__lodScale===undefined)
       __defaultLodScale=__lodScales[__deviceTier(__assetThreads,__assetRam,__smallWorkingSet())];
   }
-  // Keep the current model until its replacement is ready.
+  // Retries and neighbouring controllers can receive the very same native
+  // asset. Hold its identity until all overlapping loads of this path settle.
+  const __lodPaths=new Map();
+  function __drainLod(path,slot){
+    if (slot.pending) return;
+    let failure;
+    for (const [value,owner] of slot.live) {
+      if (owner.refs) continue;
+      slot.live.delete(value);
+      try {owner.unload(value);} catch (error) {failure ??= error;}
+    }
+    if (!slot.pending && !slot.live.size && __lodPaths.get(path)===slot) __lodPaths.delete(path);
+    if (failure) throw failure;
+  }
+  function __releaseLod(owner){
+    if (owner && --owner.refs===0) __drainLod(owner.path,owner.slot);
+  }
   function __createStreamedLod(levels,options) {
     if (typeof options?.load!=='function' || typeof options?.unload!=='function' || typeof options?.show!=='function')
       throw Error('Provide LOD levels and load, show and unload callbacks.');
@@ -119,55 +135,68 @@ export const STREAMED_LOD=String.raw`
       if (!__assetManifest.has(path)) throw Error('Missing LOD asset.');
       return {path,distance:l.distance};
     });
-    let active = -1, current, ready, pending, disposed = false;
-    function drop(index, value) {
-      if (index < 0) return;
-      try { options.unload(value); } finally { __studyVerseAssetsApi.release(entries[index].path); }
-    }
+    let active=-1, current, ready, pending, disposed=false, selection=0;
     function dispose() {
       if (disposed) return;
-      disposed = true;
+      disposed=true;
       __assetJobs.delete(dispose);
-      pending?.controller.abort();
-      pending = null;
-      const old = current;
-      ready = current = null;
-      drop(active, old);
+      const job=pending, old=current;
+      pending=ready=current=null;
+      job?.controller.abort();
+      __releaseLod(old);
     }
     __assetJobs.add(dispose);
-    function update(distance, tier = 'auto') {
-      if (disposed || !Number.isFinite(distance) || distance < 0) return Promise.reject(Error('Invalid LOD update.'));
-      const next=__lodIndex(entries,pending?.index ?? active,distance,tier);
-      if (pending) {
-        if (pending.index === next) return pending.promise;
-        pending.controller.abort();
-        pending = null;
-      }
-      // Reuse the successful load across camera updates and cancelled switches.
-      if (active === next) return ready;
-      const job = {index:next, controller:new AbortController()};
-      pending = job;
-      job.promise = Promise.resolve().then(async () => {
-        if (job !== pending) return;
-        const value = await options.load(entries[next].path, job.controller.signal);
-        if (disposed || job !== pending) { drop(next,value); return; }
-        try { options.show(value); } catch (err) { drop(next,value); throw err; }
-        // The callback can dispose the group or select a different level.
-        // Until publication the job still owns this value, even on reentry.
-        if (disposed || job !== pending) { drop(next,value); return; }
-        const previous = active, old = current;
-        active = next;
-        current = value;
-        ready = job.promise;
-        try { drop(previous,old); }
+    async function load(job){
+      if (disposed || job!==pending) return;
+      const path=entries[job.index].path;
+      let slot=__lodPaths.get(path);
+      if (!slot) __lodPaths.set(path,slot={pending:0,live:new Map()});
+      slot.pending++;
+      let owner;
+      try {
+        const value=await options.load(path,job.controller.signal);
+        owner=slot.live.get(value);
+        if (!owner) slot.live.set(value,owner={path,slot,refs:0,unload:options.unload.bind(options)});
+        owner.refs++;
+        if (disposed || job!==pending) return;
+        options.show(value);
+        if (disposed || job!==pending) return;
+        const old=current;
+        active=job.index;
+        current=owner;
+        owner=null;
+        ready=job.promise;
+        try {__releaseLod(old);}
         catch (error) {
-          // The replacement is visible even if cleanup of the old level failed.
-          if (!disposed && ready === job.promise) ready = Promise.resolve(value);
+          // A cleanup failure must not poison the published selection.
+          if (!disposed && ready===job.promise) ready=Promise.resolve(value);
           throw error;
         }
         return value;
-      }).catch(err => { if (!job.controller.signal.aborted) throw err; })
-        .finally(() => { if (pending === job) pending = null; });
+      } finally {
+        if (owner) owner.refs--;
+        slot.pending--;
+        __drainLod(path,slot);
+      }
+    }
+    function update(distance,tier='auto') {
+      if (disposed || !Number.isFinite(distance) || distance<0) return Promise.reject(Error('Invalid LOD update.'));
+      const next=__lodIndex(entries,pending?.index ?? active,distance,tier);
+      if (pending) {
+        if (pending.index===next) return pending.promise;
+        const old=pending, ticket=++selection;
+        pending=null;
+        old.controller.abort();
+        // Abort handlers run synchronously and can dispose or select again.
+        if (disposed || ticket!==selection) return Promise.resolve();
+      }
+      if (active===next) return ready;
+      selection++;
+      const job={index:next,controller:new AbortController()};
+      pending=job;
+      job.promise=Promise.resolve().then(()=>load(job))
+        .catch(error=>{if (!job.controller.signal.aborted) throw error;})
+        .finally(()=>{if (pending===job) pending=null;});
       return job.promise;
     }
     return Object.freeze({update, dispose});

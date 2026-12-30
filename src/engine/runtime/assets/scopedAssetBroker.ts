@@ -545,10 +545,6 @@ export function attachScopedAssetBroker(
       return;
     }
 
-    if (d.type === 'STUDYVERSE_ASSET_RELEASE') {
-      return;
-    }
-
     if (d.type === 'STUDYVERSE_ASSET_RANGE_REQUEST' && d.version === ASSET_BROKER_RANGE_PROTOCOL_VERSION) {
       const requestId = typeof d.requestId === 'string' ? d.requestId.trim() : '';
       const requestedPath = typeof d.path === 'string' ? d.path : '';

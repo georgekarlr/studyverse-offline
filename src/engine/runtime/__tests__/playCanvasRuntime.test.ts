@@ -1,4 +1,4 @@
-import { initOptions } from './playCanvasHarness';
+import { testSdkFactory, initOptions } from './playCanvasHarness';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Entity, EventHandler, LightComponent, Script, ScriptComponentSystem, LAYERID_UI } from 'playcanvas';
@@ -110,7 +110,7 @@ test('One shared profile respects low-power launch, overrides and listener teard
     launch:'sv-game:low-power:warm',deviceMemory:8,hardwareConcurrency:8,
   }));
   assert.equal(sdk.createQualityHelper,undefined);
-  assert.doesNotMatch(buildGuestSdkFactoryCode(),/recordFrameTime|graphicsListeners|slowSamplesToDowngrade/);
+  assert.doesNotMatch(testSdkFactory(),/recordFrameTime|graphicsListeners|slowSamplesToDowngrade/);
   assert.throws(()=>sdk.onPerformanceProfileChange(null),/listener/);
   let attempts=0;
   assert.throws(()=>sdk.onPerformanceProfileChange(()=>{attempts++;throw Error('setup');}),/setup/);
@@ -134,7 +134,7 @@ test('4.14 reports native zero and nonzero GPU data without tracker overrides or
   const {sdk,app,mockWindow,runCleanups}=performanceApp();
   const tracker=sdk.createResourceTracker();
   assert.equal(tracker.setReportedGpuBytes,undefined);
-  assert.doesNotMatch(buildGuestSdkFactoryCode(),
+  assert.doesNotMatch(testSdkFactory(),
     /resourceReports|browserFrameClock|standaloneAudioContext|getGpuElapsedMs|setGpuElapsedMs|requestAnimationFrame/);
   const bytes:number[]=[];
   mockWindow.__STUDYVERSE_REPORT_DIAGNOSTIC__=(p:{metrics?:Record<string,number>})=>{
@@ -2541,7 +2541,7 @@ test('Loading only draws on demand through staging and shader warmup, even with 
   app.on('update',()=>updates++);
   const loop=sdk.createLoop(()=>{});
   const staged=stageGate(),warm=stageGate();
-  const compile=t.mock.method(app,'precompile',()=>warm.promise);
+  const compile=t.mock.method(app,'precompile',()=>{app.fire('precompile:start');return warm.promise;});
   const loading=loop.prepare(app,()=>staged.promise);
   for(let i=0;i<30;i++){
     if (i===15) app.renderNextFrame=true;
@@ -2656,7 +2656,7 @@ test('Late native warmup cannot release a replacement stage or block restart',as
   applyGraphics('high',{fps:'unlimited'});
   const loop=sdk.createLoop(()=>{});
   const warm=stageGate(),replacement=stageGate();
-  const compile=t.mock.method(app,'precompile',()=>warm.promise);
+  const compile=t.mock.method(app,'precompile',()=>{app.fire('precompile:start');return warm.promise;});
   const caller=new AbortController();
   let signal!:AbortSignal;
   const first=loop.prepare(app,(_:unknown,s:AbortSignal)=>{signal=s;},caller.signal);
@@ -2721,7 +2721,7 @@ test('A local statistics reader expires independently of other readers and host 
 test('Hiding the overlay cancels queued memory and texture notifications without muting errors',t=>{
   t.mock.timers.enable({apis:['setTimeout']});
   const assetSource=buildGuestAssetRuntimeScript({tokenExpr:'"token"',manifest:[
-    {path:'small.bin',mimeType:'application/octet-stream',byteLength:16},
+    {path:'small.png',mimeType:'image/png',byteLength:16},
   ]})+'window.reduceTexture=__recordTextureReduction;window.assetReport=__emitAssetDiagnostic;';
   const {sdk,app,mockWindow,applyGraphics,runCleanups}=performanceApp(loadGuestSdkInMockEnv({assetSource}));
   t.after(runCleanups);

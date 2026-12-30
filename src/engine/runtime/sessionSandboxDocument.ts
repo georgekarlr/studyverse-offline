@@ -100,7 +100,6 @@ export function buildSessionSandboxDocument(source:SessionSourceOptions,token:st
     requestExit:revision=>request('STUDYVERSE_SESSION_REQUEST_EXIT',revision),
     requestDefeatReview:revision=>request('STUDYVERSE_SESSION_REQUEST_DEFEAT_REVIEW',revision),
   });
-  window.__STUDYVERSE_CSS__=${json(compiled.cssMap)};
   ${buildGuestModuleLoaderScript(compiled.moduleFactories,'Session module unavailable.')}
   function receive(event){
     const d=event.data;

@@ -142,7 +142,6 @@ export function buildAdventureSandboxDocument(
       sendReq('STUDYVERSE_ADVENTURE_ACK_RECEIPT', { activityId }),
     requestExit: () => sendReq('STUDYVERSE_ADVENTURE_REQUEST_EXIT')
   });
-  window.__STUDYVERSE_CSS__ = ${json(compiled.cssMap)};
   ${buildGuestModuleLoaderScript(compiled.moduleFactories, 'Adventure module unavailable.')}
   function receive(event) {
     const d = event.data;

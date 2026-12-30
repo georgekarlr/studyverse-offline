@@ -43,9 +43,15 @@ export function assetReferences(source:string,skipLiteral:Skip) {
       if (name) return {name,end:identifier.lastIndex};
     }
   }
-  function use(end:number){
+  function use(end:number,probeOnly=false){
     const access=member(end);
-    if (!access) {opaque=true;return;}
+    if (!access) {
+      // A typeof check cannot pass the API elsewhere. Computed properties
+      // still need the full API, even when the result is only inspected.
+      const op=next(end);
+      if (!probeOnly || source[op]==='[' || source.startsWith('?.',op)) opaque=true;
+      return;
+    }
     methods.add(access.name);
     if (workerMethods.has(access.name)) {
       const call=next(access.end);
@@ -102,10 +108,13 @@ export function assetReferences(source:string,skipLiteral:Skip) {
     if (name==='typeof') probe=next(end);
     if (name==='export') exported=next(end);
     if (hasAssets && name==='const' && index!==exported) return binding(end) ?? end;
-    if (name==='StudyVerseAssets') use(end);
+    if (name==='StudyVerseAssets') use(end,index===probe);
     else if (globals.has(name)) {
       const access=member(end);
-      if (access?.name==='StudyVerseAssets') use(access.end);
+      if (access?.name==='StudyVerseAssets') {
+        use(access.end,index===probe);
+        return access.end;
+      }
       else if (!access && (index!==probe || source[next(end)]==='[' || source.startsWith('?.',next(end)))) opaque=true;
     }
     return end;

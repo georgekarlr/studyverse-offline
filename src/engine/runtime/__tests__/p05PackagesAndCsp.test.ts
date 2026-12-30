@@ -7,7 +7,7 @@ import { getReadyRenderingEngines } from '../renderingEngines';
 import { offlinePackages } from '../../../pwa/offlineGamePackages';
 import { resolveModuleGraph } from '../universal/moduleGraphResolver';
 import { buildGuestModuleLoaderScript } from '../universal/sandboxBootstrap';
-import { UNIVERSAL_SDK_BUILTIN_ID, UNIVERSAL_SDK_EXPORTS } from '../universal/universalSdkContract';
+import { UNIVERSAL_SDK_BUILTIN_ID } from '../universal/universalSdkContract';
 import {
   listRegisteredPackages,
   resolvePackageSpecifier,
@@ -53,7 +53,7 @@ test('Named SDK imports, aliases and re-exports include one copy of each depende
     import {clock, settings} from './tools.js';
     export function check(){return [run===clock, settings({n:1}).get().n, SDK_VERSION];}
   `,[{path:'tools.js',content:"export { createLoop as clock, createSettings as settings } from 'studyverse/sdk';"}]);
-  assert.deepEqual(entry().check(),[true,1,'10.0.0']);
+  assert.deepEqual(entry().check(),[true,1,'11.0.0']);
   assert.equal(source.match(/function createLoop\(/g)?.length,1);
   assert.equal(source.match(/function createFixedStep\(/g)?.length,1);
   assert.match(source,/function prewarmShaders\(/);
@@ -65,20 +65,21 @@ test('Named SDK imports, aliases and re-exports include one copy of each depende
   loop.dispose();
 });
 
-test('SDK namespace, wildcard and dynamic access keep the complete interface across modules', async () => {
-  for (const code of [
-    "import * as sdk from 'studyverse/sdk'; export function get(){return sdk;}",
-    "export * from 'studyverse/sdk';",
-    "export function get(){return import('studyverse/sdk');}",
-  ]) {
-    const {entry,source}=compileSdkImports(code,[{path:'other.js',content:"import {createStore} from 'studyverse/sdk';"}]);
-    const mod=entry();
-    const sdk=mod.get ? await mod.get() : mod;
-    for (const name of UNIVERSAL_SDK_EXPORTS) assert.ok(name in sdk,name);
-    assert.ok(!('createAudio' in sdk));
-    assert.ok(!('bindGraphicsEngine' in sdk) && !('bindPlayCanvas' in sdk));
-    assert.doesNotMatch(source,/createOscillator|playTone|createGain/);
+test('Package imports are statically named while local namespaces and dynamic imports still work',async()=>{
+  for (const pkg of ['playcanvas','studyverse/sdk']) {
+    for (const clause of ['import * as all from','import api from','import {default as api} from',
+      'export * from','export * as all from','import','const api = require(', 'const api = import(']) {
+      const content=clause+" '"+pkg+"'"+(clause.endsWith('(')?')':'')+';';
+      const graph=resolveModuleGraph({entryFile:'main.js',files:[{path:'main.js',content}]});
+      assert.ok(graph.diagnostics.some(d=>d.severity==='error' && /named imports/.test(d.message)),content);
+    }
   }
+  assert.throws(()=>compileSdkImports("import * as sdk from 'studyverse/sdk';"),/named imports/);
+  const {entry}=compileSdkImports("import * as local from './other.js'; export function read(){return [local.v,import('./other.js')];}",
+    [{path:'other.js',content:"export {SDK_VERSION as v} from 'studyverse/sdk';"}]);
+  const [version,other]=entry().read();
+  assert.equal(version,'11.0.0');
+  assert.equal((await other).v,version);
 });
 
 test('Standalone named SDK services keep their private helpers and omit browser-only clocks', () => {
@@ -117,7 +118,7 @@ test('P05: retired engines and packages cannot be resolved, loaded or compiled',
 test('P05: PlayCanvas runs in every mode without enabling WebAssembly or workers', async () => {
   const graph = resolveModuleGraph({
     entryFile:'main.js',
-    files:[{path:'main.js',content:"import * as pc from 'playcanvas';\nexport function renderGame(){return pc;}"}],
+    files:[{path:'main.js',content:"import {AppBase as pc} from 'playcanvas';\nexport function renderGame(){return pc;}"}],
   });
   assert.deepEqual(graph.requiredBundleIds, ['playcanvas']);
   assert.deepEqual(graph.diagnostics, []);
@@ -154,7 +155,7 @@ test('P05: PlayCanvas runs in every mode without enabling WebAssembly or workers
         files: [
           {
             path: 'src/main.js',
-            content: `import * as PLAYCANVAS from 'playcanvas';\nexport function renderSession(ctx) { ctx.container.textContent = String(Boolean(PLAYCANVAS)); }`,
+            content: `import {AppBase as PLAYCANVAS} from 'playcanvas';\nexport function renderSession(ctx) { ctx.container.textContent = String(Boolean(PLAYCANVAS)); }`,
           },
         ],
         packageBundles: playcanvasMap,
@@ -167,7 +168,7 @@ test('P05: PlayCanvas runs in every mode without enabling WebAssembly or workers
     assert.doesNotMatch(playcanvasSessionDoc,/function (createLoop|createWorker|createAnimationScheduler|createPlayCanvasApp|createWorldStreamer)\(/);
     const explicitSdk=buildSessionSandboxDocument({
       framework:'vanilla',entryFile:'main.js',sourceCode:'',
-      files:[{path:'main.js',content:"import * as pc from 'playcanvas'; import {createLoop} from 'studyverse/sdk'; export function renderSession(){return createLoop(()=>pc).dispose;}"}],
+      files:[{path:'main.js',content:"import {AppBase as pc} from 'playcanvas'; import {createLoop} from 'studyverse/sdk'; export function renderSession(){return createLoop(()=>pc).dispose;}"}],
       packageBundles:playcanvasMap,
     },'tok-sdk');
     assert.equal(explicitSdk.match(/function createLoop\(/g)?.length,1);
@@ -176,8 +177,8 @@ test('P05: PlayCanvas runs in every mode without enabling WebAssembly or workers
 
     // Both factory orders must share one engine without exposing the connection.
     for (const imports of [
-      "import * as pc from 'playcanvas'; import * as sdk from 'studyverse/sdk';",
-      "import * as sdk from 'studyverse/sdk'; import * as pc from 'playcanvas';",
+      "import {AppBase as pc} from 'playcanvas'; import {SDK_VERSION as sdk, createLoop} from 'studyverse/sdk';",
+      "import {SDK_VERSION as sdk, createLoop} from 'studyverse/sdk'; import {AppBase as pc} from 'playcanvas';",
     ]) {
       const content=imports+' export function check(){return {pc,sdk};}';
       const compiled=compileMultiFileRuntime({
@@ -185,14 +186,15 @@ test('P05: PlayCanvas runs in every mode without enabling WebAssembly or workers
         files:[{path:'main.js',content}],packageBundles:playcanvasMap
       });
       const load=new Function(buildGuestModuleLoaderScript(compiled.moduleFactories,'Missing module')+'\nreturn load;')();
-      const {pc,sdk}=load(compiled.entryModuleId).check();
-      assert.equal(pc,load('__builtin:playcanvas'));
-      assert.equal(sdk,load(UNIVERSAL_SDK_BUILTIN_ID));
+      const checked=load(compiled.entryModuleId).check();
+      const pc=load('__builtin:playcanvas'),sdk=load(UNIVERSAL_SDK_BUILTIN_ID);
+      assert.equal(checked.pc,pc.AppBase);
+      assert.equal(checked.sdk,sdk.SDK_VERSION);
       assert.equal(typeof pc.AppBase,'function');
       assert.equal('Application' in pc,false);
       assert.equal(sdk.bindGraphicsEngine,undefined);
       assert.equal(sdk.bindPlayCanvas,undefined);
-      assert.equal(sdk.SDK_VERSION,'10.0.0');
+      assert.equal(sdk.SDK_VERSION,'11.0.0');
     }
 
     const withAsset = buildSessionSandboxDocument({
@@ -210,7 +212,7 @@ test('P05: PlayCanvas runs in every mode without enabling WebAssembly or workers
         files: [
           {
             path: 'src/main.js',
-            content: `import * as PLAYCANVAS from 'playcanvas';\nexport function renderAdventure(ctx) { ctx.container.textContent = String(Boolean(PLAYCANVAS)); }`,
+            content: `import {AppBase as PLAYCANVAS} from 'playcanvas';\nexport function renderAdventure(ctx) { ctx.container.textContent = String(Boolean(PLAYCANVAS)); }`,
           },
         ],
         packageBundles: playcanvasMap,
@@ -227,7 +229,7 @@ test('P05: PlayCanvas runs in every mode without enabling WebAssembly or workers
         files: [
           {
             path: 'src/main.js',
-            content: `import * as PLAYCANVAS from 'playcanvas';\nexport function renderIndependent(ctx) { ctx.container.textContent = String(Boolean(PLAYCANVAS)); }`,
+            content: `import {AppBase as PLAYCANVAS} from 'playcanvas';\nexport function renderIndependent(ctx) { ctx.container.textContent = String(Boolean(PLAYCANVAS)); }`,
           },
         ],
         packageBundles: playcanvasMap,
@@ -249,7 +251,7 @@ test('P05: PlayCanvas runs in every mode without enabling WebAssembly or workers
       files: [
         {
           path: 'src/main.js',
-          content: `import * as PLAYCANVAS from 'playcanvas';\nexport function renderGame(ctx) { void PLAYCANVAS; ctx.submit({ kind: 'flashcard', reviewed: true }); }`,
+          content: `import {AppBase as PLAYCANVAS} from 'playcanvas';\nexport function renderGame(ctx) { void PLAYCANVAS; ctx.submit({ kind: 'flashcard', reviewed: true }); }`,
         },
       ],
       installed: true,

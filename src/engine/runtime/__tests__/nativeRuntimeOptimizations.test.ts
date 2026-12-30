@@ -42,8 +42,29 @@ test('Compiler caches validated analysis and distinguishes static exports, chang
   assert.ok(source(extension,false).diagnostics.length);
   for (const code of ["import * as pc from 'playcanvas';", "import pc from 'playcanvas';",
     "export * from 'playcanvas';", "export function load(){return import('playcanvas');}"])
-    assert.equal(source(code).playCanvasImports,undefined);
+    assert.ok(source(code).diagnostics.some(d=>d.severity==='error' && /named imports/.test(d.message)),code);
   assert.deepEqual(source("import {AmmoPhysicsWorld} from 'playcanvas'").requiredBundleIds,['ammo','playcanvas']);
+});
+
+test('Styles are stored once and explicit CSS imports read the applied stylesheet',()=>{
+  const css='.hud{color:red}',other='.score{color:blue}';
+  const sourceCode="import sheet from './hud.css'; export function read(){return sheet;}";
+  const project={framework:'vanilla' as const,entryFile:'main.js',sourceCode,files:[
+    {path:'main.js',content:sourceCode},{path:'hud.css',content:css},{path:'global.css',content:other}
+  ]};
+  const compiled=compileMultiFileRuntime(project);
+  const html=buildMultiFileSandboxSrcDoc({...project,token:'test',publicItemPayload:{}});
+  assert.doesNotMatch(html,/__STUDYVERSE_CSS__|<style data-file=/);
+  assert.equal(html.split(css).length,2);
+  assert.equal(html.split(other).length,2);
+  assert.equal(compiled.moduleFactories.length,2);
+  const id=compiled.cssTags[0].match(/id="([^"]+)"/)?.[1];
+  assert.ok(id);
+  const script=buildGuestModuleLoaderScript(compiled.moduleFactories,'missing');
+  const load=new Function('document',script+';return load;')({
+    getElementById(name:string){assert.equal(name,id);return {textContent:css};}
+  });
+  assert.equal(load(compiled.entryModuleId).read(),css);
 });
 
 test('Large launches reuse only an exact prepared source, even outside the bounded analysis cache',async()=>{
@@ -91,20 +112,52 @@ test('Native warmup and recovery work together without installing managed graphi
   const {sdk,setHidden,runCleanups,visibilityListeners}=loadGuestSdkInMockEnv({imports,launch:'sv-game:default:warm'});
   const graphicsDevice=Object.assign(new PlayCanvas.EventHandler(),{deviceType:'webgl2'});
   let draws=0,resumes=0;
-  const app={graphicsDevice,scene:{},frameRequestId:1,async precompile(){draws++;}};
+  class App extends PlayCanvas.EventHandler {
+    graphicsDevice=graphicsDevice;
+    scene={};
+    frameRequestId=1;
+    async precompile(){draws++;this.fire('precompile:start');}
+  }
+  const app=new App();
   const recovery=sdk.attachContextLossHandler(app,{onResumeLoop:()=>resumes++});
   setHidden(true);
   assert.equal(await sdk.prewarmShaders(app,app.scene),false);
   graphicsDevice.fire('devicelost');graphicsDevice.fire('devicerestored');
   assert.equal(resumes,0);
   setHidden(false);
+  assert.equal(resumes,1);
   assert.ok(await sdk.prewarmShaders(app,app.scene));
   assert.equal(draws,1);
   graphicsDevice.fire('devicelost');graphicsDevice.fire('devicerestored');
-  assert.equal(resumes,1);
+  assert.equal(resumes,2);
   recovery.dispose();runCleanups();
   assert.ok(visibilityListeners().every(n=>!n));
   assert.equal(await sdk.prewarmShaders(app,app.scene),false);
+});
+
+test('Queued device restoration is cancelled by disposal, destruction or a new loss',async()=>{
+  for (const reason of ['dispose','destroy','devicelost','hide']) {
+    const {sdk,setHidden,runCleanups}=loadGuestSdkInMockEnv({imports:['attachContextLossHandler']});
+    const device=Object.assign(new PlayCanvas.EventHandler(),{deviceType:'webgl2'});
+    const events:string[]=[];
+    const recovery=sdk.attachContextLossHandler(device,{
+      onRebuildResources:()=>events.push('rebuild'),
+      onRestored:()=>events.push('restored'),
+      onResumeLoop:()=>events.push('resume'),
+    });
+    device.fire('devicelost');
+    device.fire('devicerestored');
+    if (reason==='dispose') recovery.dispose();
+    else if (reason==='hide') setHidden(true);
+    else device.fire(reason);
+    await new Promise<void>(resolve=>setImmediate(resolve));
+    if (reason==='hide') {
+      assert.deepEqual(events,['rebuild','restored']);
+      setHidden(false);
+      assert.deepEqual(events,['rebuild','restored','resume']);
+    } else assert.deepEqual(events,[],reason);
+    runCleanups();
+  }
 });
 
 test('Standalone trackers and streaming keep pressure, visibility, host pause and cleanup without a renderer',async t=>{
@@ -158,6 +211,45 @@ test('Worker permissions require a reachable physics call and a declared Wasm fi
     assert.equal(worker(source),false);
 });
 
+test('Standalone Wasm compilation and instantiation have no worker dependencies',async()=>{
+  const manifest=[{path:'job.wasm',mimeType:'application/wasm',byteLength:8}];
+  const build=(name:string)=>buildGuestAssetRuntimeScript({methods:[name],manifest,tokenExpr:'"t"'});
+  for (const name of ['compileWasm','instantiateWasm']) {
+    const source=build(name);
+    assert.doesNotMatch(source,/__largeTasks|new Worker|__createPhysics|__runWasm|__physicsWorkers/);
+    const api=new Function('window',source+`
+      __installInlineAssets([{path:'job.wasm',mediaType:'application/wasm',dataBase64:'AGFzbQEAAAA='}]);
+      return window.StudyVerseAssets;`)({});
+    const result=await api[name]('job.wasm');
+    if (name==='compileWasm') assert.ok(result instanceof WebAssembly.Module);
+    else assert.ok(result.instance instanceof WebAssembly.Instance);
+    assert.equal(api.getStats().compiledWasmCount,1);
+    api.dispose();
+    assert.equal(api.getStats().compiledWasmCount,0);
+  }
+  assert.doesNotMatch(build('runWasm'),/__createPhysics/);
+  assert.doesNotMatch(build('createPhysicsWorker'),/__createPhysicsPool|__runWasm/);
+  assert.match(build('createPhysicsPool'),/function __createPhysicsWorker/);
+});
+
+test('Only eligible large inputs pull streaming into each typed loader',()=>{
+  const unrelated={path:'notes.txt',mimeType:'text/plain',byteLength:1048577};
+  for (const [name,path,mimeType] of [
+    ['loadSound','clip.wav','audio/wav'],['loadTexture','tile.png','image/png'],
+    ['loadModel','mesh.glb','model/gltf-binary'],['compileWasm','job.wasm','application/wasm']
+  ]) {
+    const build=(byteLength:number)=>buildGuestAssetRuntimeScript({tokenExpr:'"t"',methods:[name],
+      manifest:[{path,mimeType,byteLength},unrelated]});
+    assert.doesNotMatch(build(16),/__streamAsset|__requestRangeFromHost|__readLargeAsset/,name);
+    assert.match(build(1048577),/__readLargeAsset/,name);
+    assert.doesNotMatch(build(1048577),/__readRanges/,name);
+  }
+  const build=(name:string)=>buildGuestAssetRuntimeScript({tokenExpr:'"t"',methods:[name],manifest:[unrelated]});
+  assert.match(build('readBytes'),/__readLargeAsset/);
+  assert.doesNotMatch(build('readRanges'),/__streamAsset|__collectStream|__readLargeAsset/);
+  assert.doesNotMatch(build('streamBytes'),/__readRanges|__collectStream|__readLargeAsset/);
+});
+
 test('Only reachable asset helpers select streaming, LOD, progressive and GPU work',async()=>{
   const manifest=[{path:'data.json',mimeType:'application/json',byteLength:2}];
   const compile=(content:string)=>{
@@ -191,9 +283,13 @@ test('Only reachable asset helpers select streaming, LOD, progressive and GPU wo
   host.StudyVerseAssets.dispose();
   for (const use of ['const a=StudyVerseAssets;','const a=window.StudyVerseAssets; a.getStats()',
     'const {getStats:stats}=StudyVerseAssets;stats()', 'StudyVerseAssets["getStats"]()',
+    'if(typeof window.StudyVerseAssets!=="undefined") window.StudyVerseAssets.getStats()',
+    'if(typeof StudyVerseAssets!=="undefined") StudyVerseAssets.getStats()',
+    'if(typeof globalThis["StudyVerseAssets"]==="object") StudyVerseAssets.getStats()',
     'if(typeof window!=="undefined") StudyVerseAssets.getStats()', 'const a=StudyVerseAssets; const b=`${a.list()}`',
     'function info(){return a.getStats()} const a=StudyVerseAssets;']) assert.equal(compile(use),unused,use);
   for (const use of ['const a=StudyVerseAssets;doSomething(a)', 'window.StudyVerseAssets[method]();',
+    'typeof window.StudyVerseAssets[method]', 'typeof StudyVerseAssets?.[key]',
     'const a=StudyVerseAssets;a[method]()','export const a=StudyVerseAssets;', 'const {...rest}=StudyVerseAssets;']){
     assert.match(compile(use),/__createLod/);
     assert.match(compile(use),/__loadProgressive/);
@@ -214,6 +310,19 @@ test('Only reachable asset helpers select streaming, LOD, progressive and GPU wo
   const progressive=compile('StudyVerseAssets.loadProgressive({});');
   assert.match(progressive,/__loadProgressive/);
   assert.doesNotMatch(progressive,/__createLod|__queueBitmap/);
+  const controls=compile('StudyVerseAssets.getTextureLimit();StudyVerseAssets.setTextureQuality("high");');
+  for (const source of [streamed,progressive,controls])
+    assert.doesNotMatch(source,/__inlineAssetStore|__dispatchTx|__assetLane|__requestFromHost|__recordTextureReduction/);
+  const policy=new Function('window',controls+';return window.StudyVerseAssets;')({});
+  policy.setTextureQuality('high');
+  assert.equal(policy.getTextureLimit(),4096);
+  policy.dispose();
+  const stage=new Function('window',progressive+';return window.StudyVerseAssets;')({});
+  const seen:string[]=[];
+  const job=await stage.loadProgressive({required:['data.json'],load:(path:string)=>seen.push(path)});
+  assert.equal((await job.finished).loaded,1);
+  assert.deepEqual(seen,['data.json']);
+  stage.dispose();
   for(const method of ['loadSound','createLod','createStreamedLod','getObjectUrl','readRanges','streamBytes','loadProgressive']){
     const env:any={addEventListener(){},removeEventListener(){}};
     new Function('window',compile('StudyVerseAssets.'+method+'();'))(env);
@@ -231,8 +340,8 @@ test('Offline PlayCanvas links exactly the requested APIs and native rigid bodie
     assert.ok([LOCAL_PLAYCANVAS_PATH,AMMO_PATH].includes(path));
     return new Response(path===AMMO_PATH ? ammo : full);
   });
-  async function build(names?:readonly string[], sdk='',assetManifest?:AssetDescriptorEntry[],body=''){
-    const source="import "+(names ? '{'+names.join(',')+'}' : '* as pc')+" from 'playcanvas';"+
+  async function build(names:readonly string[], sdk='',assetManifest?:AssetDescriptorEntry[],body=''){
+    const source="import {"+names.join(',')+"} from 'playcanvas';"+
       (sdk ? "import {"+sdk+"} from 'studyverse/sdk';" : '')+"export function main(){"+body+"}";
     const project={framework:'vanilla' as const,entryFile:'main.js',sourceCode:source,assetManifest};
     const packages=await prepareLocalEngineSource(project);
@@ -243,10 +352,11 @@ test('Offline PlayCanvas links exactly the requested APIs and native rigid bodie
     const load=new Function(script+'\nreturn load;')();
     return {pc:load('__builtin:playcanvas'),script,load,methods:compiled.resolvedGraph.assetMethods};
   }
-  const all=await build();
+  const named=Object.keys(PlayCanvas).filter(n=>n!=='Application' && n!=='AmmoPhysicsWorld');
+  const all=await build(named);
   assert.equal(all.pc.Application,undefined);
   assert.equal(all.pc.version,PlayCanvas.version);
-  for(const name of Object.keys(PlayCanvas).filter(n=>n!=='Application')) assert.ok(name in all.pc,name);
+  for(const name of named) assert.ok(name in all.pc,name);
   const ui=await build(['Entity','AppBase','AppOptions','createGraphicsDevice','ElementComponentSystem','ScreenComponentSystem','FontHandler']);
   assert.ok(ui.script.length<all.script.length*0.6);
   assert.ok(ui.pc.ElementComponentSystem && !ui.pc.Lightmapper);
@@ -404,6 +514,19 @@ test('Offline PlayCanvas links exactly the requested APIs and native rigid bodie
     for(const time of [26,42,58,74]) {app.tick(time);await turn();}
     assert.equal(await second,true);
     assert.deepEqual(scans,['first','second']);
+
+    // A direct PlayCanvas caller has already scanned the previous contents.
+    const native=app.precompile({frustumCulling:true});
+    app.tick(90);await turn();
+    const third=loop.prepare(app,()=>{
+      app.root.children[0].destroy();
+      app.root.addChild(new pc.Entity('third',app));
+    });
+    await turn();
+    for (const time of [106,122,138,154]) {app.tick(time);await turn();}
+    await native;
+    assert.equal(await third,true);
+    assert.deepEqual(scans,['first','second','second','third']);
     loop.dispose();app.destroy();
   });
 
@@ -446,7 +569,7 @@ test('Offline PlayCanvas links exactly the requested APIs and native rigid bodie
       }
       app.destroy();
     }
-    const fullSdk=buildGuestSdkFactoryCode(effects.split(','));
+    const fullSdk=buildGuestSdkFactoryCode(effects.split(','),['CameraFrame','LightComponentSystem']);
     assert.match(fullSdk,/function shadowScheduler/);
     assert.match(fullSdk,/function cameraAA/);
   });
@@ -844,8 +967,19 @@ test('Offline PlayCanvas links exactly the requested APIs and native rigid bodie
     assert.equal(app.systems.light?.constructor,pc.LightComponentSystem);
     for (const name of ['container','material','cubemap','json','binary'])
       assert.equal(app.loader.getHandler(name),undefined);
-    assert.ok(app.loader.getHandler('texture'));
-    assert.ok(app.loader.getHandler(scene==='sprites' ? 'sprite' : 'render'));
+    if (scene==='procedural') {
+      assert.equal(pc.TextureHandler,undefined);
+      assert.equal(pc.RenderHandler,undefined);
+      assert.equal(app.loader.getHandler('texture'),undefined);
+      assert.equal(app.loader.getHandler('render'),undefined);
+      const box=app.root.clone();
+      app.root.addChild(box);
+      box.addComponent('render',{type:'box'});
+      assert.equal(box.render.meshInstances.length,1);
+    } else {
+      assert.ok(app.loader.getHandler('texture'));
+      assert.ok(app.loader.getHandler(scene==='sprites' ? 'sprite' : 'render'));
+    }
     assert.doesNotMatch(script,/studyverseHierarchy|function syncMotion|function gameplayMotion|function evictIdle|function sweepMemory/);
     app.destroy();
   }
@@ -1046,6 +1180,11 @@ test('A game with no assets installs no byte broker and has safe discovery and d
   const source=buildGuestAssetRuntimeScript({tokenExpr:'"empty"',manifest:[],methods:[]});
   assert.ok(source.length<1000);
   assert.doesNotMatch(source,/addEventListener|__requestFromHost|__registerPlayCanvasApp/);
+  const dynamic=buildGuestAssetRuntimeScript({tokenExpr:'"empty"',manifest:[]});
+  assert.match(dynamic,/__createLod/);
+  assert.doesNotMatch(dynamic,/__assetJobs|__loadProgressive|__createStreamedLod|__requestFromHost/);
+  assert.equal(compileMultiFileRuntime({framework:'vanilla',entryFile:'main.js',
+    sourceCode:'export function info(){return window.StudyVerseAssets[method]();}'}).assetBytes,false);
   const api=new Function('window',source+';return window.StudyVerseAssets;')({});
   assert.deepEqual(api.list(),[]);
   assert.equal(api.has('sample'),false);

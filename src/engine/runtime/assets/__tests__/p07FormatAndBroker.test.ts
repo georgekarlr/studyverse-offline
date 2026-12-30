@@ -977,7 +977,7 @@ test('Native GLBs skip unused images and share matching textures across caps unt
 
 // Use the real PlayCanvas parser and registry. Supply only the browser decoder
 // and the host transport so failures can be reproduced at a precise boundary.
-function modelGuest(t:TestContext,bytes:Uint8Array,cacheBudget=1<<20){
+function modelGuest(t:TestContext,bytes:Uint8Array,cacheBudget=1<<20,extraPaths:string[]=[]){
   const device=new NullGraphicsDevice();
   Object.assign(device,{_isImageBrowserInterface:()=>true,supportsImageBitmap:true,maxTextureSize:2048});
   const app=new AppBase(device.canvas);
@@ -991,9 +991,8 @@ function modelGuest(t:TestContext,bytes:Uint8Array,cacheBudget=1<<20){
     return {width:opts.resizeWidth??512,height:opts.resizeHeight??512,close(){counts.closed++;}};
   }});
   const path='surface.glb';
-  const script=buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest:[
-    validateUniversalAssetBytes(path,bytes,{strictSessionGlb:true})
-  ]});
+  const manifest=[path,...extraPaths].map(p=>validateUniversalAssetBytes(p,bytes,{strictSessionGlb:true}));
+  const script=buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest});
   const win={__STUDYVERSE_POLICY__:{encodedCacheBudgetBytes:cacheBudget},addEventListener(){},removeEventListener(){},
     parent:{postMessage(message:{type:string}){
       if (message.type!=='STUDYVERSE_ASSET_REQUEST') return;
@@ -1361,9 +1360,64 @@ test('Basic readers omit URL and lease stores and preserve transport and cache g
       assert.equal(api.release(path),true);
     }else assert.deepEqual(a,methods[0]==='readJson'?{}:'{}');
     api.dispose();
+    assert.equal(sent.length,1,'release and disposal need no messages after a completed read');
     assert.equal(api.getStats().cachedResourceCount,0);
     assert.equal(api.getStats().pendingRequests,0);
   }
+});
+
+test('A stale streamed LOD cannot unload a live shared PlayCanvas container',async t=>{
+  const {app,api,unload,path,counts}=modelGuest(t,makeFakeGlb(),undefined,['far.glb']);
+  const unloaded:Asset[]=[];
+  let resume!:()=>void,staged!:()=>void,first=true;
+  const gate=new Promise<void>(resolve=>{resume=resolve;});
+  const loaded=new Promise<void>(resolve=>{staged=resolve;});
+  const group=api.createStreamedLod([{distance:0,path},{distance:10,path:'far.glb'}],{
+    async load(file:string,signal:AbortSignal){
+      const model=await api.loadModel(app,file,{signal});
+      if (file==='far.glb' && first) {first=false;staged();await gate;}
+      return model;
+    },
+    show(){},
+    unload(value:Asset){unloaded.push(value);unload(value);}
+  });
+  const near=await group.update(0);
+  const stale=group.update(24);
+  await Promise.race([stale,loaded]);
+  assert.equal(await group.update(0),near);
+  const active=await group.update(24);
+  resume();await stale;
+  assert.equal(counts.reads,2);
+  assert.deepEqual(unloaded,[near]);
+  assert.equal(active.loaded,true);
+  assert.equal(app.assets.get(active.id),active);
+  assert.equal(await group.update(24),active);
+  group.dispose();
+  assert.deepEqual(unloaded,[near,active]);
+  assert.equal(app.assets.list().length,0);
+});
+
+test('An abort handler can dispose a streamed LOD before its replacement starts',async()=>{
+  const manifest=['near','mid','far'].map(path=>({path,mimeType:'application/octet-stream',byteLength:1}));
+  const source=buildGuestAssetRuntimeScript({tokenExpr:'"t"',methods:['createStreamedLod'],manifest});
+  const api=new Function('window',source+';return window.StudyVerseAssets;')({});
+  const calls:string[]=[];
+  const lod=api.createStreamedLod(manifest.map(({path},i)=>({path,distance:10*i})),{
+    async load(path:string,signal:AbortSignal){
+      calls.push(path);
+      if (path==='mid') await new Promise<void>(resolve=>{
+        signal.addEventListener('abort',()=>{lod.dispose();resolve();},{once:true});
+      });
+      return path;
+    },
+    show(){},unload(path:string){calls.push('drop '+path);}
+  });
+  await lod.update(0,'high');
+  const mid=lod.update(15,'high');
+  await Promise.resolve();
+  await Promise.all([mid,lod.update(25,'high')]);
+  assert.deepEqual(calls,['near','mid','drop near','drop mid']);
+  api.dispose();
 });
 
 test('Streamed LOD without an SDK import follows the device tier and memory pressure',async()=>{
@@ -1388,6 +1442,12 @@ test('Metadata and procedural LOD skip inline delivery, while dynamic readers ke
   const dataBase64=Buffer.alloc(file.byteLength,5).toString('base64');
   for (const [call,needed] of [
     ['StudyVerseAssets.getStats()',false],['StudyVerseAssets.createLod(levels,{app})',false],
+    ['typeof window.StudyVerseAssets !== "undefined" && StudyVerseAssets.getStats()',false],
+    ['StudyVerseAssets.createStreamedLod(levels,callbacks)',false],
+    ['StudyVerseAssets.loadProgressive({required:paths,load:p=>p})',false],
+    ['StudyVerseAssets.getTextureLimit()',false],['StudyVerseAssets.setTextureQuality("high")',false],
+    ['StudyVerseAssets.loadProgressive({required:paths,load:p=>StudyVerseAssets.readBytes(p)})',true],
+    ['StudyVerseAssets.createStreamedLod(levels,{load:p=>StudyVerseAssets.loadTexture(app,p)})',true],
     ['StudyVerseAssets.readBytes("image.png")',true],['StudyVerseAssets[method]()',true],
   ] as const) {
     const html=buildMultiFileSandboxSrcDoc({framework:'vanilla',entryFile:'main.js',token:'test',publicItemPayload:{},
