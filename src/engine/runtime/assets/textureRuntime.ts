@@ -1,5 +1,4 @@
 // Runtime-only texture choices. Raw bytes, object URLs and saved assets remain exact.
-export const RASTER_TYPES = ['image/jpeg','image/png','image/webp','image/avif'] as const;
 export const TEXTURE_LIMITS = String.raw`
   let __textureMode='auto';
   function __setTextureQuality(mode) {

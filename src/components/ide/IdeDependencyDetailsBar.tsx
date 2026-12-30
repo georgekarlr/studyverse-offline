@@ -3,6 +3,7 @@ import { playCanvasTemplate, sceneTypes, type SceneType } from '../../engine/run
 import { inspectLocalProjectDependencies } from '../../engine/runtime/localEngineProject';
 import { formatBytesCompact } from '../../persistence/projectContent/quotaManager';
 import type { StorageQuotaReport } from '../../persistence/projectContent/migrationJournal';
+import type { AssetFormat } from '../../engine/runtime/assets/assetLayout';
 import type { StudyRepository } from '../../persistence/repository';
 import type { GameFrameworkId, GameModuleFile } from '../../types/study';
 
@@ -12,8 +13,7 @@ interface IdeDependencyDetailsBarProps {
   framework: GameFrameworkId;
   files: GameModuleFile[];
   entryFile: string;
-  draftAssetCount: number;
-  draftAssetBytes: number;
+  draftAssets: readonly {descriptor: AssetFormat & {byteLength: number}}[];
 }
 
 function PlayCanvasStarter() {
@@ -50,8 +50,7 @@ export function IdeDependencyDetailsBar({
   framework,
   files,
   entryFile,
-  draftAssetCount,
-  draftAssetBytes,
+  draftAssets,
 }: IdeDependencyDetailsBarProps) {
   const [report, setReport] = useState<StorageQuotaReport | null>(null);
   const savedManifest = editingId && repo ? repo.getUniversalAssetManifest(editingId) : null;
@@ -61,6 +60,8 @@ export function IdeDependencyDetailsBar({
     [files, entryFile]
   );
 
+  const draftAssetCount=draftAssets.length;
+  const draftAssetBytes=draftAssets.reduce((sum,asset)=>sum+asset.descriptor.byteLength,0);
   const inspection = useMemo(() => {
     try {
       return inspectLocalProjectDependencies({
@@ -68,11 +69,14 @@ export function IdeDependencyDetailsBar({
         files,
         entryFile,
         sourceCode: entryContent,
+        assetManifest: draftAssets.map(({descriptor})=>({
+          path: descriptor.path, mimeType: descriptor.mimeType ?? descriptor.mediaType ?? '', byteLength: descriptor.byteLength,
+        })),
       });
     } catch {
       return null;
     }
-  }, [framework, files, entryFile, entryContent]);
+  }, [framework, files, entryFile, entryContent, draftAssets]);
 
   useEffect(() => {
     if (!repo) return;

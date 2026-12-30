@@ -739,13 +739,6 @@ export async function buildOfflinePackageZipBlob(
     throw new Error(`Fix project errors before packaging: ${errDiag.message}`);
   }
 
-  const inspection = inspectLocalProjectDependencies({
-    framework: 'vanilla',
-    files: project.files,
-    entryFile: project.entryFile,
-    sourceCode: entryContent,
-  });
-
   if (project.files.length > OFFLINE_PACKAGE_LIMITS.maxSourceFiles) {
     throw new Error('Source file count exceeds offline package limit.');
   }
@@ -813,6 +806,14 @@ export async function buildOfflinePackageZipBlob(
     );
     zipInputs.push(await snapshotAsset(`assets/${validated.path}`, validated.bytes));
   }
+
+  const inspection = inspectLocalProjectDependencies({
+    framework: 'vanilla',
+    assetManifest:assetEntries,
+    files: project.files,
+    entryFile: project.entryFile,
+    sourceCode: entryContent,
+  });
 
   const manifest: OfflinePackageManifest = Object.freeze({
     format: OFFLINE_PACKAGE_FORMAT,

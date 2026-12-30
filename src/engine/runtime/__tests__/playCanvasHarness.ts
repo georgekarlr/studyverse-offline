@@ -207,7 +207,7 @@ export function performanceApp(env=loadGuestSdkInMockEnv({launch:'sv-game:defaul
     draws=0;
     updateCanvasSize(){}
     stats={frame:{renderStart:0},vramTotalBytes:0,cpuUpdateTime:1,cpuRenderTime:1,gpuFrameTime:undefined as number|undefined};
-    async precompile(){this.compiled++;this.fire('precompile:start');}
+    async precompile({frustumCulling=false}={}){this.compiled++;this.fire('precompile:start');}
     render(){this.stats.frame.renderStart=env.time;this.fire('prerender');this.draws++;this.fire('postrender');}
     step(ms:number) {
       env.stepRaf(ms);

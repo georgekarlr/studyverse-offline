@@ -1,5 +1,25 @@
-// The linker and the guest must agree on when to include GLB support.
-export function isGlbAsset(entry:{path:string;mimeType:string;mediaType?:string}) {
+// Published descriptors use mimeType and inline project entries use mediaType.
+export type AssetFormat={path:string;mimeType?:string;mediaType?:string};
+
+export const RASTER_TYPES = ['image/jpeg','image/png','image/webp','image/avif'] as const;
+
+export function isRasterAsset(entry:AssetFormat) {
+  return RASTER_TYPES.some(type=>type===(entry.mimeType || entry.mediaType));
+}
+
+export function isDdsAsset(entry:AssetFormat) {
+  return /\.dds$/i.test(entry.path);
+}
+
+export function isSoundAsset(entry:AssetFormat) {
+  return /\.(wav|mp3|ogg|flac)$/i.test(entry.path) && (entry.mimeType || entry.mediaType || '').startsWith('audio/');
+}
+
+export function isKtx2Asset(entry:AssetFormat) {
+  return /\.ktx2$/i.test(entry.path) && (entry.mimeType || entry.mediaType)==='image/ktx2';
+}
+
+export function isGlbAsset(entry:AssetFormat) {
   return /\.glb$/i.test(entry.path) && (entry.mimeType || entry.mediaType)==='model/gltf-binary';
 }
 

@@ -19,12 +19,10 @@ import {
 } from './universal/sandboxBootstrap';
 import { buildAdvisoryRuntimePolicy, type AdvisoryRuntimePolicy } from './universal/resourceBudget';
 import { buildGuestAssetRuntimeScript, hasWasmAsset } from './assets/guestAssetRuntime';
-import type { AssetDescriptorEntry } from './assets/scopedAssetBroker';
 
 export type IndependentSourceOptions = LocalEngineSourceProject &
   LocalEngineBundles & {
     readonly codeOptimizer?:RunnableCodeOptimizer;
-    readonly assetManifest?: readonly AssetDescriptorEntry[];
     readonly runtimePolicy?: Partial<AdvisoryRuntimePolicy>;
   };
 

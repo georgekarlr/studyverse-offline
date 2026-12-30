@@ -23,13 +23,13 @@ export function playCanvasTemplate(type:SceneType) {
     if (device.deviceType === DEVICETYPE_WEBGL2) app.scene.clusteredLightingEnabled = false;
     else app.scene.lighting.shadowsEnabled = false;`;
   return `import {
-  AppBase, AppOptions, createGraphicsDevice, DEVICETYPE_WEBGPU, DEVICETYPE_WEBGL2,
+  AppBase, AppOptions, createGraphicsDevice, DEVICETYPE_WEBGPU, DEVICETYPE_WEBGL2, RESOLUTION_AUTO,
   ${[...systems,...handlers].join(', ')}
 } from 'playcanvas';
-import { registerPlayCanvasApp } from 'studyverse/sdk';
+import { registerPlayCanvasApp, observeViewport } from 'studyverse/sdk';
 
-// Add a camera and your scene, then call app.start() once. Destroy the app on exit.
-export async function createScene(canvas, signal) {
+// Size the canvas in CSS. Add a camera and scene, call app.start() once and destroy on exit.
+export async function createScene(canvas, signal, onResize = () => {}) {
   signal?.throwIfAborted();
   const device = await createGraphicsDevice(canvas, {
     deviceTypes: [DEVICETYPE_WEBGPU, DEVICETYPE_WEBGL2]
@@ -44,6 +44,12 @@ export async function createScene(canvas, signal) {
     options.componentSystems = [${systems.join(', ')}];${handlers.length ? `\n    options.resourceHandlers = [${handlers.join(', ')}];` : ''}
     app.init(options);${lighting}
     registerPlayCanvasApp(app);
+    const { width, height } = canvas.style || {};
+    if (width && height && width !== 'auto' && height !== 'auto') {
+      observeViewport(app, onResize);
+    } else {
+      app.setCanvasResolution(RESOLUTION_AUTO);
+    }
     return app;
   } catch (error) {
     if (app?.graphicsDevice) app.destroy();

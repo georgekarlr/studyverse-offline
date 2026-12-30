@@ -57,7 +57,7 @@ export async function prepareSavedAssetPackage(repo:StudyRepository,owner:string
  const assetManifest=assets.list();
  if(assetManifest.length>BINARY_WIRE_LIMITS.count)
   throw new Error(`Reduce the number of game assets to ${BINARY_WIRE_LIMITS.count} or fewer before preparing this game.`);
- const bundles=await prepareLocalEngineSource(original);
+ const bundles=await prepareLocalEngineSource({...original,assetManifest});
  const {createMarketplaceCodeOptimizer}=await import('./codeOptimization');
  const codeOptimizer=createMarketplaceCodeOptimizer();
  assertCurrent();

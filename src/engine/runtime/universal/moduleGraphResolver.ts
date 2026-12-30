@@ -663,7 +663,7 @@ function collectTopLevelDeclaredLocals(code: string): Set<string> {
  * (`{ a: 1 }`), shadowed locals/parameters/destructuring, strings, comments,
  * templates, and regexes.
  */
-function applyLiveNamedBindings(code: string, liveBindings: Map<string, string>): string {
+function applyLiveNamedBindings(code: string, liveBindings: Map<string, string>, used?:Set<string>): string {
   if (liveBindings.size === 0) return code;
   const topDecls = collectTopLevelDeclaredLocals(code);
   const active = new Map<string, string>();
@@ -947,6 +947,7 @@ function applyLiveNamedBindings(code: string, liveBindings: Map<string, string>)
           !isObjKey;
 
         if (!precededByDot && !isObjKey && !isMethodDef) {
+          used?.add(replacement);
           out += isShorthandObjProp ? `${ident}: ${replacement}` : replacement;
           i = end;
           continue;
@@ -975,6 +976,7 @@ export function transformUniversalModuleSource(
   const diagnostics: ModuleGraphDiagnostic[] = [];
   const liveExports: string[] = [];
   const liveBindings = new Map<string, string>();
+  const optionalBindings:{names:string[];name:string;binding:string}[]=[];
   function checkPackageImport(pkg: string | null, name: string, line: number) {
     if (pkg === 'playcanvas' && name === 'Application') {
       diagnostics.push({filePath, line, severity:'error',
@@ -1103,6 +1105,8 @@ export function transformUniversalModuleSource(
               res.packageName && clause.trimStart().startsWith('{') ? [] : undefined;
             const bindings = buildImportBindingCode(clause, varName, liveBindings, name => {
               namedImports?.push(name);
+              if (namedImports && (name==='AmmoPhysicsWorld' || name==='loadKtx2'))
+                optionalBindings.push({names:namedImports,name,binding:varName+'.'+name});
               checkPackageImport(res.packageName,name,line);
             });
             imports.push({
@@ -1447,8 +1451,15 @@ export function transformUniversalModuleSource(
     }
     opaqueCode = applyLiveNamedBindings(body + out.slice(offset), liveBindings);
   }
+  // The binding pass already understands aliases, local shadowing and
+  // exports. Only a live optional binding should pull in a decoder or physics.
+  const used=optionalBindings.length ? new Set<string>() : undefined;
+  const code=applyLiveNamedBindings(out,liveBindings,used);
+  for (const {names,name,binding} of optionalBindings) {
+    if (!used?.has(binding)) names.splice(names.indexOf(name),1);
+  }
   return {
-    code: applyLiveNamedBindings(out, liveBindings),
+    code,
     opaqueCode,
     imports,
     diagnostics,
@@ -1591,6 +1602,7 @@ function inspectRuntimeUsage(
 }
 
 interface GraphInput {
+  hasKtx2?: boolean;
   entryFile: string;
   additionalEntries?: readonly string[];
   files: readonly GameModuleFile[];
@@ -1610,6 +1622,7 @@ function matches(graph:ResolvedModuleGraph, opts:GraphInput) {
   return !!saved && saved.entryFile===opts.entryFile &&
     saved.allowBundledPackages===(opts.allowBundledPackages ?? true) &&
     saved.isHtmlEntry===!!opts.isHtmlEntry &&
+    (saved.hasKtx2===!!opts.hasKtx2 || !graph.sdkImports.includes('loadKtx2')) &&
     saved.additionalEntries.length===(opts.additionalEntries?.length ?? 0) &&
     saved.additionalEntries.every((entry,i)=>entry===opts.additionalEntries?.[i]) &&
     saved.files.length===opts.files.length &&
@@ -1646,7 +1659,7 @@ export function resolveModuleGraph(opts: GraphInput, prepared?:ResolvedModuleGra
   outputs.set(graph, files);
   const snapshot=opts.files.map(({path,content})=>({path,content}));
   const additionalEntries=[...(opts.additionalEntries ?? [])];
-  inputs.set(graph,{files:snapshot,entryFile:opts.entryFile,additionalEntries,
+  inputs.set(graph,{files:snapshot,entryFile:opts.entryFile,additionalEntries,hasKtx2:!!opts.hasKtx2,
     isHtmlEntry:!!opts.isHtmlEntry,allowBundledPackages:opts.allowBundledPackages ?? true});
   const size = opts.entryFile.length + additionalEntries.reduce((n,path)=>n+path.length,0) +
     snapshot.reduce((n,f)=>n+f.path.length+f.content.length,0) + [...files.values()].reduce((n,f) => n + f.code.length + (f.opaqueCode?.length ?? 0), 0);
@@ -1765,7 +1778,7 @@ function analyzeGraph(opts: GraphInput, files: Map<string, TransformedJsModule>,
     for (const imp of files.get(path)?.imports ?? []) {
       if (imp.resolvedPath===UNIVERSAL_SDK_BUILTIN_ID) {
         for (const name of imp.namedImports ?? []) sdkImports.add(name);
-        if (imp.namedImports?.includes('loadKtx2')) {
+        if (opts.hasKtx2 && imp.namedImports?.includes('loadKtx2')) {
           requiredBundleIdsSet.add('basis');
           requiresWorkerBlob=true;
         }

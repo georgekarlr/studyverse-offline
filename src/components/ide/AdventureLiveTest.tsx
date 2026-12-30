@@ -251,7 +251,7 @@ export function AdventureLiveTest(props: Props) {
         const validationStartMs = performance.now();
         const [queue, bundles, existingSave] = await Promise.all([
           Promise.resolve(createAdventureSampleQueue(snapshot.supportedTypes)),
-          (snapshot.preparedHtml||snapshot.preparedPackage)?Promise.resolve(undefined):prepareLocalEngineSource(snapshot.source),
+          (snapshot.preparedHtml||snapshot.preparedPackage)?Promise.resolve(undefined):prepareLocalEngineSource({...snapshot.source,assetManifest:assetSource?.list()}),
           saveStore.read(PREVIEW_SCOPE),
           handle.previousDisposed,
         ]);

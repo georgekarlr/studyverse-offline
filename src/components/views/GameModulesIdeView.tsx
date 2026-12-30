@@ -3997,10 +3997,7 @@ function SharedGameModulesIdeView({
                         framework={framework}
                         files={files}
                         entryFile={entryFile}
-                        draftAssetCount={universalDraftAssets.length || draftTextures.length}
-                        draftAssetBytes={(
-                          universalDraftAssets.length ? universalDraftAssets : draftTextures
-                        ).reduce((sum, a) => sum + a.descriptor.byteLength, 0)}
+                        draftAssets={universalDraftAssets.length ? universalDraftAssets : draftTextures}
                       />
                     </div>
                   </div>

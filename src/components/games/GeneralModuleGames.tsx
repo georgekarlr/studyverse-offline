@@ -321,8 +321,9 @@ export function CustomIdeGameRunner(props: CustomIdeGameRunnerProps) {
   // projects too large for the shared compiler cache.
   const previous=useRef<LocalEngineBundles['analysis']>(undefined);
   const {requiredBundleIds, engine, analysis} = useMemo(
-    () => moduleEngineRequirements(module,previous.current),
+    () => moduleEngineRequirements(module,previous.current,props.assetSource?.list()),
     [
+      props.assetSource,
       module.id,
       module.is_builtin,
       module.is_compiled_app,

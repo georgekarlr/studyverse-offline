@@ -3,8 +3,8 @@ import {compileMultiFileRuntime,normalizeProjectFiles,validateProjectFiles} from
 import type {LocalEngineBundles, LocalEngineSourceProject} from './localEngineProject';
 import {SESSION_PROTOCOL_VERSION} from './sessionProtocol.js';
 import {isSessionRuntimeCandidate,isSessionEntryPath,isSessionSourcePath} from './sessionFrameworkPolicy';
-import {buildGuestAssetRuntimeScript,hasWasmAsset} from './assets/guestAssetRuntime';
-import type {AssetDescriptorEntry} from './assets/scopedAssetBroker';
+import type {AssetBackupEntry} from './assetBackupEntries';
+import {buildGuestAssetRuntimeScript,hasWasmAsset,selectInlineAssets} from './assets/guestAssetRuntime';
 import {
   fitsGuestDocumentBudget,
   buildGuestCleanupHostScript,
@@ -17,11 +17,15 @@ import {
 } from './universal/sandboxBootstrap';
 import { buildAdvisoryRuntimePolicy, type AdvisoryRuntimePolicy } from './universal/resourceBudget';
 
-export type SessionSourceOptions=LocalEngineSourceProject&LocalEngineBundles&{codeOptimizer?:RunnableCodeOptimizer;assetManifest?:readonly AssetDescriptorEntry[];runtimePolicy?:Partial<AdvisoryRuntimePolicy>};
+export type SessionSourceOptions=LocalEngineSourceProject&LocalEngineBundles&{codeOptimizer?:RunnableCodeOptimizer;runtimePolicy?:Partial<AdvisoryRuntimePolicy>};
 
 /** The guest bootstrap is inert on the host. Only compiled source inside
  * an opaque-origin iframe executes it. No legacy item SDK or answer keys. */
 export function buildSessionSandboxDocument(source:SessionSourceOptions,token:string,captureConsole=false):string{
+  return prepareSessionSandboxDocument(source,token,captureConsole).html;
+}
+
+export function prepareSessionSandboxDocument(source:SessionSourceOptions,token:string,captureConsole=false,assets?:readonly AssetBackupEntry[]){
   if(!isSessionRuntimeCandidate(source.framework)||!token)throw Error('Unsupported session runtime framework or missing token.');
   const project=normalizeProjectFiles(source.framework,source.files,source.entryFile,source.sourceCode);
   if(!isSessionEntryPath(source.framework,project.entryFile)||project.files.some(f=>!isSessionSourcePath(source.framework,f.path)))throw Error('Invalid source files for the selected session runtime.');
@@ -149,5 +153,5 @@ export function buildSessionSandboxDocument(source:SessionSourceOptions,token:st
   send('STUDYVERSE_SESSION_READY');`,
   });
   if (!fitsGuestDocumentBudget(html, playCanvas))throw Error('Session runtime exceeds the document budget.');
-  return html;
+  return {html,assets:compiled.assetBytes ? selectInlineAssets(assets,compiled.resolvedGraph) : undefined};
 }

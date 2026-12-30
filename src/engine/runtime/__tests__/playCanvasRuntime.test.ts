@@ -11,6 +11,26 @@ import { loadGuestSdkInMockEnv, nativeAppTest, performanceApp } from './playCanv
 
 const turn=()=>new Promise<void>(resolve=>setImmediate(resolve));
 
+test('A failed preparation aborts other required reads before reporting the original error',async()=>{
+  const assetSource=buildGuestAssetRuntimeScript({tokenExpr:'"token"',methods:['readBytes'],
+    manifest:[{path:'tile.png',mimeType:'image/png',byteLength:4}]});
+  const {app,sdk,mockWindow,runCleanups}=performanceApp(loadGuestSdkInMockEnv({
+    imports:['registerPlayCanvasApp','createLoop'],assetSource}));
+  const loop=sdk.createLoop(()=>{}),api=mockWindow.StudyVerseAssets as any,messages:string[]=[];
+  mockWindow.parent={postMessage:(message:{type:string})=>messages.push(message.type)};
+  let stage!:AbortSignal;
+  await assert.rejects(loop.prepare(app,async(_:unknown,signal:AbortSignal)=>{
+    stage=signal;
+    await Promise.all([api.readBytes('tile.png',{signal}),Promise.reject(Error('required resource failed'))]);
+  }),/required resource failed/);
+  assert.equal(stage.aborted,true);
+  assert.equal(api.getStats().pendingRequests,0);
+  assert.deepEqual(messages,['STUDYVERSE_ASSET_REQUEST','STUDYVERSE_ASSET_CANCEL']);
+  loop.dispose();
+  api.dispose();
+  runCleanups();
+});
+
 function memoryDevice(bytes:number){
   return Object.assign(new EventHandler(),{deviceType:'webgpu',canvas:{},bytes,reads:0});
 }
@@ -2541,7 +2561,7 @@ test('Loading only draws on demand through staging and shader warmup, even with 
   app.on('update',()=>updates++);
   const loop=sdk.createLoop(()=>{});
   const staged=stageGate(),warm=stageGate();
-  const compile=t.mock.method(app,'precompile',()=>{app.fire('precompile:start');return warm.promise;});
+  const compile=t.mock.method(app,'precompile',({frustumCulling=false}={})=>{app.fire('precompile:start');return warm.promise;});
   const loading=loop.prepare(app,()=>staged.promise);
   for(let i=0;i<30;i++){
     if (i===15) app.renderNextFrame=true;
@@ -2656,7 +2676,7 @@ test('Late native warmup cannot release a replacement stage or block restart',as
   applyGraphics('high',{fps:'unlimited'});
   const loop=sdk.createLoop(()=>{});
   const warm=stageGate(),replacement=stageGate();
-  const compile=t.mock.method(app,'precompile',()=>{app.fire('precompile:start');return warm.promise;});
+  const compile=t.mock.method(app,'precompile',({frustumCulling=false}={})=>{app.fire('precompile:start');return warm.promise;});
   const caller=new AbortController();
   let signal!:AbortSignal;
   const first=loop.prepare(app,(_:unknown,s:AbortSignal)=>{signal=s;},caller.signal);

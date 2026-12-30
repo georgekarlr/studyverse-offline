@@ -55,19 +55,22 @@ export const PREWARM_SOURCE = String.raw`
         if (cameras) for (const sync of cameras) sync();
         if (!job) {
           job={frustumCulling,scanned:false};
-          const started=app.once('precompile:start',()=>{job.scanned=true;});
           try {
-            job.promise=app.precompile({frustumCulling});
+            // PlayCanvas retains the first request's options until its scan.
+            // A joined native promise also emits precompile:start, even if it
+            // ignored our scope. Only a read of our options proves ownership.
+            job.promise=app.precompile({
+              get frustumCulling(){job.scanned=true;return frustumCulling;}
+            });
             warmups.set(app,job);
             await job.promise;
           } finally {
-            started.off();
             warmups.delete(app);
           }
         } else await job.promise;
         if (job.scanned) return !!available();
-        // A project may have called app.precompile() directly. Its promise
-        // can settle without a new scan. Retry once after PlayCanvas releases it.
+        // Give an overlapping direct call time to finish, then scan once
+        // with our requested scope. Never loop on an unsupported device.
         if (retried) return false;
         retried=true;
       }

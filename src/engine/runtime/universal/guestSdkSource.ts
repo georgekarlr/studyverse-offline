@@ -285,7 +285,7 @@ const services: Record<UniversalSdkExportName, ServiceSource> = {
   registerPlayCanvasApp: '',
   loadKtx2: `
     async function loadKtx2(app,path,options) {
-      if (typeof __loadTexture!=='function' || !/\\.ktx2$/i.test(path)) throw Error('Choose a declared KTX2 texture.');
+      if (typeof __queueBasis!=='function' || !/\\.ktx2$/i.test(path)) throw Error('Choose a declared KTX2 texture.');
       return __loadTexture(app,path,{...options,basis:__require('__builtin:basis').openBasis});
     }
   `,
@@ -548,7 +548,13 @@ const services: Record<UniversalSdkExportName, ServiceSource> = {
         }
         cancelPreparation=interrupt;
         signal?.addEventListener('abort',interrupt,{once:true});
-        load().catch(error=>{if (release()) reject(error);});
+        load().catch(error=>{
+          if (!release()) return;
+          // Promise.all rejects on the first failure. Stop siblings that
+          // still hold a broker slot before the caller starts another stage.
+          controller.abort();
+          reject(error);
+        });
       });
     }
     function start(app) {

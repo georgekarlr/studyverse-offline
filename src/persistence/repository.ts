@@ -950,6 +950,7 @@ export class StudyRepository {
             files: module.files,
             entryFile: module.entry_file,
             sourceCode: module.source_code,
+            assetManifest:manifest.entries,
           },analysis);
           if (!module.supported_types.length) throw Error('No supported study item type.');
           for (const type of module.supported_types) {
@@ -1184,10 +1185,10 @@ export class StudyRepository {
         assertSessionAssetCandidate(loaded.module,candidate,expected.assetRevision);
       }
       const source={framework:module.framework,files:module.files,entryFile:module.entry_file,sourceCode:module.source_code};
-      const bundles=await prepareLocalEngineSource(source);
       // Validate source compilation using the session contract, not a legacy
       // per-item runtime. Guest execution occurs only in the sandbox.
       const manifest=expected.universalRevision?this.getUniversalAssetManifest(expected.moduleId):null;
+      const bundles=await prepareLocalEngineSource({...source,assetManifest:manifest?.entries});
       if(expected.universalRevision){
         if(!manifest||manifest.revision!==expected.universalRevision)throw new LocalLibraryConflictError();
         for(const entry of manifest.entries){
@@ -1446,8 +1447,8 @@ export class StudyRepository {
           entryFile: mod.entry_file,
           sourceCode: mod.source_code,
         };
-        const bundles = await prepareLocalEngineSource(source);
         const manifest = expected.universalRevision ? this.getUniversalAssetManifest(expected.moduleId) : null;
+        const bundles = await prepareLocalEngineSource({...source,assetManifest:manifest?.entries});
         if (expected.universalRevision) {
           if (!manifest || manifest.revision !== expected.universalRevision) throw new LocalLibraryConflictError();
           for (const entry of manifest.entries) {
@@ -1582,8 +1583,8 @@ export class StudyRepository {
           entryFile: mod.entry_file,
           sourceCode: mod.source_code,
         };
-        const bundles = await prepareLocalEngineSource(source);
         const manifest = expected.universalRevision ? this.getUniversalAssetManifest(expected.moduleId) : null;
+        const bundles = await prepareLocalEngineSource({...source,assetManifest:manifest?.entries});
         if (expected.universalRevision) {
           if (!manifest || manifest.revision !== expected.universalRevision) throw new LocalLibraryConflictError();
           for (const entry of manifest.entries) {

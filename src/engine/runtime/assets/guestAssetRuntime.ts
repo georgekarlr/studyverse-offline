@@ -1,18 +1,18 @@
 import { ktxLayout } from './ktxLayout';
-import { assetLayout, isGlbAsset } from './assetLayout';
+import { assetLayout, isDdsAsset, isGlbAsset, isKtx2Asset, isRasterAsset, isSoundAsset, RASTER_TYPES, type AssetFormat } from './assetLayout';
 import { cacheRuntime, URL_API, PROTECTION_API, RELEASE_URLS } from './assetCacheRuntime';
 import { APP_ASSET_REGISTRY, NATIVE_SOURCE, ASSET_PRIORITY, SHARED_REQUESTS, PLAYCANVAS_ASSET_RUNTIME } from './playCanvasAssetRuntime';
 import { projectWasmRuntime } from './physicsWorkerRuntime';
 import { buildModelRuntime } from './modelRuntime';
-import { IMAGE_RUNTIME, KTX_RUNTIME, RASTER_RUNTIME, RASTER_TYPES, TEXTURE_LIMITS, TEXTURE_POLICY, TEXTURE_REGISTRY, TEXTURE_RUNTIME } from './textureRuntime';
+import { IMAGE_RUNTIME, KTX_RUNTIME, RASTER_RUNTIME, TEXTURE_LIMITS, TEXTURE_POLICY, TEXTURE_REGISTRY, TEXTURE_RUNTIME } from './textureRuntime';
 import { ASSET_HINTS, ASSET_JOBS, ASSET_LANES, ASSET_TURNS, BITMAP_BUDGET, BITMAP_LANES, PROGRESSIVE_ASSET_RUNTIME } from './progressiveAssetRuntime';
 import { COLLECT_STREAM, DDS_RUNTIME, DISPOSE_JOBS, READ_LARGE_ASSET, READ_RANGES, STREAM_ASSET, STREAM_CREDIT } from './largeGameRuntime';
 import { LOD_SELECTION, RESIDENT_LOD, STREAMED_LOD } from './lodRuntime';
 import type { AssetDescriptorEntry } from './scopedAssetBroker';
 import { safeJsonForInlineScript } from '../universal/sandboxBootstrap';
 
-function isWasmAsset(entry:Pick<AssetDescriptorEntry,'path'|'mimeType'>) {
-  return entry.mimeType==='application/wasm' && /\.wasm$/i.test(entry.path);
+function isWasmAsset(entry:AssetFormat) {
+  return (entry.mimeType || entry.mediaType)==='application/wasm' && /\.wasm$/i.test(entry.path);
 }
 export function hasWasmAsset(entries?:readonly Pick<AssetDescriptorEntry,'path'|'mimeType'>[]):boolean {
   return entries?.some(isWasmAsset) ?? false;
@@ -24,14 +24,33 @@ const discoveryMethods=new Set([
   'createLod','createStreamedLod','loadProgressive',
 ]);
 
-// Policy and scheduling only inspect metadata. The callback's own asset
-// references independently select byte delivery, including dynamic access.
-function usesBasis({basis,manifest}:Omit<GuestAssetRuntimeOptions,'tokenExpr'>) {
-  return basis===true && !!manifest?.some(e=>/\.ktx2$/i.test(e.path));
+const wasmMethods=new Set(['createPhysicsWorker','createPhysicsPool','runWasm','compileWasm','instantiateWasm']);
+
+// Keep the complete manifest for discovery. Only typed consumers have a
+// provable byte subset. Dynamic references and raw readers can use any file.
+function byteSelector(methods:readonly string[]|undefined,basis:boolean,typedOnly=false) {
+  let model=false,sound=false,texture=false,wasm=false;
+  if (!methods) return ()=>true;
+  for (const method of methods) {
+    if (method==='loadModel') model=true;
+    else if (method==='loadSound') sound=true;
+    else if (method==='loadTexture') texture=true;
+    else if (wasmMethods.has(method)) wasm=true;
+    else if (!typedOnly && !discoveryMethods.has(method)) return ()=>true;
+  }
+  return (entry:AssetFormat)=>
+    (model && isGlbAsset(entry)) || (basis && isKtx2Asset(entry)) || (wasm && isWasmAsset(entry)) ||
+    (sound && isSoundAsset(entry)) || (texture && (isDdsAsset(entry) || isRasterAsset(entry)));
 }
-export function needsAssetBytes(options:Omit<GuestAssetRuntimeOptions,'tokenExpr'>) {
-  return !!options.manifest?.length && (!options.methods ||
-    options.methods.some(method=>!discoveryMethods.has(method)) || usesBasis(options));
+
+export function needsAssetBytes({manifest,methods,basis}:Omit<GuestAssetRuntimeOptions,'tokenExpr'>) {
+  return !!manifest?.some(byteSelector(methods,!!basis));
+}
+
+export function selectInlineAssets<T extends AssetFormat>(entries:readonly T[]|undefined,
+  graph:{assetMethods?:readonly string[];requiredBundleIds:readonly string[]}) {
+  const selected=entries?.filter(byteSelector(graph.assetMethods,graph.requiredBundleIds.includes('basis')));
+  return selected?.length ? selected : undefined;
 }
 
 export interface GuestAssetRuntimeOptions {
@@ -48,9 +67,8 @@ export interface GuestAssetRuntimeOptions {
  * four game categories without embedding large binary blobs into `srcdoc`.
  */
 export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions): string {
-  // With no declared assets, opaque references need only discovery and
-  // resident LOD. Explicitly requested policy controls still work on their own.
-  const methods=options.methods ?? (options.manifest?.length ? undefined : ['createLod']);
+  // Opaque references still have policy controls without an asset broker.
+  const methods=options.methods ?? (options.manifest?.length ? undefined : ['createLod','getTextureLimit','setTextureQuality','setMemoryPressure']);
   const uses=(method:string)=>!methods || methods.includes(method);
   const transport=needsAssetBytes(options);
   const lod=uses('createLod');
@@ -67,33 +85,26 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   }));
   const models = entries.filter(isGlbAsset);
   const variantModels = uses('loadModel') && models.some(entry => entry.modelGpu?.images.length !== 0);
-  const dds = uses('loadTexture') && entries.some(entry => /\.dds$/i.test(entry.path));
-  const raster = uses('loadTexture') && entries.some(entry => RASTER_TYPES.some(type => type === (entry.mimeType || entry.mediaType)));
-  const basis=usesBasis(options);
+  const dds = uses('loadTexture') && entries.some(isDdsAsset);
+  const raster = uses('loadTexture') && entries.some(isRasterAsset);
+  const basis=!!options.basis && entries.some(isKtx2Asset);
   const textures = dds || raster || basis;
   const streamedLod=uses('createStreamedLod'), progressive=uses('loadProgressive');
   const jobs=streamedLod || progressive;
   const bitmaps=raster || variantModels;
-  const native=transport && (uses('loadModel') || uses('loadSound'));
+  const native=(uses('loadModel') && models.length>0) || (uses('loadSound') && entries.some(isSoundAsset));
   const registry=native || textures || lod;
   const urls=uses('getObjectUrl');
   const protectedPaths=['pin','unpin','acquireLease','releaseLease'].some(uses);
   const raw=urls || uses('readBytes') || uses('readArrayBuffer');
   const binary=native || textures || raw || withWasm;
-  // Typed loaders cannot read unrelated files. Raw readers can address
-  // any entry, so retain streaming for every eligible large source there.
-  const large=binary && entries.some(entry=>{
-    if (entry.byteLength<=1024*1024) return false;
-    const mime=entry.mimeType || entry.mediaType || '';
-    return raw || (withWasm && isWasmAsset(entry)) || (uses('loadModel') && isGlbAsset(entry)) ||
-      (uses('loadSound') && mime.startsWith('audio/') && /\.(wav|mp3|ogg|flac)$/i.test(entry.path)) ||
-      (raster && RASTER_TYPES.some(type=>type===mime)) || (basis && /\.ktx2$/i.test(entry.path)) ||
-      (dds && /\.dds$/i.test(entry.path));
-  });
+  // Text and partial readers never assemble a complete binary source.
+  const binarySource=byteSelector(methods,basis,true);
+  const large=binary && entries.some(entry=>entry.byteLength>1024*1024 && (raw || binarySource(entry)));
   const stream=transport && (dds || large || uses('streamBytes'));
   const paced=stream || (transport && uses('readRanges'));
   const ranges=paced || uses('readRange');
-  const cache=transport && (binary || ranges || protectedPaths);
+  const cache=transport && (binary || protectedPaths);
   const turns=stream || progressive;
   const shared=native || textures || urls;
   const priority=shared || stream;
@@ -214,6 +225,12 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   ` : ''}
 `;
   const callbacks=`
+    ${entries.length && uses('loadModel') ? `loadModel: ${native ?
+      "(app,path,opts)=>__loadEngineAsset(app,path,'container',opts)" : "async ()=>{throw Error('Choose a local GLB model.');}"},` : ''}
+    ${entries.length && uses('loadSound') ? `loadSound: ${native ?
+      "(app,path,opts)=>__loadEngineAsset(app,path,'audio',opts)" : "async ()=>{throw Error('Choose a local audio clip.');}"},` : ''}
+    ${entries.length && uses('loadTexture') ? `loadTexture: ${textures ?
+      '__loadTexture' : "async ()=>{throw Error('Choose a declared texture.');}"},` : ''}
     ${progressive ? 'loadProgressive: __loadProgressive,' : ''}
     ${lod ? 'createLod: __createLod,' : ''}
     ${streamedLod ? 'createStreamedLod: __createStreamedLod,' : ''}
@@ -580,6 +597,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   function __assetRevision(opts) {
     return typeof opts?.revision==='string' ? opts.revision : '';
   }
+  ${binary || uses('readText') || uses('readJson') ? String.raw`
   function __fullReadKey(path,mode,revision) {
     return 'full:' + mode + ':' + revision.length + ':' + revision + path;
   }
@@ -639,6 +657,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     return __attachCallerToTx(tx, opts, consume);
   }
 
+  ` : ''}
   ${native || textures || uses('readArrayBuffer') ? String.raw`
   async function __readAssetBuffer(path,opts,consume=false) {
     const bytes=await __requestFromHost(path,'bytes',opts,consume);
@@ -662,7 +681,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     }
     const inline=__inlineAssetStore.get(path);
     const revision=__assetRevision(opts);
-    const cached=!inline && opts?.cache!==false && __cachedEncodedEntries.get(path);
+    const cached=${cache ? '!inline && opts?.cache!==false && __cachedEncodedEntries.get(path)' : 'null'};
     if (inline || (cached && cached.revision===revision)) {
       // Only requested ranges need a private copy. A local hit consumes
       // neither broker bandwidth nor speculative read-ahead credit.
@@ -770,12 +789,9 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
 
   const __studyVerseAssetsApi = Object.freeze({
     ${discovery}
-    ${uses('loadModel') ? `loadModel: (app, path, opts) => __loadEngineAsset(app, path, 'container', opts),` : ''}
-    ${uses('loadSound') ? `loadSound: (app, path, opts) => __loadEngineAsset(app, path, 'audio', opts),` : ''}
     ${uses('streamBytes') ? 'streamBytes: (path,opts)=>__streamAsset(path,opts),' : ''}
     ${uses('readRanges') ? 'readRanges: __readRanges,' : ''}
     ${callbacks}
-    ${uses('loadTexture') ? `loadTexture: ${textures ? '__loadTexture' : "async () => { throw Error('Choose a declared texture.'); }"},` : ''}
     supportsTextureQuality: ${textures || variantModels},
     ${withWasm && uses('runWasm') ? 'runWasm: __runWasm,' : ''}
     ${withWasm && uses('createPhysicsWorker') ? 'createPhysicsWorker: __createPhysicsWorker,' : ''}

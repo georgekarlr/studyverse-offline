@@ -11,7 +11,7 @@ export function assetReferences(source:string,skipLiteral:Skip) {
   const hasAssets=source.includes('StudyVerseAssets') || source.includes('\\u');
   const methods=new Set<string>();
   const aliases=new Map<string,number>();
-  let opaque=false,worker=false,probe=-1,exported=-1;
+  let opaque=false,worker=false,probe=-1,wrappedProbe=-1,condition=-1,exported=-1;
   function next(index:number) {
     while (index<source.length) {
       if (/\s/.test(source[index])) index++;
@@ -43,13 +43,32 @@ export function assetReferences(source:string,skipLiteral:Skip) {
       if (name) return {name,end:identifier.lastIndex};
     }
   }
-  function use(end:number,probeOnly=false){
+  // Only discard a test when the reference itself cannot escape. E.g.
+  // passing it to a function or indexing a parenthesized value stays opaque.
+  function trackTest(name:string,index:number,end:number) {
+    if (name==='typeof') {
+      probe=next(end);
+      if (source[probe]==='(') wrappedProbe=next(probe+1);
+    } else if (name==='if' || name==='while') {
+      const open=next(end);
+      let prev=index-1;
+      while (prev>=0 && /\s/.test(source[prev])) prev--;
+      if (source[open]==='(' && source[prev]!=='.' && source[prev]!=='/') {
+        condition=next(open+1);
+        if (source[condition]==='!') condition=next(condition+1);
+      }
+    }
+  }
+  function use(end:number,index:number){
     const access=member(end);
     if (!access) {
-      // A typeof check cannot pass the API elsewhere. Computed properties
-      // still need the full API, even when the result is only inspected.
       const op=next(end);
-      if (!probeOnly || source[op]==='[' || source.startsWith('?.',op)) opaque=true;
+      if (index===probe && source[op]!=='[' && !source.startsWith('?.',op)) return;
+      if (source[op]===')' && (index===condition ||
+          (index===wrappedProbe && !['.','[','?'].includes(source[next(op+1)])))) return;
+      if ((source.startsWith('&&',op) && source[op+2]!=='=') ||
+          (source[op]==='?' && !['.','?'].includes(source[op+1]))) return;
+      opaque=true;
       return;
     }
     methods.add(access.name);
@@ -105,14 +124,14 @@ export function assetReferences(source:string,skipLiteral:Skip) {
     const name=nameAt(index);
     if (!name) return index+1;
     const end=identifier.lastIndex;
-    if (name==='typeof') probe=next(end);
+    if (hasAssets || name==='typeof') trackTest(name,index,end);
     if (name==='export') exported=next(end);
     if (hasAssets && name==='const' && index!==exported) return binding(end) ?? end;
-    if (name==='StudyVerseAssets') use(end,index===probe);
+    if (name==='StudyVerseAssets') use(end,index);
     else if (globals.has(name)) {
       const access=member(end);
       if (access?.name==='StudyVerseAssets') {
-        use(access.end,index===probe);
+        use(access.end,index);
         return access.end;
       }
       else if (!access && (index!==probe || source[next(end)]==='[' || source.startsWith('?.',next(end)))) opaque=true;
@@ -125,7 +144,8 @@ export function assetReferences(source:string,skipLiteral:Skip) {
     const name=nameAt(index);
     if (!name) return index+1;
     const end=identifier.lastIndex;
-    if (aliases.has(name) && aliases.get(name)!==index) use(end);
+    trackTest(name,index,end);
+    if (aliases.has(name) && aliases.get(name)!==index) use(end,index);
     return end;
   }
   function result(){

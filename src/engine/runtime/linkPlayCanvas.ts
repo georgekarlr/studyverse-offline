@@ -1,5 +1,5 @@
 import type { LocalEngineBundle } from './localEngineBundle';
-import { isGlbAsset } from './assets/assetLayout';
+import { isDdsAsset, isGlbAsset, isRasterAsset, isSoundAsset } from './assets/assetLayout';
 import type { AssetDescriptorEntry } from './assets/scopedAssetBroker';
 import { ENGINE_INDEX } from './playCanvasPackage.js';
 import { playCanvasFeatures } from './playCanvasFeatures';
@@ -63,13 +63,15 @@ function requiredExports(graph: ResolvedModuleGraph,manifest?:readonly AssetDesc
       const asset=(method:string)=>!graph.assetMethods || graph.assetMethods.includes(method);
       const models=asset('loadModel') && manifest.some(isGlbAsset);
       if (models) names.add('ContainerHandler');
-      if (asset('loadSound') || models || asset('loadTexture')) names.add('Asset');
-      if (asset('loadTexture') || models) {
+      const textures=asset('loadTexture') && manifest.some(entry=>isRasterAsset(entry) || isDdsAsset(entry));
+      if (models || textures || (asset('loadSound') && manifest.some(isSoundAsset))) names.add('Asset');
+      if (textures || models) {
         for (const name of ['Texture','TextureUtils','PIXELFORMAT_RGBA8','PIXELFORMAT_DXT1','PIXELFORMAT_DXT3',
           'PIXELFORMAT_DXT5','FILTER_LINEAR','FILTER_LINEAR_MIPMAP_LINEAR']) names.add(name);
       }
     }
     for (const [service, exports] of Object.entries(services)) {
+      if (service==='loadKtx2' && !graph.requiredBundleIds.includes('basis')) continue;
       if (uses(service)) for (const name of exports) names.add(name);
     }
   }

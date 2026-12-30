@@ -43,7 +43,27 @@ test('Compiler caches validated analysis and distinguishes static exports, chang
   for (const code of ["import * as pc from 'playcanvas';", "import pc from 'playcanvas';",
     "export * from 'playcanvas';", "export function load(){return import('playcanvas');}"])
     assert.ok(source(code).diagnostics.some(d=>d.severity==='error' && /named imports/.test(d.message)),code);
-  assert.deepEqual(source("import {AmmoPhysicsWorld} from 'playcanvas'").requiredBundleIds,['ammo','playcanvas']);
+  assert.deepEqual(source("import {AmmoPhysicsWorld} from 'playcanvas'").requiredBundleIds,['playcanvas']);
+  for (const use of ["import {AmmoPhysicsWorld as World} from 'playcanvas'; export const create=()=>new World();",
+    "export {AmmoPhysicsWorld as World} from 'playcanvas';",
+    "import {AmmoPhysicsWorld as World} from 'playcanvas'; export {World};"])
+    assert.deepEqual(source(use).requiredBundleIds,['ammo','playcanvas'],use);
+});
+
+test('A cached project adds and removes Basis with its declared KTX2 textures',()=>{
+  const files=[{path:'main.js',content:"import {loadKtx2 as open} from 'studyverse/sdk'; export function read(app,path){return open(app,path);}"}];
+  const opts={entryFile:'main.js',files};
+  const absent=resolveModuleGraph(opts);
+  const present=resolveModuleGraph({...opts,hasKtx2:true},absent);
+  const removed=resolveModuleGraph(opts,present);
+  for (const graph of [absent,removed]) {
+    assert.ok(!graph.requiredBundleIds.includes('basis'));
+    assert.equal(graph.requiresWorkerBlob,false);
+    assert.equal(graph.requiresWasm,false);
+  }
+  assert.ok(present.requiredBundleIds.includes('basis'));
+  assert.equal(present.requiresWorkerBlob,true);
+  assert.equal(present.requiresWasm,true);
 });
 
 test('Styles are stored once and explicit CSS imports read the applied stylesheet',()=>{
@@ -116,7 +136,7 @@ test('Native warmup and recovery work together without installing managed graphi
     graphicsDevice=graphicsDevice;
     scene={};
     frameRequestId=1;
-    async precompile(){draws++;this.fire('precompile:start');}
+    async precompile({frustumCulling=false}={}){draws++;this.fire('precompile:start');}
   }
   const app=new App();
   const recovery=sdk.attachContextLossHandler(app,{onResumeLoop:()=>resumes++});
@@ -248,6 +268,13 @@ test('Only eligible large inputs pull streaming into each typed loader',()=>{
   assert.match(build('readBytes'),/__readLargeAsset/);
   assert.doesNotMatch(build('readRanges'),/__streamAsset|__collectStream|__readLargeAsset/);
   assert.doesNotMatch(build('streamBytes'),/__readRanges|__collectStream|__readLargeAsset/);
+  for (const method of ['readRange','readRanges','streamBytes']) {
+    assert.doesNotMatch(build(method),/__cachedEncodedEntries|__requestFromHost|__fullReadKey|__evictUnprotectedEncodedCache/);
+  }
+  assert.doesNotMatch(buildGuestAssetRuntimeScript({tokenExpr:'"t"',methods:['readRange','loadModel'],manifest:[unrelated]}),
+    /__cachedEncodedEntries|__loadEngineAsset|__requestFromHost/);
+  assert.match(buildGuestAssetRuntimeScript({tokenExpr:'"t"',methods:['readBytes','readRange'],manifest:[unrelated]}),
+    /__cachedEncodedEntries/);
 });
 
 test('Only reachable asset helpers select streaming, LOD, progressive and GPU work',async()=>{
@@ -284,11 +311,17 @@ test('Only reachable asset helpers select streaming, LOD, progressive and GPU wo
   for (const use of ['const a=StudyVerseAssets;','const a=window.StudyVerseAssets; a.getStats()',
     'const {getStats:stats}=StudyVerseAssets;stats()', 'StudyVerseAssets["getStats"]()',
     'if(typeof window.StudyVerseAssets!=="undefined") window.StudyVerseAssets.getStats()',
+    'if(window.StudyVerseAssets) window.StudyVerseAssets.list()',
+    'const a=StudyVerseAssets; if(a) a.list()', 'const a=self.StudyVerseAssets; if (!a) throw Error(); a.list()',
+    'window.StudyVerseAssets ? window.StudyVerseAssets.list() : []',
+    'const a=StudyVerseAssets; a && a.getStats()', 'typeof(globalThis.StudyVerseAssets)',
     'if(typeof StudyVerseAssets!=="undefined") StudyVerseAssets.getStats()',
     'if(typeof globalThis["StudyVerseAssets"]==="object") StudyVerseAssets.getStats()',
     'if(typeof window!=="undefined") StudyVerseAssets.getStats()', 'const a=StudyVerseAssets; const b=`${a.list()}`',
     'function info(){return a.getStats()} const a=StudyVerseAssets;']) assert.equal(compile(use),unused,use);
   for (const use of ['const a=StudyVerseAssets;doSomething(a)', 'window.StudyVerseAssets[method]();',
+    'typeof (StudyVerseAssets)[method]', 'const a=StudyVerseAssets; if (fn(a)) a.list()',
+    'StudyVerseAssets ?? fallback', 'const a=StudyVerseAssets; fn.if(a)',
     'typeof window.StudyVerseAssets[method]', 'typeof StudyVerseAssets?.[key]',
     'const a=StudyVerseAssets;a[method]()','export const a=StudyVerseAssets;', 'const {...rest}=StudyVerseAssets;']){
     assert.match(compile(use),/__createLod/);
@@ -527,6 +560,20 @@ test('Offline PlayCanvas links exactly the requested APIs and native rigid bodie
     await native;
     assert.equal(await third,true);
     assert.deepEqual(scans,['first','second','second','third']);
+
+    // A native request can own the next scan before its start event fires.
+    const scopes:boolean[]=[],scan=app.precompileScene.bind(app);
+    app.precompileScene=(opts:{frustumCulling:boolean})=>{
+      scopes.push(opts.frustumCulling);
+      return scan(opts);
+    };
+    const narrow=app.precompile({frustumCulling:true});
+    const full=loop.prepare(app,()=>{});
+    await turn();
+    for (const time of [170,186,202,218,234,250]) {app.tick(time);await turn();}
+    await narrow;
+    assert.equal(await full,true);
+    assert.deepEqual(scopes,[true,false]);
     loop.dispose();app.destroy();
   });
 
@@ -639,7 +686,8 @@ test('Offline PlayCanvas links exactly the requested APIs and native rigid bodie
   }
   release();clock.dispose();runtimeApp.destroy();
   assert.ok(game.isGameplayPaused());
-  const rigid=await build(['AmmoPhysicsWorld','RigidBodyComponentSystem','CollisionComponentSystem','AppBase','AppOptions','NullGraphicsDevice','Entity'],'registerPlayCanvasApp,createLoop');
+  const rigid=await build(['AmmoPhysicsWorld','RigidBodyComponentSystem','CollisionComponentSystem','AppBase','AppOptions','NullGraphicsDevice','Entity'],
+    'registerPlayCanvasApp,createLoop',undefined,'return AmmoPhysicsWorld;');
   assert.deepEqual(requests,[LOCAL_PLAYCANVAS_PATH, AMMO_PATH]);
   const physics=rigid.pc;
   const device=new physics.NullGraphicsDevice();
@@ -679,12 +727,18 @@ test('Offline PlayCanvas links exactly the requested APIs and native rigid bodie
   assert.ok(body.getPosition().y<y);
   loop.dispose();
   scene.destroy();
-  const ktx=await build(['AppBase','AppOptions','NullGraphicsDevice'],'registerPlayCanvasApp,loadKtx2,createWorldStreamer');
-  assert.deepEqual(requests,[LOCAL_PLAYCANVAS_PATH,AMMO_PATH,BASIS_PATH]);
+  const optional=['AppBase','AppOptions','NullGraphicsDevice'];
+  const helpers='registerPlayCanvasApp,loadKtx2,createWorldStreamer';
   const dataBase64='q0tUWCAyMLsNChoKAAAAAAEAAAAQAAAAEAAAAAAAAAAAAAAAAQAAAAUAAAACAAAAyAAAACwAAAD0AAAAJAAAAAAAAAAAAAAAAAAAAAAAAAB9AQAAAAAAABwAAAAAAAAAAAEAAAAAAABjAQAAAAAAABoAAAAAAAAAQAAAAAAAAABKAQAAAAAAABkAAAAAAAAAEAAAAAAAAAAxAQAAAAAAABkAAAAAAAAAEAAAAAAAAAAYAQAAAAAAABkAAAAAAAAAEAAAAAAAAAAsAAAAAAAAAAIAKACmAQIAAwMAABAAAAAAAAAAAAB/AAAAAAAAAAAA/////x8AAABLVFh3cml0ZXIAQmFzaXMgVW5pdmVyc2FsIDIuNTAAACi1L/0gEIEAAPf///8ffO8BAAAAAAAAAAAotS/9IBCBAAD3////H3zvAQAAAAAAAAAAKLUv/SAQgQAA9////x987wEAAAAAAAAAACi1L/0gQI0AAEj3////H3zvAQACAM2MIANHKLUv/WAAAJUAAEj3////H3zvAQACAO2ZFGTgCA==';
   const manifest=[{path:'color.ktx2',mimeType:'image/ktx2',byteLength:atob(dataBase64).length,width:16,height:16}];
+  await build(optional,helpers,manifest);
+  const absent=await build(optional,helpers,[],'return loadKtx2;');
+  assert.deepEqual(requests,[LOCAL_PLAYCANVAS_PATH,AMMO_PATH]);
+  await assert.rejects(absent.load('__builtin:studyverse/sdk').loadKtx2(null,'color.ktx2'),/declared KTX2/);
+  const ktx=await build(optional,helpers,manifest,'return loadKtx2;');
+  assert.deepEqual(requests,[LOCAL_PLAYCANVAS_PATH,AMMO_PATH,BASIS_PATH]);
   const session={framework:'vanilla' as const,entryFile:'main.js',assetManifest:manifest,
-    sourceCode:"import {AppBase} from 'playcanvas'; import {registerPlayCanvasApp,loadKtx2} from 'studyverse/sdk'; export function renderSession(){}"};
+    sourceCode:"import {AppBase} from 'playcanvas'; import {registerPlayCanvasApp,loadKtx2} from 'studyverse/sdk'; export function renderSession(){return loadKtx2;}"};
   const document=buildSessionSandboxDocument({...session,...await prepareLocalEngineSource(session)},'test');
   assert.ok(isStandaloneGuestDocument(document));
   assert.match(standaloneHostPolicy(document),/'wasm-unsafe-eval'/);
@@ -946,7 +1000,10 @@ test('Offline PlayCanvas links exactly the requested APIs and native rigid bodie
     const project={framework:'vanilla' as const,entryFile:'main.js',sourceCode};
     const compiled=compileMultiFileRuntime({...project,...await prepareLocalEngineSource(project)});
     const script=buildGuestModuleLoaderScript(compiled.moduleFactories,'Missing module');
-    const load=new Function(script+'\nreturn load;')();
+    let changed!:()=>void,disconnected=false;
+    const load=new Function('window','ResizeObserver',script+'\nreturn load;')(
+      {devicePixelRatio:1,addEventListener(){},removeEventListener(){}},
+      class {constructor(callback:()=>void){changed=callback;} observe(){} disconnect(){disconnected=true;}});
     const pc=load('__builtin:playcanvas');
     assert.equal(typeof pc.CameraComponentSystem,'function');
     assert.equal(!!pc.LightComponentSystem,scene==='lit');
@@ -960,7 +1017,15 @@ test('Offline PlayCanvas links exactly the requested APIs and native rigid bodie
     const engine={...pc,createGraphicsDevice:async()=>device};
     new Function('exports','__require',compiledSource(compiled.resolvedGraph,compiled.resolvedGraph.entryFile)!)(
       exports,(id:string)=>id==='__builtin:playcanvas' ? engine : load(id));
-    const app=await exports.createScene(device.canvas);
+    const canvas=Object.assign(device.canvas,{width:300,height:150,clientWidth:1280,clientHeight:720,
+      style:{width:'100%',height:'100%'}});
+    const sizes:number[][]=[];
+    const app=await exports.createScene(canvas,undefined,(view:any)=>sizes.push([view.backingWidth,view.backingHeight]));
+    assert.deepEqual([canvas.width,canvas.height],[1280,720],scene);
+    Object.assign(canvas,{clientWidth:1600,clientHeight:900});
+    changed();
+    assert.deepEqual(sizes,[[1280,720],[1600,900]]);
+    assert.deepEqual([canvas.width,canvas.height],[1600,900]);
     assert.equal(app.constructor,pc.AppBase);
     assert.equal(app.scene.clusteredLightingEnabled,scene==='lit');
     assert.equal(app.systems.camera.constructor,pc.CameraComponentSystem);
@@ -982,6 +1047,16 @@ test('Offline PlayCanvas links exactly the requested APIs and native rigid bodie
     }
     assert.doesNotMatch(script,/studyverseHierarchy|function syncMotion|function gameplayMotion|function evictIdle|function sweepMemory/);
     app.destroy();
+    assert.ok(disconnected);
+
+    const fallback=new PlayCanvas.NullGraphicsDevice();
+    Object.defineProperty(fallback,'deviceType',{value:'webgl2'});
+    engine.createGraphicsDevice=async()=>fallback;
+    const auto=await exports.createScene(Object.assign(fallback.canvas,{clientWidth:800,clientHeight:600,style:{}}));
+    assert.equal(auto.resolutionMode,pc.RESOLUTION_AUTO);
+    auto.updateCanvasSize();
+    assert.deepEqual([fallback.canvas.width,fallback.canvas.height],[800,600]);
+    auto.destroy();
   }
 });
 
@@ -1183,8 +1258,15 @@ test('A game with no assets installs no byte broker and has safe discovery and d
   const dynamic=buildGuestAssetRuntimeScript({tokenExpr:'"empty"',manifest:[]});
   assert.match(dynamic,/__createLod/);
   assert.doesNotMatch(dynamic,/__assetJobs|__loadProgressive|__createStreamedLod|__requestFromHost/);
-  assert.equal(compileMultiFileRuntime({framework:'vanilla',entryFile:'main.js',
-    sourceCode:'export function info(){return window.StudyVerseAssets[method]();}'}).assetBytes,false);
+  const compiled=compileMultiFileRuntime({framework:'vanilla',entryFile:'main.js',
+    sourceCode:'export function info(method,value){return window.StudyVerseAssets[method](value);}'});
+  assert.equal(compiled.assetBytes,false);
+  assert.equal(compiled.resolvedGraph.assetMethods,undefined);
+  const info=new Function('window',dynamic+buildGuestModuleLoaderScript(compiled.moduleFactories,'Missing')+
+    ';return load('+JSON.stringify(compiled.entryModuleId)+').info;')({});
+  info('setTextureQuality','high');
+  assert.equal(info('getTextureLimit'),4096);
+  info('dispose');
   const api=new Function('window',source+';return window.StudyVerseAssets;')({});
   assert.deepEqual(api.list(),[]);
   assert.equal(api.has('sample'),false);

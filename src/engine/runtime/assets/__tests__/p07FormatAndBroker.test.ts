@@ -18,6 +18,11 @@ import {
   type ScopedAssetBrokerHostBus,
   type ScopedAssetBrokerTargetWindow,
 } from '../scopedAssetBroker';
+import { prepareCandidateAssetBytes } from '../../assetPreflight';
+import { SESSION_HOST_ASSET_PATH } from '../../sessionProtocol.js';
+import { SESSION_ASSET_LIMITS } from '../../sessionAssetInspection.js';
+import { buildPreparedSessionRunnableApp } from '../../sessionRunnableBuilder';
+import { parseSessionRunnableApp } from '../../sessionRunnableImport';
 import { decodeSessionGlbAsync } from '../../sessionGlbDecode.js';
 import { loadGuestSdkInMockEnv, nativeAppTest } from '../../__tests__/playCanvasHarness';
 import { buildGuestAssetRuntimeScript } from '../guestAssetRuntime';
@@ -120,6 +125,32 @@ function makeFakeGlb(images:Uint8Array[]=[],sources=images.map((_,index)=>index)
   images.forEach((image,i)=>out.set(image,binHeader+8+views[i].byteOffset));
   return out;
 }
+
+test('Session exports keep all metadata and embed only the formats reachable by typed loaders',async t=>{
+  t.mock.method(globalThis,'fetch',async (url:string)=>{
+    assert.equal(url,'/'+SESSION_HOST_ASSET_PATH);
+    return new Response('/* test host */var StudyVerseSessionStandalone={};');
+  });
+  const assets=await prepareCandidateAssetBytes([{path:'tile.png',bytes:makeMinimalPng()},
+    {path:'mesh.glb',bytes:makeFakeGlb()}],['main.js'],SESSION_ASSET_LIMITS.assets);
+  const both=['tile.png','mesh.glb'];
+  for (const [use,expected] of [
+    ["StudyVerseAssets.loadModel(app,'mesh.glb')",['mesh.glb']],
+    ["StudyVerseAssets.loadTexture(app,'tile.png')",['tile.png']],
+    ["StudyVerseAssets.loadSound(app,'clip.wav')",[]],
+    ['window.StudyVerseAssets ? window.StudyVerseAssets.list() : []',[]],
+    ["StudyVerseAssets.readRange('mesh.glb',0,12)",both],
+    ['StudyVerseAssets[method]()',both],
+  ] as const) {
+    const sourceCode='export function renderSession(ctx){return ctx.container;} export function loadAsset(app,method){return '+use+';}';
+    const html=await buildPreparedSessionRunnableApp({framework:'vanilla',name:'Scene',supportedTypes:['multiple_choice'],
+      files:[{path:'main.js',content:sourceCode}],sourceCode,entryFile:'main.js',assets,decoder:async()=>({width:1,height:1})});
+    const result=parseSessionRunnableApp(html);
+    assert.deepEqual(result.assets?.map(entry=>entry.path) ?? [],expected,use);
+    assert.equal(acceptsAssetBytes(result.guestDocument),!!expected.length,use);
+    for (const path of both) assert.ok(result.guestDocument.includes(path));
+  }
+});
 
 test('P07: multi-format asset validation covers signatures, sanitization, and graph references', () => {
   const enc = new TextEncoder();
@@ -1324,6 +1355,33 @@ test('A GLB above the per-entry cache budget remains transient across quality ch
   assert.equal(counts.reads,2);
   assert.equal(api.getStats().encodedCachedBytes,0);
   unload(low);unload(high);
+});
+
+test('Partial readers use the broker without retaining a full-file cache',async()=>{
+  const path='chunk.bin',manifest=[{path,mimeType:'application/octet-stream',byteLength:8}];
+  for (const method of ['readRange','readRanges','streamBytes']) {
+    const code=buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest,methods:[method]});
+    const requests:any[]=[];
+    const host={parent:{postMessage(message:unknown){requests.push(message);}},addEventListener(){},removeEventListener(){}};
+    const {api,receive}=new Function('window',code+';return {api:window.StudyVerseAssets,receive:__onAssetBrokerMessage};')(host);
+    const range={offset:2,length:3};
+    const read=()=>method==='readRange' ? api.readRange(path,2,3) : method==='readRanges'
+      ? api.readRanges(path,[range]).then(([slice]:Uint8Array[])=>slice)
+      : api.streamBytes(path,range).next().then(({value}:IteratorResult<Uint8Array>)=>value);
+    for (let i=0;i<2;i++) {
+      const pending=read();
+      const message=requests.shift();
+      assert.equal(message.type,'STUDYVERSE_ASSET_RANGE_REQUEST');
+      assert.deepEqual([message.offset,message.length],[2,3]);
+      receive({source:host.parent,data:{...message,type:'STUDYVERSE_ASSET_RANGE_RESPONSE',byteLength:3,totalByteLength:8,
+        revision:'v1',buffer:Uint8Array.of(4,5,6).buffer}});
+      assert.deepEqual(await pending,Uint8Array.of(4,5,6));
+    }
+    assert.equal(api.getStats().rangeReads,2);
+    assert.equal(api.getStats().encodedCachedBytes,0);
+    assert.equal(api.getStats().pendingRequests,0);
+    api.dispose();
+  }
 });
 
 test('Basic readers omit URL and lease stores and preserve transport and cache guarantees',async()=>{

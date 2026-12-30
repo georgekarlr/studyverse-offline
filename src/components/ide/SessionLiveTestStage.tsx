@@ -329,7 +329,7 @@ export function SessionLiveTestStage({
           : Promise.resolve(undefined);
         const [queue, bundles, inspectedAssets] = await Promise.all([
           Promise.resolve(createSessionSampleQueue(snap.supportedTypes)),
-          (snap.preparedHtml||snap.preparedPackage)?Promise.resolve(undefined):prepareLocalEngineSource(snap.source),
+          (snap.preparedHtml||snap.preparedPackage)?Promise.resolve(undefined):prepareLocalEngineSource({...snap.source,assetManifest:snap.assetSource?.list()}),
           preparedAssetsPromise,
           handle.previousDisposed,
         ]);

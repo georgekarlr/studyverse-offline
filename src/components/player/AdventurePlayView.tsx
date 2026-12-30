@@ -250,9 +250,12 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
           sourceCode: latest.source_code,
         };
         const validationStartMs = performance.now();
+        const manifest = !latest.is_compiled_app
+          ? props.repo.getUniversalAssetManifest(latest.id)
+          : null;
         const bundles = latest.is_compiled_app
           ? undefined
-          : await prepareLocalEngineSource(source);
+          : await prepareLocalEngineSource({...source,assetManifest:manifest?.entries});
         if (!handle.isCurrent() || !host.current) return;
         diagnosticsStore.recordStageTimings({
           validationMs: performance.now() - validationStartMs,
@@ -282,9 +285,6 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
 
         const pendingReceipts = props.repo.listPendingActivityReceipts(modId);
         const savePort = props.repo.createScopedGameSavePort(launchToken);
-        const manifest = !latest.is_compiled_app
-          ? props.repo.getUniversalAssetManifest(latest.id)
-          : null;
         diagnosticsStore.recordResourceInventory(
           summarizeAssetInventory(manifest?.entries)
         );

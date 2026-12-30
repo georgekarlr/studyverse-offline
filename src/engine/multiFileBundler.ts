@@ -25,7 +25,8 @@ import {
 } from './runtime/universal/sandboxBootstrap';
 import { buildAdvisoryRuntimePolicy, type AdvisoryRuntimePolicy } from './runtime/universal/resourceBudget';
 import type { AssetBackupEntry } from './runtime/assetBackupEntries';
-import { buildGuestAssetRuntimeScript, hasWasmAsset, needsAssetBytes } from './runtime/assets/guestAssetRuntime';
+import { isKtx2Asset } from './runtime/assets/assetLayout';
+import { buildGuestAssetRuntimeScript, hasWasmAsset, needsAssetBytes, selectInlineAssets } from './runtime/assets/guestAssetRuntime';
 import type { AssetDescriptorEntry } from './runtime/assets/scopedAssetBroker';
 import {
   resolvePackageSpecifier,
@@ -390,6 +391,7 @@ export function validateProjectFiles(
   }
   const graph = resolveModuleGraph({
     entryFile: normalizedEntry,
+    hasKtx2:analysis?.requiredBundleIds.includes('basis'),
     files: files.map(f => ({path: normalizeFilePath(f.path), content:f.content})),
     allowBundledPackages: allowBundledPackages && !isHtmlEntry,
     isHtmlEntry,
@@ -577,6 +579,7 @@ export function compileMultiFileRuntime(opts: {
   const actualEntry = html?.scripts[0] ?? project.entryFile;
   const resolvedGraph = resolveModuleGraph({
     entryFile: actualEntry,
+    hasKtx2:opts.assetManifest?.some(isKtx2Asset),
     additionalEntries: html?.scripts.slice(1),
     files: project.files,
     allowBundledPackages: true,
@@ -745,6 +748,7 @@ function buildMultiFileSandboxHtmlFromCompiled(
   immersive: boolean
 ): string {
 
+  const inline=compiled.assetBytes ? selectInlineAssets(opts.inlineAssets,compiled.resolvedGraph) : undefined;
   const serializedItem = JSON.stringify(publicItemPayload).replace(/<\/script>/gi, '<\\/script>');
   const serializedToken = JSON.stringify(token);
   const {
@@ -787,7 +791,7 @@ ${cssTags.join('\n')}
     tokenExpr: '__token',
     manifest: opts.assetManifest,
   })}
-  ${compiled.assetBytes && opts.inlineAssets?.length ? `__installInlineAssets(${safeJsonForInlineScript(opts.inlineAssets)});` : ''}
+  ${inline ? `__installInlineAssets(${safeJsonForInlineScript(inline)});` : ''}
 
   function __reportError(err) {
     var msg = err && err.message ? err.message : String(err);

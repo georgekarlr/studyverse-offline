@@ -1670,8 +1670,7 @@ export function AdventureAuthoringWorkspace({
                 framework={draft.framework}
                 files={draft.files}
                 entryFile={draft.entryFile}
-                draftAssetCount={universalAssets.length}
-                draftAssetBytes={universalAssets.reduce((sum, a) => sum + a.descriptor.byteLength, 0)}
+                draftAssets={universalAssets}
               />
             </>
           )}

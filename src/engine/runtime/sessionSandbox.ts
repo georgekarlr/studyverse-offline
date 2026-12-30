@@ -1,6 +1,6 @@
 import type {OpenedRunnablePackage} from '../../marketplace/runnablePackage';
 import type {InlineSessionAssets} from './sessionAssetPreparation';
-import {buildSessionSandboxDocument,type SessionSourceOptions} from './sessionSandboxDocument';
+import {prepareSessionSandboxDocument,type SessionSourceOptions} from './sessionSandboxDocument';
 import {mountPreparedSessionSandbox,type PreparedSessionSandboxOptions,type MountedSessionSandbox} from './preparedSessionSandbox';
 import {parseSessionRunnableApp} from './sessionRunnableImport';
 import {instantiateSessionGuest} from './sessionRunnableContract';
@@ -21,7 +21,8 @@ export function mountSessionSandbox(host:HTMLElement,options:SessionSandboxOptio
   const v2RangeSupported=Boolean(rest.assetSource?.supportsRanges);
   const runtimePolicy=v2RangeSupported?{...source.runtimePolicy,v2RangeSupported:true}:source.runtimePolicy;
   const effectiveSource={...source,...(assetManifest?{assetManifest}:{}),...(runtimePolicy?{runtimePolicy}:{})};
-  return mountPreparedSessionSandbox(host,{...rest,assets,token,srcdoc:buildSessionSandboxDocument(effectiveSource,token,Boolean(rest.onConsole))});
+  const guest=prepareSessionSandboxDocument(effectiveSource,token,Boolean(rest.onConsole),assets);
+  return mountPreparedSessionSandbox(host,{...rest,assets:guest.assets,token,srcdoc:guest.html});
 }
 
 /** Imported outer HTML is never executed. Reuse the host controller and

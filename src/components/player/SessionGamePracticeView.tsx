@@ -505,7 +505,9 @@ function SessionGameRound(
         };
         // Compiled artifacts already contain their guest dependencies. Only
         // editable source may request a local engine bundle.
-        const bundles = m.is_compiled_app ? undefined : await prepareLocalEngineSource(source);
+        const manifest =
+          !m.is_compiled_app && !inlineAssets ? p.repo.getUniversalAssetManifest(m.id) : null;
+        const bundles = m.is_compiled_app ? undefined : await prepareLocalEngineSource({...source,assetManifest:manifest?.entries});
         if (!handle.isCurrent() || !host.current) return;
         diagnosticsStore.recordStageTimings({
           validationMs: performance.now() - validationStartMs,
@@ -585,8 +587,6 @@ function SessionGameRound(
             }
           },
         };
-        const manifest =
-          !m.is_compiled_app && !inlineAssets ? p.repo.getUniversalAssetManifest(m.id) : null;
         diagnosticsStore.recordResourceInventory(
           summarizeAssetInventory(manifest?.entries ?? inlineAssets?.assets)
         );

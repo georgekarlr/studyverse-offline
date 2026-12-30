@@ -275,9 +275,12 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
           sourceCode: latest.source_code,
         };
         const validationStartMs = performance.now();
+        const manifest = !latest.is_compiled_app
+          ? props.repo.getUniversalAssetManifest(latest.id)
+          : null;
         const bundles = latest.is_compiled_app
           ? undefined
-          : await prepareLocalEngineSource(source);
+          : await prepareLocalEngineSource({...source,assetManifest:manifest?.entries});
         if (!handle.isCurrent() || !host.current) return;
         diagnosticsStore.recordStageTimings({
           validationMs: performance.now() - validationStartMs,
@@ -307,9 +310,6 @@ export function IndependentPlayView(props: IndependentPlayViewProps) {
 
         const savePort = launch.config.allowSave
           ? props.repo.createScopedGameSavePort(launchToken)
-          : null;
-        const manifest = !latest.is_compiled_app
-          ? props.repo.getUniversalAssetManifest(latest.id)
           : null;
         diagnosticsStore.recordResourceInventory(
           summarizeAssetInventory(manifest?.entries)

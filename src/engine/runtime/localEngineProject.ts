@@ -3,6 +3,8 @@ import {normalizeProjectFiles,validateProjectFiles} from '../multiFileBundler';
 import {buildRunnableAppHtml,type BuildRunnableAppOptions} from '../runnableAppBuilder';
 import {buildAssetRunnableAppHtml} from '../runnableTextureApp';
 import type {PreparedCandidateAsset} from './assetPreflight';
+import type {AssetDescriptorEntry} from './assets/scopedAssetBroker';
+import {isKtx2Asset} from './assets/assetLayout';
 import type {LocalEngineBundle} from './localEngineBundle';
 import {loadRequiredPackageBundles,type PackageBundleId} from './localPackageBundles';
 import {resolveModuleGraph,type PackageDependencyLock,type ResolvedModuleGraph} from './universal/moduleGraphResolver';
@@ -10,7 +12,13 @@ import {fitsGuestDocumentBudget} from './universal/sandboxBootstrap';
 import {projectRenderer, RENDERER_BUNDLES, type LocalEngineSelection} from './projectRenderer';
 
 export {LOCAL_ENGINE_LABELS, type LocalEngineSelection} from './projectRenderer';
-export interface LocalEngineSourceProject {framework:GameFrameworkId;files?:GameModuleFile[];entryFile?:string;sourceCode:string}
+export interface LocalEngineSourceProject {
+  framework:GameFrameworkId;
+  files?:GameModuleFile[];
+  entryFile?:string;
+  sourceCode:string;
+  readonly assetManifest?:readonly AssetDescriptorEntry[];
+}
 export interface LocalEngineBundles {
   analysis?:ResolvedModuleGraph;
   packageBundles?:ReadonlyMap<PackageBundleId,LocalEngineBundle<string>>;
@@ -23,6 +31,7 @@ function inspectSource(project: LocalEngineSourceProject, prepared?:ResolvedModu
   const isHtmlEntry = normalized.entryFile.toLowerCase().endsWith('.html');
   const graph = resolveModuleGraph({
     entryFile: normalized.entryFile,
+    hasKtx2:project.assetManifest?.some(isKtx2Asset),
     files: normalized.files,
     allowBundledPackages: true,
     isHtmlEntry,
@@ -40,11 +49,11 @@ export function projectRequiredBundleIds(project:LocalEngineSourceProject):Packa
   return [...inspectSource(project).graph.requiredBundleIds];
 }
 
-export function moduleEngineRequirements(module: GameModuleRecord, prepared?:ResolvedModuleGraph) {
+export function moduleEngineRequirements(module: GameModuleRecord, prepared?:ResolvedModuleGraph, assetManifest?:readonly AssetDescriptorEntry[]) {
   if (module.is_builtin || module.is_compiled_app || module.compiled_html || module.portable_package)
     return {engine:undefined, requiredBundleIds:[],analysis:undefined};
   const {engine, graph} = inspectSource({
-    framework:module.framework ?? 'vanilla', files:module.files, entryFile:module.entry_file, sourceCode:module.source_code
+    framework:module.framework ?? 'vanilla', files:module.files, entryFile:module.entry_file, sourceCode:module.source_code, assetManifest
   },prepared);
   return {engine, requiredBundleIds:graph.requiredBundleIds,analysis:graph};
 }

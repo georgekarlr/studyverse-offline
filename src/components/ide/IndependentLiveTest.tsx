@@ -241,7 +241,7 @@ export function IndependentLiveTest(props: Props) {
 
         const validationStartMs = performance.now();
         const [bundles, existingSave] = await Promise.all([
-          (snapshot.preparedHtml||snapshot.preparedPackage)?Promise.resolve(undefined):prepareLocalEngineSource(snapshot.source),
+          (snapshot.preparedHtml||snapshot.preparedPackage)?Promise.resolve(undefined):prepareLocalEngineSource({...snapshot.source,assetManifest:assetSource?.list()}),
           allowSave ? saveStore.read(PREVIEW_SCOPE) : Promise.resolve(null),
           handle.previousDisposed,
         ]);

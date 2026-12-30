@@ -573,7 +573,7 @@ test('Engine tick owns precompilation, profiling, pause, resume and disposal', a
       deviceType: 'webgl2', canvas: {}, contextLost: false,
       gpuProfiler: {frameTime: 3.5 as number | undefined},
     });
-    async precompile() { compiled++;this.fire('precompile:start'); }
+    async precompile({frustumCulling=false}={}){ compiled++;this.fire('precompile:start'); }
     render() {}
   }
   const pc = env.bindPlayCanvas({AppBase: App});
@@ -2496,7 +2496,7 @@ test('Shader warmup uses the same opted-in camera passes as the next native draw
   }));
   const snapshot=()=>frames.map(frame=>frame.cameraComponent.framePasses.length);
   const compiled:number[][]=[];
-  Object.assign(app,{async precompile(){compiled.push(snapshot());app.fire('precompile:start');}});
+  Object.assign(app,{async precompile({frustumCulling=false}={}){compiled.push(snapshot());app.fire('precompile:start');}});
   const loop=sdk.createLoop(()=>{});
   assert.equal(await sdk.prewarmShaders(app,app.scene),false);
   assert.deepEqual(snapshot(),[1,1,1]);

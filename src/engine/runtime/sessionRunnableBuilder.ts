@@ -5,7 +5,7 @@ import {MAX_RUNNABLE_APP_BYTES} from '../runnableAppBuilder';
 import {normalizeProjectFiles} from '../multiFileBundler';
 import {prepareLocalEngineSource,type LocalEngineSourceProject} from './localEngineProject';
 import {createLocalEngineCapability} from './localEngineBundle';
-import {buildSessionSandboxDocument} from './sessionSandboxDocument';
+import {prepareSessionSandboxDocument} from './sessionSandboxDocument';
 import {assertSessionSourceFiles,assertSessionRunnableRecord} from './sessionSourceValidation';
 import {parseSessionRunnableApp,verifyParsedSessionRunnableAssets} from './sessionRunnableImport';
 import {createSessionSampleQueue,validateSessionSupportedTypes} from './sessionAuthoring';
@@ -29,7 +29,6 @@ import {
   type SessionStandaloneConfig,
 } from './sessionRunnableContract';
 
-import {acceptsAssetBytes} from './universal/sandboxBootstrap';
 import {SESSION_HOST_ASSET_PATH, SESSION_PROTOCOL_VERSION} from './sessionProtocol.js';
 
 const hostCapability=createLocalEngineCapability({version:String(SESSION_PROTOCOL_VERSION),path:'/'+SESSION_HOST_ASSET_PATH,globalName:'StudyVerseSessionStandalone',moduleId:'__host:session',label:'session host'});
@@ -67,10 +66,10 @@ export async function buildPreparedSessionRunnableApp(input:BuildSessionRunnable
     inline=prepareInlineSessionAssets(inspected);
   }
   const assetManifest=inline?.assetManifest;
-  const source={framework:snapshot.framework,files:project.files,entryFile:project.entryFile,sourceCode};
+  const source={framework:snapshot.framework,files:project.files,entryFile:project.entryFile,sourceCode,assetManifest};
   const bundles=await prepareLocalEngineSource(source);
-  const guestDocument=buildSessionSandboxDocument({...source,...bundles,codeOptimizer,assetManifest},SESSION_GUEST_TOKEN_SLOT);
-  const assetEntries=acceptsAssetBytes(guestDocument) ? inline?.assets : undefined;
+  const {html:guestDocument,assets:assetEntries}=prepareSessionSandboxDocument(
+    {...source,...bundles,codeOptimizer},SESSION_GUEST_TOKEN_SLOT,false,inline?.assets);
   const manifest:SessionRunnableManifest={
     format:SESSION_RUNNABLE_FORMAT,
     version:assetEntries?.length?SESSION_RUNNABLE_V3_VERSION:requirements?SESSION_RUNNABLE_V2_VERSION:SESSION_RUNNABLE_VERSION,
