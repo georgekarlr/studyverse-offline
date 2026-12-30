@@ -57,7 +57,8 @@ function makeMinimalPng(width = 1, height = 1): Uint8Array {
 }
 
 function makeFakeGlb(images:Uint8Array[]=[],sources=images.map((_,index)=>index),
-  imageViews=images.map((_,i)=>i),colors=[0],implicit=false): Uint8Array {
+  imageViews=images.map((_,i)=>i),colors=[0],implicit=false,
+  filters:Array<number|undefined>=[9987,9728],extraViews=0): Uint8Array {
   const mapped=sources.length>0 && !implicit;
   let binLen=mapped?72:48;
   const views=images.map(image=>{
@@ -74,7 +75,7 @@ function makeFakeGlb(images:Uint8Array[]=[],sources=images.map((_,index)=>index)
     ...(images.length ? {
       images:imageViews.map(i=>({bufferView:i+2,mimeType:'image/png',name:'surface'})),
       textures:sources.map((source,i)=>({source,sampler:i===2?1:0})),
-      samplers:[{minFilter:9987},{minFilter:9728}],
+      samplers:filters.map(minFilter=>({minFilter})),
       ...(sources.length ? {materials:colors.map(index=>({emissiveTexture:{index}}))} : {}),
     } : {}),
     bufferViews: [
@@ -82,6 +83,7 @@ function makeFakeGlb(images:Uint8Array[]=[],sources=images.map((_,index)=>index)
       { buffer: 0, byteOffset: 36, byteLength: 12, target: 34963 },
       ...views,
       ...(mapped?[{buffer:0,byteOffset:48,byteLength:24,target:34962}]:[]),
+      ...Array.from({length:extraViews},()=>({buffer:0,byteOffset:0,byteLength:4})),
     ],
     accessors: [
       { bufferView: 0, byteOffset: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] },
@@ -479,7 +481,7 @@ test('P07: repository roundtrips quota-backed Adventure & Independent assets, bi
     }
   );
   assert.equal(advSaved.universalAssets.length, 2);
-  const expectedLayout={geometryBytes:78,uint8Indices:0,textureSizes:[],images:[]};
+  const expectedLayout={geometryBytes:78,uint8Indices:0,images:[]};
   const savedSource=createRepositoryAssetByteSource(repo,advSaved.module.id,advSaved.manifest!);
   assert.deepEqual(savedSource.getDescriptor('surface.glb')?.modelGpu,expectedLayout);
   assert.equal(advSaved.universalAssets[0]?.descriptor.path, 'shaders/water.wgsl');
@@ -1170,14 +1172,15 @@ test('Validated GLB layout survives draft delivery and counts mip sources by eff
   const plain=makeFakeGlb();
   const drafts=await prepareUniversalProjectAssets([{path:'simple.glb',bytes:plain}],[]);
   const entry=createUniversalDraftAssetByteSource(drafts).getDescriptor('simple.glb');
-  assert.deepEqual(entry?.modelGpu,{geometryBytes:78,uint8Indices:0,textureSizes:[],images:[]});
+  assert.deepEqual(entry?.modelGpu,{geometryBytes:78,uint8Indices:0,images:[]});
   const session=await prepareUniversalSessionDraft([{path:'simple.glb',bytes:plain}],[]);
   assert.deepEqual(createCandidateAssetByteSource(session).list()[0].modelGpu,entry?.modelGpu);
   const images=Array.from({length:4},()=>makeMinimalPng());
   const data=makeFakeGlb(images,undefined,undefined,[0,1,2],true);
   const {modelGpu}=validateUniversalAssetBytes('model.glb',data,{strictSessionGlb:true});
-  assert.deepEqual(modelGpu,{geometryBytes:78,uint8Indices:0,textureSizes:[1,1,1,1,1,1],
-    images:[0,0,0,3].map((source,i)=>({source,srgb:i<3,width:1,height:1}))});
+  assert.deepEqual(modelGpu,{geometryBytes:78,uint8Indices:0,
+    images:[0,0,0,3].map((source,i)=>({source,srgb:i<3,width:1,height:1,
+      samplers:[2,0,0,1][i],mipmaps:i===0 || i===3}))});
   let checks=0;
   const summary=await decodeSessionGlbAsync(data,{profile:'universal',decodeImage:async()=>{
     checks++;
@@ -1193,7 +1196,7 @@ test('Validated GLB layout survives draft delivery and counts mip sources by eff
   assert.doesNotMatch(script,/__glbImageSources|__jpegDimensions|__measureImages/);
   assert.ok(Object.isFrozen(meta.modelGpu.images));
   assert.ok(meta.modelGpu.images.every(Object.isFrozen));
-  assert.ok(Object.isFrozen(meta.modelGpu.textureSizes));
+  assert.ok(!("textureSizes" in meta.modelGpu));
   assert.ok(Object.isFrozen(meta.modelGpu));
   api.dispose();
 });
@@ -1614,4 +1617,60 @@ test('Cancelled small GLB request leaves no superseded variant for automatic cal
   assert.deepEqual(uploads,[1024]);
   w.dispose();
   assert.equal(app.assets.list().length,0);
+});
+
+for (const filter of [9728,9729,9984,9985,9986,9987,undefined]) test(
+  'GLB filter '+filter+' allocates only the required PlayCanvas mip levels',async t=>{
+    const bytes=makeFakeGlb([modelImage()],[0],[0],[0],false,[filter]);
+    const {api,path,load,unload,app}=modelGuest(t,bytes);
+    const mipmaps=filter!==9728 && filter!==9729;
+    assert.equal(api.getMetadata(path).modelGpu.images[0].mipmaps,mipmaps);
+    const full=await load(),small=await load(256);
+    for (const model of [full,small]) {
+      const texture=model.resource.textures[0].resource;
+      assert.equal(texture.mipmaps,mipmaps);
+      assert.equal(texture.numLevels,mipmaps ? 1+Math.log2(texture.width) : 1);
+      if (!mipmaps) assert.equal(texture.gpuSize,4*texture.width**2);
+      unload(model);
+    }
+    assert.equal(app.assets.list().length,0);
+  });
+
+test('A shared GLB source retains mips when a later alias needs them',async t=>{
+  const bytes=makeFakeGlb([modelImage()],[0,0,1],[0,0],[0,1,2],false,[9729,9987]);
+  const {api,path,load,unload,counts}=modelGuest(t,bytes);
+  const images=api.getMetadata(path).modelGpu.images;
+  assert.deepEqual(images.map((i:{samplers:number})=>i.samplers),[2,0]);
+  assert.equal(images[0].mipmaps,true);
+  const model=await load();
+  const [a,b,c]=model.resource.textures;
+  assert.equal(counts.decodes,1);
+  assert.equal(a,b);
+  assert.notEqual(a.resource,c.resource);
+  assert.notEqual(a.resource.minFilter,c.resource.minFilter);
+  assert.equal(c.resource.numLevels,10);
+  unload(model);
+  assert.equal(counts.closed,1);
+});
+
+test('One native buffer hook gates a textured GLB with 512 views',async t=>{
+  const bytes=makeFakeGlb([modelImage()],undefined,undefined,undefined,false,undefined,508);
+  const {app,load,unload,buffers,control}=modelGuest(t,bytes);
+  let buffersSeen=0,views=0;
+  app.assets.on('load:start',(asset:Asset)=>{
+    if(asset.type!=='container') return;
+    const options=asset.options as any;
+    if (options.bufferView) views++;
+    const callback=options.buffer.processAsync;
+    options.buffer.processAsync=(...args:unknown[])=>{buffersSeen++;return callback(...args);};
+  });
+  const baseline=buffers();
+  control.before=async()=>{assert.deepEqual(buffers(),baseline);};
+  const model=await load();
+  assert.equal(model.resource.data.gltf.bufferViews.length,512);
+  assert.equal(buffersSeen,1);
+  assert.equal(views,0);
+  assert.equal(model.resource.renders[0].resource.meshes[0].vertexBuffer.numBytes,96);
+  unload(model);
+  assert.deepEqual(buffers(),baseline);
 });

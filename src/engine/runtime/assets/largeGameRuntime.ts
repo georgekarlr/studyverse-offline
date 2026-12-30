@@ -321,6 +321,9 @@ export const LARGE_GAME_RUNTIME = String.raw`
       whole=result.whole;
     }
     const {mips,format,native}=layout;
+    // Recheck after the shared header read. An automatic caller can start
+    // at a smaller authored level while another caller still needs the top.
+    if (!__fixedTextureSize(opts)) limit=Math.min(limit,__textureLimit());
     const first=__ddsFirstLevel(device,mips,limit,opts.maxSize!=null && !opts.original);
     return {mips,first,format,whole,native:native && !first && !opts.onPreview,edge:Math.max(mips[first].w,mips[first].h)};
   }
@@ -337,58 +340,94 @@ export const LARGE_GAME_RUNTIME = String.raw`
     return first;
   }
 
-  async function __openDds(app,clean,opts,selection) {
-    const {pc}=__engineFor(app), device=app.graphicsDevice;
-    const meta=__assetManifest.get(clean), {format,first}=selection;
-    const whole=selection.whole || (first && __residentDds(clean,opts)) || ((selection.native || (!first && meta.byteLength<=__chunkBytes) || __preferWholeDds(clean,opts))
-      ? await __readWholeDds(clean,opts) : null);
-    __checkAssetWork(opts.signal);
-    if (device.contextLost || (whole && whole.byteLength!==meta.byteLength)) throw Error('Texture upload stopped.');
-    const mips=first ? selection.mips.slice(first) : selection.mips;
-    // Let AssetRegistry select the native DDS parser for complete chains.
-    if (selection.native) {
-      const contents=whole.byteOffset===0 && whole.buffer.byteLength===whole.byteLength
-        ? whole.buffer : whole.buffer.slice(whole.byteOffset,whole.byteOffset+whole.byteLength);
-      return {contents,format,width:mips[0].w,height:mips[0].h,gpuBytes:meta.byteLength-128};
+  // The registry key includes the application, revision and sharing policy.
+  // Copy only the retained levels. A small texture must neither pin the full
+  // donor buffer nor expose mutable source bytes through another handle.
+  function __copyDdsLevels(app,base,mips,first,format,length) {
+    for (let i=first-1;i>=0;i--) {
+      const asset=app.assets.getByUrl(base+'/'+Math.max(mips[i].w,mips[i].h));
+      const texture=asset?.resource;
+      if (!texture || !asset.loaded || !__textureOwners.has(asset) || texture.device!==app.graphicsDevice ||
+          texture.format!==format || texture.width!==mips[i].w || texture.height!==mips[i].h ||
+          texture.numLevels!==mips.length-i || typeof texture.getSource!=='function') continue;
+      const levels=[];
+      for (let j=first;j<mips.length;j++) {
+        const source=texture.getSource(j-i);
+        if (!(source instanceof Uint8Array) || source.byteLength!==mips[j].length) break;
+        levels.push(source);
+      }
+      if (levels.length!==mips.length-first) continue;
+      const tail=new Uint8Array(length-mips[first].offset);
+      for (let k=0;k<levels.length;k++) tail.set(levels[k],mips[first+k].offset-mips[first].offset);
+      return tail;
     }
-    const gpu=device.deviceType==='webgpu', offset=meta.byteLength;
-    const levels=new Array(mips.length);
+  }
+  async function __openDds(app,clean,opts,selection,base,selectLevel) {
+    const {pc}=__engineFor(app), device=app.graphicsDevice;
+    const length=__assetManifest.get(clean).byteLength, {format,mips}=selection;
+    let first=selection.first;
+    let whole=selection.whole || (first && __residentDds(clean,opts));
+    let bytes;
+    if (!whole && first && opts.shared!==false && !opts.onPreview)
+      bytes=__copyDdsLevels(app,base,mips,first,format,length);
+    if (!whole && !bytes && (selection.native || (!first && length<=__chunkBytes) || __preferWholeDds(clean,opts)))
+      whole=await __readWholeDds(clean,opts);
+    __checkAssetWork(opts.signal);
+    if (device.contextLost || (whole && whole.byteLength!==length)) throw Error('Texture upload stopped.');
+    // A quality drop during a full read can still avoid the top-level upload.
+    // Keep complete, supported chains on PlayCanvas's own DDS parser.
+    if (whole) {
+      first=selectLevel(mips,first);
+      if (first<0) return;
+      if (selection.native && !first) {
+        const contents=whole.byteOffset===0 && whole.buffer.byteLength===whole.byteLength
+          ? whole.buffer : whole.buffer.slice(whole.byteOffset,whole.byteOffset+whole.byteLength);
+        return {contents,format,width:mips[0].w,height:mips[0].h,gpuBytes:length-128};
+      }
+      bytes=first ? whole.slice(mips[first].offset) : whole.subarray(128);
+    }
+    // Pack small levels in one read. A resident or donated tail already
+    // starts at the selected level and never requires another transfer.
+    let tail=bytes ? first : mips.length;
+    while (tail>first && length-mips[tail-1].offset<=__chunkBytes) tail--;
+    const levels=new Array(mips.length-first);
+    const previews=typeof opts.onPreview==='function', gpu=device.deviceType==='webgpu';
     let preview,released=false;
     function dispose() {
       if (released) return;
       released=true;
       preview?.destroy();
     }
-    function create(first) {
-      const chain=first ? levels.slice(first) : levels;
+    function create(index) {
+      const chain=index===first ? levels : levels.slice(index-first);
       return new pc.Texture(device,{
-        width:mips[first].w,height:mips[first].h,format,levels:chain,
+        width:mips[index].w,height:mips[index].h,format,levels:chain,
         mipmaps:chain.length>1,numLevels:chain.length,
         minFilter:chain.length>1 ? pc.FILTER_LINEAR_MIPMAP_LINEAR : pc.FILTER_LINEAR
       });
     }
-    opts.signal.addEventListener('abort',dispose,{once:true});
+    if (previews) opts.signal.addEventListener('abort',dispose,{once:true});
     try {
-      // A single range can contain the entire small-mip tail. Each level
-      // keeps a view into the response instead of another CPU allocation.
-      let tail=whole ? 0 : mips.length;
-      while (tail && offset-mips[tail-1].offset<=__chunkBytes) tail--;
       if (tail<mips.length) {
         const start=mips[tail].offset;
-        // Drop skipped levels even when a prefetch or legacy store supplied
-        // the full file. Uncapped textures keep their original zero-copy views.
-        if (!whole) await __paceStream(offset-start,opts.signal);
-        const bytes=whole ? (first ? whole.slice(start) : whole.subarray(start))
-          : await __requestRangeFromHost(clean,start,offset-start,opts);
-        if (bytes.byteLength!==offset-start) throw Error('Incomplete texture.');
+        if (!bytes) {
+          await __paceStream(length-start,opts.signal);
+          bytes=await __requestRangeFromHost(clean,start,length-start,opts);
+        }
+        if (bytes.byteLength!==length-start) throw Error('Incomplete texture.');
         for (let i=tail;i<mips.length;i++) {
           const at=mips[i].offset-start;
-          levels[i]=bytes.subarray(at,at+mips[i].length);
+          levels[i-first]=bytes.subarray(at,at+mips[i].length);
         }
       }
-      for (let i=mips.length-1;i>=0;i--) {
+      let selected=first;
+      for (let i=(previews ? mips.length : tail)-1;i>=selected;i--) {
         const mip=mips[i];
         if (i<tail) {
+          // A lower quality limit can skip the remaining large levels.
+          selected=selectLevel(mips,selected);
+          if (selected<0) return;
+          if (i<selected) break;
           const data=new Uint8Array(mip.length);
           let at=0;
           for await (const part of __streamAsset(clean,{...mip,signal:opts.signal,priority:opts.priority,revision:opts.revision,readAhead:true})) {
@@ -397,26 +436,28 @@ export const LARGE_GAME_RUNTIME = String.raw`
             at+=part.length;
           }
           if (at!==mip.length) throw Error('Incomplete texture.');
-          levels[i]=data;
+          levels[i-first]=data;
         }
-        if (released || device.contextLost || opts.signal?.aborted) throw Error('Texture upload stopped.');
-        // Only allocate a small preview if requested. Its mip data is shared
-        // with the final texture. Callers swap the material after await.
-        if (i && !preview && typeof opts.onPreview==='function' &&
-            (!gpu || !(mip.w%4 || mip.h%4)) && (Math.max(mip.w,mip.h)>=128 || i===1)) {
+        if (released || device.contextLost || opts.signal.aborted) throw Error('Texture upload stopped.');
+        if (previews && i>first && !preview &&
+            (!gpu || !(mip.w%4 || mip.h%4)) && (Math.max(mip.w,mip.h)>=128 || i===first+1)) {
           preview=create(i);
           opts.onPreview({texture:preview,width:mip.w,height:mip.h,dispose});
-          // Give the preview a chance to present before the next upload.
           await new Promise(resolve=>setTimeout(resolve,0));
-          if (released || device.contextLost || opts.signal?.aborted) throw Error('Texture upload stopped.');
+          if (released || device.contextLost || opts.signal.aborted) throw Error('Texture upload stopped.');
         }
       }
-      const texture=create(0);
-      __recordTextureReduction(mips[0].offset-128);
-      return {texture,width:mips[0].w,height:mips[0].h,gpuBytes:offset-mips[0].offset};
+      if (device.contextLost || opts.signal.aborted) throw Error('Texture upload stopped.');
+      if (!whole) selected=selectLevel(mips,selected);
+      if (selected<0) return;
+      const texture=create(selected);
+      __recordTextureReduction(mips[selected].offset-128);
+      return {texture,gpuBytes:length-mips[selected].offset};
     } finally {
-      opts.signal.removeEventListener('abort',dispose);
-      dispose();
+      if (previews) {
+        opts.signal.removeEventListener('abort',dispose);
+        dispose();
+      }
     }
   }
   function __stopLargeGameWork() {

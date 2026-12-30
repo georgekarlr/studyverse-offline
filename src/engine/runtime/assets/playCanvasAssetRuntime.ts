@@ -114,7 +114,7 @@ export const PLAYCANVAS_ASSET_RUNTIME = String.raw`
     const revision=__assetRevision(opts);
     const url=__engineAssetUrl(clean,revision);
     // Verified geometry-only containers need no image callbacks or variants.
-    if (model && meta.modelGpu?.images?.length!==0)
+    if (model && meta.modelGpu?.images.length!==0)
       return __loadModelVariant(app,clean,url,revision,opts,meta.modelGpu?.images);
     const registry = app.assets;
     const existing = registry.getByUrl(url);

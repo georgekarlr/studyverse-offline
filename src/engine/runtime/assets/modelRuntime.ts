@@ -218,9 +218,9 @@ export function buildModelRuntime(needsMeasurement: boolean) {
     const original=model.options, registry=app.assets, state=__engineFor(app);
     const signal=work.controller.signal;
     let pending,children,documentData,gate,remaining,queue,unused;
-    // PlayCanvas builds meshes after resolving buffer views, before awaiting
-    // textures. Hold one view until all textures succeed. This
-    // prevents unreachable vertex/index buffers on a first-load image error.
+    // Delay the single BIN chunk until textures succeed. PlayCanvas then
+    // resolves its own views and builds meshes. Failure releases the same
+    // gate with mesh creation disabled, avoiding orphaned GPU buffers.
     function releaseGeometry(failed){
       if (failed) {
         options.skipMeshes=true;
@@ -259,7 +259,8 @@ export function buildModelRuntime(needsMeasurement: boolean) {
     function textureAsset(job){
       const name=(job.image.name || 'gltf-texture')+'-'+(++__modelSequence);
       const filename=name+(job.image.mimeType==='image/png'?'.png':'.jpg');
-      return new state.pc.Asset(name,'texture',{url:'studyverse-image/'+__modelSequence,filename},{srgb:!!job.srgb});
+      const {srgb,mipmaps}=group.layout[job.index];
+      return new state.pc.Asset(name,'texture',{url:'studyverse-image/'+__modelSequence,filename},{srgb,mipmaps});
     }
     function open(job,asset,source){
       const texture=__openTexture(registry,asset,source.image);
@@ -307,12 +308,10 @@ export function buildModelRuntime(needsMeasurement: boolean) {
       }
     }
     function loadImages(buffer){
-      if (!pending) return;
       const layout=${needsMeasurement ? 'group.layout ??= __measureImages(documentData,buffer)' : 'group.layout'};
       for (let i=0;i<layout.length;i++) {
         const job=pending[i], slot=layout[i];
         if (!job.targets) continue;
-        job.srgb=slot.srgb;
         if (slot.source===i) continue;
         job.alias=pending[slot.source];
         job.alias.targets.push(...job.targets);
@@ -337,12 +336,11 @@ export function buildModelRuntime(needsMeasurement: boolean) {
         });
       }
     }
-    // The native parser collects view, image and texture callbacks before
-    // global.preprocess. Resolve the indices from that single parsed document.
-    // Validated GLBs have one embedded binary chunk. Use its native byte
-    // views directly. No second parse, image copy, name tags or add listener.
+    // PlayCanvas collects image and texture requests before global.preprocess.
+    // The validated GLB ends in one four-byte-aligned BIN chunk. Give the
+    // image jobs a view of it without parsing the JSON or copying the data.
     const options=model.options={...original,buffer:{
-      postprocess(description,buffer){loadImages(buffer);}
+      processAsync(description,done){gate=done;}
     },image:{
       processAsync(image,done){
         (pending ??= []).push({image,done});
@@ -360,17 +358,13 @@ export function buildModelRuntime(needsMeasurement: boolean) {
     },global:{...original?.global,preprocess(gltf){
       original?.global?.preprocess?.(gltf);
       remaining=gltf.textures?.length || 0;
-      if (!remaining) releaseGeometry(false);
+      if (!remaining || options.skipMeshes) releaseGeometry(false);
+      if (!pending) return;
       documentData=gltf;
+      const contents=model.file.contents;
+      const length=Math.ceil(gltf.buffers[0].byteLength/4)*4;
+      loadImages(new Uint8Array(contents,contents.byteLength-length,length));
     }}};
-    if (!options.skipMeshes) options.bufferView={
-      processAsync(view,buffers,done){
-        // The image path reads the binary chunk independently. Any one
-        // view can hold mesh creation, even if the first view is an image.
-        if (gate || options.skipMeshes) done(null,null);
-        else gate=done;
-      }
-    };
     return function(failed){
       work.cancelImages=null;
       model.options=original;

@@ -1370,10 +1370,10 @@ test('PlayCanvas evaluates rigid tracks and gameplay pause preserves authored an
   app.destroy();runCleanups();
 });
 
-test('SDK 4.30 profiles install only their selected PlayCanvas systems and loaders',()=>{
+test('SDK 4.31 profiles install only their selected PlayCanvas systems and loaders',()=>{
   for (const profile of ['lightweight-2d',undefined]) {
     const {sdk,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'4.30.0');
+    assert.equal(sdk.SDK_VERSION,'4.31.0');
     const app=create({profile});
     assert.ok(app instanceof PlayCanvas.AppBase);
     const world=profile!=='lightweight-2d';
@@ -2029,7 +2029,7 @@ test('World prefetch reads native VRAM between frames and preserves the requeste
 });
 
 test('Model prefetch reserves fitted mip chains and geometry, skips unknown costs and always honors explicit travel',async t=>{
-  const modelGpu={geometryBytes:1024*1024,uint8Indices:0,textureSizes:[2048,2048]};
+  const modelGpu={geometryBytes:1024*1024,uint8Indices:0,images:[{source:0,srgb:true,width:2048,height:2048,samplers:1,mipmaps:true}]};
   const manifest=[
     {path:'arena.glb',mimeType:'model/gltf-binary',byteLength:64,modelGpu},
     {path:'unknown.glb',mimeType:'model/gltf-binary',byteLength:64},

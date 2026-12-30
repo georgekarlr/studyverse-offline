@@ -50,7 +50,6 @@ async function backgroundValidation(raw, profile, hasDecoder) {
         Object.freeze(summary.imageDescriptors);
         for (const image of summary.modelGpu.images) Object.freeze(image);
         Object.freeze(summary.modelGpu.images);
-        Object.freeze(summary.modelGpu.textureSizes);
         Object.freeze(summary.modelGpu);
         resolve(Object.freeze(summary));
       };

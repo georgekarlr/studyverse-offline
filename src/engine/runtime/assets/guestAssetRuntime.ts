@@ -36,13 +36,13 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   }));
   const models = entries.filter(entry => /\.glb$/i.test(entry.path) &&
     (entry.mimeType || entry.mediaType) === 'model/gltf-binary');
-  const variantModels = models.some(entry => entry.modelGpu?.images?.length !== 0);
+  const variantModels = models.some(entry => entry.modelGpu?.images.length !== 0);
   const manifestJson = safeJsonForInlineScript(entries);
 
   return String.raw`
   const __maxConcurrentGuestRequests = 4;
   ${options.manifest?.length ? LARGE_GAME_RUNTIME + PROGRESSIVE_ASSET_RUNTIME + TEXTURE_RUNTIME : ''}
-  ${variantModels ? buildModelRuntime(models.some(entry => !entry.modelGpu?.images)) : ''}
+  ${variantModels ? buildModelRuntime(models.some(entry => !entry.modelGpu)) : ''}
   ${withWasm ? PROJECT_WASM_RUNTIME : ''}
   ${PLAYCANVAS_ASSET_RUNTIME}
   const __assetManifest = new Map();
@@ -50,18 +50,15 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   for (const __entry of ${manifestJson}) {
     if (!__entry || typeof __entry.path!=='string') continue;
     ${models.length ? `if (__entry.modelGpu) {
-      if (__entry.modelGpu.images) {
-        for (const image of __entry.modelGpu.images) Object.freeze(image);
-        Object.freeze(__entry.modelGpu.images);
-      }
-      Object.freeze(__entry.modelGpu.textureSizes);
+      for (const image of __entry.modelGpu.images) Object.freeze(image);
+      Object.freeze(__entry.modelGpu.images);
       Object.freeze(__entry.modelGpu);
     }` : ''}
     if (__entry.dds) Object.freeze(__entry.dds);
     __assetManifest.set(__entry.path, __entry);
     ${options.manifest?.length ? `__supportsTextureQuality ||= __rasterTypes.has(__entry.mimeType) ||
       __rasterTypes.has(__entry.mediaType) || __entry.path.toLowerCase().endsWith('.dds') ||
-      ((__entry.mimeType || __entry.mediaType)==='model/gltf-binary' && __entry.modelGpu?.images?.length!==0);` : ''}
+      ((__entry.mimeType || __entry.mediaType)==='model/gltf-binary' && __entry.modelGpu?.images.length!==0);` : ''}
   }
   const __policy = typeof window !== 'undefined' && window.__STUDYVERSE_POLICY__ && typeof window.__STUDYVERSE_POLICY__ === 'object'
     ? window.__STUDYVERSE_POLICY__

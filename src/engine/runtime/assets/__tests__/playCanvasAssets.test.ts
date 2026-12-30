@@ -962,11 +962,14 @@ async function embedded(app:ReturnType<typeof makeGuest>['app'], model:Asset, co
     options.image.processAsync(image,(error:unknown,source:Asset)=>error ? reject(error) : resolve(source));
   });
   options.texture.processAsync(texture,[image],(_error:unknown,index:number)=>assert.equal(index,0));
+  (model.file as {contents:ArrayBuffer}).contents=contents;
+  let released=false;
+  options.buffer.processAsync({},()=>{released=true;});
   options.global.preprocess({images:[image],textures:[texture],materials:[{emissiveTexture:{index:0}}],
-    bufferViews:[{byteLength:contents.byteLength}]});
-  options.buffer.postprocess({},new Uint8Array(contents));
+    buffers:[{byteLength:contents.byteLength}],bufferViews:[{byteLength:contents.byteLength}]});
   const asset=await result;
   options.texture.postprocess(texture,asset);
+  assert.ok(released);
   assert.equal(image.name,'surface');
   assert.match(asset.name,/^surface-\d+$/);
   assert.equal(app.assets.get(asset.id),asset);

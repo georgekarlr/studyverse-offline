@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { PIXELFORMAT_DXT1, PIXELFORMAT_DXT3, PIXELFORMAT_DXT5, TextureUtils } from 'playcanvas';
+import { PIXELFORMAT_DXT1, PIXELFORMAT_DXT3, PIXELFORMAT_DXT5, PIXELFORMAT_RGBA8, TextureUtils } from 'playcanvas';
 import { validateUniversalAssetBytes } from '../assets/assetFormatRegistry';
 import { assetLayout } from '../assets/assetLayout';
 import { buildGuestAssetRuntimeScript } from '../assets/guestAssetRuntime';
@@ -142,7 +142,7 @@ test('Managed cache reuses compatible sizes and protects checkpoints across qual
   const tick=background(t);
   const manifest=[
     {path:'large.glb',mimeType:'model/gltf-binary',byteLength:524,
-      modelGpu:{geometryBytes:1024,uint8Indices:0,textureSizes:[2048,1024]}},
+      modelGpu:{geometryBytes:1024,uint8Indices:0,images:[{source:0,srgb:true,width:2048,height:1024,samplers:1,mipmaps:true}]}},
     {path:'small.png',mimeType:'image/png',byteLength:22,width:512,height:256},
   ];
   const {sdk,device,mockWindow,create,runCleanups}=nativeAppTest(
@@ -274,7 +274,7 @@ test('Queued work reselects mip sizes after a quality change and releases its re
   const tick=background(t);
   const path='statue.glb';
   const manifest=[{path,byteLength:200,mimeType:'model/gltf-binary',
-    modelGpu:{geometryBytes:1024,uint8Indices:0,textureSizes:[2048,2048]}}];
+    modelGpu:{geometryBytes:1024,uint8Indices:0,images:[{source:0,srgb:true,width:2048,height:2048,samplers:1,mipmaps:true}]}}];
   const {sdk,device,mockWindow,create,runCleanups,setHidden}=nativeAppTest(
     buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest}));
   mockWindow.__STUDYVERSE_POLICY__={workingSetBudgetBytes:10*MiB};
@@ -973,4 +973,205 @@ test('Pending sampler variants redirect to an already loaded smaller source',asy
   low.dispose();a.dispose();b.dispose();
   assert.deepEqual(mockWindow.closedImages,[1024]);
   assert.equal(app.assets.list().length,0);
+});
+
+type DdsHandle = {
+  width:number; gpuBytes:number; dispose():void;
+  texture:{numLevels:number; getSource(level:number):Uint8Array; device:unknown};
+};
+
+// Keep PlayCanvas's registry, DDS parser and texture implementation real.
+// Choose when the broker replies so quality can change at either boundary.
+function streamedDds(t:TestContext,dxt3=false) {
+  const asset=ddsSurface(dxt3?0x33545844:0x31545844,dxt3?PIXELFORMAT_DXT3:PIXELFORMAT_DXT1,2048,12);
+  const {path,bytes}=asset;
+  for (let i=128;i<bytes.length;i++) bytes[i]=(i*7+(i>>16))%251;
+  const source=buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest:[asset]});
+  const {device,mockWindow,create,runCleanups,sdk}=nativeAppTest(source+';window.deliver=__onAssetBrokerMessage;');
+  Object.assign(device,{maxTextureSize:4096,extCompressedTextureS3TC:true});
+  mockWindow.__STUDYVERSE_POLICY__={workingSetBudgetBytes:128*MiB};
+  const app=create(),calls:number[]=[],uploads:number[]=[];
+  const api=mockWindow.StudyVerseAssets as {
+    setTextureQuality(mode:string):void; dispose():void;
+    loadTexture(app:unknown,path:string,opts:object):Promise<DdsHandle>;
+  };
+  const bus={afterRead:(_number:number)=>{},send:(fn:()=>void)=>queueMicrotask(fn)};
+  const deliver=mockWindow.deliver as (evt:unknown)=>void;
+  mockWindow.parent={postMessage(message:{type:string,offset:number,length:number,expectedRevision?:string}){
+    if(message.type!=='STUDYVERSE_ASSET_RANGE_REQUEST') return;
+    const {offset,length}=message;
+    calls.push(length);
+    bus.afterRead(calls.length);
+    bus.send(()=>deliver({source:mockWindow.parent,data:{...message,type:'STUDYVERSE_ASSET_RANGE_RESPONSE',
+      revision:message.expectedRevision,totalByteLength:bytes.length,buffer:bytes.slice(offset,offset+length).buffer}}));
+  }};
+  app.assets.on('load',asset=>{if (asset.type==='texture') uploads.push(asset.resource.width);});
+  const load=(opts={})=>api.loadTexture(app,path,opts);
+  const world=()=>sdk.createWorldStreamer({app,manageGpuAssets:true,zones:[{id:'in',requiredAssets:[path]},{id:'out'}],
+    loadAsset:(_key:string,signal:AbortSignal,priority:string,revision:string)=>load({signal,priority,revision})});
+  api.setTextureQuality('original');
+  t.after(()=>{app.destroy();api.dispose();runCleanups();});
+  return {app,api,load,world,calls,uploads,path,bus};
+}
+
+for(const at of [1,2]) test('Shared DDS quality drop during '+(at===1?'header':'full transfer')+' uploads once',async t=>{
+  const {world,path,bus,uploads,calls,api,app}=streamedDds(t);
+  const a=world(),b=world();
+  bus.afterRead=n=>{if (n===at) api.setTextureQuality('performance');};
+  await Promise.all([a.transitionTo('in'),b.transitionTo('in')]);
+  assert.equal(a.getResource(path).texture,b.getResource(path).texture);
+  assert.equal(a.getResource(path).width,1024);
+  assert.deepEqual(uploads,[1024]);
+  assert.deepEqual(calls,at===1 ? [128,699064] : [128,MiB,MiB,699192]);
+  a.dispose();b.dispose();
+  assert.equal(app.assets.list().length,0);
+});
+
+test('Streamed DXT3 skips remaining high levels after a quality drop',async t=>{
+  const {load,bus,api,uploads,calls}=streamedDds(t,true);
+  bus.afterRead=n=>{if(n===2) api.setTextureQuality('performance');};
+  const a=await load();
+  assert.deepEqual(uploads,[1024]);
+  assert.equal(a.texture.numLevels,11);
+  assert.equal(calls.reduce((sum,n)=>sum+n,0),a.gpuBytes+128);
+  a.dispose();
+});
+
+for(const cancel of [false,true]) test('Only live explicit DDS requests keep the larger in-flight texture, cancellation '+cancel,async t=>{
+  const {load,bus,api,uploads,calls,app}=streamedDds(t);
+  let flush!:()=>void;
+  const stop=new AbortController();
+  const arrived=new Promise<void>(resolve=>{
+    bus.send=send=>{
+      if (calls.length===2) {flush=send;resolve();}
+      else queueMicrotask(send);
+    };
+  });
+  const first=load({original:true,signal:stop.signal});
+  await arrived;
+  const next=load();await turn();
+  if(cancel){
+    const rejected=assert.rejects(first,/aborted/);
+    stop.abort();await rejected;
+  }
+  api.setTextureQuality('performance');
+  flush();
+  const handle=await next;
+  assert.deepEqual(uploads,[cancel?1024:2048]);
+  if (!cancel) {
+    const fixed=await first;
+    assert.equal(fixed.width,2048);
+    assert.equal(fixed.texture,handle.texture);
+    fixed.dispose();
+  }
+  handle.dispose();
+  assert.equal(app.assets.list().length,0);
+});
+
+test('A live PlayCanvas DDS supplies exact levels with independent storage across unload',async t=>{
+  const {load,app,calls}=streamedDds(t);
+  const high=await load({original:true});
+  const count=calls.length;
+  const small=await load({maxSize:1024}),tiny=await load({maxSize:256});
+  assert.equal(calls.length,count);
+  for (const item of [small,tiny]) {
+    const offset=high.texture.numLevels-item.texture.numLevels;
+    for(let i=0;i<item.texture.numLevels;i++) {
+      const pixels=item.texture.getSource(i),source=high.texture.getSource(i+offset);
+      assert.deepEqual(pixels,source);
+      assert.notEqual(pixels.buffer,source.buffer);
+      assert.equal(pixels.buffer.byteLength,item.gpuBytes);
+    }
+  }
+  high.dispose();small.dispose();
+  assert.ok(tiny.texture.device);
+  tiny.dispose();
+  assert.equal(app.assets.list().length,0);
+});
+
+test('World retains an eligible idle DDS until lower levels have transferred',async t=>{
+  const {world,api,path,calls,app}=streamedDds(t);
+  const w=world();
+  await w.transitionTo('in');
+  const high=w.getResource(path);
+  await w.transitionTo('out');
+  const previous=calls.length;
+  api.setTextureQuality('performance');
+  await w.transitionTo('in');
+  assert.equal(calls.length,previous);
+  assert.equal(w.getResource(path).width,1024);
+  assert.ok(!high.texture.device);
+  w.dispose();
+  assert.equal(app.assets.list().length,0);
+});
+
+test('Private and mismatched DDS requests never read a shared texture source',async t=>{
+  const {load,calls}=streamedDds(t);
+  const donor=await load();
+  const start=calls.length;
+  const copy=await load({maxSize:512,shared:false});
+  const other=await load({maxSize:512,revision:'other'});
+  assert.deepEqual(calls.slice(start),[copy.gpuBytes,128,other.gpuBytes]);
+  assert.notEqual(copy.texture,other.texture);
+  copy.dispose();other.dispose();donor.dispose();
+});
+
+test('World budgets the actual distinct GLB samplers without charging unused mipmaps',async t=>{
+  const tick=background(t);
+  for (const mipmaps of [false,true]) {
+    const modelGpu={geometryBytes:1024,uint8Indices:0,images:[
+      {source:0,srgb:true,width:1024,height:1024,samplers:2,mipmaps},
+      {source:0,srgb:true,width:1024,height:1024,samplers:0,mipmaps:false},
+    ]};
+    const manifest=[{path:'plane.glb',byteLength:100,mimeType:'model/gltf-binary',modelGpu}];
+    const {mockWindow,sdk,create,runCleanups}=nativeAppTest(buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest}));
+    const app=create();
+    const size=1024+2*TextureUtils.calcGpuSize(1024,1024,1,PIXELFORMAT_RGBA8,mipmaps,false);
+    try {
+      for (const [budget,expected] of [[size,'background'],[size-1,'required']] as const) {
+        mockWindow.__STUDYVERSE_POLICY__={workingSetBudgetBytes:Math.ceil((budget+app.stats.vramTotalBytes)/.75)};
+        const priorities:string[]=[];
+        const w=sdk.createWorldStreamer({app,manageGpuAssets:true,zones:[{id:'a',neighbors:['b']},{id:'b',requiredAssets:['plane.glb']}],
+          loadAsset(_key:string,_signal:AbortSignal,priority:string){priorities.push(priority);return {gpuSize:size,dispose(){}};}});
+        await w.transitionTo('a');await tick();await w.transitionTo('b');
+        assert.deepEqual(priorities,[expected]);
+        w.dispose();
+      }
+    } finally {app.destroy();runCleanups();}
+  }
+});
+
+test('A DDS downgrade joins an existing smaller registry entry during the full read',async t=>{
+  const {load,api,app,calls,uploads,bus}=streamedDds(t);
+  let release!:()=>void;
+  const waiting=new Promise<void>(resolve=>{
+    bus.send=send=>{
+      if (calls.length===2) {release=send;resolve();}
+      else queueMicrotask(send);
+    };
+  });
+  const automatic=load();
+  await waiting;
+  const low=load({maxSize:1024});
+  await turn();
+  api.setTextureQuality('performance');
+  release();
+  const [first,second]=await Promise.all([automatic,low]);
+  assert.equal(first.texture,second.texture);
+  assert.deepEqual(uploads,[1024]);
+  assert.equal(app.assets.list().length,1);
+  first.dispose();second.dispose();
+  assert.equal(app.assets.list().length,0);
+});
+
+test('Missing CPU levels fall back to one bounded DDS range',async t=>{
+  const {load,calls}=streamedDds(t);
+  const high=await load({original:true});
+  const before=calls.length;
+  const original=high.texture.getSource.bind(high.texture);
+  t.mock.method(high.texture,'getSource',(i:number)=>i===3 ? null : original(i));
+  const small=await load({maxSize:1024});
+  assert.deepEqual(calls.slice(before),[small.gpuBytes]);
+  assert.deepEqual(small.texture.getSource(2),original(3));
+  small.dispose();high.dispose();
 });

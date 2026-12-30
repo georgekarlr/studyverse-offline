@@ -141,7 +141,7 @@ export const TEXTURE_RUNTIME = String.raw`
   async function __decodeBitmap(bytes,type,meta,limit,signal,parser,asset){
     const canBitmap=__canUseBitmap(parser);
     let w=meta.width, h=meta.height;
-    const resize=__fitTexture(w,h,limit);
+    const resize=meta.exif ? null : __fitTexture(w,h,limit);
     let bitmap;
     try {
       // PlayCanvas decodes full-size pixels with straight alpha and no
@@ -247,10 +247,11 @@ export const TEXTURE_RUNTIME = String.raw`
     if (native) asset.file.hash=String(asset.id);
     const entry={asset,limit,native,controller,users:0,closed:false,dispose,ready:null};
     const pixels=entry.pixels=dds ? null : shared || {refs:0,fixedUsers:0,pending:entry,image:null,key};
-    if (pixels) {
+    if (!pixels) entry.fixedUsers=0;
+    else {
       if (shared && pixels.pending) {
         entry.primary=pixels.pending.controller;
-        (pixels.samplers ??= new Set()).add(moveSampler);
+        (pixels.samplers ??= new Set()).add(moveTexture);
       }
       pixels.refs++;
       if (sources && !shared) sources.set(key,pixels);
@@ -267,7 +268,7 @@ export const TEXTURE_RUNTIME = String.raw`
       asset.off('unload',retire);
       controller.abort();
       if (pixels) {
-        pixels.samplers?.delete(moveSampler);
+        pixels.samplers?.delete(moveTexture);
         __releasePixels(sources,pixels,entry);
       }
       registry.remove(asset);
@@ -301,9 +302,9 @@ export const TEXTURE_RUNTIME = String.raw`
       // Move only pending registry entries. Each sampler keeps its own
       // asset and settings, while all follow one source and explicit cap.
       if (pixels.samplers) for (const move of pixels.samplers) move(next,size,redirect);
-      moveSampler(next,size,redirect);
+      moveTexture(next,size,redirect);
     }
-    function moveSampler(next,size,redirect){
+    function moveTexture(next,size,redirect){
       if (entry.closed) return;
       const target=edge ? base+'/'+size : base;
       if (redirect || (target!==asset.file.url && registry.getByUrl(target))) {
@@ -313,7 +314,7 @@ export const TEXTURE_RUNTIME = String.raw`
       }
       entry.limit=next;
       const wasNative=entry.native;
-      entry.native=!shared && useNative(next);
+      entry.native=!!pixels && !shared && useNative(next);
       if (entry.native && !wasNative) {
         asset.file.hash=String(asset.id);
         asset.once('load',captureSource);
@@ -328,7 +329,19 @@ export const TEXTURE_RUNTIME = String.raw`
       asset.once('remove',dispose);
       registry.add(asset);
     }
-    const source=shared ? __borrowBitmap(pixels,signal,opts) : dds ? __openDds(app,clean,{...opts,signal},dds) :
+    // Only a live explicit request holds the pending DDS at its current
+    // size. Reuse the same registry move and redirect as raster textures.
+    function selectLevel(mips,first){
+      if (!entry.users || entry.fixedUsers || opts.onPreview) return first;
+      const limit=__textureLimit();
+      if (limit>=entry.limit) return first;
+      const index=__ddsFirstLevel(app.graphicsDevice,mips,limit,false);
+      if (index<=first) return first;
+      const size=Math.max(mips[index].w,mips[index].h);
+      moveTexture(size,size,false);
+      return entry.redirect ? -1 : index;
+    }
+    const source=shared ? __borrowBitmap(pixels,signal,opts) : dds ? __openDds(app,clean,{...opts,signal},dds,base,selectLevel) :
       __loadRasterSource(app,clean,{...opts,signal},entry,selectLimit,sources,edge);
     function published(texture,bytes){
       if (entry.primary) entry.primary=null;
@@ -360,7 +373,7 @@ export const TEXTURE_RUNTIME = String.raw`
         if (!edge) __textureSizes.set(__assetManifest.get(clean),Math.max(texture.width,texture.height));
         return published(texture,texture.gpuSize);
       }
-      if (dds && native) {
+      if (dds && entry.native) {
         __checkAssetWork(signal);
         return __loadNativeSource(registry,asset,result.contents,entry).then(()=>{
           const texture=asset.resource;
@@ -427,15 +440,15 @@ export const TEXTURE_RUNTIME = String.raw`
   async function __acquireTexture(app,clean,dds,opts,meta,limit,base) {
     const entry=__registeredTexture(app,clean,dds,meta,limit,base,opts);
     if (entry.users && !entry.asset.loaded) __promote(entry.primary || entry.controller,opts);
-    const fixed=!dds && __fixedTextureSize(opts);
-    if (fixed) entry.pixels.fixedUsers++;
+    const fixed=__fixedTextureSize(opts) && (entry.pixels || entry);
+    if (fixed) fixed.fixedUsers++;
     const unknownSize=!dds && !(meta.width && meta.height) && entry.limit!==limit;
     entry.users++;
     let released=false;
     function dispose(){
       if (released) return;
       released=true;
-      if (fixed) entry.pixels.fixedUsers--;
+      if (fixed) fixed.fixedUsers--;
       __releaseTextureUser(entry);
     }
     try {
@@ -444,6 +457,7 @@ export const TEXTURE_RUNTIME = String.raw`
       const desired=unknownSize && !fixed ? Math.min(__textureLimit(),app.graphicsDevice.maxTextureSize) : limit;
       if (entry.redirect || (unknownSize && !__sameTextureSize(__textureSizes.get(meta),entry.limit,desired))) {
         dispose();
+        if (dds) return __loadTexture(app,clean,opts);
         return __acquireTexture(app,clean,dds,opts,meta,entry.redirect || desired,base);
       }
       const texture=entry.asset.resource;

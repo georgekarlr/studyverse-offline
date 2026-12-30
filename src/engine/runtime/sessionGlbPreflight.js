@@ -5,7 +5,7 @@ import { jpegDimensions } from './assets/jpegDimensions.js';
 // image/png or image/jpeg textures via bufferViews (no external URIs or extensions).
 import { inspectStaticPng } from './staticPngDecode.js';
 
-export const GLB_VALIDATOR_VERSION = 6;
+export const GLB_VALIDATOR_VERSION = 7;
 const DEFAULT_LIMITS = Object.freeze({
   maxBytes: 1024 * 1024,
   maxJsonBytes: 256 * 1024,
@@ -163,7 +163,6 @@ export function inspectSessionGlb(bytes, overrides = {}, profile = 'legacy') {
 
   const imageBufferViewSet = new Set();
   const imageDescriptors = [];
-  const imageLayout = [];
   let remainingDecodedBytes = limits.maxDecodedImageBytes;
   for (let i = 0; i < images.length; i++) {
     const img = images[i];
@@ -190,7 +189,6 @@ export function inspectSessionGlb(bytes, overrides = {}, profile = 'legacy') {
     remainingDecodedBytes -= decodedBytes;
     // Keep validated storage dimensions for budgeting. With EXIF, the
     // browser must resolve orientation before selecting a resize rectangle.
-    imageLayout.push({ width: exif ? 0 : width, height: exif ? 0 : height, source: i, srgb: false });
     imageDescriptors.push({
       index: i,
       mimeType: img.mimeType,
@@ -199,6 +197,7 @@ export function inspectSessionGlb(bytes, overrides = {}, profile = 'legacy') {
       byteLength: view.byteLength,
       width,
       height,
+      ...(exif ? {exif: true} : {}),
       decodedBytes,
     });
   }
@@ -390,29 +389,16 @@ export function inspectSessionGlb(bytes, overrides = {}, profile = 'legacy') {
   }
   // Each sampler state on a canonical source requires a separate texture.
   // Store dimensions, leaving the actual mip cost to the selected device.
+  const imageLayout = [];
   const sources = glbImageSources(doc, bytes.subarray(binStart + 8));
   for (const desc of imageDescriptors) {
-    const { source, srgb } = sources[desc.index];
-    const image = imageLayout[desc.index];
-    image.source = source;
-    image.srgb = srgb;
-    Object.freeze(image);
+    const { source, srgb, samplers, mipmaps } = sources[desc.index];
+    const { width, height, exif } = desc;
+    imageLayout.push(Object.freeze({ source, srgb, samplers, mipmaps, width, height, ...(exif ? {exif} : {}) }));
     if (source !== desc.index) desc.duplicateOf = source;
     Object.freeze(desc);
   }
-  const unique = new Set(), textureSizes = [];
-  for (const texture of textures) {
-    const index = sources[texture.source].source;
-    const sampler = samplers[texture.sampler];
-    const key = [index, sampler?.minFilter ?? 9987, sampler?.magFilter ?? 9729,
-      sampler?.wrapS ?? 10497, sampler?.wrapT ?? 10497].join();
-    if (unique.has(key)) continue;
-    unique.add(key);
-    const { width, height } = imageDescriptors[index];
-    textureSizes.push(width, height);
-  }
-  const modelGpu = Object.freeze({ geometryBytes, uint8Indices,
-    textureSizes: Object.freeze(textureSizes), images: Object.freeze(imageLayout) });
+  const modelGpu = Object.freeze({ geometryBytes, uint8Indices, images: Object.freeze(imageLayout) });
   // Deliberately return only an immutable summary, not a runtime-ready model.
   return Object.freeze({
     byteLength: bytes.length,

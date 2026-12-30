@@ -2,7 +2,8 @@
 // self-contained so the guest can use it without shipping a second parser.
 export function glbImageSources(doc, buffer) {
   const images = doc.images ?? [], textures = doc.textures ?? [];
-  const slots = images.map((_, source) => ({ source, used: false, srgb: false }));
+  const slots = images.map((_, source) => ({ source, used: false, srgb: false, samplers: 0, mipmaps: false }));
+  if (!textures.length) return slots;
   for (const texture of textures) slots[texture.source].used = true;
   for (const material of doc.materials ?? []) {
     const color = material.pbrMetallicRoughness?.baseColorTexture;
@@ -36,6 +37,20 @@ export function glbImageSources(doc, buffer) {
       slot.source = j;
       break;
     }
+  }
+  // PlayCanvas clones a texture for each distinct sampler on an image.
+  // Clones inherit the source's mip chain, including on mixed-filter aliases.
+  const unique = new Set();
+  for (const texture of textures) {
+    const slot = slots[slots[texture.source].source];
+    const sampler = doc.samplers?.[texture.sampler];
+    const min = sampler?.minFilter ?? 9987;
+    const key = [slot.source, min, sampler?.magFilter ?? 9729,
+      sampler?.wrapS ?? 10497, sampler?.wrapT ?? 10497].join();
+    if (unique.has(key)) continue;
+    unique.add(key);
+    slot.samplers++;
+    if (min !== 9728 && min !== 9729) slot.mipmaps = true;
   }
   return slots;
 }

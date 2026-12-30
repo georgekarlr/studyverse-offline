@@ -1,6 +1,10 @@
 interface ModelImage {
   readonly source: number;
   readonly srgb: boolean;
+  /** Distinct native textures on this source. Aliases and unused images have zero. */
+  readonly samplers: number;
+  readonly mipmaps: boolean;
+  readonly exif?: boolean;
   readonly width: number;
   readonly height: number;
 }
@@ -14,27 +18,31 @@ export interface AssetLayout {
   readonly modelGpu?: {
     readonly geometryBytes: number;
     readonly uint8Indices: number;
-    /** Width/height pairs, one per native image and sampler combination. */
-    readonly textureSizes: readonly number[];
-    /** One record per glTF image. A zero pair defers orientation to the decoder. */
-    readonly images?: readonly ModelImage[];
+    /** Stored dimensions are also used for budgeting orientation-tagged images. */
+    readonly images: readonly ModelImage[];
   };
 }
 
-// Copy only bounded, canonical image references across the storage boundary.
-// A missing table is never evidence that a model has no embedded images.
-function imageLayout(input: readonly ModelImage[] | undefined, textureCount: number) {
-  if (!Array.isArray(input) || input.length > 8 || (!input.length && textureCount)) return;
+// Only canonical sources carry GPU allocations. Validate the complete table
+// before treating a model as eligible for speculative loading.
+function imageLayout(input: readonly ModelImage[]) {
+  if (!Array.isArray(input) || input.length > 8) return;
   const result: ModelImage[] = [];
+  let count = 0;
   for (const entry of input) {
     if (!entry) return;
-    const { source, srgb, width, height } = entry;
+    const { source, srgb, width, height, samplers, mipmaps, exif } = entry;
     if (!Number.isInteger(source) || source < 0 || source > result.length || typeof srgb !== 'boolean' ||
-        !Number.isInteger(width) || !Number.isInteger(height) || width < 0 || height < 0 ||
-        width > 2048 || height > 2048 || (width === 0) !== (height === 0)) return;
+        !Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 ||
+        width > 2048 || height > 2048 || typeof mipmaps !== 'boolean' ||
+        !Number.isInteger(samplers) || samplers < 0 || (!samplers && mipmaps) ||
+        (exif !== undefined && typeof exif !== 'boolean')) return;
+    count += samplers;
+    if (count > 16) return;
     const prior = result[source];
-    if (prior && (prior.source !== source || prior.srgb !== srgb || prior.width !== width || prior.height !== height)) return;
-    result.push(Object.freeze({ source, srgb, width, height }));
+    if (prior && (samplers || !prior.samplers || prior.source !== source || prior.srgb !== srgb ||
+        prior.width !== width || prior.height !== height || prior.exif !== exif)) return;
+    result.push(Object.freeze({ source, srgb, width, height, samplers, mipmaps, ...(exif ? {exif} : {}) }));
   }
   return Object.freeze(result);
 }
@@ -42,16 +50,11 @@ function imageLayout(input: readonly ModelImage[] | undefined, textureCount: num
 export function assetLayout(asset: AssetLayout): AssetLayout {
   const {width, height, dds, modelGpu} = asset;
   if (modelGpu) {
-    const {geometryBytes, uint8Indices, textureSizes} = modelGpu;
-    // Discard malformed estimates at a storage boundary. Missing estimates
-    // suppress speculative GLB reads but never block a requested transition.
+    const {geometryBytes, uint8Indices} = modelGpu;
     if (Number.isSafeInteger(geometryBytes) && geometryBytes > 0 &&
-        Number.isSafeInteger(uint8Indices) && uint8Indices >= 0 && uint8Indices <= geometryBytes &&
-        Array.isArray(textureSizes) && textureSizes.length <= 32 && textureSizes.length % 2 === 0 &&
-        textureSizes.every(n => Number.isInteger(n) && n > 0 && n <= 8192)) {
-      const images = imageLayout(modelGpu.images, textureSizes.length);
-      return {modelGpu: Object.freeze({geometryBytes, uint8Indices,
-        textureSizes: Object.freeze([...textureSizes]), ...(images ? {images} : {})})};
+        Number.isSafeInteger(uint8Indices) && uint8Indices >= 0 && uint8Indices <= geometryBytes) {
+      const images = imageLayout(modelGpu.images);
+      if (images) return {modelGpu: Object.freeze({geometryBytes, uint8Indices, images})};
     }
   }
   if (dds && width && height && Number.isInteger(width) && Number.isInteger(height) &&

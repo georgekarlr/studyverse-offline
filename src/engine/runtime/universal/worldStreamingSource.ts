@@ -98,7 +98,7 @@ export const WORLD_STREAMING_SOURCE = String.raw`
       }
       if (meta?.modelGpu) {
         const limit=Math.min(old.cap,next.cap);
-        return meta.modelGpu.textureSizes.every(n=>n<=limit);
+        return meta.modelGpu.images.every(image=>!image.samplers || (image.width<=limit && image.height<=limit));
       }
       if (type==='model/gltf-binary' || /\.glb$/i.test(path)) return false;
       if (typeof __rasterTypes==='undefined' || !__rasterTypes.has(type)) return true;
@@ -149,19 +149,28 @@ export const WORLD_STREAMING_SOURCE = String.raw`
     function registeredModel(path,selection) {
       if (!selection.app || typeof __engineAssetUrl!=='function') return;
       const {app,revision,cap}=selection, base=__engineAssetUrl(path,revision);
-      if (metadata(path)?.modelGpu?.images?.length===0) {
+      if (metadata(path)?.modelGpu?.images.length===0) {
         const asset=app.assets.getByUrl(base);
         return asset?.loaded && asset.resource ? asset : undefined;
       }
       const group=__playCanvasApps.get(app)?.modelGroups?.get(base);
       return group && __registeredModel(app,group,Math.min(group.edge,cap));
     }
-    function registeredRaster(path,selection) {
-      if (!selection.app || typeof __registeredTexture!=='function') return;
+    // Resolve the same registry entry for prefetch, donation and publication.
+    // A pending DDS header has no texture URL until its first level is known.
+    function registeredTexture(path,selection,loading) {
+      const {app,device,cap,revision}=selection;
+      if (!app || typeof __registeredTexture!=='function') return;
       const meta=metadata(path);
-      if (!meta || !__rasterTypes.has(meta.mimeType || meta.mediaType)) return;
-      const base=__textureBase(path,selection.revision,false);
-      return __registeredTexture(selection.app,path,false,meta,selection.cap,base);
+      if (/\.dds$/i.test(path)) {
+        if (!device?.extCompressedTextureS3TC) return;
+        const layout=__ddsLayouts.get(meta), base=__textureBase(path,revision,true);
+        if (layout?.revision!==revision) return loading?.get(base+'/'+cap);
+        const mip=layout.mips[__ddsFirstLevel(device,layout.mips,cap,false)];
+        return __registeredTexture(app,path,true,meta,Math.max(mip.w,mip.h),base);
+      }
+      if (meta && __rasterTypes.has(meta.mimeType || meta.mediaType))
+        return __registeredTexture(app,path,false,meta,cap,__textureBase(path,revision,false));
     }
     // Follow the registered job's priority token. Only an actual native
     // load with a matching world reservation can reduce the pending charge.
@@ -173,7 +182,7 @@ export const WORLD_STREAMING_SOURCE = String.raw`
     function sharedAllocation(path,selection) {
       if (!gpuCache || !(resident?.size || pendingWorldBytes) || !selection.app || !selection.cap ||
           selection.bytes || typeof __playCanvasApps==='undefined') return false;
-      const {app,device,cap,revision}=selection;
+      const {app,cap,revision}=selection;
       const state=__playCanvasApps.get(app);
       if (!state) return false;
       let native;
@@ -185,18 +194,9 @@ export const WORLD_STREAMING_SOURCE = String.raw`
           return pendingAllocation(state.loading.get(url),path,selection);
         }
       } else {
-        let entry;
-        if (/\.dds$/i.test(path)) {
-          if (!device.extCompressedTextureS3TC) return false;
-          const meta=metadata(path), layout=__ddsLayouts.get(meta);
-          const base=__textureBase(path,revision,true);
-          if (layout?.revision!==revision)
-            return pendingAllocation(state.loading.get(base+'/'+cap),path,selection);
-          const mip=layout.mips[__ddsFirstLevel(device,layout.mips,cap,false)];
-          entry=__registeredTexture(app,path,true,meta,Math.max(mip.w,mip.h),base);
-        } else entry=registeredRaster(path,selection);
+        const entry=registeredTexture(path,selection,state.loading);
         if (!entry || entry.closed) return false;
-        if (!entry.asset.loaded) return pendingAllocation(entry,path,selection);
+        if (!entry.asset?.loaded) return pendingAllocation(entry,path,selection);
         native=entry.asset.resource;
       }
       const group=native && resident.get(native);
@@ -208,7 +208,8 @@ export const WORLD_STREAMING_SOURCE = String.raw`
           old.revision!==selection.revision) return false;
       if (hit.resource?.type==='container') return registeredModel(path,old)===hit.resource;
       const texture=hit.resource?.texture;
-      if (!texture || old.cap<=selection.cap || registeredRaster(path,old)?.asset.resource!==texture) return false;
+      if (!texture || old.cap<=selection.cap || registeredTexture(path,old)?.asset.resource!==texture) return false;
+      if (/\.dds$/i.test(path)) return Math.max(texture.width,texture.height)>selection.cap;
       const meta=metadata(path),edge=Math.max(meta.width||0,meta.height||0,__textureSizes.get(meta)||0);
       return edge>selection.cap && edge<=old.cap;
     }
@@ -297,7 +298,7 @@ export const WORLD_STREAMING_SOURCE = String.raw`
             // Otherwise the same claim awaits its replacement, without ever
             // publishing the stale result to the destination.
             if ((value?.type==='container' && registeredModel(e.path,current)===value) ||
-                (value?.texture && registeredRaster(e.path,current)?.asset.resource===value.texture)) {
+                (value?.texture && registeredTexture(e.path,current)?.asset.resource===value.texture)) {
               gpuCache.peek(e.path).variant=current;
             } else {
               // An unstable revision callback must not trap the guest in
@@ -500,10 +501,10 @@ export const WORLD_STREAMING_SOURCE = String.raw`
     function prune(keep) {
       records.forEach(function(record,id) { if (!keep.has(id)) releaseRecord(record); });
     }
-    function textureBytes(pc,w,h,cap){
+    function textureBytes(pc,w,h,cap,mipmaps=true){
       const fit=__fitTexture(w,h,cap);
       return pc.TextureUtils.calcGpuSize(fit?.resizeWidth ?? w,fit?.resizeHeight ?? h,
-        1,pc.PIXELFORMAT_RGBA8,true,false);
+        1,pc.PIXELFORMAT_RGBA8,mipmaps,false);
     }
     function customBytes(path) {
       if (typeof opts.gpuBytes!=='function') return;
@@ -530,11 +531,11 @@ export const WORLD_STREAMING_SOURCE = String.raw`
       if (type==='model/gltf-binary' || /\.glb$/i.test(path)) {
         const layout=meta?.modelGpu;
         if (!layout) return Infinity;
-        const sizes=layout.textureSizes;
         let total=layout.geometryBytes+(device?.isWebGPU===false ? 0 : layout.uint8Indices);
-        if (sizes.length) {
+        for (const image of layout.images) {
+          if (!image.samplers) continue;
           if (!pc?.TextureUtils || !cap) return Infinity;
-          for (let i=0;i<sizes.length;i+=2) total+=textureBytes(pc,sizes[i],sizes[i+1],cap);
+          total+=image.samplers*textureBytes(pc,image.width,image.height,cap,image.mipmaps);
         }
         return total;
       }
