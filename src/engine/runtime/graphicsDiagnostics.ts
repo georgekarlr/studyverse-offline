@@ -1,3 +1,4 @@
+import type { BindAssetStats, ScopedAssetBrokerStats } from './assets/scopedAssetBroker';
 import { readWorkload, type WorkloadMetrics } from './workloadMetrics';
 import {assetKind, profileAssets, type AssetHeader, type PerformanceInventory} from './performanceInventory';
 
@@ -641,15 +642,10 @@ export interface RuntimeDiagnosticsStore {
   setLaunchPhase(phase: LaunchPhaseStatus): void;
   recordStageTimings(timings: Partial<StageTimingsMs>): void;
   recordResourceInventory(inventory: RuntimeInventory): void;
-  updateBrokerStats(stats: {
-    readonly activeRequests: number;
-    readonly queuedRequests: number;
-    readonly reservedBytes: number;
-    readonly v2RangeSupported?: boolean;
-  }): void;
+  bindAssetStats: BindAssetStats;
   recordGuestDiagnostic(payload: GuestGraphicsDiagnosticPayload): void;
   recordHostFailure(input: { readonly code?: unknown; readonly rawMessage?: string | null }): void;
-  subscribe(listener: (snapshot: RuntimeDiagnosticsSnapshot) => void): () => void;
+  subscribe(listener: (snapshot: RuntimeDiagnosticsSnapshot) => void, options?: { transfers?: boolean }): () => void;
 }
 
 export function createRuntimeDiagnosticsStore(
@@ -659,6 +655,35 @@ export function createRuntimeDiagnosticsStore(
   let lastMetricNotifyMs = 0;
   let seq = 1;
   const listeners = new Set<(snapshot: RuntimeDiagnosticsSnapshot) => void>();
+
+  let readTransfers: (() => ScopedAssetBrokerStats) | undefined;
+  let viewers = 0;
+  let sampleTimer: ReturnType<typeof setInterval> | undefined;
+
+  // Poll only for a visible inspector. A paused game can still finish loading
+  // without producing frame reports. Menu reads use the same snapshot on demand.
+  function sampleTransfers() {
+    if (!readTransfers) return state;
+    const {activeCount, queuedCount, inFlightBytes, supportsRanges} = readTransfers();
+    if (state.activeRequests !== activeCount || state.queuedRequests !== queuedCount ||
+        state.transferReservedBytes !== inFlightBytes || state.v2RangeSupported !== supportsRanges) {
+      state = {...state, activeRequests: activeCount, queuedRequests: queuedCount,
+        transferReservedBytes: inFlightBytes, v2RangeSupported: supportsRanges};
+    }
+    return state;
+  }
+
+  function syncTransferTimer() {
+    if (viewers && readTransfers) {
+      sampleTimer ??= setInterval(() => {
+        const previous = state;
+        if (sampleTransfers() !== previous) notify();
+      }, DIAGNOSTIC_METRIC_COALESCE_MS);
+    } else if (sampleTimer !== undefined) {
+      clearInterval(sampleTimer);
+      sampleTimer = undefined;
+    }
+  }
 
   function createEmptySnapshot(generation: number): RuntimeDiagnosticsSnapshot {
     return {
@@ -710,6 +735,10 @@ export function createRuntimeDiagnosticsStore(
       return;
     }
     lastMetricNotifyMs = now;
+    notify();
+  }
+
+  function notify() {
     const snap = state;
     for (const listener of Array.from(listeners)) {
       try {
@@ -733,9 +762,25 @@ export function createRuntimeDiagnosticsStore(
   }
 
   return {
-    getSnapshot: () => state,
+    getSnapshot: sampleTransfers,
+
+    bindAssetStats(read) {
+      readTransfers = read;
+      syncTransferTimer();
+      return () => {
+        if (readTransfers !== read) return;
+        readTransfers = undefined;
+        syncTransferTimer();
+        if (state.activeRequests || state.queuedRequests || state.transferReservedBytes) {
+          state = {...state, activeRequests: 0, queuedRequests: 0, transferReservedBytes: 0};
+          if (viewers) notify();
+        }
+      };
+    },
 
     reset(generation = state.generation + 1) {
+      readTransfers = undefined;
+      syncTransferTimer();
       state = createEmptySnapshot(generation);
       lastMetricNotifyMs = 0;
       emit(true);
@@ -785,18 +830,6 @@ export function createRuntimeDiagnosticsStore(
         assetProfile: inventory.assetProfile ?? state.assetProfile,
         modelCount: nextModelCount,
         imageCount: nextImageCount,
-      };
-      emit(false);
-    },
-
-    updateBrokerStats(stats) {
-      state = {
-        ...state,
-        activeRequests: Math.max(0, stats.activeRequests),
-        queuedRequests: Math.max(0, stats.queuedRequests),
-        transferReservedBytes: Math.max(0, stats.reservedBytes),
-        v2RangeSupported:
-          stats.v2RangeSupported !== undefined ? stats.v2RangeSupported : state.v2RangeSupported,
       };
       emit(false);
     },
@@ -851,14 +884,14 @@ export function createRuntimeDiagnosticsStore(
         activeZoneId: payload.activeZoneId !== undefined ? payload.activeZoneId : state.activeZoneId,
         encodedCachedBytes: m?.encodedCachedBytes ?? state.encodedCachedBytes,
         decodedEstimatedBytes: m?.decodedEstimatedBytes ?? state.decodedEstimatedBytes,
-        transferReservedBytes: m?.transferReservedBytes ?? state.transferReservedBytes,
+        transferReservedBytes: viewers && readTransfers ? state.transferReservedBytes : m?.transferReservedBytes ?? state.transferReservedBytes,
         pinnedBytes: m?.pinnedBytes ?? state.pinnedBytes,
         reportedGpuBytes:
           m?.reportedGpuBytes !== undefined ? m.reportedGpuBytes : state.reportedGpuBytes,
         cachedResourceCount: m?.cachedResourceCount ?? state.cachedResourceCount,
-        activeRequests: m?.activeRequests ?? state.activeRequests,
-        queuedRequests: m?.queuedRequests ?? state.queuedRequests,
-        v2RangeSupported: m?.v2RangeSupported ?? state.v2RangeSupported,
+        activeRequests: viewers && readTransfers ? state.activeRequests : m?.activeRequests ?? state.activeRequests,
+        queuedRequests: viewers && readTransfers ? state.queuedRequests : m?.queuedRequests ?? state.queuedRequests,
+        v2RangeSupported: viewers && readTransfers ? state.v2RangeSupported : m?.v2RangeSupported ?? state.v2RangeSupported,
         fps: m?.fps !== undefined ? m.fps : state.fps,
         droppedFrames: m?.droppedFrames ?? state.droppedFrames,
         frameIntervalP50Ms:
@@ -921,11 +954,20 @@ export function createRuntimeDiagnosticsStore(
       emit(true);
     },
 
-    subscribe(listener) {
-      listeners.add(listener);
-      listener(state);
+    subscribe(listener, {transfers = false} = {}) {
+      // Each subscription owns one release even if a consumer reuses a callback.
+      const receive = (snapshot: RuntimeDiagnosticsSnapshot) => listener(snapshot);
+      listeners.add(receive);
+      if (transfers) {
+        viewers++;
+        syncTransferTimer();
+      }
+      listener(transfers ? sampleTransfers() : state);
       return () => {
-        listeners.delete(listener);
+        if (listeners.delete(receive) && transfers) {
+          viewers--;
+          syncTransferTimer();
+        }
       };
     },
   };

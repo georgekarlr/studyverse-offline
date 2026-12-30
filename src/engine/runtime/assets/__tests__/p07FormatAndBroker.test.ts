@@ -1,3 +1,4 @@
+import {createRuntimeDiagnosticsStore} from '../../graphicsDiagnostics';
 import { test, type TestContext } from 'node:test';
 import { AppBase, AppOptions, Asset, ContainerHandler, NullGraphicsDevice, RenderComponentSystem, TextureHandler, PIXELFORMAT_SRGBA8, PIXELFORMAT_RGBA8 } from 'playcanvas';
 import assert from 'node:assert/strict';
@@ -1869,4 +1870,63 @@ test('One native buffer hook gates a textured GLB with 512 views',async t=>{
   assert.equal(model.resource.renders[0].resource.meshes[0].vertexBuffer.numBytes,96);
   unload(model);
   assert.deepEqual(buffers(),baseline);
+});
+
+
+test('Asset transfer diagnostics pull on demand and stop after the last visible viewer',async t=>{
+  t.mock.timers.enable({apis:['setInterval']});
+  const store=createRuntimeDiagnosticsStore();
+  const bytes=new Uint8Array(1024),path='test.bin';
+  const source=createMemoryAssetByteSource([{path,mimeType:'application/octet-stream',byteLength:bytes.length,bytes}]);
+  let readCount=0, delivered=0, updates=0;
+  let dispatch!:(event:MessageEvent)=>void;
+  const target={postMessage(message:unknown){
+    assert.equal((message as {type:string}).type,'STUDYVERSE_ASSET_RESPONSE');
+    delivered++;
+  }};
+  const broker=attachScopedAssetBroker({
+    source, token:'load', getExpectedWindow:()=>target, maxConcurrentRequests:4,
+    hostWindow:{addEventListener:(_,fn)=>{dispatch=fn;},removeEventListener(){}},
+    bindAssetStats:read=>store.bindAssetStats(()=>{readCount++;return read();})
+  });
+  t.after(()=>broker.dispose());
+  const send=(id:number)=>dispatch({source:target,origin:'null',data:{
+    type:'STUDYVERSE_ASSET_REQUEST',token:'load',version:ASSET_BROKER_PROTOCOL_VERSION,
+    mode:'bytes',requestId:'r'+id,path
+  }} as unknown as MessageEvent);
+  const offStatus=store.subscribe(()=>updates++);
+  for(let i=0;i<128;i+=4){
+    for(let j=0;j<4;j++)send(i+j);
+    await new Promise<void>(resolve=>setImmediate(resolve));
+  }
+  t.mock.timers.tick(3000);
+  assert.equal(delivered,128);
+  assert.equal(readCount,0);
+  assert.equal(updates,1);
+  for(let i=128;i<133;i++)send(i);
+  const snapshot=store.getSnapshot();
+  assert.deepEqual([snapshot.activeRequests,snapshot.queuedRequests,snapshot.transferReservedBytes],[4,1,4096]);
+  assert.equal(readCount,1);
+  const active:number[]=[];
+  const a=store.subscribe(s=>active.push(s.activeRequests),{transfers:true});
+  const b=store.subscribe(()=>{},{transfers:true});
+  assert.equal(readCount,3);
+  await new Promise<void>(resolve=>setImmediate(resolve));
+  t.mock.timers.tick(1000);
+  assert.equal(readCount,4);
+  assert.deepEqual(active,[4,0]);
+  a();a();t.mock.timers.tick(1000);
+  assert.equal(readCount,5);
+  b();t.mock.timers.tick(2000);
+  assert.equal(readCount,5);
+  const off=store.subscribe(()=>{},{transfers:true});
+  store.reset(2);
+  t.mock.timers.tick(3000);
+  assert.equal(readCount,6);
+  const detach=store.bindAssetStats(()=>({activeCount:2,queuedCount:1,inFlightBytes:50,supportsRanges:true}));
+  broker.dispose();
+  assert.equal(store.getSnapshot().activeRequests,2);
+  detach();
+  assert.equal(store.getSnapshot().activeRequests,0);
+  off();offStatus();
 });

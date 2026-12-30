@@ -86,13 +86,15 @@ export function renderSession(ctx){
   const stage=document.createElement('section');stage.className='session-stage';
   const title=document.createElement('h2'),progress=document.createElement('p'),panel=document.createElement('div'),feedback=document.createElement('p');
   panel.className='session-controls';feedback.setAttribute('role','status');
+  const count=document.createTextNode(''),clock=document.createTextNode('');
+  progress.append(count,clock);
   stage.append(title,progress,panel,feedback);ctx.container.append(stage);
+  const stopClock=ctx.subscribeClock(seconds=>{clock.data=seconds===null?'':' · '+seconds+'s';});
   let latest=null,lastRevision=-1,continuation=null;
   const unsubscribe=ctx.subscribe(state=>{
     latest=state;title.textContent='Study Session';
-    progress.textContent='Item '+(state.index+1)+' of '+state.total+' · '+state.answeredCount+' answered';
-    if(state.remainingSeconds!==null)progress.textContent+=' · '+state.remainingSeconds+'s';
-    // Timer ticks and pause-only updates keep the same revision and preserve unsubmitted input.
+    count.data='Item '+(state.index+1)+' of '+state.total+' · '+state.answeredCount+' answered';
+    // Pause-only updates keep the same revision and preserve unsubmitted input.
     if(lastRevision===state.revision){
       continuation?.sync(state);
       return;
@@ -106,7 +108,7 @@ export function renderSession(ctx){
       mountAnswer(state.item,panel,answer=>ctx.submit(answer,revision),state.answer);
     }else continuation=mountContinuation(panel,state,ctx.next,ctx.requestFinish,msg=>{if(msg)feedback.textContent=msg;});
   });
-  return ()=>{continuation?.dispose();continuation=null;unsubscribe();stage.remove();};
+  return ()=>{continuation?.dispose();continuation=null;stopClock();unsubscribe();stage.remove();};
 }
 `;
   const css='.session-stage{padding:16px;display:grid;gap:12px}.session-stage h2,.session-stage p{margin:0}.session-controls{display:grid;gap:10px}.session-controls button{min-height:44px;padding:10px;border:1px solid #64748b;border-radius:8px;background:#312e81;color:white;cursor:pointer}.session-controls button:disabled{opacity:.55;cursor:not-allowed}.session-controls label{display:flex;align-items:center;gap:8px}';

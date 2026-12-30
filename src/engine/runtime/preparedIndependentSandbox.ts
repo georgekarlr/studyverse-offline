@@ -20,7 +20,7 @@ import {
   sanitizeRuntimeText,
 } from './runtimeMessageGate';
 import type { RuntimeConsoleLevel } from './runtimeTypes';
-import { attachScopedAssetBroker, type AssetByteSource, type ScopedAssetBrokerStats } from './assets/scopedAssetBroker';
+import { attachScopedAssetBroker, type AssetByteSource, type BindAssetStats } from './assets/scopedAssetBroker';
 import { validateGuestDiagnosticPayload, type GuestGraphicsDiagnosticPayload } from './graphicsDiagnostics';
 
 type MountPhase = 'loading' | 'starting' | 'active' | 'disposing' | 'disposed';
@@ -42,7 +42,7 @@ export interface PreparedIndependentSandboxOptions {
   readonly onError?: (message: string) => void;
   readonly onConsole?: (level: RuntimeConsoleLevel, text: string) => void;
   readonly onDiagnostic?: (payload: GuestGraphicsDiagnosticPayload) => void;
-  readonly onAssetBrokerStats?: (stats: ScopedAssetBrokerStats) => void;
+  readonly bindAssetStats?: BindAssetStats;
 }
 
 export interface MountedIndependentSandbox {
@@ -104,7 +104,7 @@ export function mountPreparedIndependentSandbox(
         token,
         source: options.assetSource,
         isActive: () => mountPhase !== 'disposing' && mountPhase !== 'disposed',
-        onStatsChange: options.onAssetBrokerStats,
+        bindAssetStats: options.bindAssetStats,
         onManagedFailure: (_code,message)=>fail(message),
         onDiagnostic: (level, text) => {
           if (options.onConsole && consoleCount < 200) {

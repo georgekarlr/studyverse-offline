@@ -23,6 +23,7 @@ export function getSessionFrameworkContract(framework:GameFrameworkId){
   return {entryFile:'src/main.js',signature:'export function renderSession(ctx)',runtimeNotes:[
     'Mount the persistent game in ctx.container once; return a synchronous cleanup function.',
     'ctx.getState() and ctx.subscribe(listener) expose current-item public session state. subscribe immediately calls the listener and returns an unsubscribe function.',
+    'Use ctx.subscribeClock(listener) for a countdown. It sends the current seconds or null immediately, then only changes. Timer ticks skip ctx.subscribe. Both subscriptions return cleanup functions.',
     'Submit only normalized learner responses with ctx.submit(answer, state.revision). Keep the revision captured by each input handler.',
     'ctx.previous(revision), ctx.next(revision), ctx.requestFinish(revision), ctx.requestExit(revision) and ctx.requestDefeatReview(revision) (continuous defeat review only) propose host actions. The host confirms completion and exit.',
     'StudyVerse owns the deadline, official grading and study records. No access to private grading keys, other queued items or storage.',

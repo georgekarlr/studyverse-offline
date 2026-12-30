@@ -3,8 +3,8 @@ import type {AnswerCheckMode,EvaluationResult,LearnerAnswer,StudyItemType,StudyQ
 import {normalizeGameAnswer,projectPublicGameItem} from '../localHtmlModuleSdk';
 import {evaluateStudyItem} from '../evaluator';
 import {evaluateSessionResponses,projectAnswerFeedback,type EvaluatedSessionAttempt} from '../studySessionHelpers';
+import {SESSION_PROTOCOL_VERSION} from './sessionProtocol.js';
 
-export const SESSION_PROTOCOL_VERSION=1 as const;
 export type SessionFinishReason='completed'|'timeout'|'defeat';
 export interface PublicSessionState{
   readonly version:typeof SESSION_PROTOCOL_VERSION;
@@ -63,7 +63,7 @@ export interface SessionControllerSnapshot{
 export interface SessionController{
   getState():PublicSessionState;
   /** Clock-only read; does not project questions or scan answer records. */
-  getRemainingSeconds():number|null;
+  getRemainingMs():number|null;
   exportSnapshot(reuseRecoveryQueue?:boolean):SessionControllerSnapshot;
   handleMessage(input:{source:unknown;expectedSource:unknown;data:unknown}):SessionRequestDecision;
   navigate(index:number):boolean;
@@ -265,7 +265,7 @@ function buildSessionController(options:Options,seed?:InternalSeed):SessionContr
     if(!plain(data)||data.version!==SESSION_PROTOCOL_VERSION||typeof data.type!=='string')return {accepted:false,reason:'invalid_envelope'};
     if(data.token!==token)return {accepted:false,reason:'invalid_token'};
     if(data.revision!==revision)return {accepted:false,reason:'stale_revision'};
-    const defeat=data.type==='STUDYVERSE_SESSION_REQUEST_DEFEAT_EXIT'||data.type==='STUDYVERSE_SESSION_REQUEST_DEFEAT_REVIEW';
+    const defeat=data.type==='STUDYVERSE_SESSION_REQUEST_DEFEAT_REVIEW';
     // A terminal report may cross a host menu's pause message; all other guest actions stay blocked.
     if(mode&&paused&&!defeat)return {accepted:false,reason:'inactive'};
     const common=['version','type','token','revision'];
@@ -300,7 +300,6 @@ function buildSessionController(options:Options,seed?:InternalSeed):SessionContr
         return navigate(index+(data.type==='STUDYVERSE_SESSION_NEXT'?1:-1))?state():{accepted:false,reason:'out_of_bounds'};
       case 'STUDYVERSE_SESSION_REQUEST_FINISH':
       case 'STUDYVERSE_SESSION_REQUEST_EXIT':
-      case 'STUDYVERSE_SESSION_REQUEST_DEFEAT_EXIT': // Compatibility with previously imported games.
       case 'STUDYVERSE_SESSION_REQUEST_DEFEAT_REVIEW':
         if(!exactKeys(data,common))return {accepted:false,reason:'invalid_envelope'};
         if(mode&&data.type==='STUDYVERSE_SESSION_REQUEST_FINISH'&&!encounterStatus().eligible)return {accepted:false,reason:'out_of_bounds'};
@@ -311,7 +310,7 @@ function buildSessionController(options:Options,seed?:InternalSeed):SessionContr
       default:return {accepted:false,reason:'unknown_type'};
     }
   }
-  return {getState,getRemainingSeconds:remaining,exportSnapshot,handleMessage,navigate,reopenAnswer,setPaused(value){if(!mode||phase!=='active'||defeatPending||paused===value)return false;paused=value;return true;},finish,expireIfDue:()=>remaining()===0?finish('timeout'):null,dispose(){phase='disposed';revision++;}};
+  return {getState,getRemainingMs:remainingMs,exportSnapshot,handleMessage,navigate,reopenAnswer,setPaused(value){if(!mode||phase!=='active'||defeatPending||paused===value)return false;paused=value;return true;},finish,expireIfDue:()=>remaining()===0?finish('timeout'):null,dispose(){phase='disposed';revision++;}};
 }
 /** Host-only foundation. No frame, persistence or registry readiness changes. */
 export function createSessionController(options:Options):SessionController{

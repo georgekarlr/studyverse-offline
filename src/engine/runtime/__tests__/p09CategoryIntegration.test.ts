@@ -4,7 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { prepareStandardStudyRuntime } from '../prepareRuntime';
 import { createRuntimeMessageSession } from '../runtimeMessageGate';
+import { mountPreparedSessionSandbox } from '../preparedSessionSandbox';
+import { instantiateSessionGuest, SESSION_GUEST_TOKEN_SLOT } from '../sessionRunnableContract';
 import { buildSessionSandboxDocument } from '../sessionSandboxDocument';
+import { SESSION_PROTOCOL_VERSION, SESSION_HOST_ASSET_PATH } from '../sessionProtocol.js';
 import { createSessionController } from '../sessionController';
 import { buildAdventureSandboxDocument } from '../adventureSandboxDocument';
 import { createAdventureController } from '../adventureController';
@@ -198,7 +201,7 @@ test('P09.02 & P09.03: Study Session preserves token slot, revision gating, and 
   );
 
   // Exact standalone runnable contract token/version pattern preserved
-  assert.equal(sessionDoc.includes('const token="tok-sess-1",version=1'), true);
+  assert.equal(sessionDoc.includes('const token="tok-sess-1",version='+SESSION_PROTOCOL_VERSION+','), true);
   assert.equal(sessionDoc.includes('__builtin:studyverse/sdk'), true);
   assert.equal(sessionDoc.includes('StudyVerseAssets'), true);
   assert.equal(sessionDoc.includes('__createTrackedWorker'), true);
@@ -218,7 +221,7 @@ test('P09.02 & P09.03: Study Session preserves token slot, revision gating, and 
     },
     'tok-sess-vanilla'
   );
-  assert.equal(vanillaSessionDoc.includes('const token="tok-sess-vanilla",version=1'), true);
+  assert.equal(vanillaSessionDoc.includes('const token="tok-sess-vanilla",version='+SESSION_PROTOCOL_VERSION+','), true);
 
   // Continuous encounter defeat lock preserves Boss Arena behavior
   let now = 1000;
@@ -233,12 +236,16 @@ test('P09.02 & P09.03: Study Session preserves token slot, revision gating, and 
   });
   const fakeWin = {};
 
+  assert.equal(ctrl.handleMessage({source:fakeWin,expectedSource:fakeWin,data:{
+    version:SESSION_PROTOCOL_VERSION,token:'tok-boss',type:'STUDYVERSE_SESSION_REQUEST_DEFEAT_EXIT',revision:0
+  }}).accepted,false);
+
   // Answer Q1 correctly (rev 0 -> rev 1)
   const submit1 = ctrl.handleMessage({
     source: fakeWin,
     expectedSource: fakeWin,
     data: {
-      version: 1,
+      version: SESSION_PROTOCOL_VERSION,
       type: 'STUDYVERSE_SESSION_SUBMIT',
       token: 'tok-boss',
       revision: 0,
@@ -256,7 +263,7 @@ test('P09.02 & P09.03: Study Session preserves token slot, revision gating, and 
     source: fakeWin,
     expectedSource: fakeWin,
     data: {
-      version: 1,
+      version: SESSION_PROTOCOL_VERSION,
       type: 'STUDYVERSE_SESSION_REQUEST_DEFEAT_REVIEW',
       token: 'tok-boss',
       revision: 1,
@@ -275,7 +282,7 @@ test('P09.02 & P09.03: Study Session preserves token slot, revision gating, and 
     source: fakeWin,
     expectedSource: fakeWin,
     data: {
-      version: 1,
+      version: SESSION_PROTOCOL_VERSION,
       type: 'STUDYVERSE_SESSION_NEXT',
       token: 'tok-boss',
       revision: 2,
@@ -411,8 +418,9 @@ test('session clock reads and cached aggregates preserve mastery transitions and
   const queue=makeStudyQueue();let now=0;
   const source={};
   const controller=createSessionController({queue,supportedTypes:['multiple_choice'],moduleName:'Performance test',token:'perf',now:()=>now,checkMode:'after_answering',encounterMode:'mastery',timerSeconds:60});
-  const send=(type:string,answer?:unknown)=>controller.handleMessage({source,expectedSource:source,data:{version:1,token:'perf',revision:controller.getState().revision,type,...(answer===undefined?{}:{answer})}});
-  assert.equal(controller.getRemainingSeconds(),60);now=1250;assert.equal(controller.getRemainingSeconds(),59);
+  const send=(type:string,answer?:unknown)=>controller.handleMessage({source,expectedSource:source,data:{version:SESSION_PROTOCOL_VERSION,token:'perf',revision:controller.getState().revision,type,...(answer===undefined?{}:{answer})}});
+  assert.equal(controller.getRemainingMs(),60000);now=1250;assert.equal(controller.getRemainingMs(),58750);
+  assert.equal(controller.getState().remainingSeconds,59);
   assert(send('STUDYVERSE_SESSION_SUBMIT',{kind:'single_choice',choiceId:'a'}).accepted);
   assert.equal(controller.getState().answeredCount,1);assert.equal(controller.getState().encounter?.pending,1);
   const snap=controller.exportSnapshot();snap.queue[0].studySetTitle='changed';delete snap.answers[queue[0].queueKey];
@@ -429,9 +437,9 @@ test('session clock reads and cached aggregates preserve mastery transitions and
   assert.equal(controller.getState().encounter?.eligible,true);
   assert.equal(controller.getState().encounter?.perfect,false);
   assert(controller.setPaused(true));assert.equal(controller.getState().encounter?.paused,true);
-  now=61000;assert.equal(controller.getRemainingSeconds(),0);assert.equal(controller.expireIfDue()?.reason,'timeout');
+  now=61000;assert.equal(controller.getRemainingMs(),0);assert.equal(controller.expireIfDue()?.reason,'timeout');
   const untimed=createSessionController({queue,supportedTypes:['multiple_choice'],moduleName:'Untimed',token:'u',now:()=>now,checkMode:'review_at_end'});
-  assert.equal(untimed.getRemainingSeconds(),null);
+  assert.equal(untimed.getRemainingMs(),null);
 });
 
 test('checkpoint worker state measurement preserves exact JSON UTF-8 metadata bounds',async()=>{
@@ -464,7 +472,7 @@ test('trusted recovery snapshots reuse only immutable queues, ordinary exports r
 test('Standalone PlayCanvas exports round-trip bundled guests and inline texture metadata across categories',async t=>{
   const mib=1024**2;
   const hosts:Record<string,string>={
-    '/assets/studyverse-session-host-v1.js':'StudyVerseSessionStandalone',
+    ['/'+SESSION_HOST_ASSET_PATH]:'StudyVerseSessionStandalone',
     '/assets/studyverse-independent-host-v1.js':'StudyVerseIndependentStandalone',
     '/assets/studyverse-adventure-host-v1.js':'StudyVerseAdventureStandalone',
   };
@@ -556,4 +564,127 @@ test('Standard Study shares scoped PNGs in Live Test, saved practice and PlayCan
   const plain=await buildAssetRunnableAppHtml({...source,sourceCode:simple,files:[{path:'main.js',content:simple}]},assets,decoder);
   await validateRunnableTextureApp(plain,decoder);
   await assert.rejects(validateRunnableTextureApp(plain+'é'.repeat(1024**2),decoder),/2 MiB/);
+});
+
+
+test('Session countdown sends only current seconds, realigns delayed ticks and expires once', async t=>{
+  const messages: any[]=[], clocks: (number|null)[]=[], revisions:number[]=[], completions:string[]=[];
+  const source={postMessage:(m:unknown)=>messages.push(structuredClone(m))};
+  const frame=Object.assign(new EventTarget(),{contentWindow:source,style:{},setAttribute(){},remove(){}});
+  let now=0;
+  const timers=new Map<number,{fn:()=>void,delay:number}>();
+  let id=0;
+  const bus=Object.assign(new EventTarget(),{
+    setTimeout(fn:()=>void,delay:number){timers.set(++id,{fn,delay});return id;},
+    clearTimeout(key:number){timers.delete(key);}
+  });
+  const runTimer=(delay:number)=>{
+    assert.equal(timers.size,1);
+    const [key,timer]=timers.entries().next().value!;
+    timers.delete(key);
+    assert.equal(timer.delay,delay);
+    timer.fn();
+  };
+  t.mock.method(performance,'now',()=>now);
+  const global=globalThis as any;
+  const oldWindow=global.window, oldDocument=global.document;
+  t.after(()=>{
+    if(oldWindow===undefined)delete global.window;else global.window=oldWindow;
+    if(oldDocument===undefined)delete global.document;else global.document=oldDocument;
+  });
+  global.window=bus;
+  global.document={createElement:()=>frame};
+  const host={append(){}} as unknown as HTMLElement;
+  const session={queue:makeStudyQueue(),supportedTypes:['multiple_choice'] as const,moduleName:'Timer',
+    timerSeconds:6,checkMode:'after_answering' as const,encounterMode:'completion' as const};
+  const sandbox=mountPreparedSessionSandbox(host,{srcdoc:'test',token:'test',session,
+    onState:state=>revisions.push(state.revision),onClock:seconds=>clocks.push(seconds),
+    onComplete:result=>completions.push(result.reason)});
+  function send(type:string,fields={}){
+    bus.dispatchEvent(Object.assign(new Event('message'),{source,origin:'null',
+      data:{version:SESSION_PROTOCOL_VERSION,type:'STUDYVERSE_SESSION_'+type,token:'test',...fields}}));
+  }
+  send('READY');
+  now=350;send('STARTED');
+  assert.deepEqual([...clocks],[6]);
+  now=2250;runTimer(650);
+  assert.deepEqual(messages[1],{version:SESSION_PROTOCOL_VERSION,type:'STUDYVERSE_SESSION_CLOCK',
+    token:'test',revision:0,remainingSeconds:4});
+  assert.deepEqual(revisions,[0]);
+  assert.equal(messages[0].state.remainingSeconds,6);
+  assert.equal(sandbox.getState().remainingSeconds,4);
+  send('SUBMIT',{revision:0,answer:{kind:'single_choice',choiceId:'b'}});
+  assert.equal(messages.at(-1).state.feedback.isCorrect,true);
+  sandbox.setPaused(true);
+  assert.ok(messages.at(-1).state.encounter.paused);
+  now=3000;runTimer(750);
+  assert.equal(messages.at(-1).revision,1);
+  assert.equal(messages.at(-1).remainingSeconds,3);
+  assert.deepEqual([...clocks],[6,4,3]);
+  assert.deepEqual(revisions,[0,1,1]);
+  now=6020;runTimer(1000);
+  assert.deepEqual(completions,['timeout']);
+  assert.equal(messages.at(-1).type,'STUDYVERSE_SESSION_DISPOSE');
+  send('DISPOSED');
+  await sandbox.dispose();
+  assert.equal(timers.size,0);
+
+  const untimed=mountPreparedSessionSandbox(host,{srcdoc:'test',token:'test',
+    session:{...session,timerSeconds:undefined},onClock:value=>clocks.push(value)});
+  send('READY');send('STARTED');
+  assert.equal(clocks.at(-1),null);
+  assert.equal(timers.size,0);
+  const done=untimed.dispose();send('DISPOSED');await done;
+});
+
+test('Session guest rejects the previous clock protocol before launching',()=>{
+  const declaration='const token='+JSON.stringify(SESSION_GUEST_TOKEN_SLOT)+',version=';
+  assert.throws(()=>instantiateSessionGuest(declaration+'1,container=null;', 'test'),/Rebuild/);
+  assert.ok(instantiateSessionGuest(declaration+SESSION_PROTOCOL_VERSION+',container=null;', 'test')
+    .includes('const token="test",version=2,'));
+});
+
+test('Clock messages never clone the question and reject stale or invalid countdowns',()=>{
+  // Execute only the fixed test entry in the generated bootstrap.
+  const code='export function renderSession(ctx){ctx.container.install(ctx);}';
+  const html=buildSessionSandboxDocument({framework:'vanilla',entryFile:'main.js',
+    files:[{path:'main.js',content:code}],sourceCode:code},'clock');
+  const out:string[]=[], seconds:(number|null)[]=[], snapshots:any[]=[];
+  const parent={postMessage:(m:{type:string})=>out.push(m.type)};
+  const guest=Object.assign(new EventTarget(),{parent});
+  const root={replaceChildren(){},install(ctx:any){
+    root.read=ctx.getState;
+    root.stop=ctx.subscribeClock((s:number|null)=>seconds.push(s));
+    ctx.subscribe((state:any)=>{state.index=99;snapshots.push(state);});
+  },read:()=>({index:-1,remainingSeconds:-1}),stop:()=>{}};
+  let copies=0;
+  const script=html.slice(html.indexOf('<script>')+8,html.lastIndexOf('</script>'));
+  new Function('window','document','structuredClone',script)(guest,{getElementById:()=>root},
+    (value:unknown)=>{copies++;return structuredClone(value);});
+  const send=(type:string,fields={},source:object=parent)=>guest.dispatchEvent(Object.assign(new Event('message'),{
+    source,data:{type:'STUDYVERSE_SESSION_'+type,token:'clock',version:SESSION_PROTOCOL_VERSION,...fields}
+  }));
+  const state={version:SESSION_PROTOCOL_VERSION,revision:4,index:0,remainingSeconds:7,item:{question:'Sample'}};
+  const clock=(remainingSeconds:number,revision=4)=>send('CLOCK',{remainingSeconds,revision});
+  clock(2);
+  send('STATE',{state:{...state}});
+  assert.equal(out.at(-1),'STUDYVERSE_SESSION_STARTED');
+  const before=copies;
+  clock(6,3);clock(6,5);clock(5.1);clock(0);clock(-1);clock(8);clock(7);
+  send('CLOCK',{revision:4,remainingSeconds:1,token:'wrong'});
+  send('CLOCK',{revision:4,remainingSeconds:1},{});
+  clock(6);clock(4);clock(4);clock(5);
+  assert.equal(copies,before);
+  assert.equal(snapshots.length,1);
+  assert.equal(snapshots[0].remainingSeconds,7);
+  assert.equal(root.read().index,0);
+  assert.equal(root.read().remainingSeconds,4);
+  send('STATE',{state:{...state,index:1,revision:5,remainingSeconds:4}});
+  clock(2);clock(3,5);
+  root.stop();clock(2,5);
+  assert.deepEqual(seconds,[7,6,4,3]);
+  assert.equal(root.read().remainingSeconds,2);
+  assert.equal(snapshots.length,2);
+  send('DISPOSE');
+  assert.deepEqual(out,['STUDYVERSE_SESSION_READY','STUDYVERSE_SESSION_STARTED','STUDYVERSE_SESSION_DISPOSED']);
 });

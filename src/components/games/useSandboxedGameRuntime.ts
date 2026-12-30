@@ -189,11 +189,14 @@ export function useSandboxedGameRuntime({
     sendViewport,
   };
 
+  // Preview visibility changes must never dispose or relaunch the game.
+  const inspectTransfers = purpose === 'preview' && !!onDiagnosticsChange;
+  useEffect(() => diagnosticsStore.subscribe((snap) => {
+    setDiagnosticsSnapshot(snap);
+    callbacksRef.current.onDiagnosticsChange?.(snap);
+  }, { transfers: inspectTransfers }), [diagnosticsStore, inspectTransfers]);
+
   useEffect(() => {
-    const unsubscribe = diagnosticsStore.subscribe((snap) => {
-      setDiagnosticsSnapshot(snap);
-      callbacksRef.current.onDiagnosticsChange?.(snap);
-    });
     const unsubLifecycle = getAppLifecycleCoordinator().onSuspend((reason) => {
       if (reason === 'pagehide_unload') {
         void coordinator.disposeAll();
@@ -201,10 +204,9 @@ export function useSandboxedGameRuntime({
     });
     return () => {
       unsubLifecycle();
-      unsubscribe();
       void coordinator.disposeAll();
     };
-  }, [coordinator, diagnosticsStore]);
+  }, [coordinator]);
 
   const sessionRef = useRef<RuntimeMessageSession | null>(null);
   const [frameLoads] = useState(() => createPracticeFrameLoadGuard<RuntimeMessageSession>());
@@ -276,15 +278,7 @@ export function useSandboxedGameRuntime({
           token: prepared.context.token,
           source: assetSource,
           isActive: () => handle.isCurrent() && sessionRef.current === session,
-          onStatsChange: (stats) => {
-            if (!handle.isCurrent()) return;
-            diagnosticsStore.updateBrokerStats({
-              activeRequests: stats.activeCount,
-              queuedRequests: stats.queuedCount,
-              reservedBytes: stats.inFlightBytes,
-              v2RangeSupported: stats.supportsRanges,
-            });
-          },
+          bindAssetStats: diagnosticsStore.bindAssetStats,
           onManagedFailure: (code,message) => {
             if(!handle.isCurrent())return;
             session.markError();setPhase('error');setRuntimeError(message);

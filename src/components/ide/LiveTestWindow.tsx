@@ -676,7 +676,7 @@ export function LiveTestWindow({
               stageSize={stageSize}
               stageHeightClass={expanded || floating ? 'h-full' : undefined}
               onConsoleMessage={onConsoleMessage}
-              onDiagnosticsChange={handleDiagnosticsSnapshot}
+              onDiagnosticsChange={minimized || documentHidden ? undefined : handleDiagnosticsSnapshot}
             />
           )}
         </div>

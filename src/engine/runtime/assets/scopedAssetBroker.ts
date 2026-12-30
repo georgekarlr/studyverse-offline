@@ -112,6 +112,9 @@ export interface ScopedAssetBrokerStats {
   readonly supportsRanges: boolean;
 }
 
+// Diagnostics obtain a reader once per launch. Requests never publish metrics.
+export type BindAssetStats = (read: () => ScopedAssetBrokerStats) => () => void;
+
 export interface ScopedAssetBrokerOptions {
   readonly getExpectedWindow: () => ScopedAssetBrokerTargetWindow | null;
   readonly token: string;
@@ -125,7 +128,7 @@ export interface ScopedAssetBrokerOptions {
   readonly hostWindow?: ScopedAssetBrokerHostBus;
   readonly onDiagnostic?: (level: 'warn' | 'error', message: string) => void;
   readonly onManagedFailure?: (code:ManagedAssetFaultCode,message:string)=>void;
-  readonly onStatsChange?: (stats: ScopedAssetBrokerStats) => void;
+  readonly bindAssetStats?: BindAssetStats;
 }
 
 export interface AttachedScopedAssetBroker {
@@ -269,15 +272,6 @@ export function attachScopedAssetBroker(
     supportsRanges,
   });
 
-  const emitStats = () => {
-    if (!options.onStatsChange) return;
-    try {
-      options.onStatsChange(getStatsSnapshot());
-    } catch {
-      // Telemetry callbacks must not interrupt delivery
-    }
-  };
-
   const emitDiagnostic = (level: 'warn' | 'error', message: string) => {
     if (!options.onDiagnostic || diagnosticCount >= 50) return;
     diagnosticCount++;
@@ -292,7 +286,6 @@ export function attachScopedAssetBroker(
     const abortController = new AbortController();
     inFlight.set(job.requestId, abortController);
     inFlightBytes += job.reservedBytes;
-    emitStats();
 
     void (async () => {
       try {
@@ -452,7 +445,7 @@ export function attachScopedAssetBroker(
           disposed=true;queued.length=0;
           for(const ctrl of inFlight.values())ctrl.abort();
           bus?.removeEventListener('message',onMessage);
-          emitStats();
+          releaseStats?.();
           try{options.onManagedFailure?.(err.code,message);}catch{/* Host recovery must not reopen delivery. */}
           return;
         }
@@ -472,7 +465,6 @@ export function attachScopedAssetBroker(
           inFlight.delete(job.requestId);
           inFlightBytes = Math.max(0, inFlightBytes - job.reservedBytes);
           pumpQueue();
-          emitStats();
           notifyDrained();
         }
       }
@@ -517,7 +509,6 @@ export function attachScopedAssetBroker(
       return;
     }
     queued.push(job);
-    emitStats();
   };
 
   const onMessage = (event: MessageEvent) => {
@@ -544,7 +535,6 @@ export function attachScopedAssetBroker(
       if (qIdx >= 0) {
         queued.splice(qIdx, 1);
         pumpQueue();
-        emitStats();
         return;
       }
       const controller = inFlight.get(requestId);
@@ -702,6 +692,7 @@ export function attachScopedAssetBroker(
     });
   };
 
+  const releaseStats = options.bindAssetStats?.(getStatsSnapshot);
   bus?.addEventListener('message', onMessage);
 
   return {
@@ -717,7 +708,7 @@ export function attachScopedAssetBroker(
       }
       // Outstanding reads retain their reservations until their finally blocks.
       bus?.removeEventListener('message', onMessage);
-      emitStats();
+      releaseStats?.();
       notifyDrained();
     },
   };

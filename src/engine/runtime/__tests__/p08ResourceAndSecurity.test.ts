@@ -1544,10 +1544,10 @@ test('PlayCanvas evaluates rigid tracks and gameplay pause preserves authored an
   app.destroy();runCleanups();
 });
 
-test('SDK 4.37 profiles install only their selected PlayCanvas systems and loaders',()=>{
+test('SDK 4.38 profiles install only their selected PlayCanvas systems and loaders',()=>{
   for (const profile of ['lightweight-2d',undefined]) {
     const {sdk,pc,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'4.37.0');
+    assert.equal(sdk.SDK_VERSION,'4.38.0');
     assert.equal('Application' in pc,false);
     const app=create({profile});
     assert.ok(app instanceof PlayCanvas.AppBase);

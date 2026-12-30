@@ -18,6 +18,11 @@ export const GAME_MODE_SOURCE = String.raw`
     return device;
   }
   function effectiveEffect(key) {
+    if (key==='cascadeLimit') {
+      if (!automaticGraphics || graphicsOverrides.shadows) return null;
+      if (gameRelief || graphicsMode==='battery') return 1;
+      return graphicsMode==='performance' ? 2 : null;
+    }
     if (key==='postProcessing') {
       if (!automaticGraphics) return null;
       if (gameRelief || graphicsMode==='battery') return 'off';

@@ -382,16 +382,7 @@ export function AdventurePlayView(props: AdventurePlayViewProps) {
           onDiagnostic: (payload) => {
             if (handle.isCurrent()) diagnosticsStore.recordGuestDiagnostic(payload);
           },
-          onAssetBrokerStats: (stats) => {
-            if (handle.isCurrent()) {
-              diagnosticsStore.updateBrokerStats({
-                activeRequests: stats.activeCount,
-                queuedRequests: stats.queuedCount,
-                reservedBytes: stats.inFlightBytes,
-                v2RangeSupported: stats.supportsRanges,
-              });
-            }
-          },
+          bindAssetStats: diagnosticsStore.bindAssetStats,
           onError: (msg) => {
             if (handle.isCurrent()) {
               const safe = presentPlayerRuntimeFailure({ rawMessage: msg });

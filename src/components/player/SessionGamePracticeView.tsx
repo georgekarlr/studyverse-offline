@@ -139,6 +139,39 @@ export function SessionGamePracticeView(p: Props) {
   );
 }
 
+// Only the two clock displays subscribe. A countdown tick must not rebuild
+// the surrounding player, question feedback or graphics controls.
+function createSessionClock() {
+  let seconds: number | null = null;
+  const listeners = new Set<() => void>();
+  return {
+    read: () => seconds,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    set(value: number | null) {
+      if (seconds === value) return;
+      seconds = value;
+      for (const listener of listeners) listener();
+    },
+  };
+}
+
+type SessionClock = ReturnType<typeof createSessionClock>;
+
+function SessionMenuTrigger({clock, description, ...props}: React.ComponentProps<typeof FloatingGameMenu> & {clock: SessionClock}) {
+  const seconds = React.useSyncExternalStore(clock.subscribe, clock.read);
+  return <FloatingGameMenu {...props}
+    description={seconds == null ? description : description + '. Time remaining ' + formatRemainingTime(seconds)}
+    remainingSeconds={seconds ?? undefined} />;
+}
+
+function MenuCountdown({clock}: {clock: SessionClock}) {
+  const seconds = React.useSyncExternalStore(clock.subscribe, clock.read);
+  return seconds == null ? null : <p className="text-sm tabular-nums">Time remaining {formatRemainingTime(seconds)}</p>;
+}
+
 function SessionGameRound(
   p: Props & {
     round: number;
@@ -185,6 +218,7 @@ function SessionGameRound(
   const [diagnostics, setDiagnostics] = useState<Pick<RuntimeDiagnosticsSnapshot,'launchPhase'|'lastError'>>(() => diagnosticsStore.getSnapshot());
   const [menuDiagnostics,setMenuDiagnostics]=useState<RuntimeDiagnosticsSnapshot|null>(null);
   const [retryCounter, setRetryCounter] = useState(0);
+  const [clock] = useState(createSessionClock);
   const [state, setState] = useState<PublicSessionState | null>(null);
   const [active, setActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -433,6 +467,7 @@ function SessionGameRound(
     setActive(false);
     setError(null);
     setErrorDetail(null);
+    clock.set(null);
     setState(null);
     const selected = launch.module,
       config = launch.config;
@@ -507,6 +542,7 @@ function SessionGameRound(
           ...(latestSnapshotRef.current ? { initialSnapshot: latestSnapshotRef.current } : {}),
           reuseRecoveryQueue:true,
           preserveFailureSnapshot:Boolean(managed),
+          onClock: seconds => { if (handle.isCurrent()) clock.set(seconds); },
           onState: (s) => {
             if (handle.isCurrent()) setState(s);
           },
@@ -546,15 +582,7 @@ function SessionGameRound(
           onDiagnostic: (payload) => {
             if (handle.isCurrent()) diagnosticsStore.recordGuestDiagnostic(payload);
           },
-          onAssetBrokerStats: (stats) => {
-            if (handle.isCurrent())
-              diagnosticsStore.updateBrokerStats({
-                activeRequests: stats.activeCount,
-                queuedRequests: stats.queuedCount,
-                reservedBytes: stats.inFlightBytes,
-                v2RangeSupported: stats.supportsRanges,
-              });
-          },
+          bindAssetStats: diagnosticsStore.bindAssetStats,
           onError: (message, snapshot) => {
             if (handle.isCurrent()) {
               const safe = presentPlayerRuntimeFailure({ rawMessage: message });
@@ -876,21 +904,18 @@ function SessionGameRound(
       {immersive && (
         <>
           {!currentConfirm && (
-            <FloatingGameMenu
+            <SessionMenuTrigger
+              clock={clock}
               settings={gamePerformance.settings}
               label="Session game menu"
               description={
                 launch.module.name +
                 '. ' +
                 status +
-                (state ? '. ' + state.answeredCount + '/' + state.total + ' answered' : '') +
-                (state?.remainingSeconds != null
-                  ? '. Time remaining ' + formatRemainingTime(state.remainingSeconds)
-                  : '')
+                (state ? '. ' + state.answeredCount + '/' + state.total + ' answered' : '')
               }
               itemNumber={state ? state.index + 1 : undefined}
               total={state?.total}
-              remainingSeconds={state?.remainingSeconds ?? undefined}
               onOpen={openMenu}
             />
           )}
@@ -929,11 +954,7 @@ function SessionGameRound(
                   </>
                 )}
               </p>
-              {state?.remainingSeconds != null && (
-                <p className="text-sm tabular-nums">
-                  Time remaining: {formatRemainingTime(state.remainingSeconds)}
-                </p>
-              )}
+              {menuDiagnostics && <MenuCountdown clock={clock} />}
               {menuDiagnostics && currentItem && <SessionPictures key={currentItem.id} repo={p.repo} setId={currentItem.study_set_id} item={currentItem.data} />}
               {feedback}
               {state?.editing && (

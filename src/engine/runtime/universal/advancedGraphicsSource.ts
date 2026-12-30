@@ -5,7 +5,7 @@ import { advancedOptions } from '../../advancedGraphics';
 export const ADVANCED_GRAPHICS_SOURCE = String.raw`
   var allowedOverrides = ${JSON.stringify(advancedOptions)};
   var graphicsOverrides = {};
-  var effectHandlers = {shadows:new Set(),antiAliasing:new Set(),postProcessing:new Set()};
+  var effectHandlers = {cascadeLimit:new Set(),shadows:new Set(),antiAliasing:new Set(),postProcessing:new Set()};
   function parseOverrides(raw) {
     var result={};
     if (raw && typeof raw==='object') {
@@ -45,7 +45,12 @@ export const ADVANCED_GRAPHICS_SOURCE = String.raw`
     try {binding.apply();} catch (_e) {binding.dispose();}
   }
   function updateCamera(frame,commit=false){
-    if (frame.enabled===false || !frame.app.graphicsDevice) return;
+    if (!frame.app.graphicsDevice) return;
+    if (frame.enabled===false) {
+      // A direct camera still needs a draw to pick up new effects or scaling.
+      appBindings.get(frame.app)?.redraw();
+      return;
+    }
     if (graphicsDepth && !commit) {pendingFrames.add(frame);return;}
     frame.update();
     appBindings.get(frame.app)?.redraw();
@@ -75,7 +80,7 @@ export const ADVANCED_GRAPHICS_SOURCE = String.raw`
   }
   // Compare resolved levels so a preset change can restore authored
   // settings, and identical defaults never rebuild a camera or shadow map.
-  const appliedEffects={shadows:null,antiAliasing:null,postProcessing:null};
+  const appliedEffects={cascadeLimit:null,shadows:null,antiAliasing:null,postProcessing:null};
   function publishEffects() {
     Object.keys(effectHandlers).forEach(function(key){
       const next=effectiveEffect(key);
@@ -106,7 +111,7 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
   function shadowScheduler(binding) {
     const {app,library:pc}=binding, lights=new Set(), active=new Set();
     const nextPhase=new Uint32Array(maxShadowInterval+1);
-    let listening=false, offEffect, cadence, frame=0;
+    let listening=false, offEffect, offLimit, cadence, limit, frame=0;
     function restore(entry){
       const light=entry.light;
       if (entry.owned) {
@@ -128,8 +133,17 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
     }
     function select(entry){
       const stride=cadence && (entry.interval || cadence);
-      if (entry.stride===stride) return;
+      const {light,cascades}=entry;
+      const cap=cascades && limit && !app.xr?.active && !light.shadowBounds &&
+        (entry.owned || light.shadowUpdateMode===pc.SHADOWUPDATE_REALTIME) &&
+        (light.shadowUpdateOverrides===entry.mask || !light.shadowUpdateOverrides?.length) ? limit : null;
+      if (entry.stride===stride && entry.cap===cap) return;
+      // Detach the old mask before PlayCanvas replaces the native shadow map.
       restore(entry);
+      if (cascades && entry.cap!==cap) {
+        entry.cap=cap;
+        if (cascades(cap) && light.castShadows && light.enabled!==false) binding.redraw();
+      }
       entry.stride=stride;
       if (stride>1) {
         entry.phase=nextPhase[stride]++ % stride;
@@ -143,9 +157,10 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
       else app.off('prerender',update);
     }
     function refresh(){
-      const next=rate();
-      if (cadence===next) return;
+      const next=rate(), nextLimit=effectiveEffect('cascadeLimit');
+      if (cadence===next && limit===nextLimit) return;
       cadence=next;
+      limit=nextLimit;
       for (const entry of lights) select(entry);
       syncHooks();
     }
@@ -186,25 +201,32 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
       }
     }
     return function schedule(light,interval){
-      const entry={light,interval,remaining:0,phase:0,mask:null,owned:false};
+      const cascades=!interval && light.type==='directional' && !light.shadowBounds &&
+        Number.isInteger(light.numCascades) && managedSetting(light,'numCascades',
+          (base,cap)=>cap ? Math.min(base,cap) : base);
+      const entry={light,interval,cascades,cap:null,remaining:0,phase:0,mask:null,owned:false};
       if (!lights.size) {
         cadence=rate();
+        limit=effectiveEffect('cascadeLimit');
         binding.syncShadows=refresh;
         profileListeners.add(refresh);
         offEffect=listenEffect('shadows',refresh);
+        offLimit=listenEffect('cascadeLimit',refresh);
       }
       lights.add(entry);
       select(entry);
       syncHooks();
-      return function(){
+      return function(destroying){
         lights.delete(entry);
         active.delete(entry);
         restore(entry);
+        if (!destroying && entry.cap && cascades(null) && light.castShadows) binding.redraw();
         syncHooks();
         if (!lights.size) {
           binding.syncShadows=null;
           profileListeners.delete(refresh);
           offEffect();
+          offLimit();
         }
       };
     };
@@ -297,7 +319,7 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
     const off=listenEffect('shadows',apply);
     return function(destroying){
       off();
-      unschedule?.();
+      unschedule?.(destroying);
       releaseAtlas?.(destroying);
       if (!destroying) apply(null);
     };
@@ -351,6 +373,55 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
       if (changed && !dispose) updateCamera(frame);
     };
   }
+  // An inactive effect stack alone does not mean a frame is redundant.
+  // Only an explicitly approved LDR camera may draw to the back buffer.
+  function directCamera(binding,frame){
+    const {app,library:pc}=binding, camera=frame.cameraComponent;
+    if (!camera || !frame.enabled || !Array.isArray(frame.effects)) return;
+    const rendering=frame.rendering;
+    let bypassed=false;
+    function eligible(){
+      const device=app.graphicsDevice, clear=camera.clearColor;
+      if (!automaticGraphics || app.xr?.active || !device || device.contextLost ||
+          device.samples!==1 || rendering.samples!==1 || rendering.renderTargetScale!==1 ||
+          rendering.renderFormats?.length!==0 || rendering.sceneColorMap || rendering.sceneDepthMap ||
+          rendering.stencil || rendering.sharpness || frame.debug || camera.renderTarget ||
+          camera.renderSceneColorMap || camera.renderSceneDepthMap || camera.postEffectsEnabled ||
+          camera.toneMapping!==pc.TONEMAP_LINEAR || rendering.toneMapping!==pc.TONEMAP_LINEAR ||
+          camera.gammaCorrection!==pc.GAMMA_SRGB || !camera.clearColorBuffer ||
+          !clear || clear.r!==0 || clear.g!==0 || clear.b!==0 || clear.a!==1 ||
+          camera.framePasses?.length!==(bypassed ? 0 : 1) ||
+          (!bypassed && camera.framePasses[0]!==frame.renderPassCamera)) return false;
+      const effects=frame.effects;
+      for (let i=0;i<effects.length;i++) if (effects[i].active!==false) return false;
+      return true;
+    }
+    function restore(){
+      bypassed=false;
+      frame.enabled=true;
+      frame.update();
+    }
+    // Recheck dynamic native effects on real draws only, including explicit
+    // on-demand draws. Never replace the creator's CameraFrame.update method.
+    function sync(){
+      if (frame.enabled) bypassed=false;
+      else if (!bypassed) return;
+      if (eligible()) {
+        if (!bypassed) {
+          frame.enabled=false;
+          bypassed=true;
+        }
+      } else if (bypassed) restore();
+    }
+    app.on('prerender',sync);
+    return {
+      get active(){return bypassed;},
+      release(destroying){
+        app.off('prerender',sync);
+        if (bypassed && !destroying && app.graphicsDevice) restore();
+      }
+    };
+  }
   function installCamera(binding,frame,options){
     const device=frame.app.graphicsDevice;
     const rendering=frame.rendering;
@@ -360,17 +431,19 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
     const off=aa && listenEffect('antiAliasing',aa);
     const post=options.postProcessing===false ? null : cameraPostProcessing(frame);
     const offPost=post && listenEffect('postProcessing',post);
+    const direct=binding && options.bypassEmptyFrame===true ? directCamera(binding,frame) : null;
     if (scales) {
       const value=managedSetting(rendering,'renderTargetScale',
         (start,scale)=>scale===1 ? start : Math.max(.1,start*scale));
-      binding.camera={frame,active:false,scale(scale){
+      binding.camera={frame,direct,active:false,scale(scale){
         this.active=binding.sceneScale();
         if (value(scale)) updateCamera(frame);
       }};
       sizeEngine(binding);
       binding.reset();
     }
-    if (!off && !offPost && !scales) return;
+    if (direct) binding.redraw();
+    if (!off && !offPost && !scales && !direct) return;
     return function(destroying,removing){
       off?.();
       offPost?.();
@@ -378,6 +451,7 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
       if (camera) binding.camera=null;
       if (aa) aa(null,destroying || removing || !device);
       if (post) post(null,destroying || removing || !device);
+      direct?.release(destroying || removing);
       if (destroying || !device) {pendingFrames.delete(frame);return;}
       if (camera) {
         camera.scale(1);
@@ -399,7 +473,7 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
           const binding=bindingFor(frame.app);
           // Compare requested ownership before reading the already managed frame.
           const policy=(options.sceneScale===false ? '' : 'scale') + (options.antiAliasing ? '' : 'aa') +
-            (options.postProcessing===false ? '' : 'post');
+            (options.postProcessing===false ? '' : 'post') + (options.bypassEmptyFrame===true ? 'direct' : '');
           manageEffect(group,frame,policy,binding,frame.cameraComponent,()=>installCamera(binding,frame,options));
         }
         if (options?.shadowLights?.length && !options.shadows) {

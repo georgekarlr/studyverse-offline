@@ -29,7 +29,9 @@ import {
   type SessionStandaloneConfig,
 } from './sessionRunnableContract';
 
-const hostCapability=createLocalEngineCapability({version:'1',path:'/assets/studyverse-session-host-v1.js',globalName:'StudyVerseSessionStandalone',moduleId:'__host:session',label:'session host'});
+import {SESSION_HOST_ASSET_PATH, SESSION_PROTOCOL_VERSION} from './sessionProtocol.js';
+
+const hostCapability=createLocalEngineCapability({version:String(SESSION_PROTOCOL_VERSION),path:'/'+SESSION_HOST_ASSET_PATH,globalName:'StudyVerseSessionStandalone',moduleId:'__host:session',label:'session host'});
 export interface BuildSessionRunnableOptions extends LocalEngineSourceProject{
   name:string;
   bundle_name?:string|null;

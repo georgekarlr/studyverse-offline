@@ -1,5 +1,6 @@
+import {SESSION_PROTOCOL_VERSION} from './sessionProtocol.js';
 import {gameFrameName} from '../../runtime/gameMode';
-import {createSessionController,restoreSessionController,SESSION_PROTOCOL_VERSION,type PublicSessionState,type SessionCompletion,type SessionControllerSnapshot,type SessionFinishReason,type SessionRequestKind} from './sessionController';
+import {createSessionController,restoreSessionController,type PublicSessionState,type SessionCompletion,type SessionControllerSnapshot,type SessionFinishReason,type SessionRequestKind} from './sessionController';
 import {sanitizeRuntimeText,MAX_RUNTIME_ERROR_MESSAGE_LENGTH,MAX_RUNTIME_CONSOLE_TEXT_LENGTH} from './runtimeMessageGate';
 import type {RuntimeConsoleLevel} from './runtimeTypes';
 
@@ -20,7 +21,7 @@ export function formatSessionRejectionDiagnostic(reason:string):string{
   return REJECTION_DIAGNOSTICS[reason]??'Host rejected a session game request.';
 }
 import type {AssetBackupEntry} from './assetBackupEntries';
-import {attachScopedAssetBroker,type AssetByteSource,type ScopedAssetBrokerStats} from './assets/scopedAssetBroker';
+import {attachScopedAssetBroker,type AssetByteSource,type BindAssetStats} from './assets/scopedAssetBroker';
 import {validateGuestDiagnosticPayload,type GuestGraphicsDiagnosticPayload} from './graphicsDiagnostics';
 
 export interface PreparedSessionSandboxOptions{
@@ -35,6 +36,7 @@ export interface PreparedSessionSandboxOptions{
   /** Managed failure recovery keeps the pre-completion controller checkpoint. */
   preserveFailureSnapshot?:boolean;
   onState?:(state:PublicSessionState)=>void;
+  onClock?:(remainingSeconds:number|null)=>void;
   onSnapshot?:(snapshot:SessionControllerSnapshot)=>void;
   onStarted?:()=>void;
   onRequest?:(kind:SessionRequestKind)=>void;
@@ -43,7 +45,7 @@ export interface PreparedSessionSandboxOptions{
   /** Optional disposable preview diagnostic sink; never part of grading. */
   onConsole?:(level:RuntimeConsoleLevel,text:string)=>void;
   onDiagnostic?:(payload:GuestGraphicsDiagnosticPayload)=>void;
-  onAssetBrokerStats?:(stats:ScopedAssetBrokerStats)=>void;
+  bindAssetStats?: BindAssetStats;
 }
 export interface MountedSessionSandbox{
   readonly frame:HTMLIFrameElement;
@@ -74,16 +76,16 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
   frame.style.cssText='display:block;width:100%;height:100%;min-height:240px;border:0';
   frame.name = gameFrameName(!!options.onDiagnostic);
   frame.srcdoc=srcdoc;
-  let phase:Phase='loading',lastSecond:number|null=null,loads=0,consoleCount=0,rejectionConsoleCount=0;
+  let phase:Phase='loading',lastSecond:number|null=null,lastRevision=-1,loads=0,consoleCount=0,rejectionConsoleCount=0;
   let disposal:Promise<void>|undefined,resolveDisposal:(()=>void)|undefined;
-  let disposalTimeout:number|undefined,interval:number|undefined,startupTimeout:number|undefined;
+  let disposalTimeout:number|undefined,clockTimer:number|undefined,startupTimeout:number|undefined;
   const post=(type:string,fields:Record<string,unknown>={})=>frame.contentWindow?.postMessage({version:SESSION_PROTOCOL_VERSION,token,type,...fields},'*');
   const assetBroker=options.assetSource?attachScopedAssetBroker({
     getExpectedWindow:()=>frame.contentWindow,
     token,
     source:options.assetSource,
     isActive:()=>phase!=='disposing'&&phase!=='disposed',
-    onStatsChange:options.onAssetBrokerStats,
+    bindAssetStats:options.bindAssetStats,
     onManagedFailure:(_code,message)=>fail(message),
     onDiagnostic:(level,text)=>{
       if(options.onConsole&&consoleCount<200){
@@ -92,7 +94,7 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
       }
     },
   }):null;
-  const stopTimers=()=>{window.clearInterval(interval);window.clearTimeout(startupTimeout);};
+  const stopTimers=()=>{window.clearTimeout(clockTimer);window.clearTimeout(startupTimeout);};
   function remove(){
     if(phase==='disposed')return;
     phase='disposed';stopTimers();window.clearTimeout(disposalTimeout);
@@ -130,8 +132,11 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
     options.onError?.(sanitizeRuntimeText(message,MAX_RUNTIME_ERROR_MESSAGE_LENGTH),recovery);
   }
   function publish(state=controller.getState(),emitSnapshot=false){
+    const clockChanged=lastRevision<0||lastSecond!==state.remainingSeconds;
+    lastRevision=state.revision;
     lastSecond=state.remainingSeconds;
     post('STUDYVERSE_SESSION_STATE',{state});
+    if(clockChanged)options.onClock?.(lastSecond);
     // getState is already detached; postMessage copies it before host delivery.
     options.onState?.(state);
     if(emitSnapshot)options.onSnapshot?.(exportSnapshot());
@@ -145,9 +150,17 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
   const isActivePhase=()=>phase==='active';
   function tick(){
     if(phase!=='active')return;
-    const second=controller.getRemainingSeconds();
-    if(second===0){complete('timeout');return;}
-    if(second!==lastSecond)publish(controller.getState(),false);
+    const ms=controller.getRemainingMs();
+    if(ms===null)return;
+    if(ms===0){complete('timeout');return;}
+    // Align to the authoritative deadline, including fractional restores and
+    // late wakeups. A delayed callback skips missed seconds without drift.
+    const second=Math.ceil(ms/1000);
+    clockTimer=window.setTimeout(tick,Math.ceil(ms-(second-1)*1000));
+    if(second===lastSecond)return;
+    lastSecond=second;
+    post('STUDYVERSE_SESSION_CLOCK',{revision:lastRevision,remainingSeconds:second});
+    options.onClock?.(second);
   }
   function onLoad(){
     loads++;
@@ -189,7 +202,6 @@ export function mountPreparedSessionSandbox(host:HTMLElement,options:PreparedSes
       phase='active';window.clearTimeout(startupTimeout);options.onStarted?.();tick();
       // tick can complete a restored expired session synchronously.
       if(isActivePhase()){
-        if(controller.getRemainingSeconds()!==null)interval=window.setInterval(tick,250);
         options.onSnapshot?.(exportSnapshot());
       }
       return;

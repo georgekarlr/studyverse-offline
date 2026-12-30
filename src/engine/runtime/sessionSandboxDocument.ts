@@ -1,7 +1,7 @@
 import type {RunnableCodeOptimizer} from './runnableCodeOptimizer';
 import {compileMultiFileRuntime,normalizeProjectFiles,validateProjectFiles} from '../multiFileBundler';
 import type {LocalEngineBundles, LocalEngineSourceProject} from './localEngineProject';
-import {SESSION_PROTOCOL_VERSION} from './sessionController';
+import {SESSION_PROTOCOL_VERSION} from './sessionProtocol.js';
 import {isSessionRuntimeCandidate,isSessionEntryPath,isSessionSourcePath} from './sessionFrameworkPolicy';
 import {buildGuestAssetRuntimeScript,hasWasmAsset} from './assets/guestAssetRuntime';
 import type {AssetDescriptorEntry} from './assets/scopedAssetBroker';
@@ -45,7 +45,10 @@ export function buildSessionSandboxDocument(source:SessionSourceOptions,token:st
     __installInlineAssets(rawAssets);
   }
   function disposeSessionAssets(){__disposeUniversalAssets();}
-  const listeners=new Set();
+  const listeners=new Set(),clockListeners=new Set();
+  function notifyClock(){
+    if(clockListeners.size)for(const listener of [...clockListeners])listener(state.remainingSeconds);
+  }
   const send=(type,fields={})=>window.parent.postMessage({version,token,type,...fields},'*');
   const report=error=>send('STUDYVERSE_SESSION_ERROR',{message:String(error&&error.message||error).slice(0,1000)});
   ${buildGuestPolicyAndDiagnosticsScript({
@@ -58,7 +61,7 @@ export function buildSessionSandboxDocument(source:SessionSourceOptions,token:st
   ${captureConsole?buildGuestConsoleCaptureScript('STUDYVERSE_SESSION_CONSOLE'):''}
   function close(){
     if(disposed)return;
-    disposed=true;listeners.clear();
+    disposed=true;listeners.clear();clockListeners.clear();
     window.removeEventListener('message',receive);
     window.removeEventListener('error',onError);
     window.removeEventListener('unhandledrejection',onRejection);
@@ -83,13 +86,18 @@ export function buildSessionSandboxDocument(source:SessionSourceOptions,token:st
       if(state)listener(structuredClone(state));
       return ()=>listeners.delete(listener);
     },
+    subscribeClock(listener){
+      if(disposed||typeof listener!=='function')throw Error('Invalid clock subscription.');
+      clockListeners.add(listener);
+      listener(state.remainingSeconds);
+      return ()=>clockListeners.delete(listener);
+    },
     submit:(answer,revision)=>request('STUDYVERSE_SESSION_SUBMIT',revision,{answer}),
     next:revision=>request('STUDYVERSE_SESSION_NEXT',revision),
     previous:revision=>request('STUDYVERSE_SESSION_PREVIOUS',revision),
     requestFinish:revision=>request('STUDYVERSE_SESSION_REQUEST_FINISH',revision),
     requestExit:revision=>request('STUDYVERSE_SESSION_REQUEST_EXIT',revision),
     requestDefeatReview:revision=>request('STUDYVERSE_SESSION_REQUEST_DEFEAT_REVIEW',revision),
-    requestDefeatExit:revision=>request('STUDYVERSE_SESSION_REQUEST_DEFEAT_EXIT',revision), // Legacy alias.
   });
   window.__STUDYVERSE_CSS__=${json(compiled.cssMap)};
   ${buildGuestModuleLoaderScript(compiled.moduleFactories,'Session module unavailable.',false)}
@@ -104,9 +112,19 @@ export function buildSessionSandboxDocument(source:SessionSourceOptions,token:st
       }catch(e){report(e);}
       return;
     }
+    if(d.type==='STUDYVERSE_SESSION_CLOCK'){
+      const seconds=d.remainingSeconds;
+      if(!started||d.revision!==state.revision||state.remainingSeconds===null||
+         !Number.isSafeInteger(seconds)||seconds<=0||seconds>=state.remainingSeconds)return;
+      // Only the private snapshot is patched. Public snapshots stay detached.
+      state.remainingSeconds=seconds;
+      try{notifyClock();}catch(e){report(e);}
+      return;
+    }
     if(d.type!=='STUDYVERSE_SESSION_STATE'||!d.state||d.state.version!==version||!Number.isSafeInteger(d.state.revision)||state&&d.state.revision<state.revision)return;
     // postMessage already detached this snapshot. Public SDK reads and each
     // subscription still receive independent structured clones.
+    const clockChanged=state?.remainingSeconds!==d.state.remainingSeconds;
     state=d.state;
     try{
       if(!started){
@@ -118,6 +136,7 @@ export function buildSessionSandboxDocument(source:SessionSourceOptions,token:st
         if(cleanup!==undefined&&typeof cleanup!=='function')throw Error('renderSession must return a cleanup function or nothing.');
         send('STUDYVERSE_SESSION_STARTED');
       }else{
+        if(clockChanged)notifyClock();
         for(const listener of [...listeners])listener(structuredClone(state));
       }
     }catch(e){report(e);}

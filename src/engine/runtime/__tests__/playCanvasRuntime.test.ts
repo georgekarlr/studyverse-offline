@@ -1791,3 +1791,109 @@ test('Hiding the overlay cancels queued memory and texture notifications without
   assert.deepEqual(reports,['stream-error','decode-info','render-info']);
   cache.disposeAll();app.fire('destroy');
 });
+
+test('Preset cascade limits use native light settings and preserve manual shadow choices', t=>{
+  const {app,sdk,applyGraphics,runCleanups}=performanceApp();
+  t.after(runCleanups);
+  const sun={system:{app},type:'directional',castShadows:true,shadowResolution:2048,
+    numCascades:4,shadowUpdateMode:2,shadowUpdateOverrides:null as number[]|null};
+  const small={...sun,numCascades:1};
+  const fixed={...sun,shadowBounds:{}}, spot={...sun,type:'spot'};
+  const custom={...sun,shadowUpdateOverrides:[2,0,0,0]}, cached={...sun,shadowUpdateMode:0};
+  const once={...sun,shadowUpdateMode:1}, manual={...sun};
+  const untouched=[fixed,spot,custom,cached,once,manual];
+  const options={shadowLights:[sun,small,fixed,spot,custom,cached,once]};
+  const off=sdk.registerGraphicsEffects(options), shared=sdk.registerGraphicsEffects({shadowLights:[sun]});
+  const explicit=sdk.registerGraphicsEffects({shadowLights:[manual],shadowInterval:2});
+  applyGraphics('performance');app.step(34);
+  assert.equal(sun.numCascades,2);
+  assert.deepEqual(sun.shadowUpdateOverrides,[2,2]);
+  assert.equal(small.numCascades,1);
+  applyGraphics('battery');app.step(34);
+  assert.equal(sun.numCascades,1);
+  assert.equal(sun.shadowUpdateOverrides,null);
+  assert.ok(untouched.every(light=>light.numCascades===4));
+  applyGraphics('battery',{shadows:'low'});app.step(34);
+  assert.equal(sun.numCascades,4);
+  assert.deepEqual(sun.shadowUpdateOverrides,[2,2,2,2]);
+  for(const mode of ['balanced','high','ultra']){
+    applyGraphics('performance');app.step(34);
+    applyGraphics(mode);app.step(34);
+    assert.equal(sun.numCascades,4);
+  }
+  sun.numCascades=3;
+  applyGraphics('performance');
+  sdk.setAutomaticGraphics(false);
+  assert.equal(sun.numCascades,3);
+  sdk.setAutomaticGraphics(true);
+  assert.equal(sun.numCascades,2);
+  off();assert.equal(sun.numCascades,2);
+  shared();explicit();assert.equal(sun.numCascades,3);
+  assert.equal(sun.shadowUpdateOverrides,null);
+  app.fire('destroy');
+});
+
+test('Automatic load relief restores real-time cascade counts on recovery',t=>{
+  const {app,sdk,applyGraphics,runCleanups}=performanceApp();
+  t.after(runCleanups);
+  const sun={system:{app},type:'directional',castShadows:true,shadowResolution:1024,
+    numCascades:3,shadowUpdateMode:2};
+  const release=sdk.registerGraphicsEffects({shadowLights:[sun]});
+  applyGraphics('auto',{},false,false,true);
+  app.stats.vramTotalBytes=300*1024*1024;
+  for(let i=0;i<40;i++) app.step(16);
+  assert.equal(sun.numCascades,1);
+  app.stats.vramTotalBytes=0;
+  for(let i=0;i<1300;i++) app.step(16);
+  assert.equal(sun.numCascades,3);
+  release();app.fire('destroy');
+});
+
+for (const backend of ['webgl2','webgpu'] as const) test('Direct rendering is opt-in and restores native camera passes on '+backend,t=>{
+  const {pc,device,create,sdk,applyGraphics,runCleanups}=nativeAppTest('',backend);
+  Object.assign(device,{samples:1,maxSamples:4});
+  const app=create();
+  const entity=new pc.Entity('camera',app);
+  app.root.addChild(entity);
+  entity.addComponent('camera',{clearColor:new pc.Color(0,0,0,1)});
+  const camera=entity.camera!;
+  const frame=new pc.CameraFrame(app,camera);
+  t.after(()=>{frame.destroy();app.destroy();runCleanups();});
+  const options={cameraFrame:frame,bypassEmptyFrame:true};
+  function draw(enabled:boolean){
+    app.fire('prerender');
+    assert.equal(frame.enabled,enabled);
+    assert.equal(camera.framePasses.length,enabled?1:0);
+  }
+  const formats=frame.rendering.renderFormats;
+  frame.rendering.renderFormats=[];
+  const normal=sdk.registerGraphicsEffects({cameraFrame:frame});
+  draw(true);
+  assert.throws(()=>sdk.registerGraphicsEffects(options),/same graphics settings/);
+  normal();
+  const off=sdk.registerGraphicsEffects(options);
+  draw(false);
+  frame.rendering.renderFormats=formats;draw(true);
+  frame.rendering.renderFormats=[];
+  camera.clearColor=new pc.Color(.75,.75,.75,1);draw(true);
+  camera.clearColor=new pc.Color(0,0,0,1);draw(false);
+  frame.rendering.sceneColorMap=true;draw(true);
+  frame.rendering.sceneColorMap=false;draw(false);
+  frame.rendering.sceneDepthMap=true;draw(true);
+  frame.rendering.sceneDepthMap=false;draw(false);
+  frame.rendering.stencil=true;draw(true);
+  frame.rendering.stencil=false;draw(false);
+  frame.grading.enabled=true;draw(true);
+  frame.grading.enabled=false;draw(false);
+  applyGraphics('performance');draw(true);
+  assert.equal(frame.rendering.renderTargetScale,.75);
+  applyGraphics('high');draw(false);
+  applyGraphics('high',{antiAliasing:'high'});draw(true);
+  applyGraphics('high');draw(false);
+  sdk.setAutomaticGraphics(false);draw(true);
+  sdk.setAutomaticGraphics(true);draw(false);
+  off();draw(true);
+  frame.enabled=false;
+  const disabled=sdk.registerGraphicsEffects(options);
+  draw(false);disabled();draw(false);
+});

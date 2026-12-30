@@ -169,8 +169,17 @@ function PerformanceOverlay({source,menuOnLeft}:{source:Source;menuOnLeft:boolea
   const [live,setLive]=useState(()=>store?.getSnapshot());
   useEffect(()=>{
     if(!store)return;
-    setLive(store.getSnapshot());
-    return store.subscribe(setLive);
+    let unsubscribe: (() => void) | undefined;
+    const sync = () => {
+      unsubscribe?.();
+      unsubscribe = document.hidden ? undefined : store.subscribe(setLive, {transfers: true});
+    };
+    sync();
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      document.removeEventListener('visibilitychange', sync);
+      unsubscribe?.();
+    };
   },[store]);
   const d='snapshot' in source?source.snapshot:live;
   if(!d)return null;

@@ -384,7 +384,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     };
     binding.usesLoop=function(){return !!(app.autoRender || held || binding.onDemand) && !app.xr?.active;};
     binding.sceneScale=function(){
-      return !!(binding.camera && binding.camera.frame.enabled!==false && !app.xr?.active &&
+      return !!(binding.camera && (binding.camera.frame.enabled!==false || binding.camera.direct?.active) && !app.xr?.active &&
         (!binding.viewport || binding.viewport.adaptive));
     };
     binding.resolution=device.maxPixelRatio>0 && library.RESOLUTION_AUTO!=null;

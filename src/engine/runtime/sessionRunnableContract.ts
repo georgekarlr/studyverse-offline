@@ -1,3 +1,4 @@
+import {SESSION_PROTOCOL_VERSION} from './sessionProtocol.js';
 import type {GameFrameworkId,SessionRequirements,StudyItemType,StudyQueueItem} from '../../types/study';
 import type {AssetBackupEntry} from './assetBackupEntries';
 export const SESSION_RUNNABLE_FORMAT='studyverse-session-runnable-app' as const;
@@ -32,5 +33,6 @@ export function instantiateSessionGuest(guestDocument:string,token:string):strin
   const marker='const token='+JSON.stringify(SESSION_GUEST_TOKEN_SLOT)+',version=';
   const index=guestDocument.indexOf(marker);
   if(index<0||guestDocument.indexOf(marker,index+marker.length)!==-1||!token||!/^[a-zA-Z0-9-]+$/.test(token))throw Error('Missing or invalid session guest token slot.');
+  if(!guestDocument.startsWith(SESSION_PROTOCOL_VERSION+',',index+marker.length))throw Error('Rebuild the session game with the current SDK.');
   return guestDocument.slice(0,index)+'const token='+JSON.stringify(token)+',version='+guestDocument.slice(index+marker.length);
 }

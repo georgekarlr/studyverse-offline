@@ -5,6 +5,7 @@ import {createHash} from 'node:crypto';
 import {readdirSync,lstatSync,readFileSync,writeFileSync} from 'node:fs';
 import {join,extname} from 'node:path';
 
+import {SESSION_HOST_ASSET_PATH} from '../src/engine/runtime/sessionProtocol.js';
 import {LOCAL_PLAYCANVAS_PATH} from '../src/engine/runtime/playCanvasPackage.js';
 
 const marker='self.__STUDYVERSE_PRECACHE_MANIFEST';
@@ -23,7 +24,7 @@ export const requiredOfflineAssets=[
   'sql-wasm-browser.wasm',
   // Required in the release inventory. The worker downloads these only on demand.
   LOCAL_PLAYCANVAS_PATH.slice(1),
-  'assets/studyverse-session-host-v1.js',
+  SESSION_HOST_ASSET_PATH,
   'assets/studyverse-adventure-host-v1.js',
   'assets/studyverse-independent-host-v1.js',
 ];

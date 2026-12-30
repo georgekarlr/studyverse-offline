@@ -171,8 +171,7 @@ export function IndependentLiveTest(props: Props) {
 
   useEffect(() => {
     if (diagnosticsPaused) return;
-    setDiagnostics(diagnosticsStore.getSnapshot());
-    return diagnosticsStore.subscribe(setDiagnostics);
+    return diagnosticsStore.subscribe(setDiagnostics, { transfers: true });
   }, [diagnosticsStore, diagnosticsPaused]);
 
   useEffect(() => {
@@ -302,16 +301,7 @@ export function IndependentLiveTest(props: Props) {
               diagnosticsStore.recordGuestDiagnostic(payload);
             }
           },
-          onAssetBrokerStats: (stats) => {
-            if (handle.isCurrent()) {
-              diagnosticsStore.updateBrokerStats({
-                activeRequests: stats.activeCount,
-                queuedRequests: stats.queuedCount,
-                reservedBytes: stats.inFlightBytes,
-                v2RangeSupported: stats.supportsRanges,
-              });
-            }
-          },
+          bindAssetStats: diagnosticsStore.bindAssetStats,
           onConsole: latest.current.onConsole
             ? (level, text) => {
                 if (handle.isCurrent()) latest.current.onConsole?.(level, text);
