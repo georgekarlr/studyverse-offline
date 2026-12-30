@@ -1,3 +1,5 @@
+import { parse, type ImportDeclaration } from 'acorn';
+import {applyEdits, resolveLiveBindings, type SourceEdit} from './liveBindings';
 import {assetReferences} from './assetImports';
 import type { GameModuleFile } from '../../../types/study';
 import type { PackageBundleId } from '../localPackageBundles';
@@ -387,582 +389,8 @@ const retiredSdkImports = new Map([
   ['createVisibilityQueries', 'Use PlayCanvas frustum culling for visibility. Review occlusion-specific logic separately.'],
 ]);
 
-function buildImportBindingCode(
-  clause: string,
-  varRef: string,
-  liveBindings: Map<string, string>,
-  checkImport?: (name: string) => void
-): string {
-  const trimmed = clause.trim();
-  if (!trimmed) return '';
-
-  if (trimmed.startsWith('*')) {
-    const nsMatch = trimmed.match(/^\*\s+as\s+([A-Za-z_$][A-Za-z0-9_$]*)$/);
-    if (nsMatch) {
-      return `var ${nsMatch[1]} = ${varRef};`;
-    }
-  }
-
-  let defaultName = '';
-  let remainder = trimmed;
-  if (!trimmed.startsWith('{')) {
-    const commaIdx = trimmed.indexOf(',');
-    if (commaIdx === -1) {
-      defaultName = trimmed;
-      remainder = '';
-    } else {
-      defaultName = trimmed.slice(0, commaIdx).trim();
-      remainder = trimmed.slice(commaIdx + 1).trim();
-    }
-  }
-
-  const lines: string[] = [];
-  if (defaultName && /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(defaultName)) {
-    lines.push(
-      `var ${defaultName} = (${varRef} && ${varRef}.__esModule) ? ${varRef}.default : ${varRef};`
-    );
-  }
-
-  if (remainder.startsWith('*')) {
-    const nsMatch = remainder.match(/^\*\s+as\s+([A-Za-z_$][A-Za-z0-9_$]*)$/);
-    if (nsMatch) {
-      lines.push(`var ${nsMatch[1]} = ${varRef};`);
-    }
-  } else if (remainder.startsWith('{') && remainder.endsWith('}')) {
-    const inner = remainder.slice(1, -1).trim();
-    if (inner) {
-      for (const spec of inner.split(',').map((s) => s.trim()).filter(Boolean)) {
-        const asMatch = spec.match(/^([A-Za-z_$][A-Za-z0-9_$]*)\s+as\s+([A-Za-z_$][A-Za-z0-9_$]*)$/);
-        checkImport?.(asMatch?.[1] ?? spec);
-        if (asMatch) {
-          liveBindings.set(asMatch[2], `${varRef}.${asMatch[1]}`);
-        } else if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(spec)) {
-          liveBindings.set(spec, `${varRef}.${spec}`);
-        }
-      }
-    }
-  }
-  return lines.join(' ');
-}
-
-function extractBindingNamesFromPattern(pattern: string): string[] {
-  const names: string[] = [];
-  let i = 0;
-  let depth = 0;
-  let braceKinds: Array<'{' | '['> = [];
-  let inDefaultAtDepth = -1;
-
-  while (i < pattern.length) {
-    const ch = pattern[i];
-    if (ch === "'" || ch === '"' || ch === '`' || ch === '/') {
-      const next = skipJsTriviaOrLiteral(pattern, i, true);
-      if (next > i) {
-        i = next;
-        continue;
-      }
-    }
-    if (inDefaultAtDepth >= 0) {
-      if (ch === '{' || ch === '[' || ch === '(') depth++;
-      else if (ch === '}' || ch === ']' || ch === ')') {
-        if (depth === inDefaultAtDepth) {
-          inDefaultAtDepth = -1;
-          if (ch === '}' || ch === ']') braceKinds.pop();
-        }
-        depth = Math.max(0, depth - 1);
-      } else if (ch === ',' && depth === inDefaultAtDepth) {
-        inDefaultAtDepth = -1;
-      }
-      i++;
-      continue;
-    }
-    if (ch === '=') {
-      inDefaultAtDepth = depth;
-      i++;
-      continue;
-    }
-    if (ch === '{') {
-      depth++;
-      braceKinds.push('{');
-      i++;
-      continue;
-    }
-    if (ch === '[') {
-      depth++;
-      braceKinds.push('[');
-      i++;
-      continue;
-    }
-    if (ch === '(') {
-      depth++;
-      i++;
-      continue;
-    }
-    if (ch === '}' || ch === ']' || ch === ')') {
-      depth = Math.max(0, depth - 1);
-      if (ch === '}' || ch === ']') braceKinds.pop();
-      i++;
-      continue;
-    }
-    if (/[A-Za-z_$]/.test(ch)) {
-      let end = i + 1;
-      while (end < pattern.length && /[A-Za-z0-9_$]/.test(pattern[end])) end++;
-      const ident = pattern.slice(i, end);
-      let nextWs = end;
-      while (nextWs < pattern.length && /\s/.test(pattern[nextWs])) nextWs++;
-      const insideObj = braceKinds[braceKinds.length - 1] === '{';
-      // Inside { key: local }, `key` is not bound unless no colon follows.
-      if (!(insideObj && pattern[nextWs] === ':')) {
-        if (ident !== 'true' && ident !== 'false' && ident !== 'null' && ident !== 'undefined') {
-          names.push(ident);
-        }
-      }
-      i = end;
-      continue;
-    }
-    i++;
-  }
-  return names;
-}
-
-function readVarDeclarationStatementPatterns(code: string, startAfterKeyword: number): { names: string[]; end: number } {
-  const names: string[] = [];
-  let i = startAfterKeyword;
-  let depth = 0;
-  let inInit = false;
-  let patStart = i;
-
-  while (i < code.length) {
-    const ch = code[i];
-    if (ch === "'" || ch === '"' || ch === '`' || ch === '/') {
-      const next = skipJsTriviaOrLiteral(code, i, true);
-      if (next > i) {
-        i = next;
-        continue;
-      }
-    }
-    if (ch === '{' || ch === '[' || ch === '(') {
-      depth++;
-      i++;
-      continue;
-    }
-    if (ch === '}' || ch === ']' || ch === ')') {
-      if (depth === 0) break;
-      depth--;
-      i++;
-      continue;
-    }
-    if (depth === 0) {
-      if (ch === '=' && code[i + 1] !== '=') {
-        if (!inInit) {
-          names.push(...extractBindingNamesFromPattern(code.slice(patStart, i)));
-          inInit = true;
-        }
-        i++;
-        continue;
-      }
-      if (ch === ',') {
-        if (!inInit) {
-          names.push(...extractBindingNamesFromPattern(code.slice(patStart, i)));
-        }
-        inInit = false;
-        patStart = i + 1;
-        i++;
-        continue;
-      }
-      if (ch === ';' || ch === '\n') {
-        if (ch === ';' || code.slice(patStart, i).trim().length > 0) {
-          if (!inInit) {
-            names.push(...extractBindingNamesFromPattern(code.slice(patStart, i)));
-          }
-          return { names, end: i + 1 };
-        }
-      }
-    }
-    i++;
-  }
-  if (!inInit) {
-    names.push(...extractBindingNamesFromPattern(code.slice(patStart, i)));
-  }
-  return { names, end: i };
-}
-
-function isObjectLiteralOpenBrace(source: string, braceIndex: number): boolean {
-  let p = braceIndex - 1;
-  while (p >= 0 && /\s/.test(source[p])) p--;
-  if (p < 0) return false;
-  if (source[p] === '>' && source[p - 1] === '=') {
-    // Arrow function body `=> { ... }`
-    return false;
-  }
-  if (/[A-Za-z0-9_$]/.test(source[p])) {
-    let start = p;
-    while (start > 0 && /[A-Za-z0-9_$]/.test(source[start - 1])) start--;
-    const word = source.slice(start, p + 1);
-    return (
-      word === 'return' ||
-      word === 'yield' ||
-      word === 'await' ||
-      word === 'typeof' ||
-      word === 'void' ||
-      word === 'delete' ||
-      word === 'in' ||
-      word === 'instanceof' ||
-      word === 'of' ||
-      word === 'export'
-    );
-  }
-  return '=([,:?!~+-*%&|^<'.includes(source[p]);
-}
-
-function collectTopLevelDeclaredLocals(code: string): Set<string> {
-  const locals = new Set<string>();
-  let i = 0;
-  let braceDepth = 0;
-  while (i < code.length) {
-    const ch = code[i];
-    if (ch === "'" || ch === '"' || ch === '`' || ch === '/') {
-      const next = skipJsTriviaOrLiteral(code, i, true);
-      if (next > i) {
-        i = next;
-        continue;
-      }
-    }
-    if (ch === '{') {
-      braceDepth++;
-      i++;
-      continue;
-    }
-    if (ch === '}') {
-      braceDepth = Math.max(0, braceDepth - 1);
-      i++;
-      continue;
-    }
-    if (braceDepth === 0 && /[A-Za-z_$]/.test(ch) && !/[A-Za-z0-9_$]/.test(code[i - 1] ?? '')) {
-      const fnCls = code.slice(i).match(/^(?:async\s+)?(?:function\s*\*?\s*|class\s+)([A-Za-z_$][A-Za-z0-9_$]*)/);
-      if (fnCls) {
-        locals.add(fnCls[1]);
-        i += fnCls[0].length;
-        continue;
-      }
-      const varKw = code.slice(i).match(/^(?:var|let|const)\b(?=\s*[{[\w$])/);
-      if (varKw) {
-        const decl = readVarDeclarationStatementPatterns(code, i + varKw[0].length);
-        for (const n of decl.names) locals.add(n);
-        i = decl.end;
-        continue;
-      }
-    }
-    i++;
-  }
-  return locals;
-}
-
-/**
- * Resolves live named ESM bindings (`import { a, b } from './mod'`) onto
- * `__imp_N.prop` reads while skipping member properties (`obj.a`), object keys
- * (`{ a: 1 }`), shadowed locals/parameters/destructuring, strings, comments,
- * templates, and regexes.
- */
-function applyLiveNamedBindings(code: string, liveBindings: Map<string, string>, used?:Set<string>): string {
-  if (liveBindings.size === 0) return code;
-  const topDecls = collectTopLevelDeclaredLocals(code);
-  const active = new Map<string, string>();
-  for (const [localName, expr] of liveBindings) {
-    if (!topDecls.has(localName)) active.set(localName, expr);
-  }
-  if (active.size === 0) return code;
-
-  type DelimFrame =
-    | { kind: '{'; isObjectLiteral: boolean; locals: Set<string> }
-    | { kind: '(' | '[' }
-    | { kind: 'arrow_expr'; depth: number; locals: Set<string> };
-
-  const stack: DelimFrame[] = [{ kind: '{', isObjectLiteral: false, locals: new Set() }];
-  let pendingBlockLocals: Set<string> | null = null;
-  let ternaryDepth = 0;
-  // Remember the previous token across whitespace and comments. A period
-  // ending a comment must not turn the next import into a member access.
-  let previousTokenStart = -1;
-
-  const isShadowed = (ident: string): boolean => {
-    for (let s = stack.length - 1; s >= 0; s--) {
-      const frame = stack[s];
-      if ((frame.kind === '{' || frame.kind === 'arrow_expr') && frame.locals.has(ident)) {
-        return true;
-      }
-    }
-    return false;
-  };
-
-  const addBlockLocal = (ident: string): void => {
-    for (let s = stack.length - 1; s >= 0; s--) {
-      const frame = stack[s];
-      if (frame.kind === '{' && !frame.isObjectLiteral) {
-        frame.locals.add(ident);
-        return;
-      }
-    }
-  };
-
-  let out = '';
-  let i = 0;
-  while (i < code.length) {
-    const ch = code[i];
-
-    const prevWs = previousTokenStart;
-    const comment = ch === '/' && (code[i + 1] === '/' || code[i + 1] === '*');
-    if (!comment && !/\s/.test(ch)) previousTokenStart = i;
-
-    // Pop expression-bodied arrow scope only when back at its own expression depth 0
-    const top = stack[stack.length - 1];
-    if (
-      top?.kind === 'arrow_expr' &&
-      top.depth === 0 &&
-      (ch === ';' || ch === ',' || ch === ')' || ch === ']' || ch === '}')
-    ) {
-      stack.pop();
-    }
-
-    if (ch === "'" || ch === '"' || ch === '`' || ch === '/') {
-      const next = skipJsTriviaOrLiteral(code, i, true);
-      if (next > i) {
-        out += code.slice(i, next);
-        i = next;
-        continue;
-      }
-    }
-
-    if (ch === '?' && code[i + 1] !== '?' && code[i + 1] !== '.') {
-      ternaryDepth++;
-      out += ch;
-      i++;
-      continue;
-    }
-    if (ch === ':' && ternaryDepth > 0) {
-      ternaryDepth--;
-      out += ch;
-      i++;
-      continue;
-    }
-
-    const activeArrow = stack[stack.length - 1];
-    const inArrowExpr = activeArrow?.kind === 'arrow_expr' ? activeArrow : null;
-
-    if (ch === '{') {
-      if (inArrowExpr) inArrowExpr.depth++;
-      const isObjLit = pendingBlockLocals ? false : isObjectLiteralOpenBrace(code, i);
-      const locals = pendingBlockLocals ?? new Set<string>();
-      pendingBlockLocals = null;
-      stack.push({ kind: '{', isObjectLiteral: isObjLit, locals });
-      out += ch;
-      i++;
-      continue;
-    }
-    if (ch === '}') {
-      if (stack.length > 1 && stack[stack.length - 1].kind === '{') stack.pop();
-      const maybeArrow = stack[stack.length - 1];
-      if (maybeArrow?.kind === 'arrow_expr' && maybeArrow.depth > 0) maybeArrow.depth--;
-      out += ch;
-      i++;
-      continue;
-    }
-    if (ch === '(') {
-      // Check if `(params) => ...`
-      const closeEnd = readBalancedParenEnd(code, i);
-      if (closeEnd !== -1) {
-        let after = closeEnd;
-        while (after < code.length && /\s/.test(code[after])) after++;
-        if (code.startsWith('=>', after)) {
-          const arrowLocals = new Set(extractBindingNamesFromPattern(code.slice(i + 1, closeEnd - 1)));
-          let bodyStart = after + 2;
-          while (bodyStart < code.length && /\s/.test(code[bodyStart])) bodyStart++;
-          out += code.slice(i, bodyStart);
-          if (code[bodyStart] === '{') {
-            pendingBlockLocals = arrowLocals;
-          } else {
-            stack.push({ kind: 'arrow_expr', depth: 0, locals: arrowLocals });
-          }
-          i = bodyStart;
-          continue;
-        }
-      }
-      if (inArrowExpr) inArrowExpr.depth++;
-      stack.push({ kind: '(' });
-      out += ch;
-      i++;
-      continue;
-    }
-    if (ch === ')') {
-      if (stack.length > 1 && stack[stack.length - 1].kind === '(') stack.pop();
-      const maybeArrow = stack[stack.length - 1];
-      if (maybeArrow?.kind === 'arrow_expr' && maybeArrow.depth > 0) maybeArrow.depth--;
-      out += ch;
-      i++;
-      continue;
-    }
-    if (ch === '[') {
-      if (inArrowExpr) inArrowExpr.depth++;
-      stack.push({ kind: '[' });
-      out += ch;
-      i++;
-      continue;
-    }
-    if (ch === ']') {
-      if (stack.length > 1 && stack[stack.length - 1].kind === '[') stack.pop();
-      const maybeArrow = stack[stack.length - 1];
-      if (maybeArrow?.kind === 'arrow_expr' && maybeArrow.depth > 0) maybeArrow.depth--;
-      out += ch;
-      i++;
-      continue;
-    }
-
-    if (/[A-Za-z_$]/.test(ch)) {
-      let end = i + 1;
-      while (end < code.length && /[A-Za-z0-9_$]/.test(code[end])) end++;
-      const ident = code.slice(i, end);
-
-      const precededByDot =
-        prevWs >= 0 && code[prevWs] === '.' && !(code[prevWs - 1] === '.' && code[prevWs - 2] === '.');
-
-      // Declaration headers inside nested scopes preserve exact syntax and register shadowed locals
-      if (!precededByDot) {
-        if (ident === 'function') {
-          let p = end;
-          while (p < code.length && /\s/.test(code[p])) p++;
-          if (code[p] === '*') {
-            p++;
-            while (p < code.length && /\s/.test(code[p])) p++;
-          }
-          const fnNameMatch = code.slice(p).match(/^([A-Za-z_$][A-Za-z0-9_$]*)\s*\(/);
-          const openParen = fnNameMatch ? p + fnNameMatch[0].length - 1 : code[p] === '(' ? p : -1;
-          if (openParen !== -1) {
-            if (fnNameMatch) addBlockLocal(fnNameMatch[1]);
-            const closeEnd = readBalancedParenEnd(code, openParen);
-            if (closeEnd !== -1) {
-              const params = extractBindingNamesFromPattern(code.slice(openParen + 1, closeEnd - 1));
-              pendingBlockLocals = new Set(params);
-              out += code.slice(i, closeEnd);
-              i = closeEnd;
-              continue;
-            }
-          }
-        } else if (ident === 'var' || ident === 'let' || ident === 'const') {
-          // Only treat as declaration if followed by identifier or `{` or `[`
-          let p = end;
-          while (p < code.length && /\s/.test(code[p])) p++;
-          if (code[p] === '{' || code[p] === '[' || /[A-Za-z_$]/.test(code[p] ?? '')) {
-            // Collect patterns up to first top-level `=` or `;`/`\n`
-            const declNames: string[] = [];
-            let scan = p;
-            let d = 0;
-            let inEq = false;
-            let segStart = scan;
-            let declHeaderEnd = p;
-            while (scan < code.length) {
-              const sc = code[scan];
-              if (sc === "'" || sc === '"' || sc === '`' || sc === '/') {
-                const nxt = skipJsTriviaOrLiteral(code, scan, true);
-                if (nxt > scan) {
-                  scan = nxt;
-                  continue;
-                }
-              }
-              if (sc === '{' || sc === '[' || sc === '(') d++;
-              else if (sc === '}' || sc === ']' || sc === ')') {
-                if (d === 0) break;
-                d--;
-              } else if (d === 0 && sc === '=' && code[scan + 1] !== '=') {
-                if (!inEq) {
-                  declNames.push(...extractBindingNamesFromPattern(code.slice(segStart, scan)));
-                  declHeaderEnd = scan + 1;
-                  inEq = true;
-                  break;
-                }
-              } else if (d === 0 && (sc === ';' || sc === '\n')) {
-                declNames.push(...extractBindingNamesFromPattern(code.slice(segStart, scan)));
-                declHeaderEnd = scan;
-                break;
-              }
-              scan++;
-            }
-            for (const n of declNames) addBlockLocal(n);
-            if (declHeaderEnd > i) {
-              out += code.slice(i, declHeaderEnd);
-              i = declHeaderEnd;
-              continue;
-            }
-          }
-        } else if (ident === 'catch') {
-          let p = end;
-          while (p < code.length && /\s/.test(code[p])) p++;
-          if (code[p] === '(') {
-            const closeEnd = readBalancedParenEnd(code, p);
-            if (closeEnd !== -1) {
-              pendingBlockLocals = new Set(extractBindingNamesFromPattern(code.slice(p + 1, closeEnd - 1)));
-              out += code.slice(i, closeEnd);
-              i = closeEnd;
-              continue;
-            }
-          }
-        }
-      }
-
-      // Single-identifier arrow function: `ident => ...`
-      let nextWs = end;
-      while (nextWs < code.length && /\s/.test(code[nextWs])) nextWs++;
-      if (!precededByDot && code.startsWith('=>', nextWs)) {
-        const arrowLocals = new Set([ident]);
-        let bodyStart = nextWs + 2;
-        while (bodyStart < code.length && /\s/.test(code[bodyStart])) bodyStart++;
-        out += code.slice(i, bodyStart);
-        if (code[bodyStart] === '{') {
-          pendingBlockLocals = arrowLocals;
-        } else {
-          stack.push({ kind: 'arrow_expr', depth: 0, locals: arrowLocals });
-        }
-        i = bodyStart;
-        continue;
-      }
-
-      const replacement = active.get(ident);
-      if (replacement && !isShadowed(ident)) {
-        const isObjKey = code[nextWs] === ':' && ternaryDepth === 0;
-        const enclosingTop = stack[stack.length - 1];
-        const inObjectLiteral = enclosingTop?.kind === '{' && enclosingTop.isObjectLiteral;
-        const isMethodDef =
-          (precededByDot || (inObjectLiteral && !isObjKey && prevWs >= 0 && (code[prevWs] === '{' || code[prevWs] === ','))) &&
-          code[nextWs] === '(' &&
-          (() => {
-            const balanced = readBalancedParenEnd(code, nextWs);
-            if (balanced === -1) return false;
-            let k = balanced;
-            while (k < code.length && /\s/.test(code[k])) k++;
-            return code[k] === '{';
-          })();
-        const isShorthandObjProp =
-          inObjectLiteral &&
-          prevWs >= 0 &&
-          (code[prevWs] === '{' || code[prevWs] === ',') &&
-          (code[nextWs] === ',' || code[nextWs] === '}') &&
-          !isObjKey;
-
-        if (!precededByDot && !isObjKey && !isMethodDef) {
-          used?.add(replacement);
-          out += isShorthandObjProp ? `${ident}: ${replacement}` : replacement;
-          i = end;
-          continue;
-        }
-      }
-
-      out += ident;
-      i = end;
-      continue;
-    }
-
-    out += ch;
-    i++;
-  }
-  return out;
+function importMember(owner:string, name:string) {
+  return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name) ? owner+'.'+name : owner+'['+JSON.stringify(name)+']';
 }
 
 export function transformUniversalModuleSource(
@@ -976,7 +404,7 @@ export function transformUniversalModuleSource(
   const diagnostics: ModuleGraphDiagnostic[] = [];
   const liveExports: string[] = [];
   const liveBindings = new Map<string, string>();
-  const optionalBindings:{names:string[];name:string;binding:string}[]=[];
+  const packageImports:{record:ModuleImportRecord;varName:string;start:number;end:number}[]=[];
   function checkPackageImport(pkg: string | null, name: string, line: number) {
     if (pkg === 'playcanvas' && name === 'Application') {
       diagnostics.push({filePath, line, severity:'error',
@@ -991,12 +419,12 @@ export function transformUniversalModuleSource(
   }
   // Link only compiler-emitted references. User literals that look like
   // require expressions must never be rewritten.
-  const references: {start:number; end:number; id:string}[] = [];
+  const references: SourceEdit[] = [];
   function requireCall(prefix: string, target: string) {
     const literal = JSON.stringify(target);
     const start = out.length + prefix.length + '__require('.length;
     const id = opaqueIds?.get(target);
-    if (id !== undefined) references.push({start, end:start + literal.length, id});
+    if (id !== undefined) references.push({start, end:start + literal.length, text:JSON.stringify(id)});
     return prefix + '__require(' + literal + ')';
   }
   let importCounter = 0;
@@ -1051,80 +479,62 @@ export function transformUniversalModuleSource(
 
     // Top-level ES static import / export
     if (braceDepth === 0 && atStatementStart) {
-      if (source.startsWith('import', i) && /[\s'"*{]/.test(source[i + 6] ?? '') && source[i + 6] !== '.') {
-        const nextTok = source.slice(i + 6).trimStart()[0];
-        if (nextTok !== '(') {
-          const stmtEnd = readTopLevelStatementEnd(source, i);
-          const stmt = source.slice(i, stmtEnd).trim();
-          const line = getLineAt(source, i);
-
-          const sideEffectMatch = stmt.match(/^import\s+(['"])([^'"]+)\1\s*;?$/);
-          if (sideEffectMatch) {
-            const spec = sideEffectMatch[2];
-            const res = resolveImportTarget(filePath, spec, opts);
-            if (!res.resolvedPath) {
-              diagnostics.push({
-                filePath,
-                severity: 'error',
-                line,
-                message: res.errorMessage ?? `Cannot find module "${spec}" (line ${line}).`,
-              });
-            }
-            const target = (res.resolvedPath && idMap?.get(res.resolvedPath)) ?? res.resolvedPath ?? spec;
-            imports.push({
-              specifier: spec,
-              kind: 'side_effect',
-              resolvedPath: res.resolvedPath,
-              packageName: res.packageName,
-              requiredBundleIds: res.requiredBundleIds,
-              line,
-              errorMessage: res.errorMessage,
-            });
-            out += requireCall(``, target) + `;\n`;
-            i = stmtEnd;
-            atStatementStart = true;
-            continue;
-          }
-
-          const fromMatch = stmt.match(/^import\s+([\s\S]+?)\s+from\s+(['"])([^'"]+)\2\s*;?$/);
-          if (fromMatch) {
-            const clause = fromMatch[1];
-            const spec = fromMatch[3];
-            const res = resolveImportTarget(filePath, spec, opts);
-            if (!res.resolvedPath) {
-              diagnostics.push({
-                filePath,
-                severity: 'error',
-                line,
-                message: res.errorMessage ?? `Cannot find module "${spec}" (line ${line}).`,
-              });
-            }
-            const target = (res.resolvedPath && idMap?.get(res.resolvedPath)) ?? res.resolvedPath ?? spec;
-            const varName = `__imp_${importCounter++}`;
-            const namedImports: string[] | undefined =
-              res.packageName && clause.trimStart().startsWith('{') ? [] : undefined;
-            const bindings = buildImportBindingCode(clause, varName, liveBindings, name => {
-              namedImports?.push(name);
-              if (namedImports && (name==='AmmoPhysicsWorld' || name==='loadKtx2'))
-                optionalBindings.push({names:namedImports,name,binding:varName+'.'+name});
-              checkPackageImport(res.packageName,name,line);
-            });
-            imports.push({
-              specifier: spec,
-              kind: 'static',
-              namedImports,
-              resolvedPath: res.resolvedPath,
-              packageName: res.packageName,
-              requiredBundleIds: res.requiredBundleIds,
-              line,
-              errorMessage: res.errorMessage,
-            });
-            out += requireCall(`var ${varName} = `, target) + `; ${bindings}\n`;
-            i = stmtEnd;
-            atStatementStart = true;
-            continue;
-          }
+      if (source.startsWith('import', i) && /[\s'"*{/]/.test(source[i + 6] ?? '') &&
+        source.slice(i + 6).trimStart()[0] !== '(') {
+        const end = readTopLevelStatementEnd(source, i);
+        const line = getLineAt(source, i);
+        let declaration: ImportDeclaration;
+        try {
+          const statement = parse(source.slice(i,end), {ecmaVersion:'latest',sourceType:'module'}).body[0];
+          if (statement?.type !== 'ImportDeclaration') throw SyntaxError('Expected a static import.');
+          declaration = statement;
+        } catch (error) {
+          diagnostics.push({filePath,line,severity:'error',message:error instanceof SyntaxError
+            ? error.message : 'Unable to read module import.'});
+          i=end;
+          continue;
         }
+        const spec = String(declaration.source.value);
+        const res = resolveImportTarget(filePath, spec, opts);
+        if (!res.resolvedPath) {
+          diagnostics.push({filePath,line,severity:'error',
+            message:res.errorMessage ?? `Cannot find module "${spec}" (line ${line}).`});
+        }
+        const target = (res.resolvedPath && idMap?.get(res.resolvedPath)) ?? res.resolvedPath ?? spec;
+        const items = declaration.specifiers;
+        const namedImports: string[] | undefined =
+          res.packageName && items.every(item=>item.type==='ImportSpecifier') ? [] : undefined;
+        const record: ModuleImportRecord = {
+          specifier:spec, kind:items.length ? 'static' : 'side_effect', namedImports,
+          resolvedPath:res.resolvedPath, packageName:res.packageName,
+          requiredBundleIds:res.requiredBundleIds, line, errorMessage:res.errorMessage,
+        };
+        imports.push(record);
+        if (!items.length) {
+          out += requireCall('',target)+';\n';
+        } else {
+          const varName = `__imp_${importCounter++}`;
+          const start=out.length;
+          out += requireCall(`var ${varName} = `,target)+';\n';
+          for (const item of items) {
+            const local = item.local.name;
+            if (item.type==='ImportSpecifier') {
+              const name=item.imported.type==='Identifier' ? item.imported.name : String(item.imported.value);
+              namedImports?.push(name);
+              checkPackageImport(res.packageName,name,line);
+              liveBindings.set(local,importMember(varName,name));
+            } else if (item.type==='ImportNamespaceSpecifier') {
+              out += `var ${local} = ${varName};\n`;
+            } else {
+              out += `var ${local} = (${varName} && ${varName}.__esModule) ? ${varName}.default : ${varName};\n`;
+            }
+          }
+          if (namedImports?.length && !namedImports.includes('default'))
+            packageImports.push({record,varName,start,end:out.length});
+        }
+        i+=declaration.end;
+        atStatementStart=true;
+        continue;
       }
 
       if (source.startsWith('export', i) && /[\s{*]/.test(source[i + 6] ?? '')) {
@@ -1442,26 +852,29 @@ export function transformUniversalModuleSource(
     out += `\n${liveExports.join('\n')}\n`;
   }
 
-  let opaqueCode: string | undefined;
-  if (references.length) {
-    let offset = 0, body = '';
-    for (const ref of references) {
-      body += out.slice(offset, ref.start) + JSON.stringify(ref.id);
-      offset = ref.end;
-    }
-    opaqueCode = applyLiveNamedBindings(body + out.slice(offset), liveBindings);
+  let bindings: ReturnType<typeof resolveLiveBindings>;
+  try {
+    bindings=resolveLiveBindings(out,liveBindings);
+  } catch (error) {
+    diagnostics.push({filePath,severity:'error',message:error instanceof SyntaxError
+      ? error.message : 'Unable to analyze module bindings.'});
+    return {code:out,imports,diagnostics};
   }
-  // The binding pass already understands aliases, local shadowing and
-  // exports. Only a live optional binding should pull in a decoder or physics.
-  const used=optionalBindings.length ? new Set<string>() : undefined;
-  const code=applyLiveNamedBindings(out,liveBindings,used);
-  for (const {names,name,binding} of optionalBindings) {
-    if (!used?.has(binding)) names.splice(names.indexOf(name),1);
+  // Only package imports are pure. Keep local module initialization, public
+  // re-exports and all diagnostics even when a binding is unused.
+  const {used,edits}=bindings;
+  const unused=new Set<ModuleImportRecord>();
+  for (const {record,varName,start,end} of packageImports) {
+    record.namedImports=record.namedImports!.filter(name=>used.has(importMember(varName,name)));
+    if (!record.namedImports.length) {
+      unused.add(record);
+      edits.push({start,end,text:'\n'});
+    }
   }
   return {
-    code,
-    opaqueCode,
-    imports,
+    code: applyEdits(out,edits),
+    opaqueCode: references.length ? applyEdits(out,[...edits,...references]) : undefined,
+    imports: unused.size ? imports.filter(imp=>!unused.has(imp)) : imports,
     diagnostics,
   };
 }
@@ -1814,6 +1227,9 @@ function analyzeGraph(opts: GraphInput, files: Map<string, TransformedJsModule>,
     }
   }
 
+  // The streamer's memory forecast reads the same manifest as public
+  // discovery, even if a custom load callback never calls the asset API.
+  if (sdkImports.has('createWorldStreamer')) assetMethods?.add('getMetadata');
   const packages = Array.from(detectedPackages.values()).sort((a, b) => a.name.localeCompare(b.name));
   const builtinIds = Array.from(builtinIdsSet).sort();
   const requiredBundleIds = Array.from(requiredBundleIdsSet).sort();

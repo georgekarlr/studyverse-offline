@@ -23,7 +23,7 @@ export function playCanvasTemplate(type:SceneType) {
     if (device.deviceType === DEVICETYPE_WEBGL2) app.scene.clusteredLightingEnabled = false;
     else app.scene.lighting.shadowsEnabled = false;`;
   return `import {
-  AppBase, AppOptions, createGraphicsDevice, DEVICETYPE_WEBGPU, DEVICETYPE_WEBGL2, RESOLUTION_AUTO,
+  AppBase, AppOptions, createGraphicsDevice, DEVICETYPE_WEBGPU, DEVICETYPE_WEBGL2,
   ${[...systems,...handlers].join(', ')}
 } from 'playcanvas';
 import { registerPlayCanvasApp, observeViewport } from 'studyverse/sdk';
@@ -44,12 +44,7 @@ export async function createScene(canvas, signal, onResize = () => {}) {
     options.componentSystems = [${systems.join(', ')}];${handlers.length ? `\n    options.resourceHandlers = [${handlers.join(', ')}];` : ''}
     app.init(options);${lighting}
     registerPlayCanvasApp(app);
-    const { width, height } = canvas.style || {};
-    if (width && height && width !== 'auto' && height !== 'auto') {
-      observeViewport(app, onResize);
-    } else {
-      app.setCanvasResolution(RESOLUTION_AUTO);
-    }
+    observeViewport(app, onResize, { autoFallback: true });
     return app;
   } catch (error) {
     if (app?.graphicsDevice) app.destroy();

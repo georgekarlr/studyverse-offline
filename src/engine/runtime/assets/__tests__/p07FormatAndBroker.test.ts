@@ -136,13 +136,15 @@ test('Session exports keep all metadata and embed only the formats reachable by 
   const both=['tile.png','mesh.glb'];
   for (const [use,expected] of [
     ["StudyVerseAssets.loadModel(app,'mesh.glb')",['mesh.glb']],
+    ...['pin','unpin','release','acquireLease','releaseLease'].map(method=>
+      [`(StudyVerseAssets.${method}('mesh.glb'), StudyVerseAssets.loadModel(app,'mesh.glb'))`,['mesh.glb']] as const),
     ["StudyVerseAssets.loadTexture(app,'tile.png')",['tile.png']],
     ["StudyVerseAssets.loadSound(app,'clip.wav')",[]],
     ['window.StudyVerseAssets ? window.StudyVerseAssets.list() : []',[]],
     ["StudyVerseAssets.readRange('mesh.glb',0,12)",both],
     ['StudyVerseAssets[method]()',both],
   ] as const) {
-    const sourceCode='export function renderSession(ctx){return ctx.container;} export function loadAsset(app,method){return '+use+';}';
+    const sourceCode='export function renderSession(ctx){return StudyVerseAssets.list();} export function loadAsset(app,method){return '+use+';}';
     const html=await buildPreparedSessionRunnableApp({framework:'vanilla',name:'Scene',supportedTypes:['multiple_choice'],
       files:[{path:'main.js',content:sourceCode}],sourceCode,entryFile:'main.js',assets,decoder:async()=>({width:1,height:1})});
     const result=parseSessionRunnableApp(html);
@@ -418,7 +420,7 @@ test('P07: scoped asset broker checks origin, window, token, cancellation, and d
   assert.equal(listeners.size, 0);
 });
 
-test('P07: all 4 sandbox documents install StudyVerseAssets manifest without embedding binary payloads', () => {
+test('P07: all four sandboxes include metadata only for discovery and omit binary payloads', () => {
   const manifest = [
     {
       path: 'models/huge.glb',
@@ -426,65 +428,68 @@ test('P07: all 4 sandbox documents install StudyVerseAssets manifest without emb
       byteLength: 10_000_000,
     },
   ];
-  const commonFiles = [
-    {
-      path: 'src/main.js',
-      content: `export function renderGame(ctx){ctx.submit({kind:'flashcard',reviewed:true});}
+  for (const discover of [false,true]) {
+    const commonFiles = [
+      {
+        path: 'src/main.js',
+        content: `export function renderGame(ctx){ctx.submit({kind:'flashcard',reviewed:true});}
 export function renderSession(ctx){void ctx;}
 export function renderAdventure(ctx){void ctx;}
-export function renderIndependent(ctx){void ctx;}`,
-    },
-  ];
+export function renderIndependent(ctx){void ctx;}
+${discover ? "export function browse(){return StudyVerseAssets.listManifest();}" : ""}`,
+      },
+    ];
 
-  const docs = [
-    buildMultiFileSandboxSrcDoc({
-      framework: 'vanilla',
-      files: commonFiles,
-      entryFile: 'src/main.js',
-      sourceCode: '',
-      publicItemPayload: { id: 'i1', item_type: 'flashcard', content: { front: 'F', back: 'B' } },
-      token: 't1',
-      assetManifest: manifest,
-    }),
-    buildSessionSandboxDocument(
-      {
+    const docs = [
+      buildMultiFileSandboxSrcDoc({
         framework: 'vanilla',
         files: commonFiles,
         entryFile: 'src/main.js',
         sourceCode: '',
+        publicItemPayload: { id: 'i1', item_type: 'flashcard', content: { front: 'F', back: 'B' } },
+        token: 't1',
         assetManifest: manifest,
-      },
-      't2'
-    ),
-    buildAdventureSandboxDocument(
-      {
-        framework: 'vanilla',
-        files: commonFiles,
-        entryFile: 'src/main.js',
-        sourceCode: '',
-        assetManifest: manifest,
-      },
-      't3'
-    ),
-    buildIndependentSandboxDocument(
-      {
-        framework: 'vanilla',
-        files: commonFiles,
-        entryFile: 'src/main.js',
-        sourceCode: '',
-        assetManifest: manifest,
-      },
-      't4'
-    ),
-  ];
+      }),
+      buildSessionSandboxDocument(
+        {
+          framework: 'vanilla',
+          files: commonFiles,
+          entryFile: 'src/main.js',
+          sourceCode: '',
+          assetManifest: manifest,
+        },
+        't2'
+      ),
+      buildAdventureSandboxDocument(
+        {
+          framework: 'vanilla',
+          files: commonFiles,
+          entryFile: 'src/main.js',
+          sourceCode: '',
+          assetManifest: manifest,
+        },
+        't3'
+      ),
+      buildIndependentSandboxDocument(
+        {
+          framework: 'vanilla',
+          files: commonFiles,
+          entryFile: 'src/main.js',
+          sourceCode: '',
+          assetManifest: manifest,
+        },
+        't4'
+      ),
+    ];
 
-  for (const doc of docs) {
-    assert.equal(acceptsAssetBytes(doc),false);
-    assert.doesNotMatch(doc,/__dispatchTx|__inlineAssetStore/);
-    assert.equal(doc.includes("Object.defineProperty(window, 'StudyVerseAssets'"), true);
-    assert.equal(doc.includes('models/huge.glb'), true);
-    assert.equal(doc.includes('10000000'), true);
-    assert.equal(doc.length < 250_000, true);
+    for (const doc of docs) {
+      assert.equal(acceptsAssetBytes(doc),false);
+      assert.doesNotMatch(doc,/__dispatchTx|__inlineAssetStore/);
+      assert.equal(doc.includes("Object.defineProperty(window, 'StudyVerseAssets'"), true);
+      assert.equal(doc.includes('models/huge.glb'), discover);
+      assert.equal(doc.includes('10000000'), discover);
+      assert.equal(doc.length < 250_000, true);
+    }
   }
 });
 
@@ -1498,22 +1503,24 @@ test('Streamed LOD without an SDK import follows the device tier and memory pres
 test('Metadata and procedural LOD skip inline delivery, while dynamic readers keep it',()=>{
   const file={path:'image.png',mimeType:'image/png',byteLength:128*1024} as const;
   const dataBase64=Buffer.alloc(file.byteLength,5).toString('base64');
-  for (const [call,needed] of [
-    ['StudyVerseAssets.getStats()',false],['StudyVerseAssets.createLod(levels,{app})',false],
-    ['typeof window.StudyVerseAssets !== "undefined" && StudyVerseAssets.getStats()',false],
-    ['StudyVerseAssets.createStreamedLod(levels,callbacks)',false],
-    ['StudyVerseAssets.loadProgressive({required:paths,load:p=>p})',false],
-    ['StudyVerseAssets.getTextureLimit()',false],['StudyVerseAssets.setTextureQuality("high")',false],
-    ['StudyVerseAssets.loadProgressive({required:paths,load:p=>StudyVerseAssets.readBytes(p)})',true],
-    ['StudyVerseAssets.createStreamedLod(levels,{load:p=>StudyVerseAssets.loadTexture(app,p)})',true],
-    ['StudyVerseAssets.readBytes("image.png")',true],['StudyVerseAssets[method]()',true],
+  for (const [call,metadata,needed] of [
+    ['StudyVerseAssets.getStats()',false,false],['StudyVerseAssets.createLod(levels,{app})',false,false],
+    ['typeof window.StudyVerseAssets !== "undefined" && StudyVerseAssets.getStats()',false,false],
+    ['StudyVerseAssets.createStreamedLod(levels,callbacks)',true,false],
+    ['StudyVerseAssets.loadProgressive({required:paths,load:p=>p})',true,false],
+    ['StudyVerseAssets.getTextureLimit()',false,false],['StudyVerseAssets.setTextureQuality("high")',false,false],
+    ['StudyVerseAssets.listManifest()',true,false],['StudyVerseAssets.release(path)',false,false],
+    ['StudyVerseAssets.resolvePath(base,path)',false,false],['StudyVerseAssets.pin(path)',false,false],
+    ['StudyVerseAssets.loadProgressive({required:paths,load:p=>StudyVerseAssets.readBytes(p)})',true,true],
+    ['StudyVerseAssets.createStreamedLod(levels,{load:p=>StudyVerseAssets.loadTexture(app,p)})',true,true],
+    ['StudyVerseAssets.readBytes(path)',true,true],['StudyVerseAssets[method]()',true,true],
   ] as const) {
     const html=buildMultiFileSandboxSrcDoc({framework:'vanilla',entryFile:'main.js',token:'test',publicItemPayload:{},
       sourceCode:'export function renderGame(ctx){return '+call+';}',assetManifest:[file],
       inlineAssets:[{path:file.path,mediaType:file.mimeType,byteLength:file.byteLength,sha256:'0'.repeat(64),dataBase64}]});
     assert.equal(acceptsAssetBytes(html),needed);
-    assert.equal(html.includes(dataBase64),needed);
-    assert.ok(html.includes(file.path));
+    assert.equal(html.includes(dataBase64),needed,call);
+    assert.equal(html.includes(file.path),metadata,call);
   }
 });
 

@@ -36,18 +36,64 @@ test('Compiler caches validated analysis and distinguishes static exports, chang
   }
   const extension="export { Lightmapper as Bake } from 'playcanvas';";
   const graph=source(extension);
-  assert.deepEqual(graph.playCanvasImports,['Entity','Lightmapper']);
+  assert.deepEqual(graph.playCanvasImports,['Lightmapper']);
   assert.equal(source(extension),graph);
   assert.ok(Object.isFrozen(graph.diagnostics));
   assert.ok(source(extension,false).diagnostics.length);
   for (const code of ["import * as pc from 'playcanvas';", "import pc from 'playcanvas';",
     "export * from 'playcanvas';", "export function load(){return import('playcanvas');}"])
     assert.ok(source(code).diagnostics.some(d=>d.severity==='error' && /named imports/.test(d.message)),code);
-  assert.deepEqual(source("import {AmmoPhysicsWorld} from 'playcanvas'").requiredBundleIds,['playcanvas']);
+  assert.deepEqual(source("import {AmmoPhysicsWorld} from 'playcanvas'").requiredBundleIds,[]);
   for (const use of ["import {AmmoPhysicsWorld as World} from 'playcanvas'; export const create=()=>new World();",
     "export {AmmoPhysicsWorld as World} from 'playcanvas';",
     "import {AmmoPhysicsWorld as World} from 'playcanvas'; export {World};"])
     assert.deepEqual(source(use).requiredBundleIds,['ammo','playcanvas'],use);
+});
+
+test('Unused package names, properties and shadowed references request no factories or permissions',()=>{
+  const sourceCode=[
+    "import {CameraFrame, Entity as Actor, AmmoPhysicsWorld} from 'playcanvas';",
+    "import {registerPlayCanvasApp, createWorker, loadKtx2} from 'studyverse/sdk';",
+    '// registerPlayCanvasApp and AmmoPhysicsWorld are comments',
+    'export function probe(Actor){',
+    '  const obj={CameraFrame:42,createWorker:"loadKtx2"};',
+    '  function inner(){return typeof AmmoPhysicsWorld; var AmmoPhysicsWorld;}',
+    '  return `${Actor}:${obj.CameraFrame}:${obj.createWorker}:${inner()}`;',
+    '}',
+  ].join('\n');
+  const compiled=compileMultiFileRuntime({framework:'vanilla',sourceCode,entryFile:'main.js'});
+  const graph=compiled.resolvedGraph;
+  assert.deepEqual(graph.builtinIds,[]);
+  assert.deepEqual(graph.requiredBundleIds,[]);
+  assert.deepEqual(graph.playCanvasImports,[]);
+  assert.deepEqual(graph.sdkImports,[]);
+  assert.equal(compiled.requiresWorkerBlob,false);
+  const script=buildGuestModuleLoaderScript(compiled.moduleFactories,'missing');
+  const load=new Function(script+';return load;')();
+  assert.equal(load(compiled.entryModuleId).probe('local'),'local:42:loadKtx2:undefined');
+});
+
+test('Named imports stay live in nested template expressions, shorthand and computed keys',()=>{
+  const content=[
+    "import{Entity as Actor,/* simulation */AmmoPhysicsWorld as Physics,CameraFrame}from'playcanvas';",
+    "import { // live decoder",
+    "  loadKtx2 as decode, createWorker} from 'studyverse/sdk';",
+    'export function probe(){',
+    '  const local=Actor=>`${Actor}`;',
+    '  return {Actor,[`${decode}`]:`Actor:${`${Physics}`}:${local(5)}`};',
+    '}',
+  ].join('\n');
+  const graph=resolveModuleGraph({entryFile:'main.js',files:[{path:'main.js',content}],hasKtx2:true});
+  assert.deepEqual(graph.diagnostics,[]);
+  assert.deepEqual(graph.requiredBundleIds,['ammo','basis','playcanvas']);
+  assert.deepEqual(graph.playCanvasImports.slice().sort(),['AmmoPhysicsWorld','Entity']);
+  assert.deepEqual(graph.sdkImports,['loadKtx2']);
+  const pc={Entity:1,AmmoPhysicsWorld:'first'}, sdk={loadKtx2:'a'}, entry:any={};
+  new Function('exports','__require',compiledSource(graph,graph.entryFile)!)(entry,
+    (id:string)=>id==='__builtin:playcanvas' ? pc : sdk);
+  assert.deepEqual(entry.probe(),{Actor:1,a:'Actor:first:5'});
+  pc.Entity=2; pc.AmmoPhysicsWorld='next'; sdk.loadKtx2='b';
+  assert.deepEqual(entry.probe(),{Actor:2,b:'Actor:next:5'});
 });
 
 test('A cached project adds and removes Basis with its declared KTX2 textures',()=>{
@@ -277,6 +323,79 @@ test('Only eligible large inputs pull streaming into each typed loader',()=>{
     /__cachedEncodedEntries/);
 });
 
+test('Path ownership validates leases and blocks release without a byte broker or descriptors',()=>{
+  const path='models/mesh.glb';
+  const manifest=[{path,mimeType:'model/gltf-binary',byteLength:5_000_000}];
+  const build=(...methods:string[])=>buildGuestAssetRuntimeScript({tokenExpr:'"t"',methods,manifest});
+  const script=build('pin','unpin','release','acquireLease','releaseLease');
+  assert.doesNotMatch(script,/__dispatchTx|__cachedEncodedEntries|__inlineAssetStore|5000000|model\/gltf-binary/);
+  assert.doesNotMatch(build('pin','unpin'),/__assetManifest|mesh\.glb/);
+  const api=new Function('window',script+';return window.StudyVerseAssets;')({});
+  assert.throws(()=>api.acquireLease('missing.glb'),/Unknown/);
+  const first=api.acquireLease(path), second=api.acquireLease(path);
+  assert.equal(api.getStats().leasedCount,2);
+  api.pin(path);
+  assert.equal(first.release(),true);
+  assert.equal(api.releaseLease(second),true);
+  assert.equal(api.release(path),false);
+  assert.equal(api.unpin(path),true);
+  assert.equal(api.release(path),true);
+  const pending=api.acquireLease(path);
+  assert.equal(api.release(path),false);
+  api.dispose();
+  assert.equal(api.getStats().leasedCount,0);
+  assert.equal(pending.release(),false);
+  assert.throws(()=>api.acquireLease(path),/disposed/);
+  const resolve=new Function('window',build('resolvePath')+';return window.StudyVerseAssets.resolvePath;')({});
+  assert.equal(resolve(path,'../texture.png'),'texture.png');
+  assert.throws(()=>resolve(path,'../../texture.png'),/escapes/);
+});
+
+test('Native consumers omit encoded copies while raw readers and model variants keep them',()=>{
+  const geometry={path:'mesh.glb',mimeType:'model/gltf-binary',byteLength:1024,
+    modelGpu:{geometryBytes:120,uint8Indices:0,images:[]}};
+  const build=(entry:AssetDescriptorEntry,...methods:string[])=>buildGuestAssetRuntimeScript({
+    tokenExpr:'"t"',methods,manifest:[entry],basis:entry.mimeType==='image/ktx2'
+  });
+  for (const [loader,path,mimeType] of [
+    ['loadTexture','map.png','image/png'],['loadTexture','map.dds','image/vnd-ms.dds'],
+    ['loadSound','s.wav','audio/wav'],['compileWasm','app.wasm','application/wasm'],
+    ['loadKtx2','map.ktx2','image/ktx2'],['loadModel','mesh.glb','model/gltf-binary']
+  ]) {
+    const entry=loader==='loadModel' ? geometry : {path,mimeType,byteLength:1024};
+    const source=build(entry,loader,'pin','release');
+    assert.match(source,/__dispatchTx/,path);
+    assert.doesNotMatch(source,/__cachedEncodedEntries|__idleBytes|__trimCache|__cachedAssetUrls/,path);
+    for (const reader of ['readBytes','readArrayBuffer'])
+      assert.match(build(entry,loader,reader),/__cachedEncodedEntries/,path);
+  }
+  assert.match(build({...geometry,modelGpu:undefined},'loadModel'),/__cachedEncodedEntries/);
+});
+
+test('An object URL can be shared, protected and revoked without a separate encoded copy',async()=>{
+  const path='clip.wav';
+  const script=buildGuestAssetRuntimeScript({tokenExpr:'"t"',methods:['getObjectUrl','acquireLease','release'],
+    manifest:[{path,mimeType:'audio/wav',byteLength:3}]});
+  assert.doesNotMatch(script,/__cachedEncodedEntries|__idleBytes/);
+  const api=new Function('window',script+`
+    __installInlineAssets([{path:'clip.wav',mediaType:'audio/wav',dataBase64:'AQID'}]);
+    return window.StudyVerseAssets;`)({});
+  const lease=api.acquireLease(path);
+  const [a,b]=await Promise.all([api.getObjectUrl(path),api.getObjectUrl(path)]);
+  assert.equal(a,b);
+  assert.equal(api.getStats().cachedUrlCount,1);
+  assert.equal(api.getStats().pinnedBytes,3);
+  assert.equal(api.release(path),false);
+  assert.equal(resolveObjectURL(a)?.size,3);
+  lease.release();
+  assert.equal(api.getStats().pinnedBytes,0);
+  assert.equal(api.release(path),true);
+  assert.equal(resolveObjectURL(a),undefined);
+  const next=await api.getObjectUrl(path);
+  api.dispose();
+  assert.equal(resolveObjectURL(next),undefined);
+});
+
 test('Only reachable asset helpers select streaming, LOD, progressive and GPU work',async()=>{
   const manifest=[{path:'data.json',mimeType:'application/json',byteLength:2}];
   const compile=(content:string)=>{
@@ -287,8 +406,14 @@ test('Only reachable asset helpers select streaming, LOD, progressive and GPU wo
   const unused=compile('// StudyVerseAssets.createLod()\nconst text="StudyVerseAssets.loadProgressive";');
   assert.doesNotMatch(unused,/__assetLane|__streamAsset|__createLod|__dispatchTx/);
   assert.equal(compile('export const color=123;'),unused);
+  const streamer=compile("import {createWorldStreamer} from 'studyverse/sdk'; export const stream=()=>createWorldStreamer;");
+  assert.match(streamer,/data\.json/);
+  assert.doesNotMatch(streamer,/__dispatchTx/);
+  assert.equal(compile("import {createWorldStreamer} from 'studyverse/sdk';"),unused);
   const metadata:any={};
-  new Function('window',unused+'\n__installInlineAssets([{path:"data.json",mediaType:"application/json",dataBase64:"e30="}]);')(metadata);
+  const discovery=compile('StudyVerseAssets.list();StudyVerseAssets.getMetadata(path);');
+  assert.doesNotMatch(unused,/__assetManifest|data\.json/);
+  new Function('window',discovery+'\n__installInlineAssets([{path:"data.json",mediaType:"application/json",dataBase64:"e30="}]);')(metadata);
   assert.deepEqual(metadata.StudyVerseAssets.list(),['data.json']);
   assert.equal(metadata.StudyVerseAssets.getMetadata('data.json').byteLength,2);
   assert.equal(metadata.StudyVerseAssets.getStats().inlineCount,0);
@@ -318,7 +443,8 @@ test('Only reachable asset helpers select streaming, LOD, progressive and GPU wo
     'if(typeof StudyVerseAssets!=="undefined") StudyVerseAssets.getStats()',
     'if(typeof globalThis["StudyVerseAssets"]==="object") StudyVerseAssets.getStats()',
     'if(typeof window!=="undefined") StudyVerseAssets.getStats()', 'const a=StudyVerseAssets; const b=`${a.list()}`',
-    'function info(){return a.getStats()} const a=StudyVerseAssets;']) assert.equal(compile(use),unused,use);
+    'function info(){return a.getStats()} const a=StudyVerseAssets;'])
+    assert.equal(compile(use),use.includes('.list()') ? discovery : unused,use);
   for (const use of ['const a=StudyVerseAssets;doSomething(a)', 'window.StudyVerseAssets[method]();',
     'typeof (StudyVerseAssets)[method]', 'const a=StudyVerseAssets; if (fn(a)) a.list()',
     'StudyVerseAssets ?? fallback', 'const a=StudyVerseAssets; fn.if(a)',
@@ -329,6 +455,8 @@ test('Only reachable asset helpers select streaming, LOD, progressive and GPU wo
   }
   const stats=compile('StudyVerseAssets.getStats()');
   assert.equal(stats,unused);
+  const count=new Function('window',stats+';return window.StudyVerseAssets.getStats().manifestCount;')({});
+  assert.equal(count,1);
   const resident=compile('StudyVerseAssets.createLod(levels,{app}); StudyVerseAssets.getStats()');
   assert.match(resident,/function __createLod/);
   assert.equal(compile('const {createLod}=StudyVerseAssets;'),resident);
@@ -374,8 +502,11 @@ test('Offline PlayCanvas links exactly the requested APIs and native rigid bodie
     return new Response(path===AMMO_PATH ? ammo : full);
   });
   async function build(names:readonly string[], sdk='',assetManifest?:AssetDescriptorEntry[],body=''){
+    // These fixtures inspect the packaged exports directly. Make every
+    // requested name observable to the linker, just like a game module.
     const source="import {"+names.join(',')+"} from 'playcanvas';"+
-      (sdk ? "import {"+sdk+"} from 'studyverse/sdk';" : '')+"export function main(){"+body+"}";
+      (sdk ? "import {"+sdk+"} from 'studyverse/sdk';" : '')+
+      "export {"+[...names,...sdk.split(',').filter(Boolean)].join(',')+"}; export function main(){"+body+"}";
     const project={framework:'vanilla' as const,entryFile:'main.js',sourceCode:source,assetManifest};
     const packages=await prepareLocalEngineSource(project);
     const header=packages.packageBundles!.get('playcanvas')!.script;
@@ -731,14 +862,16 @@ test('Offline PlayCanvas links exactly the requested APIs and native rigid bodie
   const helpers='registerPlayCanvasApp,loadKtx2,createWorldStreamer';
   const dataBase64='q0tUWCAyMLsNChoKAAAAAAEAAAAQAAAAEAAAAAAAAAAAAAAAAQAAAAUAAAACAAAAyAAAACwAAAD0AAAAJAAAAAAAAAAAAAAAAAAAAAAAAAB9AQAAAAAAABwAAAAAAAAAAAEAAAAAAABjAQAAAAAAABoAAAAAAAAAQAAAAAAAAABKAQAAAAAAABkAAAAAAAAAEAAAAAAAAAAxAQAAAAAAABkAAAAAAAAAEAAAAAAAAAAYAQAAAAAAABkAAAAAAAAAEAAAAAAAAAAsAAAAAAAAAAIAKACmAQIAAwMAABAAAAAAAAAAAAB/AAAAAAAAAAAA/////x8AAABLVFh3cml0ZXIAQmFzaXMgVW5pdmVyc2FsIDIuNTAAACi1L/0gEIEAAPf///8ffO8BAAAAAAAAAAAotS/9IBCBAAD3////H3zvAQAAAAAAAAAAKLUv/SAQgQAA9////x987wEAAAAAAAAAACi1L/0gQI0AAEj3////H3zvAQACAM2MIANHKLUv/WAAAJUAAEj3////H3zvAQACAO2ZFGTgCA==';
   const manifest=[{path:'color.ktx2',mimeType:'image/ktx2',byteLength:atob(dataBase64).length,width:16,height:16}];
-  await build(optional,helpers,manifest);
+  const unusedHelper=await prepareLocalEngineSource({framework:'vanilla',entryFile:'main.js',assetManifest:manifest,
+    sourceCode:"import {loadKtx2} from 'studyverse/sdk';export function main(){}"});
+  assert.equal(unusedHelper.packageBundles,undefined);
   const absent=await build(optional,helpers,[],'return loadKtx2;');
   assert.deepEqual(requests,[LOCAL_PLAYCANVAS_PATH,AMMO_PATH]);
   await assert.rejects(absent.load('__builtin:studyverse/sdk').loadKtx2(null,'color.ktx2'),/declared KTX2/);
   const ktx=await build(optional,helpers,manifest,'return loadKtx2;');
   assert.deepEqual(requests,[LOCAL_PLAYCANVAS_PATH,AMMO_PATH,BASIS_PATH]);
   const session={framework:'vanilla' as const,entryFile:'main.js',assetManifest:manifest,
-    sourceCode:"import {AppBase} from 'playcanvas'; import {registerPlayCanvasApp,loadKtx2} from 'studyverse/sdk'; export function renderSession(){return loadKtx2;}"};
+    sourceCode:"import {AppBase} from 'playcanvas'; import {registerPlayCanvasApp,loadKtx2} from 'studyverse/sdk'; export function renderSession(){return [AppBase,registerPlayCanvasApp,loadKtx2];}"};
   const document=buildSessionSandboxDocument({...session,...await prepareLocalEngineSource(session)},'test');
   assert.ok(isStandaloneGuestDocument(document));
   assert.match(standaloneHostPolicy(document),/'wasm-unsafe-eval'/);
@@ -1052,11 +1185,39 @@ test('Offline PlayCanvas links exactly the requested APIs and native rigid bodie
     const fallback=new PlayCanvas.NullGraphicsDevice();
     Object.defineProperty(fallback,'deviceType',{value:'webgl2'});
     engine.createGraphicsDevice=async()=>fallback;
-    const auto=await exports.createScene(Object.assign(fallback.canvas,{clientWidth:800,clientHeight:600,style:{}}));
+    const fallbackWidths:number[]=[];
+    const auto=await exports.createScene(Object.assign(fallback.canvas,{clientWidth:800,clientHeight:600,style:{}}),
+      undefined,(v:{backingWidth:number})=>fallbackWidths.push(v.backingWidth));
     assert.equal(auto.resolutionMode,pc.RESOLUTION_AUTO);
     auto.updateCanvasSize();
     assert.deepEqual([fallback.canvas.width,fallback.canvas.height],[800,600]);
+    Object.assign(fallback.canvas,{clientWidth:920});
+    auto.updateCanvasSize();
+    assert.deepEqual(fallbackWidths,[800,920]);
     auto.destroy();
+
+    // Width and height can come from a stylesheet without inline sizing.
+    disconnected=false;
+    const styled=new PlayCanvas.NullGraphicsDevice();
+    Object.defineProperty(styled,'deviceType',{value:'webgl2'});
+    engine.createGraphicsDevice=async()=>styled;
+    let width=1280,reads=0;
+    const target=Object.assign(styled.canvas,{style:{},clientHeight:720,
+      computedStyleMap:()=>new Map([['width','100%'],['height','100%']])});
+    Object.defineProperty(target,'clientWidth',{get(){reads++;return width;}});
+    const widths:number[]=[];
+    const managed=await exports.createScene(target,undefined,(v:{backingWidth:number})=>widths.push(v.backingWidth));
+    assert.equal(managed.resolutionMode,pc.RESOLUTION_FIXED);
+    reads=0;
+    for (let i=0;i<120;i++) managed.updateCanvasSize();
+    assert.equal(reads,0,scene);
+    width=1600;
+    changed();
+    assert.deepEqual(widths,[1280,1600]);
+    managed.destroy();
+    assert.ok(disconnected);
+    changed();
+    assert.equal(widths.length,2);
   }
 });
 

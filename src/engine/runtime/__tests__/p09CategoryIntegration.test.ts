@@ -508,7 +508,8 @@ test('Standalone PlayCanvas exports round-trip bundled guests and inline texture
   const metadata=parseSessionRunnableApp(await buildPreparedSessionRunnableApp({...source,assets,decoder,
     sourceCode,files:[{path:'main.js',content:sourceCode}]}));
   assert.equal(metadata.assets?.length ?? 0,0);
-  assert.ok(metadata.guestDocument.includes('tile.png'));
+  assert.doesNotMatch(metadata.guestDocument,/tile\.png|__assetManifest/);
+  assert.match(metadata.guestDocument,/manifestCount:1/);
   assert.ok(!metadata.guestDocument.includes(bytes.toString('base64')));
   assert.equal(embedded.assets?.[0].dataBase64,bytes.toString('base64'));
   assert.match(embedded.guestDocument,/loadTexture: __loadTexture/);

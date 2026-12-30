@@ -84,7 +84,7 @@ test('Package imports are statically named while local namespaces and dynamic im
 
 test('Standalone named SDK services keep their private helpers and omit browser-only clocks', () => {
   const {source,sdk}=compileSdkImports(`
-    import {registerGameplayMotion,createWorldStreamer,registerPlayCanvasApp} from 'studyverse/sdk';
+    export {registerGameplayMotion,createWorldStreamer,registerPlayCanvasApp} from 'studyverse/sdk';
   `);
   assert.match(source,/function gameplayMotion\(/);
   assert.match(source,/function createResourceTracker\(/);

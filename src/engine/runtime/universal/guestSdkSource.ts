@@ -616,19 +616,29 @@ const services: Record<UniversalSdkExportName, ServiceSource> = {
   // actually allocated, including rounding, browser DPR and device limits.
   function observeApplication(app, binding, onResize, opts) {
     const device=app.graphicsDevice, canvas=device.canvas;
-    if (!binding.resolution || !independentlySized(canvas) || binding.viewport)
+    const sized=independentlySized(canvas);
+    if (!binding.resolution || (!sized && !opts.autoFallback) || binding.viewport)
       throw Error('Use one observer per application and set the canvas size in CSS.');
     const maxSize=Math.min(8192,device.maxTextureSize || 4096);
     const priorMode=app.resolutionMode, priorWidth=canvas.width, priorHeight=canvas.height;
     const priorRatio=device.maxPixelRatio;
     let closed=false, measuring=false, last=null, densityQuery=null;
     const {RESOLUTION_AUTO,RESOLUTION_FIXED}=binding.library;
-    const view=binding.viewport={maxDpr:2,maxDimension:maxSize,maxPixels:Infinity,scale:1,adaptive:true,
+    const view=binding.viewport={maxDpr:2,maxDimension:maxSize,maxPixels:Infinity,scale:1,adaptive:sized,
       mode:priorMode,resize};
     // A CSS-sized canvas with an observer needs no per-draw AUTO check.
     // Keep PlayCanvas AUTO available when a resize cannot be observed.
     function resize(scene){
       if (closed || app.xr?.active || view.mode!==app.resolutionMode) return;
+      // An unverified CSS size could depend on the backing store itself.
+      // Keep native sizing and resize notifications without scaling its DPR.
+      if (!sized) {
+        if (view.mode!==RESOLUTION_AUTO) {
+          view.mode=RESOLUTION_AUTO;
+          app.setCanvasResolution(view.mode);
+        } else app.updateCanvasSize();
+        return;
+      }
       const width=canvas.clientWidth, height=canvas.clientHeight;
       const scale=view.adaptive && automaticGraphics && !scene ? graphicsScale : 1;
       const dpr=Math.min(view.maxDpr,window.devicePixelRatio || 1)*view.scale*scale;
@@ -653,6 +663,7 @@ const services: Record<UniversalSdkExportName, ServiceSource> = {
       else app.updateCanvasSize();
     }
     function configure(next) {
+      if (!sized) return false;
       const {maxDpr,maxDimension,maxPixels,scale,adaptive}=view;
       if ('maxDpr' in next) view.maxDpr=Math.max(.5,Math.min(Number(next.maxDpr) || 2,4));
       if ('maxDimension' in next) view.maxDimension=Math.max(1,Math.min(Number(next.maxDimension) || maxSize,maxSize));
@@ -719,7 +730,7 @@ const services: Record<UniversalSdkExportName, ServiceSource> = {
       }
     }
     const observer=typeof ResizeObserver==='function' ? new ResizeObserver(changed) : null;
-    const fixed=observer && RESOLUTION_FIXED!=null && typeof device.resizeCanvas==='function';
+    const fixed=sized && observer && RESOLUTION_FIXED!=null && typeof device.resizeCanvas==='function';
     try {
       configure(opts);
       binding.apply();

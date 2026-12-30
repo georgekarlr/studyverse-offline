@@ -172,7 +172,8 @@ export const DISPOSE_JOBS=String.raw`
 `;
 
 // Include the BC mip reader only for projects that declare DDS files.
-export const DDS_RUNTIME = String.raw`
+export function ddsRuntime(byteCache:boolean) {
+  return String.raw`
   // Read only selected BC levels. PlayCanvas owns upload, sampling and context restoration.
   // Preflight and upload share one table of authored levels. A speculative
   // table has no revision and can never bypass the header check on first use.
@@ -217,16 +218,16 @@ export const DDS_RUNTIME = String.raw`
   function __residentDds(clean,opts) {
     const inline=__inlineAssetStore.get(clean);
     if (inline) return {bytes:inline.bytes,offset:0};
-    if (opts.mipmaps!==false && !__isPathProtected(clean)) return;
+    ${byteCache ? `if (opts.mipmaps!==false && !__isPathProtected(clean)) return;
     const cached=__cachedEncodedEntries.get(clean);
-    if (cached?.revision===__assetRevision(opts)) return {bytes:cached.bytes,offset:0};
+    if (cached?.revision===__assetRevision(opts)) return {bytes:cached.bytes,offset:0};` : ''}
   }
   function __preferWholeDds(clean,opts) {
     // Inline packages can slice locally. A full-object broker must verify
     // the entire file, subject to the normal transfer limits.
     if (__inlineAssetStore.has(clean)) return false;
     const revision=__assetRevision(opts);
-    return !__v2RangeSupported || __cachedEncodedEntries.get(clean)?.revision===revision ||
+    return !__v2RangeSupported || ${byteCache ? '__cachedEncodedEntries.get(clean)?.revision===revision ||' : ''}
       __inflightByKey.has(__fullReadKey(clean,'bytes',revision));
   }
   // Only discard levels that cannot fit this request. Automatic quality
@@ -513,3 +514,4 @@ export const DDS_RUNTIME = String.raw`
     }
   }
 `;
+}

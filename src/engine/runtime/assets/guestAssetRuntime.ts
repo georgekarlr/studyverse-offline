@@ -1,12 +1,12 @@
 import { ktxLayout } from './ktxLayout';
 import { assetLayout, isDdsAsset, isGlbAsset, isKtx2Asset, isRasterAsset, isSoundAsset, RASTER_TYPES, type AssetFormat } from './assetLayout';
-import { cacheRuntime, URL_API, PROTECTION_API, RELEASE_URLS } from './assetCacheRuntime';
+import { cacheRuntime, urlApi, protectionRuntime, protectionApi, RELEASE_URLS } from './assetCacheRuntime';
 import { APP_ASSET_REGISTRY, NATIVE_SOURCE, ASSET_PRIORITY, SHARED_REQUESTS, PLAYCANVAS_ASSET_RUNTIME } from './playCanvasAssetRuntime';
 import { projectWasmRuntime } from './physicsWorkerRuntime';
 import { buildModelRuntime } from './modelRuntime';
 import { IMAGE_RUNTIME, KTX_RUNTIME, RASTER_RUNTIME, TEXTURE_LIMITS, TEXTURE_POLICY, TEXTURE_REGISTRY, TEXTURE_RUNTIME } from './textureRuntime';
 import { ASSET_HINTS, ASSET_JOBS, ASSET_LANES, ASSET_TURNS, BITMAP_BUDGET, BITMAP_LANES, PROGRESSIVE_ASSET_RUNTIME } from './progressiveAssetRuntime';
-import { COLLECT_STREAM, DDS_RUNTIME, DISPOSE_JOBS, READ_LARGE_ASSET, READ_RANGES, STREAM_ASSET, STREAM_CREDIT } from './largeGameRuntime';
+import { COLLECT_STREAM, ddsRuntime, DISPOSE_JOBS, READ_LARGE_ASSET, READ_RANGES, STREAM_ASSET, STREAM_CREDIT } from './largeGameRuntime';
 import { LOD_SELECTION, RESIDENT_LOD, STREAMED_LOD } from './lodRuntime';
 import type { AssetDescriptorEntry } from './scopedAssetBroker';
 import { safeJsonForInlineScript } from '../universal/sandboxBootstrap';
@@ -18,8 +18,10 @@ export function hasWasmAsset(entries?:readonly Pick<AssetDescriptorEntry,'path'|
   return entries?.some(isWasmAsset) ?? false;
 }
 
-const discoveryMethods=new Set([
-  'list','listManifest','resolvePath','has','getMetadata','getMediaType','getStats','dispose',
+const ownershipMethods=['pin','unpin','acquireLease','releaseLease'];
+const metadataMethods=['list','listManifest','has','getMetadata','getMediaType'];
+const nonReadingMethods=new Set([
+  ...metadataMethods,...ownershipMethods,'release','resolvePath','getStats','dispose',
   'supportsTextureQuality','getTextureLimit','setTextureQuality','setMemoryPressure',
   'createLod','createStreamedLod','loadProgressive',
 ]);
@@ -36,7 +38,7 @@ function byteSelector(methods:readonly string[]|undefined,basis:boolean,typedOnl
     else if (method==='loadSound') sound=true;
     else if (method==='loadTexture') texture=true;
     else if (wasmMethods.has(method)) wasm=true;
-    else if (!typedOnly && !discoveryMethods.has(method)) return ()=>true;
+    else if (!typedOnly && !nonReadingMethods.has(method)) return ()=>true;
   }
   return (entry:AssetFormat)=>
     (model && isGlbAsset(entry)) || (basis && isKtx2Asset(entry)) || (wasm && isWasmAsset(entry)) ||
@@ -75,7 +77,14 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   const withPhysics=uses('createPhysicsWorker') || uses('createPhysicsPool');
   const withWasm=hasWasmAsset(options.manifest) && (withPhysics || uses('runWasm') ||
     uses('compileWasm') || uses('instantiateWasm'));
-  const entries = (options.manifest ?? []).map((entry) => ({
+  const streamedLod=uses('createStreamedLod'), progressive=uses('loadProgressive');
+  const jobs=streamedLod || progressive;
+  const protectedPaths=ownershipMethods.some(uses);
+  const count=options.manifest?.length ?? 0;
+  // Avoid walking GPU layouts and serializing descriptors for games that
+  // need only policy controls, resident LOD or the number of declared files.
+  const metadataNeeded=transport || jobs || metadataMethods.some(uses);
+  const entries = (metadataNeeded ? options.manifest ?? [] : []).map((entry) => ({
     path: entry.path,
     mimeType: entry.mimeType,
     byteLength: entry.byteLength,
@@ -89,13 +98,10 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   const raster = uses('loadTexture') && entries.some(isRasterAsset);
   const basis=!!options.basis && entries.some(isKtx2Asset);
   const textures = dds || raster || basis;
-  const streamedLod=uses('createStreamedLod'), progressive=uses('loadProgressive');
-  const jobs=streamedLod || progressive;
   const bitmaps=raster || variantModels;
   const native=(uses('loadModel') && models.length>0) || (uses('loadSound') && entries.some(isSoundAsset));
   const registry=native || textures || lod;
   const urls=uses('getObjectUrl');
-  const protectedPaths=['pin','unpin','acquireLease','releaseLease'].some(uses);
   const raw=urls || uses('readBytes') || uses('readArrayBuffer');
   const binary=native || textures || raw || withWasm;
   // Text and partial readers never assemble a complete binary source.
@@ -104,7 +110,10 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   const stream=transport && (dds || large || uses('streamBytes'));
   const paced=stream || (transport && uses('readRanges'));
   const ranges=paced || uses('readRange');
-  const cache=transport && (binary || protectedPaths);
+  // Only public whole-file readers and GLB image variants retain encoded
+  // copies. Object URLs and path ownership each have a separate lifetime.
+  const byteCache=transport && (uses('readBytes') || uses('readArrayBuffer') || variantModels);
+  const cache=byteCache || (transport && urls);
   const turns=stream || progressive;
   const shared=native || textures || urls;
   const priority=shared || stream;
@@ -127,6 +136,8 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     if (__entry.ktx2) Object.freeze(__entry.ktx2);
     __assetManifest.set(__entry.path, __entry);
   }
+`;
+  const normalize=String.raw`
   function __normAssetPath(p) {
     if (typeof p !== 'string') throw Error('Asset path must be a string.');
     const path=p.normalize('NFC');
@@ -134,9 +145,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     return path;
   }
 `;
-  const discovery=String.raw`
-    list: () => Array.from(__assetManifest.keys()),
-    listManifest: () => Array.from(__assetManifest.values()).map(m => Object.assign({}, m)),
+  const resolvePath=String.raw`
     resolvePath: (basePath, relativeUri) => {
       const base = __normAssetPath(basePath);
       if (typeof relativeUri !== 'string') throw Error('Relative asset reference must be a string.');
@@ -161,6 +170,10 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       }
       return __normAssetPath(parts.join('/'));
     },
+`;
+  const discovery=String.raw`
+    list: () => Array.from(__assetManifest.keys()),
+    listManifest: () => Array.from(__assetManifest.values()).map(m => Object.assign({}, m)),
     has: path => {
       try {
         const clean = __normAssetPath(path);
@@ -182,7 +195,10 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   // Share scheduling, policy and lifecycle with the small, broker-free
   // runtime. A callback can use any of these without reading a single byte.
   const common=String.raw`
-  ${entries.length || jobs ? metadata : ''}
+  ${metadataNeeded ? metadata :
+    uses('acquireLease') ? `const __assetManifest=new Set(${safeJsonForInlineScript(options.manifest?.map(entry=>entry.path) ?? [])});` : ''}
+  ${metadataNeeded || protectedPaths || uses('release') || uses('resolvePath') ? normalize : ''}
+  ${protectedPaths ? protectionRuntime(cache) : ''}
   let __assetDisposed=false;
   ${registry ? APP_ASSET_REGISTRY : ''}
   ${lod || streamedLod ? LOD_SELECTION : ''}
@@ -209,11 +225,11 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       ${turns ? '__syncAssetTurns();' : ''}
     }
   }
-  ${cache || turns ? String.raw`
+  ${byteCache || turns ? String.raw`
   function __onAssetVisibility() {
     if (__assetDisposed) return;
     ${turns ? '__syncAssetTurns();' : ''}
-    ${cache ? `if (document.hidden) {
+    ${byteCache ? `if (document.hidden) {
       const before=__cacheBytes;
       __trimCache(0,null,true);
       if (__cacheBytes<before) __emitAssetDiagnostic('unknown_error','decode','info');
@@ -225,12 +241,14 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   ` : ''}
 `;
   const callbacks=`
-    ${entries.length && uses('loadModel') ? `loadModel: ${native ?
+    ${count && uses('loadModel') ? `loadModel: ${native ?
       "(app,path,opts)=>__loadEngineAsset(app,path,'container',opts)" : "async ()=>{throw Error('Choose a local GLB model.');}"},` : ''}
-    ${entries.length && uses('loadSound') ? `loadSound: ${native ?
+    ${count && uses('loadSound') ? `loadSound: ${native ?
       "(app,path,opts)=>__loadEngineAsset(app,path,'audio',opts)" : "async ()=>{throw Error('Choose a local audio clip.');}"},` : ''}
-    ${entries.length && uses('loadTexture') ? `loadTexture: ${textures ?
+    ${count && uses('loadTexture') ? `loadTexture: ${textures ?
       '__loadTexture' : "async ()=>{throw Error('Choose a declared texture.');}"},` : ''}
+    ${uses('resolvePath') ? resolvePath : ''}
+    ${protectedPaths ? protectionApi(cache,uses('acquireLease')) : ''}
     ${progressive ? 'loadProgressive: __loadProgressive,' : ''}
     ${lod ? 'createLod: __createLod,' : ''}
     ${streamedLod ? 'createStreamedLod: __createStreamedLod,' : ''}
@@ -239,13 +257,14 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   `;
   const cleanup=`
     ${registry ? CLOSE_APPS : ''}
-    ${cache || turns ? `if (typeof document!=='undefined') document.removeEventListener?.('visibilitychange',__onAssetVisibility);` : ''}
+    ${protectedPaths ? '__disposeProtection();' : ''}
+    ${byteCache || turns ? `if (typeof document!=='undefined') document.removeEventListener?.('visibilitychange',__onAssetVisibility);` : ''}
     ${work ? '__stopLargeGameWork();' : ''}
   `;
   if (!transport) return String.raw`
   ${common.trim()}
   function __installInlineAssets(items){
-    ${entries.length ? '' : "if (items?.length) throw Error('No game assets were declared.');"}
+    ${count ? '' : "if (items?.length) throw Error('No game assets were declared.');"}
   }
   function __disposeUniversalAssets(){
     if (__assetDisposed) return;
@@ -254,12 +273,16 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   }
   if (!Object.hasOwn(window,'StudyVerseAssets')) {
     Object.defineProperty(window, 'StudyVerseAssets',{value:Object.freeze({
-      ${entries.length ? discovery : 'list:()=>[],listManifest:()=>[],has:()=>false,getMetadata:()=>null,'}
+      ${metadataNeeded ? discovery : 'list:()=>[],listManifest:()=>[],has:()=>false,getMetadata:()=>null,'}
       ${callbacks.trim()}
+      ${uses('release') || protectedPaths ? `release:path=>{
+        const clean=__normAssetPath(path);
+        return ${protectedPaths ? '!__isPathProtected(clean)' : 'true'};
+      },` : ''}
       supportsTextureQuality:false,
-      getStats:()=>({${limits ? 'textureLimit:__textureLimit(),' : ''}manifestCount:${entries.length ? '__assetManifest.size' : '0'},inlineCount:0,cachedResourceCount:0,
+      getStats:()=>({${limits ? 'textureLimit:__textureLimit(),' : ''}manifestCount:${count},inlineCount:0,cachedResourceCount:0,
         encodedCachedBytes:0,cachedUrlCount:0,cachedUrlBytes:0,trimmedCacheBytes:0,streamedBytes:0,rangeReads:0,
-        compiledWasmCount:0,pinnedBytes:0,leasedCount:0,pendingRequests:0,queuedRequests:0,disposed:__assetDisposed}),
+        compiledWasmCount:0,pinnedBytes:0,leasedCount:${protectedPaths ? '__leasesByToken.size' : '0'},pendingRequests:0,queuedRequests:0,disposed:__assetDisposed}),
       dispose:__disposeUniversalAssets
     })});
   }
@@ -280,13 +303,13 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   ${raster ? RASTER_RUNTIME : ''}
   ${basis ? `const __queueBasis=__assetLane(32), __ktxLayout=${ktxLayout.toString()};`+KTX_RUNTIME : ''}
   ${textures ? TEXTURE_RUNTIME : ''}
-  ${dds ? DDS_RUNTIME : ''}
+  ${dds ? ddsRuntime(byteCache) : ''}
   ${variantModels ? buildModelRuntime(models.some(entry => !entry.modelGpu)) : ''}
   ${withWasm ? projectWasmRuntime(uses('runWasm'),withPhysics,uses('createPhysicsPool')) : ''}
   ${shared ? SHARED_REQUESTS : ''}
   ${native || textures ? NATIVE_SOURCE : ''}
   ${native ? PLAYCANVAS_ASSET_RUNTIME : ''}
-  ${cache ? `const __maxEncodedCacheBytes = __policy && typeof __policy.encodedCacheBudgetBytes === 'number' && __policy.encodedCacheBudgetBytes > 0
+  ${cache || withWasm ? `const __maxEncodedCacheBytes = __policy && typeof __policy.encodedCacheBudgetBytes === 'number' && __policy.encodedCacheBudgetBytes > 0
     ? __policy.encodedCacheBudgetBytes
     : 48 * 1024 * 1024;` : ''}
   const __v2RangeSupported = __policy && typeof __policy.v2RangeSupported === 'boolean'
@@ -295,7 +318,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   const __maxQueuedGuestRequests = 32;
   const __inlineAssetStore = new Map();
   let __cacheBytes=0, __urlBytes=0, __urlCount=0, __pinnedBytes=0;
-  ${cache ? cacheRuntime(urls,protectedPaths) : ''}
+  ${cache ? cacheRuntime(byteCache,urls,protectedPaths) : ''}
   const __pendingAssetRequests = new Map();
   const __queuedAssetRequests = [];
   const __inflightByKey = new Map();
@@ -309,7 +332,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       trimmedCacheBytes: __trimmedCacheBytes,
       streamedBytes: __streamedBytes, rangeReads: __rangeReads,
       pinnedBytes: __pinnedBytes,
-      cachedResourceCount: ${cache ? '__cachedEncodedEntries.size + __urlCount' : '0'},
+      cachedResourceCount: ${byteCache ? '__cachedEncodedEntries.size + __urlCount' : '__urlCount'},
       ${policy ? 'optimizedTextures:__optimizedTextures, avoidedTextureBytes:__avoidedTextureBytes,' : ''}
       activeRequests: __pendingAssetRequests.size,
       queuedRequests: __queuedAssetRequests.length,
@@ -399,7 +422,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     // response or assembled from ranges. A live decoder takes ownership
     // unless a pin or lease requires retaining the original bytes.
     const bytes=value instanceof Uint8Array;
-    ${cache ? `const cache=bytes && tx.kind!=='range' && value.byteLength<=__maxEncodedCacheBytes/2 &&
+    ${byteCache ? `const cache=bytes && tx.kind!=='range' && value.byteLength<=__maxEncodedCacheBytes/2 &&
       pendingCallers.some(c=>c.cache) && (__isPathProtected(tx.path) || !pendingCallers.some(c=>c.consume));
     if (cache) {
       __changeCache(__cachedEncodedEntries,tx.path,{bytes:value,byteLength:value.byteLength,
@@ -522,7 +545,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       return Promise.reject(Error('Asset request aborted.'));
     }
     return new Promise((resolve, reject) => {
-      const caller = { resolve, reject, abortCleanup: null, consume, cache:opts?.cache!==false };
+      const caller = { resolve, reject, abortCleanup: null, consume${byteCache ? ', cache:opts?.cache!==false' : ''} };
       function cancel(error) {
         const idx = tx.callers.indexOf(caller);
         if (idx < 0) return;
@@ -611,7 +634,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       catch (error) {return Promise.reject(error);}
     }
     const revision=__assetRevision(opts);
-  ${cache ? String.raw`
+  ${byteCache ? String.raw`
     const hit=mode==='bytes' && (consume || opts?.cache!==false) && __cachedEncodedEntries.get(path);
     if (hit && hit.revision===revision) {
       // Public byte reads always return isolated arrays. Only an internal
@@ -681,7 +704,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     }
     const inline=__inlineAssetStore.get(path);
     const revision=__assetRevision(opts);
-    const cached=${cache ? '!inline && opts?.cache!==false && __cachedEncodedEntries.get(path)' : 'null'};
+    const cached=${byteCache ? '!inline && opts?.cache!==false && __cachedEncodedEntries.get(path)' : 'null'};
     if (inline || (cached && cached.revision===revision)) {
       // Only requested ranges need a private copy. A local hit consumes
       // neither broker bandwidth nor speculative read-ahead credit.
@@ -821,14 +844,13 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     },
     readJson: async (path, opts) => JSON.parse(await __studyVerseAssetsApi.readText(path, opts)),
   ` : ''}
-    ${urls ? URL_API : ''}
-    ${protectedPaths ? PROTECTION_API : ''}
+    ${urls ? urlApi(byteCache) : ''}
     release: path => {
       const clean = __normAssetPath(path);
       ${protectedPaths ? 'if (__isPathProtected(clean)) return false;' : ''}
       ${urls ? RELEASE_URLS : ''}
       ${withWasm ? '__wasmCompiling.delete(clean); __wasmModules.delete(clean);' : ''}
-      ${cache ? '__changeCache(__cachedEncodedEntries,clean);' : ''}
+      ${byteCache ? '__changeCache(__cachedEncodedEntries,clean);' : ''}
       return true;
     },
     getStats: () => {
@@ -844,7 +866,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
         cachedUrlBytes: __urlBytes,
         encodedCachedBytes: __cacheBytes,
         trimmedCacheBytes: __trimmedCacheBytes,
-        cachedResourceCount: ${cache ? '__cachedEncodedEntries.size + __urlCount' : '0'},
+        cachedResourceCount: ${byteCache ? '__cachedEncodedEntries.size + __urlCount' : '__urlCount'},
         pinnedBytes: __pinnedBytes,
         leasedCount: ${protectedPaths ? '__leasesByToken.size' : '0'},
         ${basis ? 'activeTranscodes:__queueBasis.active(),queuedTranscodes:__queueBasis.queued(),' : ''}
