@@ -217,6 +217,10 @@ export const WORLD_STREAMING_SOURCE = String.raw`
       return edge>selection.cap && edge<=old.cap;
     }
     function freeReservation(e,published=false) {
+      if (e.donorKey) {
+        gpuCache.dispose(e.donorKey);
+        e.donorKey=null;
+      }
       const ticket=e.reservation;
       if (ticket) {
         // One settlement can transfer the charge to the resident ledger.
@@ -250,12 +254,20 @@ export const WORLD_STREAMING_SOURCE = String.raw`
         if (e.controller.signal.aborted) throw new Error('Zone asset load cancelled.');
         if (!required && prefetchPaused()) throw deferred;
       }
-      let cost,shared;
+      let cost,shared,credit;
       try {
         shared=sharedAllocation(e.path,selection);
         cost=shared ? 0 : selection.cost ?? estimateBytes(e.path,selection);
+        // Queued assets may outlive the donor seen during planning. Only
+        // the verified full estimate is stable across the wait.
+        if (cost>0 && Number.isFinite(cost)) credit=modelCredit(e.path,selection);
+        if (credit) cost-=credit.bytes;
       } catch (_e) { cost=Infinity; }
       if (hit && !(Number.isFinite(cost) && cost<=headroom() && canDonate(e.path,hit,selection))) {
+        if (credit && credit.asset===hit.resource) {
+          cost+=credit.bytes;
+          credit=null;
+        }
         gpuCache.dispose(e.path);
         if (!required) refreshEngineMemory();
       }
@@ -263,6 +275,12 @@ export const WORLD_STREAMING_SOURCE = String.raw`
         if (e.controller.signal.aborted) throw new Error('Zone asset load cancelled.');
         if (prefetchPaused()) throw deferred;
         if (!Number.isFinite(cost) || cost>headroom()) throw overBudget;
+      }
+      if (credit) {
+        // Keep the counted parts alive during asynchronous parsing, even
+        // if another world releases its claim or idle trimming runs.
+        e.donorKey=':donor:'+e.path;
+        gpuCache.retain(e.donorKey,credit.asset,{category:'gpu'});
       }
       if (shared?.bytes) {
         shared.users++;
@@ -516,6 +534,41 @@ export const WORLD_STREAMING_SOURCE = String.raw`
         if (Number.isFinite(n) && n>0) return Math.ceil(n);
       } catch (_e) {}
     }
+    function geometryBytes(layout,device) {
+      return layout.geometryBytes+(device?.isWebGPU===false ? 0 : layout.uint8Indices);
+    }
+    // The loader borrows rigid meshes from the first live container. Its
+    // original-size images can also supply individual, unchanged samplers.
+    // Only discount objects already charged to this resident allocation.
+    function modelCredit(path,selection) {
+      if (!gpuCache || !resident?.size || compact || memoryPressure || selection.bytes ||
+          !/\.glb$/i.test(path) || typeof __modelMeshPlan!=='function') return;
+      const {app,device,revision,cap}=selection;
+      if (!app || device?.contextLost || app.graphicsDevice!==device) return;
+      const base=__engineAssetUrl(path,revision);
+      const group=__playCanvasApps.get(app)?.modelGroups?.get(base);
+      if (!group?.live.size) return;
+      const layout=metadata(path)?.modelGpu;
+      if (!layout || group.layout!==layout.images) return;
+      const asset=__registeredModel(app,group,group.live.keys().next().value);
+      const account=asset && resident.get(asset);
+      if (!account?.gpu || account.retired || !account.parts) return;
+      const parts=account.parts;
+      let bytes=__modelMeshPlan(asset,parts) ? geometryBytes(layout,device) : 0;
+      for (const image of layout.images) {
+        if (!image.samplers) continue;
+        const source=group.images?.get(image.source);
+        if (!source?.samplers || source.edge>cap) continue;
+        let remaining=image.samplers;
+        for (const key of source.samplers.keys()) {
+          const owner=__modelSampler(source,key,device);
+          if (!owner || !parts.has(owner.texture)) continue;
+          bytes+=parts.get(owner.texture);
+          if (!--remaining) break;
+        }
+      }
+      if (bytes>0) return {asset,bytes};
+    }
     function estimateBytes(path,selection) {
       if (selection.bytes) return selection.bytes;
       const meta=metadata(path), type=meta?.mimeType || meta?.mediaType;
@@ -534,7 +587,7 @@ export const WORLD_STREAMING_SOURCE = String.raw`
       if (type==='model/gltf-binary' || /\.glb$/i.test(path)) {
         const layout=meta?.modelGpu;
         if (!layout) return Infinity;
-        let total=layout.geometryBytes+(device?.isWebGPU===false ? 0 : layout.uint8Indices);
+        let total=geometryBytes(layout,device);
         for (const image of layout.images) {
           if (!image.samplers) continue;
           if (!pc?.TextureUtils || !cap) return Infinity;
@@ -586,15 +639,16 @@ export const WORLD_STREAMING_SOURCE = String.raw`
         const entry=assets.get(path);
         if (entry?.reservation || (!gpuCache && entry?.state==='ready')) return 0;
         const known=plan.get(path);
-        if (known) return known.admitted ? 0 : known.cost;
+        if (known) return known.admitted ? 0 : known.extra;
         try {
           const selection=variant(path), cached=gpuCache?.peek(path);
           if (cached && compatible(path,cached.variant,selection)) return 0;
           selection.bytes=customBytes(path);
           if (sharedAllocation(path,selection)) return 0;
           selection.cost=estimateBytes(path,selection);
+          selection.extra=selection.cost-(modelCredit(path,selection)?.bytes || 0);
           plan.set(path,selection);
-          return selection.cost;
+          return selection.extra;
         } catch (_e) { return Infinity; }
       }
       if (!memoryPressure) for (const id of neighbors) {

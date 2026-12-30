@@ -755,6 +755,36 @@ test('PlayCanvas DDS uses shared mip views, caps resolution and releases tempora
   assert.equal(small.texture.destroyed,1);
 });
 
+test('Single-level DDS isolates inline, whole-file and pinned sources and never produces a lower preview',async()=>{
+  for (const source of ['inline','whole','pinned']) {
+    const {api,app,messages,deliver,nativeDds}=makeGuest('DXT1',undefined,false,source!=='inline',{ranges:false});
+    const path='tiles.dds';
+    if (source==='pinned') {
+      api.pin(path);
+      const pending=api.readBytes(path);
+      deliver(0);await pending;
+    }
+    let previews=0;
+    const pending=api.loadTexture(app,path,{mipmaps:false,onPreview(){previews++;}});
+    if (source==='whole') deliver(0);
+    const first=await pending;
+    assert.equal(previews,0);
+    assert.equal(first.gpuBytes,32);
+    assert.equal(first.texture.options.mipmaps,false);
+    assert.equal(first.texture.options.numLevels,1);
+    const level=first.texture.options.levels[0];
+    assert.equal(level.buffer.byteLength,32);
+    level.fill(1);
+    const next=api.loadTexture(app,path,{mipmaps:false,shared:false});
+    if (source==='whole') {await flush();deliver(1);}
+    const privateTexture=await next;
+    assert.deepEqual(privateTexture.texture.options.levels[0],new Uint8Array(32));
+    assert.equal(nativeDds.length,0);
+    assert.equal(messages.length,source==='inline'?0:source==='whole'?2:1);
+    first.dispose();privateTexture.dispose();api.dispose();
+  }
+});
+
 test('The native DDS handler opens complete DXT1 and DXT5 once per variant and DXT3 uses mip views', async () => {
   for (const fourCC of ['DXT1','DXT3','DXT5']) {
     const {api,app,nativeDds,parsers}=makeGuest(fourCC);

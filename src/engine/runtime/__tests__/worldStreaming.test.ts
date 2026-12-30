@@ -1188,6 +1188,66 @@ for (const rawFirst of [false,true]) test('Overlapping DDS caps allocate one ful
   }
 });
 
+for (const format of [PIXELFORMAT_DXT1,PIXELFORMAT_DXT3,PIXELFORMAT_DXT5]) test(
+  'A mipmaps:false request reads one authored DDS level and keeps the full chain independent, format '+format,async t=>{
+    const {load,bytes,calls,app}=streamedDds(t,1024,format);
+    const size=TextureUtils.calcLevelGpuSize(512,512,1,format);
+    const offset=128+TextureUtils.calcLevelGpuSize(1024,1024,1,format);
+    const [first,alias]=await Promise.all([
+      load({maxSize:512,mipmaps:false,onPreview(){assert.fail('no preview for one level');}}),
+      load({maxSize:600,mipmaps:false})
+    ]);
+    assert.equal(first.texture,alias.texture);
+    assert.deepEqual(calls,[128,size]);
+    assert.equal(first.texture.numLevels,1);
+    assert.equal(first.gpuBytes,size);
+    const source=first.texture.getSource(0);
+    assert.equal(source.buffer.byteLength,size);
+    assert.deepEqual(source,bytes.subarray(offset,offset+size));
+    const chain=await load({maxSize:512});
+    assert.notEqual(first.texture,chain.texture);
+    assert.equal(chain.texture.numLevels,10);
+    first.dispose();alias.dispose();
+    const count=calls.length;
+    const copy=await load({maxSize:512,mipmaps:false});
+    const smaller=await load({maxSize:128,mipmaps:false});
+    assert.equal(calls.length,count,'live chain supplies both sizes');
+    assert.equal(smaller.texture.numLevels,1);
+    assert.deepEqual(smaller.texture.getSource(0),chain.texture.getSource(2));
+    copy.texture.getSource(0).fill(0);
+    assert.deepEqual(chain.texture.getSource(0),bytes.subarray(offset,offset+size));
+    chain.dispose();copy.dispose();smaller.dispose();
+    assert.equal(app.assets.list().length,0);
+  });
+
+test('Single-level DDS cancels a superseded range before allocating its entire level',async t=>{
+  const {load,calls,uploads,allocations,bytes,bus,api}=streamedDds(t,4096);
+  bus.afterRead=n=>{if(n===2) api.setTextureQuality('performance');};
+  const texture=await load({mipmaps:false,onPreview(){assert.fail('no preview for one level');}});
+  assert.deepEqual(uploads,[1024]);
+  assert.deepEqual(calls,[128,MiB,MiB/2]);
+  assert.deepEqual(allocations,[]);
+  assert.equal(texture.gpuBytes,MiB/2);
+  const start=128+10*MiB;
+  assert.deepEqual(texture.texture.getSource(0),bytes.subarray(start,start+MiB/2));
+  texture.dispose();
+});
+
+test('Single-level DDS shares a raw transfer without cloning or retaining the entire file',async t=>{
+  const {api,load,path,bytes,allocations,calls}=streamedDds(t,4096);
+  const [raw,full,small]=await Promise.all([api.readBytes(path,{progressive:true}),
+    load({original:true,mipmaps:false}),load({maxSize:512,mipmaps:false})]);
+  assert.deepEqual(allocations,[bytes.length]);
+  assert.equal(calls.reduce((a,b)=>a+b,0),bytes.length);
+  raw.fill(0);
+  for (const [texture,start,size] of [[full,128,8*MiB],[small,128+10.5*MiB,MiB/8]] as const) {
+    const level=texture.texture.getSource(0);
+    assert.equal(level.buffer.byteLength,size);
+    assert.deepEqual(level,bytes.subarray(start,start+size));
+    texture.dispose();
+  }
+});
+
 test('A known DDS layout isolates simultaneous raw readers and slices only the selected levels',async t=>{
   const {load,api,bytes,path,calls,allocations}=streamedDds(t,4096);
   (await load({maxSize:256})).dispose();

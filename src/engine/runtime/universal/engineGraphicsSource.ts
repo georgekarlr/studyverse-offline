@@ -411,6 +411,10 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     }
     function endFrame(){
       const drew=presented;
+      // Only telemetry needs the draw marker until PlayCanvas publishes
+      // drawCallCount at the next frameupdate. A quiet loop can skip that
+      // event altogether, so consume its marker on this frame.
+      if (!binding.collect) presented=false;
       const now=drew ? performance.now() : null;
       binding.native.expire(now);
       // The WebGPU command buffer still references the current canvas at

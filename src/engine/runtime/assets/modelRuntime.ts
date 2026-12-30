@@ -31,12 +31,13 @@ export function buildModelRuntime(needsMeasurement: boolean) {
   // native container parser for materials and images only, and give each
   // render its own references to the existing PlayCanvas meshes. Skins,
   // morph targets and specialized geometry still require a full parse.
-  function __shareModelMeshes(asset,donor){
+  function __modelMeshPlan(donor,parts){
     const data=donor?.resource?.data, gltf=data?.gltf;
     if (!data?.renders?.length || gltf?.skins?.length || data.gsplats?.some(Boolean) ||
         !gltf?.meshes || !data.materials || data.renders.length!==gltf.meshes.length ||
         gltf.meshes.some(m=>m.primitives.some(p=>p.targets?.length)) ||
-        data.renders.some(r=>!r.meshes?.length || r.meshes.some(m=>!m?.vertexBuffer))) return;
+        data.renders.some(r=>!r.meshes?.length || r.meshes.some(m=>!m?.vertexBuffer ||
+          (parts && (!parts.has(m.vertexBuffer) || m.indexBuffer?.some(b=>b && !parts.has(b))))))) return;
     // PlayCanvas appends flat materials for primitives without normals.
     // Match their native indices to authored materials, never by name.
     // If any mapping is ambiguous leave the complete parse to PlayCanvas.
@@ -61,6 +62,12 @@ export function buildModelRuntime(needsMeasurement: boolean) {
       }
       if (flat.includes(null)) return;
     }
+    return {data,count,flat};
+  }
+  function __shareModelMeshes(asset,donor){
+    const plan=__modelMeshPlan(donor);
+    if (!plan) return;
+    const {data,count,flat}=plan;
     // Take the references before parsing so the donor can unload immediately.
     const implicit=flat.indexOf(-1);
     const defaultFlat=implicit<0 ? null : data.materials[count+implicit].clone();

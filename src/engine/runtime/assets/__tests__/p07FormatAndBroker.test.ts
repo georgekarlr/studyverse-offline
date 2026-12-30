@@ -1015,9 +1015,9 @@ function modelGuest(t:TestContext,bytes:Uint8Array,cacheBudget=1<<20){
   const buffers=()=>[device.buffers.size,device.textures.size];
   return {app,api,counts,control,buffers,load,unload,path};
 }
-function modelImage(){
+function modelImage(edge=512){
   const png=makeMinimalPng();
-  for (const at of [16,20]) new DataView(png.buffer).setUint32(at,512);
+  for (const at of [16,20]) new DataView(png.buffer).setUint32(at,edge);
   return png;
 }
 
@@ -1454,17 +1454,18 @@ test('Removing a native raster during decode closes the late bitmap and leaves a
 
 // Exercise the native PlayCanvas container, mesh and texture handlers with
 // deterministic broker deliveries. Only the browser image decoder is stubbed.
-function streamedModel(t:TestContext,budgetMiB:number){
-  const path='world.glb',image=modelImage();
-  for (const offset of [16,20]) new DataView(image.buffer).setUint32(offset,2048);
-  const bytes=makeFakeGlb([image]);
+function streamedModel(t:TestContext,budgetMiB:number,images=[modelImage(2048)]){
+  const path='world.glb';
+  const bytes=makeFakeGlb(images);
   const manifest=[validateUniversalAssetBytes(path,bytes,{strictSessionGlb:true})];
   const source=buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest});
   const env=nativeAppTest(source+`
     window.deliver=__onAssetBrokerMessage;
-    const createImageBitmap=async (_source,options)=>({
-      width:options.resizeWidth??2048,height:options.resizeHeight??2048,close(){}
-    });
+    const createImageBitmap=async (image,options)=>{
+      const source=image.parts?.[0];
+      const width=image.width ?? new DataView(source.buffer,source.byteOffset).getUint32(16);
+      return {width:options.resizeWidth??width,height:options.resizeHeight??width,close(){}};
+    };
   `);
   Object.assign(env.device,{maxTextureSize:4096,_isImageBrowserInterface:()=>true,supportsImageBitmap:false});
   const {sdk,mockWindow}=env;
@@ -1527,7 +1528,70 @@ test('Two worlds share native model residency without bypassing revision, estima
   assert.equal(asset.loaded,false);
 });
 
-test('A managed quality switch borrows native meshes only when the full replacement fits',async t=>{
+for (const mode of ['exact','short','modified','custom']) test(
+  'World reserves only reusable native GLB parts with '+mode+' budget or sampler state',async t=>{
+    const {app,api,sdk,world,path,counts}=streamedModel(t,96,[modelImage(2048),modelImage(1024)]);
+    const tracker=sdk.createResourceTracker();
+    const w=world(mode==='custom'?{gpuBytes:()=>12*1024**2}:{});
+    await w.transitionTo('model');
+    const old=w.getResource(path);
+    const mesh=old.resource.data.renders[0].meshes[0];
+    const [large,unchanged]=old.resource.textures.map((a:Asset)=>a.resource);
+    const original=w.getZoneState().gpuBytes;
+    assert.equal(original,large.gpuSize+unchanged.gpuSize+102);
+    await w.transitionTo('empty');
+    await new Promise(resolve=>setTimeout(resolve,40));
+    if(mode==='modified') unchanged.flipY=!unchanged.flipY;
+    // One new 1024 map fits exactly. Neither a second map nor the mesh fits.
+    tracker.retain('other',{}, {bytes:72*1024**2-original-unchanged.gpuSize+(mode==='short'?1:0)});
+    api.setTextureQuality('performance');
+    await w.transitionTo('model');
+    const next=w.getResource(path);
+    assert.equal(counts.reads,mode==='exact'?1:2);
+    assert.equal(next.resource.data.renders[0].meshes[0]===mesh,mode==='exact');
+    assert.equal(next.resource.textures[1].resource===unchanged,mode==='exact');
+    assert.equal(old.loaded,false);
+    assert.equal(w.getZoneState().gpuBytes,next.resource.textures[1].resource.gpuSize*2+102);
+    w.dispose();tracker.disposeAll();
+    assert.equal(app.assets.list().length,0);
+  });
+
+for (const cancel of [false,true]) test(
+  'Borrowed GLB parts survive the original world until the neighbor '+(cancel?'cancels':'loads'),async t=>{
+    const {app,api,sdk,world,path,counts}=streamedModel(t,96,[modelImage(2048),modelImage(1024)]);
+    const first=world(),next=world(),tracker=sdk.createResourceTracker();
+    await first.transitionTo('model');
+    const donor=first.getResource(path),map=donor.resource.textures[1].resource;
+    tracker.retain('other',{}, {bytes:37*1024**2});
+    api.setTextureQuality('performance');
+    assert.equal(api.release(path),true);
+    let reply:(()=>void)|undefined;
+    counts.deliver=send=>{reply=send;};
+    await next.transitionTo('near');
+    await new Promise(resolve=>setTimeout(resolve,40));
+    assert.ok(reply,'incremental allocation fits the prefetch budget');
+    first.dispose();
+    assert.equal(donor.loaded,true);
+    if (cancel) {
+      next.dispose();
+      reply();
+      await new Promise(resolve=>setTimeout(resolve,0));
+      assert.equal(donor.loaded,false);
+      assert.equal(app.assets.list().length,0);
+      tracker.disposeAll();
+      return;
+    }
+    reply();
+    await next.transitionTo('model');
+    const model=next.getResource(path);
+    assert.equal(model.resource.textures[1].resource,map);
+    assert.equal(model.resource.textures[0].resource.width,1024);
+    assert.equal(donor.loaded,false);
+    next.dispose();tracker.disposeAll();
+    assert.equal(app.assets.list().length,0);
+  });
+
+test('A managed quality switch borrows native meshes only when the incremental allocation fits',async t=>{
   const {api,sdk,world,path,counts}=streamedModel(t,96);
   for (const tight of [false,true]){
     const tracker=sdk.createResourceTracker();

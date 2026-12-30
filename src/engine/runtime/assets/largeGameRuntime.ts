@@ -296,11 +296,11 @@ export const LARGE_GAME_RUNTIME = String.raw`
   }
 
   // These buffers remain owned by the cache. Read their headers directly
-  // and copy just the selected tail before handing any memory to PlayCanvas.
+  // and copy just the selected levels before handing any memory to PlayCanvas.
   function __residentDds(clean,opts) {
     const inline=__inlineAssetStore.get(clean);
     if (inline) return {bytes:inline.bytes,offset:0};
-    if (!__isPathProtected(clean)) return;
+    if (opts.mipmaps!==false && !__isPathProtected(clean)) return;
     const cached=__cachedEncodedEntries.get(clean);
     if (cached?.revision===__assetRevision(opts)) return {bytes:cached.bytes,offset:0};
   }
@@ -316,13 +316,19 @@ export const LARGE_GAME_RUNTIME = String.raw`
   // can still fall again between delivery and the native texture upload.
   async function __readWholeDds(clean,opts,select,stop) {
     let offset=0;
-    function suffix(bytes) {
-      const start=select(bytes);
-      offset=start>128 ? start : 0;
-      return offset;
+    function extract(bytes) {
+      const mip=select(bytes);
+      if (opts.mipmaps===false) {
+        offset=mip.offset;
+        return bytes.slice(offset,offset+mip.length);
+      }
+      if (mip.offset>128) {
+        offset=mip.offset;
+        return bytes.slice(offset);
+      }
     }
     const bytes=await __requestFromHost(clean,'bytes',{...opts,cache:false,progressive:true},
-      select ? suffix : true,stop);
+      select ? extract : true,stop);
     return bytes && {bytes,offset};
   }
   async function __readDdsHeader(pc,clean,meta,opts,limit) {
@@ -336,10 +342,10 @@ export const LARGE_GAME_RUNTIME = String.raw`
     function inspect(bytes) {
       return layout ??= __ddsLayout(pc,bytes,meta,__assetRevision(opts));
     }
-    const whole=(meta.byteLength<=__chunkBytes && !mayCrop) || __preferWholeDds(clean,opts)
+    const whole=(opts.mipmaps!==false && meta.byteLength<=__chunkBytes && !mayCrop) || __preferWholeDds(clean,opts)
       ? await __readWholeDds(clean,opts,bytes=>{
         const {mips}=inspect(bytes);
-        return mips[__ddsIndex(mips,limit)].offset;
+        return mips[__ddsIndex(mips,limit)];
       }) : null;
     const header=whole?.bytes || await __requestRangeFromHost(clean,0,128,opts);
     __checkAssetWork(opts.signal);
@@ -366,7 +372,7 @@ export const LARGE_GAME_RUNTIME = String.raw`
     // at a smaller authored level while another caller still needs the top.
     if (!__fixedTextureSize(opts)) limit=Math.min(limit,__textureLimit());
     const first=__ddsFirstLevel(device,mips,limit,opts.maxSize!=null && !opts.original);
-    return {mips,first,format,whole,reuse,native:native && !first && !opts.onPreview,edge:Math.max(mips[first].w,mips[first].h)};
+    return {mips,first,format,whole,reuse,native:native && !first && !opts.onPreview && opts.mipmaps!==false,edge:Math.max(mips[first].w,mips[first].h)};
   }
   function __ddsIndex(mips,limit,hardLimit) {
     let first=mips.findIndex(m=>Math.max(m.w,m.h)<=limit);
@@ -388,17 +394,23 @@ export const LARGE_GAME_RUNTIME = String.raw`
   // The registry key includes the application, revision and sharing policy.
   // Copy only the retained levels. A small texture must neither pin the full
   // donor buffer nor expose mutable source bytes through another handle.
-  function __copyDdsLevels(app,base,mips,first,format,length,allowUpgrade) {
+  function __copyDdsLevels(app,base,mips,first,format,length,allowUpgrade,single=false) {
     // Prefer the largest overlap. An upgrade needs a range source for
     // missing levels, while a downgrade already has everything it needs.
-    const end=allowUpgrade ? mips.length : first;
+    const end=single ? first+1 : allowUpgrade ? mips.length : first;
     for (let i=0;i<end;i++) {
-      if (i===first) continue;
+      if (i===first && !single) continue;
       const asset=app.assets.getByUrl(base+'/'+Math.max(mips[i].w,mips[i].h));
       const texture=asset?.resource;
       if (!texture || !asset.loaded || !__textureOwners.has(asset) || texture.device!==app.graphicsDevice ||
           texture.format!==format || texture.width!==mips[i].w || texture.height!==mips[i].h ||
           texture.numLevels!==mips.length-i || typeof texture.getSource!=='function') continue;
+      if (single) {
+        const source=texture.getSource(first-i);
+        if (source instanceof Uint8Array && source.byteLength===mips[first].length)
+          return {bytes:source.slice()};
+        continue;
+      }
       const tail=Math.max(i,first), levels=[];
       for (let j=tail;j<mips.length;j++) {
         const source=texture.getSource(j-i);
@@ -411,9 +423,53 @@ export const LARGE_GAME_RUNTIME = String.raw`
       return {tail,bytes};
     }
   }
+  function __ddsTexture(pc,device,format,mip,levels) {
+    return new pc.Texture(device,{
+      width:mip.w,height:mip.h,format,levels,
+      mipmaps:levels.length>1,numLevels:levels.length,
+      minFilter:levels.length>1 ? pc.FILTER_LINEAR_MIPMAP_LINEAR : pc.FILTER_LINEAR
+    });
+  }
+  // Single-level textures never need a tail or a temporary preview. Use
+  // available bytes or a matching live chain before requesting one range.
+  async function __openDdsLevel(app,pc,clean,opts,selection,selectLevel,length) {
+    const device=app.graphicsDevice, {format,mips}=selection;
+    const shared=selection.reuse && __textureBase(clean,__assetRevision(opts),true);
+    let first=selection.first, whole=selection.whole;
+    while (first>=0) {
+      const mip=mips[first];
+      let data;
+      if (whole?.offset && whole.offset!==mip.offset) whole=null;
+      whole ??= __residentDds(clean,opts);
+      if (!whole && shared)
+        data=__copyDdsLevels(app,shared,mips,first,format,length,false,true)?.bytes;
+      if (!data && !whole && __preferWholeDds(clean,opts))
+        whole=await __readWholeDds(clean,opts,()=>mip);
+      if (!data && !whole) {
+        data=await __collectStream(clean,{...mip,signal:opts.signal,priority:opts.priority,
+          revision:opts.revision,readAhead:true},through=>{
+          if (device.contextLost) throw Error('Texture upload stopped.');
+          if (typeof opts.onProgress==='function') opts.onProgress(through,mip.length);
+          return selectLevel(mips,first,true)!==first;
+        });
+      }
+      __checkAssetWork(opts.signal);
+      if (device.contextLost) throw Error('Texture upload stopped.');
+      // A quality drop during the transfer can move the registry key or
+      // redirect to an existing texture. Discard only the superseded level.
+      const selected=selectLevel(mips,first);
+      if (selected!==first) {first=selected;continue;}
+      if (whole) data=whole.offset ? whole.bytes : whole.bytes.slice(mip.offset,mip.offset+mip.length);
+      if (data?.byteLength!==mip.length) throw Error('Incomplete texture.');
+      const texture=__ddsTexture(pc,device,format,mip,[data]);
+      __recordTextureReduction(length-128-mip.length);
+      return {texture,gpuBytes:mip.length};
+    }
+  }
   async function __openDds(app,clean,opts,selection,base,selectLevel) {
     const {pc}=__engineFor(app), device=app.graphicsDevice;
     const length=__assetManifest.get(clean).byteLength, {format,mips}=selection;
+    if (opts.mipmaps===false) return __openDdsLevel(app,pc,clean,opts,selection,selectLevel,length);
     let first=selection.first;
     let whole=selection.whole || (first && __residentDds(clean,opts));
     const preferWhole=!whole && __preferWholeDds(clean,opts);
@@ -423,7 +479,7 @@ export const LARGE_GAME_RUNTIME = String.raw`
     if (!whole && !bytes && (selection.native || (!first && length<=__chunkBytes) || preferWhole)) {
       // Probe without moving the registry key while the full read is shared.
       // Skip only if the new first level lies beyond the received bytes.
-      whole=await __readWholeDds(clean,opts,first && (()=>mips[first].offset),selection.native && (through=>
+      whole=await __readWholeDds(clean,opts,first && (()=>mips[first]),selection.native && (through=>
         mips[selectLevel(mips,first,true)].offset>through+128));
       if (!whole) {
         first=selectLevel(mips,first);
@@ -469,11 +525,7 @@ export const LARGE_GAME_RUNTIME = String.raw`
     }
     function create(index) {
       const chain=index===first ? levels : levels.slice(index-first);
-      return new pc.Texture(device,{
-        width:mips[index].w,height:mips[index].h,format,levels:chain,
-        mipmaps:chain.length>1,numLevels:chain.length,
-        minFilter:chain.length>1 ? pc.FILTER_LINEAR_MIPMAP_LINEAR : pc.FILTER_LINEAR
-      });
+      return __ddsTexture(pc,device,format,mips[index],chain);
     }
     if (previews) opts.signal.addEventListener('abort',dispose,{once:true});
     try {

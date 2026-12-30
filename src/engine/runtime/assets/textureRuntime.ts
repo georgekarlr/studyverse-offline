@@ -414,7 +414,7 @@ export const TEXTURE_RUNTIME = String.raw`
   }
 
   function __textureBase(clean,revision,compressed,opts) {
-    const variant=compressed ? [] : [opts?.srgb!==false,opts?.mipmaps!==false];
+    const variant=compressed ? [opts?.mipmaps!==false] : [opts?.srgb!==false,opts?.mipmaps!==false];
     if (opts?.shared===false || (compressed && typeof opts?.onPreview==='function')) variant.push(++__privateAssetId);
     return 'studyverse-texture/'+encodeURIComponent(JSON.stringify([clean,revision,variant]));
   }
@@ -427,6 +427,9 @@ export const TEXTURE_RUNTIME = String.raw`
     if (!meta) throw Error('Choose a declared texture.');
     const cap=Math.min(__textureLimit(opts),app.graphicsDevice.maxTextureSize);
     const compressed=/\.dds$/i.test(clean);
+    // With one level there is no preview pass to isolate. Keep sharing
+    // and automatic downscaling available to a general-purpose loader.
+    if (compressed && opts.mipmaps===false && opts.onPreview) opts={...opts,onPreview:undefined};
     const base=__textureBase(clean,__assetRevision(opts),compressed,opts);
     // Resolve hard caps independently before joining a shared registry load.
     const dds=compressed ? await __selectDds(app,clean,meta,opts,cap,base) : null;

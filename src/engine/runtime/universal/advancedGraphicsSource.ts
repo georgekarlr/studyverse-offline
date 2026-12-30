@@ -297,8 +297,8 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
       if (!destroying) apply(null);
     };
   }
-  // Low is a ceiling. Only reuse an authored spatial effect. Creating
-  // SMAA here would add three passes and asynchronous lookup textures.
+  // Keep Low single-sampled. Some WebGL2 devices round 2x MSAA up
+  // to 4x. Reuse an enabled spatial effect without adding a new pass.
   function cameraAA(frame,device) {
     const {rendering,taa}=frame;
     let original;
@@ -315,8 +315,6 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
       let target=1;
       if (restore) target=samples;
       else if (level==='high' && !useTaa && !useSmaa) target=Math.min(device.maxSamples || 1,4);
-      else if (level==='low' && !useSmaa && samples>1 && device.deviceType==='webgl2')
-        target=Math.min(device.maxSamples || 1,2);
       let changed=false;
       if (taa && taa.enabled!==useTaa) {taa.enabled=useTaa;changed=true;}
       if (smaa && smaa.enabled!==useSmaa) {smaa.enabled=useSmaa;changed=true;}

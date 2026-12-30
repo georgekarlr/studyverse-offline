@@ -306,15 +306,15 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
         path:tx.path,revision:tx.revision});
       __evictUnprotectedEncodedCache(tx.path);
     }
-    // A decoder can select a suffix synchronously, before a public reader
+    // A decoder can extract its levels synchronously, before a public reader
     // can mutate or transfer the full buffer. Only one full consumer owns it.
     let available=!cache;
     for (const c of pendingCallers) {
       if (c.abortCleanup) c.abortCleanup();
       if (bytes && pendingCallers.length>1 && typeof c.consume==='function') {
         try {
-          const offset=c.consume(value);
-          if (offset) {c.resolve(value.slice(offset));continue;}
+          const selected=c.consume(value);
+          if (selected) {c.resolve(selected);continue;}
         } catch (error) {c.reject(error);continue;}
       }
       c.resolve(bytes && !available ? Uint8Array.from(value) : value);

@@ -1193,6 +1193,35 @@ test('An on-demand app redraws once after a native resize, scale change or resto
   app.fire('destroy');runCleanups();
 });
 
+for(const fps of ['unlimited','60']) test('Quiet on-demand frames cannot drive idle resolution changes at '+fps,()=>{
+  let reads=0;
+  const env=loadGuestSdkInMockEnv({clockRead:()=>reads++});
+  const {app,sdk,applyGraphics,profiler,runCleanups}=performanceApp(env);
+  const frame={app,rendering:{renderTargetScale:1,samples:1},update(){}};
+  const off=sdk.registerGraphicsEffects({cameraFrame:frame});
+  let active=false;
+  const loop=sdk.createLoop(()=>active,{requestRender:true,emitTelemetry:false});
+  loop.start(app);
+  applyGraphics('auto',{dynamic:'on',fps});
+  for(let expected=1;expected<=2;expected++){
+    app.renderNextFrame=true;
+    app.step(40);
+    reads=0;
+    for(let i=0;i<200;i++){
+      app.step(40);
+      assert.equal(profiler.enabled,false);
+    }
+    assert.equal(reads,0);
+    assert.equal(app.draws,expected);
+    assert.equal(frame.rendering.renderTargetScale,1);
+  }
+  // Sustained, genuinely slow presentations still trigger load relief.
+  active=true;
+  for(let i=0;i<70;i++) app.step(40);
+  assert.ok(frame.rendering.renderTargetScale<1);
+  loop.dispose();off();app.fire('destroy');runCleanups();
+});
+
 test('Native shadow and camera changes share one on-demand redraw and defer while paused',()=>{
   const {app,sdk,applyGraphics,runCleanups}=performanceApp();
   const loop=sdk.createLoop(()=>false,{requestRender:true,emitTelemetry:false});
@@ -1505,10 +1534,10 @@ test('PlayCanvas evaluates rigid tracks and gameplay pause preserves authored an
   app.destroy();runCleanups();
 });
 
-test('SDK 4.34 profiles install only their selected PlayCanvas systems and loaders',()=>{
+test('SDK 4.35 profiles install only their selected PlayCanvas systems and loaders',()=>{
   for (const profile of ['lightweight-2d',undefined]) {
     const {sdk,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'4.34.0');
+    assert.equal(sdk.SDK_VERSION,'4.35.0');
     const app=create({profile});
     assert.ok(app instanceof PlayCanvas.AppBase);
     const world=profile!=='lightweight-2d';
@@ -2594,16 +2623,19 @@ for (const backend of ['webgl2','webgpu'] as const) test('Low never installs a n
   const camera=new PlayCanvas.Entity('camera',app);
   app.root.addChild(camera);camera.addComponent('camera');
   const frame=new PlayCanvas.CameraFrame(app,camera.camera!);
+  frame.rendering.samples=4;
   const off=sdk.registerGraphicsEffects({cameraFrame:frame});
   for (const level of ['low','high','low','off','low']) {
     applyGraphics('auto',{dynamic:'off',antiAliasing:level});
     assert.equal(frame.getEffect('smaa'),undefined);
     assert.equal(frame.rendering.samples,level==='high'?4:1);
   }
-  off();frame.destroy();app.destroy();runCleanups();
+  off();
+  assert.equal(frame.rendering.samples,4);
+  frame.destroy();app.destroy();runCleanups();
 });
 
-test('Low caps authored samples without enabling disabled effects or waking an unchanged scene',()=>{
+test('Low uses one sample without enabling disabled effects or waking an unchanged scene',()=>{
   const {app,sdk,applyGraphics,runCleanups}=performanceApp();
   const loop=sdk.createLoop(()=>false,{requestRender:true,emitTelemetry:false});
   loop.start(app);
@@ -2617,7 +2649,7 @@ test('Low caps authored samples without enabling disabled effects or waking an u
   frame.rendering.samples=4;
   applyGraphics('auto',{dynamic:'off',antiAliasing:'low'});
   app.step(16);app.step(16);
-  assert.deepEqual([frame.rendering.samples,smaa.enabled,app.draws],[2,false,1]);
+  assert.deepEqual([frame.rendering.samples,smaa.enabled,app.draws],[1,false,1]);
   off();
   assert.equal(frame.rendering.samples,4);
   loop.dispose();app.fire('destroy');runCleanups();
