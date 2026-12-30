@@ -1,10 +1,32 @@
 import { glbImageSources } from './glbImageSources.js';
 import { jpegDimensions } from './jpegDimensions.js';
 
-// Inject the native container hooks only for projects that declare GLB assets.
-export const MODEL_RUNTIME = String.raw`
+// Only sources without inspected image metadata need to derive it from the
+// parser's buffer. Verified projects omit these scanners from the guest.
+const measureImages = String.raw`
   const __jpegDimensions=(${jpegDimensions.toString()});
   const __glbImageSources=(${glbImageSources.toString()});
+  function __measureImages(doc,buffer){
+    const slots=__glbImageSources(doc,buffer);
+    for (let i=0;i<slots.length;i++) {
+      const slot=slots[i];
+      if (!slot.used || slot.source!==i) continue;
+      const image=doc.images[i], view=doc.bufferViews[image.bufferView], offset=view.byteOffset||0;
+      if (image.mimeType==='image/jpeg') {
+        const dims=__jpegDimensions(buffer.subarray(offset,offset+view.byteLength));
+        if (dims && !dims.exif) {slot.width=dims.width;slot.height=dims.height;}
+      } else if (view.byteLength>=24) {
+        const header=new DataView(buffer.buffer,buffer.byteOffset+offset,24);
+        slot.width=header.getUint32(16);slot.height=header.getUint32(20);
+      }
+    }
+    return slots;
+  }
+`;
+
+export function buildModelRuntime(needsMeasurement: boolean) {
+  return String.raw`
+  ${needsMeasurement ? measureImages : ''}
   // A different texture limit does not change rigid geometry. Ask the
   // native container parser for materials and images only, and give each
   // render its own references to the existing PlayCanvas meshes. Skins,
@@ -108,10 +130,26 @@ export const MODEL_RUNTIME = String.raw`
     const size=Math.min(group.edge,limit);
     return size===group.first ? base : 'studyverse-model/'+size+'/'+base;
   }
-  async function __loadModelVariant(app,clean,base,revision,opts,buffer){
+  // Only the first registry URL can change size before parsing. A cancelled
+  // caller must not force an upload, even if it started the transfer.
+  function __selectModelSize(work){
+    const cap=__textureLimit();
+    let fixed,automatic;
+    for (const request of work.sizes) {
+      if (request.signal?.aborted) continue;
+      if (request.fixed) fixed ??= request.limit;
+      else {
+        request.limit=Math.min(request.limit,cap);
+        automatic ??= request.limit;
+      }
+    }
+    work.sizes=null;
+    return fixed ?? automatic;
+  }
+  async function __loadModelVariant(app,clean,base,revision,opts,layout,buffer){
     const state=__engineFor(app), {pc,loading}=state, registry=app.assets;
     const groups=state.modelGroups ??= new Map();
-    let limit=Math.min(app.graphicsDevice.maxTextureSize || 8192,__textureLimit(opts));
+    const limit=Math.min(app.graphicsDevice.maxTextureSize || 8192,__textureLimit(opts));
     let group=groups.get(base);
     const size=group ? Math.min(group.edge,limit) : limit;
     const ready=__registeredModel(app,group,size);
@@ -125,11 +163,14 @@ export const MODEL_RUNTIME = String.raw`
       // container whose queued images have already been discarded.
       await __awaitEngineLoad(retiring.promise.catch(()=>{}),opts.signal);
       __checkAssetWork(opts.signal);
-      return __loadModelVariant(app,clean,base,revision,opts,buffer);
+      return __loadModelVariant(app,clean,base,revision,opts,layout,buffer);
     }
+    const request=!group && {limit,fixed:__fixedTextureSize(opts),signal:opts.signal};
+    if (request && retiring?.sizes) retiring.sizes.push(request);
     const result=await __joinEngineLoad(loading,url,opts,async(controller,work)=>{
       const initial=!group;
-      group ??= {path:clean,live:new Map(),pending:0,edge:0,first:0};
+      if (initial) work.sizes=[request];
+      group ??= {path:clean,layout,live:new Map(),pending:0,edge:0,first:0};
       group.pending++;
       try {
         const cached=__cachedEncodedEntries.get(clean);
@@ -141,27 +182,22 @@ export const MODEL_RUNTIME = String.raw`
           signal:controller.signal,priority:opts.priority,revision,cache:false
         },true);
         if (controller.signal.aborted) throw Error('Asset request aborted.');
-        // The first container has no size-specific registry key yet. If a
-        // solitary caller lowered automatic quality during transport, avoid
-        // decoding the discarded high-resolution images altogether. Never
-        // increase the admission cost or change an explicit or shared load.
-        if (initial && work.users===1 && opts.maxSize==null && !opts.original)
-          limit=Math.min(limit,__textureLimit());
+        const cap=initial ? __selectModelSize(work) : limit;
         const existing=registry.getByUrl(url);
         const asset=existing || new pc.Asset('container','container',{url,filename:clean});
         const dimensions={edge:0};
         const releaseMeshes=__shareModelMeshes(asset,group.live.values().next().value);
-        const finishImages=__limitModelImages(app,asset,opts,work,limit,dimensions,group);
+        const finishImages=__limitModelImages(app,asset,opts,work,cap,dimensions,group);
         await __loadNativeSource(registry,asset,contents,work,!existing,failed=>{
           finishImages?.(failed);
           releaseMeshes?.(failed);
         });
         if (initial) {
           group.edge=dimensions.edge;
-          group.first=Math.min(limit,group.edge);
+          group.first=Math.min(cap,group.edge);
         }
         __rememberModelBytes(group,revision,contents);
-        const selected=Math.min(limit,group.edge);
+        const selected=Math.min(cap,group.edge);
         __rememberModel(groups,base,group,selected,asset);
         return {asset,selected,edge:group.edge,buffer:initial ? contents : null};
       } finally {
@@ -170,28 +206,13 @@ export const MODEL_RUNTIME = String.raw`
       }
     });
     __checkAssetWork(opts.signal);
-    return Math.min(limit,result.edge)===result.selected ? result.asset :
-      __loadModelVariant(app,clean,base,revision,opts,result.buffer);
+    if (Math.min(request ? request.limit : limit,result.edge)===result.selected) return result.asset;
+    return __loadModelVariant(app,clean,base,revision,opts,layout,result.buffer);
   }
 
-  // Each native container owns its texture assets. Only immutable, original
-  // pixels can have the same size across different model caps. Keep them
-  // within this application's path + revision group, until the last unload.
+  // Each container owns its GPU textures. Only the original image can
+  // supply other variants in this application's path and revision group.
   let __modelSequence=0;
-  function __retainModelImage(sources,index,pixels,asset){
-    pixels.refs++;
-    asset.once('unload',()=>{
-      if (--pixels.refs) return;
-      if (sources.get(index)===pixels) sources.delete(index);
-      pixels.image.close?.();
-    });
-  }
-  function __modelImageSize(bytes,type){
-    if (type==='image/jpeg') return __jpegDimensions(bytes,true) || {};
-    if (bytes.byteLength<24) return {};
-    const header=new DataView(bytes.buffer,bytes.byteOffset,24);
-    return {width:header.getUint32(16),height:header.getUint32(20)};
-  }
   function __limitModelImages(app,model,opts,work,limit,dimensions,group){
     if (model.options?.image) return;
     const original=model.options, registry=app.assets, state=__engineFor(app);
@@ -231,7 +252,8 @@ export const MODEL_RUNTIME = String.raw`
     }
     function retain(job,asset,source){
       job.source=source;
-      __retainModelImage(group.images,job.index,source,asset);
+      source.refs++;
+      asset.once('unload',()=>__releasePixels(group.images,source));
       children.add(asset);
     }
     function textureAsset(job){
@@ -254,10 +276,21 @@ export const MODEL_RUNTIME = String.raw`
     async function decode(job,buffer){
       if (work.discard) return skip(job);
       if (reuse(job)) return;
-      const view=documentData.bufferViews[job.image.bufferView], type=job.image.mimeType;
-      const bytes=buffer.subarray(view.byteOffset||0,(view.byteOffset||0)+view.byteLength);
-      const meta=__modelImageSize(bytes,type), asset=textureAsset(job);
-      const bitmap=await __decodeBitmap(bytes,type,meta,limit,signal,__imageParser(app),asset);
+      const meta=group.layout[job.index], asset=textureAsset(job);
+      const original=group.images.get(job.index);
+      let bitmap;
+      if (original && original.edge>limit) {
+        // The original container may unload while the browser resizes.
+        original.refs++;
+        try { bitmap=await __resizeOriginal(app,original.image,limit,signal); }
+        finally { __releasePixels(group.images,original); }
+        if (!bitmap && (work.discard || signal.aborted)) return skip(job);
+      }
+      if (!bitmap) {
+        const view=documentData.bufferViews[job.image.bufferView], offset=view.byteOffset||0;
+        bitmap=await __decodeBitmap(buffer.subarray(offset,offset+view.byteLength),
+          job.image.mimeType,meta,limit,signal,__imageParser(app),asset);
+      }
       if (work.discard || signal.aborted || __assetDisposed || !app.graphicsDevice) {
         bitmap.close?.();
         return skip(job);
@@ -265,16 +298,17 @@ export const MODEL_RUNTIME = String.raw`
       const actual=Math.max(bitmap.width,bitmap.height);
       const edge=Math.max(meta.width||0,meta.height||0,__textureSizes.get(meta)||0,actual);
       dimensions.edge=Math.max(dimensions.edge,edge);
-      const source={image:bitmap,refs:0,edge};
+      const source={key:job.index,image:bitmap,refs:0,edge};
       try {open(job,asset,source);}
       catch (error) {if (!job.source) bitmap.close?.();throw error;}
-      if (edge===actual) group.images.set(job.index,source);
+      if (edge===actual && source.refs) {
+        source.image=asset.resource.getSource?.() ?? bitmap;
+        group.images.set(job.index,source);
+      }
     }
     function loadImages(buffer){
       if (!pending) return;
-      // Compare embedded payloads just once per live path and revision. Keep
-      // only source indices and color roles, never the GLB or pixel bytes.
-      const layout=group.layout ??= __glbImageSources(documentData,buffer);
+      const layout=${needsMeasurement ? 'group.layout ??= __measureImages(documentData,buffer)' : 'group.layout'};
       for (let i=0;i<layout.length;i++) {
         const job=pending[i], slot=layout[i];
         if (!job.targets) continue;
@@ -350,3 +384,4 @@ export const MODEL_RUNTIME = String.raw`
     };
   }
 `;
+}

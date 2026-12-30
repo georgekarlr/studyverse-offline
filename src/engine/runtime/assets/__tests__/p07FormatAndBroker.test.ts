@@ -58,7 +58,8 @@ function makeMinimalPng(width = 1, height = 1): Uint8Array {
 
 function makeFakeGlb(images:Uint8Array[]=[],sources=images.map((_,index)=>index),
   imageViews=images.map((_,i)=>i),colors=[0],implicit=false): Uint8Array {
-  let binLen=48;
+  const mapped=sources.length>0 && !implicit;
+  let binLen=mapped?72:48;
   const views=images.map(image=>{
     const byteOffset=binLen;
     binLen+=Math.ceil(image.byteLength/4)*4;
@@ -68,7 +69,7 @@ function makeFakeGlb(images:Uint8Array[]=[],sources=images.map((_,index)=>index)
     asset: { version: '2.0' },
     scenes: [{ nodes: [0] }],
     nodes: [{ mesh: 0 }],
-    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1, material:sources.length&&!implicit?0:undefined }] }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0, TEXCOORD_0:mapped?2:undefined }, indices: 1, material:mapped?0:undefined }] }],
     buffers: [{ byteLength: binLen }],
     ...(images.length ? {
       images:imageViews.map(i=>({bufferView:i+2,mimeType:'image/png',name:'surface'})),
@@ -80,10 +81,12 @@ function makeFakeGlb(images:Uint8Array[]=[],sources=images.map((_,index)=>index)
       { buffer: 0, byteOffset: 0, byteLength: 36, target: 34962 },
       { buffer: 0, byteOffset: 36, byteLength: 12, target: 34963 },
       ...views,
+      ...(mapped?[{buffer:0,byteOffset:48,byteLength:24,target:34962}]:[]),
     ],
     accessors: [
       { bufferView: 0, byteOffset: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] },
       { bufferView: 1, byteOffset: 0, componentType: 5123, count: 3, type: 'SCALAR' },
+      ...(mapped?[{bufferView:2+images.length,componentType:5126,count:3,type:'VEC2'}]:[]),
     ],
   });
   const enc = new TextEncoder();
@@ -476,7 +479,7 @@ test('P07: repository roundtrips quota-backed Adventure & Independent assets, bi
     }
   );
   assert.equal(advSaved.universalAssets.length, 2);
-  const expectedLayout={geometryBytes:78,uint8Indices:0,textureSizes:[]};
+  const expectedLayout={geometryBytes:78,uint8Indices:0,textureSizes:[],images:[]};
   const savedSource=createRepositoryAssetByteSource(repo,advSaved.module.id,advSaved.manifest!);
   assert.deepEqual(savedSource.getDescriptor('surface.glb')?.modelGpu,expectedLayout);
   assert.equal(advSaved.universalAssets[0]?.descriptor.path, 'shaders/water.wgsl');
@@ -956,16 +959,17 @@ function modelGuest(t:TestContext,bytes:Uint8Array,cacheBudget=1<<20){
   Object.assign(device,{_isImageBrowserInterface:()=>true,supportsImageBitmap:true,maxTextureSize:2048});
   const app=new AppBase(device.canvas);
   app.init(Object.assign(new AppOptions(),{graphicsDevice:device,componentSystems:[RenderComponentSystem],resourceHandlers:[TextureHandler,ContainerHandler],devtools:false}));
-  const counts={reads:0,decodes:0,closed:0};
+  const counts={reads:0,decodes:0,resizes:0,closed:0};
   const control={before:async(_index:number)=>{}};
   const old=Object.getOwnPropertyDescriptor(globalThis,'createImageBitmap');
   Object.defineProperty(globalThis,'createImageBitmap',{configurable:true,value:async(_blob:Blob,opts:ImageBitmapOptions)=>{
+    if (!(_blob instanceof Blob)) counts.resizes++;
     await control.before(++counts.decodes);
     return {width:opts.resizeWidth??512,height:opts.resizeHeight??512,close(){counts.closed++;}};
   }});
   const path='surface.glb';
   const script=buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest:[
-    {path,mimeType:'model/gltf-binary',byteLength:bytes.byteLength}
+    validateUniversalAssetBytes(path,bytes,{strictSessionGlb:true})
   ]});
   const win={__STUDYVERSE_POLICY__:{encodedCacheBudgetBytes:cacheBudget},addEventListener(){},removeEventListener(){},
     parent:{postMessage(message:{type:string}){
@@ -1109,7 +1113,7 @@ test('Native model accounting deduplicates mesh buffers and texture aliases acro
   const low=await load(128), high=await load(512);
   const mesh=low.resource.data.renders[0].meshes[0];
   const geometry=mesh.vertexBuffer.numBytes+mesh.indexBuffer[0].numBytes;
-  assert.equal(geometry,78);
+  assert.equal(geometry,102); // Three UV pairs add 24 bytes to the triangle.
   assert.equal(high.resource.data.renders[0].meshes[0],mesh);
   const lowBytes=low.resource.textures[0].resource.gpuSize*2;
   const highBytes=high.resource.textures[0].resource.gpuSize*2;
@@ -1166,13 +1170,14 @@ test('Validated GLB layout survives draft delivery and counts mip sources by eff
   const plain=makeFakeGlb();
   const drafts=await prepareUniversalProjectAssets([{path:'simple.glb',bytes:plain}],[]);
   const entry=createUniversalDraftAssetByteSource(drafts).getDescriptor('simple.glb');
-  assert.deepEqual(entry?.modelGpu,{geometryBytes:78,uint8Indices:0,textureSizes:[]});
+  assert.deepEqual(entry?.modelGpu,{geometryBytes:78,uint8Indices:0,textureSizes:[],images:[]});
   const session=await prepareUniversalSessionDraft([{path:'simple.glb',bytes:plain}],[]);
   assert.deepEqual(createCandidateAssetByteSource(session).list()[0].modelGpu,entry?.modelGpu);
   const images=Array.from({length:4},()=>makeMinimalPng());
   const data=makeFakeGlb(images,undefined,undefined,[0,1,2],true);
   const {modelGpu}=validateUniversalAssetBytes('model.glb',data,{strictSessionGlb:true});
-  assert.deepEqual(modelGpu,{geometryBytes:78,uint8Indices:0,textureSizes:[1,1,1,1,1,1]});
+  assert.deepEqual(modelGpu,{geometryBytes:78,uint8Indices:0,textureSizes:[1,1,1,1,1,1],
+    images:[0,0,0,3].map((source,i)=>({source,srgb:i<3,width:1,height:1}))});
   let checks=0;
   const summary=await decodeSessionGlbAsync(data,{profile:'universal',decodeImage:async()=>{
     checks++;
@@ -1185,6 +1190,9 @@ test('Validated GLB layout survives draft delivery and counts mip sources by eff
   const api=new Function('window',script+';return window.StudyVerseAssets;')({addEventListener(){},removeEventListener(){}});
   const meta=api.getMetadata('model.glb');
   assert.deepEqual(meta.modelGpu,modelGpu);
+  assert.doesNotMatch(script,/__glbImageSources|__jpegDimensions|__measureImages/);
+  assert.ok(Object.isFrozen(meta.modelGpu.images));
+  assert.ok(meta.modelGpu.images.every(Object.isFrozen));
   assert.ok(Object.isFrozen(meta.modelGpu.textureSizes));
   assert.ok(Object.isFrozen(meta.modelGpu));
   api.dispose();
@@ -1360,8 +1368,7 @@ function streamedModel(t:TestContext,budgetMiB:number){
   const path='world.glb',image=modelImage();
   for (const offset of [16,20]) new DataView(image.buffer).setUint32(offset,2048);
   const bytes=makeFakeGlb([image]);
-  const manifest=[{path,byteLength:bytes.byteLength,mimeType:'model/gltf-binary',
-    modelGpu:{geometryBytes:128,uint8Indices:0,textureSizes:[2048,2048]}}];
+  const manifest=[validateUniversalAssetBytes(path,bytes,{strictSessionGlb:true})];
   const source=buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest});
   const env=nativeAppTest(source+`
     window.deliver=__onAssetBrokerMessage;
@@ -1396,7 +1403,11 @@ function streamedModel(t:TestContext,budgetMiB:number){
         return api.loadModel(app,key,{signal,priority,revision});
       },...options});
   }
-  return {api,sdk,world,path,counts};
+  const uploads:number[]=[];
+  app.assets.on('load',(asset:Asset)=>{
+    if (asset.type==='texture') uploads.push((asset.resource as {width:number}).width);
+  });
+  return {api,sdk,world,path,counts,uploads,app};
 }
 
 test('Two worlds share native model residency without bypassing revision, estimate or ownership checks',async t=>{
@@ -1489,4 +1500,118 @@ test('A pending native GLB has a single world reservation until its last caller 
   assert.equal(counts.reads,1);
   second.dispose();different.dispose();
   assert.equal(asset.loaded,false);
+});
+
+test('A geometry-only GLB uses the native container without any image or buffer view hooks',async t=>{
+  const bytes=makeFakeGlb();
+  const manifest=[validateUniversalAssetBytes('mesh.glb',bytes,{strictSessionGlb:true})];
+  const script=buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest});
+  assert.doesNotMatch(script,/function __loadModelVariant|__limitModelImages|__measureImages/);
+  const {app,load,unload,counts,api}=modelGuest(t,bytes);
+  const hooks:string[]=[];
+  app.assets.on('load:start',(asset:Asset)=>{
+    if (asset.type==='container') hooks.push(...Object.keys(asset.options??{}));
+  });
+  const [first,second]=await Promise.all([load(128),load(512)]);
+  assert.equal(first,second);
+  assert.deepEqual(hooks,[]);
+  assert.equal(counts.reads,1);
+  assert.equal(counts.decodes,0);
+  assert.equal(api.supportsTextureQuality,false);
+  assert.ok(first.resource.data.renders[0].meshes[0].vertexBuffer);
+  unload(first);
+  assert.equal(app.assets.list().length,0);
+});
+
+for (const mode of ['shared','fixed cancels first','fixed joins then cancels','fixed stays']) test(
+  'An automatic GLB quality drop respects only live fixed loads when '+mode,async t=>{
+    const {api,world,path,counts,uploads,app,sdk}=streamedModel(t,96);
+    const a=world(),b=world(),cancel=new AbortController();
+    let reply!:()=>void;
+    counts.deliver=send=>{reply=send;};
+    const fixed=()=>api.loadModel(app,path,{original:true,signal:cancel.signal});
+    let extra=mode==='fixed cancels first'?fixed():null;
+    const first=a.transitionTo('model'),second=b.transitionTo('model');
+    await new Promise<void>(resolve=>setImmediate(resolve));
+    if (!extra && mode!=='shared') extra=fixed();
+    if (extra && mode!=='fixed stays') {
+      const rejected=assert.rejects(extra,/aborted/);
+      cancel.abort();
+      await rejected;
+    }
+    api.setTextureQuality('performance');
+    reply();
+    const tracker=sdk.createResourceTracker();
+    if (mode==='fixed stays') tracker.retain('original',await extra,{category:'gpu'});
+    await Promise.all([first,second]);
+    assert.equal(a.getResource(path),b.getResource(path));
+    assert.equal(a.getResource(path).resource.textures[0].resource.width,1024);
+    assert.equal(counts.reads,1);
+    assert.deepEqual(uploads,mode==='fixed stays'?[2048,1024]:[1024]);
+    a.dispose();b.dispose();
+    if (mode==='fixed stays') assert.ok((await extra)?.loaded);
+    tracker.disposeAll();
+    assert.equal(app.assets.list().length,0);
+  });
+
+test('A smaller GLB reuses original pixels through unload and never cascades reductions',async t=>{
+  const {app,counts,load,unload,control}=modelGuest(t,makeFakeGlb([modelImage()]));
+  const full=await load();
+  const original=full.resource.textures[0].resource;
+  let finish!:()=>void,started!:()=>void;
+  const resizing=new Promise<void>(resolve=>{started=resolve;});
+  control.before=async()=>{
+    started();
+    await new Promise<void>(resolve=>{finish=resolve;});
+  };
+  const lower=load(256);
+  await resizing;
+  assert.equal(counts.resizes,1);
+  assert.equal(original.getSource().width,512);
+  unload(full);
+  assert.equal(counts.closed,0);
+  control.before=async()=>{};
+  finish();
+  const medium=await lower;
+  assert.equal(medium.resource.textures[0].resource.width,256);
+  assert.equal(counts.closed,1);
+  const small=await load(128);
+  assert.equal(counts.resizes,1);
+  assert.equal(counts.decodes,3);
+  assert.equal(counts.reads,1);
+  unload(medium);unload(small);
+  assert.equal(counts.closed,3);
+  assert.equal(app.assets.list().length,0);
+});
+
+test('A refused native GLB resize can fall back without releasing the original',async t=>{
+  const {load,unload,counts,control}=modelGuest(t,makeFakeGlb([modelImage()]));
+  const original=await load();
+  control.before=async n=>{if (n===2) throw Error('Unsupported image source');};
+  const small=await load(256);
+  assert.equal(counts.resizes,1);
+  assert.equal(counts.decodes,3);
+  assert.equal(counts.reads,1);
+  assert.equal(counts.closed,0);
+  assert.equal(small.resource.textures[0].resource.width,256);
+  assert.equal(original.resource.textures[0].resource.width,512);
+  unload(small);unload(original);
+  assert.equal(counts.closed,2);
+});
+
+test('Cancelled small GLB request leaves no superseded variant for automatic callers',async t=>{
+  const {api,app,path,counts,uploads,world}=streamedModel(t,96);
+  const controller=new AbortController();
+  let reply!:()=>void;
+  counts.deliver=send=>{reply=send;};
+  const cancelled=assert.rejects(api.loadModel(app,path,{maxSize:512,signal:controller.signal}),/aborted/);
+  const w=world(),next=w.transitionTo('model');
+  await new Promise<void>(resolve=>setImmediate(resolve));
+  controller.abort();await cancelled;
+  api.setTextureQuality('performance');
+  reply();await next;
+  assert.equal(w.getResource(path).resource.textures[0].resource.width,1024);
+  assert.deepEqual(uploads,[1024]);
+  w.dispose();
+  assert.equal(app.assets.list().length,0);
 });

@@ -5,7 +5,7 @@ import { jpegDimensions } from './assets/jpegDimensions.js';
 // image/png or image/jpeg textures via bufferViews (no external URIs or extensions).
 import { inspectStaticPng } from './staticPngDecode.js';
 
-export const GLB_VALIDATOR_VERSION = 5;
+export const GLB_VALIDATOR_VERSION = 6;
 const DEFAULT_LIMITS = Object.freeze({
   maxBytes: 1024 * 1024,
   maxJsonBytes: 256 * 1024,
@@ -60,7 +60,7 @@ const SAMPLER_WRAPS = new Set([33071, 33648, 10497]);
 
 function inspectEmbeddedImageSlice(slice, mimeType, maxDimension) {
   let width = 0;
-  let height = 0;
+  let height = 0, exif = false;
   if (mimeType === 'image/png') {
     let dims;
     try {
@@ -75,13 +75,14 @@ function inspectEmbeddedImageSlice(slice, mimeType, maxDimension) {
     if (!dims) fail('Embedded JPEG image is missing valid frame dimensions.');
     width = dims.width;
     height = dims.height;
+    exif = dims.exif;
   } else {
     fail('Embedded image MIME type must be image/png or image/jpeg.');
   }
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0 || width > maxDimension || height > maxDimension) {
     fail(`Embedded image dimensions exceed ${maxDimension} px limit.`);
   }
-  return { width, height };
+  return { width, height, exif };
 }
 
 /** Structural preflight only. Limits are staged candidate caps, not production quotas. */
@@ -162,6 +163,7 @@ export function inspectSessionGlb(bytes, overrides = {}, profile = 'legacy') {
 
   const imageBufferViewSet = new Set();
   const imageDescriptors = [];
+  const imageLayout = [];
   let remainingDecodedBytes = limits.maxDecodedImageBytes;
   for (let i = 0; i < images.length; i++) {
     const img = images[i];
@@ -179,13 +181,16 @@ export function inspectSessionGlb(bytes, overrides = {}, profile = 'legacy') {
     imageBufferViewSet.add(img.bufferView);
     const start = binStart + 8 + (view.byteOffset ?? 0);
     const slice = bytes.subarray(start, start + view.byteLength);
-    const { width, height } = inspectEmbeddedImageSlice(slice, img.mimeType, limits.maxImageDimension);
+    const { width, height, exif } = inspectEmbeddedImageSlice(slice, img.mimeType, limits.maxImageDimension);
     const maxWForRem = Math.floor(remainingDecodedBytes / (4 * height));
     if (width > maxWForRem) {
       fail('Embedded image aggregate decoded memory exceeds 32 MiB budget.');
     }
     const decodedBytes = 4 * width * height;
     remainingDecodedBytes -= decodedBytes;
+    // Keep validated storage dimensions for budgeting. With EXIF, the
+    // browser must resolve orientation before selecting a resize rectangle.
+    imageLayout.push({ width: exif ? 0 : width, height: exif ? 0 : height, source: i, srgb: false });
     imageDescriptors.push({
       index: i,
       mimeType: img.mimeType,
@@ -387,7 +392,11 @@ export function inspectSessionGlb(bytes, overrides = {}, profile = 'legacy') {
   // Store dimensions, leaving the actual mip cost to the selected device.
   const sources = glbImageSources(doc, bytes.subarray(binStart + 8));
   for (const desc of imageDescriptors) {
-    const source = sources[desc.index].source;
+    const { source, srgb } = sources[desc.index];
+    const image = imageLayout[desc.index];
+    image.source = source;
+    image.srgb = srgb;
+    Object.freeze(image);
     if (source !== desc.index) desc.duplicateOf = source;
     Object.freeze(desc);
   }
@@ -402,7 +411,8 @@ export function inspectSessionGlb(bytes, overrides = {}, profile = 'legacy') {
     const { width, height } = imageDescriptors[index];
     textureSizes.push(width, height);
   }
-  const modelGpu = Object.freeze({ geometryBytes, uint8Indices, textureSizes: Object.freeze(textureSizes) });
+  const modelGpu = Object.freeze({ geometryBytes, uint8Indices,
+    textureSizes: Object.freeze(textureSizes), images: Object.freeze(imageLayout) });
   // Deliberately return only an immutable summary, not a runtime-ready model.
   return Object.freeze({
     byteLength: bytes.length,

@@ -147,10 +147,13 @@ export const WORLD_STREAMING_SOURCE = String.raw`
       }
     }
     function registeredModel(path,selection) {
-      if (!selection.app || typeof __registeredModel!=='function') return;
-      const {app,revision,cap}=selection;
-      const groups=__playCanvasApps.get(app)?.modelGroups;
-      const group=groups?.get(__engineAssetUrl(path,revision));
+      if (!selection.app || typeof __engineAssetUrl!=='function') return;
+      const {app,revision,cap}=selection, base=__engineAssetUrl(path,revision);
+      if (metadata(path)?.modelGpu?.images?.length===0) {
+        const asset=app.assets.getByUrl(base);
+        return asset?.loaded && asset.resource ? asset : undefined;
+      }
+      const group=__playCanvasApps.get(app)?.modelGroups?.get(base);
       return group && __registeredModel(app,group,Math.min(group.edge,cap));
     }
     function registeredRaster(path,selection) {
@@ -176,9 +179,9 @@ export const WORLD_STREAMING_SOURCE = String.raw`
       let native;
       if (/\.glb$/i.test(path)) {
         native=registeredModel(path,selection);
-        if (!native && pendingWorldBytes && typeof __modelVariantUrl==='function') {
-          const base=__engineAssetUrl(path,revision);
-          const url=__modelVariantUrl(base,state.modelGroups?.get(base),cap);
+        if (!native && pendingWorldBytes) {
+          const base=__engineAssetUrl(path,revision), group=state.modelGroups?.get(base);
+          const url=group ? __modelVariantUrl(base,group,cap) : base;
           return pendingAllocation(state.loading.get(url),path,selection);
         }
       } else {

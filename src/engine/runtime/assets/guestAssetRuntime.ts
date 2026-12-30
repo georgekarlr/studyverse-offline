@@ -2,7 +2,7 @@ import { assetLayout } from './assetLayout';
 import { IDLE_LIST_SOURCE } from '../universal/idleListSource';
 import { PLAYCANVAS_ASSET_RUNTIME } from './playCanvasAssetRuntime';
 import { PROJECT_WASM_RUNTIME } from './physicsWorkerRuntime';
-import { MODEL_RUNTIME } from './modelRuntime';
+import { buildModelRuntime } from './modelRuntime';
 import { TEXTURE_RUNTIME } from './textureRuntime';
 import { PROGRESSIVE_ASSET_RUNTIME } from './progressiveAssetRuntime';
 import { LARGE_GAME_RUNTIME } from './largeGameRuntime';
@@ -25,31 +25,35 @@ export interface GuestAssetRuntimeOptions {
  * four game categories without embedding large binary blobs into `srcdoc`.
  */
 export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions): string {
-  const withModels = options.manifest?.some(entry => /\.glb$/i.test(entry.path) &&
-    (entry.mimeType || entry.mediaType) === 'model/gltf-binary');
   const withWasm = hasWasmAsset(options.manifest);
-  const manifestJson = safeJsonForInlineScript(
-    (options.manifest ?? []).map((entry) => ({
-      path: entry.path,
-      mimeType: entry.mimeType,
-      byteLength: entry.byteLength,
-      ...(entry.digest ? { digest: entry.digest } : {}),
-      ...(entry.mediaType ? { mediaType: entry.mediaType } : {}),
-      ...assetLayout(entry),
-    }))
-  );
+  const entries = (options.manifest ?? []).map((entry) => ({
+    path: entry.path,
+    mimeType: entry.mimeType,
+    byteLength: entry.byteLength,
+    ...(entry.digest ? { digest: entry.digest } : {}),
+    ...(entry.mediaType ? { mediaType: entry.mediaType } : {}),
+    ...assetLayout(entry),
+  }));
+  const models = entries.filter(entry => /\.glb$/i.test(entry.path) &&
+    (entry.mimeType || entry.mediaType) === 'model/gltf-binary');
+  const variantModels = models.some(entry => entry.modelGpu?.images?.length !== 0);
+  const manifestJson = safeJsonForInlineScript(entries);
 
   return String.raw`
   const __maxConcurrentGuestRequests = 4;
   ${options.manifest?.length ? LARGE_GAME_RUNTIME + PROGRESSIVE_ASSET_RUNTIME + TEXTURE_RUNTIME : ''}
-  ${withModels ? MODEL_RUNTIME : ''}
+  ${variantModels ? buildModelRuntime(models.some(entry => !entry.modelGpu?.images)) : ''}
   ${withWasm ? PROJECT_WASM_RUNTIME : ''}
   ${PLAYCANVAS_ASSET_RUNTIME}
   const __assetManifest = new Map();
   ${options.manifest?.length ? 'let __supportsTextureQuality=false;' : ''}
   for (const __entry of ${manifestJson}) {
     if (!__entry || typeof __entry.path!=='string') continue;
-    ${withModels ? `if (__entry.modelGpu) {
+    ${models.length ? `if (__entry.modelGpu) {
+      if (__entry.modelGpu.images) {
+        for (const image of __entry.modelGpu.images) Object.freeze(image);
+        Object.freeze(__entry.modelGpu.images);
+      }
       Object.freeze(__entry.modelGpu.textureSizes);
       Object.freeze(__entry.modelGpu);
     }` : ''}
@@ -57,7 +61,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     __assetManifest.set(__entry.path, __entry);
     ${options.manifest?.length ? `__supportsTextureQuality ||= __rasterTypes.has(__entry.mimeType) ||
       __rasterTypes.has(__entry.mediaType) || __entry.path.toLowerCase().endsWith('.dds') ||
-      (__entry.mimeType || __entry.mediaType)==='model/gltf-binary';` : ''}
+      ((__entry.mimeType || __entry.mediaType)==='model/gltf-binary' && __entry.modelGpu?.images?.length!==0);` : ''}
   }
   const __policy = typeof window !== 'undefined' && window.__STUDYVERSE_POLICY__ && typeof window.__STUDYVERSE_POLICY__ === 'object'
     ? window.__STUDYVERSE_POLICY__

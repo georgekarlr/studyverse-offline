@@ -8,6 +8,9 @@ export const TEXTURE_RUNTIME = String.raw`
     __textureMode=mode;
   }
   const __automaticEdge=__lowMemory ? 1024 : __assetRam>=8 ? 4096 : 2048;
+  function __fixedTextureSize(opts) {
+    return opts.maxSize!=null || opts.original===true;
+  }
   function __textureLimit(opts) {
     if (opts?.original===true) return 8192;
     if (opts?.maxSize!=null) {
@@ -53,12 +56,28 @@ export const TEXTURE_RUNTIME = String.raw`
   }
   function __releasePixels(sources,pixels,owner){
     const last=--pixels.refs===0;
-    if ((last || pixels.pending===owner) && sources && sources.get(pixels.key)===pixels)
+    if ((last || (owner && pixels.pending===owner)) && sources && sources.get(pixels.key)===pixels)
       sources.delete(pixels.key);
     if (last) {
       pixels.image?.close?.();
       pixels.image=null;
     }
+  }
+  // The decoder lane owns a temporary reference. Unsupported browser
+  // sources fall back to verified compressed data, never a reduced image.
+  async function __resizeOriginal(app,image,limit,signal){
+    const fit=__fitTexture(image.width,image.height,limit);
+    if (!fit) return;
+    let resized;
+    try {
+      resized=await __resizePixels(image,fit,__canUseBitmap(__imageParser(app)));
+    } catch (_e) { return; }
+    if (resized.width!==fit.resizeWidth || resized.height!==fit.resizeHeight || signal.aborted) {
+      resized.close?.();
+      return;
+    }
+    __recordTextureReduction((image.width*image.height-resized.width*resized.height)*4);
+    return resized;
   }
   async function __loadRasterSource(app,clean,opts,entry,selectLimit,sources,edge) {
     const meta=__assetManifest.get(clean);
@@ -67,10 +86,9 @@ export const TEXTURE_RUNTIME = String.raw`
     if (!entry.native && typeof createImageBitmap!=='function' &&
         (!__imageParser(app)?.load || (typeof document==='undefined' && __fitTexture(meta.width,meta.height,entry.limit))))
       throw Error('This device needs an image within the selected texture limit.');
-    // All automatic callers of this native entry follow the same selection.
-    // Only a live, explicitly sized request or a second sampler can pin it.
+    // Color space and mip selection affect the native texture, not the source size.
     function select(){
-      if (!entry.fixedUsers) {
+      if (!entry.pixels.fixedUsers) {
         const next=Math.min(__textureLimit(),app.graphicsDevice.maxTextureSize);
         if (next<entry.limit || (next>entry.limit && !__isBackground(opts))) selectLimit(next);
       }
@@ -85,21 +103,8 @@ export const TEXTURE_RUNTIME = String.raw`
     if (donor?.image && !donor.pending && Math.max(donor.image.width,donor.image.height)===edge) {
       donor.refs++;
       try {
-        const result=await __queueBitmap(opts,async()=>{
-          if (!select()) return;
-          const image=donor.image;
-          const fit=__fitTexture(image.width,image.height,entry.limit);
-          if (!fit) return;
-          let resized;
-          try {
-            resized=await __resizePixels(image,fit,__canUseBitmap(__imageParser(app)));
-          } catch (_e) { return; } // Unsupported source. Fall back to verified bytes.
-          if (resized.width!==fit.resizeWidth || resized.height!==fit.resizeHeight || opts.signal.aborted) {
-            resized.close?.();
-            return;
-          }
-          __recordTextureReduction((image.width*image.height-resized.width*resized.height)*4);
-          return resized;
+        const result=await __queueBitmap(opts,()=>{
+          if (select()) return __resizeOriginal(app,donor.image,entry.limit,opts.signal);
         });
         if (result || entry.redirect) return result;
       } finally { __releasePixels(sources,donor); }
@@ -240,10 +245,13 @@ export const TEXTURE_RUNTIME = String.raw`
     // Keep the registry URL stable, but isolate a retried native decode
     // from a retired asset still finishing in the PlayCanvas loader.
     if (native) asset.file.hash=String(asset.id);
-    const entry={asset,limit,native,controller,users:0,fixedUsers:0,closed:false,dispose,ready:null};
-    const pixels=dds ? null : shared || {refs:0,pending:entry,image:null,key};
+    const entry={asset,limit,native,controller,users:0,closed:false,dispose,ready:null};
+    const pixels=entry.pixels=dds ? null : shared || {refs:0,fixedUsers:0,pending:entry,image:null,key};
     if (pixels) {
-      if (shared && pixels.pending) entry.primary=pixels.pending.controller;
+      if (shared && pixels.pending) {
+        entry.primary=pixels.pending.controller;
+        (pixels.samplers ??= new Set()).add(moveSampler);
+      }
       pixels.refs++;
       if (sources && !shared) sources.set(key,pixels);
     }
@@ -258,7 +266,10 @@ export const TEXTURE_RUNTIME = String.raw`
       asset.off('remove',dispose);
       asset.off('unload',retire);
       controller.abort();
-      if (pixels) __releasePixels(sources,pixels,entry);
+      if (pixels) {
+        pixels.samplers?.delete(moveSampler);
+        __releasePixels(sources,pixels,entry);
+      }
       registry.remove(asset);
     }
     function dispose(){
@@ -278,29 +289,36 @@ export const TEXTURE_RUNTIME = String.raw`
     }
     if (native && !dds) asset.once('load',captureSource);
     function selectLimit(next){
-      if (pixels.refs!==1 || (edge && __sameTextureSize(edge,limit,next))) return;
+      if (edge && __sameTextureSize(edge,entry.limit,next)) return;
       const size=edge ? Math.min(edge,next) : next;
-      const target=edge ? base+'/'+size : base;
       const key=sources && __sourceKey(clean,opts,size);
-      // The selected size may already be in the registry. Join it instead of
-      // overwriting its URL or opening a second copy of the same pixels.
-      if ((target!==url && registry.getByUrl(target)) || (sources && sources.has(key))) {
-        entry.redirect=next;
-        dispose();
-        return;
-      }
-      if (sources) {
+      const redirect=sources && sources.has(key);
+      if (sources && !redirect) {
         sources.delete(pixels.key);
         sources.set(key,pixels);
         pixels.key=key;
       }
+      // Move only pending registry entries. Each sampler keeps its own
+      // asset and settings, while all follow one source and explicit cap.
+      if (pixels.samplers) for (const move of pixels.samplers) move(next,size,redirect);
+      moveSampler(next,size,redirect);
+    }
+    function moveSampler(next,size,redirect){
+      if (entry.closed) return;
+      const target=edge ? base+'/'+size : base;
+      if (redirect || (target!==asset.file.url && registry.getByUrl(target))) {
+        entry.redirect=next;
+        dispose();
+        return;
+      }
       entry.limit=next;
-      entry.native=useNative(next);
-      if (entry.native && !native) {
+      const wasNative=entry.native;
+      entry.native=!shared && useNative(next);
+      if (entry.native && !wasNative) {
         asset.file.hash=String(asset.id);
         asset.once('load',captureSource);
-      } else if (native && !entry.native) asset.off('load',captureSource);
-      if (target===url) return;
+      } else if (wasNative && !entry.native) asset.off('load',captureSource);
+      if (target===asset.file.url) return;
       // PlayCanvas indexes by URL on add/remove. Move only the unstarted
       // placeholder. No resource, loader cache or unload event exists yet.
       asset.off('remove',dispose);
@@ -316,6 +334,7 @@ export const TEXTURE_RUNTIME = String.raw`
       if (entry.primary) entry.primary=null;
       if (pixels && !shared) {
         pixels.pending=null;
+        pixels.samplers=null;
         // Unknown dimensions become a measured size after the first decode.
         const actual=Math.max(texture.width,texture.height);
         if (sources && !edge && actual!==entry.limit) {
@@ -408,15 +427,15 @@ export const TEXTURE_RUNTIME = String.raw`
   async function __acquireTexture(app,clean,dds,opts,meta,limit,base) {
     const entry=__registeredTexture(app,clean,dds,meta,limit,base,opts);
     if (entry.users && !entry.asset.loaded) __promote(entry.primary || entry.controller,opts);
-    const fixed=!dds && (opts.maxSize!=null || opts.original===true);
-    if (fixed) entry.fixedUsers++;
+    const fixed=!dds && __fixedTextureSize(opts);
+    if (fixed) entry.pixels.fixedUsers++;
     const unknownSize=!dds && !(meta.width && meta.height) && entry.limit!==limit;
     entry.users++;
     let released=false;
     function dispose(){
       if (released) return;
       released=true;
-      if (fixed) entry.fixedUsers--;
+      if (fixed) entry.pixels.fixedUsers--;
       __releaseTextureUser(entry);
     }
     try {

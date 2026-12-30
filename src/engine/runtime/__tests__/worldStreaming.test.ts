@@ -899,3 +899,78 @@ for (const compact of [false,true]) test(
     w.dispose();
     assert.equal(app.assets.list().length,0);
   });
+
+for (const other of [{mipmaps:false},{srgb:false}]) test(
+  'Automatic quality follows the shared image across '+Object.keys(other)[0]+' variants',async t=>{
+    const {api,start,complete,mockWindow,requests,app}=worldTextures(t,2048);
+    api.setTextureQuality('original');
+    const path='tile.png';
+    const first=start(path),second=start(path,other);
+    await turn();
+    api.setTextureQuality('performance');
+    complete(0);
+    const [a,b]=await Promise.all([first,second]);
+    assert.deepEqual(mockWindow.decodes,[1024]);
+    assert.equal(requests.length,1);
+    assert.notEqual(a.texture,b.texture);
+    const firstTexture=a.texture as {getSource():unknown,format:number,mipmaps:boolean,gpuSize:number};
+    const secondTexture=b.texture as typeof firstTexture;
+    assert.equal(firstTexture.getSource(),secondTexture.getSource());
+    if ('mipmaps' in other) {
+      assert.equal(firstTexture.mipmaps,true);
+      assert.equal(secondTexture.mipmaps,false);
+      assert.equal(firstTexture.gpuSize+secondTexture.gpuSize,9786708);
+    } else assert.notEqual(firstTexture.format,secondTexture.format);
+    const again=await start(path,other);
+    assert.equal(again.texture,b.texture);
+    again.dispose();b.dispose();
+    assert.deepEqual(mockWindow.closedImages,[]);
+    a.dispose();
+    assert.deepEqual(mockWindow.closedImages,[1024]);
+    assert.equal(app.assets.list().length,0);
+  });
+
+for (const cancel of [false,true]) test(
+  'An explicit sampler '+(cancel?'releases its cap on abort':'holds its cap during a shared load'),async t=>{
+    const {api,start,complete,mockWindow,requests,app}=worldTextures(t,2048);
+    api.setTextureQuality('original');
+    const c=new AbortController(),path='tile.png';
+    const first=start(path);
+    const second=start(path,{mipmaps:false,original:true,signal:c.signal});
+    const third=start(path,{srgb:false});
+    await turn();
+    if (cancel) {
+      const rejected=assert.rejects(second,/aborted/);
+      c.abort();await rejected;
+    }
+    api.setTextureQuality('performance');
+    complete(0);
+    const [a,b]=await Promise.all([first,third]);
+    assert.equal(requests.length,1);
+    assert.deepEqual(mockWindow.decodes,[cancel?1024:2048]);
+    if (!cancel) (await second).dispose();
+    a.dispose();b.dispose();
+    assert.deepEqual(mockWindow.closedImages,[cancel?1024:2048]);
+    assert.equal(app.assets.list().length,0);
+  });
+
+test('Pending sampler variants redirect to an already loaded smaller source',async t=>{
+  const {api,start,complete,mockWindow,requests,app}=worldTextures(t,2048);
+  const path='tile.png';
+  const existing=start(path,{maxSize:1024});
+  await turn();complete(0);
+  const low=await existing;
+  api.setTextureQuality('original');
+  const first=start(path),second=start(path,{mipmaps:false});
+  await turn();
+  api.setTextureQuality('performance');
+  complete(1);
+  const [a,b]=await Promise.all([first,second]);
+  assert.equal(requests.length,2);
+  assert.deepEqual(mockWindow.decodes,[1024]);
+  assert.equal(a.texture,low.texture);
+  assert.notEqual(b.texture,a.texture);
+  low.dispose();a.dispose();b.dispose();
+  assert.deepEqual(mockWindow.closedImages,[1024]);
+  assert.equal(app.assets.list().length,0);
+});

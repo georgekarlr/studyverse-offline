@@ -113,14 +113,13 @@ export const PLAYCANVAS_ASSET_RUNTIME = String.raw`
     if (signal?.aborted) throw Error('Asset request aborted.');
     const revision=__assetRevision(opts);
     const url=__engineAssetUrl(clean,revision);
-    if (model) {
-      if (typeof __loadModelVariant!=='function') throw Error('Choose a declared GLB model.');
-      return __loadModelVariant(app,clean,url,revision,opts);
-    }
+    // Verified geometry-only containers need no image callbacks or variants.
+    if (model && meta.modelGpu?.images?.length!==0)
+      return __loadModelVariant(app,clean,url,revision,opts,meta.modelGpu?.images);
     const registry = app.assets;
     const existing = registry.getByUrl(url);
     if (existing?.loaded && existing.resource) return existing;
-    if (!registry.loader.getHandler('audio'))
+    if (!model && !registry.loader.getHandler('audio'))
       throw Error('Enable audio:true in the PlayCanvas profile or provide a native AudioHandler and SoundManager.');
     return __joinEngineLoad(loading,url,opts,async (controller,work)=>{
       const contents=await __readAssetBuffer(clean, {
