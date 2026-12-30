@@ -14,6 +14,9 @@ export function hasWasmAsset(entries?:readonly Pick<AssetDescriptorEntry,'path'|
   return entries?.some(entry=>entry.mimeType==='application/wasm' && /\.wasm$/i.test(entry.path)) ?? false;
 }
 
+const wasmMethods=new Set(['compileWasm','instantiateWasm','runWasm','createPhysicsWorker','createPhysicsPool']);
+const discoveryMethods=new Set(['list','listManifest','resolvePath','has','getMetadata','getMediaType','dispose']);
+
 export interface GuestAssetRuntimeOptions {
   /** JavaScript variable expression holding the sandbox token inside the guest script. */
   readonly tokenExpr: string;
@@ -29,7 +32,8 @@ export interface GuestAssetRuntimeOptions {
  */
 export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions): string {
   if (!options.manifest?.length) return EMPTY_ASSET_RUNTIME;
-  const withWasm = hasWasmAsset(options.manifest);
+  const withWasm = hasWasmAsset(options.manifest) && (!options.methods ||
+    options.methods.some(method=>wasmMethods.has(method)));
   const entries = options.manifest.map((entry) => ({
     path: entry.path,
     mimeType: entry.mimeType,
@@ -54,29 +58,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   const turns=stream || progressive;
   const policy=textures || variantModels || lod || progressive || uses('setTextureQuality') || uses('getTextureLimit');
   const manifestJson = safeJsonForInlineScript(entries);
-
-  return String.raw`
-  const __maxConcurrentGuestRequests = 4;
-  const __chunkBytes=1024*1024;
-  ${ASSET_HINTS}
-  ${stream || bitmaps || progressive ? ASSET_LANES : ''}
-  ${turns ? ASSET_TURNS : ''}
-  ${stream ? 'const __queueLargeRead=__assetLane();' + LARGE_GAME_RUNTIME : ''}
-  ${bitmaps ? BITMAP_LANES : ''}
-  ${progressive ? PROGRESSIVE_ASSET_RUNTIME : ''}
-  ${lod ? LOD_RUNTIME : ''}
-  ${policy ? TEXTURE_POLICY : ''}
-  ${DISPOSE_JOBS}
-  ${textures || variantModels ? TEXTURE_REGISTRY : ''}
-  ${raster || variantModels ? IMAGE_RUNTIME : ''}
-  ${raster ? RASTER_RUNTIME : ''}
-  ${basis ? `const __ktxLayout=${ktxLayout.toString()};` : ''}
-  ${textures ? TEXTURE_RUNTIME : ''}
-  ${dds ? DDS_RUNTIME : ''}
-  ${variantModels ? buildModelRuntime(models.some(entry => !entry.modelGpu)) : ''}
-  ${withWasm ? PROJECT_WASM_RUNTIME : ''}
-  ${SHARED_REQUESTS}
-  ${registry ? APP_ASSET_REGISTRY+PLAYCANVAS_ASSET_RUNTIME : ''}
+  const metadata=String.raw`
   const __assetManifest = new Map();
   for (const __entry of ${manifestJson}) {
     if (!__entry || typeof __entry.path!=='string') continue;
@@ -89,6 +71,98 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     if (__entry.ktx2) Object.freeze(__entry.ktx2);
     __assetManifest.set(__entry.path, __entry);
   }
+  function __normAssetPath(p) {
+    if (typeof p !== 'string') throw Error('Asset path must be a string.');
+    const path=p.normalize('NFC');
+    if(!path||path.length>240||/[\\:%?#\u0000-\u001f\u007f]/u.test(path)||path.split('/').some(part=>!part||part==='.'||part==='..'||part!==part.trim()))throw Error('Invalid asset path.');
+    return path;
+  }
+`;
+  const discovery=String.raw`
+    list: () => Array.from(__assetManifest.keys()),
+    listManifest: () => Array.from(__assetManifest.values()).map(m => Object.assign({}, m)),
+    resolvePath: (basePath, relativeUri) => {
+      const base = __normAssetPath(basePath);
+      if (typeof relativeUri !== 'string') throw Error('Relative asset reference must be a string.');
+      const trimmed = relativeUri.trim();
+      if (!trimmed) throw Error('Asset contains an empty referenced URI.');
+      if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) || trimmed.startsWith('//')) {
+        throw Error('External or scheme URI is not allowed inside local assets.');
+      }
+      if (trimmed.startsWith('/')) {
+        throw Error('Root-relative asset reference is not allowed; use a relative path.');
+      }
+      const parts = base.split('/');
+      parts.pop();
+      for (const part of trimmed.replace(/\\/g, '/').split('/')) {
+        if (!part || part === '.') continue;
+        if (part === '..') {
+          if (parts.length === 0) throw Error('Asset reference escapes the project root.');
+          parts.pop();
+          continue;
+        }
+        parts.push(part);
+      }
+      return __normAssetPath(parts.join('/'));
+    },
+    has: path => {
+      try {
+        const clean = __normAssetPath(path);
+        return __assetManifest.has(clean);
+      } catch { return false; }
+    },
+    getMetadata: path => {
+      const clean = __normAssetPath(path);
+      const m = __assetManifest.get(clean);
+      return m ? Object.assign({}, m) : null;
+    },
+    getMediaType: path => {
+      const clean = __normAssetPath(path);
+      const m = __assetManifest.get(clean);
+      if (m) return m.mediaType || m.mimeType;
+      throw Error('Unknown local asset.');
+    },
+`;
+  if (!basis && !withWasm && options.methods?.every(method=>discoveryMethods.has(method))) {
+    return String.raw`
+  ${metadata}
+  let __assetDisposed=false;
+  function __installInlineAssets(){}
+  function __disposeUniversalAssets(){__assetDisposed=true;}
+  if (!Object.hasOwn(window,'StudyVerseAssets')) {
+    Object.defineProperty(window, 'StudyVerseAssets',{value:Object.freeze({
+      ${discovery}
+      supportsTextureQuality:false,
+      getStats:()=>({manifestCount:__assetManifest.size,inlineCount:0,cachedResourceCount:0,
+        encodedCachedBytes:0,pendingRequests:0,queuedRequests:0,disposed:__assetDisposed}),
+      dispose:__disposeUniversalAssets
+    })});
+  }`;
+  }
+
+  return String.raw`
+  const __maxConcurrentGuestRequests = 4;
+  const __chunkBytes=1024*1024;
+  ${ASSET_HINTS}
+  ${stream || bitmaps || progressive || basis ? ASSET_LANES : ''}
+  ${turns ? ASSET_TURNS : ''}
+  ${stream ? 'const __queueLargeRead=__assetLane();' + LARGE_GAME_RUNTIME : ''}
+  ${bitmaps ? BITMAP_LANES : ''}
+  ${progressive ? PROGRESSIVE_ASSET_RUNTIME : ''}
+  ${lod ? LOD_RUNTIME : ''}
+  ${policy ? TEXTURE_POLICY : ''}
+  ${DISPOSE_JOBS}
+  ${textures || variantModels ? TEXTURE_REGISTRY : ''}
+  ${raster || variantModels ? IMAGE_RUNTIME : ''}
+  ${raster ? RASTER_RUNTIME : ''}
+  ${basis ? `const __queueBasis=__assetLane(32), __ktxLayout=${ktxLayout.toString()};` : ''}
+  ${textures ? TEXTURE_RUNTIME : ''}
+  ${dds ? DDS_RUNTIME : ''}
+  ${variantModels ? buildModelRuntime(models.some(entry => !entry.modelGpu)) : ''}
+  ${withWasm ? PROJECT_WASM_RUNTIME : ''}
+  ${SHARED_REQUESTS}
+  ${registry ? APP_ASSET_REGISTRY+PLAYCANVAS_ASSET_RUNTIME : ''}
+  ${metadata}
   const __policy = typeof window !== 'undefined' && window.__STUDYVERSE_POLICY__ && typeof window.__STUDYVERSE_POLICY__ === 'object'
     ? window.__STUDYVERSE_POLICY__
     : null;
@@ -118,12 +192,6 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   let __streamedBytes=0, __rangeReads=0;
   let __assetReqSeq = 1;
   let __leaseSeq = 1;
-  function __normAssetPath(p) {
-    if (typeof p !== 'string') throw Error('Asset path must be a string.');
-    const path=p.normalize('NFC');
-    if(!path||path.length>240||/[\\:%?#\u0000-\u001f\u007f]/u.test(path)||path.split('/').some(part=>!part||part==='.'||part==='..'||part!==part.trim()))throw Error('Invalid asset path.');
-    return path;
-  }
   function __isPathProtected(path) {
     return __pinnedPaths.has(path) || __leasesByPath.has(path);
   }
@@ -743,49 +811,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   }
 
   const __studyVerseAssetsApi = Object.freeze({
-    list: () => Array.from(__assetManifest.keys()),
-    listManifest: () => Array.from(__assetManifest.values()).map(m => Object.assign({}, m)),
-    resolvePath: (basePath, relativeUri) => {
-      const base = __normAssetPath(basePath);
-      if (typeof relativeUri !== 'string') throw Error('Relative asset reference must be a string.');
-      const trimmed = relativeUri.trim();
-      if (!trimmed) throw Error('Asset contains an empty referenced URI.');
-      if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) || trimmed.startsWith('//')) {
-        throw Error('External or scheme URI is not allowed inside local assets.');
-      }
-      if (trimmed.startsWith('/')) {
-        throw Error('Root-relative asset reference is not allowed; use a relative path.');
-      }
-      const parts = base.split('/');
-      parts.pop();
-      for (const part of trimmed.replace(/\\/g, '/').split('/')) {
-        if (!part || part === '.') continue;
-        if (part === '..') {
-          if (parts.length === 0) throw Error('Asset reference escapes the project root.');
-          parts.pop();
-          continue;
-        }
-        parts.push(part);
-      }
-      return __normAssetPath(parts.join('/'));
-    },
-    has: path => {
-      try {
-        const clean = __normAssetPath(path);
-        return __assetManifest.has(clean);
-      } catch { return false; }
-    },
-    getMetadata: path => {
-      const clean = __normAssetPath(path);
-      const m = __assetManifest.get(clean);
-      return m ? Object.assign({}, m) : null;
-    },
-    getMediaType: path => {
-      const clean = __normAssetPath(path);
-      const m = __assetManifest.get(clean);
-      if (m) return m.mediaType || m.mimeType;
-      throw Error('Unknown local asset.');
-    },
+    ${discovery}
     ${uses('loadModel') ? `loadModel: (app, path, opts) => __loadEngineAsset(app, path, 'container', opts),` : ''}
     ${uses('loadSound') ? `loadSound: (app, path, opts) => __loadEngineAsset(app, path, 'audio', opts),` : ''}
     ${stream ? 'streamBytes: (path,opts)=>__streamAsset(path,opts), readRanges: __readRanges,' : ''}
@@ -923,6 +949,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
         cachedResourceCount: __cachedEncodedEntries.size + __urlCount,
         pinnedBytes: __pinnedBytes,
         leasedCount: __leasesByToken.size,
+        ${basis ? 'activeTranscodes:__queueBasis.active(),queuedTranscodes:__queueBasis.queued(),' : ''}
         pendingRequests: __pendingAssetRequests.size,
         queuedRequests: __queuedAssetRequests.length,
         v2RangeSupported: __v2RangeSupported,
@@ -946,7 +973,7 @@ const EMPTY_ASSET_RUNTIME = String.raw`
   }
   function __disposeUniversalAssets(){__assetDisposed=true;}
   if (!Object.hasOwn(window,'StudyVerseAssets')) {
-    Object.defineProperty(window,'StudyVerseAssets',{value:Object.freeze({
+    Object.defineProperty(window, 'StudyVerseAssets',{value:Object.freeze({
       list:()=>[],listManifest:()=>[],has:()=>false,getMetadata:()=>null,
       supportsTextureQuality:false,
       getStats:()=>({manifestCount:0,inlineCount:0,cachedResourceCount:0,

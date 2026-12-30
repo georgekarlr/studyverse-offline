@@ -11,6 +11,8 @@ interface EngineConfig<V extends string> {
   moduleId: string;
   label: string;
   maxBytes?: number;
+  /** Parse a verified package once before publishing its immutable handle. */
+  prepare?(bundle:{version:V;script:string}):void;
 }
 
 export const PLAYCANVAS_BUILTIN_ID = '__builtin:playcanvas';
@@ -70,7 +72,9 @@ export function createLocalEngineCapability<V extends string>(config: EngineConf
     ) {
       throw Error('Invalid local ' + config.label + ' engine.');
     }
-    const bundle = Object.freeze({ version: config.version, script });
+    const bundle = { version: config.version, script };
+    config.prepare?.(bundle);
+    Object.freeze(bundle);
     verified.add(bundle);
     return bundle;
   }
@@ -93,6 +97,7 @@ export function createLocalEngineCapability<V extends string>(config: EngineConf
   }
 
   function factory(bundle: LocalEngineBundle<V>, managed = true, select?: (script:string)=>string) {
+    if (config.prepare && !select) throw Error('Select the required local engine modules.');
     const exported = managed && config.moduleId === PLAYCANVAS_BUILTIN_ID
       ? `(__require("__builtin:studyverse/sdk"),__connectPlayCanvas(${config.globalName}))`
       : config.globalName;

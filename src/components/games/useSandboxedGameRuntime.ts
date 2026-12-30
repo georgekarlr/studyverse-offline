@@ -41,6 +41,7 @@ import {isReservedMarketplaceModuleId} from '../../marketplace/moduleIdentity';
 import {useManagedPlaybackTeardown} from '../../marketplace/playbackTeardown';
 
 export interface UseSandboxedGameRuntimeOptions {
+  analysis?:import('../../engine/runtime/localEngineProject').LocalEngineBundles['analysis'];
   preparedPackage?:OpenedRunnablePackage;
   module: GameModuleRecord;
   item: CanonicalStudyItem;
@@ -79,6 +80,7 @@ export function useSandboxedGameRuntime({
   preparedPackage,
   assetSource,
   packageBundles,
+  analysis,
   checkMode,
   disabled = false,
   immersive = false,
@@ -96,10 +98,6 @@ export function useSandboxedGameRuntime({
   const managedTeardown=useManagedPlaybackTeardown(coordinator);
   const [diagnosticsStore, diagnosticsSnapshot] = usePlayerDiagnostics();
 
-  const filesKey = useMemo(
-    () => (module.files ? JSON.stringify(module.files) : ''),
-    [module.files]
-  );
   const supportedTypesKey = module.supported_types.join(',');
   const itemIdentityKey = useMemo(() => JSON.stringify(item), [item]);
   const assetManifest = useMemo(() => assetSource?.list(), [assetSource]);
@@ -125,6 +123,7 @@ export function useSandboxedGameRuntime({
         purpose,
         nativeWebGlPreview,
         packageBundles,
+        analysis,
         assetManifest,
         runtimePolicy,
       checkMode,
@@ -145,7 +144,7 @@ export function useSandboxedGameRuntime({
       module.compiled_html,
       module.source_code,
       module.entry_file,
-      filesKey,
+      analysis,
       module.portable_package,
       preparedPackage,
       itemIdentityKey,

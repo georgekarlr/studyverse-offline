@@ -7,6 +7,17 @@ interface EngineIndex {
   chunks: Record<string, [string[], string]>;
 }
 const indices = new WeakMap<LocalEngineBundle<string>, EngineIndex>();
+// Keep the parsed index for future projects and a detached license header.
+// A substring can otherwise pin the entire source buffer on some engines.
+export function preparePlayCanvas(bundle:{version:string;script:string}) {
+  const start=bundle.script.indexOf(ENGINE_INDEX);
+  if (start<0) throw Error('Rebuild the offline PlayCanvas package.');
+  const index=JSON.parse(bundle.script.slice(start+ENGINE_INDEX.length)) as EngineIndex;
+  if (!index?.entries || !index.chunks) throw Error('Incomplete PlayCanvas module graph.');
+  indices.set(bundle,index);
+  bundle.script=new TextDecoder().decode(new TextEncoder().encode(bundle.script.slice(0,start)));
+}
+
 // Retain only the last assembled engine for quick restarts. Never cache
 // guest modules, live instances, host identifiers or generated game code.
 const previous = new WeakMap<EngineIndex, {key:string; script:string}>();
@@ -32,6 +43,10 @@ function requiredExports(graph: ResolvedModuleGraph, entries: EngineIndex['entri
   const uses = (name: string) => !graph.sdkImports || graph.sdkImports.includes(name);
   if (uses('registerPlayCanvasApp')) {
     for (const name of managed) names.add(name);
+    if (names.has('ScriptComponentSystem') || uses('registerGraphicsEffects')) {
+      names.add('Component');
+      names.add('ComponentSystem');
+    }
     if (hasAssets) {
       const asset=(method:string)=>!graph.assetMethods || graph.assetMethods.includes(method);
       if (asset('createLod')) {names.add('Entity');names.add('MeshInstance');}
@@ -52,13 +67,8 @@ function requiredExports(graph: ResolvedModuleGraph, entries: EngineIndex['entri
 // Resolve the graph here, never inside a frame callback or a game's source.
 // Only the sandbox executes these factories. No host eval or remote imports.
 export function linkPlayCanvas(bundle: LocalEngineBundle<string>, graph: ResolvedModuleGraph, physics: string,hasAssets:boolean) {
-  const start = bundle.script.indexOf(ENGINE_INDEX);
-  if (start<0) throw Error('Rebuild the offline PlayCanvas package.');
-  let index=indices.get(bundle);
-  if (!index) {
-    index=JSON.parse(bundle.script.slice(start+ENGINE_INDEX.length)) as EngineIndex;
-    indices.set(bundle,index);
-  }
+  const index=indices.get(bundle);
+  if (!index) throw Error('Prepare the offline PlayCanvas package.');
   const {entries,chunks}=index;
   const selected=new Set<string>();
   const roots=requiredExports(graph,entries,hasAssets).map(name=>{
@@ -79,7 +89,7 @@ export function linkPlayCanvas(bundle: LocalEngineBundle<string>, graph: Resolve
   const modules=Array.from(selected,key=>
     JSON.stringify(key)+':function(module,exports,require){\n'+chunks[key][1]+'\n}'
   );
-  const script=bundle.script.slice(0,start) + `var StudyVersePlayCanvasModule=(()=>{
+  const script=bundle.script + `var StudyVersePlayCanvasModule=(()=>{
     'use strict';
     ${physics}
     const definitions={${modules.join(',\n')}}, loaded=Object.create(null), api=Object.create(null);

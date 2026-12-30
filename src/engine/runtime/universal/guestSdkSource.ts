@@ -1,5 +1,7 @@
+import {guestSource} from './guestSource';
 import {createLifecycle,createStore,createObjectPool,el,mountCustomElement} from './guestUtilities';
-import {PROFILE_ONLY_SOURCE} from './profileSource';
+import {advisorySource,LAUNCH_HINTS} from './profileSource';
+import {BACKGROUND_SOURCE,VISIBILITY_SOURCE} from './backgroundSource';
 import { createFixedStep, createSettings } from './simulation';
 import { workingSetForMemory } from './resourceBudget';
 import { NATIVE_PERFORMANCE_SOURCE } from './nativePerformanceSource';
@@ -44,13 +46,27 @@ export function buildGuestSdkFactoryCode(imports?: readonly string[]): string {
     : null;
 `;
   if (!needsEngineBridge(names)) {
-    const profile=needed.has('getPerformanceProfile') || needed.has('onPerformanceProfileChange');
+    const resources=needed.has('createResourceTracker');
+    const profile=resources || needed.has('getPerformanceProfile') || needed.has('onPerformanceProfileChange');
     const discover=needed.has('detectCapabilities');
+    const warm=needed.has('prewarmShaders');
+    const recovery=needed.has('attachContextLossHandler');
     return `${base}
     ${profile || discover ? budgetSource : ''}
-    ${needed.has('reportGraphicsDiagnostic') ? diagnosticSource : ''}
-    ${profile ? PROFILE_ONLY_SOURCE : ''}
-    ${discover ? `function playCanvasDevice(target){
+    ${resources || recovery || needed.has('reportGraphicsDiagnostic') ? diagnosticSource : ''}
+    ${profile ? advisorySource(resources) : warm ? LAUNCH_HINTS : ''}
+    ${!resources && (recovery || warm) ? VISIBILITY_SOURCE : ''}
+    ${warm && !resources ? `
+      ${profile ? '' : 'const memoryPressure=false;'}
+      let memoryStopped=false;
+      registerGlobalCleanup?.(()=>{memoryStopped=true;});
+      const bindingFor=()=>null;
+    ` : ''}
+    ${resources ? `${BACKGROUND_SOURCE}
+    ${MEMORY_PRESSURE_SOURCE}
+    ${resourceMetricsSource}
+    const frameResources=resourceMetrics;` : ''}
+    ${discover || recovery ? `function playCanvasDevice(target){
       const device=target?.graphicsDevice || target;
       return device?.deviceType==='webgpu' || device?.deviceType==='webgl2' ? device : null;
     }` : ''}
@@ -65,36 +81,15 @@ export function buildGuestSdkFactoryCode(imports?: readonly string[]): string {
   ${PERFORMANCE_SDK_SOURCE}
   ${NATIVE_PERFORMANCE_SOURCE}
   ${AUTOMATIC_MOTION_SOURCE}
+  ${BACKGROUND_SOURCE}
   ${ENGINE_GRAPHICS_SOURCE}
   ${APPLICATION_SOURCE}
   ${FRAME_TOOLS_SOURCE}
   ${MEMORY_PRESSURE_SOURCE}
 
-  // Share bounded, once-per-report telemetry between the SDK loop and the
-  // engine adapters. A resource estimate covers only explicitly tracked bytes.
+  ${resourceMetricsSource}
   function frameResources(app) {
-    var metrics = memoryMetrics();
-    try {
-      var assets = window.StudyVerseAssets?.getStats?.();
-      if (assets) {
-        metrics.physicsWorkers=assets.physicsWorkers;
-        metrics.physicsBatches=assets.physicsBatches;
-        metrics.streamedBytes=assets.streamedBytes;
-        metrics.rangeReads=assets.rangeReads;
-        metrics.cachedResourceCount = assets.cachedResourceCount;
-        metrics.encodedCachedBytes = assets.encodedCachedBytes;
-        metrics.trimmedCacheBytes = assets.trimmedCacheBytes;
-        metrics.optimizedTextures = assets.optimizedTextures;
-        metrics.avoidedTextureBytes = assets.avoidedTextureBytes;
-        metrics.pinnedBytes = assets.pinnedBytes;
-        metrics.activeRequests = assets.pendingRequests;
-        metrics.queuedRequests = assets.queuedRequests;
-      }
-    } catch (_e) {}
-    if (globalUsage) {
-      metrics.decodedEstimatedBytes=globalUsage.bytes.decoded+globalUsage.bytes.audio;
-      metrics.gpuEstimatedBytes=globalUsage.bytes.gpu;
-    }
+    const metrics=resourceMetrics();
     // Engine totals cover tracked buffers and textures. Never add them to
     // per-game estimates, which may refer to the same GPU allocations.
     if (!app) app=soleApp();
@@ -141,6 +136,35 @@ export function createGuestSdkModuleFactoryProperty(
   })()`;
 }
 
+const resourceMetricsSource=`
+  // Share bounded, once-per-report telemetry between the SDK loop and the
+  // engine adapters. A resource estimate covers only explicitly tracked bytes.
+  function resourceMetrics() {
+    var metrics = memoryMetrics();
+    try {
+      var assets = window.StudyVerseAssets?.getStats?.();
+      if (assets) {
+        metrics.physicsWorkers=assets.physicsWorkers;
+        metrics.physicsBatches=assets.physicsBatches;
+        metrics.streamedBytes=assets.streamedBytes;
+        metrics.rangeReads=assets.rangeReads;
+        metrics.cachedResourceCount = assets.cachedResourceCount;
+        metrics.encodedCachedBytes = assets.encodedCachedBytes;
+        metrics.trimmedCacheBytes = assets.trimmedCacheBytes;
+        metrics.optimizedTextures = assets.optimizedTextures;
+        metrics.avoidedTextureBytes = assets.avoidedTextureBytes;
+        metrics.pinnedBytes = assets.pinnedBytes;
+        metrics.activeRequests = assets.pendingRequests;
+        metrics.queuedRequests = assets.queuedRequests;
+      }
+    } catch (_e) {}
+    if (globalUsage) {
+      metrics.decodedEstimatedBytes=globalUsage.bytes.decoded+globalUsage.bytes.audio;
+      metrics.gpuEstimatedBytes=globalUsage.bytes.gpu;
+    }
+    return metrics;
+  }
+`;
 const diagnosticSource=`
   function emitSdkDiagnostic(payload) {
     if (typeof window !== 'undefined' && typeof window.__STUDYVERSE_REPORT_DIAGNOSTIC__ === 'function') {
@@ -170,6 +194,7 @@ const budgetSource=`
 // These services can run without an application or frame sampling.
 const independent = new Set<UniversalSdkExportName>([
   'detectCapabilities','reportGraphicsDiagnostic','getPerformanceProfile','onPerformanceProfileChange',
+  'createResourceTracker','createWorldStreamer','attachContextLossHandler','prewarmShaders',
   'SDK_VERSION','createFixedStep','createLifecycle','createStore','createSettings',
   'el','mountCustomElement','createWorker','estimateResourceBytes','createObjectPool','supportsWasmSimd'
 ]);
@@ -186,8 +211,7 @@ const dependencies: Partial<Record<UniversalSdkExportName, readonly UniversalSdk
 // Development transforms can add a local function-name annotation.
 // No bundler helpers or host closures are available inside the iframe.
 function guestFunction(name:UniversalSdkExportName,fn:Function,cleanup=false) {
-  const source=fn.toString();
-  const body=source.includes('__name(') ? `((__name)=>${source})(value=>value)` : `(${source})`;
+  const body=guestSource(fn);
   return `const ${name}=${body}${cleanup ? '.bind(null,registerGlobalCleanup)' : ''};\n`;
 }
 

@@ -323,36 +323,25 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
       if (!destroying) atlas.resize(null);
     };
   }
-  // Component lifecycle also covers changes to an ancestor's enabled state.
-  // Observe only opted-in lights. Restore any authored overrides on release.
   function installLight(binding,light,interval){
     let release;
-    function start(){release ??= activateLight(binding,light,interval);}
+    function sync(){
+      if (light.enabled!==false && light.entity?.enabled!==false)
+        release ??= activateLight(binding,light,interval);
+      else stop(false);
+    }
     function stop(destroying){
       const end=release;
       release=null;
       end?.(destroying);
     }
-    function observe(key,notify){
-      const original=light[key];
-      if (typeof original!=='function') return;
-      const descriptor=Object.getOwnPropertyDescriptor(light,key);
-      function observed(){
-        original.apply(this,arguments);
-        notify();
-      }
-      light[key]=observed;
-      return function(){
-        if (light[key]!==observed) return;
-        if (descriptor) Object.defineProperty(light,key,descriptor);
-        else delete light[key];
-      };
-    }
-    const enable=observe('onEnable',start),disable=observe('onDisable',stop);
-    if (light.enabled!==false && light.entity?.enabled!==false) start();
+    const releaseObserver=light.entity && binding &&
+      observeLifecycle(binding,'studyverseShadow',light.entity,sync);
+    const enabled=light.on?.('set_enabled',sync);
+    sync();
     return function(destroying){
-      enable?.();
-      disable?.();
+      enabled?.off();
+      releaseObserver?.();
       stop(destroying);
     };
   }

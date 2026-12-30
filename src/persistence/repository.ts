@@ -930,7 +930,7 @@ export class StudyRepository {
       case 'standard_study':
         break;
     }
-    const {engine:localEngine,requiredBundleIds}=moduleEngineRequirements(module);
+    const {engine:localEngine,requiredBundleIds,analysis}=moduleEngineRequirements(module);
     if(installed&&(expected.assetRevision||expected.universalRevision||localEngine||requiredBundleIds.length>0)){
       // Verify exact saved bytes and source. Compilation uses synthetic public
       // samples; never execute guest code as part of installation.
@@ -950,7 +950,7 @@ export class StudyRepository {
             files: module.files,
             entryFile: module.entry_file,
             sourceCode: module.source_code,
-          });
+          },analysis);
           if (!module.supported_types.length) throw Error('No supported study item type.');
           for (const type of module.supported_types) {
             const item = CANONICAL_SEED_FIXTURE.items.find((candidate) => candidate.item_type === type);
@@ -969,7 +969,7 @@ export class StudyRepository {
           if(!sameProjectSaveToken(saved.token,expected)||(expected.assetRevision&&!saved.revision))throw new LocalLibraryConflictError();
           const module={...saved.module,installed:true};
           const bundle=saved.revision?await prepareSavedNativeWebGlAssets(module,saved.revision.assets,DRAFT_TEXTURE_LIMITS):undefined;
-          const engineBundles=await prepareLocalEngineSource({framework:module.framework??'vanilla',files:module.files,entryFile:module.entry_file,sourceCode:module.source_code});
+          const engineBundles=await prepareLocalEngineSource({framework:module.framework??'vanilla',files:module.files,entryFile:module.entry_file,sourceCode:module.source_code},analysis);
           if(!module.supported_types.length)throw Error('No supported study item type.');
           for(const type of module.supported_types){
             const item=CANONICAL_SEED_FIXTURE.items.find(candidate=>candidate.item_type===type);

@@ -1,7 +1,7 @@
 import { initOptions } from './playCanvasHarness';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Entity, EventHandler, LightComponent } from 'playcanvas';
+import { Entity, EventHandler, LightComponent, Script, ScriptComponentSystem, LAYERID_UI } from 'playcanvas';
 import { buildGuestAssetRuntimeScript } from '../assets/guestAssetRuntime';
 import { createRuntimeDiagnosticsStore } from '../graphicsDiagnostics';
 import { gameFrameName } from '../../../runtime/gameMode';
@@ -1851,7 +1851,15 @@ test('Native component and hierarchy changes retire and reactivate only enabled 
       get(){reads++;return cast.get!.call(light);},set:cast.set});
     return light;
   });
+  const count=app.systems.list.length;
+  const enable=lights[0].onEnable,disable=lights[0].onDisable;
   const off=sdk.registerGraphicsEffects({shadowLights:lights});
+  assert.equal(lights[0].onEnable,enable);
+  assert.equal(lights[0].onDisable,disable);
+  assert.equal(app.systems.list.length,count+1);
+  const copy=lights[0].entity.clone();
+  assert.deepEqual(Object.keys(copy.c),['light']);
+  copy.destroy();
   const second=sdk.registerGraphicsEffects({shadowLights:[lights[0]]});
   function draw(expected:number){
     reads=0;
@@ -1878,6 +1886,7 @@ test('Native component and hierarchy changes retire and reactivate only enabled 
   lights[0].enabled=false;draw(0);
   lights[0].enabled=true;draw(1);
   group.destroy();draw(0);
+  assert.equal(app.systems.list.length,count);
   second();app.destroy();runCleanups();
 });
 
@@ -2080,6 +2089,96 @@ function stageGate(){
   const promise=new Promise<void>(done=>{resolve=done;});
   return {promise,resolve};
 }
+
+test('Paused script clones keep the authored setting and mesh changes still rebind suspended animations',t=>{
+  const {create,sdk,pc,runCleanups}=nativeAppTest();
+  const app=create({animation:true,componentSystems:[ScriptComponentSystem]});
+  t.after(()=>{app.destroy();runCleanups();});
+  const count=app.systems.list.length;
+  class Mover extends Script {
+    static scriptName='mover';
+    ticks=0;
+    update(){this.ticks++;}
+  }
+  pc.registerScript(Mover,'mover',app);
+  const actor=new Entity('actor',app);
+  app.root.addChild(actor);
+  actor.addComponent('anim',{playing:true});
+  actor.addComponent('script');
+  actor.script!.create(Mover);
+  const disabled=actor.clone();
+  disabled.script!.enabled=false;
+  app.root.addChild(disabled);
+  const loop=sdk.createLoop(()=>{});
+  loop.start(app);
+  loop.pause();
+  const enabledCopy=actor.clone(),disabledCopy=disabled.clone();
+  app.root.addChild(enabledCopy);
+  app.root.addChild(disabledCopy);
+  const clip=actor.anim!;
+  const calls=t.mock.method(clip,'rebind');
+  t.mock.method(clip,'animatesEntity',()=>true);
+  app.systems.fire('meshInstancesChange',{entity:actor});
+  assert.equal(calls.mock.callCount(),1);
+  app.update(1/60);
+  const ticks=()=>[actor,disabled,enabledCopy,disabledCopy].map(e=>(e.script!.get(Mover) as Mover).ticks);
+  assert.deepEqual(ticks(),[0,0,0,0]);
+  loop.resume();app.update(1/60);
+  assert.deepEqual(ticks(),[1,0,1,0]);
+  assert.equal(app.systems.list.length,count);
+  loop.dispose();
+});
+
+test('Registration preserves native particle-before-script order and holds gameplay scripts only',async t=>{
+  const {create,sdk,setHidden,applyGraphics,runCleanups}=nativeAppTest();
+  const app=create({particles:true,componentSystems:[ScriptComponentSystem]});
+  t.after(()=>{app.destroy();runCleanups();});
+  const actor=new Entity('actor',app);
+  app.root.addChild(actor);
+  actor.addComponent('particlesystem',{numParticles:2,loop:true});
+  const emitter=actor.particlesystem!.emitter!;
+  class Controller extends Script {
+    static scriptName='controller';
+    ticks=0;posts=0;seen=0;
+    update(){this.ticks++;this.seen=emitter.simTimeTotal;}
+    postUpdate(){this.posts++;}
+  }
+  function add(e:Entity,enabled=true){
+    e.addComponent('script',{enabled});
+    return e.script!.create(Controller)!;
+  }
+  function spawn(ui='',enabled=true){
+    const e=new Entity('actor',app);
+    if(ui==='tag') e.tags.add('studyverse-ui');
+    if(ui==='layer') e.addComponent('render',{type:'box',layers:[LAYERID_UI]});
+    if(ui==='particle') e.addComponent('particlesystem',{numParticles:2,layers:[LAYERID_UI]});
+    app.root.addChild(e);
+    return add(e,enabled);
+  }
+  const game=add(actor),menu=spawn('tag'),hud=spawn('layer'),fx=spawn('particle'),sleeping=spawn('',false);
+  const loop=sdk.createLoop(()=>{});
+  await loop.prepare(app,()=>{app.update(1/60);assert.equal(game.ticks,0);});
+  loop.start(app);
+  for(let i=0;i<10;i++) app.update(1/60);
+  assert.equal(game.seen,emitter.simTimeTotal);
+  assert.equal(game.ticks,10);
+  applyGraphics('auto',{},false,true);
+  const late=spawn(),disabled=spawn(),replacement=spawn();
+  replacement.entity.removeComponent('script');
+  const next=add(replacement.entity);
+  disabled.entity.script!.enabled=false;
+  late.entity.script!.enabled=true;
+  setHidden(true);
+  applyGraphics('auto');
+  for(let i=0;i<60;i++) app.update(1/60);
+  assert.deepEqual([game.ticks,game.posts,late.ticks,next.posts,menu.ticks,hud.posts],[10,10,0,0,71,71]);
+  assert.equal(fx.ticks,71);
+  loop.pause();setHidden(false);app.update(1/60);
+  assert.equal(game.ticks,10);
+  loop.resume();app.update(1/60);
+  assert.deepEqual([game.ticks,game.posts,late.ticks,next.posts,disabled.ticks,sleeping.ticks],[11,11,1,1,0,0]);
+  loop.dispose();
+});
 
 test('Native motion keeps its original position in the update phases across preparation and pauses',async t=>{
   const {create,sdk,setHidden,applyGraphics,runCleanups}=nativeAppTest();

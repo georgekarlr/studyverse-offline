@@ -1,7 +1,9 @@
-import { bindNativeMotion } from './nativeMotion';
+import {guestSource} from './guestSource';
+import { bindNativeMotion,observeLifecycle } from './nativeMotion';
 
 export const AUTOMATIC_MOTION_SOURCE = String.raw`
-  const installNativeMotion=${bindNativeMotion.toString()};
+  const observeLifecycle=${guestSource(observeLifecycle)};
+  const installNativeMotion=${guestSource(bindNativeMotion)};
   function motionPaused(binding) {
     return !!(binding.idle || binding.staging || hostPaused || pageHidden);
   }

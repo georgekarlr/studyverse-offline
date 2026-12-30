@@ -698,8 +698,7 @@ export function compileMultiFileRuntime(opts: {
     // Keep worker-src closed unless the engine requires it or a project with
     // a declared WASM asset explicitly uses the background computation helper.
     requiresWorkerBlob: resolvedGraph.requiresWorkerBlob ||
-      (hasWasmAsset(opts.assetManifest) && project.files.some(file =>
-        reachable.has(file.path) && file.path.endsWith('.js') && /\bStudyVerseAssets\s*\.\s*(?:runWasm|createPhysicsWorker|createPhysicsPool)\s*\(/.test(file.content))),
+      (hasWasmAsset(opts.assetManifest) && resolvedGraph.usesAssetWorker),
   };
 }
 

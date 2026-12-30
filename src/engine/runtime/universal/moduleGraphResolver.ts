@@ -1,3 +1,4 @@
+import {assetReferences} from './assetImports';
 import type { GameModuleFile } from '../../../types/study';
 import type { PackageBundleId } from '../localPackageBundles';
 import { UNIVERSAL_SDK_BUILTIN_ID, UNIVERSAL_SDK_PACKAGE_NAME } from './universalSdkContract';
@@ -62,6 +63,7 @@ export interface ResolvedModuleGraph {
   sdkImports?: readonly string[];
   /** Reachable direct calls only. Opaque use keeps the complete asset API. */
   assetMethods?:readonly string[];
+  usesAssetWorker:boolean;
   /** Missing for namespace, default or dynamic PlayCanvas access. */
   playCanvasImports?: readonly string[];
   requiredBundleIds: readonly PackageBundleId[];
@@ -185,7 +187,8 @@ function canPrecedeRegexLiteral(source: string, slashIndex: number): boolean {
   return '([{:;,?!=~+-*%&|^<>'.includes(prev.value);
 }
 
-export function skipJsTriviaOrLiteral(source: string, i: number, allowRegexCheck = true): number {
+export function skipJsTriviaOrLiteral(source: string, i: number, allowRegexCheck = true,
+  expressionToken?:(index:number)=>number): number {
   const ch = source[i];
   if (ch === '/' && source[i + 1] === '/') {
     let j = i + 2;
@@ -234,7 +237,7 @@ export function skipJsTriviaOrLiteral(source: string, i: number, allowRegexCheck
         while (j < source.length && depth > 0) {
           const inner = source[j];
           if (inner === "'" || inner === '"' || inner === '`' || inner === '/') {
-            const nextPos = skipJsTriviaOrLiteral(source, j, true);
+            const nextPos = skipJsTriviaOrLiteral(source, j, true,expressionToken);
             if (nextPos > j) {
               j = nextPos;
               continue;
@@ -242,7 +245,7 @@ export function skipJsTriviaOrLiteral(source: string, i: number, allowRegexCheck
           }
           if (inner === '{') depth++;
           else if (inner === '}') depth--;
-          j++;
+          j=expressionToken ? expressionToken(j) : j+1;
         }
         continue;
       }
@@ -1497,17 +1500,22 @@ export function createPackageDependencyLock(
   };
 }
 
-function inspectOptionalWorkerUsage(
+function inspectRuntimeUsage(
   source: string,
   filePath: string
-): { usesWorkerBlob: boolean; diagnostics: ModuleGraphDiagnostic[] } {
+) {
   const diagnostics: ModuleGraphDiagnostic[] = [];
   let usesWorkerBlob = false;
+  const assets=assetReferences(source,skipJsTriviaOrLiteral);
+  // Most modules have no asset or worker references. Avoid another scan
+  // after transforming those modules, especially large generated levels.
+  if (!['Worker','StudyVerseAssets','window','globalThis','self','defaultView','\\u'].some(s=>source.includes(s)))
+    return {usesWorkerBlob,diagnostics,...assets.result()};
   let i = 0;
   while (i < source.length) {
     const ch = source[i];
     if (ch === "'" || ch === '"' || ch === '`' || ch === '/') {
-      const next = skipJsTriviaOrLiteral(source, i, true);
+      const next = skipJsTriviaOrLiteral(source, i, true,assets.read);
       if (next > i) {
         i = next;
         continue;
@@ -1569,9 +1577,9 @@ function inspectOptionalWorkerUsage(
         }
       }
     }
-    i++;
+    i=assets.read(i);
   }
-  return { usesWorkerBlob, diagnostics };
+  return {usesWorkerBlob,diagnostics,...assets.result()};
 }
 
 interface GraphInput {
@@ -1646,22 +1654,6 @@ export function resolveModuleGraph(opts: GraphInput, prepared?:ResolvedModuleGra
   return graph;
 }
 
-function assetCalls(paths:readonly string[], sources:Map<string,GameModuleFile>) {
-  const methods=new Set<string>();
-  for (const path of paths) {
-    const source=sources.get(path)?.content;
-    if (!source || !path.toLowerCase().endsWith('.js')) continue;
-    // Aliases, destructuring, computed lookups and escaped names cannot be
-    // narrowed safely. Retain the full interface for these projects.
-    if (/\b(?:window|globalThis|self)\s*(?:\?\.)?\[|\\u(?:\{|[0-9a-f]{4})/i.test(source)) return;
-    for(const use of source.matchAll(/\bStudyVerseAssets\b(?:\s*\??\.\s*([a-zA-Z_$][\w$]*))?/g)){
-      if(!use[1]) return;
-      methods.add(use[1]);
-    }
-  }
-  return methods.size ? [...methods] : undefined;
-}
-
 function analyzeGraph(opts: GraphInput, files: Map<string, TransformedJsModule>, ids: Map<string,string>): ResolvedModuleGraph {
   const diagnostics: ModuleGraphDiagnostic[] = [];
   const lowerSeen = new Map<string, string>();
@@ -1690,7 +1682,7 @@ function analyzeGraph(opts: GraphInput, files: Map<string, TransformedJsModule>,
   let sdkImports: Set<string> | undefined = new Set();
   let playCanvasImports: Set<string> | undefined = new Set();
   const requiredBundleIdsSet = new Set<PackageBundleId>();
-  const workerFiles = new Set<string>();
+  const usage=new Map<string,ReturnType<typeof inspectRuntimeUsage>>();
 
   for (const file of opts.files) {
     if (!file.path.toLowerCase().endsWith('.js')) {
@@ -1704,9 +1696,9 @@ function analyzeGraph(opts: GraphInput, files: Map<string, TransformedJsModule>,
     }, undefined, ids);
     files.set(file.path, transformed);
     diagnostics.push(...transformed.diagnostics);
-    const workerCheck = inspectOptionalWorkerUsage(file.content, file.path);
-    diagnostics.push(...workerCheck.diagnostics);
-    if (workerCheck.usesWorkerBlob) workerFiles.add(file.path);
+    const features=inspectRuntimeUsage(file.content,file.path);
+    diagnostics.push(...features.diagnostics);
+    usage.set(file.path,features);
     const deps: string[] = [];
     for (const imp of transformed.imports) {
       if (imp.resolvedPath && !imp.resolvedPath.startsWith('__builtin:') && !deps.includes(imp.resolvedPath)) {
@@ -1752,8 +1744,16 @@ function analyzeGraph(opts: GraphInput, files: Map<string, TransformedJsModule>,
 
   // Validate the whole workspace, but ship only code reachable from an
   // entry point. A spare example must not expand the package or its CSP.
-  let requiresWorkerBlob = reachableFiles.some(path => workerFiles.has(path));
+  let requiresWorkerBlob=false,usesAssetWorker=false;
+  let assetMethods=opts.isHtmlEntry ? undefined : new Set<string>();
   for (const path of reachableFiles) {
+    const features=usage.get(path);
+    if (features) {
+      requiresWorkerBlob ||= features.usesWorkerBlob;
+      usesAssetWorker ||= features.worker;
+      if (!features.methods) assetMethods=undefined;
+      else if (assetMethods) for (const method of features.methods) assetMethods.add(method);
+    }
     for (const imp of files.get(path)?.imports ?? []) {
       if (imp.resolvedPath===UNIVERSAL_SDK_BUILTIN_ID) {
         if (imp.namedImports?.includes('loadKtx2')) {
@@ -1813,7 +1813,8 @@ function analyzeGraph(opts: GraphInput, files: Map<string, TransformedJsModule>,
     packages,
     builtinIds,
     sdkImports: sdkImports && [...sdkImports],
-    assetMethods:opts.isHtmlEntry ? undefined : assetCalls(reachableFiles,fileByPath),
+    assetMethods:assetMethods && [...assetMethods],
+    usesAssetWorker,
     playCanvasImports: playCanvasImports && [...playCanvasImports],
     requiredBundleIds,
     requiresWasm,

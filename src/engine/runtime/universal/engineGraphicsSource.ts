@@ -2,41 +2,7 @@
 // SDK instance. Never replace browser scheduling, canvas or WebGL prototypes.
 
 export const ENGINE_GRAPHICS_SOURCE = String.raw`
-  let activeBinding=null, automaticGraphics=true;
-  // One browser visibility snapshot per guest. A tab switch or a cached
-  // page restore resets each application's clocks together, even with
-  // several loops. Input, simulation and rendering read only the snapshot.
-  const visibilityObservers=new Set();
-  function readHidden(){return typeof document!=='undefined' && !!document.hidden;}
-  let pageHidden=readHidden();
-  function refreshVisibility(restored){
-    pageHidden=readHidden();
-    if (pageHidden) sweepMemory(true);
-    else if (!gameplayPaused) for (const resume of backgroundObservers) resume();
-    if (activeBinding) {
-      const binding=activeBinding;
-      binding.syncLoop();
-      yieldResolution(binding);
-    }
-    if (visibilityObservers.size) for (const notify of Array.from(visibilityObservers)) {
-      if (visibilityObservers.has(notify)) try {notify(restored);} catch (_e) {}
-    }
-  }
-  function visibilityChanged(){refreshVisibility(false);}
-  function pageShown(event){if (event.persisted) refreshVisibility(true);}
-  if (typeof document!=='undefined') document.addEventListener?.('visibilitychange',visibilityChanged);
-  if (typeof window!=='undefined') window.addEventListener?.('pageshow',pageShown);
-  // Optional work follows changes in gameplay activity, never the frame tick.
-  const backgroundObservers=new Set();
-  let gameplayPaused=false;
-  function syncBackground(){
-    gameplayPaused=hostPaused || !!activeBinding?.idle;
-    if (typeof __syncAssetTurns==='function') __syncAssetTurns(gameplayPaused);
-    if (!gameplayPaused) for (const resume of backgroundObservers) resume();
-  }
-  function soleApp() {
-    return activeBinding?.app;
-  }
+  let automaticGraphics=true;
   function setAutomaticGraphics(enabled) {
     if (typeof enabled !== 'boolean') throw Error('Expected a graphics preference.');
     const changed=automaticGraphics!==enabled;
@@ -288,6 +254,10 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     function destroyed(){binding.dispose(true);}
     engine.once('destroy',destroyed);
     binding.cleanup(function(){engine.off('destroy',destroyed);});
+    binding.visibilityChanged=()=>{
+      binding.syncLoop();
+      yieldResolution(binding);
+    };
     activeBinding=binding;
     if (gameplayPaused) syncBackground();
     return binding;
@@ -297,7 +267,8 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     var device=app.graphicsDevice, canvas=device?.canvas;
     if (!canvas || typeof app.render!=='function' || !['webgpu','webgl2'].includes(device.deviceType)) return;
     const binding=engineBinding(app);
-    binding.nativeMotion=installNativeMotion(app.systems,library.LAYERID_UI);
+    binding.nativeMotion=installNativeMotion(app.systems,library.LAYERID_UI,
+      (actor,clone)=>observeLifecycle(binding,'studyversePause',actor,null,clone));
     syncMotion(binding);
     var autoSize=false, resizable=false, presented=false, intentional=false;
     // Take ownership only of automatic drawing. Native requests, including
@@ -507,8 +478,8 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     if (hostPaused) binding.syncPresentation();
     // Include the caller's synchronous CameraFrame and viewport setup.
     if (pendingGraphicsPort) queueMicrotask(reportAttachedGraphics);
-    binding.cleanup(function(){
-      binding.nativeMotion?.dispose();
+    binding.cleanup(function(destroying){
+      binding.nativeMotion?.dispose(destroying);
       device.off?.('devicerestored',restored);
       resizeEvent?.off();
       binding.collect=binding.staging=false;
@@ -539,9 +510,6 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
   }
   if (registerGlobalCleanup) registerGlobalCleanup(function(){
     graphicsClosed=true;
-    if (typeof document!=='undefined') document.removeEventListener?.('visibilitychange',visibilityChanged);
-    if (typeof window!=='undefined') window.removeEventListener?.('pageshow',pageShown);
-    visibilityObservers.clear();
     const binding=activeBinding;
     if (binding) {
       try {binding.app.destroy?.();} catch (_e) {}

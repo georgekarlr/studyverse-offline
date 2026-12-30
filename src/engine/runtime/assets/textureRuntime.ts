@@ -372,8 +372,11 @@ export const TEXTURE_RUNTIME = String.raw`
       return entry.redirect ? -1 : index;
     }
     const source=shared ? __borrowBitmap(pixels,signal,opts) :
-      dds?.basis ? __readAssetBuffer(clean,{...opts,signal,cache:false},true).then(bytes=>
-        dds.basis(pc,app.graphicsDevice,bytes,limit,{...opts,signal},__policy?.workingSetBudgetBytes || 96*1024*1024)) :
+      dds?.basis ? __queueBasis({...opts,signal},async()=>{
+        const bytes=await __readAssetBuffer(clean,{...opts,signal,cache:false},true);
+        __checkAssetWork(signal);
+        return dds.basis(pc,app.graphicsDevice,bytes,limit,{...opts,signal},dds.budget);
+      }) :
       dds ? __openDds(app,clean,{...opts,signal},dds,base,selectLevel) :
       __loadRasterSource(app,clean,{...opts,signal},entry,selectLimit,sources,edge);
     function published(texture,bytes){
@@ -448,11 +451,14 @@ export const TEXTURE_RUNTIME = String.raw`
     const compressed=/\.dds$/i.test(clean);
     if (/\.ktx2$/i.test(clean)) {
       if (!(cap>=1)) throw Error('Unavailable texture resolution.');
-      if (typeof opts.basis!=='function' || (meta.mimeType || meta.mediaType)!=='image/ktx2')
+      if (typeof __queueBasis!=='function' || typeof opts.basis!=='function' || (meta.mimeType || meta.mediaType)!=='image/ktx2')
         throw Error('Use the named loadKtx2 SDK import for KTX2 textures.');
       const base=__textureBase(clean,__assetRevision(opts),false,opts);
-      const level=__ktxLayout(app.graphicsDevice,meta,cap)?.edge ?? cap;
-      return __acquireTexture(app,clean,{basis:opts.basis},opts,meta,level,base);
+      const budget=__policy?.workingSetBudgetBytes || 96*1024*1024;
+      const layout=__ktxLayout(app.graphicsDevice,meta,cap,opts.srgb!==false,opts.mipmaps!==false);
+      if (meta.byteLength+(layout?.gpuBytes ?? 0)>budget)
+        throw Error('Choose a smaller texture level for this device.');
+      return __acquireTexture(app,clean,{basis:opts.basis,budget},opts,meta,layout?.edge ?? cap,base);
     }
     if (!compressed && (typeof __loadRasterSource!=='function' || !__rasterTypes.has(meta.mimeType || meta.mediaType)))
       throw Error('Choose a PNG, JPEG, WebP or AVIF texture.');

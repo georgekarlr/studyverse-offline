@@ -1,9 +1,6 @@
 // The managed route attaches an initialized application explicitly. No
 // interception of AppBase construction, start, init or the native update loop.
 export const APPLICATION_SOURCE = String.raw`
-  function bindingFor(app) {
-    return activeBinding?.app===app ? activeBinding : null;
-  }
   function registerPlayCanvasApp(app) {
     const AppBase=nativeLibrary?.AppBase;
     if (graphicsClosed) throw Error('The session has ended.');

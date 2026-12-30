@@ -483,7 +483,7 @@ test('Standalone PlayCanvas exports round-trip bundled guests and inline texture
     return new Response('/* test host */var '+hosts[url]+'={};');
   });
   const project=(game_type:GameModuleRecord['game_type'],name:string):GameModuleRecord=>{
-    const source_code="import * as pc from 'playcanvas';\nexport function render"+name+"(ctx){ctx.container.textContent=String(!!pc.Entity);}";
+    const source_code="import * as pc from 'playcanvas';\nexport function render"+name+"(ctx){ctx.container.textContent=String(!!pc.Entity);}\nexport function tile(app){return StudyVerseAssets.loadTexture(app,'tile.png');}";
     return {id:'sample',game_type,framework:'vanilla',name,bundle_name:null,description:'',
       supported_types:game_type==='independent'?[]:['multiple_choice'],is_builtin:false,installed:false,
       files:[{path:'main.js',content:source_code}],entry_file:'main.js',source_code,created_at:'',updated_at:''};
@@ -525,7 +525,7 @@ test('Standard Study shares scoped PNGs in Live Test, saved practice and PlayCan
     assert.equal(url,LOCAL_PLAYCANVAS_PATH);
     return new Response('/*'+'x'.repeat(2*1024**2)+'*/var StudyVersePlayCanvasModule={"entries":{},"chunks":{}}');
   });
-  const sourceCode="import * as pc from 'playcanvas';\nexport function renderGame(ctx){ctx.container.textContent=typeof pc.Entity;}";
+  const sourceCode="import * as pc from 'playcanvas';\nexport function renderGame(ctx){ctx.container.textContent=typeof pc.Entity;}\nexport function tile(app){return StudyVerseAssets.loadTexture(app,'tile.png');}";
   const files=[{path:'main.js',content:sourceCode}];
   const module:GameModuleRecord={id:'standard-demo',game_type:'standard_study',framework:'vanilla',
     name:'Standard',description:'',bundle_name:null,is_builtin:false,installed:true,created_at:'',updated_at:'',

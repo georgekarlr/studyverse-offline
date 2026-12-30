@@ -1,3 +1,6 @@
+import {guestSource} from '../universal/guestSource';
+import {assetLane} from './assetLane';
+
 // Emitted inside the isolated guest. All reads still use the launch's broker.
 export const ASSET_HINTS = String.raw`
   const __assetJobs = new Set();
@@ -20,65 +23,13 @@ export const ASSET_LANES=String.raw`
     return Math.min(16*__chunkBytes,(__policy?.workingSetBudgetBytes || 96*__chunkBytes)/8);
   }
 
-  // The read lane reserves encoded bytes through decode, including time
-  // waiting for the decoder. A large file always has a way to run alone.
-  function __assetLane(maxQueued=16,parallelReads=false) {
-    const waiting=[];
-    let active=0,reserved=0;
-    function run(job){
-      job.detach();
-      active++;
-      reserved+=job.bytes;
-      Promise.resolve().then(() => {
-        __checkAssetWork(job.signal);
-        return job.run();
-      }).then(job.resolve,job.reject).finally(() => {
-        active--;
-        reserved-=job.bytes;
-        pump();
-      });
-    }
-    function pump() {
-      if (__assetDisposed || !waiting.length) return;
-      const limit=!parallelReads || __underPressure ? 1 : __smallWorkingSet() ? 2 : __maxConcurrentGuestRequests;
-      const budget=parallelReads ? __bitmapReadBudget() : 0;
-      while (active<limit && waiting.length) {
-        const index=Math.max(0,waiting.findIndex(job=>!__isBackground(job.opts)));
-        const job=waiting[index];
-        if (active && (reserved+job.bytes>budget || (__isBackground(job.opts) && active>=limit/2))) break;
-        waiting.splice(index,1);
-        run(job);
-      }
-    }
-    __assetJobs.add(() => {
-      for (const job of waiting.splice(0)) {
-        job.detach();
-        job.reject(Error('Asset runtime disposed.'));
-      }
-    });
-    return (opts,run,bytes=0) => new Promise((resolve,reject) => {
-      const signal = opts?.signal;
-      __checkAssetWork(signal);
-      if (waiting.length>=maxQueued) throw Error('Too many pending loads. Load the scene in stages.');
-      const work=__loadContexts.get(signal);
-      if (work?.background) work.pump=pump;
-      const job = {run,resolve,reject,signal,bytes,opts,detach(){
-        if (work?.pump===pump) work.pump=null;
-        signal?.removeEventListener('abort',cancel);
-      }};
-      function cancel() {
-        const index = waiting.indexOf(job);
-        if (index<0) return;
-        waiting.splice(index,1);
-        job.detach();
-        reject(Error('Asset loading stopped.'));
-        pump();
-      }
-      waiting.push(job);
-      signal?.addEventListener('abort',cancel,{once:true});
-      pump();
-    });
-  }
+  const __laneCapacity={
+    check:__checkAssetWork,background:__isBackground,
+    get contexts(){return __loadContexts;},
+    cleanup:__assetJobs,budget:__bitmapReadBudget,
+    parallelism:()=>__underPressure ? 1 : __smallWorkingSet() ? 2 : __maxConcurrentGuestRequests
+  };
+  const __assetLane=${guestSource(assetLane)}.bind(null,__laneCapacity);
 `;
 
 export const BITMAP_LANES=String.raw`

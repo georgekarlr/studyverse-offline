@@ -48,18 +48,31 @@ export const GRAPHICS_MODES = String.raw`
 
 // Projects using only advisory tiers do not need render controls, effects,
 // managed devices, a frame loop or GPU telemetry.
-export const PROFILE_ONLY_SOURCE=String.raw`
+export function advisorySource(resources:boolean) {
+  return String.raw`
   ${LAUNCH_HINTS}
   ${GRAPHICS_MODES}
-  let graphicsMode='auto',memoryPressure=false;
+  let graphicsMode='auto';
+  ${resources ? 'let hostPaused=false, frameReports=hostTelemetry;' : 'let memoryPressure=false;'}
   ${PROFILE_READERS}
   function receiveTier(event){
     if (window.parent===window || event.source!==window.parent ||
         event.data?.type!=='STUDYVERSE_GRAPHICS_PRESET' || !event.ports?.[0]) return;
     const {mode}=event.data, port=event.ports[0];
-    if (typeof mode==='string' && Object.hasOwn(graphicsModes,mode) && graphicsMode!==mode) {
-      graphicsMode=mode;
-      refreshProfile();
+    if (typeof mode==='string' && Object.hasOwn(graphicsModes,mode)) {
+      if (graphicsMode!==mode) {
+        graphicsMode=mode;
+        refreshProfile();
+      }
+      ${resources ? `
+      if (hostPaused!==(event.data.suspended===true)) {
+        hostPaused=event.data.suspended===true;
+        syncBackground();
+      }
+      frameReports=hostTelemetry && event.data.profileGpu===true && !hostPaused;
+      if (!frameReports) cancelMemoryReport();
+      if (typeof __setAssetReports==='function') __setAssetReports(frameReports);
+      ` : ''}
     }
     port.postMessage({status:'unsupported'});
     port.close();
@@ -72,3 +85,4 @@ export const PROFILE_ONLY_SOURCE=String.raw`
     });
   }
 `;
+}

@@ -317,8 +317,11 @@ export interface CustomIdeGameRunnerProps {
 
 export function CustomIdeGameRunner(props: CustomIdeGameRunnerProps) {
   const module = props.module;
-  const {requiredBundleIds, engine} = useMemo(
-    () => moduleEngineRequirements(module),
+  // Reuse the verified graph across equal source snapshots, including
+  // projects too large for the shared compiler cache.
+  const previous=useRef<LocalEngineBundles['analysis']>(undefined);
+  const {requiredBundleIds, engine, analysis} = useMemo(
+    () => moduleEngineRequirements(module,previous.current),
     [
       module.id,
       module.is_builtin,
@@ -331,6 +334,7 @@ export function CustomIdeGameRunner(props: CustomIdeGameRunnerProps) {
       module.source_code,
     ]
   );
+  useEffect(()=>{previous.current=analysis;},[analysis]);
   if (module.portable_package !== undefined && props.nativeWebGlPreview === undefined) {
     return <PortableModuleRunner key={module.id} {...props} />;
   }
@@ -339,11 +343,12 @@ export function CustomIdeGameRunner(props: CustomIdeGameRunnerProps) {
     <LocalPackageRunner
       key={`${bundleKey}_${engine ?? ''}`}
       {...props}
+      analysis={analysis}
       bundleIds={requiredBundleIds}
       engineLabel={engine ? LOCAL_ENGINE_LABELS[engine] : requiredBundleIds.join(', ')}
     />
   ) : (
-    <HtmlIdeGameRunner {...props} />
+    <HtmlIdeGameRunner {...props} analysis={analysis} />
   );
 }
 
@@ -351,7 +356,7 @@ function LocalPackageRunner({
   bundleIds,
   engineLabel,
   ...props
-}: CustomIdeGameRunnerProps & { bundleIds: readonly PackageBundleId[]; engineLabel: string }) {
+}: CustomIdeGameRunnerProps & Pick<LocalEngineBundles,'analysis'> & { bundleIds: readonly PackageBundleId[]; engineLabel: string }) {
   const [bundles, setBundles] = useState<LocalEngineBundles>();
   const [error, setError] = useState('');
   const callbacks = useRef(props);
@@ -537,6 +542,7 @@ function HtmlIdeGameRunner({
   onConsoleMessage,
   onDiagnosticsChange,
   packageBundles,
+  analysis,
 }: CustomIdeGameRunnerProps & LocalEngineBundles) {
   const { iframeRef, probeRef, preparation, phase, runtimeError, diagnosticsSnapshot, handleFrameLoad } =
     useSandboxedGameRuntime({
@@ -547,6 +553,7 @@ function HtmlIdeGameRunner({
       preparedPackage,
       assetSource:preparedPackage?.assetSource??assetSource,
       packageBundles,
+      analysis,
       checkMode,
       disabled,
       immersive,

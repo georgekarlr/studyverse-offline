@@ -16,7 +16,7 @@ import {buildAmmoBundle, buildBasisBundle, buildLocalPlayCanvasBundle} from '../
 import {compileMultiFileRuntime} from '../../multiFileBundler';
 import {buildGuestAssetRuntimeScript} from '../assets/guestAssetRuntime';
 import type {AssetDescriptorEntry} from '../assets/scopedAssetBroker';
-import {prepareLocalEngineSource} from '../localEngineProject';
+import {moduleEngineRequirements,prepareLocalEngineSource} from '../localEngineProject';
 import {PLAYCANVAS_GUIDE_EXPORTS, AMMO_PATH, BASIS_PATH, LOCAL_PLAYCANVAS_PATH} from '../playCanvasPackage.js';
 import {compiledSource,resolveModuleGraph} from '../universal/moduleGraphResolver';
 import {buildSessionSandboxDocument} from '../sessionSandboxDocument';
@@ -51,10 +51,16 @@ test('Large launches reuse only an exact prepared source, even outside the bound
     {path:'logic.js',content:'export const number=0;'}];
   const input={framework:'vanilla' as const,entryFile:'main.js',files,sourceCode:''};
   const prepared=await prepareLocalEngineSource(input);
+  const standard=moduleEngineRequirements({framework:'vanilla',files,entry_file:'main.js',source_code:''} as Parameters<typeof moduleEngineRequirements>[0]);
+  assert.ok(standard.analysis);
+  assert.equal(moduleEngineRequirements({framework:'vanilla',files:files.map(f=>({...f})),entry_file:'main.js',
+    source_code:''} as Parameters<typeof moduleEngineRequirements>[0],standard.analysis).analysis,standard.analysis);
+  assert.equal(compileMultiFileRuntime({...input,...standard}).resolvedGraph,standard.analysis);
   assert.ok(prepared.analysis);
   assert.equal(compileMultiFileRuntime({...input,...prepared,opaqueModuleIds:true}).resolvedGraph,prepared.analysis);
   files[1].content="import './missing.js';";
   assert.throws(()=>compileMultiFileRuntime({...input,...prepared}),/missing/);
+  assert.throws(()=>compileMultiFileRuntime({...input,...standard}),/missing/);
 });
 
 test('Independent SDK queries keep their policy and listeners without binding devices or frame events',()=>{
@@ -77,6 +83,81 @@ test('Independent SDK queries keep their policy and listeners without binding de
   assert.equal(sdk.getPerformanceProfile().tier,'medium');
 });
 
+test('Native warmup and recovery work together without installing managed graphics',async()=>{
+  const imports=['attachContextLossHandler','prewarmShaders'];
+  const source=buildGuestSdkFactoryCode(imports);
+  assert.doesNotMatch(source,/engineBinding|attachPlayCanvas|frameIntervals|bindNativeMotion/);
+  assert.ok(source.length<10000);
+  const {sdk,setHidden,runCleanups,visibilityListeners}=loadGuestSdkInMockEnv({imports,launch:'sv-game:default:warm'});
+  const graphicsDevice=Object.assign(new PlayCanvas.EventHandler(),{deviceType:'webgl2'});
+  let draws=0,resumes=0;
+  const app={graphicsDevice,scene:{},frameRequestId:1,async precompile(){draws++;}};
+  const recovery=sdk.attachContextLossHandler(app,{onResumeLoop:()=>resumes++});
+  setHidden(true);
+  assert.equal(await sdk.prewarmShaders(app,app.scene),false);
+  graphicsDevice.fire('devicelost');graphicsDevice.fire('devicerestored');
+  assert.equal(resumes,0);
+  setHidden(false);
+  assert.ok(await sdk.prewarmShaders(app,app.scene));
+  assert.equal(draws,1);
+  graphicsDevice.fire('devicelost');graphicsDevice.fire('devicerestored');
+  assert.equal(resumes,1);
+  recovery.dispose();runCleanups();
+  assert.ok(visibilityListeners().every(n=>!n));
+  assert.equal(await sdk.prewarmShaders(app,app.scene),false);
+});
+
+test('Standalone trackers and streaming keep pressure, visibility, host pause and cleanup without a renderer',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  for(const name of ['createResourceTracker','createWorldStreamer']) {
+    const source=buildGuestSdkFactoryCode([name]);
+    assert.doesNotMatch(source,/attachPlayCanvas|bindNativeMotion|engineBinding|frameIntervals|pendingDevices/);
+  }
+  const {sdk,applyGraphics,setHidden,runCleanups,visibilityListeners,mockWindow}=loadGuestSdkInMockEnv({
+    imports:['createResourceTracker','getPerformanceProfile','createWorldStreamer'],deviceMemory:8,hardwareConcurrency:8
+  });
+  mockWindow.__STUDYVERSE_POLICY__={workingSetBudgetBytes:128*1024*1024};
+  const tracker=sdk.createResourceTracker();
+  const big={numBytes:123*1024*1024,destroy(){}};
+  tracker.retain('image',big,{bytes:big.numBytes});
+  t.mock.timers.tick(100);
+  assert.equal(sdk.getPerformanceProfile().tier,'low');
+  tracker.disposeAll();
+  t.mock.timers.tick(100);
+  assert.equal(sdk.getPerformanceProfile().tier,'high');
+  const calls:string[]=[];
+  const world=sdk.createWorldStreamer({zones:[{id:'room',requiredAssets:['a'],optionalAssets:['b']}],
+    loadAsset:async(path:string)=>{calls.push(path);return path;}});
+  applyGraphics('auto',{},false,true);
+  await world.transitionTo('room');
+  t.mock.timers.tick(25);
+  setHidden(true);
+  applyGraphics('auto');
+  assert.deepEqual(calls,['a']);
+  setHidden(false);
+  await new Promise<void>(resolve=>setImmediate(resolve));
+  assert.deepEqual(calls,['a','b']);
+  world.dispose();
+  runCleanups();
+  assert.ok(visibilityListeners().every(n=>!n));
+});
+
+test('Worker permissions require a reachable physics call and a declared Wasm file',()=>{
+  function worker(sourceCode:string,wasm=true) {
+    return compileMultiFileRuntime({framework:'vanilla',entryFile:'main.js',sourceCode,
+      assetManifest:wasm ? [{path:'job.wasm',mimeType:'application/wasm',byteLength:100}] : []}).requiresWorkerBlob;
+  }
+  const call='window.StudyVerseAssets /* worker */ ?.createPhysicsPool("job.wasm");';
+  assert.ok(worker(call));
+  assert.equal(worker(call,false),false);
+  const manifest=[{path:'job.wasm',mimeType:'application/wasm',byteLength:100}];
+  assert.doesNotMatch(buildGuestAssetRuntimeScript({manifest,tokenExpr:'"test"',methods:[]}),/__compileProjectWasm/);
+  assert.match(buildGuestAssetRuntimeScript({manifest,tokenExpr:'"test"',methods:['instantiateWasm']}),/__compileProjectWasm/);
+  for (const source of ['// StudyVerseAssets.runWasm()', 'const desc="StudyVerseAssets.createPhysicsWorker()"',
+    'const assets=StudyVerseAssets;', 'const read=StudyVerseAssets.readBytes;'])
+    assert.equal(worker(source),false);
+});
+
 test('Only reachable asset helpers select streaming, LOD, progressive and GPU work',async()=>{
   const manifest=[{path:'data.json',mimeType:'application/json',byteLength:2}];
   const compile=(content:string)=>{
@@ -84,6 +165,24 @@ test('Only reachable asset helpers select streaming, LOD, progressive and GPU wo
       {path:'unused.js',content:'StudyVerseAssets.createLod([]);'}]});
     return buildGuestAssetRuntimeScript({tokenExpr:'"t"',manifest,methods:graph.assetMethods});
   };
+  const unused=compile('// StudyVerseAssets.createLod()\nconst text="StudyVerseAssets.loadProgressive";');
+  assert.doesNotMatch(unused,/__assetLane|__streamAsset|__createLod|__dispatchTx/);
+  assert.equal(compile('export const color=123;'),unused);
+  const metadata:any={};
+  new Function('window',unused+'\n__installInlineAssets([{path:"data.json",mediaType:"application/json",dataBase64:"e30="}]);')(metadata);
+  assert.deepEqual(metadata.StudyVerseAssets.list(),['data.json']);
+  assert.equal(metadata.StudyVerseAssets.getMetadata('data.json').byteLength,2);
+  assert.equal(metadata.StudyVerseAssets.getStats().inlineCount,0);
+  metadata.StudyVerseAssets.dispose();
+  assert.equal(metadata.StudyVerseAssets.getStats().disposed,true);
+  assert.equal(compile('const s=`StudyVerseAssets.createLod()`;const re=/StudyVerseAssets.loadModel/;'),unused);
+  assert.match(compile('const s=`${StudyVerseAssets.createLod([])}`;'),/__createLod/);
+  assert.match(compile('window?. /* gap */ [key]'),/__createLod/);
+  const escaped=compile('window.StudyVerse\\u0041ssets /* test */ ?.readJson("data.json");');
+  assert.doesNotMatch(escaped,/__createLod|__streamAsset/);
+  for(const code of ['const w=window; w.StudyVerseAssets[name]()','globalThis[method]','const {StudyVerseAssets:a}=window;']){
+    assert.match(compile(code),/__createLod/);
+  }
   const small=compile('export const read=()=>window.StudyVerseAssets.readJson("data.json");');
   assert.doesNotMatch(small,/__createLod|__streamAsset|__loadProgressive|__queueBitmap|__registerPlayCanvasApp/);
   const host:any={addEventListener(){},removeEventListener(){}};
@@ -118,7 +217,10 @@ test('Offline PlayCanvas links exactly the requested APIs and native rigid bodie
     const source="import "+(names ? '{'+names.join(',')+'}' : '* as pc')+" from 'playcanvas';"+
       (sdk ? "import {"+sdk+"} from 'studyverse/sdk';" : '')+"export function main(){}";
     const project={framework:'vanilla' as const,entryFile:'main.js',sourceCode:source};
-    const compiled=compileMultiFileRuntime({...project,...await prepareLocalEngineSource(project),opaqueModuleIds:true});
+    const packages=await prepareLocalEngineSource(project);
+    const header=packages.packageBundles!.get('playcanvas')!.script;
+    assert.ok(header.startsWith('/*') && header.length<4096 && !header.includes('StudyVersePlayCanvasModule'));
+    const compiled=compileMultiFileRuntime({...project,...packages,opaqueModuleIds:true});
     const script=buildGuestModuleLoaderScript(compiled.moduleFactories,'Missing module');
     const load=new Function(script+'\nreturn load;')();
     return {pc:load('__builtin:playcanvas'),script,load};
@@ -242,6 +344,65 @@ test('Offline PlayCanvas links exactly the requested APIs and native rigid bodie
   assert.equal(calls,2);
   world.dispose();
   textured.destroy();assets.dispose();
+  // Keep the worker busy. Waiting requests must hold only metadata and
+  // required or promoted work must jump ahead before reading any bytes.
+  {
+    const files=Array.from({length:37},(_,i)=>({...validated,path:'tex'+i+'.ktx2'}));
+    const script=buildGuestAssetRuntimeScript({tokenExpr:'"token"',manifest:files,basis:true,methods:[]});
+    const reads:string[]=[], w:any={addEventListener(){},removeEventListener(){}};
+    let channel:any;
+    class BlockedWorker {
+      constructor(){channel=this;}
+      postMessage(){} terminate(){}
+    }
+    const queued=new Function('Worker','window','files','reads',script+`
+      __installInlineAssets(files);
+      const read=__readAssetBuffer;
+      __readAssetBuffer=(path,...args)=>{reads.push(path);return read(path,...args);};
+      ${ktx.script}
+      return load;
+    `)(BlockedWorker,w,files.map(m=>({...m,mediaType:m.mimeType,dataBase64:wide})),reads);
+    const p=queued('__builtin:playcanvas'), api=queued('__builtin:studyverse/sdk');
+    const d=new p.NullGraphicsDevice();
+    Object.defineProperty(d,'deviceType',{value:'webgl2'});
+    d.maxTextureSize=4096;
+    const app=new p.AppBase(d.canvas);
+    app.init(Object.assign(new p.AppOptions(),{graphicsDevice:d,devtools:false}));
+    api.registerPlayCanvasApp(app);
+    const controllers=files.map(()=>new AbortController());
+    const start=(i:number,priority:string)=>api.loadKtx2(app,files[i].path,{priority,signal:controllers[i].signal}).catch((e:Error)=>e);
+    const jobs=files.slice(0,12).map((_,i)=>start(i,i===11?'required':'background'));
+    const flush=()=>new Promise<void>(resolve=>setImmediate(resolve));
+    try {
+      await flush();
+      assert.deepEqual(reads,['tex0.ktx2']);
+      assert.equal(w.StudyVerseAssets.getStats().queuedTranscodes,11);
+      controllers[1].abort();
+      await flush();
+      assert.equal(w.StudyVerseAssets.getStats().queuedTranscodes,10);
+      channel.onmessage({data:{error:'decode failed'}});
+      await flush();
+      assert.deepEqual(reads,['tex0.ktx2','tex11.ktx2']);
+      jobs.push(start(9,'required'));
+      controllers[11].abort();
+      await flush();
+      assert.deepEqual(reads,['tex0.ktx2','tex11.ktx2','tex9.ktx2']);
+      for (let i=12;i<files.length;i++) jobs.push(start(i,'background'));
+      await flush();
+      const stats=w.StudyVerseAssets.getStats();
+      assert.deepEqual([stats.activeTranscodes,stats.queuedTranscodes],[1,32]);
+      const overflow=await Promise.race([jobs.at(-1),flush()]);
+      assert.match(overflow?.message ?? '',/Too many pending loads/);
+      w.StudyVerseAssets.dispose();
+      await flush();
+      assert.equal(w.StudyVerseAssets.getStats().queuedTranscodes,0);
+      assert.equal(reads.length,3);
+    } finally {
+      controllers.forEach(c=>c.abort());
+      await Promise.all(jobs);
+      app.destroy();w.StudyVerseAssets.dispose();
+    }
+  }
   // Exercise the exact browser Blob source on a separate thread with
   // transferable input and output, independent of the workerless path.
   let created=0,terminated=0,transfers=0;

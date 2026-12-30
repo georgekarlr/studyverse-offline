@@ -18,7 +18,7 @@ export interface LocalEngineBundles {
   requiresWasm?:boolean;
 }
 
-function inspectSource(project: LocalEngineSourceProject) {
+function inspectSource(project: LocalEngineSourceProject, prepared?:ResolvedModuleGraph) {
   const normalized = normalizeProjectFiles(project.framework, project.files, project.entryFile, project.sourceCode);
   const isHtmlEntry = normalized.entryFile.toLowerCase().endsWith('.html');
   const graph = resolveModuleGraph({
@@ -26,7 +26,7 @@ function inspectSource(project: LocalEngineSourceProject) {
     files: normalized.files,
     allowBundledPackages: true,
     isHtmlEntry,
-  });
+  },prepared);
   const engine = projectRenderer(graph.requiredBundleIds);
   return {normalized, graph, engine};
 }
@@ -40,13 +40,13 @@ export function projectRequiredBundleIds(project:LocalEngineSourceProject):Packa
   return [...inspectSource(project).graph.requiredBundleIds];
 }
 
-export function moduleEngineRequirements(module: GameModuleRecord) {
+export function moduleEngineRequirements(module: GameModuleRecord, prepared?:ResolvedModuleGraph) {
   if (module.is_builtin || module.is_compiled_app || module.compiled_html || module.portable_package)
-    return {engine:undefined, requiredBundleIds:[]};
+    return {engine:undefined, requiredBundleIds:[],analysis:undefined};
   const {engine, graph} = inspectSource({
     framework:module.framework ?? 'vanilla', files:module.files, entryFile:module.entry_file, sourceCode:module.source_code
-  });
-  return {engine, requiredBundleIds:graph.requiredBundleIds};
+  },prepared);
+  return {engine, requiredBundleIds:graph.requiredBundleIds,analysis:graph};
 }
 
 export function moduleRequiredBundleIds(module:GameModuleRecord):PackageBundleId[]{
@@ -72,8 +72,8 @@ export function localEngineForModule(module:GameModuleRecord):LocalEngineSelecti
 export async function loadSelectedLocalEngine(engine:LocalEngineSelection):Promise<LocalEngineBundles>{
   return loadRequiredProjectBundles(RENDERER_BUNDLES[engine]);
 }
-export async function prepareLocalEngineSource(project:LocalEngineSourceProject):Promise<LocalEngineBundles>{
-  const cached=inspectSource(project);
+export async function prepareLocalEngineSource(project:LocalEngineSourceProject, prepared?:ResolvedModuleGraph):Promise<LocalEngineBundles>{
+  const cached=inspectSource(project,prepared);
   const {normalized,graph,engine}=cached;
   const error=graph.diagnostics.find(d=>d.severity==='error');
   if(error)throw Error(error.message);
