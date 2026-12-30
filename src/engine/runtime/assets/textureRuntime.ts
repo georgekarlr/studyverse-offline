@@ -199,7 +199,6 @@ export const TEXTURE_RUNTIME = String.raw`
 
   // Native handles retain the source until the last owner releases it.
   const __textureOwners=new WeakMap(), __textureSizes=new WeakMap();
-  let __privateTextureId=0;
   function __imageParser(app){
     return __nativeImageAvailable(app.graphicsDevice) ? app.assets.loader.getHandler('texture')?.imgParser : null;
   }
@@ -416,7 +415,7 @@ export const TEXTURE_RUNTIME = String.raw`
 
   function __textureBase(clean,revision,compressed,opts) {
     const variant=compressed ? [] : [opts?.srgb!==false,opts?.mipmaps!==false];
-    if (opts?.shared===false || (compressed && typeof opts?.onPreview==='function')) variant.push(++__privateTextureId);
+    if (opts?.shared===false || (compressed && typeof opts?.onPreview==='function')) variant.push(++__privateAssetId);
     return 'studyverse-texture/'+encodeURIComponent(JSON.stringify([clean,revision,variant]));
   }
   // Two limits that select the same source pixels share one registry entry.

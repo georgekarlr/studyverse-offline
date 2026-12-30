@@ -1035,7 +1035,7 @@ test('GLB texture caps share matching results, raw reads and rigid meshes but is
       const asset=app.assets.list().filter(a=>a.type==='container')[i];
       const options=asset.options as any;
       const texture=await embedded(app,asset,pngHeader(512));
-      assert.equal((texture.resource as any).image.width,caps[i]);
+      assert.equal((texture.resource as any).image.width,[512,64][i]);
       assert.equal(Boolean(options.skipMeshes),i===1);
       const gltf={meshes:[{primitives:[{}]}]};
       const data={gltf,materials:[],meshDefaultMaterials:{},meshVariants:{},renders:i?[]:[new Render()]};

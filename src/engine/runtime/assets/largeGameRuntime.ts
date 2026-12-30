@@ -299,10 +299,10 @@ export const LARGE_GAME_RUNTIME = String.raw`
   // and copy just the selected tail before handing any memory to PlayCanvas.
   function __residentDds(clean,opts) {
     const inline=__inlineAssetStore.get(clean);
-    if (inline) return inline.bytes;
+    if (inline) return {bytes:inline.bytes,offset:0};
     if (!__isPathProtected(clean)) return;
     const cached=__cachedEncodedEntries.get(clean);
-    if (cached?.revision===__assetRevision(opts)) return cached.bytes;
+    if (cached?.revision===__assetRevision(opts)) return {bytes:cached.bytes,offset:0};
   }
   function __preferWholeDds(clean,opts) {
     // Inline packages can slice locally. A full-object broker must verify
@@ -312,21 +312,38 @@ export const LARGE_GAME_RUNTIME = String.raw`
     return !__v2RangeSupported || __cachedEncodedEntries.get(clean)?.revision===revision ||
       __inflightByKey.has(__fullReadKey(clean,'bytes',revision));
   }
-  function __readWholeDds(clean,opts,stop) {
-    return __requestFromHost(clean,'bytes',{...opts,cache:false,progressive:true},true,stop);
+  // Only discard levels that cannot fit this request. Automatic quality
+  // can still fall again between delivery and the native texture upload.
+  async function __readWholeDds(clean,opts,select,stop) {
+    let offset=0;
+    function suffix(bytes) {
+      const start=select(bytes);
+      offset=start>128 ? start : 0;
+      return offset;
+    }
+    const bytes=await __requestFromHost(clean,'bytes',{...opts,cache:false,progressive:true},
+      select ? suffix : true,stop);
+    return bytes && {bytes,offset};
   }
   async function __readDdsHeader(pc,clean,meta,opts,limit) {
     const resident=__residentDds(clean,opts);
-    if (resident) return {layout:__ddsLayout(pc,resident,meta,__assetRevision(opts)),whole:null};
+    if (resident) return {layout:__ddsLayout(pc,resident.bytes,meta,__assetRevision(opts)),whole:null};
     // Unknown dimensions are common in legacy manifests. Even a one-block
     // high BC1 level costs two bytes per pixel along its longest edge.
     const mayCrop=meta.width && meta.height ? Math.max(meta.width,meta.height)>limit :
       limit<8192 && meta.byteLength-128>2*limit && (opts.maxSize!=null || meta.byteLength-128>limit*limit/2);
+    let layout;
+    function inspect(bytes) {
+      return layout ??= __ddsLayout(pc,bytes,meta,__assetRevision(opts));
+    }
     const whole=(meta.byteLength<=__chunkBytes && !mayCrop) || __preferWholeDds(clean,opts)
-      ? await __readWholeDds(clean,opts) : null;
-    const header=whole || await __requestRangeFromHost(clean,0,128,opts);
+      ? await __readWholeDds(clean,opts,bytes=>{
+        const {mips}=inspect(bytes);
+        return mips[__ddsIndex(mips,limit)].offset;
+      }) : null;
+    const header=whole?.bytes || await __requestRangeFromHost(clean,0,128,opts);
     __checkAssetWork(opts.signal);
-    return {layout:__ddsLayout(pc,header,meta,__assetRevision(opts)),whole};
+    return {layout:inspect(header),whole};
   }
   async function __selectDds(app,clean,meta,opts,limit,base) {
     const {pc,loading}=__engineFor(app), device=app.graphicsDevice;
@@ -351,12 +368,16 @@ export const LARGE_GAME_RUNTIME = String.raw`
     const first=__ddsFirstLevel(device,mips,limit,opts.maxSize!=null && !opts.original);
     return {mips,first,format,whole,reuse,native:native && !first && !opts.onPreview,edge:Math.max(mips[first].w,mips[first].h)};
   }
-  function __ddsFirstLevel(device,mips,limit,hardLimit) {
+  function __ddsIndex(mips,limit,hardLimit) {
     let first=mips.findIndex(m=>Math.max(m.w,m.h)<=limit);
     if (first<0) {
       if (hardLimit) throw Error('No texture level fits the requested size.');
       first=mips.length-1;
     }
+    return first;
+  }
+  function __ddsFirstLevel(device,mips,limit,hardLimit) {
+    const first=__ddsIndex(mips,limit,hardLimit);
     const {w,h}=mips[first];
     if (Math.max(w,h)>device.maxTextureSize || (w & (w-1)) || (h & (h-1)))
       throw Error('Provide power-of-two mip levels that fit the device.');
@@ -402,7 +423,7 @@ export const LARGE_GAME_RUNTIME = String.raw`
     if (!whole && !bytes && (selection.native || (!first && length<=__chunkBytes) || preferWhole)) {
       // Probe without moving the registry key while the full read is shared.
       // Skip only if the new first level lies beyond the received bytes.
-      whole=await __readWholeDds(clean,opts,selection.native && (through=>
+      whole=await __readWholeDds(clean,opts,first && (()=>mips[first].offset),selection.native && (through=>
         mips[selectLevel(mips,first,true)].offset>through+128));
       if (!whole) {
         first=selectLevel(mips,first);
@@ -410,18 +431,20 @@ export const LARGE_GAME_RUNTIME = String.raw`
       }
     }
     __checkAssetWork(opts.signal);
-    if (device.contextLost || (whole && whole.byteLength!==length)) throw Error('Texture upload stopped.');
+    if (device.contextLost || (whole && whole.offset+whole.bytes.byteLength!==length)) throw Error('Texture upload stopped.');
     // A quality drop during a full read can still avoid the top-level upload.
     // Keep complete, supported chains on PlayCanvas's own DDS parser.
     if (whole) {
       first=selectLevel(mips,first);
       if (first<0) return;
+      const source=whole.bytes;
       if (selection.native && !first) {
-        const contents=whole.byteOffset===0 && whole.buffer.byteLength===whole.byteLength
-          ? whole.buffer : whole.buffer.slice(whole.byteOffset,whole.byteOffset+whole.byteLength);
+        const contents=source.byteOffset===0 && source.buffer.byteLength===source.byteLength
+          ? source.buffer : source.buffer.slice(source.byteOffset,source.byteOffset+source.byteLength);
         return {contents,format,width:mips[0].w,height:mips[0].h,gpuBytes:length-128};
       }
-      bytes=first ? whole.slice(mips[first].offset) : whole.subarray(128);
+      const skip=mips[first].offset-whole.offset;
+      bytes=!skip ? source : first ? source.slice(skip) : source.subarray(128);
     }
     // Pack small levels in one read. A donor may already supply part or
     // all of the chain. Stream only the missing higher-resolution levels.

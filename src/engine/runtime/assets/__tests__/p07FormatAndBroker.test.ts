@@ -840,12 +840,12 @@ test('Native GLB loads skip textureless models and enforce per-size variants on 
     assert.deepEqual([texture.resource.width,texture.resource.height],[width,width/2]);
     assert.equal(texture.file.contents,null);
   }
-  assert.deepEqual([decodes,resizes],[2,1]);
+  assert.deepEqual([decodes,resizes],[1,1]);
   for(const asset of [plain,small,full]){asset.unload();app.assets.remove(asset);}
   assert.equal(app.assets.list().length,0);
 });
 
-test('Native GLBs skip unreachable images, preserve source indices and share pixels only across matching variants',async t=>{
+test('Native GLBs skip unused images and share matching textures across caps until the last container unloads',async t=>{
   const device=new NullGraphicsDevice();
   Object.assign(device,{_isImageBrowserInterface:()=>true,supportsImageBitmap:true,maxTextureSize:2048});
   const app=new AppBase(device.canvas);
@@ -908,7 +908,10 @@ test('Native GLBs skip unreachable images, preserve source indices and share pix
     const a=one.resource.textures,b=two.resource.textures;
     assert.deepEqual(decodes,[256,1024,1024]);
     assert.deepEqual([a[1].resource.width,b[1].resource.width],sizes);
-    assert.notEqual(a[0].resource,b[0].resource);
+    assert.notEqual(a[0],b[0]);
+    assert.equal(a[0].resource,b[0].resource);
+    assert.notEqual(a[2],b[2]);
+    assert.equal(a[2].resource,b[2].resource);
     assert.notEqual(a[0].resource,a[2].resource);
     assert.notEqual(a[0].resource.minFilter,a[2].resource.minFilter);
     assert.equal(a[0].resource.format,PIXELFORMAT_SRGBA8);
@@ -923,6 +926,8 @@ test('Native GLBs skip unreachable images, preserve source indices and share pix
     closed.length=0;
     unload(one);
     assert.deepEqual(closed,[1024]);
+    assert.equal(b[0].resource.device,device);
+    assert.equal(b[2].resource.device,device);
     assert.equal(b[0].resource.getSource(),shared);
     b[0].unload();
     assert.deepEqual(closed,[1024],'second sampler still owns the pixels');
@@ -930,6 +935,18 @@ test('Native GLBs skip unreachable images, preserve source indices and share pix
     assert.deepEqual(closed.sort(),[1024,1024,256]);
     assert.equal(app.assets.list().length,0);
   }
+  const full=await load(2,1024);
+  const original=full.resource.textures[0].resource;
+  const edit=await api.loadModel(app,files[2].path,{maxSize:1024,revision:'a',shared:false});
+  assert.notEqual(edit,full);
+  assert.notEqual(edit.resource.textures[0].resource.getSource(),original.getSource());
+  unload(edit);
+  original.flipY=!original.flipY;
+  const changed=await load(2,256);
+  assert.notEqual(changed.resource.textures[0].resource,original);
+  assert.notEqual(changed.resource.textures[0].resource.flipY,original.flipY);
+  unload(changed);
+  unload(full);
   decodes.length=closed.length=0;
   const low=await load(2,128);
   const [middle,high]=await Promise.all([load(2,256),load(2,1024)]);
@@ -1003,6 +1020,76 @@ function modelImage(){
   for (const at of [16,20]) new DataView(png.buffer).setUint32(at,512);
   return png;
 }
+
+test('Concurrent GLB caps decode the original once in either order and return the requested sizes',async t=>{
+  const {app,counts,load,unload}=modelGuest(t,makeFakeGlb([modelImage()]));
+  for (const caps of [[128,256,512],[512,256,128]]) {
+    const before={...counts};
+    const models=await Promise.all(caps.map(size=>load(size)));
+    assert.deepEqual(models.map(m=>m.resource.textures[0].resource.width),caps);
+    assert.equal(counts.reads-before.reads,1);
+    assert.equal(counts.decodes-before.decodes,3);
+    assert.equal(counts.resizes-before.resizes,2);
+    models.forEach(unload);
+    assert.equal(counts.closed,counts.decodes);
+    assert.equal(app.assets.list().length,0);
+  }
+});
+
+test('Concurrent GLB upgrades from a live lower quality share a full decode and recover if it fails',async t=>{
+  const {app,load,unload,control,counts}=modelGuest(t,makeFakeGlb([modelImage()]));
+  const low=await load(128);
+  const [medium,full]=await Promise.all([load(256),load(512)]);
+  assert.equal(counts.reads,1);
+  assert.equal(counts.resizes,1);
+  assert.equal(counts.decodes,3);
+  assert.deepEqual([low,medium,full].map(m=>m.resource.textures[0].resource.width),[128,256,512]);
+  unload(medium);
+  unload(full);
+  control.before=async n=>{if(n===4) throw Error('full decode failed');};
+  const next=load(256);
+  await assert.rejects(load(512),/loading stopped/);
+  const smaller=await next;
+  assert.equal(smaller.resource.textures[0].resource.width,256);
+  unload(smaller);
+  unload(low);
+  assert.equal(app.assets.list().length,0);
+  assert.equal(counts.closed,counts.decodes-1);
+});
+
+test('Background and cancelled original GLB requests cannot enlarge a required decode',async t=>{
+  const {counts,load,unload}=modelGuest(t,makeFakeGlb([modelImage()]));
+  const [background,needed]=await Promise.all([load(512,{priority:'background'}),load(128)]);
+  assert.equal(counts.resizes,0);
+  assert.equal(needed.resource.textures[0].resource.width,128);
+  unload(background);
+  unload(needed);
+  const controller=new AbortController();
+  const large=load(512,{signal:controller.signal}),small=load(128);
+  controller.abort();
+  await assert.rejects(large,/aborted/);
+  const only=await small;
+  assert.equal(only.resource.textures[0].resource.width,128);
+  assert.equal(counts.decodes,3);
+  unload(only);
+  assert.equal(counts.closed,3);
+});
+
+test('Cancelling the selected GLB size mid-decode leaves only the requested smaller model',async t=>{
+  const {app,load,unload,counts,buffers,control}=modelGuest(t,makeFakeGlb([modelImage()]));
+  const baseline=buffers();
+  const stop=new AbortController();
+  control.before=async n=>{if(n===1) stop.abort();};
+  const small=load(128);
+  await assert.rejects(load(512,{signal:stop.signal}),/aborted/);
+  const live=await small;
+  assert.equal(live.resource.textures[0].resource.width,128);
+  assert.equal(counts.reads,1);
+  unload(live);
+  assert.equal(app.assets.list().length,0);
+  assert.equal(counts.closed,counts.decodes);
+  assert.deepEqual(buffers(),baseline);
+});
 
 test('A failed first or later image leaves no native geometry, even after a successful retry',async t=>{
   const {app,api,load,unload,control,buffers,counts}=modelGuest(t,makeFakeGlb([modelImage(),modelImage()]));

@@ -306,10 +306,19 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
         path:tx.path,revision:tx.revision});
       __evictUnprotectedEncodedCache(tx.path);
     }
-    const owner=cache ? null : pendingCallers[pendingCallers.length-1];
+    // A decoder can select a suffix synchronously, before a public reader
+    // can mutate or transfer the full buffer. Only one full consumer owns it.
+    let available=!cache;
     for (const c of pendingCallers) {
       if (c.abortCleanup) c.abortCleanup();
-      c.resolve(bytes && c!==owner ? Uint8Array.from(value) : value);
+      if (bytes && pendingCallers.length>1 && typeof c.consume==='function') {
+        try {
+          const offset=c.consume(value);
+          if (offset) {c.resolve(value.slice(offset));continue;}
+        } catch (error) {c.reject(error);continue;}
+      }
+      c.resolve(bytes && !available ? Uint8Array.from(value) : value);
+      available=false;
     }
     __emitAssetDiagnostic('unknown_error', tx.kind === 'range' ? 'stream' : 'decode', 'info');
     __pumpGuestAssetQueue();

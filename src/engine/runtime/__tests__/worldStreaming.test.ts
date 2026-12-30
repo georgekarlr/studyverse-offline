@@ -1165,6 +1165,44 @@ test('A DDS downgrade from progress skips read-ahead and the abandoned full buff
   handle.dispose();
 });
 
+for (const rawFirst of [false,true]) test('Overlapping DDS caps allocate one full buffer and isolated mip tails, raw first '+rawFirst,async t=>{
+  const {load,api,bytes,path,calls,allocations}=streamedDds(t,4096);
+  const original=rawFirst ? api.readBytes(path,{progressive:true}) : load({original:true});
+  const [full,small,tiny]=await Promise.all([original,load({maxSize:1024}),load({maxSize:512})]);
+  assert.deepEqual(allocations,[bytes.length]);
+  assert.equal(calls.reduce((n,v)=>n+v,0),bytes.length+(rawFirst?0:128));
+  if (full instanceof Uint8Array) {
+    assert.deepEqual(full,bytes);
+    full.fill(0);
+  } else {
+    new Uint8Array(full.texture.getSource(0).buffer).fill(0);
+    full.dispose();
+  }
+  assert.deepEqual([small.width,tiny.width],[1024,512]);
+  for (const asset of [small,tiny]) {
+    const tail=new Uint8Array(asset.texture.getSource(0).buffer);
+    assert.equal(tail.length,asset.gpuBytes);
+    assert.deepEqual(tail,bytes.subarray(-asset.gpuBytes));
+    tail.fill(0);
+    asset.dispose();
+  }
+});
+
+test('A known DDS layout isolates simultaneous raw readers and slices only the selected levels',async t=>{
+  const {load,api,bytes,path,calls,allocations}=streamedDds(t,4096);
+  (await load({maxSize:256})).dispose();
+  calls.length=allocations.length=0;
+  const read=()=>api.readBytes(path,{progressive:true,cache:false});
+  const [first,small,last]=await Promise.all([read(),load({maxSize:512}),read()]);
+  assert.deepEqual(allocations,[bytes.length,bytes.length]);
+  assert.equal(calls.reduce((n,v)=>n+v,0),bytes.length);
+  first.fill(0);
+  assert.deepEqual(last,bytes);
+  last.fill(1);
+  assert.deepEqual(new Uint8Array(small.texture.getSource(0).buffer),bytes.subarray(-small.gpuBytes));
+  small.dispose();
+});
+
 test('A simultaneous raw reader keeps every DDS byte after automatic quality drops',async t=>{
   const {load,api,bus,calls,uploads,bytes,path}=streamedDds(t,4096);
   let raw!:Promise<Uint8Array>;

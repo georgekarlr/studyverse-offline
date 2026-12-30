@@ -297,11 +297,11 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
       if (!destroying) apply(null);
     };
   }
-  // One AA method per override. The project retains ownership of its own
-  // effects. Only construct an extra pass for an explicit Low request.
-  function cameraAA(frame,pc,device) {
+  // Low is a ceiling. Only reuse an authored spatial effect. Creating
+  // SMAA here would add three passes and asynchronous lookup textures.
+  function cameraAA(frame,device) {
     const {rendering,taa}=frame;
-    let low, original;
+    let original;
     return function apply(level,dispose=false) {
       const restore=level===null;
       if (restore && !original) return;
@@ -311,23 +311,13 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
       }
       const {samples,smaa,temporal,spatial}=original;
       const useTaa=restore ? temporal : level==='high' && temporal;
-      const useSmaa=restore ? spatial : level==='low' || (level==='high' && !useTaa && spatial);
-      const createLow=level==='low' && !smaa && device.maxSamples>2 && pc?.SmaaEffect && frame.addEffect;
-      let changed=false;
-      if (createLow && !low) {
-        low=new pc.SmaaEffect(device);
-        Object.assign(low,{threshold:.15,maxSearchSteps:4,maxSearchStepsDiag:0,cornerRounding:100});
-        frame.addEffect(low);
-        changed=true;
-      } else if (!createLow && low) {
-        low.destroy();
-        low=null;
-        changed=true;
-      }
+      const useSmaa=restore ? spatial : !!spatial && (level==='low' || (level==='high' && !useTaa));
       let target=1;
       if (restore) target=samples;
-      else if (level!=='off' && !useTaa && !(smaa && useSmaa) && !low)
-        target=Math.min(device.maxSamples || 1,level==='low' && device.deviceType!=='webgpu' ? 2 : 4);
+      else if (level==='high' && !useTaa && !useSmaa) target=Math.min(device.maxSamples || 1,4);
+      else if (level==='low' && !useSmaa && samples>1 && device.deviceType==='webgl2')
+        target=Math.min(device.maxSamples || 1,2);
+      let changed=false;
       if (taa && taa.enabled!==useTaa) {taa.enabled=useTaa;changed=true;}
       if (smaa && smaa.enabled!==useSmaa) {smaa.enabled=useSmaa;changed=true;}
       if (target!==rendering.samples) {rendering.samples=target;changed=true;}
@@ -340,7 +330,7 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
     const rendering=frame.rendering;
     const scales=options.sceneScale!==false && binding && !binding.camera &&
       Number.isFinite(rendering.renderTargetScale);
-    const aa=!options.antiAliasing && cameraAA(frame,binding?.library,device);
+    const aa=!options.antiAliasing && cameraAA(frame,device);
     const off=aa && listenEffect('antiAliasing',aa);
     if (scales) {
       const value=managedSetting(rendering,'renderTargetScale',

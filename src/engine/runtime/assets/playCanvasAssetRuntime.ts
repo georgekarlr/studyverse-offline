@@ -4,6 +4,7 @@ export const PLAYCANVAS_ASSET_RUNTIME = String.raw`
   // Exactly one asset teardown per app. Remove it before callbacks can
   // re-enter the broker. A sandbox shutdown can also precede app.destroy().
   const __playCanvasApps = new Map();
+  let __privateAssetId=0;
   function __registerPlayCanvasApp(app, pc, profile) {
     if (__assetDisposed || __playCanvasApps.has(app)) return;
     const loading=new Map(), disposers=new Set();
@@ -112,7 +113,8 @@ export const PLAYCANVAS_ASSET_RUNTIME = String.raw`
     const signal = opts.signal;
     if (signal?.aborted) throw Error('Asset request aborted.');
     const revision=__assetRevision(opts);
-    const url=__engineAssetUrl(clean,revision);
+    const url=model && opts.shared===false ? 'studyverse-private/'+(++__privateAssetId)+'/'+clean :
+      __engineAssetUrl(clean,revision);
     // Verified geometry-only containers need no image callbacks or variants.
     if (model && meta.modelGpu?.images.length!==0)
       return __loadModelVariant(app,clean,url,revision,opts,meta.modelGpu?.images);

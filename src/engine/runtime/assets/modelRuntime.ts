@@ -130,21 +130,19 @@ export function buildModelRuntime(needsMeasurement: boolean) {
     const size=Math.min(group.edge,limit);
     return size===group.first ? base : 'studyverse-model/'+size+'/'+base;
   }
-  // Recheck each pending transfer just before parsing. A cancelled caller
-  // must not force an upload, even if it started the transfer.
+  // Prefer the largest live request at the same priority. A smaller
+  // variant can then resize original pixels without another file decode.
+  // Never make a required load wait for a larger speculative variant.
   function __selectModelSize(work){
     const cap=__textureLimit();
-    let fixed,automatic;
+    let required=0,background=0;
     for (const request of work.sizes) {
       if (request.signal?.aborted) continue;
-      if (request.fixed) fixed ??= request.limit;
-      else {
-        request.limit=Math.min(request.limit,cap);
-        automatic ??= request.limit;
-      }
+      if (!request.fixed) request.limit=Math.min(request.limit,cap);
+      if (__isBackground(request)) background=Math.max(background,request.limit);
+      else required=Math.max(required,request.limit);
     }
-    work.sizes=null;
-    return fixed ?? automatic;
+    return required || background;
   }
   async function __loadModelVariant(app,clean,base,revision,opts,layout,buffer){
     const state=__engineFor(app), {pc,loading}=state, registry=app.assets;
@@ -165,7 +163,7 @@ export function buildModelRuntime(needsMeasurement: boolean) {
       __checkAssetWork(opts.signal);
       return __loadModelVariant(app,clean,base,revision,opts,layout,buffer);
     }
-    const request={limit,fixed:__fixedTextureSize(opts),signal:opts.signal};
+    const request={limit,fixed:__fixedTextureSize(opts),signal:opts.signal,priority:opts.priority};
     retiring?.sizes?.push(request);
     const result=await __joinEngineLoad(loading,url,opts,async(controller,work)=>{
       const initial=!group;
@@ -181,6 +179,15 @@ export function buildModelRuntime(needsMeasurement: boolean) {
         const contents=buffer || await __readAssetBuffer(clean,{
           signal:controller.signal,priority:opts.priority,revision,cache:false
         },true);
+        // With a live lower quality, upgrades already have separate keys.
+        // Let requests from this turn register before looking up a full
+        // decode. Only smaller sizes can wait, so no circular dependency.
+        if (!initial && size<group.edge && !group.live.has(group.edge)) {
+          if (buffer) await Promise.resolve();
+          const full=loading.get(__modelVariantUrl(base,group,group.edge));
+          if (full && !full.discard && !__loadContexts.get(full.controller.signal)?.background)
+            await __awaitEngineLoad(full.promise.catch(()=>{}),controller.signal);
+        }
         if (controller.signal.aborted) throw Error('Asset request aborted.');
         const cap=__selectModelSize(work);
         // A known variant has a size-specific registry key. Re-enter the
@@ -200,8 +207,17 @@ export function buildModelRuntime(needsMeasurement: boolean) {
           group.edge=dimensions.edge;
           group.first=Math.min(cap,group.edge);
         }
-        __rememberModelBytes(group,revision,contents);
         const selected=Math.min(cap,group.edge);
+        // A different cap can keep the shared transfer alive after the
+        // selected caller cancels during native parsing. Retire an unclaimed
+        // container and let the remaining callers reuse the verified bytes.
+        if (work.sizes.length>1 && !work.sizes.some(r=>
+          !r.signal?.aborted && Math.min(r.limit,group.edge)===selected)) {
+          asset.unload();
+          registry.remove(asset);
+          return {edge:group.edge,buffer:contents};
+        }
+        __rememberModelBytes(group,revision,contents);
         __rememberModel(groups,base,group,selected,asset);
         return {asset,selected,edge:group.edge,buffer:contents};
       } finally {
@@ -214,8 +230,31 @@ export function buildModelRuntime(needsMeasurement: boolean) {
     return __loadModelVariant(app,clean,base,revision,opts,layout,result.buffer);
   }
 
-  // Each container owns its GPU textures. Only the original image can
-  // supply other variants in this application's path and revision group.
+  // A native container unloads its own texture assets. Give every
+  // container separate assets and detach the shared resource on unload
+  // until the last one lets PlayCanvas destroy it. Pixel references also
+  // cover temporary resizes and independent samplers.
+  const __modelSamplerFields=['width','height','format','type','mipmaps','minFilter','magFilter',
+    'addressU','addressV','anisotropy','flipY','premultiplyAlpha','compareOnRead','compareFunc'];
+  function __modelSampler(source,key,device){
+    const owner=source.samplers?.get(key);
+    if (!owner) return;
+    const texture=owner.texture;
+    if (texture.device!==device || texture.releaseSourceAfterUpload || texture.getSource()!==source.image) return;
+    for (let i=0;i<__modelSamplerFields.length;i++)
+      if (texture[__modelSamplerFields[i]]!==owner.settings[i]) return;
+    return owner;
+  }
+  function __holdModelTexture(images,source,asset,owner) {
+    source.refs++;
+    owner.refs++;
+    asset.once('unload',()=>{
+      if (--owner.refs) {
+        if (asset.resource===owner.texture) asset.resource=null;
+      } else if (source.samplers?.get(owner.key)===owner) source.samplers.delete(owner.key);
+      __releasePixels(images,source);
+    });
+  }
   let __modelSequence=0;
   function __limitModelImages(app,model,opts,work,limit,dimensions,group){
     if (model.options?.image) return;
@@ -254,11 +293,33 @@ export function buildModelRuntime(needsMeasurement: boolean) {
       unused ??= new state.pc.Asset('unused','texture');
       respond(job,null,unused);
     }
-    function retain(job,asset,source){
+    function retain(job,asset,source,texture,owner){
       job.source=source;
-      source.refs++;
-      asset.once('unload',()=>__releasePixels(group.images,source));
-      children.add(asset);
+      owner ??= {texture,refs:0};
+      __holdModelTexture(group.images,source,asset,owner);
+      children.set(asset,owner);
+      return owner;
+    }
+    // PlayCanvas normalizes filters and wraps, and can clone a texture for
+    // additional samplers. Keep its choices distinct across quality levels.
+    function samplerReady(job,key,asset) {
+      const source=job.source;
+      if (!source) return;
+      let owner=children.get(asset);
+      if (!owner) {
+        const shared=__modelSampler(source,key,app.graphicsDevice);
+        if (shared) {
+          const clone=asset.resource;
+          asset.resource=shared.texture;
+          clone.destroy();
+        }
+        owner=retain(job,asset,source,asset.resource,shared);
+      }
+      if (source.shared && !owner.settings && owner.refs) {
+        owner.key=key;
+        owner.settings=__modelSamplerFields.map(field=>owner.texture[field]);
+        (source.samplers ??= new Map()).set(key,owner);
+      }
     }
     function textureAsset(job){
       const name=(job.image.name || 'gltf-texture')+'-'+(++__modelSequence);
@@ -267,8 +328,9 @@ export function buildModelRuntime(needsMeasurement: boolean) {
       return new state.pc.Asset(name,'texture',{url:'studyverse-image/'+__modelSequence,filename},{srgb,mipmaps});
     }
     function open(job,asset,source){
-      const texture=__openTexture(registry,asset,source.image);
-      retain(job,asset,source);
+      const owner=__modelSampler(source,job.targets[0].texture.sampler,app.graphicsDevice);
+      const texture=owner?.texture || __openTexture(registry,asset,source.image);
+      retain(job,asset,source,texture,owner);
       __publishTexture(registry,asset,texture);
       respond(job,null,asset);
     }
@@ -303,10 +365,10 @@ export function buildModelRuntime(needsMeasurement: boolean) {
       const actual=Math.max(bitmap.width,bitmap.height);
       const edge=Math.max(meta.width||0,meta.height||0,__textureSizes.get(meta)||0,actual);
       dimensions.edge=Math.max(dimensions.edge,edge);
-      const source={key:job.index,image:bitmap,refs:0,edge};
+      const source={key:job.index,image:bitmap,refs:0,edge,shared:edge===actual && opts.shared!==false};
       try {open(job,asset,source);}
       catch (error) {if (!job.source) bitmap.close?.();throw error;}
-      if (edge===actual && source.refs) {
+      if (source.shared && source.refs) {
         source.image=asset.resource.getSource?.() ?? bitmap;
         group.images.set(job.index,source);
       }
@@ -325,7 +387,7 @@ export function buildModelRuntime(needsMeasurement: boolean) {
         const job=pending[i];
         job.index=i;
         if (!job.targets || work.discard || signal.aborted) {skip(job);continue;}
-        children ??= new Set();
+        children ??= new Map();
         group.images ??= new Map();
         try {
           if (reuse(job)) continue;
@@ -356,7 +418,7 @@ export function buildModelRuntime(needsMeasurement: boolean) {
       postprocess(texture,asset){
         const source=pending[texture.source];
         const job=source.alias || source;
-        if (job.source && !children.has(asset)) retain(job,asset,job.source);
+        samplerReady(job,texture.sampler,asset);
         if (!--remaining) releaseGeometry(false);
       }
     },global:{...original?.global,preprocess(gltf){
@@ -374,7 +436,7 @@ export function buildModelRuntime(needsMeasurement: boolean) {
       model.options=original;
       if (failed) {
         releaseGeometry(true);
-        if (children) for (const asset of children) {
+        if (children) for (const asset of children.keys()) {
           asset.unload();
           registry.remove(asset);
         }

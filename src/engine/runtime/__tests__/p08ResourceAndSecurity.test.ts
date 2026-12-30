@@ -1505,10 +1505,10 @@ test('PlayCanvas evaluates rigid tracks and gameplay pause preserves authored an
   app.destroy();runCleanups();
 });
 
-test('SDK 4.33 profiles install only their selected PlayCanvas systems and loaders',()=>{
+test('SDK 4.34 profiles install only their selected PlayCanvas systems and loaders',()=>{
   for (const profile of ['lightweight-2d',undefined]) {
     const {sdk,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'4.33.0');
+    assert.equal(sdk.SDK_VERSION,'4.34.0');
     const app=create({profile});
     assert.ok(app instanceof PlayCanvas.AppBase);
     const world=profile!=='lightweight-2d';
@@ -1751,11 +1751,11 @@ test('A lazy CameraFrame commits AA and scale together without a canvas ratio ro
   assert.deepEqual(writes,[]);
   assert.equal(resizes,1);
   applyGraphics('balanced',{antiAliasing:'low'});
-  assert.deepEqual(frames,[[4,.75],[2,.9]]);
+  assert.deepEqual(frames,[[4,.75],[1,.9]]);
   applyGraphics('balanced',{antiAliasing:'low',texture:'low'});
   assert.equal(resizes,2);
   applyGraphics('performance',{antiAliasing:'off'});
-  assert.deepEqual(frames,[[4,.75],[2,.9],[1,1]]);
+  assert.deepEqual(frames,[[4,.75],[1,.9],[1,1]]);
   assert.deepEqual(writes,[.75]);
   assert.equal(resizes,3);
   off();viewport.dispose();app.fire('destroy');runCleanups();
@@ -2533,7 +2533,7 @@ test('Directional shadows initialize all cascades then reuse the native override
 
 test('CameraFrame AA switches one active method at a time and restores authored effects',()=>{
   const {app,sdk,applyGraphics,runCleanups}=performanceApp();
-  const taa={enabled:true}, smaa={enabled:false};
+  const taa={enabled:true}, smaa={enabled:true};
   const frame={app,rendering:{samples:1},taa,getEffect:()=>smaa,update(){}};
   const release=sdk.registerGraphicsEffects({cameraFrame:frame});
   applyGraphics('high',{antiAliasing:'high'});
@@ -2543,7 +2543,7 @@ test('CameraFrame AA switches one active method at a time and restores authored 
   applyGraphics('high',{antiAliasing:'off'});
   assert.deepEqual([frame.rendering.samples,taa.enabled,smaa.enabled],[1,false,false]);
   release();
-  assert.deepEqual([frame.rendering.samples,taa.enabled,smaa.enabled],[1,true,false]);
+  assert.deepEqual([frame.rendering.samples,taa.enabled,smaa.enabled],[1,true,true]);
   app.fire('destroy');runCleanups();
 });
 
@@ -2587,29 +2587,40 @@ test('A bare PlayCanvas AppBase uses just the bridge and native lifecycle',()=>{
   assert.ok(!app.graphicsDevice);
 });
 
-test('Low uses a single native SMAA pass group and releases it on change',()=>{
-  const {device,create,sdk,applyGraphics,runCleanups}=nativeAppTest();
+for (const backend of ['webgl2','webgpu'] as const) test('Low never installs a new camera effect on '+backend,()=>{
+  const {device,create,sdk,applyGraphics,runCleanups}=nativeAppTest('',backend);
   Object.assign(device,{maxSamples:4});
-  const app=create({audio:false});
+  const app=create();
   const camera=new PlayCanvas.Entity('camera',app);
   app.root.addChild(camera);camera.addComponent('camera');
   const frame=new PlayCanvas.CameraFrame(app,camera.camera!);
   const off=sdk.registerGraphicsEffects({cameraFrame:frame});
-  applyGraphics('balanced',{antiAliasing:'low'});
-  const low=frame.getEffect('smaa');
-  assert.ok(low instanceof PlayCanvas.SmaaEffect && low.active);
-  assert.equal(low.maxSearchSteps,4);
-  assert.equal(frame.rendering.samples,1);
-  applyGraphics('high',{antiAliasing:'low'});
-  assert.equal(frame.getEffect('smaa'),low);
-  applyGraphics('high',{antiAliasing:'high'});
-  assert.ok(!frame.getEffect('smaa'));
-  assert.equal(frame.rendering.samples,4);
-  applyGraphics('high',{antiAliasing:'low'});
+  for (const level of ['low','high','low','off','low']) {
+    applyGraphics('auto',{dynamic:'off',antiAliasing:level});
+    assert.equal(frame.getEffect('smaa'),undefined);
+    assert.equal(frame.rendering.samples,level==='high'?4:1);
+  }
+  off();frame.destroy();app.destroy();runCleanups();
+});
+
+test('Low caps authored samples without enabling disabled effects or waking an unchanged scene',()=>{
+  const {app,sdk,applyGraphics,runCleanups}=performanceApp();
+  const loop=sdk.createLoop(()=>false,{requestRender:true,emitTelemetry:false});
+  loop.start(app);
+  const smaa={enabled:false};
+  const frame={app,rendering:{samples:1},getEffect:()=>smaa,update(){}};
+  const off=sdk.registerGraphicsEffects({cameraFrame:frame});
+  applyGraphics('auto',{dynamic:'off',antiAliasing:'low'});
+  app.step(16);
+  assert.deepEqual([smaa.enabled,app.draws],[false,0]);
+  applyGraphics('auto',{dynamic:'off'});
+  frame.rendering.samples=4;
+  applyGraphics('auto',{dynamic:'off',antiAliasing:'low'});
+  app.step(16);app.step(16);
+  assert.deepEqual([frame.rendering.samples,smaa.enabled,app.draws],[2,false,1]);
   off();
-  assert.ok(!frame.getEffect('smaa'));
-  assert.equal(frame.rendering.samples,1);
-  frame.destroy();app.destroy();runCleanups();
+  assert.equal(frame.rendering.samples,4);
+  loop.dispose();app.fire('destroy');runCleanups();
 });
 
 test('Closing a native loading screen releases an initialized AppBase before start',()=>{
