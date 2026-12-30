@@ -109,15 +109,16 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
   // PlayCanvas calls these hooks for component changes and for changes
   // anywhere above the light in the hierarchy. Inactive lights retain only
   // their registration, without a render callback or an atlas reservation.
-  function bindShadowLights(descriptors,pc) {
-    if (!pc.LightComponentSystem || !pc.LightComponent) return;
-    class SceneLight extends pc.LightComponent {
+  function bindShadowLights(System,pc) {
+    const Light=pc.LightComponent;
+    if (!Light) return System;
+    class SceneLight extends Light {
       onEnable(){super.onEnable();managedEffects.get(this)?.activity?.(true);}
       onDisable(){super.onDisable();managedEffects.get(this)?.activity?.(false);}
     }
-    descriptors.LightComponentSystem={enumerable:true,value:class extends pc.LightComponentSystem {
+    return class extends System {
       ComponentType=SceneLight;
-    }};
+    };
   }
   const maxShadowInterval=12;
   // Only throttle registered real-time maps on rendered frames.
@@ -260,6 +261,20 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
     effectHandlers[key].add(handler);
     if (effectiveEffect(key)) effectChange(key,handler);
     return ()=>effectHandlers[key].delete(handler);
+  }
+  // Low MSAA is one sample. A lazy AA-only camera would allocate a color
+  // target and resolve it without smoothing any edges. Custom filters can
+  // opt in to a distinct Low level. Existing native frames keep their SMAA.
+  function listenAntiAliasing(options){
+    const apply=options.antiAliasing.bind(options);
+    if (options.lowAntiAliasing===true) return listenEffect('antiAliasing',apply);
+    let previous;
+    return listenEffect('antiAliasing',level=>{
+      const next=level==='low' ? 'off' : level;
+      if (next===previous) return;
+      previous=next;
+      apply(next);
+    });
   }
 
   // A native object has one authored baseline, regardless of how many
@@ -545,11 +560,8 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
             manageEffect(group,light,interval,binding,light,()=>installLight(binding,light,interval));
           }
         }
-        for (const key of ['shadows','antiAliasing']) {
-          if (typeof options?.[key]==='function') {
-            group.add(listenEffect(key,options[key].bind(options)));
-          }
-        }
+        if (typeof options?.shadows==='function') group.add(listenEffect('shadows',options.shadows.bind(options)));
+        if (typeof options?.antiAliasing==='function') group.add(listenAntiAliasing(options));
         if (!group.size && !lights?.length) throw Error('Provide a shadows or antiAliasing callback.');
         return release;
       } catch (error) {release();throw error;}

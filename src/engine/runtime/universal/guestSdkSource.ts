@@ -461,17 +461,26 @@ const services: Record<UniversalSdkExportName, string> = {
     const onSlowFrame=typeof opts.onSlowFrame==='function' ? opts.onSlowFrame : null;
     var pauseOnHidden = opts.pauseOnHidden !== false;
     const emitTelemetry=hostTelemetry && opts.emitTelemetry!==false;
-    var sections = opts.profile===true ? frameSections(nowMs) : null;
+    // A profiled tick may always call mark(), even with diagnostics hidden.
+    // Allocate counters only for an active reader and drop them on close.
+    const idleMark=opts.profile===true ? function(){} : undefined;
+    let sections=null;
     // Only the registered PlayCanvas app owns time and presentation data.
     let frameApp=null, binding=null, updateEvent=null, destroyEvent=null, releaseStage=null;
     let running=false, paused=false, disposed=false;
     let prevTime=null, elapsed=0, consecutiveSlowFrames=0;
     var adaptive = opts.adaptive !== false;
-    const needsTiming=!!sections || !!onSlowFrame;
     var clock = {
-      requestRender:opts.requestRender===true, telemetry:emitTelemetry, profile:!!sections,
+      requestRender:opts.requestRender===true, telemetry:emitTelemetry,
       get active(){return running && !disposed && !suspended();},
-      adaptive,sample:needsTiming,
+      adaptive,
+      get sample(){return !!onSlowFrame || sampleTimer!==null;},
+      syncProfile:function(active){
+        if (idleMark && active && this.active && (showGpuTimings || (frameReports && emitTelemetry) || sampleTimer!==null))
+          sections ??= frameSections(nowMs);
+        else sections=null;
+        return !!sections;
+      },
       contribute:function(metrics){
         if (!sections) return;
         const times=sections.stats();
@@ -508,14 +517,12 @@ const services: Record<UniversalSdkExportName, string> = {
         }
       }
       sampleTimer=null;
-      clock.sample=false;
       if (binding && clock.active) binding.syncLoop(clock);
     }
     function getStats(options) {
-      if (!needsTiming && binding) {
+      if ((!onSlowFrame || idleMark) && binding) {
         if (sampleTimer===null) {
           sampleTimer=setTimeout(expireSample,sampleIdleMs);
-          clock.sample=true;
           if (clock.active) binding.syncLoop(clock);
         } else renewedAt=nowMs();
       }
@@ -612,11 +619,12 @@ const services: Record<UniversalSdkExportName, string> = {
       elapsed += dt;
       var draw;
       const alpha=simulation?.getAlpha(), drawActions=simulation ? 0 : takeActions();
-      if (sections) {
-        sections.begin(nowMs());
-        try {draw=tick(dt,elapsed,sections.mark,alpha,drawActions);}
-        finally {sections.end();}
-      } else draw=tick(dt,elapsed,undefined,alpha,drawActions);
+      const current=sections;
+      if (current) {
+        current.begin(nowMs());
+        try {draw=tick(dt,elapsed,current.mark,alpha,drawActions);}
+        finally {current.end();}
+      } else draw=tick(dt,elapsed,idleMark,alpha,drawActions);
       if (opts.requestRender===true && draw!==false && running && !disposed && frameApp && !suspended())
         frameApp.renderNextFrame=true;
     }
@@ -687,7 +695,7 @@ const services: Record<UniversalSdkExportName, string> = {
       binding?.syncLoop(clock,true);
       if (sampleTimer!==null) clearTimeout(sampleTimer);
       sampleTimer=renewedAt=null;
-      clock.sample=needsTiming;
+      sections=null;
       destroyEvent?.off();
       destroyEvent=frameApp=binding=null;
     }

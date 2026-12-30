@@ -38,9 +38,8 @@ import { PortableGamePlayer } from './PortableGamePlayer';
 import { type GameStageSize } from './gameViewport';
 import { useSandboxedGameRuntime } from './useSandboxedGameRuntime';
 import {
-  localEngineForModule,
+  moduleEngineRequirements,
   loadRequiredProjectBundles,
-  moduleRequiredBundleIds,
   LOCAL_ENGINE_LABELS,
   type LocalEngineBundles,
 } from '../../engine/runtime/localEngineProject';
@@ -318,22 +317,8 @@ export interface CustomIdeGameRunnerProps {
 
 export function CustomIdeGameRunner(props: CustomIdeGameRunnerProps) {
   const module = props.module;
-  const requiredBundleIds = useMemo(
-    () => moduleRequiredBundleIds(module),
-    [
-      module.id,
-      module.is_builtin,
-      module.is_compiled_app,
-      module.compiled_html,
-      module.portable_package,
-      module.framework,
-      module.files,
-      module.entry_file,
-      module.source_code,
-    ]
-  );
-  const engine = useMemo(
-    () => localEngineForModule(module),
+  const {requiredBundleIds, engine, compactPlayCanvas} = useMemo(
+    () => moduleEngineRequirements(module),
     [
       module.id,
       module.is_builtin,
@@ -352,9 +337,10 @@ export function CustomIdeGameRunner(props: CustomIdeGameRunnerProps) {
   const bundleKey = requiredBundleIds.join('+');
   return requiredBundleIds.length > 0 || engine ? (
     <LocalPackageRunner
-      key={`${bundleKey}_${engine ?? ''}`}
+      key={`${bundleKey}_${engine ?? ''}_${compactPlayCanvas}`}
       {...props}
       bundleIds={requiredBundleIds}
+      compact={compactPlayCanvas}
       engineLabel={engine ? LOCAL_ENGINE_LABELS[engine] : requiredBundleIds.join(', ')}
     />
   ) : (
@@ -364,9 +350,10 @@ export function CustomIdeGameRunner(props: CustomIdeGameRunnerProps) {
 
 function LocalPackageRunner({
   bundleIds,
+  compact,
   engineLabel,
   ...props
-}: CustomIdeGameRunnerProps & { bundleIds: readonly PackageBundleId[]; engineLabel: string }) {
+}: CustomIdeGameRunnerProps & { bundleIds: readonly PackageBundleId[]; compact: boolean; engineLabel: string }) {
   const [bundles, setBundles] = useState<LocalEngineBundles>();
   const [error, setError] = useState('');
   const callbacks = useRef(props);
@@ -375,7 +362,7 @@ function LocalPackageRunner({
 
   useEffect(() => {
     let active = true;
-    void loadRequiredProjectBundles(bundleIds).then(
+    void loadRequiredProjectBundles(bundleIds, compact).then(
       (value) => {
         if (active) setBundles(value);
       },
@@ -396,7 +383,7 @@ function LocalPackageRunner({
     return () => {
       active = false;
     };
-  }, [bundleKey, engineLabel]);
+  }, [bundleKey, compact, engineLabel]);
 
   if (error) {
     return (

@@ -92,14 +92,22 @@ export function projectRequiredBundleIds(project:LocalEngineSourceProject):Packa
   return [...getOrInspectSource(project).graph.requiredBundleIds];
 }
 
-export function moduleRequiredBundleIds(module:GameModuleRecord):PackageBundleId[]{
-  if(module.is_builtin||module.is_compiled_app||module.compiled_html||module.portable_package)return [];
-  return projectRequiredBundleIds({framework:module.framework??'vanilla',files:module.files,entryFile:module.entry_file,sourceCode:module.source_code});
+export function moduleEngineRequirements(module: GameModuleRecord) {
+  if (module.is_builtin || module.is_compiled_app || module.compiled_html || module.portable_package)
+    return {engine:undefined, requiredBundleIds:[], compactPlayCanvas:false};
+  const {engine, graph} = getOrInspectSource({
+    framework:module.framework ?? 'vanilla', files:module.files, entryFile:module.entry_file, sourceCode:module.source_code
+  });
+  return {engine, requiredBundleIds:graph.requiredBundleIds, compactPlayCanvas:graph.compactPlayCanvas};
 }
 
-export async function loadRequiredProjectBundles(bundleIds:readonly PackageBundleId[]):Promise<LocalEngineBundles>{
+export function moduleRequiredBundleIds(module:GameModuleRecord):PackageBundleId[]{
+  return [...moduleEngineRequirements(module).requiredBundleIds];
+}
+
+export async function loadRequiredProjectBundles(bundleIds:readonly PackageBundleId[], compact=false):Promise<LocalEngineBundles>{
   if(!bundleIds.length)return {};
-  const map=await loadRequiredPackageBundles(bundleIds);
+  const map=await loadRequiredPackageBundles(bundleIds, compact);
   return {
     packageBundles:map,
     requiredBundleIds:[...map.keys()],
@@ -110,8 +118,7 @@ export function localEngineForProject(project:LocalEngineSourceProject):LocalEng
   return getOrInspectSource(project).engine;
 }
 export function localEngineForModule(module:GameModuleRecord):LocalEngineSelection|undefined{
-  if(module.is_builtin||module.is_compiled_app||module.compiled_html||module.portable_package)return undefined;
-  return localEngineForProject({framework:module.framework??'vanilla',files:module.files,entryFile:module.entry_file,sourceCode:module.source_code});
+  return moduleEngineRequirements(module).engine;
 }
 /** Engine identity is independently verified by each capability. */
 export async function loadSelectedLocalEngine(engine:LocalEngineSelection):Promise<LocalEngineBundles>{
@@ -125,7 +132,7 @@ export async function prepareLocalEngineSource(project:LocalEngineSourceProject)
   if(!graph.requiredBundleIds.length&&!engine)return {};
   if(project.framework!=='vanilla'||!normalized.entryFile.toLowerCase().endsWith('.js'))throw Error('PlayCanvas requires a Vanilla JavaScript entry.');
   if(hasValidationError)throw Error('Fix local engine/package project errors before compiling.');
-  const loaded=await loadRequiredProjectBundles(graph.requiredBundleIds);
+  const loaded=await loadRequiredProjectBundles(graph.requiredBundleIds, graph.compactPlayCanvas);
   return {...loaded,requiresWasm:graph.requiresWasm};
 }
 /** Shared exact source snapshot for export and source-to-runnable conversion. */

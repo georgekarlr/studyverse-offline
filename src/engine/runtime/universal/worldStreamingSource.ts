@@ -163,7 +163,7 @@ export const WORLD_STREAMING_SOURCE = String.raw`
       if (!app || typeof __registeredTexture!=='function') return;
       const meta=metadata(path);
       if (/\.dds$/i.test(path)) {
-        if (!device?.extCompressedTextureS3TC) return;
+        if (!device?.extCompressedTextureS3TC || typeof __ddsLayouts==='undefined') return;
         const layout=__ddsLayouts.get(meta), base=__textureBase(path,revision,true);
         if (layout?.revision!==revision) return loading?.get(base+'/'+cap);
         const mip=layout.mips[__ddsFirstLevel(device,layout.mips,cap,false)];
@@ -576,7 +576,7 @@ export const WORLD_STREAMING_SOURCE = String.raw`
       const {app,device,cap,revision}=selection, pc=bindingFor(app)?.library;
       // Never substitute encoded file size for unknown GLB or DDS residency.
       if (/\.dds$/i.test(path)) {
-        if (!device?.extCompressedTextureS3TC || !pc?.TextureUtils || !cap || !meta) return Infinity;
+        if (typeof __ddsLayouts==='undefined' || !device?.extCompressedTextureS3TC || !pc?.TextureUtils || !cap || !meta) return Infinity;
         let layout=__ddsLayouts.get(meta);
         if (layout?.revision!==revision) {
           if (!meta.dds) return Infinity;

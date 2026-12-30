@@ -1,16 +1,22 @@
 import { createLocalEngineCapability, PLAYCANVAS_BUILTIN_ID, type LocalEngineBundle } from './localEngineBundle';
 import { verifyOfflinePackageAssets } from '../../pwa/pwaRegistration';
 
-import { LOCAL_PLAYCANVAS_PATH, LOCAL_PLAYCANVAS_VERSION } from './playCanvasPackage.js';
+import { COMPACT_PLAYCANVAS_PATH, LOCAL_PLAYCANVAS_PATH, LOCAL_PLAYCANVAS_VERSION } from './playCanvasPackage.js';
 export { LOCAL_PLAYCANVAS_PATH, LOCAL_PLAYCANVAS_VERSION };
 
-const playCanvasCapability = createLocalEngineCapability({
+const playCanvasConfig = {
   version: LOCAL_PLAYCANVAS_VERSION,
   path: LOCAL_PLAYCANVAS_PATH,
   globalName: 'StudyVersePlayCanvasModule',
   moduleId: PLAYCANVAS_BUILTIN_ID,
   label: 'PlayCanvas',
   maxBytes: 4 * 1024 * 1024,
+};
+const playCanvasCapability = createLocalEngineCapability(playCanvasConfig);
+const compactCapability = createLocalEngineCapability({
+  ...playCanvasConfig,
+  path: COMPACT_PLAYCANVAS_PATH,
+  globalName: 'StudyVersePlayCanvasCore',
 });
 
 export type PackageBundleId = 'playcanvas';
@@ -44,24 +50,34 @@ export async function verifyRequiredPackageBundlesCached(
   };
 }
 
-export async function loadPackageBundle(id: PackageBundleId): Promise<LocalEngineBundle<string>> {
+export async function loadPackageBundle(id: PackageBundleId, compact = false): Promise<LocalEngineBundle<string>> {
   if (!isSupportedBundleId(id)) throw Error('Unsupported offline package. Check your project imports.');
+  // An older offline cache can have only the full build. Both variants
+  // pass the same origin, byte limit and source checks before embedding.
+  if (compact) {
+    try { return await compactCapability.load(); } catch { /* try the complete package */ }
+  }
   return playCanvasCapability.load();
 }
 
 export async function loadRequiredPackageBundles(
-  bundleIds: readonly PackageBundleId[]
+  bundleIds: readonly PackageBundleId[], compact = false
 ): Promise<ReadonlyMap<PackageBundleId, LocalEngineBundle<string>>> {
   const unique = Array.from(new Set(bundleIds));
   const entries = await Promise.all(
-    unique.map(async (id) => [id, await loadPackageBundle(id)] as const)
+    unique.map(async (id) => [id, await loadPackageBundle(id, compact)] as const)
   );
   return new Map(entries);
 }
 
 export function emitPlayCanvasModuleFactory(
-  bundles: ReadonlyMap<PackageBundleId, LocalEngineBundle<string>>,
+  bundles: ReadonlyMap<PackageBundleId, LocalEngineBundle<string>>, compact = false,
 ): string | undefined {
   const bundle = bundles.get('playcanvas');
-  return bundle && playCanvasCapability.factory(bundle);
+  if (!bundle) return;
+  if (!compactCapability.owns(bundle)) return playCanvasCapability.factory(bundle);
+  // Re-check the source snapshot at compilation in case a previously
+  // prepared project has acquired a namespace or an extension import.
+  if (!compact) throw Error('Prepare the complete PlayCanvas package for these imports.');
+  return compactCapability.factory(bundle);
 }

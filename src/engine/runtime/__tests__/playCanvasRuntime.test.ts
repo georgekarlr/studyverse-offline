@@ -923,7 +923,7 @@ test('A manual canvas created under a cap retains exclusive control of native dr
   app.fire('destroy');runCleanups();
 });
 
-test('Only a visible overlay or an active profiled loop measures scene preparation',()=>{
+test('Only a visible overlay or active profile reader measures scene preparation',()=>{
   let reads=0;
   const {app,sdk,applyGraphics,runCleanups}=performanceApp(loadGuestSdkInMockEnv({clockRead:()=>reads++}));
   const normal=sdk.createLoop(()=>{},{emitTelemetry:false});
@@ -945,6 +945,8 @@ test('Only a visible overlay or an active profiled loop measures scene preparati
   const profiled=sdk.createLoop(()=>{},{profile:true});
   profiled.start(app);
   applyGraphics('high');
+  app.step(17);
+  assert.equal(profiled.getStats().cpuSubmissionMs,null);
   app.step(17);
   assert.equal(profiled.getStats().cpuSubmissionMs,0);
   profiled.pause();
@@ -1625,6 +1627,9 @@ test('Manual on-demand rendering shares timing only while a consumer needs it',t
   watch.dispose();
   const profile=sdk.createLoop(()=>false,{...manual,profile:true});
   profile.start(app);
+  assert.equal(app.hasEvent('prerender'),false);
+  assert.equal(app.hasEvent('frameend'),false);
+  profile.getStats();
   assert.ok(app.hasEvent('prerender') && app.hasEvent('frameend'));
   profile.dispose();
   assert.equal(app.hasEvent('frameend'),false);
@@ -2291,8 +2296,13 @@ test('A local statistics reader expires independently of other readers and host 
   a.getStats();a.stop();
   assert.equal(timed(),false);
   const profiled=sdk.createLoop(()=>{},{profile:true});
-  profiled.start(app);profiled.getStats();advance(5000);
+  profiled.start(app);
+  assert.equal(timed(),false);
+  profiled.getStats();
   assert.equal(timed(),true);
+  advance(5000);
+  assert.equal(timed(),false);
+  assert.equal(app.hasEvent('prerender'),false);
   profiled.dispose();
   assert.equal(timed(),false);
   app.fire('destroy');

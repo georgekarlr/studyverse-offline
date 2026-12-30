@@ -99,15 +99,25 @@ export const PROFILE_SOURCE = String.raw`
     return settings;
   }
   function createPlayCanvasApp(pc,canvas,options={}) {
+    // Named imports keep the compact build eligible. A factory device
+    // identifies its bound module until ownership passes to the app.
+    if (arguments.length===2 && canvas?.graphicsDevice) {
+      options=canvas;
+      canvas=pc;
+      pc=devices.get(options.graphicsDevice);
+    }
     const device=options.graphicsDevice;
-    if (!pc?.AppBase || !pc.AppOptions || !canvas || device?.canvas!==canvas ||
+    const library=nativeLibraries.get(pc) ?? pc;
+    const AppBase=library?.AppBase;
+    if (!AppBase || !pc.AppOptions || !canvas || device?.canvas!==canvas ||
         !['webgl2','webgpu'].includes(device.deviceType))
       throw Error('Create a PlayCanvas graphics device for this canvas first.');
     // Native projects can supply exactly their own systems and handlers.
     const native=options instanceof pc.AppOptions;
     const budget=native ? undefined : lightingBudget(device,options.lighting);
     const settings=native ? options : profileOptions(pc,options);
-    const app=new pc.AppBase(canvas);
+    // We own init here, so skip the proxy and pending-start listeners.
+    const app=new AppBase(canvas);
     try {
       app.init(settings);
       // Disabling clusters is one-way. Preserve native options and explicitly
@@ -122,7 +132,7 @@ export const PROFILE_SOURCE = String.raw`
         if (budget.maxLights!==undefined) lighting.maxLights=budget.maxLights;
         lighting.maxLightsPerCell=budget.maxLightsPerCell;
       }
-      return registerApplication(app,pc);
+      return registerApplication(app,library);
     } catch (error) {
       try {app.destroy();} catch (_e) {}
       throw error;

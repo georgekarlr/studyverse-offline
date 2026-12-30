@@ -100,10 +100,10 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
   // PlayCanvas can defer application destruction until the end of its tick.
   const devices=new Map();
   let graphicsClosed=false;
-  function trackDevice(device,unattached=false) {
+  function trackDevice(device,owner=null) {
     if (device && typeof device.once==='function') {
       const fresh=!devices.has(device);
-      devices.set(device,unattached);
+      devices.set(device,owner);
       if (fresh) {
         device.once('destroy',()=>devices.delete(device));
         if (hostTelemetry) emitSdkDiagnostic({code:'unknown_error',stage:'init',severity:'info',
@@ -112,12 +112,12 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     }
     return device;
   }
-  function factoryDevice(device) {
+  function factoryDevice(device,pc) {
     if (graphicsClosed) {
       device.destroy();
       throw Error('The session has ended.');
     }
-    if (!devices.has(device)) trackDevice(device,true);
+    if (!devices.has(device)) trackDevice(device,pc);
     return device;
   }
   function playCanvasDevice(target) {
@@ -147,7 +147,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
   }
   function engineBinding(engine) {
     var stopped = false, previous = null, lastReport = 0;
-    let history=null, pausedSample=null, profile=false, sampleLoops=false, reportLoops=false, gateLoops=false;
+    let history=null, pausedSample=null, sampleLoops=false, reportLoops=false, gateLoops=false;
     var teardown = [];
     const loops=new Set();
     // Only consumers of displayed statistics need the interval ring. A
@@ -157,6 +157,8 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       binding.staging=stages>0 && !awake;
       const active=!hostPaused && !binding.idle && !binding.staging;
       const eligible=reportLoops || (!loops.size && automaticGraphics);
+      let profile=false;
+      for (const item of loops) if (item.syncProfile(active)) profile=true;
       reporting=active && frameReports && (showGpuTimings || eligible);
       const collect=active && (reporting || sampleLoops || showGpuTimings || (menuHistory && eligible));
       binding.profilePreparation(active && (profile || showGpuTimings));
@@ -179,12 +181,11 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       else if (clock) loops.add(clock);
       let requests=0;
       awake=0;
-      profile=sampleLoops=reportLoops=gateLoops=false;
+      sampleLoops=reportLoops=gateLoops=false;
       for (const item of loops) {
         if (!item.active) continue;
         awake++;
         if (item.requestRender) requests++;
-        if (item.profile) profile=true;
         if (item.adaptive) gateLoops=true;
         if (item.sample) sampleLoops=true;
         if (item.telemetry) reportLoops=true;
@@ -304,7 +305,11 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     // Give a newly constructed application time to choose manual rendering
     // before its first loop or framerender, even with a preset already set.
     let held=false, capped=false, period=0, nextDue=0, tickTime=0;
-    let watchScale=false;
+    let watchScale=false, fixedViewport=false;
+    function observedViewport(){
+      return !!(binding.viewport && library.RESOLUTION_FIXED!=null && binding.viewport.mode===library.RESOLUTION_FIXED &&
+        app.resolutionMode===binding.viewport.mode && !binding.camera && !app.xr);
+    }
     let frameEvent,renderEvent,postEvent,endEvent,prepEvent;
     function listen(handle,wanted,name,fn){
       if (wanted===!!handle) return handle;
@@ -337,7 +342,12 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         binding.interruptPresentation();
       }
       frameEvent=listen(frameEvent,binding.collect || rate>0,'frameupdate',frameUpdate);
-      renderEvent=listen(renderEvent,watchScale || timed || control || binding.staging,'framerender',beforeRender);
+      // A managed fixed viewport already signals resize and presentation
+      // changes. Only capped automatic draws and preparation need a pre-hook.
+      fixedViewport=observedViewport();
+      const before=!!prepEvent || binding.staging || (capped && !binding.onDemand) ||
+        (!fixedViewport && (watchScale || timed || control));
+      renderEvent=listen(renderEvent,before,'framerender',beforeRender);
       postEvent=listen(postEvent,active,'postrender',rendered);
       endEvent=listen(endEvent,timed,'frameend',endFrame);
     };
@@ -433,7 +443,8 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     binding.apply=function(){
       binding.canResize();
       applyScale();
-      if (watchScale && binding.adapting!==binding.sampleAllowed()) binding.syncSampling();
+      if (fixedViewport!==observedViewport() || (watchScale && binding.adapting!==binding.sampleAllowed()))
+        binding.syncSampling();
     };
     binding.canResize();
     binding.syncSampling();
@@ -501,42 +512,55 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       device.off?.('devicerestored',restored);
       resizeEvent?.off();
       binding.collect=binding.staging=false;
-      binding.sampleEvents(false);
       binding.profilePreparation(false);
+      binding.sampleEvents(false);
       if (held) app.autoRender=true;
     });
   }
 
   // Copy descriptors rather than mutating frozen exports or enumerating
   // getters from unrelated engine features. Preserve class/subclass identity.
-  const boundLibraries=new WeakMap();
+  const boundLibraries=new WeakMap(), nativeLibraries=new WeakMap();
+  function lazyEngineExport(descriptors,library,name,wrap) {
+    const original=descriptors[name];
+    if (!original) return;
+    let value;
+    descriptors[name]={enumerable:original.enumerable,get(){
+      if (wrap) {
+        const native=library[name];
+        value=typeof native==='function' ? wrap(native) : native;
+        wrap=null;
+      }
+      return value;
+    }};
+  }
   function bindPlayCanvas(library) {
     const known=boundLibraries.get(library);
     if (known) return known;
     const descriptors = Object.getOwnPropertyDescriptors(library);
     delete descriptors.Application;
-    bindMotionSystem(descriptors,library,'AnimComponentSystem','onAnimationUpdate');
-    bindMotionSystem(descriptors,library,'ParticleSystemComponentSystem','onUpdate');
-    if (typeof bindShadowLights==='function') bindShadowLights(descriptors,library);
+    lazyEngineExport(descriptors,library,'AnimComponentSystem',System=>bindMotionSystem(System,'onAnimationUpdate'));
+    lazyEngineExport(descriptors,library,'ParticleSystemComponentSystem',System=>bindMotionSystem(System,'onUpdate'));
+    if (typeof bindShadowLights==='function')
+      lazyEngineExport(descriptors,library,'LightComponentSystem',System=>bindShadowLights(System,library));
     // A native AppBase is initialized by its caller after construction.
     // Register offline access up front, then attach to the initialized
     // application on its start event. Do not replace init, tick or render.
-    if (typeof library.AppBase==='function') {
-      descriptors.AppBase={enumerable:true,value:new Proxy(library.AppBase,{construct(Target,args,Derived){
+    lazyEngineExport(descriptors,library,'AppBase',AppBase=>
+      new Proxy(AppBase,{construct(Target,args,Derived){
         return prepareApplication(Reflect.construct(Target,args,Derived),library);
-      }})};
-    }
-    if (typeof library.createGraphicsDevice==='function') {
-      descriptors.createGraphicsDevice={enumerable:true,value:function(canvas,options){
+      }}));
+    lazyEngineExport(descriptors,library,'createGraphicsDevice',create=>
+      function(canvas,options){
         if (graphicsClosed) return Promise.reject(Error('The session has ended.'));
         var selected=Object.assign({},graphicsOptions(options));
         if (Array.isArray(selected.deviceTypes)) selected.deviceTypes=selected.deviceTypes.slice();
-        return library.createGraphicsDevice(canvas,selected).then(factoryDevice);
-      }};
-    }
+        return create.call(library,canvas,selected).then(device=>factoryDevice(device,bound));
+      });
     const bound=Object.freeze(Object.create(Object.getPrototypeOf(library),descriptors));
     boundLibraries.set(library,bound);
     boundLibraries.set(bound,bound);
+    nativeLibraries.set(bound,library);
     return bound;
   }
   if (registerGlobalCleanup) registerGlobalCleanup(function(){

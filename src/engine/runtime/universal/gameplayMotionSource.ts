@@ -5,14 +5,12 @@ export const AUTOMATIC_MOTION_SOURCE = String.raw`
   // Keep that exact subscription for the lifetime of the system. Removing
   // and re-adding it moves gameplay observers ahead of the native update.
   const motionScope=Symbol();
-  function bindMotionSystem(descriptors,library,name,method) {
-    const System=library[name];
-    if (!System) return;
+  function bindMotionSystem(System,method) {
     const update=System.prototype[method];
-    descriptors[name]={enumerable:true,value:class extends System {
+    return class extends System {
       [motionScope]=null;
       [method](dt){return update.call(this[motionScope] ?? this,dt);}
-    }};
+    };
   }
   function motionPaused(binding) {
     return !!(binding.idle || binding.staging || hostPaused || pageHidden);

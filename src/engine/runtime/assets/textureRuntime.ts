@@ -1,7 +1,8 @@
 // Runtime-only texture choices. Raw bytes, object URLs and saved assets remain exact.
-export const TEXTURE_RUNTIME = String.raw`
+export const RASTER_TYPES = ['image/jpeg','image/png','image/webp','image/avif'] as const;
+export const TEXTURE_POLICY = String.raw`
   let __textureMode='auto', __optimizedTextures=0, __avoidedTextureBytes=0;
-  const __rasterTypes=new Set(['image/jpeg','image/png','image/webp','image/avif']);
+  const __rasterTypes=new Set(${JSON.stringify(RASTER_TYPES)});
   function __setTextureQuality(mode) {
     if (!['auto','performance','balanced','high','ultra','original'].includes(mode))
       throw Error('Unknown texture quality.');
@@ -49,14 +50,15 @@ export const TEXTURE_RUNTIME = String.raw`
     }
   }
 
+`;
+
+// Both external images and GLB materials use these decoders.
+export const IMAGE_RUNTIME = String.raw`
   // PlayCanvas selects ImageBitmap or an image element for this device.
   // Only oversized sources need preprocessing before native texture upload.
   const __bitmapOptions={premultiplyAlpha:'none',colorSpaceConversion:'none'};
   function __nativeImageAvailable(device){
     return device.supportsImageBitmap ? typeof createImageBitmap==='function' : typeof Image==='function';
-  }
-  function __sourceKey(path,opts,size){
-    return JSON.stringify([path,__assetRevision(opts),size]);
   }
   function __releasePixels(sources,pixels,owner){
     const last=--pixels.refs===0;
@@ -83,61 +85,6 @@ export const TEXTURE_RUNTIME = String.raw`
     __recordTextureReduction((image.width*image.height-resized.width*resized.height)*4);
     return resized;
   }
-  async function __loadRasterSource(app,clean,opts,entry,selectLimit,sources,edge) {
-    const meta=__assetManifest.get(clean);
-    const type=meta.mimeType || meta.mediaType;
-    if (!__rasterTypes.has(type)) throw Error('Choose a PNG, JPEG, WebP or AVIF texture.');
-    if (!entry.native && typeof createImageBitmap!=='function' &&
-        (!__imageParser(app)?.load || (typeof document==='undefined' && __fitTexture(meta.width,meta.height,entry.limit))))
-      throw Error('This device needs an image within the selected texture limit.');
-    // Color space and mip selection affect the native texture, not the source size.
-    function select(){
-      if (!entry.pixels.fixedUsers) {
-        const next=Math.min(__textureLimit(),app.graphicsDevice.maxTextureSize);
-        if (next<entry.limit || (next>entry.limit && !__isBackground(opts))) selectLimit(next);
-      }
-      if (entry.redirect) return false;
-      __checkAssetWork(opts.signal);
-      return true;
-    }
-    // Let a same-turn batch register the original even when it lists a
-    // smaller variant first. Wait outside both the read and decoder lanes.
-    const original=sources && edge>entry.limit && __sourceKey(clean,opts,edge);
-    if (original && !sources.has(original)) {
-      await Promise.resolve();
-      __checkAssetWork(opts.signal);
-    }
-    const donor=original && sources.get(original);
-    if (donor && donor!==entry.pixels) {
-      donor.refs++;
-      try {
-        // Pin the restore pixels independently of the native texture. The
-        // original may fail, unload or move to a smaller size while pending.
-        if (donor.pending) {
-          try { await __borrowBitmap(donor,opts.signal,opts); }
-          catch (_e) { /* Retry from verified bytes below. */ }
-          __checkAssetWork(opts.signal);
-        }
-        const image=donor.image;
-        if (!donor.pending && image && Math.max(image.width,image.height)===edge) {
-          const result=await __queueBitmap(opts,()=>{
-            if (select()) return __resizeOriginal(app,image,entry.limit,opts.signal);
-          });
-          if (result || entry.redirect) return result;
-        }
-      } finally { __releasePixels(sources,donor); }
-      __checkAssetWork(opts.signal);
-    }
-    return __queueBitmapRead(opts,async()=>{
-      const bytes=await __readAssetBuffer(clean,{...opts,cache:false},true);
-      return __queueBitmap(opts,()=>{
-        if (!select()) return;
-        return entry.native ? __loadNativeSource(app.assets,entry.asset,bytes,entry)
-          : __decodeBitmap(bytes,type,meta,entry.limit,opts.signal,__imageParser(app),entry.asset);
-      });
-    },meta.byteLength);
-  }
-
   function __canUseBitmap(parser){
     return typeof createImageBitmap==='function' && parser?.device?.supportsImageBitmap!==false;
   }
@@ -201,18 +148,19 @@ export const TEXTURE_RUNTIME = String.raw`
     } catch (error) {bitmap?.close?.();throw error;}
   }
 
-  // Native handles retain the source until the last owner releases it.
-  const __textureOwners=new WeakMap(), __textureSizes=new WeakMap();
   function __imageParser(app){
     return __nativeImageAvailable(app.graphicsDevice) ? app.assets.loader.getHandler('texture')?.imgParser : null;
   }
-  // Predecoded pixels and selected DDS levels need no loader or URL cache
-  // entry. Publish the ready resource using the registry's load event order.
   function __openTexture(registry,asset,bitmap){
     const texture=registry.loader.getHandler('texture').open(asset.file.filename,bitmap,asset);
     if (!texture) throw Error('Texture loading stopped.');
     return texture;
   }
+`;
+
+// DDS, standalone images and embedded model textures publish through the same registry.
+export const TEXTURE_REGISTRY = String.raw`
+  const __textureSizes=new WeakMap();
   function __publishTexture(registry,asset,texture){
     asset.resource=texture;
     asset.loaded=true;
@@ -223,9 +171,66 @@ export const TEXTURE_RUNTIME = String.raw`
     asset.fire('load',asset);
     if (texture!==asset.resource) throw Error('Texture was unloaded.');
   }
-  function __releaseTextureUser(entry){
-    if (--entry.users===0 && !entry.decoding) entry.dispose();
+`;
+
+export const RASTER_RUNTIME = String.raw`
+  function __sourceKey(path,opts,size){
+    return JSON.stringify([path,__assetRevision(opts),size]);
   }
+  async function __loadRasterSource(app,clean,opts,entry,selectLimit,sources,edge) {
+    const meta=__assetManifest.get(clean);
+    const type=meta.mimeType || meta.mediaType;
+    if (!entry.native && typeof createImageBitmap!=='function' &&
+        (!__imageParser(app)?.load || (typeof document==='undefined' && __fitTexture(meta.width,meta.height,entry.limit))))
+      throw Error('This device needs an image within the selected texture limit.');
+    // Color space and mip selection affect the native texture, not the source size.
+    function select(){
+      if (!entry.pixels.fixedUsers) {
+        const next=Math.min(__textureLimit(),app.graphicsDevice.maxTextureSize);
+        if (next<entry.limit || (next>entry.limit && !__isBackground(opts))) selectLimit(next);
+      }
+      if (entry.redirect) return false;
+      __checkAssetWork(opts.signal);
+      return true;
+    }
+    // Let a same-turn batch register the original even when it lists a
+    // smaller variant first. Wait outside both the read and decoder lanes.
+    const original=sources && edge>entry.limit && __sourceKey(clean,opts,edge);
+    if (original && !sources.has(original)) {
+      await Promise.resolve();
+      __checkAssetWork(opts.signal);
+    }
+    const donor=original && sources.get(original);
+    if (donor && donor!==entry.pixels) {
+      donor.refs++;
+      try {
+        // Pin the restore pixels independently of the native texture. The
+        // original may fail, unload or move to a smaller size while pending.
+        if (donor.pending) {
+          try { await __borrowBitmap(donor,opts.signal,opts); }
+          catch (_e) { /* Retry from verified bytes below. */ }
+          __checkAssetWork(opts.signal);
+        }
+        const image=donor.image;
+        if (!donor.pending && image && Math.max(image.width,image.height)===edge) {
+          const result=await __queueBitmap(opts,()=>{
+            if (select()) return __resizeOriginal(app,image,entry.limit,opts.signal);
+          });
+          if (result || entry.redirect) return result;
+        }
+      } finally { __releasePixels(sources,donor); }
+      __checkAssetWork(opts.signal);
+    }
+    return __queueBitmapRead(opts,async()=>{
+      const bytes=await __readAssetBuffer(clean,{...opts,cache:false},true);
+      return __queueBitmap(opts,()=>{
+        if (!select()) return;
+        return entry.native ? __loadNativeSource(app.assets,entry.asset,bytes,entry)
+          : __decodeBitmap(bytes,type,meta,entry.limit,opts.signal,__imageParser(app),entry.asset);
+      });
+    },meta.byteLength);
+  }
+
   // Keep the first registry load alive only until its source is available.
   // Handles for different color spaces and samplers own independent textures.
   function __borrowBitmap(pixels,signal,opts){
@@ -242,6 +247,13 @@ export const TEXTURE_RUNTIME = String.raw`
     }
     signal.addEventListener('abort',release,{once:true});
     return owner.ready.then(()=>pixels.image).finally(release);
+  }
+`;
+
+export const TEXTURE_RUNTIME = String.raw`
+  const __textureOwners=new WeakMap();
+  function __releaseTextureUser(entry){
+    if (--entry.users===0 && !entry.decoding) entry.dispose();
   }
   function __registerTexture(app,clean,url,dds,opts,limit,edge,base){
     const state=__engineFor(app), {pc}=state, registry=app.assets;
@@ -431,6 +443,9 @@ export const TEXTURE_RUNTIME = String.raw`
     if (!meta) throw Error('Choose a declared texture.');
     const cap=Math.min(__textureLimit(opts),app.graphicsDevice.maxTextureSize);
     const compressed=/\.dds$/i.test(clean);
+    if (!compressed && (typeof __loadRasterSource!=='function' || !__rasterTypes.has(meta.mimeType || meta.mediaType)))
+      throw Error('Choose a PNG, JPEG, WebP or AVIF texture.');
+    if (compressed && typeof __selectDds!=='function') throw Error('Choose a declared DDS texture.');
     // With one level there is no preview pass to isolate. Keep sharing
     // and automatic downscaling available to a general-purpose loader.
     if (compressed && opts.mipmaps===false && opts.onPreview) opts={...opts,onPreview:undefined};

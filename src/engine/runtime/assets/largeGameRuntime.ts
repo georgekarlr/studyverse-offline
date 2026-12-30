@@ -256,6 +256,14 @@ export const LARGE_GAME_RUNTIME = String.raw`
     return Object.freeze({update, dispose});
   }
 
+  function __stopLargeGameWork() {
+    for (const dispose of __assetJobs) { try { dispose(); } catch {} }
+    __assetJobs.clear();
+  }
+`;
+
+// Include the BC mip reader only for projects that declare DDS files.
+export const DDS_RUNTIME = String.raw`
   // Read only selected BC levels. PlayCanvas owns upload, sampling and context restoration.
   // Preflight and upload share one table of authored levels. A speculative
   // table has no revision and can never bypass the header check on first use.
@@ -594,9 +602,5 @@ export const LARGE_GAME_RUNTIME = String.raw`
         dispose();
       }
     }
-  }
-  function __stopLargeGameWork() {
-    for (const dispose of __assetJobs) { try { dispose(); } catch {} }
-    __assetJobs.clear();
   }
 `;

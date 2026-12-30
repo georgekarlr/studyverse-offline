@@ -657,7 +657,7 @@ export function compileMultiFileRuntime(opts: {
   }
 
   const includeSdk = resolvedGraph.builtinIds.includes(UNIVERSAL_SDK_BUILTIN_ID);
-  const engineFactory = emitPlayCanvasModuleFactory(mergedBundles);
+  const engineFactory = emitPlayCanvasModuleFactory(mergedBundles, resolvedGraph.compactPlayCanvas);
   if (includeSdk || engineFactory) {
     moduleFactories.push(createGuestSdkModuleFactoryProperty(!includeSdk, resolvedGraph.sdkImports, engineFactory));
   }

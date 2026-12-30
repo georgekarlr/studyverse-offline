@@ -10,8 +10,8 @@ import {
 
 export interface ModuleImportRecord {
   specifier: string;
-  /** Original export names for a statically bounded SDK import. */
-  sdkImports?: readonly string[];
+  /** Original export names for a statically bounded package import. */
+  namedImports?: readonly string[];
   kind: 'static' | 'side_effect' | 'reexport' | 'dynamic_literal' | 'require';
   resolvedPath: string | null;
   packageName: string | null;
@@ -59,6 +59,8 @@ export interface ResolvedModuleGraph {
   builtinIds: readonly string[];
   /** Undefined when any module can access the full SDK namespace. */
   sdkImports?: readonly string[];
+  /** Only statically known PlayCanvas imports can use the smaller renderer. */
+  compactPlayCanvas: boolean;
   requiredBundleIds: readonly PackageBundleId[];
   requiresWasm: boolean;
   requiresWorkerBlob: boolean;
@@ -1081,16 +1083,16 @@ export function transformUniversalModuleSource(
             }
             const target = (res.resolvedPath && idMap?.get(res.resolvedPath)) ?? res.resolvedPath ?? spec;
             const varName = `__imp_${importCounter++}`;
-            const sdkImports: string[] | undefined =
-              res.packageName === UNIVERSAL_SDK_PACKAGE_NAME && clause.trimStart().startsWith('{') ? [] : undefined;
+            const namedImports: string[] | undefined =
+              res.packageName && clause.trimStart().startsWith('{') ? [] : undefined;
             const bindings = buildImportBindingCode(clause, varName, liveBindings, name => {
-              sdkImports?.push(name);
+              namedImports?.push(name);
               checkPackageImport(res.packageName,name,line);
             });
             imports.push({
               specifier: spec,
               kind: 'static',
-              sdkImports,
+              namedImports,
               resolvedPath: res.resolvedPath,
               packageName: res.packageName,
               requiredBundleIds: res.requiredBundleIds,
@@ -1270,14 +1272,14 @@ export function transformUniversalModuleSource(
             }
             const target = (res.resolvedPath && idMap?.get(res.resolvedPath)) ?? res.resolvedPath ?? fromSpec;
             const varName = `__reexp_${importCounter++}`;
-            const sdkImports: string[] | undefined = res.packageName === UNIVERSAL_SDK_PACKAGE_NAME ? [] : undefined;
+            const namedImports: string[] | undefined = res.packageName ? [] : undefined;
             const defines = rawSpecs
               .map((spec) => {
                 const asMatch = spec.match(
                   /^([A-Za-z_$][A-Za-z0-9_$]*)\s+as\s+([A-Za-z_$][A-Za-z0-9_$]*)$/
                 );
                 const srcKey = asMatch ? asMatch[1] : spec;
-                sdkImports?.push(srcKey);
+                namedImports?.push(srcKey);
                 checkPackageImport(res.packageName,srcKey,line);
                 const dstKey = asMatch ? asMatch[2] : spec;
                 return `Object.defineProperty(exports, ${JSON.stringify(
@@ -1293,7 +1295,7 @@ export function transformUniversalModuleSource(
             imports.push({
               specifier: fromSpec,
               kind: 'reexport',
-              sdkImports,
+              namedImports,
               resolvedPath: res.resolvedPath,
               packageName: res.packageName,
               requiredBundleIds: res.requiredBundleIds,
@@ -1585,6 +1587,7 @@ export function resolveModuleGraph(opts: {
   const detectedPackages = new Map<string, RegisteredPackageEntry>();
   const builtinIdsSet = new Set<string>();
   let sdkImports: Set<string> | undefined = new Set();
+  let compactPlayCanvas = true;
   const requiredBundleIdsSet = new Set<PackageBundleId>();
   let requiresWorkerBlob = false;
 
@@ -1609,8 +1612,8 @@ export function resolveModuleGraph(opts: {
       if (sdkImports && imp.resolvedPath === UNIVERSAL_SDK_BUILTIN_ID && imp.kind !== 'side_effect') {
         // Namespace, wildcard re-export, default and dynamic access can read
         // any property. Never infer helper names from arbitrary game text.
-        if (!imp.sdkImports) sdkImports = undefined;
-        else for (const name of imp.sdkImports) sdkImports.add(name);
+        if (!imp.namedImports) sdkImports = undefined;
+        else for (const name of imp.namedImports) sdkImports.add(name);
       }
       if (imp.resolvedPath && imp.resolvedPath.startsWith('__builtin:')) {
         builtinIdsSet.add(imp.resolvedPath);
@@ -1623,6 +1626,12 @@ export function resolveModuleGraph(opts: {
       if (imp.packageName && imp.resolvedPath && imp.resolvedPath.startsWith('__builtin:')) {
         const pkg = getRegisteredPackage(imp.packageName);
         if (pkg) {
+          // Namespace, default, wildcard and dynamic access need the full
+          // namespace. A single extension anywhere in the graph also wins.
+          if (compactPlayCanvas && pkg.name === 'playcanvas' && imp.kind !== 'side_effect' &&
+              !imp.namedImports?.every(name => pkg.exportMap['.'].includes(name))) {
+            compactPlayCanvas = false;
+          }
           detectedPackages.set(pkg.name, pkg);
           for (const peerName of pkg.peerDependencies) {
             const peer = getRegisteredPackage(peerName);
@@ -1688,6 +1697,7 @@ export function resolveModuleGraph(opts: {
     packages,
     builtinIds,
     sdkImports: sdkImports && [...sdkImports],
+    compactPlayCanvas: compactPlayCanvas && detectedPackages.has('playcanvas'),
     requiredBundleIds,
     requiresWasm,
     requiresWorkerBlob,

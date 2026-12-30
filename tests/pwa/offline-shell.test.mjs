@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash,webcrypto} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
-import {LOCAL_PLAYCANVAS_PATH} from '../../src/engine/runtime/playCanvasPackage.js';
+import {COMPACT_PLAYCANVAS_PATH,LOCAL_PLAYCANVAS_PATH} from '../../src/engine/runtime/playCanvasPackage.js';
 
 const workerSource=readFileSync(new URL('../../src/pwa/sw.js',import.meta.url),'utf8');
 const origin='https://studyverse.example';
@@ -15,6 +15,7 @@ const assets={
   [nestedPath.slice(1)]:nestedHtml,
   'sql-wasm.wasm':'sqlite',
   'sql-wasm-browser.wasm':'sqlite-browser',
+  [COMPACT_PLAYCANVAS_PATH.slice(1)]:'/* Compact AppBase */',
   [LOCAL_PLAYCANVAS_PATH.slice(1)]:'/* AppBase */',
   'assets/studyverse-test.js':'export const ready=true;',
 };
@@ -94,22 +95,25 @@ test('install verifies the canonical shell without fetching the transformed root
   assert.equal(f.requested.filter(url=>url.pathname===shellPath).length,1);
 });
 
-test('The AppBase renderer is optional and offline preparation verifies the current package',async()=>{
-  const f=fixture(),path=LOCAL_PLAYCANVAS_PATH;
-  const old=await f.caches.open(oldCache);
-  await old.put(path.replace('-appbase.js','.js'),new Response('previous renderer'));
-  await f.install();
-  assert.ok(!f.requested.some(url=>url.pathname===path));
-  const messages=[];
-  const prepare=()=>f.invoke('message',{data:{type:'STUDYVERSE_OFFLINE_VERIFY_PACKAGES',
-    paths:[path],prepareOptionalPath:path,buildId:'test-build'},ports:[{postMessage:m=>messages.push(m)}]});
-  await prepare();
-  assert.equal(messages.at(-1).ok,true);
-  const cache=await f.caches.open(await f.cacheName());
-  assert.equal(await (await cache.match(path)).text(),assets[path.slice(1)]);
-  await prepare();
-  assert.equal(f.requested.filter(url=>url.pathname===path).length,1);
-});
+for (const path of [LOCAL_PLAYCANVAS_PATH,COMPACT_PLAYCANVAS_PATH]) {
+  test('Offline preparation verifies the optional renderer '+path,async()=>{
+    const f=fixture();
+    const old=await f.caches.open(oldCache);
+    await old.put(path.replace(/-appbase.*\.js$/,'.js'),new Response('previous renderer'));
+    await f.install();
+    assert.ok(!f.requested.some(url=>url.pathname===path));
+    const messages=[];
+    const prepare=()=>f.invoke('message',{data:{type:'STUDYVERSE_OFFLINE_VERIFY_PACKAGES',
+      paths:[path],prepareOptionalPath:path,buildId:'test-build'},ports:[{postMessage:m=>messages.push(m)}]});
+    await prepare();
+    assert.equal(messages.at(-1).ok,true);
+    const cache=await f.caches.open(await f.cacheName());
+    assert.equal(await (await cache.match(path)).text(),assets[path.slice(1)]);
+    await prepare();
+    assert.equal(f.requested.filter(url=>url.pathname===path).length,1);
+    assert.equal(f.requested.filter(url=>url.pathname.includes('studyverse-playcanvas')).length,1);
+  });
+}
 
 test('nested HTML bypasses canonical redirects and preserves verified document bytes',async()=>{
   const f=fixture();

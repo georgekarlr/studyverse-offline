@@ -1557,10 +1557,10 @@ test('PlayCanvas evaluates rigid tracks and gameplay pause preserves authored an
   app.destroy();runCleanups();
 });
 
-test('SDK 4.42 profiles install only their selected PlayCanvas systems and loaders',()=>{
+test('SDK 4.43 profiles install only their selected PlayCanvas systems and loaders',()=>{
   for (const profile of ['lightweight-2d',undefined]) {
     const {sdk,pc,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'4.42.0');
+    assert.equal(sdk.SDK_VERSION,'4.43.0');
     assert.equal('Application' in pc,false);
     const app=create({profile});
     assert.ok(app instanceof PlayCanvas.AppBase);
@@ -1893,7 +1893,7 @@ test('A lazy CameraFrame commits AA and scale together without a canvas ratio ro
     frames.push([this.rendering.samples,this.rendering.renderTargetScale]);
   }};
   let release:(()=>void)|undefined;
-  const off=sdk.registerGraphicsEffects({antiAliasing(level:string|null){
+  const off=sdk.registerGraphicsEffects({lowAntiAliasing:true,antiAliasing(level:string|null){
     if (!level || level==='off') {release?.();release=undefined;}
     else if (!release) release=sdk.registerGraphicsEffects({cameraFrame:frame});
   }});

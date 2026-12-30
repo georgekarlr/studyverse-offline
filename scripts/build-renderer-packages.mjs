@@ -4,9 +4,10 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
-import { LOCAL_PLAYCANVAS_PATH, LOCAL_PLAYCANVAS_VERSION } from '../src/engine/runtime/playCanvasPackage.js';
+import { COMPACT_PLAYCANVAS_EXPORTS, COMPACT_PLAYCANVAS_PATH, LOCAL_PLAYCANVAS_PATH, LOCAL_PLAYCANVAS_VERSION } from '../src/engine/runtime/playCanvasPackage.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+export const COMPACT_PLAYCANVAS_ASSET_PATH = COMPACT_PLAYCANVAS_PATH.slice(1);
 export const PLAYCANVAS_ASSET_PATH = LOCAL_PLAYCANVAS_PATH.slice(1);
 
 async function rendererBundle(name, version, globalName, contents) {
@@ -36,6 +37,11 @@ async function rendererBundle(name, version, globalName, contents) {
     throw Error(`Unsafe or oversized renderer bundle: ${globalName} (${bytes} bytes).`);
   }
   return code;
+}
+
+export function buildCompactPlayCanvasBundle() {
+  return rendererBundle('playcanvas', LOCAL_PLAYCANVAS_VERSION, 'StudyVersePlayCanvasCore',
+    "export { " + COMPACT_PLAYCANVAS_EXPORTS.join(', ') + " } from 'playcanvas';");
 }
 
 export async function buildLocalPlayCanvasBundle() {

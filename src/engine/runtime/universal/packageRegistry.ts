@@ -1,3 +1,4 @@
+import { COMPACT_PLAYCANVAS_EXPORTS } from '../playCanvasPackage.js';
 import { PLAYCANVAS_BUILTIN_ID } from '../localEngineBundle';
 import {
   LOCAL_PLAYCANVAS_PATH,
@@ -71,26 +72,7 @@ export const LOCAL_PACKAGE_REGISTRY: Readonly<Record<string, RegisteredPackageEn
     transport: 'bundled_asset',
     assetPath: LOCAL_PLAYCANVAS_PATH,
     integrityScheme: 'versioned-surface-lock',
-    exportMap: Object.freeze({ '.': Object.freeze([
-      'AppBase', 'AppOptions', 'BatchManager', 'Entity', 'Sprite', 'TextureAtlas', 'SpriteComponent', 'SPRITE_RENDERMODE_SIMPLE',
-      'CameraComponentSystem', 'RenderComponentSystem', 'AnimComponentSystem', 'LightComponentSystem',
-      'ParticleSystemComponentSystem', 'SpriteComponentSystem', 'SoundComponentSystem', 'AudioListenerComponentSystem',
-      'RenderHandler', 'MaterialHandler', 'CubemapHandler', 'AnimationHandler', 'AnimClipHandler', 'AnimStateGraphHandler',
-      'TextureHandler', 'JsonHandler', 'BinaryHandler', 'ContainerHandler', 'TextureAtlasHandler', 'SpriteHandler', 'AudioHandler',
-      'ParticleSystemComponent', 'ParticleEmitter', 'CameraFrame', 'SmaaEffect', 'TaaEffect', 'PostEffect', 'PostEffectQueue',
-      'ShaderMaterial', 'RenderPass', 'RenderPassForward', 'RenderPassShaderQuad', 'AnimComponent',
-      'BLEND_ADDITIVE', 'BLEND_NORMAL', 'LAYERID_WORLD', 'Asset', 'AssetRegistry', 'Scene', 'GraphNode', 'Color',
-      'Vec2', 'Vec3', 'Vec4', 'Mat3', 'Mat4', 'Quat', 'BoundingBox', 'BoundingSphere', 'Frustum', 'Ray', 'Mesh',
-      'VertexBuffer', 'VertexFormat', 'BUFFER_DYNAMIC', 'BUFFER_STATIC', 'BUFFER_STREAM',
-      'OFFSCREENUPDATE_FULL', 'OFFSCREENUPDATE_STATE', 'OFFSCREENUPDATE_NONE',
-      'MeshInstance', 'StandardMaterial', 'Texture', 'TextureUtils', 'RenderTarget', 'Layer', 'Camera',
-      'Keyboard', 'Mouse', 'TouchDevice', 'GamePads', 'Controller',
-      'Sound', 'SoundComponent', 'SoundSlot', 'SoundManager', 'AudioListenerComponent', 'ContainerResource',
-      'PIXELFORMAT_RGBA8', 'PIXELFORMAT_SRGBA8', 'PIXELFORMAT_DXT1', 'PIXELFORMAT_DXT3', 'PIXELFORMAT_DXT5', 'createGraphicsDevice', 'DEVICETYPE_WEBGPU',
-      'DEVICETYPE_WEBGL2', 'FILLMODE_NONE', 'FILLMODE_FILL_WINDOW', 'FILLMODE_KEEP_ASPECT',
-      'RESOLUTION_AUTO', 'RESOLUTION_FIXED', 'LIGHTTYPE_DIRECTIONAL', 'LIGHTTYPE_OMNI',
-      'LIGHTTYPE_SPOT', 'SHADOWUPDATE_REALTIME', 'SHADOWUPDATE_THISFRAME', 'SHADOWUPDATE_NONE', 'PROJECTION_ORTHOGRAPHIC', 'PROJECTION_PERSPECTIVE',
-    ]) }),
+    exportMap: Object.freeze({ '.': COMPACT_PLAYCANVAS_EXPORTS }),
     browserConditions: Object.freeze(['browser', 'import', 'module', 'default']),
     peerDependencies: Object.freeze([]),
     transitiveDependencies: Object.freeze([]),
@@ -99,7 +81,7 @@ export const LOCAL_PACKAGE_REGISTRY: Readonly<Record<string, RegisteredPackageEn
     webgpuSupport: 'conditional',
     compressedTextureSupport: Object.freeze(['dds-dxt1', 'dds-dxt3', 'dds-dxt5']),
     limitations: Object.freeze([
-      'Use createGraphicsDevice(canvas, {deviceTypes:[DEVICETYPE_WEBGPU,DEVICETYPE_WEBGL2]}) for compatible scenes, then pass the device to createPlayCanvasApp(pc, canvas, {graphicsDevice, profile}) from studyverse/sdk. Check deviceType before starting.',
+      'Use createGraphicsDevice(canvas, {deviceTypes:[DEVICETYPE_WEBGPU,DEVICETYPE_WEBGL2]}) for compatible scenes, then pass the device to createPlayCanvasApp(canvas, {graphicsDevice, profile}) from studyverse/sdk. Prefer named imports for a smaller engine. Check deviceType before starting.',
       'Use built-in materials or native WGSL for WebGPU. Runtime shader translators, remote scripts, Ammo and external decoders are not bundled.',
       'Use a CSS-sized canvas. Let observeViewport manage resolution when setting pixel limits. Otherwise use setCanvasResolution(RESOLUTION_AUTO) for automatic sizing. Call app.destroy() on disposal.',
     ]),

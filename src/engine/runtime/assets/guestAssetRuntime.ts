@@ -3,9 +3,9 @@ import { IDLE_LIST_SOURCE } from '../universal/idleListSource';
 import { PLAYCANVAS_ASSET_RUNTIME } from './playCanvasAssetRuntime';
 import { PROJECT_WASM_RUNTIME } from './physicsWorkerRuntime';
 import { buildModelRuntime } from './modelRuntime';
-import { TEXTURE_RUNTIME } from './textureRuntime';
+import { IMAGE_RUNTIME, RASTER_RUNTIME, RASTER_TYPES, TEXTURE_POLICY, TEXTURE_REGISTRY, TEXTURE_RUNTIME } from './textureRuntime';
 import { PROGRESSIVE_ASSET_RUNTIME } from './progressiveAssetRuntime';
-import { LARGE_GAME_RUNTIME } from './largeGameRuntime';
+import { DDS_RUNTIME, LARGE_GAME_RUNTIME } from './largeGameRuntime';
 import type { AssetDescriptorEntry } from './scopedAssetBroker';
 import { safeJsonForInlineScript } from '../universal/sandboxBootstrap';
 
@@ -37,16 +37,23 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   const models = entries.filter(entry => /\.glb$/i.test(entry.path) &&
     (entry.mimeType || entry.mediaType) === 'model/gltf-binary');
   const variantModels = models.some(entry => entry.modelGpu?.images.length !== 0);
+  const dds = entries.some(entry => /\.dds$/i.test(entry.path));
+  const raster = entries.some(entry => RASTER_TYPES.some(type => type === (entry.mimeType || entry.mediaType)));
+  const textures = dds || raster;
   const manifestJson = safeJsonForInlineScript(entries);
 
   return String.raw`
   const __maxConcurrentGuestRequests = 4;
-  ${options.manifest?.length ? LARGE_GAME_RUNTIME + PROGRESSIVE_ASSET_RUNTIME + TEXTURE_RUNTIME : ''}
+  ${entries.length ? LARGE_GAME_RUNTIME + PROGRESSIVE_ASSET_RUNTIME + TEXTURE_POLICY : ''}
+  ${textures || variantModels ? TEXTURE_REGISTRY : ''}
+  ${raster || variantModels ? IMAGE_RUNTIME : ''}
+  ${raster ? RASTER_RUNTIME : ''}
+  ${textures ? TEXTURE_RUNTIME : ''}
+  ${dds ? DDS_RUNTIME : ''}
   ${variantModels ? buildModelRuntime(models.some(entry => !entry.modelGpu)) : ''}
   ${withWasm ? PROJECT_WASM_RUNTIME : ''}
   ${PLAYCANVAS_ASSET_RUNTIME}
   const __assetManifest = new Map();
-  ${options.manifest?.length ? 'let __supportsTextureQuality=false;' : ''}
   for (const __entry of ${manifestJson}) {
     if (!__entry || typeof __entry.path!=='string') continue;
     ${models.length ? `if (__entry.modelGpu) {
@@ -56,9 +63,6 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     }` : ''}
     if (__entry.dds) Object.freeze(__entry.dds);
     __assetManifest.set(__entry.path, __entry);
-    ${options.manifest?.length ? `__supportsTextureQuality ||= __rasterTypes.has(__entry.mimeType) ||
-      __rasterTypes.has(__entry.mediaType) || __entry.path.toLowerCase().endsWith('.dds') ||
-      ((__entry.mimeType || __entry.mediaType)==='model/gltf-binary' && __entry.modelGpu?.images.length!==0);` : ''}
   }
   const __policy = typeof window !== 'undefined' && window.__STUDYVERSE_POLICY__ && typeof window.__STUDYVERSE_POLICY__ === 'object'
     ? window.__STUDYVERSE_POLICY__
@@ -765,10 +769,10 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     readRanges: __readRanges,
     loadProgressive: __loadProgressive,
     createLod: __createLod,
-    loadTexture: __loadTexture,
+    loadTexture: ${textures ? '__loadTexture' : "async () => { throw Error('Choose a declared texture.'); }"},
     setTextureQuality: __setTextureQuality,
     getTextureLimit: () => __textureLimit(),
-    supportsTextureQuality: __supportsTextureQuality,
+    supportsTextureQuality: ${textures || variantModels},
     ` : ''}
     ${withWasm ? `
     runWasm: __runWasm,

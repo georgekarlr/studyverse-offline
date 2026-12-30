@@ -105,5 +105,5 @@ export function createLocalEngineCapability<V extends string>(config: EngineConf
     );
   }
 
-  return { load, factory, scriptFor };
+  return { load, factory, scriptFor, owns: (bundle: LocalEngineBundle<V>) => verified.has(bundle) };
 }
