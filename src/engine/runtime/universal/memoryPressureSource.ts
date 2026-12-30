@@ -89,7 +89,7 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
     sweepDue=due;
     sweepTimer=setTimeout(function(){
       sweepDue=Infinity; sweepTimer=null;
-      sweepMemory(typeof document!=='undefined' && document.hidden);
+      sweepMemory(pageHidden);
     },delay);
   }
   function memoryChanged() {
@@ -142,18 +142,10 @@ export const MEMORY_PRESSURE_SOURCE = String.raw`
     if (idleGpu.first && !hidden && idleGpu.first.idleSince+idleGpuMs>now)
       requestSweep(Math.max(1,Math.ceil(idleGpu.first.idleSince+idleGpuMs-memoryNow())));
   }
-  function onMemoryVisibility() {
-    if (document.hidden) sweepMemory(true);
-    else if (!gameplayPaused) for (const resume of backgroundObservers) resume();
-  }
-  if (typeof document!=='undefined' && document.addEventListener)
-    document.addEventListener('visibilitychange',onMemoryVisibility);
   if (registerGlobalCleanup) registerGlobalCleanup(function(){
     memoryStopped=true;
     if (sweepTimer!==null) clearTimeout(sweepTimer);
     cancelMemoryReport();
-    if (typeof document!=='undefined' && document.removeEventListener)
-      document.removeEventListener('visibilitychange',onMemoryVisibility);
     memoryObservers.clear();
     backgroundObservers.clear();
     deviceMemory.clear();
@@ -193,8 +185,7 @@ export const TRACKED_RESOURCE_SOURCE = String.raw`
     if (group.gpu) {
       group.idleSince=memoryNow();
       idleGpu.touch(group);
-      if (memoryPressure || workingBytes()>=memoryBudget*.9 ||
-          (typeof document!=='undefined' && document.hidden)) requestSweep(100);
+      if (pageHidden || memoryPressure || workingBytes()>=memoryBudget*.9) requestSweep(100);
       else requestSweep(idleGpuMs);
     } else {
       idleOther.touch(group);

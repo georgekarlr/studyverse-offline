@@ -22,7 +22,7 @@ export function loadGuestSdkInMockEnv(overrides: {
   const cleanups: Array<() => void> = [];
   const docListeners = new Map<string, Set<(ev?: unknown) => void>>();
   const winListeners = new Map<string, Set<(ev?: unknown) => void>>();
-  let hidden = false;
+  let hidden = false, visibilityReads=0;
   let now = 0;
   let rafSeq = 1;
   let probes = 0;
@@ -33,6 +33,7 @@ export function loadGuestSdkInMockEnv(overrides: {
 
   const mockDocument = {
     get hidden() {
+      visibilityReads++;
       return hidden;
     },
     addEventListener(type: string, fn: (ev?: unknown) => void) {
@@ -164,6 +165,12 @@ export function loadGuestSdkInMockEnv(overrides: {
     cleanups,
     createdWorkers,
     revokedUrls,
+    get visibilityReads(){return visibilityReads;},
+    visibilityListeners:()=>[docListeners.get('visibilitychange')?.size,winListeners.get('pageshow')?.size],
+    restorePage(next:boolean){
+      hidden=next;
+      winListeners.get('pageshow')?.forEach(fn=>fn({persisted:true}));
+    },
     setHidden(next: boolean) {
       hidden = next;
       docListeners.get('visibilitychange')?.forEach((fn) => fn());

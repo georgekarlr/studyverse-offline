@@ -106,12 +106,26 @@ export const ADVANCED_GRAPHICS_SOURCE = String.raw`
 
 // Only projects importing the SDK can register scene effects.
 export const MANAGED_EFFECTS_SOURCE = String.raw`
+  // PlayCanvas calls these hooks for component changes and for changes
+  // anywhere above the light in the hierarchy. Inactive lights retain only
+  // their registration, without a render callback or an atlas reservation.
+  function bindShadowLights(descriptors,pc) {
+    if (!pc.LightComponentSystem || !pc.LightComponent) return;
+    class SceneLight extends pc.LightComponent {
+      onEnable(){super.onEnable();managedEffects.get(this)?.activity?.(true);}
+      onDisable(){super.onDisable();managedEffects.get(this)?.activity?.(false);}
+    }
+    descriptors.LightComponentSystem={enumerable:true,value:class extends pc.LightComponentSystem {
+      ComponentType=SceneLight;
+    }};
+  }
   const maxShadowInterval=12;
   // Only throttle registered real-time maps on rendered frames.
   function shadowScheduler(binding) {
-    const {app,library:pc}=binding, lights=new Set(), active=new Set();
+    const {app,library:pc}=binding, lights=new Set(), active=new Set(), local=new Set();
+    let localPaused=false;
     const nextPhase=new Uint32Array(maxShadowInterval+1);
-    let listening=false, offEffect, offLimit, cadence, limit, frame=0;
+    let renderHook, offEffect, offLimit, cadence, limit, frame=0;
     function restore(entry){
       const light=entry.light;
       if (entry.owned) {
@@ -147,14 +161,15 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
       entry.stride=stride;
       if (stride>1) {
         entry.phase=nextPhase[stride]++ % stride;
-        active.add(entry);
-      } else active.delete(entry);
+        entry.group.add(entry);
+      } else entry.group.delete(entry);
     }
     function syncHooks(){
-      if (listening===!!active.size) return;
-      listening=!!active.size;
-      if (listening) app.on('prerender',update);
-      else app.off('prerender',update);
+      if (active.size || local.size) renderHook ??= app.on('prerender',update);
+      else if (renderHook) {
+        renderHook.off();
+        renderHook=null;
+      }
     }
     function refresh(){
       const next=rate(), nextLimit=effectiveEffect('cascadeLimit');
@@ -165,11 +180,20 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
       syncHooks();
     }
     function update(){
-      const xr=app.xr?.active;
-      const index=frame++;
-      for (const entry of active) {
+      const index=frame++, xr=app.xr?.active;
+      if (active.size) updateLights(active,index,xr,false);
+      // PlayCanvas can turn off clustered shadows independently of the
+      // directional maps. Check the scene once, even with many local lights.
+      if (local.size) {
+        const paused=app.scene.clusteredLightingEnabled && app.scene.lighting?.shadowsEnabled===false;
+        if (!paused) updateLights(local,index,xr,localPaused);
+        localPaused=paused;
+      }
+    }
+    function updateLights(group,index,xr,warm){
+      for (const entry of group) {
         const {light,stride,phase}=entry;
-        if (xr || !light.castShadows || light.enabled===false ||
+        if (xr || !light.castShadows ||
             (!entry.owned && light.shadowUpdateMode!==pc.SHADOWUPDATE_REALTIME) ||
             (light.shadowUpdateOverrides!==entry.mask && light.shadowUpdateOverrides?.length)) {
           if (entry.mask || entry.owned) restore(entry);
@@ -191,7 +215,7 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
               pc.SHADOWUPDATE_REALTIME : pc.SHADOWUPDATE_NONE;
             entry.remaining=(entry.remaining+1)%stride;
           }
-        } else if (!entry.owned || index%stride===phase) {
+        } else if (warm || !entry.owned || index%stride===phase) {
           // Warm all maps once. Subsequent frames spread the lights across
           // the interval, with no postrender restore or skipped-light list.
           entry.owned=true;
@@ -204,7 +228,8 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
       const cascades=!interval && light.type==='directional' && !light.shadowBounds &&
         Number.isInteger(light.numCascades) && managedSetting(light,'numCascades',
           (base,cap)=>cap ? Math.min(base,cap) : base);
-      const entry={light,interval,cascades,cap:null,remaining:0,phase:0,mask:null,owned:false};
+      const group=light.type==='omni' || light.type==='spot' ? local : active;
+      const entry={light,group,interval,cascades,cap:null,remaining:0,phase:0,mask:null,owned:false};
       if (!lights.size) {
         cadence=rate();
         limit=effectiveEffect('cascadeLimit');
@@ -218,7 +243,7 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
       syncHooks();
       return function(destroying){
         lights.delete(entry);
-        active.delete(entry);
+        group.delete(entry);
         restore(entry);
         if (!destroying && entry.cap && cascades(null) && light.castShadows) binding.redraw();
         syncHooks();
@@ -267,7 +292,7 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
       owners.clear();
       cleanup(destroying,removing);
     }
-    managedEffects.set(key,{owners,release,policy});
+    managedEffects.set(key,{owners,release,policy,activity:cleanup.activity});
     group.add(release);
     binding?.effects.add(stop);
     component?.once?.('beforeremove',removed);
@@ -286,7 +311,9 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
     if (!Number.isFinite(lighting?.shadowAtlasResolution)) return;
     if (!binding.atlas) {
       const size=managedSetting(lighting,'shadowAtlasResolution',shadowSize);
-      const resize=level=>{if (size(level)) binding.redraw();};
+      // Keep the requested size ready for reactivation. Changing it while
+      // clustered shadows are off need not wake an on-demand scene.
+      const resize=level=>{if (size(level) && lighting.shadowsEnabled!==false) binding.redraw();};
       binding.atlas={owners:0,resize,off:listenEffect('shadows',resize)};
     }
     const atlas=binding.atlas;
@@ -299,6 +326,20 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
     };
   }
   function installLight(binding,light,interval){
+    let release;
+    function cleanup(destroying){
+      const stop=release;
+      release=null;
+      stop?.(destroying);
+    }
+    cleanup.activity=function(enabled){
+      if (enabled) release ??= activateLight(binding,light,interval);
+      else cleanup(false);
+    };
+    if (light.enabled!==false && light.entity?.enabled!==false) cleanup.activity(true);
+    return cleanup;
+  }
+  function activateLight(binding,light,interval){
     // A quality override may suppress authored casters. It must never
     // turn a fill light into another shadow pass.
     const cast=managedSetting(light,'castShadows',(base,level)=>level==='off' ? false : base);
@@ -313,7 +354,9 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
     function apply(level){
       const changed=cast(level);
       const resized=resize && level!=='off' && resize(level);
-      if (light.enabled!==false && (changed || (resized && light.castShadows))) binding?.redraw();
+      if ((changed || (resized && light.castShadows)) && light.enabled!==false &&
+          light.entity?.enabled!==false && (!releaseAtlas || binding.app.scene.lighting.shadowsEnabled!==false))
+        binding?.redraw();
     }
     const off=listenEffect('shadows',apply);
     return function(destroying){
@@ -423,11 +466,16 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
         }
       } else if (bypassed) restore();
     }
-    app.on('prerender',sync);
+    // Precompilation builds the frame graph without firing prerender.
+    // Use the same eligibility check for every opted-in camera on both paths.
+    const cameras=binding.directCameras ??= new Set();
+    cameras.add(sync);
+    const draw=app.on('prerender',sync);
     return {
       get active(){return bypassed;},
       release(destroying){
-        app.off('prerender',sync);
+        cameras.delete(sync);
+        draw.off();
         if (bypassed && !destroying && app.graphicsDevice) restore();
       }
     };

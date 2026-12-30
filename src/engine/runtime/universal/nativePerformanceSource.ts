@@ -22,7 +22,7 @@ export const NATIVE_PERFORMANCE_SOURCE = String.raw`
     function sync(now){
       const profiler=device.gpuProfiler;
       if (owned && owned!==profiler) release();
-      if (hostPaused || binding.idle || document.hidden || device.contextLost || !profiler ||
+      if (hostPaused || binding.idle || pageHidden || device.contextLost || !profiler ||
           (!showGpuTimings && !(automaticGraphics && dynamicResolution() && now<until))) {
         release();
         return;
@@ -51,7 +51,7 @@ export const NATIVE_PERFORMANCE_SOURCE = String.raw`
     function prepared(){
       // framerender listeners finish immediately before prerender. This
       // includes project listeners outside createLoop, excludes app.render.
-      if (binding.ticked && binding.renderTime!=null && !document.hidden && !app.xr?.active)
+      if (binding.ticked && binding.renderTime!=null && !pageHidden && !app.xr?.active)
         prep=Math.max(0,performance.now()-binding.renderTime);
     }
     function expire(now){

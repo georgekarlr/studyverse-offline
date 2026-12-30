@@ -469,7 +469,8 @@ const services: Record<UniversalSdkExportName, string> = {
     var adaptive = opts.adaptive !== false;
     const needsTiming=!!sections || !!onSlowFrame;
     var clock = {
-      requestRender:opts.requestRender===true, telemetry:emitTelemetry, profile:!!sections, active:false,
+      requestRender:opts.requestRender===true, telemetry:emitTelemetry, profile:!!sections,
+      get active(){return running && !disposed && !suspended();},
       adaptive,sample:needsTiming,
       contribute:function(metrics){
         if (!sections) return;
@@ -508,14 +509,14 @@ const services: Record<UniversalSdkExportName, string> = {
       }
       sampleTimer=null;
       clock.sample=false;
-      if (binding && clock.active) binding.syncLoop(clock,true);
+      if (binding && clock.active) binding.syncLoop(clock);
     }
     function getStats(options) {
       if (!needsTiming && binding) {
         if (sampleTimer===null) {
           sampleTimer=setTimeout(expireSample,sampleIdleMs);
           clock.sample=true;
-          if (clock.active) binding.syncLoop(clock,true);
+          if (clock.active) binding.syncLoop(clock);
         } else renewedAt=nowMs();
       }
       const samples=binding?.frames;
@@ -539,7 +540,7 @@ const services: Record<UniversalSdkExportName, string> = {
       };
     }
     function suspended() {
-      return paused || (pauseOnHidden && typeof document !== 'undefined' && document.hidden);
+      return paused || (pauseOnHidden && pageHidden);
     }
     // Capture both edges even when down and up occur before the next
     // PlayCanvas snapshot. No event objects are retained or polled per frame.
@@ -629,30 +630,12 @@ const services: Record<UniversalSdkExportName, string> = {
       }
     }
     function syncSchedule() {
-      binding?.syncLoop(clock,running && !disposed && !suspended());
+      binding?.syncLoop(clock);
       clock.reset();
     }
-    function onVisChange() {
-      syncSchedule();
-      if (typeof opts.onVisibilityChange === 'function') {
-        try { opts.onVisibilityChange(typeof document !== 'undefined' ? Boolean(document.hidden) : false); } catch (_e) {}
-      }
-    }
-    function onPageShow(ev) {
-      if (ev && ev.persisted) {
-        cancel();
-        syncSchedule();
-        if (typeof opts.onVisibilityChange === 'function') {
-          try { opts.onVisibilityChange(typeof document !== 'undefined' ? Boolean(document.hidden) : false); } catch (_e) {}
-        }
-      }
-    }
-    if (typeof document !== 'undefined' && pauseOnHidden) {
-      document.addEventListener('visibilitychange', onVisChange);
-    }
-    if (typeof window !== 'undefined' && pauseOnHidden) {
-      window.addEventListener('pageshow', onPageShow);
-    }
+    function notifyVisibility(){opts.onVisibilityChange(pageHidden);}
+    if (pauseOnHidden && typeof opts.onVisibilityChange==='function')
+      visibilityObservers.add(notifyVisibility);
     async function prepare(app,stage,signal) {
       const owner=!disposed && !preparing && !running && typeof stage==='function' && bindingFor(app);
       if (!owner)
@@ -701,7 +684,7 @@ const services: Record<UniversalSdkExportName, string> = {
       if (running && adaptive) adaptiveLoops--;
       running=false;
       cancel();
-      binding?.syncLoop(clock,null);
+      binding?.syncLoop(clock,true);
       if (sampleTimer!==null) clearTimeout(sampleTimer);
       sampleTimer=renewedAt=null;
       clock.sample=needsTiming;
@@ -721,12 +704,7 @@ const services: Record<UniversalSdkExportName, string> = {
       disposed = true;
       if (typeof untrack==='function') untrack();
       stop();
-      if (typeof document !== 'undefined' && pauseOnHidden) {
-        document.removeEventListener('visibilitychange', onVisChange);
-      }
-      if (typeof window !== 'undefined' && pauseOnHidden) {
-        window.removeEventListener('pageshow', onPageShow);
-      }
+      visibilityObservers.delete(notifyVisibility);
     }
     const untrack=registerGlobalCleanup?.(dispose);
     return Object.freeze({
@@ -1411,7 +1389,7 @@ const services: Record<UniversalSdkExportName, string> = {
         }).then(function() {
           if (disposed || activeGen !== generation) return;
           restoring = false; rebuilding = false; recoveryFailed = false;
-          if (typeof document === 'undefined' || !document.hidden) runSafe(h.onResumeLoop, activeGen);
+          if (!pageHidden) runSafe(h.onResumeLoop, activeGen);
           emitSdkDiagnostic({
             code: 37442,
             stage: 'recovery',
@@ -1432,7 +1410,7 @@ const services: Record<UniversalSdkExportName, string> = {
         });
       } else {
         restoring = false; rebuilding = false; recoveryFailed = false;
-        if (typeof document === 'undefined' || !document.hidden) runSafe(h.onResumeLoop, activeGen);
+        if (!pageHidden) runSafe(h.onResumeLoop, activeGen);
         emitSdkDiagnostic({
           code: 37442,
           stage: 'recovery',
@@ -1448,17 +1426,10 @@ const services: Record<UniversalSdkExportName, string> = {
       runSafe(h.onPause, Boolean(ev && ev.persisted));
     }
 
-    function onPageShow(ev) {
+    function onVisibilityChange(restored) {
       if (disposed) return;
-      if (ev && ev.persisted && !restoring && !recoveryFailed) {
-        runSafe(h.onResume, true);
-      }
-    }
-
-    function onVisibilityChange() {
-      if (disposed || typeof document === 'undefined') return;
-      if (document.hidden) runSafe(h.onPause, false);
-      else if (!restoring && !recoveryFailed) runSafe(h.onResume, false);
+      if (pageHidden) runSafe(h.onPause, false);
+      else if (!restoring && !recoveryFailed) runSafe(h.onResume, restored);
     }
 
     var device = target && playCanvasDevice(target);
@@ -1468,11 +1439,8 @@ const services: Record<UniversalSdkExportName, string> = {
     device.once('destroy',dispose);
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('pagehide', onPageHide);
-      window.addEventListener('pageshow', onPageShow);
     }
-    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-      document.addEventListener('visibilitychange', onVisibilityChange);
-    }
+    visibilityObservers.add(onVisibilityChange);
     function dispose() {
       if (disposed) return;
       disposed = true;
@@ -1482,11 +1450,8 @@ const services: Record<UniversalSdkExportName, string> = {
       device.off('destroy',dispose);
       if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
         window.removeEventListener('pagehide', onPageHide);
-        window.removeEventListener('pageshow', onPageShow);
       }
-      if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
-        document.removeEventListener('visibilitychange', onVisibilityChange);
-      }
+      visibilityObservers.delete(onVisibilityChange);
     }
     const untrack=registerGlobalCleanup?.(dispose);
     return Object.freeze({

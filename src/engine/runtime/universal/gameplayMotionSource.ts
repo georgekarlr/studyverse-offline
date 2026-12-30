@@ -1,16 +1,27 @@
 // Direct PlayCanvas imports and SDK applications share the native systems.
 // Visit each store only on suspension. Changes while paused arrive as events.
 export const AUTOMATIC_MOTION_SOURCE = String.raw`
+  // PlayCanvas subscribes the system's update method in its constructor.
+  // Keep that exact subscription for the lifetime of the system. Removing
+  // and re-adding it moves gameplay observers ahead of the native update.
+  const motionScope=Symbol();
+  function bindMotionSystem(descriptors,library,name,method) {
+    const System=library[name];
+    if (!System) return;
+    const update=System.prototype[method];
+    descriptors[name]={enumerable:true,value:class extends System {
+      [motionScope]=null;
+      [method](dt){return update.call(this[motionScope] ?? this,dt);}
+    }};
+  }
   function motionPaused(binding) {
-    return !!(binding.idle || binding.staging || hostPaused || document.hidden);
+    return !!(binding.idle || binding.staging || hostPaused || pageHidden);
   }
   // Run the original PlayCanvas update against just the UI records while
   // suspended. Keep the real registry and authored component state intact
   // for cloning, async asset loads and play/stop requests during the hold.
   function suspendSystem(system,ui) {
-    const anim=system.id==='anim', events=system.app.systems;
-    const phase=anim ? 'animationUpdate' : 'update';
-    const update=anim ? system.onAnimationUpdate : system.onUpdate;
+    const anim=system.id==='anim';
     const scope=Object.create(system);
     scope.store={};
     // AnimComponent reads the owning system's clock for evaluationInterval.
@@ -29,13 +40,11 @@ export const AUTOMATIC_MOTION_SOURCE = String.raw`
     }
     const added=system.on('add',include);
     const removed=system.on('beforeremove',entity=>{delete scope.store[entity.guid];});
-    events.off(phase,update,system);
-    const paused=events.on(phase,update,scope);
-    return function release(destroying) {
+    system[motionScope]=scope;
+    return function release() {
       added.off();
       removed.off();
-      paused.off();
-      if (!destroying && events[system.id]===system) events.on(phase,update,system);
+      system[motionScope]=null;
     };
   }
   function syncMotion(binding) {
@@ -44,12 +53,12 @@ export const AUTOMATIC_MOTION_SOURCE = String.raw`
       const systems=binding.app.systems,ui=binding.library.LAYERID_UI;
       const animations=systems?.anim && suspendSystem(systems.anim,ui);
       const particles=systems?.particlesystem && suspendSystem(systems.particlesystem,ui);
-      if (animations || particles) binding.releaseMotion=function(destroying){
+      if (animations || particles) binding.releaseMotion=function(){
         binding.releaseMotion=null;
-        animations?.(destroying);
-        particles?.(destroying);
+        animations?.();
+        particles?.();
       };
-    } else if (!paused) binding.releaseMotion?.(false);
+    } else if (!paused) binding.releaseMotion?.();
     binding.motion?.sync(paused);
   }
 `;

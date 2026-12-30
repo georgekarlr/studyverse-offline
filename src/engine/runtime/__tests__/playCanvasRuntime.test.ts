@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Entity, EventHandler } from 'playcanvas';
+import { Entity, EventHandler, LightComponent } from 'playcanvas';
 import { buildGuestAssetRuntimeScript } from '../assets/guestAssetRuntime';
 import { createRuntimeDiagnosticsStore } from '../graphicsDiagnostics';
 import { gameFrameName } from '../../../runtime/gameMode';
@@ -1830,7 +1830,7 @@ test('Fill lights create no shadow listeners, atlas changes or per-frame checks'
     app.root.addChild(e);
     e.addComponent('light',{type:'spot',castShadows:false});
     const light=e.light!;
-    const get=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(light),'castShadows')!.get!;
+    const get=Object.getOwnPropertyDescriptor(LightComponent.prototype,'castShadows')!.get!;
     Object.defineProperty(light,'castShadows',{configurable:true,get(){reads++;return get.call(light);}});
     return light;
   });
@@ -1846,6 +1846,108 @@ test('Fill lights create no shadow listeners, atlas changes or per-frame checks'
   assert.equal(lighting.shadowAtlasResolution,2048);
   off();off();
   app.destroy();runCleanups();
+});
+
+test('Native component and hierarchy changes retire and reactivate only enabled shadow casters',()=>{
+  const {pc,create,applyGraphics,sdk,runCleanups}=nativeAppTest();
+  const app=create(),group=new Entity('group',app);
+  app.root.addChild(group);
+  const lighting=app.scene.lighting;
+  lighting.shadowAtlasResolution=2048;
+  applyGraphics('performance');
+  let reads=0;
+  const cast=Object.getOwnPropertyDescriptor(LightComponent.prototype,'castShadows')!;
+  const lights=Array.from({length:128},()=>{
+    const e=new Entity('lamp',app);
+    group.addChild(e);
+    e.addComponent('light',{type:'spot',enabled:false,castShadows:true});
+    const light=e.light!;
+    Object.defineProperty(light,'castShadows',{configurable:true,
+      get(){reads++;return cast.get!.call(light);},set:cast.set});
+    return light;
+  });
+  const off=sdk.registerGraphicsEffects({shadowLights:lights});
+  const second=sdk.registerGraphicsEffects({shadowLights:[lights[0]]});
+  function draw(expected:number){
+    reads=0;
+    for(let i=0;i<60;i++)app.fire('prerender');
+    assert.equal(reads,expected*60);
+  }
+  draw(0);
+  assert.equal(lighting.shadowAtlasResolution,2048);
+  group.enabled=false;
+  for (const light of lights) light.enabled=true;
+  draw(0);
+  assert.equal(lighting.shadowAtlasResolution,2048);
+  group.enabled=true;
+  assert.equal(lighting.shadowAtlasResolution,512);
+  draw(128);
+  group.enabled=false;
+  draw(0);
+  assert.ok(lights.every(l=>l.shadowUpdateMode===pc.SHADOWUPDATE_REALTIME));
+  assert.equal(lighting.shadowAtlasResolution,2048);
+  for(const light of lights.slice(3))light.enabled=false;
+  group.enabled=true;
+  draw(3);
+  off();draw(1);
+  lights[0].enabled=false;draw(0);
+  lights[0].enabled=true;draw(1);
+  group.destroy();draw(0);
+  second();app.destroy();runCleanups();
+});
+
+test('A disabled clustered shadow pass leaves a quiet application asleep during preset changes',()=>{
+  const {app,sdk,applyGraphics,runCleanups}=performanceApp();
+  const lighting={shadowAtlasResolution:2048,shadowsEnabled:false};
+  Object.assign(app.scene,{clusteredLightingEnabled:true,lighting});
+  const spot={system:{app},type:'spot',shadowUpdateMode:2,castShadows:true,enabled:true};
+  const loop=sdk.createLoop(()=>false,{requestRender:true});
+  applyGraphics('auto',{dynamic:'off'});
+  loop.start(app);
+  const off=sdk.registerGraphicsEffects({shadowLights:[spot]});
+  for(const shadows of ['low','off','medium']){
+    applyGraphics('auto',{dynamic:'off',shadows});
+    app.step(17);
+  }
+  assert.equal(app.draws,0);
+  assert.equal(lighting.shadowAtlasResolution,1024);
+  lighting.shadowsEnabled=true;
+  app.renderNextFrame=true;app.step(17);
+  assert.equal(app.draws,1);
+  assert.equal(spot.shadowUpdateMode,1);
+  off();loop.dispose();app.fire('destroy');runCleanups();
+});
+
+test('Clustered shadow suspension leaves directional maps live and warms local maps on reactivation',()=>{
+  const {pc,create,applyGraphics,sdk,runCleanups}=nativeAppTest();
+  const app=create();
+  function caster(type:string){
+    const e=new Entity(type,app);
+    app.root.addChild(e);
+    e.addComponent('light',{type,castShadows:true});
+    return e.light!;
+  }
+  const sun=caster('directional'),spot=caster('spot'),point=caster('omni');
+  const lighting=app.scene.lighting;
+  lighting.shadowsEnabled=false;
+  applyGraphics('performance');
+  const release=sdk.registerGraphicsEffects({shadowLights:[sun,spot,point]});
+  app.fire('prerender');
+  assert.equal(sun.shadowUpdateMode,pc.SHADOWUPDATE_THISFRAME);
+  assert.ok([spot,point].every(l=>l.shadowUpdateMode===pc.SHADOWUPDATE_REALTIME));
+  lighting.shadowsEnabled=true;
+  app.fire('prerender');
+  for(const light of [spot,point]){
+    assert.equal(light.shadowUpdateMode,pc.SHADOWUPDATE_THISFRAME);
+    light.shadowUpdateMode=pc.SHADOWUPDATE_NONE;
+  }
+  lighting.shadowsEnabled=false;
+  for(let i=0;i<60;i++)app.fire('prerender');
+  assert.ok([spot,point].every(l=>l.shadowUpdateMode===pc.SHADOWUPDATE_NONE));
+  lighting.shadowsEnabled=true;
+  app.fire('prerender');
+  assert.ok([spot,point].every(l=>l.shadowUpdateMode===pc.SHADOWUPDATE_THISFRAME));
+  release();app.destroy();runCleanups();
 });
 
 test('Every native shadow quality preserves non-casters, authored changes and shared registrations',()=>{
@@ -1993,6 +2095,78 @@ function stageGate(){
   const promise=new Promise<void>(done=>{resolve=done;});
   return {promise,resolve};
 }
+
+test('Native motion keeps its original position in the update phases across preparation and pauses',async t=>{
+  const {create,sdk,setHidden,applyGraphics,runCleanups}=nativeAppTest();
+  const app=create({particles:true,animation:true});
+  const e=new Entity('actor',app);
+  app.root.addChild(e);
+  e.addComponent('anim',{playing:true});
+  e.addComponent('particlesystem',{numParticles:2,loop:true});
+  const emitter=e.particlesystem!.emitter!;
+  let observedTime=-1,observedIndex=-1;
+  app.systems.on('update',()=>{observedTime=emitter.simTimeTotal;});
+  app.systems.on('animationUpdate',()=>{observedIndex=app.systems.anim!.updateIndex;});
+  const subscribe=t.mock.method(app.systems,'on'),unsubscribe=t.mock.method(app.systems,'off');
+  const step=(active:boolean)=>{
+    const before=emitter.simTimeTotal,index=app.systems.anim!.updateIndex;
+    app.update(1/60);
+    assert.equal(observedIndex,index+1);
+    assert.equal(observedTime,emitter.simTimeTotal);
+    assert.equal(observedTime>before,active);
+    assert.equal(app.stats.frame.animEvaluated,active?1:0);
+  };
+  const loop=sdk.createLoop(()=>{});
+  step(true);
+  await loop.prepare(app,()=>step(false));
+  loop.start(app);step(true);
+  for(let i=0;i<3;i++){
+    loop.pause();step(false);
+    setHidden(true);loop.resume();step(false);
+    applyGraphics('auto',{},false,true);setHidden(false);step(false);
+    applyGraphics('auto');step(true);
+  }
+  assert.equal(subscribe.mock.callCount(),0);
+  assert.equal(unsubscribe.mock.callCount(),0);
+  loop.dispose();app.destroy();runCleanups();
+});
+
+test('Multiple simulation loops share a visibility snapshot across ticks, tab switches and cached page restores',()=>{
+  const env=loadGuestSdkInMockEnv();
+  const {app,sdk,runCleanups,applyGraphics}=performanceApp(env);
+  const changes:boolean[]=[], recovery:boolean[]=[];
+  let steps=0, independent=0;
+  applyGraphics('auto',{dynamic:'off'});
+  const loops=Array.from({length:4},()=>sdk.createLoop(()=>false,{
+    input:()=>0,simulate:()=>{steps++;},onVisibilityChange:(hidden:boolean)=>changes.push(hidden)
+  }));
+  const background=sdk.createLoop(()=>{independent++;},{pauseOnHidden:false});
+  const detach=sdk.attachContextLossHandler(app,{onResume:(restored:boolean)=>recovery.push(restored)});
+  for(const loop of loops)loop.start(app);
+  background.start(app);
+  assert.deepEqual(env.visibilityListeners(),[1,1]);
+  app.step(1000/60);
+  const baseline=env.visibilityReads;
+  for(let i=0;i<60;i++)app.step(1000/60);
+  assert.equal(steps,240);
+  assert.equal(env.visibilityReads,baseline);
+  env.setHidden(true);
+  const count=independent;
+  for(let i=0;i<8;i++)app.step(1000/60);
+  assert.equal(steps,240);
+  assert.equal(independent,count+8);
+  assert.equal(env.visibilityReads,baseline+1);
+  env.restorePage(false);
+  app.step(1000/60);app.step(1000/60);
+  assert.equal(steps,244);
+  assert.equal(env.visibilityReads,baseline+2);
+  assert.deepEqual(changes,[true,true,true,true,false,false,false,false]);
+  assert.deepEqual(recovery,[true]);
+  detach.dispose();
+  for(const loop of loops)loop.dispose();
+  background.dispose();app.fire('destroy');runCleanups();
+  assert.deepEqual(env.visibilityListeners(),[0,0]);
+});
 
 test('Staging freezes gameplay systems only while no sibling loop needs them',async()=>{
   const {create,sdk,applyGraphics,runCleanups}=nativeAppTest();

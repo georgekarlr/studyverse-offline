@@ -4,6 +4,28 @@
 export const ENGINE_GRAPHICS_SOURCE = String.raw`
   var engineBindings = new Set(), automaticGraphics = true;
   const appBindings = new WeakMap();
+  // One browser visibility snapshot per guest. A tab switch or a cached
+  // page restore resets each application's clocks together, even with
+  // several loops. Input, simulation and rendering read only the snapshot.
+  const visibilityObservers=new Set();
+  function readHidden(){return typeof document!=='undefined' && !!document.hidden;}
+  let pageHidden=readHidden();
+  function refreshVisibility(restored){
+    pageHidden=readHidden();
+    if (pageHidden) sweepMemory(true);
+    else if (!gameplayPaused) for (const resume of backgroundObservers) resume();
+    for (const binding of engineBindings) {
+      binding.syncLoop();
+      yieldResolution(binding);
+    }
+    if (visibilityObservers.size) for (const notify of Array.from(visibilityObservers)) {
+      if (visibilityObservers.has(notify)) try {notify(restored);} catch (_e) {}
+    }
+  }
+  function visibilityChanged(){refreshVisibility(false);}
+  function pageShown(event){if (event.persisted) refreshVisibility(true);}
+  if (typeof document!=='undefined') document.addEventListener?.('visibilitychange',visibilityChanged);
+  if (typeof window!=='undefined') window.addEventListener?.('pageshow',pageShown);
   // Optional work follows changes in gameplay activity, never the frame tick.
   const backgroundObservers=new Set();
   let gameplayPaused=false;
@@ -150,10 +172,11 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       binding.sampleEvents(active,gateLoops);
       syncMotion(binding);
     }
-    function syncLoop(clock,active) {
+    // A visibility transition refreshes the full set without adding a clock.
+    function syncLoop(clock,remove=false) {
       if (stopped) return;
-      if (active===null) loops.delete(clock);
-      else {clock.active=active;loops.add(clock);}
+      if (remove) loops.delete(clock);
+      else if (clock) loops.add(clock);
       let requests=0;
       awake=0;
       profile=sampleLoops=reportLoops=gateLoops=false;
@@ -177,7 +200,8 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         syncBackground();
         binding.reset();
         if (idle) yieldResolution(binding);
-      } else {syncSampling();binding.syncPresentation();}
+      } else if (!clock) binding.reset();
+      else {syncSampling();binding.syncPresentation();}
     }
     // One report per application. Include custom profiling marks from active
     // clocks without sorting the same presentation history for each of them.
@@ -233,7 +257,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       },
       interruptPresentation(){previous=null;},
       frame:function(intentional,now){
-        if (stopped || document.hidden || hostPaused) {previous=null;return;}
+        if (stopped || pageHidden || hostPaused) {previous=null;return;}
         if (previous===null) {
           binding.frames?.reset();
           previous=lastReport=now;
@@ -322,13 +346,13 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     let resizeEvent, pendingRedraw=false;
     function redraw(){
       if (!held || app.xr?.active || !(binding.onDemand || binding.idle)) return;
-      pendingRedraw=binding.idle || hostPaused || document.hidden || device.contextLost;
+      pendingRedraw=binding.idle || hostPaused || pageHidden || device.contextLost;
       if (!pendingRedraw && !app.renderNextFrame) app.renderNextFrame=true;
     }
     binding.redraw=redraw;
     binding.syncPresentation=function(){
       const hold=!app.xr?.active && (hostPaused || binding.idle || binding.staging || binding.onDemand ||
-        capped || (automaticGraphics && document.hidden));
+        capped || (automaticGraphics && pageHidden));
       if (hold && app.autoRender) {
         app.autoRender=false;
         held=true;
@@ -421,14 +445,14 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         return;
       }
       if (app.autoRender && (capped || binding.staging || binding.onDemand ||
-          (automaticGraphics && document.hidden))) binding.syncPresentation();
+          (automaticGraphics && pageHidden))) binding.syncPresentation();
       if ((binding.camera && binding.camera.active!==binding.sceneScale()) ||
           (ratio && autoSize!==(app.resolutionMode===library.RESOLUTION_AUTO))) binding.apply();
       // Native projects may change autoRender or enable their CameraFrame
       // without going through a host setting. Only rebind on a transition.
       else if (watchScale && binding.adapting!==binding.sampleAllowed()) binding.syncSampling();
       if (capped && held && binding.due && !binding.onDemand &&
-          !document.hidden && !app.renderNextFrame) app.renderNextFrame=true;
+          !pageHidden && !app.renderNextFrame) app.renderNextFrame=true;
       if (prepEvent) binding.renderTime=(app.autoRender || app.renderNextFrame) ? performance.now() : null;
     }
     function endFrame(){
@@ -441,7 +465,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       binding.native.expire(now);
       // The WebGPU command buffer still references the current canvas at
       // postrender. Wait for device.frameEnd to submit before changing scale.
-      if (app.xr?.active || document.hidden || device.contextLost) {
+      if (app.xr?.active || pageHidden || device.contextLost) {
         binding.interruptPresentation();
         intentional=false;
         yieldResolution(binding);
@@ -460,25 +484,20 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       if (endEvent) presented=true;
       // PlayCanvas records this timestamp before every render, even when
       // the project renders manually between native update ticks.
-      else if (!document.hidden && !app.xr?.active)
+      else if (!pageHidden && !app.xr?.active)
         binding.native.checkMemory(app.stats?.frame?.renderStart ?? performance.now());
     }
-    function resetSamples(){
+    function restored(){
       binding.reset();
       yieldResolution(binding);
-    }
-    function restored(){
-      resetSamples();
       redraw();
     }
-    document.addEventListener('visibilitychange',resetSamples);
     device.on?.('devicerestored',restored);
     if (hostPaused) binding.syncPresentation();
     // Include the caller's synchronous CameraFrame and viewport setup.
     if (pendingGraphicsPort) queueMicrotask(reportAttachedGraphics);
-    binding.cleanup(function(destroying){
-      binding.releaseMotion?.(destroying);
-      document.removeEventListener('visibilitychange',resetSamples);
+    binding.cleanup(function(){
+      binding.releaseMotion?.();
       device.off?.('devicerestored',restored);
       resizeEvent?.off();
       binding.collect=binding.staging=false;
@@ -496,6 +515,9 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     if (known) return known;
     const descriptors = Object.getOwnPropertyDescriptors(library);
     delete descriptors.Application;
+    bindMotionSystem(descriptors,library,'AnimComponentSystem','onAnimationUpdate');
+    bindMotionSystem(descriptors,library,'ParticleSystemComponentSystem','onUpdate');
+    if (typeof bindShadowLights==='function') bindShadowLights(descriptors,library);
     // A native AppBase is initialized by its caller after construction.
     // Register offline access up front, then attach to the initialized
     // application on its start event. Do not replace init, tick or render.
@@ -519,6 +541,9 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
   }
   if (registerGlobalCleanup) registerGlobalCleanup(function(){
     graphicsClosed=true;
+    if (typeof document!=='undefined') document.removeEventListener?.('visibilitychange',visibilityChanged);
+    if (typeof window!=='undefined') window.removeEventListener?.('pageshow',pageShown);
+    visibilityObservers.clear();
     // Guest cleanup runs after the project's own disposer. An app that has
     // already fired destroy has removed itself from this set.
     for (const binding of Array.from(engineBindings)) {

@@ -41,8 +41,10 @@ export const PREWARM_SOURCE = String.raw`
   async function prewarmShaders(app,scene,options) {
     if (launchHints?.[2]!=='warm' || !scene || app?.scene!==scene || !app.graphicsDevice ||
         typeof app.precompile!=='function' || app.frameRequestId==null || app.xr?.active ||
-        app.graphicsDevice.contextLost || document.hidden || memoryPressure || memoryStopped) return false;
+        app.graphicsDevice.contextLost || pageHidden || memoryPressure || memoryStopped) return false;
     try {
+      const cameras=appBindings.get(app)?.directCameras;
+      if (cameras) for (const sync of cameras) sync();
       await app.precompile({frustumCulling:options?.frustumCulling===true});
       return !!app.graphicsDevice && !app.graphicsDevice.contextLost && !memoryPressure && !memoryStopped;
     } catch (_e) {return false;}

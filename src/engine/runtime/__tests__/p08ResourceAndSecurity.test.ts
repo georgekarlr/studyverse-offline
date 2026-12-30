@@ -1433,11 +1433,12 @@ test('The native performance profile does not downgrade a display-limited app on
 test('Shadow hooks detach at native cadence and retain explicitly throttled real-time lights',t=>{
   const {sdk,app,applyGraphics,runCleanups}=performanceApp();
   applyGraphics('high');
-  const on=t.mock.method(app,'on'),off=t.mock.method(app,'off');
+  const on=t.mock.method(app,'on');
   function hooks(name:string){
+    // Count live native handles, including removals through handle.off().
     // Profiling can independently reattach its preparation event.
-    return on.mock.calls.filter(c=>c.arguments[0]===name && c.arguments[1].name!=='prepared').length-
-      off.mock.calls.filter(c=>c.arguments[0]===name).length;
+    return on.mock.calls.filter(c=>c.arguments[0]===name && c.arguments[1].name!=='prepared' &&
+      !c.result?.removed).length;
   }
   function check(expected:number){
     assert.equal(hooks('prerender'),expected);
@@ -1556,10 +1557,10 @@ test('PlayCanvas evaluates rigid tracks and gameplay pause preserves authored an
   app.destroy();runCleanups();
 });
 
-test('SDK 4.41 profiles install only their selected PlayCanvas systems and loaders',()=>{
+test('SDK 4.42 profiles install only their selected PlayCanvas systems and loaders',()=>{
   for (const profile of ['lightweight-2d',undefined]) {
     const {sdk,pc,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'4.41.0');
+    assert.equal(sdk.SDK_VERSION,'4.42.0');
     assert.equal('Application' in pc,false);
     const app=create({profile});
     assert.ok(app instanceof PlayCanvas.AppBase);
@@ -2455,6 +2456,46 @@ test('Whole-scene precompile is the default and visibility filtering is opt in f
   assert.ok(await loop.prepare(app,()=>{}));
   assert.deepEqual(modes,[false,true,true]);
   loop.dispose();app.fire('destroy');runCleanups();
+});
+
+test('Shader warmup uses the same opted-in camera passes as the next native draw',async()=>{
+  const {bindPlayCanvas,sdk,runCleanups}=loadGuestSdkInMockEnv({launch:'sv-game:default:warm'});
+  const pc=bindPlayCanvas(PlayCanvas),device=new PlayCanvas.NullGraphicsDevice();
+  Object.defineProperty(device,'deviceType',{value:'webgl2'});
+  Object.assign(device,{samples:1,maxSamples:4});
+  const app=sdk.createPlayCanvasApp(pc,device.canvas,{graphicsDevice:device});
+  const frames=Array.from({length:3},()=>{
+    const e=new PlayCanvas.Entity('camera',app);
+    app.root.addChild(e);
+    e.addComponent('camera',{clearColor:new pc.Color(0,0,0,1)});
+    const frame=new PlayCanvas.CameraFrame(app,e.camera!);
+    frame.rendering.renderFormats=[];
+    return frame;
+  });
+  const releases=frames.map((frame,i)=>sdk.registerGraphicsEffects({
+    cameraFrame:frame,bypassEmptyFrame:i!==2,sceneScale:i===0
+  }));
+  const snapshot=()=>frames.map(frame=>frame.cameraComponent.framePasses.length);
+  const compiled:number[][]=[];
+  app.precompile=async()=>{compiled.push(snapshot());};
+  const loop=sdk.createLoop(()=>{});
+  assert.equal(await sdk.prewarmShaders(app,app.scene),false);
+  assert.deepEqual(snapshot(),[1,1,1]);
+  app.frameRequestId=1;
+  assert.ok(await loop.prepare(app,()=>{}));
+  assert.deepEqual(compiled[0],[0,0,1]);
+  app.fire('prerender');
+  assert.deepEqual(snapshot(),compiled[0]);
+  frames[0].grading.enabled=true;
+  releases[1]();
+  assert.ok(await sdk.prewarmShaders(app,app.scene));
+  assert.deepEqual(compiled[1],[1,1,1]);
+  app.fire('prerender');
+  assert.deepEqual(snapshot(),compiled[1]);
+  loop.dispose();app.frameRequestId=null;
+  for(const release of releases)release();
+  for(const frame of frames)frame.destroy();
+  app.destroy();runCleanups();
 });
 
 test('Gameplay audio holds only registered instances and respects overlapping pauses, stop and removal',()=>{

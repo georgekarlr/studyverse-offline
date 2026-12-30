@@ -69,7 +69,7 @@ export const WORLD_STREAMING_SOURCE = String.raw`
       for (const record of entry.owners) forgetClaim(record,entry.path);
     }
     function prefetchPaused() {
-      return memoryPressure || gameplayPaused || (typeof document!=='undefined' && document.hidden) ||
+      return memoryPressure || gameplayPaused || pageHidden ||
         appBindings.get(opts.app)?.idle===true;
     }
     // Retries keep the original claim, owners and queue priority.
