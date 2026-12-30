@@ -1371,14 +1371,14 @@ function streamedModel(t:TestContext,budgetMiB:number){
   `);
   Object.assign(env.device,{maxTextureSize:4096,_isImageBrowserInterface:()=>true,supportsImageBitmap:false});
   const {sdk,mockWindow}=env;
-  const counts={reads:0,beforeReply:()=>{}};
+  const counts={reads:0,beforeReply:()=>{},deliver:(send:()=>void)=>queueMicrotask(send)};
   mockWindow.__STUDYVERSE_POLICY__={workingSetBudgetBytes:budgetMiB*1024**2};
   const deliver=mockWindow.deliver as (event:unknown)=>void;
   mockWindow.parent={postMessage(message:{type:string}){
     if (message.type!=='STUDYVERSE_ASSET_REQUEST') return;
     counts.reads++;
     counts.beforeReply();
-    queueMicrotask(()=>deliver({source:mockWindow.parent,data:{...message,type:'STUDYVERSE_ASSET_RESPONSE',
+    counts.deliver(()=>deliver({source:mockWindow.parent,data:{...message,type:'STUDYVERSE_ASSET_RESPONSE',
       byteLength:bytes.byteLength,buffer:bytes.slice().buffer}}));
   }};
   const app=env.create();
@@ -1464,4 +1464,29 @@ test('A quality drop during the first managed GLB transfer selects the smaller u
   assert.ok(w.getZoneState().gpuBytes<6*1024**2);
   w.dispose();
   assert.equal(model.loaded,false);
+});
+
+test('A pending native GLB has a single world reservation until its last caller settles',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const tick=async()=>{t.mock.timers.tick(20);await new Promise<void>(resolve=>setImmediate(resolve));};
+  const {world,path,counts}=streamedModel(t,48);
+  const first=world(),second=world(),different=world({revision:'other'});
+  let reply!:()=>void;
+  counts.deliver=send=>{reply=send;};
+  await first.transitionTo('near');await tick();
+  await second.transitionTo('near');await tick();
+  assert.deepEqual(second.getZoneState().loadingZones,['model']);
+  first.dispose();await tick();
+  await different.transitionTo('near');await tick();
+  assert.deepEqual(different.getZoneState().loadingZones,[]);
+  assert.equal(counts.reads,1);
+  // PlayCanvas schedules its own container parse after broker delivery.
+  t.mock.timers.reset();
+  reply();
+  await second.transitionTo('model');
+  const asset=second.getResource(path);
+  assert.equal(asset.loaded,true);
+  assert.equal(counts.reads,1);
+  second.dispose();different.dispose();
+  assert.equal(asset.loaded,false);
 });

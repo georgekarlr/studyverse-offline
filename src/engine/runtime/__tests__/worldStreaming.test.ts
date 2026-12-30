@@ -307,15 +307,19 @@ test('Queued work reselects mip sizes after a quality change and releases its re
   world.dispose();
 });
 
-function worldTextures(t:TestContext,edge=32){
-  const manifest=['left.png','right.png','tile.png'].map(path=>({
-    path,mimeType:'image/png',width:edge,height:edge,byteLength:1,
-  }));
+function worldTextures(t:TestContext,edge=32,tile=edge){
+  const manifest=['left.png','right.png','tile.png'].map(path=>{
+    const size=path==='tile.png'?tile:edge;
+    return {path,mimeType:'image/png',width:size,height:size,byteLength:path==='tile.png'?2:1};
+  });
   const env=nativeAppTest(buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest})+`
     window.deliver=__onAssetBrokerMessage;
-    const createImageBitmap=async(_source,options)=>({
-      width:options.resizeWidth??${edge},height:options.resizeHeight??${edge},close(){}
-    });
+    window.decodes=[];
+    const createImageBitmap=async(_source,options)=>{
+      const width=options.resizeWidth??(_source.parts[0].byteLength===2?${tile}:${edge});
+      window.decodes.push(width);
+      return {width,height:width,close(){}};
+    };
   `);
   const {mockWindow,device,create,sdk}=env;
   Object.assign(device,{_isImageBrowserInterface:()=>true,supportsImageBitmap:false,maxTextureSize:4096});
@@ -325,12 +329,14 @@ function worldTextures(t:TestContext,edge=32){
   }};
   const deliver=mockWindow.deliver as (event:unknown)=>void;
   function complete(index:number){
+    const byteLength=requests[index].path==='tile.png'?2:1;
     deliver({source:mockWindow.parent,data:{...requests[index],
-      type:'STUDYVERSE_ASSET_RESPONSE',byteLength:1,buffer:new ArrayBuffer(1)}});
+      type:'STUDYVERSE_ASSET_RESPONSE',byteLength,buffer:new ArrayBuffer(byteLength)}});
   }
   const app=create();
   const api=mockWindow.StudyVerseAssets as {
     loadTexture(app:object,path:string,opts:object):Promise<{texture:object,dispose():void}>;
+    setTextureQuality(mode:string):void;
     dispose():void;
   };
   t.after(()=>{app.destroy();api.dispose();env.runCleanups();});
@@ -344,7 +350,7 @@ function worldTextures(t:TestContext,edge=32){
         return start(path,{signal,priority,revision});
       },...options});
   }
-  return {mockWindow,requests,complete,reads,world,start,app};
+  return {mockWindow,requests,complete,reads,world,start,app,api};
 }
 
 for (const joined of [false,true]) test(
@@ -483,3 +489,221 @@ test('A continuously changing revision fails cleanly and a stable destination re
   assert.equal(w.getResource('key').revision,'settled');
   w.dispose();
 });
+
+for (const change of ['quality','revision']) test(
+  'Adjacent zones select a new '+change+' without replacing a checkpoint texture',async t=>{
+    const tick=background(t);
+    const {world,api,app,complete,requests,mockWindow}=worldTextures(t,2048);
+    mockWindow.__STUDYVERSE_POLICY__={workingSetBudgetBytes:96*MiB};
+    api.setTextureQuality('original');
+    const path='tile.png';
+    let revision='old';
+    const w=world({revision:()=>revision,zones:[
+      {id:'first',requiredAssets:[path],neighbors:['second']},
+      {id:'second',requiredAssets:[path]},{id:'third',requiredAssets:[path]},
+    ]});
+    const first=w.transitionTo('first');
+    await turn();complete(0);await first;
+    const original=w.getResource(path);
+    w.pinCheckpoint('first');
+    await tick();
+    assert.equal(requests.length,1);
+    if (change==='quality') api.setTextureQuality('performance');
+    else revision='new';
+    const next=w.transitionTo('second');
+    await turn();
+    assert.equal(w.getResource(path),original);
+    assert.equal(requests.length,2);
+    complete(1);await next;await tick();
+    const current=w.getResource(path);
+    assert.notEqual(current.texture,original.texture);
+    assert.equal(current.width,change==='quality'?1024:2048);
+    assert.equal(w.getZoneState().gpuBytes,current.gpuBytes+original.gpuBytes);
+    assert.equal(w.getZoneState().residentAssets,2);
+    await w.transitionTo('third');await tick();
+    assert.equal(w.getResource(path),current);
+    w.pinCheckpoint(null);
+    assert.equal(w.getZoneState().gpuBytes,current.gpuBytes);
+    assert.equal(requests.length,2);
+    assert.equal(app.assets.list().length,1);
+    w.dispose();
+    assert.equal(app.assets.list().length,0);
+  });
+
+test('A lower quality during a raster read decodes once under the new registry key',async t=>{
+  const tick=background(t);
+  const {mockWindow,world,api,requests,complete,start,app}=worldTextures(t,2048);
+  api.setTextureQuality('original');
+  const w=world();
+  await w.transitionTo('start');await tick();
+  assert.equal(requests.length,1);
+  api.setTextureQuality('performance');
+  const ready=w.transitionTo('next');
+  complete(0);await turn();
+  assert.equal(requests.length,1);
+  assert.deepEqual(mockWindow.decodes,[1024]);
+  await ready;
+  const selected=w.getResource('tile.png');
+  assert.equal(selected.width,1024);
+  const warm=await start('tile.png');
+  assert.equal(warm.texture,selected.texture);
+  const full=start('tile.png',{original:true});
+  await turn();assert.equal(requests.length,2);
+  complete(1);
+  const original=await full;
+  assert.notEqual(original.texture,selected.texture);
+  assert.deepEqual(mockWindow.decodes,[1024,2048]);
+  original.dispose();warm.dispose();w.dispose();
+  assert.equal(app.assets.list().length,0);
+});
+
+test('Explicit and shared raster sizes survive a quality change during transport',async t=>{
+  const {api,requests,complete,start,mockWindow}=worldTextures(t,2048);
+  for (const opts of [{original:true},{maxSize:2048},{}]) {
+    api.setTextureQuality('original');
+    const first=start('tile.png',opts);
+    const second='original' in opts || 'maxSize' in opts ? null : start('tile.png',{original:true});
+    await turn();
+    api.setTextureQuality('performance');
+    complete(requests.length-1);
+    const a=await first,b=await second;
+    if (b) assert.equal(a.texture,b.texture);
+    b?.dispose();a.dispose();
+  }
+  assert.deepEqual(mockWindow.decodes,[2048,2048,2048]);
+});
+
+for (const cancel of [false,true]) test(
+  'Concurrent managed worlds reserve a pending native variant once'+(cancel?' through owner cancellation':''),async t=>{
+    const tick=background(t);
+    const {mockWindow,world,requests,reads,complete,app}=worldTextures(t,1024,128);
+    mockWindow.__STUDYVERSE_POLICY__={workingSetBudgetBytes:10*MiB};
+    const zones=(...paths:string[])=>[{id:'start',neighbors:['next']},{id:'next',requiredAssets:paths}];
+    const a=world({zones:zones('left.png')}),b=world({zones:zones('left.png','tile.png')});
+    const different=world({zones:zones('left.png'),revision:'other'});
+    const custom=world({zones:zones('left.png'),gpuBytes:()=>5*MiB});
+    await a.transitionTo('start');await tick();
+    await b.transitionTo('start');await tick();
+    if (cancel) {a.dispose();await turn();}
+    await different.transitionTo('start');await custom.transitionTo('start');await tick();
+    assert.deepEqual(reads,['background','background']);
+    assert.deepEqual(b.getZoneState().loadingZones,['next']);
+    assert.equal(requests.length,1);
+    complete(0);await turn();
+    assert.deepEqual(requests.map(r=>r.path),['left.png','tile.png']);
+    complete(1);await turn();
+    assert.deepEqual(b.getZoneState().loadedZones,['start','next']);
+    if (!cancel) assert.equal(a.getResource('left.png').texture,b.getResource('left.png').texture);
+    a.dispose();b.dispose();different.dispose();custom.dispose();
+    assert.equal(app.assets.list().length,0);
+  });
+
+test('Compact prefetch reclaims outgoing textures before admission but preserves shared assets',async t=>{
+  const tick=background(t);
+  const {mockWindow,world,requests,complete,app}=worldTextures(t,1024,128);
+  mockWindow.__STUDYVERSE_POLICY__={workingSetBudgetBytes:10*MiB};
+  const w=world({zones:[
+    {id:'old',requiredAssets:['left.png','tile.png']},
+    {id:'near',neighbors:['next']},{id:'next',requiredAssets:['right.png','tile.png']},
+  ]});
+  const first=w.transitionTo('old');
+  await turn();complete(0);complete(1);await first;
+  const shared=w.getResource('tile.png');
+  await w.transitionTo('near');await tick();
+  assert.deepEqual(requests.map(r=>r.path),['left.png','tile.png','right.png']);
+  complete(2);await turn();
+  assert.equal(w.getResource('tile.png'),shared);
+  assert.deepEqual(w.getZoneState().loadedZones,['near','next']);
+  await w.transitionTo('next');
+  assert.equal(requests.length,3);
+  w.dispose();
+  assert.equal(app.assets.list().length,0);
+});
+
+test('Promoted raster reads can increase in size or join an already loaded smaller texture',async t=>{
+  const tick=background(t);
+  const {mockWindow,world,api,requests,complete,start,app}=worldTextures(t,2048);
+  api.setTextureQuality('performance');
+  const small=start('tile.png');
+  await turn();complete(0);
+  const low=await small;
+  api.setTextureQuality('original');
+  const changing=start('tile.png');
+  await turn();
+  api.setTextureQuality('performance');
+  complete(1);
+  const reused=await changing;
+  assert.equal(reused.texture,low.texture);
+  assert.deepEqual(mockWindow.decodes,[1024]);
+  low.dispose();reused.dispose();
+  const w=world();
+  await w.transitionTo('start');await tick();
+  assert.equal(requests.length,3);
+  api.setTextureQuality('original');
+  const travel=w.transitionTo('next');
+  complete(2);await turn();
+  assert.deepEqual(mockWindow.decodes,[1024,2048]);
+  assert.equal(requests.length,3);
+  await travel;
+  assert.equal(w.getResource('tile.png').width,2048);
+  w.dispose();
+  assert.equal(app.assets.list().length,0);
+});
+
+test('A failed replacement or native unload cannot expose the wrong checkpoint version',async t=>{
+  const tick=background(t);
+  const {world,start,app,complete,requests}=worldTextures(t);
+  let revision='one',fail=true;
+  const path='tile.png';
+  const w=world({zones:['A','B'].map(id=>({id,requiredAssets:[path]})),revision:()=>revision,
+    loadAsset(key:string,signal:AbortSignal,priority:string,rev:string) {
+      if (fail && rev==='two') throw Error('missing revision');
+      return start(key,{signal,priority,revision:rev});
+    },
+  });
+  const first=w.transitionTo('A');await turn();complete(0);await first;
+  const pinned=w.getResource(path);
+  w.pinCheckpoint('A');
+  revision='two';
+  await assert.rejects(w.transitionTo('B'),/missing revision/);
+  assert.equal(w.getResource(path),pinned);
+  fail=false;
+  const retry=w.transitionTo('B');await turn();complete(1);await retry;await tick();
+  const active=w.getResource(path);
+  assert.notEqual(active.texture,pinned.texture);
+  app.assets.list().find(a=>a.resource===active.texture)!.unload();
+  assert.equal(w.getResource(path),null);
+  assert.deepEqual(w.getZoneState().loadedZones,['A']);
+  const recover=w.transitionTo('B');await turn();complete(2);await recover;
+  assert.notEqual(w.getResource(path).texture,pinned.texture);
+  revision='one';
+  await w.transitionTo('A');
+  assert.equal(w.getResource(path),pinned);
+  assert.equal(requests.length,3);
+  w.dispose();
+  assert.equal(app.assets.list().length,0);
+});
+
+for (const next of ['next','old']) test(
+  'Compact admission frees an outdated checkpoint revision before prefetching '+next,async t=>{
+    const tick=background(t);
+    const {mockWindow,world,requests,complete,app}=worldTextures(t,1024);
+    mockWindow.__STUDYVERSE_POLICY__={workingSetBudgetBytes:10*MiB};
+    let revision='one';
+    const path='tile.png';
+    const w=world({revision:()=>revision,zones:[
+      {id:'old',requiredAssets:[path]}, {id:'near',neighbors:[next]}, {id:'next',requiredAssets:[path]},
+    ]});
+    const first=w.transitionTo('old');await turn();complete(0);await first;
+    w.pinCheckpoint('old');
+    revision='two';
+    await w.transitionTo('near');await tick();
+    assert.equal(requests.length,1);
+    assert.equal(app.assets.list().length,1);
+    w.pinCheckpoint(null);await turn();
+    assert.equal(requests.length,2);
+    complete(1);await turn();
+    assert.deepEqual(w.getZoneState().loadedZones.sort(),['near',next]);
+    assert.equal(app.assets.list().length,1);
+    w.dispose();
+  });

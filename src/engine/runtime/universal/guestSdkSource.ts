@@ -1250,7 +1250,17 @@ const services: Record<UniversalSdkExportName, string> = {
         return hit ? hit.resource : null;
       },
       // Private world lookups must not refresh idle entries or acquire a ref.
-      ...(onRetired ? {peek:key=>entries.get(key)} : {}),
+      ...(onRetired ? {
+        peek:key=>entries.get(key),
+        // Move a live world claim aside without retaining, unloading or
+        // recounting its native allocation. Only the streamer owns these keys.
+        moveLive(from,to){
+          const entry=entries.get(from);
+          entries.delete(from);
+          entry.key=to;
+          entries.set(to,entry);
+        },
+      } : {}),
       listKeys: function() { return Array.from(entries.keys()); },
       get trackedBytes(){return usage.total;},
       getStats: function() {

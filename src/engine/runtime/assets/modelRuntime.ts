@@ -103,6 +103,11 @@ export const MODEL_RUNTIME = String.raw`
     const asset=group?.live.get(size);
     if (asset?.loaded && asset.resource && app.assets.getByUrl(asset.file.url)===asset) return asset;
   }
+  function __modelVariantUrl(base,group,limit){
+    if (!group) return base;
+    const size=Math.min(group.edge,limit);
+    return size===group.first ? base : 'studyverse-model/'+size+'/'+base;
+  }
   async function __loadModelVariant(app,clean,base,revision,opts,buffer){
     const state=__engineFor(app), {pc,loading}=state, registry=app.assets;
     const groups=state.modelGroups ??= new Map();
@@ -113,7 +118,7 @@ export const MODEL_RUNTIME = String.raw`
     if (ready) return ready;
     // The first parse measures the largest source edge. Concurrent callers
     // share those bytes and only create another asset for a different result.
-    const url=group && size!==group.first ? 'studyverse-model/'+size+'/'+base : base;
+    const url=__modelVariantUrl(base,group,limit);
     const retiring=loading.get(url);
     if (retiring?.discard) {
       // The native loader still owns this URL. A late retry must not join a
