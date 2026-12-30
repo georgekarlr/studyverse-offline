@@ -486,9 +486,13 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
             (options.postProcessing===false ? '' : 'post') + (options.bypassEmptyFrame===true ? 'direct' : '');
           manageEffect(group,frame,policy,binding,frame.cameraComponent,()=>installCamera(binding,frame,options));
         }
-        if (options?.shadowLights?.length && !options.shadows) {
+        const lights=!options?.shadows && options?.shadowLights;
+        if (lights?.length) {
           const interval=Number.isInteger(options.shadowInterval) ? Math.min(maxShadowInterval,Math.max(1,options.shadowInterval)) : 0;
-          for (const light of options.shadowLights) {
+          for (const light of lights) {
+            // Off may have temporarily suppressed a caster that another
+            // group owns. Unmanaged fill lights need no atlas or schedule.
+            if (light.castShadows===false && !managedEffects.has(light)) continue;
             const binding=bindingFor(light.system?.app);
             manageEffect(group,light,interval,binding,light,()=>installLight(binding,light,interval));
           }
@@ -498,7 +502,7 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
             group.add(listenEffect(key,options[key].bind(options)));
           }
         }
-        if (!group.size) throw Error('Provide a shadows or antiAliasing callback.');
+        if (!group.size && !lights?.length) throw Error('Provide a shadows or antiAliasing callback.');
         return release;
       } catch (error) {release();throw error;}
     });

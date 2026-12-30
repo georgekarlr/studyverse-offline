@@ -148,6 +148,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         binding.missed=binding.longFrames=0;
       }
       binding.sampleEvents(active,gateLoops);
+      syncMotion(binding);
     }
     function syncLoop(clock,active) {
       if (stopped) return;
@@ -213,7 +214,6 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
         binding.frames?.reset();previous=null;
         binding.syncPresentation();
         binding.missed=binding.longFrames=0;
-        syncMotion(binding);
         binding.native?.reset();
         binding.resetDeadline();
         for (const clock of loops) clock.reset();
@@ -473,7 +473,6 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     }
     document.addEventListener('visibilitychange',resetSamples);
     device.on?.('devicerestored',restored);
-    syncMotion(binding);
     if (hostPaused) binding.syncPresentation();
     // Include the caller's synchronous CameraFrame and viewport setup.
     if (pendingGraphicsPort) queueMicrotask(reportAttachedGraphics);

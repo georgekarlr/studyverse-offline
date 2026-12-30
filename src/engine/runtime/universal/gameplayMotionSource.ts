@@ -2,41 +2,40 @@
 // Visit each store only on suspension. Changes while paused arrive as events.
 export const AUTOMATIC_MOTION_SOURCE = String.raw`
   function motionPaused(binding) {
-    return !!(binding.idle || hostPaused || document.hidden);
+    return !!(binding.idle || binding.staging || hostPaused || document.hidden);
   }
+  // Run the original PlayCanvas update against just the UI records while
+  // suspended. Keep the real registry and authored component state intact
+  // for cloning, async asset loads and play/stop requests during the hold.
   function suspendSystem(system,ui) {
-    const anim=system.id==='anim', held=new Set();
-    function hold(entity,component) {
-      if (entity.tags.has('studyverse-ui')) return;
+    const anim=system.id==='anim', events=system.app.systems;
+    const phase=anim ? 'animationUpdate' : 'update';
+    const update=anim ? system.onAnimationUpdate : system.onUpdate;
+    const scope=Object.create(system);
+    scope.store={};
+    // AnimComponent reads the owning system's clock for evaluationInterval.
+    if (anim) Object.defineProperty(scope,'updateIndex',{
+      get(){return system.updateIndex;},
+      set(index){system.updateIndex=index;}
+    });
+    function include(entity,component) {
       const layers=anim ? (entity.render ?? entity.sprite ?? entity.element ?? entity.model)?.layers : component.layers;
-      if (layers?.length===1 && layers[0]===ui) return;
-      if (anim) {
-        // Keep playing and all layer state under game control. Assigning a
-        // track can start playback asynchronously, even after the add event.
-        if (!component.enabled) return;
-        held.add(component);
-        component.enabled=false;
-      } else {
-        // An autoplay emitter may not exist until its entity is parented.
-        if (!component.isPlaying() && (component.emitter || !component.autoPlay)) return;
-        held.add(component);
-        component.pause();
-      }
+      if (entity.tags.has('studyverse-ui') || (layers?.length===1 && layers[0]===ui))
+        scope.store[entity.guid]=system.store[entity.guid];
     }
-    const added=system.on('add',hold);
-    const removed=system.on('beforeremove',(_,component)=>held.delete(component));
-    const store=system.store;
-    for (const id in store) {
-      const entity=store[id].entity;
-      hold(entity,entity[system.id]);
+    for (const id in system.store) {
+      const entity=system.store[id].entity;
+      include(entity,entity[system.id]);
     }
+    const added=system.on('add',include);
+    const removed=system.on('beforeremove',entity=>{delete scope.store[entity.guid];});
+    events.off(phase,update,system);
+    const paused=events.on(phase,update,scope);
     return function release(destroying) {
       added.off();
-      if (!destroying) for (const component of held) {
-        if (anim) component.enabled=true;
-        else component.resume();
-      }
       removed.off();
+      paused.off();
+      if (!destroying && events[system.id]===system) events.on(phase,update,system);
     };
   }
   function syncMotion(binding) {

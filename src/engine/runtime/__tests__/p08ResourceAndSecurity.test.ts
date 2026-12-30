@@ -1556,10 +1556,10 @@ test('PlayCanvas evaluates rigid tracks and gameplay pause preserves authored an
   app.destroy();runCleanups();
 });
 
-test('SDK 4.40 profiles install only their selected PlayCanvas systems and loaders',()=>{
+test('SDK 4.41 profiles install only their selected PlayCanvas systems and loaders',()=>{
   for (const profile of ['lightweight-2d',undefined]) {
     const {sdk,pc,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'4.40.0');
+    assert.equal(sdk.SDK_VERSION,'4.41.0');
     assert.equal('Application' in pc,false);
     const app=create({profile});
     assert.ok(app instanceof PlayCanvas.AppBase);
@@ -1700,10 +1700,14 @@ test('Native gameplay motion waits for the last pause reason and preserves autho
   const a=sdk.createLoop(()=>{}), b=sdk.createLoop(()=>{});
   a.start(app);b.start(app);
   function check(active:boolean){
-    assert.equal(player.anim!.enabled,active);
-    assert.equal(player.anim!.playing,true);
-    assert.equal(menu.anim!.enabled,true);
-    assert.equal(player.particlesystem!.isPlaying(),active);
+    const game=player.particlesystem!.emitter!, ui=menu.particlesystem!.emitter!;
+    const before=game.simTimeTotal, menuBefore=ui.simTimeTotal;
+    app.update(1/60);
+    assert.equal(app.stats.frame.animEvaluated,active ? 2 : 1);
+    assert.equal(game.simTimeTotal>before,active);
+    assert.ok(ui.simTimeTotal>menuBefore);
+    assert.ok(player.anim!.enabled && player.anim!.playing && menu.anim!.enabled);
+    assert.equal(player.particlesystem!.isPlaying(),true);
     assert.equal(idle.anim!.playing,false);
     assert.equal(idle.particlesystem!.isPlaying(),false);
     assert.ok(menu.anim!.playing && menu.particlesystem!.isPlaying());
@@ -1741,13 +1745,15 @@ test('Automatic animation suspension uses two system listeners during pauses and
   applyGraphics('high',{},false,true);
   assert.equal(once.mock.calls.filter(c=>c.arguments[0]==='destroy').length,0);
   assert.deepEqual(on.mock.calls.map(c=>c.arguments[0]),['add','beforeremove']);
-  assert.ok(actors.every(a=>!a.enabled && a.playing && !a.hasEvent('beforeremove')));
+  assert.ok(actors.every(a=>a.enabled && a.playing && !a.hasEvent('beforeremove')));
+  app.update(1/60);
+  assert.equal(app.stats.frame.animEvaluated,0);
   actors[0].playing=false;
   actors[1].entity.removeComponent('anim');
   applyGraphics('high');
   assert.ok(on.mock.calls.every(c=>c.result?.removed));
   assert.ok(actors[0].enabled && !actors[0].playing);
-  assert.equal(actors[1].enabled,false);
+  assert.equal(actors[1].entity.anim,undefined);
   assert.ok(actors.slice(2).every(a=>a.enabled && a.playing && a.evaluationInterval===3));
   applyGraphics('auto',{},false,true);
   app.destroy();runCleanups();
@@ -1773,9 +1779,12 @@ test('A direct AppBase with no SDK imports honors a host pause present before st
   applyGraphics('auto',{},false,true);
   app.start();
   const late=add(),menu=add(true);
-  assert.ok(!early.enabled && !late.enabled && menu.enabled);
-  applyGraphics('auto');
   assert.ok(early.enabled && late.enabled && menu.enabled);
+  app.update(1/60);
+  assert.equal(app.stats.frame.animEvaluated,1);
+  applyGraphics('auto');
+  app.update(1/60);
+  assert.equal(app.stats.frame.animEvaluated,3);
   app.destroy();runCleanups();
 });
 
@@ -1800,8 +1809,15 @@ test('Animations assigned after a pause stay frozen and preserve disabled actors
     [new pc.AnimCurve([{entityPath:['Actor'],component:'graph',propertyPath:['localPosition']}],
       0,0,pc.INTERPOLATION_LINEAR)]);
   for (const actor of [game,menu,old,disabled]) actor.anim.assignAnimation('Slide',slide);
+  menu.anim.evaluationInterval=3;
   setHidden(true);applyGraphics('auto');
-  for(let i=0;i<6;i++) app.update(1/30);
+  let evaluations=0, skips=0;
+  for(let i=0;i<6;i++) {
+    app.update(1/30);
+    evaluations+=app.stats.frame.animEvaluated;
+    skips+=app.stats.frame.animIntervalSkipped;
+  }
+  assert.deepEqual([evaluations,skips],[2,4]);
   assert.equal(game.getLocalPosition().x,0);
   assert.equal(old.getLocalPosition().x,0);
   assert.ok(menu.getLocalPosition().x>0);
@@ -1809,7 +1825,35 @@ test('Animations assigned after a pause stay frozen and preserve disabled actors
   for(let i=0;i<6;i++) app.update(1/30);
   assert.ok(game.getLocalPosition().x>0 && old.getLocalPosition().x>0);
   assert.equal(disabled.anim.enabled,false);
-  assert.equal(removed.enabled,false);
+  assert.notEqual(old.anim,removed);
+  app.destroy();runCleanups();
+});
+
+test('Cloning and changing enabled during a pause preserve native animation intent',()=>{
+  const {create,applyGraphics,setHidden,runCleanups}=nativeAppTest();
+  const app=create({animation:true});
+  const source=new PlayCanvas.Entity('Actor',app);
+  app.root.addChild(source);
+  source.addComponent('anim',{playing:true});
+  const off=source.clone();
+  app.root.addChild(off);
+  off.anim!.enabled=false;
+  applyGraphics('auto',{},false,true);
+  const copy=source.clone(), disabled=off.clone();
+  app.root.addChild(copy);
+  app.root.addChild(disabled);
+  assert.ok(copy.anim!.enabled && !disabled.anim!.enabled);
+  source.anim!.enabled=false;
+  off.anim!.enabled=true;
+  setHidden(true);
+  applyGraphics('auto');
+  app.update(1/60);
+  assert.equal(app.stats.frame.animEvaluated,0);
+  setHidden(false);
+  app.update(1/60);
+  assert.equal(app.stats.frame.animEvaluated,2);
+  assert.ok(copy.anim!.enabled && off.anim!.enabled);
+  assert.ok(!source.anim!.enabled && !disabled.anim!.enabled);
   app.destroy();runCleanups();
 });
 
@@ -2014,7 +2058,7 @@ test('A render callback cannot consume pending simulation input before the first
   loop.dispose();app.destroy();runCleanups();
 });
 
-test('Registered sprite clips freeze on nested pauses and respect stop, replacement and removal',()=>{
+test('Registered sprite clips freeze during staging and nested pauses and respect stop, replacement and removal',async()=>{
   const {create,sdk,applyGraphics,setHidden,runCleanups}=nativeAppTest();
   const app=create({profile:'lightweight-2d',audio:false});
   const sprite=new PlayCanvas.Sprite(app.graphicsDevice,{frameKeys:['0','1','2','3']});
@@ -2030,8 +2074,13 @@ test('Registered sprite clips freeze on nested pauses and respect stop, replacem
   const hero=actor(), menu=actor(), idle=actor();
   idle.pause();
   const loop=sdk.createLoop(()=>false);
-  loop.start(app);
   const release=sdk.registerGameplayMotion({sprites:[hero,idle]});
+  await loop.prepare(app,()=>{
+    assert.ok(hero.currentClip.isPaused && idle.currentClip.isPaused);
+    assert.ok(!menu.currentClip.isPaused);
+  });
+  assert.ok(!hero.currentClip.isPaused && idle.currentClip.isPaused);
+  loop.start(app);
   const watching=(active:boolean)=>{
     for (const event of ['play','resume']) assert.equal(hero.hasEvent(event),active);
   };

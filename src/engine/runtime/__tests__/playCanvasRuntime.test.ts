@@ -312,8 +312,11 @@ test('Particle suspension covers native additions and removals, preserving UI an
   assert.throws(()=>sdk.registerGameplayMotion({particles:[world]}),/pause automatically/);
   const pause=t.mock.method(world,'pause');
   const check=(active:boolean)=>{
-    assert.equal(world.isPlaying(),active);
-    assert.ok(ui.isPlaying() && menu.isPlaying());
+    const effects=[world,ui,menu,manual,stopped];
+    const times=effects.map(c=>c.emitter!.simTimeTotal);
+    app.update(1/60);
+    assert.deepEqual(effects.map((c,i)=>c.emitter!.simTimeTotal>times[i]),[active,true,true,false,false]);
+    assert.ok(world.isPlaying() && ui.isPlaying() && menu.isPlaying());
     assert.ok(!manual.isPlaying() && !stopped.isPlaying());
   };
   check(true);
@@ -321,18 +324,58 @@ test('Particle suspension covers native additions and removals, preserving UI an
   check(false);
   const late=effect(), lateMenu=effect({},true), removed=effect();
   const resume=t.mock.method(removed,'resume');
-  assert.ok(!late.isPlaying() && lateMenu.isPlaying());
+  assert.ok(late.isPlaying() && lateMenu.isPlaying());
   removed.entity.removeComponent('particlesystem');
+  const removedUi=effect({},true);
+  removedUi.entity.removeComponent('particlesystem');
   setHidden(true);
   applyGraphics('auto');
   check(false);
-  assert.equal(pause.mock.callCount(),1);
+  assert.equal(pause.mock.callCount(),0);
+  assert.equal(late.emitter!.simTimeTotal,0);
+  assert.ok(lateMenu.emitter!.simTimeTotal>0);
   setHidden(false);
   check(true);
-  assert.ok(late.isPlaying());
+  assert.ok(late.emitter!.simTimeTotal>0);
   assert.equal(resume.mock.callCount(),0);
   setHidden(true);
   app.destroy();runCleanups();
+});
+
+test('Particle play and resume wait for the last hold and preserve manual pause and stop',()=>{
+  const {sdk,create,applyGraphics,runCleanups}=nativeAppTest();
+  const app=create({particles:true});
+  const effect=(autoPlay=true)=>{
+    const e=new Entity('world',app);
+    app.root.addChild(e);
+    e.addComponent('particlesystem',{numParticles:2,loop:true,autoPlay});
+    return e.particlesystem!;
+  };
+  const loop=sdk.createLoop(()=>{});
+  loop.start(app);
+  const playing=effect(), waiting=effect(false), manual=effect(), stopped=effect();
+  loop.pause();
+  const added=effect(false);
+  waiting.play();
+  playing.resume();
+  manual.pause();
+  stopped.stop();
+  added.play();
+  const effects=[playing,waiting,manual,stopped,added];
+  const times=()=>effects.map(c=>c.emitter!.simTimeTotal);
+  const before=times();
+  for(let i=0;i<30;i++) app.update(1/60);
+  applyGraphics('balanced',{},false,true);
+  loop.resume();
+  playing.unpause();
+  for(let i=0;i<30;i++) app.update(1/60);
+  assert.deepEqual(times(),before);
+  applyGraphics('auto');
+  app.update(1/60);
+  // PlayCanvas drains particles after stop() with looping disabled.
+  assert.deepEqual(times().map((n,i)=>n>before[i]),[true,true,false,true,true]);
+  assert.ok(!manual.isPlaying() && !stopped.emitter!.loop);
+  loop.dispose();app.destroy();runCleanups();
 });
 
 test('Player status stays stable across frame reports and immediately publishes recovery and errors',()=>{
@@ -1776,6 +1819,35 @@ test('Standalone hosts skip periodic reports while retaining game mode, adaptati
   }
 });
 
+test('Fill lights create no shadow listeners, atlas changes or per-frame checks',()=>{
+  const {create,applyGraphics,sdk,runCleanups}=nativeAppTest();
+  const app=create();
+  const lighting=app.scene.lighting;
+  lighting.shadowAtlasResolution=2048;
+  let reads=0;
+  const shadowLights=Array.from({length:128},()=>{
+    const e=new Entity('fill',app);
+    app.root.addChild(e);
+    e.addComponent('light',{type:'spot',castShadows:false});
+    const light=e.light!;
+    const get=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(light),'castShadows')!.get!;
+    Object.defineProperty(light,'castShadows',{configurable:true,get(){reads++;return get.call(light);}});
+    return light;
+  });
+  applyGraphics('performance');
+  const off=sdk.registerGraphicsEffects({shadowLights});
+  assert.equal(lighting.shadowAtlasResolution,2048);
+  assert.ok(shadowLights.every(light=>!light.hasEvent('beforeremove')));
+  reads=0;
+  for(let i=0;i<60;i++) app.fire('prerender');
+  applyGraphics('balanced',{shadows:'medium'});
+  for(let i=0;i<60;i++) app.fire('prerender');
+  assert.equal(reads,0);
+  assert.equal(lighting.shadowAtlasResolution,2048);
+  off();off();
+  app.destroy();runCleanups();
+});
+
 test('Every native shadow quality preserves non-casters, authored changes and shared registrations',()=>{
   const {create,applyGraphics,sdk,runCleanups}=nativeAppTest();
   const app=create();
@@ -1786,7 +1858,6 @@ test('Every native shadow quality preserves non-casters, authored changes and sh
     return e.light!;
   });
   const release=sdk.registerGraphicsEffects({shadowLights});
-  const second=sdk.registerGraphicsEffects({shadowLights:shadowLights.slice(1)});
   const current=()=>shadowLights.map(light=>light.castShadows);
   const original=[true,false,false,false,false,false];
   for (const shadows of ['medium','high','low','off','high']) {
@@ -1798,9 +1869,13 @@ test('Every native shadow quality preserves non-casters, authored changes and sh
   applyGraphics('balanced',{shadows:'medium'});
   const changed=[false,false,true,false,false,false];
   assert.deepEqual(current(),changed);
-  release();
   applyGraphics('high',{shadows:'off'});
+  assert.deepEqual(current(),changed,'a newly enabled fill stays under game control');
+  const first=sdk.registerGraphicsEffects({shadowLights:[shadowLights[2]]});
   assert.deepEqual(current(),Array(6).fill(false));
+  const second=sdk.registerGraphicsEffects({shadowLights:shadowLights.slice(1)});
+  release();first();
+  assert.deepEqual(current(),Array(6).fill(false),'a suppressed caster still has a second owner');
   second();
   assert.deepEqual(current(),changed);
   app.destroy();runCleanups();
@@ -1918,6 +1993,43 @@ function stageGate(){
   const promise=new Promise<void>(done=>{resolve=done;});
   return {promise,resolve};
 }
+
+test('Staging freezes gameplay systems only while no sibling loop needs them',async()=>{
+  const {create,sdk,applyGraphics,runCleanups}=nativeAppTest();
+  const app=create({animation:true,particles:true});
+  function actor(menu=false){
+    const e=new Entity('actor',app);
+    if (menu) e.tags.add('studyverse-ui');
+    app.root.addChild(e);
+    e.addComponent('anim',{playing:true});
+    e.addComponent('particlesystem',{numParticles:2,loop:true});
+    return e.particlesystem!.emitter!;
+  }
+  const game=actor(),ui=actor(true);
+  const check=(active:boolean)=>{
+    const before=game.simTimeTotal, menuBefore=ui.simTimeTotal;
+    app.update(1/60);
+    assert.equal(app.stats.frame.animEvaluated,active?2:1);
+    assert.equal(game.simTimeTotal>before,active);
+    assert.ok(ui.simTimeTotal>menuBefore);
+  };
+  const a=sdk.createLoop(()=>{}), b=sdk.createLoop(()=>{}), sibling=sdk.createLoop(()=>{});
+  const gate=stageGate(),controller=new AbortController();
+  const one=a.prepare(app,()=>gate.promise,controller.signal);
+  const two=b.prepare(app,()=>gate.promise);
+  for(let i=0;i<60;i++) check(false);
+  sibling.start(app);check(true);
+  sibling.stop();check(false);
+  controller.abort();check(false);
+  applyGraphics('high',{},false,true);
+  gate.resolve();
+  await Promise.all([assert.rejects(one,/interrupted/),two]);
+  check(false);
+  applyGraphics('auto');check(true);
+  await assert.rejects(a.prepare(app,()=>{check(false);throw Error('stage failed');}),/stage failed/);
+  check(true);
+  a.dispose();b.dispose();sibling.dispose();app.destroy();runCleanups();
+});
 
 test('Loading only draws on demand through staging and shader warmup, even with a frame cap',async t=>{
   const {app,sdk,applyGraphics,runCleanups}=performanceApp();
