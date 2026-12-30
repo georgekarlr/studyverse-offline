@@ -44,14 +44,15 @@ export const ADVANCED_GRAPHICS_SOURCE = String.raw`
   function applyEngine(binding){
     try {binding.apply();} catch (_e) {binding.dispose();}
   }
-  function updateCamera(frame){
+  function updateCamera(frame,commit=false){
     if (frame.enabled===false || !frame.app.graphicsDevice) return;
-    if (graphicsDepth) pendingFrames.add(frame);
-    else frame.update();
+    if (graphicsDepth && !commit) {pendingFrames.add(frame);return;}
+    frame.update();
+    appBindings.get(frame.app)?.redraw();
   }
   function commitCamera(frame){
-    if (pendingFrames.delete(frame) && frame.enabled!==false && frame.app.graphicsDevice) {
-      try {frame.update();} catch (_e) { /* Isolate a failed optional pass. */ }
+    if (pendingFrames.delete(frame)) {
+      try {updateCamera(frame,true);} catch (_e) { /* Isolate a failed optional pass. */ }
     }
   }
   function batchGraphics(apply){
@@ -244,10 +245,13 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
     binding?.effects.add(stop);
     component?.once?.('beforeremove',removed);
   }
-  function shadowSize(level,original){
-    if (level===null || level==='off') return original;
-    const size=level==='low' ? 512 : level==='medium' ? 1024 : 2048;
-    return gameRelief && !graphicsOverrides.shadows ? Math.min(original,size) : size;
+  // Automatic relief and an explicit Low choice share the same ceiling.
+  function shadowSize(original,level){
+    if (level==='low') return Math.min(512,original);
+    return level==='medium' ? 1024 : level==='high' ? 2048 : original;
+  }
+  function shadowEnabled(original,level){
+    return level===null || level==='low' ? original : level!=='off';
   }
   // Clustered omni and spot lights share one atlas. Apply the preset only
   // once per scene and restore the authored size after the last owner leaves.
@@ -257,8 +261,8 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
     const lighting=scene.lighting;
     if (!Number.isFinite(lighting?.shadowAtlasResolution)) return;
     if (!binding.atlas) {
-      const resize=managedNumber(()=>lighting.shadowAtlasResolution,
-        size=>{lighting.shadowAtlasResolution=size;},(start,level)=>shadowSize(level,start));
+      const size=managedSetting(lighting,'shadowAtlasResolution',shadowSize);
+      const resize=level=>{if (size(level)) binding.redraw();};
       binding.atlas={owners:0,resize,off:listenEffect('shadows',resize)};
     }
     const atlas=binding.atlas;
@@ -271,8 +275,9 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
     };
   }
   function installLight(binding,light,interval){
-    const cast=light.castShadows, resolution=light.shadowResolution;
+    const cast=managedSetting(light,'castShadows',shadowEnabled);
     const releaseAtlas=useShadowAtlas(binding,light);
+    const resize=!releaseAtlas && managedSetting(light,'shadowResolution',shadowSize);
     const realtime=binding?.library.SHADOWUPDATE_REALTIME;
     let unschedule;
     if (interval!==1 && realtime!=null && light.shadowUpdateMode===realtime && !light.shadowUpdateOverrides?.length) {
@@ -280,14 +285,9 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
       unschedule=binding.scheduleShadow(light,interval);
     }
     function apply(level){
-      const relief=gameRelief && !graphicsOverrides.shadows;
-      // Relief only caps authored shadows. Explicit choices stay in charge.
-      const enabled=level===null || relief ? cast : level!=='off';
-      if (light.castShadows!==enabled) light.castShadows=enabled;
-      if (!releaseAtlas && level!=='off') {
-        const size=shadowSize(level,resolution);
-        if (light.shadowResolution!==size) light.shadowResolution=size;
-      }
+      const changed=cast(level);
+      const resized=resize && level!=='off' && resize(level);
+      if (light.enabled!==false && (changed || (resized && light.castShadows))) binding?.redraw();
     }
     const off=listenEffect('shadows',apply);
     return function(destroying){
@@ -343,14 +343,11 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
     const aa=!options.antiAliasing && cameraAA(frame,binding?.library,device);
     const off=aa && listenEffect('antiAliasing',aa);
     if (scales) {
-      const value=managedNumber(()=>rendering.renderTargetScale,next=>{
-        rendering.renderTargetScale=next;
-        updateCamera(frame);
-        if (frame.enabled!==false) binding.redraw();
-      },(start,scale)=>scale===1 ? start : Math.max(.1,start*scale));
+      const value=managedSetting(rendering,'renderTargetScale',
+        (start,scale)=>scale===1 ? start : Math.max(.1,start*scale));
       binding.camera={frame,active:false,scale(scale){
         this.active=binding.sceneScale();
-        value(scale);
+        if (value(scale)) updateCamera(frame);
       }};
       sizeEngine(binding);
       binding.reset();

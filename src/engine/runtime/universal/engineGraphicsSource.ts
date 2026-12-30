@@ -45,14 +45,16 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
 
   // Track the game's own baseline, including changes made after initialization.
   // Repeated presets always scale that baseline, never the result of a preset.
-  function managedNumber(read,write,transform) {
-    var base = read(), last = base;
+  function managedSetting(target,key,transform) {
+    let base=target[key], last=base;
     return function(value) {
-      var current = read();
+      const current=target[key];
       if (!Object.is(current,last)) base = current;
-      var next = transform(base,value);
-      if (!Object.is(next,current)) write(next);
-      last = read();
+      const next=transform(base,value);
+      if (Object.is(next,current)) {last=current;return false;}
+      target[key]=next;
+      last=target[key];
+      return !Object.is(last,current);
     };
   }
   function scaledRatio(base,scale) {
@@ -293,13 +295,13 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       postEvent=listen(postEvent,active,'postrender',rendered);
       endEvent=listen(endEvent,timed,'frameend',endFrame);
     };
-    // A resized backing store loses its contents even if the game is idle.
-    // Only SDK-managed on-demand scenes need a one-shot native draw.
+    // Resizes and effect changes share one native draw. Leave manual
+    // applications and explicit requests made by the game alone.
     let resizeEvent, pendingRedraw=false;
     function redraw(){
       if (!held || app.xr?.active || !(binding.onDemand || binding.idle)) return;
       pendingRedraw=binding.idle || hostPaused || document.hidden || device.contextLost;
-      if (!pendingRedraw) app.renderNextFrame=true;
+      if (!pendingRedraw && !app.renderNextFrame) app.renderNextFrame=true;
     }
     binding.redraw=redraw;
     binding.syncPresentation=function(){
@@ -372,10 +374,8 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     binding.sampleAllowed=function(){
       return binding.sceneScale() || resizable && (binding.viewport ? binding.viewport.adaptive : binding.usesLoop());
     };
-    var ratio=binding.resolution && managedNumber(function(){return device.maxPixelRatio;},
-      function(value){device.maxPixelRatio=value;},function(base,scale){
-        return scale===1 ? base : scaledRatio(Math.min(base,window.devicePixelRatio || 1),scale);
-      });
+    var ratio=binding.resolution && managedSetting(device,'maxPixelRatio',(base,scale)=>
+      scale===1 ? base : scaledRatio(Math.min(base,window.devicePixelRatio || 1),scale));
     function applyScale() {
       const scene=binding.sceneScale();
       if (binding.camera) binding.camera.scale(scene && automaticGraphics ? graphicsScale : 1);

@@ -17,6 +17,7 @@ export function loadGuestSdkInMockEnv(overrides: {
   assetSource?: string;
   mapType?: MapConstructor;
   floatType?: Float64ArrayConstructor;
+  byteType?: Uint8ArrayConstructor;
 } = {}) {
   const cleanups: Array<() => void> = [];
   const docListeners = new Map<string, Set<(ev?: unknown) => void>>();
@@ -105,6 +106,7 @@ export function loadGuestSdkInMockEnv(overrides: {
     'ResizeObserver',
     'Map',
     'Float64Array',
+    'Uint8Array',
     `
     const globalThis = window;
     if (Worker) globalThis.Worker = Worker;
@@ -138,7 +140,8 @@ export function loadGuestSdkInMockEnv(overrides: {
     MockWorker,
     overrides.observer,
     overrides.mapType ?? Map,
-    overrides.floatType ?? Float64Array
+    overrides.floatType ?? Float64Array,
+    overrides.byteType ?? Uint8Array
   );
 
   return {
@@ -209,8 +212,8 @@ export function performanceApp(env=loadGuestSdkInMockEnv({launch:'sv-game:defaul
   return {...env,app,device,profiler};
 }
 
-export function nativeAppTest(assetSource='',deviceType:'webgl2'|'webgpu'='webgl2') {
-  const env=loadGuestSdkInMockEnv({assetSource});
+export function nativeAppTest(assetSource='',deviceType:'webgl2'|'webgpu'='webgl2',byteType?:Uint8ArrayConstructor) {
+  const env=loadGuestSdkInMockEnv({assetSource,byteType});
   const pc=env.bindPlayCanvas(PlayCanvas);
   // Use native systems and resource handlers with a CPU-only test device.
   const device=new PlayCanvas.NullGraphicsDevice();

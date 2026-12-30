@@ -733,7 +733,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     loadModel: (app, path, opts) => __loadEngineAsset(app, path, 'container', opts),
     loadSound: (app, path, opts) => __loadEngineAsset(app, path, 'audio', opts),
     ${options.manifest?.length ? `
-    streamBytes: __streamAsset,
+    streamBytes: (path,opts)=>__streamAsset(path,opts),
     readRanges: __readRanges,
     loadProgressive: __loadProgressive,
     createLod: __createLod,

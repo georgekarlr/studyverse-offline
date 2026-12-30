@@ -96,17 +96,31 @@ export const TEXTURE_RUNTIME = String.raw`
       __checkAssetWork(opts.signal);
       return true;
     }
-    // Reuse only the original pixels held for PlayCanvas device restoration.
-    // A temporary image reference lets the old GPU texture unload while the
-    // resize waits in the normal decoder lane. Never chain reduced images.
-    const donor=sources && edge>entry.limit && sources.get(__sourceKey(clean,opts,edge));
-    if (donor?.image && !donor.pending && Math.max(donor.image.width,donor.image.height)===edge) {
+    // Let a same-turn batch register the original even when it lists a
+    // smaller variant first. Wait outside both the read and decoder lanes.
+    const original=sources && edge>entry.limit && __sourceKey(clean,opts,edge);
+    if (original && !sources.has(original)) {
+      await Promise.resolve();
+      __checkAssetWork(opts.signal);
+    }
+    const donor=original && sources.get(original);
+    if (donor && donor!==entry.pixels) {
       donor.refs++;
       try {
-        const result=await __queueBitmap(opts,()=>{
-          if (select()) return __resizeOriginal(app,donor.image,entry.limit,opts.signal);
-        });
-        if (result || entry.redirect) return result;
+        // Pin the restore pixels independently of the native texture. The
+        // original may fail, unload or move to a smaller size while pending.
+        if (donor.pending) {
+          try { await __borrowBitmap(donor,opts.signal,opts); }
+          catch (_e) { /* Retry from verified bytes below. */ }
+          __checkAssetWork(opts.signal);
+        }
+        const image=donor.image;
+        if (!donor.pending && image && Math.max(image.width,image.height)===edge) {
+          const result=await __queueBitmap(opts,()=>{
+            if (select()) return __resizeOriginal(app,image,entry.limit,opts.signal);
+          });
+          if (result || entry.redirect) return result;
+        }
       } finally { __releasePixels(sources,donor); }
       __checkAssetWork(opts.signal);
     }

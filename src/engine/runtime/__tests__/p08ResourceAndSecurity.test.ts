@@ -1193,11 +1193,86 @@ test('An on-demand app redraws once after a native resize, scale change or resto
   app.fire('destroy');runCleanups();
 });
 
-test('Manual PlayCanvas applications keep control after resize and restoration',()=>{
-  const {app,sdk,device,runCleanups}=performanceApp();
+test('Native shadow and camera changes share one on-demand redraw and defer while paused',()=>{
+  const {app,sdk,applyGraphics,runCleanups}=performanceApp();
+  const loop=sdk.createLoop(()=>false,{requestRender:true,emitTelemetry:false});
+  loop.start(app);
+  let updates=0;
+  const frame={app,rendering:{renderTargetScale:1,samples:1},update(){updates++;}};
+  const sun={system:{app},castShadows:true,shadowResolution:128,shadowUpdateMode:2};
+  const off=sdk.registerGraphicsEffects({cameraFrame:frame,shadowLights:[sun]});
+  const set=(shadows:string,antiAliasing:string)=>applyGraphics('auto',{dynamic:'off',shadows,antiAliasing});
+  function idle(draws:number){
+    for (let i=0;i<10;i++) app.step(16);
+    assert.equal(app.draws,draws);
+    assert.equal(app.renderNextFrame,false);
+  }
+  set('low','off');idle(0);
+  set('off','off');idle(1);
+  set('off','high');idle(2);
+  set('off','high');idle(2);
+  set('medium','off');idle(3);
+  assert.equal(updates,2);
+  loop.pause();
+  set('high','high');idle(3);
+  loop.resume();idle(4);
+  off();idle(5);
+  loop.dispose();app.fire('destroy');runCleanups();
+});
+
+test('An atlas-only change refreshes the managed scene once across all its owners',()=>{
+  const {app,sdk,applyGraphics,runCleanups}=performanceApp();
+  const lighting={shadowAtlasResolution:4096};
+  Object.assign(app.scene,{clusteredLightingEnabled:true,lighting});
+  const loop=sdk.createLoop(()=>false,{requestRender:true,emitTelemetry:false});
+  loop.start(app);
+  const register=(type:string)=>sdk.registerGraphicsEffects({shadowLights:[
+    {type,system:{app},castShadows:true,shadowResolution:256,shadowUpdateMode:2},
+  ]});
+  const point=register('omni'),spot=register('spot');
+  applyGraphics('auto',{dynamic:'off',shadows:'low'});
+  app.step(16);app.step(16);
+  assert.deepEqual([lighting.shadowAtlasResolution,app.draws],[512,1]);
+  point();app.step(16);
+  assert.equal(app.draws,1);
+  spot();app.step(16);app.step(16);
+  assert.deepEqual([lighting.shadowAtlasResolution,app.draws],[4096,2]);
+  loop.dispose();app.fire('destroy');runCleanups();
+});
+
+test('Low caps the authored map and atlas and keeps disabled shadows off',()=>{
+  const {app,sdk,applyGraphics,runCleanups}=performanceApp();
+  const lighting={shadowAtlasResolution:256};
+  Object.assign(app.scene,{clusteredLightingEnabled:true,lighting});
+  const light=(shadowResolution:number,castShadows=true,type='directional')=>({
+    system:{app},type,castShadows,shadowResolution,shadowUpdateMode:2,
+  });
+  const tiny=light(128),large=light(4096),disabled=light(256,false),spot=light(1024,true,'spot');
+  const off=sdk.registerGraphicsEffects({shadowLights:[tiny,large,disabled,spot]});
+  const values=()=>[tiny.shadowResolution,large.shadowResolution,disabled.castShadows,lighting.shadowAtlasResolution];
+  applyGraphics('auto',{shadows:'low'});
+  assert.deepEqual(values(),[128,512,false,256]);
+  applyGraphics('auto',{shadows:'high'});
+  assert.deepEqual(values(),[2048,2048,true,2048]);
+  applyGraphics('auto',{shadows:'low'});
+  assert.deepEqual(values(),[128,512,false,256]);
+  tiny.shadowResolution=64;
+  lighting.shadowAtlasResolution=128;
+  applyGraphics('auto',{shadows:'medium'});
+  off();
+  assert.deepEqual(values(),[64,4096,false,128]);
+  app.fire('destroy');runCleanups();
+});
+
+test('Manual PlayCanvas applications keep control after effects, resize and restoration',()=>{
+  const {app,sdk,device,applyGraphics,runCleanups}=performanceApp();
   app.autoRender=false;
   const loop=sdk.createLoop(()=>false,{requestRender:true});
   loop.start(app);
+  const frame={app,rendering:{samples:1,renderTargetScale:1},update(){}};
+  const sun={system:{app},castShadows:true,shadowResolution:128,shadowUpdateMode:2};
+  sdk.registerGraphicsEffects({cameraFrame:frame,shadowLights:[sun]});
+  applyGraphics('auto',{shadows:'off',antiAliasing:'high'});
   device.fire('resizecanvas',600,400);
   device.fire('devicerestored');
   app.step(16);
@@ -1430,10 +1505,10 @@ test('PlayCanvas evaluates rigid tracks and gameplay pause preserves authored an
   app.destroy();runCleanups();
 });
 
-test('SDK 4.32 profiles install only their selected PlayCanvas systems and loaders',()=>{
+test('SDK 4.33 profiles install only their selected PlayCanvas systems and loaders',()=>{
   for (const profile of ['lightweight-2d',undefined]) {
     const {sdk,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'4.32.0');
+    assert.equal(sdk.SDK_VERSION,'4.33.0');
     const app=create({profile});
     assert.ok(app instanceof PlayCanvas.AppBase);
     const world=profile!=='lightweight-2d';

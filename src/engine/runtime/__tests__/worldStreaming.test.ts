@@ -318,6 +318,7 @@ function worldTextures(t:TestContext,edge=32,tile=edge){
     const createImageBitmap=async(_source,options)=>{
       const width=options.resizeWidth??(_source.parts[0].byteLength===2?${tile}:${edge});
       window.decodes.push(width);
+      if (!_source.width && window.onDecode) await window.onDecode();
       if (_source.width) {
         window.resizes.push(_source.width);
         if (window.onResize) await window.onResize();
@@ -813,6 +814,103 @@ test('A retained full-size image supplies smaller variants without another trans
   assert.equal(app.assets.list().length,0);
 });
 
+for (const timing of ['read','decode','smaller first']) test(
+  'Overlapping raster sizes reuse one original during '+timing,async t=>{
+    const {start,complete,mockWindow,requests,app}=worldTextures(t,2048);
+    const path='tile.png';
+    let resume!:()=>void;
+    mockWindow.onDecode=()=>new Promise<void>(resolve=>{resume=resolve;});
+    const medium=()=>start(path,{maxSize:1024,srgb:false});
+    const first=timing==='smaller first' ? medium() : null;
+    const original=start(path,{original:true});
+    if (!first) await turn();
+    if (timing==='decode') {complete(0);await turn();}
+    const smaller=first || medium();
+    const last=start(path,{maxSize:512,mipmaps:false});
+    await turn();
+    assert.equal(requests.length,1);
+    if (timing!=='decode') {complete(0);await turn();}
+    assert.deepEqual(mockWindow.decodes,[2048]);
+    resume();
+    const handles=await Promise.all([original,smaller,last]);
+    assert.equal(requests.length,1);
+    assert.deepEqual(mockWindow.resizes,[2048,2048]);
+    assert.deepEqual(mockWindow.decodes.slice().sort((a:number,b:number)=>b-a),[2048,1024,512]);
+    assert.equal(new Set(handles.map(h=>h.texture)).size,3);
+    for (const handle of handles) handle.dispose();
+    assert.deepEqual(mockWindow.closedImages,[2048,1024,512]);
+    assert.equal(app.assets.list().length,0);
+  });
+
+test('Cancelling a waiting resize leaves the original and its other borrowers alive',async t=>{
+  const {start,complete,mockWindow,requests,app}=worldTextures(t,2048);
+  const controller=new AbortController();
+  const original=start('tile.png',{original:true});
+  const cancelled=assert.rejects(start('tile.png',{maxSize:512,signal:controller.signal}),/aborted/);
+  const kept=start('tile.png',{maxSize:1024});
+  await turn();
+  controller.abort();await cancelled;
+  complete(0);
+  const handles=await Promise.all([original,kept]);
+  assert.deepEqual(mockWindow.decodes,[2048,1024]);
+  assert.deepEqual(mockWindow.resizes,[2048]);
+  assert.equal(requests.length,1);
+  for (const handle of handles) handle.dispose();
+  assert.deepEqual(mockWindow.closedImages,[2048,1024]);
+  assert.equal(app.assets.list().length,0);
+});
+
+test('A failed pending original releases its pixels and lets the smaller request retry',async t=>{
+  const {start,complete,mockWindow,requests,app}=worldTextures(t,2048);
+  mockWindow.onDecode=()=>{throw Error('Cannot decode original');};
+  const original=assert.rejects(start('tile.png',{original:true}),/Cannot decode original/);
+  const small=start('tile.png',{maxSize:512});
+  await turn();complete(0);
+  await original;await turn();
+  assert.equal(requests.length,2);
+  mockWindow.onDecode=null;
+  complete(1);
+  const handle=await small;
+  assert.deepEqual(mockWindow.decodes,[2048,512]);
+  assert.deepEqual(mockWindow.resizes,[]);
+  handle.dispose();
+  assert.equal(app.assets.list().length,0);
+});
+
+test('Private and different-revision sizes never borrow a pending original',async t=>{
+  const {start,complete,mockWindow,requests,app}=worldTextures(t,2048);
+  const handles=Promise.all([
+    start('tile.png',{original:true,revision:'a'}),
+    start('tile.png',{maxSize:1024,revision:'a',shared:false}),
+    start('tile.png',{maxSize:512,revision:'b'}),
+  ]);
+  await turn();
+  assert.equal(requests.length,2);
+  complete(0);complete(1);
+  for (const handle of await handles) handle.dispose();
+  assert.deepEqual(mockWindow.resizes,[]);
+  assert.equal(app.assets.list().length,0);
+});
+
+test('A pending original retargeted by quality cannot supply a second reduction',async t=>{
+  const {api,start,complete,mockWindow,requests,app}=worldTextures(t,2048);
+  api.setTextureQuality('original');
+  const pending=start('tile.png',{});
+  const small=start('tile.png',{maxSize:512});
+  await turn();
+  api.setTextureQuality('performance');
+  complete(0);
+  const scaled=await pending;
+  await turn();
+  assert.equal(requests.length,2);
+  complete(1);
+  const other=await small;
+  assert.deepEqual(mockWindow.decodes,[1024,512]);
+  assert.deepEqual(mockWindow.resizes,[]);
+  scaled.dispose();other.dispose();
+  assert.equal(app.assets.list().length,0);
+});
+
 test('An in-flight resize keeps the original image alive until cancellation settles',async t=>{
   const {start,complete,mockWindow,app,requests}=worldTextures(t,2048);
   const original=start('tile.png',{original:true});
@@ -988,7 +1086,13 @@ function streamedDds(t:TestContext,edge=2048,format:number=PIXELFORMAT_DXT1) {
   const {path,bytes}=asset;
   for (let i=128;i<bytes.length;i++) bytes[i]=(i*7+(i>>16))%251;
   const source=buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest:[asset]});
-  const {device,mockWindow,create,runCleanups,sdk}=nativeAppTest(source+';window.deliver=__onAssetBrokerMessage;');
+  const allocations:number[]=[];
+  const byteType=new Proxy(Uint8Array,{construct(target,args){
+    if (typeof args[0]==='number' && args[0]>=MiB) allocations.push(args[0]);
+    return Reflect.construct(target,args);
+  }});
+  const {device,mockWindow,create,runCleanups,sdk}=nativeAppTest(
+    source+';window.deliver=__onAssetBrokerMessage;','webgl2',byteType);
   Object.assign(device,{maxTextureSize:4096,extCompressedTextureS3TC:true});
   mockWindow.__STUDYVERSE_POLICY__={workingSetBudgetBytes:128*MiB};
   const app=create(),calls:number[]=[],uploads:number[]=[];
@@ -1013,7 +1117,7 @@ function streamedDds(t:TestContext,edge=2048,format:number=PIXELFORMAT_DXT1) {
     loadAsset:(_key:string,signal:AbortSignal,priority:string,revision:string)=>load({signal,priority,revision})});
   api.setTextureQuality('original');
   t.after(()=>{app.destroy();api.dispose();runCleanups();});
-  return {app,api,load,world,calls,uploads,path,bus,bytes};
+  return {app,api,load,world,calls,uploads,path,bus,bytes,allocations};
 }
 
 for(const at of [1,2]) test('Shared DDS quality drop during '+(at===1?'header':'full transfer')+' uploads once',async t=>{
@@ -1024,26 +1128,41 @@ for(const at of [1,2]) test('Shared DDS quality drop during '+(at===1?'header':'
   assert.equal(a.getResource(path).texture,b.getResource(path).texture);
   assert.equal(a.getResource(path).width,1024);
   assert.deepEqual(uploads,[1024]);
-  assert.deepEqual(calls,at===1 ? [128,699064] : [128,MiB,MiB,699192]);
+  assert.deepEqual(calls,at===1 ? [128,699064] : [128,MiB,699064]);
   a.dispose();b.dispose();
   assert.equal(app.assets.list().length,0);
 });
 
 test('A large DDS drops the rest of the full read and retries at full size without stale cache data',async t=>{
-  const {load,api,bus,calls,uploads,bytes,app}=streamedDds(t,4096);
+  const {load,api,bus,calls,uploads,bytes,app,allocations}=streamedDds(t,4096);
   bus.afterRead=n=>{if (n===2) api.setTextureQuality('performance');};
   const [a,b]=await Promise.all([load(),load()]);
   assert.equal(a.texture,b.texture);
   assert.deepEqual(uploads,[1024]);
-  assert.deepEqual(calls,[128,MiB,MiB,a.gpuBytes]);
+  assert.deepEqual(calls,[128,MiB,a.gpuBytes]);
   assert.deepEqual(a.texture.getSource(0),bytes.subarray(bytes.length-a.gpuBytes,bytes.length-a.gpuBytes+MiB/2));
   a.dispose();b.dispose();
   const previous=calls.length;
   const retry=await load({original:true});
   assert.equal(calls.slice(previous).reduce((n,v)=>n+v,0),bytes.length);
   assert.equal(retry.width,4096);
+  assert.deepEqual(allocations,[bytes.length]);
   retry.dispose();
   assert.equal(app.assets.list().length,0);
+});
+
+test('A DDS downgrade from progress skips read-ahead and the abandoned full buffer',async t=>{
+  const {load,api,calls,uploads,allocations}=streamedDds(t,4096);
+  const progress:number[]=[];
+  const handle=await load({onProgress:(offset:number)=>{
+    progress.push(offset);
+    api.setTextureQuality('performance');
+  }});
+  assert.deepEqual(progress,[MiB]);
+  assert.deepEqual(allocations,[]);
+  assert.deepEqual(calls,[128,MiB,handle.gpuBytes]);
+  assert.deepEqual(uploads,[1024]);
+  handle.dispose();
 });
 
 test('A simultaneous raw reader keeps every DDS byte after automatic quality drops',async t=>{
@@ -1102,6 +1221,7 @@ for(const cancel of [false,true]) test('Only live explicit DDS requests keep the
   flush();
   const handle=await next;
   assert.deepEqual(uploads,[cancel?1024:2048]);
+  if (cancel) assert.deepEqual(calls,[128,MiB,handle.gpuBytes]);
   if (!cancel) {
     const fixed=await first;
     assert.equal(fixed.width,2048);
@@ -1202,14 +1322,15 @@ test('An idle world DDS supplies smaller levels when upgrading within the budget
 });
 
 test('A DDS promotion returns to its live donor when quality drops mid-level',async t=>{
-  const {api,load,bus,calls,uploads,app}=streamedDds(t,4096);
+  const {api,load,bus,calls,uploads,app,allocations}=streamedDds(t,4096);
   const small=await load({maxSize:1024});
   const start=calls.length;
   bus.afterRead=n=>{if (n===start+1) api.setTextureQuality('performance');};
   const next=await load();
   assert.equal(small.texture,next.texture);
   assert.deepEqual(uploads,[1024]);
-  assert.ok(calls.length<=start+2);
+  assert.deepEqual(calls.slice(start),[MiB]);
+  assert.deepEqual(allocations,[]);
   next.dispose();small.dispose();
   assert.equal(app.assets.list().length,0);
 });

@@ -823,7 +823,7 @@ test('Overlapping light groups keep one shadow schedule until the final release'
   assert.equal(count(),4);
   first();first();
   assert.equal(count(),4);
-  assert.equal(light.shadowResolution,512);
+  assert.equal(light.shadowResolution,256);
   applyGraphics('high',{shadows:'medium'});
   assert.equal(light.shadowResolution,1024);
   second();

@@ -19,7 +19,7 @@ export const LARGE_GAME_RUNTIME = String.raw`
       await new Promise(resolve => setTimeout(resolve,Math.ceil((length-__streamCredit)*1000/(30*__chunkBytes))));
     }
   }
-  async function* __streamAsset(path, opts = {}) {
+  async function* __streamAsset(path, opts = {}, stop) {
     const clean = __normAssetPath(path);
     const entry = __assetManifest.get(clean);
     if (!entry) throw Error('Choose a declared asset.');
@@ -45,6 +45,12 @@ export const LARGE_GAME_RUNTIME = String.raw`
         const bytes=await (ahead || read(at,'stream'));
         ahead=null;
         __checkAssetWork(signal);
+        // Quality and live callers can change during the transfer. Decide
+        // before spending broker credit or allocating a destination buffer.
+        if (stop) {
+          if (stop(at-start+bytes.byteLength)) return;
+          __checkAssetWork(signal);
+        }
         const next=at+__chunkBytes;
         // A speculative read must start now or wait for actual demand. Never
         // leave a credit timer that can issue a new request during a pause.
@@ -100,6 +106,23 @@ export const LARGE_GAME_RUNTIME = String.raw`
     return result;
   }
 
+  // Both full assets and individual mip levels have exact bounds. Keep
+  // a single private range as-is and allocate longer buffers on demand.
+  async function __collectStream(path,opts,stop) {
+    let out,offset=0,stopped=false;
+    const received=through=>(stopped=stop(through));
+    for await (const part of __streamAsset(path,opts,received)) {
+      if (part.length===opts.length) return part;
+      out ??= new Uint8Array(opts.length);
+      out.set(part,offset);
+      offset+=part.length;
+    }
+    if (stopped) return null;
+    __checkAssetWork(opts.signal);
+    if (offset!==opts.length) throw Error('Incomplete asset stream.');
+    return out;
+  }
+
   // A progressive prefetch and a native decoder share the same full-read
   // transaction. Only the individual chunks occupy host transfer slots.
   function __readLargeAsset(path,size,revision,coalesceKey,opts,consume,stop) {
@@ -110,29 +133,20 @@ export const LARGE_GAME_RUNTIME = String.raw`
     const tx={kind:'stream',path,revision,coalesceKey,callers:[],controller};
     __inflightByKey.set(coalesceKey,tx);
     const result=__attachCallerToTx(tx,opts,consume,stop);
-    const stream={signal,revision,cache:opts?.cache,readAhead:opts?.readAhead,
+    const stream={signal,revision,length:size,cache:opts?.cache,readAhead:opts?.readAhead,
       get priority(){return tx.background ? 'background' : 'required';}};
-    __queueLargeRead(stream,async()=>{
-      const out=new Uint8Array(size);
-      let offset=0;
+    function unneeded(through){
+      // Only a sole decoder may shorten a transfer. Progress callbacks may
+      // add or cancel readers, so inspect the live callers afterwards.
+      if (through && tx.progress) for (const report of tx.progress) report(through,size);
+      const shouldStop=tx.callers.length===1 && tx.callers[0].stop;
+      if (!shouldStop || !shouldStop(through)) return false;
+      if (__inflightByKey.get(coalesceKey)===tx) __inflightByKey.delete(coalesceKey);
+      return true;
+    }
+    __queueLargeRead(stream,()=>{
       stream.readAhead ??= !tx.background;
-      for await (const part of __streamAsset(path,stream)) {
-        out.set(part,offset);
-        offset+=part.length;
-        // A callback may cancel itself or another reader during iteration.
-        if (tx.progress) for (const report of tx.progress) report(offset,size);
-        // Only a sole decoder may shorten its transfer. Check the live
-        // caller after progress callbacks, which can join or cancel readers.
-        const shouldStop=tx.callers.length===1 && tx.callers[0].stop;
-        if (shouldStop && shouldStop(offset+(stream.readAhead ? __chunkBytes : 0))) {
-          // Retire the full-read key before the iterator cancels read-ahead.
-          __inflightByKey.delete(coalesceKey);
-          return null;
-        }
-      }
-      __checkAssetWork(signal);
-      if (offset!==size) throw Error('Incomplete asset stream.');
-      return out;
+      return unneeded(0) ? null : __collectStream(path,stream,unneeded);
     }).then(bytes=>__settleTxSuccess(tx,bytes),error=>__settleTxFailure(tx,error));
     return result;
   }
@@ -387,7 +401,7 @@ export const LARGE_GAME_RUNTIME = String.raw`
     let bytes=donor?.bytes;
     if (!whole && !bytes && (selection.native || (!first && length<=__chunkBytes) || preferWhole)) {
       // Probe without moving the registry key while the full read is shared.
-      // Skip only if the new first level lies beyond the current read-ahead.
+      // Skip only if the new first level lies beyond the received bytes.
       whole=await __readWholeDds(clean,opts,selection.native && (through=>
         mips[selectLevel(mips,first,true)].offset>through+128));
       if (!whole) {
@@ -454,20 +468,14 @@ export const LARGE_GAME_RUNTIME = String.raw`
           selected=selectLevel(mips,selected);
           if (selected<0) return;
           if (i<selected) break;
-          const data=new Uint8Array(mip.length);
-          let at=0;
-          for await (const part of __streamAsset(clean,{...mip,signal:opts.signal,priority:opts.priority,revision:opts.revision,readAhead:true})) {
+          const data=await __collectStream(clean,{...mip,signal:opts.signal,priority:opts.priority,
+            revision:opts.revision,readAhead:true},()=>{
             if (released || device.contextLost) throw Error('Texture upload stopped.');
-            data.set(part,at);
-            at+=part.length;
-            if (at<mip.length) {
-              selected=selectLevel(mips,selected);
-              if (selected<0) return;
-              if (i<selected) break;
-            }
-          }
+            selected=selectLevel(mips,selected);
+            return selected<0 || i<selected;
+          });
+          if (selected<0) return;
           if (i<selected) break;
-          if (at!==mip.length) throw Error('Incomplete texture.');
           levels[i-first]=data;
         }
         if (released || device.contextLost || opts.signal.aborted) throw Error('Texture upload stopped.');
