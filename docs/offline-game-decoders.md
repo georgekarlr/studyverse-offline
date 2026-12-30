@@ -6,23 +6,23 @@ The game sandbox supplies one external package, `playcanvas`. The optional `stud
 
 | Previous dependency or API | Action |
 | --- | --- |
-| Matter.js, Rapier, or `createPhysicsSleep` | Review the movement model. Use PlayCanvas transforms, bounding boxes, spheres and rays with bounded fixed steps for simple collisions. Full rigid-body dynamics require a separate physics library and are unavailable here. |
-| Draco or Meshopt decoding | Export self-contained, uncompressed GLB models before import. Load with `StudyVerseAssets.loadModel(app, path)` and instantiate the render entity. |
-| Basis or KTX2 transcoding | Export raster textures or DDS with authored mip levels. Existing KTX2 bytes can still be stored and exported. |
-| `pc.Application` | Use `createPlayCanvasApp(pc, canvas, {graphicsDevice})` or configure `pc.AppBase` with `pc.AppOptions` and the required systems and handlers. |
-| `bindGraphicsEngine` | Import `playcanvas` directly. The compiler connects the engine to StudyVerse once per sandbox. |
+| Matter.js, Rapier, or `createPhysicsSleep` | For simple collisions use PlayCanvas bounds and rays. For rigid bodies, add the collision and rigid body systems and set `options.physicsWorld = new AmmoPhysicsWorld()`. Use a named import to include offline physics. |
+| Draco or Meshopt decoding | The editor expands supported indexed Draco triangle meshes at import. Export Meshopt models without compression. |
+| Basis or KTX2 transcoding | Import `loadKtx2` by name. Flat Basis textures with mipmaps use a shared offline worker where supported. Each world transition checks the selected mip and accounts for decoded GPU bytes. |
+| `pc.Application` or the retired SDK factory | Initialize `AppBase` with `AppOptions` and only the required systems and handlers. |
+| `bindGraphicsEngine` | Call `registerPlayCanvasApp(app)` immediately after `app.init(options)` for managed services. |
 | `loadTextureBitmap` | Use `await StudyVerseAssets.loadTexture(app, path, options)`. Assign the returned handle’s `texture` to a material and call `dispose()` on the handle when finished. |
 | `reportTextureSavings` | Remove manual reports. StudyVerse records savings during resizing. |
 | `getImageUrl(path)` | Use `await StudyVerseAssets.loadTexture(app, path)` for PlayCanvas textures. For an HTML image, use `await StudyVerseAssets.getObjectUrl(path)` and release the path when finished. |
 | `getGlbBytes(path)` | Use `await StudyVerseAssets.loadModel(app, path)` for PlayCanvas models or `await StudyVerseAssets.readBytes(path)` for a private copy of the data. |
 | `loadDds`, `fitColorMap` or manual texture uploads | Use `StudyVerseAssets.loadTexture(app, path, options)`. Choose linear sampling for data maps with `srgb: false`. |
 | Canvas loss listeners or a raw GPU device | Pass the PlayCanvas application to `attachContextLossHandler`. Use its loss, rebuild and restoration hooks. |
-| `advanced-3d` | Use `standard-3d` and enable only the native features the scene uses with `sprites: true`, `particles: true` and `batching: true`. |
+| Application presets | Copy a native PlayCanvas starter from Details in the JavaScript editor and edit its imports. |
 | A separate browser frame loop | For new projects, start the application once and attach a capped SDK loop with `loop.start(app)`. |
 
-SDK 4.43.0 rejects earlier SDK locks. Rebuild projects with the current SDK and PlayCanvas packages.
+SDK 6.0.0 rejects earlier SDK locks. Rebuild projects with the current SDK and PlayCanvas packages.
 
-For the smaller AppBase build, use named imports such as `import { createGraphicsDevice, Entity } from "playcanvas"` and call `createPlayCanvasApp(canvas, {graphicsDevice, profile})` with the device returned by the factory. The compiler checks all imports and re-exports. Namespace, default, wildcard, dynamic or unsupported compact imports select the full build. The existing `createPlayCanvasApp(pc, canvas, options)` signature is still supported. Offline preparation keeps the full build available as a fallback. Both variants use the same engine version. The guest includes DDS and raster decoders only for declared formats, including embedded GLB images when present or unknown.
+Use named imports for the smallest offline build. Namespace, wildcard or dynamic imports can require the full engine. A pure PlayCanvas project needs no SDK hooks. For managed projects call `registerPlayCanvasApp(app)` before installing gameplay listeners. Start one application and destroy it on exit. Call asset helpers directly on `StudyVerseAssets` so the compiler can omit unused streaming, progressive loading and LOD code.
 
 Use `detectCapabilities(device)` to read `webgl2` and `webgpu` for the active renderer, `webgpuApi` for browser API availability and `recommendedMaxDpr` for the suggested pixel ratio limit. Each PlayCanvas device reports initialization once. The SDK reads current limits and policy without probing adapters. Resolve retired imports, opt into required systems and rebuild with the current packages. Previously exported runnable games retain their own code until rebuilt. Local WebAssembly jobs remain available only when the project declares a WebAssembly asset. No physics or decoder package is downloaded for them.
 
@@ -107,9 +107,9 @@ With automatic graphics, Performance and Battery Saver select Low for registered
 
 At first registration, `shadowLights` skips lights with `castShadows: false`. They use no SDK shadow schedule, removal listener or atlas settings. If a light becomes a caster later, enable shadows and register it then. Off temporarily suppresses registered casters. Other groups can still share them while Off is selected. A disabled light or parent leaves the schedule until PlayCanvas enables it again. Disabling `app.scene.lighting.shadowsEnabled` in a clustered scene suspends local shadow scheduling while directional lights continue. Local maps refresh on the first draw after reactivation. Low shadows and automatic shadow relief cap registered directional maps and the shared clustered light atlas at 512 pixels. Smaller authored sizes stay intact. Medium and High still select 1024 and 2048 pixels respectively.
 
-SDK profiles omit sound and model animation by default. Set `audio: true` for sound and `animation: true` for AnimComponent. For `standard-3d` scenes with only unlit materials or baked lighting, pass `unlit: true` at startup to omit the light system while keeping GLB loading. The stock `lightweight-2d` profile uses unlit sprites. Both modes disable clustered lighting on WebGL2. WebGPU requires clusters, so only clustered shadows are disabled. For lit sprites, add `pc.LightComponentSystem` to `componentSystems` before initialization. Native `pc.AppOptions` uses the systems and handlers you supply.
+Use `SoundManager`, `SoundComponentSystem`, `AudioListenerComponentSystem` and `AudioHandler` for audio. Add `AnimComponentSystem` for animated models. For baked 3D and unlit sprites omit `LightComponentSystem`. Disable clustered lighting on WebGL2 or clustered shadows on WebGPU before the first draw.
 
-For a lit profile, `lighting: { maxLights: 16, maxLightsPerCell: 8 }` allocates for up to 16 visible local lights with up to 8 affecting a single cluster cell. Size both limits for peak demand. Lower limits reduce texture uploads but can omit lights. `maxLights` accepts an integer from 1 through `Math.min(65535, device.maxTextureSize - 1)`. `maxLightsPerCell` accepts 1 through the smaller of the total and 255. Supplying only a total also caps each cell at that smaller value. Supplying only a cell limit leaves the native total unchanged. Omit `lighting` for PlayCanvas defaults. Graphics presets never rewrite these limits. With native `pc.AppOptions`, configure `app.scene.lighting` directly before rendering.
+For a lit scene with 16 visible local lights and up to eight lights per cluster cell, set `app.scene.lighting.maxLights = 16` and `app.scene.lighting.maxLightsPerCell = 8` before the first draw. Underestimating either can omit lights. Leave the defaults when peak demand is unknown.
 
 Replace `createAudio` and generated tones with local clips. Prepare each sound slot once and play it after user interaction.
 
@@ -122,7 +122,7 @@ export async function prepareCue(app, entity, path, signal) {
 }
 ```
 
-The SDK rejects `animations` and `particles` in `registerGameplayMotion`. Remove both keys and drop the registration if no sprites or sounds remain. Keep `animation: true` and `particles: true` in profiles that use those native systems.
+Use `registerGameplayMotion` for gameplay sprite clips and sound slots. Native physics, animation and particle systems follow the pause state of the registered application. A suspended rigid-body system holds its clock at zero and restores the prior speed on resume.
 
 Native gameplay animations and particles pause during host suspension, while hidden or when all active SDK loops pause. During suspension, the native animation and particle systems update only UI effects. System callbacks retain their original order across loading, pauses and resume. The SDK leaves component settings and playback flags intact, so clones inherit authored state. Assigning a track, enabling an actor or calling `play()` or `resume()` on a gameplay emitter takes effect in simulation once all holds clear. Components disabled or paused by the project stay that way. Tag the component’s entity with `entity.tags.add("studyverse-ui")` before setup to keep a menu effect running. A visual component on `layers: [pc.LAYERID_UI]` alone is also exempt.
 

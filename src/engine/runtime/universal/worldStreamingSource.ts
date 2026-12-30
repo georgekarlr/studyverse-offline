@@ -89,6 +89,11 @@ export const WORLD_STREAMING_SOURCE = String.raw`
     function compatible(path,old,next) {
       if (old.device!==next.device || old.app!==next.app || old.revision!==next.revision) return false;
       if (old.cap===next.cap) return true;
+      if (/\.ktx2$/i.test(path)) {
+        if (typeof __ktxLayout!=='function') return false;
+        const layout=__ktxLayout(next.device,metadata(path),next.cap);
+        return !!layout && layout.first===__ktxLayout(old.device,metadata(path),old.cap)?.first;
+      }
       const meta=metadata(path), type=meta?.mimeType || meta?.mediaType;
       if (/\.dds$/i.test(path)) {
         const levels=meta && typeof __ddsLayouts!=='undefined' && __ddsLayouts.get(meta)?.mips;
@@ -169,6 +174,11 @@ export const WORLD_STREAMING_SOURCE = String.raw`
         const mip=layout.mips[__ddsFirstLevel(device,layout.mips,cap,false)];
         return __registeredTexture(app,path,true,meta,Math.max(mip.w,mip.h),base);
       }
+      if (/\.ktx2$/i.test(path) && typeof __ktxLayout==='function') {
+        const layout=__ktxLayout(device,meta,cap);
+        if (layout) return __registeredTexture(app,path,true,meta,layout.edge,__textureBase(path,revision,false));
+        return;
+      }
       if (meta && __rasterTypes.has(meta.mimeType || meta.mediaType))
         return __registeredTexture(app,path,false,meta,cap,__textureBase(path,revision,false));
     }
@@ -208,7 +218,7 @@ export const WORLD_STREAMING_SOURCE = String.raw`
           old.revision!==selection.revision) return false;
       if (hit.resource?.type==='container') return registeredModel(path,old)===hit.resource;
       const texture=hit.resource?.texture;
-      if (!texture) return false;
+      if (!texture || /\.ktx2$/i.test(path)) return false;
       const dds=/\.dds$/i.test(path);
       if (old.cap<=selection.cap && !dds) return false;
       if (registeredTexture(path,old)?.asset.resource!==texture) return false;
@@ -574,7 +584,11 @@ export const WORLD_STREAMING_SOURCE = String.raw`
       if (selection.bytes) return selection.bytes;
       const meta=metadata(path), type=meta?.mimeType || meta?.mediaType;
       const {app,device,cap,revision}=selection, pc=bindingFor(app)?.library;
-      // Never substitute encoded file size for unknown GLB or DDS residency.
+      // Encoded byte lengths do not describe texture residency.
+      if (/\.ktx2$/i.test(path)) {
+        if (!device || typeof __ktxLayout!=='function') return Infinity;
+        return __ktxLayout(device,meta,cap)?.gpuBytes ?? Infinity;
+      }
       if (/\.dds$/i.test(path)) {
         if (typeof __ddsLayouts==='undefined' || !device?.extCompressedTextureS3TC || !pc?.TextureUtils || !cap || !meta) return Infinity;
         let layout=__ddsLayouts.get(meta);

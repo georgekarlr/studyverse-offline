@@ -13,7 +13,8 @@ interface ModelImage {
 export interface AssetLayout {
   readonly width?: number;
   readonly height?: number;
-  /** Preflight facts for flat block-compressed DDS surfaces. */
+  /** Authored mip counts for compressed texture planning. */
+  readonly ktx2?: {readonly mipCount: number};
   readonly dds?: {readonly fourCC: number; readonly mipCount: number};
   readonly modelGpu?: {
     readonly geometryBytes: number;
@@ -57,6 +58,11 @@ export function assetLayout(asset: AssetLayout): AssetLayout {
       if (images) return {modelGpu: Object.freeze({geometryBytes, uint8Indices, images})};
     }
   }
+  const count=asset.ktx2?.mipCount;
+  if (count && width && height && Number.isInteger(count) && count>0 &&
+      count<=1+Math.floor(Math.log2(Math.max(width,height))) &&
+      Number.isInteger(width) && Number.isInteger(height) && width>0 && height>0 && width<=8192 && height<=8192)
+    return {width,height,ktx2:Object.freeze({mipCount:count})};
   if (dds && width && height && Number.isInteger(width) && Number.isInteger(height) &&
       width > 0 && height > 0 && width <= 8192 && height <= 8192 &&
       Number.isInteger(dds.mipCount) && dds.mipCount > 0 &&

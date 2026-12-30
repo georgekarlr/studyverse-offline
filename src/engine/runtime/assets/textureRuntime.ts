@@ -451,9 +451,7 @@ export const TEXTURE_RUNTIME = String.raw`
       if (typeof opts.basis!=='function' || (meta.mimeType || meta.mediaType)!=='image/ktx2')
         throw Error('Use the named loadKtx2 SDK import for KTX2 textures.');
       const base=__textureBase(clean,__assetRevision(opts),false,opts);
-      const edge=Math.max(meta.width||0,meta.height||0);
-      let level=edge || cap;
-      while (level>cap) level>>=1;
+      const level=__ktxLayout(app.graphicsDevice,meta,cap)?.edge ?? cap;
       return __acquireTexture(app,clean,{basis:opts.basis},opts,meta,level,base);
     }
     if (!compressed && (typeof __loadRasterSource!=='function' || !__rasterTypes.has(meta.mimeType || meta.mediaType)))

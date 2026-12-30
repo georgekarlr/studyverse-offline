@@ -4,7 +4,7 @@ import manifest from '../../../package.json' with { type: 'json' };
 export const LOCAL_PLAYCANVAS_VERSION = manifest.devDependencies.playcanvas;
 export const LOCAL_PLAYCANVAS_PATH = `/assets/studyverse-playcanvas-${LOCAL_PLAYCANVAS_VERSION}-modules-v5.js`;
 export const BASIS_VERSION = manifest.devDependencies['@h00w/basis-universal-transcoder'];
-export const BASIS_PATH = `/assets/studyverse-basis-${BASIS_VERSION}.js`;
+export const BASIS_PATH = `/assets/studyverse-basis-${BASIS_VERSION}-worker-v1.js`;
 export const AMMO_VERSION = manifest.devDependencies['sync-ammo'];
 export const AMMO_PATH = `/assets/studyverse-ammo-${AMMO_VERSION}.js`;
 export const ENGINE_INDEX = 'var StudyVersePlayCanvasModule=';

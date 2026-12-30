@@ -11,35 +11,36 @@ const indices = new WeakMap<LocalEngineBundle<string>, EngineIndex>();
 // guest modules, live instances, host identifiers or generated game code.
 const previous = new WeakMap<EngineIndex, {key:string; script:string}>();
 const managed = [
-  'AppBase', 'RESOLUTION_AUTO', 'RESOLUTION_FIXED', 'LAYERID_UI', 'Asset', 'Entity', 'MeshInstance',
-  'Texture', 'TextureUtils', 'PIXELFORMAT_RGBA8', 'PIXELFORMAT_DXT1', 'PIXELFORMAT_DXT3',
-  'PIXELFORMAT_DXT5', 'FILTER_LINEAR', 'FILTER_LINEAR_MIPMAP_LINEAR',
+  'AppBase', 'RESOLUTION_AUTO', 'RESOLUTION_FIXED', 'LAYERID_UI',
 ];
-// Only the convenience factory takes dynamic options. Native AppOptions
-// projects declare systems and handlers through their own static imports.
 const services = {
-  createPlayCanvasApp: [
-    'AppOptions','CameraComponentSystem','RenderComponentSystem','LightComponentSystem',
-    'SpriteComponentSystem','AnimComponentSystem','ParticleSystemComponentSystem',
-    'SoundComponentSystem','AudioListenerComponentSystem','BatchManager','SoundManager',
-    'TextureHandler','JsonHandler','BinaryHandler','RenderHandler','MaterialHandler',
-    'CubemapHandler','ContainerHandler','AnimationHandler','AnimClipHandler','AnimStateGraphHandler',
-    'TextureAtlasHandler','SpriteHandler','AudioHandler',
+  createWorldStreamer:['TextureUtils','PIXELFORMAT_RGBA8'],
+  loadKtx2: [
+    'Asset','Texture','FILTER_LINEAR','FILTER_LINEAR_MIPMAP_LINEAR','PIXELFORMAT_RGBA8',
+    'PIXELFORMAT_DXT5','PIXELFORMAT_SRGBA8','PIXELFORMAT_DXT5_SRGBA','PIXELFORMAT_ASTC_4x4','PIXELFORMAT_ASTC_4x4_SRGB',
+    'PIXELFORMAT_ETC2_RGBA','PIXELFORMAT_ETC2_SRGBA',
   ],
-  loadKtx2: ['PIXELFORMAT_SRGBA8','PIXELFORMAT_DXT5_SRGBA','PIXELFORMAT_ASTC_4x4','PIXELFORMAT_ASTC_4x4_SRGB',
-    'PIXELFORMAT_ETC2_RGBA','PIXELFORMAT_ETC2_SRGBA'],
   registerGraphicsEffects: [
-    'LightComponent','SHADOWUPDATE_NONE','SHADOWUPDATE_THISFRAME','SHADOWUPDATE_REALTIME','GAMMA_SRGB','TONEMAP_LINEAR',
+    'SHADOWUPDATE_NONE','SHADOWUPDATE_THISFRAME','SHADOWUPDATE_REALTIME','GAMMA_SRGB','TONEMAP_LINEAR',
   ],
   registerGameplayMotion: ['SpriteComponent','SoundSlot','SoundComponent'],
 };
 
-function requiredExports(graph: ResolvedModuleGraph, entries: EngineIndex['entries']) {
+function requiredExports(graph: ResolvedModuleGraph, entries: EngineIndex['entries'],hasAssets:boolean) {
   if (!graph.playCanvasImports) return Object.keys(entries);
   const names = new Set(graph.playCanvasImports);
   const uses = (name: string) => !graph.sdkImports || graph.sdkImports.includes(name);
-  if (uses('registerPlayCanvasApp') || uses('createPlayCanvasApp')) {
+  if (uses('registerPlayCanvasApp')) {
     for (const name of managed) names.add(name);
+    if (hasAssets) {
+      const asset=(method:string)=>!graph.assetMethods || graph.assetMethods.includes(method);
+      if (asset('createLod')) {names.add('Entity');names.add('MeshInstance');}
+      if (asset('loadSound') || asset('loadModel') || asset('loadTexture')) names.add('Asset');
+      if (asset('loadTexture') || asset('loadModel')) {
+        for (const name of ['Texture','TextureUtils','PIXELFORMAT_RGBA8','PIXELFORMAT_DXT1','PIXELFORMAT_DXT3',
+          'PIXELFORMAT_DXT5','FILTER_LINEAR','FILTER_LINEAR_MIPMAP_LINEAR']) names.add(name);
+      }
+    }
     for (const [service, exports] of Object.entries(services)) {
       if (uses(service)) for (const name of exports) names.add(name);
     }
@@ -50,7 +51,7 @@ function requiredExports(graph: ResolvedModuleGraph, entries: EngineIndex['entri
 // The source comes exclusively from a verified local engine capability.
 // Resolve the graph here, never inside a frame callback or a game's source.
 // Only the sandbox executes these factories. No host eval or remote imports.
-export function linkPlayCanvas(bundle: LocalEngineBundle<string>, graph: ResolvedModuleGraph, physics: string) {
+export function linkPlayCanvas(bundle: LocalEngineBundle<string>, graph: ResolvedModuleGraph, physics: string,hasAssets:boolean) {
   const start = bundle.script.indexOf(ENGINE_INDEX);
   if (start<0) throw Error('Rebuild the offline PlayCanvas package.');
   let index=indices.get(bundle);
@@ -60,7 +61,7 @@ export function linkPlayCanvas(bundle: LocalEngineBundle<string>, graph: Resolve
   }
   const {entries,chunks}=index;
   const selected=new Set<string>();
-  const roots=requiredExports(graph,entries).map(name=>{
+  const roots=requiredExports(graph,entries,hasAssets).map(name=>{
     if (!Object.hasOwn(entries,name)) throw Error(`Unknown PlayCanvas export "${name}".`);
     return entries[name];
   });

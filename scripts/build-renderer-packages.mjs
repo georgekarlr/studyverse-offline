@@ -71,14 +71,22 @@ export const BASIS_ASSET_PATH = BASIS_PATH.slice(1);
 export async function buildBasisBundle() {
   verify('@h00w/basis-universal-transcoder', BASIS_VERSION, 'MIT');
   const bytes=readFileSync(root+'node_modules/@h00w/basis-universal-transcoder/dist/basis_capi_transcoder.wasm');
-  const result=await build({
-    entryPoints:[root+'src/engine/runtime/assets/basisTexture.ts'],
+  const decoder=await build({
+    entryPoints:[root+'src/engine/runtime/assets/basisDecoder.ts'],
     // The upstream Node path requires fs. The guest always uses embedded bytes.
     alias:{fs:'./scripts/browser-no-fs.mjs'},
     define:{'globalThis.process':'undefined',__BASIS_WASM__:JSON.stringify(bytes.toString('base64'))},
+    bundle:true,platform:'browser',format:'iife',globalName:'Decoder',target:'es2022',
+    minify:true,write:false,supported:{'inline-script':false},legalComments:'inline',
+    banner:{js:'function makeBasisDecoder(){'},
+    footer:{js:'return Decoder;}'},
+  });
+  // One sealed copy of the decoder serves the worker and workerless runtimes.
+  const result=await build({
+    entryPoints:[root+'src/engine/runtime/assets/basisTexture.ts'],
     bundle:true,platform:'browser',format:'iife',globalName:'StudyVerseBasis',target:'es2022',
     minify:true,write:false,supported:{'inline-script':false},legalComments:'inline',
-    banner:{js:'/* @h00w/basis-universal-transcoder '+BASIS_VERSION+' (MIT), Basis Universal (Apache-2.0) */'},
+    banner:{js:'/* @h00w/basis-universal-transcoder '+BASIS_VERSION+' (MIT), Basis Universal (Apache-2.0) */\n'+decoder.outputFiles[0].text},
   });
   return checked(result.outputFiles[0].text);
 }

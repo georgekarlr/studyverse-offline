@@ -143,6 +143,7 @@ export interface PrepareStandardStudyRuntimeOptions {
   token?: string;
   portableItemId?: string;
   nativeWebGlPreview?: NativeWebGlPreviewAssets;
+  analysis?:import('./universal/moduleGraphResolver').ResolvedModuleGraph;
   packageBundles?:ReadonlyMap<PackageBundleId,LocalEngineBundle<string>>;
   assetManifest?:readonly AssetDescriptorEntry[];
   runtimePolicy?:Partial<AdvisoryRuntimePolicy>;
@@ -351,7 +352,8 @@ export function prepareStandardStudyRuntime(
       publicItemPayload: context.publicItem,
       token: context.token,
       immersive,
-      packageBundles: options.packageBundles,
+      analysis:options.analysis,
+      packageBundles:options.packageBundles,
       assetManifest: assetPreview?.manifest ?? options.assetManifest,
       inlineAssets: assetPreview?.entries,
       runtimePolicy: options.runtimePolicy,

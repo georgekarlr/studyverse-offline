@@ -168,7 +168,8 @@ test('P12.04: No live runtime or UI imports of removed React/Canvas2D/WebCompone
 test('All game visual profiles use PlayCanvas with accessible HTML controls', () => {
   for (const { value: visuals } of gameVisuals) {
     const prompt = buildGameRenderingPrompt({ visuals });
-    assert.match(prompt, /createPlayCanvasApp/);
+    assert.match(prompt, /AppBase with AppOptions.*registerPlayCanvasApp/);
+    assert.doesNotMatch(prompt, /createPlayCanvasApp|standard-3d|lightweight-2d/);
     assert.match(prompt, /registerGameplayMotion.*sprites:/);
     assert.match(prompt, /app\.timeScale.*app\.maxDeltaTime/);
     assert.match(prompt, /inputEvents.*keydown.*mouseup.*input\(dt\).*simulate\(step, actions\)/);

@@ -1,3 +1,5 @@
+import {createLifecycle,createStore,createObjectPool,el,mountCustomElement} from './guestUtilities';
+import {PROFILE_ONLY_SOURCE} from './profileSource';
 import { createFixedStep, createSettings } from './simulation';
 import { workingSetForMemory } from './resourceBudget';
 import { NATIVE_PERFORMANCE_SOURCE } from './nativePerformanceSource';
@@ -5,7 +7,7 @@ import { FRAME_TOOLS_SOURCE, FRAME_SECTIONS_SOURCE } from './frameToolsSource';
 import { WORLD_STREAMING_SOURCE } from './worldStreamingSource';
 import { GAME_MODE_SOURCE, PREWARM_SOURCE } from './gameModeSource';
 import { MEMORY_PRESSURE_SOURCE, TRACKED_RESOURCE_SOURCE } from './memoryPressureSource';
-import { APPLICATION_SOURCE, PROFILE_SOURCE } from './applicationSource';
+import { APPLICATION_SOURCE } from './applicationSource';
 import { MANAGED_EFFECTS_SOURCE } from './advancedGraphicsSource';
 import { GAMEPLAY_MOTION_SOURCE, AUTOMATIC_MOTION_SOURCE } from './gameplayMotionSource';
 import { ENGINE_GRAPHICS_SOURCE } from './engineGraphicsSource';
@@ -41,26 +43,24 @@ export function buildGuestSdkFactoryCode(imports?: readonly string[]): string {
     ? window.__STUDYVERSE_REGISTER_CLEANUP__
     : null;
 `;
-  if (names.every(name => independent.has(name))) {
-    return `${base}${source}
+  if (!needsEngineBridge(names)) {
+    const profile=needed.has('getPerformanceProfile') || needed.has('onPerformanceProfileChange');
+    const discover=needed.has('detectCapabilities');
+    return `${base}
+    ${profile || discover ? budgetSource : ''}
+    ${needed.has('reportGraphicsDiagnostic') ? diagnosticSource : ''}
+    ${profile ? PROFILE_ONLY_SOURCE : ''}
+    ${discover ? `function playCanvasDevice(target){
+      const device=target?.graphicsDevice || target;
+      return device?.deviceType==='webgpu' || device?.deviceType==='webgl2' ? device : null;
+    }` : ''}
+    ${source}
     module.exports=Object.freeze({__esModule:true,${fields.join(',')}});
     return library=>library;
   }`;
   }
   const core = `${base}
-  // Host policy can lower the device budget. Internal tracking never
-  // needs to allocate a public capability report or probe an adapter.
-  const nav=typeof navigator==='object' ? navigator : {};
-  const ram=typeof __assetRam==='number' ? __assetRam : nav.deviceMemory;
-  const threads=typeof __assetThreads==='number' ? __assetThreads : nav.hardwareConcurrency;
-  const deviceMemoryGiB=Number.isFinite(ram) && ram>0 ? ram : null;
-  const hardwareConcurrency=Number.isFinite(threads) && threads>0 ? Math.floor(threads) : null;
-  const deviceBudget=(${workingSetForMemory.toString()})(deviceMemoryGiB);
-  function workingSetLimit(){
-    const cap=typeof window!=='undefined' && window.__STUDYVERSE_POLICY__?.workingSetBudgetBytes;
-    return Number.isFinite(cap) && cap>=1 ? Math.min(deviceBudget,Math.floor(cap)) : deviceBudget;
-  }
-
+  ${budgetSource}
   ${GAME_MODE_SOURCE}
   ${PERFORMANCE_SDK_SOURCE}
   ${NATIVE_PERFORMANCE_SOURCE}
@@ -113,14 +113,7 @@ export function buildGuestSdkFactoryCode(imports?: readonly string[]): string {
     if (Number.isSafeInteger(bytes) && bytes>=0) metrics.reportedGpuBytes=bytes;
     return metrics;
   }
-  function emitSdkDiagnostic(payload) {
-    if (typeof window !== 'undefined' && typeof window.__STUDYVERSE_REPORT_DIAGNOSTIC__ === 'function') {
-      try {
-        return Boolean(window.__STUDYVERSE_REPORT_DIAGNOSTIC__(payload));
-      } catch (_e) { return false; }
-    }
-    return false;
-  }
+  ${diagnosticSource}
 
 `;
   // Select only trusted contract names. Unknown or computed namespace access
@@ -148,16 +141,55 @@ export function createGuestSdkModuleFactoryProperty(
   })()`;
 }
 
-// These helpers have no dependency on devices, frame events, or host policy.
+const diagnosticSource=`
+  function emitSdkDiagnostic(payload) {
+    if (typeof window !== 'undefined' && typeof window.__STUDYVERSE_REPORT_DIAGNOSTIC__ === 'function') {
+      try {
+        return Boolean(window.__STUDYVERSE_REPORT_DIAGNOSTIC__(payload));
+      } catch (_e) { return false; }
+    }
+    return false;
+  }
+`;
+const budgetSource=`
+  // Host policy can lower the device budget. Internal tracking never
+  // needs to allocate a public capability report or probe an adapter.
+  const nav=typeof navigator==='object' ? navigator : {};
+  const ram=typeof __assetRam==='number' ? __assetRam : nav.deviceMemory;
+  const threads=typeof __assetThreads==='number' ? __assetThreads : nav.hardwareConcurrency;
+  const deviceMemoryGiB=Number.isFinite(ram) && ram>0 ? ram : null;
+  const hardwareConcurrency=Number.isFinite(threads) && threads>0 ? Math.floor(threads) : null;
+  const deviceBudget=(${workingSetForMemory.toString()})(deviceMemoryGiB);
+  function workingSetLimit(){
+    const cap=typeof window!=='undefined' && window.__STUDYVERSE_POLICY__?.workingSetBudgetBytes;
+    return Number.isFinite(cap) && cap>=1 ? Math.min(deviceBudget,Math.floor(cap)) : deviceBudget;
+  }
+
+`;
+
+// These services can run without an application or frame sampling.
 const independent = new Set<UniversalSdkExportName>([
+  'detectCapabilities','reportGraphicsDiagnostic','getPerformanceProfile','onPerformanceProfileChange',
   'SDK_VERSION','createFixedStep','createLifecycle','createStore','createSettings',
   'el','mountCustomElement','createWorker','estimateResourceBytes','createObjectPool','supportsWasmSimd'
 ]);
+
+export function needsEngineBridge(names?:readonly string[]) {
+  return names===undefined || names.some(name=>!independent.has(name as UniversalSdkExportName));
+}
 
 const dependencies: Partial<Record<UniversalSdkExportName, readonly UniversalSdkExportName[]>> = {
   createLoop: ['createFixedStep', 'prewarmShaders'],
   createWorldStreamer: ['createResourceTracker'],
 };
+
+// Development transforms can add a local function-name annotation.
+// No bundler helpers or host closures are available inside the iframe.
+function guestFunction(name:UniversalSdkExportName,fn:Function,cleanup=false) {
+  const source=fn.toString();
+  const body=source.includes('__name(') ? `((__name)=>${source})(value=>value)` : `(${source})`;
+  return `const ${name}=${body}${cleanup ? '.bind(null,registerGlobalCleanup)' : ''};\n`;
+}
 
 // Empty entries are already provided by the host bridge. Keeping the map
 // exhaustive makes a missing service a build error when the contract grows.
@@ -217,7 +249,6 @@ const services: Record<UniversalSdkExportName, string> = {
 `,
   setAutomaticGraphics: '',
   reportGraphicsDiagnostic: '',
-  createPlayCanvasApp: PROFILE_SOURCE,
   registerPlayCanvasApp: '',
   loadKtx2: `
     async function loadKtx2(app,path,options) {
@@ -230,234 +261,10 @@ const services: Record<UniversalSdkExportName, string> = {
   prewarmShaders: PREWARM_SOURCE,
   supportsWasmSimd: WASM_SIMD_SOURCE,
   createWorldStreamer: WORLD_STREAMING_SOURCE,
-  createLifecycle: `
-  function createLifecycle() {
-    var tasks = [];
-    var disposed = false;
-    function add(fn) {
-      if (typeof fn !== 'function') return function() {};
-      if (disposed) {
-        try { fn(); } catch (_e) {}
-        return function() {};
-      }
-      tasks.push(fn);
-      var removed = false;
-      return function remove() {
-        if (removed) return;
-        removed = true;
-        var idx = tasks.indexOf(fn);
-        if (idx >= 0) tasks.splice(idx, 1);
-      };
-    }
-    function onEvent(target, type, handler, options) {
-      if (!target || typeof target.addEventListener !== 'function' || typeof handler !== 'function') {
-        return function() {};
-      }
-      if (disposed) return function() {};
-      target.addEventListener(type, handler, options);
-      return add(function() {
-        if (typeof target.removeEventListener === 'function') {
-          target.removeEventListener(type, handler, options);
-        }
-      });
-    }
-    function setTimeoutScoped(fn, ms) {
-      if (disposed || typeof fn !== 'function') return function() {};
-      var id = setTimeout(function() {
-        if (!disposed) fn();
-      }, Math.max(0, Number(ms) || 0));
-      return add(function() { clearTimeout(id); });
-    }
-    function setIntervalScoped(fn, ms) {
-      if (disposed || typeof fn !== 'function') return function() {};
-      var id = setInterval(function() {
-        if (!disposed) fn();
-      }, Math.max(1, Number(ms) || 16));
-      return add(function() { clearInterval(id); });
-    }
-    function dispose() {
-      if (disposed) return;
-      disposed = true;
-      if (typeof untrack==='function') untrack();
-      var pending = tasks.slice().reverse();
-      tasks.length = 0;
-      for (var i = 0; i < pending.length; i++) {
-        try { pending[i](); } catch (_err) {}
-      }
-    }
-    const untrack=registerGlobalCleanup?.(dispose);
-    return Object.freeze({
-      add: add,
-      onDispose: add,
-      onEvent: onEvent,
-      setTimeout: setTimeoutScoped,
-      setInterval: setIntervalScoped,
-      isDisposed: function() { return disposed; },
-      dispose: dispose
-    });
-  }
-`,
-  createStore: `
-  function createStore(initialState) {
-    var state = initialState;
-    var listeners = new Set();
-    var batchDepth = 0;
-    var dirty = false;
-    function cloneOut(v) {
-      if (v && typeof v === 'object' && typeof structuredClone === 'function') {
-        try { return structuredClone(v); } catch (_e) {}
-      }
-      return v;
-    }
-    function notify() {
-      if (batchDepth > 0) {
-        dirty = true;
-        return;
-      }
-      dirty = false;
-      var snapshot = cloneOut(state);
-      var current = Array.from(listeners);
-      for (var i = 0; i < current.length; i++) {
-        current[i](snapshot);
-      }
-    }
-    function setState(updater) {
-      var next = typeof updater === 'function'
-        ? updater(cloneOut(state))
-        : (state && typeof state === 'object' && !Array.isArray(state) && updater && typeof updater === 'object' && !Array.isArray(updater))
-        ? Object.assign({}, state, updater)
-        : updater;
-      if (Object.is(next, state)) return state;
-      state = next;
-      notify();
-      return cloneOut(state);
-    }
-    function batch(fn) {
-      batchDepth++;
-      try {
-        return fn();
-      } finally {
-        batchDepth--;
-        if (batchDepth === 0 && dirty) notify();
-      }
-    }
-    function subscribe(listener, opts) {
-      if (typeof listener !== 'function') throw new Error('createStore listener must be a function.');
-      listeners.add(listener);
-      if (!opts || opts.immediate !== false) {
-        listener(cloneOut(state));
-      }
-      return function unsubscribe() { listeners.delete(listener); };
-    }
-    function select(selector, listener, equals) {
-      if (typeof selector !== 'function' || typeof listener !== 'function') {
-        throw new Error('select requires selector and listener functions.');
-      }
-      var eq = typeof equals === 'function' ? equals : Object.is;
-      var prevSlice = selector(cloneOut(state));
-      listener(prevSlice);
-      return subscribe(function(snap) {
-        var nextSlice = selector(snap);
-        if (!eq(prevSlice, nextSlice)) {
-          prevSlice = nextSlice;
-          listener(nextSlice);
-        }
-      }, { immediate: false });
-    }
-    return Object.freeze({
-      getState: function() { return cloneOut(state); },
-      setState: setState,
-      batch: batch,
-      subscribe: subscribe,
-      select: select
-    });
-  }
-`,
-  el: `
-  function appendChildSafe(parent, child) {
-    if (child === null || child === undefined || typeof child === 'boolean') return;
-    if (Array.isArray(child)) {
-      for (var i = 0; i < child.length; i++) appendChildSafe(parent, child[i]);
-      return;
-    }
-    if (typeof Node !== 'undefined' && child instanceof Node) {
-      parent.appendChild(child);
-      return;
-    }
-    parent.appendChild(document.createTextNode(String(child)));
-  }
-
-  function el(tag, props) {
-    var node = document.createElement(String(tag));
-    var startArg = 1;
-    if (props && typeof props === 'object' && !Array.isArray(props) && !(typeof Node !== 'undefined' && props instanceof Node)) {
-      startArg = 2;
-      var keys = Object.keys(props);
-      for (var i = 0; i < keys.length; i++) {
-        var k = keys[i];
-        var val = props[k];
-        if (val === undefined || val === null) continue;
-        if (k === 'className' || k === 'class') {
-          node.className = String(val);
-        } else if (k === 'textContent') {
-          node.textContent = String(val);
-        } else if (k === 'style' && typeof val === 'object') {
-          Object.assign(node.style, val);
-        } else if (k === 'dataset' && typeof val === 'object') {
-          var dKeys = Object.keys(val);
-          for (var j = 0; j < dKeys.length; j++) {
-            node.dataset[dKeys[j]] = String(val[dKeys[j]]);
-          }
-        } else if (k === 'ref' && typeof val === 'function') {
-          val(node);
-        } else if (k.indexOf('on') === 0 && typeof val === 'function') {
-          node.addEventListener(k.slice(2).toLowerCase(), val);
-        } else if (k === 'attrs' && typeof val === 'object') {
-          var aKeys = Object.keys(val);
-          for (var a = 0; a < aKeys.length; a++) {
-            var aVal = val[aKeys[a]];
-            if (aVal !== false && aVal !== null && aVal !== undefined) {
-              node.setAttribute(aKeys[a], aVal === true ? '' : String(aVal));
-            }
-          }
-        } else if (k in node && k !== 'list' && k !== 'type') {
-          try { node[k] = val; } catch (_e) { node.setAttribute(k, String(val)); }
-        } else {
-          if (val !== false) node.setAttribute(k, val === true ? '' : String(val));
-        }
-      }
-    }
-    for (var c = startArg; c < arguments.length; c++) {
-      appendChildSafe(node, arguments[c]);
-    }
-    return node;
-  }
-`,
-  mountCustomElement: `
-  function mountCustomElement(tagName, ElementClass, container, props) {
-    if (typeof customElements === 'undefined') {
-      throw new Error('Custom elements are unavailable in this runtime.');
-    }
-    var name = String(tagName || '').trim().toLowerCase();
-    if (!name || name.indexOf('-') === -1) {
-      throw new Error('Custom element tag name must contain a hyphen.');
-    }
-    if (!customElements.get(name)) {
-      customElements.define(name, ElementClass);
-    }
-    var instance = document.createElement(name);
-    if (props && typeof props === 'object') {
-      var pKeys = Object.keys(props);
-      for (var i = 0; i < pKeys.length; i++) {
-        instance[pKeys[i]] = props[pKeys[i]];
-      }
-    }
-    if (container && typeof container.appendChild === 'function') {
-      container.appendChild(instance);
-    }
-    return instance;
-  }
-`,
+  createLifecycle: guestFunction('createLifecycle',createLifecycle,true),
+  createStore: guestFunction('createStore',createStore),
+  el: guestFunction('el',el),
+  mountCustomElement: guestFunction('mountCustomElement',mountCustomElement),
   createLoop: FRAME_SECTIONS_SOURCE + `
   function createLoop(tick, options) {
     if (typeof tick !== 'function') throw new Error('createLoop requires a callback function.');
@@ -1216,79 +1023,7 @@ const services: Record<UniversalSdkExportName, string> = {
     });
   }
 `,
-  createObjectPool: `
-  function createObjectPool(factory, options) {
-    if (typeof factory !== 'function') throw new Error('createObjectPool requires a factory function.');
-    var opts = options || {};
-    var maxSize = Math.max(1, Math.min(2048, Math.floor(Number(opts.maxSize) || 64)));
-    var free = [];
-    var active = new Set();
-    var created = 0;
-    var reused = 0;
-    let untrack;
-    function acquire() {
-      var item;
-      if (free.length > 0) {
-        item = free.pop();
-        reused++;
-      } else {
-        item = factory();
-        created++;
-      }
-      // An empty pool holds no resources. Reattach lazily after clear().
-      if (!untrack && registerGlobalCleanup) untrack=registerGlobalCleanup(clear);
-      active.add(item);
-      if (typeof opts.onAcquire === 'function') opts.onAcquire(item);
-      return item;
-    }
-    function release(item) {
-      if (!item || !active.has(item)) return false;
-      active.delete(item);
-      if (typeof opts.reset === 'function') opts.reset(item);
-      if (free.length < maxSize) {
-        free.push(item);
-      } else if (typeof opts.disposeItem === 'function') {
-        try { opts.disposeItem(item); } catch (_e) {}
-      }
-      return true;
-    }
-    // Keep snapshot semantics for reset/disposal callbacks that re-enter
-    // the pool, reusing the scratch array between ordinary batch releases.
-    var scratch=[];
-    function drain(clearing) {
-      const items=scratch || [];
-      scratch=null;
-      try {
-        if(clearing){
-          for (const item of free) items.push(item);
-          free.length=0;
-        }
-        for (const item of active) items.push(item);
-        if(clearing) active.clear();
-        for (const item of items) {
-          if(!clearing) release(item);
-          else if(opts.disposeItem) try {opts.disposeItem(item);} catch (_e) {}
-        }
-      } finally {items.length=0;scratch=items;}
-    }
-    function clear(){
-      // Release first so a reentrant acquire in disposeItem can register again.
-      if (typeof untrack==='function') untrack();
-      untrack=null;
-      drain(true);
-    }
-    function releaseAll(){drain(false);}
-    return Object.freeze({
-      acquire: acquire,
-      release: release,
-      releaseAll: releaseAll,
-      clear: clear,
-      stats: function() {
-        return { active: active.size, pooled: free.length, created: created, reused: reused, maxSize: maxSize };
-      }
-    });
-  }
-`,
+  createObjectPool: guestFunction('createObjectPool',createObjectPool,true),
   attachContextLossHandler: `
   function attachContextLossHandler(target, handlers) {
     var h = handlers || {};

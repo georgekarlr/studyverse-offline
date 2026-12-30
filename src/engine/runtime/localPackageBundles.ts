@@ -73,13 +73,13 @@ export async function loadRequiredPackageBundles(
 }
 
 export function emitPlayCanvasModuleFactory(
-  bundles: ReadonlyMap<PackageBundleId, LocalEngineBundle<string>>, graph: ResolvedModuleGraph, managed: boolean,
+  bundles: ReadonlyMap<PackageBundleId, LocalEngineBundle<string>>, graph: ResolvedModuleGraph, managed: boolean, hasAssets:boolean,
 ): string | undefined {
   const bundle = bundles.get('playcanvas');
   if (!bundle || !graph.requiredBundleIds.includes('playcanvas')) return;
   const physics=graph.requiredBundleIds.includes('ammo') ? bundles.get('ammo') : undefined;
   const backend=physics ? physicsCapability.scriptFor(physics)+'\nconst Ammo=StudyVerseAmmo.default;' : '';
-  return playCanvasCapability.factory(bundle, managed, () => linkPlayCanvas(bundle, graph, backend));
+  return playCanvasCapability.factory(bundle, managed, () => linkPlayCanvas(bundle, graph, backend,hasAssets));
 }
 
 export function emitBasisFactory(bundles: ReadonlyMap<PackageBundleId, LocalEngineBundle<string>>) {

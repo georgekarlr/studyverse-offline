@@ -1,3 +1,4 @@
+import { initOptions } from './playCanvasHarness';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Entity, EventHandler, LightComponent } from 'playcanvas';
@@ -259,18 +260,13 @@ test('Global cleanup rechecks shared aliases, pins, replacements and reentrant d
   runCleanups();
 });
 
-test('Native lighting capacity is opt-in, validated before init and independent of graphics presets',()=>{
+test('Native lighting capacity is authored directly and independent of graphics presets',()=>{
   for (const backend of ['webgl2','webgpu'] as const) {
-    for (const [config,total,cell] of [
-      [{},255,255],
-      [{lighting:{maxLights:16}},16,16],
-      [{lighting:{maxLights:32,maxLightsPerCell:8}},32,8],
-      [{lighting:{maxLightsPerCell:12}},255,12],
-      [{lighting:{maxLights:512}},512,255],
-      [{unlit:true,lighting:{maxLights:8}},255,255]
-    ] as const) {
+    for (const [total,cell] of [[255,255],[16,16],[32,8],[255,12],[512,255]]) {
       const {create,applyGraphics,runCleanups}=nativeAppTest('',backend);
-      const app=create(config);
+      const app=create();
+      app.scene.lighting.maxLights=total;
+      app.scene.lighting.maxLightsPerCell=cell;
       const limits=()=>[app.scene.lighting.maxLights,app.scene.lighting.maxLightsPerCell];
       assert.deepEqual(limits(),[total,cell]);
       for (const mode of ['battery','high']) {
@@ -280,14 +276,11 @@ test('Native lighting capacity is opt-in, validated before init and independent 
       app.destroy();runCleanups();
     }
   }
-  const {pc,device,sdk,create,runCleanups}=nativeAppTest();
-  for (const lighting of [null,[],true,{}, {maxLights:1.5}, {maxLights:0}, {maxLights:device.maxTextureSize},
-      {maxLightsPerCell:256},{maxLightsPerCell:0},{maxLights:8,maxLightsPerCell:9}])
-    assert.throws(()=>create({lighting}),/lighting limits|maxLights/);
+  const {pc,device,sdk,runCleanups}=nativeAppTest();
   const options=Object.assign(new pc.AppOptions(),{
     graphicsDevice:device,componentSystems:[pc.LightComponentSystem],devtools:false
   });
-  const app=sdk.createPlayCanvasApp(device.canvas,options);
+  const app=initOptions(sdk,pc,options);
   assert.equal(app.scene.lighting.maxLights,255);
   assert.equal(app.scene.lighting.maxLightsPerCell,255);
   app.destroy();runCleanups();

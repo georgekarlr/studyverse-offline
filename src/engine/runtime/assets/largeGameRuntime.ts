@@ -1,6 +1,5 @@
 // Guest-only helpers. No external URLs, host credentials or file system access.
 export const LARGE_GAME_RUNTIME = String.raw`
-  const __chunkBytes = 1024 * 1024;
   // Leave headroom for simultaneous scene and UI reads under the managed
   // host's refillable 32 MiB/s allowance. Never bypass the host ledger.
   let __streamCredit = 128 * __chunkBytes, __streamAt = performance.now();
@@ -151,6 +150,9 @@ export const LARGE_GAME_RUNTIME = String.raw`
     return result;
   }
 
+`;
+
+export const LOD_RUNTIME=String.raw`
   // Levels are ordered nearest first. The renderer owns its meshes and supplies
   // a disposal hook. Retain the current model until the replacement is ready.
   function __createLod(levels, options) {
@@ -256,6 +258,9 @@ export const LARGE_GAME_RUNTIME = String.raw`
     return Object.freeze({update, dispose});
   }
 
+`;
+
+export const DISPOSE_JOBS=String.raw`
   function __stopLargeGameWork() {
     for (const dispose of __assetJobs) { try { dispose(); } catch {} }
     __assetJobs.clear();

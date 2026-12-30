@@ -14,7 +14,7 @@ import {
 import { findHtmlEntry, parseLocalHtmlEntry } from './localHtmlEntry';
 import { LOCAL_HTML_PROPOSAL_DECODER, LOCAL_GAME_RESPONSE_NORMALIZER } from './localHtmlModuleSdk';
 import {
-  createGuestSdkModuleFactoryProperty,
+  createGuestSdkModuleFactoryProperty, needsEngineBridge,
 } from './runtime/universal/guestSdkSource';
 import { UNIVERSAL_SDK_BUILTIN_ID } from './runtime/universal/universalSdkContract';
 import {
@@ -331,7 +331,8 @@ export function validateProjectFiles(
   framework: GameFrameworkId,
   files: GameModuleFile[],
   entryFile: string,
-  allowBundledPackages = true
+  allowBundledPackages = true,
+  analysis?:ResolvedModuleGraph
 ): ProjectDiagnostic[] {
   const diagnostics: ProjectDiagnostic[] = [];
   if (framework !== 'vanilla') {
@@ -391,7 +392,7 @@ export function validateProjectFiles(
     files: files.map(f => ({path: normalizeFilePath(f.path), content:f.content})),
     allowBundledPackages: allowBundledPackages && !isHtmlEntry,
     isHtmlEntry,
-  });
+  },analysis);
   for (const file of files) {
     const path = normalizeFilePath(file.path);
     if (path.toLowerCase().endsWith('.jsx')) {
@@ -477,6 +478,7 @@ export interface MultiFileSandboxOptions {
   opaqueModuleIds?:boolean;
   codeOptimizer?:RunnableCodeOptimizer;
   immersive?: boolean;
+  analysis?:ResolvedModuleGraph;
   packageBundles?: ReadonlyMap<PackageBundleId, LocalEngineBundle<string>>;
   assetManifest?: readonly AssetDescriptorEntry[];
   inlineAssets?: readonly AssetBackupEntry[];
@@ -538,6 +540,7 @@ export function compileMultiFileRuntime(opts: {
   codeOptimizer?:RunnableCodeOptimizer;
   immersive?: boolean;
   standaloneResponsive?: boolean;
+  analysis?:ResolvedModuleGraph;
   packageBundles?: ReadonlyMap<PackageBundleId, LocalEngineBundle<string>>;
 }): CompiledMultiFileRuntime {
   const { framework, opaqueModuleIds = false } = opts;
@@ -577,7 +580,7 @@ export function compileMultiFileRuntime(opts: {
     files: project.files,
     allowBundledPackages: true,
     isHtmlEntry: htmlEntry,
-  });
+  },opts.analysis);
   for (const requiredId of resolvedGraph.requiredBundleIds) {
     if (!mergedBundles.has(requiredId)) {
       throw Error(`Prepare the local "${requiredId}" package before compiling.`);
@@ -656,10 +659,12 @@ export function compileMultiFileRuntime(opts: {
 
   const includeSdk = resolvedGraph.builtinIds.includes(UNIVERSAL_SDK_BUILTIN_ID);
   if (resolvedGraph.requiredBundleIds.includes("basis")) moduleFactories.push(emitBasisFactory(mergedBundles));
-  const engineFactory = emitPlayCanvasModuleFactory(mergedBundles, resolvedGraph, includeSdk);
+  const bridge = includeSdk && needsEngineBridge(resolvedGraph.sdkImports);
+  const engineFactory = emitPlayCanvasModuleFactory(mergedBundles, resolvedGraph, bridge, !!opts.assetManifest?.length);
   if (includeSdk) {
-    moduleFactories.push(createGuestSdkModuleFactoryProperty(resolvedGraph.sdkImports, engineFactory));
-  } else if (engineFactory) moduleFactories.push(engineFactory);
+    moduleFactories.push(createGuestSdkModuleFactoryProperty(resolvedGraph.sdkImports, bridge ? engineFactory : undefined));
+  }
+  if (engineFactory && !bridge) moduleFactories.push(engineFactory);
 
   const beforeEntry=html?`\n__container.style.display='contents';\n__container.innerHTML=${JSON.stringify(html.body).replace(/</g,'\\u003c')};\nvar __moduleItem=Object.assign({},__item,{id:typeof __item.id==='string'&&__item.id?__item.id:'offline-study-item'});\nwindow.GameSDK={module:Object.freeze({getItem:async function(){return __moduleItem;},submitAnswer:async function(proposal){if(__submitted)throw new Error('Answer already submitted.');var decode=(${LOCAL_HTML_PROPOSAL_DECODER});ctx.submit(decode(__moduleItem,proposal));return {ok:true};},exitToStandard:async function(){if(window.parent!==window)window.parent.postMessage({type:'STUDYVERSE_EXIT',token:__token},'*');else window.location.reload();}})};\n`:'';
   const mountCode =
@@ -713,6 +718,7 @@ export function buildMultiFileSandboxWithCapabilities(opts: MultiFileSandboxOpti
     opaqueModuleIds: opts.opaqueModuleIds??false,
     codeOptimizer:opts.codeOptimizer,
     immersive,
+    analysis:opts.analysis,
     packageBundles: opts.packageBundles,
   });
   const html = buildMultiFileSandboxHtmlFromCompiled(compiled, opts, token, publicItemPayload, immersive);
@@ -775,7 +781,7 @@ ${cssTags.join('\n')}
   })}
   ${buildGuestCleanupHostScript(compiled.requiresWorkerBlob)}
   ${buildGuestAssetRuntimeScript({
-    basis: compiled.resolvedGraph.requiredBundleIds.includes('basis'),
+    methods:compiled.resolvedGraph.assetMethods, basis:compiled.resolvedGraph.requiredBundleIds.includes('basis'),
     tokenExpr: '__token',
     manifest: opts.assetManifest,
   })}

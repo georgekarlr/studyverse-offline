@@ -1,16 +1,10 @@
+import {GRAPHICS_MODES} from './profileSource';
 import { ADVANCED_GRAPHICS_SOURCE } from './advancedGraphicsSource';
 
 // Emitted inside the isolated game SDK. No renderer or engine dependency.
 export const PERFORMANCE_SDK_SOURCE = String.raw`
   ${ADVANCED_GRAPHICS_SOURCE}
-  var graphicsModes = {
-    auto: {fps:0,scale:1,tier:null},
-    battery: {fps:30,scale:0.6,tier:'low'},
-    performance: {fps:30,scale:0.75,tier:'low'},
-    balanced: {fps:60,scale:0.9,tier:'medium'},
-    high: {fps:60,scale:1,tier:'high'},
-    ultra: {fps:120,scale:1,tier:'high'}
-  };
+  ${GRAPHICS_MODES}
   var graphicsMode = 'auto', graphicsScale = 1, graphicsInitialized = false;
   var adaptiveLoops=0, hostPaused=false;
   // Live Test has a diagnostic sink and no player preset. Players specify

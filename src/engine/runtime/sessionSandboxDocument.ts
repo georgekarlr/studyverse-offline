@@ -25,7 +25,7 @@ export function buildSessionSandboxDocument(source:SessionSourceOptions,token:st
   if(!isSessionRuntimeCandidate(source.framework)||!token)throw Error('Unsupported session runtime framework or missing token.');
   const project=normalizeProjectFiles(source.framework,source.files,source.entryFile,source.sourceCode);
   if(!isSessionEntryPath(source.framework,project.entryFile)||project.files.some(f=>!isSessionSourcePath(source.framework,f.path)))throw Error('Invalid source files for the selected session runtime.');
-  if(validateProjectFiles(source.framework,project.files,project.entryFile).some(d=>d.severity==='error'))throw Error('Fix session project diagnostics before preview.');
+  if(validateProjectFiles(source.framework,project.files,project.entryFile,true,source.analysis).some(d=>d.severity==='error'))throw Error('Fix session project diagnostics before preview.');
   const compiled=compileMultiFileRuntime({...source,files:project.files,entryFile:project.entryFile,opaqueModuleIds:true});
   const factories=compiled.moduleFactories.join(',\n');
   validateInlineProjectSafety(factories,compiled.cssTags);
@@ -57,7 +57,7 @@ export function buildSessionSandboxDocument(source:SessionSourceOptions,token:st
     sendExpr: 'send',
     policy: { ...buildAdvisoryRuntimePolicy(), ...(source.runtimePolicy ?? {}) },
   })}
-  ${buildGuestAssetRuntimeScript({tokenExpr:'token',manifest:source.assetManifest,basis:compiled.resolvedGraph.requiredBundleIds.includes('basis')})}
+  ${buildGuestAssetRuntimeScript({tokenExpr:'token',manifest:source.assetManifest,methods:compiled.resolvedGraph.assetMethods, basis:compiled.resolvedGraph.requiredBundleIds.includes('basis')})}
   ${captureConsole?buildGuestConsoleCaptureScript('STUDYVERSE_SESSION_CONSOLE'):''}
   function close(){
     if(disposed)return;

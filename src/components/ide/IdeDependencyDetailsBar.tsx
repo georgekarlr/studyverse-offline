@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { playCanvasTemplate, sceneTypes, type SceneType } from '../../engine/runtime/playCanvasTemplate';
 import { inspectLocalProjectDependencies } from '../../engine/runtime/localEngineProject';
 import { formatBytesCompact } from '../../persistence/projectContent/quotaManager';
 import type { StorageQuotaReport } from '../../persistence/projectContent/migrationJournal';
@@ -13,6 +14,34 @@ interface IdeDependencyDetailsBarProps {
   entryFile: string;
   draftAssetCount: number;
   draftAssetBytes: number;
+}
+
+function PlayCanvasStarter() {
+  const [type,setType]=useState<SceneType>('sprites');
+  const [status,setStatus]=useState('');
+  const code=playCanvasTemplate(type);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(code);
+      setStatus('Copied');
+    } catch {
+      setStatus('Select the code to copy it manually.');
+    }
+  }
+  return (
+    <details className="basis-full">
+      <summary className="cursor-pointer font-semibold text-sky-700 dark:text-sky-300">PlayCanvas starter</summary>
+      <div className="my-2 flex items-center gap-3">
+        <select className="rounded border p-1 dark:bg-slate-900" aria-label="Scene type" value={type}
+          onChange={e=>{ setType(e.target.value as SceneType); setStatus(''); }}>
+          {Object.entries(sceneTypes).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+        </select>
+        <button type="button" className="font-semibold underline" onClick={copy}>Copy code</button>
+        <span role="status">{status}</span>
+      </div>
+      <pre className="max-h-52 overflow-auto rounded bg-slate-100 p-2 dark:bg-slate-900">{code}</pre>
+    </details>
+  );
 }
 
 export function IdeDependencyDetailsBar({
@@ -81,6 +110,7 @@ export function IdeDependencyDetailsBar({
         <span className="font-semibold text-slate-700 dark:text-slate-300">Draft Resources:</span>{' '}
         {draftAssetCount} file(s) ({formatBytesCompact(draftAssetBytes)})
       </span>
+      {framework==='vanilla' && !/\.html?$/i.test(entryFile) && <PlayCanvasStarter />}
       {savedManifest && (
         <span>
           <span className="font-semibold text-slate-700 dark:text-slate-300">Saved Revision:</span>{' '}

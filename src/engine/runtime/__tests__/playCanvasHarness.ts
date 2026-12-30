@@ -1,9 +1,11 @@
+import { sceneFeatures, type SceneType } from '../playCanvasTemplate';
 import * as PlayCanvas from 'playcanvas';
 import { EventHandler } from 'playcanvas';
 import { buildGuestSdkFactoryCode } from '../universal/guestSdkSource';
 import { buildGuestCleanupHostScript } from '../universal/sandboxBootstrap';
 
 export function loadGuestSdkInMockEnv(overrides: {
+  imports?:readonly string[];
   deviceMemory?: number;
   hardwareConcurrency?: number;
   devicePixelRatio?: number;
@@ -114,7 +116,7 @@ export function loadGuestSdkInMockEnv(overrides: {
     ${overrides.assetSource || ''}
     if (globalThis.Worker) Worker = globalThis.Worker;
     const mod = { exports: {} };
-    const factory = ${buildGuestSdkFactoryCode()};
+    const factory = ${buildGuestSdkFactoryCode(overrides.imports)};
     const bindPlayCanvas=factory(mod);
     return { bindPlayCanvas, sdk: mod.exports, runCleanups: runRegisteredSdkCleanups, cleanupCount:()=>__sdkCleanups.size, Worker: globalThis.Worker };
     `
@@ -227,7 +229,45 @@ export function nativeAppTest(assetSource='',deviceType:'webgl2'|'webgpu'='webgl
   const device=new PlayCanvas.NullGraphicsDevice();
   Object.defineProperty(device,'deviceType',{value:deviceType});
   device.disableParticleSystem=false;
-  const create=(options={})=>env.sdk.createPlayCanvasApp(device.canvas,
-    {graphicsDevice:device,...options}) as PlayCanvas.AppBase;
+  const create=(options={})=>initializeNativeApp(env.sdk,pc,device,options);
   return {...env,pc,device,create};
+}
+
+export function initOptions(sdk:any,pc:any,options:any):PlayCanvas.AppBase {
+  const app=new pc.AppBase(options.graphicsDevice.canvas);
+  app.init(options);
+  sdk.registerPlayCanvasApp(app);
+  return app;
+}
+
+// Native fixtures can install additional systems independently of the starter.
+export function initializeNativeApp(sdk:any,pc:any,device:any,options:any={}):PlayCanvas.AppBase {
+  const type:SceneType=options.scene ?? (options.unlit ? 'unlit' : 'lit');
+  const {systems,handlers}=sceneFeatures(type);
+  if(options.sprites){
+    systems.push('SpriteComponentSystem');
+    handlers.push('TextureAtlasHandler','SpriteHandler');
+  }
+  if(options.particles) systems.push('ParticleSystemComponentSystem');
+  if(options.animation){
+    systems.push('AnimComponentSystem');
+    handlers.push('AnimationHandler','AnimClipHandler','AnimStateGraphHandler');
+  }
+  if(options.audio){
+    systems.push('AudioListenerComponentSystem','SoundComponentSystem');
+    handlers.push('AudioHandler');
+  }
+  const settings=Object.assign(new pc.AppOptions(),{
+    devtools:false,graphicsDevice:device,keyboard:options.keyboard,
+    soundManager:options.soundManager ?? (options.audio ? new pc.SoundManager() : undefined),
+    batchManager:options.batching ? pc.BatchManager : undefined,
+    componentSystems:[...new Set([...systems.map(k=>pc[k]),...(options.componentSystems ?? [])])],
+    resourceHandlers:[...new Set([...handlers.map(k=>pc[k]),...(options.resourceHandlers ?? [])])]
+  });
+  const app=initOptions(sdk,pc,settings);
+  if(!app.systems.light){
+    if(device.deviceType==='webgl2') app.scene.clusteredLightingEnabled=false;
+    else app.scene.lighting.shadowsEnabled=false;
+  }
+  return app;
 }

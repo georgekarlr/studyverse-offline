@@ -1,5 +1,5 @@
 // Emitted inside the isolated guest. All reads still use the launch's broker.
-export const PROGRESSIVE_ASSET_RUNTIME = String.raw`
+export const ASSET_HINTS = String.raw`
   const __assetJobs = new Set();
   // Immutable hints are shared by the asset queues and the lazy SDK.
   const {deviceMemory:__assetRam=0,hardwareConcurrency:__assetThreads=0}=
@@ -13,6 +13,9 @@ export const PROGRESSIVE_ASSET_RUNTIME = String.raw`
     if (__assetDisposed || signal?.aborted) throw Error('Asset loading stopped.');
   }
 
+`;
+
+export const ASSET_LANES=String.raw`
   function __bitmapReadBudget(){
     return Math.min(16*__chunkBytes,(__policy?.workingSetBudgetBytes || 96*__chunkBytes)/8);
   }
@@ -76,11 +79,16 @@ export const PROGRESSIVE_ASSET_RUNTIME = String.raw`
       pump();
     });
   }
-  const __queueLargeRead = __assetLane();
+`;
+
+export const BITMAP_LANES=String.raw`
   const __queueBitmapRead = __assetLane(16,true);
   // Standalone textures and embedded model images share one decoder.
   const __queueBitmap = __assetLane(128+__maxConcurrentGuestRequests);
 
+`;
+
+export const ASSET_TURNS=String.raw`
   // Only queued optional stages wait. Never block a shared in-flight read
   // that may be needed by a newly requested destination.
   const __idleTurns=new Set();
@@ -92,6 +100,9 @@ export const PROGRESSIVE_ASSET_RUNTIME = String.raw`
   function __backgroundBlocked() {
     return __gamePaused || (typeof document!=='undefined' && document.hidden);
   }
+`;
+
+export const PROGRESSIVE_ASSET_RUNTIME=String.raw`
   function __idleAssetTurn(signal) {
     return new Promise((resolve,reject) => {
       __checkAssetWork(signal);

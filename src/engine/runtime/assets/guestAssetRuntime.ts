@@ -1,11 +1,12 @@
+import { ktxLayout } from './ktxLayout';
 import { assetLayout } from './assetLayout';
 import { IDLE_LIST_SOURCE } from '../universal/idleListSource';
-import { PLAYCANVAS_ASSET_RUNTIME } from './playCanvasAssetRuntime';
+import { APP_ASSET_REGISTRY, SHARED_REQUESTS, PLAYCANVAS_ASSET_RUNTIME } from './playCanvasAssetRuntime';
 import { PROJECT_WASM_RUNTIME } from './physicsWorkerRuntime';
 import { buildModelRuntime } from './modelRuntime';
 import { IMAGE_RUNTIME, RASTER_RUNTIME, RASTER_TYPES, TEXTURE_POLICY, TEXTURE_REGISTRY, TEXTURE_RUNTIME } from './textureRuntime';
-import { PROGRESSIVE_ASSET_RUNTIME } from './progressiveAssetRuntime';
-import { DDS_RUNTIME, LARGE_GAME_RUNTIME } from './largeGameRuntime';
+import { ASSET_HINTS, ASSET_LANES, ASSET_TURNS, BITMAP_LANES, PROGRESSIVE_ASSET_RUNTIME } from './progressiveAssetRuntime';
+import { DDS_RUNTIME, LARGE_GAME_RUNTIME, LOD_RUNTIME, DISPOSE_JOBS } from './largeGameRuntime';
 import type { AssetDescriptorEntry } from './scopedAssetBroker';
 import { safeJsonForInlineScript } from '../universal/sandboxBootstrap';
 
@@ -17,6 +18,7 @@ export interface GuestAssetRuntimeOptions {
   /** JavaScript variable expression holding the sandbox token inside the guest script. */
   readonly tokenExpr: string;
   readonly basis?: boolean;
+  readonly methods?: readonly string[];
   /** Lightweight metadata manifest only (never contains full binary blobs). */
   readonly manifest?: readonly AssetDescriptorEntry[];
 }
@@ -28,7 +30,7 @@ export interface GuestAssetRuntimeOptions {
 export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions): string {
   if (!options.manifest?.length) return EMPTY_ASSET_RUNTIME;
   const withWasm = hasWasmAsset(options.manifest);
-  const entries = (options.manifest ?? []).map((entry) => ({
+  const entries = options.manifest.map((entry) => ({
     path: entry.path,
     mimeType: entry.mimeType,
     byteLength: entry.byteLength,
@@ -36,25 +38,45 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     ...(entry.mediaType ? { mediaType: entry.mediaType } : {}),
     ...assetLayout(entry),
   }));
+  const uses=(method:string)=>!options.methods || options.methods.includes(method);
   const models = entries.filter(entry => /\.glb$/i.test(entry.path) &&
     (entry.mimeType || entry.mediaType) === 'model/gltf-binary');
-  const variantModels = models.some(entry => entry.modelGpu?.images.length !== 0);
-  const dds = entries.some(entry => /\.dds$/i.test(entry.path));
-  const raster = entries.some(entry => RASTER_TYPES.some(type => type === (entry.mimeType || entry.mediaType)));
-  const textures = dds || raster || (options.basis===true && entries.some(e=>/\.ktx2$/i.test(e.path)));
+  const variantModels = uses('loadModel') && models.some(entry => entry.modelGpu?.images.length !== 0);
+  const dds = uses('loadTexture') && entries.some(entry => /\.dds$/i.test(entry.path));
+  const raster = uses('loadTexture') && entries.some(entry => RASTER_TYPES.some(type => type === (entry.mimeType || entry.mediaType)));
+  const basis = options.basis===true && entries.some(e=>/\.ktx2$/i.test(e.path));
+  const textures = dds || raster || basis;
+  const stream=dds || uses('readRanges') || uses('streamBytes') || entries.some(e=>e.byteLength>1024*1024);
+  const lod=uses('createLod'), progressive=uses('loadProgressive');
+  const bitmaps=raster || variantModels;
+  const native=uses('loadModel') || uses('loadSound');
+  const registry=native || textures || lod;
+  const turns=stream || progressive;
+  const policy=textures || variantModels || lod || progressive || uses('setTextureQuality') || uses('getTextureLimit');
   const manifestJson = safeJsonForInlineScript(entries);
 
   return String.raw`
   const __maxConcurrentGuestRequests = 4;
-  ${entries.length ? LARGE_GAME_RUNTIME + PROGRESSIVE_ASSET_RUNTIME + TEXTURE_POLICY : ''}
+  const __chunkBytes=1024*1024;
+  ${ASSET_HINTS}
+  ${stream || bitmaps || progressive ? ASSET_LANES : ''}
+  ${turns ? ASSET_TURNS : ''}
+  ${stream ? 'const __queueLargeRead=__assetLane();' + LARGE_GAME_RUNTIME : ''}
+  ${bitmaps ? BITMAP_LANES : ''}
+  ${progressive ? PROGRESSIVE_ASSET_RUNTIME : ''}
+  ${lod ? LOD_RUNTIME : ''}
+  ${policy ? TEXTURE_POLICY : ''}
+  ${DISPOSE_JOBS}
   ${textures || variantModels ? TEXTURE_REGISTRY : ''}
   ${raster || variantModels ? IMAGE_RUNTIME : ''}
   ${raster ? RASTER_RUNTIME : ''}
+  ${basis ? `const __ktxLayout=${ktxLayout.toString()};` : ''}
   ${textures ? TEXTURE_RUNTIME : ''}
   ${dds ? DDS_RUNTIME : ''}
   ${variantModels ? buildModelRuntime(models.some(entry => !entry.modelGpu)) : ''}
   ${withWasm ? PROJECT_WASM_RUNTIME : ''}
-  ${PLAYCANVAS_ASSET_RUNTIME}
+  ${SHARED_REQUESTS}
+  ${registry ? APP_ASSET_REGISTRY+PLAYCANVAS_ASSET_RUNTIME : ''}
   const __assetManifest = new Map();
   for (const __entry of ${manifestJson}) {
     if (!__entry || typeof __entry.path!=='string') continue;
@@ -64,6 +86,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       Object.freeze(__entry.modelGpu);
     }` : ''}
     if (__entry.dds) Object.freeze(__entry.dds);
+    if (__entry.ktx2) Object.freeze(__entry.ktx2);
     __assetManifest.set(__entry.path, __entry);
   }
   const __policy = typeof window !== 'undefined' && window.__STUDYVERSE_POLICY__ && typeof window.__STUDYVERSE_POLICY__ === 'object'
@@ -188,7 +211,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       streamedBytes: __streamedBytes, rangeReads: __rangeReads,
       pinnedBytes: __pinnedBytes,
       cachedResourceCount: __cachedEncodedEntries.size + __urlCount,
-      ${options.manifest?.length ? 'optimizedTextures:__optimizedTextures, avoidedTextureBytes:__avoidedTextureBytes,' : ''}
+      ${policy ? 'optimizedTextures:__optimizedTextures, avoidedTextureBytes:__avoidedTextureBytes,' : ''}
       activeRequests: __pendingAssetRequests.size,
       queuedRequests: __queuedAssetRequests.length,
       v2RangeSupported: __v2RangeSupported,
@@ -199,7 +222,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   let __assetReports = true, __lastAssetSummary = -Infinity;
   function __setAssetReports(enabled) {
     __assetReports = enabled;
-    ${options.manifest?.length ? 'if (!enabled) __cancelTextureReport();' : ''}
+    ${policy ? 'if (!enabled) __cancelTextureReport();' : ''}
   }
   function __emitAssetDiagnostic(code, stage, severity, safeNote) {
     if (typeof window === 'undefined' || typeof window.__STUDYVERSE_REPORT_DIAGNOSTIC__ !== 'function') return;
@@ -244,12 +267,12 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     __underPressure=active===true;
     if (__underPressure) {
       __evictUnprotectedEncodedCache();
-      ${options.manifest?.length ? '__syncAssetTurns();' : ''}
+      ${turns ? '__syncAssetTurns();' : ''}
     }
   }
   function __onAssetVisibility() {
     if (__assetDisposed) return;
-    ${options.manifest?.length ? '__syncAssetTurns();' : ''}
+    ${turns ? '__syncAssetTurns();' : ''}
     if (document.hidden) {
       const before=__cacheBytes;
       __trimCache(0,null,true);
@@ -539,7 +562,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     const coalesceKey=__fullReadKey(path,mode,revision);
     const pending=__inflightByKey.get(coalesceKey);
     if (pending) return __attachCallerToTx(pending,opts,consume,stop);
-    ${options.manifest?.length ? `
+    ${stream ? `
     const size = __assetManifest.get(path)?.byteLength;
     // Older stores may have full-object verification only. Keep the existing
     // full-read path below the broker ceiling unless streaming was requested.
@@ -602,10 +625,10 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     if (!__v2RangeSupported) {
       return Promise.reject(Error('Verified byte ranges are unavailable for this asset source.'));
     }
-    if (pace && !__takeStreamCredit(length)) {
+    ${stream ? `if (pace && !__takeStreamCredit(length)) {
       if (pace==='ahead') return null;
       return __paceStream(length,signal).then(()=>__requestRangeFromHost(path,offset,length,opts));
-    }
+    }` : ''}
     const expectedRevision = revision || __knownHostRevision || undefined;
     const coalesceKey = 'range:' + path + ':' + offset + ':' + length + ':' + (expectedRevision || '');
     let tx = __inflightByKey.get(coalesceKey);
@@ -678,16 +701,15 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   function __disposeUniversalAssets() {
     if (__assetDisposed) return;
     __assetDisposed = true;
-    for (const state of __playCanvasApps.values()) state.close();
+    ${registry ? 'for (const state of __playCanvasApps.values()) state.close();' : ''}
     if (typeof document!=='undefined' && document.removeEventListener)
       document.removeEventListener('visibilitychange',__onAssetVisibility);
-    ${options.manifest?.length ? `
     for (const tx of __inflightByKey.values()) {
       if (!tx.controller) continue;
       tx.controller.abort();
       __settleTxFailure(tx,Error('Asset runtime disposed.'));
     }
-    __stopLargeGameWork();` : ''}
+    __stopLargeGameWork();
     __stopBrokerListener();
     for (const [requestId, tx] of __pendingAssetRequests) {
       try{window.parent.postMessage({version:tx.protocolVersion,token:${options.tokenExpr},type:'STUDYVERSE_ASSET_CANCEL',requestId},'*');}catch{}
@@ -764,18 +786,14 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       if (m) return m.mediaType || m.mimeType;
       throw Error('Unknown local asset.');
     },
-    loadModel: (app, path, opts) => __loadEngineAsset(app, path, 'container', opts),
-    loadSound: (app, path, opts) => __loadEngineAsset(app, path, 'audio', opts),
-    ${options.manifest?.length ? `
-    streamBytes: (path,opts)=>__streamAsset(path,opts),
-    readRanges: __readRanges,
-    loadProgressive: __loadProgressive,
-    createLod: __createLod,
-    loadTexture: ${textures ? '__loadTexture' : "async () => { throw Error('Choose a declared texture.'); }"},
-    setTextureQuality: __setTextureQuality,
-    getTextureLimit: () => __textureLimit(),
+    ${uses('loadModel') ? `loadModel: (app, path, opts) => __loadEngineAsset(app, path, 'container', opts),` : ''}
+    ${uses('loadSound') ? `loadSound: (app, path, opts) => __loadEngineAsset(app, path, 'audio', opts),` : ''}
+    ${stream ? 'streamBytes: (path,opts)=>__streamAsset(path,opts), readRanges: __readRanges,' : ''}
+    ${progressive ? 'loadProgressive: __loadProgressive,' : ''}
+    ${lod ? 'createLod: __createLod,' : ''}
+    ${uses('loadTexture') ? `loadTexture: ${textures ? '__loadTexture' : "async () => { throw Error('Choose a declared texture.'); }"},` : ''}
+    ${policy ? 'setTextureQuality: __setTextureQuality, getTextureLimit: () => __textureLimit(),' : ''}
     supportsTextureQuality: ${textures || variantModels},
-    ` : ''}
     ${withWasm ? `
     runWasm: __runWasm,
     createPhysicsWorker: __createPhysicsWorker,
@@ -894,8 +912,8 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     getStats: () => {
       return {
         manifestCount: __assetManifest.size,
-        ${options.manifest?.length ? 'optimizedTextures:__optimizedTextures, avoidedTextureBytes:__avoidedTextureBytes, textureLimit:__textureLimit(),' : ''}
-        ${options.manifest?.length ? 'streamedBytes:__streamedBytes,rangeReads:__rangeReads,' : ''}
+        ${policy ? 'optimizedTextures:__optimizedTextures, avoidedTextureBytes:__avoidedTextureBytes, textureLimit:__textureLimit(),' : ''}
+        streamedBytes:__streamedBytes,rangeReads:__rangeReads,
         ${withWasm ? 'physicsWorkers:__physicsWorkers,physicsBatches:__physicsBatches,compiledWasmCount:__wasmModules.size,' : 'compiledWasmCount:0,'}
         inlineCount: __inlineAssetStore.size,
         cachedUrlCount: __urlCount,

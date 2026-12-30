@@ -1,63 +1,13 @@
-// Only opted-in profile systems support automatic gameplay suspension.
-// Visit each store only on suspension. Changes while paused arrive as events.
+import { bindNativeMotion } from './nativeMotion';
+
 export const AUTOMATIC_MOTION_SOURCE = String.raw`
-  // PlayCanvas subscribes the system's update method in its constructor.
-  // Keep that exact subscription for the lifetime of the system. Removing
-  // and re-adding it moves gameplay observers ahead of the native update.
-  const motionScope=Symbol();
-  function bindMotionSystem(System,method) {
-    const update=System.prototype[method];
-    return class extends System {
-      [motionScope]=null;
-      [method](dt){return update.call(this[motionScope] ?? this,dt);}
-    };
-  }
+  const installNativeMotion=${bindNativeMotion.toString()};
   function motionPaused(binding) {
     return !!(binding.idle || binding.staging || hostPaused || pageHidden);
   }
-  // Run the original PlayCanvas update against just the UI records while
-  // suspended. Keep the real registry and authored component state intact
-  // for cloning, async asset loads and play/stop requests during the hold.
-  function suspendSystem(system,ui) {
-    if (!(motionScope in system)) return;
-    const anim=system.id==='anim';
-    const scope=Object.create(system);
-    scope.store={};
-    // AnimComponent reads the owning system's clock for evaluationInterval.
-    if (anim) Object.defineProperty(scope,'updateIndex',{
-      get(){return system.updateIndex;},
-      set(index){system.updateIndex=index;}
-    });
-    function include(entity,component) {
-      const layers=anim ? (entity.render ?? entity.sprite ?? entity.element ?? entity.model)?.layers : component.layers;
-      if (entity.tags.has('studyverse-ui') || (layers?.length===1 && layers[0]===ui))
-        scope.store[entity.guid]=system.store[entity.guid];
-    }
-    for (const id in system.store) {
-      const entity=system.store[id].entity;
-      include(entity,entity[system.id]);
-    }
-    const added=system.on('add',include);
-    const removed=system.on('beforeremove',entity=>{delete scope.store[entity.guid];});
-    system[motionScope]=scope;
-    return function release() {
-      added.off();
-      removed.off();
-      system[motionScope]=null;
-    };
-  }
   function syncMotion(binding) {
     const paused=motionPaused(binding);
-    if (paused && !binding.releaseMotion) {
-      const systems=binding.app.systems,ui=binding.library.LAYERID_UI;
-      const animations=systems?.anim && suspendSystem(systems.anim,ui);
-      const particles=systems?.particlesystem && suspendSystem(systems.particlesystem,ui);
-      if (animations || particles) binding.releaseMotion=function(){
-        binding.releaseMotion=null;
-        animations?.();
-        particles?.();
-      };
-    } else if (!paused) binding.releaseMotion?.();
+    binding.nativeMotion?.sync(paused);
     binding.motion?.sync(paused);
   }
 `;

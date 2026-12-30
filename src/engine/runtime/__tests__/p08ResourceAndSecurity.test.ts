@@ -1,3 +1,4 @@
+import { initOptions, initializeNativeApp } from './playCanvasHarness';
 import { test } from 'node:test';
 import * as PlayCanvas from 'playcanvas';
 import { EventHandler } from 'playcanvas';
@@ -507,9 +508,9 @@ test('Session exit handles orphaned, adopted, already destroyed and late native 
   }});
   await pc.createGraphicsDevice();
   const managed=await pc.createGraphicsDevice();
-  sdk.createPlayCanvasApp(managed.canvas,{graphicsDevice:managed,audio:false});
+  initializeNativeApp(sdk,pc,managed);
   const raw=await pc.createGraphicsDevice();
-  assert.throws(()=>sdk.createPlayCanvasApp(raw.canvas,{graphicsDevice:raw}),/active PlayCanvas/);
+  assert.throws(()=>initializeNativeApp(sdk,pc,raw),/active PlayCanvas/);
   (await pc.createGraphicsDevice()).destroy();
   const late=pc.createGraphicsDevice();
   runCleanups();
@@ -1563,14 +1564,14 @@ test('PlayCanvas evaluates rigid tracks and gameplay pause preserves authored an
   app.destroy();runCleanups();
 });
 
-test('SDK 5.0 profiles install only their selected PlayCanvas systems and loaders',()=>{
-  for (const profile of ['lightweight-2d',undefined]) {
+test('SDK 6.0 starters install only their selected PlayCanvas systems and loaders',()=>{
+  for (const scene of ['sprites','lit']) {
     const {sdk,pc,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'5.0.0');
+    assert.equal(sdk.SDK_VERSION,'6.0.0');
     assert.equal('Application' in pc,false);
-    const app=create({profile});
+    const app=create({scene});
     assert.ok(app instanceof PlayCanvas.AppBase);
-    const world=profile!=='lightweight-2d';
+    const world=scene!=='sprites';
     assert.ok(app.systems.camera && app.loader.getHandler('texture'));
     assert.ok(!app.soundManager && !app.systems.sound && !app.systems.audiolistener && !app.systems.anim);
     for (const type of ['audio','animation','animclip','animstategraph']) assert.ok(!app.loader.getHandler(type));
@@ -1591,7 +1592,7 @@ test('SDK 5.0 profiles install only their selected PlayCanvas systems and loader
   }
 });
 
-test('3D sprites, particles and batching install independently and reject the retired profile',t=>{
+test('3D sprites, particles and batching install independently without an application factory',t=>{
   const sprite=t.mock.method(PlayCanvas.SpriteComponentSystem.prototype,'onUpdate');
   const particle=t.mock.method(PlayCanvas.ParticleSystemComponentSystem.prototype,'onUpdate');
   for (let flags=0;flags<8;flags++) {
@@ -1610,8 +1611,8 @@ test('3D sprites, particles and batching install independently and reject the re
       [sprites?24:0,particles?24:0]);
     app.destroy();runCleanups();
   }
-  const {create,runCleanups}=nativeAppTest();
-  assert.throws(()=>create({profile:'advanced-3d'}),/Unknown PlayCanvas application profile/);
+  const {sdk,runCleanups}=nativeAppTest();
+  assert.equal('createPlayCanvasApp' in sdk,false);
   runCleanups();
 });
 
@@ -1623,10 +1624,10 @@ test('Unlit 3D and stock sprites skip lighting work while WebGPU keeps clusters 
       options.graphicsDevice=device;
       options.componentSystems=[pc.CameraComponentSystem,pc.SpriteComponentSystem];
       options.devtools=false;
-      const app=mode==='native' ? sdk.createPlayCanvasApp(device.canvas,options)
+      const app=mode==='native' ? initOptions(sdk,pc,options)
         : mode==='baked' ? create({unlit:true,batching:true})
         : mode==='bakedWithLights' ? create({unlit:true,componentSystems:[pc.LightComponentSystem]})
-        : mode==='world' ? create() : create({profile:'lightweight-2d',
+        : mode==='world' ? create() : create({scene:'sprites',
           componentSystems:mode==='lit' ? [pc.LightComponentSystem] : []});
       const unlit=mode==='sprite' || mode==='baked';
       assert.equal(app.scene.clusteredLightingEnabled,!unlit || backend==='webgpu');
@@ -1642,7 +1643,7 @@ test('Unlit 3D and stock sprites skip lighting work while WebGPU keeps clusters 
   }
 });
 
-test('Silent and static profiles omit idle updates while explicit audio and animation use native systems',t=>{
+test('Silent and static scenes omit idle updates while explicit audio and animation use native systems',t=>{
   const sound=t.mock.method(PlayCanvas.SoundComponentSystem.prototype,'onUpdate');
   const listener=t.mock.method(PlayCanvas.AudioListenerComponentSystem.prototype,'onUpdate');
   const anim=t.mock.method(PlayCanvas.AnimComponentSystem.prototype,'onAnimationUpdate');
@@ -1671,16 +1672,17 @@ test('A silent application rejects sound requests before reading offline bytes',
     loadSound(app:PlayCanvas.AppBase,path:string):Promise<PlayCanvas.Asset>;
     dispose():void;
   };
-  await assert.rejects(assets.loadSound(app,'clip.wav'),/audio:true/);
+  await assert.rejects(assets.loadSound(app,'clip.wav'),/AudioHandler/);
   assert.equal(app.assets.list().length,0);
   app.destroy();assets.dispose();runCleanups();
 });
 
-test('AppBase validates profiles before initialization and supports deduplicated native additions',()=>{
+test('SDK rejects uninitialized applications and accepts additional native systems',()=>{
   const {pc,create,runCleanups}=nativeAppTest();
-  assert.throws(()=>create({profile:'unknown'}),/profile/);
-  assert.throws(()=>create({graphicsDevice:null}),/graphics device/);
-  assert.throws(()=>create({componentSystems:[undefined]}),/constructor/);
+  const env=loadGuestSdkInMockEnv();
+  env.bindPlayCanvas(PlayCanvas);
+  assert.throws(()=>env.sdk.registerPlayCanvasApp({}),/Initialize a native/);
+  env.runCleanups();
   const app=create({audio:false,componentSystems:[pc.CameraComponentSystem,pc.ParticleSystemComponentSystem],
     resourceHandlers:[pc.TextureHandler,pc.TextHandler]});
   assert.ok(app.systems.particlesystem && app.loader.getHandler('text'));
@@ -1772,7 +1774,7 @@ test('A managed AppBase honors a host pause present before start',()=>{
   const pc=bindPlayCanvas(PlayCanvas);
   const device=new PlayCanvas.NullGraphicsDevice();
   Object.defineProperty(device,'deviceType',{value:'webgl2'});
-  const app=sdk.createPlayCanvasApp(device.canvas,{graphicsDevice:device,animation:true});
+  const app=initializeNativeApp(sdk,pc,device,{animation:true});
   const add=(menu=false)=>{
     const entity=new pc.Entity('actor',app);
     if (menu) entity.tags.add('studyverse-ui');
@@ -2064,7 +2066,7 @@ test('A render callback cannot consume pending simulation input before the first
 
 test('Registered sprite clips freeze during staging and nested pauses and respect stop, replacement and removal',async()=>{
   const {create,sdk,applyGraphics,setHidden,runCleanups}=nativeAppTest();
-  const app=create({profile:'lightweight-2d',audio:false});
+  const app=create({scene:'sprites',audio:false});
   const sprite=new PlayCanvas.Sprite(app.graphicsDevice,{frameKeys:['0','1','2','3']});
   function actor(){
     const entity=new PlayCanvas.Entity('sprite',app);
@@ -2466,7 +2468,7 @@ test('Shader warmup uses the same opted-in camera passes as the next native draw
   const pc=bindPlayCanvas(PlayCanvas),device=new PlayCanvas.NullGraphicsDevice();
   Object.defineProperty(device,'deviceType',{value:'webgl2'});
   Object.assign(device,{samples:1,maxSamples:4});
-  const app=sdk.createPlayCanvasApp(device.canvas,{graphicsDevice:device});
+  const app=initializeNativeApp(sdk,pc,device);
   const frames=Array.from({length:3},()=>{
     const e=new PlayCanvas.Entity('camera',app);
     app.root.addChild(e);
@@ -2480,7 +2482,7 @@ test('Shader warmup uses the same opted-in camera passes as the next native draw
   }));
   const snapshot=()=>frames.map(frame=>frame.cameraComponent.framePasses.length);
   const compiled:number[][]=[];
-  app.precompile=async()=>{compiled.push(snapshot());};
+  Object.assign(app,{async precompile(){compiled.push(snapshot());}});
   const loop=sdk.createLoop(()=>{});
   assert.equal(await sdk.prewarmShaders(app,app.scene),false);
   assert.deepEqual(snapshot(),[1,1,1]);
@@ -2561,7 +2563,7 @@ test('Native AppOptions pass through without default systems, audio or a second 
   options.devtools=false;
   options.componentSystems=[pc.CameraComponentSystem];
   options.resourceHandlers=[pc.BinaryHandler];
-  const app=sdk.createPlayCanvasApp(device.canvas,options);
+  const app=initOptions(sdk,pc,options);
   assert.ok(app instanceof PlayCanvas.AppBase && app.systems.camera && app.loader.getHandler('binary'));
   assert.ok(!app.systems.render && !app.soundManager && !app.loader.getHandler('texture'));
   assert.equal(app.update,PlayCanvas.AppBase.prototype.update);

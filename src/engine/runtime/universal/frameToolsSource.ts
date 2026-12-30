@@ -1,31 +1,7 @@
+import {PROFILE_READERS} from './profileSource';
 // Guest-only helpers for StudyVerse quality presets and frame statistics.
 export const FRAME_TOOLS_SOURCE = String.raw`
-  // An advisory starting point without allocating a probe GL context.
-  var performanceProfiles = Object.freeze({
-    low: Object.freeze({tier:'low',particleScale:0.5,shadowInterval:3,farAnimationInterval:4,lodScale:1.5}),
-    medium: Object.freeze({tier:'medium',particleScale:0.75,shadowInterval:2,farAnimationInterval:3,lodScale:1.15}),
-    high: Object.freeze({tier:'high',particleScale:1,shadowInterval:1,farAnimationInterval:2,lodScale:1})
-  });
-  const profileListeners=new Set();
-  function refreshProfile(){
-    if (!profileListeners.size) return;
-    const profile=getPerformanceProfile();
-    profileListeners.forEach(function(fn){try {fn(profile);} catch (_e) {}});
-  }
-  var deviceTier;
-  function defaultPerformanceTier() {
-    if (!deviceTier) {
-      const small=(hardwareConcurrency>0 && hardwareConcurrency<=2) || workingSetLimit()<=67108864;
-      deviceTier=small ? 'low' : deviceMemoryGiB>=8 && hardwareConcurrency>=6 ? 'high' : 'medium';
-    }
-    return deviceTier;
-  }
-  function getPerformanceProfile() {
-    var requested=graphicsModes[graphicsMode].tier;
-    var lower=gameRelief || memoryPressure || gamePower==='low-power';
-    return performanceProfiles[requested || (lower ? 'low' : defaultPerformanceTier())];
-  }
-
+  ${PROFILE_READERS}
   // Count presentations separately from PlayCanvas update ticks. Ordinary
   // FPS reads use the running sum. Only detailed diagnostics sort intervals.
   function frameIntervals() {

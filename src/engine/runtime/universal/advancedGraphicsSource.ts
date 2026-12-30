@@ -103,20 +103,6 @@ export const ADVANCED_GRAPHICS_SOURCE = String.raw`
 
 // Only projects importing the SDK can register scene effects.
 export const MANAGED_EFFECTS_SOURCE = String.raw`
-  // PlayCanvas calls these hooks for component changes and for changes
-  // anywhere above the light in the hierarchy. Inactive lights retain only
-  // their registration, without a render callback or an atlas reservation.
-  function bindShadowLights(System,pc) {
-    const Light=pc.LightComponent;
-    if (!Light) return System;
-    class SceneLight extends Light {
-      onEnable(){super.onEnable();managedEffects.get(this)?.activity?.(true);}
-      onDisable(){super.onDisable();managedEffects.get(this)?.activity?.(false);}
-    }
-    return class extends System {
-      ComponentType=SceneLight;
-    };
-  }
   const maxShadowInterval=12;
   // Only throttle registered real-time maps on rendered frames.
   function shadowScheduler(binding) {
@@ -304,7 +290,7 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
       owners.clear();
       cleanup(destroying,removing);
     }
-    managedEffects.set(key,{owners,release,policy,activity:cleanup.activity});
+    managedEffects.set(key,{owners,release,policy});
     group.add(release);
     binding?.effects.add(stop);
     component?.once?.('beforeremove',removed);
@@ -337,19 +323,38 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
       if (!destroying) atlas.resize(null);
     };
   }
+  // Component lifecycle also covers changes to an ancestor's enabled state.
+  // Observe only opted-in lights. Restore any authored overrides on release.
   function installLight(binding,light,interval){
     let release;
-    function cleanup(destroying){
-      const stop=release;
+    function start(){release ??= activateLight(binding,light,interval);}
+    function stop(destroying){
+      const end=release;
       release=null;
-      stop?.(destroying);
+      end?.(destroying);
     }
-    cleanup.activity=function(enabled){
-      if (enabled) release ??= activateLight(binding,light,interval);
-      else cleanup(false);
+    function observe(key,notify){
+      const original=light[key];
+      if (typeof original!=='function') return;
+      const descriptor=Object.getOwnPropertyDescriptor(light,key);
+      function observed(){
+        original.apply(this,arguments);
+        notify();
+      }
+      light[key]=observed;
+      return function(){
+        if (light[key]!==observed) return;
+        if (descriptor) Object.defineProperty(light,key,descriptor);
+        else delete light[key];
+      };
+    }
+    const enable=observe('onEnable',start),disable=observe('onDisable',stop);
+    if (light.enabled!==false && light.entity?.enabled!==false) start();
+    return function(destroying){
+      enable?.();
+      disable?.();
+      stop(destroying);
     };
-    if (light.enabled!==false && light.entity?.enabled!==false) cleanup.activity(true);
-    return cleanup;
   }
   function activateLight(binding,light,interval){
     // A quality override may suppress authored casters. It must never

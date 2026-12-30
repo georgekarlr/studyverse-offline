@@ -297,6 +297,8 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     var device=app.graphicsDevice, canvas=device?.canvas;
     if (!canvas || typeof app.render!=='function' || !['webgpu','webgl2'].includes(device.deviceType)) return;
     const binding=engineBinding(app);
+    binding.nativeMotion=installNativeMotion(app.systems,library.LAYERID_UI);
+    syncMotion(binding);
     var autoSize=false, resizable=false, presented=false, intentional=false;
     // Take ownership only of automatic drawing. Native requests, including
     // one-off draws from the project, are consumed by PlayCanvas itself.
@@ -506,7 +508,7 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
     // Include the caller's synchronous CameraFrame and viewport setup.
     if (pendingGraphicsPort) queueMicrotask(reportAttachedGraphics);
     binding.cleanup(function(){
-      binding.releaseMotion?.();
+      binding.nativeMotion?.dispose();
       device.off?.('devicerestored',restored);
       resizeEvent?.off();
       binding.collect=binding.staging=false;

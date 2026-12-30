@@ -19,7 +19,7 @@ export function fitsGuestDocumentBudget(html: string, packaged: boolean): boolea
 export function isStandaloneGuestDocument(html: unknown): html is string {
   if (typeof html !== 'string' || !html.endsWith('</script></body></html>')) return false;
   const prefix = html.startsWith(SANDBOX_DOCUMENT_PREFIX) ? SANDBOX_DOCUMENT_PREFIX :
-    buildSandboxDocumentPrefix({allowWasm:true});
+    buildSandboxDocumentPrefix({allowWasm:true,allowWorkerBlob:true});
   if (!html.startsWith(prefix)) return false;
   const packaged = html.startsWith(PLAYCANVAS_HEADER, prefix.length);
   if (prefix!==SANDBOX_DOCUMENT_PREFIX && (!packaged || !html.includes(engineFactoryPrefix('__builtin:basis')))) return false;
@@ -30,8 +30,8 @@ export function isStandaloneGuestDocument(html: unknown): html is string {
 // A srcdoc also inherits its parent CSP. Keep the player shell in sync
 // with the exact compiler-generated WASM policy, without allowing JS eval.
 export function standaloneHostPolicy(guest:string) {
-  const policy=buildSandboxCspPolicy({allowWasm:true});
-  return guest.startsWith(buildSandboxDocumentPrefix({allowWasm:true})) ? policy : SANDBOX_CSP_POLICY;
+  const policy=buildSandboxCspPolicy({allowWasm:true,allowWorkerBlob:true});
+  return guest.startsWith(buildSandboxDocumentPrefix({allowWasm:true,allowWorkerBlob:true})) ? policy : SANDBOX_CSP_POLICY;
 }
 
 export function buildSandboxDocumentPrefix(cspOptions?: SandboxCspOptions): string {

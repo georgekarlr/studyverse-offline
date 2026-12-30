@@ -92,7 +92,7 @@ import { getAssetReference } from './projectAssetRecords';
 import { DRAFT_TEXTURE_LIMITS } from '../engine/runtime/draftTextureAssets';
 import { prepareSavedNativeWebGlAssets } from '../engine/runtime/nativeWebGlPreview';
 import { prepareStandardStudyRuntime } from '../engine/runtime/prepareRuntime';
-import {buildPreparedRunnableApp,localEngineForModule,localEngineForProject,moduleRequiredBundleIds,prepareLocalEngineSource,projectRequiredBundleIds} from '../engine/runtime/localEngineProject';
+import {buildPreparedRunnableApp,inspectLocalProjectDependencies,moduleEngineRequirements,prepareLocalEngineSource} from '../engine/runtime/localEngineProject';
 import { validateRunnableTextureApp } from '../engine/runnableTextureApp';
 import { parseRunnableAppHtml } from '../engine/runnableAppBuilder';
 import { normalizeProjectFiles, validateProjectFiles } from '../engine/multiFileBundler';
@@ -930,8 +930,7 @@ export class StudyRepository {
       case 'standard_study':
         break;
     }
-    const localEngine=localEngineForModule(module);
-    const requiredBundleIds=moduleRequiredBundleIds(module);
+    const {engine:localEngine,requiredBundleIds}=moduleEngineRequirements(module);
     if(installed&&(expected.assetRevision||expected.universalRevision||localEngine||requiredBundleIds.length>0)){
       // Verify exact saved bytes and source. Compilation uses synthetic public
       // samples; never execute guest code as part of installation.
@@ -2068,9 +2067,8 @@ export class StudyRepository {
     const bundleName=input.bundle_name?.trim()||null;
     const description=input.description.trim();
     const projectDescriptor={framework,files:normalized.files,entryFile:normalized.entry_file,sourceCode:normalized.source_code};
-    const localEngine=localEngineForProject(projectDescriptor);
-    const requiredBundleIds=projectRequiredBundleIds(projectDescriptor);
-    if((localEngine||requiredBundleIds.length>0)&&validateProjectFiles(framework,normalized.files,normalized.entry_file).some(d=>d.severity==='error'))throw Error('Fix local packaged project errors before saving.');
+    const {engine:localEngine,requiredBundleIds,graph}=inspectLocalProjectDependencies(projectDescriptor);
+    if((localEngine||requiredBundleIds.length>0)&&validateProjectFiles(framework,normalized.files,normalized.entry_file,true,graph).some(d=>d.severity==='error'))throw Error('Fix local packaged project errors before saving.');
     const hasUniversalAssets=Boolean(universalInputs&&universalInputs.length>0);
     const installed=!internalSession&&!internalAdventure&&!internalIndependent&&Boolean(input.installed)&&!localEngine&&requiredBundleIds.length===0&&!hasUniversalAssets;
     if(!internalSession&&input.session_requirements!==undefined&&input.session_requirements!==null){

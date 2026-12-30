@@ -598,7 +598,7 @@ function validateCompressedOrEnvTexture(
     const width = view.getUint32(20, true);
     const height = Math.max(1, view.getUint32(24, true));
     const depth=view.getUint32(28,true),layers=view.getUint32(32,true),faces=view.getUint32(36,true),levels=view.getUint32(40,true);
-    if (!width || width>UNIVERSAL_ASSET_MAX_IMAGE_PIXELS/height || depth>1 || layers>1 || faces!==1 || levels<1 || levels>16 || 80+levels*24>bytes.byteLength) throw new Error('Unsupported or oversized KTX2 texture.');
+    if (!width || width>UNIVERSAL_ASSET_MAX_IMAGE_PIXELS/height || depth>1 || layers>1 || faces!==1 || levels<1 || levels>1+Math.floor(Math.log2(Math.max(width,height))) || width>8192 || height>8192 || 80+levels*24>bytes.byteLength) throw new Error('Unsupported or oversized KTX2 texture.');
     for(let i=0;i<levels;i++){
       const at=80+i*24,offset=view.getBigUint64(at,true),length=view.getBigUint64(at+8,true),decoded=view.getBigUint64(at+16,true);
       if(!length||offset<BigInt(80+levels*24)||offset+length>BigInt(bytes.byteLength)||decoded>BigInt(UNIVERSAL_ASSET_MAX_IMAGE_PIXELS*16)) throw new Error('Invalid KTX2 mip level bounds.');
@@ -606,6 +606,7 @@ function validateCompressedOrEnvTexture(
     return {
       width,
       height,
+      ktx2:{mipCount:levels},
       estimatedDecodedBytes: Math.max(bytes.byteLength, width * height * 4),
     };
   }
@@ -741,6 +742,7 @@ export function validateUniversalAssetBytes(
   let width: number | undefined;
   let height: number | undefined;
   let modelGpu: AssetLayout['modelGpu'];
+  let ktx2: AssetLayout['ktx2'];
   let dds: AssetLayout['dds'];
   let estimatedDecodedBytes = rawBytes.byteLength;
   let referencedPaths: string[] = [];
@@ -837,6 +839,7 @@ export function validateUniversalAssetBytes(
       const texInfo = validateCompressedOrEnvTexture(spec.extension, rawBytes);
       width = texInfo.width;
       height = texInfo.height;
+      ktx2 = texInfo.ktx2;
       dds = texInfo.dds;
       estimatedDecodedBytes = texInfo.estimatedDecodedBytes;
       break;
@@ -902,6 +905,7 @@ export function validateUniversalAssetBytes(
     ...(height !== undefined ? { height } : {}),
     ...(modelGpu ? { modelGpu } : {}),
     ...(dds ? { dds } : {}),
+    ...(ktx2 ? { ktx2 } : {}),
     estimatedDecodedBytes,
     referencedPaths: Object.freeze(referencedPaths),
     ...(sanitized ? { sanitized: true } : {}),

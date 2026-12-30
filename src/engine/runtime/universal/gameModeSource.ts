@@ -1,11 +1,8 @@
+import {LAUNCH_HINTS} from './profileSource';
 // Guest-side decisions are local to a single game. The name can carry only
 // presentation hints. It is never a token, a capability or a source of trust.
 export const GAME_MODE_SOURCE = String.raw`
-  var launchHints = typeof window === 'object' && typeof window.name === 'string'
-    ? /^sv-game:(default|low-power|high-performance):(warm|cold)(?::quiet)?$/.exec(window.name) : null;
-  var gameModeEnabled = !!launchHints;
-  var gamePower = launchHints && launchHints[1]!=='default' ? launchHints[1] : null;
-  var gameRelief = false;
+  ${LAUNCH_HINTS}
   function graphicsOptions(options) {
     if (!automaticGraphics) return options;
     // The back buffer is immutable after creation. Keep MSAA on CameraFrame

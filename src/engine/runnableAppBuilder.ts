@@ -59,6 +59,7 @@ export interface BuildRunnableAppOptions {
   sourceCode: string;
   codeOptimizer?:RunnableCodeOptimizer;
   sampleItem?: CanonicalStudyItem;
+  analysis?:import('./runtime/universal/moduleGraphResolver').ResolvedModuleGraph;
   packageBundles?:ReadonlyMap<PackageBundleId,LocalEngineBundle<string>>;
 }
 
@@ -101,6 +102,8 @@ export function buildRunnableAppHtml(opts: BuildRunnableAppOptions, inline?: {
     opaqueModuleIds: true,
     codeOptimizer:opts.codeOptimizer,
     standaloneResponsive: true,
+    assetManifest:inline?.manifest,
+    analysis:opts.analysis,
     packageBundles:opts.packageBundles,
   });
 
@@ -244,7 +247,7 @@ ${configBlock}
   };
 
   ${useHost ? buildGuestCleanupHostScript(compiled.requiresWorkerBlob) : ''}
-  ${inline ? buildGuestAssetRuntimeScript({tokenExpr:'__token', manifest:inline.manifest,basis:resolvedGraph.requiredBundleIds.includes('basis')}) : ''}
+  ${inline ? buildGuestAssetRuntimeScript({tokenExpr:'__token', manifest:inline.manifest,methods:resolvedGraph.assetMethods, basis:resolvedGraph.requiredBundleIds.includes('basis')}) : ''}
   ${inline ? `{
     const block = document.getElementById('studyverse-inline-assets');
     __installInlineAssets(JSON.parse(block.textContent));

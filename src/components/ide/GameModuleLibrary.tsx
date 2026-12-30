@@ -162,6 +162,7 @@ export function GameModuleLibrary({
       )}
       <div className="game-library-grid grid grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-4">
         {visibleModules.map((mod) => {
+          const engine=localEngineForModule(mod);
           const protectedAsset=protectedAssetIds?.has(mod.id)??false;
           const quotaAsset=quotaAssetIds?.has(mod.id)??false;
           const fileCount = mod.files?.length ?? 1;
@@ -187,7 +188,7 @@ export function GameModuleLibrary({
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
                   <span className="truncate tabular-nums">
-                    {mod.is_builtin ? 'Built-in' : getFrameworkInfo(mod.framework).name}{localEngineForModule(mod)?' · '+LOCAL_ENGINE_LABELS[localEngineForModule(mod)!]:''}
+                    {mod.is_builtin ? 'Built-in' : getFrameworkInfo(mod.framework).name}{engine?' · '+LOCAL_ENGINE_LABELS[engine]:''}
                     {!mod.is_builtin &&
                       (mod.is_compiled_app
                         ? mod.portable_package

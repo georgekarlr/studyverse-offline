@@ -200,6 +200,36 @@ function ddsSurface(fourCC:number,format:number,edge:number,count:number){
   return validateUniversalAssetBytes('water.dds',bytes);
 }
 
+test('KTX2 prefetch charges selected decoded levels, including block padding and RGBA fallback',async t=>{
+  const tick=background(t);
+  const asset={path:'water.ktx2',width:2048,height:32,ktx2:{mipCount:3},byteLength:772,mimeType:'image/ktx2'};
+  for(const compressed of [false,true]){
+    const selected=compressed ? 16*(256*4+128*2) : 4*(1024*16+512*8);
+    const {sdk,device,mockWindow,create,runCleanups}=nativeAppTest(buildGuestAssetRuntimeScript({
+      tokenExpr:'"test"',basis:true,methods:[],manifest:[asset]
+    }));
+    Object.assign(device,{extCompressedTextureASTC:compressed});
+    const app=create();
+    try {
+      (mockWindow.StudyVerseAssets as any).setTextureQuality('performance');
+      for (const budget of [selected-1,selected]){
+        mockWindow.__STUDYVERSE_POLICY__={workingSetBudgetBytes:Math.ceil((budget+app.stats.vramTotalBytes)/.75)};
+        const calls:string[]=[];
+        const world=sdk.createWorldStreamer({app,manageGpuAssets:true,
+          zones:[{id:'shore',neighbors:['sea']},{id:'sea',requiredAssets:[asset.path]}],
+          loadAsset(_path:string,_signal:AbortSignal,priority:string){
+            calls.push(priority);return {gpuSize:selected,dispose(){}};
+          }
+        });
+        await world.transitionTo('shore');await tick();
+        await world.transitionTo('sea');
+        assert.deepEqual(calls,[budget<selected?'required':'background']);
+        world.dispose();
+      }
+    } finally {app.destroy();runCleanups();}
+  }
+});
+
 test('DDS prefetch charges exactly the authored levels selected by PlayCanvas on each backend',async t=>{
   const tick=background(t);
   for (const [fourCC,format,count,renderer] of [

@@ -1,6 +1,6 @@
 // Injected inside the sandbox. StudyVerse owns the byte transport. PlayCanvas
 // owns decoded models, animation clips, audio and their registry lifetime.
-export const PLAYCANVAS_ASSET_RUNTIME = String.raw`
+export const APP_ASSET_REGISTRY = String.raw`
   // Exactly one asset teardown per app. Remove it before callbacks can
   // re-enter the broker. A sandbox shutdown can also precede app.destroy().
   const __playCanvasApps = new Map();
@@ -24,6 +24,9 @@ export const PLAYCANVAS_ASSET_RUNTIME = String.raw`
     if (!state || !app.graphicsDevice || __assetDisposed) throw Error('Use an active PlayCanvas application.');
     return state;
   }
+`;
+
+export const SHARED_REQUESTS=String.raw`
   function __awaitEngineLoad(promise,signal,onAbort) {
     if (!signal) return promise;
     return new Promise((resolve,reject) => {
@@ -97,6 +100,9 @@ export const PLAYCANVAS_ASSET_RUNTIME = String.raw`
       }
     });
   }
+`;
+
+export const PLAYCANVAS_ASSET_RUNTIME=String.raw`
   function __engineAssetUrl(clean,revision) {
     return (revision ? 'studyverse-revision/'+encodeURIComponent(revision)+'/' : 'studyverse-local/') + clean;
   }
@@ -122,7 +128,7 @@ export const PLAYCANVAS_ASSET_RUNTIME = String.raw`
     const existing = registry.getByUrl(url);
     if (existing?.loaded && existing.resource) return existing;
     if (!model && !registry.loader.getHandler('audio'))
-      throw Error('Enable audio:true in the PlayCanvas profile or provide a native AudioHandler and SoundManager.');
+      throw Error('Provide a native AudioHandler and SoundManager in AppOptions.');
     return __joinEngineLoad(loading,url,opts,async (controller,work)=>{
       const contents=await __readAssetBuffer(clean, {
         signal:controller.signal, priority:opts.priority, revision, cache:false

@@ -49,7 +49,8 @@ export function buildIndependentSandboxDocument(
       source.framework,
       project.files,
       project.entryFile,
-      true
+      true,
+      source.analysis
     ).some((d) => d.severity === 'error')
   ) {
     throw new Error('Fix independent game project diagnostics before running.');
@@ -88,7 +89,7 @@ export function buildIndependentSandboxDocument(
     policy: { ...buildAdvisoryRuntimePolicy(), ...(source.runtimePolicy ?? {}) },
   })}
   ${buildGuestAssetRuntimeScript({
-    basis: compiled.resolvedGraph.requiredBundleIds.includes('basis'),
+    methods:compiled.resolvedGraph.assetMethods, basis:compiled.resolvedGraph.requiredBundleIds.includes('basis'),
     tokenExpr: 'token',
     manifest: source.assetManifest,
   })}

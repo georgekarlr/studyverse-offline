@@ -343,8 +343,8 @@ test('A comment ending in punctuation cannot hide an imported HUD function', () 
   assert.equal(code.match(/__imp_0\.setText/g)?.length, 1);
 });
 
-test('SDK 5.0 rejects all previous dependency locks even when their source matches', () => {
-  for (const version of ['1.0.0','2.0.0','3.0.0',...Array.from({length:44},(_,minor)=>'4.'+minor+'.0')]) {
+test('SDK 6.0 rejects all previous dependency locks even when their source matches', () => {
+  for (const version of ['1.0.0','2.0.0','3.0.0','5.0.0',...Array.from({length:44},(_,minor)=>'4.'+minor+'.0')]) {
     for (const engine of ['none','current','previous']) {
       const content = (engine === 'none' ? '' : "import 'playcanvas';\n") +
         "import { createLoop } from 'studyverse/sdk';\nexport function renderGame(){return createLoop(()=>{});}";
@@ -370,7 +370,7 @@ test('Editor explains retired SDK imports, including aliases, without flagging l
   }).diagnostics;
   for (const keyword of ['import','export']) {
     const binding=inspect(`${keyword} {bindGraphicsEngine as connect} from 'studyverse/sdk';`);
-    assert.ok(binding.some(e=>e.severity==='error' && e.message.includes('automatically')));
+    assert.ok(binding.some(e=>e.severity==='error' && e.message.includes('registerPlayCanvasApp')));
     const audio=inspect(`${keyword} {createAudio as tones} from 'studyverse/sdk';`);
     assert.ok(audio.some(e=>e.severity==='error' && e.message.includes('loadSound') && e.message.includes('SoundComponent')));
     const messages=inspect(`${keyword} {createAnimationScheduler as poses} from 'studyverse/sdk';`);
@@ -384,6 +384,8 @@ test('Editor explains retired SDK imports, including aliases, without flagging l
   assert.ok(errors.some(e => e.message.includes('pc.createGraphicsDevice')));
   assert.ok(errors.some(e => e.message.includes('app.precompile')));
   assert.deepEqual(inspect('function createGameRenderer() {}'), []);
+  assert.ok(inspect("import {createPlayCanvasApp as create} from 'studyverse/sdk';")
+    .some(e=>e.severity==='error' && e.message.includes('AppOptions')));
 });
 
 test('AppBase replaces the full application entry point in imports, re-exports and engine locks',()=>{

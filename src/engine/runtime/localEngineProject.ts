@@ -12,12 +12,13 @@ import {projectRenderer, RENDERER_BUNDLES, type LocalEngineSelection} from './pr
 export {LOCAL_ENGINE_LABELS, type LocalEngineSelection} from './projectRenderer';
 export interface LocalEngineSourceProject {framework:GameFrameworkId;files?:GameModuleFile[];entryFile?:string;sourceCode:string}
 export interface LocalEngineBundles {
+  analysis?:ResolvedModuleGraph;
   packageBundles?:ReadonlyMap<PackageBundleId,LocalEngineBundle<string>>;
   requiredBundleIds?:readonly PackageBundleId[];
   requiresWasm?:boolean;
 }
 
-function getOrInspectSource(project: LocalEngineSourceProject) {
+function inspectSource(project: LocalEngineSourceProject) {
   const normalized = normalizeProjectFiles(project.framework, project.files, project.entryFile, project.sourceCode);
   const isHtmlEntry = normalized.entryFile.toLowerCase().endsWith('.html');
   const graph = resolveModuleGraph({
@@ -27,30 +28,22 @@ function getOrInspectSource(project: LocalEngineSourceProject) {
     isHtmlEntry,
   });
   const engine = projectRenderer(graph.requiredBundleIds);
-  const hasValidationError =
-    (graph.requiredBundleIds.length > 0 || Boolean(engine)) &&
-    project.framework === 'vanilla' &&
-    normalized.entryFile.toLowerCase().endsWith('.js')
-      ? validateProjectFiles(project.framework, normalized.files, normalized.entryFile).some(
-          (d) => d.severity === 'error'
-        )
-      : false;
-  return {normalized, graph, engine, hasValidationError};
+  return {normalized, graph, engine};
 }
 
 export function inspectLocalProjectDependencies(project:LocalEngineSourceProject):{engine:LocalEngineSelection|undefined;graph:ResolvedModuleGraph;lock:PackageDependencyLock;requiredBundleIds:readonly PackageBundleId[];requiresWasm:boolean}{
-  const cached=getOrInspectSource(project);
+  const cached=inspectSource(project);
   return {engine:cached.engine,graph:cached.graph,lock:cached.graph.lock,requiredBundleIds:cached.graph.requiredBundleIds,requiresWasm:cached.graph.requiresWasm};
 }
 
 export function projectRequiredBundleIds(project:LocalEngineSourceProject):PackageBundleId[]{
-  return [...getOrInspectSource(project).graph.requiredBundleIds];
+  return [...inspectSource(project).graph.requiredBundleIds];
 }
 
 export function moduleEngineRequirements(module: GameModuleRecord) {
   if (module.is_builtin || module.is_compiled_app || module.compiled_html || module.portable_package)
     return {engine:undefined, requiredBundleIds:[]};
-  const {engine, graph} = getOrInspectSource({
+  const {engine, graph} = inspectSource({
     framework:module.framework ?? 'vanilla', files:module.files, entryFile:module.entry_file, sourceCode:module.source_code
   });
   return {engine, requiredBundleIds:graph.requiredBundleIds};
@@ -70,7 +63,7 @@ export async function loadRequiredProjectBundles(bundleIds:readonly PackageBundl
 }
 
 export function localEngineForProject(project:LocalEngineSourceProject):LocalEngineSelection|undefined{
-  return getOrInspectSource(project).engine;
+  return inspectSource(project).engine;
 }
 export function localEngineForModule(module:GameModuleRecord):LocalEngineSelection|undefined{
   return moduleEngineRequirements(module).engine;
@@ -80,15 +73,16 @@ export async function loadSelectedLocalEngine(engine:LocalEngineSelection):Promi
   return loadRequiredProjectBundles(RENDERER_BUNDLES[engine]);
 }
 export async function prepareLocalEngineSource(project:LocalEngineSourceProject):Promise<LocalEngineBundles>{
-  const cached=getOrInspectSource(project);
-  const {normalized,graph,engine,hasValidationError}=cached;
+  const cached=inspectSource(project);
+  const {normalized,graph,engine}=cached;
   const error=graph.diagnostics.find(d=>d.severity==='error');
   if(error)throw Error(error.message);
-  if(!graph.requiredBundleIds.length&&!engine)return {};
+  if(!graph.requiredBundleIds.length&&!engine)return {analysis:graph};
   if(project.framework!=='vanilla'||!normalized.entryFile.toLowerCase().endsWith('.js'))throw Error('PlayCanvas requires a Vanilla JavaScript entry.');
-  if(hasValidationError)throw Error('Fix local engine/package project errors before compiling.');
+  if(validateProjectFiles(project.framework,normalized.files,normalized.entryFile,true,graph).some(d=>d.severity==='error'))
+    throw Error('Fix local engine/package project errors before compiling.');
   const loaded=await loadRequiredProjectBundles(graph.requiredBundleIds);
-  return {...loaded,requiresWasm:graph.requiresWasm};
+  return {...loaded,analysis:graph,requiresWasm:graph.requiresWasm};
 }
 /** Shared exact source snapshot for export and source-to-runnable conversion. */
 export async function buildPreparedRunnableApp(opts:BuildRunnableAppOptions,assets:readonly PreparedCandidateAsset[]=[]):Promise<string>{

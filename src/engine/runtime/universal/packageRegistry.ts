@@ -81,7 +81,7 @@ export const LOCAL_PACKAGE_REGISTRY: Readonly<Record<string, RegisteredPackageEn
     webgpuSupport: 'conditional',
     compressedTextureSupport: Object.freeze(['dds-dxt1', 'dds-dxt3', 'dds-dxt5', 'ktx2-basis']),
     limitations: Object.freeze([
-      'Use createGraphicsDevice(canvas, {deviceTypes:[DEVICETYPE_WEBGPU,DEVICETYPE_WEBGL2]}) for compatible scenes, then pass the device to createPlayCanvasApp(canvas, {graphicsDevice, profile}) from studyverse/sdk. Use named imports for automatic offline packaging. Check deviceType before starting.',
+      'Use createGraphicsDevice(canvas, {deviceTypes:[DEVICETYPE_WEBGPU,DEVICETYPE_WEBGL2]}) for compatible scenes, supply the device in AppOptions and initialize AppBase. For managed services, call registerPlayCanvasApp(app) from studyverse/sdk immediately after init. Use named imports for automatic offline packaging. Check deviceType before starting.',
       'Use built-in materials or native WGSL for WebGPU. Import AmmoPhysicsWorld by name to include the optional offline physics backend. Remote scripts and runtime shader translators are unavailable.',
       'Use a CSS-sized canvas. Let observeViewport manage resolution when setting pixel limits. Otherwise use setCanvasResolution(RESOLUTION_AUTO) for automatic sizing. Call app.destroy() on disposal.',
     ]),

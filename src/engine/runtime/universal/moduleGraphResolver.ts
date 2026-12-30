@@ -60,6 +60,8 @@ export interface ResolvedModuleGraph {
   builtinIds: readonly string[];
   /** Undefined when any module can access the full SDK namespace. */
   sdkImports?: readonly string[];
+  /** Reachable direct calls only. Opaque use keeps the complete asset API. */
+  assetMethods?:readonly string[];
   /** Missing for namespace, default or dynamic PlayCanvas access. */
   playCanvasImports?: readonly string[];
   requiredBundleIds: readonly PackageBundleId[];
@@ -371,13 +373,14 @@ function resolveImportTarget(
 }
 
 const retiredSdkImports = new Map([
-  ['bindGraphicsEngine', 'Import playcanvas directly. StudyVerse connects the engine automatically.'],
-  ['createAudio', 'Enable audio with audio:true in the PlayCanvas profile. Load clips with StudyVerseAssets.loadSound(app, path) and play them through SoundComponent slots.'],
+  ['bindGraphicsEngine', 'Import playcanvas directly. For managed services call registerPlayCanvasApp(app) after app.init(options).'],
+  ['createAudio', 'Install AudioHandler and SoundManager in AppOptions. Load clips with StudyVerseAssets.loadSound(app, path) and play them through SoundComponent slots.'],
   ['createAnimationScheduler', 'Use PlayCanvas AnimComponent.evaluationInterval and offscreenUpdate. Gameplay animations pause automatically.'],
   ['createQualityHelper', 'Read getPerformanceProfile() or use onPerformanceProfileChange(listener). PlayCanvas supplies frame timings automatically.'],
   ['createPhysicsSleep', 'Use PlayCanvas entity state and fixed-step movement. Skip inactive objects in your simulation.'],
   ['createInput', 'Use PlayCanvas Keyboard, Mouse, TouchDevice or GamePads for gameplay and HTML events for accessible controls.'],
-  ['createGameRenderer', 'Create the device with pc.createGraphicsDevice and pass it to createPlayCanvasApp from studyverse/sdk.'],
+  ['createGameRenderer', 'Use pc.createGraphicsDevice. Initialize PlayCanvas AppBase with AppOptions and call registerPlayCanvasApp(app).'],
+  ['createPlayCanvasApp', 'Initialize PlayCanvas AppBase with AppOptions and call registerPlayCanvasApp(app).'],
   ['prepareWebGLPrograms', 'Use app.precompile() during loading.'],
   ['createGpuCullingBatch', 'Use PlayCanvas mesh culling and MeshInstance.setInstancing for repeated geometry.'],
   ['createVisibilityQueries', 'Use PlayCanvas frustum culling for visibility. Review occlusion-specific logic separately.'],
@@ -974,7 +977,7 @@ export function transformUniversalModuleSource(
   function checkPackageImport(pkg: string | null, name: string, line: number) {
     if (pkg === 'playcanvas' && name === 'Application') {
       diagnostics.push({filePath, line, severity:'error',
-        message: 'Use AppBase with AppOptions or createPlayCanvasApp from studyverse/sdk instead of Application.'});
+        message: 'Use AppBase with AppOptions instead of Application.'});
     }
     if (pkg !== UNIVERSAL_SDK_PACKAGE_NAME) return;
     const hint = retiredSdkImports.get(name);
@@ -1581,7 +1584,21 @@ interface GraphInput {
 
 // Share immutable compiler data only. Never retain documents, asset bytes,
 // host ports or launch tokens. File order determines opaque module IDs.
-const analyses = new Map<string, {graph: ResolvedModuleGraph; size:number}>();
+const analyses = new Map<ResolvedModuleGraph,number>();
+const inputs = new WeakMap<ResolvedModuleGraph,Required<GraphInput>>();
+
+// Compare immutable strings by value. Never serialize the whole project
+// for a cache hit or trust a graph supplied by a caller without a snapshot.
+function matches(graph:ResolvedModuleGraph, opts:GraphInput) {
+  const saved=inputs.get(graph);
+  return !!saved && saved.entryFile===opts.entryFile &&
+    saved.allowBundledPackages===(opts.allowBundledPackages ?? true) &&
+    saved.isHtmlEntry===!!opts.isHtmlEntry &&
+    saved.additionalEntries.length===(opts.additionalEntries?.length ?? 0) &&
+    saved.additionalEntries.every((entry,i)=>entry===opts.additionalEntries?.[i]) &&
+    saved.files.length===opts.files.length &&
+    saved.files.every((file,i)=>file.path===opts.files[i].path && file.content===opts.files[i].content);
+}
 const outputs = new WeakMap<ResolvedModuleGraph, Map<string, TransformedJsModule>>();
 const maxCacheChars = 4 * 1024 * 1024;
 let cachedChars = 0;
@@ -1598,31 +1615,51 @@ function freezeAnalysis(value: unknown) {
   Object.freeze(value);
 }
 
-export function resolveModuleGraph(opts: GraphInput): ResolvedModuleGraph {
-  const key = JSON.stringify([opts.entryFile, opts.additionalEntries ?? [], opts.allowBundledPackages ?? true,
-    !!opts.isHtmlEntry, opts.files.map(f => [f.path, f.content])]);
-  const cached = analyses.get(key);
-  if (cached) {
-    analyses.delete(key);
-    analyses.set(key, cached);
-    return cached.graph;
+export function resolveModuleGraph(opts: GraphInput, prepared?:ResolvedModuleGraph): ResolvedModuleGraph {
+  if (prepared && matches(prepared,opts)) return prepared;
+  for (const [graph,size] of analyses) {
+    if (!matches(graph,opts)) continue;
+    analyses.delete(graph);
+    analyses.set(graph,size);
+    return graph;
   }
   const files = new Map<string, TransformedJsModule>();
   const ids = new Map(opts.files.map((file,i) => [file.path, 'm'+i]));
   const graph = analyzeGraph(opts, files, ids);
   freezeAnalysis(graph);
   outputs.set(graph, files);
-  const size = key.length + [...files.values()].reduce((n,f) => n + f.code.length + (f.opaqueCode?.length ?? 0), 0);
+  const snapshot=opts.files.map(({path,content})=>({path,content}));
+  const additionalEntries=[...(opts.additionalEntries ?? [])];
+  inputs.set(graph,{files:snapshot,entryFile:opts.entryFile,additionalEntries,
+    isHtmlEntry:!!opts.isHtmlEntry,allowBundledPackages:opts.allowBundledPackages ?? true});
+  const size = opts.entryFile.length + additionalEntries.reduce((n,path)=>n+path.length,0) +
+    snapshot.reduce((n,f)=>n+f.path.length+f.content.length,0) + [...files.values()].reduce((n,f) => n + f.code.length + (f.opaqueCode?.length ?? 0), 0);
   if (size <= maxCacheChars) {
     while (analyses.size >= 16 || cachedChars + size > maxCacheChars) {
       const first = analyses.keys().next().value!;
-      cachedChars -= analyses.get(first)!.size;
+      cachedChars -= analyses.get(first)!;
       analyses.delete(first);
     }
     cachedChars += size;
-    analyses.set(key, {graph,size});
+    analyses.set(graph,size);
   }
   return graph;
+}
+
+function assetCalls(paths:readonly string[], sources:Map<string,GameModuleFile>) {
+  const methods=new Set<string>();
+  for (const path of paths) {
+    const source=sources.get(path)?.content;
+    if (!source || !path.toLowerCase().endsWith('.js')) continue;
+    // Aliases, destructuring, computed lookups and escaped names cannot be
+    // narrowed safely. Retain the full interface for these projects.
+    if (/\b(?:window|globalThis|self)\s*(?:\?\.)?\[|\\u(?:\{|[0-9a-f]{4})/i.test(source)) return;
+    for(const use of source.matchAll(/\bStudyVerseAssets\b(?:\s*\??\.\s*([a-zA-Z_$][\w$]*))?/g)){
+      if(!use[1]) return;
+      methods.add(use[1]);
+    }
+  }
+  return methods.size ? [...methods] : undefined;
 }
 
 function analyzeGraph(opts: GraphInput, files: Map<string, TransformedJsModule>, ids: Map<string,string>): ResolvedModuleGraph {
@@ -1719,7 +1756,10 @@ function analyzeGraph(opts: GraphInput, files: Map<string, TransformedJsModule>,
   for (const path of reachableFiles) {
     for (const imp of files.get(path)?.imports ?? []) {
       if (imp.resolvedPath===UNIVERSAL_SDK_BUILTIN_ID) {
-        if (imp.namedImports?.includes('loadKtx2')) requiredBundleIdsSet.add('basis');
+        if (imp.namedImports?.includes('loadKtx2')) {
+          requiredBundleIdsSet.add('basis');
+          requiresWorkerBlob=true;
+        }
         if (imp.namedImports?.includes('createWorker')) requiresWorkerBlob=true;
       }
       if (sdkImports && imp.resolvedPath === UNIVERSAL_SDK_BUILTIN_ID && imp.kind !== 'side_effect') {
@@ -1773,6 +1813,7 @@ function analyzeGraph(opts: GraphInput, files: Map<string, TransformedJsModule>,
     packages,
     builtinIds,
     sdkImports: sdkImports && [...sdkImports],
+    assetMethods:opts.isHtmlEntry ? undefined : assetCalls(reachableFiles,fileByPath),
     playCanvasImports: playCanvasImports && [...playCanvasImports],
     requiredBundleIds,
     requiresWasm,
