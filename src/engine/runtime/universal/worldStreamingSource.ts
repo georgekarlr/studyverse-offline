@@ -208,8 +208,11 @@ export const WORLD_STREAMING_SOURCE = String.raw`
           old.revision!==selection.revision) return false;
       if (hit.resource?.type==='container') return registeredModel(path,old)===hit.resource;
       const texture=hit.resource?.texture;
-      if (!texture || old.cap<=selection.cap || registeredTexture(path,old)?.asset.resource!==texture) return false;
-      if (/\.dds$/i.test(path)) return Math.max(texture.width,texture.height)>selection.cap;
+      if (!texture) return false;
+      const dds=/\.dds$/i.test(path);
+      if (old.cap<=selection.cap && !dds) return false;
+      if (registeredTexture(path,old)?.asset.resource!==texture) return false;
+      if (dds) return old.cap>selection.cap || (!__inlineAssetStore.has(path) && !__preferWholeDds(path,selection));
       const meta=metadata(path),edge=Math.max(meta.width||0,meta.height||0,__textureSizes.get(meta)||0);
       return edge>selection.cap && edge<=old.cap;
     }

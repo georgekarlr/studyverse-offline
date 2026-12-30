@@ -293,6 +293,15 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       postEvent=listen(postEvent,active,'postrender',rendered);
       endEvent=listen(endEvent,timed,'frameend',endFrame);
     };
+    // A resized backing store loses its contents even if the game is idle.
+    // Only SDK-managed on-demand scenes need a one-shot native draw.
+    let resizeEvent, pendingRedraw=false;
+    function redraw(){
+      if (!held || app.xr?.active || !(binding.onDemand || binding.idle)) return;
+      pendingRedraw=binding.idle || hostPaused || document.hidden || device.contextLost;
+      if (!pendingRedraw) app.renderNextFrame=true;
+    }
+    binding.redraw=redraw;
     binding.syncPresentation=function(){
       const hold=!app.xr?.active && (hostPaused || binding.idle || binding.onDemand ||
         capped || (automaticGraphics && document.hidden));
@@ -302,6 +311,14 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       } else if (!hold && held) {
         held=false;
         app.autoRender=true;
+      }
+      if (held && (binding.onDemand || (binding.idle && resizeEvent))) {
+        resizeEvent ??= device.on?.('resizecanvas',redraw);
+        if (pendingRedraw) redraw();
+      } else if (resizeEvent) {
+        resizeEvent.off();
+        resizeEvent=null;
+        pendingRedraw=false;
       }
     };
     binding.resetDeadline=function(){
@@ -424,14 +441,19 @@ export const ENGINE_GRAPHICS_SOURCE = String.raw`
       binding.reset();
       yieldResolution(binding);
     }
+    function restored(){
+      resetSamples();
+      redraw();
+    }
     document.addEventListener('visibilitychange',resetSamples);
-    device.on?.('devicerestored',resetSamples);
+    device.on?.('devicerestored',restored);
     if (hostPaused) binding.syncPresentation();
     // Include the caller's synchronous CameraFrame and viewport setup.
     if (pendingGraphicsPort) queueMicrotask(reportAttachedGraphics);
     binding.cleanup(function(){
       document.removeEventListener('visibilitychange',resetSamples);
-      device.off?.('devicerestored',resetSamples);
+      device.off?.('devicerestored',restored);
+      resizeEvent?.off();
       app.off('start',applicationStarted);
       binding.collect=false;
       binding.sampleEvents(false);

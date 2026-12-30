@@ -404,7 +404,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   }
   window.addEventListener('message', __onAssetBrokerMessage);
 
-  function __attachCallerToTx(tx, opts, consume=false) {
+  function __attachCallerToTx(tx, opts, consume=false, stop) {
     const signal = opts && opts.signal;
     if (signal && signal.aborted) {
       return Promise.reject(Error('Asset request aborted.'));
@@ -450,6 +450,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
       tx.callers.push(caller);
       if (signal?.aborted) return cancel(Error('Asset request aborted.'));
       if (tx.controller) {
+        if (stop) caller.stop=stop;
         if (typeof opts?.onProgress==='function') {
           caller.progress=(offset,size)=>{
             try {opts.onProgress(offset,size);} catch (error) {cancel(error);}
@@ -478,7 +479,7 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
   function __fullReadKey(path,mode,revision) {
     return 'full:' + mode + ':' + revision.length + ':' + revision + path;
   }
-  function __requestFromHost(rawPath, mode, opts, consume=false) {
+  function __requestFromHost(rawPath, mode, opts, consume=false, stop) {
     if (__assetDisposed) return Promise.reject(Error('Asset runtime disposed.'));
     const path = __normAssetPath(rawPath);
     const signal = opts && opts.signal;
@@ -503,14 +504,14 @@ export function buildGuestAssetRuntimeScript(options: GuestAssetRuntimeOptions):
     }
     const coalesceKey=__fullReadKey(path,mode,revision);
     const pending=__inflightByKey.get(coalesceKey);
-    if (pending) return __attachCallerToTx(pending,opts,consume);
+    if (pending) return __attachCallerToTx(pending,opts,consume,stop);
     ${options.manifest?.length ? `
     const size = __assetManifest.get(path)?.byteLength;
     // Older stores may have full-object verification only. Keep the existing
     // full-read path below the broker ceiling unless streaming was requested.
     if (mode === 'bytes' && (size > 64 * __chunkBytes ||
         (opts?.progressive === true && __v2RangeSupported && size > __chunkBytes))) {
-      return __readLargeAsset(path,size,revision,coalesceKey,opts,consume);
+      return __readLargeAsset(path,size,revision,coalesceKey,opts,consume,stop);
     }
     ` : ''}
     const tx = {

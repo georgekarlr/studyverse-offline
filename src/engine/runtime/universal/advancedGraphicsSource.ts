@@ -346,6 +346,7 @@ export const MANAGED_EFFECTS_SOURCE = String.raw`
       const value=managedNumber(()=>rendering.renderTargetScale,next=>{
         rendering.renderTargetScale=next;
         updateCamera(frame);
+        if (frame.enabled!==false) binding.redraw();
       },(start,scale)=>scale===1 ? start : Math.max(.1,start*scale));
       binding.camera={frame,active:false,scale(scale){
         this.active=binding.sceneScale();

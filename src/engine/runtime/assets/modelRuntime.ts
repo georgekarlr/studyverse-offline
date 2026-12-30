@@ -130,8 +130,8 @@ export function buildModelRuntime(needsMeasurement: boolean) {
     const size=Math.min(group.edge,limit);
     return size===group.first ? base : 'studyverse-model/'+size+'/'+base;
   }
-  // Only the first registry URL can change size before parsing. A cancelled
-  // caller must not force an upload, even if it started the transfer.
+  // Recheck each pending transfer just before parsing. A cancelled caller
+  // must not force an upload, even if it started the transfer.
   function __selectModelSize(work){
     const cap=__textureLimit();
     let fixed,automatic;
@@ -165,11 +165,11 @@ export function buildModelRuntime(needsMeasurement: boolean) {
       __checkAssetWork(opts.signal);
       return __loadModelVariant(app,clean,base,revision,opts,layout,buffer);
     }
-    const request=!group && {limit,fixed:__fixedTextureSize(opts),signal:opts.signal};
-    if (request && retiring?.sizes) retiring.sizes.push(request);
+    const request={limit,fixed:__fixedTextureSize(opts),signal:opts.signal};
+    retiring?.sizes?.push(request);
     const result=await __joinEngineLoad(loading,url,opts,async(controller,work)=>{
       const initial=!group;
-      if (initial) work.sizes=[request];
+      work.sizes=[request];
       group ??= {path:clean,layout,live:new Map(),pending:0,edge:0,first:0};
       group.pending++;
       try {
@@ -182,7 +182,11 @@ export function buildModelRuntime(needsMeasurement: boolean) {
           signal:controller.signal,priority:opts.priority,revision,cache:false
         },true);
         if (controller.signal.aborted) throw Error('Asset request aborted.');
-        const cap=initial ? __selectModelSize(work) : limit;
+        const cap=__selectModelSize(work);
+        // A known variant has a size-specific registry key. Re-enter the
+        // target key with these bytes before creating any assets or meshes.
+        if (!initial && Math.min(cap,group.edge)!==size)
+          return {edge:group.edge,buffer:contents};
         const existing=registry.getByUrl(url);
         const asset=existing || new pc.Asset('container','container',{url,filename:clean});
         const dimensions={edge:0};
@@ -199,14 +203,14 @@ export function buildModelRuntime(needsMeasurement: boolean) {
         __rememberModelBytes(group,revision,contents);
         const selected=Math.min(cap,group.edge);
         __rememberModel(groups,base,group,selected,asset);
-        return {asset,selected,edge:group.edge,buffer:initial ? contents : null};
+        return {asset,selected,edge:group.edge,buffer:contents};
       } finally {
         group.pending--;
         __forgetModel(groups,base,group);
       }
     });
     __checkAssetWork(opts.signal);
-    if (Math.min(request ? request.limit : limit,result.edge)===result.selected) return result.asset;
+    if (Math.min(request.limit,result.edge)===result.selected) return result.asset;
     return __loadModelVariant(app,clean,base,revision,opts,layout,result.buffer);
   }
 

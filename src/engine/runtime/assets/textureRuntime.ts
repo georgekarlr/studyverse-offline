@@ -331,12 +331,13 @@ export const TEXTURE_RUNTIME = String.raw`
     }
     // Only a live explicit request holds the pending DDS at its current
     // size. Reuse the same registry move and redirect as raster textures.
-    function selectLevel(mips,first){
+    function selectLevel(mips,first,probe=false){
       if (!entry.users || entry.fixedUsers || opts.onPreview) return first;
       const limit=__textureLimit();
       if (limit>=entry.limit) return first;
       const index=__ddsFirstLevel(app.graphicsDevice,mips,limit,false);
       if (index<=first) return first;
+      if (probe) return index;
       const size=Math.max(mips[index].w,mips[index].h);
       moveTexture(size,size,false);
       return entry.redirect ? -1 : index;
@@ -373,7 +374,7 @@ export const TEXTURE_RUNTIME = String.raw`
         if (!edge) __textureSizes.set(__assetManifest.get(clean),Math.max(texture.width,texture.height));
         return published(texture,texture.gpuSize);
       }
-      if (dds && entry.native) {
+      if (dds && result?.contents) {
         __checkAssetWork(signal);
         return __loadNativeSource(registry,asset,result.contents,entry).then(()=>{
           const texture=asset.resource;

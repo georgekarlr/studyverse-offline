@@ -982,8 +982,9 @@ type DdsHandle = {
 
 // Keep PlayCanvas's registry, DDS parser and texture implementation real.
 // Choose when the broker replies so quality can change at either boundary.
-function streamedDds(t:TestContext,dxt3=false) {
-  const asset=ddsSurface(dxt3?0x33545844:0x31545844,dxt3?PIXELFORMAT_DXT3:PIXELFORMAT_DXT1,2048,12);
+function streamedDds(t:TestContext,edge=2048,format:number=PIXELFORMAT_DXT1) {
+  const fourCC=format===PIXELFORMAT_DXT1?0x31545844:format===PIXELFORMAT_DXT3?0x33545844:0x35545844;
+  const asset=ddsSurface(fourCC,format,edge,1+Math.log2(edge));
   const {path,bytes}=asset;
   for (let i=128;i<bytes.length;i++) bytes[i]=(i*7+(i>>16))%251;
   const source=buildGuestAssetRuntimeScript({tokenExpr:'"test"',manifest:[asset]});
@@ -994,6 +995,7 @@ function streamedDds(t:TestContext,dxt3=false) {
   const api=mockWindow.StudyVerseAssets as {
     setTextureQuality(mode:string):void; dispose():void;
     loadTexture(app:unknown,path:string,opts:object):Promise<DdsHandle>;
+    readBytes(path:string,opts:object):Promise<Uint8Array>;
   };
   const bus={afterRead:(_number:number)=>{},send:(fn:()=>void)=>queueMicrotask(fn)};
   const deliver=mockWindow.deliver as (evt:unknown)=>void;
@@ -1011,7 +1013,7 @@ function streamedDds(t:TestContext,dxt3=false) {
     loadAsset:(_key:string,signal:AbortSignal,priority:string,revision:string)=>load({signal,priority,revision})});
   api.setTextureQuality('original');
   t.after(()=>{app.destroy();api.dispose();runCleanups();});
-  return {app,api,load,world,calls,uploads,path,bus};
+  return {app,api,load,world,calls,uploads,path,bus,bytes};
 }
 
 for(const at of [1,2]) test('Shared DDS quality drop during '+(at===1?'header':'full transfer')+' uploads once',async t=>{
@@ -1027,8 +1029,50 @@ for(const at of [1,2]) test('Shared DDS quality drop during '+(at===1?'header':'
   assert.equal(app.assets.list().length,0);
 });
 
+test('A large DDS drops the rest of the full read and retries at full size without stale cache data',async t=>{
+  const {load,api,bus,calls,uploads,bytes,app}=streamedDds(t,4096);
+  bus.afterRead=n=>{if (n===2) api.setTextureQuality('performance');};
+  const [a,b]=await Promise.all([load(),load()]);
+  assert.equal(a.texture,b.texture);
+  assert.deepEqual(uploads,[1024]);
+  assert.deepEqual(calls,[128,MiB,MiB,a.gpuBytes]);
+  assert.deepEqual(a.texture.getSource(0),bytes.subarray(bytes.length-a.gpuBytes,bytes.length-a.gpuBytes+MiB/2));
+  a.dispose();b.dispose();
+  const previous=calls.length;
+  const retry=await load({original:true});
+  assert.equal(calls.slice(previous).reduce((n,v)=>n+v,0),bytes.length);
+  assert.equal(retry.width,4096);
+  retry.dispose();
+  assert.equal(app.assets.list().length,0);
+});
+
+test('A simultaneous raw reader keeps every DDS byte after automatic quality drops',async t=>{
+  const {load,api,bus,calls,uploads,bytes,path}=streamedDds(t,4096);
+  let raw!:Promise<Uint8Array>;
+  bus.afterRead=n=>{
+    if (n===2) {
+      raw=api.readBytes(path,{progressive:true});
+      api.setTextureQuality('performance');
+    }
+  };
+  const handle=await load();
+  assert.deepEqual(await raw,bytes);
+  assert.deepEqual(uploads,[1024]);
+  assert.equal(calls.reduce((n,v)=>n+v,0),128+bytes.length);
+  handle.dispose();
+});
+
+test('A fixed DDS request keeps the full stream during an automatic quality drop',async t=>{
+  const {api,load,calls,uploads,bytes}=streamedDds(t,4096);
+  const [a,b]=await Promise.all([load({onProgress:()=>api.setTextureQuality('performance')}),load({original:true})]);
+  assert.deepEqual(uploads,[4096]);
+  assert.equal(a.texture,b.texture);
+  assert.equal(calls.reduce((n,v)=>n+v,0),128+bytes.length);
+  a.dispose();b.dispose();
+});
+
 test('Streamed DXT3 skips remaining high levels after a quality drop',async t=>{
-  const {load,bus,api,uploads,calls}=streamedDds(t,true);
+  const {load,bus,api,uploads,calls}=streamedDds(t,2048,PIXELFORMAT_DXT3);
   bus.afterRead=n=>{if(n===2) api.setTextureQuality('performance');};
   const a=await load();
   assert.deepEqual(uploads,[1024]);
@@ -1087,6 +1131,98 @@ test('A live PlayCanvas DDS supplies exact levels with independent storage acros
   assert.ok(tiny.texture.device);
   tiny.dispose();
   assert.equal(app.assets.list().length,0);
+});
+
+for (const format of [PIXELFORMAT_DXT1,PIXELFORMAT_DXT3,PIXELFORMAT_DXT5]) test(
+  'DDS promotion reads only missing levels and survives donor unload, format '+format,async t=>{
+    const {load,calls,bytes,app}=streamedDds(t,2048,format);
+    const small=await load({maxSize:1024});
+    const start=calls.length;
+    const high=await load({original:true});
+    assert.equal(calls.slice(start).reduce((n,v)=>n+v,0),high.gpuBytes-small.gpuBytes);
+    assert.equal(high.width,2048);
+    assert.equal(high.texture.numLevels,12);
+    assert.notEqual(high.texture.getSource(1).buffer,small.texture.getSource(0).buffer);
+    small.texture.getSource(0).fill(0);
+    small.dispose();
+    let offset=128;
+    for(let i=0;i<high.texture.numLevels;i++){
+      const pixels=high.texture.getSource(i);
+      assert.deepEqual(pixels,bytes.subarray(offset,offset+pixels.length));
+      offset+=pixels.length;
+    }
+    assert.equal(offset,bytes.length);
+    high.dispose();
+    assert.equal(app.assets.list().length,0);
+  });
+
+test('Promoting a small DDS combines the missing smaller levels in a single range',async t=>{
+  const {load,calls,bytes}=streamedDds(t);
+  const tiny=await load({maxSize:64});
+  const start=calls.length;
+  const full=await load();
+  assert.deepEqual(calls.slice(start),[699064-tiny.gpuBytes,MiB,MiB]);
+  let offset=128;
+  for (let i=0;i<full.texture.numLevels;i++) {
+    const source=full.texture.getSource(i);
+    assert.deepEqual(source,bytes.subarray(offset,offset+source.byteLength));
+    offset+=source.byteLength;
+  }
+  assert.equal(offset,bytes.byteLength);
+  tiny.dispose();full.dispose();
+});
+
+test('A raw reader keeps the entire file if a DDS decoder exits inside its progress callback',async t=>{
+  const {load,api,bytes,path,uploads}=streamedDds(t,4096);
+  let raw!:Promise<Uint8Array>;
+  await assert.rejects(load({onProgress(){
+    raw=api.readBytes(path,{progressive:true});
+    api.setTextureQuality('performance');
+    throw Error('Reader closed');
+  }}),/Reader closed/);
+  assert.deepEqual(await raw,bytes);
+  assert.deepEqual(uploads,[]);
+});
+
+test('An idle world DDS supplies smaller levels when upgrading within the budget',async t=>{
+  const {world,api,path,calls,app}=streamedDds(t);
+  const w=world();
+  api.setTextureQuality('performance');
+  await w.transitionTo('in');
+  const old=w.getResource(path);
+  await w.transitionTo('out');
+  const start=calls.length;
+  api.setTextureQuality('original');
+  await w.transitionTo('in');
+  assert.deepEqual(calls.slice(start),[MiB,MiB]);
+  assert.equal(w.getResource(path).width,2048);
+  assert.ok(!old.texture.device);
+  w.dispose();
+  assert.equal(app.assets.list().length,0);
+});
+
+test('A DDS promotion returns to its live donor when quality drops mid-level',async t=>{
+  const {api,load,bus,calls,uploads,app}=streamedDds(t,4096);
+  const small=await load({maxSize:1024});
+  const start=calls.length;
+  bus.afterRead=n=>{if (n===start+1) api.setTextureQuality('performance');};
+  const next=await load();
+  assert.equal(small.texture,next.texture);
+  assert.deepEqual(uploads,[1024]);
+  assert.ok(calls.length<=start+2);
+  next.dispose();small.dispose();
+  assert.equal(app.assets.list().length,0);
+});
+
+test('An incomplete DDS donor cannot supply a promotion',async t=>{
+  const {load,calls,bytes}=streamedDds(t);
+  const small=await load({maxSize:1024});
+  t.mock.method(small.texture,'getSource',()=>null);
+  const start=calls.length;
+  const full=await load();
+  assert.equal(calls.slice(start).reduce((n,v)=>n+v,0),bytes.length);
+  assert.equal(full.width,2048);
+  small.dispose();full.dispose();
 });
 
 test('World retains an eligible idle DDS until lower levels have transferred',async t=>{

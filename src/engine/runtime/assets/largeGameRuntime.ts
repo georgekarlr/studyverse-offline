@@ -102,14 +102,14 @@ export const LARGE_GAME_RUNTIME = String.raw`
 
   // A progressive prefetch and a native decoder share the same full-read
   // transaction. Only the individual chunks occupy host transfer slots.
-  function __readLargeAsset(path,size,revision,coalesceKey,opts,consume) {
+  function __readLargeAsset(path,size,revision,coalesceKey,opts,consume,stop) {
     if (size>256*__chunkBytes || !__v2RangeSupported)
       return Promise.reject(Error('Large assets require a range-capable source.'));
     const controller=new AbortController(), signal=controller.signal;
     __trackPriority(controller,opts);
     const tx={kind:'stream',path,revision,coalesceKey,callers:[],controller};
     __inflightByKey.set(coalesceKey,tx);
-    const result=__attachCallerToTx(tx,opts,consume);
+    const result=__attachCallerToTx(tx,opts,consume,stop);
     const stream={signal,revision,cache:opts?.cache,readAhead:opts?.readAhead,
       get priority(){return tx.background ? 'background' : 'required';}};
     __queueLargeRead(stream,async()=>{
@@ -121,6 +121,14 @@ export const LARGE_GAME_RUNTIME = String.raw`
         offset+=part.length;
         // A callback may cancel itself or another reader during iteration.
         if (tx.progress) for (const report of tx.progress) report(offset,size);
+        // Only a sole decoder may shorten its transfer. Check the live
+        // caller after progress callbacks, which can join or cancel readers.
+        const shouldStop=tx.callers.length===1 && tx.callers[0].stop;
+        if (shouldStop && shouldStop(offset+(stream.readAhead ? __chunkBytes : 0))) {
+          // Retire the full-read key before the iterator cancels read-ahead.
+          __inflightByKey.delete(coalesceKey);
+          return null;
+        }
       }
       __checkAssetWork(signal);
       if (offset!==size) throw Error('Incomplete asset stream.');
@@ -290,8 +298,8 @@ export const LARGE_GAME_RUNTIME = String.raw`
     return !__v2RangeSupported || __cachedEncodedEntries.get(clean)?.revision===revision ||
       __inflightByKey.has(__fullReadKey(clean,'bytes',revision));
   }
-  function __readWholeDds(clean,opts) {
-    return __requestFromHost(clean,'bytes',{...opts,cache:false,progressive:true},true);
+  function __readWholeDds(clean,opts,stop) {
+    return __requestFromHost(clean,'bytes',{...opts,cache:false,progressive:true},true,stop);
   }
   async function __readDdsHeader(pc,clean,meta,opts,limit) {
     const resident=__residentDds(clean,opts);
@@ -312,6 +320,8 @@ export const LARGE_GAME_RUNTIME = String.raw`
     if (device.contextLost) throw Error('Texture upload stopped.');
     if (!device.extCompressedTextureS3TC) throw Error('This GPU needs a fallback texture.');
     let layout=__ddsLayouts.get(meta), whole;
+    // No texture can be resident before the first verified header.
+    const reuse=layout?.revision!==undefined && opts.shared!==false && !opts.onPreview;
     if (!layout || layout.revision!==__assetRevision(opts)) {
       // Private and preview variants already have a unique base key.
       const result=await __joinEngineLoad(loading,base+'/'+limit,opts,controller=>
@@ -325,7 +335,7 @@ export const LARGE_GAME_RUNTIME = String.raw`
     // at a smaller authored level while another caller still needs the top.
     if (!__fixedTextureSize(opts)) limit=Math.min(limit,__textureLimit());
     const first=__ddsFirstLevel(device,mips,limit,opts.maxSize!=null && !opts.original);
-    return {mips,first,format,whole,native:native && !first && !opts.onPreview,edge:Math.max(mips[first].w,mips[first].h)};
+    return {mips,first,format,whole,reuse,native:native && !first && !opts.onPreview,edge:Math.max(mips[first].w,mips[first].h)};
   }
   function __ddsFirstLevel(device,mips,limit,hardLimit) {
     let first=mips.findIndex(m=>Math.max(m.w,m.h)<=limit);
@@ -343,23 +353,27 @@ export const LARGE_GAME_RUNTIME = String.raw`
   // The registry key includes the application, revision and sharing policy.
   // Copy only the retained levels. A small texture must neither pin the full
   // donor buffer nor expose mutable source bytes through another handle.
-  function __copyDdsLevels(app,base,mips,first,format,length) {
-    for (let i=first-1;i>=0;i--) {
+  function __copyDdsLevels(app,base,mips,first,format,length,allowUpgrade) {
+    // Prefer the largest overlap. An upgrade needs a range source for
+    // missing levels, while a downgrade already has everything it needs.
+    const end=allowUpgrade ? mips.length : first;
+    for (let i=0;i<end;i++) {
+      if (i===first) continue;
       const asset=app.assets.getByUrl(base+'/'+Math.max(mips[i].w,mips[i].h));
       const texture=asset?.resource;
       if (!texture || !asset.loaded || !__textureOwners.has(asset) || texture.device!==app.graphicsDevice ||
           texture.format!==format || texture.width!==mips[i].w || texture.height!==mips[i].h ||
           texture.numLevels!==mips.length-i || typeof texture.getSource!=='function') continue;
-      const levels=[];
-      for (let j=first;j<mips.length;j++) {
+      const tail=Math.max(i,first), levels=[];
+      for (let j=tail;j<mips.length;j++) {
         const source=texture.getSource(j-i);
         if (!(source instanceof Uint8Array) || source.byteLength!==mips[j].length) break;
         levels.push(source);
       }
-      if (levels.length!==mips.length-first) continue;
-      const tail=new Uint8Array(length-mips[first].offset);
-      for (let k=0;k<levels.length;k++) tail.set(levels[k],mips[first+k].offset-mips[first].offset);
-      return tail;
+      if (levels.length!==mips.length-tail) continue;
+      const start=mips[tail].offset, bytes=new Uint8Array(length-start);
+      for (let k=0;k<levels.length;k++) bytes.set(levels[k],mips[tail+k].offset-start);
+      return {tail,bytes};
     }
   }
   async function __openDds(app,clean,opts,selection,base,selectLevel) {
@@ -367,11 +381,20 @@ export const LARGE_GAME_RUNTIME = String.raw`
     const length=__assetManifest.get(clean).byteLength, {format,mips}=selection;
     let first=selection.first;
     let whole=selection.whole || (first && __residentDds(clean,opts));
-    let bytes;
-    if (!whole && first && opts.shared!==false && !opts.onPreview)
-      bytes=__copyDdsLevels(app,base,mips,first,format,length);
-    if (!whole && !bytes && (selection.native || (!first && length<=__chunkBytes) || __preferWholeDds(clean,opts)))
-      whole=await __readWholeDds(clean,opts);
+    const preferWhole=!whole && __preferWholeDds(clean,opts);
+    const donor=!whole && selection.reuse &&
+      __copyDdsLevels(app,base,mips,first,format,length,!preferWhole && !__inlineAssetStore.has(clean));
+    let bytes=donor?.bytes;
+    if (!whole && !bytes && (selection.native || (!first && length<=__chunkBytes) || preferWhole)) {
+      // Probe without moving the registry key while the full read is shared.
+      // Skip only if the new first level lies beyond the current read-ahead.
+      whole=await __readWholeDds(clean,opts,selection.native && (through=>
+        mips[selectLevel(mips,first,true)].offset>through+128));
+      if (!whole) {
+        first=selectLevel(mips,first);
+        if (first<0) return;
+      }
+    }
     __checkAssetWork(opts.signal);
     if (device.contextLost || (whole && whole.byteLength!==length)) throw Error('Texture upload stopped.');
     // A quality drop during a full read can still avoid the top-level upload.
@@ -386,11 +409,20 @@ export const LARGE_GAME_RUNTIME = String.raw`
       }
       bytes=first ? whole.slice(mips[first].offset) : whole.subarray(128);
     }
-    // Pack small levels in one read. A resident or donated tail already
-    // starts at the selected level and never requires another transfer.
-    let tail=bytes ? first : mips.length;
+    // Pack small levels in one read. A donor may already supply part or
+    // all of the chain. Stream only the missing higher-resolution levels.
+    const resident=donor?.tail ?? (bytes ? first : mips.length);
+    let tail=resident;
     while (tail>first && length-mips[tail-1].offset<=__chunkBytes) tail--;
     const levels=new Array(mips.length-first);
+    function unpack(source,from,end){
+      const start=mips[from].offset;
+      if (source.byteLength!==(mips[end]?.offset ?? length)-start) throw Error('Incomplete texture.');
+      for (let i=from;i<end;i++) {
+        const at=mips[i].offset-start;
+        levels[i-first]=source.subarray(at,at+mips[i].length);
+      }
+    }
     const previews=typeof opts.onPreview==='function', gpu=device.deviceType==='webgpu';
     let preview,released=false;
     function dispose() {
@@ -408,17 +440,11 @@ export const LARGE_GAME_RUNTIME = String.raw`
     }
     if (previews) opts.signal.addEventListener('abort',dispose,{once:true});
     try {
-      if (tail<mips.length) {
-        const start=mips[tail].offset;
-        if (!bytes) {
-          await __paceStream(length-start,opts.signal);
-          bytes=await __requestRangeFromHost(clean,start,length-start,opts);
-        }
-        if (bytes.byteLength!==length-start) throw Error('Incomplete texture.');
-        for (let i=tail;i<mips.length;i++) {
-          const at=mips[i].offset-start;
-          levels[i-first]=bytes.subarray(at,at+mips[i].length);
-        }
+      if (bytes) unpack(bytes,resident,mips.length);
+      if (tail<resident) {
+        const start=mips[tail].offset, count=(mips[resident]?.offset ?? length)-start;
+        await __paceStream(count,opts.signal);
+        unpack(await __requestRangeFromHost(clean,start,count,opts),tail,resident);
       }
       let selected=first;
       for (let i=(previews ? mips.length : tail)-1;i>=selected;i--) {
@@ -434,7 +460,13 @@ export const LARGE_GAME_RUNTIME = String.raw`
             if (released || device.contextLost) throw Error('Texture upload stopped.');
             data.set(part,at);
             at+=part.length;
+            if (at<mip.length) {
+              selected=selectLevel(mips,selected);
+              if (selected<0) return;
+              if (i<selected) break;
+            }
           }
+          if (i<selected) break;
           if (at!==mip.length) throw Error('Incomplete texture.');
           levels[i-first]=data;
         }

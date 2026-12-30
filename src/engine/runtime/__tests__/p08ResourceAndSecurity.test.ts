@@ -1150,6 +1150,66 @@ test('On-demand and paused ticks leave native autoRender alone between mode chan
   runCleanups();
 });
 
+test('An on-demand app redraws once after a native resize, scale change or restoration',()=>{
+  const {app,sdk,applyGraphics,device,runCleanups}=performanceApp();
+  const loop=sdk.createLoop(()=>false,{requestRender:true,emitTelemetry:false});
+  loop.start(app);
+  const canvas=Object.assign(device.canvas,{width:500,height:300,clientWidth:500,clientHeight:300});
+  app.updateCanvasSize=()=>{
+    const w=Math.floor(canvas.clientWidth*device.maxPixelRatio);
+    if (w===canvas.width) return;
+    canvas.width=w;
+    device.fire('resizecanvas',w,canvas.height);
+  };
+  const view=sdk.observeViewport(app,()=>{},{maxDpr:1});
+  const idle=(draws:number)=>{
+    for (let i=0;i<60;i++) app.step(1000/60);
+    assert.equal(app.draws,draws);
+    assert.equal(app.autoRender,false);
+    assert.equal(app.renderNextFrame,false);
+  };
+  idle(0);
+  canvas.clientWidth=400;
+  view.measure();
+  view.setLimits({scale:.75});
+  idle(1);
+  view.measure();
+  idle(1);
+  loop.pause();
+  view.setLimits({scale:.5});
+  idle(1);
+  loop.resume();
+  idle(2);
+  device.fire('devicerestored');
+  idle(3);
+  const frame={app,rendering:{renderTargetScale:1,samples:1},enabled:true,update(){}};
+  const off=sdk.registerGraphicsEffects({cameraFrame:frame});
+  applyGraphics('performance');
+  idle(4);
+  applyGraphics('performance');
+  idle(4);
+  off();view.dispose();loop.dispose();
+  assert.equal(device.hasEvent('resizecanvas'),false);
+  app.fire('destroy');runCleanups();
+});
+
+test('Manual PlayCanvas applications keep control after resize and restoration',()=>{
+  const {app,sdk,device,runCleanups}=performanceApp();
+  app.autoRender=false;
+  const loop=sdk.createLoop(()=>false,{requestRender:true});
+  loop.start(app);
+  device.fire('resizecanvas',600,400);
+  device.fire('devicerestored');
+  app.step(16);
+  assert.equal(app.draws,0);
+  app.renderNextFrame=true;
+  app.step(16);
+  assert.equal(app.draws,1);
+  loop.dispose();
+  assert.equal(app.autoRender,false);
+  app.fire('destroy');runCleanups();
+});
+
 test('A deliberate 10 Hz scene on a 60 Hz clock has no false misses or downscaling',()=>{
   for (const auto of [true,false]) {
     const {app,sdk,device,applyGraphics,runCleanups}=performanceApp();
@@ -1370,10 +1430,10 @@ test('PlayCanvas evaluates rigid tracks and gameplay pause preserves authored an
   app.destroy();runCleanups();
 });
 
-test('SDK 4.31 profiles install only their selected PlayCanvas systems and loaders',()=>{
+test('SDK 4.32 profiles install only their selected PlayCanvas systems and loaders',()=>{
   for (const profile of ['lightweight-2d',undefined]) {
     const {sdk,create,runCleanups}=nativeAppTest();
-    assert.equal(sdk.SDK_VERSION,'4.31.0');
+    assert.equal(sdk.SDK_VERSION,'4.32.0');
     const app=create({profile});
     assert.ok(app instanceof PlayCanvas.AppBase);
     const world=profile!=='lightweight-2d';

@@ -1393,6 +1393,7 @@ function streamedModel(t:TestContext,budgetMiB:number){
   }};
   const app=env.create();
   const api=mockWindow.StudyVerseAssets as {
+    release(path:string):boolean;
     setTextureQuality(mode:string):void;
     loadModel(app:AppBase,path:string,opts:object):Promise<Asset>;
     dispose():void;
@@ -1478,6 +1479,50 @@ test('A quality drop during the first managed GLB transfer selects the smaller u
   assert.ok(w.getZoneState().gpuBytes<6*1024**2);
   w.dispose();
   assert.equal(model.loaded,false);
+});
+
+for (const prior of [512,1024]) test('A later GLB transfer reselects before parsing with a live '+prior+'px model',async t=>{
+  const {api,app,path,counts,uploads,world}=streamedModel(t,96);
+  const old=await api.loadModel(app,path,{maxSize:prior});
+  assert.equal(api.release(path),true);
+  const a=world(),b=world();
+  counts.beforeReply=()=>api.setTextureQuality('performance');
+  await Promise.all([a.transitionTo('model'),b.transitionTo('model')]);
+  const next=a.getResource(path);
+  assert.equal(next,b.getResource(path));
+  assert.equal(next===old,prior===1024);
+  assert.equal(next.resource.textures[0].resource.width,1024);
+  assert.deepEqual(uploads,prior===1024?[1024]:[512,1024]);
+  assert.equal(counts.reads,2);
+  a.dispose();b.dispose();
+  if (old.loaded) {old.unload();app.assets.remove(old);}
+  assert.equal(app.assets.list().length,0);
+});
+
+for (const cancel of [false,true]) test('A later GLB respects live fixed callers and reuses the transfer, cancel '+cancel,async t=>{
+  const {api,app,path,counts,uploads}=streamedModel(t,96);
+  const old=await api.loadModel(app,path,{maxSize:512});
+  api.release(path);
+  const controller=new AbortController();
+  let reply!:()=>void;
+  counts.deliver=send=>{reply=send;};
+  const automatic=api.loadModel(app,path,{});
+  const fixed=api.loadModel(app,path,{original:true,signal:controller.signal});
+  if (cancel) {
+    const rejected=assert.rejects(fixed,/aborted/);
+    controller.abort();await rejected;
+  }
+  api.setTextureQuality('performance');
+  reply();
+  const next=await automatic;
+  assert.deepEqual(uploads,cancel?[512,1024]:[512,2048,1024]);
+  assert.equal(counts.reads,2);
+  api.setTextureQuality('original');
+  assert.equal(await api.loadModel(app,path,{maxSize:1024}),next);
+  for (const asset of cancel?[old,next]:[old,next,await fixed]) {
+    asset.unload();app.assets.remove(asset);
+  }
+  assert.equal(app.assets.list().length,0);
 });
 
 test('A pending native GLB has a single world reservation until its last caller settles',async t=>{
